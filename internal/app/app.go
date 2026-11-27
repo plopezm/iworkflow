@@ -425,7 +425,7 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 				return prefspages.AppearanceSection()
 			},
 		},
-		withLogsCard(withHomeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks), home), logs),
+		withLogsCard(withHomeCard(withAgentModeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks)), home), logs),
 		{
 			ID:    "network",
 			Label: msgSettingsNet.T,
@@ -525,6 +525,20 @@ func withPruneCard(section agentsettingspages.SettingsSection, tasks *tasksdi.Mo
 				return err //nolint:wrapcheck // The render error passes through to the caller of the component.
 			}
 			return tasks.PruneSetting.Card(ctx).Render(ctx, w)
+		})
+	}
+	return section
+}
+
+// withAgentModeCard adds the default agent mode card below the content of the resources section.
+func withAgentModeCard(section agentsettingspages.SettingsSection) agentsettingspages.SettingsSection {
+	content := section.Content
+	section.Content = func(ctx context.Context) templ.Component {
+		return templ.ComponentFunc(func(renderCtx context.Context, w io.Writer) error {
+			if err := content(ctx).Render(renderCtx, w); err != nil {
+				return err //nolint:wrapcheck // The render error passes through to the caller of the component.
+			}
+			return prefspages.DefaultAgentModeSection().Render(renderCtx, w)
 		})
 	}
 	return section

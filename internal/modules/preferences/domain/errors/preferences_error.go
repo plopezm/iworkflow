@@ -56,3 +56,12 @@ type InvalidShellError struct {
 func (e *InvalidShellError) Error() string {
 	return fmt.Sprintf("shell no válido: %q (indica la ruta de un ejecutable en una sola línea)", e.Path)
 }
+
+// InvalidAgentModeError reports a default agent mode that is neither chat nor terminal.
+type InvalidAgentModeError struct {
+	Value string
+}
+
+func (e *InvalidAgentModeError) Error() string {
+	return fmt.Sprintf("modo de agente no válido: %q (usa chat o terminal)", e.Value)
+}

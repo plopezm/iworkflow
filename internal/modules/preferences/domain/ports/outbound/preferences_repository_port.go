@@ -22,6 +22,9 @@ type PreferencesRepository interface {
 	// TerminalShell returns the shell chosen for the terminals; the zero value means the platform default.
 	TerminalShell(ctx context.Context) (models.TerminalShell, error)
 	SaveTerminalShell(ctx context.Context, shell models.TerminalShell) error
+	// DefaultAgentMode returns the mode the agents screen starts in; chat until a choice is stored.
+	DefaultAgentMode(ctx context.Context) (models.DefaultAgentMode, error)
+	SaveDefaultAgentMode(ctx context.Context, mode models.DefaultAgentMode) error
 	// RequireAccessToken reports whether network access demands the token (true unless switched off).
 	RequireAccessToken(ctx context.Context) (bool, error)
 	SaveRequireAccessToken(ctx context.Context, required bool) error

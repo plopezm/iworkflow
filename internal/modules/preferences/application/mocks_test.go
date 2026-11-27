@@ -19,6 +19,7 @@ type fakeRepository struct {
 	requireToken  bool
 	accessToken   *models.AccessToken
 	terminalShell models.TerminalShell
+	agentMode     models.DefaultAgentMode
 	// readErr fails every read; writeErr fails every write.
 	readErr  error
 	writeErr error
@@ -87,6 +88,21 @@ func (f *fakeRepository) SaveTerminalShell(_ context.Context, shell models.Termi
 	f.writes++
 	if f.writeErr == nil {
 		f.terminalShell = shell
+	}
+	return f.writeErr
+}
+
+func (f *fakeRepository) DefaultAgentMode(context.Context) (models.DefaultAgentMode, error) {
+	if f.agentMode == "" {
+		return models.DefaultAgentModeChat, f.readErr
+	}
+	return f.agentMode, f.readErr
+}
+
+func (f *fakeRepository) SaveDefaultAgentMode(_ context.Context, mode models.DefaultAgentMode) error {
+	f.writes++
+	if f.writeErr == nil {
+		f.agentMode = mode
 	}
 	return f.writeErr
 }

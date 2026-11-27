@@ -21,6 +21,7 @@ const (
 	requireTokenKey  = "require_access_token"
 	accessTokenKey   = "access_token"
 	terminalShellKey = "terminal_shell"
+	agentModeKey     = "default_agent_mode"
 )
 
 // Stored booleans. Anything other than the explicit value counts as the default.
@@ -108,6 +109,24 @@ func (r *PreferencesRepository) TerminalShell(ctx context.Context) (models.Termi
 // SaveTerminalShell stores the shell path; the zero value stores an empty path, which means the default.
 func (r *PreferencesRepository) SaveTerminalShell(ctx context.Context, shell models.TerminalShell) error {
 	return r.store(ctx, terminalShellKey, shell.Path())
+}
+
+// DefaultAgentMode returns the stored mode; a missing or damaged value counts as chat.
+func (r *PreferencesRepository) DefaultAgentMode(ctx context.Context) (models.DefaultAgentMode, error) {
+	value, found, err := r.lookup(ctx, agentModeKey)
+	if err != nil || !found {
+		return models.DefaultAgentModeChat, err
+	}
+	mode, parseErr := models.ParseDefaultAgentMode(value)
+	if parseErr != nil {
+		return models.DefaultAgentModeChat, nil
+	}
+	return mode, nil
+}
+
+// SaveDefaultAgentMode stores the wire value of the mode.
+func (r *PreferencesRepository) SaveDefaultAgentMode(ctx context.Context, mode models.DefaultAgentMode) error {
+	return r.store(ctx, agentModeKey, mode.String())
 }
 
 // RequireAccessToken drops the requirement only on an explicit opt-out; missing or unknown values

@@ -51,6 +51,8 @@ type Module struct {
 	RequestServerRestart   *application.RequestServerRestart
 	GetTerminalShell       *application.GetTerminalShell
 	SaveTerminalShell      *application.SaveTerminalShell
+	GetDefaultAgentMode    *application.GetDefaultAgentMode
+	SaveDefaultAgentMode   *application.SaveDefaultAgentMode
 
 	handlers *inbound.Handlers
 }
@@ -70,6 +72,8 @@ func NewModule(deps Deps) *Module {
 	restart := application.NewRequestServerRestart(deps.Restarter)
 	getTerminalShell := application.NewGetTerminalShell(repository)
 	saveTerminalShell := application.NewSaveTerminalShell(repository)
+	getAgentMode := application.NewGetDefaultAgentMode(repository)
+	saveAgentMode := application.NewSaveDefaultAgentMode(repository)
 
 	return &Module{
 		GetLanguage:            application.NewGetLanguage(repository),
@@ -86,6 +90,8 @@ func NewModule(deps Deps) *Module {
 		RequestServerRestart:   restart,
 		GetTerminalShell:       getTerminalShell,
 		SaveTerminalShell:      saveTerminalShell,
+		GetDefaultAgentMode:    getAgentMode,
+		SaveDefaultAgentMode:   saveAgentMode,
 		handlers: inbound.NewHandlers(deps.Logger, deps.Guard, inbound.UseCases{
 			SaveLanguage:           saveLanguage,
 			BuildNetworkAccess:     buildNetwork,
@@ -97,6 +103,8 @@ func NewModule(deps Deps) *Module {
 			GetTerminalShell:       getTerminalShell,
 			SaveTerminalShell:      saveTerminalShell,
 			PickTerminalShell:      application.NewPickTerminalShell(deps.Picker, saveTerminalShell),
+			GetDefaultAgentMode:    getAgentMode,
+			SaveDefaultAgentMode:   saveAgentMode,
 		}),
 	}
 }

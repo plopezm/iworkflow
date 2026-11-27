@@ -255,3 +255,42 @@ var (
 		Fr: "S'applique aux terminaux ouverts à partir de maintenant ; les terminaux ouverts gardent leur shell.",
 	}
 )
+
+// User-visible texts of the default agent mode card.
+var (
+	agentModeTitle = i18n.Msg{
+		En: "Default agent mode",
+		Es: "Modo agente por defecto",
+		Zh: "默认代理模式",
+		De: "Standard-Agentenmodus",
+		Fr: "Mode agent par défaut",
+	}
+	agentModeHelp = i18n.Msg{
+		En: "How the agents screen shows a new task: as a chat, or as the agent's own terminal interface.",
+		Es: "Cómo muestra la pantalla de agentes una tarea nueva: como chat o con la interfaz de terminal del propio agente.",
+		Zh: "代理界面如何显示新任务：聊天，或代理自带的终端界面。",
+		De: "Wie der Agentenbildschirm eine neue Aufgabe zeigt: als Chat oder mit der Terminal-Oberfläche des Agenten.",
+		Fr: "Comment l'écran des agents affiche une nouvelle tâche : en chat ou avec l'interface terminal de l'agent.",
+	}
+	agentModeChat = i18n.Msg{
+		En: "Chat",
+		Es: "Chat",
+		Zh: "聊天",
+		De: "Chat",
+		Fr: "Chat",
+	}
+	agentModeTerminal = i18n.Msg{
+		En: "Terminal",
+		Es: "Terminal",
+		Zh: "终端",
+		De: "Terminal",
+		Fr: "Terminal",
+	}
+	agentModeNote = i18n.Msg{
+		En: "Applies to tasks created from now on.",
+		Es: "Se aplica a las tareas que se creen a partir de ahora.",
+		Zh: "适用于此后创建的任务。",
+		De: "Gilt für ab jetzt erstellte Aufgaben.",
+		Fr: "S'applique aux tâches créées à partir de maintenant.",
+	}
+)

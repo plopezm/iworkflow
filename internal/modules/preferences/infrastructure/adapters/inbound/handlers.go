@@ -29,6 +29,8 @@ type UseCases struct {
 	GetTerminalShell       *application.GetTerminalShell
 	SaveTerminalShell      *application.SaveTerminalShell
 	PickTerminalShell      *application.PickTerminalShell
+	GetDefaultAgentMode    *application.GetDefaultAgentMode
+	SaveDefaultAgentMode   *application.SaveDefaultAgentMode
 }
 
 // Handlers answers the settings actions. Each action runs one use case, then renders the network
@@ -63,6 +65,8 @@ func (h *Handlers) Routes(r chi.Router) {
 		r.Post("/terminal-shell", h.saveTerminalShell)
 		r.Post("/terminal-shell/pick", h.pickTerminalShell)
 		r.Post("/terminal-shell/reset", h.resetTerminalShell)
+		r.Get("/agent-mode", h.showAgentMode)
+		r.Post("/agent-mode", h.saveAgentMode)
 	})
 }
 
@@ -224,4 +228,31 @@ func (h *Handlers) renderTerminalShell(w http.ResponseWriter, r *http.Request, a
 		view = view.WithError(actionErr.Error())
 	}
 	web.Render(w, r, http.StatusOK, components.TerminalShellCard(view))
+}
+
+func (h *Handlers) showAgentMode(w http.ResponseWriter, r *http.Request) {
+	h.renderAgentMode(w, r, nil)
+}
+
+func (h *Handlers) saveAgentMode(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, err)
+		return
+	}
+	_, saveErr := h.useCases.SaveDefaultAgentMode.Execute(r.Context(), r.PostForm.Get("mode"))
+	h.renderAgentMode(w, r, saveErr)
+}
+
+// renderAgentMode answers with the whole card read again, so a failed save shows the stored value.
+func (h *Handlers) renderAgentMode(w http.ResponseWriter, r *http.Request, actionErr error) {
+	mode, err := h.useCases.GetDefaultAgentMode.Execute(r.Context())
+	if err != nil {
+		h.logger.Warn("could not read the default agent mode", "error", err)
+		actionErr = err
+	}
+	view := state.NewDefaultAgentModeView(mode.String())
+	if actionErr != nil {
+		view = view.WithError(actionErr.Error())
+	}
+	web.Render(w, r, http.StatusOK, components.DefaultAgentModeCard(view))
 }

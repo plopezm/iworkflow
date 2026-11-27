@@ -86,3 +86,20 @@ func terminalShellActionAttrs(path string) templ.Attributes {
 		"hx-disabled-elt": "this",
 	}
 }
+
+// Routes of the default agent mode card. The handlers mount this exact path.
+const (
+	agentModePath = "/preferences/agent-mode"
+	// AgentModeID is the swap target: saving replaces the whole card.
+	agentModeID = "agent-mode-card"
+)
+
+// agentModeSelectAttrs saves the choice as soon as the select changes and swaps the whole card.
+func agentModeSelectAttrs() templ.Attributes {
+	return templ.Attributes{
+		"hx-post":    agentModePath,
+		"hx-trigger": "change",
+		"hx-target":  "#" + agentModeID,
+		"hx-swap":    "outerHTML",
+	}
+}
