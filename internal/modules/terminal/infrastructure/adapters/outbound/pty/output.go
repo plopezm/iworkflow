@@ -47,6 +47,7 @@ func (s *subscriber) push(chunk []byte) {
 type sharedOutput struct {
 	mu          sync.Mutex
 	scrollback  []byte
+	modes       modeTracker
 	subscribers map[*subscriber]struct{}
 	closed      bool
 }
@@ -62,6 +63,7 @@ func (o *sharedOutput) append(chunk []byte) {
 	if o.closed {
 		return
 	}
+	o.modes.feed(chunk)
 	o.scrollback = append(o.scrollback, chunk...)
 	if excess := len(o.scrollback) - scrollbackLimit; excess > 0 {
 		cut := cleanScrollbackStart(o.scrollback, excess)
@@ -154,12 +156,14 @@ func (o *sharedOutput) isRunning() bool {
 	return !o.closed
 }
 
-// subscribe returns a copy of the scrollback and a live channel. The returned detach function removes
+// subscribe returns a copy of the scrollback, led by the sequences that restore the terminal modes the
+// program set, and a live channel. The returned detach function removes
 // the subscriber; it is idempotent. An ended session yields a closed channel.
 func (o *sharedOutput) subscribe() ([]byte, <-chan []byte, func()) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	scrollback := bytes.Clone(o.scrollback)
+	// The terminal modes come first: the scrollback no longer holds the sequences that set them once it wrapped.
+	scrollback := append(o.modes.preamble(), o.scrollback...)
 	ch := make(chan []byte, subscriberCapacity)
 	if o.closed {
 		close(ch)
