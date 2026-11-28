@@ -10,3 +10,9 @@ import "iworkflow/internal/core/process"
 func killProcessTree(pid int) {
 	_ = process.KillTree(uint32(pid))
 }
+
+// killSession kills the tree of a shell that was already reaped. Windows has no session sweep, so it is
+// the same parent-tree kill.
+func killSession(pid int) {
+	killProcessTree(pid)
+}

@@ -2,6 +2,7 @@ package pty
 
 import (
 	"io"
+	"os"
 
 	"iworkflow/internal/modules/terminal/domain/models"
 )
@@ -16,6 +17,7 @@ type backend interface {
 	pid() int
 	// kill terminates the shell process. It fails only when the shell is already gone.
 	kill() error
-	// wait blocks until the shell has exited and releases its process resources.
-	wait() error
+	// wait blocks until the shell has exited, releases its process resources and returns its final state.
+	// It is called exactly once, by the session's reaper. The state is nil when the process was never started.
+	wait() (*os.ProcessState, error)
 }

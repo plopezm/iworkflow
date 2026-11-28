@@ -7,6 +7,7 @@ import (
 
 	terminalerrors "iworkflow/internal/modules/terminal/domain/errors"
 	"iworkflow/internal/modules/terminal/domain/models"
+	outbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
 )
 
 // spawnCall records one Spawn invocation.
@@ -42,6 +43,12 @@ type fakePty struct {
 func (f *fakePty) Spawn(_ context.Context, workspaceID uuid.UUID, workspaceName string, workspaceColor string, cwd string, size models.TerminalSize) (models.TerminalSession, error) {
 	f.calls++
 	f.spawnCalls = append(f.spawnCalls, spawnCall{workspaceID: workspaceID, workspaceName: workspaceName, workspaceColor: workspaceColor, cwd: cwd, size: size})
+	return f.spawned, f.spawnErr
+}
+
+// SpawnCommand is not used by the use cases yet; it reports the configured spawn result.
+func (f *fakePty) SpawnCommand(_ context.Context, _ outbound.CommandSpec) (models.TerminalSession, error) {
+	f.calls++
 	return f.spawned, f.spawnErr
 }
 

@@ -15,6 +15,7 @@ import (
 	"iworkflow/internal/modules/terminal/application"
 	terminalerrors "iworkflow/internal/modules/terminal/domain/errors"
 	"iworkflow/internal/modules/terminal/domain/models"
+	outbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/resolver"
 )
@@ -30,6 +31,11 @@ type spawnArgs struct {
 	workspaceID uuid.UUID
 	name        string
 	cwd         string
+}
+
+// SpawnCommand is not used by the handlers; it delegates to Spawn.
+func (f *fakePty) SpawnCommand(ctx context.Context, spec outbound.CommandSpec) (models.TerminalSession, error) {
+	return f.Spawn(ctx, spec.WorkspaceID, spec.WorkspaceName, spec.WorkspaceColor, spec.Cwd, spec.Size)
 }
 
 func (f *fakePty) Spawn(_ context.Context, workspaceID uuid.UUID, name string, _ string, cwd string, _ models.TerminalSize) (models.TerminalSession, error) {

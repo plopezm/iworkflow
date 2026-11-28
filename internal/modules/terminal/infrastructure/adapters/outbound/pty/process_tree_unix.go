@@ -131,3 +131,24 @@ func killProcessTree(pid int) {
 	killDescendants(pid)
 	_ = process.KillGroup(pid)
 }
+
+// killSession SIGKILLs every process of the session led by root, the shell. It is used once the shell has
+// been reaped: its pid may be reused then, so its parent chain proves nothing, while the session still
+// identifies the terminal's processes, orphans included. A session with no members is a no-op.
+func killSession(root int) {
+	for range maxKillPasses {
+		var pids []int
+		for _, proc := range scanProc() {
+			if proc.session == root && proc.pid != root {
+				pids = append(pids, proc.pid)
+			}
+		}
+		if len(pids) == 0 {
+			return
+		}
+		for _, pid := range pids {
+			// A process may exit between the scan and the signal, so the error is expected.
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}

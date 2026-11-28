@@ -3,6 +3,7 @@ package pty
 import (
 	"context"
 	"errors"
+	"os"
 	"sync"
 
 	terminalerrors "iworkflow/internal/modules/terminal/domain/errors"
@@ -24,25 +25,46 @@ type session struct {
 	writeMu  sync.Mutex
 	stopMu   sync.Once
 	lastSize models.TerminalSize
-	// reaped is closed when the shell has been waited for; pumped when the reader has finished.
-	reaped chan struct{}
+	// reaped is closed by the reaper once the shell has been waited for; exitCode is set before that.
+	reaped   chan struct{}
+	exitCode *int32
+	// reaperDone is closed when the reaper goroutine returns, after it has reported the exit.
+	reaperDone chan struct{}
+	// pumped is closed when the reader has finished.
 	pumped chan struct{}
 }
 
 func newSession(meta models.TerminalSession, shell backend, output *sharedOutput) *session {
 	return &session{
-		meta:   meta,
-		shell:  shell,
-		output: output,
-		reaped: make(chan struct{}),
-		pumped: make(chan struct{}),
+		meta:       meta,
+		shell:      shell,
+		output:     output,
+		reaped:     make(chan struct{}),
+		reaperDone: make(chan struct{}),
+		pumped:     make(chan struct{}),
 	}
+}
+
+// hasExited reports whether the reaper has waited for the shell.
+func (s *session) hasExited() bool {
+	select {
+	case <-s.reaped:
+		return true
+	default:
+		return false
+	}
+}
+
+// isRunning reports whether the session still has a live shell: false once the shell has been reaped,
+// or once its output has ended.
+func (s *session) isRunning() bool {
+	return !s.hasExited() && s.output.isRunning()
 }
 
 // snapshot returns the metadata with the status that the shell has now.
 func (s *session) snapshot() models.TerminalSession {
 	snapshot := s.meta
-	if s.output.isRunning() {
+	if s.isRunning() {
 		snapshot.Status = models.TerminalStatusRunning
 	} else {
 		snapshot.Status = models.TerminalStatusExited
@@ -52,7 +74,7 @@ func (s *session) snapshot() models.TerminalSession {
 
 // ensureRunning fails with a clear error once the shell has ended; the session stays listed until it is closed.
 func (s *session) ensureRunning() error {
-	if !s.output.isRunning() {
+	if !s.isRunning() {
 		return terminalerrors.Pty(errSessionEnded) //nolint:wrapcheck // domain error constructor; the text is the user-facing message
 	}
 	return nil
@@ -94,20 +116,47 @@ func (s *session) resize(size models.TerminalSize) error {
 	return nil
 }
 
-// terminate kills the shell, its jobs and every process that left the session, and releases the
-// PTY. It does not wait: call wait to know when the shell has been reaped and the reader has ended.
-// The processes are killed before the shell, so they cannot be re-parented to init and escape.
+// reap waits for the shell exactly once, stores its exit code and then reports it through notify. The
+// reaper is the only caller of shell.wait. It owns the session's wait: it returns as soon as the shell is
+// gone, and it is the goroutine that reaperDone reports on.
+func (s *session) reap(notify func(exitCode *int32)) {
+	defer close(s.reaperDone)
+	// The state carries the outcome; the error only restates the exit status or a failed wait.
+	state, _ := s.shell.wait()
+	s.exitCode = exitCodeOf(state)
+	close(s.reaped)
+	if notify != nil {
+		notify(s.exitCode)
+	}
+}
+
+// exitCodeOf returns the exit code of a shell that ended by itself. It is nil when the shell was ended by a
+// signal, or when the state is unknown.
+func exitCodeOf(state *os.ProcessState) *int32 {
+	if state == nil {
+		return nil
+	}
+	code := state.ExitCode()
+	if code < 0 {
+		return nil
+	}
+	exitCode := int32(code)
+	return &exitCode
+}
+
+// terminate kills the shell, its jobs and every process that left the session, and releases the PTY. It
+// does not wait: call waitReaped or waitStopped to know when the shell has been reaped. A live shell is
+// killed with its whole tree before the shell itself, so the processes cannot escape to init. A reaped
+// shell is only swept by its session, because its pid may already belong to another process.
 func (s *session) terminate() {
 	s.stopMu.Do(func() {
-		killProcessTree(s.shell.pid())
-		// Process.Kill fails only when the shell is already gone; that is the state we want.
-		_ = s.shell.kill()
-		go func() {
-			// The exit status is irrelevant: the session is being discarded. Waiting reaps the
-			// shell so it does not stay as a zombie until the server exits.
-			_ = s.shell.wait()
-			close(s.reaped)
-		}()
+		if s.hasExited() {
+			killSession(s.shell.pid())
+		} else {
+			killProcessTree(s.shell.pid())
+			// Process.Kill fails only when the shell is already gone; that is the state we want.
+			_ = s.shell.kill()
+		}
 		// Closing the master ends the reader with EIO and releases the terminal.
 		_ = s.shell.Close()
 	})
@@ -120,9 +169,10 @@ func (s *session) waitReaped(ctx context.Context) error {
 	return waitFor(ctx, s.reaped)
 }
 
-// waitStopped blocks until the shell is reaped and the reader has finished, or until ctx is done.
+// waitStopped blocks until the shell is reaped, the reaper has returned and the reader has finished, or
+// until ctx is done.
 func (s *session) waitStopped(ctx context.Context) error {
-	if err := waitFor(ctx, s.reaped); err != nil {
+	if err := waitFor(ctx, s.reaperDone); err != nil {
 		return err
 	}
 	return waitFor(ctx, s.pumped)
