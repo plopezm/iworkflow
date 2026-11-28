@@ -255,3 +255,82 @@ var (
 		Fr: "S'applique aux terminaux ouverts à partir de maintenant ; les terminaux ouverts gardent leur shell.",
 	}
 )
+
+// User-visible texts of the default agent mode card.
+var (
+	agentModeTitle = i18n.Msg{
+		En: "Default agent mode",
+		Es: "Modo agente por defecto",
+		Zh: "默认代理模式",
+		De: "Standard-Agentenmodus",
+		Fr: "Mode agent par défaut",
+	}
+	agentModeHelp = i18n.Msg{
+		En: "How the agents screen shows a new task: as a chat, or as the agent's own terminal interface.",
+		Es: "Cómo muestra la pantalla de agentes una tarea nueva: como chat o con la interfaz de terminal del propio agente.",
+		Zh: "代理界面如何显示新任务：聊天，或代理自带的终端界面。",
+		De: "Wie der Agentenbildschirm eine neue Aufgabe zeigt: als Chat oder mit der Terminal-Oberfläche des Agenten.",
+		Fr: "Comment l'écran des agents affiche une nouvelle tâche : en chat ou avec l'interface terminal de l'agent.",
+	}
+	agentModeChat = i18n.Msg{
+		En: "Chat",
+		Es: "Chat",
+		Zh: "聊天",
+		De: "Chat",
+		Fr: "Chat",
+	}
+	agentModeTerminal = i18n.Msg{
+		En: "Terminal",
+		Es: "Terminal",
+		Zh: "终端",
+		De: "Terminal",
+		Fr: "Terminal",
+	}
+	agentModeNote = i18n.Msg{
+		En: "Applies to tasks created from now on.",
+		Es: "Se aplica a las tareas que se creen a partir de ahora.",
+		Zh: "适用于此后创建的任务。",
+		De: "Gilt für ab jetzt erstellte Aufgaben.",
+		Fr: "S'applique aux tâches créées à partir de maintenant.",
+	}
+)
+
+// User-visible texts of the first-run agent mode prompt. The mode names are the card's agentModeChat and
+// agentModeTerminal.
+var (
+	agentModePromptTitle = i18n.Msg{
+		En: "How do you want to use agents?",
+		Es: "¿Cómo quieres usar los agentes?",
+		Zh: "你想如何使用代理？",
+		De: "Wie möchtest du Agenten nutzen?",
+		Fr: "Comment voulez-vous utiliser les agents ?",
+	}
+	agentModePromptIntro = i18n.Msg{
+		En: "Choose how new tasks show the agent. Chat is the most comfortable on a phone.",
+		Es: "Elige cómo se muestran las tareas nuevas. El chat es lo más cómodo en el móvil.",
+		Zh: "选择新任务如何显示代理。聊天在手机上最舒适。",
+		De: "Wähle, wie neue Aufgaben den Agenten zeigen. Der Chat ist auf dem Smartphone am bequemsten.",
+		Fr: "Choisissez comment les nouvelles tâches affichent l'agent. Le chat est le plus confortable sur téléphone.",
+	}
+	agentModeChatPromptHelp = i18n.Msg{
+		En: "Messages and a text box. The most comfortable on a phone.",
+		Es: "Mensajes y una caja de texto. Lo más cómodo en el móvil.",
+		Zh: "消息和文本框。在手机上最舒适。",
+		De: "Nachrichten und ein Textfeld. Auf dem Smartphone am bequemsten.",
+		Fr: "Messages et zone de saisie. Le plus confortable sur téléphone.",
+	}
+	agentModeTerminalPromptHelp = i18n.Msg{
+		En: "The agent's own terminal interface. Best on a computer with a keyboard.",
+		Es: "La interfaz de terminal propia del agente. Mejor en un ordenador con teclado.",
+		Zh: "代理自带的终端界面。最适合配有键盘的电脑。",
+		De: "Die eigene Terminal-Oberfläche des Agenten. Am besten am Computer mit Tastatur.",
+		Fr: "L'interface terminal propre à l'agent. Idéal sur ordinateur avec clavier.",
+	}
+	agentModePromptFooter = i18n.Msg{
+		En: "You can change this later in Settings > Resources.",
+		Es: "Puedes cambiarlo más adelante en Configuración > Recursos.",
+		Zh: "之后可以在 设置 > 资源 中更改。",
+		De: "Du kannst das später unter Einstellungen > Ressourcen ändern.",
+		Fr: "Vous pouvez le modifier plus tard dans Paramètres > Ressources.",
+	}
+)

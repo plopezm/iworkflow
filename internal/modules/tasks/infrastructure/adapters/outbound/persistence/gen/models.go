@@ -158,6 +158,7 @@ type Task struct {
 	AgentModelID       *string
 	AgentThinking      *string
 	AgentProfile       *string
+	ViewMode           string
 }
 
 type TaskAttachment struct {

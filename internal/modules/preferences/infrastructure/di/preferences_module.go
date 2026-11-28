@@ -37,20 +37,24 @@ type Deps struct {
 // Module exposes the preferences use cases and mounts the settings endpoints. The composition root
 // passes the use cases the language middlewares need and mounts the middlewares itself.
 type Module struct {
-	GetLanguage            *application.GetLanguage
-	SaveLanguage           *application.SaveLanguage
-	GetNetworkAccess       *application.GetNetworkAccess
-	SaveNetworkAccess      *application.SaveNetworkAccess
-	GetListenPort          *application.GetListenPort
-	SaveListenPort         *application.SaveListenPort
-	GetRequireAccessToken  *application.GetRequireAccessToken
-	SaveRequireAccessToken *application.SaveRequireAccessToken
-	GetAccessToken         *application.GetAccessToken
-	RegenerateAccessToken  *application.RegenerateAccessToken
-	BuildNetworkAccess     *application.BuildNetworkAccess
-	RequestServerRestart   *application.RequestServerRestart
-	GetTerminalShell       *application.GetTerminalShell
-	SaveTerminalShell      *application.SaveTerminalShell
+	GetLanguage              *application.GetLanguage
+	SaveLanguage             *application.SaveLanguage
+	GetNetworkAccess         *application.GetNetworkAccess
+	SaveNetworkAccess        *application.SaveNetworkAccess
+	GetListenPort            *application.GetListenPort
+	SaveListenPort           *application.SaveListenPort
+	GetRequireAccessToken    *application.GetRequireAccessToken
+	SaveRequireAccessToken   *application.SaveRequireAccessToken
+	GetAccessToken           *application.GetAccessToken
+	RegenerateAccessToken    *application.RegenerateAccessToken
+	BuildNetworkAccess       *application.BuildNetworkAccess
+	RequestServerRestart     *application.RequestServerRestart
+	GetTerminalShell         *application.GetTerminalShell
+	SaveTerminalShell        *application.SaveTerminalShell
+	GetDefaultAgentMode      *application.GetDefaultAgentMode
+	SaveDefaultAgentMode     *application.SaveDefaultAgentMode
+	IsDefaultAgentModeChosen *application.IsDefaultAgentModeChosen
+	ChooseDefaultAgentMode   *application.ChooseDefaultAgentMode
 
 	handlers *inbound.Handlers
 }
@@ -70,33 +74,45 @@ func NewModule(deps Deps) *Module {
 	restart := application.NewRequestServerRestart(deps.Restarter)
 	getTerminalShell := application.NewGetTerminalShell(repository)
 	saveTerminalShell := application.NewSaveTerminalShell(repository)
+	getAgentMode := application.NewGetDefaultAgentMode(repository)
+	saveAgentMode := application.NewSaveDefaultAgentMode(repository)
+	isAgentModeChosen := application.NewIsDefaultAgentModeChosen(repository)
+	chooseAgentMode := application.NewChooseDefaultAgentMode(repository)
 
 	return &Module{
-		GetLanguage:            application.NewGetLanguage(repository),
-		SaveLanguage:           saveLanguage,
-		GetNetworkAccess:       application.NewGetNetworkAccess(repository),
-		SaveNetworkAccess:      saveNetwork,
-		GetListenPort:          application.NewGetListenPort(repository),
-		SaveListenPort:         savePort,
-		GetRequireAccessToken:  application.NewGetRequireAccessToken(repository),
-		SaveRequireAccessToken: saveRequireToken,
-		GetAccessToken:         tokens,
-		RegenerateAccessToken:  regenerate,
-		BuildNetworkAccess:     buildNetwork,
-		RequestServerRestart:   restart,
-		GetTerminalShell:       getTerminalShell,
-		SaveTerminalShell:      saveTerminalShell,
+		GetLanguage:              application.NewGetLanguage(repository),
+		SaveLanguage:             saveLanguage,
+		GetNetworkAccess:         application.NewGetNetworkAccess(repository),
+		SaveNetworkAccess:        saveNetwork,
+		GetListenPort:            application.NewGetListenPort(repository),
+		SaveListenPort:           savePort,
+		GetRequireAccessToken:    application.NewGetRequireAccessToken(repository),
+		SaveRequireAccessToken:   saveRequireToken,
+		GetAccessToken:           tokens,
+		RegenerateAccessToken:    regenerate,
+		BuildNetworkAccess:       buildNetwork,
+		RequestServerRestart:     restart,
+		GetTerminalShell:         getTerminalShell,
+		SaveTerminalShell:        saveTerminalShell,
+		GetDefaultAgentMode:      getAgentMode,
+		SaveDefaultAgentMode:     saveAgentMode,
+		IsDefaultAgentModeChosen: isAgentModeChosen,
+		ChooseDefaultAgentMode:   chooseAgentMode,
 		handlers: inbound.NewHandlers(deps.Logger, deps.Guard, inbound.UseCases{
-			SaveLanguage:           saveLanguage,
-			BuildNetworkAccess:     buildNetwork,
-			SaveNetworkAccess:      saveNetwork,
-			SaveListenPort:         savePort,
-			SaveRequireAccessToken: saveRequireToken,
-			RegenerateAccessToken:  regenerate,
-			RequestServerRestart:   restart,
-			GetTerminalShell:       getTerminalShell,
-			SaveTerminalShell:      saveTerminalShell,
-			PickTerminalShell:      application.NewPickTerminalShell(deps.Picker, saveTerminalShell),
+			SaveLanguage:             saveLanguage,
+			BuildNetworkAccess:       buildNetwork,
+			SaveNetworkAccess:        saveNetwork,
+			SaveListenPort:           savePort,
+			SaveRequireAccessToken:   saveRequireToken,
+			RegenerateAccessToken:    regenerate,
+			RequestServerRestart:     restart,
+			GetTerminalShell:         getTerminalShell,
+			SaveTerminalShell:        saveTerminalShell,
+			PickTerminalShell:        application.NewPickTerminalShell(deps.Picker, saveTerminalShell),
+			GetDefaultAgentMode:      getAgentMode,
+			SaveDefaultAgentMode:     saveAgentMode,
+			IsDefaultAgentModeChosen: isAgentModeChosen,
+			ChooseDefaultAgentMode:   chooseAgentMode,
 		}),
 	}
 }

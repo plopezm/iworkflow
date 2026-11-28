@@ -112,7 +112,7 @@ const getTaskByID = `-- name: GetTaskByID :one
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
 FROM tasks
 WHERE id = ?1
 `
@@ -147,6 +147,7 @@ func (q *Queries) GetTaskByID(ctx context.Context, id string) (Task, error) {
 		&i.AgentModelID,
 		&i.AgentThinking,
 		&i.AgentProfile,
+		&i.ViewMode,
 	)
 	return i, err
 }
@@ -167,7 +168,7 @@ INSERT INTO tasks (
     id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
     created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
     base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-    agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile
+    agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, ?8, ?9,
@@ -176,7 +177,7 @@ INSERT INTO tasks (
     ?16, ?17, ?18, ?19,
     ?20, ?21,
     ?22, ?23, ?24,
-    ?25, ?26
+    ?25, ?26, ?27
 )
 `
 
@@ -207,6 +208,7 @@ type InsertTaskParams struct {
 	AgentModelID       *string
 	AgentThinking      *string
 	AgentProfile       *string
+	ViewMode           string
 }
 
 func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) error {
@@ -237,6 +239,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) error {
 		arg.AgentModelID,
 		arg.AgentThinking,
 		arg.AgentProfile,
+		arg.ViewMode,
 	)
 	return err
 }
@@ -245,7 +248,7 @@ const listActiveTasks = `-- name: ListActiveTasks :many
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
 FROM tasks
 WHERE status NOT IN (SELECT value FROM json_each(?1))
   AND (?2 IS NULL OR workspace_id = ?2)
@@ -293,6 +296,7 @@ func (q *Queries) ListActiveTasks(ctx context.Context, arg ListActiveTasksParams
 			&i.AgentModelID,
 			&i.AgentThinking,
 			&i.AgentProfile,
+			&i.ViewMode,
 		); err != nil {
 			return nil, err
 		}
@@ -311,7 +315,7 @@ const listDoneTasksPage = `-- name: ListDoneTasksPage :many
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
 FROM tasks
 WHERE status IN (SELECT value FROM json_each(?1))
   AND (?2 IS NULL OR workspace_id = ?2)
@@ -367,6 +371,7 @@ func (q *Queries) ListDoneTasksPage(ctx context.Context, arg ListDoneTasksPagePa
 			&i.AgentModelID,
 			&i.AgentThinking,
 			&i.AgentProfile,
+			&i.ViewMode,
 		); err != nil {
 			return nil, err
 		}
@@ -417,7 +422,7 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
 FROM tasks
 WHERE (?1 IS NULL OR workspace_id = ?1)
 ORDER BY created_at DESC
@@ -459,6 +464,7 @@ func (q *Queries) ListTasks(ctx context.Context, workspaceID interface{}) ([]Tas
 			&i.AgentModelID,
 			&i.AgentThinking,
 			&i.AgentProfile,
+			&i.ViewMode,
 		); err != nil {
 			return nil, err
 		}
@@ -477,7 +483,7 @@ const listTasksByStatus = `-- name: ListTasksByStatus :many
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
 FROM tasks
 WHERE status IN (SELECT value FROM json_each(?1))
 `
@@ -518,6 +524,7 @@ func (q *Queries) ListTasksByStatus(ctx context.Context, statuses interface{}) (
 			&i.AgentModelID,
 			&i.AgentThinking,
 			&i.AgentProfile,
+			&i.ViewMode,
 		); err != nil {
 			return nil, err
 		}

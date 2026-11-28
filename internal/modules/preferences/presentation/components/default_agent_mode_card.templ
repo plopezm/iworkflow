@@ -1,0 +1,38 @@
+package components
+
+import (
+	corecomponents "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/preferences/presentation/state"
+)
+
+// DefaultAgentModeCard is the card that chooses how the agents screen shows a task. Saving posts to the
+// module and gets the whole card back, so the card always shows what was stored.
+templ DefaultAgentModeCard(view state.DefaultAgentModeView) {
+	<div id={ agentModeID }>
+		@corecomponents.Card(agentModeTitle.T(ctx)) {
+			<p class="muted text-sm">{ agentModeHelp.T(ctx) }</p>
+			<div class="stack gap-1">
+				<label class="text-sm font-medium text-fg" for="default-agent-mode">{ agentModeTitle.T(ctx) }</label>
+				<select id="default-agent-mode" class="input" name="mode" { agentModeSelectAttrs()... }>
+					for _, mode := range view.Options() {
+						<option value={ mode.String() } selected?={ view.IsSelected(mode) }>{ agentModeLabel(mode).T(ctx) }</option>
+					}
+				</select>
+			</div>
+			<p class="muted text-sm">{ agentModeNote.T(ctx) }</p>
+			if view.Error != "" {
+				@corecomponents.ErrorText(view.Error)
+			}
+		}
+	</div>
+}
+
+// DefaultAgentModePlaceholder is the card before its data arrives. It loads the card once the page is
+// shown; the card then replaces the placeholder in place (same id).
+templ DefaultAgentModePlaceholder() {
+	<div id={ agentModeID } hx-get={ agentModePath } hx-trigger="load" hx-swap="outerHTML">
+		@corecomponents.Card(agentModeTitle.T(ctx)) {
+			@corecomponents.Loading(loadingText.T(ctx))
+		}
+	</div>
+}

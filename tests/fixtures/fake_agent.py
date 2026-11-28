@@ -22,6 +22,67 @@ def set_jobs_status(text):
           "statusKey": JOB_STATUS_KEY, "statusText": text})
 
 
+# Options of the pi CLI that take a value; the first other argument is the initial message.
+VALUE_FLAGS = {"--provider", "--model", "--thinking", "--mode", "-e"}
+
+
+def is_rpc(args):
+    return any(a == "--mode" and i + 1 < len(args) and args[i + 1] == "rpc" for i, a in enumerate(args))
+
+
+def initial_message(args):
+    """The first positional argument, as pi reads it: after `--` every argument is a message."""
+    skip_value = False
+    after_end = False
+    for arg in args:
+        if after_end:
+            return arg
+        if skip_value:
+            skip_value = False
+            continue
+        if arg == "--":
+            after_end = True
+        elif arg in VALUE_FLAGS:
+            skip_value = True
+        elif not arg.startswith("-"):
+            return arg
+    return ""
+
+
+def prompt_after_end(args):
+    """The prompt the terminal launch passes after `--`, or None when the launch has none."""
+    if "--" in args and args.index("--") + 1 < len(args):
+        return args[args.index("--") + 1]
+    return None
+
+
+def report_side_channel(path, record):
+    # The side channel of the terminal runtime: one JSON line per lifecycle event of the agent.
+    with open(path, "a", encoding="utf-8") as channel:
+        channel.write(json.dumps(record) + "\n")
+
+
+def run_tui(args):
+    # Interactive mode: a banner the e2e can see in the terminal, then stay alive until the terminal closes or SIGTERM.
+    sys.stdout.write("FAKE-TUI: " + initial_message(args) + "\n")
+    sys.stdout.write("FAKE-TUI args=" + " ".join(args) + " cwd=" + os.getcwd() + "\n")
+    sys.stdout.flush()
+    # With IWF_SIDE_CHANNEL set (the terminal runtime), report the first prompt as a run that starts and settles,
+    # as the real pi extension does through pi_side_channel.mjs.
+    channel = os.environ.get("IWF_SIDE_CHANNEL")
+    if channel and prompt_after_end(args) is not None:
+        report_side_channel(channel, {"type": "agent_start"})
+        report_side_channel(channel, {"type": "agent_settled"})
+    for _ in sys.stdin:
+        pass
+
+
+# The smoke wrappers set FAKE_AGENT_TUI=1 when the server launches the terminal UI (no `--mode rpc`). Without it,
+# every caller, the RPC integration tests included, gets the RPC protocol as before.
+if os.environ.get("FAKE_AGENT_TUI") == "1" and not is_rpc(sys.argv[1:]):
+    run_tui(sys.argv[1:])
+    sys.exit(0)
+
 emit({"type": "extension_ui_request", "id": "boot", "method": "notify",
       "message": "args=" + " ".join(sys.argv[1:]) + " cwd=" + os.getcwd()
       + " host=" + os.environ.get("GENTLE_SHELL_INTERACTIVE_HOST", "")})

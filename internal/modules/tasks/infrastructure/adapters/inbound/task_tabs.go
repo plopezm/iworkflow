@@ -145,6 +145,7 @@ func (h *DetailHandlers) detailPage(ctx context.Context, scope string, task mode
 		changesBody,
 		codeHostBody,
 		nil,
+		h.terminalBody(ctx, view),
 	)
 }
 

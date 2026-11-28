@@ -45,8 +45,11 @@ func (s *subscriber) push(chunk []byte) {
 // makes the scrollback snapshot and the subscription atomic with respect to append: every chunk
 // lands either in the snapshot or in the channel, never in both and never in neither.
 type sharedOutput struct {
-	mu          sync.Mutex
-	scrollback  []byte
+	mu         sync.Mutex
+	scrollback []byte
+	modes      modeTracker
+	// dropped is the number of bytes evicted from the head of the scrollback so far.
+	dropped     int
 	subscribers map[*subscriber]struct{}
 	closed      bool
 }
@@ -62,9 +65,11 @@ func (o *sharedOutput) append(chunk []byte) {
 	if o.closed {
 		return
 	}
+	o.modes.feed(chunk)
 	o.scrollback = append(o.scrollback, chunk...)
 	if excess := len(o.scrollback) - scrollbackLimit; excess > 0 {
 		cut := cleanScrollbackStart(o.scrollback, excess)
+		o.dropped += cut
 		kept := copy(o.scrollback, o.scrollback[cut:])
 		o.scrollback = o.scrollback[:kept]
 	}
@@ -154,12 +159,15 @@ func (o *sharedOutput) isRunning() bool {
 	return !o.closed
 }
 
-// subscribe returns a copy of the scrollback and a live channel. The returned detach function removes
+// subscribe returns a copy of the scrollback, led by the sequences that restore the terminal modes the
+// program set before the retained output, and a live channel. The returned detach function removes
 // the subscriber; it is idempotent. An ended session yields a closed channel.
 func (o *sharedOutput) subscribe() ([]byte, <-chan []byte, func()) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	scrollback := bytes.Clone(o.scrollback)
+	// The modes whose sequences were evicted come first, because the scrollback no longer holds them. The
+	// ones still inside it are replayed by the scrollback itself.
+	scrollback := append(o.modes.preamble(o.dropped), o.scrollback...)
 	ch := make(chan []byte, subscriberCapacity)
 	if o.closed {
 		close(ch)

@@ -6,6 +6,8 @@ import (
 
 	"github.com/a-h/templ"
 
+	"iworkflow/internal/core/i18n"
+	"iworkflow/internal/modules/preferences/domain/models"
 	"iworkflow/internal/modules/preferences/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/preferences/presentation/state"
 )
@@ -85,4 +87,62 @@ func terminalShellActionAttrs(path string) templ.Attributes {
 		"hx-swap":         "outerHTML",
 		"hx-disabled-elt": "this",
 	}
+}
+
+// Routes of the default agent mode card. The handlers mount this exact path.
+const (
+	agentModePath = "/preferences/agent-mode"
+	// agentModeID is the swap target: saving replaces the whole card.
+	agentModeID = "agent-mode-card"
+)
+
+// agentModeSelectAttrs saves the choice as soon as the select changes and swaps the whole card.
+func agentModeSelectAttrs() templ.Attributes {
+	return templ.Attributes{
+		"hx-post":    agentModePath,
+		"hx-trigger": "change",
+		"hx-target":  "#" + agentModeID,
+		"hx-swap":    "outerHTML",
+	}
+}
+
+// agentModeLabel is the text of a mode in the select. The switch lists the domain constants, so a
+// renamed or removed mode stops compiling here instead of showing the wrong option.
+func agentModeLabel(mode models.DefaultAgentMode) i18n.Msg {
+	switch mode {
+	case models.DefaultAgentModeTerminal:
+		return agentModeTerminal
+	case models.DefaultAgentModeChat:
+		return agentModeChat
+	}
+	return agentModeChat
+}
+
+// Routes and ids of the first-run agent mode prompt. The handlers mount the path.
+const (
+	agentModePromptPath = "/preferences/agent-mode/prompt"
+	// agentModePromptID is the dialog; a choice replaces it, and an empty answer removes it.
+	agentModePromptID = "agent-mode-prompt"
+	// agentModePromptSlotID is the placeholder that asks for the dialog once the page is shown.
+	agentModePromptSlotID = "agent-mode-prompt-slot"
+)
+
+// agentModePromptChoiceAttrs posts the mode picked in the dialog and swaps the dialog with the answer.
+func agentModePromptChoiceAttrs(mode models.DefaultAgentMode) templ.Attributes {
+	return templ.Attributes{
+		"hx-post":         agentModePromptPath,
+		"hx-vals":         `{"mode":"` + mode.String() + `"}`,
+		"hx-target":       "#" + agentModePromptID,
+		"hx-swap":         "outerHTML",
+		"hx-disabled-elt": "this",
+	}
+}
+
+// agentModeChoiceHelp is the one-line description of a mode in the dialog. Chat is the comfortable choice
+// on a phone; the terminal is the agent's own interface, best with a keyboard.
+func agentModeChoiceHelp(mode models.DefaultAgentMode) i18n.Msg {
+	if mode == models.DefaultAgentModeTerminal {
+		return agentModeTerminalPromptHelp
+	}
+	return agentModeChatPromptHelp
 }

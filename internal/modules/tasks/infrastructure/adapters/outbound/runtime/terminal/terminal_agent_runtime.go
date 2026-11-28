@@ -1,0 +1,348 @@
+//nolint:wrapcheck // Domain errors are returned unwrapped: their text is user-visible and must stay identical to the Rust version.
+package terminal
+
+import (
+	"context"
+	"os"
+	"slices"
+	"sync"
+
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
+	"iworkflow/internal/modules/tasks/domain/models"
+	"iworkflow/internal/modules/tasks/domain/ports/inbound"
+	"iworkflow/internal/modules/tasks/domain/ports/outbound"
+)
+
+const (
+	// interactiveHostEnv enables the dialogs (ask_user_*) and the activity widgets in gentle-shell, as in chat mode.
+	interactiveHostEnv = "GENTLE_SHELL_INTERACTIVE_HOST"
+	resumeFlag         = "--continue"
+	providerFlag       = "--provider"
+	modelFlag          = "--model"
+	thinkingFlag       = "--thinking"
+	endOfOptions       = "--"
+
+	errAlreadyRunning  = "el agente ya está en ejecución"
+	errStillStarting   = "el agente todavía se está iniciando"
+	errCommandNotInTUI = "en modo terminal el agente se maneja desde su terminal; solo el prompt inicial se envía desde la aplicación"
+	errImagesInTUI     = "en modo terminal no se pueden adjuntar imágenes: falta la carpeta privada de la tarea"
+)
+
+// phase is where the program of one task stands.
+type phase uint8
+
+const (
+	// phasePending: the launch is recorded, the program is not spawned yet; the first prompt spawns it.
+	phasePending phase = iota
+	// phaseSpawning: the program is being spawned; no other launch or command may enter.
+	phaseSpawning
+	// phaseRunning: the program is alive in its terminal session.
+	phaseRunning
+	// phaseEnded: the program ended, or the agent was stopped. Nothing else is delivered for it.
+	phaseEnded
+)
+
+// taskAgent is the launch record and the state of the agent of one task.
+type taskAgent struct {
+	cwd     string
+	resume  bool
+	options models.LaunchOptions
+	sink    inbound.AgentEventSink
+	phase   phase
+	// tail follows the side channel of the running program; nil when the runtime has none.
+	tail *tailer
+}
+
+// TerminalAgentRuntime runs an agent program (pi, gentle-shell or claude) as its own terminal UI in a session of the
+// terminal module, instead of speaking its RPC or stream protocol. The program is started without its print or RPC
+// mode, so it starts its TUI.
+//
+// A fresh launch spawns nothing: the first prompt spawns the program, with the prompt as its first message. A
+// resumed launch spawns at once, continuing the most recent session of the worktree (every task has its own).
+// The agent takes no commands in between: the user drives it from its terminal.
+type TerminalAgentRuntime struct {
+	terminal outbound.InteractiveTerminal
+	profile  profile
+	// side is where the program reports its lifecycle; the zero value disables it.
+	side sideChannel
+
+	// mu guards tasks. It is never held while the terminal port or a sink is called, so the exit handler, which
+	// the terminal port calls on its reaper goroutine, can always take it.
+	mu    sync.Mutex
+	tasks map[models.TaskID]*taskAgent
+}
+
+var _ outbound.AgentRuntime = (*TerminalAgentRuntime)(nil)
+
+// NewTerminalAgentRuntime builds the runtime for pi (or gentle-shell) over the terminal port. The ends of its sessions
+// reach it through DispatchExits, which must be set up once for all the runtimes that share the port.
+func NewTerminalAgentRuntime(terminal outbound.InteractiveTerminal, program string) *TerminalAgentRuntime {
+	return newTerminalRuntime(terminal, piProfile(program))
+}
+
+// NewClaudeTerminalRuntime builds the runtime for Claude Code's TUI over the terminal port. hookExecutable is the
+// executable the Claude hooks run to report the lifecycle; empty means the launches carry no side channel.
+func NewClaudeTerminalRuntime(terminal outbound.InteractiveTerminal, binary, hookExecutable string) *TerminalAgentRuntime {
+	return newTerminalRuntime(terminal, claudeProfile(binary, hookExecutable))
+}
+
+func newTerminalRuntime(terminal outbound.InteractiveTerminal, p profile) *TerminalAgentRuntime {
+	return &TerminalAgentRuntime{terminal: terminal, profile: p, tasks: make(map[models.TaskID]*taskAgent)}
+}
+
+// WithSideChannel makes the program load an extension that reports its lifecycle (run started, run settled,
+// waiting for the user) to a private file per task under dir, which the runtime follows and delivers to the sink.
+// It must be called before the runtime is used.
+func (a *TerminalAgentRuntime) WithSideChannel(dir string) *TerminalAgentRuntime {
+	a.side = sideChannel{dir: dir}
+	return a
+}
+
+// DispatchExits sets the single exit handler of the terminal port: each program ending is offered to every runtime,
+// and only the one that owns the task delivers it. Two runtimes sharing one port must both be given here, since a
+// second SetExitHandler would replace the first.
+func DispatchExits(terminal outbound.InteractiveTerminal, runtimes ...*TerminalAgentRuntime) {
+	terminal.SetExitHandler(func(taskID models.TaskID, exitCode *int32) {
+		for _, runtime := range runtimes {
+			runtime.programExited(taskID, exitCode)
+		}
+	})
+}
+
+// Start records the launch of the task. A fresh launch only records it: the first prompt spawns the program. A
+// resumed launch spawns the program at once with `--continue`, and a failed spawn leaves no record behind.
+func (a *TerminalAgentRuntime) Start(ctx context.Context, taskID models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
+	a.mu.Lock()
+	if current, exists := a.tasks[taskID]; exists && current.phase != phaseEnded {
+		a.mu.Unlock()
+		return werrors.Runtime(errAlreadyRunning)
+	}
+	record := &taskAgent{cwd: cwd, resume: resume, options: options, sink: sink, phase: phasePending}
+	if !resume {
+		a.tasks[taskID] = record
+		a.mu.Unlock()
+		return nil
+	}
+	record.phase = phaseSpawning
+	a.tasks[taskID] = record
+	a.mu.Unlock()
+
+	if err := a.spawn(ctx, taskID, record, nil); err != nil {
+		a.mu.Lock()
+		if a.tasks[taskID] == record {
+			delete(a.tasks, taskID)
+		}
+		a.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// spawn starts the program of the task in its session. The caller has set the record to phaseSpawning. On success
+// the record is running, unless the program already ended while the spawn returned.
+func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, record *taskAgent, prompt *string) error {
+	var launch channelLaunch
+	var events string
+	if a.side.dir != "" && a.profile.install != nil {
+		prepared, file, err := a.side.prepare(taskID, a.profile.install)
+		if err != nil {
+			// The side channel only adds lifecycle events: without it the agent still launches, and the user drives
+			// it from its terminal.
+			prepared, file = channelLaunch{}, ""
+		}
+		launch, events = prepared, file
+	}
+	var tail *tailer
+	if events != "" {
+		tail = startTail(events, func(event models.AgentEvent) { //nolint:contextcheck // the tail has no request context; the event is handled detached from any request
+			record.sink.Handle(context.WithoutCancel(context.Background()), taskID, event)
+		})
+	}
+	if prompt != nil {
+		guarded := a.profile.guardPrompt(*prompt)
+		prompt = &guarded
+	}
+	argv := append([]string{a.profile.binary}, a.profile.flags(record.resume, launch, record.options, prompt)...)
+	env := append(slices.Clone(a.profile.env), launch.env...)
+	if _, err := a.terminal.Spawn(ctx, taskID, argv, env, record.cwd, a.limitsOf(record.options)); err != nil {
+		if tail != nil {
+			tail.stop()
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if record.phase == phaseSpawning {
+			record.phase = phasePending
+		}
+		return err
+	}
+	a.mu.Lock()
+	ended := record.phase == phaseEnded
+	if !ended {
+		record.tail = tail
+	}
+	a.mu.Unlock()
+	if ended && tail != nil {
+		// The program ended while Spawn returned: nobody else owns the tail, so it ends here.
+		tail.stop()
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if record.phase == phaseSpawning {
+		record.phase = phaseRunning
+	}
+	return nil
+}
+
+// Send delivers the first prompt of a pending task, which spawns the program with the prompt as its message. Every
+// other command is refused: the user drives a running agent from its terminal.
+func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, command models.AgentCommand) error {
+	a.mu.Lock()
+	record, exists := a.tasks[taskID]
+	if !exists || record.phase == phaseEnded {
+		a.mu.Unlock()
+		return werrors.AgentNotRunning()
+	}
+	prompt, isPrompt := command.(models.PromptCommand)
+	if !isPrompt || record.phase != phasePending {
+		a.mu.Unlock()
+		return werrors.Unsupported(errCommandNotInTUI)
+	}
+	record.phase = phaseSpawning
+	a.mu.Unlock()
+
+	message, err := a.attachImages(taskID, prompt)
+	if err != nil {
+		a.mu.Lock()
+		record.phase = phasePending
+		a.mu.Unlock()
+		return err
+	}
+	return a.spawn(ctx, taskID, record, &message)
+}
+
+// Stop ends the program of the task and waits for its end: the terminal session is closed, and the ProcessExited
+// event reaches the sink before Stop returns. A pending task has no program, so it ends with no event.
+func (a *TerminalAgentRuntime) Stop(ctx context.Context, taskID models.TaskID) error {
+	a.mu.Lock()
+	record, exists := a.tasks[taskID]
+	if !exists || record.phase == phaseEnded || record.phase == phasePending {
+		delete(a.tasks, taskID)
+		a.mu.Unlock()
+		// No program runs, but the terminal port still keeps the ended session of an earlier launch for the page.
+		return a.terminal.Close(ctx, taskID)
+	}
+	if record.phase == phaseSpawning {
+		// Closing now would miss the session the spawn is about to register, and leave the program running.
+		a.mu.Unlock()
+		return werrors.Runtime(errStillStarting)
+	}
+	a.mu.Unlock()
+
+	if err := a.terminal.Close(ctx, taskID); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	ended := record.phase == phaseEnded
+	record.phase = phaseEnded
+	sink := record.sink
+	tail := record.tail
+	if a.tasks[taskID] == record {
+		delete(a.tasks, taskID)
+	}
+	a.mu.Unlock()
+	if tail != nil {
+		tail.stop()
+	}
+	a.removeSideChannel(taskID, record)
+	if !ended {
+		sink.Handle(context.WithoutCancel(ctx), taskID, models.ProcessExited{Code: nil})
+	}
+	return nil
+}
+
+// programExited is the exit handler of the terminal port. It delivers ProcessExited once per launch, to the sink of
+// the launch, unless Stop already did.
+func (a *TerminalAgentRuntime) programExited(taskID models.TaskID, exitCode *int32) {
+	a.mu.Lock()
+	record, exists := a.tasks[taskID]
+	if !exists || record.phase == phaseEnded {
+		a.mu.Unlock()
+		return
+	}
+	record.phase = phaseEnded
+	sink := record.sink
+	tail := record.tail
+	a.mu.Unlock()
+	if tail != nil {
+		tail.stop() // what the program wrote before it ended reaches the sink before its exit
+	}
+	a.removeSideChannel(taskID, record)
+	sink.Handle(context.WithoutCancel(context.Background()), taskID, models.ProcessExited{Code: exitCode}) //nolint:contextcheck // the terminal port reports the end with no request context; the event is handled detached from any request
+}
+
+// removeSideChannel deletes the private folder of the task once its program ended. A newer launch of the same task
+// owns the folder from the moment its record is registered, so the folder stays then.
+func (a *TerminalAgentRuntime) removeSideChannel(taskID models.TaskID, ended *taskAgent) {
+	if a.side.dir == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if current, exists := a.tasks[taskID]; exists && current != ended {
+		return
+	}
+	_ = os.RemoveAll(a.side.folder(taskID)) // best effort: a folder left behind holds only the events of a finished run
+	_ = os.RemoveAll(a.side.imagesFolder(taskID))
+}
+
+// StopAll stops every task of the runtime. It is best effort: a failure does not stop the others.
+func (a *TerminalAgentRuntime) StopAll(ctx context.Context) {
+	a.mu.Lock()
+	ids := make([]models.TaskID, 0, len(a.tasks))
+	for id := range a.tasks {
+		ids = append(ids, id)
+	}
+	a.mu.Unlock()
+	for _, id := range ids {
+		_ = a.Stop(ctx, id) // best effort: each failure is left to the terminal port, which keeps the session for a retry
+	}
+}
+
+// IsRunning reports whether the task has a launch that has not ended. A pending launch counts as running: it is
+// waiting for its first prompt.
+func (a *TerminalAgentRuntime) IsRunning(_ context.Context, taskID models.TaskID) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	record, exists := a.tasks[taskID]
+	return exists && record.phase != phaseEnded
+}
+
+// Subagents is empty: the terminal UI of the agent is the only view of its activity.
+func (a *TerminalAgentRuntime) Subagents(_ context.Context, _ models.TaskID) []models.SubagentTask {
+	return nil
+}
+
+// Capabilities declares nothing a command can do: the agent is driven from its terminal. Resume is kept, since
+// the next launch continues the session of the worktree.
+func (a *TerminalAgentRuntime) Capabilities(_ models.TaskID) models.AgentCapabilities {
+	return models.AgentCapabilities{Resume: true}
+}
+
+// RuntimeCapabilities declares the launch options the terminal launch honors: the model, the thinking level and
+// the resume. The commands stay off, as in Capabilities.
+func (a *TerminalAgentRuntime) RuntimeCapabilities(_ *models.RuntimeID) models.AgentCapabilities {
+	return models.AgentCapabilities{ModelSelection: true, ThinkingLevels: true, Resume: true}
+}
+
+// SessionOf is the terminal session of the task, when it has one. The terminal port keeps it after the program ends.
+func (a *TerminalAgentRuntime) SessionOf(taskID models.TaskID) (string, bool) {
+	return a.terminal.SessionOf(taskID)
+}
+
+// limitsOf returns the resource limits of a launch: none when the general switch turned them off.
+func (a *TerminalAgentRuntime) limitsOf(options models.LaunchOptions) models.ResourceLimits {
+	if options.LimitsDisabled {
+		return models.ResourceLimits{}
+	}
+	return options.Limits
+}

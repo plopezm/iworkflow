@@ -232,3 +232,42 @@ func TestStorageFailureIsReportedAsARepositoryError(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorContains(t, err, "error de almacenamiento: ")
 }
+
+// The first-run prompt is answered once a mode row exists in SQLite, even when the stored value is
+// damaged: the row was written, so the user was asked already.
+func TestDefaultAgentModeIsChosenOnceARowExistsEvenIfDamaged(t *testing.T) {
+	ctx := context.Background()
+	db := dbtest.New(t)
+	repository := persistence.NewPreferencesRepository(db)
+
+	chosen, err := repository.DefaultAgentModeChosen(ctx)
+	require.NoError(t, err)
+	require.False(t, chosen)
+
+	insertRaw(t, db, "default_agent_mode", "tui")
+	chosen, err = repository.DefaultAgentModeChosen(ctx)
+	require.NoError(t, err)
+	require.True(t, chosen)
+	mode, err := repository.DefaultAgentMode(ctx)
+	require.NoError(t, err)
+	require.Equal(t, models.DefaultAgentModeChat, mode)
+}
+
+// Two tabs answering the first-run prompt together race on the same row: the insert is one statement, so
+// exactly one wins and the loser reports that a mode was stored already, leaving the winner's value.
+func TestChooseDefaultAgentModeKeepsTheFirstChoice(t *testing.T) {
+	ctx := context.Background()
+	repository := persistence.NewPreferencesRepository(dbtest.New(t))
+
+	stored, err := repository.ChooseDefaultAgentMode(ctx, models.DefaultAgentModeTerminal)
+	require.NoError(t, err)
+	require.True(t, stored)
+
+	stored, err = repository.ChooseDefaultAgentMode(ctx, models.DefaultAgentModeChat)
+	require.NoError(t, err)
+	require.False(t, stored, "a second answer must not overwrite the first")
+
+	mode, err := repository.DefaultAgentMode(ctx)
+	require.NoError(t, err)
+	require.Equal(t, models.DefaultAgentModeTerminal, mode)
+}

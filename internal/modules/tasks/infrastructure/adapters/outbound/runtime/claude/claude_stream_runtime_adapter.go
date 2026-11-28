@@ -76,14 +76,21 @@ func launchArgs(baseArgs []string, resume bool, options models.LaunchOptions) []
 		args = append(args, modelFlag, options.Model.Model)
 	}
 	args = append(args, effortArgs(options)...)
-	// One flag per directory: --add-dir takes a variadic list, so a shared flag would swallow the next argument.
-	for _, dir := range options.AddDirs {
+	args = append(args, RelatedProjectArgs(options.AddDirs)...)
+	return args
+}
+
+// RelatedProjectArgs returns the flags that give claude the related project folders: one --add-dir per folder and,
+// after them, one --disallowedTools=Edit rule per folder. --add-dir takes a variadic list, so each folder gets its own
+// flag. It grants write access too, so the Edit rule (which covers every file-editing tool) denies it in the same
+// folders; the value is joined with "=" because --disallowedTools is variadic and would swallow the next argument. A
+// comma would split the rule, so a folder with one is left without it (the prompt still asks not to edit).
+func RelatedProjectArgs(dirs []string) []string {
+	var args []string
+	for _, dir := range dirs {
 		args = append(args, addDirFlag, dir)
 	}
-	// --add-dir grants write access too, so the Edit rule (which covers every file-editing tool) denies it in the
-	// same folders. The value is joined with "=": --disallowedTools is variadic and would swallow the next argument.
-	// A comma would split the rule, so a folder with one is left without it (the prompt still asks not to edit).
-	for _, dir := range options.AddDirs {
+	for _, dir := range dirs {
 		if strings.Contains(dir, ",") {
 			continue
 		}

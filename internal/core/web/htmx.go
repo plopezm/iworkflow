@@ -3,7 +3,9 @@ package web
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/a-h/templ"
 )
@@ -44,7 +46,8 @@ func NewSSE(w http.ResponseWriter) (*SSE, bool) {
 	return &SSE{w: w, flusher: flusher}, true
 }
 
-// Send writes one event (id may be empty) and flushes it.
+// Send writes one event (id may be empty) and flushes it. Every line of data gets its own data field: a newline
+// inside the data would otherwise end the event, and the browser would drop what follows it.
 func (s *SSE) Send(ctx context.Context, id, event, data string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("sse context: %w", err)
@@ -54,7 +57,13 @@ func (s *SSE) Send(ctx context.Context, id, event, data string) error {
 			return fmt.Errorf("write sse id: %w", err)
 		}
 	}
-	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, data); err != nil {
+	var body strings.Builder
+	fmt.Fprintf(&body, "event: %s\n", event)
+	for _, line := range strings.Split(data, "\n") {
+		fmt.Fprintf(&body, "data: %s\n", strings.TrimSuffix(line, "\r"))
+	}
+	body.WriteString("\n")
+	if _, err := io.WriteString(s.w, body.String()); err != nil {
 		return fmt.Errorf("write sse event: %w", err)
 	}
 	s.flusher.Flush()

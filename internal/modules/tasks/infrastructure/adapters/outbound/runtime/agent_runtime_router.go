@@ -4,6 +4,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"sync"
 
@@ -30,13 +31,17 @@ type chosenRuntime struct {
 type AgentRuntimeRouter struct {
 	defaultID models.RuntimeID
 	runtimes  map[models.RuntimeID]outbound.AgentRuntime
+	// interactive holds the adapters that run the agent's own terminal UI, by runtime. A launch with Interactive set
+	// uses one of them when its runtime has one; otherwise it runs in chat.
+	interactive map[models.RuntimeID]outbound.AgentRuntime
 
-	// mu guards chosen, starting and generation. It is never held while an adapter is called, so an
+	// mu guards chosen, starting, generation and noInteractive. It is never held while an adapter is called, so an
 	// adapter may call back into the router (see TestRouterStopDoesNotPruneAnEntryRecreatedByAConcurrentStart).
-	mu         sync.Mutex
-	chosen     map[models.TaskID]chosenRuntime
-	starting   map[models.TaskID]struct{}
-	generation uint64
+	mu            sync.Mutex
+	chosen        map[models.TaskID]chosenRuntime
+	starting      map[models.TaskID]struct{}
+	generation    uint64
+	noInteractive map[models.RuntimeID]struct{}
 }
 
 // NewAgentRuntimeRouter registers the runtimes. It fails when the default is not registered or when an
@@ -63,7 +68,23 @@ func (r *AgentRuntimeRouter) DefaultRuntime() models.RuntimeID {
 	return r.defaultID
 }
 
-// resolve returns the adapter the launch options select.
+// WithInteractive registers the adapters that run the agent's own terminal UI, by runtime. Each must be a runtime
+// already registered; a launch with Interactive set uses it instead of the chat adapter.
+func (r *AgentRuntimeRouter) WithInteractive(adapters map[models.RuntimeID]outbound.AgentRuntime) (*AgentRuntimeRouter, error) {
+	for id, adapter := range adapters {
+		if adapter == nil {
+			return nil, werrors.Unsupported("runtime interactivo sin adaptador: " + id.String())
+		}
+		if _, registered := r.runtimes[id]; !registered {
+			return nil, werrors.Unsupported("runtime interactivo no registrado: " + id.String())
+		}
+	}
+	r.interactive = maps.Clone(adapters)
+	return r, nil
+}
+
+// resolve returns the adapter the launch options select. An interactive launch takes the terminal adapter of its
+// runtime when there is one; any other runtime runs in chat, and the fallback is logged once per runtime.
 func (r *AgentRuntimeRouter) resolve(options models.LaunchOptions) (outbound.AgentRuntime, error) {
 	id := r.defaultID
 	if options.Runtime != nil {
@@ -73,7 +94,28 @@ func (r *AgentRuntimeRouter) resolve(options models.LaunchOptions) (outbound.Age
 	if !registered {
 		return nil, werrors.Unsupported("runtime de agente desconocido: " + id.String())
 	}
+	if !options.Interactive {
+		return adapter, nil
+	}
+	if terminal, ok := r.interactive[id]; ok {
+		return terminal, nil
+	}
+	r.logChatFallback(id)
 	return adapter, nil
+}
+
+// logChatFallback logs once per runtime that an interactive launch runs in chat, because the runtime has no terminal UI.
+func (r *AgentRuntimeRouter) logChatFallback(id models.RuntimeID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, logged := r.noInteractive[id]; logged {
+		return
+	}
+	if r.noInteractive == nil {
+		r.noInteractive = make(map[models.RuntimeID]struct{})
+	}
+	r.noInteractive[id] = struct{}{}
+	slog.Info("the runtime has no terminal UI yet; the task runs in chat", "runtime", id.String())
 }
 
 // reserveStart claims the start of taskID until the returned release runs. A second start of the same

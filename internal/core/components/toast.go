@@ -8,6 +8,10 @@ const ToastAutoDismissMillis = 8000
 // ToastStackID is the id of the container that toasts are appended to (out-of-band swap target).
 const ToastStackID = "toasts"
 
+// ToastEventName is the page stream event that carries a live toast: its data is the rendered toast, which the
+// toast stack appends.
+const ToastEventName = "toast"
+
 // ToastProps configures a notification. OutOfBand appends it to the ToastStackID container when
 // it arrives as part of another htmx response.
 type ToastProps struct {

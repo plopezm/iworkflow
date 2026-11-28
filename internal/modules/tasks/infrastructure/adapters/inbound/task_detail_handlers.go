@@ -89,6 +89,10 @@ type DetailUseCases struct {
 	Memory TaskMemoryLister
 	// JiraPanel is the Jira panel of a task and whether the strip offers its tab. Optional: nil hides the Jira tab.
 	JiraPanel JiraPanels
+	// Terminal tells the terminal session of a task, and TerminalView renders its xterm. Both are optional: without them
+	// every task shows its chat, whatever its view mode.
+	Terminal     TerminalSessions
+	TerminalView TerminalViewRenderer
 }
 
 // DetailHandlers serves the detail tab of a task and its actions.
@@ -137,6 +141,9 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Post("/tasks/{id}/reset", h.resetTask)
 	r.Post("/tasks/{id}/delete", h.deleteTask)
 	r.Get("/tasks/{id}/transcript", h.transcript)
+	r.Get("/tasks/{id}/agent-area", h.agentArea)
+	r.Get("/tasks/{id}/status", h.taskStatus)
+	r.Get("/tasks/{id}/actions", h.taskActions)
 	r.Get("/tasks/{id}/subagents", h.subagents)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
@@ -195,6 +202,7 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 		}
 	}
 	view.MemoryPanel = h.memoryPanel(ctx, scope, task)
+	h.fillAgentArea(&view, task)
 	stored, err := h.uc.ListAttachments.Execute(ctx, task.ID)
 	if err != nil {
 		view.AttachmentsError = err.Error()

@@ -64,3 +64,25 @@ func TestParentVarsReadsTheProcessEnvironment(t *testing.T) {
 	}
 	require.True(t, found)
 }
+
+func TestScopedLaunchWrapsTheShellInASystemdScope(t *testing.T) {
+	name, args := scopedLaunch([]string{"MemoryMax=512M", "CPUQuota=50%"}, true, "/bin/zsh", []string{"-l", "-c", "pi"})
+
+	require.Equal(t, "systemd-run", name)
+	require.Equal(t, []string{"--user", "--scope", "--quiet", "-p", "MemoryMax=512M", "-p", "CPUQuota=50%", "--", "/bin/zsh", "-l", "-c", "pi"}, args)
+}
+
+func TestScopedLaunchKeepsTheShellWithoutPropertiesOrSystemd(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		properties []string
+		available  bool
+	}{{"no properties", nil, true}, {"no systemd", []string{"MemoryMax=1M"}, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			name, args := scopedLaunch(tc.properties, tc.available, "/bin/zsh", []string{"-c", "pi"})
+
+			require.Equal(t, "/bin/zsh", name)
+			require.Equal(t, []string{"-c", "pi"}, args)
+		})
+	}
+}

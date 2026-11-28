@@ -11,6 +11,7 @@ import (
 
 	"iworkflow/internal/core/dock"
 	"iworkflow/internal/modules/terminal/application"
+	outbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/pty"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/resolver"
@@ -45,6 +46,11 @@ type Module struct {
 	sessions *pty.Adapter
 	handlers *inbound.Handlers
 	socket   *inbound.TerminalWebSocket
+}
+
+// Pty returns the session port, so the composition root can run the programs of other modules in sessions.
+func (m *Module) Pty() outbound.PtyPort {
+	return m.sessions
 }
 
 // Routes mounts the htmx endpoints and the WebSocket of the module.

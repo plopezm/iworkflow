@@ -26,6 +26,7 @@ const (
 	kindEmptyPrompt
 	kindInvalidTitle
 	kindInvalidPriority
+	kindInvalidViewMode
 	kindInvalidLimits
 	kindEmptyMessage
 	kindInvalidAttachment
@@ -71,6 +72,8 @@ func (e Error) Error() string {
 		return "el título es demasiado largo (máximo 120 caracteres)"
 	case kindInvalidPriority:
 		return "prioridad de tarea desconocida: " + e.detail
+	case kindInvalidViewMode:
+		return "modo de vista de tarea desconocido: " + e.detail
 	case kindInvalidLimits:
 		return "los límites de RAM y CPU deben ser mayores que 0"
 	case kindEmptyMessage:
@@ -159,6 +162,9 @@ func InvalidTitle() Error { return Error{kind: kindInvalidTitle} }
 
 // InvalidPriority means the priority name is unknown.
 func InvalidPriority(value string) Error { return Error{kind: kindInvalidPriority, detail: value} }
+
+// InvalidViewMode means the agent view mode name is unknown.
+func InvalidViewMode(value string) Error { return Error{kind: kindInvalidViewMode, detail: value} }
 
 // InvalidLimits means a memory or CPU limit is set to zero.
 func InvalidLimits() Error { return Error{kind: kindInvalidLimits} }

@@ -39,7 +39,7 @@ func assertStored(t *testing.T, want []string, got []string) {
 // createWithRelated wires CreateTask over the fakes, with the given related projects store and workspaces.
 func createWithRelated(repo *fakeRepository, related *fakeRelatedProjects, known knownWorkspaces) *application.CreateTask {
 	lifecycle := application.NewTaskLifecycle(repo, &fakePublisher{}, known, clock)
-	return application.NewCreateTask(lifecycle, fakeLayout{}, &fakeStarter{}, &fakeAttachments{}, related, &fakeStorage{}, newUUID, clock)
+	return application.NewCreateTask(lifecycle, fakeLayout{}, &fakeStarter{}, &fakeAttachments{}, related, &fakeStorage{}, newUUID, clock, &fakeViewModes{})
 }
 
 // updateWithRelated wires UpdateTask over the fakes and the given workspaces.

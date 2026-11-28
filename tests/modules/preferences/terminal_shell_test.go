@@ -113,3 +113,45 @@ func TestTerminalShellPickWithoutADialogExplainsIt(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "no se pudo abrir el selector")
 }
+
+func TestDefaultAgentModeIsChatBeforeAnyChoiceAndRoundtrips(t *testing.T) {
+	repository := persistence.NewPreferencesRepository(dbtest.New(t))
+
+	mode, err := repository.DefaultAgentMode(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, models.DefaultAgentModeChat, mode)
+
+	require.NoError(t, repository.SaveDefaultAgentMode(context.Background(), models.DefaultAgentModeTerminal))
+	mode, err = repository.DefaultAgentMode(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, models.DefaultAgentModeTerminal, mode)
+}
+
+func TestDefaultAgentModeCardShowsChatAndSavesTerminal(t *testing.T) {
+	s := newSettings(t, newTestToken(t))
+
+	rec := s.send(t, http.MethodGet, "/preferences/agent-mode", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `<option value="chat" selected>`)
+
+	rec = s.send(t, http.MethodPost, "/preferences/agent-mode", url.Values{"mode": {"terminal"}})
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `<option value="terminal" selected>`)
+
+	rec = s.send(t, http.MethodPost, "/preferences/agent-mode", url.Values{"mode": {"tui"}})
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "modo de agente no válido")
+	require.Contains(t, rec.Body.String(), `<option value="terminal" selected>`)
+}
+
+func TestDefaultAgentModeFallsBackToChatWhenTheStoredValueIsDamaged(t *testing.T) {
+	db := dbtest.New(t)
+	_, err := db.ExecContext(context.Background(),
+		"INSERT INTO app_preferences (key, value) VALUES ('default_agent_mode', 'tui')")
+	require.NoError(t, err)
+
+	mode, err := persistence.NewPreferencesRepository(db).DefaultAgentMode(context.Background())
+
+	require.NoError(t, err)
+	require.Equal(t, models.DefaultAgentModeChat, mode)
+}

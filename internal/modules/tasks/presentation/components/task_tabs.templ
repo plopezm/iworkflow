@@ -52,7 +52,9 @@ templ TaskTabRegion(tabs state.TaskTabs, actionsBody, filesBody, changesBody, co
 // TaskActionsBody is the Acciones tab: the actions of the task, the status of its hooks when there are any, its context
 // and its images.
 templ TaskActionsBody(view state.TaskDetailView) {
-	@TaskActions(view)
+	<div id={ state.ActionsSlotID(view.Scope) } class="contents" { liveAttrs(view, state.TaskActionsPath(view.Task.ID, view.Scope))... }>
+		@TaskActions(view)
+	</div>
 	if view.HookStrip != nil {
 		@TaskHookStrip(*view.HookStrip)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"os/exec"
 	"slices"
 	"sync"
 	"time"
@@ -14,10 +15,14 @@ import (
 	"iworkflow/internal/core/env"
 	terminalerrors "iworkflow/internal/modules/terminal/domain/errors"
 	"iworkflow/internal/modules/terminal/domain/models"
+	outbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
 )
 
 // errShutdown reports a spawn attempted after Shutdown.
 var errShutdown error = errors.New("el registro de terminales está cerrado")
+
+// errEmptyCommand reports a command spawn without a program.
+var errEmptyCommand error = errors.New("el comando no tiene programa")
 
 // Adapter implements outbound.PtyPort. The registry is guarded by one mutex; each session has its
 // own write lock, so a slow write never blocks the other sessions.
@@ -29,6 +34,8 @@ type Adapter struct {
 	mu       sync.Mutex
 	sessions map[models.TerminalSessionID]*session
 	closed   bool
+	// observer is told when a session's program ends. May be nil.
+	observer outbound.ExitObserver
 }
 
 // ShellSource returns the shell path the user chose for new terminals; empty means no choice.
@@ -42,12 +49,6 @@ func NewAdapter(shell string, source ShellSource) *Adapter {
 
 // Spawn starts a login shell in a new PTY and registers the session.
 func (a *Adapter) Spawn(ctx context.Context, workspaceID uuid.UUID, workspaceName string, workspaceColor string, cwd string, size models.TerminalSize) (models.TerminalSession, error) {
-	a.mu.Lock()
-	closed := a.closed
-	a.mu.Unlock()
-	if closed {
-		return models.TerminalSession{}, terminalerrors.Pty(errShutdown) //nolint:wrapcheck // domain error constructor; the text is the user-facing message
-	}
 	flavor := env.NativeFlavor()
 	shell := a.shell
 	if shell == "" && a.source != nil {
@@ -57,24 +58,58 @@ func (a *Adapter) Spawn(ctx context.Context, workspaceID uuid.UUID, workspaceNam
 		shell = flavor.SelectShell(os.Getenv("SHELL"))
 	}
 	cmd := shellCommand(flavor, shell, cwd, parentVars())
+	meta := models.TerminalSession{
+		WorkspaceID:    workspaceID,
+		WorkspaceName:  workspaceName,
+		WorkspaceColor: workspaceColor,
+	}
+	return a.spawnWith(cmd, meta, size)
+}
+
+// SpawnCommand starts spec.Argv in a new PTY through the user's login shell, so the program is found on
+// the same PATH as in a terminal. The session environment is spec.Env on top of the login environment.
+func (a *Adapter) SpawnCommand(_ context.Context, spec outbound.CommandSpec) (models.TerminalSession, error) {
+	if len(spec.Argv) == 0 {
+		return models.TerminalSession{}, terminalerrors.Pty(errEmptyCommand) //nolint:wrapcheck // domain error constructor; the text is the user-facing message
+	}
+	cmd := commandFor(spec.Argv, spec.Env, spec.Cwd, spec.SystemdProperties)
+	meta := models.TerminalSession{
+		WorkspaceID:    spec.WorkspaceID,
+		WorkspaceName:  spec.WorkspaceName,
+		WorkspaceColor: spec.WorkspaceColor,
+	}
+	return a.spawnWith(cmd, meta, spec.Size)
+}
+
+// SetExitObserver sets the observer told when a session's program ends. It is called once per session and
+// only for sessions that end after it was set. Passing nil removes it.
+func (a *Adapter) SetExitObserver(observer outbound.ExitObserver) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.observer = observer
+}
+
+// spawnWith starts cmd in a new PTY of the given size and registers it under the metadata of meta. It is
+// the one path that starts a PTY, the output pump and the reaper, so every session gets them alike.
+func (a *Adapter) spawnWith(cmd *exec.Cmd, meta models.TerminalSession, size models.TerminalSize) (models.TerminalSession, error) {
+	if a.isClosed() {
+		return models.TerminalSession{}, terminalerrors.Pty(errShutdown) //nolint:wrapcheck // domain error constructor; the text is the user-facing message
+	}
 	master, err := startBackend(cmd, size)
 	if err != nil {
 		return models.TerminalSession{}, terminalerrors.Pty(err) //nolint:wrapcheck // domain error constructor; the text is the user-facing message
 	}
+	meta.ID = models.NewTerminalSessionID()
+	meta.CreatedAt = time.Now().UTC()
+	meta.Status = models.TerminalStatusRunning
 	output := newSharedOutput()
-	meta := models.TerminalSession{
-		ID:             models.NewTerminalSessionID(),
-		WorkspaceID:    workspaceID,
-		WorkspaceName:  workspaceName,
-		WorkspaceColor: workspaceColor,
-		CreatedAt:      time.Now().UTC(),
-		Status:         models.TerminalStatusRunning,
-	}
 	current := newSession(meta, master, output)
+	// Each goroutine below ends on its own: the pump at the reader's EOF, the reaper once the shell is waited for.
 	go func() {
 		defer close(current.pumped)
 		pump(master, output)
 	}()
+	go current.reap(func(exitCode *int32) { a.notifyExit(meta.ID, exitCode) })
 
 	a.mu.Lock()
 	if a.closed {
@@ -85,6 +120,23 @@ func (a *Adapter) Spawn(ctx context.Context, workspaceID uuid.UUID, workspaceNam
 	a.sessions[meta.ID] = current
 	a.mu.Unlock()
 	return current.snapshot(), nil
+}
+
+// isClosed reports whether Shutdown has been called.
+func (a *Adapter) isClosed() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.closed
+}
+
+// notifyExit hands the end of a session to the observer, if one is set. It runs on the reaper goroutine.
+func (a *Adapter) notifyExit(id models.TerminalSessionID, exitCode *int32) {
+	a.mu.Lock()
+	observer := a.observer
+	a.mu.Unlock()
+	if observer != nil {
+		observer(id, exitCode)
+	}
 }
 
 // List returns every registered session, in no particular order (the use case sorts them).

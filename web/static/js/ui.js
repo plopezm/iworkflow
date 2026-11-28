@@ -3,7 +3,7 @@
 // Each behaviour is driven by a data attribute documented in internal/core/components.
 // Replaces the signal-based state of src/core/components/*.rs.
 
-import { registerMorphHook } from './morph_hooks.js';
+import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { isBackdropClick } from './backdrop_click.js';
 
 export const THEME_STORAGE_KEY = 'pi-theme';
@@ -579,3 +579,32 @@ export function keepClientState(name, node) {
 }
 
 registerMorphHook(keepClientState);
+
+// A dialog the user opened is a modal whose display is not 'none'. A panel of a live region holds its dialog as a direct
+// child (the finish preview, the subagents dialog); the related projects form holds its chooser one level down, and keeps
+// the choices the user has not saved yet.
+const DIALOG_SELECTOR = '[data-modal]';
+const CHECKBOX_SELECTOR = 'input[type="checkbox"]';
+
+function isOpenDialog(node) {
+  return node?.matches?.(DIALOG_SELECTOR) === true && node.style?.display !== 'none';
+}
+
+function holdsOpenPanel(node) {
+  if (Array.from(node.children ?? []).some(isOpenDialog)) return true;
+  if (!node.matches?.('[data-task-related-projects]')) return false;
+  if (Array.from(node.querySelectorAll(DIALOG_SELECTOR)).some(isOpenDialog)) return true;
+  const unsaved = Array.from(node.querySelectorAll(CHECKBOX_SELECTOR)).some((box) => box.checked !== box.defaultChecked);
+  return unsaved || (node.querySelector('[data-related-filter]')?.value ?? '') !== '';
+}
+
+// keepsOpenPanels is the idiomorph hook of a live region (the actions of a terminal task, which refreshes on the page
+// stream). A refresh answers the region without the panels the user opened and without their unsaved choices, so the
+// element that holds one keeps its content. The sections around it are still refreshed, so the actions stay current.
+// Outside a live region nothing is kept.
+export function keepsOpenPanels(oldNode) {
+  if (!oldNode?.closest?.('[data-live-refresh]')) return undefined;
+  return holdsOpenPanel(oldNode) ? false : undefined;
+}
+
+registerMorphNodeHook(keepsOpenPanels);

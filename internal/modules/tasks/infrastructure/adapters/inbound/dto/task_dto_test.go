@@ -71,6 +71,11 @@ func TestTaskDTOActionsFollowTheStatus(t *testing.T) {
 	assert.True(t, running.CanFinish)
 	assert.True(t, running.CanOpenTerminal)
 
+	idle := newTask(t, models.StatusIdle)
+	assert.True(t, dto.TaskFromDomain(idle, dtoNow).Actions.CanNewSession)
+	idle.ViewMode = models.AgentViewModeTerminal
+	assert.False(t, dto.TaskFromDomain(idle, dtoNow).Actions.CanNewSession, "a terminal task has no new session")
+
 	merged := newTask(t, models.StatusMerged)
 	assert.False(t, dto.TaskFromDomain(merged, dtoNow).Actions.CanViewDiff)
 	merged.DiffRange = &models.DiffRange{BaseSHA: "a", HeadSHA: "b"}

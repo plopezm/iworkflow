@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 
 
 def emit(record):
@@ -12,6 +13,66 @@ def emit(record):
 def settle(**extra):
     emit({"type": "result", "subtype": "success", "is_error": False, **extra})
 
+
+# Without -p (or --print) and without an output format, claude runs its interactive TUI. The terminal runtime
+# launches it that way: the arguments come before `--`, the first prompt after it.
+PROTOCOL_FLAGS = {"-p", "--print"}
+PROTOCOL_PREFIXES = ("--output-format", "--input-format")
+
+
+def is_tui(args):
+    for arg in args:
+        if arg == "--":
+            return True
+        if arg in PROTOCOL_FLAGS or arg.startswith(PROTOCOL_PREFIXES):
+            return False
+    return True
+
+
+# The notice the TUI reports after its banner, as the Notification hook of Claude writes it to the events file.
+TUI_NOTICE = {"type": "notice", "kind": "info", "title": "Aviso de prueba"}
+NOTICE_DELAY_SECONDS = 3
+
+
+def events_file(args):
+    # The hooks of --settings run `side-channel claude --events <file>`: the file is the one they append to.
+    if "--settings" not in args or args.index("--settings") + 1 >= len(args):
+        return None
+    with open(args[args.index("--settings") + 1], encoding="utf-8") as settings:
+        hooks = json.load(settings).get("hooks", {})
+    for groups in hooks.values():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                hook_args = hook.get("args", [])
+                if "--events" in hook_args and hook_args.index("--events") + 1 < len(hook_args):
+                    return hook_args[hook_args.index("--events") + 1]
+    return None
+
+
+def run_tui(args):
+    # Like the fake pi TUI (fake_agent.py run_tui): a banner the e2e can read in the terminal, then stay alive until
+    # the terminal closes. Its only lifecycle report is the notice after the banner, written where the hooks of
+    # --settings append; the rest of --settings is not read: this fake reports no run.
+    first = args[args.index("--") + 1] if "--" in args and args.index("--") + 1 < len(args) else ""
+    sys.stdout.write("FAKE-TUI: " + first + "\n")
+    sys.stdout.write("FAKE-TUI args=" + " ".join(args) + " cwd=" + os.getcwd() + "\n")
+    # The first line of the prompt as the program received it, quoted so a leading blank is visible. It comes last:
+    # the prompt may be long and scroll the banner away.
+    sys.stdout.write("FAKE-TUI first=" + repr(first.split("\n")[0]) + "\n")
+    sys.stdout.flush()
+    events = events_file(args)
+    if events:
+        # Waits for the task page to open its live stream: a notice sent before it connects is not replayed.
+        time.sleep(NOTICE_DELAY_SECONDS)
+        with open(events, "a", encoding="utf-8") as channel:
+            channel.write(json.dumps(TUI_NOTICE, ensure_ascii=False) + "\n")
+    for _ in sys.stdin:
+        pass
+
+
+if is_tui(sys.argv[1:]):
+    run_tui(sys.argv[1:])
+    sys.exit(0)
 
 emit({"type": "system", "subtype": "init", "session_id": "s1"})
 tool_id = "t1"

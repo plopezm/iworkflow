@@ -109,6 +109,7 @@ func prepareResume(ctx context.Context, worktrees outbound.Worktree, runtime out
 		return models.LaunchOptions{}, werrors.Unsupported("el agente no permite reanudar la sesión anterior")
 	}
 	options := prepared.WithTaskLimits(task.Limits).RestrictedTo(capabilities)
+	options.Interactive = task.ViewMode == models.AgentViewModeTerminal
 	// The prompt is not sent again on resume: the section about the related projects is only given on start.
 	options.AddDirs = related.Execute(ctx, task.ID).AddDirs
 	return options, nil

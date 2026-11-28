@@ -21,11 +21,20 @@ type HandleAgentEvent struct {
 	guard *RestartGuard
 	// onIdle is told when a task becomes idle. Optional. It runs on the event worker, so it must not block.
 	onIdle func(models.TaskID)
+	// toaster shows the notices of terminal-mode tasks, which the transcript does not render. Optional: nil shows none.
+	toaster outbound.TaskToaster
+	// shownToasts coalesces the identical notices of a task.
+	shownToasts *noticeCoalescer
 }
 
 // NewHandleAgentEvent builds the use case.
 func NewHandleAgentEvent(lifecycle *TaskLifecycle, clock Clock) *HandleAgentEvent {
-	return &HandleAgentEvent{lifecycle: lifecycle, clock: clock}
+	return &HandleAgentEvent{lifecycle: lifecycle, clock: clock, shownToasts: newNoticeCoalescer(toastCoalesceWindow)}
+}
+
+// SetToaster makes the use case show the notices of terminal-mode tasks as toasts. Chat-mode tasks show none.
+func (u *HandleAgentEvent) SetToaster(toaster outbound.TaskToaster) {
+	u.toaster = toaster
 }
 
 // SetRestartGuard makes the use case drop the exit of the agents the guard marks, because they are restarted on purpose.
@@ -66,6 +75,9 @@ func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event 
 	if err := u.lifecycle.Record(ctx, id, event); err != nil {
 		return err
 	}
+	if notice, isNotice := event.(models.Notice); isNotice && task != nil {
+		u.toastTerminalNotice(task, notice)
+	}
 	if hasNext {
 		if err := u.lifecycle.Transition(ctx, id, next, nextError); err != nil {
 			return err
@@ -81,6 +93,19 @@ func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event 
 		u.onIdle(id)
 	}
 	return nil
+}
+
+// toastTerminalNotice shows the notice as a toast when its task is in terminal mode and the same text was not shown
+// a moment ago. It runs after the notice is recorded, so a toast never precedes its transcript entry.
+func (u *HandleAgentEvent) toastTerminalNotice(task *models.Task, notice models.Notice) {
+	if u.toaster == nil || task.ViewMode != models.AgentViewModeTerminal {
+		return
+	}
+	text := terminalNoticeText(task.Title, notice.Message)
+	if text == "" || !u.shownToasts.admit(task.ID, text, u.clock()) {
+		return
+	}
+	u.toaster.ShowToast(text)
 }
 
 // usageLimitAfter returns the new resume schedule the event provokes, if any: a usage limit computes it

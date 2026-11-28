@@ -48,6 +48,9 @@ type LaunchOptions struct {
 	// AddDirs are the absolute paths of the related projects the agent may read. Only the claude runtime turns them
 	// into a flag (--add-dir); pi and cursor receive no flag and learn the paths from the prompt section only.
 	AddDirs []string
+	// Interactive asks for the agent's own terminal UI instead of the chat (the task view mode is terminal). Only the
+	// runtimes that can run their TUI in a terminal honor it; the others run in chat.
+	Interactive bool
 }
 
 // WithTaskLimits applies the task's own limits over the global ones, per resource.

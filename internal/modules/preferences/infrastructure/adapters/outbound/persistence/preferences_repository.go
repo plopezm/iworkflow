@@ -21,6 +21,7 @@ const (
 	requireTokenKey  = "require_access_token"
 	accessTokenKey   = "access_token"
 	terminalShellKey = "terminal_shell"
+	agentModeKey     = "default_agent_mode"
 )
 
 // Stored booleans. Anything other than the explicit value counts as the default.
@@ -108,6 +109,44 @@ func (r *PreferencesRepository) TerminalShell(ctx context.Context) (models.Termi
 // SaveTerminalShell stores the shell path; the zero value stores an empty path, which means the default.
 func (r *PreferencesRepository) SaveTerminalShell(ctx context.Context, shell models.TerminalShell) error {
 	return r.store(ctx, terminalShellKey, shell.Path())
+}
+
+// DefaultAgentMode returns the stored mode; a missing or damaged value counts as chat.
+func (r *PreferencesRepository) DefaultAgentMode(ctx context.Context) (models.DefaultAgentMode, error) {
+	value, found, err := r.lookup(ctx, agentModeKey)
+	if err != nil || !found {
+		return models.DefaultAgentModeChat, err
+	}
+	mode, parseErr := models.ParseDefaultAgentMode(value)
+	if parseErr != nil {
+		return models.DefaultAgentModeChat, nil
+	}
+	return mode, nil
+}
+
+// DefaultAgentModeChosen reports whether a row exists for the mode. The row is written only by a choice, so
+// a damaged value still means the user was asked.
+func (r *PreferencesRepository) DefaultAgentModeChosen(ctx context.Context) (bool, error) {
+	_, found, err := r.lookup(ctx, agentModeKey)
+	if err != nil {
+		return false, err
+	}
+	return found, nil
+}
+
+// SaveDefaultAgentMode stores the wire value of the mode.
+func (r *PreferencesRepository) SaveDefaultAgentMode(ctx context.Context, mode models.DefaultAgentMode) error {
+	return r.store(ctx, agentModeKey, mode.String())
+}
+
+// ChooseDefaultAgentMode inserts the mode unless a row exists. The insert is one statement, so concurrent
+// first answers cannot overwrite each other.
+func (r *PreferencesRepository) ChooseDefaultAgentMode(ctx context.Context, mode models.DefaultAgentMode) (bool, error) {
+	rows, err := r.queries.InsertPreferenceIfAbsent(ctx, sqlcgen.InsertPreferenceIfAbsentParams{Key: agentModeKey, Value: mode.String()})
+	if err != nil {
+		return false, &domainerrors.RepositoryError{Cause: err}
+	}
+	return rows > 0, nil
 }
 
 // RequireAccessToken drops the requirement only on an explicit opt-out; missing or unknown values

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/claude"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/cursor"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/pi"
+	terminalruntime "iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/terminal"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/storage"
 )
 
@@ -67,17 +69,29 @@ type RuntimeBinaries struct {
 // nil; every other field is required, because the use cases call it unconditionally.
 type Deps struct {
 	DB *sql.DB
-	// Notices carries the notices of other modules to the page stream. Optional.
+	// Notices carries the notices of other modules to the page stream, and the toasts of terminal-mode tasks. Optional.
 	Notices *notify.Hub
 	// Workspaces reads the workspaces the tasks belong to; provided by the workspaces module.
 	Workspaces outbound.WorkspaceLookup
 	// AttachmentsDir is the folder the images of the tasks are stored in. The module creates it when missing.
 	AttachmentsDir string
+	// SideChannelDir is where the terminal agents report their lifecycle, one private folder per task. Optional:
+	// empty leaves terminal tasks without lifecycle events.
+	SideChannelDir string
+	// HookExecutable is the executable the Claude Code hooks of the terminal tasks run to report their lifecycle.
+	// Optional: empty resolves the running binary; when that fails, claude terminal tasks launch without events.
+	HookExecutable string
 	// WorktreesDir is the root of the task worktrees. Every worktree the module creates or removes lives
 	// under it. The module creates the git adapter over it.
 	WorktreesDir string
 	// Binaries configure the agent runtimes. The module builds them, as the Rust tasks context does.
 	Binaries RuntimeBinaries
+	// Terminal runs the agents of the terminal view mode in their own terminal sessions. Optional: nil keeps every
+	// task in chat. The composition root implements it over the terminal module, so tasks never imports it.
+	Terminal outbound.InteractiveTerminal
+	// TerminalView renders the xterm of a terminal session on the task page. Optional: nil keeps every task page in chat.
+	// The composition root injects the component of the terminal module.
+	TerminalView httpinbound.TerminalViewRenderer
 	// DiffExplainer runs the ephemeral agent sessions that explain the diff of a task, with the default model.
 	DiffExplainer outbound.DiffExplainer
 	// LaunchSettings prepares the launch options of every start and resume from the agent settings.
@@ -111,6 +125,17 @@ type Deps struct {
 	// SidebarArranger groups the workspaces of the sidebar (pinned, groups, ungrouped). Optional: nil keeps the flat
 	// list. The composition root implements it with the workspace_groups module.
 	SidebarArranger outbound.SidebarArranger
+	// AgentViewMode gives the view mode a new task takes when the input names none: the user's default agent mode.
+	// Optional: nil makes every new task a chat. The composition root implements it with the preferences module.
+	AgentViewMode outbound.AgentViewModeDefault
+}
+
+// chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
+type chatViewMode struct{}
+
+// Default always answers chat.
+func (chatViewMode) Default(context.Context) (models.AgentViewMode, error) {
+	return models.AgentViewModeChat, nil
 }
 
 // Module exposes the use cases, the agent event sink the runtimes report to, the live event bus and
@@ -220,7 +245,7 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	agentRuntime, err := newAgentRuntime(deps.Binaries)
+	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.Terminal, deps.SideChannelDir, resolveHookExecutable(deps.HookExecutable))
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
@@ -240,6 +265,8 @@ func NewModule(deps Deps) (*Module, error) {
 	bus := events.NewEventBus(events.DefaultCapacity)
 	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock)
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
+	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
+	agentEvents.SetToaster(deps.Notices)
 	getTask := application.NewGetTask(lifecycle)
 	getEvents := application.NewGetTaskEvents(repository)
 	graph := persistence.NewTaskGraphRepository(deps.DB, persistence.Clock(clock))
@@ -266,7 +293,11 @@ func NewModule(deps Deps) (*Module, error) {
 	newSession := application.NewNewSession(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch, eventSink, restartGuard)
 	resumeRateLimited := application.NewResumeRateLimitedTasks(lifecycle, agentRuntime, resumeTask, send)
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
-	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock)
+	viewModes := deps.AgentViewMode
+	if viewModes == nil {
+		viewModes = chatViewMode{}
+	}
+	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock, viewModes)
 	updateTask := application.NewUpdateTask(lifecycle, attachments, attachmentStorage, newUUID)
 	deleteTask := application.NewDeleteTask(lifecycle, attachmentStorage)
 	addDependency := application.NewAddTaskDependency(lifecycle, graph, successors)
@@ -323,6 +354,8 @@ func NewModule(deps Deps) (*Module, error) {
 		Panels:              deps.Panels,
 		CommittedDiff:       committedDiff,
 		JiraPanel:           deps.JiraPanel,
+		Terminal:            deps.Terminal,
+		TerminalView:        deps.TerminalView,
 		Merge:               mergeTask,
 		MergePreview:        application.NewPreviewMerge(lifecycle, deps.Remote),
 		Subagents:           getSubagents,
@@ -426,9 +459,23 @@ func NewModule(deps Deps) (*Module, error) {
 	}, nil
 }
 
-// newAgentRuntime builds the router over the four runtime adapters. An unknown runtime identifier is routed
-// to the default (gentle-shell), as the Rust router does.
-func newAgentRuntime(binaries RuntimeBinaries) (outbound.AgentRuntime, error) {
+// resolveHookExecutable returns the executable the Claude hooks run: the configured one, else the running binary. When the
+// running binary is unknown the hooks are left empty, so claude terminal tasks still launch, without events.
+func resolveHookExecutable(configured string) string {
+	if configured != "" {
+		return configured
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		slog.Warn("the running binary is unknown; claude terminal tasks run without lifecycle events", "error", err)
+		return ""
+	}
+	return executable
+}
+
+// newAgentRuntime builds the router over the five runtime adapters. An unknown runtime identifier is routed
+// to the default (gentle-shell), as the Rust router does. hookExecutable is what the Claude hooks run.
+func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
 	gentleShellID, err := parseRuntimeID(runtimeGentleShell)
 	if err != nil {
 		return nil, err
@@ -457,6 +504,29 @@ func newAgentRuntime(binaries RuntimeBinaries) (outbound.AgentRuntime, error) {
 		agyID:         agy.NewAgyAcpRuntimeAdapter(binaries.Agy, binaries.AgySessionsDir),
 	}
 	router, err := runtime.NewAgentRuntimeRouter(gentleShellID, runtimes)
+	if err != nil {
+		return nil, fmt.Errorf("agent runtime router: %w", err)
+	}
+	if terminal == nil {
+		return router, nil
+	}
+	// The three programs share one terminal port, so they share its single exit handler.
+	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell)
+	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi)
+	claudeTUI := terminalruntime.NewClaudeTerminalRuntime(terminal, binaries.Claude, hookExecutable)
+	// gentle-shell and pi share one CLI (both are driven through the same RPC adapter above), so both load the
+	// same extension with -e. Claude gets its hooks from a per-task settings file instead.
+	if sideChannelDir != "" {
+		gentleShellTUI.WithSideChannel(sideChannelDir)
+		piTUI.WithSideChannel(sideChannelDir)
+		claudeTUI.WithSideChannel(sideChannelDir)
+	}
+	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI, claudeTUI)
+	router, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{
+		gentleShellID: gentleShellTUI,
+		piID:          piTUI,
+		claudeID:      claudeTUI,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}

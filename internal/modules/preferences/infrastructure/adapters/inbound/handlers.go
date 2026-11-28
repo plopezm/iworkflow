@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/preferences/application"
 	domainerrors "iworkflow/internal/modules/preferences/domain/errors"
@@ -19,16 +20,20 @@ import (
 
 // UseCases are the application use cases the handlers call. The composition root builds them.
 type UseCases struct {
-	SaveLanguage           *application.SaveLanguage
-	BuildNetworkAccess     *application.BuildNetworkAccess
-	SaveNetworkAccess      *application.SaveNetworkAccess
-	SaveListenPort         *application.SaveListenPort
-	SaveRequireAccessToken *application.SaveRequireAccessToken
-	RegenerateAccessToken  *application.RegenerateAccessToken
-	RequestServerRestart   *application.RequestServerRestart
-	GetTerminalShell       *application.GetTerminalShell
-	SaveTerminalShell      *application.SaveTerminalShell
-	PickTerminalShell      *application.PickTerminalShell
+	SaveLanguage             *application.SaveLanguage
+	BuildNetworkAccess       *application.BuildNetworkAccess
+	SaveNetworkAccess        *application.SaveNetworkAccess
+	SaveListenPort           *application.SaveListenPort
+	SaveRequireAccessToken   *application.SaveRequireAccessToken
+	RegenerateAccessToken    *application.RegenerateAccessToken
+	RequestServerRestart     *application.RequestServerRestart
+	GetTerminalShell         *application.GetTerminalShell
+	SaveTerminalShell        *application.SaveTerminalShell
+	PickTerminalShell        *application.PickTerminalShell
+	GetDefaultAgentMode      *application.GetDefaultAgentMode
+	SaveDefaultAgentMode     *application.SaveDefaultAgentMode
+	IsDefaultAgentModeChosen *application.IsDefaultAgentModeChosen
+	ChooseDefaultAgentMode   *application.ChooseDefaultAgentMode
 }
 
 // Handlers answers the settings actions. Each action runs one use case, then renders the network
@@ -63,6 +68,10 @@ func (h *Handlers) Routes(r chi.Router) {
 		r.Post("/terminal-shell", h.saveTerminalShell)
 		r.Post("/terminal-shell/pick", h.pickTerminalShell)
 		r.Post("/terminal-shell/reset", h.resetTerminalShell)
+		r.Get("/agent-mode", h.showAgentMode)
+		r.Post("/agent-mode", h.saveAgentMode)
+		r.Get("/agent-mode/prompt", h.showAgentModePrompt)
+		r.Post("/agent-mode/prompt", h.saveAgentModePrompt)
 	})
 }
 
@@ -224,4 +233,81 @@ func (h *Handlers) renderTerminalShell(w http.ResponseWriter, r *http.Request, a
 		view = view.WithError(actionErr.Error())
 	}
 	web.Render(w, r, http.StatusOK, components.TerminalShellCard(view))
+}
+
+func (h *Handlers) showAgentMode(w http.ResponseWriter, r *http.Request) {
+	h.renderAgentMode(w, r, nil)
+}
+
+func (h *Handlers) saveAgentMode(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, err)
+		return
+	}
+	_, saveErr := h.useCases.SaveDefaultAgentMode.Execute(r.Context(), r.PostForm.Get("mode"))
+	h.renderAgentMode(w, r, saveErr)
+}
+
+// showAgentModePrompt answers the first-run dialog. It is shown only once the language was chosen and no
+// mode is stored in SQLite; otherwise the body is empty, so the lazy placeholder that asked for it goes
+// away. A failed read is logged and shows nothing: asking again a user who may have chosen already could
+// overwrite the choice. The dialog comes back on a later load, once the read works.
+func (h *Handlers) showAgentModePrompt(w http.ResponseWriter, r *http.Request) {
+	if !i18n.StateFrom(r.Context()).Chosen {
+		writeEmpty(w)
+		return
+	}
+	chosen, err := h.useCases.IsDefaultAgentModeChosen.Execute(r.Context())
+	if err != nil {
+		h.logger.Warn("could not read whether the default agent mode was chosen", "error", err)
+		writeEmpty(w)
+		return
+	}
+	if chosen {
+		writeEmpty(w)
+		return
+	}
+	web.Render(w, r, http.StatusOK, components.AgentModePrompt(""))
+}
+
+// saveAgentModePrompt stores the mode picked in the dialog. The answer is an empty body, which removes
+// the dialog. An invalid mode re-renders the dialog with the error and stores nothing. No browser state
+// is set: the stored mode is the only record of the choice. The store is one atomic insert-if-absent, so a
+// mode stored meanwhile (Settings, or another tab answering at the same moment) is kept; a storage failure
+// fails closed like the GET: the dialog only closes.
+func (h *Handlers) saveAgentModePrompt(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, err)
+		return
+	}
+	_, err := h.useCases.ChooseDefaultAgentMode.Execute(r.Context(), r.PostForm.Get("mode"))
+	var invalid *domainerrors.InvalidAgentModeError
+	if errors.As(err, &invalid) {
+		web.Render(w, r, http.StatusOK, components.AgentModePrompt(err.Error()))
+		return
+	}
+	if err != nil {
+		h.logger.Warn("could not store the default agent mode", "error", err)
+	}
+	writeEmpty(w)
+}
+
+// writeEmpty answers 200 with no body. The first-run dialog and its placeholder swap themselves with
+// outerHTML, so an empty answer is the contract for removing the dialog.
+func writeEmpty(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusOK)
+}
+
+// renderAgentMode answers with the whole card read again, so a failed save shows the stored value.
+func (h *Handlers) renderAgentMode(w http.ResponseWriter, r *http.Request, actionErr error) {
+	mode, err := h.useCases.GetDefaultAgentMode.Execute(r.Context())
+	if err != nil {
+		h.logger.Warn("could not read the default agent mode", "error", err)
+		actionErr = err
+	}
+	view := state.NewDefaultAgentModeView(mode)
+	if actionErr != nil {
+		view = view.WithError(actionErr.Error())
+	}
+	web.Render(w, r, http.StatusOK, components.DefaultAgentModeCard(view))
 }

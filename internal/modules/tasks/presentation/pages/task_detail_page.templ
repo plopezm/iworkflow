@@ -6,9 +6,10 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// TaskDetailPage is the detail tab of a task: its header, then its backlog body or its transcript with the right collapsible
-// panel of task tabs, and the result slot where a leaving action answers.
-templ TaskDetailPage(view state.TaskDetailView, tabs state.TaskTabs, actionsBody, filesBody, changesBody, codeHostBody, jiraBody templ.Component) {
+// TaskDetailPage is the detail tab of a task: its header, then its backlog body or the agent area (the agent's terminal UI,
+// or its transcript with the message box) with the right collapsible panel of task tabs, and the result slot where a leaving
+// action answers. agentBody is the terminal UI of the agent; it is used only when the task shows its terminal.
+templ TaskDetailPage(view state.TaskDetailView, tabs state.TaskTabs, actionsBody, filesBody, changesBody, codeHostBody, jiraBody, agentBody templ.Component) {
 	<div id={ state.Scoped("task-detail", view.Scope) } class="flex h-full min-h-0">
 		<div class="flex min-w-0 flex-1 flex-col">
 			<div class="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-3 py-1 md:px-4 md:py-2.5">
@@ -36,14 +37,7 @@ templ TaskDetailPage(view state.TaskDetailView, tabs state.TaskTabs, actionsBody
 					@components.BacklogView(view)
 				</div>
 			} else {
-				<div class="flex min-h-0 flex-1 flex-col">
-					@components.TranscriptPanel(view)
-					if view.CanMessage {
-						<div class="shrink-0 border-t border-border bg-surface p-2 md:p-4">
-							@components.Composer(state.NewComposerView(view.Scope, view.Task.ID, view.Transcript))
-						</div>
-					}
-				</div>
+				@components.AgentArea(view, agentBody)
 			}
 		</div>
 		if view.Task.Stage != state.StageBacklog {

@@ -62,6 +62,17 @@ Sin `IWF_TLS_CERT` ni `IWF_TLS_KEY`, el servidor crea la primera vez un certific
 
 `IWF_TLS_PORT` cambia el puerto de escucha (1024–65535). Hay un único listener: HTTPS se sirve en ese puerto (`9000` → `https://host:9000`). **Configuración → Acceso desde la red** muestra el enlace y el QR de HTTPS. `--addr` / `IWORKFLOW_ADDR` fijan la dirección de escucha.
 
+## Modo de agente por defecto
+
+**Configuración → Recursos → Modo agente por defecto** elige cómo muestran su agente las tareas nuevas: *Chat* (por defecto; mejor en el móvil) o *Terminal*, que ejecuta la TUI del propio agente en una sesión de terminal de la tarea. La primera vez que se abre la aplicación lo pregunta una sola vez, con una imagen de cada modo; la respuesta se guarda en SQLite y se puede cambiar aquí después. El modo Terminal funciona con pi, gentle-shell y Claude; los eventos de ciclo de vida (en ejecución, terminado, necesita atención) llegan a la página de la tarea por un canal lateral privado.
+
+El modo Terminal sigue las mismas reglas que el chat donde puede: una tarea en modo terminal no tiene «Sesión nueva» (un lanzamiento nuevo necesita un primer prompt y la vista de terminal no tiene caja de mensaje), los proyectos relacionados se entregan al agente (Claude recibe además `--add-dir` y las reglas de solo lectura) y los límites de memoria y CPU de **Configuración → Recursos** se aplican en Linux con systemd. Un primer prompt que empieza por `@` o es igual a un comando de `claude` se envía con un espacio delante para que el agente lo lea como mensaje. Las imágenes adjuntas al primer prompt se escriben en ficheros privados y sus rutas se añaden al prompt para que el agente las lea; los ficheros se borran cuando el agente termina. Las notificaciones de Claude (por ejemplo «esperando tu respuesta») aparecen como avisos emergentes en todas las páginas abiertas, con el título de la tarea delante; una repetición del mismo aviso en pocos segundos se muestra una sola vez.
+
+Límites conocidos del modo Terminal (decisiones de alcance, no fallos):
+
+- pi no emite ningún evento de notificación, así que no muestra avisos.
+- En Windows el job object que mata los procesos sobrantes se crea después de arrancar el shell; un proceso lanzado en ese instante queda fuera.
+
 ## Runtimes de agente
 
 El selector de runtime del menú lateral admite `gentle-shell`, `pi`, `claude`, `cursor` y `agy`. La elección se fija al arrancar cada tarea.

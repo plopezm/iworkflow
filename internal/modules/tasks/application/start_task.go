@@ -208,6 +208,7 @@ func (u *StartTask) launch(ctx context.Context, task models.Task) error {
 	}
 	capabilities := u.runtime.RuntimeCapabilities(prepared.Runtime)
 	options := prepared.WithTaskLimits(task.Limits).RestrictedTo(capabilities)
+	options.Interactive = task.ViewMode == models.AgentViewModeTerminal
 	images, err := u.loadImages(ctx, task.ID)
 	if err != nil {
 		return err

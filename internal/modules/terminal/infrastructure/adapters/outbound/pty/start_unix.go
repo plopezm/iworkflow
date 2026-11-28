@@ -46,4 +46,9 @@ func (b *unixBackend) pid() int { return b.cmd.Process.Pid }
 
 func (b *unixBackend) kill() error { return b.cmd.Process.Kill() } //nolint:wrapcheck // fails only when the shell is gone
 
-func (b *unixBackend) wait() error { return b.cmd.Wait() } //nolint:wrapcheck // the status is irrelevant to callers
+// wait reaps the shell and returns its state. The error only restates an exit status or a failed wait,
+// so the state carries the outcome.
+func (b *unixBackend) wait() (*os.ProcessState, error) {
+	err := b.cmd.Wait()
+	return b.cmd.ProcessState, err //nolint:wrapcheck // the caller reads the state, not the error text
+}

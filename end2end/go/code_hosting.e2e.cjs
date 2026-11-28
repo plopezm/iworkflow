@@ -88,7 +88,8 @@ module.exports = {
       fn: async (ctx) => {
         await saveSettings(ctx, 'gl-bad-token');
         await ctx.page.getByRole('button', { name: 'Probar conexión' }).first().click();
-        await ctx.page.getByText(/401|Unauthorized|no autorizado|rechaz/i).first().waitFor({ timeout: 15000 });
+        // Only a visible match counts: the hidden logs panel holds log lines whose durations (e.g. `56.401µs`) match /401/.
+        await ctx.page.getByText(/401|Unauthorized|no autorizado|rechaz/i).and(ctx.page.locator(':visible')).first().waitFor({ timeout: 15000 });
         ctx.assert(await ctx.page.getByText(/Conectado como/).count() === 0, 'mostró "Conectado" con token inválido');
         await saveSettings(ctx, GOOD_TOKEN); // restaura el estado para el resto de tests
       },

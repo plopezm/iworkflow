@@ -197,6 +197,10 @@ for _ in $(seq 1 50); do
   sleep 0.2
 done
 
+# The first-run agent mode prompt is asked while SQLite holds no default agent mode. Store Chat (the default) once,
+# so the suites never see the dialog; agent_mode_prompt.e2e.cjs deletes the row to test the first run.
+curl -fsS -X POST -d 'mode=chat' "http://127.0.0.1:$PORT/preferences/agent-mode/prompt" > /dev/null
+
 # Mocks for the jira and code_hosting (GitLab) modules.
 JIRA_MOCK_PORT="$JIRA_MOCK_PORT" node end2end/jira_mock.cjs > "$WORK/jira_mock.log" 2>&1 &
 MOCK_PID=$!
@@ -219,6 +223,8 @@ export JIRA_MOCK_URL="http://127.0.0.1:$JIRA_MOCK_PORT" JIRA_MOCK_PORT
 export GITLAB_MOCK_URL="http://127.0.0.1:$GITLAB_MOCK_PORT" GITLAB_MOCK_PORT
 export REPO_GIT_CHANGES REPO_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_STALE_DIALOG REPO_TERMINAL_KEYS REPO_TERMINAL_RECONNECT REPO_WORKSPACE_COLORS
 export IWF_E2E_TARGET=go IWF_ASR_MODEL_DIR="$ASR_MODEL_DIR"
+# The SQLite file of the server (IWF_HOME/workspaces.db): suites that reset a stored preference read it from here.
+export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"
 # Screenshots of the suites that take them (usage_limits): kept with the run logs.
 export SMOKE_SCREENSHOT_DIR="$RUN_DIR/screenshots"
 mkdir -p "$SMOKE_SCREENSHOT_DIR"

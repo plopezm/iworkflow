@@ -55,6 +55,7 @@ import (
 	tasksdi "iworkflow/internal/modules/tasks/infrastructure/di"
 	taskscomponents "iworkflow/internal/modules/tasks/presentation/components"
 	terminaldi "iworkflow/internal/modules/terminal/infrastructure/di"
+	terminalcomponents "iworkflow/internal/modules/terminal/presentation/components"
 	terminalpages "iworkflow/internal/modules/terminal/presentation/pages"
 	transcriptiondi "iworkflow/internal/modules/transcription/infrastructure/di"
 	usagelimitsdi "iworkflow/internal/modules/usage_limits/infrastructure/di"
@@ -178,14 +179,18 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	workspaceGroupDirectory.assigned = workspaceGroups.Assigned
 	workspaceGroupDirectory.list = workspaces.List
 	workspaceGroupDirectory.move = workspaceGroups.Move
+	// The agents of the terminal view mode run in sessions of the terminal module, which is built after tasks: the bridge
+	// is attached to its port below.
+	agentTerminal := newDetachedTerminalAgentBridge()
 	diffExplainer := &diffExplainerBridge{}
-	tasks, err := tasksdi.NewModule(tasksdi.Deps{
+	tasks, err := tasksdi.NewModule(tasksdi.Deps{ //nolint:contextcheck // the terminal port reports agent ends with no request context; the exit handler is set up here and runs detached
 		DiffExplainer:  diffExplainer,
 		HookStrip:      hookStrip,
 		DB:             deps.DB,
 		Notices:        notices,
 		Workspaces:     &taskWorkspaceLookup{get: workspaces.Get, list: workspaces.List, listRuntimes: settings.ListRuntimes},
 		AttachmentsDir: deps.Config.AttachmentsDir,
+		SideChannelDir: deps.Config.SideChannelDir,
 		WorktreesDir:   deps.Config.WorktreesDir,
 		Binaries: tasksdi.RuntimeBinaries{
 			GentleShell:       deps.Config.GentleShellBin,
@@ -211,6 +216,10 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		DiscardListener:     jiraRelease,
 		TaskMemory:          taskMemory,
 		SidebarArranger:     &sidebarArranger{layouts: workspaceGroups.Arrange},
+		AgentViewMode:       newTaskViewModeBridge(prefs.GetDefaultAgentMode),
+		// The xterm of a terminal task is the terminal module's component; tasks only receives the renderer.
+		Terminal:     agentTerminal,
+		TerminalView: terminalcomponents.TerminalView,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("compose tasks: %w", err)
@@ -252,6 +261,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		ShellSource:       terminalShellSource(prefs.GetTerminalShell, deps.Logger),
 		Logger:            deps.Logger,
 	})
+	agentTerminal.attach(terminal.Pty(), taskTargets(tasks.Get))
 	jiraModule := jiradi.NewModule(jiradi.Deps{
 		DB:         deps.DB,
 		Tasks:      &jiraTaskCreation{create: tasks.Create},
@@ -429,7 +439,7 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 				return prefspages.AppearanceSection()
 			},
 		},
-		withLogsCard(withHomeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks), home), logs),
+		withLogsCard(withHomeCard(withAgentModeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks)), home), logs),
 		{
 			ID:    "network",
 			Label: msgSettingsNet.T,
@@ -529,6 +539,20 @@ func withPruneCard(section agentsettingspages.SettingsSection, tasks *tasksdi.Mo
 				return err //nolint:wrapcheck // The render error passes through to the caller of the component.
 			}
 			return tasks.PruneSetting.Card(ctx).Render(ctx, w)
+		})
+	}
+	return section
+}
+
+// withAgentModeCard adds the default agent mode card below the content of the resources section.
+func withAgentModeCard(section agentsettingspages.SettingsSection) agentsettingspages.SettingsSection {
+	content := section.Content
+	section.Content = func(ctx context.Context) templ.Component {
+		return templ.ComponentFunc(func(renderCtx context.Context, w io.Writer) error {
+			if err := content(ctx).Render(renderCtx, w); err != nil {
+				return err //nolint:wrapcheck // The render error passes through to the caller of the component.
+			}
+			return prefspages.DefaultAgentModeSection().Render(renderCtx, w)
 		})
 	}
 	return section
