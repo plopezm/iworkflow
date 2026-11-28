@@ -142,6 +142,8 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Post("/tasks/{id}/delete", h.deleteTask)
 	r.Get("/tasks/{id}/transcript", h.transcript)
 	r.Get("/tasks/{id}/agent-area", h.agentArea)
+	r.Get("/tasks/{id}/status", h.taskStatus)
+	r.Get("/tasks/{id}/actions", h.taskActions)
 	r.Get("/tasks/{id}/subagents", h.subagents)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)

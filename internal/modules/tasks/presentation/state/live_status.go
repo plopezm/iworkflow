@@ -1,0 +1,40 @@
+package state
+
+// TaskStatusPath is the address that answers the status badge of a task in the scope. A terminal task asks for it when
+// the page stream reports an event of the task.
+func TaskStatusPath(taskID string, scope string) string {
+	return "/tasks/" + taskID + "/status?scope=" + scope
+}
+
+// TaskActionsPath is the address that answers the actions of a task in the scope. A terminal task asks for it when the
+// page stream reports an event of the task.
+func TaskActionsPath(taskID string, scope string) string {
+	return "/tasks/" + taskID + "/actions?scope=" + scope
+}
+
+// StatusSlotID is the id of the element that holds the status badge of a task in the scope.
+func StatusSlotID(scope string) string {
+	return Scoped("task-status", scope)
+}
+
+// ActionsSlotID is the id of the element that holds the actions of a task in the scope.
+func ActionsSlotID(scope string) string {
+	return Scoped("task-actions", scope)
+}
+
+// LiveAttrs is the attribute set of a fragment that refreshes itself on the page stream, as the transcript of a chat
+// does: each event of the task, or a reconnection of the stream, asks path and morphs the content of the element, so
+// the element stays in the page and its focus and open panels survive. Only a terminal task refreshes; a chat task
+// keeps its fragments static, because its transcript is the part that changes. The terminal itself is never asked for.
+func LiveAttrs(view TaskDetailView, path string) map[string]string {
+	if view.ViewMode != ViewModeTerminal {
+		return nil
+	}
+	return map[string]string{
+		"hx-get":     path,
+		"hx-trigger": ActivityTrigger(view.Task.ID),
+		"hx-target":  "this",
+		"hx-sync":    "this:replace",
+		"hx-swap":    "morph:innerHTML",
+	}
+}
