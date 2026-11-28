@@ -1,3 +1,4 @@
+//nolint:wrapcheck // Domain errors are returned unwrapped: their text is user-visible and must stay identical to the Rust version.
 package terminal
 
 import (
@@ -43,7 +44,7 @@ func (a *TerminalAgentRuntime) attachImages(taskID models.TaskID, prompt models.
 	}
 	images, err := models.ValidateAllImages(prompt.Images)
 	if err != nil {
-		return "", err //nolint:wrapcheck // domain error with a user-visible text
+		return "", err
 	}
 	folder := a.side.imagesFolder(taskID)
 	if err := os.RemoveAll(folder); err != nil {
