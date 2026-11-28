@@ -49,11 +49,30 @@ def initial_message(args):
     return ""
 
 
+def prompt_after_end(args):
+    """The prompt the terminal launch passes after `--`, or None when the launch has none."""
+    if "--" in args and args.index("--") + 1 < len(args):
+        return args[args.index("--") + 1]
+    return None
+
+
+def report_side_channel(path, record):
+    # The side channel of the terminal runtime: one JSON line per lifecycle event of the agent.
+    with open(path, "a", encoding="utf-8") as channel:
+        channel.write(json.dumps(record) + "\n")
+
+
 def run_tui(args):
     # Interactive mode: a banner the e2e can see in the terminal, then stay alive until the terminal closes or SIGTERM.
     sys.stdout.write("FAKE-TUI: " + initial_message(args) + "\n")
     sys.stdout.write("FAKE-TUI args=" + " ".join(args) + " cwd=" + os.getcwd() + "\n")
     sys.stdout.flush()
+    # With IWF_SIDE_CHANNEL set (the terminal runtime), report the first prompt as a run that starts and settles,
+    # as the real pi extension does through pi_side_channel.mjs.
+    channel = os.environ.get("IWF_SIDE_CHANNEL")
+    if channel and prompt_after_end(args) is not None:
+        report_side_channel(channel, {"type": "agent_start"})
+        report_side_channel(channel, {"type": "agent_settled"})
     for _ in sys.stdin:
         pass
 

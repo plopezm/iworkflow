@@ -122,5 +122,28 @@ module.exports = {
         }
       },
     },
+    {
+      name: 'Terminal: a task created in terminal mode leaves Arrancando once the agent reports through the side channel',
+      fn: async (ctx) => {
+        try {
+          await chooseDefaultMode(ctx, 'terminal');
+          await newTaskPage(ctx, `term-side-${tag}`);
+          // The fake agent reports agent_start and agent_settled through IWF_SIDE_CHANNEL once it gets the prompt.
+          // The badge of the task header moves from 'Arrancando' to 'Esperando' (idle) and never goes back.
+          await ctx.page.getByText('Esperando', { exact: true }).first().waitFor({ timeout: 25000 });
+          ctx.assert(
+            (await ctx.page.getByText('Arrancando', { exact: true }).count()) === 0,
+            'a terminal task must not show Arrancando once the agent has settled',
+          );
+          // An idle task offers its finish and a new session.
+          await ctx.page.getByRole('button', { name: 'Finalizar' }).first().waitFor({ state: 'visible', timeout: 10000 });
+          await ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().waitFor({ state: 'visible', timeout: 10000 });
+          await shot(ctx, '06-terminal-task-idle-after-side-channel');
+        } finally {
+          await shot(ctx, '07-state-before-restoring-chat-side').catch(() => {});
+          await chooseDefaultMode(ctx, 'chat');
+        }
+      },
+    },
   ],
 };
