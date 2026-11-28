@@ -11,150 +11,196 @@ const (
 )
 
 // ReportPhaseKind is the screen state of the diff report. The Go screen state derives it from the request, the
-// answer of the agent and the error of the send, and holds the content of a complete report back as Preparing
-// until it is rendered.
+// snapshot of the explanation job and the failure the handler found.
 type ReportPhaseKind int
 
 // The phases of the printable diff report.
 const (
+	// ReportPhaseIdle is no report open.
 	ReportPhaseIdle ReportPhaseKind = iota
-	ReportPhasePreparing
+	// ReportPhasePlain is the report of the changes without explanations.
 	ReportPhasePlain
+	// ReportPhaseWaiting is the explained report before the overview is there: the progress dialog is shown.
 	ReportPhaseWaiting
+	// ReportPhaseProgress is the explained report with the overview and the bubbles that exist, while files remain.
+	ReportPhaseProgress
+	// ReportPhaseReady is the explained report once every file was explained.
 	ReportPhaseReady
+	// ReportPhaseFailed is an explained report that cannot continue; Error says why.
 	ReportPhaseFailed
 )
+
+// FileNotes is the explanation of one file: its summary and the note of each hunk, by the 1-based ordinal of the
+// hunk in the file.
+type FileNotes struct {
+	Summary string
+	Hunks   map[int]string
+}
+
+// Explanation is the progress of the explanation job of a diff, as the report renders it. Overview is empty until
+// the overview is generated; Total, Done and FilesFailed count the files; Complete is true once every file was
+// processed, and Failed when the job ended without an overview.
+type Explanation struct {
+	Overview    string
+	Files       map[string]FileNotes
+	Total       int
+	Done        int
+	FilesFailed int
+	Complete    bool
+	Failed      bool
+}
+
+// NoteFor returns the note of the n-th hunk (1-based) of a file, or empty when there is none.
+func (e Explanation) NoteFor(file string, hunk int) string {
+	return e.Files[file].Hunks[hunk]
+}
+
+// SummaryFor returns the explanation of a file as a whole, or empty when there is none.
+func (e Explanation) SummaryFor(file string) string {
+	return e.Files[file].Summary
+}
 
 // ReportPhase is what the screen must show for the current report request.
 type ReportPhase struct {
 	Kind ReportPhaseKind
-	// Explanation is the agent answer, set when Kind is ReportPhaseReady.
-	Explanation string
+	// Explanation is the progress of the explanation, set when the report is the explained one.
+	Explanation Explanation
 	// Error is why the report could not be rendered, set when Kind is ReportPhaseFailed.
 	Error string
 }
 
-// IsWaiting reports whether the agent is still producing the explanation.
+// IsWaiting reports whether the agent has not produced the overview yet.
 func (p ReportPhase) IsWaiting() bool { return p.Kind == ReportPhaseWaiting }
 
-// IsPreparing reports whether the content of the report is complete but not rendered yet.
-func (p ReportPhase) IsPreparing() bool { return p.Kind == ReportPhasePreparing }
+// IsBusy reports whether the progress dialog must be shown.
+func (p ReportPhase) IsBusy() bool { return p.IsWaiting() }
 
-// IsBusy reports whether the progress dialog must be shown: waiting for the agent or preparing the render.
-func (p ReportPhase) IsBusy() bool { return p.IsWaiting() || p.IsPreparing() }
+// IsProgress reports whether the overview is there and files are still being explained.
+func (p ReportPhase) IsProgress() bool { return p.Kind == ReportPhaseProgress }
 
-// HasReport reports whether the content of the report is complete and can be rendered: the plain report and the
-// explained one that holds an answer.
+// IsPolling reports whether the screen must ask again for the progress of the explanation.
+func (p ReportPhase) IsPolling() bool { return p.IsWaiting() || p.IsProgress() }
+
+// HasReport reports whether the report content can be rendered: the plain one and the explained one that has an
+// overview, complete or not.
 func (p ReportPhase) HasReport() bool {
-	return p.Kind == ReportPhasePlain || p.Kind == ReportPhaseReady
+	return p.Kind == ReportPhasePlain || p.Kind == ReportPhaseProgress || p.Kind == ReportPhaseReady
 }
 
 // IsPlain reports whether the report is the plain one: the content without the agent explanation.
 func (p ReportPhase) IsPlain() bool { return p.Kind == ReportPhasePlain }
 
-// IsReady reports whether the report is the explained one and holds the answer of the agent.
+// IsReady reports whether every file of the explained report is explained.
 func (p ReportPhase) IsReady() bool { return p.Kind == ReportPhaseReady }
 
-// IsFailed reports whether the report failed and offers a retry and a close.
+// IsFailed reports whether the report failed and offers a close.
 func (p ReportPhase) IsFailed() bool { return p.Kind == ReportPhaseFailed }
 
-// GateRender holds a complete report back as Preparing until it is rendered. The server renders as soon as it can,
-// so a rendered content passes the gate.
-func GateRender(phase ReportPhase, rendered bool) ReportPhase {
-	if phase.HasReport() && !rendered {
-		return ReportPhase{Kind: ReportPhasePreparing}
-	}
-	return phase
-}
-
-// PhaseFor maps a report request, the agent answer found in the transcript and the error of the send to the phase
-// to render. An answer found for a request wins over a send error, and the plain report ignores both.
-func PhaseFor(request ReportRequest, explanation *string, sendError *string) ReportPhase {
+// PhaseFor maps the request, the snapshot of the explanation job (nil before the job is known) and the failure the
+// handler found to the phase to render. A failure wins over the progress; the plain report ignores both.
+func PhaseFor(request ReportRequest, explanation *Explanation, failure string) ReportPhase {
 	switch request {
 	case ReportRequestPlain:
 		return ReportPhase{Kind: ReportPhasePlain}
 	case ReportRequestExplained:
-		if explanation != nil {
+		if failure != "" || (explanation != nil && explanation.Failed) {
+			return ReportPhase{Kind: ReportPhaseFailed, Error: failure}
+		}
+		if explanation == nil || (explanation.Overview == "" && !explanation.Complete) {
+			return ReportPhase{Kind: ReportPhaseWaiting}
+		}
+		if explanation.Complete {
 			return ReportPhase{Kind: ReportPhaseReady, Explanation: *explanation}
 		}
-		if sendError != nil {
-			return ReportPhase{Kind: ReportPhaseFailed, Error: *sendError}
-		}
-		return ReportPhase{Kind: ReportPhaseWaiting}
+		return ReportPhase{Kind: ReportPhaseProgress, Explanation: *explanation}
 	default:
 		return ReportPhase{Kind: ReportPhaseIdle}
 	}
 }
 
-// SendErrorSince returns the error of a send whose version is newer than baseline, or nil. The sends that ran at or
-// before the baseline were superseded, so their results are discarded.
-func SendErrorSince(version int, baseline int, err *string) *string {
-	if version <= baseline {
-		return nil
-	}
-	return err
-}
-
-// DiffReport is the screen state of the printable diff report of a task: what was asked for, and the conversation
-// that answers it. The phase is derived from the request, the answer found in the transcript and the error of the
-// send that asked for it.
+// DiffReport is the screen state of the printable diff report of a task: what was asked for, the last snapshot of
+// its explanation job and the failure that stops it, when there is one.
 type DiffReport struct {
 	TaskID string
 	// Request is what the user asked for; ReportRequestNone means no report is open.
 	Request ReportRequest
-	// Since is the length of the transcript when the explanation was requested; the answers before it are ignored.
-	Since int
-	// Transcript is the conversation of the task the explanation is searched in.
-	Transcript Transcript
-	// Version is the version of the send the report reads, as the Rust version reads the action it waits on.
-	Version int
-	// Baseline is the version of the send that asked for the explanation; the results before it are discarded.
-	Baseline int
-	// SendError is the error of the send that asked for the explanation, when it failed.
-	SendError *string
+	// Explanation is the last snapshot of the explanation job; nil until the job is known.
+	Explanation *Explanation
+	// Failure is why the explained report cannot continue, in the request language.
+	Failure string
 }
 
-// Phase returns the phase the screen must show: the content of a complete report passes the render gate, because
-// the server renders as soon as it can.
+// Phase returns the phase the screen must show.
 func (r DiffReport) Phase() ReportPhase {
-	return GateRender(r.contentPhase(), true)
+	return PhaseFor(r.Request, r.Explanation, r.Failure)
 }
 
-// contentPhase derives the phase from the request, the answer and the error of the send.
-func (r DiffReport) contentPhase() ReportPhase {
-	var answer *string
-	if text, ok := FindExplanation(r.Transcript, ExplanationPrompt, r.Since); ok {
-		answer = &text
-	}
-	err := SendErrorSince(r.Version, r.Baseline, r.SendError)
-	return PhaseFor(r.Request, answer, err)
-}
-
-// OpenPlain opens the plain report, behind the progress dialog of the server render.
+// OpenPlain opens the plain report.
 func (r DiffReport) OpenPlain() DiffReport {
 	r.Request = ReportRequestPlain
 	return r
 }
 
-// Close closes the report or stops waiting for the agent.
+// Close closes the report and forgets its explanation.
 func (r DiffReport) Close() DiffReport {
 	r.Request = ReportRequestNone
-	r.SendError = nil
+	r.Explanation = nil
+	r.Failure = ""
 	return r
 }
 
-// RequestExplanation asks the agent to explain the changes and waits for its answer. The answers before the
-// current conversation are ignored, as the answers of the previous request were.
-func (r DiffReport) RequestExplanation(transcript Transcript) DiffReport {
+// RequestExplanation opens the explained report, before the job has reported any progress.
+func (r DiffReport) RequestExplanation() DiffReport {
 	r.Request = ReportRequestExplained
-	r.Since = len(transcript.Items)
-	r.Baseline = r.Version
-	r.SendError = nil
+	r.Explanation = nil
+	r.Failure = ""
 	return r
 }
 
-// WithSendError records the error of the send that asked for the explanation, so the report fails with it.
-func (r DiffReport) WithSendError(err string) DiffReport {
-	r.SendError = &err
+// WithExplanation records the snapshot of the explanation job the report renders.
+func (r DiffReport) WithExplanation(explanation Explanation) DiffReport {
+	r.Explanation = &explanation
 	return r
+}
+
+// WithFailure records why the explained report cannot continue, so the report fails with it.
+func (r DiffReport) WithFailure(message string) DiffReport {
+	r.Failure = message
+	return r
+}
+
+// ReportFile is one file of the report: its header lines and its hunks, each one with the number it has in the file.
+type ReportFile struct {
+	Name   string
+	Header []string
+	Hunks  []ReportHunk
+}
+
+// ReportHunk is one hunk of a file of the report; Number is its 1-based ordinal in the file (its n-th @@ line).
+type ReportHunk struct {
+	Number int
+	Lines  []string
+}
+
+// SplitReportFiles groups the patch per file and each file per hunk. The lines before the first @@ line of a file are
+// its header.
+func SplitReportFiles(patch string) []ReportFile {
+	var files []ReportFile
+	for _, file := range SplitPatchByFile(patch) {
+		report := ReportFile{Name: file.Name}
+		for _, line := range file.Lines {
+			if len(line) >= 2 && line[:2] == "@@" {
+				report.Hunks = append(report.Hunks, ReportHunk{Number: len(report.Hunks) + 1, Lines: []string{line}})
+				continue
+			}
+			if len(report.Hunks) == 0 {
+				report.Header = append(report.Header, line)
+				continue
+			}
+			last := &report.Hunks[len(report.Hunks)-1]
+			last.Lines = append(last.Lines, line)
+		}
+		files = append(files, report)
+	}
+	return files
 }

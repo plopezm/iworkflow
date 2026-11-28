@@ -1480,6 +1480,38 @@ form[data-md-mode="rendered"] [data-md-hide] {
 .print-report-file {
   @apply mt-4;
 }
+.report-overview {
+  @apply mb-4 rounded-lg border border-border bg-surface-2/40 p-3;
+}
+.report-file-summary {
+  @apply mb-1 mt-3 text-sm text-muted;
+}
+.report-progress {
+  @apply mb-3 flex items-center gap-3 text-sm text-muted;
+}
+.report-progress-bar {
+  @apply h-2 w-40 shrink-0 overflow-hidden rounded-full;
+}
+/* A speech bubble above the hunk it explains: its tail points down at the hunk. */
+.report-bubble {
+  position: relative;
+  @apply mb-3 mt-2 flex items-start gap-2 rounded-2xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm;
+}
+.report-bubble::after {
+  content: "";
+  position: absolute;
+  left: 1.5rem;
+  bottom: -0.6rem;
+  border-style: solid;
+  border-width: 0.6rem 0.5rem 0 0.5rem;
+  border-color: var(--c-accent) transparent transparent transparent;
+}
+.report-bubble-icon {
+  @apply mt-0.5 shrink-0 text-accent;
+}
+.report-bubble-text {
+  @apply m-0 leading-snug;
+}
 
 @media print {
   /* Only the report (its portal container in <body>) is printed. */
@@ -1549,6 +1581,31 @@ form[data-md-mode="rendered"] [data-md-hide] {
   }
   .print-report-file {
     break-inside: auto;
+  }
+  /* The bubbles keep their colour and stay with the hunk they explain. */
+  .print-report .report-bubble {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    break-inside: avoid;
+    break-after: avoid;
+    page-break-inside: avoid;
+    background: #eef6ff !important;
+    border: 1px solid #93c5fd !important;
+    color: #1e3a8a !important;
+  }
+  .print-report .report-bubble::after {
+    border-top-color: #93c5fd;
+  }
+  .print-report .report-bubble-icon {
+    color: #1d4ed8 !important;
+  }
+  .print-report .report-overview,
+  .print-report .report-file-summary {
+    break-inside: avoid;
+  }
+  /* The progress is for the screen: the printed report is complete by then or shows what exists. */
+  .print-report .report-progress {
+    display: none !important;
   }
 }
 

@@ -16,11 +16,11 @@ var (
 	msgReportClose         = i18n.Msg{En: "Close", Es: "Cerrar", Zh: "关闭", De: "Schließen", Fr: "Fermer"}
 	msgReportCommits       = i18n.Msg{En: "Commits ({n})", Es: "Commits ({n})", Zh: "提交（{n}）", De: "Commits ({n})", Fr: "Commits ({n})"}
 	msgReportSummary       = i18n.Msg{En: "Summary", Es: "Resumen", Zh: "摘要", De: "Zusammenfassung", Fr: "Résumé"}
-	msgReportExplanation   = i18n.Msg{En: "Agent explanation", Es: "Explicación del agente", Zh: "智能体说明", De: "Erklärung des Agents", Fr: "Explication de l’agent"}
+	msgReportOverview      = i18n.Msg{En: "Overview", Es: "Resumen general", Zh: "总览", De: "Überblick", Fr: "Vue d’ensemble"}
 	msgReportChangesByFile = i18n.Msg{En: "Changes by file", Es: "Cambios por fichero", Zh: "按文件划分的更改", De: "Änderungen pro Datei", Fr: "Modifications par fichier"}
 	msgReportProgressTitle = i18n.Msg{En: "Generating PDF", Es: "Generando PDF", Zh: "正在生成 PDF", De: "PDF wird erstellt", Fr: "Génération du PDF"}
-	msgReportWaiting       = i18n.Msg{En: "The agent is writing the explanation of the changes. The PDF will open when it finishes; if you cancel, the agent will keep working on its reply in the background.", Es: "El agente está redactando la explicación de los cambios. El PDF se abrirá al terminar; si cancelas, el agente seguirá con su respuesta en segundo plano.", Zh: "智能体正在撰写更改说明。完成后将打开 PDF；如果取消，智能体会在后台继续完成其回复。", De: "Der Agent verfasst die Erklärung der Änderungen. Das PDF wird nach Abschluss geöffnet; wenn du abbrichst, arbeitet der Agent im Hintergrund an seiner Antwort weiter.", Fr: "L’agent rédige l’explication des modifications. Le PDF s’ouvrira à la fin ; si vous annulez, l’agent poursuivra sa réponse en arrière-plan."}
-	msgReportPreparing     = i18n.Msg{En: "Preparing the report with the changes. It may take a while if the diff is large.", Es: "Preparando el informe con los cambios. Puede tardar si el diff es grande.", Zh: "正在准备包含更改的报告。如果 diff 很大，可能需要一些时间。", De: "Der Bericht mit den Änderungen wird vorbereitet. Bei einem großen Diff kann es etwas dauern.", Fr: "Préparation du rapport des modifications. Cela peut prendre du temps si le diff est volumineux."}
+	msgReportWaiting       = i18n.Msg{En: "The agent is writing the overview of the changes. The notes appear over the changes as they are written; if you cancel, the explanation is discarded.", Es: "El agente está redactando el resumen de los cambios. Las notas aparecen sobre los cambios según se escriben; si cancelas, la explicación se descarta.", Zh: "智能体正在撰写更改的总览。说明会随着撰写逐条出现在更改上方；如果取消，说明将被丢弃。", De: "Der Agent verfasst den Überblick über die Änderungen. Die Hinweise erscheinen über den Änderungen, sobald sie geschrieben sind; wenn du abbrichst, wird die Erklärung verworfen.", Fr: "L’agent rédige la vue d’ensemble des modifications. Les notes apparaissent au-dessus des modifications au fur et à mesure ; si vous annulez, l’explication est abandonnée."}
+	msgReportProgress      = i18n.Msg{En: "{done} of {total} files", Es: "{done} de {total} ficheros", Zh: "{done} / {total} 个文件", De: "{done} von {total} Dateien", Fr: "{done} sur {total} fichiers"}
 )
 
 // lineClass is the CSS class of one line of a unified patch: the header of the file, the header of the hunk, the
@@ -43,7 +43,7 @@ func lineClass(line string) string {
 }
 
 // diffReportCancelAttrs returns the htmx attributes that close the report: they answer the diff view region that
-// renders it, so the overlay of the report swaps back to the diff.
+// renders it, so the overlay of the report swaps back to the diff. The close also cancels the explanation.
 func diffReportCancelAttrs(taskID string, scope string, layout state.DiffLayout) templ.Attributes {
 	return templ.Attributes{
 		"hx-get":    state.DiffReportPath(taskID, scope, "close", layout),
@@ -52,14 +52,17 @@ func diffReportCancelAttrs(taskID string, scope string, layout state.DiffLayout)
 	}
 }
 
-// diffReportPollAttrs returns the htmx attributes that ask again for the report that waits for the agent. The answer
-// swaps the diff view region, and with it the element that polls, so the polling stops with the wait.
-func diffReportPollAttrs(taskID string, scope string, since int, layout state.DiffLayout) templ.Attributes {
+// diffReportPollAttrs returns the htmx attributes that ask again for the progress of the explanation. The answer is
+// the diff view region, which morphs in place: the region and the controls stay, and only their content changes, so
+// an open menu or the focus survive the refresh. The element that polls is replaced with the region, so the polling
+// stops with the wait.
+func diffReportPollAttrs(taskID string, scope string, layout state.DiffLayout) templ.Attributes {
 	return templ.Attributes{
-		"hx-get":     state.DiffReportPollPath(taskID, scope, since, layout),
+		"hx-get":     state.DiffReportPollPath(taskID, scope, layout),
 		"hx-trigger": "every 2s",
 		"hx-target":  "#" + state.DiffViewRegionID(scope),
-		"hx-swap":    "outerHTML",
+		"hx-swap":    "morph:outerHTML",
+		"hx-sync":    "this:replace",
 	}
 }
 
@@ -68,11 +71,12 @@ func diffReportProgressTitle(ctx context.Context) string {
 	return msgReportProgressTitle.T(ctx)
 }
 
-// diffReportProgressMessage is the message of the progress dialog of the report: the agent is writing the
-// explanation, or the content of the report is being prepared to be rendered.
-func diffReportProgressMessage(ctx context.Context, phase state.ReportPhase) string {
-	if phase.IsWaiting() {
-		return msgReportWaiting.T(ctx)
-	}
-	return msgReportPreparing.T(ctx)
+// diffReportProgressMessage is the message of the progress dialog of the report, shown while the overview is written.
+func diffReportProgressMessage(ctx context.Context) string {
+	return msgReportWaiting.T(ctx)
+}
+
+// reportProgressText counts the files explained so far, out of the files of the patch.
+func reportProgressText(ctx context.Context, explanation state.Explanation) string {
+	return msgReportProgress.Fmt(ctx, map[string]string{"done": countText(explanation.Done), "total": countText(explanation.Total)})
 }

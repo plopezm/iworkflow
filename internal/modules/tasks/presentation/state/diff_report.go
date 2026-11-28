@@ -2,9 +2,6 @@ package state
 
 import "strings"
 
-// ExplanationPrompt is the prompt sent to the task agent to obtain the explanation of the changes.
-const ExplanationPrompt = "Genera un informe explicativo de los cambios realizados en esta tarea. Para cada fichero modificado explica qué cambió y por qué. Incluye además las decisiones clave, los trade-offs y las alternativas descartadas. Responde en markdown con encabezados, y no hagas ningún cambio de código adicional."
-
 // FilePatch is one file of the diff extracted from a unified patch.
 type FilePatch struct {
 	Name  string
@@ -37,76 +34,6 @@ func FileNameFromHeader(header string) string {
 		return rest[index+3:]
 	}
 	return rest
-}
-
-// FindExplanation finds the agent's answer to the prompt, looking only at the transcript items after the given
-// baseline. The answer is ready when the last matching user message is followed by at least one assistant message,
-// nothing is streaming, no tool is still running and the last relevant item is an assistant message. The texts of
-// the assistant answers are joined by blank lines.
-func FindExplanation(transcript Transcript, prompt string, since int) (string, bool) {
-	if transcript.IsStreaming() {
-		return "", false
-	}
-	if since < 0 || since > len(transcript.Items) {
-		return "", false
-	}
-	items := transcript.Items[since:]
-	promptIndex := -1
-	for index := len(items) - 1; index >= 0; index-- {
-		if item, ok := items[index].(UserItem); ok && item.Text == prompt {
-			promptIndex = index
-			break
-		}
-	}
-	if promptIndex < 0 {
-		return "", false
-	}
-	after := items[promptIndex+1:]
-	toolRunning := false
-	for _, item := range after {
-		if tool, ok := item.(ToolItem); ok && tool.IsError == nil {
-			toolRunning = true
-			break
-		}
-	}
-	if toolRunning {
-		return "", false
-	}
-	lastRelevant := -1
-	for index := len(after) - 1; index >= 0; index-- {
-		if _, ok := after[index].(StatusItem); ok {
-			continue
-		}
-		if _, ok := after[index].(NoticeItem); ok {
-			continue
-		}
-		lastRelevant = index
-		break
-	}
-	if lastRelevant < 0 {
-		return "", false
-	}
-	_, ok := after[lastRelevant].(AssistantItem)
-	if !ok {
-		return "", false
-	}
-	var texts []string
-	for _, item := range after {
-		if assistant, ok := item.(AssistantItem); ok && strings.TrimSpace(assistant.Text) != "" {
-			texts = append(texts, assistant.Text)
-		}
-	}
-	text := ""
-	for index, value := range texts {
-		if index > 0 {
-			text += "\n\n"
-		}
-		text += value
-	}
-	if text == "" {
-		return "", false
-	}
-	return text, true
 }
 
 // splitPatchLines splits a patch the way a unified diff reads it: lines end at a newline, an optional carriage

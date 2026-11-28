@@ -5,11 +5,12 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// DiffReport is the printable report of the diff of a task: title, commits, summary, optional agent explanation and
-// the patch grouped per file. The phase decides whether the content of the report is complete; a complete plain
-// report is rendered as is, a complete explained one renders the answer of the agent. The save itself is the print
-// dialog of the browser, where "Save as PDF" is available; the close answers the report of the task through the diff
-// view that renders it.
+// DiffReport is the printable report of the diff of a task: title, commits, summary, the overview of the explanation
+// when there is one, and the patch grouped per file. Each hunk that has a note in the explanation shows it in a
+// speech bubble above the hunk, so the bubble prints with its hunk. The explanation fills in while it is written: the
+// report renders what exists and the progress shows what is missing. The save itself is the print dialog of the
+// browser, where "Save as PDF" is available; the close answers the report of the task through the diff view that
+// renders it.
 templ DiffReport(taskID string, scope string, layout state.DiffLayout, title string, diff dto.TaskDiffDTO, phase state.ReportPhase) {
 	<div class="print-report">
 		<div class="print-report-toolbar">
@@ -25,18 +26,46 @@ templ DiffReport(taskID string, scope string, layout state.DiffLayout, title str
 			if diff.Truncated {
 				<p class="notice notice-warn animate-fade-in">{ msgTruncated.T(ctx) }</p>
 			}
-			if phase.IsReady() {
-				<h2>{ msgReportExplanation.T(ctx) }</h2>
-				<div class="markdown">@templ.Raw(markdownHTML(phase.Explanation))</div>
+			if phase.Explanation.Overview != "" {
+				<section class="report-overview">
+					<h2>{ msgReportOverview.T(ctx) }</h2>
+					<div class="markdown">@templ.Raw(markdownHTML(phase.Explanation.Overview))</div>
+				</section>
+			}
+			if phase.IsProgress() {
+				<div class="report-progress" role="status">
+					<progress class="report-progress-bar" value={ countText(phase.Explanation.Done) } max={ countText(phase.Explanation.Total) }></progress>
+					<p class="report-progress-text">{ reportProgressText(ctx, phase.Explanation) }</p>
+				</div>
 			}
 			<h2>{ msgReportChangesByFile.T(ctx) }</h2>
-			for _, file := range state.SplitPatchByFile(diff.Patch) {
+			for _, file := range state.SplitReportFiles(diff.Patch) {
 				<section class="print-report-file">
-					<pre class="diff">
-						for _, line := range file.Lines {
-							<div class={ lineClass(line) }>{ line }</div>
+					if len(file.Header) > 0 {
+						<pre class="diff">
+							for _, line := range file.Header {
+								<div class={ lineClass(line) }>{ line }</div>
+							}
+						</pre>
+					}
+					if summary := phase.Explanation.SummaryFor(file.Name); summary != "" {
+						<p class="report-file-summary">{ summary }</p>
+					}
+					for _, hunk := range file.Hunks {
+						if note := phase.Explanation.NoteFor(file.Name, hunk.Number); note != "" {
+							<div class="report-bubble">
+								<span class="report-bubble-icon" aria-hidden="true">
+									<svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 4h16v11H9l-5 4z" fill="currentColor"></path></svg>
+								</span>
+								<p class="report-bubble-text">{ note }</p>
+							</div>
 						}
-					</pre>
+						<pre class="diff">
+							for _, line := range hunk.Lines {
+								<div class={ lineClass(line) }>{ line }</div>
+							}
+						</pre>
+					}
 				</section>
 			}
 		</article>
