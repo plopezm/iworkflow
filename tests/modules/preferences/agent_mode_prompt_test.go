@@ -93,3 +93,30 @@ func TestAgentModePromptPostRefusesAnUnknownModeAndStoresNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, chosen, "nothing is stored for an unknown mode")
 }
+
+func TestAgentModePromptStaysHiddenWhenTheStoredModeCannotBeRead(t *testing.T) {
+	s := newSettings(t, newTestToken(t))
+	_, err := s.db.ExecContext(context.Background(), "DROP TABLE app_preferences")
+	require.NoError(t, err)
+
+	rec := s.send(t, http.MethodGet, agentModePromptPath, nil)
+
+	// A read failure must not re-ask a user who may have chosen already: asking again could overwrite it.
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Empty(t, rec.Body.String())
+}
+
+func TestAgentModePromptPostKeepsAModeStoredMeanwhile(t *testing.T) {
+	s := newSettings(t, newTestToken(t))
+	// The user picked Terminal in Settings while an old dialog was still open in another tab.
+	rec := s.send(t, http.MethodPost, "/preferences/agent-mode", url.Values{"mode": {"terminal"}})
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	rec = s.send(t, http.MethodPost, agentModePromptPath, url.Values{"mode": {"chat"}})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Empty(t, rec.Body.String(), "the stale dialog just closes")
+	mode, err := s.module.GetDefaultAgentMode.Execute(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, models.DefaultAgentModeTerminal, mode, "the stored choice must not be overwritten")
+}

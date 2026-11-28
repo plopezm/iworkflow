@@ -249,7 +249,8 @@ func (h *Handlers) saveAgentMode(w http.ResponseWriter, r *http.Request) {
 
 // showAgentModePrompt answers the first-run dialog. It is shown only once the language was chosen and no
 // mode is stored in SQLite; otherwise the body is empty, so the lazy placeholder that asked for it goes
-// away. A failed read is logged and counts as not chosen.
+// away. A failed read is logged and shows nothing: asking again a user who may have chosen already could
+// overwrite the choice. The dialog comes back on a later load, once the read works.
 func (h *Handlers) showAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 	if !i18n.StateFrom(r.Context()).Chosen {
 		writeEmpty(w)
@@ -258,6 +259,8 @@ func (h *Handlers) showAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 	chosen, err := h.useCases.IsDefaultAgentModeChosen.Execute(r.Context())
 	if err != nil {
 		h.logger.Warn("could not read whether the default agent mode was chosen", "error", err)
+		writeEmpty(w)
+		return
 	}
 	if chosen {
 		writeEmpty(w)
@@ -268,10 +271,17 @@ func (h *Handlers) showAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 
 // saveAgentModePrompt stores the mode picked in the dialog. The answer is an empty body, which removes
 // the dialog. An invalid mode re-renders the dialog with the error and stores nothing. No browser state
-// is set: the stored mode is the only record of the choice.
+// is set: the stored mode is the only record of the choice. A mode stored meanwhile (Settings, or another
+// tab) is kept: the stale dialog only closes.
 func (h *Handlers) saveAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		badRequest(w, err)
+		return
+	}
+	if chosen, err := h.useCases.IsDefaultAgentModeChosen.Execute(r.Context()); err != nil {
+		h.logger.Warn("could not read whether the default agent mode was chosen", "error", err)
+	} else if chosen {
+		writeEmpty(w)
 		return
 	}
 	_, saveErr := h.useCases.SaveDefaultAgentMode.Execute(r.Context(), r.PostForm.Get("mode"))
@@ -282,6 +292,8 @@ func (h *Handlers) saveAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 	writeEmpty(w)
 }
 
+// writeEmpty answers 200 with no body. The first-run dialog and its placeholder swap themselves with
+// outerHTML, so an empty answer is the contract for removing the dialog.
 func writeEmpty(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusOK)
 }
