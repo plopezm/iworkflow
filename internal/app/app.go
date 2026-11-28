@@ -188,6 +188,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Notices:        notices,
 		Workspaces:     &taskWorkspaceLookup{get: workspaces.Get, list: workspaces.List, listRuntimes: settings.ListRuntimes},
 		AttachmentsDir: deps.Config.AttachmentsDir,
+		SideChannelDir: deps.Config.SideChannelDir,
 		WorktreesDir:   deps.Config.WorktreesDir,
 		Binaries: tasksdi.RuntimeBinaries{
 			GentleShell:       deps.Config.GentleShellBin,

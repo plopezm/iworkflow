@@ -25,6 +25,7 @@ const (
 	defaultWorktreesDir      = "worktrees"
 	defaultAgentsFilesDir    = "agents-files"
 	defaultAttachmentsDir    = "attachments"
+	defaultSideChannelDir    = "side-channel"
 	defaultModelsDir         = "models"
 	defaultASRModelName      = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"
 	defaultGentlePiConfigDir = ".pi/gentle-ai"
@@ -65,6 +66,8 @@ type Config struct {
 	AgentsFilesDir string
 	// AttachmentsDir stores the images attached to tasks.
 	AttachmentsDir string
+	// SideChannelDir holds the private per-task files the terminal agents report their lifecycle through.
+	SideChannelDir string
 	// ClaudeCredentialsPath is the file Claude Code keeps its OAuth login in (IWF_CLAUDE_CREDENTIALS); the usage bar
 	// reads the subscription token from it.
 	ClaudeCredentialsPath string
@@ -128,6 +131,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		GentlePiConfigHome: valueOr(getenv("IWF_GENTLE_PI_CONFIG_HOME"), filepath.Join(home, defaultGentlePiConfigDir)),
 		AgentsFilesDir:     filepath.Join(dataDir, defaultAgentsFilesDir),
 		AttachmentsDir:     filepath.Join(dataDir, defaultAttachmentsDir),
+		SideChannelDir:     filepath.Join(dataDir, defaultSideChannelDir),
 		ASRModelDir:        filepath.Join(dataDir, defaultModelsDir, defaultASRModelName),
 
 		ClaudeCredentialsPath: valueOr(getenv("IWF_CLAUDE_CREDENTIALS"), filepath.Join(home, defaultClaudeCredentials)),

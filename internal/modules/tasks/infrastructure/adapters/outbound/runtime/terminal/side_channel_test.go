@@ -1,0 +1,146 @@
+package terminal
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"iworkflow/internal/modules/tasks/domain/models"
+)
+
+func TestDecodeLineMapsThePiLifecycleToDomainEvents(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want models.AgentEvent
+		ok   bool
+	}{
+		{"start", `{"type":"agent_start"}`, models.RunStarted{}, true},
+		{"settled", `{"type":"agent_settled"}`, models.RunSettled{}, true},
+		{"select dialog", `{"type":"dialog_start","id":"ui-1","kind":"select","title":"Pick"}`,
+			models.DialogRequested{Request: models.DialogRequest{ID: "ui-1", Title: "Pick", Kind: models.SelectDialog{}}}, true},
+		{"confirm dialog", `{"type":"dialog_start","id":"ui-2","kind":"confirm","title":"Sure?"}`,
+			models.DialogRequested{Request: models.DialogRequest{ID: "ui-2", Title: "Sure?", Kind: models.ConfirmDialog{}}}, true},
+		{"custom dialog is an input", `{"type":"dialog_start","id":"ui-3","kind":"custom","title":""}`,
+			models.DialogRequested{Request: models.DialogRequest{ID: "ui-3", Kind: models.InputDialog{}}}, true},
+		{"dialog end", `{"type":"dialog_end","id":"ui-1"}`, models.DialogResolved{DialogID: "ui-1"}, true},
+		{"dialog without id", `{"type":"dialog_start","kind":"select"}`, nil, false},
+		{"unknown type", `{"type":"other"}`, nil, false},
+		{"not json", `garbage`, nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := decodeLine([]byte(tc.line))
+			assert.Equal(t, tc.ok, ok)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func appendTo(t *testing.T, path, text string) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
+	require.NoError(t, err)
+	_, err = file.WriteString(text)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+}
+
+func (s *recordingSink) all() []models.AgentEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]models.AgentEvent(nil), s.events...)
+}
+
+func TestPrepareCreatesAPrivateFolderPerTask(t *testing.T) {
+	task := newTask(t)
+	extension, events, err := sideChannel{dir: t.TempDir()}.prepare(task)
+	require.NoError(t, err)
+	folder := filepath.Dir(extension)
+	assert.Equal(t, folder, filepath.Dir(events))
+	info, err := os.Stat(folder)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	body, err := os.ReadFile(extension)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "agent_settled")
+}
+
+func TestTailDeliversCompleteLinesAndWaitsForTheRestOfAPartialOne(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	appendTo(t, path, "")
+	sink := &recordingSink{}
+	tail := startTail(path, func(event models.AgentEvent) { sink.Handle(t.Context(), models.TaskID{}, event) })
+
+	appendTo(t, path, `{"type":"agent_start"}`+"\n"+`{"type":"agent_set`)
+	require.Eventually(t, func() bool { return len(sink.all()) == 1 }, 2*time.Second, 20*time.Millisecond)
+	appendTo(t, path, `tled"}`+"\n")
+	require.Eventually(t, func() bool { return len(sink.all()) == 2 }, 2*time.Second, 20*time.Millisecond)
+	tail.stop()
+	tail.stop()
+
+	assert.Equal(t, []models.AgentEvent{models.RunStarted{}, models.RunSettled{}}, sink.all())
+}
+
+func TestTailStopReadsWhatWasWrittenBeforeIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	appendTo(t, path, "")
+	sink := &recordingSink{}
+	tail := startTail(path, func(event models.AgentEvent) { sink.Handle(t.Context(), models.TaskID{}, event) })
+	appendTo(t, path, `{"type":"agent_settled"}`+"\n")
+	tail.stop()
+	assert.Equal(t, []models.AgentEvent{models.RunSettled{}}, sink.all())
+}
+
+func TestTheLaunchLoadsTheExtensionAndTheProgramEventsReachTheSink(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term).WithSideChannel(t.TempDir())
+	task := newTask(t)
+	sink := &recordingSink{}
+	require.NoError(t, runtime.Start(t.Context(), task, "/work", true, models.LaunchOptions{}, sink))
+
+	spawns := term.spawned()
+	require.Len(t, spawns, 1)
+	assert.Equal(t, extensionFlag, spawns[0].argv[2])
+	var channel string
+	for _, entry := range spawns[0].env {
+		if entry.Key == sideChannelEnv {
+			channel = entry.Value
+		}
+	}
+	require.NotEmpty(t, channel)
+	assert.FileExists(t, spawns[0].argv[3])
+
+	appendTo(t, channel, `{"type":"agent_start"}`+"\n")
+	require.Eventually(t, func() bool { return len(sink.all()) == 1 }, 2*time.Second, 20*time.Millisecond)
+	appendTo(t, channel, `{"type":"agent_settled"}`+"\n")
+	term.exit(task, int32Ptr(0))
+
+	// What the program wrote before it ended arrives before its exit.
+	events := sink.all()
+	require.Len(t, events, 3)
+	assert.Equal(t, models.RunStarted{}, events[0])
+	assert.Equal(t, models.RunSettled{}, events[1])
+	assert.Equal(t, models.ProcessExited{Code: int32Ptr(0)}, events[2])
+}
+
+func TestStopEndsTheTailAndDeliversOneExit(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term).WithSideChannel(t.TempDir())
+	task := newTask(t)
+	sink := &recordingSink{}
+	require.NoError(t, runtime.Start(t.Context(), task, "/work", true, models.LaunchOptions{}, sink))
+	require.NoError(t, runtime.Stop(t.Context(), task))
+	assert.Len(t, sink.exits(), 1)
+}
+
+func TestWithoutASideChannelTheLaunchIsUnchanged(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term)
+	require.NoError(t, runtime.Start(t.Context(), newTask(t), "/work", true, models.LaunchOptions{}, &recordingSink{}))
+	assert.Equal(t, []string{testProgram, "--continue"}, term.spawned()[0].argv)
+}

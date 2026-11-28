@@ -49,6 +49,8 @@ type taskAgent struct {
 	options models.LaunchOptions
 	sink    inbound.AgentEventSink
 	phase   phase
+	// tail follows the side channel of the running program; nil when the runtime has none.
+	tail *tailer
 }
 
 // TerminalAgentRuntime runs an agent program (pi or gentle-shell) as its own terminal UI in a session of the
@@ -60,6 +62,8 @@ type taskAgent struct {
 type TerminalAgentRuntime struct {
 	terminal outbound.InteractiveTerminal
 	program  string
+	// side is where the program reports its lifecycle; the zero value disables it.
+	side sideChannel
 
 	// mu guards tasks. It is never held while the terminal port or a sink is called, so the exit handler, which
 	// the terminal port calls on its reaper goroutine, can always take it.
@@ -73,6 +77,14 @@ var _ outbound.AgentRuntime = (*TerminalAgentRuntime)(nil)
 // through DispatchExits, which must be set up once for all the runtimes that share the port.
 func NewTerminalAgentRuntime(terminal outbound.InteractiveTerminal, program string) *TerminalAgentRuntime {
 	return &TerminalAgentRuntime{terminal: terminal, program: program, tasks: make(map[models.TaskID]*taskAgent)}
+}
+
+// WithSideChannel makes the program load an extension that reports its lifecycle (run started, run settled,
+// waiting for the user) to a private file per task under dir, which the runtime follows and delivers to the sink.
+// It must be called before the runtime is used.
+func (a *TerminalAgentRuntime) WithSideChannel(dir string) *TerminalAgentRuntime {
+	a.side = sideChannel{dir: dir}
+	return a
 }
 
 // DispatchExits sets the single exit handler of the terminal port: each program ending is offered to every runtime,
@@ -89,10 +101,13 @@ func DispatchExits(terminal outbound.InteractiveTerminal, runtimes ...*TerminalA
 // launchArgv returns the command of the program: the resume flag, the provider and model, the thinking level and,
 // when given, the first prompt. The prompt comes after `--`, so one that starts with `-` is never read as a flag.
 // A prompt that starts with `@` is refused before this point: pi reads it as a file.
-func launchArgv(program string, resume bool, options models.LaunchOptions, prompt *string) []string {
+func launchArgv(program string, resume bool, extension string, options models.LaunchOptions, prompt *string) []string {
 	argv := []string{program}
 	if resume {
 		argv = append(argv, resumeFlag)
+	}
+	if extension != "" {
+		argv = append(argv, extensionFlag, extension)
 	}
 	if options.Model != nil {
 		argv = append(argv, providerFlag, options.Model.Provider, modelFlag, options.Model.Model)
@@ -107,8 +122,12 @@ func launchArgv(program string, resume bool, options models.LaunchOptions, promp
 }
 
 // sessionEnv is the environment the program runs with: the interactive host flag, as in chat mode.
-func sessionEnv() []outbound.InteractiveEnvVar {
-	return []outbound.InteractiveEnvVar{{Key: interactiveHostEnv, Value: "1"}}
+func sessionEnv(channel string) []outbound.InteractiveEnvVar {
+	env := []outbound.InteractiveEnvVar{{Key: interactiveHostEnv, Value: "1"}}
+	if channel != "" {
+		env = append(env, outbound.InteractiveEnvVar{Key: sideChannelEnv, Value: channel})
+	}
+	return env
 }
 
 // checkPrompt refuses the prompts the terminal launch cannot deliver: attached images, and a prompt that pi
@@ -155,8 +174,28 @@ func (a *TerminalAgentRuntime) Start(ctx context.Context, taskID models.TaskID, 
 // spawn starts the program of the task in its session. The caller has set the record to phaseSpawning. On success
 // the record is running, unless the program already ended while the spawn returned.
 func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, record *taskAgent, prompt *string) error {
-	argv := launchArgv(a.program, record.resume, record.options, prompt)
-	if _, err := a.terminal.Spawn(ctx, taskID, argv, sessionEnv(), record.cwd); err != nil {
+	var extension, channel string
+	var tail *tailer
+	if a.side.dir != "" {
+		var err error
+		extension, channel, err = a.side.prepare(taskID)
+		if err != nil {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if record.phase == phaseSpawning {
+				record.phase = phasePending
+			}
+			return werrors.Runtime(err.Error())
+		}
+		tail = startTail(channel, func(event models.AgentEvent) { //nolint:contextcheck // the tail has no request context; the event is handled detached from any request
+			record.sink.Handle(context.WithoutCancel(context.Background()), taskID, event)
+		})
+	}
+	argv := launchArgv(a.program, record.resume, extension, record.options, prompt)
+	if _, err := a.terminal.Spawn(ctx, taskID, argv, sessionEnv(channel), record.cwd); err != nil {
+		if tail != nil {
+			tail.stop()
+		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if record.phase == phaseSpawning {
@@ -166,6 +205,7 @@ func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, 
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	record.tail = tail
 	if record.phase == phaseSpawning {
 		record.phase = phaseRunning
 	}
@@ -226,10 +266,14 @@ func (a *TerminalAgentRuntime) Stop(ctx context.Context, taskID models.TaskID) e
 	ended := record.phase == phaseEnded
 	record.phase = phaseEnded
 	sink := record.sink
+	tail := record.tail
 	if a.tasks[taskID] == record {
 		delete(a.tasks, taskID)
 	}
 	a.mu.Unlock()
+	if tail != nil {
+		tail.stop()
+	}
 	if !ended {
 		sink.Handle(context.WithoutCancel(ctx), taskID, models.ProcessExited{Code: nil})
 	}
@@ -247,7 +291,11 @@ func (a *TerminalAgentRuntime) programExited(taskID models.TaskID, exitCode *int
 	}
 	record.phase = phaseEnded
 	sink := record.sink
+	tail := record.tail
 	a.mu.Unlock()
+	if tail != nil {
+		tail.stop() // what the program wrote before it ended reaches the sink before its exit
+	}
 	sink.Handle(context.WithoutCancel(context.Background()), taskID, models.ProcessExited{Code: exitCode}) //nolint:contextcheck // the terminal port reports the end with no request context; the event is handled detached from any request
 }
 

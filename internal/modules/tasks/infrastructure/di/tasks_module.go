@@ -74,6 +74,9 @@ type Deps struct {
 	Workspaces outbound.WorkspaceLookup
 	// AttachmentsDir is the folder the images of the tasks are stored in. The module creates it when missing.
 	AttachmentsDir string
+	// SideChannelDir is where the terminal agents report their lifecycle, one private folder per task. Optional:
+	// empty leaves terminal tasks without lifecycle events.
+	SideChannelDir string
 	// WorktreesDir is the root of the task worktrees. Every worktree the module creates or removes lives
 	// under it. The module creates the git adapter over it.
 	WorktreesDir string
@@ -235,7 +238,7 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.Terminal)
+	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.Terminal, deps.SideChannelDir)
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
@@ -448,7 +451,7 @@ func NewModule(deps Deps) (*Module, error) {
 
 // newAgentRuntime builds the router over the four runtime adapters. An unknown runtime identifier is routed
 // to the default (gentle-shell), as the Rust router does.
-func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerminal) (outbound.AgentRuntime, error) {
+func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerminal, sideChannelDir string) (outbound.AgentRuntime, error) {
 	gentleShellID, err := parseRuntimeID(runtimeGentleShell)
 	if err != nil {
 		return nil, err
@@ -486,6 +489,10 @@ func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerm
 	// The two programs share one terminal port, so they share its single exit handler.
 	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell)
 	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi)
+	if sideChannelDir != "" {
+		gentleShellTUI.WithSideChannel(sideChannelDir)
+		piTUI.WithSideChannel(sideChannelDir)
+	}
 	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI)
 	router, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{
 		gentleShellID: gentleShellTUI,
