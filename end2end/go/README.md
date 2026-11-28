@@ -119,6 +119,9 @@ read the terminal text:
 - An idle terminal task offers no Sesión nueva and the endpoint refuses it, leaving the terminal view as it was.
 - A claude task with a related project launches the TUI (`tests/fixtures/fake_claude.py` without `-p`) with `--add-dir`
   for that folder.
+- A first prompt that starts with `@<label>:<path>` of a related project reaches claude as a message (one leading
+  blank, shown by the `FAKE-TUI first=` line of the fake) together with the related-projects section that maps the
+  label to the folder; the app does not rewrite the reference, the model resolves it.
 
 The case that stores Terminal puts Chat back in a `finally` block.
 

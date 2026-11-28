@@ -56,6 +56,9 @@ def run_tui(args):
     first = args[args.index("--") + 1] if "--" in args and args.index("--") + 1 < len(args) else ""
     sys.stdout.write("FAKE-TUI: " + first + "\n")
     sys.stdout.write("FAKE-TUI args=" + " ".join(args) + " cwd=" + os.getcwd() + "\n")
+    # The first line of the prompt as the program received it, quoted so a leading blank is visible. It comes last:
+    # the prompt may be long and scroll the banner away.
+    sys.stdout.write("FAKE-TUI first=" + repr(first.split("\n")[0]) + "\n")
     sys.stdout.flush()
     events = events_file(args)
     if events:

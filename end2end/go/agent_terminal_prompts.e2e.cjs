@@ -274,5 +274,29 @@ module.exports = {
         }
       },
     },
+    {
+      // The app does not rewrite `@<label>:<relative/path>`: the prompt gets a section that lists each related project
+      // with its label and path, and the model resolves the reference. The only thing the terminal launch must do is
+      // deliver the text: the leading `@` must not make the agent read the whole prompt as a file.
+      name: 'Terminal: a prompt that starts with @label:path of a related project reaches claude as a message, with the project section',
+      fn: async (ctx) => {
+        try {
+          await chooseDefaultMode(ctx, 'terminal');
+          const relatedName = `ref-rel-${tag}`;
+          const relatedDir = await registerWorkspace(ctx, relatedName);
+          const prompt = `@${relatedName}:README.md revisa esto`;
+          await newTaskPage(ctx, `ref-${tag}`, { prompt, runtime: 'claude', related: relatedName });
+          // The first line the program received, quoted: one leading blank, then the reference untouched.
+          await screenHas(ctx.page, `FAKE-TUI first=' ${prompt}'`);
+          // The section that lets the model resolve the reference: the label points to the folder of the project.
+          await screenHasSquashed(ctx.page, `@${relatedName}\`->\`${relatedDir}\``);
+          await screenHasSquashed(ctx.page, `--add-dir ${relatedDir}`);
+          await shot(ctx, '19-claude-related-reference-prompt');
+        } finally {
+          await shot(ctx, '20-state-before-restoring-chat-reference').catch(() => {});
+          await chooseDefaultMode(ctx, 'chat');
+        }
+      },
+    },
   ],
 };
