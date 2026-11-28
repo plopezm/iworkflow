@@ -69,7 +69,7 @@ type RuntimeBinaries struct {
 // nil; every other field is required, because the use cases call it unconditionally.
 type Deps struct {
 	DB *sql.DB
-	// Notices carries the notices of other modules to the page stream. Optional.
+	// Notices carries the notices of other modules to the page stream, and the toasts of terminal-mode tasks. Optional.
 	Notices *notify.Hub
 	// Workspaces reads the workspaces the tasks belong to; provided by the workspaces module.
 	Workspaces outbound.WorkspaceLookup
@@ -265,6 +265,8 @@ func NewModule(deps Deps) (*Module, error) {
 	bus := events.NewEventBus(events.DefaultCapacity)
 	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock)
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
+	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
+	agentEvents.SetToaster(deps.Notices)
 	getTask := application.NewGetTask(lifecycle)
 	getEvents := application.NewGetTaskEvents(repository)
 	graph := persistence.NewTaskGraphRepository(deps.DB, persistence.Clock(clock))

@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 
 
 def emit(record):
@@ -28,13 +29,40 @@ def is_tui(args):
     return True
 
 
+# The notice the TUI reports after its banner, as the Notification hook of Claude writes it to the events file.
+TUI_NOTICE = {"type": "notice", "kind": "info", "title": "Aviso de prueba"}
+NOTICE_DELAY_SECONDS = 3
+
+
+def events_file(args):
+    # The hooks of --settings run `side-channel claude --events <file>`: the file is the one they append to.
+    if "--settings" not in args or args.index("--settings") + 1 >= len(args):
+        return None
+    with open(args[args.index("--settings") + 1], encoding="utf-8") as settings:
+        hooks = json.load(settings).get("hooks", {})
+    for groups in hooks.values():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                hook_args = hook.get("args", [])
+                if "--events" in hook_args and hook_args.index("--events") + 1 < len(hook_args):
+                    return hook_args[hook_args.index("--events") + 1]
+    return None
+
+
 def run_tui(args):
     # Like the fake pi TUI (fake_agent.py run_tui): a banner the e2e can read in the terminal, then stay alive until
-    # the terminal closes. --settings (the side channel hooks) is not read: this fake reports no lifecycle.
+    # the terminal closes. Its only lifecycle report is the notice after the banner, written where the hooks of
+    # --settings append; the rest of --settings is not read: this fake reports no run.
     first = args[args.index("--") + 1] if "--" in args and args.index("--") + 1 < len(args) else ""
     sys.stdout.write("FAKE-TUI: " + first + "\n")
     sys.stdout.write("FAKE-TUI args=" + " ".join(args) + " cwd=" + os.getcwd() + "\n")
     sys.stdout.flush()
+    events = events_file(args)
+    if events:
+        # Waits for the task page to open its live stream: a notice sent before it connects is not replayed.
+        time.sleep(NOTICE_DELAY_SECONDS)
+        with open(events, "a", encoding="utf-8") as channel:
+            channel.write(json.dumps(TUI_NOTICE, ensure_ascii=False) + "\n")
     for _ in sys.stdin:
         pass
 

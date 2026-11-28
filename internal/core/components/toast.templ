@@ -1,8 +1,11 @@
 package components
 
-// ToastStack is the fixed container that notifications are appended to.
+// ToastStack is the fixed container that notifications are appended to. It sits inside the page stream (its
+// sse-connect), where each "toast" event appends one toast: hx-swap beforeend, never a morph. The morph rule of
+// AGENTS 3.5 is for a periodic refresh of an element that stays; a toast is a new element that removes itself
+// after its timeout, and a morph would reconcile the stack against the toasts that are already gone.
 templ ToastStack() {
-	<div id={ ToastStackID } class="fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4 sm:items-end sm:px-6" aria-live="polite"></div>
+	<div id={ ToastStackID } class="fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4 sm:items-end sm:px-6" aria-live="polite" sse-swap={ ToastEventName } hx-swap="beforeend"></div>
 }
 
 // Toast is a notification that dismisses itself after ToastAutoDismissMillis or through its button.

@@ -120,8 +120,12 @@ read the terminal text:
 - A claude task with a related project launches the TUI (`tests/fixtures/fake_claude.py` without `-p`) with `--add-dir`
   for that folder.
 
-The case that stores Terminal puts Chat back in a `finally` block. Notices of the terminal mode have no visible surface,
-so they have no case here.
+The case that stores Terminal puts Chat back in a `finally` block.
+
+`end2end/go/run_go.sh terminal_notice_toast` covers the notices of a terminal task (odd/tasks/modo-tui.md, T19). The fake
+claude TUI writes the notice `Aviso de prueba` to the events file of its `--settings` hooks, three seconds after its
+banner (the delay leaves the task page time to open its stream). The case checks that the toast reaches the task page and
+a board page that was already open, prefixed with the task title, and that it disappears by itself.
 
 ## Node unit steps
 

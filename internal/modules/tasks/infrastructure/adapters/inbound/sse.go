@@ -7,7 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 
+	"github.com/a-h/templ"
+
+	"iworkflow/internal/core/components"
 	"iworkflow/internal/core/notify"
 	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/tasks/domain/models"
@@ -79,6 +84,11 @@ func (s *TaskStreams) BoardEvents(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			for _, toast := range notices.DrainToasts() {
+				if err := sendToast(ctx, stream, toast); err != nil {
+					return
+				}
+			}
 		case event, open := <-subscription.Events():
 			if !open {
 				sendLaggedIfOverflowed(ctx, stream, subscription)
@@ -89,6 +99,25 @@ func (s *TaskStreams) BoardEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// sendToast writes a toast of the hub as a "toast" event. Its data is the rendered toast, escaped by the component:
+// the text comes from the agent. The page appends it to its toast stack, which dismisses it after its timeout.
+func sendToast(ctx context.Context, stream *web.SSE, toast notify.Toast) error {
+	var markup strings.Builder
+	if err := toastComponent(toast).Render(ctx, &markup); err != nil { //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
+		return fmt.Errorf("render toast: %w", err)
+	}
+	if err := stream.Send(ctx, "", components.ToastEventName, markup.String()); err != nil {
+		return fmt.Errorf("send toast: %w", err)
+	}
+	return nil
+}
+
+// toastComponent is the toast of a hub toast, with the id that names it on the page. It takes no context: the caller
+// renders it with the context of its stream.
+func toastComponent(toast notify.Toast) templ.Component {
+	return components.Toast(components.ToastProps{ID: "toast-" + strconv.FormatUint(toast.Seq, 10), Text: toast.Text})
 }
 
 // sendBoardNotices writes the notices an event causes: the board one, when the board shows it, then "activity",
