@@ -117,3 +117,32 @@ func agentModeLabel(mode models.DefaultAgentMode) i18n.Msg {
 	}
 	return agentModeChat
 }
+
+// Routes and ids of the first-run agent mode prompt. The handlers mount the path.
+const (
+	agentModePromptPath = "/preferences/agent-mode/prompt"
+	// agentModePromptID is the dialog; a choice replaces it, and an empty answer removes it.
+	agentModePromptID = "agent-mode-prompt"
+	// agentModePromptSlotID is the placeholder that asks for the dialog once the page is shown.
+	agentModePromptSlotID = "agent-mode-prompt-slot"
+)
+
+// agentModePromptChoiceAttrs posts the mode picked in the dialog and swaps the dialog with the answer.
+func agentModePromptChoiceAttrs(mode models.DefaultAgentMode) templ.Attributes {
+	return templ.Attributes{
+		"hx-post":         agentModePromptPath,
+		"hx-vals":         `{"mode":"` + mode.String() + `"}`,
+		"hx-target":       "#" + agentModePromptID,
+		"hx-swap":         "outerHTML",
+		"hx-disabled-elt": "this",
+	}
+}
+
+// agentModeChoiceHelp is the one-line description of a mode in the dialog. Chat is the comfortable choice
+// on a phone; the terminal is the agent's own interface, best with a keyboard.
+func agentModeChoiceHelp(mode models.DefaultAgentMode) i18n.Msg {
+	if mode == models.DefaultAgentModeTerminal {
+		return agentModeTerminalPromptHelp
+	}
+	return agentModeChatPromptHelp
+}

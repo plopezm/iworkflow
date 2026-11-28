@@ -29,6 +29,7 @@ templ shellPage(boardSidebar templ.Component, version string) {
 			</div>
 		}
 		@prefspages.LanguagePromptSection(i18n.StateFrom(ctx).Chosen)
+		@prefspages.AgentModePromptSection()
 		<script type="module" src="/static/js/ui.js"></script>
 		<script type="module" src="/static/js/panel_resize.js"></script>
 		<script type="module" src="/static/js/diff_resize.js"></script>

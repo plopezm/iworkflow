@@ -27,6 +27,12 @@ templ LanguagePromptSection(chosen bool) {
 	@corecomponents.LanguagePrompt(chosen, LanguageChoiceAttrs)
 }
 
+// AgentModePromptSection is the first-run agent mode prompt. It loads once the page is shown and renders
+// nothing when the mode was already chosen or the language was not.
+templ AgentModePromptSection() {
+	@components.AgentModePromptPlaceholder()
+}
+
 // AppearanceSection is the color theme card. The choice lives in the browser, so it needs no server state.
 templ AppearanceSection() {
 	@corecomponents.PaletteCard()

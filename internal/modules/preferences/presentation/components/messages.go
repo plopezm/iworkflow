@@ -294,3 +294,43 @@ var (
 		Fr: "S'applique aux tâches créées à partir de maintenant.",
 	}
 )
+
+// User-visible texts of the first-run agent mode prompt. The mode names are the card's agentModeChat and
+// agentModeTerminal.
+var (
+	agentModePromptTitle = i18n.Msg{
+		En: "How do you want to use agents?",
+		Es: "¿Cómo quieres usar los agentes?",
+		Zh: "你想如何使用代理？",
+		De: "Wie möchtest du Agenten nutzen?",
+		Fr: "Comment voulez-vous utiliser les agents ?",
+	}
+	agentModePromptIntro = i18n.Msg{
+		En: "Choose how new tasks show the agent. Chat is the most comfortable on a phone.",
+		Es: "Elige cómo se muestran las tareas nuevas. El chat es lo más cómodo en el móvil.",
+		Zh: "选择新任务如何显示代理。聊天在手机上最舒适。",
+		De: "Wähle, wie neue Aufgaben den Agenten zeigen. Der Chat ist auf dem Smartphone am bequemsten.",
+		Fr: "Choisissez comment les nouvelles tâches affichent l'agent. Le chat est le plus confortable sur téléphone.",
+	}
+	agentModeChatPromptHelp = i18n.Msg{
+		En: "Messages and a text box. The most comfortable on a phone.",
+		Es: "Mensajes y una caja de texto. Lo más cómodo en el móvil.",
+		Zh: "消息和文本框。在手机上最舒适。",
+		De: "Nachrichten und ein Textfeld. Auf dem Smartphone am bequemsten.",
+		Fr: "Messages et zone de saisie. Le plus confortable sur téléphone.",
+	}
+	agentModeTerminalPromptHelp = i18n.Msg{
+		En: "The agent's own terminal interface. Best on a computer with a keyboard.",
+		Es: "La interfaz de terminal propia del agente. Mejor en un ordenador con teclado.",
+		Zh: "代理自带的终端界面。最适合配有键盘的电脑。",
+		De: "Die eigene Terminal-Oberfläche des Agenten. Am besten am Computer mit Tastatur.",
+		Fr: "L'interface terminal propre à l'agent. Idéal sur ordinateur avec clavier.",
+	}
+	agentModePromptFooter = i18n.Msg{
+		En: "You can change this later in Settings > Resources.",
+		Es: "Puedes cambiarlo más adelante en Configuración > Recursos.",
+		Zh: "之后可以在 设置 > 资源 中更改。",
+		De: "Du kannst das später unter Einstellungen > Ressourcen ändern.",
+		Fr: "Vous pouvez le modifier plus tard dans Paramètres > Ressources.",
+	}
+)
