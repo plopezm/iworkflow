@@ -164,3 +164,12 @@ func TestAProgramEndingWhileSpawnReturnsLeavesNoTailBehind(t *testing.T) {
 	time.Sleep(4 * sideChannelPollEvery)
 	assert.Len(t, sink.all(), 1, "nothing arrives after the exit")
 }
+
+func TestASideChannelThatCannotBePreparedDoesNotBlockTheLaunch(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600))
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term).WithSideChannel(filepath.Join(blocker, "side"))
+	require.NoError(t, runtime.Start(t.Context(), newTask(t), "/work", true, models.LaunchOptions{}, &recordingSink{}))
+	assert.Equal(t, []string{testProgram, "--continue"}, term.spawned()[0].argv)
+}

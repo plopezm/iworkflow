@@ -180,13 +180,12 @@ func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, 
 		var err error
 		extension, channel, err = a.side.prepare(taskID)
 		if err != nil {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if record.phase == phaseSpawning {
-				record.phase = phasePending
-			}
-			return werrors.Runtime(err.Error())
+			// The side channel only adds lifecycle events: without it the agent still launches, and the user drives
+			// it from its terminal.
+			extension, channel = "", ""
 		}
+	}
+	if channel != "" {
 		tail = startTail(channel, func(event models.AgentEvent) { //nolint:contextcheck // the tail has no request context; the event is handled detached from any request
 			record.sink.Handle(context.WithoutCancel(context.Background()), taskID, event)
 		})

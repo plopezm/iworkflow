@@ -489,6 +489,8 @@ func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerm
 	// The two programs share one terminal port, so they share its single exit handler.
 	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell)
 	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi)
+	// gentle-shell and pi share one CLI (both are driven through the same RPC adapter above), so both load the
+	// same extension with -e.
 	if sideChannelDir != "" {
 		gentleShellTUI.WithSideChannel(sideChannelDir)
 		piTUI.WithSideChannel(sideChannelDir)
