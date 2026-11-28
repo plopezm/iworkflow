@@ -66,11 +66,10 @@ Without `IWF_TLS_CERT` and `IWF_TLS_KEY`, the server creates a self-signed certi
 
 **Settings → Resources → Default agent mode** chooses how new tasks show their agent: *Chat* (the default; best on a phone) or *Terminal*, which runs the agent's own TUI in a terminal session of the task. The first time the app is opened it asks once, with a picture of each mode; the answer is stored in SQLite and can be changed here later. Terminal mode works with pi, gentle-shell and Claude; lifecycle events (running, settled, needs attention) reach the task page through a private side channel.
 
-Terminal mode follows the same rules as chat where it can: *New session* restarts the agent in the terminal, the related projects are given to the agent (Claude also gets `--add-dir` and the read-only rules), and the memory and CPU limits of **Settings → Resources** apply on Linux with systemd. A first prompt that starts with `@` or equals a `claude` command is sent with one leading space so the agent reads it as a message. Claude's own notifications (for example "waiting for your input") appear as notices.
+Terminal mode follows the same rules as chat where it can: *New session* restarts the agent in the terminal, the related projects are given to the agent (Claude also gets `--add-dir` and the read-only rules), and the memory and CPU limits of **Settings → Resources** apply on Linux with systemd. A first prompt that starts with `@` or equals a `claude` command is sent with one leading space so the agent reads it as a message. Images attached to the first prompt are written to private files and their paths are added to the prompt, so the agent reads them; the files are deleted when the agent ends. Claude's own notifications (for example "waiting for your input") appear as notices.
 
 Known limits of Terminal mode (scope decisions, not defects):
 
-- Attached images are refused in the first prompt.
 - pi emits no notification event, so it shows no notices.
 - On Windows the job object that kills leftover processes is created after the shell starts; a process started in that instant is not inside it.
 

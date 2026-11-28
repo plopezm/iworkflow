@@ -25,7 +25,7 @@ const (
 	errAlreadyRunning  = "el agente ya está en ejecución"
 	errStillStarting   = "el agente todavía se está iniciando"
 	errCommandNotInTUI = "en modo terminal el agente se maneja desde su terminal; solo el prompt inicial se envía desde la aplicación"
-	errImagesInTUI     = "en modo terminal no se pueden adjuntar imágenes al prompt inicial"
+	errImagesInTUI     = "en modo terminal no se pueden adjuntar imágenes: falta la carpeta privada de la tarea"
 )
 
 // phase is where the program of one task stands.
@@ -107,15 +107,6 @@ func DispatchExits(terminal outbound.InteractiveTerminal, runtimes ...*TerminalA
 			runtime.programExited(taskID, exitCode)
 		}
 	})
-}
-
-// checkPrompt refuses the prompts the terminal launch cannot deliver: attached images, which have no place on the
-// command line. A prompt the program would misread is not refused: see profile.guardPrompt.
-func checkPrompt(command models.PromptCommand) error {
-	if len(command.Images) > 0 {
-		return werrors.Unsupported(errImagesInTUI)
-	}
-	return nil
 }
 
 // Start records the launch of the task. A fresh launch only records it: the first prompt spawns the program. A
@@ -216,14 +207,16 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 		a.mu.Unlock()
 		return werrors.Unsupported(errCommandNotInTUI)
 	}
-	if err := checkPrompt(prompt); err != nil {
-		a.mu.Unlock()
-		return err
-	}
 	record.phase = phaseSpawning
 	a.mu.Unlock()
 
-	message := prompt.Message
+	message, err := a.attachImages(taskID, prompt)
+	if err != nil {
+		a.mu.Lock()
+		record.phase = phasePending
+		a.mu.Unlock()
+		return err
+	}
 	return a.spawn(ctx, taskID, record, &message)
 }
 
@@ -299,6 +292,7 @@ func (a *TerminalAgentRuntime) removeSideChannel(taskID models.TaskID, ended *ta
 		return
 	}
 	_ = os.RemoveAll(a.side.folder(taskID)) // best effort: a folder left behind holds only the events of a finished run
+	_ = os.RemoveAll(a.side.imagesFolder(taskID))
 }
 
 // StopAll stops every task of the runtime. It is best effort: a failure does not stop the others.

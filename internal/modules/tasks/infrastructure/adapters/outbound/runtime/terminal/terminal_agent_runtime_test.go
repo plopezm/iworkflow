@@ -3,7 +3,10 @@ package terminal
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -200,7 +203,39 @@ func TestAPromptStartingWithAtIsDeliveredAsAMessageWithALeadingSpace(t *testing.
 		"without the space pi reads the whole prompt as a file name")
 }
 
-func TestAPromptWithImagesIsRefused(t *testing.T) {
+func TestImagesOfTheFirstPromptAreWrittenAsFilesAndNamedInThePrompt(t *testing.T) {
+	term := newFakeTerminal()
+	dir := t.TempDir()
+	runtime := newTestRuntime(term).WithSideChannel(dir)
+	id := newTask(t)
+
+	require.NoError(t, runtime.Start(context.Background(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+	require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{
+		Message: "mira",
+		Images: []models.ImageAttachment{
+			{Name: "../evil.png", MimeType: "image/png", Data: "AQID"},
+			{Name: "b.jpg", MimeType: "image/jpeg", Data: "BAUG"},
+		},
+	}))
+
+	first := filepath.Join(dir, id.String()+"-images", "image-1.png")
+	second := filepath.Join(dir, id.String()+"-images", "image-2.jpg")
+	content, err := os.ReadFile(first)
+	require.NoError(t, err)
+	assert.Equal(t, []byte{1, 2, 3}, content)
+	content, err = os.ReadFile(second)
+	require.NoError(t, err)
+	assert.Equal(t, []byte{4, 5, 6}, content)
+
+	argv := term.spawned()[0].argv
+	require.Equal(t, endOfOptions, argv[len(argv)-2])
+	prompt := argv[len(argv)-1]
+	assert.True(t, strings.HasPrefix(prompt, "mira\n"), "the user's text comes first: %q", prompt)
+	assert.Contains(t, prompt, first)
+	assert.Contains(t, prompt, second)
+}
+
+func TestImagesWithoutAPrivateFolderAreRefused(t *testing.T) {
 	term := newFakeTerminal()
 	runtime := newTestRuntime(term)
 	id := newTask(t)
@@ -212,6 +247,22 @@ func TestAPromptWithImagesIsRefused(t *testing.T) {
 	})
 	require.ErrorIs(t, err, werrors.Unsupported(errImagesInTUI))
 	assert.Empty(t, term.spawned())
+	require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{Message: "sin imagen"}), "the task stays pending")
+}
+
+func TestImagesAreRemovedWhenTheProgramEnds(t *testing.T) {
+	term := newFakeTerminal()
+	dir := t.TempDir()
+	runtime := newTestRuntime(term).WithSideChannel(dir)
+	id := newTask(t)
+
+	require.NoError(t, runtime.Start(context.Background(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+	require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{
+		Message: "mira",
+		Images:  []models.ImageAttachment{{Name: "a.png", MimeType: "image/png", Data: "AQ=="}},
+	}))
+	require.NoError(t, runtime.Stop(context.Background(), id))
+	assert.NoDirExists(t, filepath.Join(dir, id.String()+"-images"))
 }
 
 func TestCommandsAfterTheFirstPromptAreUnsupported(t *testing.T) {
