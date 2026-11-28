@@ -160,6 +160,8 @@ func TestAProgramEndingWhileSpawnReturnsLeavesNoTailBehind(t *testing.T) {
 			channel = entry.Value
 		}
 	}
+	// The folder is gone with the program; a leaked tailer would still read what appears at its path.
+	require.NoError(t, os.MkdirAll(filepath.Dir(channel), 0o700))
 	appendTo(t, channel, `{"type":"agent_start"}`+"\n")
 	time.Sleep(4 * sideChannelPollEvery)
 	assert.Len(t, sink.all(), 1, "nothing arrives after the exit")
@@ -172,4 +174,43 @@ func TestASideChannelThatCannotBePreparedDoesNotBlockTheLaunch(t *testing.T) {
 	runtime := newTestRuntime(term).WithSideChannel(filepath.Join(blocker, "side"))
 	require.NoError(t, runtime.Start(t.Context(), newTask(t), "/work", true, models.LaunchOptions{}, &recordingSink{}))
 	assert.Equal(t, []string{testProgram, "--continue"}, term.spawned()[0].argv)
+}
+
+func TestTheSideChannelFolderIsRemovedWhenTheProgramEnds(t *testing.T) {
+	dir := t.TempDir()
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term).WithSideChannel(dir)
+	task := newTask(t)
+	require.NoError(t, runtime.Start(t.Context(), task, "/work", true, models.LaunchOptions{}, &recordingSink{}))
+	assert.DirExists(t, filepath.Join(dir, task.String()))
+
+	term.exit(task, int32Ptr(0))
+	assert.NoDirExists(t, filepath.Join(dir, task.String()))
+}
+
+func TestTheSideChannelFolderIsRemovedOnStop(t *testing.T) {
+	dir := t.TempDir()
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term).WithSideChannel(dir)
+	task := newTask(t)
+	require.NoError(t, runtime.Start(t.Context(), task, "/work", true, models.LaunchOptions{}, &recordingSink{}))
+	require.NoError(t, runtime.Stop(t.Context(), task))
+	assert.NoDirExists(t, filepath.Join(dir, task.String()))
+}
+
+func TestARelaunchKeepsItsFolderWhenTheOldExitArrivesLate(t *testing.T) {
+	dir := t.TempDir()
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term).WithSideChannel(dir)
+	task := newTask(t)
+	require.NoError(t, runtime.Start(t.Context(), task, "/work", true, models.LaunchOptions{}, &recordingSink{}))
+	// The record of the first launch ends; a second launch of the same task takes its place before the cleanup.
+	runtime.mu.Lock()
+	old := runtime.tasks[task]
+	old.phase = phaseEnded
+	runtime.mu.Unlock()
+	require.NoError(t, runtime.Start(t.Context(), task, "/work", true, models.LaunchOptions{}, &recordingSink{}))
+
+	runtime.removeSideChannel(task, old)
+	assert.DirExists(t, filepath.Join(dir, task.String()))
 }

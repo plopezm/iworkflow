@@ -35,10 +35,15 @@ type sideChannel struct {
 	dir string
 }
 
+// folder is the private folder of the task.
+func (s sideChannel) folder(taskID models.TaskID) string {
+	return filepath.Join(s.dir, taskID.String())
+}
+
 // prepare creates the private folder of the task with the extension and an empty events file, and returns the
 // paths of both. A previous launch of the task leaves nothing behind: the events file starts empty.
 func (s sideChannel) prepare(taskID models.TaskID) (string, string, error) {
-	folder := filepath.Join(s.dir, taskID.String())
+	folder := s.folder(taskID)
 	if err := os.MkdirAll(folder, sideChannelDirMode); err != nil {
 		return "", "", fmt.Errorf("side channel folder: %w", err)
 	}

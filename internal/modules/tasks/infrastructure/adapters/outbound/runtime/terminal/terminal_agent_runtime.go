@@ -3,6 +3,7 @@ package terminal
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 
@@ -282,6 +283,7 @@ func (a *TerminalAgentRuntime) Stop(ctx context.Context, taskID models.TaskID) e
 	if tail != nil {
 		tail.stop()
 	}
+	a.removeSideChannel(taskID, record)
 	if !ended {
 		sink.Handle(context.WithoutCancel(ctx), taskID, models.ProcessExited{Code: nil})
 	}
@@ -304,7 +306,22 @@ func (a *TerminalAgentRuntime) programExited(taskID models.TaskID, exitCode *int
 	if tail != nil {
 		tail.stop() // what the program wrote before it ended reaches the sink before its exit
 	}
+	a.removeSideChannel(taskID, record)
 	sink.Handle(context.WithoutCancel(context.Background()), taskID, models.ProcessExited{Code: exitCode}) //nolint:contextcheck // the terminal port reports the end with no request context; the event is handled detached from any request
+}
+
+// removeSideChannel deletes the private folder of the task once its program ended. A newer launch of the same task
+// owns the folder from the moment its record is registered, so the folder stays then.
+func (a *TerminalAgentRuntime) removeSideChannel(taskID models.TaskID, ended *taskAgent) {
+	if a.side.dir == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if current, exists := a.tasks[taskID]; exists && current != ended {
+		return
+	}
+	_ = os.RemoveAll(a.side.folder(taskID)) // best effort: a folder left behind holds only the events of a finished run
 }
 
 // StopAll stops every task of the runtime. It is best effort: a failure does not stop the others.
