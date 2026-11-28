@@ -22,6 +22,26 @@ func (u *GetDefaultAgentMode) Execute(ctx context.Context) (models.DefaultAgentM
 	return u.repository.DefaultAgentMode(ctx) //nolint:wrapcheck // storage errors reach the caller unchanged
 }
 
+// IsDefaultAgentModeChosen reports whether the user has ever chosen the default agent mode, which decides
+// whether the first-run prompt is asked. An unreadable value is reported with false and the error.
+type IsDefaultAgentModeChosen struct {
+	repository outbound.PreferencesRepository
+}
+
+// NewIsDefaultAgentModeChosen builds the use case on top of the preferences repository.
+func NewIsDefaultAgentModeChosen(repository outbound.PreferencesRepository) *IsDefaultAgentModeChosen {
+	return &IsDefaultAgentModeChosen{repository: repository}
+}
+
+// Execute reports whether a mode row exists.
+func (u *IsDefaultAgentModeChosen) Execute(ctx context.Context) (bool, error) {
+	chosen, err := u.repository.DefaultAgentModeChosen(ctx)
+	if err != nil {
+		return false, err //nolint:wrapcheck // storage errors reach the caller unchanged
+	}
+	return chosen, nil
+}
+
 // SaveDefaultAgentMode validates and stores the mode the agents screen starts in.
 type SaveDefaultAgentMode struct {
 	repository outbound.PreferencesRepository

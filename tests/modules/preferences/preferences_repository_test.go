@@ -232,3 +232,23 @@ func TestStorageFailureIsReportedAsARepositoryError(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorContains(t, err, "error de almacenamiento: ")
 }
+
+// The first-run prompt is answered once a mode row exists in SQLite, even when the stored value is
+// damaged: the row was written, so the user was asked already.
+func TestDefaultAgentModeIsChosenOnceARowExistsEvenIfDamaged(t *testing.T) {
+	ctx := context.Background()
+	db := dbtest.New(t)
+	repository := persistence.NewPreferencesRepository(db)
+
+	chosen, err := repository.DefaultAgentModeChosen(ctx)
+	require.NoError(t, err)
+	require.False(t, chosen)
+
+	insertRaw(t, db, "default_agent_mode", "tui")
+	chosen, err = repository.DefaultAgentModeChosen(ctx)
+	require.NoError(t, err)
+	require.True(t, chosen)
+	mode, err := repository.DefaultAgentMode(ctx)
+	require.NoError(t, err)
+	require.Equal(t, models.DefaultAgentModeChat, mode)
+}

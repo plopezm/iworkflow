@@ -44,3 +44,26 @@ func TestSaveDefaultAgentModeReportsStorageFailures(t *testing.T) {
 	_, err := application.NewSaveDefaultAgentMode(repository).Execute(context.Background(), "terminal")
 	require.ErrorIs(t, err, errStorage)
 }
+
+func TestDefaultAgentModeIsNotChosenUntilAModeIsStored(t *testing.T) {
+	repository := newFakeRepository()
+	chosen, err := application.NewIsDefaultAgentModeChosen(repository).Execute(context.Background())
+	require.NoError(t, err)
+	assert.False(t, chosen)
+
+	_, err = application.NewSaveDefaultAgentMode(repository).Execute(context.Background(), "chat")
+	require.NoError(t, err)
+	chosen, err = application.NewIsDefaultAgentModeChosen(repository).Execute(context.Background())
+	require.NoError(t, err)
+	assert.True(t, chosen)
+}
+
+func TestIsDefaultAgentModeChosenReportsReadFailuresAsNotChosen(t *testing.T) {
+	repository := newFakeRepository()
+	repository.readErr = errStorage
+
+	chosen, err := application.NewIsDefaultAgentModeChosen(repository).Execute(context.Background())
+
+	require.Error(t, err)
+	assert.False(t, chosen)
+}

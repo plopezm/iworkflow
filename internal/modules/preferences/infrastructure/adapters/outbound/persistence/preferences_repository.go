@@ -124,6 +124,16 @@ func (r *PreferencesRepository) DefaultAgentMode(ctx context.Context) (models.De
 	return mode, nil
 }
 
+// DefaultAgentModeChosen reports whether a row exists for the mode. The row is written only by a choice, so
+// a damaged value still means the user was asked.
+func (r *PreferencesRepository) DefaultAgentModeChosen(ctx context.Context) (bool, error) {
+	_, found, err := r.lookup(ctx, agentModeKey)
+	if err != nil {
+		return false, err
+	}
+	return found, nil
+}
+
 // SaveDefaultAgentMode stores the wire value of the mode.
 func (r *PreferencesRepository) SaveDefaultAgentMode(ctx context.Context, mode models.DefaultAgentMode) error {
 	return r.store(ctx, agentModeKey, mode.String())

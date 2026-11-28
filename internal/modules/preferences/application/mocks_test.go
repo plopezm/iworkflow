@@ -99,6 +99,13 @@ func (f *fakeRepository) DefaultAgentMode(context.Context) (models.DefaultAgentM
 	return f.agentMode, f.readErr
 }
 
+func (f *fakeRepository) DefaultAgentModeChosen(context.Context) (bool, error) {
+	if f.readErr != nil {
+		return false, f.readErr
+	}
+	return f.agentMode != "", nil
+}
+
 func (f *fakeRepository) SaveDefaultAgentMode(_ context.Context, mode models.DefaultAgentMode) error {
 	f.writes++
 	if f.writeErr == nil {

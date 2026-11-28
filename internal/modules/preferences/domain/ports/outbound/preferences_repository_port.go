@@ -25,6 +25,8 @@ type PreferencesRepository interface {
 	// DefaultAgentMode returns the mode the agents screen starts in; chat until a choice is stored.
 	DefaultAgentMode(ctx context.Context) (models.DefaultAgentMode, error)
 	SaveDefaultAgentMode(ctx context.Context, mode models.DefaultAgentMode) error
+	// DefaultAgentModeChosen reports whether a mode was ever stored; a damaged stored value still counts.
+	DefaultAgentModeChosen(ctx context.Context) (bool, error)
 	// RequireAccessToken reports whether network access demands the token (true unless switched off).
 	RequireAccessToken(ctx context.Context) (bool, error)
 	SaveRequireAccessToken(ctx context.Context, required bool) error
