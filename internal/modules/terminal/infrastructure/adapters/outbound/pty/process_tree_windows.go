@@ -17,3 +17,7 @@ func killProcessTree(pid int) {
 // else's program. A child that outlived its shell is left running; a job object would be the way to
 // reach it.
 func killSession(int) {}
+
+// hasSessionMembers reports whether a reaped shell left processes in its session. Windows has no session
+// to look at, and killSession does nothing there, so there is never anything to sweep.
+func hasSessionMembers(int) bool { return false }

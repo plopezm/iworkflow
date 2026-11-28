@@ -28,6 +28,10 @@ type session struct {
 	// reaped is closed by the reaper once the shell has been waited for; exitCode is set before that.
 	reaped   chan struct{}
 	exitCode *int32
+	// leftovers is whether processes of the shell's session were still alive when it was reaped. It is set
+	// before reaped is closed. Only then has Close anything to sweep: once the session is empty its pid can
+	// belong to an unrelated process.
+	leftovers bool
 	// reaperDone is closed when the reaper goroutine returns, after it has reported the exit.
 	reaperDone chan struct{}
 	// pumped is closed when the reader has finished.
@@ -124,6 +128,7 @@ func (s *session) reap(notify func(exitCode *int32)) {
 	// The state carries the outcome; the error only restates the exit status or a failed wait.
 	state, _ := s.shell.wait()
 	s.exitCode = exitCodeOf(state)
+	s.leftovers = hasSessionMembers(s.shell.pid())
 	close(s.reaped)
 	if notify != nil {
 		notify(s.exitCode)
@@ -147,11 +152,13 @@ func exitCodeOf(state *os.ProcessState) *int32 {
 // terminate kills the shell, its jobs and every process that left the session, and releases the PTY. It
 // does not wait: call waitReaped or waitStopped to know when the shell has been reaped. A live shell is
 // killed with its whole tree before the shell itself, so the processes cannot escape to init. A reaped
-// shell is only swept by its session, because its pid may already belong to another process.
+// shell is only swept by its session, and only when it left processes behind, because its pid may already belong to another process.
 func (s *session) terminate() {
 	s.stopMu.Do(func() {
 		if s.hasExited() {
-			killSession(s.shell.pid())
+			if s.leftovers {
+				killSession(s.shell.pid())
+			}
 		} else {
 			killProcessTree(s.shell.pid())
 			// Process.Kill fails only when the shell is already gone; that is the state we want.

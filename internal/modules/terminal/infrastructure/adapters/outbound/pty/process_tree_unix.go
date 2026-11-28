@@ -132,17 +132,41 @@ func killProcessTree(pid int) {
 	_ = process.KillGroup(pid)
 }
 
+// sweepTargets returns the processes of the session led by root, the pid of a shell that was already
+// reaped, or nothing when root is in use by a live process. Linux does not reuse a pid while any process
+// still has it as its session id, so a live process with that pid means every member was gone and the pid
+// was handed out again: that process, and whatever carries its session id, belong to somebody else.
+func sweepTargets(root int, procs []procEntry) []int {
+	for _, proc := range procs {
+		if proc.pid == root {
+			return nil
+		}
+	}
+	var pids []int
+	for _, proc := range procs {
+		if proc.session == root {
+			pids = append(pids, proc.pid)
+		}
+	}
+	return pids
+}
+
+// hasSessionMembers reports whether processes of the session led by root, a shell that was just reaped,
+// are still alive. Taken right after the wait, while the pid is still pinned by them, it tells whether the
+// shell left anything behind.
+func hasSessionMembers(root int) bool {
+	return len(sweepTargets(root, scanProc())) > 0
+}
+
 // killSession SIGKILLs every process of the session led by root, the shell. It is used once the shell has
-// been reaped: its pid may be reused then, so its parent chain proves nothing, while the session still
-// identifies the terminal's processes, orphans included. A session with no members is a no-op.
+// been reaped and left processes behind: its pid may be reused then, so its parent chain proves nothing,
+// while the session still identifies the terminal's processes, orphans included. It does nothing when the
+// pid has been handed to another process (see sweepTargets). The one case it cannot tell apart is a pid
+// reused by a session leader that has already exited and left children: that needs the shell's leftovers to
+// die, the pid to wrap around and a new leader to leave children, all before the session is closed.
 func killSession(root int) {
 	for range maxKillPasses {
-		var pids []int
-		for _, proc := range scanProc() {
-			if proc.session == root && proc.pid != root {
-				pids = append(pids, proc.pid)
-			}
-		}
+		pids := sweepTargets(root, scanProc())
 		if len(pids) == 0 {
 			return
 		}

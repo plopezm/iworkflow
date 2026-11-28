@@ -45,3 +45,32 @@ func TestClosingASessionEndsItsReaperAndReader(t *testing.T) {
 	requireClosedWithin(t, current.reaperDone, "the reaper")
 	requireClosedWithin(t, current.pumped, "the output pump")
 }
+
+// reapedSession runs argv, waits until its shell is reaped and returns the session. The adapter is shut
+// down when the test ends, which also kills anything the command left behind.
+func reapedSession(t *testing.T, argv ...string) *session {
+	t.Helper()
+	adapter := NewAdapter("sh", nil)
+	t.Cleanup(func() { _ = adapter.Shutdown(context.Background()) })
+	spawned, err := adapter.SpawnCommand(context.Background(), outbound.CommandSpec{
+		Argv: argv,
+		Cwd:  t.TempDir(),
+		Size: models.TerminalSize{Cols: 80, Rows: 24},
+	})
+	require.NoError(t, err)
+	current, err := adapter.lookup(spawned.ID)
+	require.NoError(t, err)
+	requireClosedWithin(t, current.reaped, "the shell")
+	return current
+}
+
+// TestASessionKnowsWhetherItsShellLeftProcessesBehind checks what Close needs to decide if it may sweep the
+// session: only a shell that exited leaving processes in its session has anything to sweep, because the
+// pid of a shell that left none can be reused by an unrelated process.
+func TestASessionKnowsWhetherItsShellLeftProcessesBehind(t *testing.T) {
+	clean := reapedSession(t, "sh", "-c", "exit 0")
+	require.False(t, clean.leftovers, "a shell that left nothing has nothing to sweep")
+
+	messy := reapedSession(t, "sh", "-c", "set -m; sleep 300 & exit 0")
+	require.True(t, messy.leftovers, "a shell that left a job in its own process group has something to sweep")
+}

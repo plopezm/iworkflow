@@ -39,3 +39,28 @@ func TestMembersOfAnUnknownSessionAreEmpty(t *testing.T) {
 
 	require.Empty(t, members(100, procs))
 }
+
+func TestSweepTargetsAreTheOrphansOfTheReapedShellsSession(t *testing.T) {
+	procs := []procEntry{
+		{pid: 100, ppid: 1, session: 90}, // orphan left by the shell
+		{pid: 101, ppid: 100, session: 90},
+		{pid: 7, ppid: 1, session: 7}, // unrelated session
+	}
+
+	require.Equal(t, []int{100, 101}, sweepTargets(90, procs))
+}
+
+func TestSweepTargetsAreEmptyWhenTheShellPidWasReused(t *testing.T) {
+	// A live process holds the shell's pid. The shell was reaped, so that process is somebody else's, and
+	// whatever carries the same session id belongs to it.
+	procs := []procEntry{
+		{pid: 90, ppid: 1, session: 90},
+		{pid: 100, ppid: 90, session: 90},
+	}
+
+	require.Empty(t, sweepTargets(90, procs))
+}
+
+func TestSweepTargetsAreEmptyForASessionWithoutMembers(t *testing.T) {
+	require.Empty(t, sweepTargets(90, []procEntry{{pid: 7, ppid: 1, session: 7}}))
+}
