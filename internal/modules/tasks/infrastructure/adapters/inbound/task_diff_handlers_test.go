@@ -16,9 +16,9 @@ import (
 
 	"iworkflow/internal/core/dock"
 	"iworkflow/internal/core/i18n"
+	"iworkflow/internal/modules/tasks/application"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
-	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
 const diffTestPatch = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-a\n+b\n"
@@ -50,20 +50,34 @@ func newDiffTaskForTest(t *testing.T) models.Task {
 	t.Helper()
 	id, err := models.NewTaskID()
 	require.NoError(t, err)
-	return models.Task{ID: id, Title: "Fix login"}
+	return models.Task{ID: id, Title: "Fix login", WorktreePath: "/wt/" + id.String()}
 }
 
 func newDiffHandlersForTest(get *diffTaskFake, diff *diffReaderFake) *DiffHandlers {
-	return NewDiffHandlers(DiffUseCases{Get: get, Diff: diff, Send: &fakeSender{}, History: &fakeHistory{}})
+	return NewDiffHandlers(DiffUseCases{Get: get, Diff: diff, Explain: &explainFake{}})
 }
 
-// explainedHistory is the history of a task whose agent was asked for the explanation and answered it.
-func explainedHistory(id models.TaskID, answered bool) []models.TaskEvent {
-	events := []models.TaskEvent{{TaskID: id, Kind: models.AgentEventKind{Event: models.UserMessage{Text: state.ExplanationPrompt}}}}
-	if answered {
-		events = append(events, models.TaskEvent{TaskID: id, Kind: models.AgentEventKind{Event: models.AssistantMessage{Text: "EXPLAINED-BODY"}}})
-	}
-	return events
+// explainFake is the explanation job as the report reads it: it records the starts and the cancels, and answers the
+// snapshot that the test sets. has tells whether the job of the task is known.
+type explainFake struct {
+	starts    []application.ExplainDiffInput
+	cancelled []models.TaskID
+	has       bool
+	snapshot  models.DiffExplanation
+}
+
+func (f *explainFake) Start(input application.ExplainDiffInput) {
+	f.starts = append(f.starts, input)
+	f.has = true
+}
+
+func (f *explainFake) Snapshot(_ models.TaskID) (models.DiffExplanation, bool) {
+	return f.snapshot, f.has
+}
+
+func (f *explainFake) Cancel(id models.TaskID) {
+	f.cancelled = append(f.cancelled, id)
+	f.has = false
 }
 
 // inLanguage is a request context in one language, as the shell sets it.
@@ -294,67 +308,152 @@ func TestDiffReportRendersThePlainReport(t *testing.T) {
 	assert.Contains(t, body, `class="diff-del"`)
 }
 
-// The explained report answers the task with the report that waits for the agent, behind the progress dialog.
-func TestDiffReportExplainedWaitsForTheAgentAnswer(t *testing.T) {
+// The explained report starts the explanation job of the task and answers the report that waits for its first
+// progress: the report renders behind the progress dialog until the overview is there.
+func TestDiffReportExplainedStartsTheJobAndWaits(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	h := newDiffHandlersForTest(&diffTaskFake{task: task}, &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}})
+	explain := &explainFake{}
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
 
 	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=explained")
 
 	assert.Equal(t, http.StatusOK, code)
+	require.Len(t, explain.starts, 1)
+	assert.Equal(t, task.ID, explain.starts[0].TaskID)
+	assert.Equal(t, task.WorktreePath, explain.starts[0].Dir)
+	assert.Equal(t, task.Title, explain.starts[0].Title)
+	assert.Equal(t, "en", explain.starts[0].Language)
+	assert.Equal(t, diffTestPatch, explain.starts[0].Diff.Patch)
 	assert.Contains(t, body, "Generating PDF")
+	assert.Contains(t, body, "action=poll")
+	assert.NotContains(t, body, "since=")
 }
 
-// The explained report sends the prompt and keeps asking for the answer: the dialog polls with the length of the
-// transcript at the time of the ask, so the answers before it are ignored.
-func TestDiffReportExplainedPollsFromTheTranscriptItWasAskedAt(t *testing.T) {
+// The explanation is written in the language of the request.
+func TestDiffReportExplainedAsksForTheRequestLanguage(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	sender := &fakeSender{}
-	history := &fakeHistory{events: []models.TaskEvent{{TaskID: task.ID, Kind: models.AgentEventKind{Event: models.AssistantMessage{Text: "old"}}}}}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Send: sender, History: history})
+	explain := &explainFake{}
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+
+	diffReportRequest(t, h, i18n.Es, task.ID.String(), "action=explained")
+
+	require.Len(t, explain.starts, 1)
+	assert.Equal(t, "es", explain.starts[0].Language)
+}
+
+// The poll shows the progress of the job: the overview and the bubbles that exist, with the count of files, and it
+// keeps polling until the job is complete.
+func TestDiffReportPollShowsTheProgressUntilTheJobIsComplete(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	explain := &explainFake{has: true, snapshot: models.DiffExplanation{
+		Overview: "RESUMEN-GENERAL", FilesTotal: 3, FilesDone: 1,
+		Files: map[string]models.FileExplanation{"src/a.rs": {Summary: "a", Hunks: map[int]string{1: "NOTA-UNO"}}},
+	}}
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+
+	_, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=poll")
+
+	assert.Contains(t, body, `class="print-report"`)
+	assert.Contains(t, body, "RESUMEN-GENERAL")
+	assert.Contains(t, body, "NOTA-UNO")
+	assert.Contains(t, body, "1 of 3 files")
+	assert.Contains(t, body, "action=poll")
+	assert.NotContains(t, body, "Generating PDF")
+}
+
+// Once the job is complete the poll answers the finished report, and nothing polls it any more.
+func TestDiffReportPollRendersTheFinishedReport(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	explain := &explainFake{has: true, snapshot: models.DiffExplanation{
+		Overview: "RESUMEN-GENERAL", FilesTotal: 1, FilesDone: 1, Done: true,
+		Files: map[string]models.FileExplanation{"src/a.rs": {Summary: "a", Hunks: map[int]string{1: "NOTA-UNO"}}},
+	}}
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+
+	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=poll")
+
+	assert.Equal(t, http.StatusOK, code)
+	assert.Contains(t, body, `class="print-report"`)
+	assert.Contains(t, body, "NOTA-UNO")
+	assert.NotContains(t, body, "action=poll")
+}
+
+// A job that ended without an overview is a failure the report says in the request language, without the text of
+// the agent.
+func TestDiffReportPollShowsAFailedJob(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	explain := &explainFake{has: true, snapshot: models.DiffExplanation{Failed: true}}
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+
+	_, body := diffReportRequest(t, h, i18n.Es, task.ID.String(), "action=poll")
+
+	assert.Contains(t, body, msgExplanationFailed.Es)
+	assert.Contains(t, body, "action=close")
+	assert.NotContains(t, body, "action=poll")
+}
+
+// After a server restart the job is unknown: the report says so and offers a way out instead of waiting forever.
+func TestDiffReportPollSaysWhenTheJobIsUnknown(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: &explainFake{}})
+
+	_, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=poll")
+
+	assert.Contains(t, body, msgExplanationUnavailable.En)
+	assert.Contains(t, body, "action=close")
+	assert.NotContains(t, body, "action=poll")
+}
+
+// A task without worktree has no files to explain: the report fails with that reason and no job starts.
+func TestDiffReportExplainedFailsWithoutAWorktree(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	task.WorktreePath = ""
+	explain := &explainFake{}
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
 
 	_, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=explained")
 
-	require.Len(t, sender.calls, 1)
-	assert.Equal(t, state.ExplanationPrompt, sender.calls[0].message)
-	assert.Contains(t, body, "Generating PDF")
-	assert.Contains(t, body, "action=poll")
-	assert.Contains(t, body, "since=1")
+	assert.Empty(t, explain.starts)
+	assert.Contains(t, body, msgExplanationNoWorktree.En)
+	assert.Contains(t, body, "action=close")
+	assert.NotContains(t, body, "action=poll")
 }
 
-// The poll shows the report with the answer of the agent once it answered, and keeps waiting before that.
-func TestDiffReportPollRendersTheAnswerWhenTheAgentAnswered(t *testing.T) {
+// When the diff has no changes, explained does not start an explanation job.
+func TestDiffReportExplainedWithNoChangesStartsNoJob(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	reader := &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}
-	waiting := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: reader, Send: &fakeSender{}, History: &fakeHistory{events: explainedHistory(task.ID, false)}})
-	answered := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: reader, Send: &fakeSender{}, History: &fakeHistory{events: explainedHistory(task.ID, true)}})
-
-	_, stillWaiting := diffReportRequest(t, waiting, i18n.En, task.ID.String(), "action=poll&since=0")
-	_, ready := diffReportRequest(t, answered, i18n.En, task.ID.String(), "action=poll&since=0")
-
-	assert.Contains(t, stillWaiting, "Generating PDF")
-	assert.NotContains(t, stillWaiting, `class="print-report"`)
-	assert.Contains(t, ready, `class="print-report"`)
-	assert.Contains(t, ready, "EXPLAINED-BODY")
-	assert.NotContains(t, ready, "Generating PDF")
-}
-
-// When the diff has no changes, explained does not send an explanation prompt to the agent.
-func TestDiffReportExplainedWithNoChangesDoesNotSendPrompt(t *testing.T) {
-	t.Parallel()
-	task := newDiffTaskForTest(t)
-	sender := &fakeSender{}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: "", Commits: nil}}, Send: sender, History: &fakeHistory{}})
+	explain := &explainFake{}
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: "", Commits: nil}}, Explain: explain})
 
 	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=explained")
 
 	assert.Equal(t, http.StatusOK, code)
-	assert.Empty(t, sender.calls)
+	assert.Empty(t, explain.starts)
 	assert.NotContains(t, body, "Generating PDF")
 	assert.Contains(t, body, "No changes compared to the base branch.")
+}
+
+// The close of the report stops its job and answers the diff view again.
+func TestDiffReportCloseCancelsTheJob(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	explain := &explainFake{has: true}
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+
+	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=close")
+
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, []models.TaskID{task.ID}, explain.cancelled)
+	assert.NotContains(t, body, `class="print-report"`)
+	assert.Contains(t, body, `class="diff-cards"`)
 }
 
 // Report actions preserve the diff layout across plain, close, and poll.
@@ -370,37 +469,6 @@ func TestDiffReportPreservesLayout(t *testing.T) {
 	_, bodyClose := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=close&tree=1")
 	assert.Contains(t, bodyClose, "tree=1")
 	assert.Contains(t, bodyClose, `class="diff-sidebar"`)
-}
-
-// Polling clamps since when it exceeds the transcript length.
-func TestDiffReportPollClampsSinceWhenExceedingTranscriptLength(t *testing.T) {
-	t.Parallel()
-	task := newDiffTaskForTest(t)
-	reader := &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}
-	history := &fakeHistory{events: []models.TaskEvent{{TaskID: task.ID, Kind: models.AgentEventKind{Event: models.UserMessage{Text: "P"}}}}}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: reader, Send: &fakeSender{}, History: history})
-
-	_, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=poll&since=99")
-
-	assert.Contains(t, body, "action=poll")
-	assert.Contains(t, body, "since=1")
-	assert.NotContains(t, body, "since=99")
-}
-
-// A send that fails is shown with its error and a way out, not as an empty region.
-func TestDiffReportExplainedShowsTheSendFailure(t *testing.T) {
-	t.Parallel()
-	task := newDiffTaskForTest(t)
-	sender := &fakeSender{err: errors.New("task is not accepting messages")}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Send: sender, History: &fakeHistory{}})
-
-	_, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=explained")
-
-	assert.Contains(t, body, msgExplanationNotSent.En)
-	assert.NotContains(t, body, "task is not accepting messages")
-	assert.Contains(t, body, "action=close")
-	assert.NotContains(t, body, "Generating PDF")
-	assert.NotContains(t, body, "action=poll")
 }
 
 // The close of the report stops the report and answers the diff view again: the summary and the file cards of

@@ -52,8 +52,8 @@ func TestEachBoardTargetsOnlyItsOwnElements(t *testing.T) {
 
 	homeDialog := renderTab(t, module, "task_new", dock.Params{})
 	workspaceDialog := renderTab(t, module, "task_new_workspace", dock.Params{"id": workspaceID})
-	assert.Regexp(t, `data-dock-path="/board/[^"]*new"`, home, "the home board opens the create tab")
-	assert.Contains(t, workspace, `data-dock-path="/board/`+workspaceID+`/new"`, "the workspace board opens the create tab of its workspace")
+	assert.Regexp(t, `data-dock-path="/board/new/from/[^"]*"`, home, "the home board opens the create tab")
+	assert.Contains(t, workspace, `data-dock-path="/board/`+workspaceID+`/new/from/`, "the workspace board opens the create tab of its workspace")
 	document := home + workspace
 
 	assertTargetsResolve(t, "home board", home, document)

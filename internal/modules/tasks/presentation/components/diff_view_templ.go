@@ -172,7 +172,7 @@ func DiffView(view state.DiffView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if view.ReportPhase().IsWaiting() {
+			if view.ReportPhase().IsPolling() {
 				{
 					templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 					templ_7745c5c3_Buffer := templ.GetBuffer()
@@ -181,7 +181,7 @@ func DiffView(view state.DiffView) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", diffReportPollAttrs(view.TaskID, view.Scope, view.Report.Since, view.Layout))
+					templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", diffReportPollAttrs(view.TaskID, view.Scope, view.Layout))
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -205,7 +205,7 @@ func DiffView(view state.DiffView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if view.ReportPhase().IsBusy() {
-				templ_7745c5c3_Err = coreui.ProgressDialog(diffReportProgressTitle(ctx), diffReportProgressMessage(ctx, view.ReportPhase()), true, diffReportCancelAttrs(view.TaskID, view.Scope, view.Layout)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = coreui.ProgressDialog(diffReportProgressTitle(ctx), diffReportProgressMessage(ctx), true, diffReportCancelAttrs(view.TaskID, view.Scope, view.Layout)).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

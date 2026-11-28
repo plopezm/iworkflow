@@ -78,6 +78,8 @@ type Deps struct {
 	WorktreesDir string
 	// Binaries configure the agent runtimes. The module builds them, as the Rust tasks context does.
 	Binaries RuntimeBinaries
+	// DiffExplainer runs the ephemeral agent sessions that explain the diff of a task, with the default model.
+	DiffExplainer outbound.DiffExplainer
 	// LaunchSettings prepares the launch options of every start and resume from the agent settings.
 	LaunchSettings outbound.LaunchSettings
 	// Remote merges a task through its open merge request in the provider (code_hosting). Optional: nil
@@ -201,6 +203,7 @@ type Module struct {
 
 	runtime          outbound.AgentRuntime
 	relatedRestarter *application.RelatedProjectsRestarter
+	explainDiff      *application.ExplainDiff
 }
 
 // NewModule wires the adapters into the use cases. It fails when a required dependency is missing,
@@ -329,11 +332,11 @@ func NewModule(deps Deps) (*Module, error) {
 		HookStrip:           deps.HookStrip,
 		Memory:              memory,
 	}, clock)
+	explainDiff := application.NewExplainDiff(deps.DiffExplainer)
 	diff := httpinbound.NewDiffHandlers(httpinbound.DiffUseCases{
 		Get:     getTask,
 		Diff:    application.NewGetTaskDiff(lifecycle, worktrees),
-		Send:    send,
-		History: getEvents,
+		Explain: explainDiff,
 	})
 	setAgentMode := application.NewSetAgentMode(lifecycle, agentRuntime)
 	answerDialog := application.NewAnswerDialog(lifecycle, agentRuntime)
@@ -418,6 +421,7 @@ func NewModule(deps Deps) (*Module, error) {
 		TaskFile:            httpinbound.NewTaskFileHandlers(httpinbound.TaskFileUseCases{Read: getFile, Write: saveFile}),
 		OpenPath:            newOpenPathHandlers(lifecycle),
 		runtime:             agentRuntime,
+		explainDiff:         explainDiff,
 		relatedRestarter:    relatedRestarter,
 	}, nil
 }
@@ -487,6 +491,7 @@ func (d Deps) validate() error {
 		{"Binaries.Cursor", d.Binaries.Cursor == ""},
 		{"Binaries.CursorSessionsDir", d.Binaries.CursorSessionsDir == ""},
 		{"LaunchSettings", d.LaunchSettings == nil},
+		{"DiffExplainer", d.DiffExplainer == nil},
 	}
 	for _, dependency := range required {
 		if dependency.missing {
@@ -526,6 +531,12 @@ func (m *Module) Tabs() []dock.Route {
 // shutdown, before StopAgents, so that no restart starts an agent after the agents were stopped.
 func (m *Module) CloseRestarts() {
 	m.relatedRestarter.Close()
+}
+
+// CloseExplanations cancels the diff explanations under way and waits for them. Call it on shutdown, before
+// StopAgents, so that no explanation session outlives the agents.
+func (m *Module) CloseExplanations() {
+	m.explainDiff.Close()
 }
 
 // AgentRuntime is the agent runtime router the tasks launch with. The composition root hands it to features that

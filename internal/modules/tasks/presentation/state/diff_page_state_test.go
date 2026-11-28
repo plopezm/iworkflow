@@ -91,7 +91,7 @@ func TestReportPathsCarryTheLayoutSoClosingTheReportKeepsIt(t *testing.T) {
 
 	for _, path := range []string{
 		state.DiffReportPath("task-1", "ab12", "close", layout),
-		state.DiffReportPollPath("task-1", "ab12", 7, layout),
+		state.DiffReportPollPath("task-1", "ab12", layout),
 	} {
 		parsed, err := url.Parse(path)
 		require.NoError(t, err)
@@ -99,7 +99,8 @@ func TestReportPathsCarryTheLayoutSoClosingTheReportKeepsIt(t *testing.T) {
 		assert.Equal(t, layout, state.ParseDiffLayout(parsed.Query()), path)
 		assert.Equal(t, "ab12", parsed.Query().Get("scope"), path)
 	}
-	assert.Equal(t, "7", mustQuery(t, state.DiffReportPollPath("task-1", "", 7, layout)).Get("since"))
+	assert.Equal(t, "poll", mustQuery(t, state.DiffReportPollPath("task-1", "", layout)).Get("action"))
+	assert.Empty(t, mustQuery(t, state.DiffReportPollPath("task-1", "", layout)).Get("since"))
 	assert.Empty(t, mustQuery(t, state.DiffReportPath("task-1", "", "plain", layout)).Get("scope"))
 }
 

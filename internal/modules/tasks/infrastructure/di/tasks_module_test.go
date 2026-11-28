@@ -48,6 +48,7 @@ func baseDeps(t *testing.T) di.Deps {
 		WorktreesDir:   t.TempDir(),
 		Binaries:       testBinaries,
 		LaunchSettings: stubSettings{},
+		DiffExplainer:  stubExplainer{},
 	}
 }
 
@@ -231,3 +232,8 @@ func TestModuleBuildsWithOrWithoutTheMemoryPort(t *testing.T) {
 		})
 	}
 }
+
+// stubExplainer is an explainer that never runs an agent: the module tests only compose the module.
+type stubExplainer struct{}
+
+func (stubExplainer) Explain(context.Context, string, string) (string, error) { return "", nil }

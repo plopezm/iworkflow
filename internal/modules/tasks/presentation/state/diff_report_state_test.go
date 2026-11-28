@@ -8,128 +8,137 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// Port of the Rust tests of src/modules/tasks/presentation/state/diff_report_state.rs. The Go screen state has
-// no signals or timers: the phase is derived from the request, the answer of the transcript and the error of the
-// send, and the render gate decides whether the content of a complete report is ready to be rendered.
+// The printable report reads the explanation the diff explanation job has produced so far. The phase is derived from
+// the request, the explanation snapshot and the failure the handler found; the Go screen state has no timers.
 
 func TestIdleWhenNothingWasRequested(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseIdle}, state.PhaseFor(state.ReportRequestNone, nil, nil))
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseIdle}, state.PhaseFor(state.ReportRequestNone, nil, ""))
 }
 
-func TestPlainReportIgnoresTheExplanationAndTheError(t *testing.T) {
+func TestPlainReportIgnoresTheExplanationAndTheFailure(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhasePlain}, state.PhaseFor(state.ReportRequestPlain, strPtr("x"), strPtr("e")))
+	explanation := state.Explanation{Overview: "x", Complete: true}
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhasePlain}, state.PhaseFor(state.ReportRequestPlain, &explanation, "boom"))
 }
 
-func TestExplainedWaitsUntilTheAgentAnswers(t *testing.T) {
+func TestExplainedWaitsWhileThereIsNoOverviewYet(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}, state.PhaseFor(state.ReportRequestExplained, nil, nil))
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseReady, Explanation: "texto"}, state.PhaseFor(state.ReportRequestExplained, strPtr("texto"), nil))
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}, state.PhaseFor(state.ReportRequestExplained, nil, ""))
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}, state.PhaseFor(state.ReportRequestExplained, &state.Explanation{Total: 3}, ""))
 }
 
-func TestExplainedFailsOnSendErrorButAnAnswerWins(t *testing.T) {
+func TestExplainedShowsProgressOnceTheOverviewIsThere(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseFailed, Error: "boom"}, state.PhaseFor(state.ReportRequestExplained, nil, strPtr("boom")))
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseReady, Explanation: "texto"}, state.PhaseFor(state.ReportRequestExplained, strPtr("texto"), strPtr("boom")))
+	explanation := state.Explanation{Overview: "Resumen", Total: 3, Done: 1}
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseProgress, Explanation: explanation}, state.PhaseFor(state.ReportRequestExplained, &explanation, ""))
+}
+
+func TestExplainedIsReadyWhenEveryFileIsDone(t *testing.T) {
+	t.Parallel()
+
+	explanation := state.Explanation{Overview: "Resumen", Total: 2, Done: 2, Complete: true}
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseReady, Explanation: explanation}, state.PhaseFor(state.ReportRequestExplained, &explanation, ""))
+}
+
+func TestExplainedFailsWithTheFailureTheHandlerFound(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseFailed, Error: "boom"}, state.PhaseFor(state.ReportRequestExplained, nil, "boom"))
+	explanation := state.Explanation{Overview: "Resumen", Total: 2, Done: 1}
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseFailed, Error: "boom"}, state.PhaseFor(state.ReportRequestExplained, &explanation, "boom"))
+}
+
+func TestAFailedJobIsFailedWithItsFailure(t *testing.T) {
+	t.Parallel()
+
+	explanation := state.Explanation{Failed: true}
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseFailed, Error: "boom"}, state.PhaseFor(state.ReportRequestExplained, &explanation, "boom"))
 }
 
 func TestOnlyTheWaitingPhaseIsWaiting(t *testing.T) {
 	t.Parallel()
 
 	assert.True(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}.IsWaiting())
+	assert.True(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}.IsBusy())
 	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseIdle}.IsWaiting())
 	assert.False(t, state.ReportPhase{Kind: state.ReportPhasePlain}.IsWaiting())
-	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseReady, Explanation: "x"}.IsWaiting())
+	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseProgress}.IsWaiting())
+	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseReady}.IsWaiting())
 	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseFailed, Error: "e"}.IsWaiting())
 }
 
-func TestCompleteReportsWaitForTheRenderGate(t *testing.T) {
+func TestPollingCoversWaitingAndProgress(t *testing.T) {
 	t.Parallel()
 
-	ready := state.ReportPhase{Kind: state.ReportPhaseReady, Explanation: "x"}
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhasePreparing}, state.GateRender(state.ReportPhase{Kind: state.ReportPhasePlain}, false))
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhasePreparing}, state.GateRender(ready, false))
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhasePlain}, state.GateRender(state.ReportPhase{Kind: state.ReportPhasePlain}, true))
-	assert.Equal(t, ready, state.GateRender(ready, true))
+	assert.True(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}.IsPolling())
+	assert.True(t, state.ReportPhase{Kind: state.ReportPhaseProgress}.IsPolling())
+	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseReady}.IsPolling())
+	assert.False(t, state.ReportPhase{Kind: state.ReportPhasePlain}.IsPolling())
+	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseFailed, Error: "e"}.IsPolling())
 }
 
-func TestTheRenderGateLeavesTheIncompletePhasesAlone(t *testing.T) {
+func TestTheReportIsRenderedInThePlainProgressAndReadyPhases(t *testing.T) {
 	t.Parallel()
 
-	for _, phase := range []state.ReportPhase{
-		state.ReportPhase{Kind: state.ReportPhaseIdle},
-		state.ReportPhase{Kind: state.ReportPhaseWaiting},
-		state.ReportPhase{Kind: state.ReportPhaseFailed, Error: "e"},
-	} {
-		assert.Equal(t, phase, state.GateRender(phase, false))
-	}
+	assert.True(t, state.ReportPhase{Kind: state.ReportPhasePlain}.HasReport())
+	assert.True(t, state.ReportPhase{Kind: state.ReportPhaseProgress}.HasReport())
+	assert.True(t, state.ReportPhase{Kind: state.ReportPhaseReady}.HasReport())
+	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}.HasReport())
+	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseFailed, Error: "e"}.HasReport())
+	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseIdle}.HasReport())
 }
 
-func TestBusyCoversWaitingAndPreparingOnly(t *testing.T) {
+func TestAnOpenPlainReportIsThePlainPhase(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, state.ReportPhase{Kind: state.ReportPhasePreparing}.IsBusy())
-	assert.True(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}.IsBusy())
-	assert.False(t, state.ReportPhase{Kind: state.ReportPhasePlain}.IsBusy())
-	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseReady, Explanation: "x"}.IsBusy())
-	assert.False(t, state.ReportPhase{Kind: state.ReportPhaseIdle}.IsBusy())
-}
-
-func TestAnOpenPlainReportIsRenderedOnceTheGateOpens(t *testing.T) {
-	t.Parallel()
-
-	report := state.DiffReport{TaskID: "task-1", Request: state.ReportRequestPlain}
+	report := state.DiffReport{TaskID: "task-1"}.OpenPlain()
 	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhasePlain}, report.Phase())
 }
 
-func TestClosingAnOpenReportReturnsToIdle(t *testing.T) {
+func TestClosingAnOpenReportReturnsToIdleAndForgetsItsExplanation(t *testing.T) {
 	t.Parallel()
 
-	report := state.DiffReport{TaskID: "task-1", Request: state.ReportRequestPlain}.Close()
+	explanation := state.Explanation{Overview: "x"}
+	report := state.DiffReport{TaskID: "task-1"}.RequestExplanation().WithExplanation(explanation).WithFailure("boom").Close()
+
 	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseIdle}, report.Phase())
+	assert.Nil(t, report.Explanation)
+	assert.Empty(t, report.Failure)
 }
 
-func TestAskingForAnExplanationWaitsForTheAgentAnswer(t *testing.T) {
+func TestAskingForAnExplanationWaitsForTheFirstSnapshot(t *testing.T) {
 	t.Parallel()
 
-	report := state.DiffReport{TaskID: "task-1", Transcript: state.Transcript{Items: []state.TranscriptItem{
-		state.UserItem{Text: state.ExplanationPrompt},
-	}}}.RequestExplanation(state.Transcript{Items: []state.TranscriptItem{
-		state.UserItem{Text: state.ExplanationPrompt},
-	}})
+	report := state.DiffReport{TaskID: "task-1"}.RequestExplanation()
 
 	assert.Equal(t, state.ReportRequestExplained, report.Request)
-	assert.Equal(t, 1, report.Since)
 	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseWaiting}, report.Phase())
 }
 
-func TestTheSendErrorOfTheLastDispatchIsRead(t *testing.T) {
+func TestTheSnapshotOfTheJobDecidesThePhase(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, state.SendErrorSince(3, 3, strPtr("failed")))
-	assert.Nil(t, state.SendErrorSince(2, 3, strPtr("failed")))
-	assert.Nil(t, state.SendErrorSince(4, 3, nil))
-	failed := strPtr("failed")
-	assert.NotNil(t, state.SendErrorSince(4, 3, failed))
-	assert.Contains(t, *state.SendErrorSince(4, 3, failed), "failed")
+	progress := state.Explanation{Overview: "Resumen", Total: 2, Done: 1}
+	report := state.DiffReport{TaskID: "task-1"}.RequestExplanation().WithExplanation(progress)
+
+	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseProgress, Explanation: progress}, report.Phase())
 }
 
-func TestAnAnswerMovesTheReportToReady(t *testing.T) {
+func TestTheExplanationExposesTheNoteOfEachHunkAndTheSummaryOfEachFile(t *testing.T) {
 	t.Parallel()
 
-	report := state.DiffReport{
-		TaskID:  "task-1",
-		Request: state.ReportRequestExplained,
-		Since:   0,
-		Transcript: state.Transcript{Items: []state.TranscriptItem{
-			state.UserItem{Text: state.ExplanationPrompt},
-			state.AssistantItem{Text: "Explicación"},
-		}},
-	}
-	assert.Equal(t, state.ReportPhase{Kind: state.ReportPhaseReady, Explanation: "Explicación"}, report.Phase())
+	explanation := state.Explanation{Files: map[string]state.FileNotes{
+		"src/a.rs": {Summary: "resumen", Hunks: map[int]string{2: "segundo"}},
+	}}
+
+	assert.Equal(t, "segundo", explanation.NoteFor("src/a.rs", 2))
+	assert.Empty(t, explanation.NoteFor("src/a.rs", 1))
+	assert.Empty(t, explanation.NoteFor("other.rs", 2))
+	assert.Equal(t, "resumen", explanation.SummaryFor("src/a.rs"))
+	assert.Empty(t, explanation.SummaryFor("other.rs"))
 }
