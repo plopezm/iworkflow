@@ -78,6 +78,8 @@ type Deps struct {
 	WorktreesDir string
 	// Binaries configure the agent runtimes. The module builds them, as the Rust tasks context does.
 	Binaries RuntimeBinaries
+	// DiffExplainer runs the ephemeral agent sessions that explain the diff of a task, with the default model.
+	DiffExplainer outbound.DiffExplainer
 	// LaunchSettings prepares the launch options of every start and resume from the agent settings.
 	LaunchSettings outbound.LaunchSettings
 	// Remote merges a task through its open merge request in the provider (code_hosting). Optional: nil
@@ -487,6 +489,7 @@ func (d Deps) validate() error {
 		{"Binaries.Cursor", d.Binaries.Cursor == ""},
 		{"Binaries.CursorSessionsDir", d.Binaries.CursorSessionsDir == ""},
 		{"LaunchSettings", d.LaunchSettings == nil},
+		{"DiffExplainer", d.DiffExplainer == nil},
 	}
 	for _, dependency := range required {
 		if dependency.missing {

@@ -77,6 +77,7 @@ func boardRouterWith(t *testing.T, repo *Repo, workspaces outbound.WorkspaceLook
 		WorktreesDir:   t.TempDir(),
 		Binaries:       testBinaries,
 		LaunchSettings: stubSettings{},
+		DiffExplainer:  stubExplainer{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(module.ShutdownEvents)

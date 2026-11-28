@@ -178,7 +178,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	workspaceGroupDirectory.assigned = workspaceGroups.Assigned
 	workspaceGroupDirectory.list = workspaces.List
 	workspaceGroupDirectory.move = workspaceGroups.Move
+	diffExplainer := &diffExplainerBridge{}
 	tasks, err := tasksdi.NewModule(tasksdi.Deps{
+		DiffExplainer:  diffExplainer,
 		HookStrip:      hookStrip,
 		DB:             deps.DB,
 		Notices:        notices,
@@ -218,13 +220,14 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 
 	// The task hooks run around the start and the finish of the task, through the lifecycle port of the tasks use
 	// cases. Their agent sessions launch through the agent runtime and the launch settings of the tasks module.
+	hookSession := NewTaskHooksAgentSession(&launchSettings{prepareLaunch: settings.PrepareLaunch}, tasks.AgentRuntime())
+	diffExplainer.Bind(hookSession)
 	taskHooks := taskhooksdi.NewModule(taskhooksdi.Deps{
-		DB:    deps.DB,
-		Clock: taskhookssystem.NewClock(),
-		AgentSession: NewTaskHooksAgentSession(
-			&launchSettings{prepareLaunch: settings.PrepareLaunch}, tasks.AgentRuntime()),
-		Workspaces: &taskHooksWorkspaces{get: workspaces.Get},
-		Projects:   &taskHooksProjects{list: workspaces.List},
+		DB:           deps.DB,
+		Clock:        taskhookssystem.NewClock(),
+		AgentSession: hookSession,
+		Workspaces:   &taskHooksWorkspaces{get: workspaces.Get},
+		Projects:     &taskHooksProjects{list: workspaces.List},
 	})
 	hookStrip.Bind(taskHooks.ListTaskHookState, taskHooks.SetTaskHookSkipped)
 	tasks.Start.SetLifecycleHooks(newLifecycleHooks(taskHooks.RunHooks))
