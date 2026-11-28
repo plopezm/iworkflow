@@ -13,6 +13,36 @@ def settle(**extra):
     emit({"type": "result", "subtype": "success", "is_error": False, **extra})
 
 
+# Without -p (or --print) and without an output format, claude runs its interactive TUI. The terminal runtime
+# launches it that way: the arguments come before `--`, the first prompt after it.
+PROTOCOL_FLAGS = {"-p", "--print"}
+PROTOCOL_PREFIXES = ("--output-format", "--input-format")
+
+
+def is_tui(args):
+    for arg in args:
+        if arg == "--":
+            return True
+        if arg in PROTOCOL_FLAGS or arg.startswith(PROTOCOL_PREFIXES):
+            return False
+    return True
+
+
+def run_tui(args):
+    # Like the fake pi TUI (fake_agent.py run_tui): a banner the e2e can read in the terminal, then stay alive until
+    # the terminal closes. --settings (the side channel hooks) is not read: this fake reports no lifecycle.
+    first = args[args.index("--") + 1] if "--" in args and args.index("--") + 1 < len(args) else ""
+    sys.stdout.write("FAKE-TUI: " + first + "\n")
+    sys.stdout.write("FAKE-TUI args=" + " ".join(args) + " cwd=" + os.getcwd() + "\n")
+    sys.stdout.flush()
+    for _ in sys.stdin:
+        pass
+
+
+if is_tui(sys.argv[1:]):
+    run_tui(sys.argv[1:])
+    sys.exit(0)
+
 emit({"type": "system", "subtype": "init", "session_id": "s1"})
 tool_id = "t1"
 

@@ -23,7 +23,7 @@ def set_jobs_status(text):
 
 
 # Options of the pi CLI that take a value; the first other argument is the initial message.
-VALUE_FLAGS = {"--provider", "--model", "--thinking", "--mode"}
+VALUE_FLAGS = {"--provider", "--model", "--thinking", "--mode", "-e"}
 
 
 def is_rpc(args):

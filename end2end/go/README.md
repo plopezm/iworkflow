@@ -106,6 +106,24 @@ highlight and scroll to the line), the arrows, Enter and F3 with wrap-around, Ct
 search leaving the tree untouched. Each test registers its own repo under the run's temporary directory. Run it alone
 with `end2end/go/run_go.sh content_search`.
 
+## Terminal prompts (agent_terminal_prompts)
+
+`end2end/go/agent_terminal_prompts.e2e.cjs` covers the first prompt and the session of a task in terminal mode. Run it alone
+with `end2end/go/run_go.sh agent_terminal_prompts`. The fake agents print what they receive into the xterm, so the cases
+read the terminal text:
+
+- A first prompt that starts with `@` reaches the agent with one leading space (the args line shows `--  @...`). The
+  pi banner `FAKE-TUI:` prints the side-channel path instead of the prompt (`fake_agent.py` does not skip the value of
+  `-e`), so the case reads the args line.
+- An image attached to the first prompt is written to the task's `-images` folder and its path joins the prompt.
+- Sesión nueva on an idle terminal task leaves no terminal session: the page falls back to the chat composer until a
+  first prompt starts a new session. The case asserts that observed behaviour.
+- A claude task with a related project launches the TUI (`tests/fixtures/fake_claude.py` without `-p`) with `--add-dir`
+  for that folder.
+
+The case that stores Terminal puts Chat back in a `finally` block. Notices of the terminal mode have no visible surface,
+so they have no case here.
+
 ## Node unit steps
 
 `IWF_E2E_UNIT=1` runs two Node steps before the server starts:
