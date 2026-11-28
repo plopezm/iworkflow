@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/modules/tasks/application"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -59,6 +60,32 @@ func TestResumeTaskKeepsTheChatForAChatTask(t *testing.T) {
 
 	require.NoError(t, fx.resumeTask().Execute(context.Background(), task.ID))
 
+	require.Len(t, fx.runtime.started, 1)
+	assert.False(t, fx.runtime.started[0].options.Interactive)
+}
+
+func TestNewSessionKeepsTheTerminalUIOfATerminalTask(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	task.ViewMode = models.AgentViewModeTerminal
+	fx := newResumeFixture(task)
+
+	err := fx.newSession(flushRecorder{runtime: fx.runtime}, application.NewRestartGuard()).Execute(context.Background(), task.ID)
+
+	require.NoError(t, err)
+	require.Len(t, fx.runtime.started, 1)
+	assert.True(t, fx.runtime.started[0].options.Interactive, "the new session must not fall back to chat")
+}
+
+func TestNewSessionKeepsTheChatOfAChatTask(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	task.ViewMode = models.AgentViewModeChat
+	fx := newResumeFixture(task)
+
+	err := fx.newSession(flushRecorder{runtime: fx.runtime}, application.NewRestartGuard()).Execute(context.Background(), task.ID)
+
+	require.NoError(t, err)
 	require.Len(t, fx.runtime.started, 1)
 	assert.False(t, fx.runtime.started[0].options.Interactive)
 }

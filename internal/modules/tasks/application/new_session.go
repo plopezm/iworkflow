@@ -78,6 +78,7 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		return err
 	}
 	options := prepared.WithTaskLimits(task.Limits).RestrictedTo(u.runtime.RuntimeCapabilities(prepared.Runtime))
+	options.Interactive = task.ViewMode == models.AgentViewModeTerminal
 	options.AddDirs = u.related.Execute(ctx, id).AddDirs
 
 	if u.runtime.IsRunning(ctx, id) {
