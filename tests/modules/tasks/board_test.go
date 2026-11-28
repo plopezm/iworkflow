@@ -148,7 +148,7 @@ func TestTabsOwnTheHomeTheEditTabTheWorkspaceAddressesTheDetailAndTheDiff(t *tes
 		names = append(names, route.Name+" "+route.Pattern)
 	}
 
-	assert.Equal(t, []string{"board /", "task_edit /tasks/{id}/edit", "task_new /board/new", "task_new_workspace /board/{id}/new", "task_new_linked /board/{id}/new/{kind}/{anchor}", "board_workspace /board/{id}", "task_detail /tasks/{id}", "task_files /tasks/{id}/files", "task_file /tasks/{id}/files/{path...}", "task_diff /tasks/{id}/diff"}, names)
+	assert.Equal(t, []string{"board /", "task_edit /tasks/{id}/edit", "task_new /board/new", "task_new_from /board/new/from/{origin}", "task_new_workspace_from /board/{id}/new/from/{origin}", "task_new_workspace /board/{id}/new", "task_new_linked /board/{id}/new/{kind}/{anchor}", "board_workspace /board/{id}", "task_detail /tasks/{id}", "task_files /tasks/{id}/files", "task_file /tasks/{id}/files/{path...}", "task_diff /tasks/{id}/diff"}, names)
 }
 
 func TestBoardRendersEveryStageAndTheTaskLinks(t *testing.T) {

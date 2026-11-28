@@ -34,12 +34,12 @@ func storedRelated(t *testing.T, repo *Repo, id models.TaskID) []string {
 
 // checkedProject is the opening tag of a related project checkbox that is checked, as the page renders it.
 func checkedProject(workspaceID string) string {
-	return `data-workspace-id="` + workspaceID + `" class="h-5 w-5" checked>`
+	return `data-workspace-id="` + workspaceID + `" class="h-5 w-5 shrink-0" checked>`
 }
 
 // uncheckedProject is the opening tag of a related project checkbox that is not checked.
 func uncheckedProject(workspaceID string) string {
-	return `data-workspace-id="` + workspaceID + `" class="h-5 w-5">`
+	return `data-workspace-id="` + workspaceID + `" class="h-5 w-5 shrink-0">`
 }
 
 func TestCreateTaskStoresTheChosenRelatedProjectsInOrder(t *testing.T) {
