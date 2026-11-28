@@ -14,8 +14,8 @@ func killProcessTree(pid int) {
 // killSession is called for a shell that was already reaped. It does nothing on Windows: the reaper's
 // wait released the process handle, so the pid may already belong to an unrelated process, and Windows
 // has no session id that could tell the two apart. Killing the tree by that pid could end somebody
-// else's program. A child that outlived its shell is left running; a job object would be the way to
-// reach it.
+// else's program. A child that outlived its shell is reached through the session's job object instead: closing
+// the console (conBackend.Close) closes the job, which kills it.
 func killSession(int) {}
 
 // hasSessionMembers reports whether a reaped shell left processes in its session. Windows has no session

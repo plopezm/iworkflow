@@ -3,12 +3,14 @@
 package pty
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 
 	gopty "github.com/aymanbagabas/go-pty"
 
+	"iworkflow/internal/core/process"
 	"iworkflow/internal/modules/terminal/domain/models"
 )
 
@@ -16,6 +18,9 @@ import (
 type conBackend struct {
 	console gopty.Pty
 	cmd     *gopty.Cmd
+	// job holds the shell and everything it starts in a job object that kills them when it is closed, so a program
+	// that outlived its shell is still reached when the session ends, and none outlives this process.
+	job *process.Survivors
 }
 
 // startBackend starts cmd attached to a new pseudo console of the given size. creack/pty has no
@@ -40,13 +45,19 @@ func startBackend(cmd *exec.Cmd, size models.TerminalSize) (backend, error) {
 		_ = console.Close() // the start failure is the error to report
 		return nil, fmt.Errorf("start the shell: %w", err)
 	}
-	return &conBackend{console: console, cmd: started}, nil
+	job := process.NewSurvivors()
+	job.Track(context.Background(), started.Process.Pid)
+	return &conBackend{console: console, cmd: started, job: job}, nil
 }
 
 func (b *conBackend) Read(p []byte) (int, error)  { return b.console.Read(p) }  //nolint:wrapcheck // plain io passthrough
 func (b *conBackend) Write(p []byte) (int, error) { return b.console.Write(p) } //nolint:wrapcheck // plain io passthrough
 
-func (b *conBackend) Close() error { return b.console.Close() } //nolint:wrapcheck // plain io passthrough
+// Close releases the console and closes the job, which kills whatever the shell left running.
+func (b *conBackend) Close() error {
+	b.job.Kill()
+	return b.console.Close() //nolint:wrapcheck // plain io passthrough
+}
 
 func (b *conBackend) setSize(size models.TerminalSize) error {
 	return b.console.Resize(int(size.Cols), int(size.Rows)) //nolint:wrapcheck // the caller wraps it in a domain error

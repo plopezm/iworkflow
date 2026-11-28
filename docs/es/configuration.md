@@ -66,13 +66,13 @@ Sin `IWF_TLS_CERT` ni `IWF_TLS_KEY`, el servidor crea la primera vez un certific
 
 **Configuración → Recursos → Modo agente por defecto** elige cómo muestran su agente las tareas nuevas: *Chat* (por defecto; mejor en el móvil) o *Terminal*, que ejecuta la TUI del propio agente en una sesión de terminal de la tarea. La primera vez que se abre la aplicación lo pregunta una sola vez, con una imagen de cada modo; la respuesta se guarda en SQLite y se puede cambiar aquí después. El modo Terminal funciona con pi, gentle-shell y Claude; los eventos de ciclo de vida (en ejecución, terminado, necesita atención) llegan a la página de la tarea por un canal lateral privado.
 
+El modo Terminal sigue las mismas reglas que el chat donde puede: «Sesión nueva» reinicia el agente en la terminal, los proyectos relacionados se entregan al agente (Claude recibe además `--add-dir` y las reglas de solo lectura) y los límites de memoria y CPU de **Configuración → Recursos** se aplican en Linux con systemd. Un primer prompt que empieza por `@` o es igual a un comando de `claude` se envía con un espacio delante para que el agente lo lea como mensaje. Las notificaciones de Claude (por ejemplo «esperando tu respuesta») aparecen como avisos.
+
 Límites conocidos del modo Terminal (decisiones de alcance, no fallos):
 
-- «Sesión nueva» sigue en chat.
-- Se rechazan los prompts que empiezan por `@`, llevan imágenes o son iguales a un subcomando de `claude`.
-- No hay Notice: pi y Claude no emiten nada equivalente.
-- Los lanzamientos en terminal no tienen límites de systemd.
-- En Windows pueden quedar huérfanos los procesos de un shell que ya terminó (no hay job object).
+- Se rechazan las imágenes adjuntas al primer prompt.
+- pi no emite ningún evento de notificación, así que no muestra avisos.
+- En Windows el job object que mata los procesos sobrantes se crea después de arrancar el shell; un proceso lanzado en ese instante queda fuera.
 
 ## Runtimes de agente
 
