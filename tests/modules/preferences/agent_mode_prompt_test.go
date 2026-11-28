@@ -120,3 +120,16 @@ func TestAgentModePromptPostKeepsAModeStoredMeanwhile(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.DefaultAgentModeTerminal, mode, "the stored choice must not be overwritten")
 }
+
+func TestAgentModePromptPostStoresNothingWhenTheStoredModeCannotBeRead(t *testing.T) {
+	s := newSettings(t, newTestToken(t))
+	_, err := s.db.ExecContext(context.Background(), "DROP TABLE app_preferences")
+	require.NoError(t, err)
+
+	rec := s.send(t, http.MethodPost, agentModePromptPath, url.Values{"mode": {"terminal"}})
+
+	// Failing closed, as the GET does: the dialog just closes and no save is attempted, so a stored mode that
+	// could not be read cannot be overwritten.
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Empty(t, rec.Body.String())
+}

@@ -272,15 +272,19 @@ func (h *Handlers) showAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 // saveAgentModePrompt stores the mode picked in the dialog. The answer is an empty body, which removes
 // the dialog. An invalid mode re-renders the dialog with the error and stores nothing. No browser state
 // is set: the stored mode is the only record of the choice. A mode stored meanwhile (Settings, or another
-// tab) is kept: the stale dialog only closes.
+// tab) is kept, and so is one that cannot be read: like the GET, the POST fails closed and the dialog only
+// closes. The check and the save are not one step, so two tabs answering at the same moment can still
+// overwrite each other; the value is the user's own preference.
 func (h *Handlers) saveAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		badRequest(w, err)
 		return
 	}
-	if chosen, err := h.useCases.IsDefaultAgentModeChosen.Execute(r.Context()); err != nil {
+	chosen, err := h.useCases.IsDefaultAgentModeChosen.Execute(r.Context())
+	if err != nil {
 		h.logger.Warn("could not read whether the default agent mode was chosen", "error", err)
-	} else if chosen {
+	}
+	if err != nil || chosen {
 		writeEmpty(w)
 		return
 	}
