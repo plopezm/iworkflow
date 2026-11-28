@@ -170,6 +170,7 @@ func rowToTask(row gen.Task) (models.Task, error) {
 			CPUPercent: limitFromColumn(row.CpuLimitPercent),
 		},
 		Agent:          agentFromRow(row),
+		ViewMode:       viewModeFromRow(row.ViewMode),
 		Error:          row.Error,
 		UsageLimit:     usage,
 		PendingDialogs: dialogs,
@@ -208,6 +209,7 @@ func taskToInsertParams(task models.Task) (gen.InsertTaskParams, error) {
 		MemoryLimitMb:    limitToColumn(task.Limits.MemoryMB),
 		CpuLimitPercent:  limitToColumn(task.Limits.CPUPercent),
 		ResumeAttempts:   clampCount(task.UsageLimit.Attempts),
+		ViewMode:         viewModeToColumn(task.ViewMode),
 	}
 	if task.Agent.Runtime != nil {
 		runtimeStr := task.Agent.Runtime.String()
@@ -250,6 +252,21 @@ func agentFromRow(row gen.Task) models.TaskAgentOptions {
 	agent.Thinking = row.AgentThinking
 	agent.Profile = row.AgentProfile
 	return agent
+}
+
+// viewModeFromRow reads the stored view mode. A value that is not a known mode reads as chat, so a damaged
+// row never blocks the task from loading.
+func viewModeFromRow(stored string) models.AgentViewMode {
+	mode, ok := models.ParseAgentViewMode(stored)
+	if !ok {
+		return models.AgentViewModeChat
+	}
+	return mode
+}
+
+// viewModeToColumn stores the view mode; an unset mode is stored as chat.
+func viewModeToColumn(mode models.AgentViewMode) string {
+	return viewModeFromRow(string(mode)).String()
 }
 
 func clampActivity(value int64) uint32 {

@@ -109,6 +109,17 @@ type Deps struct {
 	// SidebarArranger groups the workspaces of the sidebar (pinned, groups, ungrouped). Optional: nil keeps the flat
 	// list. The composition root implements it with the workspace_groups module.
 	SidebarArranger outbound.SidebarArranger
+	// AgentViewMode gives the view mode a new task takes when the input names none: the user's default agent mode.
+	// Optional: nil makes every new task a chat. The composition root implements it with the preferences module.
+	AgentViewMode outbound.AgentViewModeDefault
+}
+
+// chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
+type chatViewMode struct{}
+
+// Default always answers chat.
+func (chatViewMode) Default(context.Context) (models.AgentViewMode, error) {
+	return models.AgentViewModeChat, nil
 }
 
 // Module exposes the use cases, the agent event sink the runtimes report to, the live event bus and
@@ -263,7 +274,11 @@ func NewModule(deps Deps) (*Module, error) {
 	newSession := application.NewNewSession(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch, eventSink, restartGuard)
 	resumeRateLimited := application.NewResumeRateLimitedTasks(lifecycle, agentRuntime, resumeTask, send)
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
-	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock)
+	viewModes := deps.AgentViewMode
+	if viewModes == nil {
+		viewModes = chatViewMode{}
+	}
+	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock, viewModes)
 	updateTask := application.NewUpdateTask(lifecycle, attachments, attachmentStorage, newUUID)
 	deleteTask := application.NewDeleteTask(lifecycle, attachmentStorage)
 	addDependency := application.NewAddTaskDependency(lifecycle, graph, successors)

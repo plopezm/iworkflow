@@ -80,6 +80,8 @@ type Task struct {
 	Limits ResourceLimits
 	// Agent holds task-specific overrides for agent, model, effort, and profile.
 	Agent TaskAgentOptions
+	// ViewMode is how the agents screen shows the task: as a chat or as the agent's own terminal UI.
+	ViewMode AgentViewMode
 	// Error is the failure message shown with the status, if any.
 	Error *string
 	// UsageLimit is the scheduled resume after a provider usage limit.
@@ -165,6 +167,8 @@ type NewTask struct {
 	Limits      ResourceLimits
 	// Agent holds optional overrides for agent, model, thinking, and profile.
 	Agent TaskAgentOptions
+	// ViewMode is optional: empty means the user's default agent mode is taken when the task is created.
+	ViewMode AgentViewMode
 	// BaseBranch is a local or remote branch (for example origin/develop) the worktree starts from.
 	// Nil uses the workspace base branch.
 	BaseBranch *string
@@ -201,6 +205,10 @@ func (n NewTask) Validated() (NewTask, error) {
 	if err != nil {
 		return NewTask{}, err
 	}
+	viewMode, err := validateViewMode(n.ViewMode)
+	if err != nil {
+		return NewTask{}, err
+	}
 	related, err := validateRelatedProjects(n.WorkspaceID, n.RelatedProjectIDs)
 	if err != nil {
 		return NewTask{}, err
@@ -224,6 +232,7 @@ func (n NewTask) Validated() (NewTask, error) {
 		Priority:          priority,
 		Limits:            limits,
 		Agent:             agent,
+		ViewMode:          viewMode,
 		BaseBranch:        baseBranch,
 		Images:            images,
 		StartNow:          n.StartNow,

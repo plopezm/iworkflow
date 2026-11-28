@@ -209,6 +209,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		DiscardListener:     jiraRelease,
 		TaskMemory:          taskMemory,
 		SidebarArranger:     &sidebarArranger{layouts: workspaceGroups.Arrange},
+		AgentViewMode:       newTaskViewModeBridge(prefs.GetDefaultAgentMode),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("compose tasks: %w", err)
