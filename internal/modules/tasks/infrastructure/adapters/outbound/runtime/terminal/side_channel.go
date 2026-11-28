@@ -104,8 +104,25 @@ func decodeLine(line []byte) (models.AgentEvent, bool) {
 			return nil, false
 		}
 		return models.DialogResolved{DialogID: parsed.ID}, true
+	case "notice":
+		if parsed.Title == "" {
+			return nil, false
+		}
+		return models.Notice{Level: noticeLevel(parsed.Kind), Message: parsed.Title}, true
 	default:
 		return nil, false
+	}
+}
+
+// noticeLevel maps the level a program names; an unknown one is information.
+func noticeLevel(kind string) models.NoticeLevel {
+	switch kind {
+	case "warning":
+		return models.NoticeWarning
+	case "error":
+		return models.NoticeError
+	default:
+		return models.NoticeInfo
 	}
 }
 

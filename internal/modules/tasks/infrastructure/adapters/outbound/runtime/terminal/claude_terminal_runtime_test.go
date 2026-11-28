@@ -159,7 +159,7 @@ func TestClaudeSettingsHookEveryLifecycleEventWithTheExecutable(t *testing.T) {
 	expected := map[string]string{
 		"UserPromptSubmit": "",
 		"Stop":             "",
-		"Notification":     "permission_prompt",
+		"Notification":     "",
 		"PostToolUse":      "",
 		"PermissionDenied": "",
 	}

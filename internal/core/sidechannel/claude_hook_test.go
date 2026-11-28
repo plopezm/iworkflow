@@ -47,8 +47,13 @@ func TestTranslateMapsEachClaudeHookToTheNeutralEvents(t *testing.T) {
 			}},
 		},
 		{
-			name:    "an idle notification is not a dialog",
+			name:    "an idle notification is a notice, not a dialog",
 			payload: `{"hook_event_name":"Notification","message":"waiting","notification_type":"idle_prompt"}`,
+			want:    []Event{{Type: "notice", Kind: "info", Title: "waiting"}},
+		},
+		{
+			name:    "a notification without a message reports nothing",
+			payload: `{"hook_event_name":"Notification","message":"","notification_type":"idle_prompt"}`,
 			want:    nil,
 		},
 		{

@@ -39,7 +39,7 @@ var claudeHookEvents = []struct {
 }{
 	{event: "UserPromptSubmit"},
 	{event: "Stop"},
-	{event: "Notification", matcher: "permission_prompt"},
+	{event: "Notification"},
 	{event: "PostToolUse"},
 	{event: "PermissionDenied"},
 }

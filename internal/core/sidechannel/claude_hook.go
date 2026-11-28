@@ -67,7 +67,11 @@ func Translate(payload []byte) []Event {
 		return []Event{closeDialog}
 	case "Notification":
 		if hook.NotificationType != "permission_prompt" {
-			return nil
+			// Any other notification (idle, authentication...) is information for the user, not a question.
+			if hook.Message == "" {
+				return nil
+			}
+			return []Event{{Type: "notice", Kind: "info", Title: hook.Message}}
 		}
 		return []Event{{Type: "dialog_start", ID: PermissionDialogID, Kind: "confirm", Title: hook.Message}}
 	default:
