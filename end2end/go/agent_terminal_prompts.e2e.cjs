@@ -22,7 +22,7 @@ const CREATE = 'form:has(select[name=workspace_id]):visible';
 const CREATE_PROMPT = `${CREATE} textarea[name=prompt]`;
 
 function uniqueGitRepo(prefix) {
-  const dir = path.join(TMP, `terminal-prompts-repo-${prefix}-${tag}`);
+  const dir = path.join(TMP, `tm-repo-${prefix}-${tag}`);
   fs.mkdirSync(dir, { recursive: true });
   execSync(`git -C '${dir}' init -q -b main`, { stdio: 'ignore' });
   fs.writeFileSync(path.join(dir, 'README.md'), `terminal prompts ${prefix}\n`);

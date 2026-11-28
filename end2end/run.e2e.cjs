@@ -61,8 +61,9 @@ async function main() {
     }
     for (const t of tests) {
       const started = Date.now();
+      let ctx;
       try {
-        const ctx = await harness.makePage();
+        ctx = await harness.makePage();
         await t.fn(ctx);
         // A test that declares expectNoProblems() can force-fail on console noise.
         if (t.noProblems && ctx.getProblems().length > 0) {
@@ -82,6 +83,10 @@ async function main() {
         console.log(`  ✖ ${t.name}  (${ms} ms)`);
         err.forEach((l) => console.log('    ' + l));
         results.push({ name: mod.name, test: t.name, status: 'fail', ms, errors: err });
+      } finally {
+        // Each test owns a browser context with its page(s). Without closing it every test of the run leaves a
+        // renderer behind, and a full run (300+ tests) ends up holding tens of GB of memory.
+        if (ctx) await ctx.close().catch(() => {});
       }
     }
   }

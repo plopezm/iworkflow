@@ -23,7 +23,7 @@ const TOAST = '#toasts [data-toast]';
 const NOTICE_TEXT = 'Aviso de prueba';
 
 function uniqueGitRepo(prefix) {
-  const dir = path.join(TMP, `terminal-notice-repo-${prefix}-${tag}`);
+  const dir = path.join(TMP, `tn-repo-${prefix}-${tag}`);
   fs.mkdirSync(dir, { recursive: true });
   execSync(`git -C '${dir}' init -q -b main`, { stdio: 'ignore' });
   fs.writeFileSync(path.join(dir, 'README.md'), `terminal notice ${prefix}\n`);

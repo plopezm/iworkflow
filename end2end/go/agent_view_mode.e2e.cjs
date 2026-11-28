@@ -141,9 +141,13 @@ module.exports = {
             (await ctx.page.getByText('Arrancando', { exact: true }).count()) === 0,
             'a terminal task must not show Arrancando once the agent has settled',
           );
-          // An idle task offers its finish and a new session.
+          // An idle terminal task offers its finish but no new session (a fresh launch needs a first prompt and the
+          // terminal view has no message box).
           await ctx.page.getByRole('button', { name: 'Finalizar' }).first().waitFor({ state: 'visible', timeout: 10000 });
-          await ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().waitFor({ state: 'visible', timeout: 10000 });
+          ctx.assert(
+            (await ctx.page.getByRole('button', { name: 'Sesión nueva' }).count()) === 0,
+            'a terminal task must not offer Sesión nueva',
+          );
           await shot(ctx, '06-terminal-task-idle-after-side-channel');
         } finally {
           await shot(ctx, '07-state-before-restoring-chat-side').catch(() => {});
