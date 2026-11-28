@@ -20,6 +20,7 @@ var (
 	msgReportChangesByFile = i18n.Msg{En: "Changes by file", Es: "Cambios por fichero", Zh: "按文件划分的更改", De: "Änderungen pro Datei", Fr: "Modifications par fichier"}
 	msgReportProgressTitle = i18n.Msg{En: "Generating PDF", Es: "Generando PDF", Zh: "正在生成 PDF", De: "PDF wird erstellt", Fr: "Génération du PDF"}
 	msgReportWaiting       = i18n.Msg{En: "The agent is writing the overview of the changes. The notes appear over the changes as they are written; if you cancel, the explanation is discarded.", Es: "El agente está redactando el resumen de los cambios. Las notas aparecen sobre los cambios según se escriben; si cancelas, la explicación se descarta.", Zh: "智能体正在撰写更改的总览。说明会随着撰写逐条出现在更改上方；如果取消，说明将被丢弃。", De: "Der Agent verfasst den Überblick über die Änderungen. Die Hinweise erscheinen über den Änderungen, sobald sie geschrieben sind; wenn du abbrichst, wird die Erklärung verworfen.", Fr: "L’agent rédige la vue d’ensemble des modifications. Les notes apparaissent au-dessus des modifications au fur et à mesure ; si vous annulez, l’explication est abandonnée."}
+	msgReportFilesFailed   = i18n.Msg{En: "{n} files could not be explained", Es: "{n} ficheros no se han podido explicar", Zh: "{n} 个文件无法生成说明", De: "{n} Dateien konnten nicht erklärt werden", Fr: "{n} fichiers n’ont pas pu être expliqués"}
 	msgReportProgress      = i18n.Msg{En: "{done} of {total} files", Es: "{done} de {total} ficheros", Zh: "{done} / {total} 个文件", De: "{done} von {total} Dateien", Fr: "{done} sur {total} fichiers"}
 )
 
@@ -79,4 +80,9 @@ func diffReportProgressMessage(ctx context.Context) string {
 // reportProgressText counts the files explained so far, out of the files of the patch.
 func reportProgressText(ctx context.Context, explanation state.Explanation) string {
 	return msgReportProgress.Fmt(ctx, map[string]string{"done": countText(explanation.Done), "total": countText(explanation.Total)})
+}
+
+// reportFilesFailedText says how many files have no explanation because their call failed or timed out.
+func reportFilesFailedText(ctx context.Context, explanation state.Explanation) string {
+	return msgReportFilesFailed.Fmt(ctx, map[string]string{"n": countText(explanation.FilesFailed)})
 }

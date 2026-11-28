@@ -132,3 +132,22 @@ func TestTheReportSaysItIsPreparedInTheRequestLanguage(t *testing.T) {
 
 	assert.Contains(t, html, "2 de 4 ficheros")
 }
+
+func TestAReportWithFilesThatCouldNotBeExplainedSaysSo(t *testing.T) {
+	t.Parallel()
+	view := reportViewWith(explainedReport(oneNoteExplanation(true, state.Explanation{Total: 3, Done: 3, FilesFailed: 2})))
+
+	html := renderIn(t, i18n.En, components.DiffView(view))
+
+	assert.Contains(t, html, "2 files could not be explained")
+	assert.Contains(t, html, `class="notice notice-warn`)
+}
+
+func TestAReportWithEveryFileExplainedHasNoFailureNotice(t *testing.T) {
+	t.Parallel()
+	view := reportViewWith(explainedReport(oneNoteExplanation(true, state.Explanation{Total: 1, Done: 1})))
+
+	html := renderIn(t, i18n.En, components.DiffView(view))
+
+	assert.NotContains(t, html, "could not be explained")
+}

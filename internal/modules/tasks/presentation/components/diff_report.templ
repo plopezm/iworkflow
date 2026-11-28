@@ -32,6 +32,9 @@ templ DiffReport(taskID string, scope string, layout state.DiffLayout, title str
 					<div class="markdown">@templ.Raw(markdownHTML(phase.Explanation.Overview))</div>
 				</section>
 			}
+			if (phase.IsProgress() || phase.IsReady()) && phase.Explanation.FilesFailed > 0 {
+				<p class="notice notice-warn">{ reportFilesFailedText(ctx, phase.Explanation) }</p>
+			}
 			if phase.IsProgress() {
 				<div class="report-progress" role="status">
 					<progress class="report-progress-bar" value={ countText(phase.Explanation.Done) } max={ countText(phase.Explanation.Total) }></progress>
