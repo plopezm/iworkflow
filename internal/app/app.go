@@ -353,6 +353,7 @@ func (a *App) shutdownSteps() []shutdownStep {
 	return []shutdownStep{
 		{name: "stop the background loops", run: a.stopLoops},
 		{name: "wait for the related projects restarts", run: func(context.Context) error { a.tasks.CloseRestarts(); return nil }},
+		{name: "cancel the diff explanations", run: func(context.Context) error { a.tasks.CloseExplanations(); return nil }},
 		{name: "stop the agents", run: func(ctx context.Context) error { a.tasks.StopAgents(ctx); return nil }},
 		{name: "wait for the worktree removals", run: func(ctx context.Context) error { a.tasks.WaitWorktreeCleanup(ctx); return nil }},
 		{name: "persist the agent events", run: func(context.Context) error { a.tasks.FlushEvents(); return nil }},

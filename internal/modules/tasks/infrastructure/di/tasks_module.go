@@ -203,6 +203,7 @@ type Module struct {
 
 	runtime          outbound.AgentRuntime
 	relatedRestarter *application.RelatedProjectsRestarter
+	explainDiff      *application.ExplainDiff
 }
 
 // NewModule wires the adapters into the use cases. It fails when a required dependency is missing,
@@ -331,10 +332,11 @@ func NewModule(deps Deps) (*Module, error) {
 		HookStrip:           deps.HookStrip,
 		Memory:              memory,
 	}, clock)
+	explainDiff := application.NewExplainDiff(deps.DiffExplainer)
 	diff := httpinbound.NewDiffHandlers(httpinbound.DiffUseCases{
 		Get:     getTask,
 		Diff:    application.NewGetTaskDiff(lifecycle, worktrees),
-		Explain: application.NewExplainDiff(deps.DiffExplainer),
+		Explain: explainDiff,
 	})
 	setAgentMode := application.NewSetAgentMode(lifecycle, agentRuntime)
 	answerDialog := application.NewAnswerDialog(lifecycle, agentRuntime)
@@ -419,6 +421,7 @@ func NewModule(deps Deps) (*Module, error) {
 		TaskFile:            httpinbound.NewTaskFileHandlers(httpinbound.TaskFileUseCases{Read: getFile, Write: saveFile}),
 		OpenPath:            newOpenPathHandlers(lifecycle),
 		runtime:             agentRuntime,
+		explainDiff:         explainDiff,
 		relatedRestarter:    relatedRestarter,
 	}, nil
 }
@@ -528,6 +531,12 @@ func (m *Module) Tabs() []dock.Route {
 // shutdown, before StopAgents, so that no restart starts an agent after the agents were stopped.
 func (m *Module) CloseRestarts() {
 	m.relatedRestarter.Close()
+}
+
+// CloseExplanations cancels the diff explanations under way and waits for them. Call it on shutdown, before
+// StopAgents, so that no explanation session outlives the agents.
+func (m *Module) CloseExplanations() {
+	m.explainDiff.Close()
 }
 
 // AgentRuntime is the agent runtime router the tasks launch with. The composition root hands it to features that

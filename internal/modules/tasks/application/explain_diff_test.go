@@ -238,3 +238,14 @@ func TestExplainDiffGivesUpOnACallThatNeverAnswers(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, snapshot.Failed, "a hung overview call ends the job instead of keeping it in progress")
 }
+
+func TestExplainDiffCloseCancelsTheRunsAndWaitsForThem(t *testing.T) {
+	started := make(chan struct{}, 1)
+	use := NewExplainDiff(&blockingExplainer{started: started})
+	use.Start(explainInput(t))
+	<-started
+
+	use.Close() // returns only once the blocked run ended, because its context was canceled
+
+	use.Wait()
+}
