@@ -1,3 +1,4 @@
+import { isBackdropClick } from './backdrop_click.js';
 // Asks for a name in a dialog of the page before the workspace group requests go out. It replaces htmx's hx-prompt,
 // which calls window.prompt: Electron does not implement it, so the "+" and the rename did nothing in the desktop app.
 // An element opts in with data-prompt-question (the label), data-prompt-ok and data-prompt-cancel (the button texts)
@@ -50,7 +51,7 @@ export function askInDialog(element, root = document) {
     let answer = null;
     form.addEventListener('submit', () => { answer = input.value; });
     cancel.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener('click', (event) => { if (isBackdropClick(event, dialog)) dialog.close(); });
     dialog.addEventListener('close', () => {
       dialog.remove();
       resolve(answer);

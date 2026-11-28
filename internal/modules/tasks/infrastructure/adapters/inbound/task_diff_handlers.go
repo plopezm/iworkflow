@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -16,6 +15,7 @@ import (
 	"iworkflow/internal/core/dock"
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/core/web"
+	"iworkflow/internal/modules/tasks/application"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
@@ -52,14 +52,33 @@ var msgInvalidReportAction = i18n.Msg{
 // an empty title.
 var msgChangesReport = i18n.Msg{En: "Changes report", Es: "Informe de cambios", Zh: "变更报告", De: "Änderungsbericht", Fr: "Rapport de modifications"}
 
-// msgExplanationNotSent answers a report with explanations whose ask could not be delivered to the agent. The send
-// error is logged, not shown: its text is internal.
-var msgExplanationNotSent = i18n.Msg{
-	En: "The agent could not be asked for the explanation. Close this and try again.",
-	Es: "No se pudo pedir la explicación al agente. Cierra esto e inténtalo de nuevo.",
-	Zh: "无法向智能体请求说明。请关闭后重试。",
-	De: "Der Agent konnte nicht um die Erklärung gebeten werden. Schließe dies und versuche es erneut.",
-	Fr: "L’agent n’a pas pu être sollicité pour l’explication. Fermez ceci et réessayez.",
+// msgExplanationFailed answers an explained report whose explanation job ended without an overview. The job error is
+// not shown: its text is internal.
+var msgExplanationFailed = i18n.Msg{
+	En: "The explanation of the changes could not be generated. Close this and try again.",
+	Es: "No se pudo generar la explicación de los cambios. Cierra esto e inténtalo de nuevo.",
+	Zh: "无法生成更改说明。请关闭后重试。",
+	De: "Die Erklärung der Änderungen konnte nicht erstellt werden. Schließe dies und versuche es erneut.",
+	Fr: "L’explication des modifications n’a pas pu être générée. Fermez ceci et réessayez.",
+}
+
+// msgExplanationUnavailable answers an explained report whose explanation job is unknown, for instance after a restart
+// of the server.
+var msgExplanationUnavailable = i18n.Msg{
+	En: "The explanation of the changes is no longer available. Close this and ask again.",
+	Es: "La explicación de los cambios ya no está disponible. Cierra esto y vuelve a pedirla.",
+	Zh: "更改说明已不可用。请关闭后重新请求。",
+	De: "Die Erklärung der Änderungen ist nicht mehr verfügbar. Schließe dies und frage erneut an.",
+	Fr: "L’explication des modifications n’est plus disponible. Fermez ceci et relancez la demande.",
+}
+
+// msgExplanationNoWorktree answers an explained report of a task without worktree: it has no files to explain.
+var msgExplanationNoWorktree = i18n.Msg{
+	En: "The task has no worktree, so its changes cannot be explained.",
+	Es: "La tarea no tiene worktree, así que sus cambios no se pueden explicar.",
+	Zh: "该任务没有工作树，因此无法解释其更改。",
+	De: "Die Aufgabe hat keinen Worktree, daher können ihre Änderungen nicht erklärt werden.",
+	Fr: "La tâche n’a pas de worktree, ses modifications ne peuvent donc pas être expliquées.",
 }
 
 // TaskGetter reads a task: the title of the tab and whether the task exists. The application use case satisfies it.
@@ -72,14 +91,18 @@ type TaskDiffGetter interface {
 	Execute(ctx context.Context, id models.TaskID) (models.TaskDiff, error)
 }
 
-// DiffUseCases are what the diff tab reads. Send asks the agent to explain the changes when the user asks for a
-// report with explanations; it is the send the composer uses for a message. History is where the answer of the
-// agent is read from.
+// DiffExplanations runs the step-by-step explanation of the diff of a task. *application.ExplainDiff satisfies it.
+type DiffExplanations interface {
+	Start(input application.ExplainDiffInput)
+	Snapshot(id models.TaskID) (models.DiffExplanation, bool)
+	Cancel(id models.TaskID)
+}
+
+// DiffUseCases are what the diff tab reads. Explain generates the explanations of the report with explanations.
 type DiffUseCases struct {
 	Get     TaskGetter
 	Diff    TaskDiffGetter
-	Send    MessageSender
-	History HistoryReader
+	Explain DiffExplanations
 }
 
 // DiffHandlers serves the diff tab of a task and the view that its layout controls swap.
@@ -186,7 +209,7 @@ func (h *DiffHandlers) report(w http.ResponseWriter, r *http.Request) {
 	case "explained":
 		comp = h.explained(ctx, id, scope, layout)
 	case "poll":
-		comp = h.polled(ctx, id, scope, layout, query.Get("since"))
+		comp = h.polled(ctx, id, scope, layout)
 	case "close":
 		comp = h.closed(ctx, id, scope, layout)
 	default:
@@ -206,81 +229,121 @@ func (h *DiffHandlers) plain(ctx context.Context, id models.TaskID, scope string
 	return components.DiffView(view)
 }
 
-// explained asks the agent to explain the changes and answers with the report that waits for its answer: the
-// report renders behind the progress dialog until the agent answers, or fails when the ask cannot be delivered.
+// explained starts the explanation job of the diff and answers the report that waits for its first progress. A task
+// without worktree has no files to explain, and a diff without changes starts no job.
 func (h *DiffHandlers) explained(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout) templ.Component {
-	view, err := h.load(ctx, id, scope, layout)
+	task, diff, err := h.read(ctx, id)
 	if err != nil {
 		return diffFailure(ctx, id, err)
 	}
+	view := h.buildView(ctx, id, task, diff, scope, layout)
 	if view.Diff.Patch == "" && len(view.Diff.Commits) == 0 {
 		return components.DiffView(view)
 	}
-	transcript, err := foldHistory(ctx, h.uc.History, id)
-	if err != nil {
-		return diffFailure(ctx, id, err)
-	}
-	report := state.DiffReport{TaskID: id.String()}
-	report = report.RequestExplanation(transcript)
-	report.Version++
-	if err := h.uc.Send.Execute(ctx, id, state.ExplanationPrompt, nil, models.MessageModeFollowUp); err != nil {
-		slog.Error("could not ask the agent for the explanation of the diff", "task", id.String(), "error", err)
-		report = report.WithSendError(msgExplanationNotSent.T(ctx))
+	report := state.DiffReport{TaskID: id.String()}.RequestExplanation()
+	if task.WorktreePath == "" {
+		report = report.WithFailure(msgExplanationNoWorktree.T(ctx))
+	} else {
+		h.uc.Explain.Start(application.ExplainDiffInput{
+			TaskID:   id,
+			Dir:      task.WorktreePath,
+			Title:    task.Title,
+			Language: i18n.StateFrom(ctx).Locale.Code(),
+			Diff:     diff,
+		})
+		report = h.withProgress(ctx, report, id)
 	}
 	view.Report = report
 	return components.DiffView(view)
 }
 
-// polled answers the report that waits for the agent: the transcript is read again, and the report renders once the
-// agent answered the prompt after the length of the transcript at the time of the ask (since).
-func (h *DiffHandlers) polled(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout, rawSince string) templ.Component {
-	view, err := h.load(ctx, id, scope, layout)
+// polled answers the report that waits for the explanation job: the progress of the job renders as it is written, and
+// the poll stops once the job is complete.
+func (h *DiffHandlers) polled(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout) templ.Component {
+	task, diff, err := h.read(ctx, id)
 	if err != nil {
 		return diffFailure(ctx, id, err)
 	}
-	transcript, err := foldHistory(ctx, h.uc.History, id)
-	if err != nil {
-		return diffFailure(ctx, id, err)
-	}
-	since, err := strconv.Atoi(rawSince)
-	if err != nil || since < 0 {
-		since = 0
-	}
-	if since > len(transcript.Items) {
-		since = len(transcript.Items)
-	}
-	view.Report = state.DiffReport{TaskID: id.String(), Request: state.ReportRequestExplained, Since: since, Transcript: transcript}
+	view := h.buildView(ctx, id, task, diff, scope, layout)
+	view.Report = h.withProgress(ctx, state.DiffReport{TaskID: id.String()}.RequestExplanation(), id)
 	return components.DiffView(view)
 }
 
-// closed answers the task with its diff again, without the report: the close of the report stops it, and the
-// diff view that replaces it answers again with the summary and the file cards of the task diff.
+// withProgress reads the progress of the explanation job of the task into the report. A job that is unknown, for
+// instance after a restart of the server, or that ended without an overview, fails the report with the reason.
+func (h *DiffHandlers) withProgress(ctx context.Context, report state.DiffReport, id models.TaskID) state.DiffReport {
+	snapshot, known := h.uc.Explain.Snapshot(id)
+	if !known {
+		return report.WithFailure(msgExplanationUnavailable.T(ctx))
+	}
+	report = report.WithExplanation(explanationFromDomain(snapshot))
+	if snapshot.Failed {
+		report = report.WithFailure(msgExplanationFailed.T(ctx))
+	}
+	return report
+}
+
+// explanationFromDomain maps the progress of the explanation job to the state of the report.
+func explanationFromDomain(snapshot models.DiffExplanation) state.Explanation {
+	files := make(map[string]state.FileNotes, len(snapshot.Files))
+	for name, file := range snapshot.Files {
+		files[name] = state.FileNotes{Summary: file.Summary, Hunks: file.Hunks}
+	}
+	return state.Explanation{
+		Overview:    snapshot.Overview,
+		Files:       files,
+		Total:       snapshot.FilesTotal,
+		Done:        snapshot.FilesDone,
+		FilesFailed: snapshot.FilesFailed,
+		Complete:    snapshot.Done,
+		Failed:      snapshot.Failed,
+	}
+}
+
+// closed stops the explanation job of the task and answers the task with its diff again, without the report: the
+// diff view that replaces the report answers again with the summary and the file cards of the task diff.
 func (h *DiffHandlers) closed(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout) templ.Component {
-	view, err := h.load(ctx, id, scope, layout)
+	h.uc.Explain.Cancel(id)
+	task, diff, err := h.read(ctx, id)
 	if err != nil {
 		return diffFailure(ctx, id, err)
 	}
-	view.Report = view.Report.Close()
+	view := h.buildView(ctx, id, task, diff, scope, layout)
+	view.Report = state.DiffReport{TaskID: id.String()}.Close()
 	return components.DiffView(view)
 }
 
-// load reads the task and its diff, and builds the view of them. The files can be edited while the task has its worktree.
+// load reads the task and its diff, and builds the view of them.
 func (h *DiffHandlers) load(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout) (state.DiffView, error) {
+	task, diff, err := h.read(ctx, id)
+	if err != nil {
+		return state.DiffView{}, err
+	}
+	return h.buildView(ctx, id, task, diff, scope, layout), nil
+}
+
+// read reads the task and its diff against the base.
+func (h *DiffHandlers) read(ctx context.Context, id models.TaskID) (models.Task, models.TaskDiff, error) {
 	task, err := h.uc.Get.Execute(ctx, id)
 	if err != nil {
-		return state.DiffView{}, fmt.Errorf("read the task of the diff: %w", err)
+		return models.Task{}, models.TaskDiff{}, fmt.Errorf("read the task of the diff: %w", err)
 	}
 	diff, err := h.uc.Diff.Execute(ctx, id)
 	if err != nil {
-		return state.DiffView{}, fmt.Errorf("read the diff of the task: %w", err)
+		return models.Task{}, models.TaskDiff{}, fmt.Errorf("read the diff of the task: %w", err)
 	}
+	return task, diff, nil
+}
+
+// buildView builds the view of a task and its diff. The files can be edited while the task has its worktree.
+func (h *DiffHandlers) buildView(ctx context.Context, id models.TaskID, task models.Task, diff models.TaskDiff, scope string, layout state.DiffLayout) state.DiffView {
 	view := state.NewDiffView(scope, id.String(), dto.TaskDiffFromDomain(diff), layout)
 	view.CanEdit = task.Status.HasWorktree()
 	view.Title = task.Title
 	if view.Title == "" {
 		view.Title = msgChangesReport.T(ctx)
 	}
-	return view, nil
+	return view
 }
 
 // diffFailure answers why a diff cannot be shown in the full tab: a task that no longer exists says so, and any other

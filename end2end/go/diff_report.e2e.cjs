@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const SHOTS = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
 
@@ -75,6 +76,8 @@ async function finishedTask(ctx, key) {
     await page.getByRole('button', { name: 'Sí' }).first().click();
   }
   await page.getByRole('button', { name: 'Finalizar' }).click();
+  // The button opens the dialog of the processes; its own Finalizar confirms the finish.
+  await page.locator('[data-task-finish] button[type="submit"]').click();
   await page.getByText('Pendiente de revisión').first().waitFor({ timeout: 25000 });
   return t;
 }
@@ -121,6 +124,37 @@ module.exports = {
         ctx.assert(/\/tasks\/[0-9a-f-]{36}\/diff/.test(ctx.page.url()), 'el cierre del informe no debe navegar fuera del diff');
         // Tras cerrar el informe, el diff vuelve con su tarjeta de archivo.
         await ctx.page.locator('.diff-card').first().waitFor({ state: 'visible', timeout: 15000 });
+      },
+    },
+    {
+      name: 'el informe con explicaciones muestra el resumen y los bocadillos sobre los cambios',
+      fn: async (ctx) => {
+        await finishedTask(ctx, 'bocadillos');
+        await openDiff(ctx);
+        await ctx.page.getByText('cambio del agente').first().waitFor({ timeout: 20000 });
+        await ctx.page.getByRole('button', { name: 'PDF con explicaciones' }).first().click();
+        const report = ctx.page.locator('.print-report');
+        await report.waitFor({ state: 'visible', timeout: 60000 });
+        // El resumen con el esquema y el porqué abre el informe.
+        await report.locator('.report-overview').getByText('Qué cambió').waitFor({ timeout: 60000 });
+        await report.locator('.report-overview').getByText('Por qué').waitFor({ timeout: 15000 });
+        // La explicación del hunk llega como bocadillo encima del cambio.
+        const bubble = report.locator('.report-bubble').first();
+        await bubble.waitFor({ state: 'visible', timeout: 60000 });
+        ctx.assert((await bubble.innerText()).includes('quien revise'), 'el bocadillo debe llevar la nota del hunk');
+        // Al terminar los ficheros el informe deja de consultar el progreso.
+        await ctx.page.locator('.report-progress').waitFor({ state: 'detached', timeout: 60000 });
+        await ctx.screenshot(path.join(SHOTS, 'diff-report-bubbles.png'));
+        // El PDF imprime el bocadillo junto al hunk: se comprueba con el medio de impresión.
+        await ctx.page.emulateMedia({ media: 'print' });
+        await bubble.waitFor({ state: 'visible', timeout: 5000 });
+        // Solo se imprime el informe: ni la barra lateral ni los controles del diff.
+        ctx.assert(await ctx.page.locator('#board-sidebar').isHidden(), 'la barra lateral no debe imprimirse');
+        ctx.assert(await ctx.page.getByRole('button', { name: 'PDF con explicaciones' }).first().isHidden(), 'los controles del diff no deben imprimirse');
+        await ctx.screenshot(path.join(SHOTS, 'diff-report-bubbles-print.png'));
+        // El PDF real: lo que genera el navegador al imprimir el informe.
+        await ctx.page.pdf({ path: path.join(SHOTS, 'diff-report-bubbles.pdf'), format: 'A4', printBackground: true });
+        await ctx.page.emulateMedia({ media: 'screen' });
       },
     },
   ],

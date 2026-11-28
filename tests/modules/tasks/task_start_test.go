@@ -59,6 +59,7 @@ func startRouter(t *testing.T, repo *Repo) chi.Router {
 		WorktreesDir:   t.TempDir(),
 		Binaries:       binaries,
 		LaunchSettings: claudeSettings{},
+		DiffExplainer:  stubExplainer{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {

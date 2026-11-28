@@ -62,6 +62,7 @@ func newModuleIn(t *testing.T, repo *Repo, attachmentsDir string) *di.Module {
 		WorktreesDir:   t.TempDir(),
 		Binaries:       testBinaries,
 		LaunchSettings: stubSettings{},
+		DiffExplainer:  stubExplainer{},
 	})
 	require.NoError(t, err)
 	t.Cleanup(module.ShutdownEvents)
@@ -79,6 +80,7 @@ func TestModuleRejectsMissingDependencies(t *testing.T) {
 			WorktreesDir:   t.TempDir(),
 			Binaries:       testBinaries,
 			LaunchSettings: stubSettings{},
+			DiffExplainer:  stubExplainer{},
 		}
 	}
 	// Each required field, cleared on its own, must be reported by its own name.
@@ -141,3 +143,8 @@ func TestModuleReportsNotFoundForUnknownTask(t *testing.T) {
 
 	assert.ErrorContains(t, err, "tarea no encontrada")
 }
+
+// stubExplainer is an explainer that never runs an agent: these tests do not generate explanations.
+type stubExplainer struct{}
+
+func (stubExplainer) Explain(context.Context, string, string) (string, error) { return "", nil }

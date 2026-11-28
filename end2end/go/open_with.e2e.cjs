@@ -156,6 +156,24 @@ module.exports = {
       },
     },
     {
+      name: 'dialog: soltar el ratón fuera tras pulsar dentro no lo cierra, pero un clic en el fondo sí',
+      fn: async (ctx) => {
+        const { dialog } = await openDialog(ctx, 'ow-backdrop');
+        const field = dialog.getByLabel('Nombre', { exact: true });
+        await sleep(800); // the panel animates in: measure the field once it stopped moving
+        await field.fill(`Arrastre ${tag}`);
+        const box = await field.boundingBox();
+        await ctx.page.mouse.move(box.x + 10, box.y + box.height / 2);
+        await ctx.page.mouse.down();
+        await ctx.page.mouse.move(2, 2, { steps: 5 });
+        await ctx.page.mouse.up();
+        await sleep(300);
+        ctx.assert(await dialog.isVisible(), 'el diálogo se cerró al soltar el ratón fuera tras pulsar dentro');
+        await ctx.page.mouse.click(2, 2);
+        await dialog.waitFor({ state: 'hidden', timeout: 10000 });
+      },
+    },
+    {
       name: 'delete: "Eliminar" quita la aplicación de la lista',
       fn: async (ctx) => {
         const { dialog } = await openDialog(ctx, 'ow-delete');

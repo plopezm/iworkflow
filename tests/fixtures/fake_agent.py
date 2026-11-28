@@ -87,6 +87,22 @@ emit({"type": "extension_ui_request", "id": "boot", "method": "notify",
       "message": "args=" + " ".join(sys.argv[1:]) + " cwd=" + os.getcwd()
       + " host=" + os.environ.get("GENTLE_SHELL_INTERACTIVE_HOST", "")})
 
+OVERVIEW_REPLY = ("**Qué cambió:** el agente dejó una nota en `CAMBIO.md`.\n\n"
+                  "- Documentación\n  - `CAMBIO.md`: nueva nota del agente\n\n"
+                  "**Por qué:** para dejar constancia del trabajo realizado.")
+FILE_REPLY = ('{"summary":"Añade una nota para dejar constancia del trabajo.",'
+              '"hunks":[{"hunk":1,"note":"Aquí el agente escribe su nota, para que quien revise sepa qué se hizo."}]}')
+
+
+def explanation_reply(message):
+    """Canned answers for the prompts of the diff report (OVERVIEW. / FILE.); None for any other prompt."""
+    if message.startswith("OVERVIEW."):
+        return OVERVIEW_REPLY
+    if message.startswith("FILE."):
+        return FILE_REPLY
+    return None
+
+
 for raw in sys.stdin:
     command = json.loads(raw)
     kind = command.get("type")
@@ -95,7 +111,10 @@ for raw in sys.stdin:
         emit({"type": "agent_start"})
         emit({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "eco"}})
         emit({"type": "message_end", "message": {"role": "assistant", "stopReason": "stop",
-              "content": [{"type": "text", "text": "eco: " + command["message"]}]}})
+              "content": [{"type": "text", "text": explanation_reply(command["message"]) or "eco: " + command["message"]}]}})
+        if explanation_reply(command["message"]) is not None:
+            emit({"type": "agent_settled"})  # an unattended run: no dialog to answer
+            continue
         if command["message"] == JOB_PROMPT:
             set_jobs_status("\u29d7 1 job")
             emit({"type": "agent_settled"})

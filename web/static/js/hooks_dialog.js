@@ -1,3 +1,4 @@
+import { isBackdropClick } from './backdrop_click.js';
 // Opens the dialogs of the Hooks screen as modal dialogs and asks the server for the view again when one is dismissed.
 // The server decides which dialog exists and renders it open or not; this module only shows the dialog after a swap
 // and forwards a cancel (Escape) or a click on the backdrop to the view the dialog names.
@@ -41,7 +42,7 @@ if (typeof document !== 'undefined') {
 
   // A click on the backdrop lands on the dialog itself, since its content fills it.
   document.addEventListener('click', (event) => {
-    if (event.target.matches?.(DIALOG_SELECTOR)) dismiss(event.target);
+    if (event.target.matches?.(DIALOG_SELECTOR) && isBackdropClick(event, event.target)) dismiss(event.target);
   });
 
   document.addEventListener('htmx:afterSettle', () => openDialogs(document));

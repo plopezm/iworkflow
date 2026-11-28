@@ -26,11 +26,11 @@ templ DiffView(view state.DiffView) {
 					<button type="button" class="btn-secondary" { diffReportCancelAttrs(view.TaskID, view.Scope, view.Layout)... }>{ msgReportClose.T(ctx) }</button>
 				</div>
 			}
-			if view.ReportPhase().IsWaiting() {
-				<div hidden { diffReportPollAttrs(view.TaskID, view.Scope, view.Report.Since, view.Layout)... }></div>
+			if view.ReportPhase().IsPolling() {
+				<div hidden { diffReportPollAttrs(view.TaskID, view.Scope, view.Layout)... }></div>
 			}
 			if view.ReportPhase().IsBusy() {
-				@coreui.ProgressDialog(diffReportProgressTitle(ctx), diffReportProgressMessage(ctx, view.ReportPhase()), true, diffReportCancelAttrs(view.TaskID, view.Scope, view.Layout))
+				@coreui.ProgressDialog(diffReportProgressTitle(ctx), diffReportProgressMessage(ctx), true, diffReportCancelAttrs(view.TaskID, view.Scope, view.Layout))
 			}
 			@diffSummary(view.Diff.Commits, view.Diff.Stat)
 			if view.Diff.Truncated {

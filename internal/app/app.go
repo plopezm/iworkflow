@@ -182,7 +182,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The agents of the terminal view mode run in sessions of the terminal module, which is built after tasks: the bridge
 	// is attached to its port below.
 	agentTerminal := newDetachedTerminalAgentBridge()
+	diffExplainer := &diffExplainerBridge{}
 	tasks, err := tasksdi.NewModule(tasksdi.Deps{ //nolint:contextcheck // the terminal port reports agent ends with no request context; the exit handler is set up here and runs detached
+		DiffExplainer:  diffExplainer,
 		HookStrip:      hookStrip,
 		DB:             deps.DB,
 		Notices:        notices,
@@ -227,13 +229,14 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 
 	// The task hooks run around the start and the finish of the task, through the lifecycle port of the tasks use
 	// cases. Their agent sessions launch through the agent runtime and the launch settings of the tasks module.
+	hookSession := NewTaskHooksAgentSession(&launchSettings{prepareLaunch: settings.PrepareLaunch}, tasks.AgentRuntime())
+	diffExplainer.Bind(hookSession)
 	taskHooks := taskhooksdi.NewModule(taskhooksdi.Deps{
-		DB:    deps.DB,
-		Clock: taskhookssystem.NewClock(),
-		AgentSession: NewTaskHooksAgentSession(
-			&launchSettings{prepareLaunch: settings.PrepareLaunch}, tasks.AgentRuntime()),
-		Workspaces: &taskHooksWorkspaces{get: workspaces.Get},
-		Projects:   &taskHooksProjects{list: workspaces.List},
+		DB:           deps.DB,
+		Clock:        taskhookssystem.NewClock(),
+		AgentSession: hookSession,
+		Workspaces:   &taskHooksWorkspaces{get: workspaces.Get},
+		Projects:     &taskHooksProjects{list: workspaces.List},
 	})
 	hookStrip.Bind(taskHooks.ListTaskHookState, taskHooks.SetTaskHookSkipped)
 	tasks.Start.SetLifecycleHooks(newLifecycleHooks(taskHooks.RunHooks))
@@ -360,6 +363,7 @@ func (a *App) shutdownSteps() []shutdownStep {
 	return []shutdownStep{
 		{name: "stop the background loops", run: a.stopLoops},
 		{name: "wait for the related projects restarts", run: func(context.Context) error { a.tasks.CloseRestarts(); return nil }},
+		{name: "cancel the diff explanations", run: func(context.Context) error { a.tasks.CloseExplanations(); return nil }},
 		{name: "stop the agents", run: func(ctx context.Context) error { a.tasks.StopAgents(ctx); return nil }},
 		{name: "wait for the worktree removals", run: func(ctx context.Context) error { a.tasks.WaitWorktreeCleanup(ctx); return nil }},
 		{name: "persist the agent events", run: func(context.Context) error { a.tasks.FlushEvents(); return nil }},
