@@ -57,16 +57,29 @@ func TestInteractivePiAndGentleShellLaunchTheTerminalRuntime(t *testing.T) {
 	}
 }
 
-func TestInteractiveClaudeFallsBackToChat(t *testing.T) {
+func TestInteractiveClaudeLaunchesTheTerminalRuntime(t *testing.T) {
 	chat := &fakeAgentRuntime{}
 	terminal := &fakeAgentRuntime{}
 	router := newInteractiveRouter(t,
 		map[string]outbound.AgentRuntime{gentleShellID: &fakeAgentRuntime{}, "claude": chat},
-		map[string]outbound.AgentRuntime{gentleShellID: terminal},
+		map[string]outbound.AgentRuntime{gentleShellID: &fakeAgentRuntime{}, "claude": terminal},
 	)
 
 	require.NoError(t, startInteractive(t, router, newTaskID(t), "claude", true))
-	assert.Equal(t, 1, chat.startCount(), "claude has no terminal UI yet, so it runs in chat")
+	assert.Equal(t, 1, terminal.startCount(), "claude runs its own TUI in the terminal session")
+	assert.Equal(t, 0, chat.startCount())
+}
+
+func TestInteractiveRuntimeWithoutATerminalUIStillFallsBackToChat(t *testing.T) {
+	chat := &fakeAgentRuntime{}
+	terminal := &fakeAgentRuntime{}
+	router := newInteractiveRouter(t,
+		map[string]outbound.AgentRuntime{gentleShellID: &fakeAgentRuntime{}, "cursor": chat},
+		map[string]outbound.AgentRuntime{gentleShellID: terminal},
+	)
+
+	require.NoError(t, startInteractive(t, router, newTaskID(t), "cursor", true))
+	assert.Equal(t, 1, chat.startCount(), "cursor has no terminal UI, so it runs in chat")
 	assert.Equal(t, 0, terminal.startCount())
 }
 

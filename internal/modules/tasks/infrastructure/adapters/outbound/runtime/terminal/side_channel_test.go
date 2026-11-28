@@ -58,8 +58,9 @@ func (s *recordingSink) all() []models.AgentEvent {
 
 func TestPrepareCreatesAPrivateFolderPerTask(t *testing.T) {
 	task := newTask(t)
-	extension, events, err := sideChannel{dir: t.TempDir()}.prepare(task)
+	launch, events, err := sideChannel{dir: t.TempDir()}.prepare(task, installPiExtension)
 	require.NoError(t, err)
+	extension := launch.args[1]
 	folder := filepath.Dir(extension)
 	assert.Equal(t, folder, filepath.Dir(events))
 	info, err := os.Stat(folder)

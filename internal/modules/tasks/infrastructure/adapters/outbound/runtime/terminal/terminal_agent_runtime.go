@@ -4,6 +4,7 @@ package terminal
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -54,15 +55,16 @@ type taskAgent struct {
 	tail *tailer
 }
 
-// TerminalAgentRuntime runs an agent program (pi or gentle-shell) as its own terminal UI in a session of the
-// terminal module, instead of speaking its RPC protocol. The program gets no `--mode rpc`, so it starts its TUI.
+// TerminalAgentRuntime runs an agent program (pi, gentle-shell or claude) as its own terminal UI in a session of the
+// terminal module, instead of speaking its RPC or stream protocol. The program is started without its print or RPC
+// mode, so it starts its TUI.
 //
 // A fresh launch spawns nothing: the first prompt spawns the program, with the prompt as its first message. A
 // resumed launch spawns at once, continuing the most recent session of the worktree (every task has its own).
 // The agent takes no commands in between: the user drives it from its terminal.
 type TerminalAgentRuntime struct {
 	terminal outbound.InteractiveTerminal
-	program  string
+	profile  profile
 	// side is where the program reports its lifecycle; the zero value disables it.
 	side sideChannel
 
@@ -74,10 +76,20 @@ type TerminalAgentRuntime struct {
 
 var _ outbound.AgentRuntime = (*TerminalAgentRuntime)(nil)
 
-// NewTerminalAgentRuntime builds the runtime for one program over the terminal port. The ends of its sessions reach it
-// through DispatchExits, which must be set up once for all the runtimes that share the port.
+// NewTerminalAgentRuntime builds the runtime for pi (or gentle-shell) over the terminal port. The ends of its sessions
+// reach it through DispatchExits, which must be set up once for all the runtimes that share the port.
 func NewTerminalAgentRuntime(terminal outbound.InteractiveTerminal, program string) *TerminalAgentRuntime {
-	return &TerminalAgentRuntime{terminal: terminal, program: program, tasks: make(map[models.TaskID]*taskAgent)}
+	return newTerminalRuntime(terminal, piProfile(program))
+}
+
+// NewClaudeTerminalRuntime builds the runtime for Claude Code's TUI over the terminal port. hookExecutable is the
+// executable the Claude hooks run to report the lifecycle; empty means the launches carry no side channel.
+func NewClaudeTerminalRuntime(terminal outbound.InteractiveTerminal, binary, hookExecutable string) *TerminalAgentRuntime {
+	return newTerminalRuntime(terminal, claudeProfile(binary, hookExecutable))
+}
+
+func newTerminalRuntime(terminal outbound.InteractiveTerminal, p profile) *TerminalAgentRuntime {
+	return &TerminalAgentRuntime{terminal: terminal, profile: p, tasks: make(map[models.TaskID]*taskAgent)}
 }
 
 // WithSideChannel makes the program load an extension that reports its lifecycle (run started, run settled,
@@ -99,46 +111,17 @@ func DispatchExits(terminal outbound.InteractiveTerminal, runtimes ...*TerminalA
 	})
 }
 
-// launchArgv returns the command of the program: the resume flag, the provider and model, the thinking level and,
-// when given, the first prompt. The prompt comes after `--`, so one that starts with `-` is never read as a flag.
-// A prompt that starts with `@` is refused before this point: pi reads it as a file.
-func launchArgv(program string, resume bool, extension string, options models.LaunchOptions, prompt *string) []string {
-	argv := []string{program}
-	if resume {
-		argv = append(argv, resumeFlag)
-	}
-	if extension != "" {
-		argv = append(argv, extensionFlag, extension)
-	}
-	if options.Model != nil {
-		argv = append(argv, providerFlag, options.Model.Provider, modelFlag, options.Model.Model)
-	}
-	if options.Thinking != nil {
-		argv = append(argv, thinkingFlag, *options.Thinking)
-	}
-	if prompt != nil {
-		argv = append(argv, endOfOptions, *prompt)
-	}
-	return argv
-}
-
-// sessionEnv is the environment the program runs with: the interactive host flag, as in chat mode.
-func sessionEnv(channel string) []outbound.InteractiveEnvVar {
-	env := []outbound.InteractiveEnvVar{{Key: interactiveHostEnv, Value: "1"}}
-	if channel != "" {
-		env = append(env, outbound.InteractiveEnvVar{Key: sideChannelEnv, Value: channel})
-	}
-	return env
-}
-
-// checkPrompt refuses the prompts the terminal launch cannot deliver: attached images, and a prompt that pi
-// would read as a file.
-func checkPrompt(command models.PromptCommand) error {
+// checkPrompt refuses the prompts the terminal launch cannot deliver: attached images, a prompt that the program
+// would read as a file (`@`), and the prompts the program itself would misread (see profile.refuse).
+func checkPrompt(p profile, command models.PromptCommand) error {
 	if len(command.Images) > 0 {
 		return werrors.Unsupported(errImagesInTUI)
 	}
 	if strings.HasPrefix(command.Message, "@") {
 		return werrors.Unsupported(errAtPromptNotInTUI)
+	}
+	if p.refuse != nil {
+		return p.refuse(command.Message)
 	}
 	return nil
 }
@@ -175,24 +158,26 @@ func (a *TerminalAgentRuntime) Start(ctx context.Context, taskID models.TaskID, 
 // spawn starts the program of the task in its session. The caller has set the record to phaseSpawning. On success
 // the record is running, unless the program already ended while the spawn returned.
 func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, record *taskAgent, prompt *string) error {
-	var extension, channel string
-	var tail *tailer
-	if a.side.dir != "" {
-		var err error
-		extension, channel, err = a.side.prepare(taskID)
+	var launch channelLaunch
+	var events string
+	if a.side.dir != "" && a.profile.install != nil {
+		prepared, file, err := a.side.prepare(taskID, a.profile.install)
 		if err != nil {
 			// The side channel only adds lifecycle events: without it the agent still launches, and the user drives
 			// it from its terminal.
-			extension, channel = "", ""
+			prepared, file = channelLaunch{}, ""
 		}
+		launch, events = prepared, file
 	}
-	if channel != "" {
-		tail = startTail(channel, func(event models.AgentEvent) { //nolint:contextcheck // the tail has no request context; the event is handled detached from any request
+	var tail *tailer
+	if events != "" {
+		tail = startTail(events, func(event models.AgentEvent) { //nolint:contextcheck // the tail has no request context; the event is handled detached from any request
 			record.sink.Handle(context.WithoutCancel(context.Background()), taskID, event)
 		})
 	}
-	argv := launchArgv(a.program, record.resume, extension, record.options, prompt)
-	if _, err := a.terminal.Spawn(ctx, taskID, argv, sessionEnv(channel), record.cwd); err != nil {
+	argv := append([]string{a.profile.binary}, a.profile.flags(record.resume, launch, record.options, prompt)...)
+	env := append(slices.Clone(a.profile.env), launch.env...)
+	if _, err := a.terminal.Spawn(ctx, taskID, argv, env, record.cwd); err != nil {
 		if tail != nil {
 			tail.stop()
 		}
@@ -235,7 +220,7 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 		a.mu.Unlock()
 		return werrors.Unsupported(errCommandNotInTUI)
 	}
-	if err := checkPrompt(prompt); err != nil {
+	if err := checkPrompt(a.profile, prompt); err != nil {
 		a.mu.Unlock()
 		return err
 	}

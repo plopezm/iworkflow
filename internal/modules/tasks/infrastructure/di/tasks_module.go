@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -77,6 +78,9 @@ type Deps struct {
 	// SideChannelDir is where the terminal agents report their lifecycle, one private folder per task. Optional:
 	// empty leaves terminal tasks without lifecycle events.
 	SideChannelDir string
+	// HookExecutable is the executable the Claude Code hooks of the terminal tasks run to report their lifecycle.
+	// Optional: empty resolves the running binary; when that fails, claude terminal tasks launch without events.
+	HookExecutable string
 	// WorktreesDir is the root of the task worktrees. Every worktree the module creates or removes lives
 	// under it. The module creates the git adapter over it.
 	WorktreesDir string
@@ -238,7 +242,7 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.Terminal, deps.SideChannelDir)
+	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.Terminal, deps.SideChannelDir, resolveHookExecutable(deps.HookExecutable))
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
@@ -449,9 +453,23 @@ func NewModule(deps Deps) (*Module, error) {
 	}, nil
 }
 
-// newAgentRuntime builds the router over the four runtime adapters. An unknown runtime identifier is routed
-// to the default (gentle-shell), as the Rust router does.
-func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerminal, sideChannelDir string) (outbound.AgentRuntime, error) {
+// resolveHookExecutable returns the executable the Claude hooks run: the configured one, else the running binary. When the
+// running binary is unknown the hooks are left empty, so claude terminal tasks still launch, without events.
+func resolveHookExecutable(configured string) string {
+	if configured != "" {
+		return configured
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		slog.Warn("the running binary is unknown; claude terminal tasks run without lifecycle events", "error", err)
+		return ""
+	}
+	return executable
+}
+
+// newAgentRuntime builds the router over the five runtime adapters. An unknown runtime identifier is routed
+// to the default (gentle-shell), as the Rust router does. hookExecutable is what the Claude hooks run.
+func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
 	gentleShellID, err := parseRuntimeID(runtimeGentleShell)
 	if err != nil {
 		return nil, err
@@ -486,19 +504,22 @@ func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerm
 	if terminal == nil {
 		return router, nil
 	}
-	// The two programs share one terminal port, so they share its single exit handler.
+	// The three programs share one terminal port, so they share its single exit handler.
 	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell)
 	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi)
+	claudeTUI := terminalruntime.NewClaudeTerminalRuntime(terminal, binaries.Claude, hookExecutable)
 	// gentle-shell and pi share one CLI (both are driven through the same RPC adapter above), so both load the
-	// same extension with -e.
+	// same extension with -e. Claude gets its hooks from a per-task settings file instead.
 	if sideChannelDir != "" {
 		gentleShellTUI.WithSideChannel(sideChannelDir)
 		piTUI.WithSideChannel(sideChannelDir)
+		claudeTUI.WithSideChannel(sideChannelDir)
 	}
-	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI)
+	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI, claudeTUI)
 	router, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{
 		gentleShellID: gentleShellTUI,
 		piID:          piTUI,
+		claudeID:      claudeTUI,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)

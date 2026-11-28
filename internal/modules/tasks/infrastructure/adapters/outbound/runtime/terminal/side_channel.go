@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"iworkflow/internal/modules/tasks/domain/models"
+	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
 const (
@@ -40,22 +41,37 @@ func (s sideChannel) folder(taskID models.TaskID) string {
 	return filepath.Join(s.dir, taskID.String())
 }
 
-// prepare creates the private folder of the task with the extension and an empty events file, and returns the
-// paths of both. A previous launch of the task leaves nothing behind: the events file starts empty.
-func (s sideChannel) prepare(taskID models.TaskID) (string, string, error) {
+// prepare creates the private folder of the task with an empty events file, lets install write the program's own
+// files into it, and returns what the launch passes the program with the path of the events file. A previous
+// launch of the task leaves nothing behind: the events file starts empty. When install fails the folder is removed.
+func (s sideChannel) prepare(taskID models.TaskID, install installer) (channelLaunch, string, error) {
 	folder := s.folder(taskID)
 	if err := os.MkdirAll(folder, sideChannelDirMode); err != nil {
-		return "", "", fmt.Errorf("side channel folder: %w", err)
-	}
-	extension := filepath.Join(folder, extensionFileName)
-	if err := os.WriteFile(extension, piExtension, sideChannelFileMode); err != nil {
-		return "", "", fmt.Errorf("side channel extension: %w", err)
+		return channelLaunch{}, "", fmt.Errorf("side channel folder: %w", err)
 	}
 	events := filepath.Join(folder, eventsFileName)
 	if err := os.WriteFile(events, nil, sideChannelFileMode); err != nil {
-		return "", "", fmt.Errorf("side channel events file: %w", err)
+		return channelLaunch{}, "", fmt.Errorf("side channel events file: %w", err)
 	}
-	return extension, events, nil
+	launch, err := install(folder, events)
+	if err != nil {
+		_ = os.RemoveAll(folder) // best effort: nothing in the folder is read once the launch goes without the channel
+		return channelLaunch{}, "", err
+	}
+	return launch, events, nil
+}
+
+// installPiExtension writes the pi extension into the folder. pi loads it with -e and appends to the events file
+// named by IWF_SIDE_CHANNEL.
+func installPiExtension(folder, events string) (channelLaunch, error) {
+	extension := filepath.Join(folder, extensionFileName)
+	if err := os.WriteFile(extension, piExtension, sideChannelFileMode); err != nil {
+		return channelLaunch{}, fmt.Errorf("side channel extension: %w", err)
+	}
+	return channelLaunch{
+		args: []string{extensionFlag, extension},
+		env:  []outbound.InteractiveEnvVar{{Key: sideChannelEnv, Value: events}},
+	}, nil
 }
 
 // sideLine is one line of the events file.
