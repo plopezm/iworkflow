@@ -4,6 +4,7 @@
 // Replaces the signal-based state of src/core/components/*.rs.
 
 import { registerMorphHook } from './morph_hooks.js';
+import { isBackdropClick } from './backdrop_click.js';
 
 export const THEME_STORAGE_KEY = 'pi-theme';
 export const PALETTE_STORAGE_KEY = 'pi-palette';
@@ -443,7 +444,7 @@ function onClick(event) {
 
   const close = target.closest?.('[data-modal-close]');
   if (close) return closeModal(close.closest('[data-modal]'));
-  if (target.matches?.('[data-modal]')) return closeModal(target);
+  if (target.matches?.('[data-modal]') && isBackdropClick(event, target)) return closeModal(target);
 
   const dismiss = target.closest?.('[data-toast-dismiss]');
   if (dismiss) dismiss.closest('[data-toast]')?.remove();
