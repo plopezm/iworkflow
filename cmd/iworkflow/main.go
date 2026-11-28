@@ -28,6 +28,7 @@ import (
 	"iworkflow/internal/core/logfile"
 	"iworkflow/internal/core/logx"
 	"iworkflow/internal/core/restart"
+	"iworkflow/internal/core/sidechannel"
 	"iworkflow/internal/core/site"
 )
 
@@ -50,6 +51,10 @@ const (
 var version string = "dev"
 
 func main() {
+	// The hook command of the terminal agents runs first: a hook must not open the log, read the .env or move the data folder.
+	if len(os.Args) > 1 && os.Args[1] == sidechannel.Command {
+		os.Exit(runSideChannel(os.Args[2:], os.Stdin))
+	}
 	// Loaded first, like the Rust server: the file can set the log level and every IWF_* variable.
 	dotEnvPath, dotEnvErr := loadDotEnv()
 	// A requested move of the data folder runs before anything is opened in it (the log and the database live there).
