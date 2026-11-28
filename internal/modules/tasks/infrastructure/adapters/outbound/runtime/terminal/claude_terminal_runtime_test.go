@@ -260,3 +260,18 @@ func hookEventsPath(t *testing.T, settings []byte) string {
 	require.Len(t, args, 4)
 	return args[3]
 }
+
+func TestClaudeGivesTheRelatedProjectFoldersAsInChat(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newClaudeTestRuntime(term, "")
+	id := newTask(t)
+	options := models.LaunchOptions{AddDirs: []string{"/other/api", "/other/web"}}
+
+	require.NoError(t, runtime.Start(context.Background(), id, "/wt", true, options, &recordingSink{}))
+
+	assert.Equal(t, []string{
+		testClaude, "--continue",
+		"--add-dir", "/other/api", "--add-dir", "/other/web",
+		"--disallowedTools=Edit(//other/api/**)", "--disallowedTools=Edit(//other/web/**)",
+	}, term.spawned()[0].argv)
+}

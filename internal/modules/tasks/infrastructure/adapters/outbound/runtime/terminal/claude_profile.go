@@ -11,6 +11,7 @@ import (
 	"iworkflow/internal/core/sidechannel"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/claude"
 )
 
 const (
@@ -56,8 +57,8 @@ func claudeProfile(binary, hookExecutable string) profile {
 }
 
 // claudeFlags returns the arguments of a Claude launch: `--continue` when resuming, the settings with the hooks,
-// `--model` with the model name (the provider has no flag in claude), `--effort` from the thinking level and, when
-// given, the first prompt after `--`.
+// `--model` with the model name (the provider has no flag in claude), `--effort` from the thinking level, the related
+// project folders as the chat adapter gives them and, when given, the first prompt after `--`.
 func claudeFlags(resume bool, channel channelLaunch, options models.LaunchOptions, prompt *string) []string {
 	var args []string
 	if resume {
@@ -70,6 +71,7 @@ func claudeFlags(resume bool, channel channelLaunch, options models.LaunchOption
 	if effort := claudeEffort(options.Thinking); effort != "" {
 		args = append(args, effortFlag, effort)
 	}
+	args = append(args, claude.RelatedProjectArgs(options.AddDirs)...)
 	return appendPrompt(args, prompt)
 }
 
