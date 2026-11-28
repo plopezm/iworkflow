@@ -34,6 +34,8 @@ type fakeTerminal struct {
 	spawnErr error
 	closeErr error
 	handler  func(models.TaskID, *int32)
+	// onSpawn runs after a spawn is registered, with no lock held: it lets a test end the program as Spawn returns.
+	onSpawn func()
 }
 
 func newFakeTerminal() *fakeTerminal {
@@ -41,6 +43,12 @@ func newFakeTerminal() *fakeTerminal {
 }
 
 func (f *fakeTerminal) Spawn(_ context.Context, taskID models.TaskID, argv []string, env []outbound.InteractiveEnvVar, cwd string) (string, error) {
+	callback := f.onSpawn
+	defer func() {
+		if callback != nil {
+			callback()
+		}
+	}()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.spawnErr != nil {

@@ -144,3 +144,23 @@ func TestWithoutASideChannelTheLaunchIsUnchanged(t *testing.T) {
 	require.NoError(t, runtime.Start(t.Context(), newTask(t), "/work", true, models.LaunchOptions{}, &recordingSink{}))
 	assert.Equal(t, []string{testProgram, "--continue"}, term.spawned()[0].argv)
 }
+
+func TestAProgramEndingWhileSpawnReturnsLeavesNoTailBehind(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term).WithSideChannel(t.TempDir())
+	task := newTask(t)
+	term.onSpawn = func() { term.exit(task, int32Ptr(1)) }
+	sink := &recordingSink{}
+	require.NoError(t, runtime.Start(t.Context(), task, "/work", true, models.LaunchOptions{}, sink))
+	require.Len(t, sink.exits(), 1)
+
+	var channel string
+	for _, entry := range term.spawned()[0].env {
+		if entry.Key == sideChannelEnv {
+			channel = entry.Value
+		}
+	}
+	appendTo(t, channel, `{"type":"agent_start"}`+"\n")
+	time.Sleep(4 * sideChannelPollEvery)
+	assert.Len(t, sink.all(), 1, "nothing arrives after the exit")
+}

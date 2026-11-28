@@ -204,8 +204,17 @@ func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, 
 		return err
 	}
 	a.mu.Lock()
+	ended := record.phase == phaseEnded
+	if !ended {
+		record.tail = tail
+	}
+	a.mu.Unlock()
+	if ended && tail != nil {
+		// The program ended while Spawn returned: nobody else owns the tail, so it ends here.
+		tail.stop()
+	}
+	a.mu.Lock()
 	defer a.mu.Unlock()
-	record.tail = tail
 	if record.phase == phaseSpawning {
 		record.phase = phaseRunning
 	}
