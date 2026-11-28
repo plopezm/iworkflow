@@ -47,12 +47,17 @@ const maxModeParams int = 64
 type modeTracker struct {
 	state  int
 	params []byte
-	set    map[int]bool
+	// pos is the number of bytes fed so far: the absolute offset of the end of the stream.
+	pos int
+	set map[int]bool
+	// at is the absolute offset of the end of the sequence that last set or reset each mode.
+	at map[int]int
 }
 
 // feed reads a chunk of output and updates the modes.
 func (t *modeTracker) feed(chunk []byte) {
 	for _, b := range chunk {
+		t.pos++
 		switch t.state {
 		case stateText:
 			if b == 0x1b {
@@ -121,19 +126,24 @@ func (t *modeTracker) record(code int, enabled bool) {
 		}
 		if t.set == nil {
 			t.set = make(map[int]bool)
+			t.at = make(map[int]int)
 		}
 		t.set[code] = enabled
+		t.at[code] = t.pos
 		return
 	}
 }
 
-// preamble returns the sequences that bring a freshly reset terminal to the tracked state: the modes
-// the program set, and the default-on modes it switched off. Empty when nothing differs from a reset terminal.
-func (t *modeTracker) preamble() []byte {
+// preamble returns the sequences that bring a freshly reset terminal to the tracked state for the modes
+// whose last sequence ended at or before evicted, the number of bytes the replay no longer holds. A mode
+// whose last sequence is still inside the replay is left out: the replay carries it, in order, and
+// adding it up front would move the output printed before it onto the wrong screen. Only the modes the
+// program set, and the default-on modes it switched off, are returned.
+func (t *modeTracker) preamble(evicted int) []byte {
 	var out []byte
 	for _, mode := range trackedModes {
 		enabled, seen := t.set[mode.code]
-		if !seen || enabled == mode.onByDefault {
+		if !seen || enabled == mode.onByDefault || t.at[mode.code] > evicted {
 			continue
 		}
 		suffix := byte('l')
