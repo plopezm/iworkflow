@@ -272,3 +272,22 @@ func TestClaudeGivesTheRelatedProjectFoldersAsInChat(t *testing.T) {
 		"--disallowedTools=Edit(//other/api/**)", "--disallowedTools=Edit(//other/web/**)",
 	}, term.spawned()[0].argv)
 }
+
+func TestClaudeRestartForRelatedProjectsGivesTheNewFoldersAndContinues(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newClaudeTestRuntime(term, "")
+	id := newTask(t)
+	ctx := context.Background()
+
+	require.NoError(t, runtime.Start(ctx, id, "/wt", true, models.LaunchOptions{AddDirs: []string{"/other/api"}}, &recordingSink{}))
+	require.NoError(t, runtime.Stop(ctx, id))
+	require.NoError(t, runtime.Start(ctx, id, "/wt", true, models.LaunchOptions{AddDirs: []string{"/other/api", "/other/web"}}, &recordingSink{}))
+
+	spawns := term.spawned()
+	require.Len(t, spawns, 2)
+	assert.Equal(t, []string{
+		testClaude, "--continue",
+		"--add-dir", "/other/api", "--add-dir", "/other/web",
+		"--disallowedTools=Edit(//other/api/**)", "--disallowedTools=Edit(//other/web/**)",
+	}, spawns[1].argv, "the restart keeps the conversation and carries the folders chosen since")
+}
