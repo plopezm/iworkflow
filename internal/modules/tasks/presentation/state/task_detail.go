@@ -41,6 +41,13 @@ type TaskDetailView struct {
 	// MemoryPanel is the Memory panel of the task: the recent memories of its Engram project. It is nil when Engram does not
 	// answer, when the project has no memories, or when the memories could not be read: the panel is then not shown.
 	MemoryPanel *MemoryPanel
+	// ViewMode is the stored view mode of the task: ViewModeTerminal shows the agent's own terminal UI, anything else the chat.
+	ViewMode string
+	// TerminalSessionID is the terminal session of the agent, live or ended. Empty when the task has none, or when its
+	// terminal view is not offered; the area then shows the chat, or the placeholder while the terminal starts.
+	TerminalSessionID string
+	// TerminalStarting is true while a terminal task is starting and its session does not exist yet.
+	TerminalStarting bool
 }
 
 // branchMaxChars is the longest branch the header shows; a longer one is cut in the middle.

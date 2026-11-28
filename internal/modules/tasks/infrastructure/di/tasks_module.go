@@ -32,6 +32,7 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/claude"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/cursor"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/pi"
+	terminalruntime "iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/terminal"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/storage"
 )
 
@@ -78,6 +79,12 @@ type Deps struct {
 	WorktreesDir string
 	// Binaries configure the agent runtimes. The module builds them, as the Rust tasks context does.
 	Binaries RuntimeBinaries
+	// Terminal runs the agents of the terminal view mode in their own terminal sessions. Optional: nil keeps every
+	// task in chat. The composition root implements it over the terminal module, so tasks never imports it.
+	Terminal outbound.InteractiveTerminal
+	// TerminalView renders the xterm of a terminal session on the task page. Optional: nil keeps every task page in chat.
+	// The composition root injects the component of the terminal module.
+	TerminalView httpinbound.TerminalViewRenderer
 	// LaunchSettings prepares the launch options of every start and resume from the agent settings.
 	LaunchSettings outbound.LaunchSettings
 	// Remote merges a task through its open merge request in the provider (code_hosting). Optional: nil
@@ -228,7 +235,7 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	agentRuntime, err := newAgentRuntime(deps.Binaries)
+	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.Terminal)
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
@@ -335,6 +342,8 @@ func NewModule(deps Deps) (*Module, error) {
 		Panels:              deps.Panels,
 		CommittedDiff:       committedDiff,
 		JiraPanel:           deps.JiraPanel,
+		Terminal:            deps.Terminal,
+		TerminalView:        deps.TerminalView,
 		Merge:               mergeTask,
 		MergePreview:        application.NewPreviewMerge(lifecycle, deps.Remote),
 		Subagents:           getSubagents,
@@ -439,7 +448,7 @@ func NewModule(deps Deps) (*Module, error) {
 
 // newAgentRuntime builds the router over the four runtime adapters. An unknown runtime identifier is routed
 // to the default (gentle-shell), as the Rust router does.
-func newAgentRuntime(binaries RuntimeBinaries) (outbound.AgentRuntime, error) {
+func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerminal) (outbound.AgentRuntime, error) {
 	gentleShellID, err := parseRuntimeID(runtimeGentleShell)
 	if err != nil {
 		return nil, err
@@ -468,6 +477,20 @@ func newAgentRuntime(binaries RuntimeBinaries) (outbound.AgentRuntime, error) {
 		agyID:         agy.NewAgyAcpRuntimeAdapter(binaries.Agy, binaries.AgySessionsDir),
 	}
 	router, err := runtime.NewAgentRuntimeRouter(gentleShellID, runtimes)
+	if err != nil {
+		return nil, fmt.Errorf("agent runtime router: %w", err)
+	}
+	if terminal == nil {
+		return router, nil
+	}
+	// The two programs share one terminal port, so they share its single exit handler.
+	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell)
+	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi)
+	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI)
+	router, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{
+		gentleShellID: gentleShellTUI,
+		piID:          piTUI,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}
