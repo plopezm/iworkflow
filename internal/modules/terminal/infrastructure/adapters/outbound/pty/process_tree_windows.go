@@ -11,8 +11,9 @@ func killProcessTree(pid int) {
 	_ = process.KillTree(uint32(pid))
 }
 
-// killSession kills the tree of a shell that was already reaped. Windows has no session sweep, so it is
-// the same parent-tree kill.
-func killSession(pid int) {
-	killProcessTree(pid)
-}
+// killSession is called for a shell that was already reaped. It does nothing on Windows: the reaper's
+// wait released the process handle, so the pid may already belong to an unrelated process, and Windows
+// has no session id that could tell the two apart. Killing the tree by that pid could end somebody
+// else's program. A child that outlived its shell is left running; a job object would be the way to
+// reach it.
+func killSession(int) {}
