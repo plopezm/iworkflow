@@ -1514,9 +1514,25 @@ form[data-md-mode="rendered"] [data-md-hide] {
 }
 
 @media print {
-  /* Only the report (its portal container in <body>) is printed. */
-  body > *:not(:has(.print-report)) {
+  @page {
+    margin: 14mm;
+  }
+  /* Only the report is printed. It lives inside the diff view of the dock, so at every level from <body> down to
+     the report, whatever does not contain the report is hidden (sidebar, tabs, controls, the diff cards below), and
+     the containers that do hold it stop clipping and sizing so the report flows across pages. */
+  :has(.print-report) > :not(:has(.print-report)):not(.print-report) {
     display: none !important;
+  }
+  :has(.print-report):not(.print-report) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
   html,
   body {
