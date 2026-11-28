@@ -5,7 +5,8 @@
 # recording an isolated HOME and IWF_HOME in a temporary directory, the seeded usage bar (Claude 13 % / 25 %, Codex
 # 75 % / 95 %) and the mocks. The server runs scripts/docs/demo_agent.sh instead of a model: it streams thinking and
 # text, makes tool calls and really edits the task worktree (src/<slug>.js and a README line). The browser is forced
-# to English (iw-lang=en). Nothing touches the real ~/.iworkflow.
+# to English (iw-lang=en). run_go.sh also stores the default agent mode (chat) once, so the first-run dialog never
+# appears in a recording. Nothing touches the real ~/.iworkflow.
 #
 # Usage:
 #   scripts/docs/record_gifs.sh                       # all scenes -> docs/media/*.gif

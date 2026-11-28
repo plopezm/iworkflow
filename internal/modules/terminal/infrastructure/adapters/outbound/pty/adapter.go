@@ -72,7 +72,7 @@ func (a *Adapter) SpawnCommand(_ context.Context, spec outbound.CommandSpec) (mo
 	if len(spec.Argv) == 0 {
 		return models.TerminalSession{}, terminalerrors.Pty(errEmptyCommand) //nolint:wrapcheck // domain error constructor; the text is the user-facing message
 	}
-	cmd := commandFor(spec.Argv, spec.Env, spec.Cwd)
+	cmd := commandFor(spec.Argv, spec.Env, spec.Cwd, spec.SystemdProperties)
 	meta := models.TerminalSession{
 		WorkspaceID:    spec.WorkspaceID,
 		WorkspaceName:  spec.WorkspaceName,

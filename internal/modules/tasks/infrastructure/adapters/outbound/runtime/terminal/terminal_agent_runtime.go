@@ -177,7 +177,7 @@ func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, 
 	}
 	argv := append([]string{a.profile.binary}, a.profile.flags(record.resume, launch, record.options, prompt)...)
 	env := append(slices.Clone(a.profile.env), launch.env...)
-	if _, err := a.terminal.Spawn(ctx, taskID, argv, env, record.cwd); err != nil {
+	if _, err := a.terminal.Spawn(ctx, taskID, argv, env, record.cwd, a.limitsOf(record.options)); err != nil {
 		if tail != nil {
 			tail.stop()
 		}
@@ -236,15 +236,11 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 func (a *TerminalAgentRuntime) Stop(ctx context.Context, taskID models.TaskID) error {
 	a.mu.Lock()
 	record, exists := a.tasks[taskID]
-	if !exists || record.phase == phaseEnded {
+	if !exists || record.phase == phaseEnded || record.phase == phasePending {
 		delete(a.tasks, taskID)
 		a.mu.Unlock()
-		return nil
-	}
-	if record.phase == phasePending {
-		delete(a.tasks, taskID)
-		a.mu.Unlock()
-		return nil
+		// No program runs, but the terminal port still keeps the ended session of an earlier launch for the page.
+		return a.terminal.Close(ctx, taskID)
 	}
 	if record.phase == phaseSpawning {
 		// Closing now would miss the session the spawn is about to register, and leave the program running.
@@ -351,4 +347,12 @@ func (a *TerminalAgentRuntime) RuntimeCapabilities(_ *models.RuntimeID) models.A
 // SessionOf is the terminal session of the task, when it has one. The terminal port keeps it after the program ends.
 func (a *TerminalAgentRuntime) SessionOf(taskID models.TaskID) (string, bool) {
 	return a.terminal.SessionOf(taskID)
+}
+
+// limitsOf returns the resource limits of a launch: none when the general switch turned them off.
+func (a *TerminalAgentRuntime) limitsOf(options models.LaunchOptions) models.ResourceLimits {
+	if options.LimitsDisabled {
+		return models.ResourceLimits{}
+	}
+	return options.Limits
 }

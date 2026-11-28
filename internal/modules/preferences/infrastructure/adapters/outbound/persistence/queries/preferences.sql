@@ -7,3 +7,8 @@ WHERE key = sqlc.arg(key);
 INSERT INTO app_preferences (key, value)
 VALUES (sqlc.arg(key), sqlc.arg(value))
 ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+
+-- name: InsertPreferenceIfAbsent :execrows
+INSERT INTO app_preferences (key, value)
+VALUES (sqlc.arg(key), sqlc.arg(value))
+ON CONFLICT (key) DO NOTHING;

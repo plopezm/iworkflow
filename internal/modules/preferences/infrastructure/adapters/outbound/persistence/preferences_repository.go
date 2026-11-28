@@ -139,6 +139,16 @@ func (r *PreferencesRepository) SaveDefaultAgentMode(ctx context.Context, mode m
 	return r.store(ctx, agentModeKey, mode.String())
 }
 
+// ChooseDefaultAgentMode inserts the mode unless a row exists. The insert is one statement, so concurrent
+// first answers cannot overwrite each other.
+func (r *PreferencesRepository) ChooseDefaultAgentMode(ctx context.Context, mode models.DefaultAgentMode) (bool, error) {
+	rows, err := r.queries.InsertPreferenceIfAbsent(ctx, sqlcgen.InsertPreferenceIfAbsentParams{Key: agentModeKey, Value: mode.String()})
+	if err != nil {
+		return false, &domainerrors.RepositoryError{Cause: err}
+	}
+	return rows > 0, nil
+}
+
 // RequireAccessToken drops the requirement only on an explicit opt-out; missing or unknown values
 // keep the token required.
 func (r *PreferencesRepository) RequireAccessToken(ctx context.Context) (bool, error) {

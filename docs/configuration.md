@@ -62,6 +62,18 @@ Without `IWF_TLS_CERT` and `IWF_TLS_KEY`, the server creates a self-signed certi
 
 `IWF_TLS_PORT` overrides the listen port (1024–65535). There is one listener only: HTTPS is served on that port (`9000` → `https://host:9000`). **Settings → Network access** shows the HTTPS link and QR code. `--addr` / `IWORKFLOW_ADDR` set the listen address.
 
+## Default agent mode
+
+**Settings → Resources → Default agent mode** chooses how new tasks show their agent: *Chat* (the default; best on a phone) or *Terminal*, which runs the agent's own TUI in a terminal session of the task. The first time the app is opened it asks once, with a picture of each mode; the answer is stored in SQLite and can be changed here later. Terminal mode works with pi, gentle-shell and Claude; lifecycle events (running, settled, needs attention) reach the task page through a private side channel.
+
+Known limits of Terminal mode (scope decisions, not defects):
+
+- *New session* still starts a chat session.
+- A first prompt that starts with `@`, carries images or equals a `claude` subcommand name is refused.
+- There is no Notice event: pi and Claude emit nothing for it.
+- Terminal launches have no systemd resource limits.
+- On Windows, processes started by a shell that already ended can stay as orphans (no job object).
+
 ## Agent runtimes
 
 The runtime selector in the side menu supports `gentle-shell`, `pi`, `claude`, `cursor` and `agy`. The choice is fixed when each task starts.

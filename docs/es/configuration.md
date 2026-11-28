@@ -62,6 +62,18 @@ Sin `IWF_TLS_CERT` ni `IWF_TLS_KEY`, el servidor crea la primera vez un certific
 
 `IWF_TLS_PORT` cambia el puerto de escucha (1024–65535). Hay un único listener: HTTPS se sirve en ese puerto (`9000` → `https://host:9000`). **Configuración → Acceso desde la red** muestra el enlace y el QR de HTTPS. `--addr` / `IWORKFLOW_ADDR` fijan la dirección de escucha.
 
+## Modo de agente por defecto
+
+**Configuración → Recursos → Modo agente por defecto** elige cómo muestran su agente las tareas nuevas: *Chat* (por defecto; mejor en el móvil) o *Terminal*, que ejecuta la TUI del propio agente en una sesión de terminal de la tarea. La primera vez que se abre la aplicación lo pregunta una sola vez, con una imagen de cada modo; la respuesta se guarda en SQLite y se puede cambiar aquí después. El modo Terminal funciona con pi, gentle-shell y Claude; los eventos de ciclo de vida (en ejecución, terminado, necesita atención) llegan a la página de la tarea por un canal lateral privado.
+
+Límites conocidos del modo Terminal (decisiones de alcance, no fallos):
+
+- «Sesión nueva» sigue en chat.
+- Se rechazan los prompts que empiezan por `@`, llevan imágenes o son iguales a un subcomando de `claude`.
+- No hay Notice: pi y Claude no emiten nada equivalente.
+- Los lanzamientos en terminal no tienen límites de systemd.
+- En Windows pueden quedar huérfanos los procesos de un shell que ya terminó (no hay job object).
+
 ## Runtimes de agente
 
 El selector de runtime del menú lateral admite `gentle-shell`, `pi`, `claude`, `cursor` y `agy`. La elección se fija al arrancar cada tarea.

@@ -31,6 +31,9 @@ type CommandSpec struct {
 	Cwd string
 	// Size is the initial window size.
 	Size models.TerminalSize
+	// SystemdProperties are `systemd-run -p` properties (for example MemoryMax=512M). When set and the host runs
+	// systemd, the program runs in a user scope with them; otherwise they are ignored.
+	SystemdProperties []string
 }
 
 // ExitObserver receives the end of a session. exitCode is nil when the program was ended by a signal

@@ -63,3 +63,28 @@ func (u *SaveDefaultAgentMode) Execute(ctx context.Context, raw string) (models.
 	}
 	return mode, nil
 }
+
+// ChooseDefaultAgentMode stores the answer of the first-run prompt. Unlike SaveDefaultAgentMode it never
+// overwrites a mode that is stored already (another tab, or Settings), and the check is atomic.
+type ChooseDefaultAgentMode struct {
+	repository outbound.PreferencesRepository
+}
+
+// NewChooseDefaultAgentMode builds the use case on top of the preferences repository.
+func NewChooseDefaultAgentMode(repository outbound.PreferencesRepository) *ChooseDefaultAgentMode {
+	return &ChooseDefaultAgentMode{repository: repository}
+}
+
+// Execute validates the value and stores it when no mode is stored; the result tells whether it did. Invalid
+// input never reaches storage.
+func (u *ChooseDefaultAgentMode) Execute(ctx context.Context, raw string) (bool, error) {
+	mode, err := models.ParseDefaultAgentMode(raw)
+	if err != nil {
+		return false, err //nolint:wrapcheck // validation errors reach the caller unchanged
+	}
+	stored, err := u.repository.ChooseDefaultAgentMode(ctx, mode)
+	if err != nil {
+		return false, err //nolint:wrapcheck // storage errors reach the caller unchanged
+	}
+	return stored, nil
+}

@@ -252,3 +252,22 @@ func TestDefaultAgentModeIsChosenOnceARowExistsEvenIfDamaged(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.DefaultAgentModeChat, mode)
 }
+
+// Two tabs answering the first-run prompt together race on the same row: the insert is one statement, so
+// exactly one wins and the loser reports that a mode was stored already, leaving the winner's value.
+func TestChooseDefaultAgentModeKeepsTheFirstChoice(t *testing.T) {
+	ctx := context.Background()
+	repository := persistence.NewPreferencesRepository(dbtest.New(t))
+
+	stored, err := repository.ChooseDefaultAgentMode(ctx, models.DefaultAgentModeTerminal)
+	require.NoError(t, err)
+	require.True(t, stored)
+
+	stored, err = repository.ChooseDefaultAgentMode(ctx, models.DefaultAgentModeChat)
+	require.NoError(t, err)
+	require.False(t, stored, "a second answer must not overwrite the first")
+
+	mode, err := repository.DefaultAgentMode(ctx)
+	require.NoError(t, err)
+	require.Equal(t, models.DefaultAgentModeTerminal, mode)
+}

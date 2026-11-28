@@ -114,6 +114,16 @@ func (f *fakeRepository) SaveDefaultAgentMode(_ context.Context, mode models.Def
 	return f.writeErr
 }
 
+func (f *fakeRepository) ChooseDefaultAgentMode(ctx context.Context, mode models.DefaultAgentMode) (bool, error) {
+	if f.readErr != nil {
+		return false, f.readErr
+	}
+	if f.agentMode != "" {
+		return false, nil
+	}
+	return true, f.SaveDefaultAgentMode(ctx, mode)
+}
+
 func (f *fakeRepository) AccessToken(context.Context) (*models.AccessToken, error) {
 	return f.accessToken, f.readErr
 }

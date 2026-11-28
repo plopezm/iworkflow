@@ -26,11 +26,17 @@ type fakeTerminalPty struct {
 	closeErr error
 	observer terminaloutbound.ExitObserver
 	nextID   uuid.UUID
+	// onSpawn runs inside SpawnCommand, before it returns, with the id of the new session.
+	onSpawn func(id terminalmodels.TerminalSessionID)
 }
 
 func (f *fakeTerminalPty) SpawnCommand(_ context.Context, spec terminaloutbound.CommandSpec) (terminalmodels.TerminalSession, error) {
 	f.spawned = append(f.spawned, spec)
-	return terminalmodels.TerminalSession{ID: terminalmodels.TerminalSessionIDFromUUID(f.nextID)}, nil
+	id := terminalmodels.TerminalSessionIDFromUUID(f.nextID)
+	if f.onSpawn != nil {
+		f.onSpawn(id)
+	}
+	return terminalmodels.TerminalSession{ID: id}, nil
 }
 
 func (f *fakeTerminalPty) Close(_ context.Context, id terminalmodels.TerminalSessionID) error {
@@ -108,7 +114,7 @@ func TestBridgeSpawnsTheProgramUnderTheTaskWorkspaceAndRemembersItsSession(t *te
 	id, err := fx.bridge.Spawn(context.Background(), fx.task,
 		[]string{"/bin/pi", "--continue"},
 		[]tasksoutbound.InteractiveEnvVar{{Key: "GENTLE_SHELL_INTERACTIVE_HOST", Value: "1"}},
-		"/wt/login")
+		"/wt/login", tasksmodels.ResourceLimits{})
 
 	require.NoError(t, err)
 	require.Len(t, fx.pty.spawned, 1)
@@ -126,7 +132,7 @@ func TestBridgeSpawnsTheProgramUnderTheTaskWorkspaceAndRemembersItsSession(t *te
 func TestBridgeReportsTheExitOfItsSessionToTheHandler(t *testing.T) {
 	t.Parallel()
 	fx := newBridgeFixture(t)
-	id, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login")
+	id, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
 	require.NoError(t, err)
 
 	sessionID, err := sessionOf(t, id)
@@ -153,7 +159,7 @@ func TestBridgeIgnoresTheExitOfAUnknownSession(t *testing.T) {
 func TestBridgeCloseEndsTheSessionAndForgetsItsExit(t *testing.T) {
 	t.Parallel()
 	fx := newBridgeFixture(t)
-	id, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login")
+	id, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
 	require.NoError(t, err)
 	sessionID, err := sessionOf(t, id)
 	require.NoError(t, err)
@@ -170,7 +176,7 @@ func TestBridgeCloseEndsTheSessionAndForgetsItsExit(t *testing.T) {
 func TestBridgeCloseOfASessionTheTerminalNoLongerHasForgetsIt(t *testing.T) {
 	t.Parallel()
 	fx := newBridgeFixture(t)
-	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login")
+	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
 	require.NoError(t, err)
 	fx.pty.closeErr = terminalerrors.ErrSessionNotFound
 
@@ -182,7 +188,7 @@ func TestBridgeCloseOfASessionTheTerminalNoLongerHasForgetsIt(t *testing.T) {
 func TestBridgeCloseKeepsTheSessionWhenTheTerminalFails(t *testing.T) {
 	t.Parallel()
 	fx := newBridgeFixture(t)
-	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login")
+	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
 	require.NoError(t, err)
 	fx.pty.closeErr = errors.New("kill failed")
 
@@ -204,7 +210,7 @@ func TestBridgeSpawnFailsWhenTheTaskIsUnknown(t *testing.T) {
 	fx := newBridgeFixture(t)
 	fx.failTo = terminalerrors.ErrTaskNotFound
 
-	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login")
+	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
 
 	require.ErrorIs(t, err, terminalerrors.ErrTaskNotFound)
 	assert.Empty(t, fx.pty.spawned)
@@ -213,15 +219,102 @@ func TestBridgeSpawnFailsWhenTheTaskIsUnknown(t *testing.T) {
 func TestBridgeRespawnMakesTheOldSessionExitSilent(t *testing.T) {
 	t.Parallel()
 	fx := newBridgeFixture(t)
-	first, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login")
+	first, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
 	require.NoError(t, err)
 	oldSession, err := sessionOf(t, first)
 	require.NoError(t, err)
 	fx.pty.nextID = uuid.New()
-	_, err = fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi", "--continue"}, nil, "/wt/login")
+	_, err = fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi", "--continue"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
 	require.NoError(t, err)
 
 	fx.pty.exit(oldSession, int32Of(1))
 
 	assert.Empty(t, fx.exits, "the exit of a replaced session must not end the new launch")
+}
+
+func TestBridgeRespawnClosesTheReplacedSession(t *testing.T) {
+	t.Parallel()
+	fx := newBridgeFixture(t)
+	first, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
+	require.NoError(t, err)
+	oldSession, err := sessionOf(t, first)
+	require.NoError(t, err)
+	fx.pty.nextID = uuid.New()
+
+	_, err = fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi", "--continue"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
+
+	require.NoError(t, err)
+	assert.Equal(t, []terminalmodels.TerminalSessionID{oldSession}, fx.pty.closed, "the ended session must not pile up in the terminal module")
+}
+
+func TestBridgeDeliversAnExitThatArrivesBeforeSpawnReturns(t *testing.T) {
+	t.Parallel()
+	fx := newBridgeFixture(t)
+	fx.pty.onSpawn = func(id terminalmodels.TerminalSessionID) { fx.pty.exit(id, int32Of(7)) }
+
+	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
+
+	require.NoError(t, err)
+	require.Len(t, fx.exits, 1)
+	assert.Equal(t, fx.task, fx.exits[0].taskID)
+	assert.Equal(t, int32Of(7), fx.exits[0].code)
+	assert.Empty(t, fx.bridge.early, "claimed exits are not kept")
+}
+
+func TestBridgeDoesNotKeepTheExitsOfUnknownSessionsOutsideASpawn(t *testing.T) {
+	t.Parallel()
+	fx := newBridgeFixture(t)
+
+	fx.pty.exit(terminalmodels.TerminalSessionIDFromUUID(uuid.New()), int32Of(0))
+
+	assert.Empty(t, fx.bridge.early)
+}
+
+func TestBridgeSpawnsOfDifferentTasksDoNotWaitForEachOther(t *testing.T) {
+	t.Parallel()
+	fx := newBridgeFixture(t)
+	other, err := tasksmodels.NewTaskID()
+	require.NoError(t, err)
+	// While the first spawn is inside the port, a second call for the bridge must still get through its lock.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	fx.pty.onSpawn = func(terminalmodels.TerminalSessionID) {
+		close(entered)
+		<-release
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, spawnErr := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
+		done <- spawnErr
+	}()
+	<-entered
+
+	_, ok := fx.bridge.SessionOf(other)
+	close(release)
+
+	assert.False(t, ok)
+	require.NoError(t, <-done)
+}
+
+func TestBridgeTurnsTheLimitsIntoSystemdProperties(t *testing.T) {
+	t.Parallel()
+	fx := newBridgeFixture(t)
+	memory, cpu := uint32(512), uint32(150)
+
+	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login",
+		tasksmodels.ResourceLimits{MemoryMB: &memory, CPUPercent: &cpu})
+
+	require.NoError(t, err)
+	require.Len(t, fx.pty.spawned, 1)
+	assert.Equal(t, []string{"MemoryMax=512M", "CPUQuota=150%"}, fx.pty.spawned[0].SystemdProperties)
+}
+
+func TestBridgeWithoutLimitsSendsNoProperties(t *testing.T) {
+	t.Parallel()
+	fx := newBridgeFixture(t)
+
+	_, err := fx.bridge.Spawn(context.Background(), fx.task, []string{"/bin/pi"}, nil, "/wt/login", tasksmodels.ResourceLimits{})
+
+	require.NoError(t, err)
+	assert.Empty(t, fx.pty.spawned[0].SystemdProperties)
 }

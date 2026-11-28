@@ -18,8 +18,9 @@ type InteractiveEnvVar struct {
 // imports terminal.
 type InteractiveTerminal interface {
 	// Spawn starts argv in cwd, with env added to the session environment, and returns the id of the new session.
+	// The program runs under limits where the host supports it (Linux with systemd); the zero value means none.
 	// The session is recorded for taskID until Close.
-	Spawn(ctx context.Context, taskID models.TaskID, argv []string, env []InteractiveEnvVar, cwd string) (string, error)
+	Spawn(ctx context.Context, taskID models.TaskID, argv []string, env []InteractiveEnvVar, cwd string, limits models.ResourceLimits) (string, error)
 	// Close ends the session of taskID and forgets it. Closing a task that has no session is not an error.
 	Close(ctx context.Context, taskID models.TaskID) error
 	// SessionOf returns the session of taskID, live or ended, until Close.

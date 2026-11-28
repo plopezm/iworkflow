@@ -5,6 +5,7 @@ package pty
 import (
 	"os"
 	"os/exec"
+	goruntime "runtime"
 	"strings"
 
 	"iworkflow/internal/core/env"
@@ -44,7 +45,7 @@ func parentVars() []env.Var {
 // commandFor builds the launch of argv[0] with the rest of argv through the user's login shell, the way the
 // tasks runtime launches agents. The program's PATH therefore resolves as it does in a terminal. The session
 // environment is the login environment with extra on top, and TERM is set last so it always wins.
-func commandFor(argv []string, extra []outbound.EnvVar, cwd string) *exec.Cmd {
+func commandFor(argv []string, extra []outbound.EnvVar, cwd string, properties []string) *exec.Cmd {
 	invocation := env.LoginShellInvocation(argv[0], argv[1:], parentVars())
 	overrides := make([]env.Var, 0, len(extra)+1)
 	for _, entry := range extra {
@@ -52,7 +53,8 @@ func commandFor(argv []string, extra []outbound.EnvVar, cwd string) *exec.Cmd {
 	}
 	overrides = append(overrides, env.Var{Key: "TERM", Value: termValue})
 	// The process outlives the request that starts it. The registry owns its lifetime, so no context.
-	cmd := exec.Command(invocation.Shell, invocation.Args...) //nolint:noctx // lifetime is owned by the registry, not by a request
+	name, args := scopedLaunch(properties, systemdRunAvailable(), invocation.Shell, invocation.Args)
+	cmd := exec.Command(name, args...) //nolint:noctx // lifetime is owned by the registry, not by a request
 	cmd.Dir = cwd
 	cmd.Env = env.Strings(mergeEnv(invocation.Env, overrides))
 	return cmd
@@ -72,4 +74,29 @@ func mergeEnv(base, overrides []env.Var) []env.Var {
 		}
 	}
 	return append(merged, overrides...)
+}
+
+const systemdRunProgram = "systemd-run"
+
+// scopedLaunch returns the program and arguments to run: the shell as is, or the shell inside
+// `systemd-run --user --scope` with the properties when there are any and systemd is available.
+func scopedLaunch(properties []string, available bool, shell string, shellArgs []string) (string, []string) {
+	if !available || len(properties) == 0 {
+		return shell, shellArgs
+	}
+	args := []string{"--user", "--scope", "--quiet"}
+	for _, property := range properties {
+		args = append(args, "-p", property)
+	}
+	args = append(args, "--", shell)
+	return systemdRunProgram, append(args, shellArgs...)
+}
+
+// systemdRunAvailable reports whether systemd-run is on PATH of a Linux host. Cgroups exist only there.
+func systemdRunAvailable() bool {
+	if goruntime.GOOS != "linux" {
+		return false
+	}
+	_, err := exec.LookPath(systemdRunProgram)
+	return err == nil
 }

@@ -33,6 +33,7 @@ type UseCases struct {
 	GetDefaultAgentMode      *application.GetDefaultAgentMode
 	SaveDefaultAgentMode     *application.SaveDefaultAgentMode
 	IsDefaultAgentModeChosen *application.IsDefaultAgentModeChosen
+	ChooseDefaultAgentMode   *application.ChooseDefaultAgentMode
 }
 
 // Handlers answers the settings actions. Each action runs one use case, then renders the network
@@ -271,27 +272,22 @@ func (h *Handlers) showAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 
 // saveAgentModePrompt stores the mode picked in the dialog. The answer is an empty body, which removes
 // the dialog. An invalid mode re-renders the dialog with the error and stores nothing. No browser state
-// is set: the stored mode is the only record of the choice. A mode stored meanwhile (Settings, or another
-// tab) is kept, and so is one that cannot be read: like the GET, the POST fails closed and the dialog only
-// closes. The check and the save are not one step, so two tabs answering at the same moment can still
-// overwrite each other; the value is the user's own preference.
+// is set: the stored mode is the only record of the choice. The store is one atomic insert-if-absent, so a
+// mode stored meanwhile (Settings, or another tab answering at the same moment) is kept; a storage failure
+// fails closed like the GET: the dialog only closes.
 func (h *Handlers) saveAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		badRequest(w, err)
 		return
 	}
-	chosen, err := h.useCases.IsDefaultAgentModeChosen.Execute(r.Context())
+	_, err := h.useCases.ChooseDefaultAgentMode.Execute(r.Context(), r.PostForm.Get("mode"))
+	var invalid *domainerrors.InvalidAgentModeError
+	if errors.As(err, &invalid) {
+		web.Render(w, r, http.StatusOK, components.AgentModePrompt(err.Error()))
+		return
+	}
 	if err != nil {
-		h.logger.Warn("could not read whether the default agent mode was chosen", "error", err)
-	}
-	if err != nil || chosen {
-		writeEmpty(w)
-		return
-	}
-	_, saveErr := h.useCases.SaveDefaultAgentMode.Execute(r.Context(), r.PostForm.Get("mode"))
-	if saveErr != nil {
-		web.Render(w, r, http.StatusOK, components.AgentModePrompt(saveErr.Error()))
-		return
+		h.logger.Warn("could not store the default agent mode", "error", err)
 	}
 	writeEmpty(w)
 }

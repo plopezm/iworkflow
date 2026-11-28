@@ -22,6 +22,25 @@ func (q *Queries) GetPreference(ctx context.Context, key string) (AppPreference,
 	return i, err
 }
 
+const insertPreferenceIfAbsent = `-- name: InsertPreferenceIfAbsent :execrows
+INSERT INTO app_preferences (key, value)
+VALUES (?1, ?2)
+ON CONFLICT (key) DO NOTHING
+`
+
+type InsertPreferenceIfAbsentParams struct {
+	Key   string
+	Value string
+}
+
+func (q *Queries) InsertPreferenceIfAbsent(ctx context.Context, arg InsertPreferenceIfAbsentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertPreferenceIfAbsent, arg.Key, arg.Value)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const upsertPreference = `-- name: UpsertPreference :exec
 INSERT INTO app_preferences (key, value)
 VALUES (?1, ?2)

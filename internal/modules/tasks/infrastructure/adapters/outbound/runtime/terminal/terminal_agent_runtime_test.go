@@ -23,6 +23,7 @@ type spawnCall struct {
 	argv   []string
 	env    []outbound.InteractiveEnvVar
 	cwd    string
+	limits models.ResourceLimits
 }
 
 // fakeTerminal is an InteractiveTerminal that records what it is asked and lets the test end a program.
@@ -42,7 +43,7 @@ func newFakeTerminal() *fakeTerminal {
 	return &fakeTerminal{sessions: make(map[models.TaskID]string)}
 }
 
-func (f *fakeTerminal) Spawn(_ context.Context, taskID models.TaskID, argv []string, env []outbound.InteractiveEnvVar, cwd string) (string, error) {
+func (f *fakeTerminal) Spawn(_ context.Context, taskID models.TaskID, argv []string, env []outbound.InteractiveEnvVar, cwd string, limits models.ResourceLimits) (string, error) {
 	callback := f.onSpawn
 	defer func() {
 		if callback != nil {
@@ -54,7 +55,7 @@ func (f *fakeTerminal) Spawn(_ context.Context, taskID models.TaskID, argv []str
 	if f.spawnErr != nil {
 		return "", f.spawnErr
 	}
-	f.spawns = append(f.spawns, spawnCall{taskID: taskID, argv: slices.Clone(argv), env: slices.Clone(env), cwd: cwd})
+	f.spawns = append(f.spawns, spawnCall{taskID: taskID, argv: slices.Clone(argv), env: slices.Clone(env), cwd: cwd, limits: limits})
 	f.sessions[taskID] = "session-" + taskID.String()
 	return f.sessions[taskID], nil
 }
@@ -277,7 +278,7 @@ func TestStopOfAPendingLaunchEndsWithoutAnEvent(t *testing.T) {
 
 	require.NoError(t, runtime.Start(ctx, id, "/wt", false, models.LaunchOptions{}, sink))
 	require.NoError(t, runtime.Stop(ctx, id))
-	assert.Empty(t, term.closed, "a pending launch has no session to close")
+	assert.Equal(t, []models.TaskID{id}, term.closed, "the port may still keep the ended session of an earlier launch")
 	assert.Empty(t, sink.exits())
 	assert.False(t, runtime.IsRunning(ctx, id))
 }
@@ -296,6 +297,7 @@ func TestTheProgramEndingDeliversProcessExitedWithItsCode(t *testing.T) {
 
 	require.NoError(t, runtime.Stop(ctx, id))
 	assert.Len(t, sink.exits(), 1, "stopping an ended agent delivers nothing more")
+	assert.Equal(t, []models.TaskID{id}, term.closed, "stopping an ended agent releases its ended session")
 }
 
 func TestASpawnFailureLeavesNoLaunchBehind(t *testing.T) {
@@ -364,4 +366,30 @@ func TestExitsReachOnlyTheRuntimeThatOwnsTheTask(t *testing.T) {
 
 	assert.Empty(t, piSink.exits())
 	assert.Equal(t, []models.ProcessExited{{Code: int32Ptr(7)}}, shellSink.exits())
+}
+
+func uint32Ptr(v uint32) *uint32 { return &v }
+
+func TestResumeLaunchPassesTheResourceLimitsToTheTerminal(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term)
+	id := newTask(t)
+	options := models.LaunchOptions{Limits: models.ResourceLimits{MemoryMB: uint32Ptr(512), CPUPercent: uint32Ptr(150)}}
+
+	require.NoError(t, runtime.Start(context.Background(), id, "/wt", true, options, &recordingSink{}))
+
+	require.Len(t, term.spawns, 1)
+	assert.Equal(t, options.Limits, term.spawns[0].limits)
+}
+
+func TestTheGeneralSwitchTurnsTheResourceLimitsOff(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term)
+	id := newTask(t)
+	options := models.LaunchOptions{LimitsDisabled: true, Limits: models.ResourceLimits{MemoryMB: uint32Ptr(512)}}
+
+	require.NoError(t, runtime.Start(context.Background(), id, "/wt", true, options, &recordingSink{}))
+
+	require.Len(t, term.spawns, 1)
+	assert.True(t, term.spawns[0].limits.IsUnlimited())
 }
