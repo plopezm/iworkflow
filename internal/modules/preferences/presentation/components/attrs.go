@@ -6,6 +6,8 @@ import (
 
 	"github.com/a-h/templ"
 
+	"iworkflow/internal/core/i18n"
+	"iworkflow/internal/modules/preferences/domain/models"
 	"iworkflow/internal/modules/preferences/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/preferences/presentation/state"
 )
@@ -90,7 +92,7 @@ func terminalShellActionAttrs(path string) templ.Attributes {
 // Routes of the default agent mode card. The handlers mount this exact path.
 const (
 	agentModePath = "/preferences/agent-mode"
-	// AgentModeID is the swap target: saving replaces the whole card.
+	// agentModeID is the swap target: saving replaces the whole card.
 	agentModeID = "agent-mode-card"
 )
 
@@ -102,4 +104,16 @@ func agentModeSelectAttrs() templ.Attributes {
 		"hx-target":  "#" + agentModeID,
 		"hx-swap":    "outerHTML",
 	}
+}
+
+// agentModeLabel is the text of a mode in the select. The switch lists the domain constants, so a
+// renamed or removed mode stops compiling here instead of showing the wrong option.
+func agentModeLabel(mode models.DefaultAgentMode) i18n.Msg {
+	switch mode {
+	case models.DefaultAgentModeTerminal:
+		return agentModeTerminal
+	case models.DefaultAgentModeChat:
+		return agentModeChat
+	}
+	return agentModeChat
 }

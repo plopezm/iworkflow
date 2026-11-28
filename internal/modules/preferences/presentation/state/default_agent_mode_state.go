@@ -1,14 +1,15 @@
 package state
 
-// DefaultAgentModeView is what the default agent mode card shows. Mode is the wire value
-// ("chat" or "terminal") the handler read from storage.
+import "iworkflow/internal/modules/preferences/domain/models"
+
+// DefaultAgentModeView is what the default agent mode card shows. Mode is the stored mode the handler read.
 type DefaultAgentModeView struct {
-	Mode  string
+	Mode  models.DefaultAgentMode
 	Error string
 }
 
 // NewDefaultAgentModeView builds the view for a stored mode.
-func NewDefaultAgentModeView(mode string) DefaultAgentModeView {
+func NewDefaultAgentModeView(mode models.DefaultAgentMode) DefaultAgentModeView {
 	return DefaultAgentModeView{Mode: mode}
 }
 
@@ -18,7 +19,12 @@ func (v DefaultAgentModeView) WithError(message string) DefaultAgentModeView {
 	return v
 }
 
-// IsTerminal reports whether the terminal mode is the chosen one.
-func (v DefaultAgentModeView) IsTerminal() bool {
-	return v.Mode == "terminal"
+// Options returns every mode the card offers, in order.
+func (v DefaultAgentModeView) Options() []models.DefaultAgentMode {
+	return models.DefaultAgentModes()
+}
+
+// IsSelected reports whether mode is the stored one.
+func (v DefaultAgentModeView) IsSelected(mode models.DefaultAgentMode) bool {
+	return v.Mode == mode
 }

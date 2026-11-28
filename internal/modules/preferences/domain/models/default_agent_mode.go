@@ -15,6 +15,11 @@ const (
 	DefaultAgentModeTerminal DefaultAgentMode = "terminal"
 )
 
+// DefaultAgentModes returns every mode the user can choose, in the order the settings card offers them.
+func DefaultAgentModes() []DefaultAgentMode {
+	return []DefaultAgentMode{DefaultAgentModeChat, DefaultAgentModeTerminal}
+}
+
 // ParseDefaultAgentMode validates a stored or posted value. Blank input is the default (chat);
 // anything else that is not a known mode is an error.
 func ParseDefaultAgentMode(raw string) (DefaultAgentMode, error) {

@@ -250,7 +250,7 @@ func (h *Handlers) renderAgentMode(w http.ResponseWriter, r *http.Request, actio
 		h.logger.Warn("could not read the default agent mode", "error", err)
 		actionErr = err
 	}
-	view := state.NewDefaultAgentModeView(mode.String())
+	view := state.NewDefaultAgentModeView(mode)
 	if actionErr != nil {
 		view = view.WithError(actionErr.Error())
 	}

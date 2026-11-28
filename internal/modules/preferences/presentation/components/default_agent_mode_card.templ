@@ -14,8 +14,9 @@ templ DefaultAgentModeCard(view state.DefaultAgentModeView) {
 			<div class="stack gap-1">
 				<label class="text-sm font-medium text-fg" for="default-agent-mode">{ agentModeTitle.T(ctx) }</label>
 				<select id="default-agent-mode" class="input" name="mode" { agentModeSelectAttrs()... }>
-					<option value="chat" selected?={ !view.IsTerminal() }>{ agentModeChat.T(ctx) }</option>
-					<option value="terminal" selected?={ view.IsTerminal() }>{ agentModeTerminal.T(ctx) }</option>
+					for _, mode := range view.Options() {
+						<option value={ mode.String() } selected?={ view.IsSelected(mode) }>{ agentModeLabel(mode).T(ctx) }</option>
+					}
 				</select>
 			</div>
 			<p class="muted text-sm">{ agentModeNote.T(ctx) }</p>
