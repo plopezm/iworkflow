@@ -26,15 +26,18 @@ func ActionsSlotID(scope string) string {
 // does: each event of the task, or a reconnection of the stream, asks path and morphs the content of the element, so
 // the element stays in the page and its focus and open panels survive. Only a terminal task refreshes; a chat task
 // keeps its fragments static, because its transcript is the part that changes. The terminal itself is never asked for.
+// The marker data-live-refresh tells the morph hook (web/static/js/ui.js keepsOpenPanels) that the panels the user opened
+// inside this element survive the refresh.
 func LiveAttrs(view TaskDetailView, path string) map[string]string {
 	if view.ViewMode != ViewModeTerminal {
 		return nil
 	}
 	return map[string]string{
-		"hx-get":     path,
-		"hx-trigger": ActivityTrigger(view.Task.ID),
-		"hx-target":  "this",
-		"hx-sync":    "this:replace",
-		"hx-swap":    "morph:innerHTML",
+		"data-live-refresh": "",
+		"hx-get":            path,
+		"hx-trigger":        ActivityTrigger(view.Task.ID),
+		"hx-target":         "this",
+		"hx-sync":           "this:replace",
+		"hx-swap":           "morph:innerHTML",
 	}
 }

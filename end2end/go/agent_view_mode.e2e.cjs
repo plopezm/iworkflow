@@ -44,16 +44,22 @@ async function chooseDefaultMode(ctx, value) {
   );
 }
 
-// Creates a task that starts at once in a fresh repository and opens its detail page. Returns the task id.
-async function newTaskPage(ctx, name) {
+// Registers a fresh git repository as a workspace. Returns its directory.
+async function registerWorkspace(ctx, name) {
   const dir = uniqueGitRepo(name);
-  const prompt = `viewmode-${name}-${tag}`;
   await ctx.goto('/workspaces/new');
   await ctx.page.getByLabel('Nombre').first().fill(name);
   await ctx.page.getByLabel(/^Ruta absoluta/).first().fill(dir);
   await ctx.page.getByLabel(/Rama base/).first().fill('main');
   await ctx.page.getByRole('button', { name: /Registrar|Register/ }).first().click();
   await ctx.page.getByText(dir).first().waitFor({ timeout: 12000 });
+  return dir;
+}
+
+// Creates a task that starts at once in a fresh repository and opens its detail page. Returns the task id.
+async function newTaskPage(ctx, name) {
+  const dir = await registerWorkspace(ctx, name);
+  const prompt = `viewmode-${name}-${tag}`;
   await ctx.goto('/');
   await ctx.page.locator('#board-sidebar').getByRole('link', { name }).first().click();
   await ctx.page.locator('[id^="board-list-"]:visible').waitFor({ timeout: 10000 });
@@ -141,6 +147,58 @@ module.exports = {
           await shot(ctx, '06-terminal-task-idle-after-side-channel');
         } finally {
           await shot(ctx, '07-state-before-restoring-chat-side').catch(() => {});
+          await chooseDefaultMode(ctx, 'chat');
+        }
+      },
+    },
+    {
+      name: 'Terminal: a refresh of the actions keeps the finish panel, the subagents dialog and the unsaved related projects the user opened',
+      fn: async (ctx) => {
+        try {
+          await chooseDefaultMode(ctx, 'terminal');
+          // A second workspace gives the task a related project to choose in the actions tab.
+          await registerWorkspace(ctx, `keep-other-${tag}`);
+          const { id } = await newTaskPage(ctx, `term-keep-${tag}`);
+          // The actions refresh on the page stream. The case fires the same event the stream sends for this task on the
+          // actions element, and waits for the refresh it causes; the answer morphs the actions in place.
+          const activityRefresh = async () => {
+            const answered = ctx.page.waitForResponse((r) => r.url().includes(`/tasks/${id}/actions`) && r.request().method() === 'GET');
+            await ctx.page.evaluate((taskId) => {
+              const actions = document.querySelector('[id^="task-actions"][data-live-refresh]');
+              actions.dispatchEvent(new CustomEvent('sse:activity', { bubbles: true, detail: { data: taskId } }));
+            }, id);
+            await answered;
+            await ctx.page.waitForTimeout(400);
+          };
+          // An idle task offers Finalizar, which opens its finish panel in the actions body.
+          await ctx.page.getByText('Esperando', { exact: true }).first().waitFor({ timeout: 25000 });
+          await ctx.page.getByRole('button', { name: 'Finalizar' }).first().click();
+          const finish = ctx.page.locator('[data-task-finish]');
+          await finish.waitFor({ state: 'visible', timeout: 10000 });
+          await activityRefresh();
+          ctx.assert(await finish.isVisible(), 'the finish panel must stay open after an activity event refreshes the actions');
+          await ctx.page.locator('[data-modal]:visible [data-modal-close]').first().click();
+
+          // The subagents dialog, opened from the same actions body.
+          await ctx.page.getByRole('button', { name: 'Subagentes' }).first().click();
+          const subagents = ctx.page.locator('[id^="task-subagents"] [data-modal]').first();
+          await subagents.waitFor({ state: 'visible', timeout: 10000 });
+          await activityRefresh();
+          ctx.assert(await subagents.isVisible(), 'the subagents dialog must stay open after an activity event refreshes the actions');
+          await ctx.page.locator('[data-modal]:visible [data-modal-close]').first().click();
+
+          // The related projects chooser with a choice that is not saved yet.
+          await ctx.page.getByRole('button', { name: 'Elegir proyectos' }).first().click();
+          const chooser = ctx.page.locator('[data-related-projects] [data-modal]').first();
+          await chooser.waitFor({ state: 'visible', timeout: 10000 });
+          const box = chooser.locator('input[type="checkbox"]').first();
+          await box.check();
+          await activityRefresh();
+          ctx.assert(await chooser.isVisible(), 'the related projects chooser must stay open after an activity event refreshes the actions');
+          ctx.assert(await box.isChecked(), 'an unsaved related project choice must survive the refresh');
+          await shot(ctx, '08-panels-kept-after-activity');
+        } finally {
+          await shot(ctx, '09-state-before-restoring-chat-panels').catch(() => {});
           await chooseDefaultMode(ctx, 'chat');
         }
       },
