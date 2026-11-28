@@ -5,7 +5,6 @@ import (
 	"context"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -23,11 +22,10 @@ const (
 	thinkingFlag       = "--thinking"
 	endOfOptions       = "--"
 
-	errAlreadyRunning   = "el agente ya está en ejecución"
-	errStillStarting    = "el agente todavía se está iniciando"
-	errCommandNotInTUI  = "en modo terminal el agente se maneja desde su terminal; solo el prompt inicial se envía desde la aplicación"
-	errImagesInTUI      = "en modo terminal no se pueden adjuntar imágenes al prompt inicial"
-	errAtPromptNotInTUI = "en modo terminal el prompt inicial no puede empezar por @: el agente lo leería como un fichero"
+	errAlreadyRunning  = "el agente ya está en ejecución"
+	errStillStarting   = "el agente todavía se está iniciando"
+	errCommandNotInTUI = "en modo terminal el agente se maneja desde su terminal; solo el prompt inicial se envía desde la aplicación"
+	errImagesInTUI     = "en modo terminal no se pueden adjuntar imágenes al prompt inicial"
 )
 
 // phase is where the program of one task stands.
@@ -111,17 +109,11 @@ func DispatchExits(terminal outbound.InteractiveTerminal, runtimes ...*TerminalA
 	})
 }
 
-// checkPrompt refuses the prompts the terminal launch cannot deliver: attached images, a prompt that the program
-// would read as a file (`@`), and the prompts the program itself would misread (see profile.refuse).
-func checkPrompt(p profile, command models.PromptCommand) error {
+// checkPrompt refuses the prompts the terminal launch cannot deliver: attached images, which have no place on the
+// command line. A prompt the program would misread is not refused: see profile.guardPrompt.
+func checkPrompt(command models.PromptCommand) error {
 	if len(command.Images) > 0 {
 		return werrors.Unsupported(errImagesInTUI)
-	}
-	if strings.HasPrefix(command.Message, "@") {
-		return werrors.Unsupported(errAtPromptNotInTUI)
-	}
-	if p.refuse != nil {
-		return p.refuse(command.Message)
 	}
 	return nil
 }
@@ -175,6 +167,10 @@ func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, 
 			record.sink.Handle(context.WithoutCancel(context.Background()), taskID, event)
 		})
 	}
+	if prompt != nil {
+		guarded := a.profile.guardPrompt(*prompt)
+		prompt = &guarded
+	}
 	argv := append([]string{a.profile.binary}, a.profile.flags(record.resume, launch, record.options, prompt)...)
 	env := append(slices.Clone(a.profile.env), launch.env...)
 	if _, err := a.terminal.Spawn(ctx, taskID, argv, env, record.cwd, a.limitsOf(record.options)); err != nil {
@@ -220,7 +216,7 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 		a.mu.Unlock()
 		return werrors.Unsupported(errCommandNotInTUI)
 	}
-	if err := checkPrompt(a.profile, prompt); err != nil {
+	if err := checkPrompt(prompt); err != nil {
 		a.mu.Unlock()
 		return err
 	}

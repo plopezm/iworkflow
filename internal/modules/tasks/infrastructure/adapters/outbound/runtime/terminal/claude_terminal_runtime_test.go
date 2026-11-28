@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/sidechannel"
-	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -101,7 +100,7 @@ func TestClaudeEffortMapsLikeTheChatAdapter(t *testing.T) {
 	}
 }
 
-func TestClaudeRefusesAFirstPromptThatIsASubcommandAndStaysPending(t *testing.T) {
+func TestClaudeDeliversAFirstPromptThatIsASubcommandWithALeadingSpace(t *testing.T) {
 	for _, message := range []string{"doctor", "auth", " Agents ", "help"} {
 		t.Run(message, func(t *testing.T) {
 			term := newFakeTerminal()
@@ -109,10 +108,9 @@ func TestClaudeRefusesAFirstPromptThatIsASubcommandAndStaysPending(t *testing.T)
 			id := newTask(t)
 			require.NoError(t, runtime.Start(context.Background(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
 
-			err := runtime.Send(context.Background(), id, models.PromptCommand{Message: message})
-			require.ErrorIs(t, err, werrors.Unsupported(errSubcommandInTUI))
-			assert.Empty(t, term.spawned(), "claude would run the subcommand instead of its TUI")
-			assert.True(t, runtime.IsRunning(context.Background(), id), "the launch stays pending, so it can be retried")
+			require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{Message: message}))
+			assert.Equal(t, []string{testClaude, "--", " " + message}, term.spawned()[0].argv,
+				"the space keeps claude from running the subcommand instead of its TUI")
 		})
 	}
 }
@@ -127,15 +125,14 @@ func TestClaudeAPromptThatOnlyStartsWithASubcommandNameIsNotRefused(t *testing.T
 	assert.Equal(t, []string{testClaude, "--", "auth status is broken, fix it"}, term.spawned()[0].argv)
 }
 
-func TestClaudeAPromptStartingWithAtIsRefused(t *testing.T) {
+func TestClaudeAPromptStartingWithAtIsDelivered(t *testing.T) {
 	term := newFakeTerminal()
 	runtime := newClaudeTestRuntime(term, "")
 	id := newTask(t)
 	require.NoError(t, runtime.Start(context.Background(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
 
-	err := runtime.Send(context.Background(), id, models.PromptCommand{Message: "@secret.md resume"})
-	require.ErrorIs(t, err, werrors.Unsupported(errAtPromptNotInTUI))
-	assert.Empty(t, term.spawned())
+	require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{Message: "@secret.md resume"}))
+	assert.Equal(t, []string{testClaude, "--", " @secret.md resume"}, term.spawned()[0].argv)
 }
 
 func TestClaudeSettingsHookEveryLifecycleEventWithTheExecutable(t *testing.T) {

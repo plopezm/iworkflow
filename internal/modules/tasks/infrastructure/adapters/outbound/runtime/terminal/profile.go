@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"strings"
+
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
@@ -29,8 +31,9 @@ type profile struct {
 	flags flagsBuilder
 	// install writes the program's side channel. Nil means the program reports nothing.
 	install installer
-	// refuse rejects a first prompt the program would misread. Nil refuses nothing.
-	refuse func(message string) error
+	// misread reports whether the program would take the first prompt for something else than a message (a command
+	// of its own). Nil means no prompt is. A leading `@` is always guarded: see guardPrompt.
+	misread func(message string) bool
 }
 
 // piProfile launches pi, or gentle-shell, which shares its CLI.
@@ -67,4 +70,14 @@ func appendPrompt(args []string, prompt *string) []string {
 		return args
 	}
 	return append(args, endOfOptions, *prompt)
+}
+
+// guardPrompt returns the first prompt as the program must receive it. A prompt that starts with `@` would be read as
+// a file, and one that equals a command of the program would run the command; one leading space makes either an
+// ordinary message (verified with pi and claude), and the model reads the same text.
+func (p profile) guardPrompt(message string) string {
+	if strings.HasPrefix(message, "@") || (p.misread != nil && p.misread(message)) {
+		return " " + message
+	}
+	return message
 }

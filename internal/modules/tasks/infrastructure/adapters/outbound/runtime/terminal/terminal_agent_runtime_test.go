@@ -189,16 +189,15 @@ func TestAPromptStartingWithDashIsNotReadAsAFlag(t *testing.T) {
 	assert.Equal(t, []string{testProgram, "--", "--help me"}, term.spawned()[0].argv)
 }
 
-func TestAPromptStartingWithAtIsRefusedAndStaysPending(t *testing.T) {
+func TestAPromptStartingWithAtIsDeliveredAsAMessageWithALeadingSpace(t *testing.T) {
 	term := newFakeTerminal()
 	runtime := newTestRuntime(term)
 	id := newTask(t)
 
 	require.NoError(t, runtime.Start(context.Background(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
-	err := runtime.Send(context.Background(), id, models.PromptCommand{Message: "@secret.md resume"})
-	require.ErrorIs(t, err, werrors.Unsupported(errAtPromptNotInTUI))
-	assert.Empty(t, term.spawned(), "a refused prompt spawns nothing")
-	assert.True(t, runtime.IsRunning(context.Background(), id), "the launch stays pending, so it can be retried")
+	require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{Message: "@secret.md resume"}))
+	assert.Equal(t, []string{testProgram, "--", " @secret.md resume"}, term.spawned()[0].argv,
+		"without the space pi reads the whole prompt as a file name")
 }
 
 func TestAPromptWithImagesIsRefused(t *testing.T) {

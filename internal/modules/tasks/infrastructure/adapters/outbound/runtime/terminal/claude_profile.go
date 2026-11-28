@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"iworkflow/internal/core/sidechannel"
-	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/claude"
 )
@@ -18,7 +17,6 @@ const (
 	settingsFlag           = "--settings"
 	effortFlag             = "--effort"
 	claudeSettingsFileName = "claude-settings.json"
-	errSubcommandInTUI     = "en modo terminal el prompt inicial no puede ser un comando de claude: se ejecutaría el comando en vez de su TUI"
 )
 
 var (
@@ -52,7 +50,7 @@ func claudeProfile(binary, hookExecutable string) profile {
 		binary:  binary,
 		flags:   claudeFlags,
 		install: installClaudeHooks(hookExecutable),
-		refuse:  refuseClaudeSubcommand,
+		misread: isClaudeSubcommand,
 	}
 }
 
@@ -87,12 +85,10 @@ func claudeEffort(thinking *string) string {
 	return *thinking
 }
 
-// refuseClaudeSubcommand refuses a first prompt that Claude would read as one of its commands.
-func refuseClaudeSubcommand(message string) error {
-	if _, isCommand := claudeSubcommands[strings.ToLower(strings.TrimSpace(message))]; isCommand {
-		return werrors.Unsupported(errSubcommandInTUI) //nolint:wrapcheck // domain error: its text is user-visible and must stay identical
-	}
-	return nil
+// isClaudeSubcommand reports whether Claude would read a first prompt as one of its commands.
+func isClaudeSubcommand(message string) bool {
+	_, isCommand := claudeSubcommands[strings.ToLower(strings.TrimSpace(message))]
+	return isCommand
 }
 
 // installClaudeHooks writes the settings of the task, which hook the lifecycle events to the events file through
