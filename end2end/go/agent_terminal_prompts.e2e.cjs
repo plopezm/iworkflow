@@ -4,7 +4,7 @@
 // the claude TUI), so the cases read the terminal text (screenHas, as end2end/terminal.e2e.cjs does):
 //   - a first prompt that starts with `@` reaches the agent with one leading space;
 //   - an image attached to the first prompt is written to a private folder and its path joins the prompt;
-//   - Sesión nueva restarts the agent of an idle terminal task (observed: see the case);
+//   - Sesión nueva is neither offered nor accepted for a terminal task;
 //   - a claude task with related project folders launches the TUI with one --add-dir per folder.
 // Each case saves a screenshot in SMOKE_SCREENSHOT_DIR. The default agent mode is global, so every case that stores
 // Terminal puts Chat back in a finally block. The suite runs in Spanish.
@@ -172,9 +172,6 @@ async function screenHasSquashed(page, needle, timeout = 15000) {
   while (Date.now() - start < timeout) {
     text = await page.locator('.xterm-rows').first().innerText();
     if (squash(text).includes(squash(needle))) return text;
-    await scrollXtermToTop(page);
-    text = await page.locator('.xterm-rows').first().innerText();
-    if (squash(text).includes(squash(needle))) return text;
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`xterm no mostró "${needle}" (sin espacios); pantalla: ${text.slice(-400)}`);
@@ -231,33 +228,26 @@ module.exports = {
       },
     },
     {
-      // FINDING (product behaviour, asserted as observed): after Sesión nueva the xterm is gone. The old session is
-      // stopped and a fresh launch spawns no program until a first prompt, so the task page has no terminal session and
-      // falls back to the chat composer (task_agent_area.go fillAgentArea). The spec expected the terminal view to stay.
-      name: 'Terminal: Sesión nueva on an idle task leaves no terminal session and falls back to the chat composer',
+      // A terminal task has no new session: a fresh launch spawns the program only with a first prompt, and the
+      // terminal view has no message box to give one. The action is neither offered nor accepted.
+      name: 'Terminal: an idle task offers no Sesión nueva, and the endpoint refuses it without touching the terminal',
       fn: async (ctx) => {
         try {
           await chooseDefaultMode(ctx, 'terminal');
           const prompt = `nueva-${tag}`;
-          await newTaskPage(ctx, `ns-${tag}`, { prompt });
+          const { id } = await newTaskPage(ctx, `ns-${tag}`, { prompt });
           await screenHasSquashed(ctx.page, `--${prompt}`);
           await waitSettled(ctx);
-          await ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().waitFor({ state: 'visible', timeout: 10000 });
-          await shot(ctx, '14-terminal-idle-before-new-session');
-          // The harness accepts the confirm of the action; the request is the one the button sends.
-          const restarted = ctx.page.waitForResponse((r) => /\/tasks\/[0-9a-f-]{36}\/new-session/.test(r.url()) && r.request().method() === 'POST');
-          await ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().click();
-          const response = await restarted;
-          console.log(`  ↪ POST new-session: ${response.status()}`);
-          await ctx.page.waitForTimeout(1500);
-          // Observed: the page stays on the terminal view. The fresh launch spawns no program (it waits for a first
-          // prompt) and terminal mode has no message box, so nothing new is written to the terminal.
-          // Observed: no terminal session and the chat composer is shown, so the agent can be prompted from the composer.
-          await ctx.page.locator('[data-composer-input]').first().waitFor({ state: 'visible', timeout: 10000 });
-          ctx.assert((await ctx.page.locator('[data-terminal-session]').count()) === 0, 'tras Sesión nueva no debe haber sesión de terminal montada (observado)');
-          ctx.assert((await ctx.page.locator('[data-modal]:visible').count()) === 0, 'no debe quedar ningún diálogo abierto');
-          ctx.assert((await ctx.page.getByText('Esperando', { exact: true }).count()) > 0, 'la tarea sigue inactiva (Esperando)');
-          await shot(ctx, '15-terminal-after-new-session');
+          await ctx.page.getByRole('button', { name: 'Finalizar' }).first().waitFor({ state: 'visible', timeout: 10000 });
+          ctx.assert((await ctx.page.getByRole('button', { name: 'Sesión nueva' }).count()) === 0, 'una tarea en modo terminal no debe ofrecer Sesión nueva');
+          await shot(ctx, '14-terminal-idle-without-new-session');
+          // The action answers with an error fragment (htmx), so the proof is that nothing changed afterwards.
+          await ctx.page.evaluate(async (taskId) => {
+            await fetch(`/tasks/${taskId}/new-session`, { method: 'POST', headers: { 'HX-Request': 'true' } });
+          }, id);
+          await ctx.page.reload({ waitUntil: 'domcontentloaded' });
+          await ctx.page.locator('[data-terminal-session]').first().waitFor({ state: 'attached', timeout: 15000 });
+          ctx.assert((await ctx.page.locator('[data-composer-input]').count()) === 0, 'la vista de terminal debe seguir sin caja de mensaje');
         } finally {
           await shot(ctx, '16-state-before-restoring-chat-new-session').catch(() => {});
           await chooseDefaultMode(ctx, 'chat');

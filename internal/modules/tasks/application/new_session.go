@@ -67,7 +67,9 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 	if err != nil {
 		return err
 	}
-	if !task.Status.CanStartNewSession() {
+	if !task.Status.CanStartNewSession() || task.ViewMode == models.AgentViewModeTerminal {
+		// A terminal task has no new session: a fresh launch spawns the program only with a first prompt, and the
+		// terminal view has no message box to give one.
 		return invalidState("iniciar una sesión nueva", task.Status)
 	}
 	if !u.worktrees.Exists(ctx, task.WorktreePath) {
@@ -78,7 +80,6 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		return err
 	}
 	options := prepared.WithTaskLimits(task.Limits).RestrictedTo(u.runtime.RuntimeCapabilities(prepared.Runtime))
-	options.Interactive = task.ViewMode == models.AgentViewModeTerminal
 	options.AddDirs = u.related.Execute(ctx, id).AddDirs
 
 	if u.runtime.IsRunning(ctx, id) {

@@ -34,6 +34,6 @@ func TestTaskActionsAnswerTheActionsOfAnIdleTerminalTask(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	body := recorder.Body.String()
 	assert.Contains(t, body, "Finish and review")
-	assert.Contains(t, body, "New session")
+	assert.NotContains(t, body, "New session", "a terminal task has no new session")
 	assert.NotContains(t, body, "xterm of", "the terminal is not part of the actions")
 }

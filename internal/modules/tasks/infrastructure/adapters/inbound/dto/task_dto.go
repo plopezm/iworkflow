@@ -109,7 +109,7 @@ func actionsFor(task models.Task) TaskActionsDTO {
 		CanAbort:        status.HasLiveAgent(),
 		CanFinish:       status.CanFinish(),
 		CanResume:       status.CanResume(),
-		CanNewSession:   status.CanStartNewSession(),
+		CanNewSession:   status.CanStartNewSession() && task.ViewMode != models.AgentViewModeTerminal,
 		CanMerge:        status.CanMerge(),
 		CanDiscard:      status.CanDiscard(),
 		CanReset:        status.CanReset(),

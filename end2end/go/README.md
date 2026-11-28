@@ -116,8 +116,7 @@ read the terminal text:
   pi banner `FAKE-TUI:` prints the side-channel path instead of the prompt (`fake_agent.py` does not skip the value of
   `-e`), so the case reads the args line.
 - An image attached to the first prompt is written to the task's `-images` folder and its path joins the prompt.
-- Sesión nueva on an idle terminal task leaves no terminal session: the page falls back to the chat composer until a
-  first prompt starts a new session. The case asserts that observed behaviour.
+- An idle terminal task offers no Sesión nueva and the endpoint refuses it, leaving the terminal view as it was.
 - A claude task with a related project launches the TUI (`tests/fixtures/fake_claude.py` without `-p`) with `--add-dir`
   for that folder.
 

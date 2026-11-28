@@ -64,7 +64,7 @@ func TestResumeTaskKeepsTheChatForAChatTask(t *testing.T) {
 	assert.False(t, fx.runtime.started[0].options.Interactive)
 }
 
-func TestNewSessionKeepsTheTerminalUIOfATerminalTask(t *testing.T) {
+func TestNewSessionIsRefusedForATerminalTask(t *testing.T) {
 	t.Parallel()
 	task := newTask(models.StatusIdle)
 	task.ViewMode = models.AgentViewModeTerminal
@@ -72,9 +72,11 @@ func TestNewSessionKeepsTheTerminalUIOfATerminalTask(t *testing.T) {
 
 	err := fx.newSession(flushRecorder{runtime: fx.runtime}, application.NewRestartGuard()).Execute(context.Background(), task.ID)
 
-	require.NoError(t, err)
-	require.Len(t, fx.runtime.started, 1)
-	assert.True(t, fx.runtime.started[0].options.Interactive, "the new session must not fall back to chat")
+	require.Error(t, err)
+	assert.Empty(t, fx.runtime.calls, "the agent must not be stopped")
+	assert.Empty(t, fx.runtime.started)
+	assert.Zero(t, fx.repo.eventDeletes)
+	assert.Equal(t, task, fx.repo.tasks[task.ID])
 }
 
 func TestNewSessionKeepsTheChatOfAChatTask(t *testing.T) {
