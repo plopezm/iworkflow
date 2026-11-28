@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
 
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -19,6 +22,8 @@ const (
 	// maxOverviewPatchBytes bounds the patch that reaches the overview prompt.
 	maxOverviewPatchBytes = 30000
 	truncationMarker      = "\n[patch truncated]\n"
+	// defaultCallTimeout bounds one agent run, so a hung session cannot keep the job in progress forever.
+	defaultCallTimeout = 5 * time.Minute
 )
 
 // ExplainDiffInput is what a diff explanation is generated from. Language is the language code the explanations
@@ -47,12 +52,14 @@ type ExplainDiff struct {
 	runs      sync.WaitGroup
 	mu        sync.Mutex
 	jobs      map[string]*explainJob
+	// callTimeout bounds every call to the explainer.
+	callTimeout time.Duration
 }
 
 // NewExplainDiff builds the use case over the explainer that runs the agent.
 func NewExplainDiff(explainer outbound.DiffExplainer) *ExplainDiff {
 	base, stop := context.WithCancel(context.Background())
-	return &ExplainDiff{explainer: explainer, base: base, stop: stop, jobs: map[string]*explainJob{}}
+	return &ExplainDiff{explainer: explainer, base: base, stop: stop, jobs: map[string]*explainJob{}, callTimeout: defaultCallTimeout}
 }
 
 // Start begins the explanation of the diff in the background, replacing the run the task had.
@@ -111,11 +118,12 @@ func (u *ExplainDiff) Close() {
 }
 
 func (u *ExplainDiff) run(ctx context.Context, job *explainJob, input ExplainDiffInput, files []filePatch) {
-	overview, err := u.explainer.Explain(ctx, input.Dir, overviewPrompt(input))
+	overview, err := u.explain(ctx, input.Dir, overviewPrompt(input))
 	if ctx.Err() != nil {
 		return
 	}
 	if err != nil || strings.TrimSpace(overview) == "" {
+		slog.Warn("could not generate the overview of the diff", "task", input.TaskID.String(), "error", err)
 		u.update(job, func(s *models.DiffExplanation) { s.Failed = true })
 		return
 	}
@@ -129,9 +137,12 @@ func (u *ExplainDiff) run(ctx context.Context, job *explainJob, input ExplainDif
 		go func(file filePatch) {
 			defer group.Done()
 			defer func() { <-slots }()
-			answer, err := u.explainer.Explain(ctx, input.Dir, filePrompt(input, file))
+			answer, err := u.explain(ctx, input.Dir, filePrompt(input, file))
 			if ctx.Err() != nil {
 				return
+			}
+			if err != nil {
+				slog.Warn("could not explain a file of the diff", "task", input.TaskID.String(), "file", file.Name, "error", err)
 			}
 			u.update(job, func(s *models.DiffExplanation) {
 				s.FilesDone++
@@ -148,6 +159,13 @@ func (u *ExplainDiff) run(ctx context.Context, job *explainJob, input ExplainDif
 		return
 	}
 	u.update(job, func(s *models.DiffExplanation) { s.Done = true })
+}
+
+// explain runs one prompt, cut short after the call timeout.
+func (u *ExplainDiff) explain(ctx context.Context, dir string, prompt string) (string, error) {
+	callCtx, cancel := context.WithTimeout(ctx, u.callTimeout)
+	defer cancel()
+	return u.explainer.Explain(callCtx, dir, prompt)
 }
 
 func (u *ExplainDiff) update(job *explainJob, change func(*models.DiffExplanation)) {
@@ -210,7 +228,11 @@ func truncatePatch(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	return text[:limit] + truncationMarker
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut-- // never end in the middle of a multi-byte rune
+	}
+	return text[:cut] + truncationMarker
 }
 
 func overviewPrompt(input ExplainDiffInput) string {

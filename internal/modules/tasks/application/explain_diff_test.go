@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -212,4 +214,27 @@ func TestExplainDiffStartingAgainReplacesThePreviousRun(t *testing.T) {
 	assert.Equal(t, 2, first.FilesTotal)
 	assert.Equal(t, 1, second.FilesTotal)
 	assert.Contains(t, second.Files, "z.go")
+}
+
+func TestTruncatePatchNeverSplitsAMultiByteRune(t *testing.T) {
+	text := strings.Repeat("é", 10) // two bytes per rune
+
+	cut := truncatePatch(text, 5)
+
+	assert.True(t, utf8.ValidString(cut), "the cut must end on a rune boundary")
+	assert.Contains(t, cut, "[patch truncated]")
+}
+
+func TestExplainDiffGivesUpOnACallThatNeverAnswers(t *testing.T) {
+	explainer := &blockingExplainer{started: make(chan struct{}, 4)}
+	use := NewExplainDiff(explainer)
+	use.callTimeout = 20 * time.Millisecond
+	input := explainInput(t)
+
+	use.Start(input)
+	use.Wait()
+
+	snapshot, ok := use.Snapshot(input.TaskID)
+	require.True(t, ok)
+	assert.True(t, snapshot.Failed, "a hung overview call ends the job instead of keeping it in progress")
 }
