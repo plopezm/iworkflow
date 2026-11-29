@@ -2612,3 +2612,98 @@ article.card:hover {
 [data-file-search][hidden] {
   display: none;
 }
+
+/* ── Actions tab of a task ──────────────────────── */
+/* Groups separated by a divider; the buttons of a group share one grid so they line up and have the same size. The
+   primary action (finish, merge) takes the full row; the danger zone is collapsed and outlined, not filled. */
+.actions-panel {
+  @apply flex flex-col gap-0 p-0;
+}
+.actions-group {
+  @apply flex flex-col gap-2.5 p-4;
+}
+.actions-group:empty,
+.actions-group:not(:has(*)) {
+  display: none;
+}
+.actions-group + .actions-group,
+.actions-group + .actions-danger {
+  border-top: 1px solid var(--c-border);
+}
+.actions-title {
+  @apply text-[11px] font-semibold tracking-[0.06em] text-muted uppercase;
+}
+.actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.5rem;
+}
+.actions-grid > .btn-primary {
+  grid-column: 1 / -1;
+  min-height: 2.5rem;
+  @apply text-sm;
+}
+.actions-grid > .btn-secondary,
+.actions-grid > .btn-danger {
+  @apply w-full justify-center;
+}
+.actions-danger {
+  @apply p-4;
+}
+.actions-danger > summary {
+  @apply cursor-pointer text-[11px] font-semibold tracking-[0.06em] text-muted uppercase select-none;
+}
+.actions-danger > summary:hover,
+.actions-danger[open] > summary {
+  color: var(--c-error);
+}
+.actions-danger > .actions-grid {
+  @apply mt-2.5;
+}
+.actions-danger .btn-danger {
+  background: transparent;
+  color: var(--c-error);
+  border-color: color-mix(in srgb, var(--c-error) 55%, transparent);
+}
+.actions-danger .btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c-error) 14%, transparent);
+}
+
+/* ── "Open with" dialog ─────────────────────────── */
+/* Each application is a card with the details on the left and the actions in a fixed-width column on the right, so
+   Open and Delete line up in every row whatever the length of the name or the path. */
+.launcher-list {
+  @apply flex flex-col gap-2;
+}
+.launcher-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  @apply items-center gap-3 rounded-lg border border-border bg-surface-2/40 p-3;
+}
+.launcher-info {
+  @apply flex min-w-0 flex-col gap-0.5;
+}
+.launcher-actions {
+  display: grid;
+  grid-template-columns: 5.5rem 5.5rem;
+  gap: 0.5rem;
+}
+.launcher-actions > button {
+  @apply w-full justify-center;
+}
+.launcher-actions .btn-danger {
+  background: transparent;
+  color: var(--c-error);
+  border-color: color-mix(in srgb, var(--c-error) 55%, transparent);
+}
+.launcher-actions .btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c-error) 14%, transparent);
+}
+@media (max-width: 30rem) {
+  .launcher-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .launcher-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -13,7 +13,7 @@ import (
 // refreshed list and the outcome of the action.
 templ Dialog(view state.DialogView) {
 	<div id={ state.HostID(view.Scope) }>
-		@ui.Modal(ui.ModalProps{Title: msgTitle.T(ctx), Open: true, Compact: true}) {
+		@ui.Modal(ui.ModalProps{Title: msgTitle.T(ctx), Open: true}) {
 			if view.Started != "" {
 				@ui.Badge(msgStartedPref.T(ctx)+": "+view.Started, "ok")
 			}
@@ -23,7 +23,7 @@ templ Dialog(view state.DialogView) {
 			if len(view.Rows) == 0 && !view.Adding {
 				<p class="muted text-sm">{ msgEmpty.T(ctx) }</p>
 			} else if len(view.Rows) > 0 {
-				<ul class="stack gap-2" data-open-with-list>
+				<ul class="launcher-list" data-open-with-list>
 					for _, row := range view.Rows {
 						@launcherRow(view, row)
 					}
@@ -55,15 +55,15 @@ templ Closed(scope string) {
 }
 
 templ launcherRow(view state.DialogView, row state.Row) {
-	<li class="row justify-between gap-2" data-launcher={ row.ID }>
-		<div class="stack gap-0.5 min-w-0">
-			<span class="text-sm font-semibold break-words">{ row.Name }</span>
-			<code class="text-[11px] text-muted break-all">{ row.Path }</code>
+	<li class="launcher-row" data-launcher={ row.ID }>
+		<div class="launcher-info">
+			<span class="truncate text-sm font-semibold" title={ row.Name }>{ row.Name }</span>
+			<code class="truncate text-[11px] text-muted" title={ row.Path }>{ row.Path }</code>
 			if row.Args > 0 || row.EnvVars > 0 {
 				<span class="text-[11px] text-muted">{ extras(ctx, row) }</span>
 			}
 		</div>
-		<div class="row gap-2">
+		<div class="launcher-actions">
 			<button
 				type="button"
 				class="btn-primary"
