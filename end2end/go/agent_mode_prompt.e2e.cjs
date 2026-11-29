@@ -94,8 +94,7 @@ async function assertNoHorizontalOverflow(ctx) {
 
 // Reads the stored mode in the Settings card (Recursos), the way the user sees it.
 async function settingsModeShows(ctx, value) {
-  await ctx.goto('/settings');
-  await ctx.page.locator('#settings-page').getByRole('tab', { name: 'Recursos', exact: true }).click();
+  await ctx.goto('/settings/resources');
   const select = ctx.page.locator('#default-agent-mode');
   await select.waitFor({ timeout: 10000 });
   return select.inputValue().then((v) => v === value);
@@ -103,8 +102,7 @@ async function settingsModeShows(ctx, value) {
 
 // Restores Chat through the Settings card, the same way a user would, and waits for the card to show it.
 async function restoreChat(ctx) {
-  await ctx.goto('/settings');
-  await ctx.page.locator('#settings-page').getByRole('tab', { name: 'Recursos', exact: true }).click();
+  await ctx.goto('/settings/resources');
   const select = ctx.page.locator('#default-agent-mode');
   await select.waitFor({ timeout: 10000 });
   await select.selectOption('chat');

@@ -41,8 +41,7 @@ async function shot(ctx, name) {
 
 // Chooses the default agent mode in Configuración > Recursos and waits until the card shows it stored.
 async function chooseDefaultMode(ctx, value) {
-  await ctx.goto('/settings');
-  await ctx.page.locator('#settings-page').getByRole('tab', { name: 'Recursos', exact: true }).click();
+  await ctx.goto('/settings/resources');
   const select = ctx.page.locator('#default-agent-mode');
   await select.waitFor({ timeout: 10000 });
   await select.selectOption(value);

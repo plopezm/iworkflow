@@ -71,3 +71,42 @@ func TestResolveSectionsEvaluatesTextsInTheRequestLanguage(t *testing.T) {
 	require.Equal(t, "Settings", pages.SettingsTitle(context.Background()))
 	require.True(t, strings.Contains(pages.SectionsName(german), "Einstellungsbereiche"))
 }
+
+func grouped(id string, group string) pages.SettingsSection {
+	s := section(id)
+	s.Group = group
+	return s
+}
+
+func TestSettingsPageGroupsSectionsAndShowsTheSubRowOfTheActiveGroup(t *testing.T) {
+	spanish := i18n.WithState(context.Background(), i18n.State{Locale: i18n.Es, Chosen: true})
+	views := pages.ResolveSections(spanish, []pages.SettingsSection{
+		grouped("language", pages.GroupGeneral),
+		grouped("jira", pages.GroupIntegrations),
+		grouped("github", pages.GroupIntegrations),
+		grouped("network", pages.GroupAdvanced),
+	})
+
+	body := render(t, pages.SettingsPage(pages.SettingsPageProps{
+		Title: "Configuración", SectionsName: "Secciones", Sections: views, Active: "github",
+	}), spanish)
+
+	require.Contains(t, body, `hx-get="/dock/pane?path=/settings/language"`, "the General group opens its first section")
+	require.Contains(t, body, `hx-get="/dock/pane?path=/settings/network"`, "the Advanced group opens its first section")
+	require.Contains(t, body, `hx-get="/dock/pane?path=/settings/jira"`, "the sub-row lists the sections of the active group")
+	require.NotContains(t, body, `hx-get="/dock/pane?path=/settings/github"`, "the active section does not reload itself")
+	require.Contains(t, body, "Integraciones")
+}
+
+func TestSettingsPageHidesTheSubRowOfASingleSectionGroup(t *testing.T) {
+	views := pages.ResolveSections(context.Background(), []pages.SettingsSection{
+		grouped("language", pages.GroupGeneral),
+		grouped("network", pages.GroupAdvanced),
+	})
+
+	body := render(t, pages.SettingsPage(pages.SettingsPageProps{
+		Title: "T", SectionsName: "S", Sections: views, Active: "network",
+	}), context.Background())
+
+	require.Equal(t, 1, strings.Count(body, `role="tablist"`), "only the group row is shown")
+}

@@ -21,6 +21,7 @@ async function shot(ctx, name) {
 // Opens Configuración on the Engram section and returns the card locator.
 async function openCard(ctx) {
   await ctx.goto('/settings');
+  await ctx.page.getByRole('tab', { name: 'Integraciones', exact: true }).click();
   await ctx.page.getByRole('tab', { name: 'Engram' }).click();
   const card = ctx.page.locator('[data-engram-card]:visible');
   await card.waitFor({ timeout: 10000 });

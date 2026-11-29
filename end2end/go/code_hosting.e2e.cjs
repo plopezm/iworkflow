@@ -23,6 +23,7 @@ const tag = Date.now().toString();
 
 async function gotoGitlabSettings(ctx) {
   await ctx.goto('/settings');
+  await ctx.page.getByRole('tab', { name: 'Integraciones', exact: true }).click();
   await ctx.page.getByRole('tab', { name: 'GitLab' }).first().click();
   await ctx.page.getByLabel(/^URL de GitLab/).first().waitFor({ timeout: 15000 });
 }

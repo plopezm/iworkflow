@@ -10,14 +10,13 @@ const SELECT = '#default-agent-mode';
 const select = (ctx) => ctx.page.locator(SELECT);
 
 async function openResourcesTab(ctx) {
-  await ctx.goto('/settings');
-  await ctx.page.locator('#settings-page').getByRole('tab', { name: 'Recursos', exact: true }).click();
+  await ctx.goto('/settings/resources');
   await select(ctx).waitFor({ timeout: 10000 });
 }
 
 async function reloadAndReopenTab(ctx) {
   await ctx.page.reload({ waitUntil: 'domcontentloaded' });
-  await ctx.page.locator('#settings-page').getByRole('tab', { name: 'Recursos', exact: true }).click();
+  await ctx.goto('/settings/resources');
   await select(ctx).waitFor({ timeout: 10000 });
 }
 

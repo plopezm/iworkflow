@@ -52,8 +52,7 @@ async function registerWorkspace(ctx, name) {
 
 // Chooses the global default in Configuración > Recursos and waits for the server to answer the save.
 async function setDefaultMode(ctx, value) {
-  await ctx.goto('/settings');
-  await ctx.page.locator('#settings-page').getByRole('tab', { name: 'Recursos', exact: true }).click();
+  await ctx.goto('/settings/resources');
   const select = ctx.page.locator(DEFAULT_SELECT);
   await select.waitFor({ timeout: 10000 });
   if ((await select.inputValue()) === value) return;
