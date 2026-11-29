@@ -425,56 +425,62 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 // settingsSections are the sections of the settings screen, in display order.
 func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, codeHosting *codehostingdi.Module, jira *jiradi.Module, home *datahomedi.Module, logs *logsdi.Module, engram *engramdi.Module) []agentsettingspages.SettingsSection {
 	return []agentsettingspages.SettingsSection{
-		{
+		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
 			ID:    "language",
 			Label: msgSettingsLang.T,
 			Content: func(ctx context.Context) templ.Component {
 				return prefspages.LanguageSection(i18n.StateFrom(ctx).Locale)
 			},
-		},
-		{
+		}),
+		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
 			ID:    "appearance",
 			Label: msgSettingsAppearance.T,
 			Content: func(context.Context) templ.Component {
 				return prefspages.AppearanceSection()
 			},
-		},
-		withLogsCard(withHomeCard(withAgentModeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks)), home), logs),
-		{
-			ID:    "network",
-			Label: msgSettingsNet.T,
-			Content: func(context.Context) templ.Component {
-				return prefspages.NetworkSection()
-			},
-		},
-		{
+		}),
+		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
 			ID:    "terminal",
 			Label: msgSettingsTerminal.T,
 			Content: func(context.Context) templ.Component {
 				return prefspages.TerminalSection()
 			},
-		},
-		{
-			ID:      "engram",
-			Label:   msgSettingsEngram.T,
-			Content: engram.SettingsContent(),
-		},
-		{
+		}),
+		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
 			ID:      "jira",
 			Label:   func(context.Context) string { return "Jira" },
 			Content: jira.SettingsContent(),
-		},
-		{
+		}),
+		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
 			ID:      "gitlab",
 			Label:   func(context.Context) string { return "GitLab" },
 			Content: codeHosting.SettingsContent(codehostingmodels.GitLab),
-		},
-		{
+		}),
+		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
 			ID:      "github",
 			Label:   func(context.Context) string { return "GitHub" },
 			Content: codeHosting.SettingsContent(codehostingmodels.GitHub),
-		},
+		}),
+		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
+			ID:      "engram",
+			Label:   msgSettingsEngram.T,
+			Content: engram.SettingsContent(),
+		}),
+		inGroup(agentsettingspages.GroupAdvanced, withLogsCard(withHomeCard(withAgentModeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks)), home), logs)),
+		inGroup(agentsettingspages.GroupAdvanced, agentsettingspages.SettingsSection{
+			ID:    "network",
+			Label: msgSettingsNet.T,
+			Content: func(context.Context) templ.Component {
+				return prefspages.NetworkSection()
+			},
+		}),
 	}
+}
+
+// inGroup assigns a section to a group of the settings screen.
+func inGroup(group string, section agentsettingspages.SettingsSection) agentsettingspages.SettingsSection {
+	section.Group = group
+	return section
 }
 
 // Dock paths of the migrated screens. The modules own the same paths for their tabs.

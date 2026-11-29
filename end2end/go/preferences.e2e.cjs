@@ -57,6 +57,7 @@ async function gotoRed(ctx) {
   await ctx.goto('/settings');
   // La página debe estar en español (el harness arranca con iw-lang=es y el test de
   // idioma deja el estado en español).
+  await ctx.page.getByRole('tab', { name: 'Avanzado', exact: true }).click();
   await ctx.page
     .getByRole('tab', { name: 'Red' })
     .first()

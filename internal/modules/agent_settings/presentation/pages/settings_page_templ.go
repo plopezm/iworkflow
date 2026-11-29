@@ -11,8 +11,9 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import ui "iworkflow/internal/core/components"
 
-// SettingsPage is the settings screen: a switch with one segment per section, and the section
-// bodies. Segments load the page of another section through the dock, which swaps this root.
+// SettingsPage is the settings screen: a row of groups, a row with the sections of the active group
+// (only when it has several) and the section bodies. Segments load the page of another section through
+// the dock, which swaps this root.
 func SettingsPage(p SettingsPageProps) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -37,20 +38,20 @@ func SettingsPage(p SettingsPageProps) templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(SettingsPageID).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/agent_settings/presentation/pages/settings_page.templ`, Line: 8, Col: 25}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/agent_settings/presentation/pages/settings_page.templ`, Line: 9, Col: 25}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" class=\"flex h-full min-h-0 flex-col\"><div class=\"flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2.5\"><h1 class=\"page-title\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" class=\"flex h-full min-h-0 flex-col\"><div class=\"flex shrink-0 flex-col gap-2 border-b border-border bg-surface px-4 py-2.5\"><h1 class=\"page-title\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(p.Title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/agent_settings/presentation/pages/settings_page.templ`, Line: 10, Col: 35}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/agent_settings/presentation/pages/settings_page.templ`, Line: 11, Col: 35}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 		if templ_7745c5c3_Err != nil {
@@ -60,14 +61,27 @@ func SettingsPage(p SettingsPageProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = ui.SegmentedControl(ui.SegmentedControlProps{
-			Options:   sectionSegments(p),
-			Selected:  p.Active,
-			AriaLabel: p.SectionsName,
-			Class:     "segmented-scroll",
-		}).Render(ctx, templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
+		if groups := groupSegments(ctx, p); len(groups) > 0 {
+			templ_7745c5c3_Err = ui.SegmentedControl(ui.SegmentedControlProps{
+				Options:   groups,
+				Selected:  activeGroup(p),
+				AriaLabel: p.SectionsName,
+				Class:     "segmented-fill",
+			}).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		if subs := subSections(p); len(subs) > 0 {
+			templ_7745c5c3_Err = ui.SegmentedControl(ui.SegmentedControlProps{
+				Options:   sectionSegments(subs),
+				Selected:  p.Active,
+				AriaLabel: p.SectionsName,
+				Class:     "segmented-scroll",
+			}).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</div><div class=\"stack min-h-0 flex-1 overflow-y-auto p-4\">")
 		if templ_7745c5c3_Err != nil {

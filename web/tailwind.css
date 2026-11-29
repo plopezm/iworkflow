@@ -2070,6 +2070,15 @@ form[data-md-mode="rendered"] [data-md-hide] {
   flex: 0 0 auto;
   white-space: nowrap;
 }
+/* A segmented control that spans its row, its segments sharing the width (settings groups). */
+.segmented-fill {
+  display: flex;
+  width: 100%;
+}
+.segmented-fill .segment {
+  flex: 1 1 0;
+  text-align: center;
+}
 .board-tabs {
   display: none;
 }
