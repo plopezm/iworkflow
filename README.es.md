@@ -52,6 +52,7 @@ Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalad
 |---|---|
 | [Arranque rápido](docs/es/getting-started.md) | Requisitos, primer workspace, primera tarea, revisión e integración |
 | [Espacio de trabajo, tablero y ciclo de vida](docs/es/workspace.md) | Espacio con pestañas, grafo de tareas, estados de la tarea, [límites de uso](docs/es/workspace.md#límites-de-uso), [hooks de tareas](docs/es/workspace.md#hooks-de-tareas) |
+| [Modos del agente: Chat y Terminal](docs/es/agent-modes.md) | Cómo muestra una tarea a su agente, como chat o como el terminal del propio agente, y cómo elegir el modo |
 | [Integraciones](docs/es/integrations.md) | GitLab y GitHub, Jira, perfiles y modelos de Gentle AI, memoria de Engram |
 | [Configuración](docs/es/configuration.md) | Variables de entorno, carpeta de datos, logs, dictado por voz, HTTPS, runtimes de agente, acceso por red |
 | [Producción](docs/es/production.md) | Build de release, arranque y despliegue del servidor |

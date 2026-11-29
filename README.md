@@ -52,6 +52,7 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
 |---|---|
 | [Getting started](docs/getting-started.md) | Requirements, first workspace, first task, review and merge |
 | [Workspace, board and lifecycle](docs/workspace.md) | Tabbed workspace, task graph, task states, [usage limits](docs/workspace.md#usage-limits), [task hooks](docs/workspace.md#task-hooks) |
+| [Agent modes: Chat and Terminal](docs/agent-modes.md) | How a task shows its agent as a chat or as the agent's own terminal, and how to choose the mode |
 | [Integrations](docs/integrations.md) | GitLab and GitHub, Jira, Gentle AI profiles and models, Engram memory |
 | [Configuration](docs/configuration.md) | Environment variables, data folder, logging, voice dictation, HTTPS, agent runtimes, network access |
 | [Production](docs/production.md) | Release build, running and deploying the server |
