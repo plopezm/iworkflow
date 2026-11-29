@@ -21,6 +21,10 @@
 //   - Selector de proyecto: <select> con etiqueta "Proyecto", opción
 //     placeholder "Elige un proyecto". Las opciones no seleccionadas son
 //     "hidden" para Playwright; se afirma con count() de locator('option').
+//   - Editar: botón "Editar" (role=button) de la tarjeta -> pestaña del dock
+//     /agents-files/<id>/edit con el editor de código: textarea "Contenido del
+//     fichero", botón "Guardar" (deshabilitado sin cambios) y etiqueta
+//     "Cambios sin guardar" mientras el borrador difiere del disco.
 //   - Aplicar: botón "Añadir a proyecto" (deshabilitado sin proyecto o
 //     durante la acción); feedback por carta:
 //       * éxito: <p>Añadido y commiteado</p> + botón "Cerrar" (btn-ghost)
@@ -330,6 +334,52 @@ module.exports = {
         // Elegir el proyecto habilita el botón.
         await card.getByLabel('Proyecto').first().selectOption({ label: wsName });
         await waitForBtnState(ctx, btn, true, { timeoutMs: 5000 });
+      },
+    },
+    {
+      name: 'edit_agents_file: editar el contenido desde la pestaña Editar y persistirlo en disco',
+      fn: async (ctx) => {
+        const description = `Editar ${tag}`;
+        const filePath = uniqueAgentsMdFile('edit', `# Editar ${tag}\n`);
+        await uploadAgentsFile(ctx, { description, filePath });
+
+        // El botón Editar de la tarjeta abre la pestaña del editor del fichero.
+        const card = await cardOf(ctx, description);
+        const editLink = card.getByRole('button', { name: 'Editar', exact: true }).first();
+        const href = await editLink.getAttribute('href');
+        ctx.assert(
+          href && /^\/agents-files\/[^/]+\/edit$/.test(href),
+          `el botón Editar no apunta a la pestaña del editor (got "${href}")`
+        );
+        await editLink.click();
+
+        // Editar el texto en el editor de código y guardar.
+        const editor = ctx.page.getByLabel('Contenido del fichero').first();
+        await editor.waitFor({ timeout: 12000 });
+        const edited = `# Editado ${tag}\nlínea nueva\n`;
+        await editor.fill(edited);
+        const form = ctx.page.locator('form[id^="agents-edit-"]');
+        const saveBtn = form.getByRole('button', { name: 'Guardar', exact: true }).first();
+        await waitForBtnState(ctx, saveBtn, true, { timeoutMs: 5000 });
+        await saveBtn.click();
+        // Tras guardar, el editor se repinta desde disco: Guardar vuelve a estar deshabilitado.
+        await waitForBtnState(ctx, saveBtn, false, { timeoutMs: 10000 });
+
+        // Recargar la pestaña desde disco: el texto guardado debe persistir.
+        await ctx.goto(href);
+        const reloaded = ctx.page.getByLabel('Contenido del fichero').first();
+        await reloaded.waitFor({ timeout: 12000 });
+        const start = Date.now();
+        let value = '';
+        while (Date.now() - start < 10000) {
+          value = await reloaded.inputValue();
+          if (value.includes(`# Editado ${tag}`)) break;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        ctx.assert(
+          value.includes(`# Editado ${tag}`),
+          `el texto editado no persistió tras recargar (got "${value.slice(0, 80)}")`
+        );
       },
     },
   ],

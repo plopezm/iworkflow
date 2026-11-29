@@ -1,0 +1,16 @@
+package components
+
+import (
+	coreui "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/agents_files/presentation/state"
+)
+
+// Editor is the editor of one stored AGENTS.md: the core file editor wired to the module endpoints.
+templ Editor(v state.EditView) {
+	@coreui.FileEditor(v.EditorProps())
+}
+
+// EditorStateUpdate is the answer of the state endpoint: the toolbar and the gutter, out of band.
+templ EditorStateUpdate(v state.EditView) {
+	@coreui.FileEditorStateUpdate(v.EditorProps())
+}

@@ -31,12 +31,14 @@ type Deps struct {
 
 // Module exposes the use cases of the agents_files module, its routes and its dock tab.
 type Module struct {
-	Upload       *application.UploadAgentsFile
-	List         *application.ListAgentsFiles
-	Delete       *application.DeleteAgentsFile
-	Install      *application.InstallAgentsFile
-	Apply        *application.ApplyAgentsFileToProject
-	ListProjects *application.ListProjects
+	Upload        *application.UploadAgentsFile
+	List          *application.ListAgentsFiles
+	Delete        *application.DeleteAgentsFile
+	Install       *application.InstallAgentsFile
+	Apply         *application.ApplyAgentsFileToProject
+	ListProjects  *application.ListProjects
+	Read          *application.ReadAgentsFile
+	UpdateContent *application.UpdateAgentsFileContent
 
 	handlers *inbound.Handlers
 }
@@ -49,14 +51,24 @@ func NewModule(deps Deps) *Module {
 	clock := application.Clock(func() time.Time { return time.Now().UTC() })
 	install := application.NewInstallAgentsFile(repository, storage, installer)
 	module := &Module{
-		Upload:       application.NewUploadAgentsFile(repository, storage, clock, application.IDGenerator(models.NewAgentsFileID), deps.Logger),
-		List:         application.NewListAgentsFiles(repository),
-		Delete:       application.NewDeleteAgentsFile(repository, storage),
-		Install:      install,
-		Apply:        application.NewApplyAgentsFileToProject(deps.Projects, install),
-		ListProjects: application.NewListProjects(deps.Projects),
+		Upload:        application.NewUploadAgentsFile(repository, storage, clock, application.IDGenerator(models.NewAgentsFileID), deps.Logger),
+		List:          application.NewListAgentsFiles(repository),
+		Delete:        application.NewDeleteAgentsFile(repository, storage),
+		Install:       install,
+		Apply:         application.NewApplyAgentsFileToProject(deps.Projects, install),
+		ListProjects:  application.NewListProjects(deps.Projects),
+		Read:          application.NewReadAgentsFile(repository, storage),
+		UpdateContent: application.NewUpdateAgentsFileContent(repository, storage),
 	}
-	module.handlers = inbound.NewHandlers(module.List, module.ListProjects, module.Upload, module.Delete, module.Apply)
+	module.handlers = inbound.NewHandlers(
+		module.List,
+		module.ListProjects,
+		module.Upload,
+		module.Delete,
+		module.Apply,
+		module.Read,
+		module.UpdateContent,
+	)
 	return module
 }
 
@@ -65,8 +77,8 @@ func (m *Module) Routes(r chi.Router) {
 	m.handlers.Routes(r)
 }
 
-// Tabs returns the dock routes of the module: the AGENTS.md tab. The composition root adds them to
-// the dock registry.
+// Tabs returns the dock routes of the module: the AGENTS.md tab and the editor tab of one stored file.
+// The composition root adds them to the dock registry.
 func (m *Module) Tabs() []dock.Route {
-	return []dock.Route{m.handlers.Tab()}
+	return []dock.Route{m.handlers.Tab(), m.handlers.EditTab()}
 }

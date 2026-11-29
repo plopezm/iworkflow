@@ -1,0 +1,24 @@
+package pages
+
+import (
+	coreui "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/agents_files/presentation/components"
+	"iworkflow/internal/modules/agents_files/presentation/state"
+)
+
+// AgentsFileEditPage is the tab of the editor of one stored AGENTS.md: its description, and the editor, or the
+// message when the file could not be read.
+templ AgentsFileEditPage(v state.EditView) {
+	<div class="flex h-full min-h-0 flex-col bg-surface">
+		<div class="flex shrink-0 items-center border-b border-border px-4 py-2.5">
+			<h1 class="page-title min-w-0 flex-1 truncate" title={ v.Description }>{ v.Description }</h1>
+		</div>
+		if v.LoadError != "" {
+			<div class="px-4 py-3">@coreui.ErrorText(v.LoadError)</div>
+		} else {
+			<div class="flex min-h-0 flex-1 flex-col">
+				@components.Editor(v)
+			</div>
+		}
+	</div>
+}

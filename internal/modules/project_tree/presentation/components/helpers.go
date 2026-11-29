@@ -3,7 +3,6 @@ package components
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/a-h/templ"
 
@@ -52,11 +51,6 @@ func sectionTitle(ctx context.Context, title i18n.Msg, count int) string {
 // statusOf is the CSS class of a row whose status is known.
 func statusOf(kind models.GitChangeKind) string {
 	return state.StatusClass(kind, true)
-}
-
-// lineNumbers is the gutter number of every line of text.
-func lineNumbers(text string) []string {
-	return strings.Split(coreui.LineNumbers(text), "\n")
 }
 
 // wireOf is the scope of a view in its wire form.
