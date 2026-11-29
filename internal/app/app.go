@@ -439,13 +439,13 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 				return prefspages.AppearanceSection()
 			},
 		}),
-		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
+		inGroup(agentsettingspages.GroupGeneral, withAgentModeCard(agentsettingspages.SettingsSection{
 			ID:    "terminal",
 			Label: msgSettingsTerminal.T,
 			Content: func(context.Context) templ.Component {
 				return prefspages.TerminalSection()
 			},
-		}),
+		})),
 		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
 			ID:      "jira",
 			Label:   func(context.Context) string { return "Jira" },
@@ -466,7 +466,7 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 			Label:   msgSettingsEngram.T,
 			Content: engram.SettingsContent(),
 		}),
-		inGroup(agentsettingspages.GroupAdvanced, withLogsCard(withHomeCard(withAgentModeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks)), home), logs)),
+		inGroup(agentsettingspages.GroupAdvanced, withLogsCard(withHomeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks), home), logs)),
 		inGroup(agentsettingspages.GroupAdvanced, agentsettingspages.SettingsSection{
 			ID:    "network",
 			Label: msgSettingsNet.T,
@@ -550,7 +550,7 @@ func withPruneCard(section agentsettingspages.SettingsSection, tasks *tasksdi.Mo
 	return section
 }
 
-// withAgentModeCard adds the default agent mode card below the content of the resources section.
+// withAgentModeCard adds the default agent mode card below the content of the section.
 func withAgentModeCard(section agentsettingspages.SettingsSection) agentsettingspages.SettingsSection {
 	content := section.Content
 	section.Content = func(ctx context.Context) templ.Component {
