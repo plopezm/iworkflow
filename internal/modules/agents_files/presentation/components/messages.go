@@ -14,6 +14,7 @@ var (
 
 	msgNoFiles       = i18n.Msg{En: "No AGENTS.md files yet.", Es: "Aún no hay ficheros AGENTS.md.", Zh: "还没有 AGENTS.md 文件。", De: "Noch keine AGENTS.md-Dateien.", Fr: "Aucun fichier AGENTS.md pour le moment."}
 	msgConfirmDelete = i18n.Msg{En: "Delete \"{description}\"?", Es: "¿Eliminar \"{description}\"?", Zh: "要删除“{description}”吗？", De: "„{description}“ löschen?", Fr: "Supprimer « {description} » ?"}
+	msgEdit          = i18n.Msg{En: "Edit", Es: "Editar", Zh: "编辑", De: "Bearbeiten", Fr: "Modifier"}
 	msgDelete        = i18n.Msg{En: "Delete", Es: "Eliminar", Zh: "删除", De: "Löschen", Fr: "Supprimer"}
 	msgProject       = i18n.Msg{En: "Project", Es: "Proyecto", Zh: "项目", De: "Projekt", Fr: "Projet"}
 	msgPickProject   = i18n.Msg{En: "Choose a project", Es: "Elige un proyecto", Zh: "选择一个项目", De: "Projekt auswählen", Fr: "Choisissez un projet"}

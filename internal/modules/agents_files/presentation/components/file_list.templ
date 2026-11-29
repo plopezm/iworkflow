@@ -2,6 +2,7 @@ package components
 
 import (
 	coreui "iworkflow/internal/core/components"
+	"iworkflow/internal/core/dock/link"
 	"iworkflow/internal/modules/agents_files/presentation/state"
 )
 
@@ -40,16 +41,21 @@ templ FileItem(item state.FileItem) {
 	<article id={ "agents-file-" + item.ID } class="card stack gap-2 animate-slide-up">
 		<div class="row justify-between">
 			<span class="font-medium text-fg">{ item.Description }</span>
-			<button
-				type="button"
-				class="btn-danger min-h-9 rounded-lg px-2.5 py-1 text-xs"
-				hx-delete={ fileURL(item.ID) }
-				hx-confirm={ msgConfirmDelete.Fmt(ctx, map[string]string{"description": item.Description}) }
-				hx-target="#agents-files-list"
-				hx-swap="outerHTML"
-			>
-				{ msgDelete.T(ctx) }
-			</button>
+			<div class="row gap-2">
+				@link.Tab(link.Props{Href: state.EditPath(item.ID), Title: item.Description, Class: "btn-secondary min-h-9 rounded-lg px-2.5 py-1 text-xs", Role: "button"}) {
+					{ msgEdit.T(ctx) }
+				}
+				<button
+					type="button"
+					class="btn-danger min-h-9 rounded-lg px-2.5 py-1 text-xs"
+					hx-delete={ fileURL(item.ID) }
+					hx-confirm={ msgConfirmDelete.Fmt(ctx, map[string]string{"description": item.Description}) }
+					hx-target="#agents-files-list"
+					hx-swap="outerHTML"
+				>
+					{ msgDelete.T(ctx) }
+				</button>
+			</div>
 		</div>
 		<span class="muted">{ state.FormatCreatedAt(item.CreatedAt) }</span>
 		<code class="break-all font-mono text-xs text-muted">{ item.Path }</code>

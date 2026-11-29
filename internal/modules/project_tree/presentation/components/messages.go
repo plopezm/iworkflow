@@ -14,11 +14,6 @@ var (
 	msgContentTruncated = i18n.Msg{En: "Showing the first files only; refine the search.", Es: "Solo se muestran los primeros ficheros; afina la búsqueda.", Zh: "仅显示前几个文件；请缩小搜索范围。", De: "Nur die ersten Dateien werden angezeigt; Suche eingrenzen.", Fr: "Seuls les premiers fichiers sont affichés ; affinez la recherche."}
 	msgShowMatches      = i18n.Msg{En: "Show matches", Es: "Mostrar coincidencias", Zh: "显示匹配项", De: "Treffer anzeigen", Fr: "Afficher les occurrences"}
 
-	msgSave           = i18n.Msg{En: "Save", Es: "Guardar", Zh: "保存", De: "Speichern", Fr: "Enregistrer"}
-	msgDiscard        = i18n.Msg{En: "Discard", Es: "Descartar", Zh: "放弃", De: "Verwerfen", Fr: "Abandonner"}
-	msgReloadFromDisk = i18n.Msg{En: "Reload from disk", Es: "Recargar desde disco", Zh: "从磁盘重新加载", De: "Von Festplatte neu laden", Fr: "Recharger depuis le disque"}
-	msgUnsavedChanges = i18n.Msg{En: "Unsaved changes", Es: "Cambios sin guardar", Zh: "未保存的更改", De: "Nicht gespeicherte Änderungen", Fr: "Modifications non enregistrées"}
-	msgFileContent    = i18n.Msg{En: "File content", Es: "Contenido del fichero", Zh: "文件内容", De: "Dateiinhalt", Fr: "Contenu du fichier"}
 	msgGitChanges     = i18n.Msg{En: "Changes", Es: "Cambios", Zh: "更改", De: "Änderungen", Fr: "Modifications"}
 	msgStaged         = i18n.Msg{En: "Staged", Es: "Con stage", Zh: "已暂存", De: "Bereitgestellt", Fr: "Indexées"}
 	msgUntrackedFiles = i18n.Msg{En: "Untracked files", Es: "Archivos sin seguimiento", Zh: "未跟踪的文件", De: "Nicht verfolgte Dateien", Fr: "Fichiers non suivis"}

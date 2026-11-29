@@ -1,0 +1,132 @@
+package components
+
+// FileEditorProps describes one file editor. It carries no module types: each module maps its own view onto it.
+type FileEditorProps struct {
+	// ID is the id of the form, the swap target of save, discard and reload.
+	ID string
+	// ToolbarID and GutterID are the ids of the parts the state endpoint updates out of band.
+	ToolbarID string
+	GutterID  string
+	// SaveURL receives the form; StateURL receives each change of the draft; ReloadURL returns the editor as it is on disk.
+	SaveURL   string
+	StateURL  string
+	ReloadURL string
+	// Hidden are the hidden fields posted with the form, in order (for example the scope and the path).
+	Hidden []HiddenField
+	// Path decides whether the Code | Rendered switch is offered (Markdown); Name is the file name used to color the code.
+	Path string
+	Name string
+	// Draft is the text in the editor; Dirty tells whether it differs from the content on disk.
+	Draft string
+	Dirty bool
+	// Marks holds one mark per line of Draft; empty when there is no base to compare with.
+	Marks []LineMark
+	// Error is the message of a failed save; the draft stays in the editor.
+	Error string
+}
+
+// HiddenField is a hidden input of the editor form.
+type HiddenField struct {
+	Name  string
+	Value string
+}
+
+// FileEditor is the editor of one file: a form that saves the draft, its toolbar and the code editor.
+// Typing posts the draft to StateURL, which answers with FileEditorStateUpdate.
+templ FileEditor(p FileEditorProps) {
+	<form id={ p.ID } class="flex min-h-0 flex-1 flex-col" hx-post={ p.SaveURL } hx-target={ "#" + p.ID } hx-swap="outerHTML" { MarkdownFormAttrs(p.Path)... }>
+		for _, field := range p.Hidden {
+			<input type="hidden" name={ field.Name } value={ field.Value }/>
+		}
+		@FileEditorToolbar(p, false)
+		if p.Error != "" {
+			<div class="px-3 py-1">@ErrorText(p.Error)</div>
+		}
+		if IsMarkdownPath(p.Path) {
+			@MarkdownPreview()
+		}
+		<div class="code-box code-box-edit" data-md-hide>
+			<pre id={ p.GutterID } class="code-gutter code-gutter-edit" aria-hidden="true" data-code-gutter>@FileEditorGutter(p)</pre>
+			<div class="code-stack">
+				<pre class="code-text code-layer" aria-hidden="true" data-code-layer><code data-code-text={ p.Draft } data-code-filename={ p.Name }></code></pre>
+				<textarea
+					class="code-input"
+					name="content"
+					spellcheck="false"
+					autocapitalize="off"
+					autocomplete="off"
+					wrap="off"
+					aria-label={ msgFileContent.T(ctx) }
+					data-code-editor
+					hx-post={ p.StateURL }
+					hx-trigger="input changed delay:300ms"
+					hx-include="closest form"
+					hx-swap="none"
+				>{ p.Draft }</textarea>
+			</div>
+		</div>
+	</form>
+}
+
+// FileEditorToolbar holds Save, Discard, reload and the unsaved-changes label. Save and Discard are enabled only
+// while the draft differs from the content on disk.
+templ FileEditorToolbar(p FileEditorProps, oob bool) {
+	<div id={ p.ToolbarID } class="flex items-center gap-2 border-b border-border px-3 py-1.5" { oobAttrs(oob)... }>
+		<button type="submit" class="btn-primary" disabled?={ !p.Dirty }>{ msgSave.T(ctx) }</button>
+		<button
+			type="button"
+			class="btn-ghost"
+			disabled?={ !p.Dirty }
+			hx-get={ p.ReloadURL }
+			hx-target={ "#" + p.ID }
+			hx-swap="outerHTML"
+		>{ msgDiscard.T(ctx) }</button>
+		<button
+			type="button"
+			class="icon-btn"
+			title={ msgReloadFromDisk.T(ctx) }
+			aria-label={ msgReloadFromDisk.T(ctx) }
+			hx-get={ p.ReloadURL }
+			hx-target={ "#" + p.ID }
+			hx-swap="outerHTML"
+		>↻</button>
+		if p.Dirty {
+			<span class="text-xs text-muted">{ msgUnsavedChanges.T(ctx) }</span>
+		}
+		if IsMarkdownPath(p.Path) {
+			<div class="ml-auto">@MarkdownSwitch()</div>
+		}
+	</div>
+}
+
+// FileEditorGutter is one gutter number per line, colored by its line mark.
+templ FileEditorGutter(p FileEditorProps) {
+	for i, number := range splitNumbers(p.Draft) {
+		if i > 0 {
+			{ "\n" }
+		}
+		<span class={ MarkClass(markAt(p.Marks, i)) }>{ number }</span>
+	}
+}
+
+// FileEditorStateUpdate is the answer of the state endpoint: the toolbar and the gutter, out of band.
+templ FileEditorStateUpdate(p FileEditorProps) {
+	@FileEditorToolbar(p, true)
+	<div hx-swap-oob={ "innerHTML:#" + p.GutterID }>@FileEditorGutter(p)</div>
+}
+
+// oobAttrs marks an element as an out-of-band swap when oob is set. Spread it into the element.
+func oobAttrs(oob bool) templ.Attributes {
+	if oob {
+		return templ.Attributes{"hx-swap-oob": "true"}
+	}
+	return nil
+}
+
+// markAt returns the mark of line i, or "" (unmarked) when there are fewer marks than lines (pure).
+func markAt(marks []LineMark, i int) LineMark {
+	if i < len(marks) {
+		return marks[i]
+	}
+	return ""
+}

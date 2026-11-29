@@ -32,11 +32,13 @@ const pagePath = "/agents-files"
 // Error responses carry the status of the error and the error text in a fragment. The page relies on
 // htmx swapping error responses (responseHandling in the shell), so each fragment reaches its target.
 type Handlers struct {
-	list         *application.ListAgentsFiles
-	listProjects *application.ListProjects
-	upload       *application.UploadAgentsFile
-	remove       *application.DeleteAgentsFile
-	apply        *application.ApplyAgentsFileToProject
+	list          *application.ListAgentsFiles
+	listProjects  *application.ListProjects
+	upload        *application.UploadAgentsFile
+	remove        *application.DeleteAgentsFile
+	apply         *application.ApplyAgentsFileToProject
+	read          *application.ReadAgentsFile
+	updateContent *application.UpdateAgentsFileContent
 }
 
 // NewHandlers builds the handlers on top of the use cases.
@@ -46,8 +48,18 @@ func NewHandlers(
 	upload *application.UploadAgentsFile,
 	remove *application.DeleteAgentsFile,
 	apply *application.ApplyAgentsFileToProject,
+	read *application.ReadAgentsFile,
+	updateContent *application.UpdateAgentsFileContent,
 ) *Handlers {
-	return &Handlers{list: list, listProjects: listProjects, upload: upload, remove: remove, apply: apply}
+	return &Handlers{
+		list:          list,
+		listProjects:  listProjects,
+		upload:        upload,
+		remove:        remove,
+		apply:         apply,
+		read:          read,
+		updateContent: updateContent,
+	}
 }
 
 // Tab is the dock route of the screen. The page is rendered with the state of the moment it opens.
@@ -71,6 +83,9 @@ func (h *Handlers) Tab() dock.Route {
 //	POST   /agents-files/{id}/apply           apply_agents_file (returns the card)
 //	GET    /agents-files/{id}/card            the card without feedback (close, cancel)
 //	GET    /agents-files/{id}/apply-button    the "Add to project" button for the selected project
+//	GET    /agents-files/{id}/content         the editor as the file is on disk (reload, discard)
+//	POST   /agents-files/{id}/content         save the draft and render the editor again
+//	POST   /agents-files/{id}/content/state   the toolbar and gutter for the draft (out of band)
 //
 // The list (list_agents_files) and the projects (list_agents_file_projects) are rendered with the
 // page and with the list and card fragments, so they have no endpoint of their own.
@@ -80,6 +95,9 @@ func (h *Handlers) Routes(r chi.Router) {
 	r.Post("/agents-files/{id}/apply", h.serveApply)
 	r.Get("/agents-files/{id}/card", h.serveCard)
 	r.Get("/agents-files/{id}/apply-button", h.serveApplyButton)
+	r.Get("/agents-files/{id}/content", h.serveEditor)
+	r.Post("/agents-files/{id}/content", h.serveSaveContent)
+	r.Post("/agents-files/{id}/content/state", h.serveEditState)
 }
 
 func (h *Handlers) serveUpload(w http.ResponseWriter, r *http.Request) {

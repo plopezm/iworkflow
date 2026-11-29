@@ -69,14 +69,23 @@ func (input NewAgentsFile) Validated() (NewAgentsFile, error) {
 	if description == "" || utf8.RuneCountInString(description) > limits.MaxDescriptionChars {
 		return NewAgentsFile{}, errors.InvalidDescription()
 	}
-	if len(input.Content) == 0 {
-		return NewAgentsFile{}, errors.EmptyContent()
-	}
-	if len(input.Content) > limits.MaxContentBytes {
-		return NewAgentsFile{}, errors.TooLarge()
-	}
-	if !utf8.Valid(input.Content) {
-		return NewAgentsFile{}, errors.NotUTF8()
+	if err := ValidateContent(input.Content); err != nil {
+		return NewAgentsFile{}, err
 	}
 	return NewAgentsFile{Description: description, Content: input.Content}, nil
+}
+
+// ValidateContent checks the content of an AGENTS.md: not empty, within the size limit and valid UTF-8,
+// in that order. Uploading and editing share it.
+func ValidateContent(content []byte) error {
+	if len(content) == 0 {
+		return errors.EmptyContent()
+	}
+	if len(content) > limits.MaxContentBytes {
+		return errors.TooLarge()
+	}
+	if !utf8.Valid(content) {
+		return errors.NotUTF8()
+	}
+	return nil
 }
