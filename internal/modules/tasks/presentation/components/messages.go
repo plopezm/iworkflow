@@ -106,6 +106,14 @@ func stageLabel(stage string) i18n.Msg {
 	}
 }
 
+// Texts of the agent mode choice of the create and edit forms. The empty choice follows the default of the settings.
+var (
+	msgAgentMode         = i18n.Msg{En: "Agent mode", Es: "Modo del agente", Zh: "代理模式", De: "Agent-Modus", Fr: "Mode de l'agent"}
+	msgAgentModeDefault  = i18n.Msg{En: "Default (from settings)", Es: "Por defecto (según ajustes)", Zh: "默认（按设置）", De: "Standard (laut Einstellungen)", Fr: "Par défaut (selon les réglages)"}
+	msgAgentModeChat     = i18n.Msg{En: "Chat", Es: "Chat", Zh: "聊天", De: "Chat", Fr: "Chat"}
+	msgAgentModeTerminal = i18n.Msg{En: "Terminal", Es: "Terminal", Zh: "终端", De: "Terminal", Fr: "Terminal"}
+)
+
 // priorityLabel is the text of a priority. An unknown priority reads as normal.
 func priorityLabel(priority string) i18n.Msg {
 	switch priority {

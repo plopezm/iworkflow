@@ -257,8 +257,8 @@ func (r *TaskRepository) RecordDiffRange(ctx context.Context, id models.TaskID, 
 }
 
 // UpdateDetailsIfBacklog changes the editable fields only while the task is in backlog.
-func (r *TaskRepository) UpdateDetailsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions) (bool, error) {
-	updated, err := r.queries.UpdateTaskDetailsIfBacklog(ctx, r.detailsParams(id, title, prompt, priority, limits, baseBranch, agent))
+func (r *TaskRepository) UpdateDetailsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode) (bool, error) {
+	updated, err := r.queries.UpdateTaskDetailsIfBacklog(ctx, r.detailsParams(id, title, prompt, priority, limits, baseBranch, agent, viewMode))
 	if err != nil {
 		return false, dbError(err)
 	}
@@ -267,10 +267,10 @@ func (r *TaskRepository) UpdateDetailsIfBacklog(ctx context.Context, id models.T
 
 // UpdateDetailsAndRelatedIfBacklog changes the editable fields and replaces the related workspaces in one
 // BEGIN IMMEDIATE transaction. When the related rows fail, the details roll back with them.
-func (r *TaskRepository) UpdateDetailsAndRelatedIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, workspaceIDs []string) (bool, error) {
+func (r *TaskRepository) UpdateDetailsAndRelatedIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string) (bool, error) {
 	var updated bool
 	err := r.withImmediateTx(ctx, func(queries *gen.Queries) error {
-		changed, err := queries.UpdateTaskDetailsIfBacklog(ctx, r.detailsParams(id, title, prompt, priority, limits, baseBranch, agent))
+		changed, err := queries.UpdateTaskDetailsIfBacklog(ctx, r.detailsParams(id, title, prompt, priority, limits, baseBranch, agent, viewMode))
 		if err != nil {
 			return dbError(err)
 		}
@@ -287,7 +287,7 @@ func (r *TaskRepository) UpdateDetailsAndRelatedIfBacklog(ctx context.Context, i
 }
 
 // detailsParams maps the editable fields of a task to the columns of UpdateTaskDetailsIfBacklog.
-func (r *TaskRepository) detailsParams(id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions) gen.UpdateTaskDetailsIfBacklogParams {
+func (r *TaskRepository) detailsParams(id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode) gen.UpdateTaskDetailsIfBacklogParams {
 	var runtime *string
 	if agent.Runtime != nil {
 		s := agent.Runtime.String()
@@ -305,6 +305,7 @@ func (r *TaskRepository) detailsParams(id models.TaskID, title string, prompt st
 		AgentModelID:       agent.ModelID,
 		AgentThinking:      agent.Thinking,
 		AgentProfile:       agent.Profile,
+		ViewMode:           viewModeToColumn(viewMode),
 		UpdatedAt:          formatTimestamp(r.clock()),
 		ID:                 id.String(),
 	}

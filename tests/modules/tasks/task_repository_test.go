@@ -102,7 +102,7 @@ func TestUpdatesDetailsOnlyWhileInBacklog(t *testing.T) {
 	insertTask(t, repo, backlog)
 	limits := models.ResourceLimits{MemoryMB: ptr(uint32(512)), CPUPercent: ptr(uint32(150))}
 
-	updated, err := repo.Tasks.UpdateDetailsIfBacklog(bg(), backlog.ID, "nuevo", "prompt", models.PriorityUrgent, limits, "develop", models.TaskAgentOptions{})
+	updated, err := repo.Tasks.UpdateDetailsIfBacklog(bg(), backlog.ID, "nuevo", "prompt", models.PriorityUrgent, limits, "develop", models.TaskAgentOptions{}, "")
 	require.NoError(t, err)
 	assert.True(t, updated)
 	got := found(t, repo, backlog.ID)
@@ -113,12 +113,12 @@ func TestUpdatesDetailsOnlyWhileInBacklog(t *testing.T) {
 
 	running := newTask(t, workspaceID, "dos", models.StatusRunning)
 	insertTask(t, repo, running)
-	updated, err = repo.Tasks.UpdateDetailsIfBacklog(bg(), running.ID, "x", "y", models.PriorityLow, models.ResourceLimits{}, "main", models.TaskAgentOptions{})
+	updated, err = repo.Tasks.UpdateDetailsIfBacklog(bg(), running.ID, "x", "y", models.PriorityLow, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, "")
 	require.NoError(t, err)
 	assert.False(t, updated)
 	assert.Equal(t, "dos", found(t, repo, running.ID).Title)
 
-	updated, err = repo.Tasks.UpdateDetailsIfBacklog(bg(), newTaskID(t), "x", "y", models.PriorityLow, models.ResourceLimits{}, "main", models.TaskAgentOptions{})
+	updated, err = repo.Tasks.UpdateDetailsIfBacklog(bg(), newTaskID(t), "x", "y", models.PriorityLow, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, "")
 	require.NoError(t, err)
 	assert.False(t, updated)
 }
@@ -665,7 +665,7 @@ func TestLimitsPersistOnInsertAndUpdate(t *testing.T) {
 	insertTask(t, repo, task)
 	assert.Equal(t, task.Limits, found(t, repo, task.ID).Limits)
 
-	updated, err := repo.Tasks.UpdateDetailsIfBacklog(bg(), task.ID, "uno", "p", models.DefaultTaskPriority, models.ResourceLimits{CPUPercent: ptr(uint32(200))}, "main", models.TaskAgentOptions{})
+	updated, err := repo.Tasks.UpdateDetailsIfBacklog(bg(), task.ID, "uno", "p", models.DefaultTaskPriority, models.ResourceLimits{CPUPercent: ptr(uint32(200))}, "main", models.TaskAgentOptions{}, "")
 	require.NoError(t, err)
 	require.True(t, updated)
 	assert.Equal(t, models.ResourceLimits{CPUPercent: ptr(uint32(200))}, found(t, repo, task.ID).Limits)
@@ -792,7 +792,7 @@ func TestTaskAgentOptionsRoundTrip(t *testing.T) {
 		Thinking:      ptr("medium"),
 		Profile:       ptr("Gentleman"),
 	}
-	updated, err := repo.Tasks.UpdateDetailsIfBacklog(bg(), task.ID, "updated-agent-task", "new prompt", models.PriorityHigh, task.Limits, "main", updatedAgent)
+	updated, err := repo.Tasks.UpdateDetailsIfBacklog(bg(), task.ID, "updated-agent-task", "new prompt", models.PriorityHigh, task.Limits, "main", updatedAgent, "")
 	require.NoError(t, err)
 	require.True(t, updated)
 

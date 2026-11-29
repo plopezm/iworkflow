@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -18,11 +19,42 @@ type TaskLifecycle struct {
 	publisher  outbound.TaskEventPublisher
 	workspaces outbound.WorkspaceLookup
 	clock      Clock
+	// viewModes gives the default agent mode of the user. Nil means chat.
+	viewModes outbound.AgentViewModeDefault
 }
 
 // NewTaskLifecycle builds the lifecycle on its ports.
 func NewTaskLifecycle(repository outbound.TaskRepository, publisher outbound.TaskEventPublisher, workspaces outbound.WorkspaceLookup, clock Clock) *TaskLifecycle {
 	return &TaskLifecycle{repository: repository, publisher: publisher, workspaces: workspaces, clock: clock}
+}
+
+// WithViewModes sets where the default agent mode of the user is read from, and returns the lifecycle. Without it
+// every task that follows the default shows as a chat.
+func (l *TaskLifecycle) WithViewModes(viewModes outbound.AgentViewModeDefault) *TaskLifecycle {
+	l.viewModes = viewModes
+	return l
+}
+
+// EffectiveViewMode returns the view mode the task is shown and launched with: its own choice, or, when it has
+// none, the default agent mode of the user read now, so changing the default reaches every task that follows it.
+// A failed or unknown read is logged and gives chat, so a damaged preference never blocks a task.
+func (l *TaskLifecycle) EffectiveViewMode(ctx context.Context, task models.Task) models.AgentViewMode {
+	if own, ok := models.ParseAgentViewMode(string(task.ViewMode)); ok && strings.TrimSpace(string(task.ViewMode)) != "" {
+		return own
+	}
+	if l.viewModes == nil {
+		return models.AgentViewModeChat
+	}
+	mode, err := l.viewModes.Default(ctx)
+	if err != nil {
+		slog.Warn("cannot read the default agent mode; the task uses chat", "task_id", task.ID.String(), "error", err)
+		return models.AgentViewModeChat
+	}
+	parsed, ok := models.ParseAgentViewMode(string(mode))
+	if !ok {
+		return models.AgentViewModeChat
+	}
+	return parsed
 }
 
 // Repository gives the use cases the repository for their conditional writes.

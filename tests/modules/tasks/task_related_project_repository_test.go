@@ -153,7 +153,7 @@ func TestUpdateDetailsAndRelatedRollsBackTheDetailsWhenARelatedWorkspaceFails(t 
 	f := newRelatedFixture(t)
 	require.NoError(t, f.repo.RelatedProjects.Replace(bg(), f.task.ID, []string{f.first}))
 
-	updated, err := f.repo.Tasks.UpdateDetailsAndRelatedIfBacklog(bg(), f.task.ID, "nuevo", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, []string{f.second, uuid.NewString()})
+	updated, err := f.repo.Tasks.UpdateDetailsAndRelatedIfBacklog(bg(), f.task.ID, "nuevo", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, "", []string{f.second, uuid.NewString()})
 
 	require.Error(t, err)
 	assert.False(t, updated)
@@ -169,7 +169,7 @@ func TestUpdateDetailsAndRelatedChangesBothWhenItSucceeds(t *testing.T) {
 	f := newRelatedFixture(t)
 	require.NoError(t, f.repo.RelatedProjects.Replace(bg(), f.task.ID, []string{f.first}))
 
-	updated, err := f.repo.Tasks.UpdateDetailsAndRelatedIfBacklog(bg(), f.task.ID, "nuevo", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, []string{f.third, f.second})
+	updated, err := f.repo.Tasks.UpdateDetailsAndRelatedIfBacklog(bg(), f.task.ID, "nuevo", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, "", []string{f.third, f.second})
 
 	require.NoError(t, err)
 	assert.True(t, updated)
@@ -187,7 +187,7 @@ func TestUpdateDetailsAndRelatedOutsideBacklogChangesNothing(t *testing.T) {
 	insertTask(t, f.repo, running)
 	require.NoError(t, f.repo.RelatedProjects.Replace(bg(), running.ID, []string{f.first}))
 
-	updated, err := f.repo.Tasks.UpdateDetailsAndRelatedIfBacklog(bg(), running.ID, "no", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, []string{f.second})
+	updated, err := f.repo.Tasks.UpdateDetailsAndRelatedIfBacklog(bg(), running.ID, "no", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, "", []string{f.second})
 
 	require.NoError(t, err)
 	assert.False(t, updated)

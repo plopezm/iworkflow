@@ -60,6 +60,9 @@ type WorkspaceLister interface {
 // DetailUseCases are what the detail page reads and changes. Panels are the project views of the Files and Changes
 // tabs; the composition root injects them.
 type DetailUseCases struct {
+	// ViewModes resolves the view mode a task is shown with: its own, or the default agent mode of the user.
+	// Without it a task shows with the mode it stores.
+	ViewModes       ViewModeResolver
 	Get             TaskGetter
 	Events          HistoryReader
 	ListAttachments AttachmentLister
@@ -183,6 +186,10 @@ func (h *DetailHandlers) detailTab(ctx context.Context, rawID string) templ.Comp
 // asked for it. A failed read of the transcript or of the images is shown in their place, and the rest of the page
 // still renders.
 func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Task, notice string) state.TaskDetailView {
+	// The page shows and offers what the task is launched with, so a task that follows the default takes its current value.
+	if h.uc.ViewModes != nil {
+		task.ViewMode = h.uc.ViewModes.EffectiveViewMode(ctx, task)
+	}
 	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages()}
 	transcript, transcriptErr := h.loadTranscript(ctx, task.ID)
 	if transcriptErr != nil {

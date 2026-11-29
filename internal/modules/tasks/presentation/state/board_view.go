@@ -68,12 +68,14 @@ func listAddress(base string, scope string, workspaceID string, showCompleted bo
 // carries the link (LinkKind is "next" or "parallel", LinkAnchor the task it is linked to).
 type CreateForm struct {
 	// Scope names the elements of the create page instance (see Scoped).
-	Scope         string
-	Workspaces    []dto.WorkspaceOptionDTO
-	WorkspaceID   string
-	Title         string
-	Prompt        string
-	Priority      string
+	Scope       string
+	Workspaces  []dto.WorkspaceOptionDTO
+	WorkspaceID string
+	Title       string
+	Prompt      string
+	Priority    string
+	// ViewMode is the agent mode chosen for the task; empty follows the default agent mode of the user.
+	ViewMode      string
 	BaseBranch    string
 	DefaultBranch string
 	MemoryLimit   string

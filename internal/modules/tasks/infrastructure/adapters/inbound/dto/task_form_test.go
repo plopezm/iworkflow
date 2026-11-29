@@ -369,3 +369,40 @@ func TestAnInvalidRelatedProjectIsRefusedByTheDomainBeforeAnythingIsStored(t *te
 	_, err = input.Validated()
 	assert.ErrorIs(t, err, werrors.InvalidRelatedProject("no-es-uuid"))
 }
+
+func TestFormViewModeReachesTheCreateAndUpdateInputs(t *testing.T) {
+	t.Parallel()
+	form := validForm()
+	form.ViewMode = " terminal "
+
+	created, _, err := form.ToNewTask()
+	require.NoError(t, err)
+	updated, err := form.ToUpdate(0)
+	require.NoError(t, err)
+
+	assert.Equal(t, models.AgentViewModeTerminal, created.ViewMode)
+	assert.Equal(t, models.AgentViewModeTerminal, updated.ViewMode)
+}
+
+func TestFormWithoutViewModeFollowsTheDefault(t *testing.T) {
+	t.Parallel()
+	created, _, err := validForm().ToNewTask()
+	require.NoError(t, err)
+
+	validated, err := created.Validated()
+	require.NoError(t, err)
+	assert.Empty(t, validated.ViewMode)
+}
+
+func TestFormRejectsAnUnknownViewMode(t *testing.T) {
+	t.Parallel()
+	form := validForm()
+	form.ViewMode = "tmux"
+
+	created, _, err := form.ToNewTask()
+	require.NoError(t, err)
+	_, validateErr := created.Validated()
+
+	require.Error(t, validateErr)
+	assert.ErrorIs(t, validateErr, werrors.InvalidViewMode(""))
+}

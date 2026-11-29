@@ -320,6 +320,7 @@ func createForm(scope string, input dto.TaskForm) state.CreateForm {
 		Title:        input.Title,
 		Prompt:       input.Prompt,
 		Priority:     priorityOrDefault(input.Priority),
+		ViewMode:     input.ViewMode,
 		BaseBranch:   input.BaseBranch,
 		MemoryLimit:  input.MemoryLimit,
 		CPULimit:     input.CPULimit,

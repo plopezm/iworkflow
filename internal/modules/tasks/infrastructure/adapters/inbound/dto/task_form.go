@@ -39,10 +39,12 @@ const (
 // TaskForm is the create or edit form of a task as the browser sent it. Its fields are raw: ToNewTask and
 // ToUpdate validate them and refuse the whole form on the first error, so nothing is stored from a rejected form.
 type TaskForm struct {
-	WorkspaceID   string
-	Title         string
-	Prompt        string
-	Priority      string
+	WorkspaceID string
+	Title       string
+	Prompt      string
+	Priority    string
+	// ViewMode is the agent mode of the task; empty makes it follow the default agent mode of the user.
+	ViewMode      string
 	BaseBranch    string
 	MemoryLimit   string
 	CPULimit      string
@@ -88,6 +90,7 @@ func ParseTaskForm(w http.ResponseWriter, r *http.Request) (TaskForm, error) {
 		Title:             first(values, "title"),
 		Prompt:            first(values, "prompt"),
 		Priority:          first(values, "priority"),
+		ViewMode:          first(values, "view_mode"),
 		BaseBranch:        first(values, "base_branch"),
 		MemoryLimit:       first(values, "memory_limit_mb"),
 		CPULimit:          first(values, "cpu_limit_percent"),
@@ -233,6 +236,7 @@ func (f TaskForm) ToUpdate(kept int) (application.UpdateInput, error) {
 		Priority:          input.Priority,
 		Limits:            input.Limits,
 		Agent:             input.Agent,
+		ViewMode:          input.ViewMode,
 		BaseBranch:        input.BaseBranch,
 		Images:            images,
 		RemoveIDs:         removed,
@@ -297,6 +301,7 @@ func (f TaskForm) baseTask() (models.NewTask, error) {
 		Priority:   priority,
 		Limits:     models.ResourceLimits{MemoryMB: memory, CPUPercent: cpu},
 		Agent:      agent,
+		ViewMode:   models.AgentViewMode(strings.TrimSpace(f.ViewMode)),
 		BaseBranch: branch,
 	}, nil
 }

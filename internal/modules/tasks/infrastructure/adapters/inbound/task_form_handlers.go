@@ -224,6 +224,7 @@ func (h *BoardHandlers) loadEdit(ctx context.Context, id models.TaskID) (state.E
 		Title:           view.Title,
 		Prompt:          view.Prompt,
 		Priority:        view.Priority,
+		ViewMode:        string(task.ViewMode),
 		BaseBranch:      view.BaseBranch,
 		DefaultBranch:   defaultBranchOf(workspaces, task.WorkspaceID),
 		MemoryLimit:     limitText(view.MemoryLimitMB),

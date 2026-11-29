@@ -14,11 +14,13 @@ import (
 
 // UpdateInput is the editable data of a backlog task, with the image changes of the same form.
 type UpdateInput struct {
-	Title      string
-	Prompt     string
-	Priority   models.TaskPriority
-	Limits     models.ResourceLimits
-	Agent      models.TaskAgentOptions
+	Title    string
+	Prompt   string
+	Priority models.TaskPriority
+	Limits   models.ResourceLimits
+	Agent    models.TaskAgentOptions
+	// ViewMode is the mode of the task; empty makes it follow the default agent mode of the user.
+	ViewMode   models.AgentViewMode
 	BaseBranch *string
 	Images     []models.ImageAttachment
 	RemoveIDs  []string
@@ -56,6 +58,7 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		Priority:          input.Priority,
 		Limits:            input.Limits,
 		Agent:             input.Agent,
+		ViewMode:          input.ViewMode,
 		BaseBranch:        input.BaseBranch,
 		RelatedProjectIDs: input.RelatedProjectIDs,
 	}.Validated()
@@ -98,7 +101,7 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		}
 	}
 	// The details and the related projects are one write: a failure leaves both as they were.
-	updated, err := u.lifecycle.Repository().UpdateDetailsAndRelatedIfBacklog(ctx, id, validated.Title, validated.Prompt, validated.Priority, validated.Limits, baseBranch, validated.Agent, validated.RelatedProjectIDs)
+	updated, err := u.lifecycle.Repository().UpdateDetailsAndRelatedIfBacklog(ctx, id, validated.Title, validated.Prompt, validated.Priority, validated.Limits, baseBranch, validated.Agent, validated.ViewMode, validated.RelatedProjectIDs)
 	if err != nil {
 		return models.Task{}, err
 	}
@@ -123,6 +126,7 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 	task.Priority = validated.Priority
 	task.Limits = validated.Limits
 	task.Agent = validated.Agent
+	task.ViewMode = validated.ViewMode
 	task.BaseBranch = baseBranch
 	return task, nil
 }

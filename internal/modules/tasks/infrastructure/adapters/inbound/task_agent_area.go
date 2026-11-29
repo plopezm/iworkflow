@@ -24,6 +24,11 @@ type TerminalSessions interface {
 // terminal module, so tasks never imports it.
 type TerminalViewRenderer func(sessionID string) templ.Component
 
+// ViewModeResolver gives the view mode a task is shown with: its own choice, or the default agent mode of the user.
+type ViewModeResolver interface {
+	EffectiveViewMode(ctx context.Context, task models.Task) models.AgentViewMode
+}
+
 // fillAgentArea sets the view mode of the task and, for a terminal task, its terminal session. A terminal task
 // without a session is starting while its task is starting: the area then shows the placeholder that refreshes
 // itself. Without a terminal port or a renderer, no session is shown and every task keeps its chat.

@@ -143,15 +143,15 @@ func (r *RetryingTaskRepository) UpdateStatus(ctx context.Context, id models.Tas
 	return retryVoid(r, ctx, "update_status", func() error { return r.inner.UpdateStatus(ctx, id, status, errorText) })
 }
 
-func (r *RetryingTaskRepository) UpdateDetailsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions) (bool, error) {
+func (r *RetryingTaskRepository) UpdateDetailsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode) (bool, error) {
 	return retry(r, ctx, "update_details_if_backlog", func() (bool, error) {
-		return r.inner.UpdateDetailsIfBacklog(ctx, id, title, prompt, priority, limits, baseBranch, agent)
+		return r.inner.UpdateDetailsIfBacklog(ctx, id, title, prompt, priority, limits, baseBranch, agent, viewMode)
 	})
 }
 
-func (r *RetryingTaskRepository) UpdateDetailsAndRelatedIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, workspaceIDs []string) (bool, error) {
+func (r *RetryingTaskRepository) UpdateDetailsAndRelatedIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string) (bool, error) {
 	return retry(r, ctx, "update_details_and_related_if_backlog", func() (bool, error) {
-		return r.inner.UpdateDetailsAndRelatedIfBacklog(ctx, id, title, prompt, priority, limits, baseBranch, agent, workspaceIDs)
+		return r.inner.UpdateDetailsAndRelatedIfBacklog(ctx, id, title, prompt, priority, limits, baseBranch, agent, viewMode, workspaceIDs)
 	})
 }
 

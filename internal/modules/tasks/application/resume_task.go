@@ -65,7 +65,7 @@ func (u *ResumeTask) Execute(ctx context.Context, id models.TaskID) error {
 		return invalidState("reanudar", task.Status)
 	}
 	task.Agent = u.lifecycle.EffectiveAgent(ctx, task)
-	options, err := prepareResume(ctx, u.worktrees, u.runtime, u.launchSettings, u.related, task)
+	options, err := prepareResume(ctx, u.worktrees, u.runtime, u.launchSettings, u.related, task, u.lifecycle.EffectiveViewMode(ctx, task))
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func (u *ResumeTask) end(id models.TaskID) {
 // prepareResume checks that a task can resume its agent and returns the launch options of the resumed agent: its
 // worktree exists, the runtime continues sessions, and the related folders the agent may read now are included.
 // It starts nothing, so a caller can still back out before it stops a running agent.
-func prepareResume(ctx context.Context, worktrees outbound.Worktree, runtime outbound.AgentRuntime, launchSettings outbound.LaunchSettings, related *PrepareRelatedLaunch, task models.Task) (models.LaunchOptions, error) {
+func prepareResume(ctx context.Context, worktrees outbound.Worktree, runtime outbound.AgentRuntime, launchSettings outbound.LaunchSettings, related *PrepareRelatedLaunch, task models.Task, viewMode models.AgentViewMode) (models.LaunchOptions, error) {
 	if !worktrees.Exists(ctx, task.WorktreePath) {
 		return models.LaunchOptions{}, werrors.WorktreeMissing(task.WorktreePath)
 	}
@@ -109,7 +109,7 @@ func prepareResume(ctx context.Context, worktrees outbound.Worktree, runtime out
 		return models.LaunchOptions{}, werrors.Unsupported("el agente no permite reanudar la sesión anterior")
 	}
 	options := prepared.WithTaskLimits(task.Limits).RestrictedTo(capabilities)
-	options.Interactive = task.ViewMode == models.AgentViewModeTerminal
+	options.Interactive = viewMode == models.AgentViewModeTerminal
 	// The prompt is not sent again on resume: the section about the related projects is only given on start.
 	options.AddDirs = related.Execute(ctx, task.ID).AddDirs
 	return options, nil

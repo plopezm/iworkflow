@@ -91,3 +91,107 @@ func TestNewSessionKeepsTheChatOfAChatTask(t *testing.T) {
 	require.Len(t, fx.runtime.started, 1)
 	assert.False(t, fx.runtime.started[0].options.Interactive)
 }
+
+// A task without a mode of its own is launched with the default agent mode of the moment, so changing the default
+// reaches every launch of the tasks that follow it.
+
+func TestStartTaskWithoutModeFollowsTheDefault(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		defaultMode models.AgentViewMode
+		interactive bool
+	}{
+		{"terminal default", models.AgentViewModeTerminal, true},
+		{"chat default", models.AgentViewModeChat, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			task := newTask(models.StatusBacklog)
+			task.ViewMode = ""
+			fx := newStartFixture(task)
+			fx.lifecycle.WithViewModes(&fakeViewModes{mode: tc.defaultMode})
+
+			_, err := fx.start(newUUID).Execute(context.Background(), task.ID)
+
+			require.NoError(t, err)
+			require.Len(t, fx.runtime.started, 1)
+			assert.Equal(t, tc.interactive, fx.runtime.started[0].options.Interactive)
+		})
+	}
+}
+
+func TestStartTaskWithItsOwnModeIgnoresTheDefault(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	task.ViewMode = models.AgentViewModeChat
+	fx := newStartFixture(task)
+	fx.lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeTerminal})
+
+	_, err := fx.start(newUUID).Execute(context.Background(), task.ID)
+
+	require.NoError(t, err)
+	require.Len(t, fx.runtime.started, 1)
+	assert.False(t, fx.runtime.started[0].options.Interactive)
+}
+
+func TestResumeTaskWithoutModeFollowsTheDefault(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		defaultMode models.AgentViewMode
+		interactive bool
+	}{
+		{"terminal default", models.AgentViewModeTerminal, true},
+		{"chat default", models.AgentViewModeChat, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			task := newTask(models.StatusInterrupted)
+			task.ViewMode = ""
+			fx := newResumeFixture(task)
+			fx.lifecycle.WithViewModes(&fakeViewModes{mode: tc.defaultMode})
+
+			require.NoError(t, fx.resumeTask().Execute(context.Background(), task.ID))
+
+			require.Len(t, fx.runtime.started, 1)
+			assert.Equal(t, tc.interactive, fx.runtime.started[0].options.Interactive)
+		})
+	}
+}
+
+func TestNewSessionWithoutModeFollowsTheDefault(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	task.ViewMode = ""
+
+	terminal := newResumeFixture(task)
+	terminal.lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeTerminal})
+	err := terminal.newSession(flushRecorder{runtime: terminal.runtime}, application.NewRestartGuard()).Execute(context.Background(), task.ID)
+	require.Error(t, err, "a task that follows a terminal default has no new session")
+	assert.Empty(t, terminal.runtime.started)
+
+	chat := newResumeFixture(task)
+	chat.lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeChat})
+	require.NoError(t, chat.newSession(flushRecorder{runtime: chat.runtime}, application.NewRestartGuard()).Execute(context.Background(), task.ID))
+	require.Len(t, chat.runtime.started, 1)
+	assert.False(t, chat.runtime.started[0].options.Interactive)
+}
+
+func TestRelatedRestartWithoutModeFollowsTheDefault(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	task.ViewMode = ""
+	fx := newResumeFixture(task)
+	fx.lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeTerminal})
+	fx.runtime.running[task.ID] = true
+	fx.related.stored[task.ID.String()] = []string{"ws-api"}
+	restarter := fx.restarter(fx.sink, flushRecorder{runtime: fx.runtime}, application.NewRestartGuard())
+	defer restarter.Close()
+
+	_, err := restarter.Request(context.Background(), task.ID, relatedSection)
+
+	require.NoError(t, err)
+	require.Len(t, fx.runtime.started, 1)
+	assert.True(t, fx.runtime.started[0].options.Interactive)
+}

@@ -673,8 +673,9 @@ SET title = ?1,
     agent_model_id = ?9,
     agent_thinking = ?10,
     agent_profile = ?11,
-    updated_at = ?12
-WHERE id = ?13
+    view_mode = ?12,
+    updated_at = ?13
+WHERE id = ?14
   AND status = 'backlog'
 `
 
@@ -690,6 +691,7 @@ type UpdateTaskDetailsIfBacklogParams struct {
 	AgentModelID       *string
 	AgentThinking      *string
 	AgentProfile       *string
+	ViewMode           string
 	UpdatedAt          string
 	ID                 string
 }
@@ -707,6 +709,7 @@ func (q *Queries) UpdateTaskDetailsIfBacklog(ctx context.Context, arg UpdateTask
 		arg.AgentModelID,
 		arg.AgentThinking,
 		arg.AgentProfile,
+		arg.ViewMode,
 		arg.UpdatedAt,
 		arg.ID,
 	)

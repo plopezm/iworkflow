@@ -187,7 +187,7 @@ func (r *fakeRepository) RevertStartClaim(_ context.Context, id models.TaskID) (
 	return true, nil
 }
 
-func (r *fakeRepository) UpdateDetailsIfBacklog(_ context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions) (bool, error) {
+func (r *fakeRepository) UpdateDetailsIfBacklog(_ context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode) (bool, error) {
 	if r.detailsResult != nil {
 		return *r.detailsResult, nil
 	}
@@ -195,12 +195,12 @@ func (r *fakeRepository) UpdateDetailsIfBacklog(_ context.Context, id models.Tas
 	if !ok || task.Status != models.StatusBacklog {
 		return false, nil
 	}
-	task.Title, task.Prompt, task.Priority, task.Limits, task.BaseBranch, task.Agent = title, prompt, priority, limits, baseBranch, agent
+	task.Title, task.Prompt, task.Priority, task.Limits, task.BaseBranch, task.Agent, task.ViewMode = title, prompt, priority, limits, baseBranch, agent, viewMode
 	r.tasks[id] = task
 	return true, nil
 }
 
-func (r *fakeRepository) UpdateDetailsAndRelatedIfBacklog(_ context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, workspaceIDs []string) (bool, error) {
+func (r *fakeRepository) UpdateDetailsAndRelatedIfBacklog(_ context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string) (bool, error) {
 	r.updateDetailsCalls++
 	if r.updateDetailsRelatedErr != nil {
 		return false, r.updateDetailsRelatedErr
@@ -209,7 +209,7 @@ func (r *fakeRepository) UpdateDetailsAndRelatedIfBacklog(_ context.Context, id 
 	if !ok || task.Status != models.StatusBacklog {
 		return false, nil
 	}
-	task.Title, task.Prompt, task.Priority, task.Limits, task.BaseBranch, task.Agent = title, prompt, priority, limits, baseBranch, agent
+	task.Title, task.Prompt, task.Priority, task.Limits, task.BaseBranch, task.Agent, task.ViewMode = title, prompt, priority, limits, baseBranch, agent, viewMode
 	r.tasks[id] = task
 	r.relatedByTask[id] = append([]string(nil), workspaceIDs...)
 	return true, nil
