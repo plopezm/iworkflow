@@ -68,3 +68,11 @@ var (
 	msgMarkdownPreviewFailed = i18n.Msg{En: "The rendered view could not be loaded. Switch to Code and back to retry.", Es: "No se pudo cargar la vista renderizada. Cambia a Código y vuelve para reintentar.", Zh: "无法加载渲染视图。切换到代码后再切换回来即可重试。", De: "Die gerenderte Ansicht konnte nicht geladen werden. Wechsle zu Code und zurück, um es erneut zu versuchen.", Fr: "Impossible de charger l’affichage rendu. Passez à Code puis revenez pour réessayer."}
 	msgMarkdownRendered      = i18n.Msg{En: "Rendered", Es: "Renderizado", Zh: "渲染", De: "Gerendert", Fr: "Rendu"}
 )
+
+// Texts of the file editor (file_editor.templ).
+var (
+	msgSave           = i18n.Msg{En: "Save", Es: "Guardar", Zh: "保存", De: "Speichern", Fr: "Enregistrer"}
+	msgDiscard        = i18n.Msg{En: "Discard", Es: "Descartar", Zh: "放弃", De: "Verwerfen", Fr: "Abandonner"}
+	msgReloadFromDisk = i18n.Msg{En: "Reload from disk", Es: "Recargar desde disco", Zh: "从磁盘重新加载", De: "Von Festplatte neu laden", Fr: "Recharger depuis le disque"}
+	msgUnsavedChanges = i18n.Msg{En: "Unsaved changes", Es: "Cambios sin guardar", Zh: "未保存的更改", De: "Nicht gespeicherte Änderungen", Fr: "Modifications non enregistrées"}
+)

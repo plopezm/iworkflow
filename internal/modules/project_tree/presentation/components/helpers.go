@@ -93,3 +93,25 @@ func rowLabel(ctx context.Context, t toggle, path string) string {
 // toolbarID, editorID and gutterID identify the parts of one file editor.
 func toolbarID(v state.FileView) string { return state.ID("pt-toolbar", v.ScopeWire(), v.Path) }
 func gutterID(v state.FileView) string  { return state.ID("pt-gutter", v.ScopeWire(), v.Path) }
+
+// editorProps maps the view of a project file onto the generic file editor.
+func editorProps(v state.FileView) coreui.FileEditorProps {
+	return coreui.FileEditorProps{
+		ID:        v.Key(),
+		ToolbarID: toolbarID(v),
+		GutterID:  gutterID(v),
+		SaveURL:   state.PathFile,
+		StateURL:  state.PathFileState,
+		ReloadURL: state.FileBodyURL(v.ScopeWire(), v.Path),
+		Hidden: []coreui.HiddenField{
+			{Name: "scope", Value: v.ScopeWire()},
+			{Name: "path", Value: v.Path},
+		},
+		Path:  v.Path,
+		Name:  v.Name(),
+		Draft: v.Draft,
+		Dirty: v.Dirty(),
+		Marks: v.Marks,
+		Error: v.Error,
+	}
+}
