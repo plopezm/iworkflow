@@ -24,6 +24,15 @@ func priorityOptions(ctx context.Context) []shared.FormOption {
 	return options
 }
 
+// viewModeOptions are the agent modes a task can be given. The empty choice, "follow the default", is the
+// placeholder of the select.
+func viewModeOptions(ctx context.Context) []shared.FormOption {
+	return []shared.FormOption{
+		{Value: "chat", Label: msgAgentModeChat.T(ctx)},
+		{Value: "terminal", Label: msgAgentModeTerminal.T(ctx)},
+	}
+}
+
 // BoardTitle is the title of a board tab: the board name, followed by the workspace name when one is shown.
 func BoardTitle(ctx context.Context, workspaceName string) string {
 	if workspaceName == "" {

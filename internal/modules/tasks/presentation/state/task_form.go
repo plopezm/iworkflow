@@ -79,7 +79,9 @@ type EditForm struct {
 	Title       string
 	Prompt      string
 	Priority    string
-	BaseBranch  string
+	// ViewMode is the agent mode chosen for the task; empty follows the default agent mode of the user.
+	ViewMode   string
+	BaseBranch string
 	// DefaultBranch is the base branch of the workspace, used when no branch is chosen.
 	DefaultBranch string
 	MemoryLimit   string
