@@ -30,7 +30,7 @@ export default function (pi) {
   };
   pi.events?.on("gentle-ai:jobs-sidebar", (event) => {
     const list = Array.isArray(event?.snapshot?.jobs) ? event.snapshot.jobs : [];
-    jobs = list.filter((job) => job.status === undefined || job.status === "running").length;
+    jobs = list.filter((job) => job !== null && typeof job === "object" && (job.status === undefined || job.status === "running")).length;
     reportActivity();
   });
   pi.events?.on("herdr:busy", (event) => {
