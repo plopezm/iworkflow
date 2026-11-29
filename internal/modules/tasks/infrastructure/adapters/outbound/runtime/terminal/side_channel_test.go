@@ -2,7 +2,9 @@ package terminal
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -219,4 +221,72 @@ func TestARelaunchKeepsItsFolderWhenTheOldExitArrivesLate(t *testing.T) {
 
 	runtime.removeSideChannel(task, old)
 	assert.DirExists(t, filepath.Join(dir, task.String()))
+}
+
+// activityDriver loads the extension against a stand-in for pi's event bus and replays the bus events given as
+// JSON in argv[3]: a list of [channel, payload] pairs.
+const activityDriver = `
+const [, , extension, script] = process.argv;
+const handlers = {};
+const pi = { on() {}, events: { on: (name, handler) => { handlers[name] = handler; } } };
+(await import(extension)).default(pi);
+for (const [channel, payload] of JSON.parse(script)) handlers[channel](payload);
+`
+
+// runExtension replays bus events through the embedded extension and returns the lines it wrote to the channel.
+func runExtension(t *testing.T, script string) []string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	dir := t.TempDir()
+	extension := filepath.Join(dir, extensionFileName)
+	require.NoError(t, os.WriteFile(extension, piExtension, 0o600))
+	driver := filepath.Join(dir, "driver.mjs")
+	require.NoError(t, os.WriteFile(driver, []byte(activityDriver), 0o600))
+	channel := filepath.Join(dir, "events.jsonl")
+
+	cmd := exec.CommandContext(t.Context(), node, driver, extension, script)
+	cmd.Env = append(os.Environ(), sideChannelEnv+"="+channel)
+	output, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(output))
+
+	data, err := os.ReadFile(channel)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	require.NoError(t, err)
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+func TestTheExtensionReportsTheBackgroundWorkOfTheJobsAndSubagents(t *testing.T) {
+	lines := runExtension(t, `[
+		["gentle-ai:jobs-sidebar", {"snapshot": {"jobs": [{"id": "a"}, {"status": "running"}, {"status": "exited"}]}}],
+		["herdr:busy", {"active": true}],
+		["herdr:busy", {"active": true}],
+		["gentle-ai:jobs-sidebar", {"snapshot": {"jobs": []}}],
+		["herdr:busy", {"active": false}]
+	]`)
+
+	// Only the running jobs count, an unchanged total is not repeated, and the last event clears the work.
+	assert.Equal(t, []string{
+		`{"type":"activity","active":2}`,
+		`{"type":"activity","active":3}`,
+		`{"type":"activity","active":1}`,
+		`{"type":"activity","active":0}`,
+	}, lines)
+}
+
+func TestTheExtensionIgnoresMalformedJobEntries(t *testing.T) {
+	lines := runExtension(t, `[
+		["gentle-ai:jobs-sidebar", {"snapshot": {"jobs": [null, 3, "x", {"status": "running"}]}}],
+		["gentle-ai:jobs-sidebar", {"snapshot": null}],
+		["gentle-ai:jobs-sidebar", null]
+	]`)
+
+	assert.Equal(t, []string{
+		`{"type":"activity","active":1}`,
+		`{"type":"activity","active":0}`,
+	}, lines)
 }
