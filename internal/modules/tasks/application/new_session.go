@@ -67,7 +67,7 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 	if err != nil {
 		return err
 	}
-	if !task.Status.CanStartNewSession() || task.ViewMode == models.AgentViewModeTerminal {
+	if !task.Status.CanStartNewSession() || u.lifecycle.EffectiveViewMode(ctx, task) == models.AgentViewModeTerminal {
 		// A terminal task has no new session: a fresh launch spawns the program only with a first prompt, and the
 		// terminal view has no message box to give one.
 		return invalidState("iniciar una sesión nueva", task.Status)

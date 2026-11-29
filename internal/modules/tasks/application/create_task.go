@@ -27,10 +27,9 @@ type CreateTask struct {
 	storage         outbound.AttachmentStorage
 	newUUID         UUIDGenerator
 	clock           Clock
-	viewModes       outbound.AgentViewModeDefault
 }
 
-// NewCreateTask builds the use case. viewModes gives the view mode a task takes when the input names none.
+// NewCreateTask builds the use case. A task created without a view mode follows the default agent mode of the user.
 func NewCreateTask(
 	lifecycle *TaskLifecycle,
 	worktrees WorktreeLayout,
@@ -40,7 +39,6 @@ func NewCreateTask(
 	storage outbound.AttachmentStorage,
 	newUUID UUIDGenerator,
 	clock Clock,
-	viewModes outbound.AgentViewModeDefault,
 ) *CreateTask {
 	return &CreateTask{
 		lifecycle:       lifecycle,
@@ -51,7 +49,6 @@ func NewCreateTask(
 		storage:         storage,
 		newUUID:         newUUID,
 		clock:           clock,
-		viewModes:       viewModes,
 	}
 }
 
@@ -83,10 +80,6 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 		baseBranch = *validated.BaseBranch
 	}
 	now := u.clock()
-	viewMode := validated.ViewMode
-	if viewMode == "" {
-		viewMode = u.defaultViewMode(ctx)
-	}
 	task := models.Task{
 		ID:          id,
 		WorkspaceID: workspace.ID,
@@ -102,7 +95,7 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 		Priority:  validated.Priority,
 		Limits:    validated.Limits,
 		Agent:     validated.Agent,
-		ViewMode:  viewMode,
+		ViewMode:  validated.ViewMode,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -134,21 +127,6 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 		return models.CreatedTask{Task: task, StartError: startErr}, nil
 	}
 	return models.CreatedTask{Task: started}, nil
-}
-
-// defaultViewMode reads the user's default agent mode. A failed or unknown read is logged and the task takes chat,
-// so a damaged preference never blocks the creation of a task.
-func (u *CreateTask) defaultViewMode(ctx context.Context) models.AgentViewMode {
-	mode, err := u.viewModes.Default(ctx)
-	if err != nil {
-		slog.Warn("cannot read the default agent mode; the task uses chat", "error", err)
-		return models.AgentViewModeChat
-	}
-	parsed, ok := models.ParseAgentViewMode(string(mode))
-	if !ok {
-		return models.AgentViewModeChat
-	}
-	return parsed
 }
 
 // storeImages writes the files first and then their metadata. When anything fails, the files written

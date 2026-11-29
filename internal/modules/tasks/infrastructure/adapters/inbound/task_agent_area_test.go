@@ -1,6 +1,7 @@
 package inbound
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -121,4 +122,37 @@ func TestTaskPageRendersTheTerminalInItsAgentArea(t *testing.T) {
 
 	assert.Contains(t, out, "xterm of sess-9")
 	assert.NotContains(t, out, `data-composer-input`)
+}
+
+// defaultViewModeFake resolves every task that has no mode of its own to the given one, as the lifecycle does with
+// the default agent mode of the user.
+type defaultViewModeFake struct{ mode models.AgentViewMode }
+
+func (f defaultViewModeFake) EffectiveViewMode(_ context.Context, task models.Task) models.AgentViewMode {
+	if task.ViewMode != "" {
+		return task.ViewMode
+	}
+	return f.mode
+}
+
+func TestAgentAreaOfATaskWithoutModeFollowsTheDefault(t *testing.T) {
+	t.Parallel()
+	h, task := newAgentAreaHandlers(t, "", models.StatusRunning, "sess-9")
+	h.uc.ViewModes = defaultViewModeFake{mode: models.AgentViewModeTerminal}
+
+	recorder := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/agent-area?scope=s1")
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "xterm of sess-9", "a task without a mode takes the default of the moment")
+}
+
+func TestAgentAreaOfATaskWithItsOwnModeIgnoresTheDefault(t *testing.T) {
+	t.Parallel()
+	h, task := newAgentAreaHandlers(t, models.AgentViewModeChat, models.StatusRunning, "sess-9")
+	h.uc.ViewModes = defaultViewModeFake{mode: models.AgentViewModeTerminal}
+
+	recorder := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/agent-area?scope=s1")
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.NotContains(t, recorder.Body.String(), "xterm of sess-9")
 }

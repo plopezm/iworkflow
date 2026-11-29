@@ -167,7 +167,7 @@ type NewTask struct {
 	Limits      ResourceLimits
 	// Agent holds optional overrides for agent, model, thinking, and profile.
 	Agent TaskAgentOptions
-	// ViewMode is optional: empty means the user's default agent mode is taken when the task is created.
+	// ViewMode is optional: empty makes the task follow the user's default agent mode, read whenever it is needed.
 	ViewMode AgentViewMode
 	// BaseBranch is a local or remote branch (for example origin/develop) the worktree starts from.
 	// Nil uses the workspace base branch.

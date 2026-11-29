@@ -102,6 +102,7 @@ SET title = sqlc.arg(title),
     agent_model_id = sqlc.narg(agent_model_id),
     agent_thinking = sqlc.narg(agent_thinking),
     agent_profile = sqlc.narg(agent_profile),
+    view_mode = sqlc.arg(view_mode),
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id)
   AND status = 'backlog';

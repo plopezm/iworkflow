@@ -263,7 +263,12 @@ func NewModule(deps Deps) (*Module, error) {
 	)
 	// The bus is owned by the module: the lifecycle publishes to it and the streams subscribe to it.
 	bus := events.NewEventBus(events.DefaultCapacity)
-	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock)
+	// A task without a view mode of its own follows the default agent mode of the user, read whenever it is needed.
+	viewModes := deps.AgentViewMode
+	if viewModes == nil {
+		viewModes = chatViewMode{}
+	}
+	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock).WithViewModes(viewModes)
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
 	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
 	agentEvents.SetToaster(deps.Notices)
@@ -293,11 +298,7 @@ func NewModule(deps Deps) (*Module, error) {
 	newSession := application.NewNewSession(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch, eventSink, restartGuard)
 	resumeRateLimited := application.NewResumeRateLimitedTasks(lifecycle, agentRuntime, resumeTask, send)
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
-	viewModes := deps.AgentViewMode
-	if viewModes == nil {
-		viewModes = chatViewMode{}
-	}
-	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock, viewModes)
+	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock)
 	updateTask := application.NewUpdateTask(lifecycle, attachments, attachmentStorage, newUUID)
 	deleteTask := application.NewDeleteTask(lifecycle, attachmentStorage)
 	addDependency := application.NewAddTaskDependency(lifecycle, graph, successors)
@@ -340,6 +341,7 @@ func NewModule(deps Deps) (*Module, error) {
 		memory = application.NewListTaskMemory(deps.TaskMemory, deps.Workspaces)
 	}
 	detail := httpinbound.NewDetailHandlers(httpinbound.DetailUseCases{
+		ViewModes:           lifecycle,
 		Get:                 getTask,
 		Events:              getEvents,
 		ListAttachments:     listAttachments,

@@ -287,7 +287,7 @@ func (r *RelatedProjectsRestarter) restart(ctx context.Context, id models.TaskID
 		return restartAbandoned
 	}
 	task.Agent = r.lifecycle.EffectiveAgent(ctx, task)
-	options, err := prepareResume(ctx, r.worktrees, r.runtime, r.launchSettings, r.related, task)
+	options, err := prepareResume(ctx, r.worktrees, r.runtime, r.launchSettings, r.related, task, r.lifecycle.EffectiveViewMode(ctx, task))
 	if err != nil {
 		slog.Warn("the agent cannot resume with the related projects; it is left as it is", "task_id", id.String(), "error", err)
 		return restartAbandoned

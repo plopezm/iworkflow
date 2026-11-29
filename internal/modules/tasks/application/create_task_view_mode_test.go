@@ -24,72 +24,71 @@ func (f *fakeViewModes) Default(_ context.Context) (models.AgentViewMode, error)
 	return f.mode, f.err
 }
 
-// createWithViewModes wires CreateTask over the fakes with the given default view mode port.
-func createWithViewModes(repo *fakeRepository, viewModes *fakeViewModes) *application.CreateTask {
+func createTask(repo *fakeRepository) *application.CreateTask {
 	lifecycle, _ := newLifecycle(repo)
-	return application.NewCreateTask(lifecycle, fakeLayout{}, &fakeStarter{}, &fakeAttachments{}, newFakeRelatedProjects(), &fakeStorage{}, newUUID, clock, viewModes)
+	return application.NewCreateTask(lifecycle, fakeLayout{}, &fakeStarter{}, &fakeAttachments{}, newFakeRelatedProjects(), &fakeStorage{}, newUUID, clock)
 }
 
-func TestCreateTaskExplicitViewModeWinsOverTheDefault(t *testing.T) {
+func TestCreateTaskStoresTheViewModeItIsGiven(t *testing.T) {
 	t.Parallel()
 	repo := newFakeRepository()
-	viewModes := &fakeViewModes{mode: models.AgentViewModeChat}
-	useCase := createWithViewModes(repo, viewModes)
 	input := newInput("modo terminal")
 	input.ViewMode = models.AgentViewModeTerminal
 
-	created, err := useCase.Execute(context.Background(), input)
+	created, err := createTask(repo).Execute(context.Background(), input)
 	require.NoError(t, err)
 
-	assert.Equal(t, models.AgentViewModeTerminal, created.Task.ViewMode)
-	stored, err := repo.Find(context.Background(), created.Task.ID)
-	require.NoError(t, err)
-	require.NotNil(t, stored)
-	assert.Equal(t, models.AgentViewModeTerminal, stored.ViewMode)
-	assert.Zero(t, viewModes.calls, "the default is not read when the input names a mode")
-}
-
-func TestCreateTaskTakesTheDefaultViewModeWhenNoneIsGiven(t *testing.T) {
-	t.Parallel()
-	repo := newFakeRepository()
-	useCase := createWithViewModes(repo, &fakeViewModes{mode: models.AgentViewModeTerminal})
-
-	created, err := useCase.Execute(context.Background(), newInput("usa el default"))
-	require.NoError(t, err)
-
-	assert.Equal(t, models.AgentViewModeTerminal, created.Task.ViewMode)
 	stored, err := repo.Find(context.Background(), created.Task.ID)
 	require.NoError(t, err)
 	require.NotNil(t, stored)
 	assert.Equal(t, models.AgentViewModeTerminal, stored.ViewMode)
 }
 
-func TestCreateTaskFallsBackToChatWhenTheDefaultCannotBeRead(t *testing.T) {
+func TestCreateTaskWithoutViewModeFollowsTheDefault(t *testing.T) {
 	t.Parallel()
 	repo := newFakeRepository()
-	useCase := createWithViewModes(repo, &fakeViewModes{err: errors.New("preferences unavailable")})
 
-	created, err := useCase.Execute(context.Background(), newInput("sin preferencia"))
-	require.NoError(t, err, "a damaged preference never blocks task creation")
-
-	assert.Equal(t, models.AgentViewModeChat, created.Task.ViewMode)
-	assert.Equal(t, models.StatusBacklog, created.Task.Status)
-	assert.Equal(t, 1, repo.insertCalls)
-}
-
-func TestCreateTaskWithChatDefaultKeepsTheExistingBehaviour(t *testing.T) {
-	t.Parallel()
-	repo := newFakeRepository()
-	starter := &fakeStarter{}
-	lifecycle, _ := newLifecycle(repo)
-	useCase := application.NewCreateTask(lifecycle, fakeLayout{}, starter, &fakeAttachments{}, newFakeRelatedProjects(), &fakeStorage{}, newUUID, clock, &fakeViewModes{mode: models.AgentViewModeChat})
-
-	created, err := useCase.Execute(context.Background(), newInput("igual que antes"))
+	created, err := createTask(repo).Execute(context.Background(), newInput("sigue el global"))
 	require.NoError(t, err)
 
-	assert.Equal(t, models.AgentViewModeChat, created.Task.ViewMode)
-	assert.Equal(t, models.StatusBacklog, created.Task.Status)
-	assert.Equal(t, "main", created.Task.BaseBranch)
-	assert.Nil(t, created.StartError)
-	assert.Empty(t, starter.started)
+	assert.Empty(t, created.Task.ViewMode, "the default is not copied into the task")
+	stored, err := repo.Find(context.Background(), created.Task.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	assert.Empty(t, stored.ViewMode)
+}
+
+func TestEffectiveViewModeOfATaskWithItsOwnModeIgnoresTheDefault(t *testing.T) {
+	t.Parallel()
+	lifecycle, _ := newLifecycle(newFakeRepository())
+	viewModes := &fakeViewModes{mode: models.AgentViewModeChat}
+	lifecycle.WithViewModes(viewModes)
+
+	mode := lifecycle.EffectiveViewMode(context.Background(), models.Task{ViewMode: models.AgentViewModeTerminal})
+
+	assert.Equal(t, models.AgentViewModeTerminal, mode)
+	assert.Zero(t, viewModes.calls, "the default is not read when the task has its own mode")
+}
+
+func TestEffectiveViewModeFollowsTheDefaultAsItChanges(t *testing.T) {
+	t.Parallel()
+	lifecycle, _ := newLifecycle(newFakeRepository())
+	viewModes := &fakeViewModes{mode: models.AgentViewModeTerminal}
+	lifecycle.WithViewModes(viewModes)
+	task := models.Task{}
+
+	assert.Equal(t, models.AgentViewModeTerminal, lifecycle.EffectiveViewMode(context.Background(), task))
+
+	viewModes.mode = models.AgentViewModeChat
+	assert.Equal(t, models.AgentViewModeChat, lifecycle.EffectiveViewMode(context.Background(), task))
+}
+
+func TestEffectiveViewModeFallsBackToChat(t *testing.T) {
+	t.Parallel()
+	failing, _ := newLifecycle(newFakeRepository())
+	failing.WithViewModes(&fakeViewModes{err: errors.New("preferences unavailable")})
+	unwired, _ := newLifecycle(newFakeRepository())
+
+	assert.Equal(t, models.AgentViewModeChat, failing.EffectiveViewMode(context.Background(), models.Task{}), "a damaged preference never blocks a task")
+	assert.Equal(t, models.AgentViewModeChat, unwired.EffectiveViewMode(context.Background(), models.Task{}))
 }

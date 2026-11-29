@@ -319,3 +319,35 @@ func TestDeleteWorkspaceTasksAttachmentCleanupFailureDoesNotBlockDeletion(t *tes
 	assert.Empty(t, repo.tasks)
 	assert.Len(t, publisher.published, 1)
 }
+
+func TestUpdatePersistsTheViewModeAndAnEmptyOneFollowsTheDefault(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	repo := newFakeRepository(task)
+	useCase := updateUseCase(repo, &fakeAttachments{}, &fakeStorage{})
+
+	for _, mode := range []models.AgentViewMode{models.AgentViewModeTerminal, models.AgentViewModeChat, ""} {
+		input := baseUpdate("x", "y")
+		input.ViewMode = mode
+
+		updated, err := useCase.Execute(context.Background(), task.ID, input)
+
+		require.NoError(t, err)
+		assert.Equal(t, mode, updated.ViewMode, "mode %q", mode)
+		assert.Equal(t, mode, repo.tasks[task.ID].ViewMode, "stored mode %q", mode)
+	}
+}
+
+func TestUpdateRejectsAnUnknownViewModeWithoutStoringAnything(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	repo := newFakeRepository(task)
+	useCase := updateUseCase(repo, &fakeAttachments{}, &fakeStorage{})
+	input := baseUpdate("x", "y")
+	input.ViewMode = "tmux"
+
+	_, err := useCase.Execute(context.Background(), task.ID, input)
+
+	require.Error(t, err)
+	assert.Equal(t, task, repo.tasks[task.ID], "a rejected update changes nothing")
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -254,17 +255,20 @@ func agentFromRow(row gen.Task) models.TaskAgentOptions {
 	return agent
 }
 
-// viewModeFromRow reads the stored view mode. A value that is not a known mode reads as chat, so a damaged
-// row never blocks the task from loading.
+// viewModeFromRow reads the stored view mode. Empty is kept: the task follows the default agent mode of the user.
+// A value that is not a known mode reads the same way, so a damaged row never blocks the task from loading.
 func viewModeFromRow(stored string) models.AgentViewMode {
+	if strings.TrimSpace(stored) == "" {
+		return ""
+	}
 	mode, ok := models.ParseAgentViewMode(stored)
 	if !ok {
-		return models.AgentViewModeChat
+		return ""
 	}
 	return mode
 }
 
-// viewModeToColumn stores the view mode; an unset mode is stored as chat.
+// viewModeToColumn stores the view mode; an unset mode is stored empty.
 func viewModeToColumn(mode models.AgentViewMode) string {
 	return viewModeFromRow(string(mode)).String()
 }

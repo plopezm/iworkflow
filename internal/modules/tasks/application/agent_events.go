@@ -76,7 +76,7 @@ func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event 
 		return err
 	}
 	if notice, isNotice := event.(models.Notice); isNotice && task != nil {
-		u.toastTerminalNotice(task, notice)
+		u.toastTerminalNotice(ctx, task, notice)
 	}
 	if hasNext {
 		if err := u.lifecycle.Transition(ctx, id, next, nextError); err != nil {
@@ -97,8 +97,8 @@ func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event 
 
 // toastTerminalNotice shows the notice as a toast when its task is in terminal mode and the same text was not shown
 // a moment ago. It runs after the notice is recorded, so a toast never precedes its transcript entry.
-func (u *HandleAgentEvent) toastTerminalNotice(task *models.Task, notice models.Notice) {
-	if u.toaster == nil || task.ViewMode != models.AgentViewModeTerminal {
+func (u *HandleAgentEvent) toastTerminalNotice(ctx context.Context, task *models.Task, notice models.Notice) {
+	if u.toaster == nil || u.lifecycle.EffectiveViewMode(ctx, *task) != models.AgentViewModeTerminal {
 		return
 	}
 	text := terminalNoticeText(task.Title, notice.Message)
