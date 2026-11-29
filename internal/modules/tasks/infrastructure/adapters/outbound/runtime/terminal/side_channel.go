@@ -80,6 +80,8 @@ type sideLine struct {
 	ID    string `json:"id"`
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
+	// Active counts the background jobs and subagents running while the agent is settled.
+	Active uint32 `json:"active"`
 }
 
 // decodeLine maps one line of the events file to the event it reports. A line that is not JSON or names an
@@ -104,6 +106,8 @@ func decodeLine(line []byte) (models.AgentEvent, bool) {
 			return nil, false
 		}
 		return models.DialogResolved{DialogID: parsed.ID}, true
+	case "activity":
+		return models.SubagentsChanged{Active: parsed.Active}, true
 	case "notice":
 		if parsed.Title == "" {
 			return nil, false
