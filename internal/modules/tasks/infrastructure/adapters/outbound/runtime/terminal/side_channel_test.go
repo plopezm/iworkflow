@@ -28,6 +28,8 @@ func TestDecodeLineMapsThePiLifecycleToDomainEvents(t *testing.T) {
 		{"custom dialog is an input", `{"type":"dialog_start","id":"ui-3","kind":"custom","title":""}`,
 			models.DialogRequested{Request: models.DialogRequest{ID: "ui-3", Kind: models.InputDialog{}}}, true},
 		{"dialog end", `{"type":"dialog_end","id":"ui-1"}`, models.DialogResolved{DialogID: "ui-1"}, true},
+		{"background work", `{"type":"activity","active":2}`, models.SubagentsChanged{Active: 2}, true},
+		{"no background work", `{"type":"activity","active":0}`, models.SubagentsChanged{}, true},
 		{"notice", `{"type":"notice","kind":"warning","title":"Heads up"}`, models.Notice{Level: models.NoticeWarning, Message: "Heads up"}, true},
 		{"notice of unknown level is info", `{"type":"notice","kind":"x","title":"Hi"}`, models.Notice{Level: models.NoticeInfo, Message: "Hi"}, true},
 		{"notice without text", `{"type":"notice","kind":"info"}`, nil, false},

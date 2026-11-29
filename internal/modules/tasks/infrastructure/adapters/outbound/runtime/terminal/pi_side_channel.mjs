@@ -17,6 +17,27 @@ export default function (pi) {
   let prompts = 0;
   const open = [];
 
+  // Background work outlives the run: the jobs the agent started and the subagents it owns keep running after
+  // agent_settled, so the task is still working. Both are published on pi's event bus by gentle-pi.
+  let jobs = 0;
+  let subagents = 0;
+  let reported = 0;
+  const reportActivity = () => {
+    const active = jobs + subagents;
+    if (active === reported) return;
+    reported = active;
+    emit({ type: "activity", active });
+  };
+  pi.events?.on("gentle-ai:jobs-sidebar", (event) => {
+    const list = Array.isArray(event?.snapshot?.jobs) ? event.snapshot.jobs : [];
+    jobs = list.filter((job) => job.status === undefined || job.status === "running").length;
+    reportActivity();
+  });
+  pi.events?.on("herdr:busy", (event) => {
+    subagents = event?.active ? 1 : 0;
+    reportActivity();
+  });
+
   pi.on("agent_start", () => emit({ type: "agent_start" }));
   // agent_settled, not agent_end: pi may still retry, compact or continue after agent_end.
   pi.on("agent_settled", () => emit({ type: "agent_settled" }));
