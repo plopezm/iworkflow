@@ -21,6 +21,9 @@ func StaticHandler(dir string) http.Handler {
 		if strings.EqualFold(path.Ext(r.URL.Path), manifestSuffix) {
 			w.Header().Set("Content-Type", manifestMediaType)
 		}
+		// The assets are not fingerprinted: without this a phone keeps a stale app.css after an update and shows the
+		// new markup unstyled. no-cache still lets the browser reuse the file through a cheap conditional request.
+		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
 	})
 }

@@ -42,3 +42,10 @@ func TestStaticHandlerKeepsTheMediaTypeOfOtherAssets(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Header().Get("Content-Type"), "text/css")
 }
+
+func TestStaticHandlerMakesBrowsersRevalidateAssets(t *testing.T) {
+	rec := serveStatic(t, "app.css", `a{}`)
+
+	require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+	require.NotEmpty(t, rec.Header().Get("Last-Modified"))
+}
