@@ -1,5 +1,5 @@
 // end2end/go/agent_view_mode.e2e.cjs
-// The default agent mode of Configuración > Recursos decides how the page of a NEW task shows it:
+// The default agent mode of Configuración > General > Terminal decides how the page of a NEW task shows it:
 //   - Chat (the default): transcript and message box.
 //   - Terminal: the agent's own terminal UI in an xterm, no message box.
 // Each case saves a screenshot in SMOKE_SCREENSHOT_DIR. The setting is global and the DB is shared, so the
@@ -30,9 +30,9 @@ async function shot(ctx, name) {
   return file;
 }
 
-// Chooses the default agent mode in Configuración > Recursos and waits until the card shows it stored.
+// Chooses the default agent mode in Configuración > General > Terminal and waits until the card shows it stored.
 async function chooseDefaultMode(ctx, value) {
-  await ctx.goto('/settings/resources');
+  await ctx.goto('/settings/terminal');
   const select = ctx.page.locator('#default-agent-mode');
   await select.waitFor({ timeout: 10000 });
   await select.selectOption(value);
@@ -108,7 +108,7 @@ module.exports = {
       },
     },
     {
-      name: 'Terminal: after choosing Terminal in Recursos, a new task shows the agent terminal and no chat',
+      name: 'Terminal: after choosing Terminal in Terminal settings, a new task shows the agent terminal and no chat',
       fn: async (ctx) => {
         try {
           await chooseDefaultMode(ctx, 'terminal');

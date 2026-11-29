@@ -1,5 +1,5 @@
 // end2end/task_view_mode.e2e.cjs
-// Go-mode e2e of the agent view mode of a task (view_mode) and of the global default (Configuración > Recursos).
+// Go-mode e2e of the agent view mode of a task (view_mode) and of the global default (Configuración > General > Terminal).
 // A task that leaves "Modo del agente" on "Por defecto (según ajustes)" follows the global default, resolved when the
 // page is read. A task given Chat or Terminal keeps it whatever the global default is. The page of a started task shows
 // the xterm of the agent in terminal mode (data-terminal-session) and the message box in chat mode (data-composer-input).
@@ -50,9 +50,9 @@ async function registerWorkspace(ctx, name) {
   return { name, dir };
 }
 
-// Chooses the global default in Configuración > Recursos and waits for the server to answer the save.
+// Chooses the global default in Configuración > General > Terminal and waits for the server to answer the save.
 async function setDefaultMode(ctx, value) {
-  await ctx.goto('/settings/resources');
+  await ctx.goto('/settings/terminal');
   const select = ctx.page.locator(DEFAULT_SELECT);
   await select.waitFor({ timeout: 10000 });
   if ((await select.inputValue()) === value) return;
