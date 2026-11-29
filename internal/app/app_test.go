@@ -498,3 +498,19 @@ func TestNoStoredLanguageNorCookieAsksForTheLanguage(t *testing.T) {
 
 	require.Contains(t, rec.Body.String(), "language-prompt-title")
 }
+
+func TestTheDefaultAgentModeCardLivesInTheGeneralTerminalSection(t *testing.T) {
+	rec := get(t, newRouter(t), "/dock/pane?path=/settings/terminal")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	shell := strings.Index(body, `id="terminal-shell-card"`)
+	mode := strings.Index(body, `id="agent-mode-card"`)
+	jira := strings.Index(body, `id="jira-connection-card"`)
+	limits := strings.Index(body, `id="agent-settings-limits"`)
+	require.NotEqual(t, -1, mode, "the agent mode card is missing")
+	require.Less(t, shell, mode, "the agent mode card must follow the terminal card")
+	require.Less(t, mode, jira, "the agent mode card must belong to the General group, before Integrations")
+	require.Less(t, mode, limits, "the agent mode card must not be part of the resources section")
+	require.Equal(t, 1, strings.Count(body, `id="agent-mode-card"`))
+}
