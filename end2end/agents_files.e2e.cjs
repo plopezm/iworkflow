@@ -345,6 +345,11 @@ module.exports = {
 
         // El botón Editar de la tarjeta abre la pestaña del editor del fichero.
         const card = await cardOf(ctx, description);
+        const shot = async (name) => {
+          const dir = process.env.SMOKE_SCREENSHOT_DIR;
+          if (dir) await ctx.screenshot(require('path').join(dir, `agents_files_${name}.png`));
+        };
+        await shot('1_card_with_edit_button');
         const editLink = card.getByRole('button', { name: 'Editar', exact: true }).first();
         const href = await editLink.getAttribute('href');
         ctx.assert(
@@ -358,12 +363,20 @@ module.exports = {
         await editor.waitFor({ timeout: 12000 });
         const edited = `# Editado ${tag}\nlínea nueva\n`;
         await editor.fill(edited);
+        await ctx.page.getByText('Cambios sin guardar').first().waitFor({ timeout: 8000 });
+        await shot('2_editor_unsaved_changes');
         const form = ctx.page.locator('form[id^="agents-edit-"]');
         const saveBtn = form.getByRole('button', { name: 'Guardar', exact: true }).first();
         await waitForBtnState(ctx, saveBtn, true, { timeoutMs: 5000 });
         await saveBtn.click();
         // Tras guardar, el editor se repinta desde disco: Guardar vuelve a estar deshabilitado.
         await waitForBtnState(ctx, saveBtn, false, { timeoutMs: 10000 });
+        await shot('3_editor_saved');
+        await form.getByRole('button', { name: 'Renderizado' }).first().click().catch(() => {});
+        await form.locator('[data-md-preview]').getByText(`Editado ${tag}`).first().waitFor({ timeout: 8000 });
+        await shot('4_editor_rendered_markdown');
+        // The mode is remembered for the editors that open later: go back to the code view.
+        await form.getByRole('button', { name: 'Código' }).first().click();
 
         // Recargar la pestaña desde disco: el texto guardado debe persistir.
         await ctx.goto(href);
