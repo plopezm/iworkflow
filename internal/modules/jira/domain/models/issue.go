@@ -17,7 +17,10 @@ type RemoteIssue struct {
 	Reporter    *string
 	Labels      []string
 	// EpicKey is the key of the Epic the issue belongs to; nil when it has none.
-	EpicKey       *string
+	EpicKey *string
+	// ParentKey is the key of the parent task when the issue is a subtask; nil otherwise. An Epic is never
+	// a parent here: it is the EpicKey.
+	ParentKey     *string
 	URL           string
 	JiraUpdatedAt time.Time
 }

@@ -80,3 +80,45 @@ type StatusMenuView struct {
 	Transitions []dto.TransitionDTO
 	Err         string
 }
+
+// EpicRow is a task of the open epic with the subtasks that hang from it.
+type EpicRow struct {
+	Issue    dto.IssueDTO
+	Subtasks []dto.IssueDTO
+}
+
+// EpicRows lays the children of an epic out as rows: a subtask hangs from its parent task when that task
+// is among the children, and is a row of its own when it is not (its parent lives elsewhere). Order is
+// kept.
+func EpicRows(children []dto.IssueDTO) []EpicRow {
+	present := make(map[string]struct{}, len(children))
+	for _, child := range children {
+		present[child.Key] = struct{}{}
+	}
+	hangs := func(child dto.IssueDTO) bool {
+		if child.ParentKey == nil {
+			return false
+		}
+		_, found := present[*child.ParentKey]
+		return found
+	}
+	rows := make([]EpicRow, 0, len(children))
+	at := make(map[string]int, len(children))
+	for _, child := range children {
+		if !hangs(child) {
+			at[child.Key] = len(rows)
+			rows = append(rows, EpicRow{Issue: child})
+		}
+	}
+	for _, child := range children {
+		if hangs(child) {
+			if row, found := at[*child.ParentKey]; found {
+				rows[row].Subtasks = append(rows[row].Subtasks, child)
+			} else {
+				// The parent is itself a subtask: never drop a row, show it on its own.
+				rows = append(rows, EpicRow{Issue: child})
+			}
+		}
+	}
+	return rows
+}

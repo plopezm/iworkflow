@@ -464,6 +464,14 @@ var (
 		Fr: "Sous-tâches",
 	}
 
+	msgSubtasksOf = i18n.Msg{
+		En: "Subtasks of",
+		Es: "Subtareas de",
+		Zh: "子任务：",
+		De: "Unteraufgaben von",
+		Fr: "Sous-tâches de",
+	}
+
 	msgChangeStatus = i18n.Msg{
 		En: "Change status",
 		Es: "Cambiar estado",

@@ -112,7 +112,32 @@ func (c *JiraClient) Search(ctx context.Context, connection models.Connection, j
 		all = all[:MaxImportedIssues]
 		truncated = true
 	}
+	c.inheritParentEpics(ctx, connection, all)
 	return models.SearchResult{Issues: all, Truncated: truncated}, nil
+}
+
+// inheritParentEpics gives the subtasks without an Epic the Epic of their parent task, so they show
+// up inside it. The parent comes from the same result when present, else it is read from Jira; a
+// failed read leaves the subtask without Epic.
+func (c *JiraClient) inheritParentEpics(ctx context.Context, connection models.Connection, issues []models.RemoteIssue) {
+	epics := make(map[string]*string, len(issues))
+	for _, issue := range issues {
+		epics[issue.Key] = issue.EpicKey
+	}
+	for index := range issues {
+		if issues[index].ParentKey == nil || issues[index].EpicKey != nil {
+			continue
+		}
+		parent := *issues[index].ParentKey
+		epic, known := epics[parent]
+		if !known {
+			if remote, err := c.GetIssue(ctx, connection, parent); err == nil {
+				epic = remote.EpicKey
+			}
+			epics[parent] = epic
+		}
+		issues[index].EpicKey = epic
+	}
 }
 
 // GetIssue reads one issue. A key that is not a plain PROJ-123 key is refused before any request.
@@ -131,7 +156,13 @@ func (c *JiraClient) GetIssue(ctx context.Context, connection models.Connection,
 	if err != nil {
 		return models.RemoteIssue{}, err
 	}
-	return issueFromJSON(connection, c.now, epicField, doc)
+	issue, err := issueFromJSON(connection, c.now, epicField, doc)
+	if err != nil {
+		return models.RemoteIssue{}, err
+	}
+	single := []models.RemoteIssue{issue}
+	c.inheritParentEpics(ctx, connection, single)
+	return single[0], nil
 }
 
 // epicField returns the id of the Epic Link custom field of the instance, cached per server. A

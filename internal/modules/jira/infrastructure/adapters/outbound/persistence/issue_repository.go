@@ -233,6 +233,7 @@ func insertParams(issue models.RemoteIssue, synced string) gen.InsertJiraIssueIf
 		LocalState:    models.IssueLocalStateNew.String(),
 		SyncedAt:      synced,
 		EpicKey:       nullString(issue.EpicKey),
+		ParentKey:     nullString(issue.ParentKey),
 	}
 }
 
@@ -250,6 +251,7 @@ func refreshParams(issue models.RemoteIssue, synced string) gen.RefreshJiraIssue
 		JiraUpdatedAt: formatTimestamp(issue.JiraUpdatedAt),
 		SyncedAt:      synced,
 		EpicKey:       nullString(issue.EpicKey),
+		ParentKey:     nullString(issue.ParentKey),
 		Key:           issue.Key,
 	}
 }
@@ -292,6 +294,7 @@ func issueFromRow(row gen.JiraIssue) (models.Issue, error) {
 			Reporter:      optionalString(row.Reporter),
 			Labels:        labels,
 			EpicKey:       optionalString(row.EpicKey),
+			ParentKey:     optionalString(row.ParentKey),
 			URL:           row.Url,
 			JiraUpdatedAt: jiraUpdatedAt,
 		},
