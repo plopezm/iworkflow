@@ -48,7 +48,7 @@ func (h *Handlers) mergePanel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err := h.mergeMergeRequest.Execute(r.Context(), taskID, dto.RemoveSourceBranchFromForm(r.PostForm))
+	_, err := h.mergeMergeRequest.Execute(r.Context(), taskID, dto.RemoveSourceBranchFromForm(r.PostForm), dto.SquashFromForm(r.PostForm))
 	h.renderPanel(w, r, taskID, panelOutcome{err: err})
 }
 
