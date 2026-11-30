@@ -193,6 +193,7 @@ func NewModule(deps Deps) *Module {
 
 	getIssue := application.NewGetIssue(issues)
 	listComments := application.NewListIssueComments(connections, client)
+	listLinks := application.NewListIssueLinks(connections, client)
 	listTransitions := application.NewListIssueTransitions(connections, client)
 	addComment := application.NewAddIssueComment(connections, client)
 	transitionIssue := application.NewTransitionIssue(connections, issues, client, clock)
@@ -227,6 +228,7 @@ func NewModule(deps Deps) *Module {
 		LinkTask:        linkTask,
 		RefreshIssue:    refreshIssue,
 		ListComments:    listComments,
+		ListLinks:       listLinks,
 		ListTransitions: listTransitions,
 		TransitionIssue: transitionIssue,
 		Proposal:        getWorklogProposal,

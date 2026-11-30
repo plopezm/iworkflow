@@ -202,3 +202,22 @@ func TestJiraTaskPanelShowsReadFailuresInTheirSections(t *testing.T) {
 	assert.Contains(t, html, "no se pudo leer el tiempo")
 	assert.Contains(t, html, "Log time", "the worklog form stays usable when its data fails")
 }
+
+func TestJiraTaskPanelListsTheLinksOfTheIssueAndHidesTheSectionWithoutThem(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{
+		TaskID: "t1",
+		Issue:  linkedIssue(),
+		Links:  []dto.RemoteLinkDTO{{URL: "https://git/mr/7", Title: "MR !7: Fix"}},
+	}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.Contains(t, html, `data-testid="jira-links"`)
+	assert.Contains(t, html, `href="https://git/mr/7"`)
+	assert.Contains(t, html, "MR !7: Fix")
+	assert.Contains(t, html, ">Enlaces<")
+
+	view.Links = nil
+	assert.NotContains(t, renderPanel(t, i18n.Es, view), `data-testid="jira-links"`)
+}

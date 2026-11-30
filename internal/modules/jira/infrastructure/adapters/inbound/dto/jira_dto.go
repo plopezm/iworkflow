@@ -120,6 +120,21 @@ type CommentDTO struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// RemoteLinkDTO is one web link attached to an issue.
+type RemoteLinkDTO struct {
+	URL   string `json:"url"`
+	Title string `json:"title"`
+}
+
+// RemoteLinksFromDomain maps a slice of domain links.
+func RemoteLinksFromDomain(links []models.RemoteLink) []RemoteLinkDTO {
+	result := make([]RemoteLinkDTO, 0, len(links))
+	for _, l := range links {
+		result = append(result, RemoteLinkDTO{URL: l.URL, Title: l.Title})
+	}
+	return result
+}
+
 // TransitionDTO is one status change Jira allows.
 type TransitionDTO struct {
 	ID       string `json:"id"`

@@ -46,6 +46,7 @@ type TaskPanelUseCases struct {
 	LinkTask        *application.LinkTaskToIssue
 	RefreshIssue    *application.RefreshIssue
 	ListComments    *application.ListIssueComments
+	ListLinks       *application.ListIssueLinks
 	ListTransitions *application.ListIssueTransitions
 	TransitionIssue *application.TransitionIssue
 	Proposal        *application.GetWorklogProposal
@@ -193,6 +194,12 @@ func (h *TaskPanelHandlers) loadIssueDetail(ctx context.Context, key string, vie
 		view.CommentsErr = err.Error()
 	} else {
 		view.Comments = dto.CommentsFromDomain(comments)
+	}
+	links, err := h.uc.ListLinks.Execute(ctx, key)
+	if err != nil {
+		view.LinksErr = err.Error()
+	} else {
+		view.Links = dto.RemoteLinksFromDomain(links)
 	}
 	transitions, err := h.uc.ListTransitions.Execute(ctx, key)
 	if err != nil {

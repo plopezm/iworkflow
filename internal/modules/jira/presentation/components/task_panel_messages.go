@@ -44,6 +44,13 @@ var (
 		De: "Neueste Kommentare",
 		Fr: "Derniers commentaires",
 	}
+	msgLinks = i18n.Msg{
+		En: "Links",
+		Es: "Enlaces",
+		Zh: "链接",
+		De: "Links",
+		Fr: "Liens",
+	}
 	msgNoComments     = i18n.Msg{En: "No comments.", Es: "Sin comentarios.", Zh: "没有评论。", De: "Keine Kommentare.", Fr: "Aucun commentaire."}
 	msgTransition     = i18n.Msg{En: "Change status", Es: "Cambiar estado", Zh: "更改状态", De: "Status ändern", Fr: "Changer le statut"}
 	msgPickTransition = i18n.Msg{

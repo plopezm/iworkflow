@@ -10,9 +10,12 @@ type TaskPanelView struct {
 	TaskID string
 
 	// Issue is the issue linked to the task; nil when the task has none.
-	Issue          *dto.IssueDTO
-	Comments       []dto.CommentDTO
-	CommentsErr    string
+	Issue       *dto.IssueDTO
+	Comments    []dto.CommentDTO
+	CommentsErr string
+	// Links are the web links of the issue, such as the merge requests of its tasks; LinksErr is a failed read.
+	Links          []dto.RemoteLinkDTO
+	LinksErr       string
 	Transitions    []dto.TransitionDTO
 	TransitionsErr string
 	// SelectedTransition is the transition the user chose when it failed, so the select keeps it.
