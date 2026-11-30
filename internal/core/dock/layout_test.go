@@ -306,3 +306,12 @@ func TestLayoutJSONMatchesTheRustSerdeShape(t *testing.T) {
 		"next_id": 5
 	}`, saved)
 }
+
+func TestOpenInsertsRightAfterTheActiveTab(t *testing.T) {
+	layout, a, _ := twoTabs(t)
+	layout.Activate(a)
+
+	layout.Open("/c", "C", 0)
+
+	require.Equal(t, []string{"/a", "/c", "/b"}, tabPaths(layout, layout.Focused))
+}
