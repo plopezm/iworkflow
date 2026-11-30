@@ -51,3 +51,38 @@ func TestMergedRequestLinkIsSkippedWithoutJiraAndReportsRealFailures(t *testing.
 		MergeRequestMerged(context.Background(), "t", codehostingmodels.GitLab, mergedRequest())
 	require.ErrorIs(t, err, boom)
 }
+
+type flakyLinker struct {
+	failures int
+	calls    int
+}
+
+func (f *flakyLinker) Execute(context.Context, string, string, string) (bool, error) {
+	f.calls++
+	if f.calls <= f.failures {
+		return false, errors.New("transient")
+	}
+	return true, nil
+}
+
+func TestMergedRequestLinkIsRetriedAfterATransientJiraFailure(t *testing.T) {
+	linker := &flakyLinker{failures: 2}
+
+	err := (&mergedRequestJiraLink{inner: linker}).MergeRequestMerged(context.Background(), "t", codehostingmodels.GitLab, mergedRequest())
+
+	require.NoError(t, err)
+	assert.Equal(t, 3, linker.calls)
+}
+
+func TestMergedRequestLinkGivesUpAfterTheAttemptsAndStopsOnACancelledContext(t *testing.T) {
+	linker := &flakyLinker{failures: 100}
+	err := (&mergedRequestJiraLink{inner: linker}).MergeRequestMerged(context.Background(), "t", codehostingmodels.GitLab, mergedRequest())
+	require.Error(t, err)
+	assert.Equal(t, mergedLinkAttempts, linker.calls)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelled := &flakyLinker{failures: 100}
+	require.Error(t, (&mergedRequestJiraLink{inner: cancelled}).MergeRequestMerged(ctx, "t", codehostingmodels.GitLab, mergedRequest()))
+	assert.Equal(t, 1, cancelled.calls)
+}

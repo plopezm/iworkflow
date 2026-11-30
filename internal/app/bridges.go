@@ -911,12 +911,24 @@ func (b *mergedRequestJiraLink) MergeRequestMerged(ctx context.Context, taskID s
 	if b.inner == nil {
 		return nil
 	}
-	_, err := b.inner.Execute(ctx, taskID, request.WebURL, mergeRequestLinkTitle(provider, request))
-	if errors.Is(err, jiraerrors.NotConfigured()) {
-		return nil
+	title := mergeRequestLinkTitle(provider, request)
+	var err error
+	// Adding the same URL again only updates the link, so a transient failure is simply tried again, within the
+	// deadline of ctx.
+	for range mergedLinkAttempts {
+		_, err = b.inner.Execute(ctx, taskID, request.WebURL, title)
+		if err == nil || errors.Is(err, jiraerrors.NotConfigured()) {
+			return nil
+		}
+		if ctx.Err() != nil {
+			break
+		}
 	}
 	return err
 }
+
+// mergedLinkAttempts is how many times adding the link of a merged request to Jira is tried.
+const mergedLinkAttempts = 3
 
 // mergeRequestLinkTitle names the link like the provider does: `MR !7: title` on GitLab, `PR #7: title` on GitHub.
 func mergeRequestLinkTitle(provider codehostingmodels.HostingProvider, request codehostingmodels.MergeRequest) string {

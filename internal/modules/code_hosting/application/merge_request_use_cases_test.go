@@ -384,3 +384,33 @@ func TestMergeDoesNotTellTheObserverWhenTheMergeFails(t *testing.T) {
 	require.Error(t, err)
 	require.Empty(t, observer.merges)
 }
+
+// ctxObserver records whether the context it received was already cancelled and whether it carried a deadline.
+type ctxObserver struct {
+	cancelled   bool
+	hasDeadline bool
+}
+
+func (o *ctxObserver) MergeRequestMerged(ctx context.Context, _ string, _ models.HostingProvider, _ models.MergeRequest) error {
+	o.cancelled = ctx.Err() != nil
+	_, o.hasDeadline = ctx.Deadline()
+	return nil
+}
+
+func TestMergeTellsTheObserverEvenWhenTheRequestContextIsCancelledAndBoundsItsTime(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	observer := &ctxObserver{}
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(observer)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.client.onMerge = cancel // the user closes the page right after the provider merged
+
+	_, err := merge.Execute(ctx, taskID, false)
+
+	require.NoError(t, err)
+	require.False(t, observer.cancelled, "a cancelled request must not lose the notification")
+	require.True(t, observer.hasDeadline, "a slow observer must not hold the answer for ever")
+}

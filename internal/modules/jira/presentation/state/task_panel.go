@@ -1,6 +1,9 @@
 package state
 
 import (
+	"net/url"
+	"strings"
+
 	"iworkflow/internal/modules/jira/infrastructure/adapters/inbound/dto"
 )
 
@@ -69,6 +72,17 @@ func (v TaskPanelView) HasLogged() bool {
 
 // latestCommentCount bounds the comments the panel lists: the panel is a summary, the page has the rest.
 const latestCommentCount = 3
+
+// SafeLinkURL reports whether a Jira link may be rendered as an anchor. Anyone can add a remote link in Jira, so only
+// http and https are clickable; any other scheme (for example javascript:) is shown as plain text.
+func SafeLinkURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	return (scheme == "http" || scheme == "https") && parsed.Host != ""
+}
 
 // LatestComments returns the most recent comments of the issue, oldest first, at most latestCommentCount of them.
 func (v TaskPanelView) LatestComments() []dto.CommentDTO {

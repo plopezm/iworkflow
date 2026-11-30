@@ -221,3 +221,29 @@ func TestJiraTaskPanelListsTheLinksOfTheIssueAndHidesTheSectionWithoutThem(t *te
 	view.Links = nil
 	assert.NotContains(t, renderPanel(t, i18n.Es, view), `data-testid="jira-links"`)
 }
+
+func TestJiraTaskPanelDoesNotMakeAnUnsafeLinkClickable(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{
+		TaskID: "t1",
+		Issue:  linkedIssue(),
+		Links:  []dto.RemoteLinkDTO{{URL: "javascript:alert(1)", Title: "evil"}, {URL: "https://git/mr/7", Title: "MR !7"}},
+	}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.NotContains(t, html, "javascript:")
+	assert.Contains(t, html, "evil")
+	assert.Contains(t, html, `href="https://git/mr/7"`)
+}
+
+func TestJiraTaskPanelShowsAFailedLinksReadInItsOwnSection(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue(), LinksErr: "Jira no responde"}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.Contains(t, html, "Jira no responde")
+	assert.Contains(t, html, ">Enlaces<")
+	assert.Contains(t, html, "Últimos comentarios", "the other sections stay")
+}

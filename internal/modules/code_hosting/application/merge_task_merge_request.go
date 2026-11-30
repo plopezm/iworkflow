@@ -4,11 +4,15 @@ package application
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"iworkflow/internal/modules/code_hosting/domain/errors"
 	"iworkflow/internal/modules/code_hosting/domain/models"
 	"iworkflow/internal/modules/code_hosting/domain/ports/outbound"
 )
+
+// mergedObserverTimeout bounds how long telling the observer about a merge may delay the answer of the merge.
+const mergedObserverTimeout = 8 * time.Second
 
 // MergeTaskMergeRequest merges the open merge request of a task on the provider. Before that it pushes
 // the pending commits of the branch, so the merge request contains every change.
@@ -33,7 +37,11 @@ func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string,
 	if u.observer == nil {
 		return
 	}
-	if err := u.observer.MergeRequestMerged(ctx, taskID, provider, merged); err != nil {
+	// The merge is done: the request context ending (the user closed the page) must not lose the notification, and a
+	// slow observer must not hold the answer for long, so it runs detached from the request with its own deadline.
+	notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mergedObserverTimeout)
+	defer cancel()
+	if err := u.observer.MergeRequestMerged(notifyCtx, taskID, provider, merged); err != nil {
 		slog.Warn("could not tell that the merge request was merged", "task_id", taskID, "error", err)
 	}
 }

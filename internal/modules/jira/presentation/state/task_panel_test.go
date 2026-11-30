@@ -58,3 +58,18 @@ func TestTaskPanelViewHasLoggedFollowsTheTotal(t *testing.T) {
 	assert.False(t, state.TaskPanelView{}.HasLogged())
 	assert.True(t, state.TaskPanelView{Logged: "1h"}.HasLogged())
 }
+
+func TestSafeLinkURLOnlyAllowsHTTPAndHTTPS(t *testing.T) {
+	for url, want := range map[string]bool{
+		"https://git.corp/mr/7":   true,
+		" HTTP://git.corp/mr/7 ":  true,
+		"javascript:alert(1)":     false,
+		"JaVaScRiPt:alert(1)":     false,
+		"data:text/html,<b>x</b>": false,
+		"/relative/path":          false,
+		"https://":                false,
+		"":                        false,
+	} {
+		assert.Equal(t, want, state.SafeLinkURL(url), url)
+	}
+}

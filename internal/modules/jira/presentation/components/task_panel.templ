@@ -104,7 +104,13 @@ templ taskLinksList(view state.TaskPanelView) {
 			<h3 class="font-semibold">{ msgLinks.T(ctx) }</h3>
 			<ul class="stack gap-1">
 				for _, link := range view.Links {
-					<li><a href={ templ.SafeURL(link.URL) } target="_blank" rel="noopener noreferrer" class="underline">{ link.Title }</a></li>
+					<li>
+						if state.SafeLinkURL(link.URL) {
+							<a href={ templ.SafeURL(link.URL) } target="_blank" rel="noopener noreferrer" class="underline">{ link.Title }</a>
+						} else {
+							<span>{ link.Title }</span>
+						}
+					</li>
 				}
 			</ul>
 		</section>

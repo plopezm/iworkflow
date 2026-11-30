@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -187,26 +188,40 @@ func (h *TaskPanelHandlers) load(ctx context.Context, taskID string) state.TaskP
 	return view
 }
 
-// loadIssueDetail reads the comments and the transitions of the issue. A failed read is shown in its own section.
+// loadIssueDetail reads the comments, the links and the transitions of the issue concurrently: they are independent
+// Jira calls, so the panel waits for the slowest one instead of the sum. Each read fills its own fields and a failed
+// read is shown in its own section, leaving the others usable.
 func (h *TaskPanelHandlers) loadIssueDetail(ctx context.Context, key string, view *state.TaskPanelView) {
-	comments, err := h.uc.ListComments.Execute(ctx, key)
-	if err != nil {
-		view.CommentsErr = err.Error()
-	} else {
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		comments, err := h.uc.ListComments.Execute(ctx, key)
+		if err != nil {
+			view.CommentsErr = err.Error()
+			return
+		}
 		view.Comments = dto.CommentsFromDomain(comments)
-	}
-	links, err := h.uc.ListLinks.Execute(ctx, key)
-	if err != nil {
-		view.LinksErr = err.Error()
-	} else {
+	}()
+	go func() {
+		defer wg.Done()
+		links, err := h.uc.ListLinks.Execute(ctx, key)
+		if err != nil {
+			view.LinksErr = err.Error()
+			return
+		}
 		view.Links = dto.RemoteLinksFromDomain(links)
-	}
-	transitions, err := h.uc.ListTransitions.Execute(ctx, key)
-	if err != nil {
-		view.TransitionsErr = err.Error()
-	} else {
+	}()
+	go func() {
+		defer wg.Done()
+		transitions, err := h.uc.ListTransitions.Execute(ctx, key)
+		if err != nil {
+			view.TransitionsErr = err.Error()
+			return
+		}
 		view.Transitions = dto.TransitionsFromDomain(transitions)
-	}
+	}()
+	wg.Wait()
 }
 
 // loadWorklogs fills the worklog form with the proposal and lists the worklogs already sent for the task.

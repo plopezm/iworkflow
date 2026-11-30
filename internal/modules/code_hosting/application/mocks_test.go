@@ -135,11 +135,13 @@ type fakeClient struct {
 	merged       []uint64
 	removeBranch []bool
 	mergedMR     models.MergeRequest
-	mergeErr     error
-	pipeline     *models.Pipeline
-	pipelineErr  error
-	pipelines    int
-	events       *[]string
+	// onMerge runs right after the provider merged, like a page closing in the middle of the request.
+	onMerge     func()
+	mergeErr    error
+	pipeline    *models.Pipeline
+	pipelineErr error
+	pipelines   int
+	events      *[]string
 }
 
 func (c *fakeClient) CurrentUser(_ context.Context, _ models.CodeHostSettings) (string, error) {
@@ -181,6 +183,9 @@ func (c *fakeClient) MergeMergeRequest(_ context.Context, _ models.CodeHostSetti
 		*c.events = append(*c.events, "merge")
 	}
 	c.merged = append(c.merged, iid)
+	if c.onMerge != nil {
+		c.onMerge()
+	}
 	return c.mergedMR, c.mergeErr
 }
 
