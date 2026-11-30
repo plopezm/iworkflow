@@ -24,6 +24,11 @@ func CreateMergeRequestFromForm(taskID string, form url.Values) CreateMergeReque
 
 // RemoveSourceBranchFromForm reads the "delete the source branch" checkbox of the merge confirmation. An unchecked
 // box sends no value.
+// SquashFromForm reads the "squash commits" checkbox of the merge confirmation. An unchecked box sends no value.
+func SquashFromForm(form url.Values) bool {
+	return form.Get("squash") == "on"
+}
+
 func RemoveSourceBranchFromForm(form url.Values) bool {
 	return form.Get("remove_source_branch") == "on"
 }

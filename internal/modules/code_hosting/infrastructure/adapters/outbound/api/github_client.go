@@ -352,9 +352,13 @@ func (c *GitHubClient) LatestPipeline(ctx context.Context, settings models.CodeH
 // MergeMergeRequest merges the pull request. The merge answer is not a pull request, so the state
 // is read again to return the final one. GitHub has no merge option for it, so removeSourceBranch deletes the
 // head branch afterwards; a failed delete is only logged because the merge already happened.
-func (c *GitHubClient) MergeMergeRequest(ctx context.Context, settings models.CodeHostSettings, project string, iid uint64, removeSourceBranch bool) (models.MergeRequest, error) {
+func (c *GitHubClient) MergeMergeRequest(ctx context.Context, settings models.CodeHostSettings, project string, iid uint64, removeSourceBranch bool, squash bool) (models.MergeRequest, error) {
 	path := fmt.Sprintf("%s/pulls/%d/merge", repoPath(project), iid)
-	if _, err := c.do(ctx, settings, http.MethodPut, path, []byte("{}")); err != nil {
+	payload := []byte("{}")
+	if squash {
+		payload = []byte(`{"merge_method":"squash"}`)
+	}
+	if _, err := c.do(ctx, settings, http.MethodPut, path, payload); err != nil {
 		return models.MergeRequest{}, err
 	}
 	merged, err := c.GetMergeRequest(ctx, settings, project, iid)

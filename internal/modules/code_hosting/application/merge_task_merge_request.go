@@ -46,9 +46,9 @@ func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string,
 	}
 }
 
-// Execute merges the open merge request, deleting its source branch on the provider when removeSourceBranch is set, or fails with MergeRequestNotFound when there is none.
-func (u *MergeTaskMergeRequest) Execute(ctx context.Context, taskID string, removeSourceBranch bool) (models.MergeRequestStatus, error) {
-	status, err := u.executeIfOpen(ctx, taskID, removeSourceBranch)
+// Execute merges the open merge request, deleting its source branch on the provider when removeSourceBranch is set and squashing its commits when squash is set, or fails with MergeRequestNotFound when there is none.
+func (u *MergeTaskMergeRequest) Execute(ctx context.Context, taskID string, removeSourceBranch bool, squash bool) (models.MergeRequestStatus, error) {
+	status, err := u.executeIfOpen(ctx, taskID, removeSourceBranch, squash)
 	if err != nil {
 		return models.MergeRequestStatus{}, err
 	}
@@ -65,15 +65,15 @@ func (u *MergeTaskMergeRequest) Execute(ctx context.Context, taskID string, remo
 // ExecuteIfOpen is Execute, but it returns nil and no error, without pushing or merging, when the
 // branch has no open merge request.
 func (u *MergeTaskMergeRequest) ExecuteIfOpen(ctx context.Context, taskID string) (*models.MergeRequestStatus, error) {
-	return u.executeIfOpen(ctx, taskID, false)
+	return u.executeIfOpen(ctx, taskID, false, false)
 }
 
-func (u *MergeTaskMergeRequest) executeIfOpen(ctx context.Context, taskID string, removeSourceBranch bool) (*models.MergeRequestStatus, error) {
+func (u *MergeTaskMergeRequest) executeIfOpen(ctx context.Context, taskID string, removeSourceBranch bool, squash bool) (*models.MergeRequestStatus, error) {
 	inspected, err := u.inspect(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
-	return u.mergeInspected(ctx, inspected, removeSourceBranch)
+	return u.mergeInspected(ctx, inspected, removeSourceBranch, squash)
 }
 
 // inspectedRequest is what the provider says about the latest merge request of a task branch.
@@ -146,13 +146,13 @@ func (u *MergeTaskMergeRequest) ExecuteIfOpenOrDetectMerged(ctx context.Context,
 	if inspected.atTip || inspected.differs {
 		return nil, true, nil
 	}
-	status, err := u.mergeInspected(ctx, inspected, false)
+	status, err := u.mergeInspected(ctx, inspected, false, false)
 	return status, false, err
 }
 
 // mergeInspected pushes the pending commits and merges the open request found by inspect. It returns nil
 // and no error, without pushing or merging, when there is no open request.
-func (u *MergeTaskMergeRequest) mergeInspected(ctx context.Context, inspected inspectedRequest, removeSourceBranch bool) (*models.MergeRequestStatus, error) {
+func (u *MergeTaskMergeRequest) mergeInspected(ctx context.Context, inspected inspectedRequest, removeSourceBranch bool, squash bool) (*models.MergeRequestStatus, error) {
 	if inspected.open == nil {
 		return nil, nil
 	}
@@ -160,7 +160,7 @@ func (u *MergeTaskMergeRequest) mergeInspected(ctx context.Context, inspected in
 	if err := u.remote.PublishBranch(ctx, resolved.Source.RepoPath, branch, resolved.Settings, resolved.Project); err != nil {
 		return nil, err
 	}
-	merged, err := resolved.Client.MergeMergeRequest(ctx, resolved.Settings, resolved.Project, found.IID, removeSourceBranch)
+	merged, err := resolved.Client.MergeMergeRequest(ctx, resolved.Settings, resolved.Project, found.IID, removeSourceBranch, squash)
 	if err != nil {
 		return nil, err
 	}

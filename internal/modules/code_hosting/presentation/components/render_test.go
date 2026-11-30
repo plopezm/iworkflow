@@ -108,6 +108,7 @@ func openStatus() *components.MergeRequestStatusProps {
 		Open:              true,
 		ConfirmMessage:    "Merge the MR into GitLab?",
 		RemoveBranchLabel: "Delete source branch when merging",
+		SquashLabel:       "Squash commits when merging",
 		MergeLabel:        "Merge",
 		MergeButton:       "Merge MR",
 		PushLabel:         "Push branch",
@@ -154,7 +155,7 @@ func TestConfirmationOffersAnUncheckedRemoveBranchCheckboxIncludedInTheMerge(t *
 	require.Contains(t, html, `name="remove_source_branch"`)
 	require.NotContains(t, html, "checked")
 	require.Contains(t, html, "Delete source branch when merging")
-	require.Contains(t, html, `hx-include="#mr-remove-branch-task-1"`)
+	require.Contains(t, html, `hx-include="#mr-remove-branch-task-1, #mr-squash-task-1"`)
 }
 
 func TestMergedRequestOffersNoActions(t *testing.T) {
@@ -231,4 +232,16 @@ func TestClosedUnmergedRequestOffersOnlySaveToRemote(t *testing.T) {
 
 	require.NotContains(t, html, "Merge MR")
 	require.Contains(t, html, `hx-post="/code-host/tasks/task-1/push"`)
+}
+
+func TestConfirmationOffersAnUncheckedSquashCheckboxBelowRemoveBranchIncludedInTheMerge(t *testing.T) {
+	status := openStatus()
+	status.Confirm = true
+
+	html := render(t, components.TaskMergeRequestBody(body(status)))
+
+	require.Contains(t, html, `name="squash"`)
+	require.Contains(t, html, "Squash commits when merging")
+	require.Contains(t, html, "#mr-squash-task-1")
+	require.Less(t, strings.Index(html, `name="remove_source_branch"`), strings.Index(html, `name="squash"`))
 }

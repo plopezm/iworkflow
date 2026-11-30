@@ -189,7 +189,7 @@ func TestMergeMergesTheOpenMergeRequest(t *testing.T) {
 	open := mergeRequest(7, "opened")
 	f.client.findResult = &open
 
-	status, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false)
+	status, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false, false)
 
 	require.NoError(t, err)
 	require.Equal(t, "merged", status.MergeRequest.State)
@@ -201,7 +201,7 @@ func TestMergeStillMergesAnOpenRequestThatAlreadyCarriesTheWholeBranch(t *testin
 	open := mergeRequest(7, "opened")
 	f.client.findResult = &open
 
-	status, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false)
+	status, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false, false)
 
 	require.NoError(t, err)
 	require.Equal(t, "merged", status.MergeRequest.State, "only the task flow skips it: the merge request panel merges explicitly")
@@ -214,7 +214,7 @@ func TestMergePushesTheBranchBeforeMerging(t *testing.T) {
 	f.client.findResult = &open
 	f.remote.head = unpushedHead
 
-	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false)
+	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false, false)
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"publish", "merge"}, *f.events)
@@ -239,7 +239,7 @@ func TestMergeWithoutOpenMergeRequestMergesNothing(t *testing.T) {
 	merged := mergeRequest(7, "merged")
 	f.client.findResult = &merged
 
-	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false)
+	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false, false)
 
 	require.Equal(t, codeerrors.MergeRequestNotFound("iwf/feature"), err)
 	require.Empty(t, f.client.merged)
@@ -264,7 +264,7 @@ func TestMergeProviderRefusalIsPropagatedWithItsMessage(t *testing.T) {
 	f.remote.head = unpushedHead
 	f.client.mergeErr = codeerrors.API(models.GitLab, 405, "Branch cannot be merged")
 
-	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false)
+	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false, false)
 
 	require.Equal(t, codeerrors.API(models.GitLab, 405, "Branch cannot be merged"), err)
 }
@@ -276,7 +276,7 @@ func TestMergeAPipelineFailureAfterMergingStillReportsTheMerge(t *testing.T) {
 	f.remote.head = unpushedHead
 	f.client.pipelineErr = codeerrors.Network("caído")
 
-	status, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false)
+	status, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false, false)
 
 	require.NoError(t, err)
 	require.Equal(t, "merged", status.MergeRequest.State)
@@ -316,7 +316,7 @@ func TestMergePassesTheRemoveSourceBranchChoiceToTheProvider(t *testing.T) {
 	open := mergeRequest(7, "opened")
 	f.client.findResult = &open
 
-	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, true)
+	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, true, false)
 
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, f.client.removeBranch)
@@ -347,7 +347,7 @@ func TestMergeTellsTheObserverAboutTheMergedRequest(t *testing.T) {
 	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
 	merge.SetMergedObserver(observer)
 
-	_, err := merge.Execute(context.Background(), taskID, false)
+	_, err := merge.Execute(context.Background(), taskID, false, false)
 
 	require.NoError(t, err)
 	require.Len(t, observer.merges, 1)
@@ -364,7 +364,7 @@ func TestMergeStandsWhenTheObserverFails(t *testing.T) {
 	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
 	merge.SetMergedObserver(&fakeMergedObserver{err: errors.New("jira down")})
 
-	status, err := merge.Execute(context.Background(), taskID, false)
+	status, err := merge.Execute(context.Background(), taskID, false, false)
 
 	require.NoError(t, err)
 	require.Equal(t, "merged", status.MergeRequest.State)
@@ -379,7 +379,7 @@ func TestMergeDoesNotTellTheObserverWhenTheMergeFails(t *testing.T) {
 	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
 	merge.SetMergedObserver(observer)
 
-	_, err := merge.Execute(context.Background(), taskID, false)
+	_, err := merge.Execute(context.Background(), taskID, false, false)
 
 	require.Error(t, err)
 	require.Empty(t, observer.merges)
@@ -408,9 +408,20 @@ func TestMergeTellsTheObserverEvenWhenTheRequestContextIsCancelledAndBoundsItsTi
 	ctx, cancel := context.WithCancel(context.Background())
 	f.client.onMerge = cancel // the user closes the page right after the provider merged
 
-	_, err := merge.Execute(ctx, taskID, false)
+	_, err := merge.Execute(ctx, taskID, false, false)
 
 	require.NoError(t, err)
 	require.False(t, observer.cancelled, "a cancelled request must not lose the notification")
 	require.True(t, observer.hasDeadline, "a slow observer must not hold the answer for ever")
+}
+
+func TestMergePassesTheSquashChoiceToTheProvider(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+
+	_, err := application.NewMergeTaskMergeRequest(f.resolver(), f.remote).Execute(context.Background(), taskID, false, true)
+
+	require.NoError(t, err)
+	require.Equal(t, []bool{true}, f.client.squashed)
 }
