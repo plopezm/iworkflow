@@ -77,3 +77,16 @@ func TestLoadIssueDetailKeepsTheOtherSectionsWhenTheLinksReadFails(t *testing.T)
 	require.Len(t, view.Transitions, 1)
 	assert.Empty(t, view.CommentsErr+view.TransitionsErr)
 }
+
+func TestLoadIssueDetailRecoversAPanickingReadAndKeepsTheOtherSections(t *testing.T) {
+	handlers := detailHandlers(detailClient{})
+	handlers.uc.ListLinks = nil // dereferencing it panics inside the goroutine of the read
+	var view state.TaskPanelView
+
+	require.NotPanics(t, func() { handlers.loadIssueDetail(context.Background(), "A-1", &view) })
+
+	assert.NotEmpty(t, view.LinksErr)
+	assert.Empty(t, view.Links)
+	require.Len(t, view.Comments, 1)
+	require.Len(t, view.Transitions, 1)
+}

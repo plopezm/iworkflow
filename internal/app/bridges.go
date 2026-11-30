@@ -11,6 +11,7 @@ import (
 	prefserrors "iworkflow/internal/modules/preferences/domain/errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
@@ -901,6 +902,8 @@ type jiraTaskLinker interface {
 // module is built after code_hosting, so it is bound afterwards; before that nothing is linked.
 type mergedRequestJiraLink struct {
 	inner jiraTaskLinker
+	// retryPause overrides mergedLinkPause (tests).
+	retryPause time.Duration
 }
 
 var _ codehostingoutbound.MergedRequestObserver = (*mergedRequestJiraLink)(nil)
@@ -914,18 +917,37 @@ func (b *mergedRequestJiraLink) MergeRequestMerged(ctx context.Context, taskID s
 	title := mergeRequestLinkTitle(provider, request)
 	var err error
 	// Adding the same URL again only updates the link, so a transient failure is simply tried again, within the
-	// deadline of ctx.
-	for range mergedLinkAttempts {
+	// deadline of ctx. A permanent one (rejected token, missing issue) is returned at once: repeating it changes nothing.
+	for attempt := 1; attempt <= mergedLinkAttempts; attempt++ {
 		_, err = b.inner.Execute(ctx, taskID, request.WebURL, title)
 		if err == nil || errors.Is(err, jiraerrors.NotConfigured()) {
 			return nil
 		}
+		if !jiraerrors.IsTransient(err) || attempt == mergedLinkAttempts {
+			return err
+		}
 		if ctx.Err() != nil {
-			break
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(attempt) * b.pause()):
 		}
 	}
 	return err
 }
+
+// pause is the wait before the next attempt, multiplied by the attempt number.
+func (b *mergedRequestJiraLink) pause() time.Duration {
+	if b.retryPause > 0 {
+		return b.retryPause
+	}
+	return mergedLinkPause
+}
+
+// mergedLinkPause is the base wait between two attempts of adding the link.
+const mergedLinkPause = 400 * time.Millisecond
 
 // mergedLinkAttempts is how many times adding the link of a merged request to Jira is tried.
 const mergedLinkAttempts = 3

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -350,6 +351,7 @@ func TestMergeTellsTheObserverAboutTheMergedRequest(t *testing.T) {
 	_, err := merge.Execute(context.Background(), taskID, false, false)
 
 	require.NoError(t, err)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
 	require.Len(t, observer.merges, 1)
 	require.Equal(t, taskID, observer.merges[0].taskID)
 	require.Equal(t, uint64(7), observer.merges[0].request.IID)
@@ -382,6 +384,7 @@ func TestMergeDoesNotTellTheObserverWhenTheMergeFails(t *testing.T) {
 	_, err := merge.Execute(context.Background(), taskID, false, false)
 
 	require.Error(t, err)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
 	require.Empty(t, observer.merges)
 }
 
@@ -411,6 +414,7 @@ func TestMergeTellsTheObserverEvenWhenTheRequestContextIsCancelledAndBoundsItsTi
 	_, err := merge.Execute(ctx, taskID, false, false)
 
 	require.NoError(t, err)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
 	require.False(t, observer.cancelled, "a cancelled request must not lose the notification")
 	require.True(t, observer.hasDeadline, "a slow observer must not hold the answer for ever")
 }
@@ -424,4 +428,62 @@ func TestMergePassesTheSquashChoiceToTheProvider(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, f.client.squashed)
+}
+
+// blockingObserver holds the notification until released, like a Jira that does not answer.
+type blockingObserver struct {
+	started chan struct{}
+	release chan struct{}
+	done    chan struct{}
+}
+
+func (o *blockingObserver) MergeRequestMerged(context.Context, string, models.HostingProvider, models.MergeRequest) error {
+	close(o.started)
+	<-o.release
+	close(o.done)
+	return nil
+}
+
+func TestMergeAnswersWithoutWaitingForASlowObserverAndShutdownJoinsIt(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	observer := &blockingObserver{started: make(chan struct{}), release: make(chan struct{}), done: make(chan struct{})}
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(observer)
+
+	status, err := merge.Execute(context.Background(), taskID, false, false)
+
+	require.NoError(t, err, "the merge answers while the observer is still blocked")
+	require.Equal(t, "merged", status.MergeRequest.State)
+	<-observer.started
+
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	require.Error(t, merge.WaitNotifications(short), "a notification still running outlives a short wait")
+
+	close(observer.release)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
+	<-observer.done
+}
+
+type panickingObserver struct{}
+
+func (panickingObserver) MergeRequestMerged(context.Context, string, models.HostingProvider, models.MergeRequest) error {
+	panic("boom")
+}
+
+func TestMergeSurvivesAPanickingObserver(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(panickingObserver{})
+
+	_, err := merge.Execute(context.Background(), taskID, false, false)
+
+	require.NoError(t, err)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
 }

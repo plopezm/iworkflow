@@ -3,7 +3,9 @@ package application
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"iworkflow/internal/modules/code_hosting/domain/errors"
@@ -11,8 +13,8 @@ import (
 	"iworkflow/internal/modules/code_hosting/domain/ports/outbound"
 )
 
-// mergedObserverTimeout bounds how long telling the observer about a merge may delay the answer of the merge.
-const mergedObserverTimeout = 8 * time.Second
+// mergedObserverTimeout bounds how long the notification of a merge may run in the background.
+const mergedObserverTimeout = 30 * time.Second
 
 // MergeTaskMergeRequest merges the open merge request of a task on the provider. Before that it pushes
 // the pending commits of the branch, so the merge request contains every change.
@@ -20,6 +22,8 @@ type MergeTaskMergeRequest struct {
 	resolver *TaskProjectResolver
 	remote   outbound.GitRemote
 	observer outbound.MergedRequestObserver
+	// notifications counts the notifications still running, so Wait can join them before shutdown.
+	notifications sync.WaitGroup
 }
 
 // NewMergeTaskMergeRequest builds the use case.
@@ -32,17 +36,43 @@ func (u *MergeTaskMergeRequest) SetMergedObserver(observer outbound.MergedReques
 	u.observer = observer
 }
 
-// notifyMerged tells the observer about a merge that already happened. A failure is only logged: the merge stands.
+// notifyMerged tells the observer about a merge that already happened, without making the answer of the merge wait
+// for it: a slow observer (Jira) would hold a merge the user already sees as done. The notification runs detached from
+// the request, so closing the page does not lose it, with its own deadline, and Wait joins it. A failure is only logged:
+// the merge stands.
 func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string, provider models.HostingProvider, merged models.MergeRequest) {
 	if u.observer == nil {
 		return
 	}
-	// The merge is done: the request context ending (the user closed the page) must not lose the notification, and a
-	// slow observer must not hold the answer for long, so it runs detached from the request with its own deadline.
 	notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mergedObserverTimeout)
-	defer cancel()
-	if err := u.observer.MergeRequestMerged(notifyCtx, taskID, provider, merged); err != nil {
-		slog.Warn("could not tell that the merge request was merged", "task_id", taskID, "error", err)
+	u.notifications.Add(1)
+	go func() {
+		defer u.notifications.Done()
+		defer cancel()
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("the merged request observer panicked", "task_id", taskID, "panic", recovered)
+			}
+		}()
+		if err := u.observer.MergeRequestMerged(notifyCtx, taskID, provider, merged); err != nil {
+			slog.Warn("could not tell that the merge request was merged", "task_id", taskID, "error", err)
+		}
+	}()
+}
+
+// WaitNotifications blocks until the notifications of the merges already done finish, or ctx ends. The server calls it
+// on shutdown, after it stopped accepting requests, so no notification is cut short.
+func (u *MergeTaskMergeRequest) WaitNotifications(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		u.notifications.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the merge notifications: %w", ctx.Err())
 	}
 }
 

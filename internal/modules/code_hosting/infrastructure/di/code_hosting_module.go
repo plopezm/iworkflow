@@ -5,6 +5,7 @@ package di
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -46,6 +47,14 @@ type Module struct {
 	RemoteMerge *application.RemoteMerge
 
 	handlers *inbound.Handlers
+}
+
+// WaitMergeNotifications waits for the notifications of the merges already done (for example linking them in Jira).
+func (m *Module) WaitMergeNotifications(ctx context.Context) error {
+	if err := m.MergeTaskMergeRequest.WaitNotifications(ctx); err != nil {
+		return fmt.Errorf("wait for the merge notifications: %w", err)
+	}
+	return nil
 }
 
 // Routes mounts the fragment endpoints of the module. It satisfies web.Module.

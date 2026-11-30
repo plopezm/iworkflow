@@ -98,6 +98,7 @@ type App struct {
 	engram        *engramdi.Module
 	tasks         *tasksdi.Module
 	taskHooks     *taskhooksdi.Module
+	codeHosting   *codehostingdi.Module
 	loops         *taskLoops
 	modules       []web.Module
 	dock          *dock.Handlers
@@ -346,6 +347,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		engram:        engram,
 		tasks:         tasks,
 		taskHooks:     taskHooks,
+		codeHosting:   codeHosting,
 		loops:         newTaskLoops(),
 		modules:       []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits},
 		dock:          dock.NewHandlers(registry, emptyGroup()),
@@ -369,6 +371,7 @@ func (a *App) shutdownSteps() []shutdownStep {
 		{name: "wait for the related projects restarts", run: func(context.Context) error { a.tasks.CloseRestarts(); return nil }},
 		{name: "cancel the diff explanations", run: func(context.Context) error { a.tasks.CloseExplanations(); return nil }},
 		{name: "stop the agents", run: func(ctx context.Context) error { a.tasks.StopAgents(ctx); return nil }},
+		{name: "wait for the merge notifications", run: func(ctx context.Context) error { return a.codeHosting.WaitMergeNotifications(ctx) }},
 		{name: "wait for the worktree removals", run: func(ctx context.Context) error { a.tasks.WaitWorktreeCleanup(ctx); return nil }},
 		{name: "persist the agent events", run: func(context.Context) error { a.tasks.FlushEvents(); return nil }},
 		{name: "close the agent event queue", run: func(context.Context) error { a.tasks.ShutdownEvents(); return nil }},

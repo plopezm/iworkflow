@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -30,6 +31,15 @@ var msgCommentFailed = i18n.Msg{
 	Zh: "已记录，但无法发布评论：%s",
 	De: "Erfasst, aber der Kommentar konnte nicht veröffentlicht werden: %s",
 	Fr: "Saisi, mais le commentaire n'a pas pu être publié : %s",
+}
+
+// msgSectionFailed is shown in a section of the panel whose read failed unexpectedly.
+var msgSectionFailed = i18n.Msg{
+	En: "This section could not be loaded.",
+	Es: "No se pudo cargar esta sección.",
+	Zh: "无法加载此部分。",
+	De: "Dieser Abschnitt konnte nicht geladen werden.",
+	Fr: "Cette section n'a pas pu être chargée.",
 }
 
 // msgChooseTransition asks for a status before a transition is sent to Jira.
@@ -193,35 +203,47 @@ func (h *TaskPanelHandlers) load(ctx context.Context, taskID string) state.TaskP
 // read is shown in its own section, leaving the others usable.
 func (h *TaskPanelHandlers) loadIssueDetail(ctx context.Context, key string, view *state.TaskPanelView) {
 	var wg sync.WaitGroup
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
+	readSection(ctx, &wg, &view.CommentsErr, func() error {
 		comments, err := h.uc.ListComments.Execute(ctx, key)
-		if err != nil {
-			view.CommentsErr = err.Error()
-			return
+		if err == nil {
+			view.Comments = dto.CommentsFromDomain(comments)
 		}
-		view.Comments = dto.CommentsFromDomain(comments)
-	}()
-	go func() {
-		defer wg.Done()
+		return err
+	})
+	readSection(ctx, &wg, &view.LinksErr, func() error {
 		links, err := h.uc.ListLinks.Execute(ctx, key)
-		if err != nil {
-			view.LinksErr = err.Error()
-			return
+		if err == nil {
+			view.Links = dto.RemoteLinksFromDomain(links)
 		}
-		view.Links = dto.RemoteLinksFromDomain(links)
-	}()
+		return err
+	})
+	readSection(ctx, &wg, &view.TransitionsErr, func() error {
+		transitions, err := h.uc.ListTransitions.Execute(ctx, key)
+		if err == nil {
+			view.Transitions = dto.TransitionsFromDomain(transitions)
+		}
+		return err
+	})
+	wg.Wait()
+}
+
+// readSection runs one read of the panel in its own goroutine, owned by wg. A failure becomes the text of its section;
+// a panic is recovered, because a bare goroutine is out of reach of the HTTP recovery middleware, and is shown the same
+// way instead of taking the process down.
+func readSection(ctx context.Context, wg *sync.WaitGroup, sectionErr *string, read func() error) {
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		transitions, err := h.uc.ListTransitions.Execute(ctx, key)
-		if err != nil {
-			view.TransitionsErr = err.Error()
-			return
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("a Jira panel read panicked", "panic", recovered)
+				*sectionErr = msgSectionFailed.T(ctx)
+			}
+		}()
+		if err := read(); err != nil {
+			*sectionErr = err.Error()
 		}
-		view.Transitions = dto.TransitionsFromDomain(transitions)
 	}()
-	wg.Wait()
 }
 
 // loadWorklogs fills the worklog form with the proposal and lists the worklogs already sent for the task.
