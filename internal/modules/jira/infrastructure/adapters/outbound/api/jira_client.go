@@ -222,6 +222,41 @@ func (c *JiraClient) AddComment(ctx context.Context, connection models.Connectio
 	return err
 }
 
+// RemoteLinks reads the web links attached to the issue. Entries without URL are skipped.
+func (c *JiraClient) RemoteLinks(ctx context.Context, connection models.Connection, key string) ([]models.RemoteLink, error) {
+	path, err := issuePath(key, "/remotelink")
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.send(ctx, connection, http.MethodGet, path, nil, nil, key)
+	if err != nil {
+		return nil, err
+	}
+	doc, err := decodeDocument(body)
+	if err != nil {
+		return nil, err
+	}
+	return remoteLinksFromJSON(doc), nil
+}
+
+// AddRemoteLink attaches a web link to the issue. The URL is also the globalId, so Jira updates the link when the
+// same URL is added twice.
+func (c *JiraClient) AddRemoteLink(ctx context.Context, connection models.Connection, key string, linkURL string, title string) error {
+	path, err := issuePath(key, "/remotelink")
+	if err != nil {
+		return err
+	}
+	payload, err := encodePayload(map[string]any{
+		"globalId": linkURL,
+		"object":   map[string]any{"url": linkURL, "title": title},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, connection, http.MethodPost, path, nil, payload, key)
+	return err
+}
+
 // worklogStartedLayout is the timestamp format Jira Server requires for a worklog start.
 const worklogStartedLayout = "2006-01-02T15:04:05.000-0700"
 

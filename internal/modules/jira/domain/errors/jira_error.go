@@ -132,6 +132,12 @@ func Unauthorized() error { return Error{kind: kindUnauthorized} }
 // Remote means Jira could not be reached or answered with an error.
 func Remote(message string) error { return Error{kind: kindRemote, detail: message} }
 
+// IsTransient reports whether the error may go away when the same call is repeated: Jira could not be reached or
+// answered with a server error. A rejected token, a missing issue or a missing connection never improve by retrying.
+func IsTransient(err error) bool {
+	return errors.Is(err, Remote(""))
+}
+
 // IssueNotFound means the issue is not imported (or not in Jira).
 func IssueNotFound(key string) error { return Error{kind: kindIssueNotFound, detail: key} }
 

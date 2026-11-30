@@ -10,6 +10,12 @@ type Comment struct {
 	CreatedAt time.Time
 }
 
+// RemoteLink is a web link attached to a Jira issue, for example the merge request of its task. Read live from Jira.
+type RemoteLink struct {
+	URL   string
+	Title string
+}
+
 // Transition is a status change Jira currently allows for an issue.
 type Transition struct {
 	ID   string

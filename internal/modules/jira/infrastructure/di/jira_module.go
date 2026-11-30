@@ -56,6 +56,7 @@ type Module struct {
 	ListComments           *application.ListIssueComments
 	ListTransitions        *application.ListIssueTransitions
 	AddComment             *application.AddIssueComment
+	AddTaskLink            *application.AddTaskLink
 	TransitionIssue        *application.TransitionIssue
 	SetIssueIgnored        *application.SetIssueIgnored
 	ReleaseTaskIssue       *application.ReleaseTaskIssue
@@ -192,6 +193,7 @@ func NewModule(deps Deps) *Module {
 
 	getIssue := application.NewGetIssue(issues)
 	listComments := application.NewListIssueComments(connections, client)
+	listLinks := application.NewListIssueLinks(connections, client)
 	listTransitions := application.NewListIssueTransitions(connections, client)
 	addComment := application.NewAddIssueComment(connections, client)
 	transitionIssue := application.NewTransitionIssue(connections, issues, client, clock)
@@ -226,6 +228,7 @@ func NewModule(deps Deps) *Module {
 		LinkTask:        linkTask,
 		RefreshIssue:    refreshIssue,
 		ListComments:    listComments,
+		ListLinks:       listLinks,
 		ListTransitions: listTransitions,
 		TransitionIssue: transitionIssue,
 		Proposal:        getWorklogProposal,
@@ -259,6 +262,7 @@ func NewModule(deps Deps) *Module {
 		ListComments:           listComments,
 		ListTransitions:        listTransitions,
 		AddComment:             addComment,
+		AddTaskLink:            application.NewAddTaskLink(issues, connections, client),
 		TransitionIssue:        transitionIssue,
 		SetIssueIgnored:        setIssueIgnored,
 		ReleaseTaskIssue:       application.NewReleaseTaskIssue(issues),

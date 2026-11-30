@@ -17,6 +17,11 @@ type JiraClient interface {
 	GetIssue(ctx context.Context, connection models.Connection, key string) (models.RemoteIssue, error)
 	Comments(ctx context.Context, connection models.Connection, key string) ([]models.Comment, error)
 	AddComment(ctx context.Context, connection models.Connection, key string, body string) error
+	// RemoteLinks returns the web links attached to the issue.
+	RemoteLinks(ctx context.Context, connection models.Connection, key string) ([]models.RemoteLink, error)
+	// AddRemoteLink attaches a web link (for example a merge request) to the issue. The URL identifies the link, so adding
+	// the same URL again updates it instead of duplicating it.
+	AddRemoteLink(ctx context.Context, connection models.Connection, key string, url string, title string) error
 	// AddWorklog logs time on the issue and returns the id Jira gave the worklog.
 	AddWorklog(ctx context.Context, connection models.Connection, key string, worklog models.Worklog) (string, error)
 	Transitions(ctx context.Context, connection models.Connection, key string) ([]models.Transition, error)

@@ -10,6 +10,8 @@ import (
 	prefsapp "iworkflow/internal/modules/preferences/application"
 	prefserrors "iworkflow/internal/modules/preferences/domain/errors"
 	"log/slog"
+	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
@@ -27,6 +29,7 @@ import (
 	codehostinginbound "iworkflow/internal/modules/code_hosting/domain/ports/inbound"
 	codehostingoutbound "iworkflow/internal/modules/code_hosting/domain/ports/outbound"
 	codehostingcomponents "iworkflow/internal/modules/code_hosting/presentation/components"
+	jiraerrors "iworkflow/internal/modules/jira/domain/errors"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	jiraoutbound "iworkflow/internal/modules/jira/domain/ports/outbound"
 	projecttreeapp "iworkflow/internal/modules/project_tree/application"
@@ -888,6 +891,77 @@ func (b *taskDiscardJiraRelease) Discarded(ctx context.Context, id tasksmodels.T
 		}
 	}
 	b.logger.WarnContext(ctx, "release the jira issue of a discarded task", "task", id.String(), "attempts", discardReleaseAttempts, "error", err)
+}
+
+// jiraTaskLinker attaches a web link to the Jira issue of a task; the jira AddTaskLink use case satisfies it.
+type jiraTaskLinker interface {
+	Execute(ctx context.Context, taskID string, url string, title string) (bool, error)
+}
+
+// mergedRequestJiraLink links the merge or pull request a task just merged to the Jira issue of that task. The jira
+// module is built after code_hosting, so it is bound afterwards; before that nothing is linked.
+type mergedRequestJiraLink struct {
+	inner jiraTaskLinker
+	// retryPause overrides mergedLinkPause (tests).
+	retryPause time.Duration
+}
+
+var _ codehostingoutbound.MergedRequestObserver = (*mergedRequestJiraLink)(nil)
+
+// MergeRequestMerged adds the request as a link of the issue of the task. A task without issue, or without Jira
+// connection, is skipped silently: only a real Jira failure is returned (and logged by the caller).
+func (b *mergedRequestJiraLink) MergeRequestMerged(ctx context.Context, taskID string, provider codehostingmodels.HostingProvider, request codehostingmodels.MergeRequest) error {
+	if b.inner == nil {
+		return nil
+	}
+	title := mergeRequestLinkTitle(provider, request)
+	var err error
+	// Adding the same URL again only updates the link, so a transient failure is simply tried again, within the
+	// deadline of ctx. A permanent one (rejected token, missing issue) is returned at once: repeating it changes nothing.
+	for attempt := 1; attempt <= mergedLinkAttempts; attempt++ {
+		_, err = b.inner.Execute(ctx, taskID, request.WebURL, title)
+		if err == nil || errors.Is(err, jiraerrors.NotConfigured()) {
+			return nil
+		}
+		if !jiraerrors.IsTransient(err) || attempt == mergedLinkAttempts {
+			return err
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(attempt) * b.pause()):
+		}
+	}
+	return err
+}
+
+// pause is the wait before the next attempt, multiplied by the attempt number.
+func (b *mergedRequestJiraLink) pause() time.Duration {
+	if b.retryPause > 0 {
+		return b.retryPause
+	}
+	return mergedLinkPause
+}
+
+// mergedLinkPause is the base wait between two attempts of adding the link.
+const mergedLinkPause = 400 * time.Millisecond
+
+// mergedLinkAttempts is how many times adding the link of a merged request to Jira is tried.
+const mergedLinkAttempts = 3
+
+// mergeRequestLinkTitle names the link like the provider does: `MR !7: title` on GitLab, `PR #7: title` on GitHub.
+func mergeRequestLinkTitle(provider codehostingmodels.HostingProvider, request codehostingmodels.MergeRequest) string {
+	label := fmt.Sprintf("MR !%d", request.IID)
+	if provider == codehostingmodels.GitHub {
+		label = fmt.Sprintf("PR #%d", request.IID)
+	}
+	if title := strings.TrimSpace(request.Title); title != "" {
+		return label + ": " + title
+	}
+	return label
 }
 
 // jiraTaskInfo adapts the tasks use cases to the TaskInfo port of the jira module: the title and the state of a task,

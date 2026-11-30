@@ -253,19 +253,23 @@ func (f *fakeLanes) SetCollapsed(_ context.Context, id string, collapsed bool) e
 // fakeClient is a scripted JiraClient. Each method calls its hook when set, otherwise it succeeds
 // with zero values. Calls are counted per method name.
 type fakeClient struct {
-	calls          map[string]int
-	verifyFn       func() (string, error)
-	searchFn       func(jql string) ([]models.RemoteIssue, error)
-	getIssueFn     func(key string) (models.RemoteIssue, error)
-	commentsFn     func(key string) ([]models.Comment, error)
-	addCommentFn   func(key string, body string) error
-	transitionsFn  func(key string) ([]models.Transition, error)
-	transitionFn   func(key string, transitionID string) error
-	addWorklogFn   func(key string, worklog models.Worklog) (string, error)
-	searchedJQL    []string
-	truncatedJQL   map[string]bool
-	postedComments []string
-	postedWorklogs []string
+	calls            map[string]int
+	verifyFn         func() (string, error)
+	searchFn         func(jql string) ([]models.RemoteIssue, error)
+	getIssueFn       func(key string) (models.RemoteIssue, error)
+	commentsFn       func(key string) ([]models.Comment, error)
+	addCommentFn     func(key string, body string) error
+	transitionsFn    func(key string) ([]models.Transition, error)
+	transitionFn     func(key string, transitionID string) error
+	addWorklogFn     func(key string, worklog models.Worklog) (string, error)
+	searchedJQL      []string
+	truncatedJQL     map[string]bool
+	postedComments   []string
+	remoteLinks      []models.RemoteLink
+	remoteLinksErr   error
+	postedLinks      []string
+	addRemoteLinkErr error
+	postedWorklogs   []string
 }
 
 var _ outbound.JiraClient = (*fakeClient)(nil)
@@ -319,6 +323,17 @@ func (f *fakeClient) AddComment(_ context.Context, _ models.Connection, key stri
 		return f.addCommentFn(key, body)
 	}
 	return nil
+}
+
+func (f *fakeClient) RemoteLinks(_ context.Context, _ models.Connection, _ string) ([]models.RemoteLink, error) {
+	f.count("remote_links")
+	return f.remoteLinks, f.remoteLinksErr
+}
+
+func (f *fakeClient) AddRemoteLink(_ context.Context, _ models.Connection, key string, url string, title string) error {
+	f.count("add_remote_link")
+	f.postedLinks = append(f.postedLinks, key+":"+url+":"+title)
+	return f.addRemoteLinkErr
 }
 
 func (f *fakeClient) AddWorklog(_ context.Context, _ models.Connection, key string, worklog models.Worklog) (string, error) {

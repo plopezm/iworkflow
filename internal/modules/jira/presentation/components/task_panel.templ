@@ -18,6 +18,7 @@ templ JiraTaskPanel(view state.TaskPanelView) {
 		if view.Linked() {
 			@taskIssueSummary(view)
 			@taskTransitionForm(view)
+			@taskLinksList(view)
 			@taskCommentsList(view)
 			@taskWorklogSection(view)
 		} else {
@@ -89,6 +90,30 @@ templ taskTransitionForm(view state.TaskPanelView) {
 		</form>
 	} else {
 		<p class="muted text-sm">{ msgTaskNoTransitions.T(ctx) }</p>
+	}
+}
+
+templ taskLinksList(view state.TaskPanelView) {
+	if view.LinksErr != "" {
+		<section class="stack gap-2 text-sm">
+			<h3 class="font-semibold">{ msgLinks.T(ctx) }</h3>
+			@shared.ErrorText(view.LinksErr)
+		</section>
+	} else if len(view.Links) > 0 {
+		<section class="stack gap-2 text-sm" data-testid="jira-links">
+			<h3 class="font-semibold">{ msgLinks.T(ctx) }</h3>
+			<ul class="stack gap-1">
+				for _, link := range view.Links {
+					<li>
+						if state.SafeLinkURL(link.URL) {
+							<a href={ templ.SafeURL(link.URL) } target="_blank" rel="noopener noreferrer" class="underline">{ link.Title }</a>
+						} else {
+							<span>{ link.Title }</span>
+						}
+					</li>
+				}
+			</ul>
+		</section>
 	}
 }
 

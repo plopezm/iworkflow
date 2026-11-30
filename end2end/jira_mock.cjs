@@ -14,6 +14,9 @@
 // Control (no Jira):
 //   POST /_reset     -> re-siembra issues, limpia comentarios, worklogs añadidos y estados
 //   GET  /_health    -> 200 ok
+//   POST {base}/rest/api/2/issue/<KEY>/remotelink        body {"globalId", "object": {"url", "title"}}; the same globalId updates the link
+//   GET  {base}/rest/api/2/issue/<KEY>/remotelink        -> array of {id, globalId, object: {url, title}}
+//   GET  /__remotelinks -> web links añadidos desde el último reset
 //   GET  /__worklogs -> worklogs registrados desde el último reset (para leerlos en los tests)
 //
 // Escucha en 127.0.0.1:<JIRA_MOCK_PORT> (default 9999).
@@ -77,7 +80,7 @@ const TRANSITIONS = [
 let state = {};
 
 function seed() {
-  state = { issues: {}, comments: {}, worklogs: [], lastWorklogId: 0 };
+  state = { issues: {}, comments: {}, worklogs: [], remoteLinks: [], lastWorklogId: 0 };
   for (const i of SEED) {
     state.issues[i.key] = { key: i.key, fields: JSON.parse(JSON.stringify(i.fields)) };
     state.comments[i.key] = [];
@@ -287,6 +290,25 @@ async function run(req, res, route, key, action) {
         return json(res, { id, author: { displayName: 'E2E', name: 'e2e' }, body, created: '2024-05-10T10:00:00.000+0200' });
       }
     }
+    if (action === 'remotelink') {
+      if (req.method === 'GET') {
+        if (!issueDoc(key)) return error(res, 404, 'Issue not found');
+        return json(res, state.remoteLinks.filter((l) => l.issueKey === key).map((l, i) => ({
+          id: 10000 + i, globalId: l.globalId, object: { url: l.url, title: l.title },
+        })));
+      }
+      if (req.method === 'POST') {
+        if (!issueDoc(key)) return error(res, 404, 'Issue not found');
+        const parsed = parseJson(await readBody(req));
+        const object = parsed && parsed.object;
+        if (!parsed || !object || !object.url) return error(res, 400, 'object.url requerido');
+        const globalId = parsed.globalId || object.url;
+        const link = { issueKey: key, globalId, url: object.url, title: object.title || object.url };
+        const at = state.remoteLinks.findIndex((l) => l.issueKey === key && l.globalId === globalId);
+        if (at >= 0) state.remoteLinks[at] = link; else state.remoteLinks.push(link);
+        return json(res, { id: 10000 + state.remoteLinks.length }, 201);
+      }
+    }
     if (action === 'worklog') {
       if (req.method === 'POST') {
         if (!issueDoc(key)) return error(res, 404, 'Issue not found');
@@ -349,6 +371,7 @@ const server = http.createServer(async (req, res) => {
     seed();
     return json(res, { reset: true, issues: Object.keys(state.issues) });
   }
+  if (path === '/__remotelinks') return json(res, state.remoteLinks.map((l) => ({ ...l })));
   if (path === '/__worklogs') return json(res, state.worklogs.map((w) => ({ ...w })));
 
   if (!path.startsWith('/rest/api/2/')) return error(res, 404, 'ruta desconocida');

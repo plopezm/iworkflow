@@ -3,23 +3,77 @@ package application
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"sync"
+	"time"
 
 	"iworkflow/internal/modules/code_hosting/domain/errors"
 	"iworkflow/internal/modules/code_hosting/domain/models"
 	"iworkflow/internal/modules/code_hosting/domain/ports/outbound"
 )
 
+// mergedObserverTimeout bounds how long the notification of a merge may run in the background.
+const mergedObserverTimeout = 30 * time.Second
+
 // MergeTaskMergeRequest merges the open merge request of a task on the provider. Before that it pushes
 // the pending commits of the branch, so the merge request contains every change.
 type MergeTaskMergeRequest struct {
 	resolver *TaskProjectResolver
 	remote   outbound.GitRemote
+	observer outbound.MergedRequestObserver
+	// notifications counts the notifications still running, so Wait can join them before shutdown.
+	notifications sync.WaitGroup
 }
 
 // NewMergeTaskMergeRequest builds the use case.
 func NewMergeTaskMergeRequest(resolver *TaskProjectResolver, remote outbound.GitRemote) *MergeTaskMergeRequest {
 	return &MergeTaskMergeRequest{resolver: resolver, remote: remote}
+}
+
+// SetMergedObserver registers who is told after each merge the use case performs. Without one nothing is told.
+func (u *MergeTaskMergeRequest) SetMergedObserver(observer outbound.MergedRequestObserver) {
+	u.observer = observer
+}
+
+// notifyMerged tells the observer about a merge that already happened, without making the answer of the merge wait
+// for it: a slow observer (Jira) would hold a merge the user already sees as done. The notification runs detached from
+// the request, so closing the page does not lose it, with its own deadline, and Wait joins it. A failure is only logged:
+// the merge stands.
+func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string, provider models.HostingProvider, merged models.MergeRequest) {
+	if u.observer == nil {
+		return
+	}
+	notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mergedObserverTimeout)
+	u.notifications.Add(1)
+	go func() {
+		defer u.notifications.Done()
+		defer cancel()
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("the merged request observer panicked", "task_id", taskID, "panic", recovered)
+			}
+		}()
+		if err := u.observer.MergeRequestMerged(notifyCtx, taskID, provider, merged); err != nil {
+			slog.Warn("could not tell that the merge request was merged", "task_id", taskID, "error", err)
+		}
+	}()
+}
+
+// WaitNotifications blocks until the notifications of the merges already done finish, or ctx ends. The server calls it
+// on shutdown, after it stopped accepting requests, so no notification is cut short.
+func (u *MergeTaskMergeRequest) WaitNotifications(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		u.notifications.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the merge notifications: %w", ctx.Err())
+	}
 }
 
 // Execute merges the open merge request, deleting its source branch on the provider when removeSourceBranch is set and squashing its commits when squash is set, or fails with MergeRequestNotFound when there is none.
@@ -54,6 +108,7 @@ func (u *MergeTaskMergeRequest) executeIfOpen(ctx context.Context, taskID string
 
 // inspectedRequest is what the provider says about the latest merge request of a task branch.
 type inspectedRequest struct {
+	taskID   string
 	resolved ResolvedTask
 	// open is the latest request when it is still open, nil otherwise.
 	open *models.MergeRequest
@@ -77,7 +132,7 @@ func (u *MergeTaskMergeRequest) inspect(ctx context.Context, taskID string) (ins
 		return inspectedRequest{}, err
 	}
 	if found == nil || (!found.IsMerged() && !found.IsOpen()) {
-		return inspectedRequest{resolved: resolved}, nil
+		return inspectedRequest{taskID: taskID, resolved: resolved}, nil
 	}
 	// A request that exists, open or merged, never lets the task push or merge: only a request that carries the whole
 	// local branch is at the tip, and any other case, including a branch or a request head that cannot be read, is
@@ -87,9 +142,9 @@ func (u *MergeTaskMergeRequest) inspect(ctx context.Context, taskID string) (ins
 		slog.Warn("could not read the task branch", "task_id", taskID, "branch", branch, "error", err)
 	}
 	if err == nil && found.HeadSHA != "" && found.HeadSHA == head {
-		return inspectedRequest{resolved: resolved, atTip: true, open: openOnly(found)}, nil
+		return inspectedRequest{taskID: taskID, resolved: resolved, atTip: true, open: openOnly(found)}, nil
 	}
-	return inspectedRequest{resolved: resolved, open: openOnly(found), differs: true}, nil
+	return inspectedRequest{taskID: taskID, resolved: resolved, open: openOnly(found), differs: true}, nil
 }
 
 // openOnly returns the request when it is open and nil when it is merged.
@@ -139,6 +194,7 @@ func (u *MergeTaskMergeRequest) mergeInspected(ctx context.Context, inspected in
 	if err != nil {
 		return nil, err
 	}
+	u.notifyMerged(ctx, inspected.taskID, resolved.Settings.Provider(), merged)
 	// The merge already happened: a failure reading the pipeline must not look like a failed merge
 	// (the user would retry it). The merged request is returned without its pipeline instead.
 	status, err := u.resolver.StatusOf(ctx, resolved, merged)

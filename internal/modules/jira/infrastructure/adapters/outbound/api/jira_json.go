@@ -231,6 +231,28 @@ func commentsFromJSON(now func() time.Time, doc any) []models.Comment {
 	return comments
 }
 
+// remoteLinksFromJSON maps the array GET remotelink answers; an entry without URL is skipped and a missing title falls
+// back to the URL.
+func remoteLinksFromJSON(doc any) []models.RemoteLink {
+	entries, ok := doc.([]any)
+	if !ok {
+		return []models.RemoteLink{}
+	}
+	links := make([]models.RemoteLink, 0, len(entries))
+	for _, entry := range entries {
+		url := valueOrEmpty(textAt(entry, "/object/url"))
+		if url == "" {
+			continue
+		}
+		title := valueOrEmpty(textAt(entry, "/object/title"))
+		if title == "" {
+			title = url
+		}
+		links = append(links, models.RemoteLink{URL: url, Title: title})
+	}
+	return links
+}
+
 // transitionsFromJSON maps the allowed transitions; an entry without id or name is skipped.
 func transitionsFromJSON(doc any) []models.Transition {
 	list, ok := valueAt(doc, "/transitions")

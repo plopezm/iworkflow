@@ -2,7 +2,9 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -321,6 +323,102 @@ func TestMergePassesTheRemoveSourceBranchChoiceToTheProvider(t *testing.T) {
 	require.Equal(t, []bool{true}, f.client.removeBranch)
 }
 
+type recordedMerge struct {
+	taskID   string
+	provider models.HostingProvider
+	request  models.MergeRequest
+}
+
+type fakeMergedObserver struct {
+	merges []recordedMerge
+	err    error
+}
+
+func (o *fakeMergedObserver) MergeRequestMerged(_ context.Context, taskID string, provider models.HostingProvider, request models.MergeRequest) error {
+	o.merges = append(o.merges, recordedMerge{taskID: taskID, provider: provider, request: request})
+	return o.err
+}
+
+func TestMergeTellsTheObserverAboutTheMergedRequest(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	observer := &fakeMergedObserver{}
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(observer)
+
+	_, err := merge.Execute(context.Background(), taskID, false, false)
+
+	require.NoError(t, err)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
+	require.Len(t, observer.merges, 1)
+	require.Equal(t, taskID, observer.merges[0].taskID)
+	require.Equal(t, uint64(7), observer.merges[0].request.IID)
+	require.Equal(t, "merged", observer.merges[0].request.State)
+}
+
+func TestMergeStandsWhenTheObserverFails(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(&fakeMergedObserver{err: errors.New("jira down")})
+
+	status, err := merge.Execute(context.Background(), taskID, false, false)
+
+	require.NoError(t, err)
+	require.Equal(t, "merged", status.MergeRequest.State)
+}
+
+func TestMergeDoesNotTellTheObserverWhenTheMergeFails(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergeErr = errors.New("conflict")
+	observer := &fakeMergedObserver{}
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(observer)
+
+	_, err := merge.Execute(context.Background(), taskID, false, false)
+
+	require.Error(t, err)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
+	require.Empty(t, observer.merges)
+}
+
+// ctxObserver records whether the context it received was already cancelled and whether it carried a deadline.
+type ctxObserver struct {
+	cancelled   bool
+	hasDeadline bool
+}
+
+func (o *ctxObserver) MergeRequestMerged(ctx context.Context, _ string, _ models.HostingProvider, _ models.MergeRequest) error {
+	o.cancelled = ctx.Err() != nil
+	_, o.hasDeadline = ctx.Deadline()
+	return nil
+}
+
+func TestMergeTellsTheObserverEvenWhenTheRequestContextIsCancelledAndBoundsItsTime(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	observer := &ctxObserver{}
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(observer)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.client.onMerge = cancel // the user closes the page right after the provider merged
+
+	_, err := merge.Execute(ctx, taskID, false, false)
+
+	require.NoError(t, err)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
+	require.False(t, observer.cancelled, "a cancelled request must not lose the notification")
+	require.True(t, observer.hasDeadline, "a slow observer must not hold the answer for ever")
+}
+
 func TestMergePassesTheSquashChoiceToTheProvider(t *testing.T) {
 	f := newFixture(t)
 	open := mergeRequest(7, "opened")
@@ -330,4 +428,62 @@ func TestMergePassesTheSquashChoiceToTheProvider(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, f.client.squashed)
+}
+
+// blockingObserver holds the notification until released, like a Jira that does not answer.
+type blockingObserver struct {
+	started chan struct{}
+	release chan struct{}
+	done    chan struct{}
+}
+
+func (o *blockingObserver) MergeRequestMerged(context.Context, string, models.HostingProvider, models.MergeRequest) error {
+	close(o.started)
+	<-o.release
+	close(o.done)
+	return nil
+}
+
+func TestMergeAnswersWithoutWaitingForASlowObserverAndShutdownJoinsIt(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	observer := &blockingObserver{started: make(chan struct{}), release: make(chan struct{}), done: make(chan struct{})}
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(observer)
+
+	status, err := merge.Execute(context.Background(), taskID, false, false)
+
+	require.NoError(t, err, "the merge answers while the observer is still blocked")
+	require.Equal(t, "merged", status.MergeRequest.State)
+	<-observer.started
+
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	require.Error(t, merge.WaitNotifications(short), "a notification still running outlives a short wait")
+
+	close(observer.release)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
+	<-observer.done
+}
+
+type panickingObserver struct{}
+
+func (panickingObserver) MergeRequestMerged(context.Context, string, models.HostingProvider, models.MergeRequest) error {
+	panic("boom")
+}
+
+func TestMergeSurvivesAPanickingObserver(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(panickingObserver{})
+
+	_, err := merge.Execute(context.Background(), taskID, false, false)
+
+	require.NoError(t, err)
+	require.NoError(t, merge.WaitNotifications(context.Background()))
 }
