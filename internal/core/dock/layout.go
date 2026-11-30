@@ -205,7 +205,7 @@ func (l *Layout) Activate(tab TabID) {
 	l.Focused = gid
 }
 
-// Open shows path: activates it if already open, otherwise adds a tab to group (or to the
+// Open shows path: activates it if already open, otherwise adds a tab right after the active one of group (or of the
 // focused group when group is zero or unknown) and activates it.
 func (l *Layout) Open(path, title string, group GroupID) TabID {
 	if _, tab, ok := l.FindPath(path); ok {
@@ -218,7 +218,14 @@ func (l *Layout) Open(path, title string, group GroupID) TabID {
 	}
 	id := TabID(l.freshID())
 	if g := l.Group(target); g != nil {
-		g.Tabs = append(g.Tabs, Tab{ID: id, Path: path, Title: title})
+		index := len(g.Tabs)
+		for i, t := range g.Tabs {
+			if t.ID == g.Active && g.Active != 0 {
+				index = i + 1
+				break
+			}
+		}
+		g.Tabs = insertTab(g.Tabs, index, Tab{ID: id, Path: path, Title: title})
 		g.Active = id
 	}
 	l.Focused = target

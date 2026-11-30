@@ -113,6 +113,27 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   await aside.waitFor({ state: 'visible' });
   step('la preferencia persiste y se puede volver a mostrar');
 
+  // Una pestaña nueva se abre justo a la derecha de la activa del grupo, no al final de la barra.
+  const closeTab = async (title) => {
+    const tab = page.locator('.dock-tab', { hasText: title });
+    await tab.hover();
+    await tab.getByRole('button', { name: 'Cerrar pestaña' }).click();
+    await tab.waitFor({ state: 'detached' });
+  };
+  await closeTab('Terminales');
+  await closeTab('Tablero');
+  const firstGroup = groups().first();
+  await firstGroup.locator('.dock-tab').first().click();
+  await nav('Terminales').click(); // goes to the end of a one-tab group: [first, Terminales]
+  await page.locator('.dock-tab', { hasText: 'Terminales' }).waitFor();
+  await firstGroup.locator('.dock-tab').first().click();
+  await nav('Tablero').click(); // opens with the first tab active: [first, Tablero, Terminales]
+  await page.locator('.dock-tab', { hasText: 'Tablero' }).waitFor();
+  const titles = await page.locator('.dock-group-focused .dock-tab').allInnerTexts();
+  assert(titles.length === 3 && /Tablero/.test(titles[1]) && /Terminales/.test(titles[2]),
+    `la pestaña nueva va tras la activa, no al final (${JSON.stringify(titles)})`);
+  step('una pestaña nueva se abre a la derecha de la activa');
+
   // Fuera del repositorio: un nombre relativo escribe en el directorio de trabajo (dock-review.png, versionado).
   await page.screenshot({ path: process.env.SMOKE_SCREENSHOT || require('path').join(require('os').tmpdir(), 'dock-review.png') });
   if (problems.length) { console.error('PROBLEMAS:\n' + problems.join('\n')); process.exit(1); }
