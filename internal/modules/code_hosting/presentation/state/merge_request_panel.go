@@ -94,6 +94,7 @@ func statusProps(ctx context.Context, taskID string, status dto.MergeRequestStat
 		Confirm:           open && confirming,
 		ConfirmMessage:    msgMergeConfirm.Fmt(ctx, map[string]string{"abbrev": abbrev, "provider": providerLabel(provider)}),
 		RemoveBranchLabel: msgRemoveSourceBranch.T(ctx),
+		SquashLabel:       msgSquashCommits.T(ctx),
 		MergeLabel:        msgMerge.T(ctx),
 		MergeButton:       msgMergeRequestButton.Fmt(ctx, map[string]string{"abbrev": abbrev}),
 		PushLabel:         msgPushBranch.T(ctx),

@@ -121,10 +121,12 @@ type MergeRequestStatusProps struct {
 	ConfirmMessage  string
 	// RemoveBranchLabel is the checkbox that also deletes the source branch on merge.
 	RemoveBranchLabel string
-	MergeLabel        string
-	MergeButton       string
-	PushLabel         string
-	SaveHint          string
+	// SquashLabel is the checkbox that squashes the commits on merge.
+	SquashLabel string
+	MergeLabel  string
+	MergeButton string
+	PushLabel   string
+	SaveHint    string
 	// Merged shows MergedNotice as a success banner.
 	Merged       bool
 	MergedNotice string

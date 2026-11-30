@@ -150,6 +150,9 @@ module.exports = {
         await confirm.waitFor({ timeout: 8000 });
         const removeBranch = ctx.page.getByTestId('mr-remove-branch').first();
         ctx.assert(await removeBranch.isVisible() && !(await removeBranch.isChecked()), 'la confirmación ofrece borrar la rama, desmarcado');
+        const squash = ctx.page.getByTestId('mr-squash').first();
+        ctx.assert(await squash.isVisible() && !(await squash.isChecked()), 'la confirmación ofrece squash, desmarcado');
+        ctx.assert((await squash.boundingBox()).y > (await removeBranch.boundingBox()).y, 'squash va debajo de borrar la rama');
         await shot(ctx, '04-confirmar-mezcla');
         await confirm.click();
         await ctx.page.getByText('mezclado', { exact: true }).first().waitFor({ timeout: 25000 });

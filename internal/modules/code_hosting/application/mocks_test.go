@@ -134,6 +134,7 @@ type fakeClient struct {
 	createErr    error
 	merged       []uint64
 	removeBranch []bool
+	squashed     []bool
 	mergedMR     models.MergeRequest
 	mergeErr     error
 	pipeline     *models.Pipeline
@@ -175,8 +176,9 @@ func (c *fakeClient) LatestPipeline(_ context.Context, _ models.CodeHostSettings
 	return c.pipeline, nil
 }
 
-func (c *fakeClient) MergeMergeRequest(_ context.Context, _ models.CodeHostSettings, _ string, iid uint64, removeSourceBranch bool) (models.MergeRequest, error) {
+func (c *fakeClient) MergeMergeRequest(_ context.Context, _ models.CodeHostSettings, _ string, iid uint64, removeSourceBranch bool, squash bool) (models.MergeRequest, error) {
 	c.removeBranch = append(c.removeBranch, removeSourceBranch)
+	c.squashed = append(c.squashed, squash)
 	if c.events != nil {
 		*c.events = append(*c.events, "merge")
 	}

@@ -39,3 +39,8 @@ func TestRemoveSourceBranchFromFormIsOnlyTrueWhenChecked(t *testing.T) {
 	require.True(t, RemoveSourceBranchFromForm(url.Values{"remove_source_branch": {"on"}}))
 	require.False(t, RemoveSourceBranchFromForm(url.Values{}))
 }
+
+func TestSquashFromFormIsOnlyTrueWhenChecked(t *testing.T) {
+	require.True(t, SquashFromForm(url.Values{"squash": {"on"}}))
+	require.False(t, SquashFromForm(url.Values{}))
+}

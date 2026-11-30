@@ -173,7 +173,7 @@ func TestGitHubMergePutsThenRereadsThePull(t *testing.T) {
 		scriptedRoute{target: "GET /api/v3/repos/acme/app/pulls/7", status: 200, body: gitHubPullMerged},
 	)
 
-	mergeRequest, err := newGitHubClient().MergeMergeRequest(context.Background(), gitHubSettings(t, provider), "acme/app", 7, false)
+	mergeRequest, err := newGitHubClient().MergeMergeRequest(context.Background(), gitHubSettings(t, provider), "acme/app", 7, false, false)
 
 	require.NoError(t, err)
 	require.Equal(t, "merged", mergeRequest.State)
@@ -190,7 +190,7 @@ func TestGitHubMergeRefusalSurfacesTheProviderMessage(t *testing.T) {
 		body:   `{"message":"Pull Request is not mergeable"}`,
 	})
 
-	_, err := newGitHubClient().MergeMergeRequest(context.Background(), gitHubSettings(t, provider), "acme/app", 8, false)
+	_, err := newGitHubClient().MergeMergeRequest(context.Background(), gitHubSettings(t, provider), "acme/app", 8, false, false)
 
 	require.Equal(t, codeerrors.API(models.GitHub, 405, "Pull Request is not mergeable"), err)
 }
@@ -277,7 +277,7 @@ func TestGitHubMergeDeletesTheHeadBranchWhenRequested(t *testing.T) {
 		scriptedRoute{target: "DELETE /api/v3/repos/acme/app/git/refs/heads/iwf/x", status: 204, body: ""},
 	)
 
-	mergeRequest, err := newGitHubClient().MergeMergeRequest(context.Background(), gitHubSettings(t, provider), "acme/app", 7, true)
+	mergeRequest, err := newGitHubClient().MergeMergeRequest(context.Background(), gitHubSettings(t, provider), "acme/app", 7, true, false)
 
 	require.NoError(t, err)
 	require.Equal(t, "merged", mergeRequest.State)
