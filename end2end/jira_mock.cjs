@@ -121,6 +121,31 @@ function seedEpics() {
   }
 }
 
+// Opt-in data (POST /_seed_subtasks): an epic whose task has two subtasks. As in Jira, the subtask
+// carries only its parent (a Task), never the Epic Link, so the epic must be inherited from the task.
+function subtaskIssue(key, summary, parentKey, parentSummary) {
+  const issue = epicIssue(key, summary, 'To Do', 'Sub-task', null, '2024-06-10T10:00:00.000+0200');
+  issue.fields.parent = {
+    key: parentKey,
+    fields: { summary: parentSummary, status: { name: 'In Progress' }, issuetype: { name: 'Task' } },
+  };
+  return issue;
+}
+
+const SUBTASK_SEED = [
+  epicIssue('EP-30', 'Facturación', 'In Progress', 'Epic', null, '2024-06-12T10:00:00.000+0200'),
+  epicIssue('FA-1', 'Emitir factura', 'In Progress', 'Task', 'EP-30', '2024-06-11T10:00:00.000+0200'),
+  subtaskIssue('FA-2', 'Calcular impuestos', 'FA-1', 'Emitir factura'),
+  subtaskIssue('FA-3', 'Generar el PDF', 'FA-1', 'Emitir factura'),
+];
+
+function seedSubtasks() {
+  for (const i of SUBTASK_SEED) {
+    state.issues[i.key] = { key: i.key, fields: JSON.parse(JSON.stringify(i.fields)) };
+    state.comments[i.key] = [];
+  }
+}
+
 // Opt-in data (POST /_seed_many_epics): 25 epics, the first with 40 children, so the board scrolls.
 function seedManyEpics() {
   for (let e = 1; e <= 25; e++) {
@@ -311,6 +336,10 @@ const server = http.createServer(async (req, res) => {
   if (path === '/_seed_epics') {
     seedEpics();
     return json(res, { seeded: true, issues: Object.keys(state.issues) });
+  }
+  if (path === '/_seed_subtasks') {
+    seedSubtasks();
+    return json(res, { seeded: true });
   }
   if (path === '/_seed_many_epics') {
     seedManyEpics();

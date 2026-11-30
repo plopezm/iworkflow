@@ -18,10 +18,11 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const settle = async (ctx) => { await ctx.page.waitForTimeout(700); await ctx.page.waitForLoadState('networkidle'); };
 const shot = (ctx, name) => ctx.screenshot(path.join(SHOTS, `${name}.png`));
 
-async function openBoard(ctx, { many = false } = {}) {
+async function openBoard(ctx, { many = false, subtasks = false } = {}) {
   await fetch(`${JIRA_URL}/_reset`);
   await fetch(`${JIRA_URL}/_seed_epics`);
   if (many) await fetch(`${JIRA_URL}/_seed_many_epics`);
+  if (subtasks) await fetch(`${JIRA_URL}/_seed_subtasks`);
   await ctx.goto('/jira');
   await ctx.page.getByText('Conexión con Jira').first().waitFor({ timeout: 10000 });
   if ((await ctx.page.getByText('Editar conexión').first().count()) === 0) {
@@ -31,7 +32,7 @@ async function openBoard(ctx, { many = false } = {}) {
     await ctx.page.getByText('Editar conexión').first().waitFor({ timeout: 15000 });
   }
   await ctx.page.getByRole('button', { name: /Sincronizar/ }).first().click();
-  await card(ctx, many ? 'Epic grande 1' : 'Checkout rediseñado').waitFor({ timeout: 15000 });
+  await card(ctx, many ? 'Epic grande 1' : subtasks ? 'Facturación' : 'Checkout rediseñado').waitFor({ timeout: 15000 });
   // Let the sync swap settle before interacting, as a person would.
   await ctx.page.waitForLoadState('networkidle');
   await ctx.page.waitForTimeout(600);
@@ -73,6 +74,29 @@ module.exports = {
         ctx.assert((await panel.getByText('Pantalla de bienvenida').count()) === 0, 'no debe mezclar subtareas de otra epic');
         await page.waitForTimeout(300);
         await shot(ctx, '01-desktop-epics');
+      },
+    },
+    {
+      name: 'las subtareas cuelgan de su tarea dentro de la epic, no en "Sin epic"',
+      fn: async (ctx) => {
+        await openBoard(ctx, { subtasks: true });
+        await card(ctx, 'Facturación').click();
+        const panel = detail(ctx, 'Facturación');
+        await panel.waitFor({ timeout: 10000 });
+        const nested = panel.locator('[data-subtasks-of="FA-1"]');
+        await nested.waitFor({ timeout: 10000 });
+        for (const text of ['Calcular impuestos', 'Generar el PDF']) {
+          ctx.assert((await nested.getByText(text).count()) === 1, `"${text}" debe colgar de FA-1`);
+        }
+        ctx.assert((await panel.locator('[data-subtask]').count()) === 2, 'debe haber exactamente dos subtareas anidadas');
+        const topLevel = panel.locator('ul.divide-y > li');
+        ctx.assert((await topLevel.count()) === 1, 'FA-1 debe ser la única fila de primer nivel');
+        ctx.assert((await topLevel.first().getByText('Emitir factura').count()) > 0, 'la fila de primer nivel es FA-1');
+        ctx.assert((await card(ctx, 'Facturación').innerText()).includes('0/3'), 'Facturación cuenta tarea y subtareas (0/3)');
+        await shot(ctx, '01b-subtareas-en-epic');
+        await card(ctx, 'Sin epic').click();
+        await ctx.page.locator('a[href="/jira/ABC-1"]').first().waitFor({ timeout: 10000 });
+        ctx.assert((await ctx.page.getByText('Calcular impuestos').count()) === 0, 'la subtarea no debe quedar en "Sin epic"');
       },
     },
     {

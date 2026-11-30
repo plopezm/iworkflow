@@ -42,7 +42,7 @@ func (q *Queries) DeleteRetiredNewJiraIssues(ctx context.Context, newState strin
 
 const getJiraIssue = `-- name: GetJiraIssue :one
 SELECT key, summary, description, status, issue_type, priority, assignee, reporter, labels, url,
-       jira_updated_at, local_state, task_id, synced_at, epic_key
+       jira_updated_at, local_state, task_id, synced_at, epic_key, parent_key
 FROM jira_issues
 WHERE key = ?1
 `
@@ -66,13 +66,14 @@ func (q *Queries) GetJiraIssue(ctx context.Context, key string) (JiraIssue, erro
 		&i.TaskID,
 		&i.SyncedAt,
 		&i.EpicKey,
+		&i.ParentKey,
 	)
 	return i, err
 }
 
 const getJiraIssueByTaskID = `-- name: GetJiraIssueByTaskID :one
 SELECT key, summary, description, status, issue_type, priority, assignee, reporter, labels, url,
-       jira_updated_at, local_state, task_id, synced_at, epic_key
+       jira_updated_at, local_state, task_id, synced_at, epic_key, parent_key
 FROM jira_issues
 WHERE task_id = ?1
 LIMIT 1
@@ -97,16 +98,17 @@ func (q *Queries) GetJiraIssueByTaskID(ctx context.Context, taskID sql.NullStrin
 		&i.TaskID,
 		&i.SyncedAt,
 		&i.EpicKey,
+		&i.ParentKey,
 	)
 	return i, err
 }
 
 const insertJiraIssueIfAbsent = `-- name: InsertJiraIssueIfAbsent :execrows
 INSERT INTO jira_issues (key, summary, description, status, issue_type, priority, assignee, reporter, labels, url,
-                         jira_updated_at, local_state, task_id, synced_at, epic_key)
+                         jira_updated_at, local_state, task_id, synced_at, epic_key, parent_key)
 VALUES (?1, ?2, ?3, ?4, ?5,
         ?6, ?7, ?8, ?9, ?10,
-        ?11, ?12, NULL, ?13, ?14)
+        ?11, ?12, NULL, ?13, ?14, ?15)
 ON CONFLICT (key) DO NOTHING
 `
 
@@ -125,6 +127,7 @@ type InsertJiraIssueIfAbsentParams struct {
 	LocalState    string
 	SyncedAt      string
 	EpicKey       sql.NullString
+	ParentKey     sql.NullString
 }
 
 func (q *Queries) InsertJiraIssueIfAbsent(ctx context.Context, arg InsertJiraIssueIfAbsentParams) (int64, error) {
@@ -143,6 +146,7 @@ func (q *Queries) InsertJiraIssueIfAbsent(ctx context.Context, arg InsertJiraIss
 		arg.LocalState,
 		arg.SyncedAt,
 		arg.EpicKey,
+		arg.ParentKey,
 	)
 	if err != nil {
 		return 0, err
@@ -167,7 +171,7 @@ func (q *Queries) InsertJiraLaneMembership(ctx context.Context, arg InsertJiraLa
 
 const listJiraIssues = `-- name: ListJiraIssues :many
 SELECT key, summary, description, status, issue_type, priority, assignee, reporter, labels, url,
-       jira_updated_at, local_state, task_id, synced_at, epic_key
+       jira_updated_at, local_state, task_id, synced_at, epic_key, parent_key
 FROM jira_issues
 ORDER BY jira_updated_at DESC
 `
@@ -197,6 +201,7 @@ func (q *Queries) ListJiraIssues(ctx context.Context) ([]JiraIssue, error) {
 			&i.TaskID,
 			&i.SyncedAt,
 			&i.EpicKey,
+			&i.ParentKey,
 		); err != nil {
 			return nil, err
 		}
@@ -252,8 +257,9 @@ SET summary = ?1,
     url = ?9,
     jira_updated_at = ?10,
     synced_at = ?11,
-    epic_key = ?12
-WHERE key = ?13
+    epic_key = ?12,
+    parent_key = ?13
+WHERE key = ?14
 `
 
 type RefreshJiraIssueRemoteParams struct {
@@ -269,6 +275,7 @@ type RefreshJiraIssueRemoteParams struct {
 	JiraUpdatedAt string
 	SyncedAt      string
 	EpicKey       sql.NullString
+	ParentKey     sql.NullString
 	Key           string
 }
 
@@ -286,6 +293,7 @@ func (q *Queries) RefreshJiraIssueRemote(ctx context.Context, arg RefreshJiraIss
 		arg.JiraUpdatedAt,
 		arg.SyncedAt,
 		arg.EpicKey,
+		arg.ParentKey,
 		arg.Key,
 	)
 	if err != nil {

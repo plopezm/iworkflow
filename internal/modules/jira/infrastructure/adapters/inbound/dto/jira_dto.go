@@ -44,6 +44,7 @@ type IssueDTO struct {
 	Reporter      *string  `json:"reporter"`
 	Labels        []string `json:"labels"`
 	EpicKey       *string  `json:"epic_key"`
+	ParentKey     *string  `json:"parent_key"`
 	URL           string   `json:"url"`
 	JiraUpdatedAt string   `json:"jira_updated_at"`
 	LocalState    string   `json:"local_state"`
@@ -234,6 +235,7 @@ func IssueFromDomain(issue models.Issue) IssueDTO {
 		Reporter:      remote.Reporter,
 		Labels:        labels,
 		EpicKey:       remote.EpicKey,
+		ParentKey:     remote.ParentKey,
 		URL:           remote.URL,
 		JiraUpdatedAt: remote.JiraUpdatedAt.Format(time.RFC3339),
 		LocalState:    issue.LocalState.String(),

@@ -94,6 +94,7 @@ type JiraIssue struct {
 	TaskID        sql.NullString
 	SyncedAt      string
 	EpicKey       sql.NullString
+	ParentKey     sql.NullString
 }
 
 type JiraLane struct {

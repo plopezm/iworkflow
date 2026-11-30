@@ -56,6 +56,15 @@ func epicKeyOf(doc any, epicField string) *string {
 	return nil
 }
 
+// parentKeyOf reads the key of the parent task of a subtask. A parent that is an Epic is not a task: that
+// link is the Epic of the issue (see epicKeyOf), so it yields nil here.
+func parentKeyOf(doc any) *string {
+	if kind := textAt(doc, "/fields/parent/fields/issuetype/name"); kind != nil && *kind == epicType {
+		return nil
+	}
+	return textAt(doc, "/fields/parent/key")
+}
+
 // jiraDateLayout is the Jira timestamp form: an offset without a colon (2024-05-01T10:00:00.000+0200).
 const jiraDateLayout = "2006-01-02T15:04:05.000-0700"
 
@@ -162,6 +171,7 @@ func issueFromJSON(connection models.Connection, now func() time.Time, epicField
 		Reporter:      personAt(doc, "/fields/reporter"),
 		Labels:        labels,
 		EpicKey:       epicKeyOf(doc, epicField),
+		ParentKey:     parentKeyOf(doc),
 		URL:           connection.BrowseURL(*key),
 		JiraUpdatedAt: dateAt(doc, "/fields/updated", now),
 	}, nil
