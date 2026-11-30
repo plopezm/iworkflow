@@ -28,6 +28,8 @@ type Deps struct {
 	// RemoteMerge is the port the tasks module consumes. It is created by the composition root before
 	// both modules exist; NewModule binds it to the merge use case. Nil creates an internal one.
 	RemoteMerge *application.RemoteMerge
+	// MergedObserver is told after each merge request the module merges (for example to link it in Jira). Nil tells nobody.
+	MergedObserver outbound.MergedRequestObserver
 }
 
 // Module exposes the use cases of the code_hosting module, its remote merge port, its routes and the
@@ -70,6 +72,7 @@ func NewModule(deps Deps) *Module {
 	gitRemote := git.NewRemoteAdapter()
 	resolver := application.NewTaskProjectResolver(repository, deps.Tasks, gitRemote, clients)
 	merge := application.NewMergeTaskMergeRequest(resolver, gitRemote)
+	merge.SetMergedObserver(deps.MergedObserver)
 	remoteMerge := deps.RemoteMerge
 	if remoteMerge == nil {
 		remoteMerge = application.NewRemoteMerge()

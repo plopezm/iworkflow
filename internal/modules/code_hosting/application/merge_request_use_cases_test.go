@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -319,4 +320,67 @@ func TestMergePassesTheRemoveSourceBranchChoiceToTheProvider(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, f.client.removeBranch)
+}
+
+type recordedMerge struct {
+	taskID   string
+	provider models.HostingProvider
+	request  models.MergeRequest
+}
+
+type fakeMergedObserver struct {
+	merges []recordedMerge
+	err    error
+}
+
+func (o *fakeMergedObserver) MergeRequestMerged(_ context.Context, taskID string, provider models.HostingProvider, request models.MergeRequest) error {
+	o.merges = append(o.merges, recordedMerge{taskID: taskID, provider: provider, request: request})
+	return o.err
+}
+
+func TestMergeTellsTheObserverAboutTheMergedRequest(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	observer := &fakeMergedObserver{}
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(observer)
+
+	_, err := merge.Execute(context.Background(), taskID, false)
+
+	require.NoError(t, err)
+	require.Len(t, observer.merges, 1)
+	require.Equal(t, taskID, observer.merges[0].taskID)
+	require.Equal(t, uint64(7), observer.merges[0].request.IID)
+	require.Equal(t, "merged", observer.merges[0].request.State)
+}
+
+func TestMergeStandsWhenTheObserverFails(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergedMR = mergeRequest(7, "merged")
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(&fakeMergedObserver{err: errors.New("jira down")})
+
+	status, err := merge.Execute(context.Background(), taskID, false)
+
+	require.NoError(t, err)
+	require.Equal(t, "merged", status.MergeRequest.State)
+}
+
+func TestMergeDoesNotTellTheObserverWhenTheMergeFails(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+	f.client.mergeErr = errors.New("conflict")
+	observer := &fakeMergedObserver{}
+	merge := application.NewMergeTaskMergeRequest(f.resolver(), f.remote)
+	merge.SetMergedObserver(observer)
+
+	_, err := merge.Execute(context.Background(), taskID, false)
+
+	require.Error(t, err)
+	require.Empty(t, observer.merges)
 }

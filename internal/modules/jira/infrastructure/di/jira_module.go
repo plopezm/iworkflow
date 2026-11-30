@@ -56,6 +56,7 @@ type Module struct {
 	ListComments           *application.ListIssueComments
 	ListTransitions        *application.ListIssueTransitions
 	AddComment             *application.AddIssueComment
+	AddTaskLink            *application.AddTaskLink
 	TransitionIssue        *application.TransitionIssue
 	SetIssueIgnored        *application.SetIssueIgnored
 	ReleaseTaskIssue       *application.ReleaseTaskIssue
@@ -259,6 +260,7 @@ func NewModule(deps Deps) *Module {
 		ListComments:           listComments,
 		ListTransitions:        listTransitions,
 		AddComment:             addComment,
+		AddTaskLink:            application.NewAddTaskLink(issues, connections, client),
 		TransitionIssue:        transitionIssue,
 		SetIssueIgnored:        setIssueIgnored,
 		ReleaseTaskIssue:       application.NewReleaseTaskIssue(issues),

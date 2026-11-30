@@ -171,6 +171,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	jiraPanel := &taskJiraPanel{}
 	// A discarded task frees its Jira issue; bound once the jira module exists, like the panel.
 	jiraRelease := &taskDiscardJiraRelease{logger: deps.Logger}
+	// A merged merge/pull request is linked in the Jira issue of its task; bound once the jira module exists.
+	mergedJiraLink := &mergedRequestJiraLink{}
 	// The hooks module needs the agent runtime of the tasks module, so the strip is created first and bound once the
 	// hooks module exists.
 	hookStrip := NewTaskHooksStrip()
@@ -250,9 +252,10 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	fileSearch.tasks = tasks.Get
 	panels.inner = projectTree
 	codeHosting := codehostingdi.NewModule(codehostingdi.Deps{
-		DB:          deps.DB,
-		Tasks:       &taskSourceLookup{get: tasks.Get, workspaces: workspaces.Get},
-		RemoteMerge: remoteMerge,
+		DB:             deps.DB,
+		Tasks:          &taskSourceLookup{get: tasks.Get, workspaces: workspaces.Get},
+		RemoteMerge:    remoteMerge,
+		MergedObserver: mergedJiraLink,
 	})
 	terminal := terminaldi.NewModule(terminaldi.Dependencies{
 		WorkspaceResolver: workspaceTargets(workspaces.Get),
@@ -270,6 +273,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	})
 	jiraPanel.inner = jiraModule
 	jiraRelease.inner = jiraModule.ReleaseTaskIssue
+	mergedJiraLink.inner = jiraModule.AddTaskLink
 
 	openWith := openwithdi.NewModule(openwithdi.Deps{
 		DB:        deps.DB,
