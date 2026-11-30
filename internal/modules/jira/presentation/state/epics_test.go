@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/modules/jira/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/jira/presentation/state"
@@ -59,4 +60,23 @@ func TestEpicRowsHangSubtasksFromTheirParentTask(t *testing.T) {
 	assert.Len(t, rows, 3, "a subtask whose parent is not in the epic stays a row of its own")
 	assert.Equal(t, []string{"FA-2", "FA-3"}, []string{rows[0].Subtasks[0].Key, rows[0].Subtasks[1].Key})
 	assert.Empty(t, rows[1].Subtasks)
+}
+
+func TestEpicRowsKeepsASubtaskWhoseParentIsAlsoASubtaskAsItsOwnRow(t *testing.T) {
+	top := "FA-1"
+	middle := "FA-2"
+	children := []dto.IssueDTO{
+		{Key: "FA-1"},
+		{Key: "FA-2", ParentKey: &top},
+		{Key: "FA-3", ParentKey: &middle},
+	}
+
+	rows := state.EpicRows(children)
+
+	require.Len(t, rows, 2, "no row is dropped")
+	assert.Equal(t, "FA-1", rows[0].Issue.Key)
+	require.Len(t, rows[0].Subtasks, 1)
+	assert.Equal(t, "FA-2", rows[0].Subtasks[0].Key)
+	assert.Equal(t, "FA-3", rows[1].Issue.Key)
+	assert.Empty(t, rows[1].Subtasks, "a grandchild is never nested under its own parent")
 }

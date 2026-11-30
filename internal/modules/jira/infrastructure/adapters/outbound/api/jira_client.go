@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -131,9 +132,14 @@ func (c *JiraClient) inheritParentEpics(ctx context.Context, connection models.C
 		parent := *issues[index].ParentKey
 		epic, known := epics[parent]
 		if !known {
-			if remote, err := c.GetIssue(ctx, connection, parent); err == nil {
+			remote, err := c.GetIssue(ctx, connection, parent)
+			if err != nil {
+				slog.WarnContext(ctx, "jira: reading the parent task to inherit its epic failed", "parent", parent, "subtask", issues[index].Key, "error", err)
+			} else {
 				epic = remote.EpicKey
 			}
+			// A failed read is cached as "no epic" on purpose: the same parent is not asked for again within this
+			// pass, and its subtasks stay without an inherited epic.
 			epics[parent] = epic
 		}
 		issues[index].EpicKey = epic
