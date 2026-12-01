@@ -83,3 +83,4 @@ The **Hooks** tab (⚓) holds a library of actions that run **before or after a 
 - **Templates:** arguments and agent prompts can use fields of the run such as `{{.Branch}}`, `{{.TaskTitle}}`, `{{.WorktreePath}}` or `{{.WorkspacePath}}`; an unknown field is an error, never an empty value.
 - **Test and history:** *Test* runs a hook once in the project directory without recording anything; the history tab lists every run with its result. Each hook has a timeout so a stuck one cannot hold a task forever.
 - The task detail shows the hooks that ran for that task.
+- **Multi-project tasks:** the hook runs in the task's container folder (`IWF_WORKTREE_PATH` and `{{.WorktreePath}}` point to it), which is not a git repository itself; each project is a subfolder holding its own worktree. `{{.WorkspacePath}}` stays the primary project. To act on an extra project, set the hook's working directory to that subfolder (a relative path starts from the container).
