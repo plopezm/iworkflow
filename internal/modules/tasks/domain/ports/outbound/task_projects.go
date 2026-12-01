@@ -13,4 +13,7 @@ type TaskProjectRepository interface {
 	Replace(ctx context.Context, taskID models.TaskID, projects []models.TaskProject) error
 	// ListByTask returns the projects in the stored order.
 	ListByTask(ctx context.Context, taskID models.TaskID) ([]models.TaskProject, error)
+	// MarkMerged records that the branch of the project was integrated, with the commit range it had (nil when not
+	// captured). It is idempotent. A project the task does not have is an error.
+	MarkMerged(ctx context.Context, taskID models.TaskID, workspaceID string, rng *models.DiffRange) error
 }

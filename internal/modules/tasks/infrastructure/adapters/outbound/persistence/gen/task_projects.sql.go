@@ -7,6 +7,7 @@ package gen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const deleteTaskProjects = `-- name: DeleteTaskProjects :exec
@@ -41,7 +42,7 @@ func (q *Queries) InsertTaskProject(ctx context.Context, arg InsertTaskProjectPa
 }
 
 const listTaskProjects = `-- name: ListTaskProjects :many
-SELECT workspace_id, base_branch
+SELECT workspace_id, base_branch, merged, base_sha, head_sha
 FROM task_projects
 WHERE task_id = ?1
 ORDER BY position ASC
@@ -50,6 +51,9 @@ ORDER BY position ASC
 type ListTaskProjectsRow struct {
 	WorkspaceID string
 	BaseBranch  string
+	Merged      int64
+	BaseSha     sql.NullString
+	HeadSha     sql.NullString
 }
 
 func (q *Queries) ListTaskProjects(ctx context.Context, taskID string) ([]ListTaskProjectsRow, error) {
@@ -61,7 +65,13 @@ func (q *Queries) ListTaskProjects(ctx context.Context, taskID string) ([]ListTa
 	var items []ListTaskProjectsRow
 	for rows.Next() {
 		var i ListTaskProjectsRow
-		if err := rows.Scan(&i.WorkspaceID, &i.BaseBranch); err != nil {
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.BaseBranch,
+			&i.Merged,
+			&i.BaseSha,
+			&i.HeadSha,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -73,4 +83,30 @@ func (q *Queries) ListTaskProjects(ctx context.Context, taskID string) ([]ListTa
 		return nil, err
 	}
 	return items, nil
+}
+
+const markTaskProjectMerged = `-- name: MarkTaskProjectMerged :execrows
+UPDATE task_projects
+SET merged = 1, base_sha = ?1, head_sha = ?2
+WHERE task_id = ?3 AND workspace_id = ?4
+`
+
+type MarkTaskProjectMergedParams struct {
+	BaseSha     sql.NullString
+	HeadSha     sql.NullString
+	TaskID      string
+	WorkspaceID string
+}
+
+func (q *Queries) MarkTaskProjectMerged(ctx context.Context, arg MarkTaskProjectMergedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markTaskProjectMerged,
+		arg.BaseSha,
+		arg.HeadSha,
+		arg.TaskID,
+		arg.WorkspaceID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

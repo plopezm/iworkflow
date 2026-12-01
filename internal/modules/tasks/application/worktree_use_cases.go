@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -40,11 +41,13 @@ func (u *GetTaskDiff) ExecuteFor(ctx context.Context, id models.TaskID, project 
 		return models.TaskDiff{}, err
 	}
 	if task.Status == models.StatusMerged && task.DiffRange != nil {
-		workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
+		repoPath, rng, err := mergedRepoRange(ctx, u.lifecycle, task, project)
 		if err != nil {
 			return models.TaskDiff{}, err
 		}
-		return u.worktrees.DiffRange(ctx, workspace.Path, *task.DiffRange)
+		if rng != nil {
+			return u.worktrees.DiffRange(ctx, repoPath, *rng)
+		}
 	}
 	if task.Status.IsClosed() {
 		return models.TaskDiff{}, invalidState("ver diff", task.Status)
@@ -96,11 +99,13 @@ func (u *GetTaskCommittedDiff) ExecuteFor(ctx context.Context, id models.TaskID,
 		return models.TaskDiff{}, err
 	}
 	if task.Status == models.StatusMerged && task.DiffRange != nil {
-		workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
+		repoPath, rng, err := mergedRepoRange(ctx, u.lifecycle, task, project)
 		if err != nil {
 			return models.TaskDiff{}, err
 		}
-		return u.worktrees.DiffRange(ctx, workspace.Path, *task.DiffRange)
+		if rng != nil {
+			return u.worktrees.DiffRange(ctx, repoPath, *rng)
+		}
 	}
 	if task.Status.IsClosed() {
 		return models.TaskDiff{}, invalidState("ver diff", task.Status)
@@ -131,6 +136,40 @@ func TaskRepoFor(repos []TaskRepo, project string) (TaskRepo, error) {
 		}
 	}
 	return TaskRepo{}, werrors.InvalidTaskProject(project)
+}
+
+// mergedRepoRange returns the repository that the project names and the commit range recorded for it when the task was
+// integrated. A single-project task has one range, the task's own, whatever the project. A nil range means that none was
+// recorded for the repository.
+func mergedRepoRange(ctx context.Context, lifecycle *TaskLifecycle, task models.Task, project string) (string, *models.DiffRange, error) {
+	extras, err := lifecycle.extraProjects(ctx, task.ID)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(extras) == 0 {
+		workspace, err := lifecycle.Workspace(ctx, task.WorkspaceID)
+		if err != nil {
+			return "", nil, err
+		}
+		return workspace.Path, task.DiffRange, nil
+	}
+	repos, _, err := lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return "", nil, err
+	}
+	repo, err := TaskRepoFor(repos, project)
+	if err != nil {
+		return "", nil, err
+	}
+	if repo.WorkspaceID == task.WorkspaceID {
+		return repo.RepoPath, task.DiffRange, nil
+	}
+	for _, extra := range extras {
+		if extra.WorkspaceID == repo.WorkspaceID {
+			return repo.RepoPath, extra.DiffRange, nil
+		}
+	}
+	return repo.RepoPath, nil, nil
 }
 
 // resolveTaskRepo returns the repository of the task that the project names.
@@ -168,12 +207,13 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 	if !task.Status.CanMerge() {
 		return models.MergeOutcome{}, invalidState("integrar", task.Status)
 	}
-	// Only the primary repository is integrated, and the cleanup afterwards deletes the branch of every repository:
-	// a multi-project task is refused until each repository is merged on its own.
-	if _, container, err := u.lifecycle.TaskRepos(ctx, task); err != nil {
+	// A multi-project task integrates each of its repositories on its own (see mergeContainer).
+	repos, container, err := u.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
 		return models.MergeOutcome{}, err
-	} else if container {
-		return models.MergeOutcome{}, werrors.Git("la integración de tareas con varios proyectos aún no está disponible")
+	}
+	if container {
+		return u.mergeContainer(ctx, id, task, repos)
 	}
 	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
 	if err != nil {
@@ -239,6 +279,113 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 		}
 	}
 	return outcome, nil
+}
+
+// mergeContainer integrates every repository of a multi-project task, in the order of TaskRepos: the primary first.
+// Each repository is pinned (best effort) and merged; an extra project is then marked merged with its range, and the
+// primary range is recorded. The first failure stops the merge and touches nothing after it: the task waits in conflict
+// with a note that lists the repositories integrated, the one that stopped and the pending ones. A retry skips the extra
+// projects already marked merged, and keeps the primary range recorded by an earlier attempt: the branch then sits in
+// its base, so pinning it again would record an empty range. Only when every repository is merged are the worktrees and
+// the container removed. The remote merge request is not used for these tasks yet (T3c2): each repository is merged
+// locally.
+func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task models.Task, repos []TaskRepo) (models.MergeOutcome, error) {
+	// Once a repository is merged the rest runs detached from the request, so a closed tab cannot leave the task half
+	// integrated.
+	detached := context.WithoutCancel(ctx)
+	extras, err := u.lifecycle.extraProjects(detached, id)
+	if err != nil {
+		return models.MergeOutcome{}, err
+	}
+	merged := make(map[string]bool, len(extras))
+	for _, project := range extras {
+		merged[project.WorkspaceID] = project.Merged
+	}
+	message := "Merge tarea pi: " + task.Title
+	pinRef := "refs/iworkflow/tasks/" + id.String()
+	var notes []string
+	var integrated []string
+	for index, repo := range repos {
+		label := filepath.Base(repo.WorktreePath)
+		if index > 0 && merged[repo.WorkspaceID] {
+			integrated = append(integrated, label)
+			continue
+		}
+		recorded := index == 0 && task.DiffRange != nil
+		var pinned *models.DiffRange
+		if !recorded {
+			rng, pinErr := u.worktrees.PinRange(detached, repo.RepoPath, repo.BaseBranch, task.Branch, pinRef)
+			if pinErr != nil {
+				notes = append(notes, fmt.Sprintf("no se pudo fijar el rango del diff de %s: %v", label, pinErr))
+			} else {
+				pinned = &rng
+			}
+		}
+		outcome, err := u.worktrees.Merge(detached, repo.RepoPath, repo.BaseBranch, task.Branch, message)
+		if err != nil {
+			if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "error en "+label+": "+err.Error(), repos[index+1:]); stopErr != nil {
+				return models.MergeOutcome{}, stopErr
+			}
+			return models.MergeOutcome{}, err
+		}
+		if outcome.Conflict {
+			if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "conflictos en "+label+": "+strings.Join(outcome.Files, ", "), repos[index+1:]); stopErr != nil {
+				return models.MergeOutcome{}, stopErr
+			}
+			return outcome, nil
+		}
+		integrated = append(integrated, label)
+		if index == 0 {
+			if pinned != nil {
+				if err := u.lifecycle.Repository().RecordDiffRange(detached, id, *pinned); err != nil {
+					notes = append(notes, fmt.Sprintf("no se pudo guardar el rango del diff: %v", err))
+				}
+			}
+			continue
+		}
+		if err := u.lifecycle.markProjectMerged(detached, id, repo.WorkspaceID, pinned); err != nil {
+			notes = append(notes, fmt.Sprintf("no se pudo guardar el estado de %s: %v", label, err))
+		}
+	}
+	if err := u.lifecycle.RemoveWorktrees(detached, u.worktrees, task); err != nil {
+		notes = append(notes, fmt.Sprintf("integrada, pero no se pudo limpiar: %v", err))
+	}
+	var errorText *string
+	if len(notes) > 0 {
+		joined := strings.Join(notes, "; ")
+		errorText = &joined
+	}
+	if err := u.lifecycle.Transition(detached, id, models.StatusMerged, errorText); err != nil {
+		return models.MergeOutcome{}, fmt.Errorf("integrada, pero no se pudo guardar el estado: %w", err)
+	}
+	if u.successors != nil {
+		if _, err := u.successors.Trigger(detached); err != nil {
+			slog.Warn("could not evaluate the graph after integrating the task", "task_id", id.String(), "error", err)
+		}
+	}
+	return models.MergedOutcome(), nil
+}
+
+// stopContainerMerge leaves a multi-project task in conflict after its merge stopped at one repository. The note says what
+// stopped it, which repositories are integrated and which are pending; nothing is removed, so a retry can resume.
+func (u *MergeTask) stopContainerMerge(ctx context.Context, id models.TaskID, notes []string, integrated []string, problem string, pending []TaskRepo) error {
+	labels := make([]string, 0, len(pending))
+	for _, repo := range pending {
+		labels = append(labels, filepath.Base(repo.WorktreePath))
+	}
+	detail := "integración parcial: " + problem + ". Integradas: " + listOrNone(integrated) + ". Pendientes: " + listOrNone(labels)
+	if len(notes) > 0 {
+		detail += ". " + strings.Join(notes, "; ")
+	}
+	return u.lifecycle.Transition(ctx, id, models.StatusConflict, &detail)
+}
+
+// listOrNone joins the items of a note, or says that there are none.
+func listOrNone(items []string) string {
+	if len(items) == 0 {
+		return "ninguna"
+	}
+	return strings.Join(items, ", ")
 }
 
 // SweepOrphanWorktrees deletes the folders under the worktrees root that no open task owns. It runs at

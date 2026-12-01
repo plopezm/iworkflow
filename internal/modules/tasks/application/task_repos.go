@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
@@ -82,6 +83,15 @@ func (l *TaskLifecycle) extraProjects(ctx context.Context, taskID models.TaskID)
 		return nil, nil
 	}
 	return l.taskProjects.ListByTask(ctx, taskID)
+}
+
+// markProjectMerged records that an extra project of the task was integrated, with the range it had (nil when not
+// captured). Only a multi-project task has extra projects to mark.
+func (l *TaskLifecycle) markProjectMerged(ctx context.Context, taskID models.TaskID, workspaceID string, rng *models.DiffRange) error {
+	if l.taskProjects == nil {
+		return werrors.InvalidTaskProject(workspaceID)
+	}
+	return l.taskProjects.MarkMerged(ctx, taskID, workspaceID, rng)
 }
 
 // containerRepoPath is the folder of the worktree of a workspace inside the container of a multi-project task.

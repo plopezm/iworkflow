@@ -72,22 +72,6 @@ func TestResetMultiProjectTaskRemovesEachRepoThenTheContainer(t *testing.T) {
 	assert.Equal(t, 1, repo.resets, "the reset is recorded only after the worktrees are removed")
 }
 
-// Until every repository is integrated, merging a multi-project task is refused before anything is pinned, merged or
-// removed: the cleanup would otherwise delete the branches of the extra repositories without integrating them.
-func TestMergeMultiProjectTaskIsRefusedAndChangesNothing(t *testing.T) {
-	t.Parallel()
-	task, repo, projects := multiProjectTask(t, models.StatusAwaitingReview)
-	worktrees := &fakeWorktree{mergeOutcome: models.MergedOutcome()}
-
-	_, err := application.NewMergeTask(multiProjectLifecycle(repo, projects), worktrees, nil, nil).Execute(context.Background(), task.ID)
-
-	require.Error(t, err)
-	assert.Empty(t, worktrees.pinned)
-	assert.Empty(t, worktrees.merged)
-	assert.Empty(t, worktrees.events)
-	assert.Equal(t, models.StatusAwaitingReview, repo.tasks[task.ID].Status)
-}
-
 // Deleting a workspace removes, for each closed multi-project task, every repository and then its container.
 func TestDeleteWorkspaceTasksRemovesEachRepoOfAClosedMultiProjectTask(t *testing.T) {
 	t.Parallel()

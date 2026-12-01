@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/persistence/gen"
@@ -45,6 +46,24 @@ func (r *TaskProjectRepository) Replace(ctx context.Context, taskID models.TaskI
 	})
 }
 
+// MarkMerged flags the project as merged and stores its range (both SHAs, or none when rng is nil). A project the
+// task does not have is refused, and nothing changes.
+func (r *TaskProjectRepository) MarkMerged(ctx context.Context, taskID models.TaskID, workspaceID string, rng *models.DiffRange) error {
+	params := gen.MarkTaskProjectMergedParams{TaskID: taskID.String(), WorkspaceID: workspaceID}
+	if rng != nil {
+		params.BaseSha = sql.NullString{String: rng.BaseSHA, Valid: true}
+		params.HeadSha = sql.NullString{String: rng.HeadSHA, Valid: true}
+	}
+	updated, err := r.queries.MarkTaskProjectMerged(ctx, params)
+	if err != nil {
+		return dbError(err)
+	}
+	if updated == 0 {
+		return werrors.InvalidTaskProject(workspaceID)
+	}
+	return nil
+}
+
 // ListByTask returns the projects of the task in the stored order.
 func (r *TaskProjectRepository) ListByTask(ctx context.Context, taskID models.TaskID) ([]models.TaskProject, error) {
 	rows, err := r.queries.ListTaskProjects(ctx, taskID.String())
@@ -53,7 +72,11 @@ func (r *TaskProjectRepository) ListByTask(ctx context.Context, taskID models.Ta
 	}
 	projects := make([]models.TaskProject, 0, len(rows))
 	for _, row := range rows {
-		projects = append(projects, models.TaskProject{WorkspaceID: row.WorkspaceID, BaseBranch: row.BaseBranch})
+		project := models.TaskProject{WorkspaceID: row.WorkspaceID, BaseBranch: row.BaseBranch, Merged: row.Merged != 0}
+		if row.BaseSha.Valid && row.HeadSha.Valid {
+			project.DiffRange = &models.DiffRange{BaseSHA: row.BaseSha.String, HeadSHA: row.HeadSha.String}
+		}
+		projects = append(projects, project)
 	}
 	return projects, nil
 }

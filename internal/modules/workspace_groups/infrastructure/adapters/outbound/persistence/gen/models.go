@@ -220,6 +220,9 @@ type TaskProject struct {
 	WorkspaceID string
 	Position    int64
 	BaseBranch  string
+	Merged      int64
+	BaseSha     sql.NullString
+	HeadSha     sql.NullString
 }
 
 type TaskRelatedProject struct {

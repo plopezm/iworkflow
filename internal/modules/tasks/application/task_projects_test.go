@@ -36,6 +36,19 @@ func (f *fakeTaskProjects) ListByTask(_ context.Context, id models.TaskID) ([]mo
 	return append([]models.TaskProject(nil), f.stored[id.String()]...), nil
 }
 
+// MarkMerged flags the project as merged with its range, as the repository does; an unknown project is an error.
+func (f *fakeTaskProjects) MarkMerged(_ context.Context, id models.TaskID, workspaceID string, rng *models.DiffRange) error {
+	projects := f.stored[id.String()]
+	for index := range projects {
+		if projects[index].WorkspaceID == workspaceID {
+			projects[index].Merged = true
+			projects[index].DiffRange = rng
+			return nil
+		}
+	}
+	return werrors.InvalidTaskProject(workspaceID)
+}
+
 func createWithProjects(repo *fakeRepository, projects *fakeTaskProjects, known knownWorkspaces) *application.CreateTask {
 	create := createWithRelated(repo, newFakeRelatedProjects(), known)
 	create.SetTaskProjects(projects)

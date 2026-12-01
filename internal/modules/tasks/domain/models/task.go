@@ -188,6 +188,10 @@ type NewTask struct {
 type TaskProject struct {
 	WorkspaceID string
 	BaseBranch  string
+	// Merged reports that the branch of the project was integrated into its base.
+	Merged bool
+	// DiffRange is the commit range of the project, recorded when it was integrated (nil if not captured).
+	DiffRange *DiffRange
 }
 
 // Validated normalizes the input (trimmed texts, derived title) and checks its invariants.
