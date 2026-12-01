@@ -209,8 +209,10 @@ func (u *FinishTask) rollback(ctx context.Context, id models.TaskID, previous mo
 	return cause
 }
 
-// consolidate stops the agent when it is still alive and commits every pending change of the worktree. It reports what
-// is left of the agent: a failed stop leaves it alive, so the previous status is kept as it was.
+// consolidate stops the agent when it is still alive and commits every pending change of the task. A multi-project task
+// commits each of its repositories in its own worktree, in the order TaskRepos gives them; the first failure stops the
+// consolidation, so the repositories after it are not committed. It reports what is left of the agent: a failed stop
+// leaves it alive, so the previous status is kept as it was.
 func (u *FinishTask) consolidate(ctx context.Context, task models.Task, selected []models.WorktreeProcess) (agentLeft, error) {
 	agent := agentNotRunning
 	if u.runtime.IsRunning(ctx, task.ID) {
@@ -220,9 +222,17 @@ func (u *FinishTask) consolidate(ctx context.Context, task models.Task, selected
 		agent = agentStopped
 	}
 	u.closeWorktreeUsers(ctx, task, selected)
+	repos, _, err := u.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return agent, err
+	}
 	message := "pi: " + task.Title
-	_, err := u.worktrees.CommitAll(ctx, task.WorktreePath, message)
-	return agent, err
+	for _, repo := range repos {
+		if _, err := u.worktrees.CommitAll(ctx, repo.WorktreePath, message); err != nil {
+			return agent, err
+		}
+	}
+	return agent, nil
 }
 
 // closeWorktreeUsers closes the processes the user selected (terminals, dev servers, children the agent left
