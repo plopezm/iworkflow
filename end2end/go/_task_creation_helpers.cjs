@@ -89,6 +89,39 @@ async function workspaceId(ctx, name) {
   );
 }
 
+// The base branch combobox of an editable project: the searchable input the script puts in front of its select.
+const branchCombo = (ctx, id) => ctx.page.locator(`${CREATE} [data-editable-projects] [data-project-row][data-workspace-id="${id}"] [role="combobox"]`);
+
+// Opens the base branch combobox of an editable project and picks the option with that text, as a user does.
+async function pickBranch(ctx, id, branch) {
+  const input = branchCombo(ctx, id);
+  await input.click();
+  const option = ctx.page.locator(`${CREATE} [data-editable-projects] [data-project-row][data-workspace-id="${id}"] [role="option"]`, { hasText: branch }).first();
+  await option.waitFor({ state: 'visible', timeout: 10000 });
+  await option.click();
+  // The dropdown stays open after a pick until the input loses focus: blur it, so the shot shows the picked value.
+  await input.evaluate((el) => el.blur());
+  await input.and(ctx.page.locator('[aria-expanded="false"]')).waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
+}
+
+// Scrolls the block into view (only when it is outside the viewport) and lets the page settle before a shot.
+async function revealBlock(ctx, locator) {
+  await locator.scrollIntoViewIfNeeded();
+  await settle(ctx);
+}
+
+// Waits until no htmx request is in flight and no CSS animation runs, so a shot shows the final state. A page that never
+// goes quiet is not an error for a screenshot: the shot is taken after the wait gives up.
+async function settle(ctx) {
+  await ctx.page.waitForFunction(
+    () => document.querySelectorAll('.htmx-request').length === 0
+      && document.getAnimations().every((a) => a.playState !== 'running'),
+    null,
+    { timeout: 5000 },
+  ).catch(() => {});
+  await sleep(250);
+}
+
 // Fills the title and the prompt of the create tab; start_now is set explicitly by the caller.
 async function fillCreate(ctx, title, prompt, startNow) {
   await ctx.page.locator(`${CREATE} input[name=title]`).fill(title);
@@ -199,6 +232,7 @@ const shotLog = [];
 async function shot(ctx, name, locator) {
   fs.mkdirSync(SHOTS, { recursive: true });
   const file = path.resolve(SHOTS, name);
+  await settle(ctx);
   if (locator) await locator.screenshot({ path: file }); else await ctx.page.screenshot({ path: file });
   const size = fs.statSync(file).size;
   if (!(size > 0)) throw new Error(`captura vacía: ${file}`);
@@ -239,5 +273,5 @@ module.exports = {
   tag, TMP, SHOTS, CREATE, projectRow, projectBox, projectBranch,
   sleep, waitFor, makeRepo, registerRepo, openBoard, openCreate, workspaceId, fillCreate, submitCreate,
   taskIdByTitle, cardOutOfBacklog, cardInBacklog, worktreesRoot, worktreesOf, taskWorktreesOf, headOf,
-  treeSnapshot, shot, shotLog, finishAndDiscard, realOr,
+  treeSnapshot, shot, shotLog, finishAndDiscard, realOr, settle, revealBlock, branchCombo, pickBranch,
 };
