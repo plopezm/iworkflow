@@ -8,7 +8,7 @@ import { installComposer } from './composer.js';
 import { installDictation } from './dictation.js';
 import { installComposerResize } from './composer_resize.js';
 import { installSubmitProgress } from './submit_progress.js';
-import { installTaskFormProjects } from './task_form_projects.js';
+import { installTaskFormProjects, isEditableChecked } from './task_form_projects.js';
 
 installComposer(document);
 installDictation(document);
@@ -23,8 +23,9 @@ function toggleBlock(toggle) {
 
 /**
  * Hides and unchecks the related project row of the workspace the form's select names, so the task cannot relate to
- * the project it runs in. The server drops that choice too; this only keeps the list honest. Without a select (the
- * edit page, which has no workspace choice) there is nothing to sync.
+ * the project it runs in. The server drops that choice too; this only keeps the list honest. A row of another workspace
+ * stays hidden while that workspace is checked as an editable project, so the two lists stay exclusive. Without a select
+ * (the edit page, which has no workspace choice) there is nothing to sync.
  */
 export function syncOwnProject(select) {
   if (!select) return;
@@ -33,7 +34,7 @@ export function syncOwnProject(select) {
   for (const input of inputs) {
     const own = input.dataset.workspaceId === select.value;
     const row = input.closest('label') ?? input;
-    row.hidden = own;
+    row.hidden = own || isEditableChecked(form, input.value);
     if (own) input.checked = false;
   }
 }

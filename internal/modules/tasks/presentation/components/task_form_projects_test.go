@@ -127,8 +127,8 @@ func TestCreateFieldsPlaceTheEditableProjectsAfterTheRelatedProjects(t *testing.
 	require.True(t, related >= 0 && editable >= 0)
 	assert.Less(t, related, editable, "the editable list comes after the related one")
 	assert.Contains(t, projectInput(t, body, "api-id"), "checked")
-	assert.Contains(t, body, `hx-include="find [name='workspace_id'], find [name='base_branch'], find [name='related_project_id'], find [name='project_id']"`,
-		"a workspace refresh keeps the checked editable projects")
+	assert.Contains(t, body, `hx-include="find [name='workspace_id'], find [name='base_branch'], find [name='related_project_id'], find [name='project_id'], find [name^='project_base_branch_']"`,
+		"a workspace refresh keeps the checked editable projects and their branches")
 }
 
 // Rule: the edit page of a backlog task has no editable projects (S7): a project cannot change after creation.
@@ -146,4 +146,23 @@ func TestEditFieldsDoNotRenderTheEditableProjects(t *testing.T) {
 	assert.NotContains(t, body, "data-editable-projects")
 	assert.NotContains(t, body, `name="project_id"`)
 	assert.NotContains(t, body, `project_base_branch_`)
+}
+
+// hxInclude is the value of the hx-include attribute of the first element that carries one in the body.
+func hxInclude(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `hx-include="`)
+	require.GreaterOrEqual(t, start, 0, "the refresh of the workspace fields has an hx-include")
+	start += len(`hx-include="`)
+	return body[start : start+strings.Index(body[start:], `"`)]
+}
+
+func TestWorkspaceFieldsRefreshSendsTheBaseBranchOfEachEditableProject(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(state.CreateForm{Scope: "s1", WorkspaceID: "own-id"}))
+
+	// A picked per-project branch travels with the refresh, so the morph does not reset it to the workspace branch.
+	assert.Contains(t, hxInclude(t, body), "project_base_branch_", "the refresh includes the per-project base branch selects")
+	assert.Contains(t, hxInclude(t, body), "project_id", "the refresh keeps sending the checked projects")
 }

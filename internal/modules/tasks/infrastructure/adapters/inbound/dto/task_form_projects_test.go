@@ -132,3 +132,28 @@ func TestParseTaskFormReadsTheEditableProjectsOfAFormWithoutThem(t *testing.T) {
 	assert.Empty(t, form.ProjectIDs)
 	assert.Empty(t, form.ProjectBaseBranches)
 }
+
+func TestParseTaskFormIgnoresBaseBranchFieldsOfProjectsThatAreNotChosen(t *testing.T) {
+	t.Parallel()
+	own, chosen, orphan := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	fields := url.Values{
+		"workspace_id":                   {own},
+		"title":                          {"Fix the login"},
+		"prompt":                         {"Investigate the failing login"},
+		"project_id":                     {chosen},
+		ProjectBaseBranchPrefix + chosen: {"develop"},
+		// No project_id for these: an unchecked or primary project must not turn its branch field into an edit.
+		ProjectBaseBranchPrefix + orphan: {"release"},
+		ProjectBaseBranchPrefix + own:    {"main"},
+	}
+
+	form, err := ParseTaskForm(httptest.NewRecorder(), projectsRequest(fields))
+	require.NoError(t, err)
+	input, _, err := form.ToNewTask()
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.TaskProject{{WorkspaceID: chosen, BaseBranch: "develop"}}, input.Projects,
+		"only the chosen editable project is kept, with its own branch")
+	assert.NotContains(t, form.ProjectBaseBranches, orphan)
+	assert.NotContains(t, form.ProjectBaseBranches, own)
+}

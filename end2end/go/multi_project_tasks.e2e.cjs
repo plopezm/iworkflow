@@ -1,8 +1,8 @@
 // end2end/go/multi_project_tasks.e2e.cjs
-// Multi-project tasks, the composer side (odd/tasks/multi-project-tasks.md, T4: S1, S3, S8): the "Proyectos adicionales"
+// Multi-project tasks, the composer side (odd/tasks/multi-project-tasks.md, task T4): the "Proyectos adicionales"
 // list of the create dialog (ProjectsField, web/static/js/task_form_projects.js), the base branch each checked project
 // chooses (loaded from /board/tasks/branches with slot=project), and the rule that a project is either editable or
-// related. The edit page of a backlog task has no such list (S7). The suite runs in Spanish (the language cookie of the
+// related. The edit page of a backlog task has no such list (projects cannot change after creation). The suite runs in Spanish (the language cookie of the
 // harness). Each test registers its own git repos as workspaces, so the tests do not see each other.
 //
 // Not covered here: the container folder and the two worktrees of a started task. Starting a task needs the agent
@@ -132,7 +132,7 @@ module.exports = {
         await ctx.page.locator(`${CREATE} input[name=start_now]`).uncheck();
         await submitCreate(ctx);
 
-        // The task exists in the backlog, and its edit page has no editable projects list (S7).
+        // The task exists in the backlog, and its edit page has no editable projects list (projects cannot change after creation).
         await openEditFromCard(ctx, prompt);
         ctx.assert((await ctx.page.locator('form:has([data-related-projects]):visible [data-editable-projects]').count()) === 0,
           'la edición de una tarea muestra la lista de proyectos adicionales');
@@ -157,6 +157,53 @@ module.exports = {
         await relatedBox(ctx, idB).uncheck();
         await closeRelated(ctx);
         await projectRow(ctx, idB).waitFor({ state: 'visible', timeout: 5000 });
+      },
+    },
+    {
+      name: 'multi_project: un proyecto adicional desmarcado no envía su rama base, y al volver a marcarlo la conserva',
+      fn: async (ctx) => {
+        const a = await registerWs(ctx, 'mp-a');
+        const b = await registerWs(ctx, 'mp-b', ['develop']);
+        await openCreate(ctx, a);
+        const idB = await workspaceId(ctx, b.name);
+        await projectBox(ctx, idB).check();
+        await projectBranch(ctx, idB).waitFor({ state: 'visible', timeout: 10000 });
+        await projectBranch(ctx, idB).selectOption({ value: 'develop' });
+
+        // Unchecked, the slot is hidden and its select is disabled, so the form does not submit it as an orphan branch.
+        await projectBox(ctx, idB).uncheck();
+        await projectRow(ctx, idB).locator('[data-project-branch-slot]').waitFor({ state: 'hidden', timeout: 5000 });
+        ctx.assert(await projectBranch(ctx, idB).isDisabled(), 'la rama de un proyecto desmarcado se enviaría con el formulario');
+
+        // Checked again, the select is enabled and keeps the branch the user picked.
+        await projectBox(ctx, idB).check();
+        await projectBranch(ctx, idB).waitFor({ state: 'visible', timeout: 5000 });
+        ctx.assert(!(await projectBranch(ctx, idB).isDisabled()), 'la rama no vuelve a enviarse al marcar de nuevo el proyecto');
+        ctx.assert((await projectBranch(ctx, idB).inputValue()) === 'develop', 'la rama elegida se perdió al volver a marcar el proyecto');
+      },
+    },
+    {
+      name: 'multi_project: un proyecto relacionado sigue fuera de la lista de adicionales al cambiar el principal',
+      fn: async (ctx) => {
+        const a = await registerWs(ctx, 'mp-a');
+        const b = await registerWs(ctx, 'mp-b');
+        const c = await registerWs(ctx, 'mp-c');
+        await openCreate(ctx, a);
+        const idB = await workspaceId(ctx, b.name);
+        const idC = await workspaceId(ctx, c.name);
+        // B is a related project: its row in the editable list is hidden.
+        await openRelated(ctx);
+        await relatedBox(ctx, idB).check();
+        await closeRelated(ctx);
+        await projectRow(ctx, idB).waitFor({ state: 'hidden', timeout: 5000 });
+
+        // Changing the primary to C re-syncs the editable list; B must not come back as an editable row.
+        await ctx.page.locator(`${CREATE} select[name=workspace_id]`).selectOption({ label: `${c.name} (main)` });
+        await projectRow(ctx, idC).waitFor({ state: 'hidden', timeout: 5000 });
+        await sleep(300);
+        ctx.assert(await projectRow(ctx, idB).isHidden(), 'B vuelve a la lista de adicionales mientras está relacionado');
+        ctx.assert(!(await projectBox(ctx, idB).isChecked()), 'B aparece marcado como adicional');
+        ctx.assert(await relatedBox(ctx, idB).isChecked(), 'B deja de estar relacionado al cambiar el principal');
       },
     },
     {
