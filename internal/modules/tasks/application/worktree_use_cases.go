@@ -26,8 +26,15 @@ func NewGetTaskDiff(lifecycle *TaskLifecycle, worktrees outbound.Worktree) *GetT
 	return &GetTaskDiff{lifecycle: lifecycle, worktrees: worktrees}
 }
 
-// Execute returns the diff of the task.
+// Execute returns the diff of the primary repository of the task.
 func (u *GetTaskDiff) Execute(ctx context.Context, id models.TaskID) (models.TaskDiff, error) {
+	return u.ExecuteFor(ctx, id, "")
+}
+
+// ExecuteFor returns the diff of the repository that the project names: its workspace ID, or the empty project for
+// the primary repository. A project the task does not have is an error. A merged task keeps the range recorded for
+// its primary repository, whatever the project.
+func (u *GetTaskDiff) ExecuteFor(ctx context.Context, id models.TaskID, project string) (models.TaskDiff, error) {
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
 		return models.TaskDiff{}, err
@@ -42,15 +49,26 @@ func (u *GetTaskDiff) Execute(ctx context.Context, id models.TaskID) (models.Tas
 	if task.Status.IsClosed() {
 		return models.TaskDiff{}, invalidState("ver diff", task.Status)
 	}
-	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
+	repo, err := resolveTaskRepo(ctx, u.lifecycle, task, project)
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
 	// With the agent working, the changes are not committed yet: the worktree itself is read.
-	if u.worktrees.Exists(ctx, task.WorktreePath) {
-		return u.worktrees.DiffLive(ctx, task.WorktreePath, task.BaseBranch)
+	if u.worktrees.Exists(ctx, repo.WorktreePath) {
+		return u.worktrees.DiffLive(ctx, repo.WorktreePath, repo.BaseBranch)
 	}
-	return u.worktrees.Diff(ctx, workspace.Path, task.BaseBranch, task.Branch)
+	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, task.Branch)
+}
+
+// Repos returns the repositories whose diffs the panel shows: the primary one first, then the extra projects of the
+// task in their stored order. A single-project task has one.
+func (u *GetTaskDiff) Repos(ctx context.Context, id models.TaskID) ([]TaskRepo, error) {
+	task, err := u.lifecycle.Load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	repos, _, err := u.lifecycle.TaskRepos(ctx, task)
+	return repos, err
 }
 
 // GetTaskCommittedDiff returns the commits of a task against its base, without the uncommitted changes of its
@@ -65,8 +83,14 @@ func NewGetTaskCommittedDiff(lifecycle *TaskLifecycle, worktrees outbound.Worktr
 	return &GetTaskCommittedDiff{lifecycle: lifecycle, worktrees: worktrees}
 }
 
-// Execute returns the committed diff of the task.
+// Execute returns the committed diff of the primary repository of the task.
 func (u *GetTaskCommittedDiff) Execute(ctx context.Context, id models.TaskID) (models.TaskDiff, error) {
+	return u.ExecuteFor(ctx, id, "")
+}
+
+// ExecuteFor returns the committed diff of the repository that the project names, with the same rules as
+// GetTaskDiff.ExecuteFor.
+func (u *GetTaskCommittedDiff) ExecuteFor(ctx context.Context, id models.TaskID, project string) (models.TaskDiff, error) {
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
 		return models.TaskDiff{}, err
@@ -81,14 +105,41 @@ func (u *GetTaskCommittedDiff) Execute(ctx context.Context, id models.TaskID) (m
 	if task.Status.IsClosed() {
 		return models.TaskDiff{}, invalidState("ver diff", task.Status)
 	}
-	if u.worktrees.Exists(ctx, task.WorktreePath) {
-		return u.worktrees.DiffCommitted(ctx, task.WorktreePath, task.BaseBranch)
-	}
-	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
+	repo, err := resolveTaskRepo(ctx, u.lifecycle, task, project)
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	return u.worktrees.Diff(ctx, workspace.Path, task.BaseBranch, task.Branch)
+	if u.worktrees.Exists(ctx, repo.WorktreePath) {
+		return u.worktrees.DiffCommitted(ctx, repo.WorktreePath, repo.BaseBranch)
+	}
+	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, task.Branch)
+}
+
+// TaskRepoFor returns the repository of the project among the repositories of a task: the empty project is the
+// primary repository (the first one), any other project is the workspace ID of a repository of the task. A project
+// the task does not have is an error.
+func TaskRepoFor(repos []TaskRepo, project string) (TaskRepo, error) {
+	if len(repos) == 0 {
+		return TaskRepo{}, werrors.InvalidTaskProject(project)
+	}
+	if project == "" {
+		return repos[0], nil
+	}
+	for _, repo := range repos {
+		if repo.WorkspaceID == project {
+			return repo, nil
+		}
+	}
+	return TaskRepo{}, werrors.InvalidTaskProject(project)
+}
+
+// resolveTaskRepo returns the repository of the task that the project names.
+func resolveTaskRepo(ctx context.Context, lifecycle *TaskLifecycle, task models.Task, project string) (TaskRepo, error) {
+	repos, _, err := lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return TaskRepo{}, err
+	}
+	return TaskRepoFor(repos, project)
 }
 
 // MergeTask integrates the branch of a task into its base after the manual review, and removes the

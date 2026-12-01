@@ -33,16 +33,29 @@ func (f *diffTaskFake) Execute(_ context.Context, _ models.TaskID) (models.Task,
 	return f.task, f.err
 }
 
-// diffReaderFake answers the diff and counts the reads.
+// diffReaderFake answers the diff and counts the reads. repos are the repositories of the task; projects records the
+// project each diff was asked for.
 type diffReaderFake struct {
-	diff  models.TaskDiff
-	err   error
-	calls int
+	diff     models.TaskDiff
+	err      error
+	calls    int
+	repos    []application.TaskRepo
+	reposErr error
+	projects []string
 }
 
-func (f *diffReaderFake) Execute(_ context.Context, _ models.TaskID) (models.TaskDiff, error) {
+func (f *diffReaderFake) Execute(ctx context.Context, id models.TaskID) (models.TaskDiff, error) {
+	return f.ExecuteFor(ctx, id, "")
+}
+
+func (f *diffReaderFake) ExecuteFor(_ context.Context, _ models.TaskID, project string) (models.TaskDiff, error) {
 	f.calls++
+	f.projects = append(f.projects, project)
 	return f.diff, f.err
+}
+
+func (f *diffReaderFake) Repos(_ context.Context, _ models.TaskID) ([]application.TaskRepo, error) {
+	return f.repos, f.reposErr
 }
 
 // newDiffTaskForTest is a task with a known title and a fresh identifier.
@@ -53,7 +66,11 @@ func newDiffTaskForTest(t *testing.T) models.Task {
 	return models.Task{ID: id, Title: "Fix login", WorktreePath: "/wt/" + id.String()}
 }
 
+// newDiffHandlersForTest serves a task with one repository: its own worktree, as a single-project task has.
 func newDiffHandlersForTest(get *diffTaskFake, diff *diffReaderFake) *DiffHandlers {
+	if diff.repos == nil {
+		diff.repos = []application.TaskRepo{{WorkspaceID: get.task.WorkspaceID, WorktreePath: get.task.WorktreePath, BaseBranch: get.task.BaseBranch}}
+	}
 	return NewDiffHandlers(DiffUseCases{Get: get, Diff: diff, Explain: &explainFake{}})
 }
 
@@ -156,7 +173,7 @@ func TestDiffTabTitleFallsBackWhenTheTaskIsUnknown(t *testing.T) {
 func TestDiffTabShowsTheDiffOfTheTask(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	reader := &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch, Commits: []string{"abc1234 fix"}}}
+	reader := singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch, Commits: []string{"abc1234 fix"}})
 	h := newDiffHandlersForTest(&diffTaskFake{task: task}, reader)
 
 	body := renderDiffTab(t, h, i18n.En, task.ID.String())
@@ -201,7 +218,7 @@ func TestDiffTabSaysThatTheDiffCannotBeReadWithoutTheInternalText(t *testing.T) 
 func TestDiffViewAnswersTheLayoutItWasAsked(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	h := newDiffHandlersForTest(&diffTaskFake{task: task}, &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}})
+	h := newDiffHandlersForTest(&diffTaskFake{task: task}, singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}))
 
 	code, body := diffViewRequest(t, h, i18n.En, task.ID.String(), "view=unified&scope=ab12")
 
@@ -214,7 +231,7 @@ func TestDiffViewAnswersTheLayoutItWasAsked(t *testing.T) {
 func TestDiffViewWithoutTheTreeHasNoSidebar(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	h := newDiffHandlersForTest(&diffTaskFake{task: task}, &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}})
+	h := newDiffHandlersForTest(&diffTaskFake{task: task}, singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}))
 
 	_, body := diffViewRequest(t, h, i18n.En, task.ID.String(), "tree=0")
 
@@ -225,7 +242,7 @@ func TestDiffViewWithoutTheTreeHasNoSidebar(t *testing.T) {
 func TestDiffViewDropsAScopeThatIsNotAPageInstance(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	h := newDiffHandlersForTest(&diffTaskFake{task: task}, &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}})
+	h := newDiffHandlersForTest(&diffTaskFake{task: task}, singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}))
 
 	_, body := diffViewRequest(t, h, i18n.En, task.ID.String(), "scope=BAD!")
 
@@ -314,7 +331,7 @@ func TestDiffReportExplainedStartsTheJobAndWaits(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
 	explain := &explainFake{}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}), Explain: explain})
 
 	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=explained")
 
@@ -335,7 +352,7 @@ func TestDiffReportExplainedAsksForTheRequestLanguage(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
 	explain := &explainFake{}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}), Explain: explain})
 
 	diffReportRequest(t, h, i18n.Es, task.ID.String(), "action=explained")
 
@@ -352,7 +369,7 @@ func TestDiffReportPollShowsTheProgressUntilTheJobIsComplete(t *testing.T) {
 		Overview: "RESUMEN-GENERAL", FilesTotal: 3, FilesDone: 1,
 		Files: map[string]models.FileExplanation{"src/a.rs": {Summary: "a", Hunks: map[int]string{1: "NOTA-UNO"}}},
 	}}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}), Explain: explain})
 
 	_, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=poll")
 
@@ -372,7 +389,7 @@ func TestDiffReportPollRendersTheFinishedReport(t *testing.T) {
 		Overview: "RESUMEN-GENERAL", FilesTotal: 1, FilesDone: 1, Done: true,
 		Files: map[string]models.FileExplanation{"src/a.rs": {Summary: "a", Hunks: map[int]string{1: "NOTA-UNO"}}},
 	}}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}), Explain: explain})
 
 	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=poll")
 
@@ -388,7 +405,7 @@ func TestDiffReportPollShowsAFailedJob(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
 	explain := &explainFake{has: true, snapshot: models.DiffExplanation{Failed: true}}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}), Explain: explain})
 
 	_, body := diffReportRequest(t, h, i18n.Es, task.ID.String(), "action=poll")
 
@@ -401,7 +418,7 @@ func TestDiffReportPollShowsAFailedJob(t *testing.T) {
 func TestDiffReportPollSaysWhenTheJobIsUnknown(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: &explainFake{}})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}), Explain: &explainFake{}})
 
 	_, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=poll")
 
@@ -416,7 +433,7 @@ func TestDiffReportExplainedFailsWithoutAWorktree(t *testing.T) {
 	task := newDiffTaskForTest(t)
 	task.WorktreePath = ""
 	explain := &explainFake{}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}), Explain: explain})
 
 	_, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=explained")
 
@@ -431,7 +448,7 @@ func TestDiffReportExplainedWithNoChangesStartsNoJob(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
 	explain := &explainFake{}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: "", Commits: nil}}, Explain: explain})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: "", Commits: nil}), Explain: explain})
 
 	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=explained")
 
@@ -446,7 +463,7 @@ func TestDiffReportCloseCancelsTheJob(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
 	explain := &explainFake{has: true}
-	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}, Explain: explain})
+	h := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}), Explain: explain})
 
 	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=close")
 
@@ -460,7 +477,7 @@ func TestDiffReportCloseCancelsTheJob(t *testing.T) {
 func TestDiffReportPreservesLayout(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	reader := &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch, Commits: []string{"abc1234 fix"}}}
+	reader := singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch, Commits: []string{"abc1234 fix"}})
 	h := newDiffHandlersForTest(&diffTaskFake{task: task}, reader)
 
 	_, bodyPlain := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=plain&tree=1")
@@ -476,7 +493,7 @@ func TestDiffReportPreservesLayout(t *testing.T) {
 func TestDiffReportCloseStopsWaiting(t *testing.T) {
 	t.Parallel()
 	task := newDiffTaskForTest(t)
-	reader := &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch, Commits: []string{"abc1234 fix"}}}
+	reader := singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch, Commits: []string{"abc1234 fix"}})
 	h := newDiffHandlersForTest(&diffTaskFake{task: task}, reader)
 
 	code, body := diffReportRequest(t, h, i18n.En, task.ID.String(), "action=close")
@@ -492,7 +509,7 @@ func TestDiffReportCloseStopsWaiting(t *testing.T) {
 // The report answers an action that is not one of the reports of the task.
 func TestDiffReportRejectsAnUnknownAction(t *testing.T) {
 	t.Parallel()
-	h := newDiffHandlersForTest(&diffTaskFake{}, &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}})
+	h := newDiffHandlersForTest(&diffTaskFake{}, singleRepoReader(models.Task{}, models.TaskDiff{Patch: diffTestPatch}))
 
 	code, body := diffReportRequest(t, h, i18n.En, newDiffTaskForTest(t).ID.String(), "action=nope")
 
@@ -526,11 +543,16 @@ func TestDiffTabOffersTheEditorOnlyWhileTheTaskHasItsWorktree(t *testing.T) {
 			t.Parallel()
 			task := newDiffTaskForTest(t)
 			task.Status = tc.status
-			h := newDiffHandlersForTest(&diffTaskFake{task: task}, &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}})
+			h := newDiffHandlersForTest(&diffTaskFake{task: task}, singleRepoReader(task, models.TaskDiff{Patch: diffTestPatch}))
 
 			html := renderDiffTab(t, h, i18n.En, task.ID.String())
 
 			assert.Equal(t, tc.offered, strings.Contains(html, `hx-get="/tasks/`+task.ID.String()+`/file?`))
 		})
 	}
+}
+
+// singleRepoReader answers the diff of a task that has one repository: its own worktree, with the base of the task.
+func singleRepoReader(task models.Task, diff models.TaskDiff) *diffReaderFake {
+	return &diffReaderFake{diff: diff, repos: []application.TaskRepo{{WorkspaceID: task.WorkspaceID, WorktreePath: task.WorktreePath, BaseBranch: task.BaseBranch}}}
 }

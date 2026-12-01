@@ -3,10 +3,37 @@ package application
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
+
+// fileTarget resolves where a file of a task lives: the worktree it is read from and written to, and its path inside
+// that worktree. A single-project task has one worktree, and the path is the one given. In a container the first
+// segment of the path names the repository (the base of its worktree path), and the file lives inside that
+// repository; a segment that the task has no repository for is an invalid path, so nothing is guessed.
+func fileTarget(ctx context.Context, lifecycle *TaskLifecycle, task models.Task, rel string) (string, string, error) {
+	repos, container, err := lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return "", "", err
+	}
+	if !container {
+		return task.WorktreePath, rel, nil
+	}
+	folder, inside, found := strings.Cut(rel, "/")
+	if !found || inside == "" {
+		return "", "", werrors.InvalidFilePath(rel)
+	}
+	for _, repo := range repos {
+		if filepath.Base(repo.WorktreePath) == folder {
+			return repo.WorktreePath, inside, nil
+		}
+	}
+	return "", "", werrors.InvalidFilePath(rel)
+}
 
 // WorktreeCommitter commits the pending changes of a worktree. It is the part of the git port that the
 // file editor needs; the full port belongs to slice E and satisfies it.
@@ -38,10 +65,15 @@ func (u *SaveTaskFile) Execute(ctx context.Context, id models.TaskID, rel string
 	if !task.Status.HasWorktree() {
 		return false, invalidState("guardar ficheros", task.Status)
 	}
-	if err := u.files.Write(ctx, task.WorktreePath, rel, content); err != nil {
+	root, inside, err := fileTarget(ctx, u.lifecycle, task, rel)
+	if err != nil {
 		return false, err
 	}
-	return u.committer.CommitAll(ctx, task.WorktreePath, "edit "+rel+" from diff view")
+	if err := u.files.Write(ctx, root, inside, content); err != nil {
+		return false, err
+	}
+	// The commit lands in the repository of the file, so the other repositories of the task are untouched.
+	return u.committer.CommitAll(ctx, root, "edit "+inside+" from diff view")
 }
 
 // GetTaskFile reads a file from the worktree of an open task.
@@ -64,5 +96,9 @@ func (u *GetTaskFile) Execute(ctx context.Context, id models.TaskID, rel string)
 	if !task.Status.HasWorktree() {
 		return models.TaskFileContent{}, invalidState("leer ficheros", task.Status)
 	}
-	return u.files.Read(ctx, task.WorktreePath, rel)
+	root, inside, err := fileTarget(ctx, u.lifecycle, task, rel)
+	if err != nil {
+		return models.TaskFileContent{}, err
+	}
+	return u.files.Read(ctx, root, inside)
 }
