@@ -368,6 +368,8 @@ func taskTargets(get *tasksapp.GetTask) terminalresolver.TaskResolver {
 type taskSourceLookup struct {
 	get        *tasksapp.GetTask
 	workspaces *workspacesapp.GetWorkspace
+	// lifecycle gives the repositories of a multi-project task; without it FindFor only knows the primary one.
+	lifecycle *tasksapp.TaskLifecycle
 }
 
 var _ codehostingoutbound.TaskSourceLookup = (*taskSourceLookup)(nil)
@@ -403,6 +405,46 @@ func (l *taskSourceLookup) Find(ctx context.Context, taskID string) (*codehostin
 		Title:       task.Title,
 		Description: task.Prompt,
 	}, nil
+}
+
+// FindFor is Find for one repository of a multi-project task. An empty workspaceID, or the primary workspace of the
+// task, is Find. For an extra project the source has the path and the base branch of that project and the branch of
+// the task; a workspace that is not a project of the task, or an unbound lifecycle, finds nothing.
+func (l *taskSourceLookup) FindFor(ctx context.Context, taskID string, workspaceID string) (*codehostingmodels.TaskSource, error) {
+	source, err := l.Find(ctx, taskID)
+	if err != nil || source == nil || workspaceID == "" {
+		return source, err
+	}
+	id, err := uuid.Parse(taskID)
+	if err != nil {
+		return nil, nil //nolint:nilnil // Find already treats a malformed identifier as unknown; kept for safety.
+	}
+	task, err := l.get.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
+	if err != nil {
+		return nil, fmt.Errorf("find task: %w", err)
+	}
+	if task.WorkspaceID == workspaceID {
+		return source, nil
+	}
+	if l.lifecycle == nil {
+		return nil, nil //nolint:nilnil // Without the lifecycle only the primary repository is known.
+	}
+	repos, _, err := l.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return nil, fmt.Errorf("task repositories: %w", err)
+	}
+	for _, repo := range repos {
+		if repo.WorkspaceID == workspaceID {
+			return &codehostingmodels.TaskSource{
+				RepoPath:    repo.RepoPath,
+				Branch:      task.Branch,
+				BaseBranch:  repo.BaseBranch,
+				Title:       task.Title,
+				Description: task.Prompt,
+			}, nil
+		}
+	}
+	return nil, nil //nolint:nilnil // The workspace is not a project of the task.
 }
 
 // launchSettings gives the tasks module the launch options of an agent, resolved from the agent settings. It mirrors
@@ -588,6 +630,18 @@ var _ tasksoutbound.RemoteMerge = (*remoteMergeBridge)(nil)
 // MergeOpenRequest merges the open merge request of the task and maps the outcome to the tasks names.
 func (b *remoteMergeBridge) MergeOpenRequest(ctx context.Context, taskID string) (tasksoutbound.RemoteMergeOutcome, error) {
 	outcome, err := b.inner.MergeOpenRequest(ctx, taskID)
+	return mapRemoteMergeOutcome(outcome, err)
+}
+
+// PreviewMergeOpenRequestFor reports, without merging, the outcome MergeOpenRequestFor would have.
+func (b *remoteMergeBridge) PreviewMergeOpenRequestFor(ctx context.Context, taskID string, workspaceID string) (tasksoutbound.RemoteMergeOutcome, error) {
+	outcome, err := b.inner.PreviewMergeOpenRequestFor(ctx, taskID, workspaceID)
+	return mapRemoteMergeOutcome(outcome, err)
+}
+
+// MergeOpenRequestFor merges the open merge request of one repository of a multi-project task.
+func (b *remoteMergeBridge) MergeOpenRequestFor(ctx context.Context, taskID string, workspaceID string) (tasksoutbound.RemoteMergeOutcome, error) {
+	outcome, err := b.inner.MergeOpenRequestFor(ctx, taskID, workspaceID)
 	return mapRemoteMergeOutcome(outcome, err)
 }
 

@@ -33,11 +33,17 @@ func (r *RemoteMerge) Bind(merge *MergeTaskMergeRequest) {
 // without an open request, report RemoteMergeNoOpenRequest and no error. A request that already carries the
 // whole branch, merged or still open, reports RemoteMergeAlreadyMerged: nothing is pushed or merged.
 func (r *RemoteMerge) MergeOpenRequest(ctx context.Context, taskID string) (inbound.RemoteMergeOutcome, error) {
+	return r.MergeOpenRequestFor(ctx, taskID, "")
+}
+
+// MergeOpenRequestFor is MergeOpenRequest for one repository of a multi-project task, given by its workspace. An empty
+// workspaceID is the primary repository.
+func (r *RemoteMerge) MergeOpenRequestFor(ctx context.Context, taskID string, workspaceID string) (inbound.RemoteMergeOutcome, error) {
 	merge := r.merge.Load()
 	if merge == nil {
 		return inbound.RemoteMergeNoOpenRequest, nil
 	}
-	status, alreadyMerged, err := merge.ExecuteIfOpenOrDetectMerged(ctx, taskID)
+	status, alreadyMerged, err := merge.ExecuteIfOpenOrDetectMergedFor(ctx, taskID, workspaceID)
 	if err != nil {
 		if errors.IsRemoteMergeNotApplicable(err) {
 			return inbound.RemoteMergeNoOpenRequest, nil
@@ -56,11 +62,17 @@ func (r *RemoteMerge) MergeOpenRequest(ctx context.Context, taskID string) (inbo
 // PreviewMergeOpenRequest reports what MergeOpenRequest would do, without pushing or merging: merge the open
 // request, find it already merged, or find nothing to merge remotely.
 func (r *RemoteMerge) PreviewMergeOpenRequest(ctx context.Context, taskID string) (inbound.RemoteMergeOutcome, error) {
+	return r.PreviewMergeOpenRequestFor(ctx, taskID, "")
+}
+
+// PreviewMergeOpenRequestFor is PreviewMergeOpenRequest for one repository of a multi-project task; an empty
+// workspaceID is the primary repository.
+func (r *RemoteMerge) PreviewMergeOpenRequestFor(ctx context.Context, taskID string, workspaceID string) (inbound.RemoteMergeOutcome, error) {
 	merge := r.merge.Load()
 	if merge == nil {
 		return inbound.RemoteMergeNoOpenRequest, nil
 	}
-	open, atTip, differs, err := merge.Preview(ctx, taskID)
+	open, atTip, differs, err := merge.PreviewFor(ctx, taskID, workspaceID)
 	if err != nil {
 		if errors.IsRemoteMergeNotApplicable(err) {
 			return inbound.RemoteMergeNoOpenRequest, nil

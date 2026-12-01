@@ -254,7 +254,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	panels.inner = projectTree
 	codeHosting := codehostingdi.NewModule(codehostingdi.Deps{
 		DB:             deps.DB,
-		Tasks:          &taskSourceLookup{get: tasks.Get, workspaces: workspaces.Get},
+		Tasks:          &taskSourceLookup{get: tasks.Get, workspaces: workspaces.Get, lifecycle: tasks.Lifecycle},
 		RemoteMerge:    remoteMerge,
 		MergedObserver: mergedJiraLink,
 	})

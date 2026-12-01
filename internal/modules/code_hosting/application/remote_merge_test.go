@@ -8,6 +8,7 @@ import (
 
 	"iworkflow/internal/modules/code_hosting/application"
 	codeerrors "iworkflow/internal/modules/code_hosting/domain/errors"
+	"iworkflow/internal/modules/code_hosting/domain/models"
 	"iworkflow/internal/modules/code_hosting/domain/ports/inbound"
 )
 
@@ -254,4 +255,43 @@ func TestExecuteIfOpenStillPushesAndMergesWhenTheHeadDiffers(t *testing.T) {
 	require.NotNil(t, status)
 	require.Equal(t, []uint64{7}, f.client.merged)
 	require.Len(t, f.remote.publishes, 1)
+}
+
+// A repository of a multi-project task is merged through its own workspace: the lookup is asked for it, and the
+// source of that project (its path) is the one the request is inspected for.
+func TestRemoteMergeForResolvesTheSourceOfTheGivenWorkspace(t *testing.T) {
+	f := newFixture(t)
+	f.tasks.extras = map[string]*models.TaskSource{"ws-extra": {RepoPath: "/extra", Branch: "iwf/feature", BaseBranch: "develop"}}
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+
+	outcome, err := boundRemoteMerge(f).MergeOpenRequestFor(context.Background(), taskID, "ws-extra")
+
+	require.NoError(t, err)
+	require.Equal(t, inbound.RemoteMergeAlreadyMerged, outcome)
+	require.Equal(t, []string{"ws-extra"}, f.tasks.asked)
+}
+
+// A workspace that is not a project of the task finds no source: nothing is merged remotely, and above all never the
+// request of the primary repository.
+func TestRemoteMergeForAnUnknownWorkspaceMergesNothing(t *testing.T) {
+	f := newFixture(t)
+	open := mergeRequest(7, "opened")
+	f.client.findResult = &open
+
+	outcome, err := boundRemoteMerge(f).MergeOpenRequestFor(context.Background(), taskID, "ws-unknown")
+
+	require.NoError(t, err)
+	require.Equal(t, inbound.RemoteMergeNoOpenRequest, outcome)
+	require.Empty(t, f.client.merged)
+}
+
+// The calls without a workspace keep asking for the primary repository.
+func TestRemoteMergeWithoutAWorkspaceAsksForThePrimaryRepository(t *testing.T) {
+	f := newFixture(t)
+
+	_, err := boundRemoteMerge(f).PreviewMergeOpenRequest(context.Background(), taskID)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{""}, f.tasks.asked)
 }

@@ -155,6 +155,17 @@ type fakeRemote struct {
 	outcome outbound.RemoteMergeOutcome
 	err     error
 	asked   []string
+	// askedFor records "<taskID>/<workspaceID>" of every MergeOpenRequestFor call.
+	askedFor []string
+}
+
+func (f *fakeRemote) MergeOpenRequestFor(_ context.Context, taskID string, workspaceID string) (outbound.RemoteMergeOutcome, error) {
+	f.askedFor = append(f.askedFor, taskID+"/"+workspaceID)
+	return f.outcome, f.err
+}
+
+func (f *fakeRemote) PreviewMergeOpenRequestFor(context.Context, string, string) (outbound.RemoteMergeOutcome, error) {
+	return f.outcome, f.err
 }
 
 func (f *fakeRemote) MergeOpenRequest(_ context.Context, taskID string) (outbound.RemoteMergeOutcome, error) {

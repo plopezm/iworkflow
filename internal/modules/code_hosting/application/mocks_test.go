@@ -59,6 +59,20 @@ func (r *fakeSettingsRepository) Save(_ context.Context, settings models.CodeHos
 type fakeTaskSourceLookup struct {
 	source *models.TaskSource
 	err    error
+	// asked records the workspace of every FindFor call; extras gives the source of a non-empty workspace.
+	asked  []string
+	extras map[string]*models.TaskSource
+}
+
+func (f *fakeTaskSourceLookup) FindFor(ctx context.Context, taskID string, workspaceID string) (*models.TaskSource, error) {
+	f.asked = append(f.asked, workspaceID)
+	if workspaceID != "" {
+		if f.err != nil {
+			return nil, f.err
+		}
+		return f.extras[workspaceID], nil
+	}
+	return f.Find(ctx, taskID)
 }
 
 func (f *fakeTaskSourceLookup) Find(_ context.Context, _ string) (*models.TaskSource, error) {

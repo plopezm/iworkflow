@@ -29,4 +29,8 @@ type RemoteMergePort interface {
 	MergeOpenRequest(ctx context.Context, taskID string) (RemoteMergeOutcome, error)
 	// PreviewMergeOpenRequest reports the outcome MergeOpenRequest would have, without pushing or merging anything.
 	PreviewMergeOpenRequest(ctx context.Context, taskID string) (RemoteMergeOutcome, error)
+	// MergeOpenRequestFor is MergeOpenRequest for one repository of a multi-project task, given by its workspace.
+	MergeOpenRequestFor(ctx context.Context, taskID string, workspaceID string) (RemoteMergeOutcome, error)
+	// PreviewMergeOpenRequestFor is PreviewMergeOpenRequest for one repository of a multi-project task.
+	PreviewMergeOpenRequestFor(ctx context.Context, taskID string, workspaceID string) (RemoteMergeOutcome, error)
 }

@@ -27,6 +27,7 @@ import (
 	taskserrors "iworkflow/internal/modules/tasks/domain/errors"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
 	tasksoutbound "iworkflow/internal/modules/tasks/domain/ports/outbound"
+	taskspersistence "iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/persistence"
 	workspacesmodels "iworkflow/internal/modules/workspaces/domain/models"
 	workspacespersistence "iworkflow/internal/modules/workspaces/infrastructure/adapters/outbound/persistence"
 	workspacesdi "iworkflow/internal/modules/workspaces/infrastructure/di"
@@ -279,6 +280,14 @@ type fakeRemoteMerge struct {
 }
 
 func (f fakeRemoteMerge) MergeOpenRequest(context.Context, string) (codehostinginbound.RemoteMergeOutcome, error) {
+	return f.outcome, f.err
+}
+
+func (f fakeRemoteMerge) MergeOpenRequestFor(context.Context, string, string) (codehostinginbound.RemoteMergeOutcome, error) {
+	return f.outcome, f.err
+}
+
+func (f fakeRemoteMerge) PreviewMergeOpenRequestFor(context.Context, string, string) (codehostinginbound.RemoteMergeOutcome, error) {
 	return f.outcome, f.err
 }
 
@@ -575,4 +584,40 @@ func TestWorkspaceTargetsMapTheWorkspaceColor(t *testing.T) {
 	require.NotNil(t, target)
 	require.Equal(t, "blue", target.Color)
 	require.Equal(t, "Proyecto", target.Name)
+}
+
+// FindFor gives the source of the repository asked for: the primary workspace and an empty id are the usual source, an
+// extra project has its own path and base branch with the branch of the task, and a workspace that is not a project of
+// the task has no source.
+func TestTaskSourceLookupFindForResolvesEachRepositoryOfAMultiProjectTask(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := dbtest.New(t)
+	application := composeOn(t, db)
+	primary := registerRepository(t, application)
+	extra := registerRepository(t, application)
+	stranger := registerRepository(t, application)
+	task := startTask(t, application, createTask(t, application, primary))
+	require.NoError(t, taskspersistence.NewTaskProjectRepository(db).Replace(ctx, task.ID, []tasksmodels.TaskProject{{WorkspaceID: extra.ID.String(), BaseBranch: "develop"}}))
+	lookup := &taskSourceLookup{get: application.tasks.Get, workspaces: application.workspaces.Get, lifecycle: application.tasks.Lifecycle}
+
+	usual, err := lookup.Find(ctx, task.ID.String())
+	require.NoError(t, err)
+	empty, err := lookup.FindFor(ctx, task.ID.String(), "")
+	require.NoError(t, err)
+	assert.Equal(t, usual, empty, "an empty workspace is the usual source")
+	ofPrimary, err := lookup.FindFor(ctx, task.ID.String(), primary.ID.String())
+	require.NoError(t, err)
+	assert.Equal(t, usual, ofPrimary)
+
+	ofExtra, err := lookup.FindFor(ctx, task.ID.String(), extra.ID.String())
+	require.NoError(t, err)
+	require.NotNil(t, ofExtra)
+	assert.Equal(t, extra.Path, ofExtra.RepoPath)
+	assert.Equal(t, "develop", ofExtra.BaseBranch)
+	assert.Equal(t, task.Branch, ofExtra.Branch)
+
+	unrelated, err := lookup.FindFor(ctx, task.ID.String(), stranger.ID.String())
+	require.NoError(t, err)
+	assert.Nil(t, unrelated)
 }
