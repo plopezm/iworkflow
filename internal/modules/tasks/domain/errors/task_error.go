@@ -55,6 +55,7 @@ const (
 	kindInvalidPosition
 	kindAnswerNotRecorded
 	kindInvalidRelatedProject
+	kindInvalidTaskProject
 )
 
 // ErrHookBlocked means a lifecycle hook blocked the task action before it changed anything. The hooks adapter
@@ -128,6 +129,8 @@ func (e Error) Error() string {
 		return "la respuesta llegó al agente, pero no se pudo registrar"
 	case kindInvalidRelatedProject:
 		return "proyecto relacionado inválido: " + e.detail
+	case kindInvalidTaskProject:
+		return "proyecto de la tarea inválido: " + e.detail
 	default:
 		return "error desconocido: " + e.detail
 	}
@@ -254,4 +257,9 @@ func AnswerNotRecorded() Error { return Error{kind: kindAnswerNotRecorded} }
 // InvalidRelatedProject means a related project is not a workspace identifier.
 func InvalidRelatedProject(value string) Error {
 	return Error{kind: kindInvalidRelatedProject, detail: value}
+}
+
+// InvalidTaskProject means an additional project of a task is not a workspace identifier.
+func InvalidTaskProject(value string) Error {
+	return Error{kind: kindInvalidTaskProject, detail: value}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -27,6 +28,13 @@ type CreateTask struct {
 	storage         outbound.AttachmentStorage
 	newUUID         UUIDGenerator
 	clock           Clock
+	// projects stores the additional editable projects. Nil means the task cannot have any.
+	projects outbound.TaskProjectRepository
+}
+
+// SetTaskProjects sets the store of the additional editable projects of a task.
+func (u *CreateTask) SetTaskProjects(projects outbound.TaskProjectRepository) {
+	u.projects = projects
 }
 
 // NewCreateTask builds the use case. A task created without a view mode follows the default agent mode of the user.
@@ -65,6 +73,12 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 	// Read-only check before any write: an unknown related workspace stores no task row at all.
 	if err := ensureWorkspacesExist(ctx, u.lifecycle, validated.RelatedProjectIDs); err != nil {
 		return models.CreatedTask{}, err
+	}
+	if err := ensureWorkspacesExist(ctx, u.lifecycle, projectIDs(validated.Projects)); err != nil {
+		return models.CreatedTask{}, err
+	}
+	if len(validated.Projects) > 0 && u.projects == nil {
+		return models.CreatedTask{}, werrors.InvalidTaskProject("los proyectos adicionales no están disponibles")
 	}
 	taskUUID, err := u.newUUID()
 	if err != nil {
@@ -107,6 +121,14 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 			slog.Warn("could not delete the task after its related projects failed to save", "task_id", id.String(), "cleanup_error", cleanupErr, "save_error", err)
 		}
 		return models.CreatedTask{}, err
+	}
+	if len(validated.Projects) > 0 {
+		if err := u.projects.Replace(ctx, id, validated.Projects); err != nil {
+			if _, cleanupErr := u.lifecycle.Repository().DeleteIfBacklog(ctx, id); cleanupErr != nil {
+				slog.Warn("could not delete the task after its projects failed to save", "task_id", id.String(), "cleanup_error", cleanupErr, "save_error", err)
+			}
+			return models.CreatedTask{}, err
+		}
 	}
 	if len(validated.Images) > 0 {
 		if err := u.storeImages(ctx, id, validated.Images); err != nil {
@@ -162,4 +184,13 @@ func (u *CreateTask) saveAndRegister(ctx context.Context, id models.TaskID, imag
 		})
 	}
 	return u.attachments.InsertMany(ctx, id, stored)
+}
+
+// projectIDs returns the workspace ids of the projects.
+func projectIDs(projects []models.TaskProject) []string {
+	ids := make([]string, 0, len(projects))
+	for _, project := range projects {
+		ids = append(ids, project.WorkspaceID)
+	}
+	return ids
 }

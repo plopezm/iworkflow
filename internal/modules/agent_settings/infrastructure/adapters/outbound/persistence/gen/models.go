@@ -215,6 +215,13 @@ type TaskPosition struct {
 	Y      float64
 }
 
+type TaskProject struct {
+	TaskID      string
+	WorkspaceID string
+	Position    int64
+	BaseBranch  string
+}
+
 type TaskRelatedProject struct {
 	TaskID      string
 	WorkspaceID string

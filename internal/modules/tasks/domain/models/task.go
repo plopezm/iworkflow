@@ -178,6 +178,16 @@ type NewTask struct {
 	StartNow bool
 	// RelatedProjectIDs are the workspaces (other projects) the task relates to, in the order the user chose.
 	RelatedProjectIDs []string
+	// Projects are the additional editable projects of the task, in the order the user chose. The task's own
+	// workspace (the first project chosen) is not part of the list. Each one gets its own worktree and branch.
+	Projects []TaskProject
+}
+
+// TaskProject is an additional editable project of a task. BaseBranch is empty when the project starts from the
+// base branch of its workspace.
+type TaskProject struct {
+	WorkspaceID string
+	BaseBranch  string
 }
 
 // Validated normalizes the input (trimmed texts, derived title) and checks its invariants.
@@ -209,7 +219,11 @@ func (n NewTask) Validated() (NewTask, error) {
 	if err != nil {
 		return NewTask{}, err
 	}
-	related, err := validateRelatedProjects(n.WorkspaceID, n.RelatedProjectIDs)
+	projects, err := validateTaskProjects(n.WorkspaceID, n.Projects)
+	if err != nil {
+		return NewTask{}, err
+	}
+	related, err := validateRelatedProjects(n.WorkspaceID, withoutProjects(n.RelatedProjectIDs, projects))
 	if err != nil {
 		return NewTask{}, err
 	}
@@ -237,7 +251,49 @@ func (n NewTask) Validated() (NewTask, error) {
 		Images:            images,
 		StartNow:          n.StartNow,
 		RelatedProjectIDs: related,
+		Projects:          projects,
 	}, nil
+}
+
+// validateTaskProjects trims the ids and base branches, drops the blank ids, the task's own workspace and the
+// duplicates (the first occurrence wins), and rejects anything that is not a UUID.
+func validateTaskProjects(ownWorkspaceID string, projects []TaskProject) ([]TaskProject, error) {
+	own := strings.TrimSpace(ownWorkspaceID)
+	var validated []TaskProject
+	seen := make(map[string]struct{}, len(projects))
+	for _, raw := range projects {
+		id := strings.TrimSpace(raw.WorkspaceID)
+		if id == "" || id == own {
+			continue
+		}
+		if _, err := uuid.Parse(id); err != nil {
+			return nil, werrors.InvalidTaskProject(id)
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		validated = append(validated, TaskProject{WorkspaceID: id, BaseBranch: strings.TrimSpace(raw.BaseBranch)})
+	}
+	return validated, nil
+}
+
+// withoutProjects removes from the related ids the ones that are editable projects: a project is one or the other.
+func withoutProjects(relatedIDs []string, projects []TaskProject) []string {
+	if len(projects) == 0 {
+		return relatedIDs
+	}
+	editable := make(map[string]struct{}, len(projects))
+	for _, project := range projects {
+		editable[project.WorkspaceID] = struct{}{}
+	}
+	kept := make([]string, 0, len(relatedIDs))
+	for _, id := range relatedIDs {
+		if _, isEditable := editable[strings.TrimSpace(id)]; !isEditable {
+			kept = append(kept, id)
+		}
+	}
+	return kept
 }
 
 // NormalizeRelatedProjects is the validation of the related projects of a task outside its creation: it trims the
