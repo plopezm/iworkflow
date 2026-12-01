@@ -7,7 +7,6 @@ package git
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -35,35 +34,50 @@ func (a *StatusAdapter) Changes(ctx context.Context, root string) ([]models.GitC
 	if !ok {
 		return repoChanges(ctx, root)
 	}
-	changes := []models.GitChange{}
-	for _, child := range children {
-		repo, err := repoChanges(ctx, filepath.Join(root, child))
-		if err != nil {
-			return nil, err
-		}
-		for _, change := range repo {
-			change.Path = childPath(child, change.Path)
-			changes = append(changes, change)
-		}
-	}
-	return changes, nil
+	return collectChildren(ctx, root, children, childChanges, func(child string, change models.GitChange) models.GitChange {
+		change.Path = childPath(child, change.Path)
+		return change
+	})
 }
 
-// repoChanges returns the changes of the single repository that holds root, relative to root.
+// repoChanges returns the changes of the single repository that holds root, relative to root. Outside
+// a repository it is empty.
 func repoChanges(ctx context.Context, root string) ([]models.GitChange, error) {
+	changes, err := statusChanges(ctx, root)
+	var refused gitRefused
+	if errors.As(err, &refused) {
+		return []models.GitChange{}, nil
+	}
+	return changes, err
+}
+
+// childChanges returns the changes of a child repository. Unlike repoChanges, git refusing the folder
+// is an error: a child has a .git entry, so git is expected to read it.
+func childChanges(ctx context.Context, dir string) ([]models.GitChange, error) {
+	changes, err := statusChanges(ctx, dir)
+	var refused gitRefused
+	if errors.As(err, &refused) {
+		return nil, treeerrors.IO(refused.stderr)
+	}
+	return changes, err
+}
+
+// statusChanges runs git status on the repository that holds root. It returns gitRefused when git
+// refuses root.
+func statusChanges(ctx context.Context, root string) ([]models.GitChange, error) {
 	prefix, err := runGit(ctx, root, "rev-parse", "--show-prefix")
 	if err != nil {
 		return nil, err
 	}
 	if !prefix.Success {
-		return []models.GitChange{}, nil
+		return nil, gitRefused{stderr: prefix.Stderr}
 	}
 	status, err := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}
 	if !status.Success {
-		return []models.GitChange{}, nil
+		return nil, gitRefused{stderr: status.Stderr}
 	}
 	return parseStatus(status.Stdout, strings.TrimSpace(prefix.Stdout)), nil
 }

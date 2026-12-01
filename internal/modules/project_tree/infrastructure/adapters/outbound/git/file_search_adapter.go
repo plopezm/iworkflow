@@ -1,12 +1,14 @@
+//nolint:wrapcheck // Domain errors are returned unwrapped: their text is user-visible and must stay identical to the Rust version.
 package git
 
 import (
 	"context"
-	"path/filepath"
+	"errors"
 	"slices"
 	"sync"
 	"time"
 
+	treeerrors "iworkflow/internal/modules/project_tree/domain/errors"
 	"iworkflow/internal/modules/project_tree/domain/ports/outbound"
 )
 
@@ -105,27 +107,39 @@ func listContainerFiles(ctx context.Context, root string) ([]string, error) {
 	if !ok {
 		return listFiles(ctx, root)
 	}
-	files := []string{}
-	for _, child := range children {
-		listed, err := listFiles(ctx, filepath.Join(root, child))
-		if err != nil {
-			return nil, err
-		}
-		for _, path := range listed {
-			files = append(files, childPath(child, path))
-		}
-	}
-	return files, nil
+	return collectChildren(ctx, root, children, childFiles, childPath)
 }
 
-// listFiles runs git to list the files of root; empty when it is not a git repository.
+// listFiles lists the files of root; empty when it is not a git repository.
 func listFiles(ctx context.Context, root string) ([]string, error) {
+	listed, err := listRepoFiles(ctx, root)
+	var refused gitRefused
+	if errors.As(err, &refused) {
+		return []string{}, nil
+	}
+	return listed, err
+}
+
+// childFiles lists the files of a child repository. Unlike listFiles, git refusing the folder is an
+// error: a child has a .git entry, so git is expected to read it.
+func childFiles(ctx context.Context, dir string) ([]string, error) {
+	listed, err := listRepoFiles(ctx, dir)
+	var refused gitRefused
+	if errors.As(err, &refused) {
+		return nil, treeerrors.IO(refused.stderr)
+	}
+	return listed, err
+}
+
+// listRepoFiles runs git to list the files of the repository that holds root. It returns gitRefused
+// when git refuses root.
+func listRepoFiles(ctx context.Context, root string) ([]string, error) {
 	listed, err := runGit(ctx, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}
 	if !listed.Success {
-		return []string{}, nil
+		return nil, gitRefused{stderr: listed.Stderr}
 	}
 	// --cached also lists tracked files that were deleted from the worktree.
 	deleted, err := runGit(ctx, root, "ls-files", "-z", "--deleted")
