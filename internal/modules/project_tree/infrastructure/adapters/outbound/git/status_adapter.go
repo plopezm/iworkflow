@@ -7,6 +7,7 @@ package git
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -27,8 +28,29 @@ func NewStatusAdapter() *StatusAdapter {
 }
 
 // Changes returns the paths under root that differ from HEAD, relative to root. It is empty when
-// root is not inside a git repository.
+// root is not inside a git repository. When root is a container of repositories (see containerRepos),
+// each child repository is reported in directory-name order, with its paths prefixed by its folder.
 func (a *StatusAdapter) Changes(ctx context.Context, root string) ([]models.GitChange, error) {
+	children, ok := containerRepos(root)
+	if !ok {
+		return repoChanges(ctx, root)
+	}
+	changes := []models.GitChange{}
+	for _, child := range children {
+		repo, err := repoChanges(ctx, filepath.Join(root, child))
+		if err != nil {
+			return nil, err
+		}
+		for _, change := range repo {
+			change.Path = childPath(child, change.Path)
+			changes = append(changes, change)
+		}
+	}
+	return changes, nil
+}
+
+// repoChanges returns the changes of the single repository that holds root, relative to root.
+func repoChanges(ctx context.Context, root string) ([]models.GitChange, error) {
 	prefix, err := runGit(ctx, root, "rev-parse", "--show-prefix")
 	if err != nil {
 		return nil, err

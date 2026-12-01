@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -65,12 +66,13 @@ func NewFileSearchAdapter() *FileSearchAdapter {
 }
 
 // Files returns the files of root that git does not ignore. It is empty when root is not a git
-// repository.
+// repository. When root is a container of repositories, the files of each child repository are
+// listed in directory-name order, prefixed by the child's folder.
 func (a *FileSearchAdapter) Files(ctx context.Context, root string) ([]string, error) {
 	if files, ok := a.cached(root); ok {
 		return files, nil
 	}
-	files, err := listFiles(ctx, root)
+	files, err := listContainerFiles(ctx, root)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +96,26 @@ func (a *FileSearchAdapter) remember(root string, files []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.cache.put(root, files, a.now())
+}
+
+// listContainerFiles lists the files of root. A container lists each child repository, prefixed by
+// the child's folder; any other root is listed as a single repository.
+func listContainerFiles(ctx context.Context, root string) ([]string, error) {
+	children, ok := containerRepos(root)
+	if !ok {
+		return listFiles(ctx, root)
+	}
+	files := []string{}
+	for _, child := range children {
+		listed, err := listFiles(ctx, filepath.Join(root, child))
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range listed {
+			files = append(files, childPath(child, path))
+		}
+	}
+	return files, nil
 }
 
 // listFiles runs git to list the files of root; empty when it is not a git repository.
