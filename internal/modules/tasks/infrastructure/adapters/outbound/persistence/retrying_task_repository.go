@@ -198,6 +198,10 @@ func (r *RetryingTaskRepository) RecordDiffRange(ctx context.Context, id models.
 	return retryVoid(r, ctx, "record_diff_range", func() error { return r.inner.RecordDiffRange(ctx, id, diffRange) })
 }
 
+func (r *RetryingTaskRepository) ClearDiffRange(ctx context.Context, id models.TaskID) error {
+	return retryVoid(r, ctx, "clear_diff_range", func() error { return r.inner.ClearDiffRange(ctx, id) })
+}
+
 func (r *RetryingTaskRepository) SetUsageLimit(ctx context.Context, id models.TaskID, state models.UsageLimitState) error {
 	return retryVoid(r, ctx, "set_usage_limit", func() error { return r.inner.SetUsageLimit(ctx, id, state) })
 }

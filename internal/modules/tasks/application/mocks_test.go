@@ -87,10 +87,13 @@ type fakeRepository struct {
 	eventsTask     models.TaskID
 	diffRanges     []models.DiffRange
 	recordRangeErr error
-	eventsAfter    *int64
-	storedEvents   []models.TaskEvent
-	insertErr      error
-	appendErr      error
+	// clearRangeErr, when set, fails ClearDiffRange; clearedRanges counts the calls.
+	clearRangeErr error
+	clearedRanges int
+	eventsAfter   *int64
+	storedEvents  []models.TaskEvent
+	insertErr     error
+	appendErr     error
 	// claimResult and revertResult, when set, are returned instead of the real conditional check.
 	claimResult  *bool
 	claimErr     error
@@ -751,6 +754,19 @@ func (r *fakeRepository) RecordDiffRange(_ context.Context, _ models.TaskID, dif
 		return r.recordRangeErr
 	}
 	r.diffRanges = append(r.diffRanges, diffRange)
+	return nil
+}
+
+// ClearDiffRange drops the stored range of the task, as the real repository does, and counts the calls.
+func (r *fakeRepository) ClearDiffRange(_ context.Context, id models.TaskID) error {
+	r.clearedRanges++
+	if r.clearRangeErr != nil {
+		return r.clearRangeErr
+	}
+	if task, ok := r.tasks[id]; ok {
+		task.DiffRange = nil
+		r.tasks[id] = task
+	}
 	return nil
 }
 

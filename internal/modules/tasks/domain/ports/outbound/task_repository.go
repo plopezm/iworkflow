@@ -60,6 +60,9 @@ type TaskRepository interface {
 	PinAgentRuntime(ctx context.Context, id models.TaskID, runtime string) error
 	// RecordDiffRange stores the final commit range. It does not fail when the task is gone.
 	RecordDiffRange(ctx context.Context, id models.TaskID, diffRange models.DiffRange) error
+	// ClearDiffRange drops the stored commit range, so a retry pins it again. The status is kept. It does not fail when
+	// the task is gone.
+	ClearDiffRange(ctx context.Context, id models.TaskID) error
 	// SetUsageLimit stores the resume schedule after a usage limit. The zero state clears it.
 	SetUsageLimit(ctx context.Context, id models.TaskID, state models.UsageLimitState) error
 	// DeleteIfBacklog deletes the task (and its events, by cascade) only while it is in backlog.

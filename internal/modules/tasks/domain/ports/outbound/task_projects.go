@@ -19,4 +19,7 @@ type TaskProjectRepository interface {
 	// RecordRange stores the commit range of the project without marking it merged. It is idempotent. A project the
 	// task does not have is an error, and nothing changes.
 	RecordRange(ctx context.Context, taskID models.TaskID, workspaceID string, rng models.DiffRange) error
+	// ClearRange drops the commit range of the project and leaves its merged flag alone. It is idempotent. A project the
+	// task does not have is an error, and nothing changes.
+	ClearRange(ctx context.Context, taskID models.TaskID, workspaceID string) error
 }

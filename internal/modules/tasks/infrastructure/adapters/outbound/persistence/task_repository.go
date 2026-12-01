@@ -256,6 +256,14 @@ func (r *TaskRepository) RecordDiffRange(ctx context.Context, id models.TaskID, 
 	return nil
 }
 
+// ClearDiffRange drops the stored commit range. A nil SHA is stored as NULL, which SetTaskDiffRange allows.
+func (r *TaskRepository) ClearDiffRange(ctx context.Context, id models.TaskID) error {
+	if err := r.queries.SetTaskDiffRange(ctx, gen.SetTaskDiffRangeParams{ID: id.String()}); err != nil {
+		return dbError(err)
+	}
+	return nil
+}
+
 // UpdateDetailsIfBacklog changes the editable fields only while the task is in backlog.
 func (r *TaskRepository) UpdateDetailsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode) (bool, error) {
 	updated, err := r.queries.UpdateTaskDetailsIfBacklog(ctx, r.detailsParams(id, title, prompt, priority, limits, baseBranch, agent, viewMode))

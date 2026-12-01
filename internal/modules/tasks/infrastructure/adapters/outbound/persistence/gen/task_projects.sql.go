@@ -10,6 +10,25 @@ import (
 	"database/sql"
 )
 
+const clearTaskProjectRange = `-- name: ClearTaskProjectRange :execrows
+UPDATE task_projects
+SET base_sha = NULL, head_sha = NULL
+WHERE task_id = ?1 AND workspace_id = ?2
+`
+
+type ClearTaskProjectRangeParams struct {
+	TaskID      string
+	WorkspaceID string
+}
+
+func (q *Queries) ClearTaskProjectRange(ctx context.Context, arg ClearTaskProjectRangeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearTaskProjectRange, arg.TaskID, arg.WorkspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteTaskProjects = `-- name: DeleteTaskProjects :exec
 DELETE FROM task_projects WHERE task_id = ?1
 `

@@ -18,5 +18,10 @@ UPDATE task_projects
 SET base_sha = sqlc.arg(base_sha), head_sha = sqlc.arg(head_sha)
 WHERE task_id = sqlc.arg(task_id) AND workspace_id = sqlc.arg(workspace_id);
 
+-- name: ClearTaskProjectRange :execrows
+UPDATE task_projects
+SET base_sha = NULL, head_sha = NULL
+WHERE task_id = sqlc.arg(task_id) AND workspace_id = sqlc.arg(workspace_id);
+
 -- name: DeleteTaskProjects :exec
 DELETE FROM task_projects WHERE task_id = sqlc.arg(task_id);

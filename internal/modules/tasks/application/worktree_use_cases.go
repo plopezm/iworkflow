@@ -284,7 +284,8 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 // mergeContainer integrates every repository of a multi-project task, in the order of TaskRepos: the primary first.
 // Before a repository is merged its range is pinned (best effort) and stored: the primary through RecordDiffRange, an
 // extra project through RecordRange. A range stored by an earlier attempt is kept and not pinned again, because the
-// branch may already sit in its base. After a clean merge an extra project is marked merged with its range. A failed
+// branch may already sit in its base; a conflict drops the range of its repository (its merge did not happen), so the
+// retry pins it again. After a clean merge an extra project is marked merged with its range. A failed
 // write or mark stops the merge before the repository it concerns is merged, or before the next one: the task waits in
 // conflict with a note that lists the repositories integrated, the one that stopped and the pending ones, and nothing
 // is removed. A retry skips the extra projects already marked merged. Only when every repository is merged are the
@@ -341,7 +342,13 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 			return models.MergeOutcome{}, err
 		}
 		if outcome.Conflict {
-			if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "conflictos en "+label+": "+strings.Join(outcome.Files, ", "), repos[index+1:]); stopErr != nil {
+			// The merge did not happen and the base is untouched, so the range stored for this repository is dropped: the
+			// retry pins it again, since the branch may gain commits meanwhile. A failed drop is named in the note.
+			problem := "conflictos en " + label + ": " + strings.Join(outcome.Files, ", ")
+			if err := u.clearRange(detached, id, index, repo.WorkspaceID); err != nil {
+				problem += "; no se pudo borrar el rango guardado de " + label + ": " + err.Error()
+			}
+			if stopErr := u.stopContainerMerge(detached, id, notes, integrated, problem, repos[index+1:]); stopErr != nil {
 				return models.MergeOutcome{}, stopErr
 			}
 			return outcome, nil
@@ -383,6 +390,15 @@ func (u *MergeTask) recordRange(ctx context.Context, id models.TaskID, index int
 		return u.lifecycle.Repository().RecordDiffRange(ctx, id, rng)
 	}
 	return u.lifecycle.recordProjectRange(ctx, id, workspaceID, rng)
+}
+
+// clearRange drops the range stored for the repository at index after its merge conflicted: the primary through
+// ClearDiffRange, an extra project through ClearRange.
+func (u *MergeTask) clearRange(ctx context.Context, id models.TaskID, index int, workspaceID string) error {
+	if index == 0 {
+		return u.lifecycle.Repository().ClearDiffRange(ctx, id)
+	}
+	return u.lifecycle.clearProjectRange(ctx, id, workspaceID)
 }
 
 // stopContainerMerge leaves a multi-project task in conflict after its merge stopped at one repository. The note says what

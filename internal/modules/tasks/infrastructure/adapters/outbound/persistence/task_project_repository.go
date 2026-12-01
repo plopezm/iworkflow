@@ -82,6 +82,19 @@ func (r *TaskProjectRepository) RecordRange(ctx context.Context, taskID models.T
 	return nil
 }
 
+// ClearRange drops the commit range of the project and leaves its merged flag alone. A project the task does not have
+// is refused, and nothing changes.
+func (r *TaskProjectRepository) ClearRange(ctx context.Context, taskID models.TaskID, workspaceID string) error {
+	updated, err := r.queries.ClearTaskProjectRange(ctx, gen.ClearTaskProjectRangeParams{TaskID: taskID.String(), WorkspaceID: workspaceID})
+	if err != nil {
+		return dbError(err)
+	}
+	if updated == 0 {
+		return werrors.InvalidTaskProject(workspaceID)
+	}
+	return nil
+}
+
 // ListByTask returns the projects of the task in the stored order.
 func (r *TaskProjectRepository) ListByTask(ctx context.Context, taskID models.TaskID) ([]models.TaskProject, error) {
 	rows, err := r.queries.ListTaskProjects(ctx, taskID.String())

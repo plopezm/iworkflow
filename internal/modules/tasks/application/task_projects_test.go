@@ -61,6 +61,18 @@ func (f *fakeTaskProjects) RecordRange(_ context.Context, id models.TaskID, work
 	return werrors.InvalidTaskProject(workspaceID)
 }
 
+// ClearRange drops the range of the project and leaves its merged flag alone, as the repository does; an unknown project is an error.
+func (f *fakeTaskProjects) ClearRange(_ context.Context, id models.TaskID, workspaceID string) error {
+	projects := f.stored[id.String()]
+	for index := range projects {
+		if projects[index].WorkspaceID == workspaceID {
+			projects[index].DiffRange = nil
+			return nil
+		}
+	}
+	return werrors.InvalidTaskProject(workspaceID)
+}
+
 func createWithProjects(repo *fakeRepository, projects *fakeTaskProjects, known knownWorkspaces) *application.CreateTask {
 	create := createWithRelated(repo, newFakeRelatedProjects(), known)
 	create.SetTaskProjects(projects)

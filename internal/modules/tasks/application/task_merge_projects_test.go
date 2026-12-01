@@ -127,7 +127,8 @@ func TestMergeMultiProjectRetryAfterConflictSkipsTheMergedExtras(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, outcome.Conflict)
-	assert.Empty(t, worktrees.pinned, "every range was stored before its merge, so a retry pins nothing again")
+	require.Len(t, worktrees.pinned, 1, "the range of the conflicting repository was cleared, so only it is pinned again")
+	assert.True(t, strings.HasPrefix(worktrees.pinned[0], "/repos/web|"))
 	apiMerges := 0
 	for _, call := range worktrees.merged {
 		if strings.HasPrefix(call, "/repos/api|") {

@@ -116,6 +116,15 @@ func (l *TaskLifecycle) recordProjectRange(ctx context.Context, taskID models.Ta
 	return l.taskProjects.RecordRange(ctx, taskID, workspaceID, rng)
 }
 
+// clearProjectRange drops the range of an extra project of the task after its merge conflicted, so a retry pins it again.
+// The project keeps its merged flag.
+func (l *TaskLifecycle) clearProjectRange(ctx context.Context, taskID models.TaskID, workspaceID string) error {
+	if l.taskProjects == nil {
+		return werrors.InvalidTaskProject(workspaceID)
+	}
+	return l.taskProjects.ClearRange(ctx, taskID, workspaceID)
+}
+
 // containerRepoPath is the folder of the worktree of a workspace inside the container of a multi-project task.
 func containerRepoPath(container string, workspace models.WorkspaceRef) string {
 	return filepath.Join(container, models.WorkspaceDirName(workspace.Name, workspace.ID))
