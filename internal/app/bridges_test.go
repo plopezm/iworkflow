@@ -273,25 +273,38 @@ func workspaceUUID(t *testing.T, workspace workspacesmodels.Workspace) uuid.UUID
 	return id
 }
 
-// fakeRemoteMerge is the code_hosting remote merge, with the outcome or the error the test chooses.
+// remoteMergeCall is one call the bridge made on the code_hosting port: the method, the task and the workspace it named.
+type remoteMergeCall struct {
+	method      string
+	taskID      string
+	workspaceID string
+}
+
+// fakeRemoteMerge is the code_hosting remote merge, with the outcome or the error the test chooses. It records every
+// call, so a test can check the identifiers the bridge handed to the port.
 type fakeRemoteMerge struct {
 	outcome codehostinginbound.RemoteMergeOutcome
 	err     error
+	calls   []remoteMergeCall
 }
 
-func (f fakeRemoteMerge) MergeOpenRequest(context.Context, string) (codehostinginbound.RemoteMergeOutcome, error) {
+func (f *fakeRemoteMerge) MergeOpenRequest(_ context.Context, taskID string) (codehostinginbound.RemoteMergeOutcome, error) {
+	f.calls = append(f.calls, remoteMergeCall{method: "MergeOpenRequest", taskID: taskID})
 	return f.outcome, f.err
 }
 
-func (f fakeRemoteMerge) MergeOpenRequestFor(context.Context, string, string) (codehostinginbound.RemoteMergeOutcome, error) {
+func (f *fakeRemoteMerge) MergeOpenRequestFor(_ context.Context, taskID string, workspaceID string) (codehostinginbound.RemoteMergeOutcome, error) {
+	f.calls = append(f.calls, remoteMergeCall{method: "MergeOpenRequestFor", taskID: taskID, workspaceID: workspaceID})
 	return f.outcome, f.err
 }
 
-func (f fakeRemoteMerge) PreviewMergeOpenRequestFor(context.Context, string, string) (codehostinginbound.RemoteMergeOutcome, error) {
+func (f *fakeRemoteMerge) PreviewMergeOpenRequestFor(_ context.Context, taskID string, workspaceID string) (codehostinginbound.RemoteMergeOutcome, error) {
+	f.calls = append(f.calls, remoteMergeCall{method: "PreviewMergeOpenRequestFor", taskID: taskID, workspaceID: workspaceID})
 	return f.outcome, f.err
 }
 
-func (f fakeRemoteMerge) PreviewMergeOpenRequest(context.Context, string) (codehostinginbound.RemoteMergeOutcome, error) {
+func (f *fakeRemoteMerge) PreviewMergeOpenRequest(_ context.Context, taskID string) (codehostinginbound.RemoteMergeOutcome, error) {
+	f.calls = append(f.calls, remoteMergeCall{method: "PreviewMergeOpenRequest", taskID: taskID})
 	return f.outcome, f.err
 }
 
@@ -310,7 +323,7 @@ func TestRemoteMergeBridgeMapsEveryOutcome(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			bridge := &remoteMergeBridge{inner: fakeRemoteMerge{outcome: tc.outcome}}
+			bridge := &remoteMergeBridge{inner: &fakeRemoteMerge{outcome: tc.outcome}}
 
 			got, err := bridge.MergeOpenRequest(context.Background(), "task")
 
@@ -320,7 +333,7 @@ func TestRemoteMergeBridgeMapsEveryOutcome(t *testing.T) {
 	}
 
 	t.Run("unknown outcome", func(t *testing.T) {
-		bridge := &remoteMergeBridge{inner: fakeRemoteMerge{outcome: 99}}
+		bridge := &remoteMergeBridge{inner: &fakeRemoteMerge{outcome: 99}}
 
 		_, err := bridge.MergeOpenRequest(context.Background(), "task")
 
@@ -329,12 +342,84 @@ func TestRemoteMergeBridgeMapsEveryOutcome(t *testing.T) {
 
 	t.Run("merge error passes through", func(t *testing.T) {
 		failure := errors.New("provider unreachable")
-		bridge := &remoteMergeBridge{inner: fakeRemoteMerge{err: failure}}
+		bridge := &remoteMergeBridge{inner: &fakeRemoteMerge{err: failure}}
 
 		_, err := bridge.MergeOpenRequest(context.Background(), "task")
 
 		require.ErrorIs(t, err, failure)
 	})
+}
+
+// remoteMergeForCall is one of the workspace-scoped bridge methods, named so a table can run each of them.
+type remoteMergeForCall struct {
+	name string
+	call func(b *remoteMergeBridge, ctx context.Context, taskID string, workspaceID string) (tasksoutbound.RemoteMergeOutcome, error)
+}
+
+// remoteMergeForCalls lists the two workspace-scoped methods of the bridge.
+func remoteMergeForCalls() []remoteMergeForCall {
+	return []remoteMergeForCall{
+		{name: "MergeOpenRequestFor", call: func(b *remoteMergeBridge, ctx context.Context, taskID string, workspaceID string) (tasksoutbound.RemoteMergeOutcome, error) {
+			return b.MergeOpenRequestFor(ctx, taskID, workspaceID)
+		}},
+		{name: "PreviewMergeOpenRequestFor", call: func(b *remoteMergeBridge, ctx context.Context, taskID string, workspaceID string) (tasksoutbound.RemoteMergeOutcome, error) {
+			return b.PreviewMergeOpenRequestFor(ctx, taskID, workspaceID)
+		}},
+	}
+}
+
+// The workspace-scoped methods hand the task and the workspace to the port unchanged, and map every outcome the same
+// way the plain methods do.
+func TestRemoteMergeBridgeForMethodsPassTheWorkspaceAndMapEveryOutcome(t *testing.T) {
+	t.Parallel()
+	outcomes := []struct {
+		name    string
+		outcome codehostinginbound.RemoteMergeOutcome
+		want    tasksoutbound.RemoteMergeOutcome
+	}{
+		{name: "merged on the provider", outcome: codehostinginbound.RemoteMergeMerged, want: tasksoutbound.RemoteMerged},
+		{name: "no open request", outcome: codehostinginbound.RemoteMergeNoOpenRequest, want: tasksoutbound.RemoteNoOpenRequest},
+		{name: "already merged on the provider", outcome: codehostinginbound.RemoteMergeAlreadyMerged, want: tasksoutbound.RemoteAlreadyMerged},
+		{name: "branch differs", outcome: codehostinginbound.RemoteMergeBranchDiffers, want: tasksoutbound.RemoteBranchDiffers},
+	}
+	for _, method := range remoteMergeForCalls() {
+		for _, tc := range outcomes {
+			t.Run(method.name+" "+tc.name, func(t *testing.T) {
+				fake := &fakeRemoteMerge{outcome: tc.outcome}
+				bridge := &remoteMergeBridge{inner: fake}
+
+				got, err := method.call(bridge, context.Background(), "task-1", "workspace-extra")
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+				require.Equal(t, []remoteMergeCall{{method: method.name, taskID: "task-1", workspaceID: "workspace-extra"}}, fake.calls)
+			})
+		}
+	}
+}
+
+// The workspace-scoped methods fail like the plain ones: an outcome the tasks module does not know is an error, and
+// the error of the merge passes through.
+func TestRemoteMergeBridgeForMethodsReturnUnknownOutcomesAndErrors(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("provider unreachable")
+	for _, method := range remoteMergeForCalls() {
+		t.Run(method.name+" unknown outcome", func(t *testing.T) {
+			bridge := &remoteMergeBridge{inner: &fakeRemoteMerge{outcome: 99}}
+
+			_, err := method.call(bridge, context.Background(), "task-1", "workspace-extra")
+
+			require.ErrorContains(t, err, "unknown remote merge outcome")
+		})
+		t.Run(method.name+" error passes through", func(t *testing.T) {
+			bridge := &remoteMergeBridge{inner: &fakeRemoteMerge{err: failure}}
+
+			got, err := method.call(bridge, context.Background(), "task-1", "workspace-extra")
+
+			require.ErrorIs(t, err, failure)
+			assert.Equal(t, tasksoutbound.RemoteMergeOutcome(0), got)
+		})
+	}
 }
 
 func TestTaskFileSearchFindsNothingUntilItIsBound(t *testing.T) {
@@ -620,4 +705,78 @@ func TestTaskSourceLookupFindForResolvesEachRepositoryOfAMultiProjectTask(t *tes
 	unrelated, err := lookup.FindFor(ctx, task.ID.String(), stranger.ID.String())
 	require.NoError(t, err)
 	assert.Nil(t, unrelated)
+}
+
+// Without a lifecycle only the primary repository is known: an extra project of the task finds nothing, while the
+// primary still does.
+func TestTaskSourceLookupFindForWithoutLifecycleFindsOnlyThePrimary(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := dbtest.New(t)
+	application := composeOn(t, db)
+	primary := registerRepository(t, application)
+	extra := registerRepository(t, application)
+	task := startTask(t, application, createTask(t, application, primary))
+	require.NoError(t, taskspersistence.NewTaskProjectRepository(db).Replace(ctx, task.ID, []tasksmodels.TaskProject{{WorkspaceID: extra.ID.String(), BaseBranch: "develop"}}))
+	lookup := &taskSourceLookup{get: application.tasks.Get, workspaces: application.workspaces.Get}
+
+	ofPrimary, err := lookup.FindFor(ctx, task.ID.String(), primary.ID.String())
+	require.NoError(t, err)
+	require.NotNil(t, ofPrimary)
+	assert.Equal(t, primary.Path, ofPrimary.RepoPath)
+
+	ofExtra, err := lookup.FindFor(ctx, task.ID.String(), extra.ID.String())
+	require.NoError(t, err)
+	assert.Nil(t, ofExtra)
+}
+
+// A failed read of the repositories of the task is returned wrapped, not taken for an unknown project.
+func TestTaskSourceLookupFindForReturnsATaskRepositoriesErrorWrapped(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := dbtest.New(t)
+	application := composeOn(t, db)
+	primary := registerRepository(t, application)
+	extra := registerRepository(t, application)
+	task := startTask(t, application, createTask(t, application, primary))
+	require.NoError(t, taskspersistence.NewTaskProjectRepository(db).Replace(ctx, task.ID, []tasksmodels.TaskProject{{WorkspaceID: extra.ID.String(), BaseBranch: "develop"}}))
+	_, err := db.Exec(`DROP TABLE task_projects`)
+	require.NoError(t, err)
+	lookup := &taskSourceLookup{get: application.tasks.Get, workspaces: application.workspaces.Get, lifecycle: application.tasks.Lifecycle}
+
+	found, err := lookup.FindFor(ctx, task.ID.String(), extra.ID.String())
+
+	require.Error(t, err)
+	require.ErrorContains(t, err, "task repositories: ")
+	assert.Nil(t, found)
+}
+
+// A task identifier that is not a UUID is unknown for the workspace-scoped lookup too.
+func TestTaskSourceLookupFindForTreatsAMalformedTaskIdentifierAsUnknown(t *testing.T) {
+	t.Parallel()
+	application := composeWithTasks(t)
+	lookup := &taskSourceLookup{get: application.tasks.Get, workspaces: newWorkspaces(t).Get, lifecycle: application.tasks.Lifecycle}
+
+	found, err := lookup.FindFor(context.Background(), "not-a-uuid", uuid.New().String())
+
+	require.NoError(t, err)
+	assert.Nil(t, found)
+}
+
+// A failed read of the task itself is returned wrapped, for the workspace-scoped lookup as for Find.
+func TestTaskSourceLookupFindForReturnsAFailedTaskReadWrapped(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := dbtest.New(t)
+	application := composeOn(t, db)
+	task := startTask(t, application, createTask(t, application, registerRepository(t, application)))
+	_, err := db.Exec(`DROP TABLE tasks`)
+	require.NoError(t, err)
+	lookup := &taskSourceLookup{get: application.tasks.Get, workspaces: application.workspaces.Get, lifecycle: application.tasks.Lifecycle}
+
+	found, err := lookup.FindFor(ctx, task.ID.String(), uuid.New().String())
+
+	require.Error(t, err)
+	require.ErrorContains(t, err, "find task: ")
+	assert.Nil(t, found)
 }

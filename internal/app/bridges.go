@@ -376,17 +376,61 @@ var _ codehostingoutbound.TaskSourceLookup = (*taskSourceLookup)(nil)
 
 // Find returns the source of the task, or nil and no error when the task does not exist or is still in backlog.
 func (l *taskSourceLookup) Find(ctx context.Context, taskID string) (*codehostingmodels.TaskSource, error) {
+	task, found, err := l.loadTask(ctx, taskID)
+	if err != nil || !found {
+		return nil, err
+	}
+	return l.primarySource(ctx, task)
+}
+
+// FindFor is Find for one repository of a multi-project task. An empty workspaceID, or the primary workspace of the
+// task, is Find. For an extra project the source has the path and the base branch of that project and the branch of
+// the task; a workspace that is not a project of the task, or an unbound lifecycle, finds nothing. The task is read
+// once, and the primary and the extra source are both built from that read.
+func (l *taskSourceLookup) FindFor(ctx context.Context, taskID string, workspaceID string) (*codehostingmodels.TaskSource, error) {
+	task, found, err := l.loadTask(ctx, taskID)
+	if err != nil || !found {
+		return nil, err
+	}
+	primary, err := l.primarySource(ctx, task)
+	if err != nil || primary == nil || workspaceID == "" || task.WorkspaceID == workspaceID {
+		return primary, err
+	}
+	if l.lifecycle == nil {
+		return nil, nil //nolint:nilnil // Without the lifecycle only the primary repository is known.
+	}
+	repos, _, err := l.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return nil, fmt.Errorf("task repositories: %w", err)
+	}
+	for _, repo := range repos {
+		if repo.WorkspaceID == workspaceID {
+			return taskSource(task, repo.RepoPath, repo.BaseBranch), nil
+		}
+	}
+	return nil, nil //nolint:nilnil // The workspace is not a project of the task.
+}
+
+// loadTask reads the task. found is false, with no error, when the identifier is malformed or the task does not exist:
+// the port defines both as unknown. Any other failure of the read is returned wrapped.
+func (l *taskSourceLookup) loadTask(ctx context.Context, taskID string) (task tasksmodels.Task, found bool, err error) {
 	id, err := uuid.Parse(taskID)
 	if err != nil {
-		return nil, nil //nolint:nilnil // The port defines "unknown identifier" as nil and no error.
+		return tasksmodels.Task{}, false, nil
 	}
-	task, err := l.get.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
+	task, err = l.get.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
 	if errors.Is(err, taskserrors.NotFound("")) {
-		return nil, nil //nolint:nilnil // The port defines "unknown identifier" as nil and no error.
+		return tasksmodels.Task{}, false, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("find task: %w", err)
+		return tasksmodels.Task{}, false, fmt.Errorf("find task: %w", err)
 	}
+	return task, true, nil
+}
+
+// primarySource builds the source of a task from its primary workspace. A backlog task, or a primary workspace that no
+// longer exists, has no source: nil and no error.
+func (l *taskSourceLookup) primarySource(ctx context.Context, task tasksmodels.Task) (*codehostingmodels.TaskSource, error) {
 	if task.Status == tasksmodels.StatusBacklog {
 		return nil, nil //nolint:nilnil // A backlog task has no branch yet.
 	}
@@ -398,53 +442,19 @@ func (l *taskSourceLookup) Find(ctx context.Context, taskID string) (*codehostin
 	if err != nil || workspace == nil {
 		return nil, err
 	}
-	return &codehostingmodels.TaskSource{
-		RepoPath:    workspace.Path,
-		Branch:      task.Branch,
-		BaseBranch:  task.BaseBranch,
-		Title:       task.Title,
-		Description: task.Prompt,
-	}, nil
+	return taskSource(task, workspace.Path, task.BaseBranch), nil
 }
 
-// FindFor is Find for one repository of a multi-project task. An empty workspaceID, or the primary workspace of the
-// task, is Find. For an extra project the source has the path and the base branch of that project and the branch of
-// the task; a workspace that is not a project of the task, or an unbound lifecycle, finds nothing.
-func (l *taskSourceLookup) FindFor(ctx context.Context, taskID string, workspaceID string) (*codehostingmodels.TaskSource, error) {
-	source, err := l.Find(ctx, taskID)
-	if err != nil || source == nil || workspaceID == "" {
-		return source, err
+// taskSource is the source of a task in one repository: its path, the branch of the task and the base branch of that
+// repository.
+func taskSource(task tasksmodels.Task, repoPath string, baseBranch string) *codehostingmodels.TaskSource {
+	return &codehostingmodels.TaskSource{
+		RepoPath:    repoPath,
+		Branch:      task.Branch,
+		BaseBranch:  baseBranch,
+		Title:       task.Title,
+		Description: task.Prompt,
 	}
-	id, err := uuid.Parse(taskID)
-	if err != nil {
-		return nil, nil //nolint:nilnil // Find already treats a malformed identifier as unknown; kept for safety.
-	}
-	task, err := l.get.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
-	if err != nil {
-		return nil, fmt.Errorf("find task: %w", err)
-	}
-	if task.WorkspaceID == workspaceID {
-		return source, nil
-	}
-	if l.lifecycle == nil {
-		return nil, nil //nolint:nilnil // Without the lifecycle only the primary repository is known.
-	}
-	repos, _, err := l.lifecycle.TaskRepos(ctx, task)
-	if err != nil {
-		return nil, fmt.Errorf("task repositories: %w", err)
-	}
-	for _, repo := range repos {
-		if repo.WorkspaceID == workspaceID {
-			return &codehostingmodels.TaskSource{
-				RepoPath:    repo.RepoPath,
-				Branch:      task.Branch,
-				BaseBranch:  repo.BaseBranch,
-				Title:       task.Title,
-				Description: task.Prompt,
-			}, nil
-		}
-	}
-	return nil, nil //nolint:nilnil // The workspace is not a project of the task.
 }
 
 // launchSettings gives the tasks module the launch options of an agent, resolved from the agent settings. It mirrors
