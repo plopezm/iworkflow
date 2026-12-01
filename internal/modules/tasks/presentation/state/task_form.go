@@ -56,6 +56,41 @@ func RelatedProjectChoices(workspaces []dto.WorkspaceOptionDTO, own string, sele
 	return choices
 }
 
+// ProjectChoice is one row of the editable projects list: a workspace the task may edit as an extra project.
+type ProjectChoice struct {
+	ID   string
+	Name string
+	Path string
+	// DefaultBranch is the base branch of the workspace, shown as the choice of its base branch select.
+	DefaultBranch string
+	// Primary marks the workspace the task belongs to: its row is hidden, because it is the task's own project.
+	Primary  bool
+	Selected bool
+}
+
+// ProjectChoices are the rows of the editable projects list: every workspace in the order the workspaces list them,
+// with the chosen ones marked and the primary one (the task's own workspace) marked as primary.
+func ProjectChoices(workspaces []dto.WorkspaceOptionDTO, own string, selected []string) []ProjectChoice {
+	choices := make([]ProjectChoice, 0, len(workspaces))
+	for _, workspace := range workspaces {
+		primary := workspace.ID == own
+		choices = append(choices, ProjectChoice{
+			ID:            workspace.ID,
+			Name:          workspace.Name,
+			Path:          workspace.Path,
+			DefaultBranch: workspace.BaseBranch,
+			Primary:       primary,
+			Selected:      !primary && slices.Contains(selected, workspace.ID),
+		})
+	}
+	return choices
+}
+
+// ProjectBaseBranchField is the name of the base branch select of one editable project of the create page.
+func ProjectBaseBranchField(workspaceID string) string {
+	return dto.ProjectBaseBranchPrefix + workspaceID
+}
+
 // HasAdvancedLimits reports whether the task sets its own limits, so the advanced options open with them.
 func HasAdvancedLimits(memory string, cpu string) bool {
 	return memory != "" || cpu != ""

@@ -26,10 +26,21 @@ templ BranchSelect(id string, choices []state.BranchChoice, value string, defaul
 // BranchSelectNotice is BranchSelect with a message under the select, for a branch list that could not be read:
 // the select stays a form field with the branch the task already has, so a save does not lose it.
 templ BranchSelectNotice(id string, choices []state.BranchChoice, value string, defaultBranch string, message string) {
+	@branchSelectField(id, "base_branch", choices, value, defaultBranch, message)
+}
+
+// BranchSelectField is the base branch select of an editable project: it posts as field, the project's own base branch
+// field (state.ProjectBaseBranchField), so each project keeps its branch.
+templ BranchSelectField(id string, field string, choices []state.BranchChoice, value string, defaultBranch string) {
+	@branchSelectField(id, field, choices, value, defaultBranch, "")
+}
+
+// branchSelectField is the select behind BranchSelectNotice and BranchSelectField, posting as field.
+templ branchSelectField(id string, field string, choices []state.BranchChoice, value string, defaultBranch string, message string) {
 	<div id={ id }>
 		<label class="stack gap-1.5">
 			<span class="text-sm font-medium text-fg">{ msgBaseBranch.T(ctx) }</span>
-			<select class="input" name="base_branch" { shared.SearchableAttrs(ctx)... }>
+			<select class="input" name={ field } { shared.SearchableAttrs(ctx)... }>
 				<option value="" selected?={ value == "" }>{ msgWorkspaceBranch.Fmt(ctx, map[string]string{"branch": defaultBranch}) }</option>
 				for _, choice := range choices {
 					<option value={ choice.Name } selected?={ choice.Name == value }>{ branchLabel(ctx, choice) }</option>
@@ -332,7 +343,7 @@ templ WorkspaceFields(form state.CreateForm) {
 		class="stack gap-4"
 		hx-get={ state.ScopedPath("/board/tasks/create-workspaces", form.Scope) }
 		hx-trigger="htmx:afterRequest[event.detail.requestConfig.verb == 'post' && event.detail.pathInfo.requestPath.startsWith('/workspaces')] from:body delay:250ms"
-		hx-include="find [name='workspace_id'], find [name='base_branch'], find [name='related_project_id']"
+		hx-include="find [name='workspace_id'], find [name='base_branch'], find [name='related_project_id'], find [name='project_id']"
 		hx-sync="this:replace"
 		hx-target="this"
 		hx-swap="morph:outerHTML"
@@ -365,7 +376,36 @@ templ WorkspaceFields(form state.CreateForm) {
 		@BranchSelectLazy(state.Scoped("board-branch-slot", form.Scope), state.BranchChoices(nil, form.BaseBranch), form.BaseBranch, form.DefaultBranch, state.CreateBranchesPath(form.WorkspaceID, form.Scope, form.BaseBranch))
 	}
 	@RelatedProjectsField(form.RelatedProjects)
+	@ProjectsField(form.Scope, form.Projects)
 	</div>
+}
+
+// ProjectsField is the "Additional projects" field of the create page: one checkbox per workspace, for the projects the
+// task edits as projects of its own (S1). The primary workspace is the task's own: its row is hidden, so it is never an
+// extra project. A checked project gets its base branch select, loaded from the branches endpoint by the page script
+// (web/static/js/task_form_projects.js) when it is checked; the select keeps the workspace branch when none is picked.
+// It renders nothing without a workspace.
+templ ProjectsField(scope string, projects []state.ProjectChoice) {
+	if len(projects) > 0 {
+		<div class="stack gap-2" data-editable-projects>
+			<span class="text-sm font-medium text-fg">{ msgEditableProjects.T(ctx) }</span>
+			<p class="text-xs text-muted">{ msgEditableProjectsHint.T(ctx) }</p>
+			<div class="stack gap-2">
+				for _, project := range projects {
+					<div class="stack gap-1.5" data-project-row data-workspace-id={ project.ID } hidden?={ project.Primary }>
+						<label class="flex min-h-10 shrink-0 items-center gap-2 text-sm text-fg">
+							<input type="checkbox" name="project_id" value={ project.ID } class="h-5 w-5 shrink-0" checked?={ project.Selected }/>
+							<span class="stack min-w-0 gap-0.5">
+								<span>{ project.Name }</span>
+								<span class="break-all text-xs text-muted">{ project.Path }</span>
+							</span>
+						</label>
+						<div data-project-branch-slot data-project-branch-src={ state.ProjectBranchesPath(project.ID, scope) } hidden?={ !project.Selected }></div>
+					</div>
+				}
+			</div>
+		</div>
+	}
 }
 
 // TaskCreated is the answer of a create. A clean create ends the create tab and opens the screen it was opened from, the

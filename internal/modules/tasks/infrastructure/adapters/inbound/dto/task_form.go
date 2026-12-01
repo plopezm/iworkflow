@@ -23,12 +23,17 @@ import (
 // Boundary limits of the task forms. The body limit covers the images plus the fields, so an oversized upload
 // is refused before it is read into memory.
 const (
-	MaxBaseBranchLength = 255
-	maxFormBytes        = models.MaxImagesPerMessage*models.MaxImageBytes + 1<<20
-	formMemoryBytes     = 1 << 20
-	imagesField         = "images"
-	relatedProjectField = "related_project_id"
+	MaxBaseBranchLength  = 255
+	maxFormBytes         = models.MaxImagesPerMessage*models.MaxImageBytes + 1<<20
+	formMemoryBytes      = 1 << 20
+	imagesField          = "images"
+	relatedProjectField  = "related_project_id"
+	editableProjectField = "project_id"
 )
+
+// ProjectBaseBranchPrefix starts the name of the base branch field of an editable project: the field is the prefix
+// followed by the workspace id, so each project carries its own branch. The create page names its selects with it.
+const ProjectBaseBranchPrefix = "project_base_branch_"
 
 // Link kinds as the form sends them.
 const (
@@ -64,7 +69,13 @@ type TaskForm struct {
 	// RelatedProjectIDs are the workspaces the task relates to, as the repeated related_project_id fields sent them.
 	// The domain trims them, drops the blank ones and the task's own workspace, and rejects the invalid ones.
 	RelatedProjectIDs []string
-	Images            []FormImage
+	// ProjectIDs are the editable projects of a new task, as the repeated project_id fields sent them, in order. The
+	// primary workspace (the task's own) is dropped when the create is validated.
+	ProjectIDs []string
+	// ProjectBaseBranches holds the base branch chosen for each editable project, by workspace id. A missing or blank
+	// entry means the workspace base branch.
+	ProjectBaseBranches map[string]string
+	Images              []FormImage
 }
 
 // FormImage is an uploaded image. Its type is the one the bytes sniff to, not the one the browser declared.
@@ -105,13 +116,25 @@ func ParseTaskForm(w http.ResponseWriter, r *http.Request) (TaskForm, error) {
 		ReturnTo:          first(values, "return_to"),
 		RemoveIDs:         values["remove_attachment_ids"],
 		RelatedProjectIDs: values[relatedProjectField],
+		ProjectIDs:        values[editableProjectField],
 	}
+	form.ProjectBaseBranches = projectBaseBranches(values, form.ProjectIDs)
 	images, err := readImages(files[imagesField])
 	if err != nil {
 		return TaskForm{}, err
 	}
 	form.Images = images
 	return form, nil
+}
+
+// projectBaseBranches reads the base branch field of each editable project, keyed by its trimmed workspace id.
+func projectBaseBranches(values url.Values, ids []string) map[string]string {
+	branches := make(map[string]string, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		branches[id] = first(values, ProjectBaseBranchPrefix+id)
+	}
+	return branches
 }
 
 // readFormValues reads a multipart form, or a url-encoded one (without images). A body that is neither is refused.
@@ -205,11 +228,40 @@ func (f TaskForm) ToNewTask() (models.NewTask, *application.TaskLink, error) {
 	if err != nil {
 		return models.NewTask{}, nil, err
 	}
+	projects, err := f.projectsToDomain()
+	if err != nil {
+		return models.NewTask{}, nil, err
+	}
 	input.WorkspaceID = f.WorkspaceID
 	input.Images = images
 	input.StartNow = f.StartNow
 	input.RelatedProjectIDs = f.RelatedProjectIDs
+	input.Projects = projects
 	return input, link, nil
+}
+
+// projectsToDomain maps the editable projects of the create form, each with its base branch, in the order chosen. The
+// primary workspace and the blank ids are dropped here, and a branch is checked like base_branch. An id that is not a
+// workspace id is kept: the domain refuses it.
+func (f TaskForm) projectsToDomain() ([]models.TaskProject, error) {
+	own := strings.TrimSpace(f.WorkspaceID)
+	var projects []models.TaskProject
+	for _, raw := range f.ProjectIDs {
+		id := strings.TrimSpace(raw)
+		if id == "" || id == own {
+			continue
+		}
+		branch, err := parseBaseBranch(f.ProjectBaseBranches[id])
+		if err != nil {
+			return nil, err
+		}
+		project := models.TaskProject{WorkspaceID: id}
+		if branch != nil {
+			project.BaseBranch = *branch
+		}
+		projects = append(projects, project)
+	}
+	return projects, nil
 }
 
 // ToUpdate validates the edit form and maps it to the update input. kept is how many stored images the task keeps

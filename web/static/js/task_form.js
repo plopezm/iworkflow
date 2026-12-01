@@ -8,6 +8,7 @@ import { installComposer } from './composer.js';
 import { installDictation } from './dictation.js';
 import { installComposerResize } from './composer_resize.js';
 import { installSubmitProgress } from './submit_progress.js';
+import { installTaskFormProjects } from './task_form_projects.js';
 
 installComposer(document);
 installDictation(document);
@@ -185,6 +186,7 @@ const installed = new WeakSet();
 export function installTaskForm(doc) {
   if (installed.has(doc)) return;
   installed.add(doc);
+  installTaskFormProjects(doc);
   // The create dialog and the edit page arrive through htmx, so their related projects list is synced when it loads.
   doc.addEventListener('htmx:load', (event) => {
     if (!(event.target instanceof Element)) return;

@@ -319,6 +319,25 @@ func CreateBranchesPath(workspaceID string, scope string, baseBranch string) str
 	return "/board/tasks/branches?" + query.Encode()
 }
 
+// ProjectBranchesPath is the address that loads the base branch select of one editable project of the create page in
+// the background: the branch list of the workspace, named after the project (see ProjectBaseBranchField).
+func ProjectBranchesPath(workspaceID string, scope string) string {
+	query := url.Values{}
+	query.Set("workspace_id", workspaceID)
+	query.Set("scope", scope)
+	query.Set("slot", ProjectSlot)
+	return "/board/tasks/branches?" + query.Encode()
+}
+
+// ProjectSlot is the slot value of the branches request of one editable project: the list is named after the project.
+const ProjectSlot = "project"
+
+// ProjectBranchSlot is the id of the base branch slot of one editable project of the create page; the scope is added
+// by Scoped.
+func ProjectBranchSlot(workspaceID string) string {
+	return "board-project-branch-" + workspaceID
+}
+
 // CreateAgentSectionPath is the address that loads the agent section of the create page in the background, keeping
 // the choices the form already has.
 func CreateAgentSectionPath(scope string, agent AgentFormState) string {
