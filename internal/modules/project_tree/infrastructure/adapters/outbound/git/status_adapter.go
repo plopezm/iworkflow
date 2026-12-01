@@ -73,6 +73,9 @@ func (a *StatusAdapter) BaseContent(ctx context.Context, root string, relative s
 	if err := models.ValidateRelative(relative); err != nil {
 		return nil, err
 	}
+	if children, ok := containerRepos(root); ok {
+		return a.baseContentContainer(ctx, root, children, relative)
+	}
 	shown, err := runGit(ctx, root, "show", "HEAD:./"+relative)
 	if err != nil {
 		return nil, err
@@ -84,8 +87,12 @@ func (a *StatusAdapter) BaseContent(ctx context.Context, root string, relative s
 	return &content, nil
 }
 
-// Stage adds paths to the index; no paths means the whole project.
+// Stage adds paths to the index; no paths means the whole project. For a container, each path is
+// routed to its child repository (see container_write.go).
 func (a *StatusAdapter) Stage(ctx context.Context, root string, paths []string) error {
+	if children, ok := containerRepos(root); ok {
+		return writeContainer(ctx, root, children, paths, a.Stage)
+	}
 	args, err := pathspecCommand([]string{"add", "-A"}, paths)
 	if err != nil {
 		return err
@@ -95,6 +102,9 @@ func (a *StatusAdapter) Stage(ctx context.Context, root string, paths []string) 
 
 // Unstage removes paths from the index and keeps the working tree; no paths means the whole project.
 func (a *StatusAdapter) Unstage(ctx context.Context, root string, paths []string) error {
+	if children, ok := containerRepos(root); ok {
+		return writeContainer(ctx, root, children, paths, a.Unstage)
+	}
 	args, err := pathspecCommand([]string{"reset", "-q"}, paths)
 	if err != nil {
 		return err
@@ -109,6 +119,9 @@ func (a *StatusAdapter) Unstage(ctx context.Context, root string, paths []string
 // path fails the whole request without changing anything. The git steps themselves cannot be atomic;
 // when one fails the others still run and their errors are joined, and the caller shows what is left.
 func (a *StatusAdapter) Discard(ctx context.Context, root string, paths []string) error {
+	if children, ok := containerRepos(root); ok {
+		return a.discardContainer(ctx, root, children, paths)
+	}
 	plan, err := a.planDiscard(ctx, root, paths)
 	if err != nil {
 		return err
@@ -222,8 +235,17 @@ func (a *StatusAdapter) renameOrigin(ctx context.Context, root string, renamed s
 	return "", nil
 }
 
-// Commit records the index with message. It fails when nothing is staged.
+// Commit records the index with message. It fails when nothing is staged. For a container, every
+// child repository with staged changes is committed with the same message (see container_write.go).
 func (a *StatusAdapter) Commit(ctx context.Context, root string, message string) error {
+	if children, ok := containerRepos(root); ok {
+		return commitContainer(ctx, root, children, message)
+	}
+	return commitRepo(ctx, root, message)
+}
+
+// commitRepo records the index of the single repository that holds root with message.
+func commitRepo(ctx context.Context, root string, message string) error {
 	output, err := runGit(ctx, root, "commit", "-q", "-m", message)
 	if err != nil {
 		return err
