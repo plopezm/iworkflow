@@ -40,6 +40,9 @@ type Worktree interface {
 	Exists(ctx context.Context, path string) bool
 	// Remove deletes the worktree (when it exists) and the branch.
 	Remove(ctx context.Context, repo string, path string, branch string) error
+	// RemoveContainer deletes the container folder of a multi-project task once its repositories are removed. Only an
+	// empty folder is deleted: one that still holds something is kept and reported. A missing folder is not an error.
+	RemoveContainer(ctx context.Context, path string) error
 	// SweepOrphans deletes the leftovers of the normal cleanup: the trash and the task folders that are
 	// no longer worktrees and are not in keep. Live worktrees are respected. It returns how many were deleted.
 	SweepOrphans(ctx context.Context, keep []string) (int, error)

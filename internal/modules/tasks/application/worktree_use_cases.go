@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -116,6 +117,13 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 	if !task.Status.CanMerge() {
 		return models.MergeOutcome{}, invalidState("integrar", task.Status)
 	}
+	// Only the primary repository is integrated, and the cleanup afterwards deletes the branch of every repository:
+	// a multi-project task is refused until each repository is merged on its own.
+	if _, container, err := u.lifecycle.TaskRepos(ctx, task); err != nil {
+		return models.MergeOutcome{}, err
+	} else if container {
+		return models.MergeOutcome{}, werrors.Git("la integración de tareas con varios proyectos aún no está disponible")
+	}
 	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
 	if err != nil {
 		return models.MergeOutcome{}, err
@@ -162,7 +170,7 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 			notes = append(notes, fmt.Sprintf("no se pudo guardar el rango del diff: %v", err))
 		}
 	}
-	if err := u.worktrees.Remove(detached, workspace.Path, task.WorktreePath, task.Branch); err != nil {
+	if err := u.lifecycle.RemoveWorktrees(detached, u.worktrees, task); err != nil {
 		notes = append(notes, fmt.Sprintf("integrada, pero no se pudo limpiar: %v", err))
 	}
 	var errorText *string

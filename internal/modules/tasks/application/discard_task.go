@@ -47,8 +47,7 @@ func (u *DiscardTask) Execute(ctx context.Context, id models.TaskID) error {
 	}
 	// Intentional improvement over Rust: the workspace is resolved before the agent is stopped, so a failed lookup
 	// leaves the agent running and the task untouched.
-	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
-	if err != nil {
+	if _, err := u.lifecycle.Workspace(ctx, task.WorkspaceID); err != nil {
 		return err
 	}
 	agentStopped := false
@@ -58,7 +57,7 @@ func (u *DiscardTask) Execute(ctx context.Context, id models.TaskID) error {
 		}
 		agentStopped = true
 	}
-	if err := u.worktrees.Remove(ctx, workspace.Path, task.WorktreePath, task.Branch); err != nil {
+	if err := u.lifecycle.RemoveWorktrees(ctx, u.worktrees, task); err != nil {
 		if agentStopped {
 			// The request may be cancelled; the agent is already gone, so the interrupted status must be saved anyway.
 			detached := context.WithoutCancel(ctx)

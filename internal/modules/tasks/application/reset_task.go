@@ -37,12 +37,8 @@ func (u *ResetTask) Execute(ctx context.Context, id models.TaskID) error {
 			return err
 		}
 	}
-	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
-	if err != nil {
-		return err
-	}
 	// Remove tolerates a worktree or a branch that no longer exist (for example after a discard).
-	if err := u.worktrees.Remove(ctx, workspace.Path, task.WorktreePath, task.Branch); err != nil {
+	if err := u.lifecycle.RemoveWorktrees(ctx, u.worktrees, task); err != nil {
 		return err
 	}
 	reset, err := u.lifecycle.Repository().ResetToBacklog(ctx, id)

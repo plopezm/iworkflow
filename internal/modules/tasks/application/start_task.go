@@ -117,8 +117,18 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 	// The claim left the task starting; the hooks see the task in that status.
 	task.Status = models.StatusStarting
 
-	if err = u.worktrees.Create(ctx, workspace.Path, task.BaseBranch, task.Branch, task.WorktreePath); err != nil {
+	// Each repository of the task gets its worktree on the task branch. For a multi-project task the worktree path is the
+	// container, and the repositories live inside it; the others are plain single-project worktrees.
+	repos, container, err := u.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
 		return models.Task{}, u.abandonClaim(ctx, id, err)
+	}
+	if err = u.createWorktrees(ctx, task, repos, container); err != nil {
+		return models.Task{}, u.abandonClaim(ctx, id, err)
+	}
+	projectsSection := ""
+	if container {
+		projectsSection = models.EditableProjectsPrompt(editableProjects(repos, task.Branch))
 	}
 
 	// The pre hooks run in the worktree, before the status changes and the agent starts. A failure keeps the worktree
@@ -155,7 +165,7 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 	task.Status = models.StatusStarting
 	task.UpdatedAt = u.clock()
 
-	if err = u.launch(ctx, task); err != nil {
+	if err = u.launch(ctx, task, projectsSection); err != nil {
 		message := err.Error()
 		// The request may be cancelled mid-launch. The cleanup is detached from it, as the pre start hook path is, so the
 		// agent is stopped and the claimed task ends in failed instead of being left in starting.
@@ -175,6 +185,37 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 	// The post hooks run only after a successful launch; the agent is running and the prompt was sent.
 	runPostLifecycleHooks(ctx, u.hooks, models.HookEventStart, task, workspace.Path)
 	return task, nil
+}
+
+// createWorktrees creates the worktree of each repository on the task branch, in order. When one fails, the worktrees
+// already created are removed with the branch, and so is the container of a multi-project task (its folder may exist
+// already). The creation error is returned.
+func (u *StartTask) createWorktrees(ctx context.Context, task models.Task, repos []TaskRepo, container bool) error {
+	created := make([]TaskRepo, 0, len(repos))
+	for _, repo := range repos {
+		if err := u.worktrees.Create(ctx, repo.RepoPath, repo.BaseBranch, task.Branch, repo.WorktreePath); err != nil {
+			u.rollbackWorktrees(ctx, task, created, container)
+			return err
+		}
+		created = append(created, repo)
+	}
+	return nil
+}
+
+// rollbackWorktrees removes what createWorktrees made. It is best effort: the start already failed and its error is the
+// one returned.
+func (u *StartTask) rollbackWorktrees(ctx context.Context, task models.Task, created []TaskRepo, container bool) {
+	for _, repo := range created {
+		if err := u.worktrees.Remove(ctx, repo.RepoPath, repo.WorktreePath, task.Branch); err != nil {
+			slog.Warn("could not remove a worktree of a failed start", "task_id", task.ID.String(), "path", repo.WorktreePath, "error", err)
+		}
+	}
+	if !container {
+		return
+	}
+	if err := u.worktrees.RemoveContainer(ctx, task.WorktreePath); err != nil {
+		slog.Warn("could not remove the container of a failed start", "task_id", task.ID.String(), "path", task.WorktreePath, "error", err)
+	}
 }
 
 // abandonClaim gives back a task whose worktree could not be created, so it can be started again, and returns
@@ -198,9 +239,10 @@ func (u *StartTask) abandonClaim(ctx context.Context, id models.TaskID, createEr
 }
 
 // launch prepares the launch options, starts the agent in the worktree and sends it the initial prompt. The images
-// are read before the agent starts, so a missing file never leaves a running agent without its prompt. The related
-// projects of the task are described at the end of the prompt and allowed as folders of the agent.
-func (u *StartTask) launch(ctx context.Context, task models.Task) error {
+// are read before the agent starts, so a missing file never leaves a running agent without its prompt. The projects of
+// a multi-project task (projectsSection, empty otherwise) follow the prompt, then the related projects of the task are
+// described and allowed as folders of the agent.
+func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSection string) error {
 	agent := u.lifecycle.EffectiveAgent(ctx, task)
 	prepared, err := u.launchSettings.Prepare(ctx, task.WorktreePath, agent)
 	if err != nil {
@@ -219,7 +261,7 @@ func (u *StartTask) launch(ctx context.Context, task models.Task) error {
 		return err
 	}
 	u.lifecycle.PinAgent(ctx, task, agent)
-	prompt := models.AppendPromptSection(task.Prompt, related.PromptSection)
+	prompt := models.AppendPromptSection(models.AppendPromptSection(task.Prompt, projectsSection), related.PromptSection)
 	return u.runtime.Send(ctx, task.ID, models.PromptCommand{Message: prompt, Images: images})
 }
 

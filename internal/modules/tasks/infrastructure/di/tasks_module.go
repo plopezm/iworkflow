@@ -269,6 +269,7 @@ func NewModule(deps Deps) (*Module, error) {
 		viewModes = chatViewMode{}
 	}
 	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock).WithViewModes(viewModes)
+	lifecycle.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
 	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
 	agentEvents.SetToaster(deps.Notices)

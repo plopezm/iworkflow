@@ -21,6 +21,8 @@ type TaskLifecycle struct {
 	clock      Clock
 	// viewModes gives the default agent mode of the user. Nil means chat.
 	viewModes outbound.AgentViewModeDefault
+	// taskProjects gives the additional editable projects of a task. Nil means every task is single-project.
+	taskProjects outbound.TaskProjectRepository
 }
 
 // NewTaskLifecycle builds the lifecycle on its ports.

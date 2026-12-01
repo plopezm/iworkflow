@@ -696,13 +696,20 @@ func newTaskIDValue(t *testing.T) models.TaskID {
 
 // fakeRemover records the worktree removals it is asked for and answers with failure when set.
 type fakeRemover struct {
-	removed []string
-	err     error
+	removed          []string
+	err              error
+	containerRemoved []string
 }
 
 func (r *fakeRemover) Remove(_ context.Context, repo string, path string, branch string) error {
 	r.removed = append(r.removed, repo+"|"+path+"|"+branch)
 	return r.err
+}
+
+// RemoveContainer records the container removal of a multi-project task.
+func (r *fakeRemover) RemoveContainer(_ context.Context, path string) error {
+	r.containerRemoved = append(r.containerRemoved, path)
+	return nil
 }
 
 // ListByStatus returns the stored tasks whose status is one of the given ones.

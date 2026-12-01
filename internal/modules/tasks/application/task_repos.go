@@ -1,0 +1,105 @@
+//nolint:wrapcheck // Port errors and domain errors are returned unwrapped: their text is user-visible and must stay identical to the Rust version.
+package application
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+
+	"iworkflow/internal/modules/tasks/domain/models"
+	"iworkflow/internal/modules/tasks/domain/ports/outbound"
+)
+
+// TaskRepo is one git repository of a task: the workspace it belongs to, the repository itself, the folder of its
+// worktree and the base branch it starts from. A single-project task has one; a multi-project task has one per project.
+type TaskRepo struct {
+	WorkspaceID  string
+	RepoPath     string
+	WorktreePath string
+	BaseBranch   string
+}
+
+// SetTaskProjects sets where the additional editable projects of the tasks are read from. Without it every task is
+// single-project.
+func (l *TaskLifecycle) SetTaskProjects(projects outbound.TaskProjectRepository) {
+	l.taskProjects = projects
+}
+
+// TaskRepos returns the repositories of a task and whether its WorktreePath is a container holding one folder per
+// repository. A task with no stored extra project is single-project: one repository, in its own worktree path, with
+// the base branch of the task. Otherwise the repositories are the primary one (the task's workspace) and then the
+// extra projects in the stored order; each lives in <container>/<WorkspaceDirName>, and an extra project with no base
+// branch starts from the base branch of its workspace.
+func (l *TaskLifecycle) TaskRepos(ctx context.Context, task models.Task) ([]TaskRepo, bool, error) {
+	primary, err := l.Workspace(ctx, task.WorkspaceID)
+	if err != nil {
+		return nil, false, err
+	}
+	extras, err := l.extraProjects(ctx, task.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(extras) == 0 {
+		return []TaskRepo{{WorkspaceID: task.WorkspaceID, RepoPath: primary.Path, WorktreePath: task.WorktreePath, BaseBranch: task.BaseBranch}}, false, nil
+	}
+	repos := []TaskRepo{{WorkspaceID: task.WorkspaceID, RepoPath: primary.Path, WorktreePath: containerRepoPath(task.WorktreePath, primary), BaseBranch: task.BaseBranch}}
+	for _, project := range extras {
+		workspace, err := l.Workspace(ctx, project.WorkspaceID)
+		if err != nil {
+			return nil, false, err
+		}
+		baseBranch := project.BaseBranch
+		if strings.TrimSpace(baseBranch) == "" {
+			baseBranch = workspace.BaseBranch
+		}
+		repos = append(repos, TaskRepo{WorkspaceID: workspace.ID, RepoPath: workspace.Path, WorktreePath: containerRepoPath(task.WorktreePath, workspace), BaseBranch: baseBranch})
+	}
+	return repos, true, nil
+}
+
+// RemoveWorktrees removes the worktree and the branch of every repository of the task, then the container of a
+// multi-project task. It stops at the first failure: the rest is left for a retry, since Remove tolerates what is
+// already gone.
+func (l *TaskLifecycle) RemoveWorktrees(ctx context.Context, worktrees WorktreeRemover, task models.Task) error {
+	repos, container, err := l.TaskRepos(ctx, task)
+	if err != nil {
+		return err
+	}
+	for _, repo := range repos {
+		if err := worktrees.Remove(ctx, repo.RepoPath, repo.WorktreePath, task.Branch); err != nil {
+			return err
+		}
+	}
+	if !container {
+		return nil
+	}
+	return worktrees.RemoveContainer(ctx, task.WorktreePath)
+}
+
+// extraProjects returns the stored additional projects of a task. Without a store there are none.
+func (l *TaskLifecycle) extraProjects(ctx context.Context, taskID models.TaskID) ([]models.TaskProject, error) {
+	if l.taskProjects == nil {
+		return nil, nil
+	}
+	return l.taskProjects.ListByTask(ctx, taskID)
+}
+
+// containerRepoPath is the folder of the worktree of a workspace inside the container of a multi-project task.
+func containerRepoPath(container string, workspace models.WorkspaceRef) string {
+	return filepath.Join(container, models.WorkspaceDirName(workspace.Name, workspace.ID))
+}
+
+// editableProjects describes the repositories of a multi-project task for the launch prompt. Every repository has
+// the task branch; its folder is named after the workspace.
+func editableProjects(repos []TaskRepo, branch string) []models.EditableProject {
+	projects := make([]models.EditableProject, 0, len(repos))
+	for _, repo := range repos {
+		projects = append(projects, models.EditableProject{
+			Label:      filepath.Base(repo.WorktreePath),
+			Path:       repo.WorktreePath,
+			Branch:     branch,
+			BaseBranch: repo.BaseBranch,
+		})
+	}
+	return projects
+}

@@ -176,6 +176,11 @@ func (c *CachingWorktree) Remove(ctx context.Context, repo string, path string, 
 	return c.inner.Remove(ctx, repo, path, branch)
 }
 
+// RemoveContainer delegates to the inner worktree.
+func (c *CachingWorktree) RemoveContainer(ctx context.Context, path string) error {
+	return c.inner.RemoveContainer(ctx, path)
+}
+
 // SweepOrphans delegates to the inner worktree.
 func (c *CachingWorktree) SweepOrphans(ctx context.Context, keep []string) (int, error) {
 	return c.inner.SweepOrphans(ctx, keep)
