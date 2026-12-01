@@ -64,6 +64,24 @@ func (r *TaskProjectRepository) MarkMerged(ctx context.Context, taskID models.Ta
 	return nil
 }
 
+// RecordRange stores the commit range of the project and leaves its merged flag alone. A project the task does not have
+// is refused, and nothing changes.
+func (r *TaskProjectRepository) RecordRange(ctx context.Context, taskID models.TaskID, workspaceID string, rng models.DiffRange) error {
+	updated, err := r.queries.SetTaskProjectRange(ctx, gen.SetTaskProjectRangeParams{
+		BaseSha:     sql.NullString{String: rng.BaseSHA, Valid: true},
+		HeadSha:     sql.NullString{String: rng.HeadSHA, Valid: true},
+		TaskID:      taskID.String(),
+		WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return dbError(err)
+	}
+	if updated == 0 {
+		return werrors.InvalidTaskProject(workspaceID)
+	}
+	return nil
+}
+
 // ListByTask returns the projects of the task in the stored order.
 func (r *TaskProjectRepository) ListByTask(ctx context.Context, taskID models.TaskID) ([]models.TaskProject, error) {
 	rows, err := r.queries.ListTaskProjects(ctx, taskID.String())

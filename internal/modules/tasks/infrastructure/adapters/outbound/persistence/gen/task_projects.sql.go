@@ -110,3 +110,29 @@ func (q *Queries) MarkTaskProjectMerged(ctx context.Context, arg MarkTaskProject
 	}
 	return result.RowsAffected()
 }
+
+const setTaskProjectRange = `-- name: SetTaskProjectRange :execrows
+UPDATE task_projects
+SET base_sha = ?1, head_sha = ?2
+WHERE task_id = ?3 AND workspace_id = ?4
+`
+
+type SetTaskProjectRangeParams struct {
+	BaseSha     sql.NullString
+	HeadSha     sql.NullString
+	TaskID      string
+	WorkspaceID string
+}
+
+func (q *Queries) SetTaskProjectRange(ctx context.Context, arg SetTaskProjectRangeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setTaskProjectRange,
+		arg.BaseSha,
+		arg.HeadSha,
+		arg.TaskID,
+		arg.WorkspaceID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

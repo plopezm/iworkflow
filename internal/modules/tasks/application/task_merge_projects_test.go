@@ -127,8 +127,7 @@ func TestMergeMultiProjectRetryAfterConflictSkipsTheMergedExtras(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, outcome.Conflict)
-	require.Len(t, worktrees.pinned, 1, "only the pending repository is pinned again")
-	assert.True(t, strings.HasPrefix(worktrees.pinned[0], "/repos/web|"))
+	assert.Empty(t, worktrees.pinned, "every range was stored before its merge, so a retry pins nothing again")
 	apiMerges := 0
 	for _, call := range worktrees.merged {
 		if strings.HasPrefix(call, "/repos/api|") {
@@ -153,7 +152,7 @@ func TestMergeMultiProjectErrorInPrimaryTouchesNothingElse(t *testing.T) {
 	require.ErrorIs(t, err, werrors.MergeBlocked(""))
 	assert.Len(t, worktrees.merged, 1)
 	assert.Equal(t, []string{"/repos/demo|" + task.BaseBranch + "|" + task.Branch + "|" + mergeMessage(task)}, worktrees.merged)
-	assert.Empty(t, repo.diffRanges)
+	assert.Len(t, repo.diffRanges, 1, "the primary range is stored before its merge, so a retry never re-pins it")
 	assert.Empty(t, worktrees.events)
 	for _, project := range projects.stored[task.ID.String()] {
 		assert.False(t, project.Merged)

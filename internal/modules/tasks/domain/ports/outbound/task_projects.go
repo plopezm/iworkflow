@@ -16,4 +16,7 @@ type TaskProjectRepository interface {
 	// MarkMerged records that the branch of the project was integrated, with the commit range it had (nil when not
 	// captured). It is idempotent. A project the task does not have is an error.
 	MarkMerged(ctx context.Context, taskID models.TaskID, workspaceID string, rng *models.DiffRange) error
+	// RecordRange stores the commit range of the project without marking it merged. It is idempotent. A project the
+	// task does not have is an error, and nothing changes.
+	RecordRange(ctx context.Context, taskID models.TaskID, workspaceID string, rng models.DiffRange) error
 }

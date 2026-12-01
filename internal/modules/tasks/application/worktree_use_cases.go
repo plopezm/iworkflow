@@ -282,13 +282,14 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 }
 
 // mergeContainer integrates every repository of a multi-project task, in the order of TaskRepos: the primary first.
-// Each repository is pinned (best effort) and merged; an extra project is then marked merged with its range, and the
-// primary range is recorded. The first failure stops the merge and touches nothing after it: the task waits in conflict
-// with a note that lists the repositories integrated, the one that stopped and the pending ones. A retry skips the extra
-// projects already marked merged, and keeps the primary range recorded by an earlier attempt: the branch then sits in
-// its base, so pinning it again would record an empty range. Only when every repository is merged are the worktrees and
-// the container removed. The remote merge request is not used for these tasks yet (T3c2): each repository is merged
-// locally.
+// Before a repository is merged its range is pinned (best effort) and stored: the primary through RecordDiffRange, an
+// extra project through RecordRange. A range stored by an earlier attempt is kept and not pinned again, because the
+// branch may already sit in its base. After a clean merge an extra project is marked merged with its range. A failed
+// write or mark stops the merge before the repository it concerns is merged, or before the next one: the task waits in
+// conflict with a note that lists the repositories integrated, the one that stopped and the pending ones, and nothing
+// is removed. A retry skips the extra projects already marked merged. Only when every repository is merged are the
+// worktrees and the container removed. The remote merge request is not used for these tasks yet (T3c2): each
+// repository is merged locally.
 func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task models.Task, repos []TaskRepo) (models.MergeOutcome, error) {
 	// Once a repository is merged the rest runs detached from the request, so a closed tab cannot leave the task half
 	// integrated.
@@ -297,9 +298,9 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 	if err != nil {
 		return models.MergeOutcome{}, err
 	}
-	merged := make(map[string]bool, len(extras))
+	projects := make(map[string]models.TaskProject, len(extras))
 	for _, project := range extras {
-		merged[project.WorkspaceID] = project.Merged
+		projects[project.WorkspaceID] = project
 	}
 	message := "Merge tarea pi: " + task.Title
 	pinRef := "refs/iworkflow/tasks/" + id.String()
@@ -307,18 +308,29 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 	var integrated []string
 	for index, repo := range repos {
 		label := filepath.Base(repo.WorktreePath)
-		if index > 0 && merged[repo.WorkspaceID] {
+		project := projects[repo.WorkspaceID]
+		if index > 0 && project.Merged {
 			integrated = append(integrated, label)
 			continue
 		}
-		recorded := index == 0 && task.DiffRange != nil
-		var pinned *models.DiffRange
-		if !recorded {
-			rng, pinErr := u.worktrees.PinRange(detached, repo.RepoPath, repo.BaseBranch, task.Branch, pinRef)
+		// The range stored by an earlier attempt is kept: pinning the branch again after its merge would record an empty range.
+		known := task.DiffRange
+		if index > 0 {
+			known = project.DiffRange
+		}
+		rng := known
+		if known == nil {
+			pinned, pinErr := u.worktrees.PinRange(detached, repo.RepoPath, repo.BaseBranch, task.Branch, pinRef)
 			if pinErr != nil {
 				notes = append(notes, fmt.Sprintf("no se pudo fijar el rango del diff de %s: %v", label, pinErr))
 			} else {
-				pinned = &rng
+				rng = &pinned
+				if err := u.recordRange(detached, id, index, repo.WorkspaceID, pinned); err != nil {
+					if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "no se pudo guardar el rango de "+label+": "+err.Error(), repos[index:]); stopErr != nil {
+						return models.MergeOutcome{}, stopErr
+					}
+					return models.MergeOutcome{}, fmt.Errorf("no se pudo guardar el rango de %s: %w", label, err)
+				}
 			}
 		}
 		outcome, err := u.worktrees.Merge(detached, repo.RepoPath, repo.BaseBranch, task.Branch, message)
@@ -336,15 +348,13 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 		}
 		integrated = append(integrated, label)
 		if index == 0 {
-			if pinned != nil {
-				if err := u.lifecycle.Repository().RecordDiffRange(detached, id, *pinned); err != nil {
-					notes = append(notes, fmt.Sprintf("no se pudo guardar el rango del diff: %v", err))
-				}
-			}
 			continue
 		}
-		if err := u.lifecycle.markProjectMerged(detached, id, repo.WorkspaceID, pinned); err != nil {
-			notes = append(notes, fmt.Sprintf("no se pudo guardar el estado de %s: %v", label, err))
+		if err := u.lifecycle.markProjectMerged(detached, id, repo.WorkspaceID, rng); err != nil {
+			if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "no se pudo guardar el estado de "+label+": "+err.Error(), repos[index+1:]); stopErr != nil {
+				return models.MergeOutcome{}, stopErr
+			}
+			return models.MergeOutcome{}, fmt.Errorf("no se pudo guardar el estado de %s: %w", label, err)
 		}
 	}
 	if err := u.lifecycle.RemoveWorktrees(detached, u.worktrees, task); err != nil {
@@ -364,6 +374,15 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 		}
 	}
 	return models.MergedOutcome(), nil
+}
+
+// recordRange stores the range of the repository at index before that repository is merged: the primary through
+// RecordDiffRange, an extra project through RecordRange.
+func (u *MergeTask) recordRange(ctx context.Context, id models.TaskID, index int, workspaceID string, rng models.DiffRange) error {
+	if index == 0 {
+		return u.lifecycle.Repository().RecordDiffRange(ctx, id, rng)
+	}
+	return u.lifecycle.recordProjectRange(ctx, id, workspaceID, rng)
 }
 
 // stopContainerMerge leaves a multi-project task in conflict after its merge stopped at one repository. The note says what

@@ -107,6 +107,15 @@ func (l *TaskLifecycle) markProjectMerged(ctx context.Context, taskID models.Tas
 	return l.taskProjects.MarkMerged(ctx, taskID, workspaceID, rng)
 }
 
+// recordProjectRange stores the range of an extra project of the task before its merge, so a retry knows the range is
+// already pinned. The project stays unmerged.
+func (l *TaskLifecycle) recordProjectRange(ctx context.Context, taskID models.TaskID, workspaceID string, rng models.DiffRange) error {
+	if l.taskProjects == nil {
+		return werrors.InvalidTaskProject(workspaceID)
+	}
+	return l.taskProjects.RecordRange(ctx, taskID, workspaceID, rng)
+}
+
 // containerRepoPath is the folder of the worktree of a workspace inside the container of a multi-project task.
 func containerRepoPath(container string, workspace models.WorkspaceRef) string {
 	return filepath.Join(container, models.WorkspaceDirName(workspace.Name, workspace.ID))
