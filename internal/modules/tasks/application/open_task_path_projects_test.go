@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/modules/tasks/application"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -84,8 +85,7 @@ func TestOpenTaskPathOfAContainerTaskResolvesInTheRepoThatHasThePath(t *testing.
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			opener := &fakeOpener{}
-			uc := application.NewOpenTaskPath(multiProjectLifecycle(repo, projects), opener, "/home/me")
-			uc.SetPathExistence(tt.existing)
+			uc := application.NewOpenTaskPath(multiProjectLifecycle(repo, projects), opener, "/home/me", tt.existing)
 
 			err := uc.Execute(context.Background(), task.ID, tt.raw)
 
@@ -93,6 +93,83 @@ func TestOpenTaskPathOfAContainerTaskResolvesInTheRepoThatHasThePath(t *testing.
 			assert.Equal(t, []string{tt.want}, opener.opened)
 		})
 	}
+}
+
+// countingExistence is a PathExistence fake that counts the checks, so a test can prove none was made.
+type countingExistence struct {
+	calls int
+}
+
+func (e *countingExistence) Exists(_ context.Context, _ string) bool {
+	e.calls++
+	return false
+}
+
+// A failed repository lookup never fails the open of a link: it resolves in the task worktree, as it did before containers.
+func TestOpenTaskPathSurvivesAFailedRepoLookup(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		build func(t *testing.T) (*application.TaskLifecycle, models.Task)
+		want  string
+	}{
+		{
+			name: "single-project task whose workspace cannot be read",
+			build: func(t *testing.T) (*application.TaskLifecycle, models.Task) {
+				task := newTask(models.StatusRunning)
+				return application.NewTaskLifecycle(newFakeRepository(task), &fakePublisher{}, knownWorkspaces{}, clock), task
+			},
+		},
+		{
+			name: "container task whose extra projects cannot be listed",
+			build: func(t *testing.T) (*application.TaskLifecycle, models.Task) {
+				task, repo, projects := multiProjectTask(t, models.StatusRunning)
+				projects.failList = true
+				return multiProjectLifecycle(repo, projects), task
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lifecycle, task := tt.build(t)
+			opener := &fakeOpener{}
+			uc := application.NewOpenTaskPath(lifecycle, opener, "/home/me", existingPaths{})
+
+			err := uc.Execute(context.Background(), task.ID, "src/a.go")
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{filepath.Join(task.WorktreePath, "src", "a.go")}, opener.opened)
+		})
+	}
+}
+
+// A task without worktree refuses a relative link before any repository is checked.
+func TestOpenTaskPathWithoutWorktreeNeverLooksInTheRepos(t *testing.T) {
+	t.Parallel()
+	task, repo, projects := multiProjectTask(t, models.StatusBacklog)
+	existence := &countingExistence{}
+	opener := &fakeOpener{}
+	uc := application.NewOpenTaskPath(multiProjectLifecycle(repo, projects), opener, "/home/me", existence)
+
+	err := uc.Execute(context.Background(), task.ID, "src/a.go")
+
+	require.ErrorIs(t, err, werrors.ErrOpenPathInvalid)
+	assert.Zero(t, existence.calls)
+	assert.Empty(t, opener.opened)
+}
+
+// Without a path existence check a relative link resolves in the task worktree, even in a container task.
+func TestOpenTaskPathWithoutExistenceResolvesInTheWorktree(t *testing.T) {
+	t.Parallel()
+	task, repo, projects := multiProjectTask(t, models.StatusRunning)
+	opener := &fakeOpener{}
+	uc := application.NewOpenTaskPath(multiProjectLifecycle(repo, projects), opener, "/home/me", nil)
+
+	err := uc.Execute(context.Background(), task.ID, "src/a.go")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join(task.WorktreePath, "src", "a.go")}, opener.opened)
 }
 
 // A single-project task keeps resolving against its own worktree, even when the same relative path exists in another
@@ -114,8 +191,7 @@ func TestOpenTaskPathOfASingleProjectTaskIsUnchanged(t *testing.T) {
 			t.Parallel()
 			lifecycle, _ := newLifecycle(newFakeRepository(task))
 			opener := &fakeOpener{}
-			uc := application.NewOpenTaskPath(lifecycle, opener, "/home/me")
-			uc.SetPathExistence(tt.existing)
+			uc := application.NewOpenTaskPath(lifecycle, opener, "/home/me", tt.existing)
 
 			err := uc.Execute(context.Background(), task.ID, "src/a.go")
 

@@ -60,7 +60,7 @@ func TestGetTaskDiffForProjectReadsTheRepositoryOfTheProject(t *testing.T) {
 
 			diff, err := application.NewGetTaskDiff(multiProjectLifecycle(repo, projects), worktrees).ExecuteFor(context.Background(), task.ID, tt.project)
 
-			assertProjectRead(t, tt.wantErr, err, worktrees.fakeWorktree, tt.wantLive, tt.wantRead, diff)
+			assertProjectRead(t, tt.project, tt.wantErr, err, worktrees.fakeWorktree, tt.wantLive, tt.wantRead, diff)
 		})
 	}
 }
@@ -136,10 +136,10 @@ func existingSet(paths []string) map[string]bool {
 }
 
 // assertProjectRead checks the port calls of one per-project diff against the case expectations.
-func assertProjectRead(t *testing.T, wantErr bool, err error, worktrees *fakeWorktree, wantLive string, wantRead string, diff models.TaskDiff) {
+func assertProjectRead(t *testing.T, project string, wantErr bool, err error, worktrees *fakeWorktree, wantLive string, wantRead string, diff models.TaskDiff) {
 	t.Helper()
 	if wantErr {
-		require.ErrorIs(t, err, werrors.InvalidTaskProject("ws-web"))
+		require.ErrorIs(t, err, werrors.InvalidTaskProject(project))
 		assert.Empty(t, worktrees.liveCalls)
 		assert.Empty(t, worktrees.diffCalls)
 		return

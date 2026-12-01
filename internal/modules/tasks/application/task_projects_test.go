@@ -18,6 +18,8 @@ import (
 type fakeTaskProjects struct {
 	stored      map[string][]models.TaskProject
 	failReplace bool
+	// failList makes ListByTask fail, as a broken store does.
+	failList bool
 }
 
 func newFakeTaskProjects() *fakeTaskProjects {
@@ -33,6 +35,9 @@ func (f *fakeTaskProjects) Replace(_ context.Context, id models.TaskID, projects
 }
 
 func (f *fakeTaskProjects) ListByTask(_ context.Context, id models.TaskID) ([]models.TaskProject, error) {
+	if f.failList {
+		return nil, errors.New("list projects failed")
+	}
 	return append([]models.TaskProject(nil), f.stored[id.String()]...), nil
 }
 
@@ -106,6 +111,22 @@ func TestCreateTaskRejectsUnknownProject(t *testing.T) {
 	require.ErrorIs(t, err, werrors.WorkspaceNotFound(missing))
 	assert.Equal(t, 0, repo.insertCalls)
 	assert.Empty(t, projects.stored)
+}
+
+// Without a project store the additional projects cannot be kept, so the input is refused before any row is written.
+func TestCreateTaskWithProjectsNeedsAProjectStore(t *testing.T) {
+	t.Parallel()
+	first := uuid.NewString()
+	repo := newFakeRepository()
+	input := newInput("multi")
+	input.Projects = []models.TaskProject{{WorkspaceID: first}}
+	create := createWithRelated(repo, newFakeRelatedProjects(), knownWorkspacesWith(first))
+
+	_, err := create.Execute(context.Background(), input)
+
+	require.ErrorIs(t, err, werrors.InvalidTaskProject("los proyectos adicionales no están disponibles"))
+	assert.Equal(t, 0, repo.insertCalls)
+	assert.Empty(t, repo.tasks)
 }
 
 // When the projects cannot be saved the task is not kept.

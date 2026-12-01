@@ -51,6 +51,21 @@ func ResolveOpenPath(raw string, worktree string, home string) (string, error) {
 	return path, nil
 }
 
+// IsRelativeOpenPath reports whether ResolveOpenPath resolves a chat path against a worktree: once trimmed and without a
+// trailing :line:col, it is neither a ~ path nor absolute. An empty path is not relative.
+func IsRelativeOpenPath(raw string) bool {
+	path := positionSuffix.ReplaceAllString(strings.TrimSpace(raw), "")
+	if path == "" || isHomeOpenPath(path) {
+		return false
+	}
+	return !filepath.IsAbs(path)
+}
+
+// isHomeOpenPath reports whether a chat path starts from the home folder: "~", or a path under "~/" or "~\\".
+func isHomeOpenPath(path string) bool {
+	return path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`)
+}
+
 // MaxPreviewImageBytes bounds the size of an image that the chat previews in the page.
 const MaxPreviewImageBytes int64 = 20 << 20
 

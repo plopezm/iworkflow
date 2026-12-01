@@ -654,8 +654,7 @@ func userHome() string {
 // newOpenPathHandlers wires the links to the disk of the chat: opening a path with the system and previewing an image.
 // The worktree port tells which repository folder of a multi-project task holds a relative link.
 func newOpenPathHandlers(lifecycle *application.TaskLifecycle, worktrees outbound.Worktree) *httpinbound.OpenPathHandlers {
-	open := application.NewOpenTaskPath(lifecycle, opener.NewOSOpener(), userHome())
-	open.SetPathExistence(worktrees)
+	open := application.NewOpenTaskPath(lifecycle, opener.NewOSOpener(), userHome(), worktrees)
 	preview := application.NewPreviewTaskImage(lifecycle, opener.NewFileImageReader(), userHome())
 	return httpinbound.NewOpenPathHandlers(open).WithPreview(preview)
 }

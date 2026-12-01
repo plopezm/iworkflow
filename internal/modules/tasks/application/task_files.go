@@ -3,7 +3,6 @@ package application
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -28,7 +27,7 @@ func fileTarget(ctx context.Context, lifecycle *TaskLifecycle, task models.Task,
 		return "", "", werrors.InvalidFilePath(rel)
 	}
 	for _, repo := range repos {
-		if filepath.Base(repo.WorktreePath) == folder {
+		if repo.Folder() == folder {
 			return repo.WorktreePath, inside, nil
 		}
 	}

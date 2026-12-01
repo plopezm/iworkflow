@@ -136,6 +136,25 @@ func TestDiffReportExplainedRunsInTheRepoOfTheProject(t *testing.T) {
 	}
 }
 
+// A project that the repository list of the task does not name is a failed diff in the view and in the explained report alike:
+// the repository of the project cannot be resolved, so neither shows the diff of an unknown folder, and no explanation starts.
+func TestDiffOfAProjectMissingFromTheRepoListFailsInEveryReport(t *testing.T) {
+	t.Parallel()
+	task, repos := multiProjectDiffTask(t)
+	repos = repos[:1]
+	diff := models.TaskDiff{Patch: diffTestPatch}
+	view := newDiffHandlersForTest(&diffTaskFake{task: task}, &diffReaderFake{diff: diff, repos: repos})
+	explained := &explainFake{}
+	report := NewDiffHandlers(DiffUseCases{Get: &diffTaskFake{task: task}, Diff: &diffReaderFake{diff: diff, repos: repos}, Explain: explained})
+
+	_, viewBody := diffViewRequest(t, view, i18n.En, task.ID.String(), "project=ws-api")
+	_, reportBody := diffReportRequest(t, report, i18n.En, task.ID.String(), "action=explained&project=ws-api")
+
+	assert.Contains(t, viewBody, msgDiffUnavailable.En)
+	assert.Contains(t, reportBody, msgDiffUnavailable.En)
+	assert.Empty(t, explained.starts)
+}
+
 // A project the task does not have is a failed diff: the view says so without the internal text.
 func TestDiffViewOfAnUnknownProjectShowsTheFailure(t *testing.T) {
 	t.Parallel()

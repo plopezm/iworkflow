@@ -22,6 +22,12 @@ type TaskRepo struct {
 	BaseBranch   string
 }
 
+// Folder is the name of the folder that holds the worktree of the repository. It is the first segment of a path inside
+// the container of a multi-project task.
+func (r TaskRepo) Folder() string {
+	return filepath.Base(r.WorktreePath)
+}
+
 // SetTaskProjects sets where the additional editable projects of the tasks are read from. Without it every task is
 // single-project.
 func (l *TaskLifecycle) SetTaskProjects(projects outbound.TaskProjectRepository) {
@@ -136,7 +142,7 @@ func editableProjects(repos []TaskRepo, branch string) []models.EditableProject 
 	projects := make([]models.EditableProject, 0, len(repos))
 	for _, repo := range repos {
 		projects = append(projects, models.EditableProject{
-			Label:      filepath.Base(repo.WorktreePath),
+			Label:      repo.Folder(),
 			Path:       repo.WorktreePath,
 			Branch:     branch,
 			BaseBranch: repo.BaseBranch,

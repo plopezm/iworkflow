@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -99,11 +98,13 @@ type TaskDiffPanelGetter interface {
 	Repos(ctx context.Context, id models.TaskID) ([]application.TaskRepo, error)
 }
 
-// taskDiff is what the diff tab reads of a task: the task, its diff in the repository asked for, and its repositories.
+// taskDiff is what the diff tab reads of a task: the task, its diff in the repository asked for, its repositories, and the
+// repository that was asked for.
 type taskDiff struct {
 	task  models.Task
 	diff  models.TaskDiff
 	repos []application.TaskRepo
+	repo  application.TaskRepo
 }
 
 // DiffExplanations runs the step-by-step explanation of the diff of a task. *application.ExplainDiff satisfies it.
@@ -257,16 +258,12 @@ func (h *DiffHandlers) explained(ctx context.Context, id models.TaskID, scope st
 	}
 	report := state.DiffReport{TaskID: id.String()}.RequestExplanation()
 	// The explanation reads the repository the view shows: its worktree holds the files of the diff.
-	repo, err := application.TaskRepoFor(read.repos, layout.Project)
-	if err != nil {
-		return diffFailure(ctx, id, err)
-	}
-	if repo.WorktreePath == "" {
+	if read.repo.WorktreePath == "" {
 		report = report.WithFailure(msgExplanationNoWorktree.T(ctx))
 	} else {
 		h.uc.Explain.Start(application.ExplainDiffInput{
 			TaskID:   id,
-			Dir:      repo.WorktreePath,
+			Dir:      read.repo.WorktreePath,
 			Title:    read.task.Title,
 			Language: i18n.StateFrom(ctx).Locale.Code(),
 			Diff:     read.diff,
@@ -342,7 +339,9 @@ func (h *DiffHandlers) load(ctx context.Context, id models.TaskID, scope string,
 	return h.buildView(ctx, id, read, scope, layout), nil
 }
 
-// read reads the task, its repositories and its diff in the repository that the project names ("" is the primary).
+// read reads the task, its repositories and its diff in the repository that the project names ("" is the primary). The
+// repository is resolved here, once, for the view and the explained report alike: a project the task does not have fails
+// the read, so no report shows the diff of an unknown folder.
 func (h *DiffHandlers) read(ctx context.Context, id models.TaskID, project string) (taskDiff, error) {
 	task, err := h.uc.Get.Execute(ctx, id)
 	if err != nil {
@@ -352,11 +351,15 @@ func (h *DiffHandlers) read(ctx context.Context, id models.TaskID, project strin
 	if err != nil {
 		return taskDiff{}, fmt.Errorf("read the repositories of the task: %w", err)
 	}
+	repo, err := application.TaskRepoFor(repos, project)
+	if err != nil {
+		return taskDiff{}, fmt.Errorf("resolve the repository of the diff: %w", err)
+	}
 	diff, err := h.uc.Diff.ExecuteFor(ctx, id, project)
 	if err != nil {
 		return taskDiff{}, fmt.Errorf("read the diff of the task: %w", err)
 	}
-	return taskDiff{task: task, diff: diff, repos: repos}, nil
+	return taskDiff{task: task, diff: diff, repos: repos, repo: repo}, nil
 }
 
 // buildView builds the view of a task and its diff. The files can be edited while the task has its worktree. A
@@ -370,11 +373,9 @@ func (h *DiffHandlers) buildView(ctx context.Context, id models.TaskID, read tas
 	}
 	if len(read.repos) > 1 {
 		for _, repo := range read.repos {
-			view.Projects = append(view.Projects, state.DiffProject{WorkspaceID: repo.WorkspaceID, Label: filepath.Base(repo.WorktreePath)})
+			view.Projects = append(view.Projects, state.DiffProject{WorkspaceID: repo.WorkspaceID, Label: repo.Folder()})
 		}
-		if repo, err := application.TaskRepoFor(read.repos, layout.Project); err == nil {
-			view.Folder = filepath.Base(repo.WorktreePath)
-		}
+		view.Folder = read.repo.Folder()
 	}
 	return view
 }
