@@ -3,6 +3,8 @@ package application
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -32,6 +34,13 @@ func (l *TaskLifecycle) SetTaskProjects(projects outbound.TaskProjectRepository)
 // extra projects in the stored order; each lives in <container>/<WorkspaceDirName>, and an extra project with no base
 // branch starts from the base branch of its workspace.
 func (l *TaskLifecycle) TaskRepos(ctx context.Context, task models.Task) ([]TaskRepo, bool, error) {
+	return l.taskRepos(ctx, task, false)
+}
+
+// taskRepos is TaskRepos. With skipMissing set, an extra project whose workspace no longer exists is left out (with a
+// warning) instead of failing the lookup; the primary workspace is never left out. Only the removal uses it: the readers
+// need every repository and keep failing on a missing one.
+func (l *TaskLifecycle) taskRepos(ctx context.Context, task models.Task, skipMissing bool) ([]TaskRepo, bool, error) {
 	primary, err := l.Workspace(ctx, task.WorkspaceID)
 	if err != nil {
 		return nil, false, err
@@ -47,6 +56,10 @@ func (l *TaskLifecycle) TaskRepos(ctx context.Context, task models.Task) ([]Task
 	for _, project := range extras {
 		workspace, err := l.Workspace(ctx, project.WorkspaceID)
 		if err != nil {
+			if skipMissing && errors.Is(err, werrors.WorkspaceNotFound("")) {
+				slog.Warn("skipping the repository of a workspace that no longer exists while removing the task", "task_id", task.ID.String(), "workspace_id", project.WorkspaceID)
+				continue
+			}
 			return nil, false, err
 		}
 		baseBranch := project.BaseBranch
@@ -59,10 +72,10 @@ func (l *TaskLifecycle) TaskRepos(ctx context.Context, task models.Task) ([]Task
 }
 
 // RemoveWorktrees removes the worktree and the branch of every repository of the task, then the container of a
-// multi-project task. It stops at the first failure: the rest is left for a retry, since Remove tolerates what is
-// already gone.
+// multi-project task. An extra project whose workspace no longer exists is skipped, so it cannot block the rest. It stops
+// at the first failure: the rest is left for a retry, since Remove tolerates what is already gone.
 func (l *TaskLifecycle) RemoveWorktrees(ctx context.Context, worktrees WorktreeRemover, task models.Task) error {
-	repos, container, err := l.TaskRepos(ctx, task)
+	repos, container, err := l.taskRepos(ctx, task, true)
 	if err != nil {
 		return err
 	}

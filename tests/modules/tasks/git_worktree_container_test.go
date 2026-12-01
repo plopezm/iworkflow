@@ -22,18 +22,17 @@ func TestRemoveContainerDeletesAnEmptyFolderInsideTheRoot(t *testing.T) {
 	assert.NoDirExists(t, container)
 }
 
-// A container that still holds something is kept, and the removal reports it: no file is ever deleted by it.
-func TestRemoveContainerKeepsANonEmptyFolderAndReportsIt(t *testing.T) {
+// A container that still holds leftovers (launch settings and pre-start hooks write there) is removed with them: every
+// repository is already gone when the container is removed.
+func TestRemoveContainerDeletesANonEmptyFolderInsideTheRoot(t *testing.T) {
 	adapter, root := newAdapter(t)
 	container := filepath.Join(root, "demo", "1234-feature")
 	require.NoError(t, os.MkdirAll(container, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(container, "left-over.txt"), []byte("x"), 0o644))
 
-	err := adapter.RemoveContainer(bg(), container)
+	require.NoError(t, adapter.RemoveContainer(bg(), container))
 
-	require.Error(t, err)
-	assert.DirExists(t, container)
-	assert.FileExists(t, filepath.Join(container, "left-over.txt"))
+	assert.NoDirExists(t, container)
 }
 
 // A container that is already gone is not an error: the removal is idempotent.

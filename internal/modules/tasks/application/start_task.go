@@ -203,8 +203,9 @@ func (u *StartTask) createWorktrees(ctx context.Context, task models.Task, repos
 }
 
 // rollbackWorktrees removes what createWorktrees made. It is best effort: the start already failed and its error is the
-// one returned.
+// one returned. It runs detached from the request, so a cancelled request still gets its worktrees removed.
 func (u *StartTask) rollbackWorktrees(ctx context.Context, task models.Task, created []TaskRepo, container bool) {
+	ctx = context.WithoutCancel(ctx)
 	for _, repo := range created {
 		if err := u.worktrees.Remove(ctx, repo.RepoPath, repo.WorktreePath, task.Branch); err != nil {
 			slog.Warn("could not remove a worktree of a failed start", "task_id", task.ID.String(), "path", repo.WorktreePath, "error", err)

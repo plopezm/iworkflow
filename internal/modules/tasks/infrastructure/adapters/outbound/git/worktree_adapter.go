@@ -244,8 +244,9 @@ func (a *WorktreeAdapter) Remove(ctx context.Context, repo string, path string, 
 }
 
 // RemoveContainer deletes the container folder of a multi-project task once its repositories are removed. The folder
-// must be inside the root (never the root itself) and must be a real folder, not a link. Only an empty folder is
-// deleted: os.Remove refuses a non-empty one, and that error is returned. A missing folder is not an error.
+// must be inside the root (never the root itself) and must be a real folder, not a link. What is left inside it
+// (launch settings, pre-start hook output) is removed with it: the removal never follows a link inside it. A missing
+// folder is not an error.
 func (a *WorktreeAdapter) RemoveContainer(_ context.Context, path string) error {
 	if err := a.checkPath(path); err != nil {
 		return err
@@ -263,7 +264,7 @@ func (a *WorktreeAdapter) RemoveContainer(_ context.Context, path string) error 
 	if err := a.ensureInsideRoot(path); err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil {
+	if err := os.RemoveAll(path); err != nil {
 		return werrors.Git(fmt.Sprintf("no se pudo borrar %s: %v", path, err))
 	}
 	return nil
