@@ -289,8 +289,10 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 // write or mark stops the merge before the repository it concerns is merged, or before the next one: the task waits in
 // conflict with a note that lists the repositories integrated, the one that stopped and the pending ones, and nothing
 // is removed. A retry skips the extra projects already marked merged. Only when every repository is merged are the
-// worktrees and the container removed. The remote merge request is not used for these tasks yet (T3c2): each
-// repository is merged locally.
+// worktrees and the container removed. Before a repository is merged locally, its own merge request is merged on the
+// provider when it has an open one (see RemoteMerge.MergeOpenRequestFor): a request merged or already carrying the
+// branch skips the local merge of that repository, exactly as for a single-project task, so a retry after a stop never
+// merges a request twice. A failing provider call stops like a failed write.
 func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task models.Task, repos []TaskRepo) (models.MergeOutcome, error) {
 	// Once a repository is merged the rest runs detached from the request, so a closed tab cannot leave the task half
 	// integrated.
@@ -334,7 +336,23 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 				}
 			}
 		}
-		outcome, err := u.worktrees.Merge(detached, repo.RepoPath, repo.BaseBranch, task.Branch, message)
+		skipLocalMerge := false
+		if u.remote != nil {
+			remoteOutcome, remoteErr := u.remote.MergeOpenRequestFor(detached, id.String(), repo.WorkspaceID)
+			if remoteErr != nil {
+				if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "error en la solicitud de integración de "+label+": "+remoteErr.Error(), repos[index+1:]); stopErr != nil {
+					return models.MergeOutcome{}, stopErr
+				}
+				return models.MergeOutcome{}, remoteErr
+			}
+			// A request merged beforehand on the provider must not be merged again locally: it would conflict.
+			skipLocalMerge = remoteOutcome == outbound.RemoteMerged || remoteOutcome == outbound.RemoteAlreadyMerged
+		}
+		outcome := models.MergedOutcome()
+		var err error
+		if !skipLocalMerge {
+			outcome, err = u.worktrees.Merge(detached, repo.RepoPath, repo.BaseBranch, task.Branch, message)
+		}
 		if err != nil {
 			if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "error en "+label+": "+err.Error(), repos[index+1:]); stopErr != nil {
 				return models.MergeOutcome{}, stopErr

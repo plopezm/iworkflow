@@ -184,3 +184,78 @@ func TestGetTaskDiffOfAMergedMultiProjectTaskUsesTheRangeOfTheProject(t *testing
 	require.ErrorIs(t, err, werrors.InvalidTaskProject("ws-web"))
 	assert.Equal(t, []models.DiffRange{{BaseSHA: "a-base", HeadSHA: "a-head"}, {BaseSHA: "p-base", HeadSHA: "p-head"}}, worktrees.rangeCalls)
 }
+
+// remoteByWorkspace is the provider of the container merges: each workspace answers its own merge request, with the
+// outcome or the error given for it (no entry means no open request). Every call is recorded as "<task>/<workspace>".
+type remoteByWorkspace struct {
+	outcomes map[string]outbound.RemoteMergeOutcome
+	errs     map[string]error
+	asked    []string
+}
+
+var _ outbound.RemoteMerge = (*remoteByWorkspace)(nil)
+
+func (r *remoteByWorkspace) MergeOpenRequestFor(_ context.Context, taskID string, workspaceID string) (outbound.RemoteMergeOutcome, error) {
+	r.asked = append(r.asked, taskID+"/"+workspaceID)
+	if err := r.errs[workspaceID]; err != nil {
+		return 0, err
+	}
+	if outcome, ok := r.outcomes[workspaceID]; ok {
+		return outcome, nil
+	}
+	return outbound.RemoteNoOpenRequest, nil
+}
+
+func (r *remoteByWorkspace) PreviewMergeOpenRequestFor(ctx context.Context, taskID string, workspaceID string) (outbound.RemoteMergeOutcome, error) {
+	return r.MergeOpenRequestFor(ctx, taskID, workspaceID)
+}
+
+func (r *remoteByWorkspace) MergeOpenRequest(ctx context.Context, taskID string) (outbound.RemoteMergeOutcome, error) {
+	return r.MergeOpenRequestFor(ctx, taskID, "")
+}
+
+func (r *remoteByWorkspace) PreviewMergeOpenRequest(ctx context.Context, taskID string) (outbound.RemoteMergeOutcome, error) {
+	return r.MergeOpenRequestFor(ctx, taskID, "")
+}
+
+// Each repository asks the provider for its own request before its local merge: one merged on the provider (or already
+// carrying the branch) is not merged locally, the others are, and the task still ends merged and cleaned up once.
+func TestMergeMultiProjectMergesTheRequestOfEachRepositoryOnTheProvider(t *testing.T) {
+	t.Parallel()
+	task, repo, projects, worktrees := containerMergeFixture(t)
+	remote := &remoteByWorkspace{outcomes: map[string]outbound.RemoteMergeOutcome{ownWorkspace: outbound.RemoteAlreadyMerged, "ws-api": outbound.RemoteMerged}}
+
+	outcome, err := application.NewMergeTask(multiProjectLifecycle(repo, projects), worktrees, nil, remote).Execute(context.Background(), task.ID)
+
+	require.NoError(t, err)
+	assert.False(t, outcome.Conflict)
+	id := task.ID.String()
+	assert.Equal(t, []string{id + "/" + ownWorkspace, id + "/ws-api", id + "/ws-web"}, remote.asked)
+	assert.Equal(t, []string{"/repos/web|main|" + task.Branch + "|" + mergeMessage(task)}, worktrees.merged, "only the repository without a request on the provider is merged locally")
+	assert.True(t, projects.stored[id][0].Merged)
+	assert.Equal(t, &models.DiffRange{BaseSHA: "base-sha", HeadSHA: "head-sha"}, projects.stored[id][0].DiffRange, "a repository merged on the provider keeps its range")
+	assert.True(t, projects.stored[id][1].Merged)
+	assert.Len(t, worktrees.containerRemoved, 1)
+	assert.Equal(t, models.StatusMerged, repo.tasks[task.ID].Status)
+}
+
+// A provider failure in an extra repository stops there like any other failure: the repositories before it stay
+// integrated, the ones after it are not touched, nothing is removed and the note names the repository.
+func TestMergeMultiProjectProviderFailureStopsAtThatRepository(t *testing.T) {
+	t.Parallel()
+	task, repo, projects, worktrees := containerMergeFixture(t)
+	boom := werrors.MergeBlocked("proveedor caído")
+	remote := &remoteByWorkspace{errs: map[string]error{"ws-api": boom}}
+
+	_, err := application.NewMergeTask(multiProjectLifecycle(repo, projects), worktrees, nil, remote).Execute(context.Background(), task.ID)
+
+	require.ErrorIs(t, err, werrors.MergeBlocked(""))
+	assert.Equal(t, []string{"/repos/demo|" + task.BaseBranch + "|" + task.Branch + "|" + mergeMessage(task)}, worktrees.merged)
+	assert.Len(t, remote.asked, 2, "the repository after the failure is not asked")
+	assert.Empty(t, worktrees.events)
+	for _, project := range projects.stored[task.ID.String()] {
+		assert.False(t, project.Merged)
+	}
+	assert.Equal(t, models.StatusConflict, repo.tasks[task.ID].Status)
+	assert.Equal(t, "integración parcial: error en la solicitud de integración de "+folder("ws-api", "api")+": "+boom.Error()+". Integradas: "+folder(ownWorkspace, "demo")+". Pendientes: "+folder("ws-web", "web"), *repo.errorTexts[len(repo.errorTexts)-1])
+}
