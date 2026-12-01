@@ -72,3 +72,29 @@ func TestNotARepositoryIsAnIOError(t *testing.T) {
 
 	require.Error(t, err)
 }
+
+// A multi-project task launches its agent in a container folder that is not a repository itself: the pin goes to the
+// common directory of every repository inside it, and removing the pin clears every one of them.
+func TestPinOfAContainerIsAppliedToEveryChildRepository(t *testing.T) {
+	first, second := gitRepo(t), gitRepo(t)
+	container := t.TempDir()
+	for name, repo := range map[string]string{"a": first, "b": second} {
+		worktree := filepath.Join(container, name)
+		runGit(t, repo, "worktree", "add", "-q", "--detach", worktree)
+	}
+	adapter := git.NewProfilePinAdapter()
+
+	require.NoError(t, adapter.Apply(context.Background(), container, profileOf(t, "Claude")))
+
+	require.FileExists(t, pinPath(filepath.Join(first, ".git")))
+	require.FileExists(t, pinPath(filepath.Join(second, ".git")))
+
+	require.NoError(t, adapter.Apply(context.Background(), container, nil))
+	require.NoFileExists(t, pinPath(filepath.Join(first, ".git")))
+	require.NoFileExists(t, pinPath(filepath.Join(second, ".git")))
+}
+
+// A folder that is neither a repository nor holds repositories keeps failing as before.
+func TestPinOfAFolderWithoutRepositoriesStillFails(t *testing.T) {
+	require.Error(t, git.NewProfilePinAdapter().Apply(context.Background(), t.TempDir(), profileOf(t, "Claude")))
+}

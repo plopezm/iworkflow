@@ -36,7 +36,47 @@ func NewProfilePinAdapter() *ProfilePinAdapter {
 }
 
 // Apply pins profile for the repository at repoDir, or removes the pin when profile is nil.
+//
+// A multi-project task launches its agent in a container folder that holds one worktree per repository and is not a
+// repository itself (no `.git` entry of its own): the pin is then applied to every repository inside it. A folder that
+// is neither a repository nor a container fails as before.
 func (a *ProfilePinAdapter) Apply(ctx context.Context, repoDir string, profile *models.ProfileName) error {
+	if children := containerChildren(repoDir); len(children) > 0 {
+		for _, child := range children {
+			if err := a.applyToRepo(ctx, child, profile); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return a.applyToRepo(ctx, repoDir, profile)
+}
+
+// containerChildren returns, in name order, the immediate subfolders of dir that hold a `.git` entry, when dir has no
+// `.git` entry itself. It is empty for a repository, and for a folder without repositories.
+func containerChildren(dir string) []string {
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var children []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		child := filepath.Join(dir, entry.Name())
+		if _, err := os.Lstat(filepath.Join(child, ".git")); err == nil {
+			children = append(children, child)
+		}
+	}
+	return children
+}
+
+// applyToRepo pins profile in the common directory of the repository that holds repoDir.
+func (a *ProfilePinAdapter) applyToRepo(ctx context.Context, repoDir string, profile *models.ProfileName) error {
 	commonDir, err := gitCommonDir(ctx, repoDir)
 	if err != nil {
 		return err
