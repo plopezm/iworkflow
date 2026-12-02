@@ -276,6 +276,8 @@ const tick = (doc, input, checked) => {
   doc.dispatch('change', { target: input });
 };
 const settle = (doc, target) => doc.dispatch('htmx:afterSettle', { target, detail: {} });
+// A settle with the requesting element given apart from the target, as htmx reports both on its events.
+const settleFrom = (doc, { target, elt = target }) => doc.dispatch('htmx:afterSettle', { target, detail: { elt, target } });
 const change = (doc, target) => doc.dispatch('change', { target });
 // A request that answered with an error: htmx takes its in-flight mark off and reports the failure.
 function fail(doc, slot) {
@@ -598,7 +600,7 @@ test('an unrelated settle does not send again a base branch load of the primary 
   assert.equal(requests.length, 2);
 });
 
-test('a failed branch load of a chosen project is sent again by a picker change, not by an unrelated settle', () => {
+test('a failed branch load of a chosen project is sent again only by a change of that project, not by an unrelated settle or another project', () => {
   const doc = setup();
   const { form, root, list, agent } = pickerForm(doc, [
     { id: 'a', name: 'Api' },
@@ -613,13 +615,111 @@ test('a failed branch load of a chosen project is sent again by a picker change,
   assert.equal(requests.length, 1, 'an unrelated settle leaves the failed load alone');
 
   tick(doc, boxOf(root, 'b', 'read'), true);
-  assert.equal(requests.length, 2, 'the change of the user sends it again');
+  assert.equal(requests.length, 1, 'a change of another project does not send the failed load of a');
+
+  tick(doc, boxOf(root, 'a', 'edit'), false);
+  tick(doc, boxOf(root, 'a', 'edit'), true);
+  assert.equal(requests.length, 2, 'removing a and choosing it again sends its load once more');
   assert.equal(requests[1].path, '/board/tasks/branches/a');
-  assert.deepEqual(chosen(list), [
+  assert.deepEqual(chosen(list).sort(byChoice), [
     { id: 'a', mode: 'edit' },
     { id: 'b', mode: 'read' },
   ]);
   assertAgree(form);
+});
+
+test('the remove button of a chosen project sends again only its own failed load, once it is chosen again', () => {
+  const doc = setup();
+  const { root, list } = pickerForm(doc, [
+    { id: 'a', name: 'Api', mode: 'edit' },
+    { id: 'b', name: 'Web', mode: 'edit' },
+  ]);
+  syncPicker(root);
+  assert.equal(requests.length, 2);
+  for (const slot of root.querySelectorAll('[data-project-branch-slot]')) fail(doc, slot);
+
+  doc.dispatch('click', { target: list.children[0].querySelector('[data-project-remove]') });
+  assert.equal(requests.length, 2, 'removing a does not send the failed load of b');
+  assert.deepEqual(chosen(list), [{ id: 'b', mode: 'edit' }]);
+
+  tick(doc, boxOf(root, 'a', 'edit'), true);
+  assert.equal(requests.length, 3, 'choosing a again sends its load');
+  assert.equal(requests[2].path, '/board/tasks/branches/a');
+
+  settle(doc, root);
+  assert.equal(requests.length, 3, 'b stays failed until its own change');
+});
+
+test('the settle of the primary own base branch load does not send again the failed load of a chosen project', () => {
+  const doc = setup();
+  const { root, list, section } = pickerForm(doc, [{ id: 'a', name: 'Api', mode: 'edit' }]);
+  syncPicker(root);
+  fail(doc, list.children[0].querySelector('[data-project-branch-slot]'));
+  assert.equal(requests.length, 1);
+  const primaryBranch = doc.createElement('select');
+  primaryBranch.setAttribute('name', 'base_branch');
+  section.append(primaryBranch);
+
+  settle(doc, primaryBranch);
+
+  assert.equal(requests.length, 1, 'the primary own load does not retry the failed load of a');
+});
+
+test('a refresh of the create fields does not send again a failed load of a chosen project, a change of the primary workspace does', () => {
+  const doc = setup();
+  const { root, list, fields, section } = pickerForm(doc, [{ id: 'a', name: 'Api', mode: 'edit' }]);
+  syncPicker(root);
+  fail(doc, list.children[0].querySelector('[data-project-branch-slot]'));
+  assert.equal(requests.length, 1);
+
+  settle(doc, fields);
+  assert.equal(requests.length, 1, 'the refresh of the fields leaves the failed load of a alone');
+
+  const workspace = doc.createElement('select');
+  workspace.setAttribute('name', 'workspace_id');
+  section.append(workspace);
+  settleFrom(doc, { target: workspace });
+  assert.equal(requests.length, 2, 'the change of the primary workspace sends it again');
+  assert.equal(requests[1].path, '/board/tasks/branches/a');
+});
+
+test('a settle touches the primary card through its requesting element, not only its target', () => {
+  const doc = setup();
+  const { section, agent } = pickerForm(doc, []);
+  const slot = primarySlot(doc, section, '/board/tasks/branches/p');
+  settle(doc, agent);
+  assert.equal(requests.length, 1);
+  fail(doc, slot);
+  const hint = doc.createElement('span');
+  section.append(hint);
+
+  settleFrom(doc, { target: agent, elt: agent });
+  assert.equal(requests.length, 1, 'a settle that touches neither the card nor its element leaves the failed primary load alone');
+
+  settleFrom(doc, { target: agent, elt: hint });
+  assert.equal(requests.length, 2, 'a settle whose requesting element is in the card sends the primary load again');
+  assert.equal(requests[1].path, '/board/tasks/branches/p');
+});
+
+test('a failed primary load is marked when its event has no picker slot, and an unrelated settle does not retry it', () => {
+  const doc = setup();
+  const { agent, section } = pickerForm(doc, []);
+  const slot = primarySlot(doc, section, '/board/tasks/branches/p');
+  settle(doc, agent);
+  assert.equal(requests.length, 1);
+
+  assert.doesNotThrow(() => fail(doc, slot));
+  assert.equal(slot.dataset.branchFailed, 'true', 'the primary slot is marked failed');
+  assert.equal(slot.classList.contains('htmx-request'), false, 'its in-flight mark is gone');
+
+  settle(doc, agent);
+  assert.equal(requests.length, 1, 'no stray retry on an unrelated settle');
+
+  assert.doesNotThrow(() =>
+    doc.dispatch('htmx:afterRequest', { target: agent, detail: { elt: agent, target: agent, successful: false } }),
+  );
+  assert.equal(agent.dataset.branchFailed, undefined, 'a failure outside any slot marks nothing');
+  assert.equal(requests.length, 1);
 });
 
 test('a branch slot that already holds its select is not requested again, also when another row changes', () => {
