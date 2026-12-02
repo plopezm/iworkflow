@@ -13,89 +13,201 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// projectRow is the opening tag of the row of one workspace in the editable projects list.
-func projectRow(t *testing.T, body string, workspaceID string) string {
+// sectionFrom is the part of the body that starts at the marker and ends at the closing tag, or at the end of the body.
+func sectionFrom(t *testing.T, body string, marker string, closing string) string {
 	t.Helper()
-	start := strings.Index(body, `data-project-row data-workspace-id="`+workspaceID+`"`)
-	require.GreaterOrEqual(t, start, 0, "the row of %s is rendered", workspaceID)
-	return body[start : start+strings.Index(body[start:], ">")]
-}
-
-// projectInput is the opening tag of the checkbox of one workspace in the editable projects list.
-func projectInput(t *testing.T, body string, workspaceID string) string {
-	t.Helper()
-	start := strings.Index(body, `name="project_id" value="`+workspaceID+`"`)
-	require.GreaterOrEqual(t, start, 0, "the checkbox of %s is rendered", workspaceID)
-	open := strings.LastIndex(body[:start], "<input")
-	return body[open : start+strings.Index(body[start:], ">")]
-}
-
-func TestProjectsFieldRendersOneCheckboxPerWorkspaceNamedProjectId(t *testing.T) {
-	t.Parallel()
-	projects := []state.ProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api", DefaultBranch: "main"}}
-
-	body := renderRelatedIn(t, i18n.En, components.ProjectsField("s1", projects))
-
-	assert.Contains(t, body, `data-editable-projects`)
-	assert.Contains(t, body, `<span class="text-sm font-medium text-fg">Additional projects</span>`)
-	input := projectInput(t, body, "api-id")
-	assert.Contains(t, input, `name="project_id"`)
-	assert.Contains(t, input, `value="api-id"`)
-	assert.NotContains(t, input, "checked", "an unchosen project is not checked")
-}
-
-func TestProjectsFieldHidesThePrimaryRowAndNeverChecksIt(t *testing.T) {
-	t.Parallel()
-	projects := []state.ProjectChoice{
-		{ID: "own-id", Name: "own", Path: "/repos/own", Primary: true, Selected: false},
-		{ID: "api-id", Name: "api", Path: "/repos/api"},
+	start := strings.Index(body, marker)
+	require.GreaterOrEqual(t, start, 0, "%s is rendered", marker)
+	end := strings.Index(body[start:], closing)
+	if end < 0 {
+		return body[start:]
 	}
-
-	body := renderRelatedIn(t, i18n.En, components.ProjectsField("s1", projects))
-
-	assert.Contains(t, projectRow(t, body, "own-id"), "hidden", "the primary is the task's workspace, not an editable project")
-	assert.NotContains(t, projectRow(t, body, "api-id"), "hidden")
-	assert.NotContains(t, projectInput(t, body, "own-id"), "checked")
+	return body[start : start+end+len(closing)]
 }
 
-func TestProjectsFieldChecksTheChosenProjects(t *testing.T) {
-	t.Parallel()
-	projects := []state.ProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api", Selected: true}}
-
-	body := renderRelatedIn(t, i18n.En, components.ProjectsField("s1", projects))
-
-	assert.Contains(t, projectInput(t, body, "api-id"), "checked")
+// pickerRowOf is the picker row of one workspace: the div of the dialog that holds its mode checkboxes.
+func pickerRowOf(t *testing.T, body string, workspaceID string) string {
+	t.Helper()
+	marker := `data-related-row data-workspace-id="` + workspaceID + `"`
+	start := strings.Index(body, marker)
+	require.GreaterOrEqual(t, start, 0, "the picker row of %s is rendered", workspaceID)
+	open := strings.LastIndex(body[:start], "<")
+	rest := body[start:]
+	end := strings.Index(rest[len(marker):], `data-related-row data-workspace-id="`)
+	if end < 0 {
+		return body[open:]
+	}
+	return body[open : start+len(marker)+end]
 }
 
-func TestProjectsFieldGivesEachProjectItsBaseBranchSlotLoadedFromTheBranchesEndpoint(t *testing.T) {
-	t.Parallel()
-	projects := []state.ProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api"}}
-
-	body := renderRelatedIn(t, i18n.En, components.ProjectsField("s1", projects))
-
-	assert.Contains(t, body, `data-project-branch-src="/board/tasks/branches?`)
-	assert.Contains(t, body, "slot=project")
-	assert.Contains(t, body, "workspace_id=api-id")
-	assert.Contains(t, body, "scope=s1")
-	assert.Contains(t, body, `data-project-branch-slot`, "the select is loaded into this slot when the project is checked")
+// chosenRowOf is the row of a chosen project in the form: the list item with the mode it has.
+func chosenRowOf(t *testing.T, body string, workspaceID string) string {
+	t.Helper()
+	return sectionFrom(t, body, `data-chosen-row data-workspace-id="`+workspaceID+`"`, "</li>")
 }
 
-func TestProjectsFieldRendersNothingWithoutWorkspaces(t *testing.T) {
-	t.Parallel()
-
-	body := renderRelatedIn(t, i18n.En, components.ProjectsField("s1", nil))
-
-	assert.NotContains(t, body, "data-editable-projects")
-	assert.NotContains(t, body, `name="project_id"`)
+// modeCheckbox is the opening tag of the checkbox of one mode of a workspace in the picker.
+func modeCheckbox(t *testing.T, body string, mode string, workspaceID string) string {
+	t.Helper()
+	row := pickerRowOf(t, body, workspaceID)
+	marker := `data-project-mode="` + mode + `"`
+	at := strings.Index(row, marker)
+	require.GreaterOrEqual(t, at, 0, "the %s checkbox of %s is rendered", mode, workspaceID)
+	open := strings.LastIndex(row[:at], "<input")
+	return row[open : at+strings.Index(row[at:], ">")]
 }
 
-func TestProjectsFieldIsLocalised(t *testing.T) {
+// twoWorkspaces is a create form of the primary app with two other workspaces, api and web, and the given choices.
+func twoWorkspaces(related []string, editable []string) state.CreateForm {
+	workspaces := []dto.WorkspaceOptionDTO{
+		{ID: "own-id", Name: "app", Path: "/repos/app", BaseBranch: "main"},
+		{ID: "api-id", Name: "api", Path: "/repos/api", BaseBranch: "main"},
+		{ID: "web-id", Name: "web", Path: "/repos/web", BaseBranch: "main"},
+	}
+	return state.CreateForm{
+		Scope:           "s1",
+		WorkspaceID:     "own-id",
+		Workspaces:      workspaces,
+		RelatedProjects: state.RelatedProjectChoices(workspaces, "own-id", related),
+		Projects:        state.ProjectChoices(workspaces, "own-id", editable),
+	}
+}
+
+// The primary card is fixed: it names the main project, its select and its own base branch.
+func TestPrimaryCardNamesTheMainProjectAndItsBaseBranch(t *testing.T) {
 	t.Parallel()
-	projects := []state.ProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api"}}
 
-	body := renderRelatedIn(t, i18n.Es, components.ProjectsField("s1", projects))
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces(nil, nil)))
 
-	assert.Contains(t, body, "Proyectos adicionales")
+	card := sectionFrom(t, body, `data-primary-project`, "</section>")
+	assert.Contains(t, card, `<span class="text-sm font-medium text-fg">Main project</span>`)
+	assert.Contains(t, card, `name="workspace_id"`)
+	assert.Contains(t, card, "Base branch of app", "the base branch of the primary is labelled with its name")
+	assert.NotContains(t, card, "data-project-picker", "the picker is not part of the primary card")
+}
+
+func TestPrimaryCardIsLocalised(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.Es, components.WorkspaceFields(twoWorkspaces(nil, nil)))
+
+	assert.Contains(t, body, "Proyecto principal")
+	assert.Contains(t, body, "Rama base de app")
+}
+
+// The picker is one button with a filter, not a list of every workspace: the dialog opens from it.
+func TestProjectPickerIsOneAddProjectsButtonWithAFilteredDialog(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces(nil, nil)))
+
+	assert.Equal(t, 1, strings.Count(body, "data-related-open"), "one button opens the picker")
+	assert.Contains(t, body, `<span>Add projects</span>`)
+	assert.Contains(t, body, `data-related-filter`, "the picker filters the projects by name or path")
+	assert.Contains(t, body, `data-project-picker`)
+}
+
+// The dialog lists every workspace, each with its two modes; the primary's row is hidden (it is the primary card).
+func TestProjectPickerListsEveryOtherWorkspaceWithItsTwoModes(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces(nil, nil)))
+
+	assert.Contains(t, pickerRowOf(t, body, "own-id"), "hidden", "the primary has a row, hidden: it is the primary card")
+	assert.Contains(t, modeCheckbox(t, body, "read", "api-id"), `name="related_project_id" value="api-id"`,
+		"read only is the related projects checkbox, so @ keeps completing its files")
+	assert.Contains(t, modeCheckbox(t, body, "edit", "api-id"), `name="project_id" value="api-id"`,
+		"edit is the editable projects checkbox the server reads")
+	assert.NotContains(t, body, "data-project-mark", "the mode segments choose the workspace: there is no separate mark")
+}
+
+// A picker row is one line: the name and the path (truncated, with the full text as tooltip) on the left, and the two
+// modes as a segmented toggle on the right, each mode a checkbox that covers its segment.
+func TestProjectPickerRowIsOneLineWithTheModeSegmentsOnTheRight(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces(nil, nil)))
+
+	row := pickerRowOf(t, body, "api-id")
+	assert.Contains(t, row, `class="row min-h-9 items-center gap-3`, "the row is a single flex line")
+	assert.Contains(t, row, `class="min-w-0 flex-1 truncate" title="api /repos/api"`, "the path is truncated with the full text as tooltip")
+	assert.Contains(t, row, `class="segmented picker-mode shrink-0" role="group" aria-label="api"`)
+	assert.Equal(t, 2, strings.Count(row, `<label class="segment`), "two segments: Solo lectura and Editar")
+	assert.Less(t, strings.Index(row, "truncate"), strings.Index(row, "picker-mode"), "the segments sit on the right of the name")
+	assert.Contains(t, row, "Read only")
+	assert.Contains(t, row, "Edit")
+}
+
+// The segment of the mode a workspace has is marked selected when the form renders, so the row shows it before the script.
+func TestProjectPickerRowMarksTheSegmentOfItsMode(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces([]string{"api-id"}, nil)))
+
+	row := pickerRowOf(t, body, "api-id")
+	assert.Equal(t, 1, strings.Count(row, "segment-selected"), "only the segment of the chosen mode is selected")
+	read := modeCheckbox(t, body, "read", "api-id")
+	assert.Contains(t, read, "checked")
+	assert.NotContains(t, modeCheckbox(t, body, "edit", "api-id"), "checked")
+	other := pickerRowOf(t, body, "web-id")
+	assert.NotContains(t, other, "segment-selected", "an unchosen workspace has no selected segment")
+}
+
+// Only the chosen projects appear below the button: name, mode badge and remove button; nothing for the others.
+func TestChosenProjectsAreCompactRowsOnlyForTheChosenOnes(t *testing.T) {
+	t.Parallel()
+	form := twoWorkspaces([]string{"api-id"}, nil)
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(form))
+
+	row := chosenRowOf(t, body, "api-id")
+	assert.Contains(t, row, `data-mode="read"`)
+	assert.Contains(t, row, "Read only", "the mode badge says the mode in words")
+	assert.Contains(t, row, "data-project-remove", "a chosen project can be removed from the form")
+	assert.Contains(t, row, "api", "the row names the project")
+	assert.NotContains(t, row, "data-project-branch-slot", "a read-only project has no base branch")
+	assert.NotContains(t, body, `data-chosen-row data-workspace-id="web-id"`, "an unchosen project has no row in the form")
+	assert.Equal(t, 1, strings.Count(body, "data-chosen-row"), "the form lists only the chosen projects")
+}
+
+// An editable chosen project has its base branch inside its row, loaded from the branches endpoint of that project.
+func TestEditableChosenRowHasItsOwnBaseBranchSlotInsideTheRow(t *testing.T) {
+	t.Parallel()
+	form := twoWorkspaces([]string{"api-id"}, []string{"api-id"})
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(form))
+
+	row := chosenRowOf(t, body, "api-id")
+	assert.Contains(t, row, `data-mode="edit"`)
+	assert.Contains(t, row, "Edit")
+	assert.Contains(t, row, `data-project-branch-src="/board/tasks/branches?`)
+	assert.Contains(t, row, "workspace_id=api-id")
+	assert.Contains(t, row, "slot=project")
+	assert.NotContains(t, modeCheckbox(t, body, "read", "api-id"), "checked", "a project has one mode, edit wins over read")
+	assert.Contains(t, modeCheckbox(t, body, "edit", "api-id"), "checked")
+}
+
+func TestProjectPickerIsNotRenderedWithoutAnotherWorkspace(t *testing.T) {
+	t.Parallel()
+	form := state.CreateForm{Scope: "s1", WorkspaceID: "own-id", Workspaces: []dto.WorkspaceOptionDTO{{ID: "own-id", Name: "app"}}}
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(form))
+
+	assert.NotContains(t, body, "data-project-picker")
+	assert.NotContains(t, body, "Add projects")
+	assert.NotContains(t, body, "data-related-open")
+}
+
+func TestProjectPickerIsLocalised(t *testing.T) {
+	t.Parallel()
+	form := twoWorkspaces([]string{"api-id"}, nil)
+
+	body := renderRelatedIn(t, i18n.Es, components.WorkspaceFields(form))
+
+	assert.Contains(t, body, "Añadir proyectos")
+	assert.Contains(t, body, "Solo lectura")
+	assert.Contains(t, body, "Editar")
+	assert.Contains(t, body, "Rama base de app")
 }
 
 func TestBranchSelectFieldNamesTheSelectAsGiven(t *testing.T) {
@@ -109,26 +221,23 @@ func TestBranchSelectFieldNamesTheSelectAsGiven(t *testing.T) {
 	assert.Contains(t, body, `id="board-project-branch-api-id-s1"`)
 }
 
-func TestCreateFieldsPlaceTheEditableProjectsAfterTheRelatedProjects(t *testing.T) {
+func TestBranchSelectOfUsesTheLabelGiven(t *testing.T) {
 	t.Parallel()
-	form := state.CreateForm{
-		Scope:           "s1",
-		WorkspaceID:     "own-id",
-		Workspaces:      []dto.WorkspaceOptionDTO{{ID: "own-id", Name: "app"}, {ID: "api-id", Name: "api", Path: "/repos/api"}},
-		RelatedProjects: []state.RelatedProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api"}},
-		Projects:        []state.ProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api", Selected: true}},
-	}
 
-	// The workspace fields are the ones that carry the lists: the create page loads them in the background.
-	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(form))
+	body := renderRelatedIn(t, i18n.En, components.BranchSelectOf(
+		"board-project-branch-api-id-s1", "base_branch", "Base branch of api", state.BranchChoices(nil, ""), "", "main"))
 
-	related := strings.Index(body, `data-related-projects`)
-	editable := strings.Index(body, `data-editable-projects`)
-	require.True(t, related >= 0 && editable >= 0)
-	assert.Less(t, related, editable, "the editable list comes after the related one")
-	assert.Contains(t, projectInput(t, body, "api-id"), "checked")
-	assert.Contains(t, body, `hx-include="find [name='workspace_id'], find [name='base_branch'], find [name='related_project_id'], find [name='project_id'], find [name^='project_base_branch_']"`,
-		"a workspace refresh keeps the checked editable projects and their branches")
+	assert.Contains(t, body, "Base branch of api")
+}
+
+// The refresh of the workspace fields sends what the picker holds, so a morph keeps the chosen projects and branches.
+func TestWorkspaceFieldsRefreshSendsTheBaseBranchOfEachEditableProject(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(state.CreateForm{Scope: "s1", WorkspaceID: "own-id"}))
+
+	assert.Contains(t, hxInclude(t, body), "project_base_branch_", "the refresh includes the per-project base branch selects")
+	assert.Contains(t, hxInclude(t, body), "project_id", "the refresh keeps sending the checked projects")
 }
 
 // Rule: the edit page of a backlog task has no editable projects (S7): a project cannot change after creation.
@@ -143,6 +252,7 @@ func TestEditFieldsDoNotRenderTheEditableProjects(t *testing.T) {
 
 	body := renderRelatedIn(t, i18n.En, components.TaskEditFields(form))
 
+	assert.NotContains(t, body, "data-project-picker")
 	assert.NotContains(t, body, "data-editable-projects")
 	assert.NotContains(t, body, `name="project_id"`)
 	assert.NotContains(t, body, `project_base_branch_`)
@@ -155,14 +265,4 @@ func hxInclude(t *testing.T, body string) string {
 	require.GreaterOrEqual(t, start, 0, "the refresh of the workspace fields has an hx-include")
 	start += len(`hx-include="`)
 	return body[start : start+strings.Index(body[start:], `"`)]
-}
-
-func TestWorkspaceFieldsRefreshSendsTheBaseBranchOfEachEditableProject(t *testing.T) {
-	t.Parallel()
-
-	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(state.CreateForm{Scope: "s1", WorkspaceID: "own-id"}))
-
-	// A picked per-project branch travels with the refresh, so the morph does not reset it to the workspace branch.
-	assert.Contains(t, hxInclude(t, body), "project_base_branch_", "the refresh includes the per-project base branch selects")
-	assert.Contains(t, hxInclude(t, body), "project_id", "the refresh keeps sending the checked projects")
 }

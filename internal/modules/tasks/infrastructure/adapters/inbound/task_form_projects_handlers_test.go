@@ -33,6 +33,26 @@ func TestProjectBranchesShowTheFailureInPlaceOfTheSelect(t *testing.T) {
 	assert.NotContains(t, html, `name="project_base_branch_w1"`)
 }
 
+// The base branch of a chosen project is labelled with its workspace, so the row reads "Base branch of <name>".
+func TestProjectBranchesLabelTheSelectWithItsWorkspaceName(t *testing.T) {
+	t.Parallel()
+	worktree := lazyWorktree{branches: []models.BranchOption{{Name: "main", Current: true}}}
+
+	html := lazyGet(t, lazyTask(t), worktree, lazyCatalog{}, "/board/tasks/branches?workspace_id=w1&scope=abc123&slot=project")
+
+	assert.Contains(t, html, "Base branch of api")
+}
+
+// The primary's select of the create page is labelled with the primary's name too.
+func TestCreateBranchesLabelThePrimaryWithItsWorkspaceName(t *testing.T) {
+	t.Parallel()
+	worktree := lazyWorktree{branches: []models.BranchOption{{Name: "main", Current: true}}}
+
+	html := lazyGet(t, lazyTask(t), worktree, lazyCatalog{}, "/board/tasks/branches?workspace_id=w1&scope=abc123")
+
+	assert.Contains(t, html, "Base branch of api")
+}
+
 // Preserve: without the project slot the create page still names its select base_branch, as before.
 func TestBranchesWithoutTheProjectSlotStillNameTheBaseBranch(t *testing.T) {
 	t.Parallel()

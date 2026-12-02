@@ -86,6 +86,85 @@ func ProjectChoices(workspaces []dto.WorkspaceOptionDTO, own string, selected []
 	return choices
 }
 
+// ProjectMode is how the create page uses a project the picker lists: not at all, as a read-only related project, or
+// as an editable project of its own.
+type ProjectMode string
+
+const (
+	// ProjectModeNone leaves the project out of the task.
+	ProjectModeNone ProjectMode = ""
+	// ProjectModeRead relates the project: the agent reads it and @ completes its files.
+	ProjectModeRead ProjectMode = "read"
+	// ProjectModeEdit makes the project an editable project of the task, on its own base branch.
+	ProjectModeEdit ProjectMode = "edit"
+)
+
+// ProjectPick is one workspace of the project picker of the create page, with the mode the task gives it. The primary
+// is listed too, hidden: the script shows it again when another workspace becomes the primary.
+type ProjectPick struct {
+	ID      string
+	Name    string
+	Path    string
+	Primary bool
+	Mode    ProjectMode
+}
+
+// ProjectPicks are the rows of the project picker, one per workspace in the order of the projects list. The primary is
+// marked and holds no mode (the primary card holds it). A workspace that is both related and editable is an editable
+// project, as the domain decides it.
+func ProjectPicks(related []RelatedProjectChoice, projects []ProjectChoice) []ProjectPick {
+	relatedChosen := make(map[string]bool, len(related))
+	for _, project := range related {
+		if project.Selected {
+			relatedChosen[project.ID] = true
+		}
+	}
+	picks := make([]ProjectPick, 0, len(projects))
+	for _, project := range projects {
+		mode := ProjectModeNone
+		switch {
+		case project.Primary:
+		case project.Selected:
+			mode = ProjectModeEdit
+		case relatedChosen[project.ID]:
+			mode = ProjectModeRead
+		}
+		picks = append(picks, ProjectPick{ID: project.ID, Name: project.Name, Path: project.Path, Primary: project.Primary, Mode: mode})
+	}
+	return picks
+}
+
+// HasOtherProjects reports whether the picker lists a workspace other than the primary.
+func HasOtherProjects(picks []ProjectPick) bool {
+	for _, pick := range picks {
+		if !pick.Primary {
+			return true
+		}
+	}
+	return false
+}
+
+// ChosenCount is how many picks are in the task (read or edit).
+func ChosenCount(picks []ProjectPick) int {
+	count := 0
+	for _, pick := range picks {
+		if pick.Mode != ProjectModeNone {
+			count++
+		}
+	}
+	return count
+}
+
+// WorkspaceName is the name of the workspace with the given id, or empty when there is none.
+func WorkspaceName(workspaces []dto.WorkspaceOptionDTO, id string) string {
+	for _, workspace := range workspaces {
+		if workspace.ID == id {
+			return workspace.Name
+		}
+	}
+	return ""
+}
+
 // ProjectBaseBranchField is the name of the base branch select of one editable project of the create page.
 func ProjectBaseBranchField(workspaceID string) string {
 	return dto.ProjectBaseBranchPrefix + workspaceID

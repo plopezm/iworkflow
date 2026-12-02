@@ -62,7 +62,12 @@ func (h *BoardHandlers) branches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	choices := state.BranchChoices(options, selected)
-	web.Render(w, r, http.StatusOK, components.BranchSelectField(id, field, choices, selected, defaultBranchOf(workspaces, workspaceID)))
+	// The create page names the base branch after its workspace ("Base branch of <name>"); the edit page keeps the plain label.
+	label := components.BaseBranchLabel(ctx, "")
+	if !edit {
+		label = components.BaseBranchLabel(ctx, state.WorkspaceName(workspaces, workspaceID))
+	}
+	web.Render(w, r, http.StatusOK, components.BranchSelectOf(id, field, label, choices, selected, defaultBranchOf(workspaces, workspaceID)))
 }
 
 // createWorkspaces serves the workspace fields of the create page (workspace, base branch, related projects) once the
