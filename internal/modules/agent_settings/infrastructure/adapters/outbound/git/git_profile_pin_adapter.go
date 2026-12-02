@@ -38,41 +38,68 @@ func NewProfilePinAdapter() *ProfilePinAdapter {
 // Apply pins profile for the repository at repoDir, or removes the pin when profile is nil.
 //
 // A multi-project task launches its agent in a container folder that holds one worktree per repository and is not a
-// repository itself (no `.git` entry of its own): the pin is then applied to every repository inside it. A folder that
-// is neither a repository nor a container fails as before.
+// repository itself: the pin is then applied to every repository inside it. Git decides first whether repoDir is inside
+// a repository, so a plain subfolder of a repository still pins the enclosing repository. A folder that is neither a
+// repository nor a container fails as before.
 func (a *ProfilePinAdapter) Apply(ctx context.Context, repoDir string, profile *models.ProfileName) error {
-	if children := containerChildren(repoDir); len(children) > 0 {
-		for _, child := range children {
-			if err := a.applyToRepo(ctx, child, profile); err != nil {
-				return err
-			}
-		}
-		return nil
+	commonDir, err := gitCommonDir(ctx, repoDir)
+	if err == nil {
+		return pinIn(commonDir, profile)
 	}
-	return a.applyToRepo(ctx, repoDir, profile)
+	children, childErr := containerChildren(repoDir)
+	if childErr != nil {
+		return childErr
+	}
+	if len(children) == 0 {
+		return err
+	}
+	return a.applyToChildren(ctx, children, profile)
 }
 
-// containerChildren returns, in name order, the immediate subfolders of dir that hold a `.git` entry, when dir has no
-// `.git` entry itself. It is empty for a repository, and for a folder without repositories.
-func containerChildren(dir string) []string {
+// applyToChildren applies the pin to every child repository and returns every failure, each named after its folder.
+//
+// Every child is attempted even when one fails. Pinning and removing are idempotent per repository, so a failed child
+// needs no rollback of the others: running the same action again converges. Stopping at the first failure would leave
+// the later repositories with a stale pin when the action removes it.
+func (a *ProfilePinAdapter) applyToChildren(ctx context.Context, children []string, profile *models.ProfileName) error {
+	var failures []error
+	for _, child := range children {
+		if err := a.applyToRepo(ctx, child, profile); err != nil {
+			failures = append(failures, fmt.Errorf("no se pudo aplicar el perfil en %s: %w", filepath.Base(child), err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// containerChildren returns, in name order, the immediate subfolders of dir that hold a `.git` entry. Symbolic links to
+// folders are followed. It is empty when dir has a `.git` entry itself, and when no subfolder is a repository. A folder
+// that cannot be listed is an error, so an unreadable container is never mistaken for an empty one.
+func containerChildren(dir string) ([]string, error) {
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-		return nil
+		return nil, nil
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return nil, agenterrors.IO(fmt.Errorf("no se pudo leer la carpeta %s: %w", dir, err)) //nolint:wrapcheck // domain constructor returns a domain error
 	}
 	var children []string
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		child := filepath.Join(dir, entry.Name())
+		info, err := os.Stat(child)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // a dangling symbolic link is not a repository
+		}
+		if err != nil {
+			return nil, agenterrors.IO(fmt.Errorf("no se pudo revisar %s: %w", child, err)) //nolint:wrapcheck // domain constructor returns a domain error
+		}
+		if !info.IsDir() {
 			continue
 		}
-		child := filepath.Join(dir, entry.Name())
 		if _, err := os.Lstat(filepath.Join(child, ".git")); err == nil {
 			children = append(children, child)
 		}
 	}
-	return children
+	return children, nil
 }
 
 // applyToRepo pins profile in the common directory of the repository that holds repoDir.
@@ -81,6 +108,11 @@ func (a *ProfilePinAdapter) applyToRepo(ctx context.Context, repoDir string, pro
 	if err != nil {
 		return err
 	}
+	return pinIn(commonDir, profile)
+}
+
+// pinIn writes the pin in commonDir, or removes it when profile is nil.
+func pinIn(commonDir string, profile *models.ProfileName) error {
 	pinPath := filepath.Join(commonDir, pinDirectory, pinFile)
 	if profile != nil {
 		return writePin(pinPath, *profile)
