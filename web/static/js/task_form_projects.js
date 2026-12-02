@@ -1,13 +1,14 @@
-// Behaviour of the additional editable projects of the create page. A workspace is either the task's primary project
-// (the workspace select), an editable project or a related one. The lists keep it out of each other: a workspace
-// checked in one list is unchecked and hidden in the other, and the primary is never an editable project.
+// Behaviour of the project block of the create page: the primary card (its branch follows the workspace select) and the
+// project picker. The picker is one button with a dialog; each workspace in the dialog is one line with its two modes, read
+// only (its related_project_id checkbox, so @ completes its files) and edit (its project_id checkbox), as a segmented
+// toggle: ticking a mode selects it, and ticking the selected mode again unmarks the workspace. Only the chosen projects
+// are listed below the button, one row each, and an editable row loads its own base branch select. The server validates
+// everything (ids, branches); this script only shows the choice and keeps the rows in step with the dialog.
 //
-// A checked editable project shows its base branch select. The select is loaded from the branches endpoint the server
-// renders for that project, the first time the project is checked and whenever the last load failed. A project that is
-// not checked has its slot hidden and its controls disabled, so its branch is never submitted. The server validates
-// everything (ids, branches); this script only shows the choice and keeps the lists consistent.
+// The base branch of an editable project is loaded from the branches endpoint the server renders for it (its slot's
+// data-project-branch-src), the first time its row is shown and whenever the last load failed. The base branches the
+// user picked are written back when the select is loaded again, because a refresh of the workspace fields replaces it.
 
-const EDITABLE = 'input[name="project_id"]';
 const BRANCH_PREFIX = 'project_base_branch_';
 const BRANCH_SELECT = `select[name^="${BRANCH_PREFIX}"]`;
 
@@ -15,72 +16,100 @@ const BRANCH_SELECT = `select[name^="${BRANCH_PREFIX}"]`;
 // which replaces the selects, so the pick is written back when they load again. A new form starts with no picks.
 const picksByForm = new WeakMap();
 
-/** The workspace the form's select names as its primary project, or empty when there is none. */
-function primaryOf(form) {
-  return form?.querySelector?.('select[name="workspace_id"]')?.value ?? '';
+/** The mode of a picker row: 'edit', 'read', or '' when the workspace is not in the task. */
+export function modeOfRow(row) {
+  if (row.querySelector('input[data-project-mode="edit"]')?.checked) return 'edit';
+  if (row.querySelector('input[data-project-mode="read"]')?.checked) return 'read';
+  return '';
 }
 
-/** The checkbox of the editable project with the given workspace id, or undefined. */
-function editableBoxOf(form, id) {
-  return Array.from(form?.querySelectorAll?.(`[data-editable-projects] ${EDITABLE}`) ?? []).find((box) => box.value === id);
+/** Gives a picker row its mode: the box of that mode is ticked, the other is not. '' clears the row. */
+export function setRowMode(row, mode) {
+  for (const box of row.querySelectorAll('input[data-project-mode]')) box.checked = box.dataset.projectMode === mode;
+  paintRow(row);
 }
 
-/** The checkbox of the related project with the given workspace id, or undefined. */
-function relatedBoxOf(form, id) {
-  const selector = '[data-related-projects] input[name="related_project_id"]';
-  return Array.from(form?.querySelectorAll?.(selector) ?? []).find((box) => box.value === id);
-}
-
-/** Whether the editable project list of the form has the workspace checked. Used by the related list to stay exclusive. */
-export function isEditableChecked(form, id) {
-  return editableBoxOf(form, id)?.checked === true;
-}
-
-/** Whether the related projects list of the form has the workspace checked. Used by the editable list to stay exclusive. */
-function isRelatedChecked(form, id) {
-  return relatedBoxOf(form, id)?.checked === true;
-}
-
-/** The checkbox of the editable project whose row holds the slot, or null. */
-function boxOfSlot(slot) {
-  return slot.closest('[data-project-row]')?.querySelector(EDITABLE) ?? null;
-}
-
-/**
- * Hides the editable project row of the workspace the select names, and unchecks it, so the primary never sits in the
- * list. A row of another workspace comes back, unless that workspace is checked as a related project: the lists stay
- * exclusive. Without a select (the edit page has no workspace choice) there is nothing to do.
- */
-export function syncPrimaryProject(select) {
-  const form = select?.closest('form');
-  for (const box of form?.querySelectorAll(`[data-editable-projects] ${EDITABLE}`) ?? []) {
-    const primary = box.value === select.value;
-    if (primary) box.checked = false;
-    const row = box.closest('[data-project-row]');
-    if (row) row.hidden = primary || isRelatedChecked(form, box.value);
-    syncBranchSlot(box);
+/** Shows the mode of a picker row on its segments: the segment of a ticked box is the selected one. */
+export function paintRow(row) {
+  for (const box of row.querySelectorAll?.('input[data-project-mode]') ?? []) {
+    box.closest('label')?.classList.toggle('segment-selected', box.checked);
   }
 }
 
-/** Shows the branch slot of a checked project and disables the slot of an unchecked one, then loads its select if needed. */
-function syncBranchSlot(box) {
-  const slot = box.closest('[data-project-row]')?.querySelector('[data-project-branch-slot]');
-  if (!slot) return;
-  slot.hidden = !box.checked;
-  setSlotEnabled(slot, box.checked);
-  if (box.checked) loadBranchSlot(slot);
+/** Unticks every checkbox inside a row, so the workspace is not chosen in any list. */
+export function clearRow(row) {
+  for (const box of row.querySelectorAll?.('input[type="checkbox"]') ?? []) box.checked = false;
+  paintRow(row);
 }
 
-/** Enables or disables the controls of a branch slot. A disabled control is not submitted with the form. */
-function setSlotEnabled(slot, enabled) {
-  for (const control of slot.querySelectorAll('select, input, textarea, button')) control.disabled = !enabled;
+/** The picker row of a workspace in the picker root, or undefined. */
+function pickerRowOf(root, id) {
+  return Array.from(root.querySelectorAll('[data-related-row]')).find((row) => row.dataset.workspaceId === id);
+}
+
+/** The row of a chosen project below the picker button: its name, its mode badge, a remove button and, for an editable
+ *  project, the slot of its own base branch select. The labels come from the picker root (the server renders the same). */
+function chosenRow(root, row, mode) {
+  const doc = row.ownerDocument;
+  const name = row.dataset.relatedName ?? '';
+  const item = doc.createElement('li');
+  item.className = 'stack gap-1.5 rounded border border-border p-2';
+  item.dataset.chosenRow = '';
+  item.dataset.workspaceId = row.dataset.workspaceId;
+  item.dataset.mode = mode;
+
+  const head = doc.createElement('div');
+  head.className = 'row flex-wrap items-center gap-2';
+  const title = doc.createElement('span');
+  title.className = 'min-w-0 flex-1 break-all text-sm font-medium text-fg';
+  title.textContent = name;
+  const badge = doc.createElement('span');
+  badge.className = 'rounded border border-border px-1.5 py-0.5 text-xs text-fg';
+  badge.dataset.modeBadge = '';
+  badge.textContent = mode === 'edit' ? root.dataset.editLabel : root.dataset.readLabel;
+  const remove = doc.createElement('button');
+  remove.type = 'button';
+  remove.className = 'btn-secondary';
+  remove.dataset.projectRemove = '';
+  remove.textContent = root.dataset.removeText ?? '';
+  remove.setAttribute('aria-label', (root.dataset.removeLabel ?? '').replace('{name}', () => name));
+  head.append(title, badge, remove);
+  item.append(head);
+
+  if (mode === 'edit') {
+    const slot = doc.createElement('div');
+    slot.dataset.projectBranchSlot = '';
+    slot.dataset.projectBranchSrc = row.dataset.branchSrc ?? '';
+    item.append(slot);
+  }
+  return item;
 }
 
 /**
- * Starts the request that loads the select into an empty slot. The slot is marked loaded only once the response has
- * settled with a select in it; a failed request, or a response that shows an error instead, clears the marks, so the
- * next check (or the next htmx:load) asks again. Without htmx on the page yet nothing is marked and nothing is sent.
+ * Keeps the picker of a form root in step with its dialog: the count on its button, and one row below the button for
+ * each workspace that is chosen. A row whose mode changed is rebuilt, so its base branch select matches its mode. A
+ * branch slot that is shown and not loaded yet is loaded.
  */
+export function syncPicker(root) {
+  const count = root.querySelector('[data-related-count]');
+  const list = root.querySelector('[data-chosen-projects]');
+  const chosen = Array.from(root.querySelectorAll('[data-related-row]'))
+    .map((row) => ({ row, id: row.dataset.workspaceId, mode: modeOfRow(row) }))
+    .filter((item) => item.mode !== '');
+  if (count) count.textContent = chosen.length > 0 ? `(${chosen.length})` : '';
+  if (!list) return;
+  for (const item of Array.from(list.children)) {
+    const kept = chosen.some((choice) => choice.id === item.dataset.workspaceId && choice.mode === item.dataset.mode);
+    if (!kept) item.remove();
+  }
+  for (const choice of chosen) {
+    const shown = Array.from(list.children).some((item) => item.dataset.workspaceId === choice.id);
+    if (!shown) list.append(chosenRow(root, choice.row, choice.mode));
+  }
+  loadSlotsIn(list);
+}
+
+/** Starts the request that loads the select into an empty slot. */
 function loadBranchSlot(slot) {
   if (slot.dataset.loaded === 'true' || slot.dataset.loading === 'true') return;
   if (slot.querySelector(BRANCH_SELECT)) {
@@ -92,6 +121,13 @@ function loadBranchSlot(slot) {
   slot.dataset.loading = 'true';
   const pending = htmx.ajax('GET', slot.dataset.projectBranchSrc, { target: slot, swap: 'innerHTML' });
   pending?.catch?.(() => finishLoad(slot, false));
+}
+
+/** Loads the branch slots of a subtree that has them, the subtree's root included. */
+function loadSlotsIn(root) {
+  const slots = Array.from(root.querySelectorAll('[data-project-branch-slot]'));
+  if (root.matches?.('[data-project-branch-slot]')) slots.push(root);
+  for (const slot of slots) loadBranchSlot(slot);
 }
 
 /** Clears the loading mark of a slot and records whether it now holds its select. */
@@ -116,34 +152,6 @@ function restorePick(select) {
   if (Array.from(select.options).some((option) => option.value === picked)) select.value = picked;
 }
 
-/**
- * Keeps a workspace in one list at a time. Checking it in one list unchecks and hides it in the other; unchecking it
- * brings it back there, unless it is the primary. The related list is refreshed through its change event, which the
- * page script of the form listens to, so its summary follows. That event re-enters this function once: the box it
- * names is already unchecked, so the second pass does nothing but show its row.
- */
-export function syncProjectChoice(input) {
-  const form = input.closest('form');
-  if (!form) return;
-  const isEditable = input.name === 'project_id';
-  if (isEditable) syncBranchSlot(input);
-  const other = isEditable ? relatedBoxOf(form, input.value) : editableBoxOf(form, input.value);
-  if (!other) return;
-  if (input.checked && other.checked) {
-    other.checked = false;
-    if (isEditable) other.dispatchEvent(new Event('change', { bubbles: true }));
-    else syncBranchSlot(other);
-  }
-  const otherRow = isEditable ? other.closest('label') : other.closest('[data-project-row]');
-  if (otherRow) otherRow.hidden = input.checked || primaryOf(form) === input.value;
-}
-
-/** Syncs the editable projects of a subtree the page has just loaded or refreshed: the primary and the branch slots. */
-function syncLoaded(root) {
-  for (const select of root.querySelectorAll('select[name="workspace_id"]')) syncPrimaryProject(select);
-  for (const box of root.querySelectorAll(`[data-editable-projects] ${EDITABLE}`)) syncBranchSlot(box);
-}
-
 /** The branch slot an htmx event belongs to, found from its target or its element, or null. */
 function branchSlotOf(event) {
   for (const node of [event.target, event.detail?.target, event.detail?.elt]) {
@@ -153,34 +161,70 @@ function branchSlotOf(event) {
   return null;
 }
 
-/** Settles a branch slot after its response: marks it loaded when it holds a select, restores the pick, applies its state. */
+/** Settles a branch slot after its response: marks it loaded when it holds a select and restores the pick. */
 function settleBranchSlot(slot) {
   const select = slot.querySelector(BRANCH_SELECT);
   finishLoad(slot, select !== null);
   if (select) restorePick(select);
-  setSlotEnabled(slot, boxOfSlot(slot)?.checked ?? true);
 }
 
-/** Wires the editable projects of the document: the primary follows the workspace select, the lists follow each other. */
+/**
+ * Asks for the base branch of the primary once a refresh of the create fields has morphed its lazy slot in place. htmx
+ * runs the load trigger of an element only once, so a morphed slot that is still waiting would show its loading line for
+ * good. A slot with a request in flight (htmx marks it) is left alone.
+ */
+function loadPendingPrimaryBranch(root) {
+  const pending = root.querySelectorAll?.('[data-primary-project] [aria-busy="true"][hx-get]') ?? [];
+  for (const slot of pending) {
+    if (slot.classList.contains('htmx-request')) continue;
+    globalThis.htmx?.ajax('GET', slot.getAttribute('hx-get'), { target: slot, swap: 'outerHTML' });
+  }
+}
+
+/** Wires the project picker and the branch selects of the document. */
 export function installTaskFormProjects(doc) {
   doc.addEventListener('change', (event) => {
     const target = event.target;
-    if (target instanceof HTMLSelectElement && target.name === 'workspace_id') syncPrimaryProject(target);
-    if (target instanceof HTMLSelectElement && target.name.startsWith(BRANCH_PREFIX)) rememberPick(target);
-    if (target instanceof HTMLInputElement && (target.name === 'project_id' || target.name === 'related_project_id')) {
-      syncProjectChoice(target);
+    if (target instanceof HTMLSelectElement && target.name.startsWith(BRANCH_PREFIX)) {
+      rememberPick(target);
+      return;
     }
+    if (!(target instanceof HTMLInputElement)) return;
+    const row = target.closest?.('[data-related-row]');
+    if (!row) return;
+    if (!target.dataset.projectMode) return;
+    setRowMode(row, target.checked ? target.dataset.projectMode : '');
+    const root = target.closest('[data-project-picker]');
+    if (root) syncPicker(root);
   });
-  // The create fields arrive through htmx, and htmx may load after this script: each load syncs what it brings.
+
+  // A chosen row's remove button un-chooses its workspace in the dialog, and the row goes with it.
+  doc.addEventListener('click', (event) => {
+    const remove = event.target?.closest?.('[data-project-remove]');
+    if (!remove) return;
+    const root = remove.closest('[data-project-picker]');
+    const item = remove.closest('[data-chosen-row]');
+    if (!root || !item) return;
+    const row = pickerRowOf(root, item.dataset.workspaceId);
+    if (row) setRowMode(row, '');
+    syncPicker(root);
+  });
+
+  // The create fields arrive through htmx, and htmx may load after this script: each load loads the slots it brings.
   doc.addEventListener('htmx:load', (event) => {
-    if (event.target instanceof Element) syncLoaded(event.target);
+    if (event.target instanceof Element) loadSlotsIn(event.target);
+  });
+  // The select exists as soon as htmx swaps it in: the pick is written back then, before the first paint and before the
+  // settle step, so the user never sees the default branch flash in.
+  doc.addEventListener('htmx:afterSwap', (event) => {
+    const select = branchSlotOf(event)?.querySelector(BRANCH_SELECT);
+    if (select) restorePick(select);
   });
   doc.addEventListener('htmx:afterSettle', (event) => {
-    const root = event.target;
-    // A refresh of the workspace fields morphs them in place, which may not fire htmx:load: sync them after the settle.
-    if (root instanceof Element && root.querySelector('[data-editable-projects]')) syncLoaded(root);
     const slot = branchSlotOf(event);
     if (slot) settleBranchSlot(slot);
+    const form = event.target?.closest?.('form');
+    if (form) loadPendingPrimaryBranch(form);
   });
   doc.addEventListener('htmx:afterRequest', (event) => {
     const slot = branchSlotOf(event);
