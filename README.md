@@ -17,6 +17,7 @@
 - **Parallel agents, one place**: launch and steer `gentle-shell`, `pi`, `claude`, `cursor` or `agy` side by side.
 - **Isolated by design**: every task gets its own **git worktree**, so agents never overwrite each other.
 - **Review, don't redo**: when an agent finishes you read its diff and either merge it (`merge --no-ff`) or discard it.
+- **Multi-project tasks**: one task can edit several repositories at once, each in its own worktree and branch; [how it works](docs/multi-project.md).
 - **Task graph**: chain tasks on a board; a task starts by itself once its predecessors are merged.
 - **Usage limits at a glance**: a usage bar shows your Claude and Codex five-hour and weekly windows, and tasks stopped by a limit resume when it renews.
 - **Task hooks**: run scripts or agent prompts before or after a task starts or finishes, per project.
@@ -52,6 +53,7 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
 |---|---|
 | [Getting started](docs/getting-started.md) | Requirements, first workspace, first task, review and merge |
 | [Workspace, board and lifecycle](docs/workspace.md) | Tabbed workspace, task graph, task states, [usage limits](docs/workspace.md#usage-limits), [task hooks](docs/workspace.md#task-hooks) |
+| [Multi-project tasks](docs/multi-project.md) | One task across several repositories: when to use it, how to create it, what the agent sees, and how review, merge, GitLab/GitHub and Jira fit in |
 | [Agent modes: Chat and Terminal](docs/agent-modes.md) | How a task shows its agent as a chat or as the agent's own terminal, and how to choose the mode |
 | [Integrations](docs/integrations.md) | GitLab and GitHub, Jira, Gentle AI profiles and models, Engram memory |
 | [Configuration](docs/configuration.md) | Environment variables, data folder, logging, voice dictation, HTTPS, agent runtimes, network access |
