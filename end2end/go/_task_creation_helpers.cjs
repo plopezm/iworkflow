@@ -288,27 +288,38 @@ async function shot(ctx, name, locator) {
   return file;
 }
 
-// Finishes a task that the fake agent has put to work, then discards it from the Actions tab. Same steps as
-// tasks_actions.e2e.cjs (finishedTask + discard_task).
+// Finishes a task from its page: answers the pending "¿Seguir?" question, then confirms "Finalizar" in its dialog.
+// Same steps as tasks_actions.e2e.cjs (finishedTask).
+async function finishTask(ctx, id) {
+  await ctx.goto(`/tasks/${id}`);
+  const page = ctx.page;
+  await page.getByText(/❓ ¿Seguir\?/).first().waitFor({ timeout: 25000 });
+  if (await page.getByText(/❓ ¿Seguir\? \(pendiente\)/).first().isVisible().catch(() => false)) {
+    await page.getByRole('button', { name: 'Sí' }).first().click();
+  }
+  await page.getByRole('button', { name: 'Finalizar' }).click();
+  await page.locator('[data-task-finish] button[type="submit"]').click();
+  await page.getByText('Pendiente de revisión').first().waitFor({ timeout: 30000 });
+}
+
+// Discards the task from the Actions tab of its page (same steps as tasks_actions.e2e.cjs, discard_task).
+async function discardFromActions(ctx) {
+  const page = ctx.page;
+  await page.getByRole('tab', { name: 'Acciones' }).first().click();
+  await sleep(300);
+  // "Descartar" lives in the collapsed danger zone of the Actions tab: open it first.
+  if (!(await page.getByRole('button', { name: 'Descartar' }).isVisible().catch(() => false))) {
+    await page.getByText(/Zona de peligro/i).first().click();
+  }
+  await page.getByRole('button', { name: 'Descartar' }).click();
+  await page.getByText('Descartada', { exact: true }).first().waitFor({ timeout: 25000 });
+}
+
+// Finishes a task that the fake agent has put to work, then discards it from the Actions tab.
 async function finishAndDiscard(ctx, id, name) {
   try {
-    await ctx.goto(`/tasks/${id}`);
-    const page = ctx.page;
-    await page.getByText(/❓ ¿Seguir\?/).first().waitFor({ timeout: 25000 });
-    if (await page.getByText(/❓ ¿Seguir\? \(pendiente\)/).first().isVisible().catch(() => false)) {
-      await page.getByRole('button', { name: 'Sí' }).first().click();
-    }
-    await page.getByRole('button', { name: 'Finalizar' }).click();
-    await page.locator('[data-task-finish] button[type="submit"]').click();
-    await page.getByText('Pendiente de revisión').first().waitFor({ timeout: 30000 });
-    await page.getByRole('tab', { name: 'Acciones' }).first().click();
-    await sleep(300);
-    // "Descartar" lives in the collapsed danger zone of the Actions tab: open it first.
-    if (!(await page.getByRole('button', { name: 'Descartar' }).isVisible().catch(() => false))) {
-      await page.getByText(/Zona de peligro/i).first().click();
-    }
-    await page.getByRole('button', { name: 'Descartar' }).click();
-    await page.getByText('Descartada', { exact: true }).first().waitFor({ timeout: 25000 });
+    await finishTask(ctx, id);
+    await discardFromActions(ctx);
   } catch (err) {
     // Diagnostic only: the state of the task when the finish or the discard stopped.
     await shot(ctx, `diag-${name}-finish-failed.png`).catch(() => {});
@@ -320,6 +331,6 @@ module.exports = {
   tag, TMP, SHOTS, CREATE, projectRow, projectBox, projectBranch,
   sleep, waitFor, makeRepo, registerRepo, openBoard, openCreate, workspaceId, fillCreate, submitCreate,
   taskIdByTitle, cardOutOfBacklog, cardInBacklog, worktreesRoot, worktreesOf, taskWorktreesOf, headOf,
-  treeSnapshot, shot, shotLog, finishAndDiscard, realOr, settle, revealBlock, branchCombo, pickBranch,
+  treeSnapshot, shot, shotLog, finishAndDiscard, finishTask, discardFromActions, realOr, settle, revealBlock, branchCombo, pickBranch,
   pickerRow, readBox, chosenRow, openPicker, closePicker, chooseMode, formHeight, registerRepoInDock,
 };
