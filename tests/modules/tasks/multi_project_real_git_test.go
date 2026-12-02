@@ -122,6 +122,7 @@ type multiProjectFixture struct {
 	finish      *application.FinishTask
 	merge       *application.MergeTask
 	discard     *application.DiscardTask
+	reset       *application.ResetTask
 }
 
 func newMultiProjectFixture(t *testing.T) multiProjectFixture {
@@ -171,6 +172,7 @@ func newMultiProjectFixture(t *testing.T) multiProjectFixture {
 		finish:      application.NewFinishTask(lifecycle, adapter, runtime, application.NewAttachmentCleanup(attachments, storage)),
 		merge:       application.NewMergeTask(lifecycle, adapter, nil, nil),
 		discard:     application.NewDiscardTask(lifecycle, adapter, runtime),
+		reset:       application.NewResetTask(lifecycle, adapter, runtime),
 	}
 }
 
@@ -408,4 +410,63 @@ func TestMultiProjectRealGitConflictInExtraThenResolveAndMerge(t *testing.T) {
 		assert.Equal(t, 1, worktreeCount(t, repo), "only the main checkout of %s is left", repo)
 		assert.False(t, branchExists(t, repo, task.Branch), "the task branch of %s is deleted", repo)
 	}
+}
+
+// assertNothingLeft checks that a task left nothing on disk or in git: no container, no worktree, no branch.
+func (f multiProjectFixture) assertNothingLeft(t *testing.T, task models.Task) {
+	t.Helper()
+	container := task.WorktreePath
+	assert.NoDirExists(t, f.worktreeOf(container, f.primaryID))
+	assert.NoDirExists(t, f.worktreeOf(container, f.extraID))
+	assert.NoDirExists(t, container)
+	for _, repo := range []string{f.primaryRepo, f.extraRepo} {
+		assert.Equal(t, 1, worktreeCount(t, repo), "only the main checkout of %s is left", repo)
+		assert.False(t, branchExists(t, repo, task.Branch), "the task branch of %s is deleted", repo)
+	}
+}
+
+// TestMultiProjectRealGitResetOfARunningTaskReturnsItToBacklogAndItCanStartAgain resets a started task: the agent is
+// stopped, every repository loses its worktree and branch together with the container, the task is back in backlog
+// with its projects, and starting it again builds the container again from the chosen base branches.
+func TestMultiProjectRealGitResetOfARunningTaskReturnsItToBacklogAndItCanStartAgain(t *testing.T) {
+	f := newMultiProjectFixture(t)
+	task := f.createAndStart(t)
+	f.markRunning(t, task.ID)
+	writeFile(t, f.worktreeOf(task.WorktreePath, f.primaryID), "primary.txt", "trabajo sin commit\n")
+	writeFile(t, f.worktreeOf(task.WorktreePath, f.extraID), "extra.txt", "trabajo sin commit\n")
+
+	require.NoError(t, f.reset.Execute(bg(), task.ID))
+
+	assert.Equal(t, 1, f.runtime.stops, "the running agent is stopped once")
+	reset := found(t, f.repo, task.ID)
+	assert.Equal(t, models.StatusBacklog, reset.Status)
+	f.assertNothingLeft(t, task)
+	projects, err := f.repo.Projects.ListByTask(bg(), task.ID)
+	require.NoError(t, err)
+	require.Len(t, projects, 1, "the extra project stays with the task")
+	assert.Equal(t, f.extraID, projects[0].WorkspaceID)
+	assert.Equal(t, "develop", projects[0].BaseBranch)
+
+	// It can start again, and the extra project comes from develop once more.
+	again, err := f.start.Execute(bg(), task.ID)
+	require.NoError(t, err)
+	require.Nil(t, again.Error, "the second start must not fail")
+	restarted := found(t, f.repo, task.ID)
+	f.assertStarted(t, restarted)
+}
+
+// TestMultiProjectRealGitResetOfADiscardedTaskIsHarmless resets a task that was discarded first: its worktrees are
+// already gone, so the removal tolerates what is missing and the task still returns to backlog.
+func TestMultiProjectRealGitResetOfADiscardedTaskIsHarmless(t *testing.T) {
+	f := newMultiProjectFixture(t)
+	task := f.createAndStart(t)
+	f.markRunning(t, task.ID)
+	require.NoError(t, f.discard.Execute(bg(), task.ID))
+	require.Equal(t, models.StatusDiscarded, found(t, f.repo, task.ID).Status)
+	f.assertNothingLeft(t, task)
+
+	require.NoError(t, f.reset.Execute(bg(), task.ID))
+
+	assert.Equal(t, models.StatusBacklog, found(t, f.repo, task.ID).Status)
+	f.assertNothingLeft(t, task)
 }
