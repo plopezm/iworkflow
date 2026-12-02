@@ -151,7 +151,7 @@ func TestDiscardTaskRemovalFailureWithoutLiveAgentKeepsEveryStatus(t *testing.T)
 		err := fixture.useCase().Execute(context.Background(), task.ID)
 
 		assert.ErrorIs(t, err, werrors.Git("bloqueado"), "status %s", status)
-		assert.Empty(t, fixture.runtime.stopped, "status %s", status)
+		assert.Equal(t, []models.TaskID{task.ID}, fixture.runtime.stopped, "status %s: Stop still releases a leftover session", status)
 		assert.Empty(t, fixture.repo.statuses, "status %s", status)
 	}
 }
@@ -280,4 +280,16 @@ func TestDiscardTaskDoesNotTellTheListenerWhenTheDiscardIsRejected(t *testing.T)
 	require.Error(t, useCase.Execute(context.Background(), task.ID))
 
 	assert.Empty(t, listener.discarded)
+}
+
+// A terminal-mode agent whose program ended is not running but still keeps its session: Stop must release it, and a
+// failed worktree removal must not mark the task interrupted because no live agent was stopped.
+func TestDiscardTaskStopsTheRuntimeEvenWhenTheAgentIsNotRunning(t *testing.T) {
+	task, fixture := newDiscardFixture(models.StatusInterrupted)
+
+	err := fixture.useCase().Execute(context.Background(), task.ID)
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.TaskID{task.ID}, fixture.runtime.stopped)
+	assert.Equal(t, []models.TaskStatus{models.StatusDiscarded}, fixture.repo.statuses)
 }

@@ -32,10 +32,10 @@ func (u *ResetTask) Execute(ctx context.Context, id models.TaskID) error {
 	if !task.Status.CanReset() {
 		return invalidState("restablecer", task.Status)
 	}
-	if u.runtime.IsRunning(ctx, id) {
-		if err := u.runtime.Stop(ctx, id); err != nil {
-			return err
-		}
+	// Stop runs even when the agent is not alive: a terminal-mode agent whose program ended still keeps its session,
+	// which the page would restore on the next start. Stop is a no-op for a task without a runtime.
+	if err := u.runtime.Stop(ctx, id); err != nil {
+		return err
 	}
 	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
 	if err != nil {

@@ -23,6 +23,13 @@ type DeleteWorkspaceTasks struct {
 	lifecycle *TaskLifecycle
 	worktrees WorktreeRemover
 	storage   outbound.AttachmentStorage
+	runtime   outbound.AgentRuntime
+}
+
+// SetRuntime sets the runtime whose leftover sessions are released for each deleted task (an ended terminal-mode
+// agent keeps its session). Optional: without one nothing is released.
+func (u *DeleteWorkspaceTasks) SetRuntime(runtime outbound.AgentRuntime) {
+	u.runtime = runtime
 }
 
 // NewDeleteWorkspaceTasks builds the use case.
@@ -42,6 +49,7 @@ func (u *DeleteWorkspaceTasks) DeleteAll(ctx context.Context, workspaceID string
 			return werrors.WorkspaceHasActiveTasks()
 		}
 	}
+	u.stopRuntimes(ctx, tasks)
 	u.cleanupClosed(ctx, workspaceID, tasks)
 	ids, deleted, err := u.lifecycle.Repository().DeleteInactiveByWorkspace(ctx, workspaceID)
 	if err != nil {
@@ -59,6 +67,18 @@ func (u *DeleteWorkspaceTasks) DeleteAll(ctx context.Context, workspaceID string
 		}
 	}
 	return nil
+}
+
+// stopRuntimes releases the session an ended agent may still keep. A failure never blocks the deletion.
+func (u *DeleteWorkspaceTasks) stopRuntimes(ctx context.Context, tasks []models.Task) {
+	if u.runtime == nil {
+		return
+	}
+	for _, task := range tasks {
+		if err := u.runtime.Stop(ctx, task.ID); err != nil {
+			slog.Warn("could not release the session of the task", "task_id", task.ID.String(), "error", err)
+		}
+	}
 }
 
 // cleanupClosed removes the worktree and the branch of each closed task that has a branch. A failure never
