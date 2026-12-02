@@ -67,10 +67,12 @@ type TaskForm struct {
 	ReturnTo  string
 	RemoveIDs []string
 	// RelatedProjectIDs are the workspaces the task relates to, as the repeated related_project_id fields sent them.
-	// The domain trims them, drops the blank ones and the task's own workspace, and rejects the invalid ones.
+	// ToNewTask drops the primary and the workspaces that are editable projects too: a workspace in both lists is an
+	// editable project only, because the picker holds one mode per workspace and the browser may still send both. The
+	// domain trims them, drops the blank ones and the duplicates, and rejects the invalid ones.
 	RelatedProjectIDs []string
-	// ProjectIDs are the editable projects of a new task, as the repeated project_id fields sent them, in order. The
-	// primary workspace (the task's own) is dropped when the create is validated.
+	// ProjectIDs are the editable projects of a new task, as the repeated project_id fields sent them, in order. ToNewTask
+	// drops the primary (the task's own workspace) and the repeated ids, the first occurrence wins.
 	ProjectIDs []string
 	// ProjectBaseBranches holds the base branch chosen for each editable project, by workspace id. A missing or blank
 	// entry means the workspace base branch.
@@ -235,22 +237,24 @@ func (f TaskForm) ToNewTask() (models.NewTask, *application.TaskLink, error) {
 	input.WorkspaceID = f.WorkspaceID
 	input.Images = images
 	input.StartNow = f.StartNow
-	input.RelatedProjectIDs = f.RelatedProjectIDs
+	input.RelatedProjectIDs = f.relatedToDomain(projects)
 	input.Projects = projects
 	return input, link, nil
 }
 
 // projectsToDomain maps the editable projects of the create form, each with its base branch, in the order chosen. The
-// primary workspace and the blank ids are dropped here, and a branch is checked like base_branch. An id that is not a
-// workspace id is kept: the domain refuses it.
+// primary workspace, the blank ids and the repeated ids are dropped here (the first occurrence wins), and a branch is
+// checked like base_branch. An id that is not a workspace id is kept: the domain refuses it.
 func (f TaskForm) projectsToDomain() ([]models.TaskProject, error) {
 	own := strings.TrimSpace(f.WorkspaceID)
 	var projects []models.TaskProject
+	seen := make(map[string]bool, len(f.ProjectIDs))
 	for _, raw := range f.ProjectIDs {
 		id := strings.TrimSpace(raw)
-		if id == "" || id == own {
+		if id == "" || id == own || seen[id] {
 			continue
 		}
+		seen[id] = true
 		branch, err := parseBaseBranch(f.ProjectBaseBranches[id])
 		if err != nil {
 			return nil, err
@@ -262,6 +266,25 @@ func (f TaskForm) projectsToDomain() ([]models.TaskProject, error) {
 		projects = append(projects, project)
 	}
 	return projects, nil
+}
+
+// relatedToDomain is the related projects of a new task without the primary and without the editable projects, in the
+// order sent. An editable project is never also related: the editable one wins, as the form documents it.
+func (f TaskForm) relatedToDomain(projects []models.TaskProject) []string {
+	own := strings.TrimSpace(f.WorkspaceID)
+	editable := make(map[string]bool, len(projects))
+	for _, project := range projects {
+		editable[project.WorkspaceID] = true
+	}
+	related := make([]string, 0, len(f.RelatedProjectIDs))
+	for _, raw := range f.RelatedProjectIDs {
+		id := strings.TrimSpace(raw)
+		if id == "" || id == own || editable[id] {
+			continue
+		}
+		related = append(related, id)
+	}
+	return related
 }
 
 // ToUpdate validates the edit form and maps it to the update input. kept is how many stored images the task keeps

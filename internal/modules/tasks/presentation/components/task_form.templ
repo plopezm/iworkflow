@@ -20,7 +20,7 @@ const maxImageMiB = "4"
 // BranchSelect is the base branch select, with the workspace base branch as its first choice. The create dialog
 // replaces the whole select when the workspace changes, so it is a fragment with its own id.
 templ BranchSelect(id string, choices []state.BranchChoice, value string, defaultBranch string) {
-	@BranchSelectNotice(id, choices, value, defaultBranch, "")
+	@branchSelectField(id, "base_branch", msgBaseBranch.T(ctx), choices, value, defaultBranch, "")
 }
 
 // BranchSelectNotice is BranchSelect with a message under the select, for a branch list that could not be read:
@@ -32,7 +32,7 @@ templ BranchSelectNotice(id string, choices []state.BranchChoice, value string, 
 // BranchSelectField is the base branch select of an editable project: it posts as field, the project's own base branch
 // field (state.ProjectBaseBranchField), so each project keeps its branch. Its label is the plain base branch label.
 templ BranchSelectField(id string, field string, choices []state.BranchChoice, value string, defaultBranch string) {
-	@BranchSelectOf(id, field, msgBaseBranch.T(ctx), choices, value, defaultBranch)
+	@branchSelectField(id, field, msgBaseBranch.T(ctx), choices, value, defaultBranch, "")
 }
 
 // BranchSelectOf is BranchSelectField with its label given: the create page names a project's select after its workspace.
@@ -40,7 +40,8 @@ templ BranchSelectOf(id string, field string, label string, choices []state.Bran
 	@branchSelectField(id, field, label, choices, value, defaultBranch, "")
 }
 
-// branchSelectField is the select behind BranchSelectNotice and BranchSelectOf, posting as field.
+// branchSelectField is the one select behind the variants above, posting as field. Each variant calls it directly, so
+// the markup of the select is written once.
 templ branchSelectField(id string, field string, label string, choices []state.BranchChoice, value string, defaultBranch string, message string) {
 	<div id={ id } class="branch-slot">
 		<label class="stack gap-1.5">
@@ -354,6 +355,8 @@ templ WorkspaceFieldsLazy(form state.CreateForm) {
 // inherit them.
 templ WorkspaceFields(form state.CreateForm) {
 	{{ branchSlot := "#" + state.Scoped("board-branch-slot", form.Scope) }}
+	/* data-keep-open-panels is read by web/static/js/ui.js (keepsOpenPanels): a refresh of these fields keeps the open
+	picker dialog and the choices the user made in it, instead of morphing them back. */
 	<div
 		id={ state.Scoped(WorkspaceFieldsSlot, form.Scope) }
 		class="stack gap-4"
@@ -366,37 +369,39 @@ templ WorkspaceFields(form state.CreateForm) {
 		hx-disinherit="hx-swap hx-target hx-include hx-sync"
 		data-keep-open-panels
 	>
-	<section class="stack gap-2 rounded border border-border p-3" data-primary-project>
-	<span class="text-sm font-medium text-fg">{ msgPrimaryProject.T(ctx) }</span>
-	<label class="stack gap-1.5">
-		<span class="text-sm text-muted">{ msgWorkspace.T(ctx) }</span>
-		<select
-			class="input"
-			name="workspace_id"
-			required
-			aria-label={ msgWorkspace.T(ctx) }
-			hx-get={ state.ScopedPath("/board/tasks/branches", form.Scope) }
-			hx-target={ branchSlot }
-			hx-swap="outerHTML"
-			hx-trigger="change"
-			hx-disabled-elt="this"
-			hx-indicator={ branchSlot }
-		>
+		/* data-primary-project marks the primary card. web/static/js/task_form_projects.js reads it to ask for the base
+		branch of the primary again when a refresh of these fields left its lazy select waiting. */
+		<section class="stack gap-2 rounded border border-border p-3" data-primary-project>
+			<span class="text-sm font-medium text-fg">{ msgPrimaryProject.T(ctx) }</span>
+			<label class="stack gap-1.5">
+				<span class="text-sm text-muted">{ msgWorkspace.T(ctx) }</span>
+				<select
+					class="input"
+					name="workspace_id"
+					required
+					aria-label={ msgWorkspace.T(ctx) }
+					hx-get={ state.ScopedPath("/board/tasks/branches", form.Scope) }
+					hx-target={ branchSlot }
+					hx-swap="outerHTML"
+					hx-trigger="change"
+					hx-disabled-elt="this"
+					hx-indicator={ branchSlot }
+				>
+					if form.WorkspaceID == "" {
+						<option value="" selected>{ msgSelectWorkspace.T(ctx) }</option>
+					}
+					for _, workspace := range form.Workspaces {
+						<option value={ workspace.ID } selected?={ workspace.ID == form.WorkspaceID }>{ workspace.Name + " (" + workspace.BaseBranch + ")" }</option>
+					}
+				</select>
+			</label>
 			if form.WorkspaceID == "" {
-				<option value="" selected>{ msgSelectWorkspace.T(ctx) }</option>
+				@BranchSelect(state.Scoped("board-branch-slot", form.Scope), state.BranchChoices(nil, form.BaseBranch), form.BaseBranch, form.DefaultBranch)
+			} else {
+				@BranchSelectLazyOf(state.Scoped("board-branch-slot", form.Scope), BaseBranchLabel(ctx, state.WorkspaceName(form.Workspaces, form.WorkspaceID)), state.BranchChoices(nil, form.BaseBranch), form.BaseBranch, form.DefaultBranch, state.CreateBranchesPath(form.WorkspaceID, form.Scope, form.BaseBranch))
 			}
-			for _, workspace := range form.Workspaces {
-				<option value={ workspace.ID } selected?={ workspace.ID == form.WorkspaceID }>{ workspace.Name + " (" + workspace.BaseBranch + ")" }</option>
-			}
-		</select>
-	</label>
-	if form.WorkspaceID == "" {
-		@BranchSelect(state.Scoped("board-branch-slot", form.Scope), state.BranchChoices(nil, form.BaseBranch), form.BaseBranch, form.DefaultBranch)
-	} else {
-		@BranchSelectLazyOf(state.Scoped("board-branch-slot", form.Scope), BaseBranchLabel(ctx, state.WorkspaceName(form.Workspaces, form.WorkspaceID)), state.BranchChoices(nil, form.BaseBranch), form.BaseBranch, form.DefaultBranch, state.CreateBranchesPath(form.WorkspaceID, form.Scope, form.BaseBranch))
-	}
-	</section>
-	@ProjectPickerField(form.Scope, state.ProjectPicks(form.RelatedProjects, form.Projects))
+		</section>
+		@ProjectPickerField(form.Scope, state.ProjectPicks(form.RelatedProjects, form.Projects))
 	</div>
 }
 

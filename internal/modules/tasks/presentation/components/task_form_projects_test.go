@@ -1,6 +1,7 @@
 package components_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -25,19 +26,45 @@ func sectionFrom(t *testing.T, body string, marker string, closing string) strin
 	return body[start : start+end+len(closing)]
 }
 
-// pickerRowOf is the picker row of one workspace: the div of the dialog that holds its mode checkboxes.
+// divTag matches an opening or a closing div tag, so the boundaries of a row follow its nesting.
+var divTag = regexp.MustCompile(`<(/?)div[\s>]`)
+
+// pickerRowOf returns the markup of the picker row of one workspace: from the opening tag of its div to the matching
+// closing tag, nested divs (the mode segments) included. It holds that row's checkboxes and nothing of the next row.
 func pickerRowOf(t *testing.T, body string, workspaceID string) string {
 	t.Helper()
 	marker := `data-related-row data-workspace-id="` + workspaceID + `"`
-	start := strings.Index(body, marker)
-	require.GreaterOrEqual(t, start, 0, "the picker row of %s is rendered", workspaceID)
-	open := strings.LastIndex(body[:start], "<")
-	rest := body[start:]
-	end := strings.Index(rest[len(marker):], `data-related-row data-workspace-id="`)
-	if end < 0 {
-		return body[open:]
+	at := strings.Index(body, marker)
+	require.GreaterOrEqual(t, at, 0, "the picker row of %s is rendered", workspaceID)
+	start := strings.LastIndex(body[:at], "<div")
+	require.GreaterOrEqual(t, start, 0, "the picker row of %s opens with a div", workspaceID)
+	depth := 0
+	for _, match := range divTag.FindAllStringSubmatchIndex(body[start:], -1) {
+		if body[start+match[2]:start+match[3]] == "/" {
+			depth--
+		} else {
+			depth++
+		}
+		if depth == 0 {
+			return body[start : start+match[1]]
+		}
 	}
-	return body[open : start+len(marker)+end]
+	require.FailNow(t, "the picker row of %s is not closed", workspaceID)
+	return ""
+}
+
+// The helper returns the whole row, from its div to the matching closing div, and only that row.
+func TestPickerRowOfReturnsOnlyItsOwnRow(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces(nil, nil)))
+
+	last := pickerRowOf(t, body, "web-id")
+	assert.Equal(t, 1, strings.Count(last, "data-related-row"), "the last row does not take in the dialog after it")
+	assert.NotContains(t, last, "data-related-empty")
+	assert.True(t, strings.HasPrefix(last, "<div"), "the row starts at its opening tag")
+	assert.True(t, strings.HasSuffix(last, "</div>"), "the row ends at its closing tag")
+	assert.NotContains(t, pickerRowOf(t, body, "api-id"), "web-id", "a row does not take in the next one")
 }
 
 // chosenRowOf is the row of a chosen project in the form: the list item with the mode it has.
@@ -185,6 +212,44 @@ func TestEditableChosenRowHasItsOwnBaseBranchSlotInsideTheRow(t *testing.T) {
 	assert.Contains(t, row, "slot=project")
 	assert.NotContains(t, modeCheckbox(t, body, "read", "api-id"), "checked", "a project has one mode, edit wins over read")
 	assert.Contains(t, modeCheckbox(t, body, "edit", "api-id"), "checked")
+}
+
+// A workspace nobody chose has both mode checkboxes unchecked, so the form submits nothing for it.
+func TestProjectPickerRowsStartUncheckedWhenNotChosen(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces(nil, nil)))
+
+	for _, id := range []string{"api-id", "web-id"} {
+		assert.NotContains(t, modeCheckbox(t, body, "read", id), "checked", id)
+		assert.NotContains(t, modeCheckbox(t, body, "edit", id), "checked", id)
+	}
+	assert.NotContains(t, body, `data-chosen-row`, "no project is chosen, so the form lists none")
+}
+
+// The primary's row is hidden and its checkboxes are unchecked: the primary is the primary card, never a choice.
+func TestProjectPickerPrimaryRowIsHiddenAndUnchecked(t *testing.T) {
+	t.Parallel()
+
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces([]string{"own-id"}, []string{"own-id"})))
+
+	row := pickerRowOf(t, body, "own-id")
+	assert.Contains(t, row, "hidden")
+	assert.NotContains(t, modeCheckbox(t, body, "read", "own-id"), "checked")
+	assert.NotContains(t, modeCheckbox(t, body, "edit", "own-id"), "checked")
+	assert.NotContains(t, body, `data-chosen-row data-workspace-id="own-id"`, "the primary is never a chosen row")
+}
+
+// The base branch slot exists only for an editable project: one slot in edit mode, none for a read-only project.
+func TestProjectPickerBranchSlotOnlyForEditableProjects(t *testing.T) {
+	t.Parallel()
+
+	readOnly := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces([]string{"api-id"}, nil)))
+	edit := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces(nil, []string{"api-id"})))
+
+	assert.Equal(t, 0, strings.Count(readOnly, "data-project-branch-slot"), "a read-only project has no base branch slot")
+	assert.Equal(t, 1, strings.Count(edit, "data-project-branch-slot"), "an editable project has exactly one base branch slot")
+	assert.Equal(t, 0, strings.Count(pickerRowOf(t, edit, "api-id"), "data-project-branch-slot"), "the picker row never holds the slot")
 }
 
 func TestProjectPickerIsNotRenderedWithoutAnotherWorkspace(t *testing.T) {

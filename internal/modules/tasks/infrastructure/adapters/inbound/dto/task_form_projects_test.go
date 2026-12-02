@@ -123,6 +123,38 @@ func TestAnIdInBothProjectListsEndsOnlyAsAnEditableProject(t *testing.T) {
 	assert.Equal(t, []string{related}, validated.RelatedProjectIDs, "a project is one or the other")
 }
 
+// A repeated project_id (the browser sent the workspace twice) is one editable project, first occurrence wins.
+func TestToNewTaskDeduplicatesRepeatedEditableProjects(t *testing.T) {
+	t.Parallel()
+	first, second := uuid.NewString(), uuid.NewString()
+	form := validForm()
+	form.ProjectIDs = []string{first, second, first}
+	form.ProjectBaseBranches = map[string]string{first: "develop", second: ""}
+
+	input, _, err := form.ToNewTask()
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.TaskProject{{WorkspaceID: first, BaseBranch: "develop"}, {WorkspaceID: second}}, input.Projects)
+}
+
+// The primary is never related, and a workspace in both lists is an editable project only (documented on TaskForm):
+// the related list the domain receives holds neither the primary nor the editable projects, and keeps its order.
+func TestToNewTaskRelatedProjectsExcludeThePrimaryAndTheEditableOnes(t *testing.T) {
+	t.Parallel()
+	own, shared, related := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	form := validForm()
+	form.WorkspaceID = own
+	form.ProjectIDs = []string{shared, own, shared}
+	form.RelatedProjectIDs = []string{own, shared, related, "no-es-uuid"}
+
+	input, _, err := form.ToNewTask()
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.TaskProject{{WorkspaceID: shared}}, input.Projects)
+	assert.Equal(t, []string{related, "no-es-uuid"}, input.RelatedProjectIDs,
+		"the invalid id is kept for the domain to refuse; the primary and the editable one are not related")
+}
+
 func TestParseTaskFormReadsTheEditableProjectsOfAFormWithoutThem(t *testing.T) {
 	t.Parallel()
 

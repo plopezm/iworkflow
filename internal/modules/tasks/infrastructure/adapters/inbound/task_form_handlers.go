@@ -62,9 +62,12 @@ func (h *BoardHandlers) branches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	choices := state.BranchChoices(options, selected)
-	// The create page names the base branch after its workspace ("Base branch of <name>"); the edit page keeps the plain label.
-	label := components.BaseBranchLabel(ctx, "")
-	if !edit {
+	// The create page names the base branch after its workspace ("Base branch of <name>"). The edit page passes an empty
+	// name on purpose: an empty name yields the plain label, and the edit form has no workspace to name it after.
+	var label string
+	if edit {
+		label = components.BaseBranchLabel(ctx, "")
+	} else {
 		label = components.BaseBranchLabel(ctx, state.WorkspaceName(workspaces, workspaceID))
 	}
 	web.Render(w, r, http.StatusOK, components.BranchSelectOf(id, field, label, choices, selected, defaultBranchOf(workspaces, workspaceID)))

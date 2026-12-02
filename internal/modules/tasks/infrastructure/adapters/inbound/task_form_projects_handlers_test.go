@@ -53,6 +53,42 @@ func TestCreateBranchesLabelThePrimaryWithItsWorkspaceName(t *testing.T) {
 	assert.Contains(t, html, "Base branch of api")
 }
 
+// Preserve: the edit page keeps the plain base branch label, whatever workspace the select is for.
+func TestEditBranchesKeepThePlainLabel(t *testing.T) {
+	t.Parallel()
+	worktree := lazyWorktree{branches: []models.BranchOption{{Name: "main", Current: true}}}
+
+	html := lazyGet(t, lazyTask(t), worktree, lazyCatalog{}, "/board/tasks/branches?workspace_id=w1&scope=abc123&slot=edit")
+
+	assert.Contains(t, html, `<span class="text-sm font-medium text-fg">Base branch</span>`)
+	assert.NotContains(t, html, "Base branch of api", "the edit page does not name its select after the workspace")
+}
+
+// Preserve: without a workspace there is no name, so the create page keeps the plain label and the select.
+func TestCreateBranchesWithoutAWorkspaceKeepThePlainLabel(t *testing.T) {
+	t.Parallel()
+	worktree := lazyWorktree{branches: []models.BranchOption{{Name: "main", Current: true}}}
+
+	html := lazyGet(t, lazyTask(t), worktree, lazyCatalog{}, "/board/tasks/branches?scope=abc123")
+
+	assert.Contains(t, html, `<span class="text-sm font-medium text-fg">Base branch</span>`)
+	assert.NotContains(t, html, "Base branch of ", "no name, no 'of <name>' label")
+	assert.Contains(t, html, `name="base_branch"`)
+}
+
+// Preserve: an id that is not a workspace fails its branch list, which replaces the select with the error (today's
+// behaviour); the label is never built from an empty name for it.
+func TestCreateBranchesOfAnUnknownWorkspaceShowTheFailureInPlace(t *testing.T) {
+	t.Parallel()
+	worktree := lazyWorktree{branches: []models.BranchOption{{Name: "main", Current: true}}}
+
+	html := lazyGet(t, lazyTask(t), worktree, lazyCatalog{}, "/board/tasks/branches?workspace_id=w9&scope=abc123")
+
+	assert.Contains(t, html, "workspace no encontrado: w9")
+	assert.Contains(t, html, `id="board-branch-slot-abc123"`, "the slot is replaced by the failure")
+	assert.NotContains(t, html, `name="base_branch"`)
+}
+
 // Preserve: without the project slot the create page still names its select base_branch, as before.
 func TestBranchesWithoutTheProjectSlotStillNameTheBaseBranch(t *testing.T) {
 	t.Parallel()

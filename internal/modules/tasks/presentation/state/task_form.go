@@ -64,7 +64,8 @@ type ProjectChoice struct {
 	// DefaultBranch is the base branch of the workspace, shown as the choice of its base branch select.
 	DefaultBranch string
 	// Primary marks the workspace the task belongs to: its row is hidden, because it is the task's own project.
-	Primary  bool
+	Primary bool
+	// Selected means the workspace is an editable project of the task (the project_id checkbox), not a related one.
 	Selected bool
 }
 
@@ -123,6 +124,8 @@ func ProjectPicks(related []RelatedProjectChoice, projects []ProjectChoice) []Pr
 	for _, project := range projects {
 		mode := ProjectModeNone
 		switch {
+		// The primary is never a chosen row: it holds no mode, because the primary card is where it is chosen. The
+		// case stops it from falling into the editable or related cases below.
 		case project.Primary:
 		case project.Selected:
 			mode = ProjectModeEdit

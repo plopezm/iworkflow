@@ -34,7 +34,7 @@ func segmentClass(selected bool) string {
 	return "segment"
 }
 
-// countText is the count shown next to the picker button: empty when nothing is chosen.
+// pickCountText is the count shown next to the picker button: empty when nothing is chosen.
 func pickCountText(chosen int) string {
 	if chosen == 0 {
 		return ""
@@ -91,7 +91,7 @@ templ ProjectPickerField(scope string, picks []state.ProjectPick) {
 }
 
 // pickerRow is one workspace of the picker, on one line: its name, its path (truncated, the full text in the tooltip)
-// and the two modes as a segmented toggle, Solo lectura and Editar. Each mode is its own checkbox, which covers its
+// and the two modes as a segmented toggle, labelled msgReadOnlyMode and msgEditMode. Each mode is its own checkbox, which covers its
 // segment (picker-mode, web/tailwind.css): clicking the active mode again unmarks the workspace, and the segments keep
 // keyboard focus. The script keeps the segments in step with the checkboxes and the chosen rows below the button. The
 // primary's row is hidden: it is the primary card, and the script shows the row again when another workspace becomes
