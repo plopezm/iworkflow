@@ -167,10 +167,13 @@ function forgetAllFailures(root) {
 }
 
 /** Whether an htmx event is an explicit change of the primary workspace: its request came from the workspace select of the
- *  primary card. */
+ *  primary card. The select is recognised by its own name, which the create page renders only on that select, so a select
+ *  that htmx swapped out with its card (detached, no card ancestor) still counts. An attached select must sit in the card. */
 function isPrimaryWorkspaceChange(event) {
   const elt = event.detail?.elt;
-  return Boolean(elt?.matches?.('select[name="workspace_id"]') && elt.closest?.('[data-primary-project]'));
+  if (!elt?.matches?.('select[name="workspace_id"]')) return false;
+  if (elt.isConnected === false) return true;
+  return Boolean(elt.closest?.('[data-primary-project]'));
 }
 
 /** Writes the pick of a branch select into the picks of its form. */

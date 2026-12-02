@@ -84,6 +84,14 @@ class FakeElement {
     return [...this.kids];
   }
 
+  // Attached when its topmost ancestor is a form the test has put in a document (pickerForm does), as htmx keeps a swapped-in
+  // element attached and a detached one (swapped out with its ancestors) is a root of its own.
+  get isConnected() {
+    let el = this;
+    while (el.parent) el = el.parent;
+    return el.inDocument === true;
+  }
+
   append(...nodes) {
     for (const node of nodes) {
       node.remove();
@@ -237,6 +245,7 @@ function makeRow(doc, { id, name, mode = '' }) {
 // an agent block that an unrelated request can settle.
 function pickerForm(doc, workspaces, labels = LABELS) {
   const form = doc.createElement('form');
+  form.inDocument = true;
   const root = doc.createElement('div');
   root.dataset.relatedProjects = '';
   root.dataset.projectPicker = '';
@@ -681,6 +690,52 @@ test('a refresh of the create fields does not send again a failed load of a chos
   settleFrom(doc, { target: workspace });
   assert.equal(requests.length, 2, 'the change of the primary workspace sends it again');
   assert.equal(requests[1].path, '/board/tasks/branches/a');
+});
+
+test('a change of the primary workspace sends the failed loads again when its select was swapped out of the primary card', () => {
+  const doc = setup();
+  const { root, list, fields } = pickerForm(doc, [{ id: 'a', name: 'Api', mode: 'edit' }]);
+  syncPicker(root);
+  fail(doc, list.children[0].querySelector('[data-project-branch-slot]'));
+  assert.equal(requests.length, 1);
+
+  // htmx swapped the workspace select out together with its primary card: it no longer has the card as an ancestor.
+  const workspace = doc.createElement('select');
+  workspace.setAttribute('name', 'workspace_id');
+  workspace.setAttribute('hx-get', '/board/tasks/branches');
+  assert.equal(workspace.closest('[data-primary-project]'), null);
+  settleFrom(doc, { target: fields, elt: workspace });
+
+  assert.equal(requests.length, 2, 'the detached workspace select still marks a change of the primary workspace');
+  assert.equal(requests[1].path, '/board/tasks/branches/a');
+});
+
+test('a detached element that is not the workspace select sends no picker load again', () => {
+  const doc = setup();
+  const { root, list, fields } = pickerForm(doc, [{ id: 'a', name: 'Api', mode: 'edit' }]);
+  syncPicker(root);
+  fail(doc, list.children[0].querySelector('[data-project-branch-slot]'));
+  assert.equal(requests.length, 1);
+
+  const hint = doc.createElement('span');
+  const branch = doc.createElement('select');
+  branch.setAttribute('name', 'base_branch');
+  for (const elt of [hint, branch]) settleFrom(doc, { target: fields, elt });
+
+  assert.equal(requests.length, 1, 'a detached hint or base branch select is not a change of the primary workspace');
+});
+
+test('an attached workspace select outside the primary card is not a change of the primary workspace', () => {
+  const doc = setup();
+  const { root, list, fields } = pickerForm(doc, [{ id: 'a', name: 'Api', mode: 'edit' }]);
+  syncPicker(root);
+  fail(doc, list.children[0].querySelector('[data-project-branch-slot]'));
+  const workspace = doc.createElement('select');
+  workspace.setAttribute('name', 'workspace_id');
+  fields.append(workspace);
+  settleFrom(doc, { target: fields, elt: workspace });
+
+  assert.equal(requests.length, 1, 'the attached select is checked against its primary card, which it is not in');
 });
 
 test('a settle touches the primary card through its requesting element, not only its target', () => {
