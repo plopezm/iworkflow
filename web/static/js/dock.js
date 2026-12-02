@@ -276,10 +276,23 @@ function resize(divider, event) {
   window.addEventListener('pointercancel', finish);
 }
 
+// The tab a [data-dock-close-self] control closes: the one whose pane holds it (the cancel of the task edit
+// page). Null when the target is not such a control.
+export function selfCloseTab(target) {
+  const closer = target && target.closest ? target.closest('[data-dock-close-self]') : null;
+  const pane = closer && closer.closest ? closer.closest('[data-dock-pane]') : null;
+  return pane && pane.dataset && pane.dataset.tabId ? pane.dataset.tabId : null;
+}
+
 function onClick(event) {
   const link = event.target.closest?.('a[data-dock-link]');
   if (link) {
     openLink(link, event);
+    return;
+  }
+  const closeSelf = selfCloseTab(event.target);
+  if (closeSelf) {
+    dockAction('close_tab', { tab: closeSelf });
     return;
   }
   const action = nearestAction(event.target);

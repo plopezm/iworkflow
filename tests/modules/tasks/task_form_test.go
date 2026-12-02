@@ -340,6 +340,8 @@ func TestEditTabOpensABacklogTaskWithItsFieldsAndImages(t *testing.T) {
 	assert.Contains(t, page, `value="edit-me"`)
 	assert.Contains(t, page, "Investigate the failing login", "the prompt is loaded")
 	assert.Contains(t, page, `name="remove_attachment_ids" value="`, "the stored image can be removed")
+	assert.Contains(t, page, "data-dock-close-self", "cancel only closes the edit tab")
+	assert.NotContains(t, page, `data-dock-link`, "cancel must not navigate to the workspace board")
 }
 
 func TestEditTabRefusesATaskThatLeftBacklog(t *testing.T) {
