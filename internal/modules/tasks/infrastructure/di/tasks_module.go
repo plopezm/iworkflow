@@ -269,6 +269,7 @@ func NewModule(deps Deps) (*Module, error) {
 		viewModes = chatViewMode{}
 	}
 	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock).WithViewModes(viewModes)
+	lifecycle.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
 	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
 	agentEvents.SetToaster(deps.Notices)
@@ -299,6 +300,7 @@ func NewModule(deps Deps) (*Module, error) {
 	resumeRateLimited := application.NewResumeRateLimitedTasks(lifecycle, agentRuntime, resumeTask, send)
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
 	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock)
+	createTask.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
 	updateTask := application.NewUpdateTask(lifecycle, attachments, attachmentStorage, newUUID)
 	deleteTask := application.NewDeleteTask(lifecycle, attachmentStorage)
 	addDependency := application.NewAddTaskDependency(lifecycle, graph, successors)
@@ -456,7 +458,7 @@ func NewModule(deps Deps) (*Module, error) {
 		PruneMerged:         application.NewPruneMergedTasks(lifecycle, attachmentStorage, prunePreference),
 		PruneSetting:        httpinbound.NewPruneSettingHandlers(prunePreference),
 		TaskFile:            httpinbound.NewTaskFileHandlers(httpinbound.TaskFileUseCases{Read: getFile, Write: saveFile}),
-		OpenPath:            newOpenPathHandlers(lifecycle),
+		OpenPath:            newOpenPathHandlers(lifecycle, worktrees),
 		runtime:             agentRuntime,
 		explainDiff:         explainDiff,
 		relatedRestarter:    relatedRestarter,
@@ -652,8 +654,9 @@ func userHome() string {
 }
 
 // newOpenPathHandlers wires the links to the disk of the chat: opening a path with the system and previewing an image.
-func newOpenPathHandlers(lifecycle *application.TaskLifecycle) *httpinbound.OpenPathHandlers {
-	open := application.NewOpenTaskPath(lifecycle, opener.NewOSOpener(), userHome())
+// The worktree port tells which repository folder of a multi-project task holds a relative link.
+func newOpenPathHandlers(lifecycle *application.TaskLifecycle, worktrees outbound.Worktree) *httpinbound.OpenPathHandlers {
+	open := application.NewOpenTaskPath(lifecycle, opener.NewOSOpener(), userHome(), worktrees)
 	preview := application.NewPreviewTaskImage(lifecycle, opener.NewFileImageReader(), userHome())
 	return httpinbound.NewOpenPathHandlers(open).WithPreview(preview)
 }

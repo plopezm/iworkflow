@@ -91,6 +91,15 @@ async function liveTask(ctx, key, opts = {}) {
   return { ...t, prompt };
 }
 
+// "Descartar" and "Restablecer" live in the collapsed danger zone of the Actions tab: open it first when the button is hidden.
+async function clickDanger(ctx, name) {
+  const button = ctx.page.getByRole('button', { name });
+  if (!(await button.isVisible().catch(() => false))) {
+    await ctx.page.getByText(/Zona de peligro/i).first().click();
+  }
+  await button.click();
+}
+
 // Abre la pestaña de acciones del detalle de la tarea.
 async function openActions(ctx) {
   await ctx.page.getByRole('tab', { name: 'Acciones' }).first().click();
@@ -220,7 +229,7 @@ module.exports = {
       fn: async (ctx) => {
         await finishedTask(ctx, 'discard');
         await openActions(ctx);
-        await ctx.page.getByRole('button', { name: 'Descartar' }).click();
+        await clickDanger(ctx, 'Descartar');
         await ctx.page.getByText('Descartada', { exact: true }).first().waitFor({ timeout: 20000 });
         await ctx.page.getByRole('button', { name: 'Merge' }).waitFor({ state: 'detached', timeout: 15000 });
       },
@@ -230,7 +239,7 @@ module.exports = {
       fn: async (ctx) => {
         await finishedTask(ctx, 'reset');
         await openActions(ctx);
-        await ctx.page.getByRole('button', { name: 'Restablecer' }).click();
+        await clickDanger(ctx, 'Restablecer');
         await ctx.page.getByRole('button', { name: 'Iniciar' }).first().waitFor({ timeout: 20000 });
       },
     },

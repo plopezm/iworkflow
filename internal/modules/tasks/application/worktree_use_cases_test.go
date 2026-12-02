@@ -42,6 +42,13 @@ type fakeWorktree struct {
 	// committed records the CommitAll calls as path|message; commitErr fails them.
 	committed []string
 	commitErr error
+	// createErrByRepo fails the Create calls of the given repositories only (multi-project starts).
+	createErrByRepo map[string]error
+	// containerRemoved records the RemoveContainer calls; containerErr fails them.
+	containerRemoved []string
+	containerErr     error
+	// events records the removals in order as "remove|<path>" and "container|<path>".
+	events []string
 }
 
 // worktreeCreate is one Create call the start tests observe.
@@ -70,6 +77,9 @@ func (w *fakeWorktree) WorktreePath(workspaceName string, dirName string) string
 
 func (w *fakeWorktree) Create(_ context.Context, repo string, base string, branch string, path string) error {
 	w.created = append(w.created, worktreeCreate{repo: repo, base: base, branch: branch, path: path})
+	if err := w.createErrByRepo[repo]; err != nil {
+		return err
+	}
 	return w.createErr
 }
 
@@ -88,7 +98,15 @@ func (w *fakeWorktree) Merge(_ context.Context, repo string, base string, branch
 
 func (w *fakeWorktree) Remove(_ context.Context, repo string, path string, branch string) error {
 	w.removed = append(w.removed, repo+"|"+path+"|"+branch)
+	w.events = append(w.events, "remove|"+path)
 	return w.removeErr
+}
+
+// RemoveContainer records the container removal and answers with containerErr.
+func (w *fakeWorktree) RemoveContainer(_ context.Context, path string) error {
+	w.containerRemoved = append(w.containerRemoved, path)
+	w.events = append(w.events, "container|"+path)
+	return w.containerErr
 }
 
 func (w *fakeWorktree) Diff(_ context.Context, repo string, base string, branch string) (models.TaskDiff, error) {
@@ -137,6 +155,17 @@ type fakeRemote struct {
 	outcome outbound.RemoteMergeOutcome
 	err     error
 	asked   []string
+	// askedFor records "<taskID>/<workspaceID>" of every MergeOpenRequestFor call.
+	askedFor []string
+}
+
+func (f *fakeRemote) MergeOpenRequestFor(_ context.Context, taskID string, workspaceID string) (outbound.RemoteMergeOutcome, error) {
+	f.askedFor = append(f.askedFor, taskID+"/"+workspaceID)
+	return f.outcome, f.err
+}
+
+func (f *fakeRemote) PreviewMergeOpenRequestFor(context.Context, string, string) (outbound.RemoteMergeOutcome, error) {
+	return f.outcome, f.err
 }
 
 func (f *fakeRemote) MergeOpenRequest(_ context.Context, taskID string) (outbound.RemoteMergeOutcome, error) {

@@ -20,6 +20,10 @@ func (noTasks) Find(_ context.Context, _ string) (*models.TaskSource, error) {
 	return nil, nil
 }
 
+func (noTasks) FindFor(_ context.Context, _ string, _ string) (*models.TaskSource, error) {
+	return nil, nil
+}
+
 func TestModuleSavesAndReadsSettingsThroughTheDatabase(t *testing.T) {
 	ctx := context.Background()
 	module := di.NewModule(di.Deps{DB: dbtest.New(t), Tasks: noTasks{}})

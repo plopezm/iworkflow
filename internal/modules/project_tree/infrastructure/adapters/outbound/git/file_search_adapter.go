@@ -1,11 +1,14 @@
+//nolint:wrapcheck // Domain errors are returned unwrapped: their text is user-visible and must stay identical to the Rust version.
 package git
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
 
+	treeerrors "iworkflow/internal/modules/project_tree/domain/errors"
 	"iworkflow/internal/modules/project_tree/domain/ports/outbound"
 )
 
@@ -65,12 +68,13 @@ func NewFileSearchAdapter() *FileSearchAdapter {
 }
 
 // Files returns the files of root that git does not ignore. It is empty when root is not a git
-// repository.
+// repository. When root is a container of repositories, the files of each child repository are
+// listed in directory-name order, prefixed by the child's folder.
 func (a *FileSearchAdapter) Files(ctx context.Context, root string) ([]string, error) {
 	if files, ok := a.cached(root); ok {
 		return files, nil
 	}
-	files, err := listFiles(ctx, root)
+	files, err := listContainerFiles(ctx, root)
 	if err != nil {
 		return nil, err
 	}
@@ -96,14 +100,46 @@ func (a *FileSearchAdapter) remember(root string, files []string) {
 	a.cache.put(root, files, a.now())
 }
 
-// listFiles runs git to list the files of root; empty when it is not a git repository.
+// listContainerFiles lists the files of root. A container lists each child repository, prefixed by
+// the child's folder; any other root is listed as a single repository.
+func listContainerFiles(ctx context.Context, root string) ([]string, error) {
+	children, ok := containerRepos(root)
+	if !ok {
+		return listFiles(ctx, root)
+	}
+	return collectChildren(ctx, root, children, childFiles, childPath)
+}
+
+// listFiles lists the files of root; empty when it is not a git repository.
 func listFiles(ctx context.Context, root string) ([]string, error) {
+	listed, err := listRepoFiles(ctx, root)
+	var refused gitRefused
+	if errors.As(err, &refused) {
+		return []string{}, nil
+	}
+	return listed, err
+}
+
+// childFiles lists the files of a child repository. Unlike listFiles, git refusing the folder is an
+// error: a child has a .git entry, so git is expected to read it.
+func childFiles(ctx context.Context, dir string) ([]string, error) {
+	listed, err := listRepoFiles(ctx, dir)
+	var refused gitRefused
+	if errors.As(err, &refused) {
+		return nil, treeerrors.IO(refused.stderr)
+	}
+	return listed, err
+}
+
+// listRepoFiles runs git to list the files of the repository that holds root. It returns gitRefused
+// when git refuses root.
+func listRepoFiles(ctx context.Context, root string) ([]string, error) {
 	listed, err := runGit(ctx, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}
 	if !listed.Success {
-		return []string{}, nil
+		return nil, gitRefused{stderr: listed.Stderr}
 	}
 	// --cached also lists tracked files that were deleted from the worktree.
 	deleted, err := runGit(ctx, root, "ls-files", "-z", "--deleted")

@@ -257,6 +257,33 @@ func (a *WorktreeAdapter) Remove(ctx context.Context, repo string, path string, 
 	return nil
 }
 
+// RemoveContainer deletes the container folder of a multi-project task once its repositories are removed. The folder
+// must be inside the root (never the root itself) and must be a real folder, not a link. What is left inside it
+// (launch settings, pre-start hook output) is removed with it: the removal never follows a link inside it. A missing
+// folder is not an error.
+func (a *WorktreeAdapter) RemoveContainer(_ context.Context, path string) error {
+	if err := a.checkPath(path); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return werrors.Git(fmt.Sprintf("no se pudo leer %s: %v", path, err))
+	}
+	if !info.IsDir() {
+		return werrors.UnsafeWorktreePath(path)
+	}
+	if err := a.ensureInsideRoot(path); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(path); err != nil {
+		return werrors.Git(fmt.Sprintf("no se pudo borrar %s: %v", path, err))
+	}
+	return nil
+}
+
 // deferRemoval moves the worktree into the trash, unregisters it and purges the trash in the background,
 // so a heavy target folder does not hold the request. It returns false when the worktree cannot be moved
 // that way (not registered, locked, outside the root, or the rename fails); the caller then removes it

@@ -10,10 +10,11 @@ import (
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
-// WorktreeRemover removes the worktree and the branch of a task. It is the removal part of the git port;
-// the adapter satisfies it.
+// WorktreeRemover removes the worktree and the branch of a task, and the container of a multi-project task. It is the
+// removal part of the git port; the adapter satisfies it.
 type WorktreeRemover interface {
 	Remove(ctx context.Context, repo string, path string, branch string) error
+	RemoveContainer(ctx context.Context, path string) error
 }
 
 // DeleteWorkspaceTasks is the tasks side of deleting a workspace. It works in this order: refuse when a
@@ -93,13 +94,12 @@ func (u *DeleteWorkspaceTasks) cleanupClosed(ctx context.Context, workspaceID st
 	if len(closed) == 0 {
 		return
 	}
-	workspace, err := u.lifecycle.Workspace(ctx, workspaceID)
-	if err != nil {
+	if _, err := u.lifecycle.Workspace(ctx, workspaceID); err != nil {
 		slog.Warn("could not resolve the workspace; worktree cleanup is skipped", "workspace_id", workspaceID, "error", err)
 		return
 	}
 	for _, task := range closed {
-		if err := u.worktrees.Remove(ctx, workspace.Path, task.WorktreePath, task.Branch); err != nil {
+		if err := u.lifecycle.RemoveWorktrees(ctx, u.worktrees, task); err != nil {
 			slog.Warn("could not clean up the task worktree", "task_id", task.ID.String(), "error", err)
 		}
 	}

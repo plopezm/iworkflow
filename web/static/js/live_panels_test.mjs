@@ -109,3 +109,17 @@ test('outside a live region (a chat task) nothing is kept', () => {
   element(['section'], { children: [slot] });
   assert.equal(keepsOpenPanels(slot, refreshed), undefined);
 });
+
+// The create form refreshes its workspace fields by itself (a workspace registered elsewhere). The project picker that
+// the user has open inside that block must survive the refresh, like the panels of a live region.
+test('a refresh keeps the project picker of the create form while its dialog is open', () => {
+  const picker = element(['div'], { children: [element([DIALOG], { display: '' })] });
+  element(['[data-keep-open-panels]'], { children: [picker] });
+  assert.equal(keepsOpenPanels(picker, refreshed), false);
+});
+
+test('a refresh replaces the project picker of the create form once its dialog is closed', () => {
+  const picker = element(['div'], { children: [element([DIALOG], { display: 'none' })] });
+  element(['[data-keep-open-panels]'], { children: [picker] });
+  assert.equal(keepsOpenPanels(picker, refreshed), undefined);
+});

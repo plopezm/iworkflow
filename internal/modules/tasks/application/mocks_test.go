@@ -87,10 +87,13 @@ type fakeRepository struct {
 	eventsTask     models.TaskID
 	diffRanges     []models.DiffRange
 	recordRangeErr error
-	eventsAfter    *int64
-	storedEvents   []models.TaskEvent
-	insertErr      error
-	appendErr      error
+	// clearRangeErr, when set, fails ClearDiffRange; clearedRanges counts the calls.
+	clearRangeErr error
+	clearedRanges int
+	eventsAfter   *int64
+	storedEvents  []models.TaskEvent
+	insertErr     error
+	appendErr     error
 	// claimResult and revertResult, when set, are returned instead of the real conditional check.
 	claimResult  *bool
 	claimErr     error
@@ -696,13 +699,20 @@ func newTaskIDValue(t *testing.T) models.TaskID {
 
 // fakeRemover records the worktree removals it is asked for and answers with failure when set.
 type fakeRemover struct {
-	removed []string
-	err     error
+	removed          []string
+	err              error
+	containerRemoved []string
 }
 
 func (r *fakeRemover) Remove(_ context.Context, repo string, path string, branch string) error {
 	r.removed = append(r.removed, repo+"|"+path+"|"+branch)
 	return r.err
+}
+
+// RemoveContainer records the container removal of a multi-project task.
+func (r *fakeRemover) RemoveContainer(_ context.Context, path string) error {
+	r.containerRemoved = append(r.containerRemoved, path)
+	return nil
 }
 
 // ListByStatus returns the stored tasks whose status is one of the given ones.
@@ -744,6 +754,19 @@ func (r *fakeRepository) RecordDiffRange(_ context.Context, _ models.TaskID, dif
 		return r.recordRangeErr
 	}
 	r.diffRanges = append(r.diffRanges, diffRange)
+	return nil
+}
+
+// ClearDiffRange drops the stored range of the task, as the real repository does, and counts the calls.
+func (r *fakeRepository) ClearDiffRange(_ context.Context, id models.TaskID) error {
+	r.clearedRanges++
+	if r.clearRangeErr != nil {
+		return r.clearRangeErr
+	}
+	if task, ok := r.tasks[id]; ok {
+		task.DiffRange = nil
+		r.tasks[id] = task
+	}
 	return nil
 }
 

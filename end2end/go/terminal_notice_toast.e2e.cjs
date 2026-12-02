@@ -40,9 +40,9 @@ async function shot(ctx, name) {
   return file;
 }
 
-// Chooses the default agent mode in Configuración > Recursos and waits until the card shows it stored.
+// Chooses the default agent mode in Configuración > General > Terminal and waits until the card shows it stored.
 async function chooseDefaultMode(ctx, value) {
-  await ctx.goto('/settings/resources');
+  await ctx.goto('/settings/terminal');
   const select = ctx.page.locator('#default-agent-mode');
   await select.waitFor({ timeout: 10000 });
   await select.selectOption(value);

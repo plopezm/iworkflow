@@ -129,6 +129,10 @@ func TestCreateDialogPlacesTheRelatedProjectsAfterTheBaseBranchAndBeforeThePromp
 		WorkspaceID:     "own-id",
 		Workspaces:      []dto.WorkspaceOptionDTO{{ID: "own-id", Name: "app"}, {ID: "api-id", Name: "api", Path: "/repos/api"}},
 		RelatedProjects: []state.RelatedProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api", Selected: true}},
+		Projects: []state.ProjectChoice{
+			{ID: "own-id", Name: "app", Primary: true},
+			{ID: "api-id", Name: "api", Path: "/repos/api"},
+		},
 	}
 
 	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(form))
@@ -136,8 +140,8 @@ func TestCreateDialogPlacesTheRelatedProjectsAfterTheBaseBranchAndBeforeThePromp
 	branch := strings.Index(body, `name="base_branch"`)
 	related := strings.Index(body, `data-related-projects`)
 	require.True(t, branch >= 0 && related >= 0)
-	assert.Less(t, branch, related, "the list comes after the base branch")
-	assert.Contains(t, relatedInput(t, body, "api-id"), "checked")
+	assert.Less(t, branch, related, "the picker comes after the primary card's base branch")
+	assert.Regexp(t, `name="related_project_id" value="api-id"[^>]*checked`, body, "the chosen project is checked in the picker")
 
 	page := renderRelatedIn(t, i18n.En, components.CreateTaskFields(form))
 	slot := strings.Index(page, `id="board-workspace-fields-s1"`)

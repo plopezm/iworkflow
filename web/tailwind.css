@@ -2079,6 +2079,28 @@ form[data-md-mode="rendered"] [data-md-hide] {
   flex: 0 0 auto;
   white-space: nowrap;
 }
+/* The mode segments of a picker row: each segment is a label around a checkbox that covers it, so the whole segment is the
+   control (a click anywhere on it reaches the checkbox), and the checkbox keeps keyboard focus, shown on its segment. */
+.picker-mode .segment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.picker-mode .segment > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.picker-mode .segment:has(> input:focus-visible) {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+
 /* A segmented control that spans its row, its segments sharing the width (settings groups). */
 .segmented-fill {
   display: flex;

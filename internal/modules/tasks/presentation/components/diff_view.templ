@@ -10,6 +10,7 @@ import (
 // address in another layout, and the layout lives in that address.
 templ DiffView(view state.DiffView) {
 	<div id={ state.DiffViewRegionID(view.Scope) } class="stack @container" hx-get={ state.DiffViewPath(view, view.Layout) } hx-trigger={ state.DiffSavedEvent + " from:body" } hx-target="this" hx-swap="outerHTML">
+		@diffProjectTabs(view)
 		if view.Failure != "" {
 			@diffToolbar(view)
 			@coreui.ErrorText(view.Failure)
@@ -69,6 +70,19 @@ templ diffToolbar(view state.DiffView) {
 		<button type="button" class="btn-secondary" hx-get={ state.DiffReportPath(view.TaskID, view.Scope, "plain", view.Layout) } hx-target={ "#" + state.DiffViewRegionID(view.Scope) } hx-swap="outerHTML">{ msgExportPdf.T(ctx) }</button>
 		<button type="button" class="btn-secondary" hx-get={ state.DiffReportPath(view.TaskID, view.Scope, "explained", view.Layout) } hx-target={ "#" + state.DiffViewRegionID(view.Scope) } hx-swap="outerHTML">{ msgPdfWithExplanations.T(ctx) }</button>
 	</div>
+}
+
+// diffProjectTabs holds one tab per repository of a multi-project task. Each tab is a link that reloads the view with
+// its project, and the repository in use is marked. Tabs are clicked, never refreshed by themselves. A single-project
+// task has none.
+templ diffProjectTabs(view state.DiffView) {
+	if tabs := state.DiffProjectTabs(view); len(tabs) > 0 {
+		<div class="diff-segmented diff-projects" role="group" aria-label={ msgProjectTabs.T(ctx) }>
+			for _, tab := range tabs {
+				<a class={ diffSegmentClass(tab.Active) } href={ tab.Path } hx-get={ tab.Path } hx-target={ "#" + state.DiffViewRegionID(view.Scope) } hx-swap="outerHTML" aria-current?={ tab.Active }>{ tab.Label }</a>
+			}
+		</div>
+	}
 }
 
 // diffModeButton is one option of the Split and Unified toggle; the one in use is marked as pressed.

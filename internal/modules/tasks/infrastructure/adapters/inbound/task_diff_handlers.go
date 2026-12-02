@@ -104,6 +104,22 @@ type TaskDiffGetter interface {
 	Execute(ctx context.Context, id models.TaskID) (models.TaskDiff, error)
 }
 
+// TaskDiffPanelGetter reads the diff of one repository of a task, and lists the repositories of the task that the
+// diff panel shows as tabs. *application.GetTaskDiff satisfies it.
+type TaskDiffPanelGetter interface {
+	ExecuteFor(ctx context.Context, id models.TaskID, project string) (models.TaskDiff, error)
+	Repos(ctx context.Context, id models.TaskID) ([]application.TaskRepo, error)
+}
+
+// taskDiff is what the diff tab reads of a task: the task, its diff in the repository asked for, its repositories, and the
+// repository that was asked for.
+type taskDiff struct {
+	task  models.Task
+	diff  models.TaskDiff
+	repos []application.TaskRepo
+	repo  application.TaskRepo
+}
+
 // DiffExplanations runs the step-by-step explanation of the diff of a task. *application.ExplainDiff satisfies it.
 type DiffExplanations interface {
 	Start(input application.ExplainDiffInput)
@@ -114,7 +130,7 @@ type DiffExplanations interface {
 // DiffUseCases are what the diff tab reads. Explain generates the explanations of the report with explanations.
 type DiffUseCases struct {
 	Get     TaskGetter
-	Diff    TaskDiffGetter
+	Diff    TaskDiffPanelGetter
 	Explain DiffExplanations
 }
 
@@ -274,24 +290,25 @@ func (h *DiffHandlers) plain(ctx context.Context, id models.TaskID, scope string
 // explained starts the explanation job of the diff and answers the report that waits for its first progress. A task
 // without worktree has no files to explain, and a diff without changes starts no job.
 func (h *DiffHandlers) explained(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout) templ.Component {
-	task, diff, err := h.read(ctx, id)
+	read, err := h.read(ctx, id, layout.Project)
 	if err != nil {
 		return diffFailure(ctx, id, err)
 	}
-	view := h.buildView(ctx, id, task, diff, scope, layout)
+	view := h.buildView(ctx, id, read, scope, layout)
 	if view.Diff.Patch == "" && len(view.Diff.Commits) == 0 {
 		return components.DiffView(view)
 	}
 	report := state.DiffReport{TaskID: id.String()}.RequestExplanation()
-	if task.WorktreePath == "" {
+	// The explanation reads the repository the view shows: its worktree holds the files of the diff.
+	if read.repo.WorktreePath == "" {
 		report = report.WithFailure(msgExplanationNoWorktree.T(ctx))
 	} else {
 		h.uc.Explain.Start(application.ExplainDiffInput{
 			TaskID:   id,
-			Dir:      task.WorktreePath,
-			Title:    task.Title,
+			Dir:      read.repo.WorktreePath,
+			Title:    read.task.Title,
 			Language: i18n.StateFrom(ctx).Locale.Code(),
-			Diff:     diff,
+			Diff:     read.diff,
 		})
 		report = h.withProgress(ctx, report, id)
 	}
@@ -302,11 +319,11 @@ func (h *DiffHandlers) explained(ctx context.Context, id models.TaskID, scope st
 // polled answers the report that waits for the explanation job: the progress of the job renders as it is written, and
 // the poll stops once the job is complete.
 func (h *DiffHandlers) polled(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout) templ.Component {
-	task, diff, err := h.read(ctx, id)
+	read, err := h.read(ctx, id, layout.Project)
 	if err != nil {
 		return diffFailure(ctx, id, err)
 	}
-	view := h.buildView(ctx, id, task, diff, scope, layout)
+	view := h.buildView(ctx, id, read, scope, layout)
 	view.Report = h.withProgress(ctx, state.DiffReport{TaskID: id.String()}.RequestExplanation(), id)
 	return components.DiffView(view)
 }
@@ -346,44 +363,61 @@ func explanationFromDomain(snapshot models.DiffExplanation) state.Explanation {
 // diff view that replaces the report answers again with the summary and the file cards of the task diff.
 func (h *DiffHandlers) closed(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout) templ.Component {
 	h.uc.Explain.Cancel(id)
-	task, diff, err := h.read(ctx, id)
+	read, err := h.read(ctx, id, layout.Project)
 	if err != nil {
 		return diffFailure(ctx, id, err)
 	}
-	view := h.buildView(ctx, id, task, diff, scope, layout)
+	view := h.buildView(ctx, id, read, scope, layout)
 	view.Report = state.DiffReport{TaskID: id.String()}.Close()
 	return components.DiffView(view)
 }
 
-// load reads the task and its diff, and builds the view of them.
+// load reads the task and its diff in the repository of the layout, and builds the view of them.
 func (h *DiffHandlers) load(ctx context.Context, id models.TaskID, scope string, layout state.DiffLayout) (state.DiffView, error) {
-	task, diff, err := h.read(ctx, id)
+	read, err := h.read(ctx, id, layout.Project)
 	if err != nil {
 		return state.DiffView{}, err
 	}
-	return h.buildView(ctx, id, task, diff, scope, layout), nil
+	return h.buildView(ctx, id, read, scope, layout), nil
 }
 
-// read reads the task and its diff against the base.
-func (h *DiffHandlers) read(ctx context.Context, id models.TaskID) (models.Task, models.TaskDiff, error) {
+// read reads the task, its repositories and its diff in the repository that the project names ("" is the primary). The
+// repository is resolved here, once, for the view and the explained report alike: a project the task does not have fails
+// the read, so no report shows the diff of an unknown folder.
+func (h *DiffHandlers) read(ctx context.Context, id models.TaskID, project string) (taskDiff, error) {
 	task, err := h.uc.Get.Execute(ctx, id)
 	if err != nil {
-		return models.Task{}, models.TaskDiff{}, fmt.Errorf("read the task of the diff: %w", err)
+		return taskDiff{}, fmt.Errorf("read the task of the diff: %w", err)
 	}
-	diff, err := h.uc.Diff.Execute(ctx, id)
+	repos, err := h.uc.Diff.Repos(ctx, id)
 	if err != nil {
-		return models.Task{}, models.TaskDiff{}, fmt.Errorf("read the diff of the task: %w", err)
+		return taskDiff{}, fmt.Errorf("read the repositories of the task: %w", err)
 	}
-	return task, diff, nil
+	repo, err := application.TaskRepoFor(repos, project)
+	if err != nil {
+		return taskDiff{}, fmt.Errorf("resolve the repository of the diff: %w", err)
+	}
+	diff, err := h.uc.Diff.ExecuteFor(ctx, id, project)
+	if err != nil {
+		return taskDiff{}, fmt.Errorf("read the diff of the task: %w", err)
+	}
+	return taskDiff{task: task, diff: diff, repos: repos, repo: repo}, nil
 }
 
-// buildView builds the view of a task and its diff. The files can be edited while the task has its worktree.
-func (h *DiffHandlers) buildView(ctx context.Context, id models.TaskID, task models.Task, diff models.TaskDiff, scope string, layout state.DiffLayout) state.DiffView {
-	view := state.NewDiffView(scope, id.String(), dto.TaskDiffFromDomain(diff), layout)
-	view.CanEdit = task.Status.HasWorktree()
-	view.Title = task.Title
+// buildView builds the view of a task and its diff. The files can be edited while the task has its worktree. A
+// multi-project task lists its repositories as tabs, and its files are addressed with the folder of their repository.
+func (h *DiffHandlers) buildView(ctx context.Context, id models.TaskID, read taskDiff, scope string, layout state.DiffLayout) state.DiffView {
+	view := state.NewDiffView(scope, id.String(), dto.TaskDiffFromDomain(read.diff), layout)
+	view.CanEdit = read.task.Status.HasWorktree()
+	view.Title = read.task.Title
 	if view.Title == "" {
 		view.Title = msgChangesReport.T(ctx)
+	}
+	if len(read.repos) > 1 {
+		for _, repo := range read.repos {
+			view.Projects = append(view.Projects, state.DiffProject{WorkspaceID: repo.WorkspaceID, Label: repo.Folder()})
+		}
+		view.Folder = read.repo.Folder()
 	}
 	return view
 }

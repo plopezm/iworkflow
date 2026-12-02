@@ -46,7 +46,7 @@ func TestAgentModePromptAsksWhenTheLanguageIsChosenAndNoModeIsStored(t *testing.
 	require.Contains(t, body, "Chat")
 	require.Contains(t, body, "Terminal")
 	require.Contains(t, body, "lo más cómodo en el móvil")
-	require.Contains(t, body, "Puedes cambiarlo más adelante en Configuración > Recursos.")
+	require.Contains(t, body, "Puedes cambiarlo más adelante en Configuración > General > Terminal.")
 }
 
 func TestAgentModePromptIsEmptyOnceAModeIsStored(t *testing.T) {

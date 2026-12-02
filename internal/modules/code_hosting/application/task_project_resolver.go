@@ -42,7 +42,13 @@ func NewTaskProjectResolver(
 // Resolve finds the provider from the host of `origin`, applies the settings of that provider and
 // derives the project path.
 func (r *TaskProjectResolver) Resolve(ctx context.Context, taskID string) (ResolvedTask, error) {
-	source, err := r.tasks.Find(ctx, taskID)
+	return r.ResolveFor(ctx, taskID, "")
+}
+
+// ResolveFor is Resolve for one repository of a multi-project task, given by its workspace. An empty workspaceID is the
+// primary repository of the task, exactly as Resolve.
+func (r *TaskProjectResolver) ResolveFor(ctx context.Context, taskID string, workspaceID string) (ResolvedTask, error) {
+	source, err := r.tasks.FindFor(ctx, taskID, workspaceID)
 	if err != nil {
 		return ResolvedTask{}, err
 	}

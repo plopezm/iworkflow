@@ -45,7 +45,7 @@ func TestOpenTaskPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			lifecycle, _ := newLifecycle(newFakeRepository(tc.task))
 			opener := &fakeOpener{err: tc.openerErr}
-			err := application.NewOpenTaskPath(lifecycle, opener, "/home/me").Execute(context.Background(), tc.task.ID, tc.raw)
+			err := application.NewOpenTaskPath(lifecycle, opener, "/home/me", nil).Execute(context.Background(), tc.task.ID, tc.raw)
 			if tc.wantErr != nil {
 				require.Error(t, err)
 				assert.True(t, errors.Is(err, tc.wantErr))
@@ -65,6 +65,6 @@ func TestOpenTaskPathUnknownTask(t *testing.T) {
 	lifecycle, _ := newLifecycle(newFakeRepository())
 	id, err := models.NewTaskID()
 	require.NoError(t, err)
-	err = application.NewOpenTaskPath(lifecycle, &fakeOpener{}, "").Execute(context.Background(), id, "/a/b")
+	err = application.NewOpenTaskPath(lifecycle, &fakeOpener{}, "", nil).Execute(context.Background(), id, "/a/b")
 	assert.ErrorIs(t, err, werrors.NotFound(""))
 }

@@ -66,7 +66,7 @@ module.exports = {
         await page.getByRole('tab', { name: 'Acciones' }).first().click();
         const branch = page.locator('[data-task-branch]:visible').first();
         await branch.waitFor({ timeout: 10000 });
-        ctx.assert((await branch.innerText()).startsWith('pi/'), 'el panel de acciones debe mostrar la rama de la tarea');
+        ctx.assert((await branch.innerText()).startsWith('iwf/'), 'el panel de acciones debe mostrar la rama de la tarea');
         ctx.assert(await line.locator('xpath=..').getByText(/desde main/).count() === 0, 'la cabecera ya no debe mostrar la línea de la rama');
         await ctx.screenshot(path.join(process.env.SMOKE_SCREENSHOT_DIR || TMP, 'task_header_workspace.png'));
         // Mobile: the status, "en vivo" and workspace share one line under the title.

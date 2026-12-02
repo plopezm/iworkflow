@@ -601,9 +601,10 @@ function holdsOpenPanel(node) {
 // keepsOpenPanels is the idiomorph hook of a live region (the actions of a terminal task, which refreshes on the page
 // stream). A refresh answers the region without the panels the user opened and without their unsaved choices, so the
 // element that holds one keeps its content. The sections around it are still refreshed, so the actions stay current.
-// Outside a live region nothing is kept.
+// The same holds inside an element marked data-keep-open-panels: a block that refreshes by itself without being a live
+// region (the project fields of the create form). Outside both nothing is kept.
 export function keepsOpenPanels(oldNode) {
-  if (!oldNode?.closest?.('[data-live-refresh]')) return undefined;
+  if (!oldNode?.closest?.('[data-live-refresh]') && !oldNode?.closest?.('[data-keep-open-panels]')) return undefined;
   return holdsOpenPanel(oldNode) ? false : undefined;
 }
 

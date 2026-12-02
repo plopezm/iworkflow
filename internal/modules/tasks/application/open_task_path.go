@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -15,11 +16,20 @@ type OpenTaskPath struct {
 	lifecycle *TaskLifecycle
 	opener    outbound.PathOpener
 	home      string
+	existence PathExistence
 }
 
-// NewOpenTaskPath builds the use case. home is the home folder that a leading ~ stands for.
-func NewOpenTaskPath(lifecycle *TaskLifecycle, opener outbound.PathOpener, home string) *OpenTaskPath {
-	return &OpenTaskPath{lifecycle: lifecycle, opener: opener, home: home}
+// PathExistence reports whether a path exists on the disk. It only looks: it never opens the path.
+// outbound.Worktree satisfies it.
+type PathExistence interface {
+	Exists(ctx context.Context, path string) bool
+}
+
+// NewOpenTaskPath builds the use case. home is the home folder that a leading ~ stands for. existence tells, for a
+// container task, which repository folder holds a relative link. A nil existence means no repository lookup: every
+// relative link resolves against the worktree of the task.
+func NewOpenTaskPath(lifecycle *TaskLifecycle, opener outbound.PathOpener, home string, existence PathExistence) *OpenTaskPath {
+	return &OpenTaskPath{lifecycle: lifecycle, opener: opener, home: home, existence: existence}
 }
 
 // Execute resolves and opens the path.
@@ -36,8 +46,62 @@ func (u *OpenTaskPath) Execute(ctx context.Context, id models.TaskID, raw string
 	if err != nil {
 		return err
 	}
+	path = u.resolveInRepos(ctx, task, raw, path)
 	if err := u.opener.Open(ctx, path); err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
 	return nil
+}
+
+// resolveInRepos returns the path to open for a link. For a container task a relative link keeps the container-relative
+// path when it exists; otherwise it takes the first repository folder of the task (in TaskRepos order) that holds it.
+// When none holds it, or the task is single-project, it returns containerPath unchanged. The lookup only refines a link:
+// when the repositories cannot be read, the link stays in the task worktree and the failure is logged, so opening a
+// link never fails because of it.
+func (u *OpenTaskPath) resolveInRepos(ctx context.Context, task models.Task, raw string, containerPath string) string {
+	if !u.needsRepoLookup(ctx, task, raw, containerPath) {
+		return containerPath
+	}
+	repos, container, err := u.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		slog.Warn("could not read the repositories of the task to resolve a link; the link stays in the task worktree", "task_id", task.ID.String(), "error", err)
+		return containerPath
+	}
+	if !container {
+		return containerPath
+	}
+	return u.firstRepoHolding(ctx, repos, raw, containerPath)
+}
+
+// needsRepoLookup reports whether a link must be looked up in the repositories of the task. It must be when a path check is
+// configured, the task has a worktree, the link is relative, and the container does not hold the path itself.
+func (u *OpenTaskPath) needsRepoLookup(ctx context.Context, task models.Task, raw string, containerPath string) bool {
+	switch {
+	case u.existence == nil:
+		return false
+	case !task.Status.HasWorktree():
+		return false
+	case !models.IsRelativeOpenPath(raw):
+		return false
+	case u.existence.Exists(ctx, containerPath):
+		return false
+	default:
+		return true
+	}
+}
+
+// firstRepoHolding returns the link resolved in the first repository that holds it, or containerPath when none does. A
+// repository the link cannot be resolved in is skipped, because it cannot hold the link.
+func (u *OpenTaskPath) firstRepoHolding(ctx context.Context, repos []TaskRepo, raw string, containerPath string) string {
+	for _, repo := range repos {
+		candidate, err := models.ResolveOpenPath(raw, repo.WorktreePath, u.home)
+		if err != nil {
+			slog.Warn("skipping a repository of the task that cannot resolve a link", "workspace_id", repo.WorkspaceID, "error", err)
+			continue
+		}
+		if u.existence.Exists(ctx, candidate) {
+			return candidate
+		}
+	}
+	return containerPath
 }

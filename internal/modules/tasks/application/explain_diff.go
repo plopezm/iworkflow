@@ -165,7 +165,11 @@ func (u *ExplainDiff) run(ctx context.Context, job *explainJob, input ExplainDif
 func (u *ExplainDiff) explain(ctx context.Context, dir string, prompt string) (string, error) {
 	callCtx, cancel := context.WithTimeout(ctx, u.callTimeout)
 	defer cancel()
-	return u.explainer.Explain(callCtx, dir, prompt)
+	answer, err := u.explainer.Explain(callCtx, dir, prompt)
+	if err != nil {
+		return "", fmt.Errorf("explain diff: %w", err)
+	}
+	return answer, nil
 }
 
 func (u *ExplainDiff) update(job *explainJob, change func(*models.DiffExplanation)) {

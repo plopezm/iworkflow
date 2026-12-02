@@ -92,9 +92,9 @@ async function assertNoHorizontalOverflow(ctx) {
   ctx.assert(overflow.scroll <= overflow.inner, `horizontal overflow: scrollWidth ${overflow.scroll} > innerWidth ${overflow.inner}`);
 }
 
-// Reads the stored mode in the Settings card (Recursos), the way the user sees it.
+// Reads the stored mode in the Settings card (General > Terminal), the way the user sees it.
 async function settingsModeShows(ctx, value) {
-  await ctx.goto('/settings/resources');
+  await ctx.goto('/settings/terminal');
   const select = ctx.page.locator('#default-agent-mode');
   await select.waitFor({ timeout: 10000 });
   return select.inputValue().then((v) => v === value);
@@ -102,7 +102,7 @@ async function settingsModeShows(ctx, value) {
 
 // Restores Chat through the Settings card, the same way a user would, and waits for the card to show it.
 async function restoreChat(ctx) {
-  await ctx.goto('/settings/resources');
+  await ctx.goto('/settings/terminal');
   const select = ctx.page.locator('#default-agent-mode');
   await select.waitFor({ timeout: 10000 });
   await select.selectOption('chat');
@@ -132,8 +132,8 @@ module.exports = {
           await openFirstRun(ctx);
           ctx.assert((await ctx.page.locator(DIALOG).getByRole('button').count()) === 2, 'the dialog must offer two cards');
           ctx.assert(
-            (await ctx.page.locator(DIALOG).getByText('Puedes cambiarlo más adelante en Configuración > Recursos.').count()) === 1,
-            'the dialog must say it can be changed later in Configuración > Recursos',
+            (await ctx.page.locator(DIALOG).getByText('Puedes cambiarlo más adelante en Configuración > General > Terminal.').count()) === 1,
+            'the dialog must say it can be changed later in Configuración > General > Terminal',
           );
           await shot(ctx, 'agent-mode-prompt-desktop');
 
@@ -152,7 +152,7 @@ module.exports = {
           await reloadAndExpectNoPrompt(ctx);
 
           await ctx.page.setViewportSize(DESKTOP);
-          ctx.assert(await settingsModeShows(ctx, 'terminal'), 'Configuración > Recursos must show Terminal');
+          ctx.assert(await settingsModeShows(ctx, 'terminal'), 'Configuración > General > Terminal must show Terminal');
         } finally {
           await ctx.page.setViewportSize(DESKTOP);
           await restoreChat(ctx);

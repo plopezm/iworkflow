@@ -36,6 +36,11 @@ func (s stubTasks) Find(_ context.Context, _ string) (*models.TaskSource, error)
 	return s.source, nil
 }
 
+// FindFor answers like Find: these tests only know the primary repository of the task.
+func (s stubTasks) FindFor(ctx context.Context, taskID string, _ string) (*models.TaskSource, error) {
+	return s.Find(ctx, taskID)
+}
+
 // fixture is a module with a GitLab fake behind it and a task whose origin points at that fake.
 type fixture struct {
 	router chi.Router

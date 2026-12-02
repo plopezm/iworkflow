@@ -27,21 +27,57 @@ func NewStatusAdapter() *StatusAdapter {
 }
 
 // Changes returns the paths under root that differ from HEAD, relative to root. It is empty when
-// root is not inside a git repository.
+// root is not inside a git repository. When root is a container of repositories (see containerRepos),
+// each child repository is reported in directory-name order, with its paths prefixed by its folder.
 func (a *StatusAdapter) Changes(ctx context.Context, root string) ([]models.GitChange, error) {
+	children, ok := containerRepos(root)
+	if !ok {
+		return repoChanges(ctx, root)
+	}
+	return collectChildren(ctx, root, children, childChanges, func(child string, change models.GitChange) models.GitChange {
+		change.Path = childPath(child, change.Path)
+		return change
+	})
+}
+
+// repoChanges returns the changes of the single repository that holds root, relative to root. Outside
+// a repository it is empty.
+func repoChanges(ctx context.Context, root string) ([]models.GitChange, error) {
+	changes, err := statusChanges(ctx, root)
+	var refused gitRefused
+	if errors.As(err, &refused) {
+		return []models.GitChange{}, nil
+	}
+	return changes, err
+}
+
+// childChanges returns the changes of a child repository. Unlike repoChanges, git refusing the folder
+// is an error: a child has a .git entry, so git is expected to read it.
+func childChanges(ctx context.Context, dir string) ([]models.GitChange, error) {
+	changes, err := statusChanges(ctx, dir)
+	var refused gitRefused
+	if errors.As(err, &refused) {
+		return nil, treeerrors.IO(refused.stderr)
+	}
+	return changes, err
+}
+
+// statusChanges runs git status on the repository that holds root. It returns gitRefused when git
+// refuses root.
+func statusChanges(ctx context.Context, root string) ([]models.GitChange, error) {
 	prefix, err := runGit(ctx, root, "rev-parse", "--show-prefix")
 	if err != nil {
 		return nil, err
 	}
 	if !prefix.Success {
-		return []models.GitChange{}, nil
+		return nil, gitRefused{stderr: prefix.Stderr}
 	}
 	status, err := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}
 	if !status.Success {
-		return []models.GitChange{}, nil
+		return nil, gitRefused{stderr: status.Stderr}
 	}
 	return parseStatus(status.Stdout, strings.TrimSpace(prefix.Stdout)), nil
 }
@@ -50,6 +86,9 @@ func (a *StatusAdapter) Changes(ctx context.Context, root string) ([]models.GitC
 func (a *StatusAdapter) BaseContent(ctx context.Context, root string, relative string) (*string, error) {
 	if err := models.ValidateRelative(relative); err != nil {
 		return nil, err
+	}
+	if children, ok := containerRepos(root); ok {
+		return a.baseContentContainer(ctx, root, children, relative)
 	}
 	shown, err := runGit(ctx, root, "show", "HEAD:./"+relative)
 	if err != nil {
@@ -62,8 +101,12 @@ func (a *StatusAdapter) BaseContent(ctx context.Context, root string, relative s
 	return &content, nil
 }
 
-// Stage adds paths to the index; no paths means the whole project.
+// Stage adds paths to the index; no paths means the whole project. For a container, each path is
+// routed to its child repository (see container_write.go).
 func (a *StatusAdapter) Stage(ctx context.Context, root string, paths []string) error {
+	if children, ok := containerRepos(root); ok {
+		return writeContainer(ctx, root, children, paths, a.Stage)
+	}
 	args, err := pathspecCommand([]string{"add", "-A"}, paths)
 	if err != nil {
 		return err
@@ -73,6 +116,9 @@ func (a *StatusAdapter) Stage(ctx context.Context, root string, paths []string) 
 
 // Unstage removes paths from the index and keeps the working tree; no paths means the whole project.
 func (a *StatusAdapter) Unstage(ctx context.Context, root string, paths []string) error {
+	if children, ok := containerRepos(root); ok {
+		return writeContainer(ctx, root, children, paths, a.Unstage)
+	}
 	args, err := pathspecCommand([]string{"reset", "-q"}, paths)
 	if err != nil {
 		return err
@@ -87,6 +133,9 @@ func (a *StatusAdapter) Unstage(ctx context.Context, root string, paths []string
 // path fails the whole request without changing anything. The git steps themselves cannot be atomic;
 // when one fails the others still run and their errors are joined, and the caller shows what is left.
 func (a *StatusAdapter) Discard(ctx context.Context, root string, paths []string) error {
+	if children, ok := containerRepos(root); ok {
+		return a.discardContainer(ctx, root, children, paths)
+	}
 	plan, err := a.planDiscard(ctx, root, paths)
 	if err != nil {
 		return err
@@ -200,8 +249,17 @@ func (a *StatusAdapter) renameOrigin(ctx context.Context, root string, renamed s
 	return "", nil
 }
 
-// Commit records the index with message. It fails when nothing is staged.
+// Commit records the index with message. It fails when nothing is staged. For a container, every
+// child repository with staged changes is committed with the same message (see container_write.go).
 func (a *StatusAdapter) Commit(ctx context.Context, root string, message string) error {
+	if children, ok := containerRepos(root); ok {
+		return commitContainer(ctx, root, children, message)
+	}
+	return commitRepo(ctx, root, message)
+}
+
+// commitRepo records the index of the single repository that holds root with message.
+func commitRepo(ctx context.Context, root string, message string) error {
 	output, err := runGit(ctx, root, "commit", "-q", "-m", message)
 	if err != nil {
 		return err

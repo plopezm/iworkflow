@@ -154,7 +154,9 @@ module.exports = {
         await page.locator('form:visible input[name=show_advanced]').check();
         await page.getByText('Cargando opciones del agente').waitFor({ timeout: 5000 });
         await shot(ctx, '1-edit-loading-branches-and-agent');
-        await page.getByText('Cargando ramas').waitFor({ state: 'detached', timeout: 15000 });
+        // The loaded select keeps its loading line hidden (it shows only while a workspace change refreshes it), so the wait is
+        // for the line to stop being visible.
+        await page.getByText('Cargando ramas').waitFor({ state: 'hidden', timeout: 15000 });
         await page.getByText('Cargando opciones del agente').waitFor({ state: 'detached', timeout: 15000 });
         const options = await page.locator('form:visible select[name=base_branch] option').allTextContents();
         ctx.assert(options.some((o) => o.includes(`rama-lazy-${tag}`)), `la rama no se cargó: ${options.join(', ')}`);
@@ -183,7 +185,8 @@ module.exports = {
         await page.getByText('Cargando workspaces').waitFor({ state: 'detached', timeout: 15000 });
         await page.getByText('Cargando ramas').waitFor({ timeout: 5000 });
         await shot(ctx, '4-create-loading-branches');
-        await page.getByText('Cargando ramas').waitFor({ state: 'detached', timeout: 15000 });
+        // The loaded select keeps its loading line hidden (see edit_lazy above): wait for it to stop being visible.
+        await page.getByText('Cargando ramas').waitFor({ state: 'hidden', timeout: 15000 });
         await page.getByText('Cargando opciones del agente').waitFor({ state: 'detached', timeout: 15000 });
         const options = await page.locator('form:visible select[name=base_branch] option').allTextContents();
         ctx.assert(options.some((o) => o.includes(`rama-clazy-${tag}`)), `la rama no se cargó: ${options.join(', ')}`);

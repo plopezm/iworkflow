@@ -17,6 +17,9 @@ type DiffLayout struct {
 	TreeOpen bool
 	// Collapsed says whether the cards start folded.
 	Collapsed bool
+	// Project is the workspace ID of the repository the view shows. Empty is the primary repository; a single-project
+	// task has no other.
+	Project string
 }
 
 // DefaultDiffLayout is the layout of a diff that nobody has changed: unified, tree open, cards expanded.
@@ -24,13 +27,14 @@ func DefaultDiffLayout() DiffLayout {
 	return DiffLayout{Mode: ViewUnified, TreeOpen: true}
 }
 
-// ParseDiffLayout reads the layout of a query: view (split or unified), tree ("0" hides the tree) and fold
-// ("collapsed" folds the cards). Anything else keeps the default.
+// ParseDiffLayout reads the layout of a query: view (split or unified), tree ("0" hides the tree), fold
+// ("collapsed" folds the cards) and project (the repository of a multi-project task). Anything else keeps the default.
 func ParseDiffLayout(query url.Values) DiffLayout {
 	return DiffLayout{
 		Mode:      ParseViewMode(query.Get("view")),
 		TreeOpen:  query.Get("tree") != "0",
 		Collapsed: query.Get("fold") == "collapsed",
+		Project:   query.Get("project"),
 	}
 }
 
@@ -52,7 +56,13 @@ func (l DiffLayout) WithCollapsed(collapsed bool) DiffLayout {
 	return l
 }
 
-// query encodes the layout as the values of the address of the view.
+// WithProject is the layout with the repository of the project shown.
+func (l DiffLayout) WithProject(project string) DiffLayout {
+	l.Project = project
+	return l
+}
+
+// query encodes the layout as the values of the address of the view. The project is only encoded when one is set.
 func (l DiffLayout) query() url.Values {
 	tree := "0"
 	if l.TreeOpen {
@@ -62,7 +72,11 @@ func (l DiffLayout) query() url.Values {
 	if l.Collapsed {
 		fold = "collapsed"
 	}
-	return url.Values{"view": {string(l.Mode)}, "tree": {tree}, "fold": {fold}}
+	values := url.Values{"view": {string(l.Mode)}, "tree": {tree}, "fold": {fold}}
+	if l.Project != "" {
+		values.Set("project", l.Project)
+	}
+	return values
 }
 
 // DiffView is what the diff view shows: the diff of the task, its parsed files and tree, the layout the controls
@@ -85,6 +99,12 @@ type DiffView struct {
 	// Failure is why the diff cannot be shown, in the request language. The controls stay, so the layout can be asked
 	// again; the body is replaced by the message.
 	Failure string
+	// Projects are the repositories of a multi-project task, primary first. A single-project task has none, and then
+	// the view has no tabs.
+	Projects []DiffProject
+	// Folder is the folder of the repository the diff belongs to inside the container of a multi-project task. It is
+	// empty for a single-project task, whose paths are the paths of its worktree.
+	Folder string
 }
 
 // NewDiffView parses the patch of the diff and builds its tree.

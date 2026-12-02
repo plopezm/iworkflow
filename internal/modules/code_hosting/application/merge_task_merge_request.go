@@ -122,7 +122,12 @@ type inspectedRequest struct {
 
 // inspect reads, without pushing or merging, the latest merge request of the branch of the task.
 func (u *MergeTaskMergeRequest) inspect(ctx context.Context, taskID string) (inspectedRequest, error) {
-	resolved, err := u.resolver.Resolve(ctx, taskID)
+	return u.inspectFor(ctx, taskID, "")
+}
+
+// inspectFor is inspect for one repository of a multi-project task; an empty workspaceID is the primary one.
+func (u *MergeTaskMergeRequest) inspectFor(ctx context.Context, taskID string, workspaceID string) (inspectedRequest, error) {
+	resolved, err := u.resolver.ResolveFor(ctx, taskID, workspaceID)
 	if err != nil {
 		return inspectedRequest{}, err
 	}
@@ -158,7 +163,12 @@ func openOnly(request *models.MergeRequest) *models.MergeRequest {
 // Preview reports, without pushing or merging, whether the latest merge request of the branch is open, whether it
 // carries the current tip of the branch, and whether it exists but the branch has commits it does not carry.
 func (u *MergeTaskMergeRequest) Preview(ctx context.Context, taskID string) (open bool, atTip bool, differs bool, err error) {
-	inspected, err := u.inspect(ctx, taskID)
+	return u.PreviewFor(ctx, taskID, "")
+}
+
+// PreviewFor is Preview for one repository of a multi-project task; an empty workspaceID is the primary one.
+func (u *MergeTaskMergeRequest) PreviewFor(ctx context.Context, taskID string, workspaceID string) (open bool, atTip bool, differs bool, err error) {
+	inspected, err := u.inspectFor(ctx, taskID, workspaceID)
 	if err != nil {
 		return false, false, false, err
 	}
@@ -169,7 +179,13 @@ func (u *MergeTaskMergeRequest) Preview(ctx context.Context, taskID string) (ope
 // latest merge request of the branch, open or merged, exists: whether it carries the current tip or not, nothing is pushed
 // or merged, an open request is left open and only the local worktree needs cleaning.
 func (u *MergeTaskMergeRequest) ExecuteIfOpenOrDetectMerged(ctx context.Context, taskID string) (*models.MergeRequestStatus, bool, error) {
-	inspected, err := u.inspect(ctx, taskID)
+	return u.ExecuteIfOpenOrDetectMergedFor(ctx, taskID, "")
+}
+
+// ExecuteIfOpenOrDetectMergedFor is ExecuteIfOpenOrDetectMerged for one repository of a multi-project task; an empty
+// workspaceID is the primary one.
+func (u *MergeTaskMergeRequest) ExecuteIfOpenOrDetectMergedFor(ctx context.Context, taskID string, workspaceID string) (*models.MergeRequestStatus, bool, error) {
+	inspected, err := u.inspectFor(ctx, taskID, workspaceID)
 	if err != nil {
 		return nil, false, err
 	}

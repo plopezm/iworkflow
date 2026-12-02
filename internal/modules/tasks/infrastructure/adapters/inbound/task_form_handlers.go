@@ -30,13 +30,20 @@ func (h *BoardHandlers) branches(w http.ResponseWriter, r *http.Request) {
 	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
 	id := state.Scoped(branchSlot, scope)
 	// The edit page loads its select in the background and keeps the value the task already has.
-	edit := r.URL.Query().Get("slot") == "edit"
+	slot := r.URL.Query().Get("slot")
+	edit := slot == "edit"
 	// The branch the user already has (stored, or picked before the list arrived) stays selected.
 	selected := r.URL.Query().Get("base_branch")
 	if edit {
 		id = state.Scoped(state.EditBranchSlot, scope)
 	}
 	workspaceID := r.URL.Query().Get("workspace_id")
+	// An editable project of the create page has its own slot, and its select posts under its own base branch field.
+	field := "base_branch"
+	if slot == state.ProjectSlot {
+		id = state.Scoped(state.ProjectBranchSlot(workspaceID), scope)
+		field = state.ProjectBaseBranchField(workspaceID)
+	}
 	workspaces, err := h.workspaceOptions(ctx)
 	if err != nil {
 		web.Render(w, r, http.StatusOK, components.SlotFailed(id, err.Error()))
@@ -55,7 +62,15 @@ func (h *BoardHandlers) branches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	choices := state.BranchChoices(options, selected)
-	web.Render(w, r, http.StatusOK, components.BranchSelect(id, choices, selected, defaultBranchOf(workspaces, workspaceID)))
+	// The create page names the base branch after its workspace ("Base branch of <name>"). The edit page passes an empty
+	// name on purpose: an empty name yields the plain label, and the edit form has no workspace to name it after.
+	var label string
+	if edit {
+		label = components.BaseBranchLabel(ctx, "")
+	} else {
+		label = components.BaseBranchLabel(ctx, state.WorkspaceName(workspaces, workspaceID))
+	}
+	web.Render(w, r, http.StatusOK, components.BranchSelectOf(id, field, label, choices, selected, defaultBranchOf(workspaces, workspaceID)))
 }
 
 // createWorkspaces serves the workspace fields of the create page (workspace, base branch, related projects) once the
@@ -77,6 +92,7 @@ func (h *BoardHandlers) createWorkspaces(w http.ResponseWriter, r *http.Request)
 		BaseBranch:      query.Get("base_branch"),
 		DefaultBranch:   defaultBranchOf(workspaces, workspaceID),
 		RelatedProjects: state.RelatedProjectChoices(workspaces, workspaceID, query["related_project_id"]),
+		Projects:        state.ProjectChoices(workspaces, workspaceID, query["project_id"]),
 	}))
 }
 

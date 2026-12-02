@@ -34,7 +34,3 @@ templ MarkdownPreview() {
 	<div class="md-preview markdown" data-md-preview data-md-error={ msgMarkdownPreviewFailed.T(ctx) } aria-live="polite"></div>
 }
 
-// MarkdownBody is the answer of the preview endpoint: the Markdown as sanitized HTML.
-templ MarkdownBody(rendered string) {
-	@templ.Raw(rendered)
-}

@@ -26,6 +26,9 @@ var (
 	msgPdfWithExplanations = i18n.Msg{En: "PDF with explanations", Es: "PDF con explicaciones", Zh: "带说明的 PDF", De: "PDF mit Erklärungen", Fr: "PDF avec explications"}
 )
 
+// msgProjectTabs names the group of the repository tabs of a multi-project diff.
+var msgProjectTabs = i18n.Msg{En: "Projects", Es: "Proyectos", Zh: "项目", De: "Projekte", Fr: "Projets"}
+
 // boolText is the value of a pressed or expanded attribute.
 func boolText(value bool) string {
 	return strconv.FormatBool(value)

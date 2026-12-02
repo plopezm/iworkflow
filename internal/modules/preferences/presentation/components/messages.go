@@ -327,10 +327,10 @@ var (
 		Fr: "L'interface terminal propre à l'agent. Idéal sur ordinateur avec clavier.",
 	}
 	agentModePromptFooter = i18n.Msg{
-		En: "You can change this later in Settings > Resources.",
-		Es: "Puedes cambiarlo más adelante en Configuración > Recursos.",
-		Zh: "之后可以在 设置 > 资源 中更改。",
-		De: "Du kannst das später unter Einstellungen > Ressourcen ändern.",
-		Fr: "Vous pouvez le modifier plus tard dans Paramètres > Ressources.",
+		En: "You can change this later in Settings > General > Terminal.",
+		Es: "Puedes cambiarlo más adelante en Configuración > General > Terminal.",
+		Zh: "之后可以在 设置 > 常规 > Terminal 中更改。",
+		De: "Du kannst das später unter Einstellungen > Allgemein > Terminal ändern.",
+		Fr: "Vous pouvez le modifier plus tard dans Paramètres > Général > Terminal.",
 	}
 )

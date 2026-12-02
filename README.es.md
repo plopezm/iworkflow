@@ -17,6 +17,7 @@
 - **Agentes en paralelo, un solo lugar**: lanza y dirige `gentle-shell`, `pi`, `claude`, `cursor` o `agy` a la vez.
 - **Aislamiento por diseño**: cada tarea tiene su propio **git worktree**, así que los agentes nunca se pisan.
 - **Revisar, no rehacer**: cuando un agente termina, lees su diff y lo integras (`merge --no-ff`) o lo descartas.
+- **Tareas multiproyecto**: una tarea puede editar varios repositorios a la vez, cada uno en su propio worktree y rama; [cómo funciona](docs/es/multi-project.md).
 - **Grafo de tareas**: encadena tareas en un tablero; una tarea arranca sola en cuanto sus predecesoras están integradas.
 - **Límites de uso de un vistazo**: una barra de uso muestra las ventanas de cinco horas y semanal de Claude y Codex, y las tareas detenidas por un límite se reanudan cuando este se renueva.
 - **Hooks de tareas**: ejecuta scripts o prompts de agente antes o después de que una tarea arranque o termine, por proyecto.
@@ -52,6 +53,7 @@ Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalad
 |---|---|
 | [Arranque rápido](docs/es/getting-started.md) | Requisitos, primer workspace, primera tarea, revisión e integración |
 | [Espacio de trabajo, tablero y ciclo de vida](docs/es/workspace.md) | Espacio con pestañas, grafo de tareas, estados de la tarea, [límites de uso](docs/es/workspace.md#límites-de-uso), [hooks de tareas](docs/es/workspace.md#hooks-de-tareas) |
+| [Tareas multiproyecto](docs/es/multi-project.md) | Una tarea sobre varios repositorios: cuándo usarla, cómo crearla, qué ve el agente y cómo encajan revisión, merge, GitLab/GitHub y Jira |
 | [Modos del agente: Chat y Terminal](docs/es/agent-modes.md) | Cómo muestra una tarea a su agente, como chat o como el terminal del propio agente, y cómo elegir el modo |
 | [Integraciones](docs/es/integrations.md) | GitLab y GitHub, Jira, perfiles y modelos de Gentle AI, memoria de Engram |
 | [Configuración](docs/es/configuration.md) | Variables de entorno, carpeta de datos, logs, dictado por voz, HTTPS, runtimes de agente, acceso por red |
