@@ -105,50 +105,88 @@ module.exports = {
     {
       name: 'multi: arrancar una tarea de dos proyectos crea un contenedor con un worktree por repo desde la rama elegida',
       fn: async (ctx) => {
+        // Many projects: twelve workspaces are registered before the create tab opens (the picker lists eleven besides the
+        // primary). The form must not grow with them; only the chosen projects make it grow.
         const primary = await H.registerRepo(ctx, 'multi-main');
         const extra = await H.registerRepo(ctx, 'multi-develop', { develop: true });
+        const others = [];
+        for (let i = 0; i < 10; i += 1) others.push(await H.registerRepo(ctx, `multi-more${i}`));
+        const readOnly = others[3];
         await H.openCreate(ctx, primary);
         const idPrimary = await H.workspaceId(ctx, primary.name);
         const idExtra = await H.workspaceId(ctx, extra.name);
-        ctx.assert(idPrimary && idExtra, 'el proyecto principal o el adicional no aparecen en el select de la nueva tarea');
+        const idReadOnly = await H.workspaceId(ctx, readOnly.name);
+        ctx.assert(idPrimary && idExtra && idReadOnly, 'el proyecto principal o los adicionales no aparecen en el select de la nueva tarea');
 
-        // Step 1: the primary is chosen in the workspace select. The additional projects are listed with nothing
-        // checked, and the primary's own row is hidden in that list.
-        await H.revealBlock(ctx, ctx.page.locator(`${CREATE} [data-editable-projects]`));
-        ctx.assert((await ctx.page.locator(`${CREATE} [data-editable-projects] input[name="project_id"]:checked`).count()) === 0,
-          'hay proyectos adicionales marcados antes de elegir ninguno');
-        ctx.assert(!(await H.projectRow(ctx, idPrimary).isVisible()), 'la fila del proyecto principal aparece en Proyectos adicionales');
-        await H.shot(ctx, 'multi-01-composer-primary.png');
+        // Step 1: the primary card names the main project and its own base branch. Nothing is chosen, and the primary is
+        // not a choice of the picker.
+        await H.revealBlock(ctx, ctx.page.locator(`${CREATE} [data-primary-project]`));
+        const primaryCard = await ctx.page.locator(`${CREATE} [data-primary-project]`).innerText();
+        ctx.assert(primaryCard.includes('Proyecto principal') && primaryCard.includes(`Rama base de ${primary.name}`),
+          `la tarjeta del proyecto principal no muestra su rama base: ${primaryCard.replace(/\s+/g, ' ')}`);
+        ctx.assert((await ctx.page.locator(`${CREATE} [data-chosen-row]`).count()) === 0, 'hay proyectos elegidos antes de elegir ninguno');
+        ctx.assert(await H.pickerRow(ctx, idPrimary).evaluate((el) => el.hidden), 'el proyecto principal aparece en el selector de proyectos');
+        await H.shot(ctx, 'multi-01-primary-card.png');
+        const heightWithMany = await H.formHeight(ctx);
 
-        // Step 2: the extra project is checked. Its own base branch select appears and loads the branches of its repo.
-        await projectBox(ctx, idExtra).check();
+        // Three more workspaces, registered from another dock tab while this one stays open: the picker refreshes, and the
+        // form keeps its height, because the workspaces it lists are only in its dialog.
+        const createTabId = await ctx.page.locator('[data-dock-tab-button][aria-selected=true]').first().getAttribute('data-dock-tab');
+        const late = [];
+        for (let i = 0; i < 3; i += 1) late.push(await H.registerRepoInDock(ctx, `multi-late${i}`));
+        await ctx.page.locator(`[data-dock-tab-button][data-dock-tab="${createTabId}"]`).first().click();
+        await ctx.page.locator(CREATE).waitFor({ timeout: 10000 });
+        await ctx.page.locator(`${CREATE} [data-related-row][data-related-name="${late[2].name}"]`).waitFor({ state: 'attached', timeout: 15000 });
+        const heightAfterMore = await H.formHeight(ctx);
+        ctx.assert(Math.abs(heightAfterMore - heightWithMany) < 2,
+          `el formulario crece con los workspaces listados: ${heightWithMany}px con ${others.length + 2} y ${heightAfterMore}px con tres más`);
+        const listed = await ctx.page.locator(`${CREATE} [data-related-row]`).count();
+        ctx.assert(listed >= 14, `el selector debe listar al menos 14 proyectos y lista ${listed}`);
+
+        // Step 2: the picker dialog lists every project, with a filter. The filter finds one concrete project.
+        await H.openPicker(ctx);
+        // The primary is not listed while the dialog is open: its row is hidden, and visibility is what the user sees.
+        ctx.assert(await H.pickerRow(ctx, idPrimary).isHidden(), 'el proyecto principal se ve en el selector abierto');
+        await H.shot(ctx, 'multi-02-picker-open.png');
+        const filter = ctx.page.locator(`${CREATE} [data-related-filter]`);
+        await filter.fill(readOnly.name);
+        const visibleRows = ctx.page.locator(`${CREATE} [data-related-row]:visible`);
+        await visibleRows.first().waitFor({ state: 'visible', timeout: 5000 });
+        const found = await visibleRows.allInnerTexts();
+        ctx.assert(found.length === 1 && found[0].includes(readOnly.name),
+          `el filtro debe encontrar solo ${readOnly.name} y encuentra ${found.length}: ${found.map((t) => t.split('\n')[0]).join(', ')}`);
+        await H.shot(ctx, 'multi-03-picker-filter.png');
+
+        // Step 3: one project is read only (Solo lectura), the other is editable (Editar) on its develop branch.
+        await H.chooseMode(ctx, idReadOnly, 'read');
+        await filter.fill(extra.name);
+        await H.chooseMode(ctx, idExtra, 'edit');
+        await filter.fill('');
+        await H.closePicker(ctx);
+        ctx.assert((await H.chosenRow(ctx, idReadOnly).getAttribute('data-mode')) === 'read', 'el proyecto de solo lectura no aparece como Solo lectura');
+        ctx.assert((await H.chosenRow(ctx, idExtra).getAttribute('data-mode')) === 'edit', 'el proyecto editable no aparece como Editar');
         await H.branchCombo(ctx, idExtra).waitFor({ state: 'visible', timeout: 10000 });
         await projectBranch(ctx, idExtra).locator('option[value="develop"]').waitFor({ state: 'attached', timeout: 10000 });
-        ctx.assert(!(await H.projectRow(ctx, idPrimary).isVisible()), 'la fila del principal vuelve a verse al marcar el adicional');
-        await H.revealBlock(ctx, H.projectRow(ctx, idExtra));
-        await H.shot(ctx, 'multi-02-extra-checked.png');
-
-        // Step 3: its base branch is picked in its own select (develop); the primary keeps its own base branch.
         await H.pickBranch(ctx, idExtra, 'develop');
         ctx.assert((await projectBranch(ctx, idExtra).inputValue()) === 'develop', 'la rama base del adicional no quedó en develop');
-        ctx.assert((await projectBranch(ctx, idExtra).locator('option:checked').textContent()).trim() === 'develop',
-          'la opción marcada de la rama del adicional no es develop');
-        // The primary keeps its own base branch (the workspace branch, empty value): both selects are in the viewport.
+        const editRow = await H.chosenRow(ctx, idExtra).innerText();
+        ctx.assert(editRow.includes(`Rama base de ${extra.name}`), `la fila editable no nombra su rama base: ${editRow.replace(/\s+/g, ' ')}`);
+        // The primary keeps its own base branch (the workspace branch, empty value).
         ctx.assert((await ctx.page.locator(`${CREATE} select[name=base_branch]`).inputValue()) === '',
           'la rama base del principal dejó de ser la del workspace');
-        await H.revealBlock(ctx, ctx.page.locator(`${CREATE} [data-combobox]`).first());
-        await H.shot(ctx, 'multi-03-extra-develop.png');
+        await H.revealBlock(ctx, ctx.page.locator(`${CREATE} [data-chosen-projects]`));
+        await H.shot(ctx, 'multi-04-two-chosen.png');
 
         // Step 4: title and prompt, start now, and submit.
         const title = `multi-start-${H.tag}`;
         await H.fillCreate(ctx, title, `multi arranque ${H.tag}`, true);
         await H.revealBlock(ctx, ctx.page.locator(`${CREATE} input[name=title]`));
-        await H.shot(ctx, 'multi-04-ready-to-create.png');
+        await H.shot(ctx, 'multi-05-ready-to-create.png');
         await H.submitCreate(ctx);
 
         const id = await H.taskIdByTitle(ctx, title);
         const card = await H.cardOutOfBacklog(ctx, id, title);
-        await H.shot(ctx, 'multi-05-running.png');
+        await H.shot(ctx, 'multi-06-running.png');
 
         // Disk: one container folder with two worktrees, one per repo, on the same task branch.
         const [primaryWt] = await taskWorktreeOf(primary);
@@ -191,7 +229,7 @@ module.exports = {
         const labels = (await repoTabs(ctx).allInnerTexts()).map((t) => t.trim()).sort();
         ctx.assert(JSON.stringify(labels) === JSON.stringify(expected),
           `las pestañas de repo deben ser ${JSON.stringify(expected)} y son ${JSON.stringify(labels)}`);
-        await H.shot(ctx, 'multi-06-diff-tabs.png');
+        await H.shot(ctx, 'multi-07-diff-tabs.png');
 
         // Edit a tracked file in the extra worktree; after reload only its tab lists the change.
         const extraTab = repoTabs(ctx).filter({ hasText: path.basename(extraWt.path) });
@@ -207,7 +245,7 @@ module.exports = {
         await H.waitFor(async () => (await extraTab.getAttribute('aria-current')) === 'true', 'pestaña del adicional activa');
         await diffCard(ctx, 'README.md').first().waitFor({ state: 'visible', timeout: 20000 });
         ctx.assert((await diffCard(ctx, 'README.md').count()) === 1, 'la pestaña del adicional no lista su cambio');
-        await H.shot(ctx, 'multi-07-diff-change.png');
+        await H.shot(ctx, 'multi-08-diff-change.png');
 
         await primaryTab.click();
         await H.waitFor(async () => (await primaryTab.getAttribute('aria-current')) === 'true', 'pestaña principal activa tras cambiar');
@@ -229,9 +267,9 @@ module.exports = {
       name: 'capturas: las capturas de la creación existen y se imprimen sus rutas',
       fn: async (ctx) => {
         const wanted = ['mono-01-composer.png', 'mono-02-running.png', 'mono-03-diff.png',
-          'multi-01-composer-primary.png', 'multi-02-extra-checked.png', 'multi-03-extra-develop.png',
-          'multi-04-ready-to-create.png',
-          'multi-05-running.png', 'multi-06-diff-tabs.png', 'multi-07-diff-change.png'];
+          'multi-01-primary-card.png', 'multi-02-picker-open.png', 'multi-03-picker-filter.png',
+          'multi-04-two-chosen.png', 'multi-05-ready-to-create.png',
+          'multi-06-running.png', 'multi-07-diff-tabs.png', 'multi-08-diff-change.png'];
         const files = wanted.map((name) => path.resolve(H.SHOTS, name));
         const missing = files.filter((file) => !fs.existsSync(file) || fs.statSync(file).size === 0);
         console.log('  Capturas de task_creation_projects (rutas absolutas):');

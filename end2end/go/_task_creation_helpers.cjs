@@ -12,8 +12,14 @@ const SHOTS = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
 
 // The composer of the create tab: the visible form that holds the workspace select.
 const CREATE = 'form:has(select[name=workspace_id]):visible';
-const projectRow = (ctx, id) => ctx.page.locator(`${CREATE} [data-editable-projects] [data-project-row][data-workspace-id="${id}"]`);
-const projectBox = (ctx, id) => ctx.page.locator(`${CREATE} [data-editable-projects] input[name="project_id"][value="${id}"]`);
+// The project picker of the create tab: one line per other workspace in its dialog (its name, its path and the two mode
+// checkboxes, shown as the segments Solo lectura | Editar), and the chosen projects as rows below its button. A read-only project is its related_project_id checkbox; an editable
+// one is its project_id checkbox.
+const pickerRow = (ctx, id) => ctx.page.locator(`${CREATE} [data-related-row][data-workspace-id="${id}"]`);
+const readBox = (ctx, id) => ctx.page.locator(`${CREATE} input[name="related_project_id"][value="${id}"]`);
+const projectBox = (ctx, id) => ctx.page.locator(`${CREATE} input[name="project_id"][value="${id}"]`);
+const chosenRow = (ctx, id) => ctx.page.locator(`${CREATE} [data-chosen-projects] [data-chosen-row][data-workspace-id="${id}"]`);
+const projectRow = pickerRow;
 const projectBranch = (ctx, id) => ctx.page.locator(`${CREATE} select[name="project_base_branch_${id}"]`);
 
 async function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -90,13 +96,13 @@ async function workspaceId(ctx, name) {
 }
 
 // The base branch combobox of an editable project: the searchable input the script puts in front of its select.
-const branchCombo = (ctx, id) => ctx.page.locator(`${CREATE} [data-editable-projects] [data-project-row][data-workspace-id="${id}"] [role="combobox"]`);
+const branchCombo = (ctx, id) => chosenRow(ctx, id).locator('[role="combobox"]');
 
 // Opens the base branch combobox of an editable project and picks the option with that text, as a user does.
 async function pickBranch(ctx, id, branch) {
   const input = branchCombo(ctx, id);
   await input.click();
-  const option = ctx.page.locator(`${CREATE} [data-editable-projects] [data-project-row][data-workspace-id="${id}"] [role="option"]`, { hasText: branch }).first();
+  const option = chosenRow(ctx, id).locator('[role="option"]', { hasText: branch }).first();
   await option.waitFor({ state: 'visible', timeout: 10000 });
   await option.click();
   // The dropdown stays open after a pick until the input loses focus: blur it, so the shot shows the picked value.
@@ -123,6 +129,47 @@ async function settle(ctx) {
 }
 
 // Fills the title and the prompt of the create tab; start_now is set explicitly by the caller.
+// Opens the picker of the create tab (its button, "Añadir proyectos") and waits until its dialog shows.
+async function openPicker(ctx) {
+  await ctx.page.locator(`${CREATE} [data-related-open]`).click();
+  await ctx.page.locator(`${CREATE} [data-modal]:visible`).waitFor({ state: 'visible', timeout: 5000 });
+}
+
+// Closes the picker dialog with its Done button ("Hecho").
+async function closePicker(ctx) {
+  await ctx.page.locator(`${CREATE} [data-modal]:visible`).getByRole('button', { name: 'Hecho' }).click();
+  await ctx.page.locator(`${CREATE} [data-modal]:visible`).waitFor({ state: 'hidden', timeout: 5000 });
+}
+
+// Puts the workspace in the task with a mode: 'read' (Solo lectura) or 'edit' (Editar), by ticking its mode checkbox.
+async function chooseMode(ctx, id, mode) {
+  await (mode === 'edit' ? projectBox(ctx, id) : readBox(ctx, id)).check();
+}
+
+// The size of the create form: it must not grow with the workspaces the picker lists, only with the chosen projects.
+async function formHeight(ctx) {
+  // The primary's branch list loads in the background and shows a loading line until it does: measure once it is settled.
+  await ctx.page.locator(`${CREATE} [data-primary-project] [aria-busy="true"]`).first().waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+  const box = await ctx.page.locator(CREATE).boundingBox();
+  if (!box) throw new Error('el formulario de nueva tarea no tiene caja visible');
+  return box.height;
+}
+
+// Registers a workspace from a new dock tab, so the create tab stays open and its workspace fields refresh by themselves.
+async function registerRepoInDock(ctx, prefix) {
+  registrations += 1;
+  const name = `tc-${prefix}-${tag}-${registrations}`;
+  const dir = makeRepo(name, {});
+  await ctx.nav('Workspaces').click();
+  await ctx.page.getByRole('button', { name: /Nuevo workspace/ }).first().click();
+  await ctx.page.getByLabel('Nombre').first().fill(name);
+  await ctx.page.getByLabel(/^Ruta absoluta/).first().fill(dir);
+  await ctx.page.getByLabel(/Rama base/).first().fill('main');
+  await ctx.page.getByRole('button', { name: /Registrar|Register/ }).first().click();
+  await ctx.page.getByText(name).first().waitFor({ timeout: 12000 });
+  return { name, dir };
+}
+
 async function fillCreate(ctx, title, prompt, startNow) {
   await ctx.page.locator(`${CREATE} input[name=title]`).fill(title);
   await ctx.page.locator(`${CREATE} textarea[name=prompt]`).fill(prompt);
@@ -274,4 +321,5 @@ module.exports = {
   sleep, waitFor, makeRepo, registerRepo, openBoard, openCreate, workspaceId, fillCreate, submitCreate,
   taskIdByTitle, cardOutOfBacklog, cardInBacklog, worktreesRoot, worktreesOf, taskWorktreesOf, headOf,
   treeSnapshot, shot, shotLog, finishAndDiscard, realOr, settle, revealBlock, branchCombo, pickBranch,
+  pickerRow, readBox, chosenRow, openPicker, closePicker, chooseMode, formHeight, registerRepoInDock,
 };

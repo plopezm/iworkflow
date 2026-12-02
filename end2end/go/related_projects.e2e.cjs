@@ -175,7 +175,7 @@ module.exports = {
         await ctx.page.locator('form:has(select[name=workspace_id]):visible [data-related-projects]').waitFor({ state: 'visible', timeout: 10000 });
         await openRelated(ctx);
         await dialogBox(ctx, idB).waitFor({ state: 'visible', timeout: 5000 });
-        ctx.assert((await dialogBox(ctx, idA).count()) === 0, 'el proyecto propio aparece en la lista de relacionados');
+        ctx.assert(!(await dialogBox(ctx, idA).isVisible()), 'el proyecto propio aparece en la lista de relacionados');
         await closeRelated(ctx);
         // Choosing B in the workspace select hides it, so the task cannot relate to the project it runs in.
         await ctx.page.locator('form:has(select[name=workspace_id]):visible select[name=workspace_id]').selectOption({ label: `${b.name} (main)` });
@@ -289,7 +289,7 @@ module.exports = {
         const selected = await ctx.page.locator(`${CREATE} select[name=workspace_id]`).inputValue();
         const ownId = await workspaceId(ctx, a.name);
         ctx.assert(selected === ownId, 'el refresco no debe cambiar el workspace elegido en el formulario');
-        ctx.assert((await ctx.page.locator(`${CREATE} [data-related-row][data-related-name="${a.name}"]`).count()) === 0, 'el workspace propio de la tarea no debe ser una opción');
+        ctx.assert((await ctx.page.locator(`${CREATE} [data-related-row][data-related-name="${a.name}"]:visible`).count()) === 0, 'el workspace propio de la tarea no debe ser una opción');
       },
     },
     {
@@ -309,8 +309,9 @@ module.exports = {
         await filter.fill('');
         await dialogBox(ctx, idB).check();
         await closeRelated(ctx);
-        const chips = await ctx.page.locator(`${CREATE} [data-related-summary] li`).allTextContents();
-        ctx.assert(chips.includes(b.name), `el resumen no muestra ${b.name}: ${chips.join(',')}`);
+        // The create tab lists its chosen projects as rows below its button (the picker); each row names its project.
+        const chosen = await ctx.page.locator(`${CREATE} [data-chosen-projects] [data-chosen-row]`).allInnerTexts();
+        ctx.assert(chosen.some((text) => text.includes(b.name)), `el resumen no muestra ${b.name}: ${chosen.join(' | ')}`);
       },
     },
   ],

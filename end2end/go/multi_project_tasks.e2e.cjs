@@ -1,12 +1,12 @@
 // end2end/go/multi_project_tasks.e2e.cjs
-// Multi-project tasks, the composer side (odd/tasks/multi-project-tasks.md, task T4): the "Proyectos adicionales"
-// list of the create dialog (ProjectsField, web/static/js/task_form_projects.js), the base branch each checked project
-// chooses (loaded from /board/tasks/branches with slot=project), and the rule that a project is either editable or
-// related. The edit page of a backlog task has no such list (projects cannot change after creation). The suite runs in Spanish (the language cookie of the
+// Multi-project tasks, the composer side (odd/tasks/multi-project-tasks.md, T4 and T5): the project block of the create
+// dialog, the picker that adds projects (ONE "Añadir proyectos" button and a dialog with a filter), the mode each chosen
+// project has (Solo lectura or Editar), the base branch of an editable project (loaded from /board/tasks/branches with
+// slot=project), and the rule that a project has one mode only and is never the primary. The edit page of a backlog task
+// has no such block (projects cannot change after creation). The suite runs in Spanish (the language cookie of the
 // harness). Each test registers its own git repos as workspaces, so the tests do not see each other.
 //
-// Not covered here: the container folder and the two worktrees of a started task. Starting a task needs the agent
-// runner, so this spec only checks that the task is created with its editable projects in the composer.
+// Not covered here: the container folder and the two worktrees of a started task. That is task_creation_projects.e2e.cjs.
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
@@ -72,17 +72,25 @@ async function workspaceId(ctx, name) {
   );
 }
 
-// The row of a workspace in the editable projects list, and its checkbox.
-const projectRow = (ctx, id) => ctx.page.locator(`${CREATE} [data-editable-projects] [data-project-row][data-workspace-id="${id}"]`);
-const projectBox = (ctx, id) => ctx.page.locator(`${CREATE} [data-editable-projects] input[name="project_id"][value="${id}"]`);
-
-// The base branch select of a checked project, named after the project.
-const projectBranch = (ctx, id) => ctx.page.locator(`${CREATE} select[name="project_base_branch_${id}"]`);
-
-// The related projects dialog of the create tab, and the checkbox of a workspace in it.
+// The picker: its button, its dialog row of a workspace, and the two mode checkboxes of that row.
 const openRelated = (ctx) => ctx.page.locator(`${CREATE} [data-related-open]`).click();
 const closeRelated = (ctx) => ctx.page.locator(`${CREATE} [data-modal]:visible`).getByRole('button', { name: 'Hecho' }).click();
-const relatedBox = (ctx, id) => ctx.page.locator(`${CREATE} input[name="related_project_id"][value="${id}"]`);
+const pickerRow = (ctx, id) => ctx.page.locator(`${CREATE} [data-related-row][data-workspace-id="${id}"]`);
+// Solo lectura is the related_project_id checkbox; Editar is the project_id checkbox.
+const readBox = (ctx, id) => ctx.page.locator(`${CREATE} input[name="related_project_id"][value="${id}"]`);
+const editBox = (ctx, id) => ctx.page.locator(`${CREATE} input[name="project_id"][value="${id}"]`);
+// The picker rows sit inside the dialog, which is closed between steps: their state is the row's hidden attribute.
+const rowHidden = (ctx, id) => pickerRow(ctx, id).evaluate((el) => el.hidden);
+async function waitForRowHidden(ctx, id, hidden) {
+  const end = Date.now() + 5000;
+  while ((await rowHidden(ctx, id)) !== hidden) {
+    if (Date.now() > end) throw new Error(`la fila ${id} no queda ${hidden ? 'oculta' : 'visible'} en el selector`);
+    await sleep(100);
+  }
+}
+// A chosen project is a row below the picker button; an editable one holds its own base branch select.
+const chosenRow = (ctx, id) => ctx.page.locator(`${CREATE} [data-chosen-projects] [data-chosen-row][data-workspace-id="${id}"]`);
+const projectBranch = (ctx, id) => ctx.page.locator(`${CREATE} select[name="project_base_branch_${id}"]`);
 
 // Submits the create tab and waits until it closes.
 async function submitCreate(ctx) {
@@ -111,20 +119,23 @@ module.exports = {
         const idA = await workspaceId(ctx, a.name);
         const idB = await workspaceId(ctx, b.name);
         ctx.assert(idA && idB, 'los workspaces no aparecen en el select de la nueva tarea');
-        await ctx.page.locator(`${CREATE} [data-editable-projects]`).waitFor({ state: 'visible', timeout: 10000 });
+        await ctx.page.locator(`${CREATE} [data-project-picker]`).waitFor({ state: 'attached', timeout: 10000 });
 
-        // The primary workspace is the task's own project: its row is hidden and it cannot be chosen as editable.
-        ctx.assert(await projectRow(ctx, idA).isHidden(), 'el proyecto principal aparece entre los adicionales');
+        // The primary workspace is the task's own project: it is not a choice of the picker.
+        ctx.assert(await rowHidden(ctx, idA), 'el proyecto principal aparece en el selector de proyectos');
 
-        // Choosing B shows its base branch select, which lists its branches and posts under its own field.
-        await projectBox(ctx, idB).check();
+        // Editar on B shows its base branch select inside its row, which lists its branches and posts under its own field.
+        await openRelated(ctx);
+        await editBox(ctx, idB).check();
+        await closeRelated(ctx);
         await projectBranch(ctx, idB).waitFor({ state: 'visible', timeout: 10000 });
         await projectBranch(ctx, idB).selectOption({ value: 'develop' });
         ctx.assert((await projectBranch(ctx, idB).inputValue()) === 'develop', 'la rama base de B no quedó elegida');
+        ctx.assert((await chosenRow(ctx, idB).getAttribute('data-mode')) === 'edit', 'B no aparece como Editar');
 
-        // B is editable, so it is not a related project any more: the dialog shows it unchecked.
+        // B is editable, so it is not a read only project: the dialog shows Solo lectura unticked.
         await openRelated(ctx);
-        await relatedBox(ctx, idB).waitFor({ state: 'hidden', timeout: 5000 });
+        ctx.assert(!(await readBox(ctx, idB).isChecked()), 'B aparece como Solo lectura siendo editable');
         await closeRelated(ctx);
 
         const prompt = `mp-create-${tag}`;
@@ -132,58 +143,87 @@ module.exports = {
         await ctx.page.locator(`${CREATE} input[name=start_now]`).uncheck();
         await submitCreate(ctx);
 
-        // The task exists in the backlog, and its edit page has no editable projects list (projects cannot change after creation).
+        // The task exists in the backlog, and its edit page has no project picker (projects cannot change after creation).
         await openEditFromCard(ctx, prompt);
-        ctx.assert((await ctx.page.locator('form:has([data-related-projects]):visible [data-editable-projects]').count()) === 0,
-          'la edición de una tarea muestra la lista de proyectos adicionales');
+        ctx.assert((await ctx.page.locator('form:has([data-related-projects]):visible [data-project-picker]').count()) === 0,
+          'la edición de una tarea muestra el selector de proyectos de la nueva tarea');
+        ctx.assert((await ctx.page.locator('form:has([data-related-projects]):visible input[name="project_id"]').count()) === 0,
+          'la edición de una tarea muestra proyectos editables');
       },
     },
     {
-      name: 'multi_project: un proyecto relacionado no puede marcarse también como adicional',
+      name: 'multi_project: un proyecto tiene un solo modo, Solo lectura o Editar, nunca los dos',
       fn: async (ctx) => {
         const a = await registerWs(ctx, 'mp-a');
         const b = await registerWs(ctx, 'mp-b');
         await openCreate(ctx, a);
         const idB = await workspaceId(ctx, b.name);
         await openRelated(ctx);
-        await relatedBox(ctx, idB).check();
+        await readBox(ctx, idB).check();
+        ctx.assert(!(await editBox(ctx, idB).isChecked()), 'B es editable y de solo lectura a la vez');
+        await editBox(ctx, idB).check();
+        ctx.assert(!(await readBox(ctx, idB).isChecked()), 'B sigue de solo lectura al marcarlo como Editar');
+        ctx.assert((await chosenRow(ctx, idB).getAttribute('data-mode')) === 'edit', 'la fila de B no pasa a Editar');
+        await readBox(ctx, idB).check();
+        ctx.assert(!(await editBox(ctx, idB).isChecked()), 'B sigue Editar al marcarlo como Solo lectura');
+        ctx.assert((await chosenRow(ctx, idB).getAttribute('data-mode')) === 'read', 'la fila de B no pasa a Solo lectura');
         await closeRelated(ctx);
-
-        await projectRow(ctx, idB).waitFor({ state: 'hidden', timeout: 5000 });
-        ctx.assert(!(await projectBox(ctx, idB).isChecked()), 'B sigue marcado como adicional con B relacionado');
-
-        // Unchecking the related project brings the editable row back.
-        await openRelated(ctx);
-        await relatedBox(ctx, idB).uncheck();
-        await closeRelated(ctx);
-        await projectRow(ctx, idB).waitFor({ state: 'visible', timeout: 5000 });
       },
     },
     {
-      name: 'multi_project: un proyecto adicional desmarcado no envía su rama base, y al volver a marcarlo la conserva',
+      name: 'multi_project: quitar un proyecto lo saca de la tarea y su rama base no se envía; al volver a elegirlo la conserva',
       fn: async (ctx) => {
         const a = await registerWs(ctx, 'mp-a');
         const b = await registerWs(ctx, 'mp-b', ['develop']);
         await openCreate(ctx, a);
         const idB = await workspaceId(ctx, b.name);
-        await projectBox(ctx, idB).check();
+        await openRelated(ctx);
+        await editBox(ctx, idB).check();
+        await closeRelated(ctx);
         await projectBranch(ctx, idB).waitFor({ state: 'visible', timeout: 10000 });
         await projectBranch(ctx, idB).selectOption({ value: 'develop' });
 
-        // Unchecked, the slot is hidden and its select is disabled, so the form does not submit it as an orphan branch.
-        await projectBox(ctx, idB).uncheck();
-        await projectRow(ctx, idB).locator('[data-project-branch-slot]').waitFor({ state: 'hidden', timeout: 5000 });
-        ctx.assert(await projectBranch(ctx, idB).isDisabled(), 'la rama de un proyecto desmarcado se enviaría con el formulario');
+        // Removed from the form, its row and its branch select are gone: nothing of it is submitted.
+        await chosenRow(ctx, idB).locator('[data-project-remove]').click();
+        await chosenRow(ctx, idB).waitFor({ state: 'detached', timeout: 5000 });
+        ctx.assert((await projectBranch(ctx, idB).count()) === 0, 'la rama de un proyecto quitado seguiría en el formulario');
+        await openRelated(ctx);
+        ctx.assert(!(await editBox(ctx, idB).isChecked()), 'B sigue marcado en el selector tras quitarlo');
+        await closeRelated(ctx);
 
-        // Checked again, the select is enabled and keeps the branch the user picked.
-        await projectBox(ctx, idB).check();
+        // Chosen again, its select comes back with the branch the user picked.
+        await openRelated(ctx);
+        await editBox(ctx, idB).check();
+        await closeRelated(ctx);
         await projectBranch(ctx, idB).waitFor({ state: 'visible', timeout: 5000 });
-        ctx.assert(!(await projectBranch(ctx, idB).isDisabled()), 'la rama no vuelve a enviarse al marcar de nuevo el proyecto');
-        ctx.assert((await projectBranch(ctx, idB).inputValue()) === 'develop', 'la rama elegida se perdió al volver a marcar el proyecto');
+        ctx.assert((await projectBranch(ctx, idB).inputValue()) === 'develop', 'la rama elegida se perdió al volver a elegir el proyecto');
       },
     },
     {
-      name: 'multi_project: un proyecto relacionado sigue fuera de la lista de adicionales al cambiar el principal',
+      name: 'multi_project: el proyecto principal no aparece en el selector, y al elegirlo como principal sale de la tarea',
+      fn: async (ctx) => {
+        const a = await registerWs(ctx, 'mp-a');
+        const b = await registerWs(ctx, 'mp-b');
+        await openCreate(ctx, a);
+        const idA = await workspaceId(ctx, a.name);
+        const idB = await workspaceId(ctx, b.name);
+        await openRelated(ctx);
+        await readBox(ctx, idB).check();
+        await closeRelated(ctx);
+        ctx.assert((await chosenRow(ctx, idB).count()) === 1, 'B no aparece elegido como proyecto de solo lectura');
+
+        // Choosing B as the primary takes it out of the task: a project is never primary and related at once.
+        await ctx.page.locator(`${CREATE} select[name=workspace_id]`).selectOption({ label: `${b.name} (main)` });
+        await chosenRow(ctx, idB).waitFor({ state: 'detached', timeout: 5000 });
+        await waitForRowHidden(ctx, idB, true);
+        ctx.assert(!(await rowHidden(ctx, idA)), 'A no vuelve al selector al dejar de ser principal');
+        await ctx.page.locator(`${CREATE} select[name=workspace_id]`).selectOption({ label: `${a.name} (main)` });
+        await waitForRowHidden(ctx, idB, false);
+        ctx.assert(!(await readBox(ctx, idB).isChecked()), 'B vuelve elegido sin haberlo marcado');
+      },
+    },
+    {
+      name: 'multi_project: al cambiar el principal, un proyecto de solo lectura sigue elegido y el nuevo principal sale de la lista',
       fn: async (ctx) => {
         const a = await registerWs(ctx, 'mp-a');
         const b = await registerWs(ctx, 'mp-b');
@@ -191,38 +231,38 @@ module.exports = {
         await openCreate(ctx, a);
         const idB = await workspaceId(ctx, b.name);
         const idC = await workspaceId(ctx, c.name);
-        // B is a related project: its row in the editable list is hidden.
         await openRelated(ctx);
-        await relatedBox(ctx, idB).check();
+        await readBox(ctx, idB).check();
         await closeRelated(ctx);
-        await projectRow(ctx, idB).waitFor({ state: 'hidden', timeout: 5000 });
 
-        // Changing the primary to C re-syncs the editable list; B must not come back as an editable row.
+        // The primary moves to C: C leaves the picker and is not chosen in any mode; B stays read only.
         await ctx.page.locator(`${CREATE} select[name=workspace_id]`).selectOption({ label: `${c.name} (main)` });
-        await projectRow(ctx, idC).waitFor({ state: 'hidden', timeout: 5000 });
+        await waitForRowHidden(ctx, idC, true);
         await sleep(300);
-        ctx.assert(await projectRow(ctx, idB).isHidden(), 'B vuelve a la lista de adicionales mientras está relacionado');
-        ctx.assert(!(await projectBox(ctx, idB).isChecked()), 'B aparece marcado como adicional');
-        ctx.assert(await relatedBox(ctx, idB).isChecked(), 'B deja de estar relacionado al cambiar el principal');
+        ctx.assert((await chosenRow(ctx, idC).count()) === 0, 'C sigue elegido como proyecto tras ser el principal');
+        ctx.assert(await readBox(ctx, idB).isChecked(), 'B deja de ser de solo lectura al cambiar el principal');
+        ctx.assert((await chosenRow(ctx, idB).getAttribute('data-mode')) === 'read', 'la fila de B no sigue como Solo lectura');
       },
     },
     {
-      name: 'multi_project: el principal sale de la lista de adicionales y vuelve al cambiar de proyecto',
+      name: 'multi_project: el principal sale de la lista de proyectos y vuelve al cambiar de proyecto',
       fn: async (ctx) => {
         const a = await registerWs(ctx, 'mp-a');
         const b = await registerWs(ctx, 'mp-b');
         await openCreate(ctx, a);
         const idA = await workspaceId(ctx, a.name);
         const idB = await workspaceId(ctx, b.name);
-        await projectBox(ctx, idB).check();
+        await openRelated(ctx);
+        await editBox(ctx, idB).check();
+        await closeRelated(ctx);
         await projectBranch(ctx, idB).waitFor({ state: 'visible', timeout: 10000 });
 
-        // Choosing B as the primary hides its row and unchecks it; A comes back as an editable project.
+        // Choosing B as the primary hides its row and takes it out of the chosen rows; A comes back to the picker.
         await ctx.page.locator(`${CREATE} select[name=workspace_id]`).selectOption({ label: `${b.name} (main)` });
-        await projectRow(ctx, idB).waitFor({ state: 'hidden', timeout: 5000 });
-        ctx.assert(!(await projectBox(ctx, idB).isChecked()), 'B sigue marcado como adicional siendo el principal');
-        await projectRow(ctx, idA).waitFor({ state: 'visible', timeout: 5000 });
-        ctx.assert(await projectBox(ctx, idA).isVisible(), 'A no vuelve a la lista de adicionales');
+        await waitForRowHidden(ctx, idB, true);
+        ctx.assert((await chosenRow(ctx, idB).count()) === 0, 'B sigue elegido siendo el principal');
+        await waitForRowHidden(ctx, idA, false);
+        ctx.assert(!(await rowHidden(ctx, idA)), 'A no vuelve al selector');
       },
     },
   ],
