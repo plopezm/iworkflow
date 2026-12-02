@@ -277,6 +277,14 @@ var (
 		Fr: "Branche de base",
 	}
 
+	msgLoadingBranches = i18n.Msg{
+		En: "Loading branches…",
+		Es: "Cargando ramas…",
+		Zh: "正在加载分支…",
+		De: "Branches werden geladen…",
+		Fr: "Chargement des branches…",
+	}
+
 	msgDefaultBranchHint = i18n.Msg{
 		En: "Empty = workspace default branch",
 		Es: "Vacío = rama por defecto del workspace",

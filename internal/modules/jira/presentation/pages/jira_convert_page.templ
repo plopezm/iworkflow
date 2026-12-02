@@ -10,7 +10,33 @@ import (
 	"iworkflow/internal/modules/jira/presentation/state"
 )
 
-// ConversionBranchContainer renders the branch selector for the conversion form.
+// ConversionBranchLazy is the branch selector slot of the conversion form: it renders at once with only the default
+// option and asks for the branches in the background (htmx "load"), showing "loading" meanwhile, so listing the
+// branches never delays the page. The loaded select replaces it (same id, outerHTML).
+templ ConversionBranchLazy(src string) {
+	<div
+		id="conversion-branch-container"
+		class="stack gap-1.5"
+		hx-get={ src }
+		hx-trigger="load"
+		hx-target="this"
+		hx-swap="outerHTML"
+		hx-disabled-elt="unset"
+		aria-busy="true"
+	>
+		<label class="stack gap-1.5">
+			<span class="text-sm font-medium text-fg">{ msgBaseBranchLabel.T(ctx) }</span>
+			<select class="input" name="base_branch" aria-label={ msgBaseBranchLabel.T(ctx) }>
+				<option value="">{ msgDefaultBranchHint.T(ctx) }</option>
+			</select>
+		</label>
+		<div data-branches-loading>
+			@shared.Loading(msgLoadingBranches.T(ctx))
+		</div>
+	</div>
+}
+
+// ConversionBranchContainer renders the loaded branch selector for the conversion form.
 templ ConversionBranchContainer(branches []dto.ConversionBranchDTO) {
 	<div id="conversion-branch-container" class="stack gap-1.5">
 		<label class="stack gap-1.5">
@@ -22,6 +48,9 @@ templ ConversionBranchContainer(branches []dto.ConversionBranchDTO) {
 				}
 			</select>
 		</label>
+		<div data-branches-loading hidden>
+			@shared.Loading(msgLoadingBranches.T(ctx))
+		</div>
 	</div>
 }
 
@@ -84,6 +113,7 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 									hx-get={ fmt.Sprintf("/jira/%s/convert/branches", view.Preparation.Issue.Key) }
 									hx-target="#conversion-branch-container"
 									hx-swap="outerHTML"
+									hx-on:htmx:before-request="var c=document.getElementById('conversion-branch-container');if(c){c.setAttribute('aria-busy','true');var l=c.querySelector('[data-branches-loading]');if(l){l.hidden=false}}"
 								>
 									if len(view.Preparation.Workspaces) > 1 {
 										<option value="">{ msgPickWorkspace.T(ctx) }</option>
@@ -100,7 +130,11 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 							</label>
 						}
 
-						@ConversionBranchContainer(view.Branches)
+						if view.BranchesSrc != "" {
+							@ConversionBranchLazy(view.BranchesSrc)
+						} else {
+							@ConversionBranchContainer(view.Branches)
+						}
 
 						<label class="stack gap-1.5">
 							<span class="text-sm font-medium text-fg">{ msgTitleLabel.T(ctx) }</span>
