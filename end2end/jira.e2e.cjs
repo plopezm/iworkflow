@@ -22,6 +22,12 @@ const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
 const JIRA_URL = process.env.JIRA_MOCK_URL || 'http://127.0.0.1:9999';
 const JIRA_TOKEN = 'e2e-token';
+const SHOTS = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
+
+async function shot(ctx, name) {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await ctx.screenshot(path.join(SHOTS, `${name}.png`));
+}
 
 function uniqueGitRepo(prefix) {
   const dir = path.join(TMP, `jira-repo-${prefix}-${tag}`);
@@ -75,7 +81,7 @@ async function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 // Espera a que un select (por su label) tenga la opción dada (Suspend carga asíncrono).
 // select.evaluate solo serializa la callback: la variable externa llega como argumento.
 async function selectWhenReady(page, label, optionText) {
-  const select = page.getByLabel(label);
+  const select = page.getByLabel(label, { exact: true });
   await select.waitFor({ timeout: 15000 });
   const start = Date.now();
   while (Date.now() - start < 15000) {
@@ -297,12 +303,56 @@ module.exports = {
         const wsName = await registerWorkspace(ctx, `ws-br-${tag}`);
         await ctx.goto('/jira/ABC-1/convert');
         await ctx.page.getByText(/Convertir ABC-1 en tarea de iworkflow/).first().waitFor({ timeout: 15000 });
-        const wsSelect = ctx.page.getByLabel('Workspace');
+        const wsSelect = ctx.page.getByLabel('Workspace', { exact: true });
         await selectWhenReady(ctx.page, 'Workspace', `${wsName} (main)`);
         await wsSelect.selectOption({ label: `${wsName} (main)` });
         await sleep(800);
         await ctx.page.getByText('Prioridad').first().waitFor({ timeout: 15000 });
         await ctx.page.getByText('Prompt').first().waitFor({ timeout: 15000 });
+      },
+    },
+    {
+      name: 'convert_branches_background: las ramas de la conversión cargan en segundo plano con "Cargando ramas…"',
+      fn: async (ctx) => {
+        await connectAndSync(ctx);
+        const own = await registerWorkspace(ctx, `ws-bg-${tag}`);
+        const wsId = await (async () => {
+          await ctx.goto('/jira/ABC-1/convert');
+          await ctx.page.getByText(/Convertir ABC-1 en tarea de iworkflow/).first().waitFor({ timeout: 15000 });
+          const form = ctx.page.locator('form:has(select[name=workspace_id]):visible');
+          return form.locator('select[name=workspace_id] option', { hasText: own }).getAttribute('value');
+        })();
+
+        // Hold the branch request: the page must render at once, with the loading line, and load them afterwards.
+        let release;
+        const gate = new Promise((resolve) => { release = resolve; });
+        await ctx.page.route('**/jira/*/convert/branches*', async (route) => {
+          await gate;
+          await route.continue().catch(() => {});
+        });
+        try {
+          const form = ctx.page.locator('form:has(select[name=workspace_id]):visible');
+          await form.locator('select[name=workspace_id]').selectOption(wsId);
+          const loading = form.locator('[data-branches-loading]').first();
+          await loading.waitFor({ state: 'visible', timeout: 8000 });
+          const text = (await loading.textContent()).trim();
+          ctx.assert(text.includes('Cargando ramas'), `la línea de carga debe decir "Cargando ramas…" y dice "${text}"`);
+          ctx.assert(await form.locator('input[name=title]').isVisible(), 'el resto del formulario debe estar usable mientras cargan');
+          await shot(ctx, 'jira-convert-1-loading');
+        } finally {
+          release();
+        }
+        await ctx.page.waitForFunction(
+          () => {
+            const c = document.getElementById('conversion-branch-container');
+            const line = c && c.querySelector('[data-branches-loading]');
+            return c && (!line || line.hidden || getComputedStyle(line).display === 'none');
+          },
+          null,
+          { timeout: 15000 },
+        );
+        await ctx.page.unroute('**/jira/*/convert/branches*').catch(() => {});
+        await shot(ctx, 'jira-convert-2-loaded');
       },
     },
     {
@@ -349,7 +399,7 @@ module.exports = {
         const wsName = await registerWorkspace(ctx, `ws-cv-${tag}`);
         await ctx.goto('/jira/ABC-3/convert');
         await ctx.page.getByText(/Convertir ABC-3 en tarea de iworkflow/).first().waitFor({ timeout: 15000 });
-        const wsSelect = ctx.page.getByLabel('Workspace');
+        const wsSelect = ctx.page.getByLabel('Workspace', { exact: true });
         await selectWhenReady(ctx.page, 'Workspace', `${wsName} (main)`);
         await wsSelect.selectOption({ label: `${wsName} (main)` });
         await ctx.page.getByLabel('Prioridad').first().selectOption({ label: 'Normal' }, { noScroll: true });

@@ -152,5 +152,38 @@ module.exports = {
         ctx.assert(values.includes('origin/main'), `tras cargar debe listarse origin/main y es ${JSON.stringify(values)}`);
       },
     },
+    {
+      name: 'al abrir el diálogo de crear tarea las ramas cargan en segundo plano con "Cargando ramas…"',
+      fn: async (ctx) => {
+        const name = `brl-open-${tag}`;
+        const repo = repoWithOrigin('open');
+        await registerWorkspace(ctx, name, repo.repo);
+
+        // Hold the branch request made on load: the dialog must be usable and show the loading line meanwhile.
+        let release;
+        const gate = new Promise((resolve) => { release = resolve; });
+        await ctx.page.route('**/board/tasks/branches*', async (route) => {
+          await gate;
+          await route.continue().catch(() => {});
+        });
+        try {
+          const form = await openDialog(ctx, name);
+          const loading = form.getByText('Cargando ramas').first();
+          await loading.waitFor({ state: 'visible', timeout: 8000 });
+          ctx.assert(await form.locator('[id^="board-branch-slot"][aria-busy="true"]').count() > 0, 'el slot de ramas debe estar ocupado (aria-busy) mientras carga');
+          ctx.assert(await form.locator('select[name=base_branch]').first().count() > 0, 'el select de rama base debe verse mientras carga');
+          await shot(ctx, 'branch-create-1-loading');
+        } finally {
+          release();
+        }
+        await ctx.page.waitForFunction(
+          () => Array.from(document.querySelectorAll('select[name=base_branch] option')).some((o) => o.value === 'origin/main'),
+          null,
+          { timeout: 20000 },
+        );
+        await ctx.page.unroute('**/board/tasks/branches*').catch(() => {});
+        await shot(ctx, 'branch-create-2-loaded');
+      },
+    },
   ],
 };
