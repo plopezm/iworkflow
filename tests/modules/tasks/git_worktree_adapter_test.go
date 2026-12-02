@@ -529,6 +529,44 @@ func TestListsLocalAndRemoteBranchesWithoutTaskOrHeadRefs(t *testing.T) {
 	assert.Equal(t, []string{"main|local", "origin/develop|remote", "origin/main|remote"}, names)
 }
 
+// Listing fetches the remotes first, so a branch pushed from another clone or machine shows up, and a branch
+// deleted on the remote is pruned.
+func TestListBranchesFetchesTheRemotesFirst(t *testing.T) {
+	remote := newRemoteFixture(t)
+	gitCmd(t, remote.repo, "fetch", "-q", "origin")
+	other := realDir(t, t.TempDir())
+	origin := gitCmd(t, remote.repo, "remote", "get-url", "origin")
+	gitCmd(t, other, "clone", "-q", origin, ".")
+	gitCmd(t, other, "push", "-q", "origin", "refs/remotes/origin/main:refs/heads/xyz")
+	gitCmd(t, other, "push", "-q", "origin", "--delete", "develop")
+
+	options, err := remote.adapter.ListBranches(bg(), remote.repo)
+
+	require.NoError(t, err)
+	var names []string
+	for _, option := range options {
+		names = append(names, option.Name)
+	}
+	assert.Contains(t, names, "origin/xyz")
+	assert.NotContains(t, names, "origin/develop")
+}
+
+// An unreachable remote must not break the list: the branches already known are returned.
+func TestListBranchesStillListsWhenTheRemoteCannotBeFetched(t *testing.T) {
+	remote := newRemoteFixture(t)
+	gitCmd(t, remote.repo, "fetch", "-q", "origin")
+	gitCmd(t, remote.repo, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing"))
+
+	options, err := remote.adapter.ListBranches(bg(), remote.repo)
+
+	require.NoError(t, err)
+	var names []string
+	for _, option := range options {
+		names = append(names, option.Name)
+	}
+	assert.Equal(t, []string{"main", "origin/develop", "origin/main"}, names)
+}
+
 // Rust: creates_worktree_from_a_remote_branch
 func TestCreatesWorktreeFromARemoteBranch(t *testing.T) {
 	remote := newRemoteFixture(t)
