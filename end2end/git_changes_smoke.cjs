@@ -144,11 +144,13 @@ function findWorktree(root, marker, depth = 4) {
   await until('untracked', ['CAMBIO.md', 'nuevo.txt'], 'sin seguimiento tras quitar todo');
   step('quitar todo del stage deja el índice vacío y el contenido intacto');
 
-  // Clic en una fila: abre el fichero (editor) en su propia pestaña.
+  // Clic en una fila: abre el diff del fichero (widget de la pestaña Diff) en su propia pestaña.
   await row('unstaged', 'README.md').locator('a').click();
   await page.locator('.dock-tab', { hasText: 'README.md' }).first().waitFor({ timeout: 15000 });
-  await page.getByText('cambiado', { exact: false }).first().waitFor({ timeout: 15000 });
-  step('clic en una fila abre el fichero en una pestaña');
+  const card = page.locator('details.diff-card').locator('visible=true').first();
+  await card.waitFor({ timeout: 15000 });
+  assert((await card.locator('.diff-cell-add').filter({ hasText: 'otra vez' }).count()) > 0, 'el diff marca como añadida la línea «otra vez»');
+  step('clic en una fila abre el diff del fichero en una pestaña');
   await page.getByRole('tab', { name: 'Cambios', exact: true }).click();
   await until('unstaged', ['README.md'], 'el panel sigue mostrando README.md tras volver');
 

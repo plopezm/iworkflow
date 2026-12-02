@@ -1,7 +1,7 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionValues, addressFor, clampRatio, dropAfter, ratioAt, reconcilePanes } from './dock.js';
+import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, ratioAt, reconcilePanes } from './dock.js';
 
 test('data-dock-* attributes become the form fields of an action', () => {
   const dataset = { dockAction: 'move_tab', dockTab: '7', dockGroup: '2', dockZone: 'left' };
@@ -56,4 +56,17 @@ test('no kept panes means nothing to re-attach', () => {
 test('the address bar shows the focused tab path, and nothing for an empty group', () => {
   assert.equal(addressFor('/tasks/a'), '/tasks/a');
   assert.equal(addressFor(''), null);
+});
+
+test('scroll offsets of a pane and its scrollable descendants are captured and restored', () => {
+  const inner = { scrollTop: 40, scrollLeft: 0 };
+  const idle = { scrollTop: 0, scrollLeft: 0 };
+  const pane = { scrollTop: 0, scrollLeft: 5, querySelectorAll: () => [inner, idle] };
+  const saved = captureScroll(pane);
+  assert.equal(saved.length, 2, 'only elements that were scrolled are saved');
+  inner.scrollTop = 0;
+  pane.scrollLeft = 0;
+  applyScroll(saved);
+  assert.equal(inner.scrollTop, 40);
+  assert.equal(pane.scrollLeft, 5);
 });

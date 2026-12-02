@@ -65,3 +65,20 @@ func TestDeleteWorkspaceTasksRefusalRemovesNoWorktree(t *testing.T) {
 	assert.Empty(t, publisher.published)
 	assert.Len(t, repo.tasks, 2)
 }
+
+// An ended terminal-mode agent keeps its session: deleting the workspace releases it for every deleted task, and a
+// failing Stop does not block the deletion.
+func TestDeleteWorkspaceTasksReleasesTheRuntimeSessionOfEveryTask(t *testing.T) {
+	merged := newTask(models.StatusMerged)
+	backlog := newTask(models.StatusBacklog)
+	repo := newFakeRepository(merged, backlog)
+	lifecycle, _ := newLifecycle(repo)
+	runtime := &fakeRuntime{stopErr: werrors.Runtime("boom")}
+	useCase := application.NewDeleteWorkspaceTasks(lifecycle, &fakeRemover{}, &fakeStorage{})
+	useCase.SetRuntime(runtime)
+
+	require.NoError(t, useCase.DeleteAll(context.Background(), "ws-1"))
+
+	assert.ElementsMatch(t, []models.TaskID{merged.ID, backlog.ID}, runtime.stopped)
+	assert.Empty(t, repo.tasks)
+}

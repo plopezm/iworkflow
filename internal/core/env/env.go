@@ -154,10 +154,14 @@ func SessionEnv(vars []Var) []Var {
 	return SessionEnvFor(NativeFlavor(), vars)
 }
 
-// ShellQuote quotes value for a POSIX shell (and fish): single quotes, with each `'` written as `'\”`.
+// ShellQuote quotes value for a POSIX shell and for fish: single quotes, with each `'` written as `'\”`. Fish reads
+// a backslash inside single quotes (`\\` and `\'` are escapes) and POSIX shells do not, so each backslash is written
+// outside the quotes as `'\\'`, where both read it as a literal backslash.
 func ShellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+	return "'" + shellQuoteEscaper.Replace(value) + "'"
 }
+
+var shellQuoteEscaper = strings.NewReplacer(`'`, `'\''`, `\`, `'\\'`)
 
 // PowerShellQuote quotes value as a PowerShell literal: single quotes, with each single quote
 // (straight or typographic) doubled.

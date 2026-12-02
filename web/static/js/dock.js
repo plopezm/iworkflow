@@ -160,9 +160,32 @@ function stash() {
   return container;
 }
 
+// Scroll offsets of a pane and of everything scrollable inside it, as [{ el, top, left }]. Detaching a
+// pane or hiding it (display: none) makes the browser forget these offsets, so they are saved first.
+export function captureScroll(pane) {
+  const saved = [];
+  for (const el of [pane, ...pane.querySelectorAll('*')]) {
+    if (el.scrollTop || el.scrollLeft) saved.push({ el, top: el.scrollTop, left: el.scrollLeft });
+  }
+  return saved;
+}
+
+// Puts the offsets captured by captureScroll back (the pane has to be laid out again).
+export function applyScroll(saved) {
+  for (const { el, top, left } of saved) {
+    el.scrollTop = top;
+    el.scrollLeft = left;
+  }
+}
+
+// Last offsets seen while each pane was visible, keyed by tab id. A pane that is already hidden reports 0, so
+// only a visible one refreshes its entry; otherwise switching tabs twice would lose the position.
+const scrolls = new Map();
+
 // Before htmx replaces the dock: lift every pane out so the swap cannot remove it.
 function keepPanes(dock) {
   for (const pane of dock.querySelectorAll('[data-dock-pane][data-tab-id]')) {
+    if (pane.getClientRects().length > 0) scrolls.set(pane.dataset.tabId, captureScroll(pane));
     kept.set(pane.dataset.tabId, pane);
     stash().appendChild(pane);
   }
@@ -183,10 +206,12 @@ function attachPanes(dock) {
     pane.className = placeholder.className;
     placeholder.replaceWith(pane);
     kept.delete(id);
+    if (pane.getClientRects().length > 0 && scrolls.has(id)) applyScroll(scrolls.get(id));
   }
   for (const id of discard) {
     kept.get(id)?.remove();
     kept.delete(id);
+    scrolls.delete(id);
   }
 }
 
@@ -276,10 +301,23 @@ function resize(divider, event) {
   window.addEventListener('pointercancel', finish);
 }
 
+// The tab a [data-dock-close-self] control closes: the one whose pane holds it (the cancel of the task edit
+// page). Null when the target is not such a control.
+export function selfCloseTab(target) {
+  const closer = target && target.closest ? target.closest('[data-dock-close-self]') : null;
+  const pane = closer && closer.closest ? closer.closest('[data-dock-pane]') : null;
+  return pane && pane.dataset && pane.dataset.tabId ? pane.dataset.tabId : null;
+}
+
 function onClick(event) {
   const link = event.target.closest?.('a[data-dock-link]');
   if (link) {
     openLink(link, event);
+    return;
+  }
+  const closeSelf = selfCloseTab(event.target);
+  if (closeSelf) {
+    dockAction('close_tab', { tab: closeSelf });
     return;
   }
   const action = nearestAction(event.target);

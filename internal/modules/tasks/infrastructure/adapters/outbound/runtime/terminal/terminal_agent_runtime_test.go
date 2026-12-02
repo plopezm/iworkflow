@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"iworkflow/internal/core/env"
 	"os"
 	"path/filepath"
 	"slices"
@@ -442,4 +443,33 @@ func TestTheGeneralSwitchTurnsTheResourceLimitsOff(t *testing.T) {
 
 	require.Len(t, term.spawns, 1)
 	assert.True(t, term.spawns[0].limits.IsUnlimited())
+}
+
+// A prompt whose quoted form exceeds the 128 KiB argument limit is refused with a clear error and leaves the task
+// pending; one just under the limit is delivered intact, even when every character needs escaping.
+func TestAPromptTooLongForTheLaunchIsRefusedAndTheTaskStaysPending(t *testing.T) {
+	term := newFakeTerminal()
+	runtime := newTestRuntime(term)
+	id := newTask(t)
+	require.NoError(t, runtime.Start(context.Background(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+
+	err := runtime.Send(context.Background(), id, models.PromptCommand{Message: strings.Repeat("a", 130_000)})
+	require.ErrorIs(t, err, werrors.Unsupported(errPromptTooLong), "over the 128 KiB argument limit")
+	assert.Empty(t, term.spawned())
+
+	long := strings.Repeat("línea con 'comillas'\n", 4_000)
+	require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{Message: long}), "the task stays pending")
+	argv := term.spawned()[0].argv
+	assert.Equal(t, long, argv[len(argv)-1], "an 80 KB prompt reaches the program unchanged")
+}
+
+// Windows limits the whole command line to 32,767 UTF-16 units, far below the POSIX argument limit: the same prompt
+// can fit one shell and not the other, and a character outside the BMP counts twice.
+func TestPromptFitsTheLaunchLimitOfEachShell(t *testing.T) {
+	medium := strings.Repeat("a", 50_000)
+	assert.True(t, promptFitsTheLaunch(env.Posix, medium))
+	assert.False(t, promptFitsTheLaunch(env.PowerShell, medium))
+	assert.True(t, promptFitsTheLaunch(env.PowerShell, strings.Repeat("a", 29_000)))
+	assert.False(t, promptFitsTheLaunch(env.PowerShell, strings.Repeat("🙂", 15_000)), "each emoji is two UTF-16 units")
+	assert.False(t, promptFitsTheLaunch(env.Posix, strings.Repeat("a", 130_000)))
 }

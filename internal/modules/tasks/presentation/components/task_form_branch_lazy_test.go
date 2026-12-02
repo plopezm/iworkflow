@@ -62,6 +62,22 @@ func TestWorkspaceFieldsLoadTheBranchesOnlyWithAWorkspace(t *testing.T) {
 	assert.Contains(t, with, `Loading branches`)
 
 	without := renderRelatedIn(t, i18n.En, components.WorkspaceFields(state.CreateForm{Scope: "s1"}))
-	assert.NotContains(t, without, `Loading branches`)
+	// The always-present loading line (shown only while a workspace change is in flight) is not the lazy loader.
+	assert.NotContains(t, without, `hx-trigger="load"`)
+	assert.NotContains(t, without, `aria-busy="true"`)
 	assert.Contains(t, without, `id="board-branch-slot-s1"`)
+}
+
+// Changing the workspace reloads the branch select, which now fetches the remotes and can take a while: the
+// workspace select marks the slot as the htmx indicator and the select carries a loading line that only shows
+// while the slot has a request in flight.
+func TestWorkspaceChangeShowsALoadingLineOnTheBranchSlot(t *testing.T) {
+	form := state.CreateForm{Scope: "s1", WorkspaceID: "ws1", BaseBranch: "dev", DefaultBranch: "main"}
+	fields := renderRelatedIn(t, i18n.En, components.WorkspaceFields(form))
+	assert.Contains(t, fields, `hx-indicator="#board-branch-slot-s1"`, "the branch slot is the indicator of the workspace change")
+
+	slot := renderRelatedIn(t, i18n.En, components.BranchSelect("board-branch-slot-s1", state.BranchChoices(nil, "dev"), "dev", "main"))
+	assert.Contains(t, slot, `<div id="board-branch-slot-s1" class="branch-slot">`, "the slot is the element the loading rule is scoped to")
+	assert.Contains(t, slot, `class="branch-slot-loading muted"`)
+	assert.Contains(t, slot, `Loading branches`)
 }

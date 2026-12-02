@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -27,6 +28,9 @@ import (
 // TaskDiffRouteName is the dock route name of the diff tab of a task.
 const TaskDiffRouteName = "task_diff"
 
+// TaskDiffFileRouteName is the dock route name of the diff tab of one file of a task.
+const TaskDiffFileRouteName = "task_diff_file"
+
 // msgDiffUnavailable answers a diff that cannot be read. The read error is logged, not shown: its text is internal.
 var msgDiffUnavailable = i18n.Msg{
 	En: "The diff of the task could not be read.",
@@ -34,6 +38,15 @@ var msgDiffUnavailable = i18n.Msg{
 	Zh: "无法读取任务的差异。",
 	De: "Der Diff der Aufgabe konnte nicht gelesen werden.",
 	Fr: "Le diff de la tâche n’a pas pu être lu.",
+}
+
+// msgDiffFileUnchanged answers the diff tab of a file that the diff of the task does not contain (anymore).
+var msgDiffFileUnchanged = i18n.Msg{
+	En: "This file has no changes.",
+	Es: "Este fichero no tiene cambios.",
+	Zh: "此文件没有更改。",
+	De: "Diese Datei hat keine Änderungen.",
+	Fr: "Ce fichier n’a pas de modifications.",
 }
 
 // msgDiffTabPlain names the diff tab when the task cannot be read, so the title does not show a failure.
@@ -145,6 +158,17 @@ func (h *DiffHandlers) Tabs() []dock.Route {
 				return h.tab(ctx, params["id"])
 			},
 		},
+		{
+			Name:    TaskDiffFileRouteName,
+			Pattern: "/tasks/{id}/diff/file/{path...}",
+			Icon:    "±",
+			Title: func(_ context.Context, params dock.Params) string {
+				return path.Base(params["path"])
+			},
+			Render: func(ctx context.Context, params dock.Params) templ.Component {
+				return h.fileTab(ctx, params["id"], params["path"])
+			},
+		},
 	}
 }
 
@@ -182,6 +206,24 @@ func (h *DiffHandlers) tab(ctx context.Context, rawID string) templ.Component {
 		return diffFailure(ctx, id, err)
 	}
 	return pages.TaskDiffPage(view)
+}
+
+// fileTab renders the diff of one file of a task with the card of the diff tab. A file the diff does not contain says so.
+func (h *DiffHandlers) fileTab(ctx context.Context, rawID string, file string) templ.Component {
+	id, err := models.ParseTaskID(rawID)
+	if err != nil {
+		return shared.ErrorText(msgInvalidTask.T(ctx))
+	}
+	view, err := h.load(ctx, id, newScope(), state.DefaultDiffLayout())
+	if err != nil {
+		return diffFailure(ctx, id, err)
+	}
+	for _, candidate := range view.Files {
+		if candidate.Path == file {
+			return pages.TaskDiffFilePage(candidate, view)
+		}
+	}
+	return shared.ErrorText(msgDiffFileUnchanged.T(ctx))
 }
 
 // view answers the diff view in the layout of the query, for the instance named by its scope.

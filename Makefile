@@ -159,7 +159,7 @@ e2e:
 	./end2end/go/run_go.sh $(FILTER)
 
 e2e-smoke:
-	IWF_E2E_SCRIPTS="end2end/dock_smoke.cjs end2end/tab_state_smoke.cjs end2end/ui_smoke.cjs" ./end2end/go/run_go.sh
+	IWF_E2E_SCRIPTS="end2end/dock_smoke.cjs end2end/tab_state_smoke.cjs end2end/diff_tab_state_smoke.cjs end2end/ui_smoke.cjs" ./end2end/go/run_go.sh
 
 # Set the app version in electron/package.json and its lock file: `make bump-version VERSION=0.18.0`.
 bump-version:

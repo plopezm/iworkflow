@@ -137,3 +137,18 @@ test('only a failed dock request releases the queue', () => {
   assert.equal(dock.isDockRequest({}), false);
   assert.equal(dock.isDockRequest(undefined), false);
 });
+
+// ----- controls that close only their own tab (cancel of the task edit page) -----
+
+test('a close-self control closes the tab of the pane that holds it, and opens nothing', () => {
+  const pane = { dataset: { tabId: '7' } };
+  const closer = { closest: (selector) => (selector === '[data-dock-pane]' ? pane : null) };
+  const target = { closest: (selector) => (selector === '[data-dock-close-self]' ? closer : null) };
+  assert.equal(dock.selfCloseTab(target), '7');
+});
+
+test('a target outside a close-self control, or outside a pane, closes nothing', () => {
+  assert.equal(dock.selfCloseTab({ closest: () => null }), null);
+  const closer = { closest: () => null };
+  assert.equal(dock.selfCloseTab({ closest: (s) => (s === '[data-dock-close-self]' ? closer : null) }), null);
+});
