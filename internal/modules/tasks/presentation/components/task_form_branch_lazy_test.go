@@ -77,6 +77,7 @@ func TestWorkspaceChangeShowsALoadingLineOnTheBranchSlot(t *testing.T) {
 	assert.Contains(t, fields, `hx-indicator="#board-branch-slot-s1"`, "the branch slot is the indicator of the workspace change")
 
 	slot := renderRelatedIn(t, i18n.En, components.BranchSelect("board-branch-slot-s1", state.BranchChoices(nil, "dev"), "dev", "main"))
+	assert.Contains(t, slot, `<div id="board-branch-slot-s1" class="branch-slot">`, "the slot is the element the loading rule is scoped to")
 	assert.Contains(t, slot, `class="branch-slot-loading muted"`)
 	assert.Contains(t, slot, `Loading branches`)
 }

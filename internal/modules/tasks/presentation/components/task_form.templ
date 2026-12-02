@@ -26,7 +26,7 @@ templ BranchSelect(id string, choices []state.BranchChoice, value string, defaul
 // BranchSelectNotice is BranchSelect with a message under the select, for a branch list that could not be read:
 // the select stays a form field with the branch the task already has, so a save does not lose it.
 templ BranchSelectNotice(id string, choices []state.BranchChoice, value string, defaultBranch string, message string) {
-	<div id={ id }>
+	<div id={ id } class="branch-slot">
 		<label class="stack gap-1.5">
 			<span class="text-sm font-medium text-fg">{ msgBaseBranch.T(ctx) }</span>
 			<select class="input" name="base_branch" { shared.SearchableAttrs(ctx)... }>
@@ -331,6 +331,7 @@ templ WorkspaceFieldsLazy(form state.CreateForm) {
 // keeps what the user chose, and morphs the fields in place. The attributes in hx-disinherit are for this wrapper only:
 // the select and the branch loader inside have their own swap, target and sync, and must not inherit them.
 templ WorkspaceFields(form state.CreateForm) {
+	{{ branchSlot := "#" + state.Scoped("board-branch-slot", form.Scope) }}
 	<div
 		id={ state.Scoped(WorkspaceFieldsSlot, form.Scope) }
 		class="stack gap-4"
@@ -350,11 +351,11 @@ templ WorkspaceFields(form state.CreateForm) {
 			required
 			aria-label={ msgWorkspace.T(ctx) }
 			hx-get={ state.ScopedPath("/board/tasks/branches", form.Scope) }
-			hx-target={ "#" + state.Scoped("board-branch-slot", form.Scope) }
+			hx-target={ branchSlot }
 			hx-swap="outerHTML"
 			hx-trigger="change"
 			hx-disabled-elt="this"
-			hx-indicator={ "#" + state.Scoped("board-branch-slot", form.Scope) }
+			hx-indicator={ branchSlot }
 		>
 			if form.WorkspaceID == "" {
 				<option value="" selected>{ msgSelectWorkspace.T(ctx) }</option>

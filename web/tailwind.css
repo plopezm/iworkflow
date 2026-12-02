@@ -311,7 +311,7 @@ body {
 .branch-slot-loading {
   @apply hidden items-center gap-2 text-sm;
 }
-.htmx-request .branch-slot-loading {
+.branch-slot.htmx-request .branch-slot-loading {
   @apply flex;
 }
 

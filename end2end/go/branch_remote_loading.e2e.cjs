@@ -105,6 +105,16 @@ module.exports = {
         // Let the first lazy load finish, then hold the next branch request so the loading line stays visible.
         await form.locator('select[name=base_branch]').first().waitFor({ state: 'attached', timeout: 20000 });
         await ctx.page.locator('[aria-busy="true"]').first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+        // htmx also puts .htmx-request on the element that issues a request (the form while it submits, the workspace
+        // fields while they refresh). That must not show the branch loading line: only the branch slot does.
+        const strayLine = await form.evaluate((el) => {
+          el.classList.add('htmx-request');
+          const line = el.querySelector('.branch-slot-loading');
+          const shown = line ? getComputedStyle(line).display !== 'none' : false;
+          el.classList.remove('htmx-request');
+          return shown;
+        });
+        ctx.assert(!strayLine, 'la línea "Cargando ramas…" no debe verse cuando solo un ancestro tiene htmx-request');
         let release;
         const gate = new Promise((resolve) => { release = resolve; });
         await ctx.page.route('**/board/tasks/branches*', async (route) => {
