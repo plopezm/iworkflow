@@ -11,6 +11,9 @@ import (
 type ConvertIssueView struct {
 	Preparation dto.ConversionPreparationDTO
 	Branches    []dto.ConversionBranchDTO
+	// BranchesSrc, when set, makes the page load the branches in the background from this URL instead of
+	// rendering Branches.
+	BranchesSrc string
 	Converted   *dto.ConvertedIssueDTO
 	Error       string
 }

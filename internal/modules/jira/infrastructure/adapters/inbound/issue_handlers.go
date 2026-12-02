@@ -4,6 +4,7 @@ package inbound
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -265,16 +266,24 @@ func (h *IssueHandlers) ConvertPage(ctx context.Context, key string) templ.Compo
 	}
 
 	prepDTO := dto.PreparationFromDomain(prep)
-	var branchesDTO []dto.ConversionBranchDTO
-	if len(prep.Workspaces) > 0 {
-		branches, _ := h.ListConversionBranches.Execute(ctx, prep.Workspaces[0].ID)
-		branchesDTO = dto.BranchesFromDomain(branches)
+	// The branches load in the background once the page is shown. Only a preselected workspace (the only one)
+	// has branches to ask for; with several the user picks one first and the select asks for its branches.
+	firstWorkspace := ""
+	if len(prep.Workspaces) == 1 {
+		firstWorkspace = prep.Workspaces[0].ID
 	}
-
 	return pages.JiraConvertPage(state.ConvertIssueView{
 		Preparation: prepDTO,
-		Branches:    branchesDTO,
+		BranchesSrc: branchesURL(key, firstWorkspace),
 	})
+}
+
+// branchesURL is the URL that lists the branches of a workspace for the conversion form, or "" without a workspace.
+func branchesURL(key string, workspaceID string) string {
+	if workspaceID == "" {
+		return ""
+	}
+	return "/jira/" + url.PathEscape(key) + "/convert/branches?workspace_id=" + url.QueryEscape(workspaceID)
 }
 
 // GetBranches handles GET /jira/{key}/convert/branches.
@@ -331,11 +340,10 @@ func (h *IssueHandlers) ConvertHandler(w http.ResponseWriter, r *http.Request) {
 		if targetWS == "" && len(prepDTO.Workspaces) > 0 {
 			targetWS = prepDTO.Workspaces[0].ID
 		}
-		branches, _ := h.ListConversionBranches.Execute(r.Context(), targetWS)
 
 		view := state.ConvertIssueView{
 			Preparation: prepDTO,
-			Branches:    dto.BranchesFromDomain(branches),
+			BranchesSrc: branchesURL(key, targetWS),
 			Error:       err.Error(),
 		}
 		web.Render(w, r, http.StatusOK, pages.JiraConvertPage(view))
