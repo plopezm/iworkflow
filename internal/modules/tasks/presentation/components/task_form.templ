@@ -35,6 +35,10 @@ templ BranchSelectNotice(id string, choices []state.BranchChoice, value string, 
 					<option value={ choice.Name } selected?={ choice.Name == value }>{ branchLabel(ctx, choice) }</option>
 				}
 			</select>
+			<p class="branch-slot-loading muted" aria-live="polite">
+				<span class="spinner" aria-hidden="true"></span>
+				{ msgLoadingBranches.T(ctx) }
+			</p>
 		</label>
 		if message != "" {
 			@shared.ErrorText(message)
@@ -350,6 +354,7 @@ templ WorkspaceFields(form state.CreateForm) {
 			hx-swap="outerHTML"
 			hx-trigger="change"
 			hx-disabled-elt="this"
+			hx-indicator={ "#" + state.Scoped("board-branch-slot", form.Scope) }
 		>
 			if form.WorkspaceID == "" {
 				<option value="" selected>{ msgSelectWorkspace.T(ctx) }</option>

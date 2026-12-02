@@ -306,6 +306,15 @@ body {
   .spinner, .is-busy::before { animation-duration: 2s; }
 }
 
+/* The branch select of the create dialog says it is reloading while a workspace change fetches the remotes: htmx
+   puts .htmx-request on the slot (hx-indicator of the workspace select) and the line below shows. */
+.branch-slot-loading {
+  @apply hidden items-center gap-2 text-sm;
+}
+.htmx-request .branch-slot-loading {
+  @apply flex;
+}
+
 /* ── Flat bordered surfaces ─────────────────────── */
 /* In the components layer so utilities (e.g. stage rails) can override the border. */
 @layer components {
