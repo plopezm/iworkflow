@@ -239,6 +239,17 @@ func TestExplainDiffGivesUpOnACallThatNeverAnswers(t *testing.T) {
 	assert.True(t, snapshot.Failed, "a hung overview call ends the job instead of keeping it in progress")
 }
 
+func TestExplainDiffWrapsAnExplainerFailureAndKeepsItMatchable(t *testing.T) {
+	failure := errors.New("agent exited with status 1")
+	use := NewExplainDiff(&explainerFake{answer: func(string) (string, error) { return "", failure }})
+
+	_, err := use.explain(context.Background(), t.TempDir(), "prompt")
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, failure, "the wrapped failure stays matchable with errors.Is")
+	assert.Contains(t, err.Error(), "explain diff", "the failure names the step that failed")
+}
+
 func TestExplainDiffCloseCancelsTheRunsAndWaitsForThem(t *testing.T) {
 	started := make(chan struct{}, 1)
 	use := NewExplainDiff(&blockingExplainer{started: started})

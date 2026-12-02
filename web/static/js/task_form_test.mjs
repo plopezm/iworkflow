@@ -175,15 +175,19 @@ test('a non-element target of htmx:load is ignored', () => {
 
 test('installing the task form twice on a document connects each listener once', () => {
   const doc = documentWith();
-  installTaskForm(doc);
-  installTaskForm(doc);
-
-  const counts = {
+  const listenerCounts = () => ({
     change: doc.listenerCount('change'),
     'htmx:load': doc.listenerCount('htmx:load'),
     paste: doc.listenerCount('paste'),
-  };
-  assert.deepEqual(counts, { change: 1, 'htmx:load': 1, paste: 1 });
+  });
+  installTaskForm(doc);
+  const afterOneInstall = listenerCounts();
+  installTaskForm(doc);
+
+  // A second install adds nothing. One install connects the form's own listeners and the project picker's ones
+  // (task_form_projects.js is installed by the same guarded call), so change and htmx:load are each connected twice.
+  assert.deepEqual(listenerCounts(), afterOneInstall);
+  assert.deepEqual(afterOneInstall, { change: 2, 'htmx:load': 2, paste: 1 });
 });
 
 // A related projects dialog with the given rows (name and path text) and its empty note.
