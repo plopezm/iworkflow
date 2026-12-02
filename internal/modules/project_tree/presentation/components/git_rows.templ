@@ -55,11 +55,11 @@ templ ChangeSection(v state.GitView, testid string, title i18n.Msg, changes []mo
 templ ChangeRow(v state.GitView, change models.GitChange, t toggle) {
 	<li data-testid="git-row" data-path={ change.Path }>
 		<div class={ "tree-row gap-2 pl-3 " + statusOf(change.Kind) }>
-			if state.Openable(change.Kind) {
+			if href, ok := state.ChangeHref(v.Scope, change.Kind, change.Path); ok {
 				<a
-					href={ templ.SafeURL(state.FileHref(v.Scope, change.Path)) }
+					href={ templ.SafeURL(href) }
 					class="flex min-w-0 flex-1 items-center gap-2"
-					{ link.Props{Href: state.FileHref(v.Scope, change.Path), Beside: true}.Attributes()... }
+					{ link.Props{Href: href, Beside: true}.Attributes()... }
 				>
 					@changeSummary(change)
 				</a>

@@ -167,10 +167,25 @@ module.exports = {
         await until('unstaged', ['README.md'], 'README.md modificado sin stage');
         await until('untracked', ['CAMBIO.md', 'nuevo.txt'], 'sin seguimiento tras quitar todo');
 
-        // Clicking a row opens the file (editor) in its own tab.
+        // Clicking a row opens the diff of the file (the widget of the diff tab) in its own tab, not the editor.
+        const shots = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
+        fs.mkdirSync(shots, { recursive: true });
         await row('unstaged', 'README.md').locator('a').click();
         await page.locator('.dock-tab', { hasText: 'README.md' }).first().waitFor({ timeout: 15000 });
-        await page.getByText('cambiado', { exact: false }).first().waitFor({ timeout: 15000 });
+        const card = page.locator('details.diff-card').locator('visible=true').first();
+        await card.waitFor({ timeout: 15000 });
+        ctx.assert(/README\.md/.test(await card.locator('summary').innerText()), 'la tarjeta de diff nombra README.md');
+        ctx.assert((await card.locator('.diff-cell-add').filter({ hasText: 'otra vez' }).count()) > 0, 'el diff marca como añadida la línea «otra vez»');
+        ctx.assert((await page.locator('[data-testid="file-editor"], textarea[name="content"]').locator('visible=true').count()) === 0, 'no se abre el editor de texto');
+        await ctx.screenshot(path.join(shots, 'git-changes-diff-modified.png'));
+
+        // An untracked file has a diff too (all lines added).
+        await page.getByRole('tab', { name: 'Cambios', exact: true }).click();
+        await row('untracked', 'nuevo.txt').locator('a').click();
+        await page.locator('.dock-tab', { hasText: 'nuevo.txt' }).first().waitFor({ timeout: 15000 });
+        const added = page.locator('details.diff-card').locator('visible=true').first();
+        await added.locator('.diff-cell-add').filter({ hasText: 'nuevo' }).first().waitFor({ timeout: 15000 });
+        await ctx.screenshot(path.join(shots, 'git-changes-diff-untracked.png'));
         await page.getByRole('tab', { name: 'Cambios', exact: true }).click();
         await until('unstaged', ['README.md'], 'el panel sigue mostrando README.md tras volver');
 

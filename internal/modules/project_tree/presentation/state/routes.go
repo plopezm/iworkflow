@@ -87,6 +87,27 @@ func FileHref(scope models.ProjectScope, path string) string {
 	return "/workspaces/" + scope.ID().String() + "/files/" + urlpath.EncodePath(path)
 }
 
+// DiffHref opens the diff of path in a tab of the scope. Only tasks have a diff tab, so it reports false for
+// workspaces.
+func DiffHref(scope models.ProjectScope, path string) (string, bool) {
+	if !scope.IsTask() {
+		return "", false
+	}
+	return "/tasks/" + scope.ID().String() + "/diff/file/" + urlpath.EncodePath(path), true
+}
+
+// ChangeHref is where a row of the changes panel leads: the diff of the file when the scope has one, else the
+// file itself. Deleted files have no editor, so only a diff can open them.
+func ChangeHref(scope models.ProjectScope, kind models.GitChangeKind, path string) (string, bool) {
+	if href, ok := DiffHref(scope, path); ok {
+		return href, true
+	}
+	if Openable(kind) {
+		return FileHref(scope, path), true
+	}
+	return "", false
+}
+
 // TerminalHref opens a terminal in the root of the scope.
 func TerminalHref(scope models.ProjectScope) string {
 	if scope.IsTask() {

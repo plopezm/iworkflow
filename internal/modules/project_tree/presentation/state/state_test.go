@@ -26,6 +26,25 @@ func TestFileHrefEncodesEachSegmentAndRoutesTasksApart(t *testing.T) {
 		FileHref(models.TaskScope(taskID), "src/a b.rs"))
 }
 
+func TestChangeHrefOpensTheDiffOfTasksAndTheFileOfWorkspaces(t *testing.T) {
+	task := models.TaskScope(taskID)
+	href, ok := DiffHref(task, "src/a b.rs")
+	require.True(t, ok)
+	require.Equal(t, "/tasks/"+taskID.String()+"/diff/file/src/a%20b.rs", href)
+	_, ok = DiffHref(models.WorkspaceScope(workspaceID), "a.rs")
+	require.False(t, ok)
+
+	href, ok = ChangeHref(task, models.GitChangeDeleted, "gone.rs")
+	require.True(t, ok, "a deleted file still has a diff")
+	require.Equal(t, "/tasks/"+taskID.String()+"/diff/file/gone.rs", href)
+
+	href, ok = ChangeHref(models.WorkspaceScope(workspaceID), models.GitChangeModified, "a.rs")
+	require.True(t, ok)
+	require.Equal(t, "/workspaces/"+workspaceID.String()+"/files/a.rs", href)
+	_, ok = ChangeHref(models.WorkspaceScope(workspaceID), models.GitChangeDeleted, "a.rs")
+	require.False(t, ok)
+}
+
 func TestTerminalAndEditHrefsDependOnTheScopeKind(t *testing.T) {
 	require.Equal(t, "/tasks/"+taskID.String()+"/terminal", TerminalHref(models.TaskScope(taskID)))
 	require.Equal(t, "/workspaces/"+workspaceID.String()+"/terminal", TerminalHref(models.WorkspaceScope(workspaceID)))

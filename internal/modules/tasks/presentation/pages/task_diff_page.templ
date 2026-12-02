@@ -11,3 +11,10 @@ templ TaskDiffPage(view state.DiffView) {
 		@components.DiffView(view)
 	</div>
 }
+
+// TaskDiffFilePage is the diff tab of one file of a task: the card of the file, open, in the layout of the view.
+templ TaskDiffFilePage(file state.FileDiff, view state.DiffView) {
+	<div class="h-full min-h-0 overflow-y-auto p-3">
+		@components.DiffFileCard(file, view, true)
+	</div>
+}
