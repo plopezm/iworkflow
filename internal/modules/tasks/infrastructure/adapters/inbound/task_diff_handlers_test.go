@@ -89,7 +89,7 @@ func renderDiffTab(t *testing.T, h *DiffHandlers, locale i18n.Locale, rawID stri
 	t.Helper()
 	ctx := inLanguage(locale)
 	routes := h.Tabs()
-	require.Len(t, routes, 1)
+	require.Len(t, routes, 2)
 	var out strings.Builder
 	require.NoError(t, routes[0].Render(ctx, dock.Params{"id": rawID}).Render(ctx, &out))
 	return out.String()
@@ -127,7 +127,7 @@ func TestDiffTabIsTheDockRouteOfTheTaskDiff(t *testing.T) {
 
 	routes := h.Tabs()
 
-	require.Len(t, routes, 1)
+	require.Len(t, routes, 2)
 	assert.Equal(t, TaskDiffRouteName, routes[0].Name)
 	assert.Equal(t, "/tasks/{id}/diff", routes[0].Pattern)
 	assert.Equal(t, "±", routes[0].Icon)
@@ -533,4 +533,49 @@ func TestDiffTabOffersTheEditorOnlyWhileTheTaskHasItsWorktree(t *testing.T) {
 			assert.Equal(t, tc.offered, strings.Contains(html, `hx-get="/tasks/`+task.ID.String()+`/file?`))
 		})
 	}
+}
+
+func renderDiffFileTab(t *testing.T, h *DiffHandlers, rawID string, file string) string {
+	t.Helper()
+	ctx := inLanguage(i18n.En)
+	routes := h.Tabs()
+	require.Len(t, routes, 2)
+	assert.Equal(t, TaskDiffFileRouteName, routes[1].Name)
+	assert.Equal(t, "/tasks/{id}/diff/file/{path...}", routes[1].Pattern)
+	var out strings.Builder
+	require.NoError(t, routes[1].Render(ctx, dock.Params{"id": rawID, "path": file}).Render(ctx, &out))
+	return out.String()
+}
+
+func TestDiffFileTabShowsOnlyTheCardOfThatFile(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	patch := diffTestPatch + "diff --git a/src/b.rs b/src/b.rs\n--- a/src/b.rs\n+++ b/src/b.rs\n@@ -1 +1 @@\n-x\n+y\n"
+	h := newDiffHandlersForTest(&diffTaskFake{task: task}, &diffReaderFake{diff: models.TaskDiff{Patch: patch}})
+
+	body := renderDiffFileTab(t, h, task.ID.String(), "src/b.rs")
+
+	assert.Contains(t, body, `class="diff-card"`)
+	assert.Contains(t, body, "src/b.rs")
+	assert.NotContains(t, body, "src/a.rs")
+}
+
+func TestDiffFileTabSaysWhenTheFileHasNoChanges(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	h := newDiffHandlersForTest(&diffTaskFake{task: task}, &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}})
+
+	body := renderDiffFileTab(t, h, task.ID.String(), "src/none.rs")
+
+	assert.Contains(t, body, "This file has no changes.")
+	assert.NotContains(t, body, "diff-card")
+}
+
+func TestDiffFileTabRejectsAnInvalidTaskAndSaysWhenTheTaskIsGone(t *testing.T) {
+	t.Parallel()
+	h := newDiffHandlersForTest(&diffTaskFake{}, &diffReaderFake{})
+	assert.Contains(t, renderDiffFileTab(t, h, "nope", "a.rs"), msgInvalidTask.En)
+
+	gone := newDiffHandlersForTest(&diffTaskFake{err: werrors.NotFound("x")}, &diffReaderFake{})
+	assert.Contains(t, renderDiffFileTab(t, gone, newDiffTaskForTest(t).ID.String(), "a.rs"), "This task no longer exists.")
 }
