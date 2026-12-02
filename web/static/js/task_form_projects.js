@@ -6,8 +6,11 @@
 // everything (ids, branches); this script only shows the choice and keeps the rows in step with the dialog.
 //
 // The base branch of an editable project is loaded from the branches endpoint the server renders for it (its slot's
-// data-project-branch-src), the first time its row is shown and whenever the last load failed. The base branches the
-// user picked are written back when the select is loaded again, because a refresh of the workspace fields replaces it.
+// data-project-branch-src), the first time its row is shown. A slot whose last load failed is not sent again by the
+// settle of an unrelated request: an explicit change (a picker change, a remove, a refresh of the create fields) sends it
+// again. The base branches the user picked are written back when the select is loaded again, because a refresh of the
+// workspace fields replaces it. The dialog boxes are the source of truth: the chosen rows and the count are derived from
+// them on every change and after every refresh, so what is shown is what the form submits.
 
 const BRANCH_PREFIX = 'project_base_branch_';
 const BRANCH_SELECT = `select[name^="${BRANCH_PREFIX}"]`;
@@ -66,7 +69,7 @@ function chosenRow(root, row, mode) {
   const badge = doc.createElement('span');
   badge.className = 'rounded border border-border px-1.5 py-0.5 text-xs text-fg';
   badge.dataset.modeBadge = '';
-  badge.textContent = mode === 'edit' ? root.dataset.editLabel : root.dataset.readLabel;
+  badge.textContent = (mode === 'edit' ? root.dataset.editLabel : root.dataset.readLabel) ?? '';
   const remove = doc.createElement('button');
   remove.type = 'button';
   remove.className = 'btn-secondary';
@@ -113,9 +116,11 @@ export function syncPicker(root) {
 function loadBranchSlot(slot) {
   if (slot.dataset.loaded === 'true' || slot.dataset.loading === 'true') return;
   if (slot.querySelector(BRANCH_SELECT)) {
-    slot.dataset.loaded = 'true';
+    finishLoad(slot, true);
     return;
   }
+  // A slot whose last load failed waits for the next explicit change (see forgetFailures).
+  if (slot.dataset.branchFailed === 'true') return;
   const htmx = globalThis.htmx;
   if (!htmx) return;
   slot.dataset.loading = 'true';
@@ -130,11 +135,21 @@ function loadSlotsIn(root) {
   for (const slot of slots) loadBranchSlot(slot);
 }
 
-/** Clears the loading mark of a slot and records whether it now holds its select. */
+/** Clears the loading mark of a slot and records whether it now holds its select. A slot that holds none has failed. */
 function finishLoad(slot, loaded) {
   delete slot.dataset.loading;
-  if (loaded) slot.dataset.loaded = 'true';
-  else delete slot.dataset.loaded;
+  if (loaded) {
+    slot.dataset.loaded = 'true';
+    delete slot.dataset.branchFailed;
+  } else {
+    delete slot.dataset.loaded;
+    slot.dataset.branchFailed = 'true';
+  }
+}
+
+/** Forgets the failed loads of the branch slots of a picker, so the next sync sends them again. Explicit changes call it. */
+function forgetFailures(root) {
+  for (const slot of root.querySelectorAll('[data-project-branch-slot]')) delete slot.dataset.branchFailed;
 }
 
 /** Writes the pick of a branch select into the picks of its form. */
@@ -161,6 +176,23 @@ function branchSlotOf(event) {
   return null;
 }
 
+/** The lazy base branch slot of the primary card an htmx event belongs to, or null. */
+function primarySlotOf(event) {
+  for (const node of [event.target, event.detail?.target, event.detail?.elt]) {
+    const slot = node?.closest?.('[data-primary-project] [aria-busy]');
+    if (slot) return slot;
+  }
+  return null;
+}
+
+/** Whether an htmx event settled the primary card: its target or its requesting element is, or holds, the card. */
+function touchesPrimary(event) {
+  const selector = '[data-primary-project]';
+  return [event.target, event.detail?.target, event.detail?.elt].some((node) =>
+    Boolean(node?.closest?.(selector) || node?.querySelector?.(selector)),
+  );
+}
+
 /** Settles a branch slot after its response: marks it loaded when it holds a select and restores the pick. */
 function settleBranchSlot(slot) {
   const select = slot.querySelector(BRANCH_SELECT);
@@ -171,12 +203,15 @@ function settleBranchSlot(slot) {
 /**
  * Asks for the base branch of the primary once a refresh of the create fields has morphed its lazy slot in place. htmx
  * runs the load trigger of an element only once, so a morphed slot that is still waiting would show its loading line for
- * good. A slot with a request in flight (htmx marks it) is left alone.
+ * good. A slot with a request in flight (htmx marks it) is left alone. A slot whose last request failed is sent again only
+ * when the settle touched the primary card, never on an unrelated settle.
  */
-function loadPendingPrimaryBranch(root) {
-  const pending = root.querySelectorAll?.('[data-primary-project] [aria-busy="true"][hx-get]') ?? [];
+function loadPendingPrimaryBranch(form, touched) {
+  const pending = form.querySelectorAll?.('[data-primary-project] [aria-busy="true"][hx-get]') ?? [];
   for (const slot of pending) {
     if (slot.classList.contains('htmx-request')) continue;
+    if (slot.dataset.branchFailed === 'true' && !touched) continue;
+    delete slot.dataset.branchFailed;
     globalThis.htmx?.ajax('GET', slot.getAttribute('hx-get'), { target: slot, swap: 'outerHTML' });
   }
 }
@@ -195,7 +230,10 @@ export function installTaskFormProjects(doc) {
     if (!target.dataset.projectMode) return;
     setRowMode(row, target.checked ? target.dataset.projectMode : '');
     const root = target.closest('[data-project-picker]');
-    if (root) syncPicker(root);
+    if (root) {
+      forgetFailures(root);
+      syncPicker(root);
+    }
   });
 
   // A chosen row's remove button un-chooses its workspace in the dialog, and the row goes with it.
@@ -207,6 +245,7 @@ export function installTaskFormProjects(doc) {
     if (!root || !item) return;
     const row = pickerRowOf(root, item.dataset.workspaceId);
     if (row) setRowMode(row, '');
+    forgetFailures(root);
     syncPicker(root);
   });
 
@@ -220,14 +259,28 @@ export function installTaskFormProjects(doc) {
     const select = branchSlotOf(event)?.querySelector(BRANCH_SELECT);
     if (select) restorePick(select);
   });
+  // A settle re-syncs every picker of the form: a refresh can morph the list and the dialog apart, and the boxes decide.
+  // A refresh that touches the primary card is an explicit change, so the failed loads are sent again.
   doc.addEventListener('htmx:afterSettle', (event) => {
     const slot = branchSlotOf(event);
     if (slot) settleBranchSlot(slot);
     const form = event.target?.closest?.('form');
-    if (form) loadPendingPrimaryBranch(form);
+    if (!form) return;
+    const touched = touchesPrimary(event);
+    for (const root of form.querySelectorAll('[data-project-picker]')) {
+      if (touched) forgetFailures(root);
+      syncPicker(root);
+    }
+    loadPendingPrimaryBranch(form, touched);
   });
   doc.addEventListener('htmx:afterRequest', (event) => {
+    if (event.detail?.successful !== false) return;
     const slot = branchSlotOf(event);
-    if (slot && event.detail?.successful === false) finishLoad(slot, false);
+    if (slot) {
+      finishLoad(slot, false);
+      return;
+    }
+    const primary = primarySlotOf(event);
+    if (primary) primary.dataset.branchFailed = 'true';
   });
 }
