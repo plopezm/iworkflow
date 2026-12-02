@@ -46,23 +46,27 @@ func (a *ProfilePinAdapter) Apply(ctx context.Context, repoDir string, profile *
 	if err == nil {
 		return pinIn(commonDir, profile)
 	}
-	children, childErr := containerChildren(repoDir)
+	children, inspectErrs, childErr := containerChildren(repoDir)
 	if childErr != nil {
 		return childErr
 	}
 	if len(children) == 0 {
+		if len(inspectErrs) > 0 {
+			return errors.Join(append([]error{err}, inspectErrs...)...)
+		}
 		return err
 	}
-	return a.applyToChildren(ctx, children, profile)
+	return a.applyToChildren(ctx, children, inspectErrs, profile)
 }
 
-// applyToChildren applies the pin to every child repository and returns every failure, each named after its folder.
+// applyToChildren applies the pin to every child repository and returns every failure, each named after its folder. The
+// inspection failures of the container listing come first, so an entry that could not be inspected is reported too.
 //
 // Every child is attempted even when one fails. Pinning and removing are idempotent per repository, so a failed child
 // needs no rollback of the others: running the same action again converges. Stopping at the first failure would leave
 // the later repositories with a stale pin when the action removes it.
-func (a *ProfilePinAdapter) applyToChildren(ctx context.Context, children []string, profile *models.ProfileName) error {
-	var failures []error
+func (a *ProfilePinAdapter) applyToChildren(ctx context.Context, children []string, inspectErrs []error, profile *models.ProfileName) error {
+	failures := append([]error(nil), inspectErrs...)
 	for _, child := range children {
 		if err := a.applyToRepo(ctx, child, profile); err != nil {
 			failures = append(failures, fmt.Errorf("no se pudo aplicar el perfil en %s: %w", filepath.Base(child), err))
@@ -74,15 +78,17 @@ func (a *ProfilePinAdapter) applyToChildren(ctx context.Context, children []stri
 // containerChildren returns, in name order, the immediate subfolders of dir that hold a `.git` entry. Symbolic links to
 // folders are followed. It is empty when dir has a `.git` entry itself, and when no subfolder is a repository. A folder
 // that cannot be listed is an error, so an unreadable container is never mistaken for an empty one.
-func containerChildren(dir string) ([]string, error) {
+//
+// An entry that cannot be inspected (other than a dangling symbolic link) does not stop the listing: it is left out of
+// the children and returned in inspectErrs, each naming the entry, so its healthy siblings are still handled.
+func containerChildren(dir string) (children []string, inspectErrs []error, err error) {
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, agenterrors.IO(fmt.Errorf("no se pudo leer la carpeta %s: %w", dir, err)) //nolint:wrapcheck // domain constructor returns a domain error
+		return nil, nil, agenterrors.IO(fmt.Errorf("no se pudo leer la carpeta %s: %w", dir, err)) //nolint:wrapcheck // domain constructor returns a domain error
 	}
-	var children []string
 	for _, entry := range entries {
 		child := filepath.Join(dir, entry.Name())
 		info, err := os.Stat(child)
@@ -90,7 +96,8 @@ func containerChildren(dir string) ([]string, error) {
 			continue // a dangling symbolic link is not a repository
 		}
 		if err != nil {
-			return nil, agenterrors.IO(fmt.Errorf("no se pudo revisar %s: %w", child, err)) //nolint:wrapcheck // domain constructor returns a domain error
+			inspectErrs = append(inspectErrs, agenterrors.IO(fmt.Errorf("no se pudo revisar %s: %w", child, err))) //nolint:wrapcheck // domain constructor returns a domain error
+			continue
 		}
 		if !info.IsDir() {
 			continue
@@ -99,7 +106,7 @@ func containerChildren(dir string) ([]string, error) {
 			children = append(children, child)
 		}
 	}
-	return children, nil
+	return children, inspectErrs, nil
 }
 
 // applyToRepo pins profile in the common directory of the repository that holds repoDir.

@@ -153,6 +153,41 @@ func TestPinOfAContainerKeepsGoingPastABrokenChild(t *testing.T) {
 	require.FileExists(t, pinPath(filepath.Join(repos["c-ok"], ".git")))
 }
 
+// A dangling symbolic link inside the container is not a repository and is skipped silently: the healthy children are
+// pinned and Apply returns no error.
+func TestContainerSkipsADanglingSymlinkSilently(t *testing.T) {
+	container, repos := containerOf(t, "app")
+	require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), filepath.Join(container, "gone")))
+	adapter := git.NewProfilePinAdapter()
+
+	require.NoError(t, adapter.Apply(context.Background(), container, profileOf(t, "Claude")))
+
+	require.FileExists(t, pinPath(filepath.Join(repos["app"], ".git")))
+	require.NoError(t, adapter.Apply(context.Background(), container, nil))
+	require.NoFileExists(t, pinPath(filepath.Join(repos["app"], ".git")))
+}
+
+// An entry that cannot be inspected (a symbolic link loop fails stat with ELOOP) must not stop its healthy siblings: they
+// are pinned and cleared, and the error names the entry that could not be inspected.
+func TestContainerEntryThatCannotBeInspectedDoesNotBlockHealthySiblings(t *testing.T) {
+	container, repos := containerOf(t, "a-ok", "c-ok")
+	require.NoError(t, os.Symlink(filepath.Join(container, "loop-b"), filepath.Join(container, "loop-a")))
+	require.NoError(t, os.Symlink(filepath.Join(container, "loop-a"), filepath.Join(container, "loop-b")))
+	adapter := git.NewProfilePinAdapter()
+
+	err := adapter.Apply(context.Background(), container, profileOf(t, "Claude"))
+
+	require.ErrorContains(t, err, "loop-a")
+	require.FileExists(t, pinPath(filepath.Join(repos["a-ok"], ".git")))
+	require.FileExists(t, pinPath(filepath.Join(repos["c-ok"], ".git")))
+
+	err = adapter.Apply(context.Background(), container, nil)
+
+	require.ErrorContains(t, err, "loop-a")
+	require.NoFileExists(t, pinPath(filepath.Join(repos["a-ok"], ".git")))
+	require.NoFileExists(t, pinPath(filepath.Join(repos["c-ok"], ".git")))
+}
+
 // Removing the pin also keeps going past a broken child: every healthy repository is cleared and the error names the
 // broken child.
 func TestRemovalOfAContainerKeepsGoingPastABrokenChild(t *testing.T) {
@@ -168,13 +203,17 @@ func TestRemovalOfAContainerKeepsGoingPastABrokenChild(t *testing.T) {
 	require.NoFileExists(t, pinPath(filepath.Join(repos["c-ok"], ".git")))
 }
 
-// A container that cannot be listed fails with its read error, not with an obscure git error.
+// A container that cannot be listed fails with its read error, not with an obscure git error. Root and filesystems that
+// ignore mode bits still read a folder with mode 000, so the test skips unless a read really fails.
 func TestUnreadableContainerFailsWithItsReadError(t *testing.T) {
 	container := t.TempDir()
 	require.NoError(t, os.Chmod(container, 0o000))
 	t.Cleanup(func() {
 		require.NoError(t, os.Chmod(container, 0o755))
 	})
+	if _, err := os.ReadDir(container); err == nil {
+		t.Skip("the folder stays readable with mode 000 (root or a filesystem that ignores mode bits)")
+	}
 
 	err := git.NewProfilePinAdapter().Apply(context.Background(), container, profileOf(t, "Claude"))
 
