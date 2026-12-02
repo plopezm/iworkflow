@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"unicode/utf16"
 
 	"iworkflow/internal/core/env"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -14,9 +15,24 @@ import (
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
-// maxLaunchPromptBytes caps the quoted prompt. The program is launched with `sh -c "exec ... '<prompt>'"`, one argument
-// the kernel limits to 128 KiB (MAX_ARG_STRLEN): a longer one would fail the exec with no clear message.
-const maxLaunchPromptBytes = 120_000
+const (
+	// maxLaunchPromptBytes caps the quoted prompt on POSIX. The program is launched with `sh -c "exec ... '<prompt>'"`,
+	// one argument the kernel limits to 128 KiB (MAX_ARG_STRLEN).
+	maxLaunchPromptBytes = 120_000
+	// maxLaunchPromptUnits caps it on Windows, where the whole command line, shell and flags included, is limited to
+	// 32,767 UTF-16 units by CreateProcess; the rest is left for the shell path and the flags.
+	maxLaunchPromptUnits = 30_000
+)
+
+// promptFitsTheLaunch reports whether the prompt, quoted for the shell of flavor, fits the command line limit.
+// A longer one would fail the launch with no clear message.
+func promptFitsTheLaunch(flavor env.ShellFlavor, prompt string) bool {
+	quoted := flavor.Quote(prompt)
+	if flavor == env.PowerShell {
+		return len(utf16.Encode([]rune(quoted))) <= maxLaunchPromptUnits
+	}
+	return len(quoted) <= maxLaunchPromptBytes
+}
 
 const (
 	// interactiveHostEnv enables the dialogs (ask_user_*) and the activity widgets in gentle-shell, as in chat mode.
@@ -223,7 +239,7 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 		a.mu.Unlock()
 		return err
 	}
-	if len(env.ShellQuote(a.profile.guardPrompt(message))) > maxLaunchPromptBytes {
+	if !promptFitsTheLaunch(env.NativeFlavor(), a.profile.guardPrompt(message)) {
 		a.mu.Lock()
 		record.phase = phasePending
 		a.mu.Unlock()
