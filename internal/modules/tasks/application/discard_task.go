@@ -51,13 +51,12 @@ func (u *DiscardTask) Execute(ctx context.Context, id models.TaskID) error {
 	if err != nil {
 		return err
 	}
-	agentStopped := false
-	if u.runtime.IsRunning(ctx, id) {
-		if err := u.runtime.Stop(ctx, id); err != nil {
-			return err
-		}
-		agentStopped = true
+	wasRunning := u.runtime.IsRunning(ctx, id)
+	// Stop runs even when the agent is not alive: a terminal-mode agent whose program ended still keeps its session.
+	if err := u.runtime.Stop(ctx, id); err != nil {
+		return err
 	}
+	agentStopped := wasRunning
 	if err := u.worktrees.Remove(ctx, workspace.Path, task.WorktreePath, task.Branch); err != nil {
 		if agentStopped {
 			// The request may be cancelled; the agent is already gone, so the interrupted status must be saved anyway.

@@ -7,11 +7,16 @@ import (
 	"slices"
 	"sync"
 
+	"iworkflow/internal/core/env"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
+
+// maxLaunchPromptBytes caps the quoted prompt. The program is launched with `sh -c "exec ... '<prompt>'"`, one argument
+// the kernel limits to 128 KiB (MAX_ARG_STRLEN): a longer one would fail the exec with no clear message.
+const maxLaunchPromptBytes = 120_000
 
 const (
 	// interactiveHostEnv enables the dialogs (ask_user_*) and the activity widgets in gentle-shell, as in chat mode.
@@ -25,6 +30,7 @@ const (
 	errAlreadyRunning  = "el agente ya está en ejecución"
 	errStillStarting   = "el agente todavía se está iniciando"
 	errCommandNotInTUI = "en modo terminal el agente se maneja desde su terminal; solo el prompt inicial se envía desde la aplicación"
+	errPromptTooLong   = "el prompt es demasiado largo para lanzar el agente en modo terminal: acórtalo o cambia a otro modo"
 	errImagesInTUI     = "en modo terminal no se pueden adjuntar imágenes: falta la carpeta privada de la tarea"
 )
 
@@ -216,6 +222,12 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 		record.phase = phasePending
 		a.mu.Unlock()
 		return err
+	}
+	if len(env.ShellQuote(a.profile.guardPrompt(message))) > maxLaunchPromptBytes {
+		a.mu.Lock()
+		record.phase = phasePending
+		a.mu.Unlock()
+		return werrors.Unsupported(errPromptTooLong)
 	}
 	return a.spawn(ctx, taskID, record, &message)
 }

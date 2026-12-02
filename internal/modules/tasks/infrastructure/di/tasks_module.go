@@ -329,6 +329,8 @@ func NewModule(deps Deps) (*Module, error) {
 	// The router also answers the OS pid of the live agent, which the popup leaves out of the process list.
 	agentLocator, _ := agentRuntime.(outbound.AgentProcessLocator) // a runtime without pids lists the agent too
 	finishTask.SetProcessCloser(processes.NewWorktreeCloser(agentLocator))
+	deleteWorkspaceTasks := application.NewDeleteWorkspaceTasks(lifecycle, worktrees, attachmentStorage)
+	deleteWorkspaceTasks.SetRuntime(agentRuntime)
 	resetTask := application.NewResetTask(lifecycle, worktrees, agentRuntime)
 	discardTask := application.NewDiscardTask(lifecycle, worktrees, agentRuntime)
 	discardTask.SetDiscardListener(deps.DiscardListener)
@@ -412,7 +414,7 @@ func NewModule(deps Deps) (*Module, error) {
 		GetSubagents:        getSubagents,
 		RunTime:             application.NewGetTaskRunTime(repository, clock),
 		CommittedDiff:       committedDiff,
-		DeleteWorkspace:     application.NewDeleteWorkspaceTasks(lifecycle, worktrees, attachmentStorage),
+		DeleteWorkspace:     deleteWorkspaceTasks,
 		WorkspaceUnfinished: application.NewWorkspaceUnfinishedTasks(repository),
 		Start:               start,
 		Send:                send,

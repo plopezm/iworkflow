@@ -56,14 +56,14 @@ func TestResetTaskStopsLiveAgentRemovesWorktreeAndResets(t *testing.T) {
 	assert.Len(t, fixture.publisher.published, 1)
 }
 
-// Rust: reset_task::resets_discarded_task_without_stopping_runtime
-func TestResetTaskResetsDiscardedTaskWithoutStoppingRuntime(t *testing.T) {
+// A terminal-mode agent whose program ended is not running but still keeps its session: Stop must release it.
+func TestResetTaskResetsDiscardedTaskAndStillStopsTheRuntime(t *testing.T) {
 	task, fixture := newResetFixture(models.StatusDiscarded)
 
 	err := fixture.useCase().Execute(context.Background(), task.ID)
 
 	require.NoError(t, err)
-	assert.Empty(t, fixture.runtime.stopped)
+	assert.Equal(t, []models.TaskID{task.ID}, fixture.runtime.stopped)
 	assert.Equal(t, 1, fixture.repo.resets)
 }
 
