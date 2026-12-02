@@ -188,6 +188,45 @@ func TestContainerEntryThatCannotBeInspectedDoesNotBlockHealthySiblings(t *testi
 	require.NoFileExists(t, pinPath(filepath.Join(repos["c-ok"], ".git")))
 }
 
+// A container whose only entry cannot be inspected holds no repository, so Apply reports the inspection error alone. The
+// git "not a git repository" error is noise there: the message names the entry and does not repeat git's text. LC_ALL=C
+// keeps git's message in English, so the assertion does not depend on the locale of the machine running the tests.
+func TestContainerWithOnlyAnUninspectableEntryNamesTheEntry(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	container := t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(container, "loop-b"), filepath.Join(container, "loop-a")))
+	require.NoError(t, os.Symlink(filepath.Join(container, "loop-a"), filepath.Join(container, "loop-b")))
+
+	err := git.NewProfilePinAdapter().Apply(context.Background(), container, profileOf(t, "Claude"))
+
+	require.ErrorContains(t, err, "loop-a")
+	require.NotContains(t, err.Error(), "not a git repository")
+}
+
+// A child whose stat fails is neither pinned nor unpinned, because it is unknown whether it is a repository, and Apply
+// returns its error. Once the entry is fixed, running the same action again converges: the healthy siblings hold no stale
+// pin.
+func TestUninspectableChildConvergesOnRerun(t *testing.T) {
+	container, repos := containerOf(t, "a-ok", "c-ok")
+	adapter := git.NewProfilePinAdapter()
+	require.NoError(t, adapter.Apply(context.Background(), container, profileOf(t, "Claude")))
+	require.NoError(t, os.Symlink(filepath.Join(container, "loop-b"), filepath.Join(container, "loop-a")))
+	require.NoError(t, os.Symlink(filepath.Join(container, "loop-a"), filepath.Join(container, "loop-b")))
+
+	err := adapter.Apply(context.Background(), container, nil)
+
+	require.ErrorContains(t, err, "loop-a")
+	require.NoFileExists(t, pinPath(filepath.Join(repos["a-ok"], ".git")))
+	require.NoFileExists(t, pinPath(filepath.Join(repos["c-ok"], ".git")))
+
+	require.NoError(t, os.Remove(filepath.Join(container, "loop-a")))
+	require.NoError(t, os.Remove(filepath.Join(container, "loop-b")))
+
+	require.NoError(t, adapter.Apply(context.Background(), container, nil))
+	require.NoFileExists(t, pinPath(filepath.Join(repos["a-ok"], ".git")))
+	require.NoFileExists(t, pinPath(filepath.Join(repos["c-ok"], ".git")))
+}
+
 // Removing the pin also keeps going past a broken child: every healthy repository is cleared and the error names the
 // broken child.
 func TestRemovalOfAContainerKeepsGoingPastABrokenChild(t *testing.T) {
