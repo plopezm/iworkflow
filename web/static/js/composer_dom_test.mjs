@@ -2,7 +2,7 @@
 // The message box driven through a small stand-in for the DOM: the keys, the file requests and the send button.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installComposer } from './composer.js';
+import { installComposer, PROJECT_BOXES } from './composer.js';
 
 // A stand-in element: what the composer script reads and writes, nothing more.
 function element(attrs = [], props = {}) {
@@ -272,7 +272,7 @@ function inFormWith(box, checkboxes, workspaceSelect = null) {
   const form = {
     querySelector: (selector) => (selector === 'select[name="workspace_id"]' ? workspaceSelect : null),
     querySelectorAll: (selector) =>
-      selector === 'input[name="related_project_id"], input[name="project_id"]' ? checkboxes : [],
+      selector === PROJECT_BOXES ? checkboxes : [],
   };
   box.composer.closest = (selector) => (selector === 'form' ? form : box.composer);
 }

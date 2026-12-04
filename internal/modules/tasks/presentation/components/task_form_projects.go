@@ -23,9 +23,24 @@ func pickerRows(scope string, picks []state.ProjectPick) []shared.ProjectPickerR
 			Name:      pick.Name,
 			Path:      pick.Path,
 			Primary:   pick.Primary,
-			Mode:      shared.ProjectPickerMode(pick.Mode),
+			Mode:      pickerMode(pick.Mode),
 			BranchSrc: state.ProjectBranchesPathFrom(pick.ID, scope, pick.BaseBranch),
 		})
 	}
 	return rows
+}
+
+// pickerMode maps the mode of a pick to the mode of the shared picker, value by value, so a rename on either side is a
+// compile error instead of a wrong badge.
+func pickerMode(mode state.ProjectMode) shared.ProjectPickerMode {
+	switch mode {
+	case state.ProjectModeEdit:
+		return shared.ProjectModeEdit
+	case state.ProjectModeRead:
+		return shared.ProjectModeRead
+	case state.ProjectModeNone:
+		return shared.ProjectModeNone
+	default:
+		return shared.ProjectModeNone
+	}
 }

@@ -610,6 +610,19 @@ test('an unrelated settle does not send again a base branch load of the primary 
   assert.equal(requests.length, 2);
 });
 
+test('a failed branch load removes the loading line, so the spinner does not stay for good', () => {
+  const doc = setup();
+  const { root, list } = pickerForm(doc, [{ id: 'a', name: 'Api' }]);
+  tick(doc, boxOf(root, 'a', 'edit'), true);
+  const slot = list.children[0].querySelector('[data-project-branch-slot]');
+  assert.ok(slot.querySelector('p.muted'), 'the loading line is shown while the branches load');
+
+  fail(doc, slot);
+
+  assert.equal(slot.querySelector('p.muted'), null, 'the failed slot no longer shows the spinner');
+  assert.equal(slot.dataset.branchFailed, 'true');
+});
+
 test('a failed branch load of a chosen project is sent again only by a change of that project, not by an unrelated settle or another project', () => {
   const doc = setup();
   const { form, root, list, agent } = pickerForm(doc, [

@@ -71,12 +71,15 @@ type ProjectChoice struct {
 	BaseBranch string
 }
 
-// WithProjectBranches sets the stored base branch of the editable projects, by workspace id.
+// WithProjectBranches returns a copy of the choices with the stored base branch of the editable projects set, by
+// workspace id. The given slice is left as it was.
 func WithProjectBranches(choices []ProjectChoice, branches map[string]string) []ProjectChoice {
-	for index := range choices {
-		choices[index].BaseBranch = branches[choices[index].ID]
+	withBranches := make([]ProjectChoice, len(choices))
+	for index, choice := range choices {
+		choice.BaseBranch = branches[choice.ID]
+		withBranches[index] = choice
 	}
-	return choices
+	return withBranches
 }
 
 // ProjectChoices are the rows of the editable projects list: every workspace in the order the workspaces list them,
@@ -147,27 +150,6 @@ func ProjectPicks(related []RelatedProjectChoice, projects []ProjectChoice) []Pr
 		picks = append(picks, ProjectPick{ID: project.ID, Name: project.Name, Path: project.Path, Primary: project.Primary, Mode: mode, BaseBranch: project.BaseBranch})
 	}
 	return picks
-}
-
-// HasOtherProjects reports whether the picker lists a workspace other than the primary.
-func HasOtherProjects(picks []ProjectPick) bool {
-	for _, pick := range picks {
-		if !pick.Primary {
-			return true
-		}
-	}
-	return false
-}
-
-// ChosenCount is how many picks are in the task (read or edit).
-func ChosenCount(picks []ProjectPick) int {
-	count := 0
-	for _, pick := range picks {
-		if pick.Mode != ProjectModeNone {
-			count++
-		}
-	}
-	return count
 }
 
 // WorkspaceName is the name of the workspace with the given id, or empty when there is none.

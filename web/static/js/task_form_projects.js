@@ -166,7 +166,7 @@ function finishLoad(slot, loaded) {
     delete slot.dataset.loaded;
     slot.dataset.branchFailed = 'true';
     // A failed slot holds no select, only the loading line: drop it so the spinner does not stay for good.
-    slot.replaceChildren?.();
+    slot.replaceChildren();
   }
 }
 

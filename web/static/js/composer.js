@@ -148,6 +148,10 @@ const cancelFiles = (composer) => {
   fileRequests.delete(composer);
 };
 
+// The checkboxes that put a project in the task: the read-only ones (related_project_id) and the editable ones (project_id).
+// @ completes the files of every checked one.
+export const PROJECT_BOXES = 'input[name="related_project_id"], input[name="project_id"]';
+
 /**
  * Loads the files that match a query from the server: the project of the form and the related projects it checks.
  * A form without related checkboxes (the detail composer) sends no related params: the server uses the stored list.
@@ -160,10 +164,10 @@ async function fetchFiles(composer, query, signal) {
   if (workspaceSelect?.value) {
     url += `&workspace_id=${encodeURIComponent(workspaceSelect.value)}`;
   }
-  const relatedBoxes = form?.querySelectorAll('input[name="related_project_id"], input[name="project_id"]') ?? [];
-  if (relatedBoxes.length > 0) {
+  const projectBoxes = form?.querySelectorAll(PROJECT_BOXES) ?? [];
+  if (projectBoxes.length > 0) {
     url += '&related_form=1';
-    for (const box of relatedBoxes) {
+    for (const box of projectBoxes) {
       if (box.checked) url += `&related=${encodeURIComponent(box.value)}`;
     }
   }

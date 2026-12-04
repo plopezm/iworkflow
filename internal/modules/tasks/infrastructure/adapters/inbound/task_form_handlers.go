@@ -199,6 +199,9 @@ func (h *BoardHandlers) loadStoredImageIDs(ctx context.Context, id models.TaskID
 	return ids, true, nil
 }
 
+// errProjectsUnavailable is returned by the edit page when no lister of the editable projects is wired.
+var errProjectsUnavailable = errors.New("the editable projects of the task cannot be read")
+
 // loadEdit reads what the edit page of a task shows. editable is false for a task that left backlog.
 func (h *BoardHandlers) loadEdit(ctx context.Context, id models.TaskID) (state.EditForm, bool, error) {
 	task, err := h.uc.Get.Execute(ctx, id)
@@ -224,14 +227,14 @@ func (h *BoardHandlers) loadEdit(ctx context.Context, id models.TaskID) (state.E
 	if err != nil {
 		return state.EditForm{}, false, fmt.Errorf("list the related projects: %w", err)
 	}
-	// Without the use case wired the task has no editable projects to show. A failing read is an error, like the related
-	// projects above: showing the page without them would let a save clear the stored ones.
-	var projects []models.TaskProject
-	if h.uc.ListProjects != nil {
-		projects, err = h.uc.ListProjects.Execute(ctx, id)
-		if err != nil {
-			return state.EditForm{}, false, fmt.Errorf("list the projects: %w", err)
-		}
+	// A missing lister and a failing read are both errors, like the related projects above: showing the page without the
+	// projects would let a save clear the stored ones.
+	if h.uc.ListProjects == nil {
+		return state.EditForm{}, false, errProjectsUnavailable
+	}
+	projects, err := h.uc.ListProjects.Execute(ctx, id)
+	if err != nil {
+		return state.EditForm{}, false, fmt.Errorf("list the projects: %w", err)
 	}
 	// The branch list is loaded by the page in the background (BranchSelectLazy): it must not delay the page.
 	view := dto.TaskFromDomain(task, h.now())

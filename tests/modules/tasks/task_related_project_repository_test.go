@@ -248,3 +248,21 @@ func TestUpdateDetailsRelatedAndProjectsKeepsOrClearsTheProjects(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, cleared, "an empty list clears the projects")
 }
+
+// A task that left backlog is not touched, projects included, even when the call asks to replace them.
+func TestUpdateDetailsRelatedAndProjectsOutsideBacklogKeepsTheStoredProjects(t *testing.T) {
+	t.Parallel()
+	f := newRelatedFixture(t)
+	running := newTask(t, f.ownerWS, "en curso", models.StatusRunning)
+	insertTask(t, f.repo, running)
+	require.NoError(t, f.repo.Projects.Replace(bg(), running.ID, []models.TaskProject{{WorkspaceID: f.first, BaseBranch: "develop"}}))
+
+	updated, err := f.repo.Tasks.UpdateDetailsRelatedAndProjectsIfBacklog(bg(), running.ID, "no", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, "", nil, []models.TaskProject{{WorkspaceID: f.second}}, true)
+
+	require.NoError(t, err)
+	assert.False(t, updated)
+	assert.Equal(t, "en curso", storedTitle(t, f.repo, running.ID))
+	projects, listErr := f.repo.Projects.ListByTask(bg(), running.ID)
+	require.NoError(t, listErr)
+	assert.Equal(t, []models.TaskProject{{WorkspaceID: f.first, BaseBranch: "develop"}}, projects)
+}
