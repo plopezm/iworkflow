@@ -45,6 +45,31 @@ export function ratioAt(clientPosition, start, size) {
   return clampRatio((clientPosition - start) / size);
 }
 
+// Returns the stored layout JSON with the ratio of one split changed, or null when the layout cannot be read or has
+// no such split. The server keeps no layout of its own (every request carries it), so a divider drag only needs this
+// new value stored: re-rendering the dock for it would detach every pane and flicker.
+export function withSplitRatio(layoutJson, splitId, ratio) {
+  let layout;
+  try {
+    layout = JSON.parse(layoutJson);
+  } catch {
+    return null;
+  }
+  let found = false;
+  const visit = (node) => {
+    const split = node && node.Split;
+    if (!split) return;
+    if (String(split.id) === String(splitId)) {
+      split.ratio = clampRatio(ratio);
+      found = true;
+    }
+    visit(split.first);
+    visit(split.second);
+  };
+  visit(layout && layout.root);
+  return found ? JSON.stringify(layout) : null;
+}
+
 // Decides which kept panes can be re-attached after a dock swap. `placeholders` and `kept` are
 // arrays of { id, path }: the tabs of the new fragment and the panes still in memory. A kept pane
 // is reused only while its tab shows the same path. A tab whose path changed (replace) or that was
@@ -293,7 +318,17 @@ function resize(divider, event) {
     window.removeEventListener('pointerup', finish);
     window.removeEventListener('pointercancel', finish);
     document.body.classList.remove('dock-resizing');
-    if (ratio !== null) dockAction('set_ratio', { split: divider.dataset.dockSplit, ratio: String(ratio) });
+    if (ratio === null) return;
+    // The divider already sits where the user dropped it: store the ratio without re-rendering the dock. Only an
+    // unreadable layout falls back to the server round trip.
+    const updated = withSplitRatio(readLayout(), divider.dataset.dockSplit, ratio);
+    if (updated === null) {
+      dockAction('set_ratio', { split: divider.dataset.dockSplit, ratio: String(ratio) });
+      return;
+    }
+    writeLayout(updated);
+    const dock = document.getElementById('dock');
+    if (dock) dock.dataset.layout = updated;
   };
   document.body.classList.add('dock-resizing');
   window.addEventListener('pointermove', move);
