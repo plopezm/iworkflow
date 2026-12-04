@@ -68,6 +68,11 @@ type TaskReader interface {
 	Execute(ctx context.Context, id models.TaskID) (models.Task, error)
 }
 
+// StoredProjects lists the editable projects of a task. *application.ListTaskProjects satisfies it.
+type StoredProjects interface {
+	Execute(ctx context.Context, id models.TaskID) ([]models.TaskProject, error)
+}
+
 // StoredRelatedProjects lists at most limit related projects of a task, in the order they were stored, and stops
 // looking them up at that limit. *application.ListTaskRelatedProjects satisfies it.
 type StoredRelatedProjects interface {
@@ -91,6 +96,9 @@ type ComposerUseCases struct {
 	Answer          DialogAnswerer
 	Task            TaskReader
 	RelatedProjects StoredRelatedProjects
+	// Projects lists the editable projects of a task; the @ completion of a saved task offers their files as well. Nil
+	// offers none.
+	Projects StoredProjects
 }
 
 // ComposerHandlers serves the message box of the detail page of a task. answers serializes the answers to each dialog:
@@ -310,6 +318,7 @@ func (h *ComposerHandlers) storedRelatedProjects(ctx context.Context, id models.
 		slog.Warn("could not read the related projects of the task for the @ completion", "task_id", id.String(), "error", err)
 		return nil
 	}
+	stored = append(stored, h.storedEditableProjects(ctx, id)...)
 	seen := map[string]bool{own: true}
 	var refs []models.WorkspaceRef
 	for _, ref := range stored {
@@ -321,6 +330,29 @@ func (h *ComposerHandlers) storedRelatedProjects(ctx context.Context, id models.
 		}
 		seen[ref.ID] = true
 		refs = append(refs, ref)
+	}
+	return refs
+}
+
+// storedEditableProjects are the editable projects of a task as workspaces, in the stored order. A list that cannot be
+// read, and a workspace that cannot be found, are logged and left out.
+func (h *ComposerHandlers) storedEditableProjects(ctx context.Context, id models.TaskID) []models.WorkspaceRef {
+	if h.uc.Projects == nil || h.workspaces == nil {
+		return nil
+	}
+	projects, err := h.uc.Projects.Execute(ctx, id)
+	if err != nil {
+		slog.Warn("could not read the projects of the task for the @ completion", "task_id", id.String(), "error", err)
+		return nil
+	}
+	refs := make([]models.WorkspaceRef, 0, len(projects))
+	for _, project := range projects {
+		found, err := h.workspaces.Find(ctx, project.WorkspaceID)
+		if err != nil || found == nil {
+			slog.Warn("could not read a project of the task for the @ completion", "workspace_id", project.WorkspaceID, "error", err)
+			continue
+		}
+		refs = append(refs, *found)
 	}
 	return refs
 }

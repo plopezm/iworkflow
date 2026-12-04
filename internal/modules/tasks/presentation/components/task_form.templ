@@ -433,7 +433,7 @@ func CreateTitle(ctx context.Context) string {
 templ TaskEditFields(form state.EditForm) {
 	@shared.TextField(shared.FieldProps{Label: msgTitleOptional.T(ctx), Name: "title", Value: form.Title, Placeholder: msgDerivedFromPrompt.T(ctx)})
 	@BranchSelectLazy(state.Scoped(state.EditBranchSlot, form.Scope), state.BranchChoices(nil, form.BaseBranch), form.BaseBranch, form.DefaultBranch, state.EditBranchesPath(form.WorkspaceID, form.Scope))
-	@RelatedProjectsField(form.RelatedProjects)
+	@ProjectPickerField(form.Scope, state.ProjectPicks(form.RelatedProjects, form.Projects))
 	@shared.SelectField(shared.SelectFieldProps{Label: msgPriority.T(ctx), Name: "priority", Value: form.Priority, Options: priorityOptions(ctx)})
 	@shared.SelectField(shared.SelectFieldProps{Label: msgAgentMode.T(ctx), Name: "view_mode", Value: form.ViewMode, Placeholder: msgAgentModeDefault.T(ctx), Options: viewModeOptions(ctx)})
 	@AdvancedOptionsWith(state.Scoped("task-edit-advanced-limits", form.Scope), form.ShowAdvanced, form.MemoryLimit, form.CPULimit, AgentSectionLazy(form.Scope, form.Agent, state.EditAgentSectionPath(form.TaskID, form.Scope)))

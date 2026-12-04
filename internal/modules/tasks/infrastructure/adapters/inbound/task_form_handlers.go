@@ -224,6 +224,10 @@ func (h *BoardHandlers) loadEdit(ctx context.Context, id models.TaskID) (state.E
 	if err != nil {
 		return state.EditForm{}, false, fmt.Errorf("list the related projects: %w", err)
 	}
+	projects, err := h.uc.ListProjects.Execute(ctx, id)
+	if err != nil {
+		return state.EditForm{}, false, fmt.Errorf("list the projects: %w", err)
+	}
 	// The branch list is loaded by the page in the background (BranchSelectLazy): it must not delay the page.
 	view := dto.TaskFromDomain(task, h.now())
 	// The agent catalog starts agent processes: the page loads it in the background (AgentSectionLazy).
@@ -249,6 +253,7 @@ func (h *BoardHandlers) loadEdit(ctx context.Context, id models.TaskID) (state.E
 		ShowAdvanced:    view.MemoryLimitMB != nil || view.CPUPercent != nil || hasAgentOverrides,
 		Existing:        existing,
 		RelatedProjects: state.RelatedProjectChoices(workspaces, task.WorkspaceID, workspaceIDs(related)),
+		Projects:        state.WithProjectBranches(state.ProjectChoices(workspaces, task.WorkspaceID, projectWorkspaceIDs(projects)), projectBranches(projects)),
 		BoardPath:       state.BoardPath(task.WorkspaceID),
 	}
 	return form, true, nil
@@ -302,6 +307,24 @@ func workspaceIDs(workspaces []models.WorkspaceRef) []string {
 		ids = append(ids, workspace.ID)
 	}
 	return ids
+}
+
+// projectWorkspaceIDs are the workspace ids of the editable projects of a task.
+func projectWorkspaceIDs(projects []models.TaskProject) []string {
+	ids := make([]string, 0, len(projects))
+	for _, project := range projects {
+		ids = append(ids, project.WorkspaceID)
+	}
+	return ids
+}
+
+// projectBranches is the stored base branch of each editable project, by workspace id.
+func projectBranches(projects []models.TaskProject) map[string]string {
+	branches := make(map[string]string, len(projects))
+	for _, project := range projects {
+		branches[project.WorkspaceID] = project.BaseBranch
+	}
+	return branches
 }
 
 // keptImages counts the stored images that a save keeps: the ones not marked for removal.

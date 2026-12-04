@@ -2089,7 +2089,7 @@ func TaskEditFields(form state.EditForm) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = RelatedProjectsField(form.RelatedProjects).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ProjectPickerField(form.Scope, state.ProjectPicks(form.RelatedProjects, form.Projects)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

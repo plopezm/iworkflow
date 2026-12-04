@@ -56,11 +56,13 @@ type BoardUseCases struct {
 	ListBranches    *application.ListWorkspaceBranches
 	// ListRelatedProjects reads the workspaces a task relates to, so the edit page marks them.
 	ListRelatedProjects *application.ListTaskRelatedProjects
-	Workspaces          outbound.WorkspaceLookup
-	GetGraph            *application.GetTaskGraph
-	SetPosition         *application.SetTaskPosition
-	DetachFromGraph     *application.DetachTaskFromGraph
-	AgentCatalog        outbound.AgentCatalogPort
+	// ListProjects reads the editable projects of a task, so the edit page shows them with their base branch.
+	ListProjects    *application.ListTaskProjects
+	Workspaces      outbound.WorkspaceLookup
+	GetGraph        *application.GetTaskGraph
+	SetPosition     *application.SetTaskPosition
+	DetachFromGraph *application.DetachTaskFromGraph
+	AgentCatalog    outbound.AgentCatalogPort
 	// SidebarArranger groups the workspaces of the sidebar. Optional: nil keeps the flat list.
 	SidebarArranger outbound.SidebarArranger
 }

@@ -26,6 +26,10 @@ type UpdateInput struct {
 	RemoveIDs  []string
 	// RelatedProjectIDs replaces the stored related projects; an empty list clears them.
 	RelatedProjectIDs []string
+	// ReplaceProjects makes Projects replace the stored editable projects (an empty list clears them). Without it the
+	// stored ones stay as they are, so an input that does not know about them (the JSON API) never drops them.
+	ReplaceProjects bool
+	Projects        []models.TaskProject
 }
 
 // UpdateTask edits the title, prompt, priority, limits and base branch of a task in backlog (same
@@ -35,6 +39,13 @@ type UpdateTask struct {
 	attachments outbound.TaskAttachmentRepository
 	storage     outbound.AttachmentStorage
 	newUUID     UUIDGenerator
+	projects    outbound.TaskProjectRepository
+}
+
+// SetTaskProjects gives the use case the store of the editable projects of a task. Without it the projects of an input
+// are refused.
+func (u *UpdateTask) SetTaskProjects(projects outbound.TaskProjectRepository) {
+	u.projects = projects
 }
 
 // NewUpdateTask builds the use case.
@@ -61,6 +72,7 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		ViewMode:          input.ViewMode,
 		BaseBranch:        input.BaseBranch,
 		RelatedProjectIDs: input.RelatedProjectIDs,
+		Projects:          input.Projects,
 	}.Validated()
 	if err != nil {
 		return models.Task{}, err
@@ -68,6 +80,12 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 	// Read-only check before the write: a missing related workspace must not reach the transaction.
 	if err := ensureWorkspacesExist(ctx, u.lifecycle, validated.RelatedProjectIDs); err != nil {
 		return models.Task{}, err
+	}
+	if err := ensureWorkspacesExist(ctx, u.lifecycle, projectIDs(validated.Projects)); err != nil {
+		return models.Task{}, err
+	}
+	if input.ReplaceProjects && len(validated.Projects) > 0 && u.projects == nil {
+		return models.Task{}, werrors.InvalidTaskProject("los proyectos adicionales no están disponibles")
 	}
 	// As on creation: without a chosen branch, the workspace base branch.
 	baseBranch := ""
@@ -107,6 +125,11 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 	}
 	if !updated {
 		return models.Task{}, u.lifecycle.Conflict(ctx, id, "editar")
+	}
+	if input.ReplaceProjects && u.projects != nil {
+		if err := u.projects.Replace(ctx, id, validated.Projects); err != nil {
+			return models.Task{}, err
+		}
 	}
 	if len(removableIDs) > 0 {
 		if err := u.removeAttachments(ctx, id, removableIDs); err != nil {
