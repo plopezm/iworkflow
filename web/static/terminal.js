@@ -204,6 +204,22 @@
     return true;
   }
 
+  var WHEEL_DELTA_LINE = 1;
+  var WHEEL_DELTA_PAGE = 2;
+  var FALLBACK_LINE_HEIGHT_PX = 16;
+
+  // Converts a wheel delta into whole lines. The fraction left over is returned as `carry` and
+  // must be passed to the next call, so small trackpad deltas add up instead of each one
+  // scrolling a full line.
+  function wheelToLines(deltaY, deltaMode, lineHeight, rows, carry) {
+    var total = carry;
+    if (deltaMode === WHEEL_DELTA_LINE) total += deltaY;
+    else if (deltaMode === WHEEL_DELTA_PAGE) total += deltaY * rows;
+    else total += deltaY / lineHeight;
+    var lines = Math.trunc(total);
+    return { lines: lines, carry: total - lines };
+  }
+
   function isMobileViewport() {
     return window.innerWidth <= 640;
   }
@@ -238,6 +254,26 @@
           term.refresh(0, term.rows - 1);
         }
       } catch (_) {}
+    }
+
+    // A TUI that stays on the normal buffer (pi) can still turn mouse reporting on: xterm would
+    // then send the wheel to the application and the scrollback would be unreachable. On the
+    // normal buffer the wheel always scrolls the scrollback; on the alternate screen it follows
+    // the TUI, and so does Ctrl+wheel.
+    var wheelCarry = 0;
+    term.attachCustomWheelEventHandler(function (event) {
+      if (term.buffer.active.type === "alternate" || event.ctrlKey) return true;
+      var step = wheelToLines(event.deltaY, event.deltaMode, lineHeightPx(), term.rows, wheelCarry);
+      wheelCarry = step.carry;
+      if (step.lines !== 0) term.scrollLines(step.lines);
+      event.preventDefault();
+      return false;
+    });
+
+    function lineHeightPx() {
+      var screen = el.querySelector(".xterm-screen");
+      var height = screen ? screen.clientHeight : 0;
+      return height > 0 && term.rows > 0 ? height / term.rows : FALLBACK_LINE_HEIGHT_PX;
     }
 
     safeFit();
@@ -454,5 +490,6 @@
     sendKey: sendKey,
     enableTouchScroll: enableTouchScroll,
     handleCopyKey: handleCopyKey,
+    wheelToLines: wheelToLines,
   };
 })();
