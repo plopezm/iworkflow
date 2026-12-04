@@ -120,11 +120,22 @@ func (a *App) Start(ctx context.Context) error {
 func (a *App) startLoops(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	a.loops.cancel = cancel
-	a.loops.wg.Add(4)
+	a.loops.wg.Add(5)
 	go a.runGraphLoop(loopCtx)
 	go a.runResumeLoop(loopCtx)
 	go a.runPruneLoop(loopCtx)
 	go a.runEngramStart(loopCtx)
+	go a.runRuntimeWarmup(loopCtx)
+}
+
+// runRuntimeWarmup fills the installed-runtime cache once, so the first registration or edit screen does not wait
+// for the login-shell probes. It returns when the probes finish or ctx ends; a probe still running when ctx ends
+// finishes on its own, bounded by its timeout, so shutdown never waits for it.
+func (a *App) runRuntimeWarmup(ctx context.Context) {
+	defer a.loops.wg.Done()
+	if a.warmRuntimes != nil {
+		a.warmRuntimes(ctx)
+	}
 }
 
 // runGraphLoop evaluates the dependency graph until ctx ends. The error is only returned for an invalid interval.

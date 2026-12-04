@@ -47,6 +47,9 @@ type Module struct {
 	// PrepareLaunch is consumed by other modules (the tasks launch) through the composition root.
 	PrepareLaunch *application.PrepareLaunch
 	ModelCatalog  outbound.ModelCatalogPort
+	// runtimeCatalog is the same object as ModelCatalog, kept as its concrete type for WarmRuntimes, which the
+	// outbound port does not expose.
+	runtimeCatalog *cli.AgentCLIModelCatalogAdapter
 
 	handlers *inbound.Handlers
 }
@@ -65,6 +68,12 @@ func (m *Module) Tabs(sections []pages.SettingsSection) []dock.Route {
 // ResourcesSection returns the resource limits section for the settings screen, labelled by label.
 func (m *Module) ResourcesSection(label func(ctx context.Context) string) pages.SettingsSection {
 	return m.handlers.ResourcesSection(label)
+}
+
+// WarmRuntimes probes which runtimes are installed so the first screen that lists them finds the answer
+// cached instead of waiting for a login shell per runtime. It returns when the probes finish.
+func (m *Module) WarmRuntimes(ctx context.Context) {
+	m.runtimeCatalog.WarmInstalled(ctx)
 }
 
 // NewModule builds the adapters and the use cases of the module.
@@ -92,6 +101,7 @@ func NewModule(deps Dependencies) *Module {
 		UpdateAgentSettings: update,
 		PrepareLaunch:       application.NewPrepareLaunch(repository, pin),
 		ModelCatalog:        modelCatalog,
+		runtimeCatalog:      modelCatalog,
 		handlers:            inbound.NewHandlers(getSettings, update, listModels, listProfiles, listRuntimes).WithNotifier(deps.Notifier),
 	}
 }
