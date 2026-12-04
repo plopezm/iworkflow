@@ -1,7 +1,7 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, ratioAt, reconcilePanes } from './dock.js';
+import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, ratioAt, reconcilePanes, withSplitRatio } from './dock.js';
 
 test('data-dock-* attributes become the form fields of an action', () => {
   const dataset = { dockAction: 'move_tab', dockTab: '7', dockGroup: '2', dockZone: 'left' };
@@ -69,4 +69,17 @@ test('scroll offsets of a pane and its scrollable descendants are captured and r
   applyScroll(saved);
   assert.equal(inner.scrollTop, 40);
   assert.equal(pane.scrollLeft, 5);
+});
+
+test('withSplitRatio changes only the named split and clamps it', () => {
+  const layout = {
+    root: { Split: { id: 1, dir: 'Row', ratio: 0.5, first: { Group: 1 }, second: { Split: { id: 2, dir: 'Column', ratio: 0.5, first: { Group: 2 }, second: { Group: 3 } } } } },
+    groups: [],
+  };
+  const out = JSON.parse(withSplitRatio(JSON.stringify(layout), '2', 0.3));
+  assert.equal(out.root.Split.ratio, 0.5);
+  assert.equal(out.root.Split.second.Split.ratio, 0.3);
+  assert.equal(JSON.parse(withSplitRatio(JSON.stringify(layout), '1', 0.99)).root.Split.ratio, 0.88);
+  assert.equal(withSplitRatio(JSON.stringify(layout), '9', 0.3), null);
+  assert.equal(withSplitRatio('not json', '1', 0.3), null);
 });
