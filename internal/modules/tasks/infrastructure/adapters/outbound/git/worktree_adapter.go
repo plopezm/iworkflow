@@ -67,11 +67,9 @@ func (a *WorktreeAdapter) Exists(_ context.Context, path string) bool {
 	return err == nil
 }
 
-// ListBranches returns the local and remote branches of the repository, without task branches. The remotes
-// are fetched first (and pruned) so branches pushed from elsewhere show up; an unreachable remote only logs a
-// warning and the branches already known are listed.
+// ListBranches returns the local and remote branches of the repository, without task branches. It reads the
+// refs already known and never touches the network: RefreshRemotes brings in what was pushed from elsewhere.
 func (a *WorktreeAdapter) ListBranches(ctx context.Context, repo string) ([]models.BranchOption, error) {
-	a.refreshRemotes(ctx, repo)
 	refs, err := git(ctx, repo, "for-each-ref", "--format=%(refname)", localRefsPrefix, remoteRefsPrefix)
 	if err != nil {
 		return nil, err
@@ -110,15 +108,16 @@ func (a *WorktreeAdapter) Create(ctx context.Context, repo string, baseBranch st
 // fetchTimeout bounds the refresh of a remote base branch, so an unreachable remote cannot stall a start.
 const fetchTimeout = 30 * time.Second
 
-// refreshRemotes fetches and prunes every remote so the remote-tracking branches are current. It is best
-// effort: a failure (offline, no remote, timeout) is logged and never stops the listing. The cancellation
-// of ctx is respected by the git command itself.
-func (a *WorktreeAdapter) refreshRemotes(ctx context.Context, repo string) {
+// RefreshRemotes fetches and prunes every remote so the remote-tracking branches are current. A failure
+// (offline, no remote, timeout) is returned for the caller to log: the branches already known stay listable.
+// The cancellation of ctx is respected by the git command itself.
+func (a *WorktreeAdapter) RefreshRemotes(ctx context.Context, repo string) error {
 	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	if _, err := git(fetchCtx, repo, "fetch", "--quiet", "--all", "--prune"); err != nil {
-		slog.WarnContext(ctx, "no se pudieron actualizar las ramas remotas", "repo", repo, "error", err)
+		return fmt.Errorf("refresh remotes of %s: %w", repo, err)
 	}
+	return nil
 }
 
 // refreshRemoteBase fetches baseBranch from its remote when it is a remote-tracking branch, so the task

@@ -13,6 +13,9 @@ type Worktree interface {
 	// ListBranches returns the local and remote branches, without the task branches and origin/HEAD:
 	// local first, each group sorted by name.
 	ListBranches(ctx context.Context, repo string) ([]models.BranchOption, error)
+	// RefreshRemotes fetches and prunes every remote so the remote-tracking branches are current. It is the
+	// slow, network-bound counterpart of ListBranches, which never touches the network.
+	RefreshRemotes(ctx context.Context, repo string) error
 	// Create creates branch from baseBranch (local or remote) and checks it out in path.
 	Create(ctx context.Context, repo string, baseBranch string, branch string, path string) error
 	// CommitAll commits every pending change. It returns false when there was nothing to commit.

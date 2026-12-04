@@ -20,30 +20,38 @@ const maxImageMiB = "4"
 // BranchSelect is the base branch select, with the workspace base branch as its first choice. The create dialog
 // replaces the whole select when the workspace changes, so it is a fragment with its own id.
 templ BranchSelect(id string, choices []state.BranchChoice, value string, defaultBranch string) {
-	@branchSelectField(id, "base_branch", msgBaseBranch.T(ctx), choices, value, defaultBranch, "")
+	@branchSelectField(id, "base_branch", msgBaseBranch.T(ctx), choices, value, defaultBranch, "", "")
 }
 
 // BranchSelectNotice is BranchSelect with a message under the select, for a branch list that could not be read:
 // the select stays a form field with the branch the task already has, so a save does not lose it.
 templ BranchSelectNotice(id string, choices []state.BranchChoice, value string, defaultBranch string, message string) {
-	@branchSelectField(id, "base_branch", msgBaseBranch.T(ctx), choices, value, defaultBranch, message)
+	@branchSelectField(id, "base_branch", msgBaseBranch.T(ctx), choices, value, defaultBranch, message, "")
 }
 
 // BranchSelectField is the base branch select of an editable project: it posts as field, the project's own base branch
 // field (state.ProjectBaseBranchField), so each project keeps its branch. Its label is the plain base branch label.
 templ BranchSelectField(id string, field string, choices []state.BranchChoice, value string, defaultBranch string) {
-	@branchSelectField(id, field, msgBaseBranch.T(ctx), choices, value, defaultBranch, "")
+	@branchSelectField(id, field, msgBaseBranch.T(ctx), choices, value, defaultBranch, "", "")
 }
 
 // BranchSelectOf is BranchSelectField with its label given: the create page names a project's select after its workspace.
 templ BranchSelectOf(id string, field string, label string, choices []state.BranchChoice, value string, defaultBranch string) {
-	@branchSelectField(id, field, label, choices, value, defaultBranch, "")
+	@branchSelectField(id, field, label, choices, value, defaultBranch, "", "")
+}
+
+// BranchSelectRefreshing is BranchSelectOf for a list read without fetching the remotes: it asks for refreshSrc
+// once, in the background, and the answer morphs into this select, so a branch pushed from elsewhere shows up without
+// having delayed the first paint. It morphs (never a plain swap) so an open menu, the focus and the branch the user
+// picked meanwhile survive; the picked value travels with the request (hx-include) and stays selected.
+templ BranchSelectRefreshing(id string, field string, label string, choices []state.BranchChoice, value string, defaultBranch string, refreshSrc string) {
+	@branchSelectField(id, field, label, choices, value, defaultBranch, "", refreshSrc)
 }
 
 // branchSelectField is the one select behind the variants above, posting as field. Each variant calls it directly, so
 // the markup of the select is written once.
-templ branchSelectField(id string, field string, label string, choices []state.BranchChoice, value string, defaultBranch string, message string) {
-	<div id={ id } class="branch-slot">
+templ branchSelectField(id string, field string, label string, choices []state.BranchChoice, value string, defaultBranch string, message string, refreshSrc string) {
+	<div id={ id } class="branch-slot" { branchRefreshAttrs(refreshSrc)... }>
 		<label class="stack gap-1.5">
 			<span class="text-sm font-medium text-fg">{ label }</span>
 			<select class="input" name={ field } { shared.SearchableAttrs(ctx)... }>

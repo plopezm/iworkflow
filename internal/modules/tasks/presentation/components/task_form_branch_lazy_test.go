@@ -68,7 +68,7 @@ func TestWorkspaceFieldsLoadTheBranchesOnlyWithAWorkspace(t *testing.T) {
 	assert.Contains(t, without, `id="board-branch-slot-s1"`)
 }
 
-// Changing the workspace reloads the branch select, which now fetches the remotes and can take a while: the
+// Changing the workspace reloads the branch select, which is read without fetching and then refreshed from the remotes, which can take a while: the
 // workspace select marks the slot as the htmx indicator and the select carries a loading line that only shows
 // while the slot has a request in flight.
 func TestWorkspaceChangeShowsALoadingLineOnTheBranchSlot(t *testing.T) {

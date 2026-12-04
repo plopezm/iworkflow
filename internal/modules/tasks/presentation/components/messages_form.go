@@ -1,6 +1,10 @@
 package components
 
-import "iworkflow/internal/core/i18n"
+import (
+	"github.com/a-h/templ"
+
+	"iworkflow/internal/core/i18n"
+)
 
 // Texts of the create dialog and the edit page, copied from the Rust Msg constants they replace
 // (src/modules/tasks/presentation/components/task_modal.rs, pages/task_edit_page.rs, components/image_picker.rs,
@@ -58,3 +62,21 @@ var (
 	msgStepBoard           = i18n.Msg{En: "Updating the board", Es: "Actualizando el tablero", Zh: "更新看板", De: "Board aktualisieren", Fr: "Mise à jour du tableau"}
 	msgSubmitSlow          = i18n.Msg{En: "This is taking longer than usual: a slow git remote or a start hook may be the cause. You can keep waiting.", Es: "Está tardando más de lo habitual: puede deberse a un remoto git lento o a un hook de inicio. Puedes seguir esperando.", Zh: "耗时比平时长：可能是 git 远程较慢或启动钩子所致。请继续等待。", De: "Das dauert länger als üblich: Ein langsames Git-Remote oder ein Start-Hook könnte die Ursache sein. Du kannst weiter warten.", Fr: "Cela prend plus de temps que d’habitude : un dépôt git distant lent ou un hook de démarrage peut en être la cause. Vous pouvez continuer à attendre."}
 )
+
+// branchRefreshAttrs are the htmx attributes of a branch slot that refreshes itself once after loading: none without
+// a refresh address. The slot stays in the page and only its content is morphed, with a single request in flight.
+func branchRefreshAttrs(refreshSrc string) templ.Attributes {
+	if refreshSrc == "" {
+		return nil
+	}
+	return templ.Attributes{
+		"hx-get":          refreshSrc,
+		"hx-trigger":      "load",
+		"hx-target":       "this",
+		"hx-swap":         "morph:outerHTML",
+		"hx-sync":         "this:replace",
+		"hx-include":      "find select",
+		"hx-disinherit":   "hx-swap hx-target hx-include hx-sync",
+		"hx-disabled-elt": "unset",
+	}
+}

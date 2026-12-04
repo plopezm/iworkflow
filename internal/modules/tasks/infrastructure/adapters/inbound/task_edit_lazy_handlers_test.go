@@ -31,6 +31,15 @@ type lazyWorktree struct {
 	outbound.Worktree
 	branches []models.BranchOption
 	err      error
+	// refreshed counts the refreshes of the remotes; it is nil when the test does not care.
+	refreshed *int
+}
+
+func (f lazyWorktree) RefreshRemotes(context.Context, string) error {
+	if f.refreshed != nil {
+		*f.refreshed++
+	}
+	return nil
 }
 
 func (f lazyWorktree) ListBranches(context.Context, string) ([]models.BranchOption, error) {
@@ -244,4 +253,30 @@ func TestCreateWorkspacesShowTheFailureInPlaceOfTheFields(t *testing.T) {
 	assert.Contains(t, html, `id="board-workspace-fields-abc123"`, "the error takes the place of the slot, so the slot stays addressable")
 	assert.Contains(t, html, "registry down")
 	assert.NotContains(t, html, `name="workspace_id"`, "no form field is left to submit")
+}
+
+func TestBranchesListWithoutFetchingAndAsksForTheRefresh(t *testing.T) {
+	t.Parallel()
+	refreshed := 0
+	worktree := lazyWorktree{branches: []models.BranchOption{{Name: "main"}}, refreshed: &refreshed}
+
+	html := lazyGet(t, lazyTask(t), worktree, lazyCatalog{}, "/board/tasks/branches?workspace_id=w1&scope=s1&base_branch=main")
+
+	assert.Zero(t, refreshed, "the first listing never fetches")
+	assert.Contains(t, html, `hx-trigger="load"`, "the loaded select asks for the refresh")
+	assert.Contains(t, html, `hx-swap="morph:outerHTML"`)
+	assert.Contains(t, html, `hx-sync="this:replace"`)
+	assert.Contains(t, html, `refresh=1`)
+}
+
+func TestBranchesRefreshFetchesOnceAndKeepsThePickedBranch(t *testing.T) {
+	t.Parallel()
+	refreshed := 0
+	worktree := lazyWorktree{branches: []models.BranchOption{{Name: "main"}, {Name: "dev"}}, refreshed: &refreshed}
+
+	html := lazyGet(t, lazyTask(t), worktree, lazyCatalog{}, "/board/tasks/branches?workspace_id=w1&scope=s1&base_branch=main&refresh=1&base_branch=dev")
+
+	assert.Equal(t, 1, refreshed)
+	assert.Regexp(t, `value="dev"[^>]*selected`, html, "the branch picked meanwhile stays selected")
+	assert.NotContains(t, html, `hx-trigger="load"`, "the refreshed select does not refresh again")
 }

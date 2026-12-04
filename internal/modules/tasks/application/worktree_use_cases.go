@@ -494,3 +494,12 @@ func (u *ListWorkspaceBranches) Execute(ctx context.Context, workspaceID string)
 	}
 	return u.worktrees.ListBranches(ctx, workspace.Path)
 }
+
+// Refresh fetches the remotes of the workspace repository so a later Execute sees the current remote branches.
+func (u *ListWorkspaceBranches) Refresh(ctx context.Context, workspaceID string) error {
+	workspace, err := u.lifecycle.Workspace(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	return u.worktrees.RefreshRemotes(ctx, workspace.Path)
+}
