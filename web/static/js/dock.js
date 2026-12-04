@@ -472,6 +472,7 @@ function onDockSettled(dock) {
   }
 }
 
+// A response that marks [data-dock-close] only closes its tab (the save of the task edit page).
 // htmx afterSettle: the dock is settled, a pane is settled, or both. A response that marks [data-dock-leave]
 // ends its tab: the tab closes and the named path opens (the save of the task edit page returns to its board
 // this way). `act` posts a dock action; the default one is queued like every other dock request.
@@ -481,6 +482,8 @@ export function handleAfterSettle(event, act = dockAction) {
   if (target.id === 'dock') onDockSettled(target);
   const pane = target.closest('[data-dock-pane]');
   if (pane && pane.childElementCount > 0) onPaneSettled(pane, act);
+  const close = target.matches('[data-dock-close]') ? target : target.querySelector('[data-dock-close]');
+  if (close && pane) act('close_tab', { tab: pane.dataset.tabId });
   const leave = target.matches('[data-dock-leave]') ? target : target.querySelector('[data-dock-leave]');
   if (leave && pane) act('close_and_open', { tab: pane.dataset.tabId, path: leave.dataset.dockLeave });
 }

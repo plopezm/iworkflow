@@ -168,13 +168,13 @@ func (h *BoardHandlers) updateTask(w http.ResponseWriter, r *http.Request) {
 		web.Render(w, r, http.StatusOK, components.TaskEditResult(boundaryText(ctx, err)))
 		return
 	}
-	saved, err := h.uc.Update.Execute(ctx, id, input)
+	_, err = h.uc.Update.Execute(ctx, id, input)
 	if err != nil {
 		web.Render(w, r, http.StatusOK, components.TaskEditResult(err.Error()))
 		return
 	}
 	web.Trigger(w, boardRefreshEvent)
-	web.Render(w, r, http.StatusOK, components.TaskSaved(state.BoardPath(saved.WorkspaceID)))
+	web.Render(w, r, http.StatusOK, components.TaskEditSaved())
 }
 
 // loadStoredImageIDs reads only what a save needs before validating the form: whether the task is still

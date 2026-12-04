@@ -34,13 +34,13 @@ test('the queue keeps the order of the requests it was given', () => {
 });
 
 // A stand-in for an element of the swapped dock. Only the members handleAfterSettle reads exist.
-function element({ id = '', dataset = {}, leave = null, pane = null, children = 0 } = {}) {
+function element({ id = '', dataset = {}, leave = null, close = null, pane = null, children = 0 } = {}) {
   return {
     id,
     dataset,
     childElementCount: children,
     matches: () => false,
-    querySelector: (selector) => (selector === '[data-dock-leave]' ? leave : null),
+    querySelector: (selector) => (selector === '[data-dock-leave]' ? leave : selector === '[data-dock-close]' ? close : null),
     closest: (selector) => (selector === '[data-dock-pane]' ? pane : null),
   };
 }
@@ -52,6 +52,14 @@ test('a response marking data-dock-leave closes its tab and opens the named path
   const target = element({ leave, pane });
   dock.handleAfterSettle({ target }, (op, values) => calls.push([op, values]));
   assert.deepEqual(calls, [['close_and_open', { tab: '7', path: '/' }]]);
+});
+
+test('a response marking data-dock-close only closes its tab', () => {
+  const calls = [];
+  const pane = element({ dataset: { tabId: '7' }, children: 1 });
+  const target = element({ close: element(), pane });
+  dock.handleAfterSettle({ target }, (op, values) => calls.push([op, values]));
+  assert.deepEqual(calls, [['close_tab', { tab: '7' }]]);
 });
 
 test('a settled element without the leave marker does not close the tab', () => {

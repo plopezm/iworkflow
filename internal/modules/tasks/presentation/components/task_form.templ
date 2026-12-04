@@ -475,8 +475,14 @@ templ TaskPromptField(label string, id string, value string, filesPath string) {
 	</div>
 }
 
-// TaskSaved is the answer of a save of the edit page. It names the board to return to: the page script closes
-// the edit tab and opens that board (the data-dock-leave hook), as the Rust page does.
+// TaskEditSaved is the answer of a save of the edit page: the page script only closes the edit tab (the
+// data-dock-close hook), like its cancel, and opens nothing.
+templ TaskEditSaved() {
+	<p class="sr-only" data-dock-close></p>
+}
+
+// TaskSaved is the answer of an action that ends the page of a task. It names the board to return to: the page
+// script closes the tab and opens that board (the data-dock-leave hook).
 templ TaskSaved(boardPath string) {
 	<p class="sr-only" data-dock-leave={ boardPath }></p>
 }
