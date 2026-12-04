@@ -278,6 +278,9 @@ func (h *IssueHandlers) ConvertPage(ctx context.Context, key string) templ.Compo
 	})
 }
 
+// projectBaseBranchField is the prefix of the base branch select of an editable project; the workspace id follows it.
+const projectBaseBranchField = "project_base_branch_"
+
 // branchesURL is the URL that lists the branches of a workspace for the conversion form, or "" without a workspace.
 func branchesURL(key string, workspaceID string) string {
 	if workspaceID == "" {
@@ -303,6 +306,11 @@ func (h *IssueHandlers) ConvertHandler(w http.ResponseWriter, r *http.Request) {
 	prompt := r.FormValue("prompt")
 	priority := r.FormValue("priority")
 	relatedProjectIDs := r.Form["related_project_id"]
+	projectIDs := r.Form["project_id"]
+	projectBaseBranches := make(map[string]string, len(projectIDs))
+	for _, id := range projectIDs {
+		projectBaseBranches[id] = r.Form.Get(projectBaseBranchField + id)
+	}
 	startNow := r.FormValue("start_now") == "true" || r.FormValue("start_now") == "on" || r.FormValue("start_now") == "1"
 
 	var baseBranchPtr *string
@@ -312,14 +320,16 @@ func (h *IssueHandlers) ConvertHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	convertDTO := dto.ConvertIssueDTO{
-		Key:               key,
-		WorkspaceID:       strings.TrimSpace(workspaceID),
-		BaseBranch:        baseBranchPtr,
-		Title:             title,
-		Prompt:            prompt,
-		Priority:          priority,
-		StartNow:          startNow,
-		RelatedProjectIDs: relatedProjectIDs,
+		Key:                 key,
+		WorkspaceID:         strings.TrimSpace(workspaceID),
+		BaseBranch:          baseBranchPtr,
+		Title:               title,
+		Prompt:              prompt,
+		Priority:            priority,
+		StartNow:            startNow,
+		RelatedProjectIDs:   relatedProjectIDs,
+		ProjectIDs:          projectIDs,
+		ProjectBaseBranches: projectBaseBranches,
 	}
 
 	converted, err := h.ConvertIssue.Execute(r.Context(), convertDTO.ToConversionRequest())
@@ -335,6 +345,8 @@ func (h *IssueHandlers) ConvertHandler(w http.ResponseWriter, r *http.Request) {
 		prepDTO.Prompt = prompt
 		prepDTO.Priority = priority
 		prepDTO.RelatedProjectIDs = relatedProjectIDs
+		prepDTO.ProjectIDs = projectIDs
+		prepDTO.ProjectBaseBranches = projectBaseBranches
 
 		targetWS := strings.TrimSpace(workspaceID)
 		if targetWS == "" && len(prepDTO.Workspaces) > 0 {
@@ -342,9 +354,10 @@ func (h *IssueHandlers) ConvertHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		view := state.ConvertIssueView{
-			Preparation: prepDTO,
-			BranchesSrc: branchesURL(key, targetWS),
-			Error:       err.Error(),
+			Preparation:        prepDTO,
+			BranchesSrc:        branchesURL(key, targetWS),
+			PrimaryWorkspaceID: targetWS,
+			Error:              err.Error(),
 		}
 		web.Render(w, r, http.StatusOK, pages.JiraConvertPage(view))
 		return

@@ -45,6 +45,13 @@ func DraftFromIssue(issue Issue) ConversionDraft {
 	}
 }
 
+// ConversionProject is an editable project of the converted task: another workspace the task changes, on its own base
+// branch. An empty BaseBranch starts from the base branch of its workspace.
+type ConversionProject struct {
+	WorkspaceID string
+	BaseBranch  string
+}
+
 // ConversionRequest is the user-confirmed mapping of an issue onto a new iworkflow task.
 type ConversionRequest struct {
 	Key         string
@@ -54,12 +61,16 @@ type ConversionRequest struct {
 	Prompt      string
 	Priority    PriorityHint
 	StartNow    bool
-	// RelatedProjectIDs are the other workspaces the task may read and reference with @.
+	// RelatedProjectIDs are the other workspaces the task may read and reference with @. An editable project is never
+	// also related.
 	RelatedProjectIDs []string
+	// Projects are the other workspaces the task changes, in the order the user chose.
+	Projects []ConversionProject
 }
 
 // Validated trims the user input and checks the required fields. The title is cut to the maximum
-// length and a blank base branch becomes nil.
+// length and a blank base branch becomes nil. The editable projects are cleaned first; an editable project
+// is then removed from the related ones, so an id chosen in both lists stays editable only.
 func (r ConversionRequest) Validated() (ConversionRequest, error) {
 	workspaceID := strings.TrimSpace(r.WorkspaceID)
 	if workspaceID == "" {
@@ -80,6 +91,11 @@ func (r ConversionRequest) Validated() (ConversionRequest, error) {
 			baseBranch = &trimmed
 		}
 	}
+	projects := cleanProjects(r.Projects, workspaceID)
+	editable := make([]string, 0, len(projects))
+	for _, project := range projects {
+		editable = append(editable, project.WorkspaceID)
+	}
 	return ConversionRequest{
 		Key:               r.Key,
 		WorkspaceID:       workspaceID,
@@ -88,14 +104,35 @@ func (r ConversionRequest) Validated() (ConversionRequest, error) {
 		Prompt:            prompt,
 		Priority:          r.Priority,
 		StartNow:          r.StartNow,
-		RelatedProjectIDs: cleanRelatedProjects(r.RelatedProjectIDs, workspaceID),
+		RelatedProjectIDs: cleanRelatedProjects(r.RelatedProjectIDs, workspaceID, editable),
+		Projects:          projects,
 	}, nil
 }
 
-// cleanRelatedProjects trims the ids and drops blanks, duplicates and the workspace the task runs in.
-func cleanRelatedProjects(ids []string, own string) []string {
+// cleanProjects trims the editable projects and drops the blank ids, the workspace the task runs in and the repeated
+// ids: the first pick of an id wins, with its base branch.
+func cleanProjects(projects []ConversionProject, own string) []ConversionProject {
+	var cleaned []ConversionProject
+	seen := map[string]struct{}{own: {}}
+	for _, project := range projects {
+		id := strings.TrimSpace(project.WorkspaceID)
+		if _, dup := seen[id]; id == "" || dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		cleaned = append(cleaned, ConversionProject{WorkspaceID: id, BaseBranch: strings.TrimSpace(project.BaseBranch)})
+	}
+	return cleaned
+}
+
+// cleanRelatedProjects trims the ids and drops blanks, duplicates, the workspace the task runs in and the editable
+// projects, which already belong to the task.
+func cleanRelatedProjects(ids []string, own string, editable []string) []string {
 	var cleaned []string
 	seen := map[string]struct{}{own: {}}
+	for _, id := range editable {
+		seen[id] = struct{}{}
+	}
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
 		if _, dup := seen[id]; id == "" || dup {

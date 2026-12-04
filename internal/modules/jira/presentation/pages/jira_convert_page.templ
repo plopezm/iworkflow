@@ -121,7 +121,7 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 									for _, ws := range view.Preparation.Workspaces {
 										<option
 											value={ ws.ID }
-											selected?={ len(view.Preparation.Workspaces) == 1 }
+											selected?={ len(view.Preparation.Workspaces) == 1 || ws.ID == view.PrimaryWorkspaceID }
 										>
 											{ fmt.Sprintf("%s (%s)", ws.Name, ws.BaseBranch) }
 										</option>
@@ -202,38 +202,11 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 	</div>
 }
 
-// relatedProjectsField lets the user choose other workspaces the task may read and complete with @. Its markup carries
-// the data attributes web/static/js/task_form.js and composer.js act on, as the task forms do.
+// relatedProjectsField lets the user add other workspaces to the task: read only (related, so @ completes their files)
+// or editable (on their own base branch). It is the shared project picker, which the task forms use too; it renders
+// nothing with a single workspace.
 templ relatedProjectsField(view state.ConvertIssueView) {
 	if len(view.Preparation.Workspaces) > 1 {
-		<div class="stack gap-2" data-related-projects>
-			<span class="text-sm font-medium text-fg">{ msgRelatedProjects.T(ctx) }</span>
-			<p class="text-xs text-muted">{ msgRelatedProjectsHint.T(ctx) }</p>
-			<div class="row flex-wrap items-center gap-2">
-				<button type="button" class="btn-secondary self-start" data-related-open>
-					<span>{ msgChooseProjects.T(ctx) }</span>
-					<span class="text-xs text-muted" data-related-count></span>
-				</button>
-				<ul class="flex flex-wrap gap-1" data-related-summary></ul>
-			</div>
-			@shared.Modal(shared.ModalProps{Title: msgRelatedProjects.T(ctx), Open: false}) {
-				<input type="search" class="input" placeholder={ msgFilterProjects.T(ctx) } aria-label={ msgFilterProjects.T(ctx) } autocomplete="off" data-related-filter/>
-				<div class="stack max-h-[50vh] overflow-y-auto" data-related-list>
-					for _, ws := range view.Preparation.Workspaces {
-						<label class="flex min-h-10 shrink-0 items-center gap-2 text-sm text-fg" data-related-row data-related-name={ ws.Name } data-related-text={ ws.Name + " " + ws.Path }>
-							<input type="checkbox" name="related_project_id" value={ ws.ID } data-workspace-id={ ws.ID } class="h-5 w-5 shrink-0" checked?={ view.IsRelated(ws.ID) }/>
-							<span class="stack min-w-0 gap-0.5">
-								<span>{ ws.Name }</span>
-								<span class="break-all text-xs text-muted">{ ws.Path }</span>
-							</span>
-						</label>
-					}
-					<p class="text-sm text-muted" data-related-empty hidden>{ msgNoProjects.T(ctx) }</p>
-				</div>
-				<div class="row justify-end">
-					<button type="button" class="btn-primary" data-modal-close>{ msgDone.T(ctx) }</button>
-				</div>
-			}
-		</div>
+		@shared.ProjectPicker(conversionPickerRows(view))
 	}
 }

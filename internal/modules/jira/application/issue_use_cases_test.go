@@ -361,3 +361,17 @@ func TestConvertPassesTheRelatedProjectsToTheTask(t *testing.T) {
 	require.Len(t, tasks.calls, 1)
 	assert.Equal(t, []string{"w2", "w3"}, tasks.calls[0].RelatedProjectIDs)
 }
+
+func TestConvertPassesTheEditableProjectsWithTheirBaseBranchAndDropsThemFromRelated(t *testing.T) {
+	tasks := &fakeTasks{result: outbound.CreatedLinkedTask{TaskID: "task-1"}}
+	request := conversionRequest()
+	request.Projects = []models.ConversionProject{{WorkspaceID: "w2", BaseBranch: "develop"}, {WorkspaceID: "w3"}}
+	request.RelatedProjectIDs = []string{"w2", "w4"}
+
+	_, err := application.NewConvertIssue(transitionIssues(models.IssueLocalStateNew), tasks).Execute(context.Background(), request)
+
+	require.NoError(t, err)
+	require.Len(t, tasks.calls, 1)
+	assert.Equal(t, []outbound.NewLinkedProject{{WorkspaceID: "w2", BaseBranch: "develop"}, {WorkspaceID: "w3"}}, tasks.calls[0].Projects)
+	assert.Equal(t, []string{"w4"}, tasks.calls[0].RelatedProjectIDs)
+}
