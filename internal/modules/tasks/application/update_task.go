@@ -26,6 +26,10 @@ type UpdateInput struct {
 	RemoveIDs  []string
 	// RelatedProjectIDs replaces the stored related projects; an empty list clears them.
 	RelatedProjectIDs []string
+	// ReplaceProjects makes Projects replace the stored editable projects (an empty list clears them). Without it the
+	// stored ones stay as they are, so an input that does not know about them (the JSON API) never drops them.
+	ReplaceProjects bool
+	Projects        []models.TaskProject
 }
 
 // UpdateTask edits the title, prompt, priority, limits and base branch of a task in backlog (same
@@ -61,12 +65,16 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		ViewMode:          input.ViewMode,
 		BaseBranch:        input.BaseBranch,
 		RelatedProjectIDs: input.RelatedProjectIDs,
+		Projects:          input.Projects,
 	}.Validated()
 	if err != nil {
 		return models.Task{}, err
 	}
 	// Read-only check before the write: a missing related workspace must not reach the transaction.
 	if err := ensureWorkspacesExist(ctx, u.lifecycle, validated.RelatedProjectIDs); err != nil {
+		return models.Task{}, err
+	}
+	if err := ensureWorkspacesExist(ctx, u.lifecycle, projectIDs(validated.Projects)); err != nil {
 		return models.Task{}, err
 	}
 	// As on creation: without a chosen branch, the workspace base branch.
@@ -100,8 +108,9 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 			return models.Task{}, werrors.InvalidAttachment(fmt.Sprintf("máximo %d imágenes por tarea", models.MaxImagesPerMessage))
 		}
 	}
-	// The details and the related projects are one write: a failure leaves both as they were.
-	updated, err := u.lifecycle.Repository().UpdateDetailsAndRelatedIfBacklog(ctx, id, validated.Title, validated.Prompt, validated.Priority, validated.Limits, baseBranch, validated.Agent, validated.ViewMode, validated.RelatedProjectIDs)
+	// The details, the related projects and (when the input carries them) the editable projects are one write: a failure
+	// leaves all of them as they were.
+	updated, err := u.lifecycle.Repository().UpdateDetailsRelatedAndProjectsIfBacklog(ctx, id, validated.Title, validated.Prompt, validated.Priority, validated.Limits, baseBranch, validated.Agent, validated.ViewMode, validated.RelatedProjectIDs, validated.Projects, input.ReplaceProjects)
 	if err != nil {
 		return models.Task{}, err
 	}

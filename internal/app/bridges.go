@@ -787,6 +787,7 @@ func (b *jiraTaskCreation) Create(ctx context.Context, input jiraoutbound.NewLin
 		Priority:          priority,
 		StartNow:          input.StartNow,
 		RelatedProjectIDs: input.RelatedProjectIDs,
+		Projects:          jiraConversionProjects(input.Projects),
 	})
 	if err != nil {
 		return jiraoutbound.CreatedLinkedTask{}, err
@@ -800,6 +801,15 @@ func (b *jiraTaskCreation) Create(ctx context.Context, input jiraoutbound.NewLin
 		TaskID:     out.Task.ID.String(),
 		StartError: startErr,
 	}, nil
+}
+
+// jiraConversionProjects maps the editable projects of a converted issue to the tasks module's projects, in order.
+func jiraConversionProjects(projects []jiraoutbound.NewLinkedProject) []tasksmodels.TaskProject {
+	var mapped []tasksmodels.TaskProject
+	for _, project := range projects {
+		mapped = append(mapped, tasksmodels.TaskProject{WorkspaceID: project.WorkspaceID, BaseBranch: project.BaseBranch})
+	}
+	return mapped
 }
 
 // jiraWorkspaceCatalog adapts workspaces to jira's outbound.WorkspaceCatalog interface.

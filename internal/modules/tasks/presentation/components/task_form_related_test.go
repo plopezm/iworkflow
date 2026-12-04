@@ -156,6 +156,7 @@ func TestEditFieldsPlaceTheRelatedProjectsAfterTheBaseBranchAndBeforeThePrompt(t
 		Scope:           "s1",
 		TaskID:          "t1",
 		RelatedProjects: []state.RelatedProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api"}},
+		Projects:        []state.ProjectChoice{{ID: "api-id", Name: "api", Path: "/repos/api"}},
 	}
 
 	body := renderRelatedIn(t, i18n.En, components.TaskEditFields(form))

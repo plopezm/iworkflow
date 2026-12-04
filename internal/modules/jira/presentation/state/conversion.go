@@ -16,11 +16,38 @@ type ConvertIssueView struct {
 	BranchesSrc string
 	Converted   *dto.ConvertedIssueDTO
 	Error       string
+	// PrimaryWorkspaceID is the workspace the form shows as the task's own, when one was picked before a failed conversion.
+	PrimaryWorkspaceID string
 }
+
+// Modes of a workspace in the conversion form: none leaves it out of the task, read relates it and edit makes it an
+// editable project of the task.
+const (
+	ProjectModeNone = ""
+	ProjectModeRead = "read"
+	ProjectModeEdit = "edit"
+)
 
 // IsRelated reports whether the project was chosen as related, so a form shown again keeps the choice.
 func (v ConvertIssueView) IsRelated(workspaceID string) bool {
-	for _, id := range v.Preparation.RelatedProjectIDs {
+	return containsID(v.Preparation.RelatedProjectIDs, workspaceID)
+}
+
+// ModeOf is the mode of a workspace in the form: edit for an editable project, read for a related one and none
+// otherwise. An editable project is never also related, so edit wins when an id is in both lists.
+func (v ConvertIssueView) ModeOf(workspaceID string) string {
+	switch {
+	case containsID(v.Preparation.ProjectIDs, workspaceID):
+		return ProjectModeEdit
+	case v.IsRelated(workspaceID):
+		return ProjectModeRead
+	default:
+		return ProjectModeNone
+	}
+}
+
+func containsID(ids []string, workspaceID string) bool {
+	for _, id := range ids {
 		if id == workspaceID {
 			return true
 		}

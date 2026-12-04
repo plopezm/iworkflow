@@ -55,6 +55,7 @@ func (u *ConvertIssue) Execute(ctx context.Context, request models.ConversionReq
 		Priority:          validated.Priority,
 		StartNow:          validated.StartNow,
 		RelatedProjectIDs: validated.RelatedProjectIDs,
+		Projects:          linkedProjects(validated.Projects),
 	})
 	if err != nil {
 		return ConvertedIssue{}, err
@@ -63,6 +64,15 @@ func (u *ConvertIssue) Execute(ctx context.Context, request models.ConversionReq
 	// link a few times and, if it still fails, report it next to the task instead.
 	linkError := u.link(ctx, validated.Key, created.TaskID)
 	return ConvertedIssue{TaskID: created.TaskID, StartError: combineStartAndLink(created.StartError, linkError)}, nil
+}
+
+// linkedProjects maps the editable projects of the conversion to the task to create, in order.
+func linkedProjects(projects []models.ConversionProject) []outbound.NewLinkedProject {
+	var mapped []outbound.NewLinkedProject
+	for _, project := range projects {
+		mapped = append(mapped, outbound.NewLinkedProject{WorkspaceID: project.WorkspaceID, BaseBranch: project.BaseBranch})
+	}
+	return mapped
 }
 
 // link records the conversion and returns the text of the last failure, nil when it worked.

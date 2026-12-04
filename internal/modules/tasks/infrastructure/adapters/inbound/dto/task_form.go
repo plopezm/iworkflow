@@ -305,6 +305,10 @@ func (f TaskForm) ToUpdate(kept int) (application.UpdateInput, error) {
 		}
 		removed = append(removed, id)
 	}
+	projects, err := f.projectsToDomain()
+	if err != nil {
+		return application.UpdateInput{}, err
+	}
 	return application.UpdateInput{
 		Title:             input.Title,
 		Prompt:            input.Prompt,
@@ -315,7 +319,9 @@ func (f TaskForm) ToUpdate(kept int) (application.UpdateInput, error) {
 		BaseBranch:        input.BaseBranch,
 		Images:            images,
 		RemoveIDs:         removed,
-		RelatedProjectIDs: f.RelatedProjectIDs,
+		RelatedProjectIDs: f.relatedToDomain(projects),
+		ReplaceProjects:   true,
+		Projects:          projects,
 	}, nil
 }
 

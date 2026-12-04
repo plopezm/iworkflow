@@ -302,6 +302,7 @@ func NewModule(deps Deps) (*Module, error) {
 	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock)
 	createTask.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
 	updateTask := application.NewUpdateTask(lifecycle, attachments, attachmentStorage, newUUID)
+	listProjects := application.NewListTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
 	deleteTask := application.NewDeleteTask(lifecycle, attachmentStorage)
 	addDependency := application.NewAddTaskDependency(lifecycle, graph, successors)
 	listAttachments := application.NewListTaskAttachments(attachments)
@@ -319,6 +320,7 @@ func NewModule(deps Deps) (*Module, error) {
 		ListAttachments:     listAttachments,
 		ListBranches:        application.NewListWorkspaceBranches(lifecycle, worktrees),
 		ListRelatedProjects: listRelatedProjects,
+		ListProjects:        listProjects,
 		Workspaces:          deps.Workspaces,
 		GetGraph:            getGraph,
 		SetPosition:         setPosition,
@@ -386,6 +388,7 @@ func NewModule(deps Deps) (*Module, error) {
 		Answer:          answerDialog,
 		Task:            getTask,
 		RelatedProjects: listRelatedProjects,
+		Projects:        listProjects,
 	}, deps.FileSearch, deps.WorkspaceFileSearch, deps.Workspaces)
 	removeDependency := application.NewRemoveTaskDependency(graph, successors)
 	listTasks := application.NewListTasks(repository)

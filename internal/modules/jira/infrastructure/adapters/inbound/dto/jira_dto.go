@@ -177,6 +177,10 @@ type ConversionPreparationDTO struct {
 	Workspaces []WorkspaceDTO `json:"workspaces"`
 	// RelatedProjectIDs are the projects chosen before a failed conversion, kept when the form is shown again.
 	RelatedProjectIDs []string `json:"related_project_ids,omitempty"`
+	// ProjectIDs and ProjectBaseBranches are the editable projects chosen before a failed conversion, with the base
+	// branch of each one, kept when the form is shown again.
+	ProjectIDs          []string          `json:"project_ids,omitempty"`
+	ProjectBaseBranches map[string]string `json:"project_base_branches,omitempty"`
 }
 
 // ConvertIssueDTO is the user-confirmed mapping of an issue onto a task.
@@ -189,6 +193,9 @@ type ConvertIssueDTO struct {
 	Priority          string   `json:"priority"`
 	StartNow          bool     `json:"start_now"`
 	RelatedProjectIDs []string `json:"related_project_ids"`
+	// ProjectIDs are the editable projects, in the order chosen; ProjectBaseBranches maps each one to its base branch.
+	ProjectIDs          []string          `json:"project_ids"`
+	ProjectBaseBranches map[string]string `json:"project_base_branches"`
 }
 
 // ConvertedIssueDTO is the created task and the non-fatal problems around it.
@@ -357,7 +364,18 @@ func (d ConvertIssueDTO) ToConversionRequest() models.ConversionRequest {
 		Priority:          models.ParsePriorityHint(d.Priority),
 		StartNow:          d.StartNow,
 		RelatedProjectIDs: d.RelatedProjectIDs,
+		Projects:          conversionProjects(d.ProjectIDs, d.ProjectBaseBranches),
 	}
+}
+
+// conversionProjects pairs each editable project id, in order, with its base branch; a project without one starts from
+// the base branch of its workspace.
+func conversionProjects(ids []string, baseBranches map[string]string) []models.ConversionProject {
+	projects := make([]models.ConversionProject, 0, len(ids))
+	for _, id := range ids {
+		projects = append(projects, models.ConversionProject{WorkspaceID: id, BaseBranch: baseBranches[id]})
+	}
+	return projects
 }
 
 // ConvertedFromDomain maps the conversion result.

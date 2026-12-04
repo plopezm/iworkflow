@@ -48,18 +48,14 @@ func TestProjectPicksPreferTheEditableModeWhenBothAreChosen(t *testing.T) {
 	}, picks)
 }
 
-func TestHasOtherProjectsIgnoresThePrimary(t *testing.T) {
+func TestWithProjectBranchesCopiesTheChoicesAndSetsTheStoredBranch(t *testing.T) {
 	t.Parallel()
+	choices := []state.ProjectChoice{{ID: "api"}, {ID: "web"}}
 
-	assert.False(t, state.HasOtherProjects([]state.ProjectPick{{ID: "own", Primary: true}}))
-	assert.True(t, state.HasOtherProjects([]state.ProjectPick{{ID: "own", Primary: true}, {ID: "api"}}))
-}
+	got := state.WithProjectBranches(choices, map[string]string{"api": "develop"})
 
-func TestChosenCountCountsTheReadAndEditPicks(t *testing.T) {
-	t.Parallel()
-	picks := []state.ProjectPick{{ID: "a", Mode: state.ProjectModeRead}, {ID: "b"}, {ID: "c", Mode: state.ProjectModeEdit}}
-
-	assert.Equal(t, 2, state.ChosenCount(picks))
+	assert.Equal(t, []state.ProjectChoice{{ID: "api", BaseBranch: "develop"}, {ID: "web"}}, got)
+	assert.Empty(t, choices[0].BaseBranch, "the given slice is not modified")
 }
 
 func TestWorkspaceNameFindsTheWorkspaceOrIsEmpty(t *testing.T) {

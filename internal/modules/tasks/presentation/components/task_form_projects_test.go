@@ -252,6 +252,18 @@ func TestProjectPickerBranchSlotOnlyForEditableProjects(t *testing.T) {
 	assert.Equal(t, 0, strings.Count(pickerRowOf(t, edit, "api-id"), "data-project-branch-slot"), "the picker row never holds the slot")
 }
 
+// While its branches load, the slot of an editable project shows the loading line instead of staying empty.
+func TestProjectPickerBranchSlotShowsALoadingLine(t *testing.T) {
+	t.Parallel()
+
+	edit := renderRelatedIn(t, i18n.En, components.WorkspaceFields(twoWorkspaces(nil, []string{"api-id"})))
+
+	slot := edit[strings.Index(edit, "data-project-branch-slot"):]
+	slot = slot[:strings.Index(slot, "</div>")]
+	assert.Contains(t, slot, "Loading branches…")
+	assert.Contains(t, edit, `data-loading-label="Loading branches…"`, "the script builds the same line for rows it adds")
+}
+
 func TestProjectPickerIsNotRenderedWithoutAnotherWorkspace(t *testing.T) {
 	t.Parallel()
 	form := state.CreateForm{Scope: "s1", WorkspaceID: "own-id", Workspaces: []dto.WorkspaceOptionDTO{{ID: "own-id", Name: "app"}}}

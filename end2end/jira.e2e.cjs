@@ -369,11 +369,13 @@ module.exports = {
         const otherId = await form.locator('select[name=workspace_id] option', { hasText: other }).getAttribute('value');
         const ownId = await form.locator('select[name=workspace_id] option', { hasText: own }).getAttribute('value');
 
-        // The chooser lists the other project; the project the task runs in is hidden.
-        await form.getByRole('button', { name: 'Elegir proyectos' }).click();
-        const otherBox = form.locator(`input[name=related_project_id][value="${otherId}"]`);
-        await otherBox.waitFor({ state: 'visible', timeout: 5000 });
-        ctx.assert(!(await form.locator(`input[name=related_project_id][value="${ownId}"]`).isVisible()), 'el proyecto propio no debe poder relacionarse');
+        // The picker ("Añadir proyectos") lists the other project in its dialog; the project the task runs in is hidden
+        // there. Each mode is a segment: its checkbox is covered by the label, so the segment is clicked.
+        await form.getByRole('button', { name: 'Añadir proyectos' }).click();
+        const otherRow = form.locator(`[data-related-row][data-workspace-id="${otherId}"]`);
+        await otherRow.waitFor({ state: 'visible', timeout: 5000 });
+        const ownRow = form.locator(`[data-related-row][data-workspace-id="${ownId}"]`);
+        ctx.assert((await ownRow.count()) === 1 && (await ownRow.isHidden()), 'el proyecto propio no debe poder relacionarse');
 
         // @ completes the files of the chosen workspace only, then also those of the related project.
         const prompt = form.locator('textarea[name=prompt]');
@@ -386,8 +388,10 @@ module.exports = {
           return items.count();
         };
         const withoutRelated = await typeAt();
-        await otherBox.check();
+        await otherRow.locator('label:has(input[name=related_project_id])').click();
         await form.getByRole('button', { name: 'Hecho' }).click();
+        ctx.assert((await form.locator(`[data-chosen-projects] [data-chosen-row][data-workspace-id="${otherId}"]`).count()) === 1,
+          'el proyecto elegido en solo lectura no aparece entre los proyectos elegidos');
         const withRelated = await typeAt();
         ctx.assert(withRelated > withoutRelated, `@ debería ofrecer también ficheros del proyecto relacionado (${withoutRelated} -> ${withRelated})`);
       },

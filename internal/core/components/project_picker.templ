@@ -1,0 +1,101 @@
+package components
+
+// ProjectPicker is the project block of the task forms (the create page below the primary card, the edit page and the
+// Jira conversion page). It is one button that opens a
+// dialog with a filter and, for every other workspace, the two modes: read only (the related projects checkbox, so
+// @ completes its files) and edit (the editable projects checkbox). Below the button only the chosen projects are
+// listed, as rows with their mode badge, a remove button and, for an editable one, its own base branch select. The
+// dialog keeps every checkbox in the form, so a closed picker still submits the choice. The script
+// (web/static/js/task_form_projects.js) keeps the rows in step with the dialog. It renders nothing without another
+// workspace.
+templ ProjectPicker(picks []ProjectPickerRow) {
+	if hasOtherProjects(picks) {
+		<div
+			class="stack gap-2"
+			data-related-projects
+			data-project-picker
+			data-read-label={ msgReadOnlyMode.T(ctx) }
+			data-edit-label={ msgEditMode.T(ctx) }
+			data-remove-text={ msgRemoveProject.T(ctx) }
+			data-remove-label={ msgRemoveProjectOf.T(ctx) }
+			data-loading-label={ msgLoadingBranches.T(ctx) }
+		>
+			<div class="row items-center gap-2">
+				<button type="button" class="btn-secondary self-start" data-related-open>
+					<span>{ msgAddProjects.T(ctx) }</span>
+					<span class="text-xs text-muted" data-related-count>{ pickCountText(chosenCount(picks)) }</span>
+				</button>
+			</div>
+			<ul class="stack gap-2" data-chosen-projects>
+				for _, pick := range picks {
+					if pick.Mode != ProjectModeNone {
+						@chosenProjectRow(pick)
+					}
+				}
+			</ul>
+			@Modal(ModalProps{Title: msgAddProjects.T(ctx), Open: false}) {
+				<p class="text-xs text-muted">{ msgProjectPickerHint.T(ctx) }</p>
+				<input type="search" class="input" placeholder={ msgFilterProjects.T(ctx) } aria-label={ msgFilterProjects.T(ctx) } autocomplete="off" data-related-filter/>
+				<div class="stack max-h-[50vh] overflow-y-auto" data-related-list>
+					for _, pick := range picks {
+						@pickerRow(pick)
+					}
+					<p class="text-sm text-muted" data-related-empty hidden>{ msgNoProjects.T(ctx) }</p>
+				</div>
+				<div class="row justify-end">
+					<button type="button" class="btn-primary" data-modal-close>{ msgDone.T(ctx) }</button>
+				</div>
+			}
+		</div>
+	}
+}
+
+// pickerRow is one workspace of the picker, on one line: its name, its path (truncated, the full text in the tooltip)
+// and the two modes as a segmented toggle, labelled msgReadOnlyMode and msgEditMode. Each mode is its own checkbox, which covers its
+// segment (picker-mode, web/tailwind.css): clicking the active mode again unmarks the workspace, and the segments keep
+// keyboard focus. The script keeps the segments in step with the checkboxes and the chosen rows below the button. The
+// primary's row is hidden: it is the primary card, and the script shows the row again when another workspace becomes
+// the primary.
+templ pickerRow(pick ProjectPickerRow) {
+	<div
+		class="row min-h-9 items-center gap-3 py-0.5 text-sm text-fg"
+		data-related-row
+		data-workspace-id={ pick.ID }
+		data-related-name={ pick.Name }
+		data-related-text={ pick.Name + " " + pick.Path }
+		data-branch-src={ pick.BranchSrc }
+		hidden?={ pick.Primary }
+	>
+		<span class="min-w-0 flex-1 truncate" title={ pick.Name + " " + pick.Path }>
+			<span class="font-medium text-fg">{ pick.Name }</span>
+			<span class="ml-2 text-xs text-muted">{ pick.Path }</span>
+		</span>
+		<div class="segmented picker-mode shrink-0" role="group" aria-label={ pick.Name }>
+			<label class={ segmentClass(pick.Mode == ProjectModeRead) }>
+				<input type="checkbox" name="related_project_id" value={ pick.ID } data-workspace-id={ pick.ID } data-project-mode="read" checked?={ pick.Mode == ProjectModeRead }/>
+				<span>{ msgReadOnlyMode.T(ctx) }</span>
+			</label>
+			<label class={ segmentClass(pick.Mode == ProjectModeEdit) }>
+				<input type="checkbox" name="project_id" value={ pick.ID } data-workspace-id={ pick.ID } data-project-mode="edit" checked?={ pick.Mode == ProjectModeEdit }/>
+				<span>{ msgEditMode.T(ctx) }</span>
+			</label>
+		</div>
+	</div>
+}
+
+// chosenProjectRow is one chosen project below the picker button: its name, its mode badge, a remove button and, for an
+// editable project, the slot of its own base branch select (loaded from the branches endpoint by the script).
+templ chosenProjectRow(pick ProjectPickerRow) {
+	<li class="stack gap-1.5 rounded border border-border p-2" data-chosen-row data-workspace-id={ pick.ID } data-mode={ string(pick.Mode) }>
+		<div class="row flex-wrap items-center gap-2">
+			<span class="min-w-0 flex-1 break-all text-sm font-medium text-fg">{ pick.Name }</span>
+			<span class="rounded border border-border px-1.5 py-0.5 text-xs text-fg" data-mode-badge>{ modeLabel(ctx, pick.Mode) }</span>
+			<button type="button" class="btn-secondary" data-project-remove aria-label={ msgRemoveProjectOf.Fmt(ctx, map[string]string{"name": pick.Name}) }>{ msgRemoveProject.T(ctx) }</button>
+		</div>
+		if pick.Mode == ProjectModeEdit {
+			<div data-project-branch-slot data-project-branch-src={ pick.BranchSrc }>
+				@Loading(msgLoadingBranches.T(ctx))
+			</div>
+		}
+	</li>
+}

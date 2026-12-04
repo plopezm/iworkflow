@@ -434,6 +434,7 @@ test('syncPicker lists each chosen workspace in one row with its mode and counts
   const [readRow, editRow] = list.children;
   assert.equal(readRow.querySelector('[data-project-branch-slot]'), null, 'a read row has no branch slot');
   assert.equal(editRow.querySelector('[data-project-branch-slot]').dataset.projectBranchSrc, '/board/tasks/branches/b');
+  assert.ok(editRow.querySelector('[data-project-branch-slot] p.muted'), 'the edit row shows a loading line while its branches load');
   assert.equal(readRow.querySelector('[data-mode-badge]').textContent, 'Read only');
   assert.equal(editRow.querySelector('[data-mode-badge]').textContent, 'Edit');
   assert.deepEqual(requests.map((r) => r.path), ['/board/tasks/branches/b'], 'only the edit row loads its branch');
@@ -607,6 +608,19 @@ test('an unrelated settle does not send again a base branch load of the primary 
   fail(doc, slot);
   settle(doc, agent);
   assert.equal(requests.length, 2);
+});
+
+test('a failed branch load removes the loading line, so the spinner does not stay for good', () => {
+  const doc = setup();
+  const { root, list } = pickerForm(doc, [{ id: 'a', name: 'Api' }]);
+  tick(doc, boxOf(root, 'a', 'edit'), true);
+  const slot = list.children[0].querySelector('[data-project-branch-slot]');
+  assert.ok(slot.querySelector('p.muted'), 'the loading line is shown while the branches load');
+
+  fail(doc, slot);
+
+  assert.equal(slot.querySelector('p.muted'), null, 'the failed slot no longer shows the spinner');
+  assert.equal(slot.dataset.branchFailed, 'true');
 });
 
 test('a failed branch load of a chosen project is sent again only by a change of that project, not by an unrelated settle or another project', () => {

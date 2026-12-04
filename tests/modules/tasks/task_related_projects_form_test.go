@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -34,12 +35,12 @@ func storedRelated(t *testing.T, repo *Repo, id models.TaskID) []string {
 
 // checkedProject is the opening tag of a related project checkbox that is checked, as the page renders it.
 func checkedProject(workspaceID string) string {
-	return `data-workspace-id="` + workspaceID + `" class="h-5 w-5 shrink-0" checked>`
+	return `data-workspace-id="` + workspaceID + `" data-project-mode="read" checked>`
 }
 
 // uncheckedProject is the opening tag of a related project checkbox that is not checked.
 func uncheckedProject(workspaceID string) string {
-	return `data-workspace-id="` + workspaceID + `" class="h-5 w-5 shrink-0">`
+	return `data-workspace-id="` + workspaceID + `" data-project-mode="read">`
 }
 
 func TestCreateTaskStoresTheChosenRelatedProjectsInOrder(t *testing.T) {
@@ -109,7 +110,10 @@ func TestEditPageMarksTheStoredRelatedProjectsAndHidesTheOwnWorkspace(t *testing
 
 	assert.Contains(t, page, checkedProject(api), "the stored project is pre-checked")
 	assert.Contains(t, page, uncheckedProject(web), "the other projects are offered unchecked")
-	assert.NotContains(t, page, `data-workspace-id="`+own+`"`, "the task's own workspace is not offered")
+	ownRow := strings.Index(page, `data-related-row data-workspace-id="`+own+`"`)
+	require.GreaterOrEqual(t, ownRow, 0, "the picker lists the own workspace")
+	assert.Contains(t, page[ownRow:ownRow+strings.Index(page[ownRow:], ">")], " hidden", "the task's own workspace is not offered")
+	assert.NotContains(t, page, checkedProject(own), "the task's own workspace is not chosen")
 }
 
 func TestUpdateTaskReplacesTheRelatedProjects(t *testing.T) {

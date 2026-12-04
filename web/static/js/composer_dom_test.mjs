@@ -2,7 +2,7 @@
 // The message box driven through a small stand-in for the DOM: the keys, the file requests and the send button.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installComposer } from './composer.js';
+import { installComposer, PROJECT_BOXES } from './composer.js';
 
 // A stand-in element: what the composer script reads and writes, nothing more.
 function element(attrs = [], props = {}) {
@@ -271,7 +271,8 @@ const relatedCheckbox = (value, checked) => element(['input[name="related_projec
 function inFormWith(box, checkboxes, workspaceSelect = null) {
   const form = {
     querySelector: (selector) => (selector === 'select[name="workspace_id"]' ? workspaceSelect : null),
-    querySelectorAll: (selector) => (selector === 'input[name="related_project_id"]' ? checkboxes : []),
+    querySelectorAll: (selector) =>
+      selector === PROJECT_BOXES ? checkboxes : [],
   };
   box.composer.closest = (selector) => (selector === 'form' ? form : box.composer);
 }
@@ -298,6 +299,19 @@ test('a file request in a form with related checkboxes sends the checked ones, i
   type(doc, box, '@a');
 
   assert.equal(requests[0].url, '/tasks/t1/composer/files?q=a&related_form=1&related=ws-a&related=ws-c');
+});
+
+test('the editable project boxes of the picker are sent as related ids too, so @ completes their files', async () => {
+  const box = messageBox();
+  const editBox = (value, checked) => element(['input[name="project_id"]'], { value, checked });
+  inFormWith(box, [relatedCheckbox('ws-a', true), editBox('ws-b', true), editBox('ws-c', false)]);
+  const doc = documentWith([box.composer]);
+  installComposer(doc);
+  const requests = fileRequests();
+
+  type(doc, box, '@a');
+
+  assert.equal(requests[0].url, '/tasks/t1/composer/files?q=a&related_form=1&related=ws-a&related=ws-b');
 });
 
 test('a form whose related checkboxes are all unchecked asks with related_form and no related ids', async () => {

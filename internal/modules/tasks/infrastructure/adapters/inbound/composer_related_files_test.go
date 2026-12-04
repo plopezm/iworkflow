@@ -301,6 +301,30 @@ func TestTheTaskMenuOffersTheStoredRelatedProjectsWithoutTheOwnOne(t *testing.T)
 	assert.Equal(t, []string{"ws-api", "ws-web"}, files.asked, "the own project is not searched as a related one")
 }
 
+// fakeEditableProjects answers the stored editable projects of the task.
+type fakeEditableProjects struct{ projects []models.TaskProject }
+
+func (f *fakeEditableProjects) Execute(context.Context, models.TaskID) ([]models.TaskProject, error) {
+	return f.projects, nil
+}
+
+// The editable projects of a saved task are offered by @ like its related ones, once each.
+func TestTheTaskMenuOffersTheStoredEditableProjectsToo(t *testing.T) {
+	t.Parallel()
+	uc := ComposerUseCases{
+		Task:            &fakeTaskReader{task: models.Task{ID: taskID(t), WorkspaceID: "own"}},
+		RelatedProjects: &fakeStoredProjects{refs: []models.WorkspaceRef{{ID: "ws-api", Name: "api"}}},
+		Projects:        &fakeEditableProjects{projects: []models.TaskProject{{WorkspaceID: "ws-web"}, {WorkspaceID: "ws-api"}}},
+	}
+	files := relatedFixtures()
+	router := relatedRouter(uc, currentFiles("main.go"), files, relatedWorkspaces())
+
+	_, body := serve(router, httptest.NewRequest(http.MethodGet, "/tasks/"+taskID(t).String()+"/composer/files?q=", nil))
+
+	assert.Equal(t, []string{"main.go", "api:src/main.go", "web:index.ts"}, insertedRefs(body))
+	assert.Equal(t, []string{"ws-api", "ws-web"}, files.asked)
+}
+
 // A stalled search is cut off at the search timeout: its project is skipped and the other projects still answer.
 func TestAStalledRelatedSearchTimesOutAndTheOtherProjectsStillAnswer(t *testing.T) {
 	t.Parallel()

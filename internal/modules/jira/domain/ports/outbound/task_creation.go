@@ -20,6 +20,14 @@ type NewLinkedTask struct {
 	StartNow    bool
 	// RelatedProjectIDs are the other workspaces the task may read and reference.
 	RelatedProjectIDs []string
+	// Projects are the other workspaces the task changes, in the order the user chose.
+	Projects []NewLinkedProject
+}
+
+// NewLinkedProject is an editable project of the task to create, with its own base branch (empty for the workspace one).
+type NewLinkedProject struct {
+	WorkspaceID string
+	BaseBranch  string
 }
 
 // CreatedLinkedTask is the task that was created.
