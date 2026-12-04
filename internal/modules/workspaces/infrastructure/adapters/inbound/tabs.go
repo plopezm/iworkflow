@@ -48,13 +48,20 @@ func (h *Handlers) EditTab(ctx context.Context, params dock.Params) templ.Compon
 		Path:       workspace.Path,
 		BaseBranch: workspace.BaseBranch,
 	}
-	page.PathLocked, page.PathLockReason = h.pathLock(ctx, id)
 	if workspace.Color != nil {
 		page.Color = *workspace.Color
 	}
-	page.Runtimes = h.runtimeOptions(ctx)
+	var (
+		options []models.AgentsFileOption
+		listErr error
+	)
+	// Lock check, runtime probes and the AGENTS.md listing are independent reads, so they overlap.
+	runConcurrently(
+		func() { page.PathLocked, page.PathLockReason = h.pathLock(ctx, id) },
+		func() { page.Runtimes = h.runtimeOptions(ctx) },
+		func() { options, listErr = h.uc.ListAgentsFiles.Execute(ctx) },
+	)
 	page.DefaultRuntime = savedRuntime(workspace.DefaultRuntime, page.Runtimes)
-	options, listErr := h.uc.ListAgentsFiles.Execute(ctx)
 	if listErr != nil {
 		page.OptionsError = components.AgentsLoadFailedText(ctx, listErr)
 	}

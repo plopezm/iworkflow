@@ -9,6 +9,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/sync/errgroup"
 
 	shared "iworkflow/internal/core/components"
 	"iworkflow/internal/modules/workspaces/domain/models"
@@ -59,16 +60,17 @@ func (h *Handlers) register(w http.ResponseWriter, r *http.Request) {
 	input := dto.RegisterWorkspaceFromForm(r.PostForm)
 	workspace, err := h.uc.Register.Execute(ctx, input.ToNewWorkspace())
 	outcome, err := dto.FromRegisterOutcome(workspace, err)
-	form := h.registerForm(ctx, input)
 
 	if err == nil && outcome.NeedsInitialization == nil {
 		err = h.assignGroup(ctx, workspace.ID.String(), input.GroupID)
 	}
 	switch {
 	case err != nil:
+		form := h.registerForm(ctx, input)
 		form.Error = err.Error()
 		writeFragments(w, r, components.WorkspaceRegister(form))
 	case outcome.NeedsInitialization != nil:
+		form := h.registerForm(ctx, input)
 		form.Prompt = &state.InitializationPrompt{
 			Path:           outcome.NeedsInitialization.Path,
 			Reason:         string(outcome.NeedsInitialization.Reason),
@@ -232,17 +234,39 @@ func (h *Handlers) groupDirectory(ctx context.Context) (map[string]GroupInfo, ma
 // registerForm builds the registration form, echoing the submitted values and offering the stored
 // AGENTS.md files. A failure to list them leaves the options empty, as the Rust version did.
 func (h *Handlers) registerForm(ctx context.Context, input dto.RegisterWorkspaceDTO) state.RegisterForm {
+	var (
+		options  []state.AgentsOption
+		runtimes []state.AgentsOption
+	)
+	// The two lookups are independent reads (a database query and the runtime probes), so they overlap.
+	runConcurrently(
+		func() { options = h.agentsOptions(ctx) },
+		func() { runtimes = h.runtimeOptions(ctx) },
+	)
 	return state.RegisterForm{
 		Name:           input.Name,
 		Path:           input.Path,
 		BaseBranch:     deref(input.BaseBranch),
 		AgentsFileID:   deref(input.AgentsFileID),
-		Options:        h.agentsOptions(ctx),
+		Options:        options,
 		DefaultRuntime: deref(input.DefaultRuntime),
 		Color:          deref(input.Color),
-		Runtimes:       h.runtimeOptions(ctx),
+		Runtimes:       runtimes,
 		GroupID:        input.GroupID,
 	}
+}
+
+// runConcurrently runs every step in its own goroutine and returns when all of them have finished. Steps
+// report through the variables they close over and never fail, so there is no error to collect.
+func runConcurrently(steps ...func()) {
+	var group errgroup.Group
+	for _, step := range steps {
+		group.Go(func() error {
+			step()
+			return nil
+		})
+	}
+	_ = group.Wait() // steps never return an error
 }
 
 // registerGroups answers the group selector of the registration form. The form asks for it once it is shown, so reading

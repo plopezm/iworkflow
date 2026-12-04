@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	agenterrors "iworkflow/internal/modules/agent_settings/domain/errors"
 	"iworkflow/internal/modules/agent_settings/domain/models"
 	"iworkflow/internal/modules/agent_settings/domain/ports/outbound"
@@ -51,6 +53,10 @@ type AgentCLIModelCatalogAdapter struct {
 	mu        sync.Mutex
 	cache     map[models.AgentRuntime]cacheEntry
 	installed map[models.AgentRuntime]installedEntry
+	// probes collapses concurrent cold-cache probes of one runtime into a single login shell.
+	probes singleflight.Group
+	// probe asks whether bin resolves; replaced in tests.
+	probe func(ctx context.Context, bin string) bool
 }
 
 var _ outbound.ModelCatalogPort = (*AgentCLIModelCatalogAdapter)(nil)
@@ -68,6 +74,9 @@ func NewAgentCLIModelCatalogAdapter(bins map[models.AgentRuntime]string) *AgentC
 		cache:   make(map[models.AgentRuntime]cacheEntry),
 
 		installed: make(map[models.AgentRuntime]installedEntry),
+		probe: func(ctx context.Context, bin string) bool {
+			return probeInstalled(ctx, bin, os.Environ())
+		},
 	}
 }
 

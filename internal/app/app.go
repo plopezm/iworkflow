@@ -100,6 +100,7 @@ type App struct {
 	taskHooks     *taskhooksdi.Module
 	codeHosting   *codehostingdi.Module
 	loops         *taskLoops
+	warmRuntimes  func(ctx context.Context)
 	modules       []web.Module
 	dock          *dock.Handlers
 }
@@ -349,6 +350,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		taskHooks:     taskHooks,
 		codeHosting:   codeHosting,
 		loops:         newTaskLoops(),
+		warmRuntimes:  settings.WarmRuntimes,
 		modules:       []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits},
 		dock:          dock.NewHandlers(registry, emptyGroup()),
 	}, nil

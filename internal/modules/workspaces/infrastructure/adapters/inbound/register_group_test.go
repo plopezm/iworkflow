@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -185,4 +186,45 @@ func TestTheGroupsEndpointIsEmptyWithoutGroupsOrDirectory(t *testing.T) {
 			assert.NotContains(t, body, `name="group_id"`)
 		})
 	}
+}
+
+// countingRuntimes and countingAgents count how often the form lookups run.
+type countingRuntimes struct{ calls atomic.Int32 }
+
+func (c *countingRuntimes) Installed(context.Context) []string {
+	c.calls.Add(1)
+	return nil
+}
+
+type countingAgents struct {
+	outbound.AgentsFiles
+	calls atomic.Int32
+}
+
+func (c *countingAgents) ListOptions(context.Context) ([]models.AgentsFileOption, error) {
+	c.calls.Add(1)
+	return nil, nil
+}
+
+func TestSuccessfulRegisterDoesNotBuildTheFormLookups(t *testing.T) {
+	repo := &fakeRegisterRepository{}
+	runtimes := &countingRuntimes{}
+	agents := &countingAgents{}
+	id, err := models.NewWorkspaceID()
+	require.NoError(t, err)
+	handlers := NewHandlers(UseCases{
+		Register: application.NewRegisterWorkspace(repo, fakeRegisterGit{}, agents, runtimes,
+			func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) },
+			func() (models.WorkspaceID, error) { return id, nil }),
+		ListAgentRuntimes: application.NewListAgentRuntimes(runtimes),
+		ListAgentsFiles:   application.NewListAgentsFileOptions(agents),
+	})
+	runtimesBefore := runtimes.calls.Load() // registering validates the default runtime once, which is not a form lookup
+
+	rec := postRegister(t, handlers, url.Values{"name": {"demo"}, "path": {t.TempDir()}})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, repo.saved, 1)
+	assert.Zero(t, agents.calls.Load(), "a saved workspace needs no agents file options")
+	assert.Equal(t, runtimesBefore, runtimes.calls.Load(), "a saved workspace needs no runtime probes for the form")
 }
