@@ -240,6 +240,24 @@
       } catch (_) {}
     }
 
+    // Una TUI que no usa la pantalla alternativa (pi) puede activar el reporte de ratón: xterm
+    // enviaría la rueda a la aplicación y el scrollback quedaría inaccesible. En el buffer
+    // normal la rueda desplaza siempre el scrollback; en la pantalla alternativa sigue al TUI.
+    term.attachCustomWheelEventHandler(function (event) {
+      if (term.buffer.active.type === "alternate" || event.ctrlKey) return true;
+      var raw = event.deltaMode === 1 ? event.deltaY : event.deltaMode === 2 ? event.deltaY * term.rows : event.deltaY / lineHeightPx();
+      var lines = Math.round(raw) || Math.sign(event.deltaY);
+      term.scrollLines(lines);
+      event.preventDefault();
+      return false;
+    });
+
+    function lineHeightPx() {
+      var screen = el.querySelector(".xterm-screen");
+      var height = screen ? screen.clientHeight : 0;
+      return height > 0 && term.rows > 0 ? height / term.rows : 16;
+    }
+
     safeFit();
 
     var encoder = new TextEncoder();

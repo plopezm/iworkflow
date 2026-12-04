@@ -83,6 +83,24 @@ module.exports = {
       },
     },
     {
+      name: 'normal buffer + mouse reporting (pi): the wheel still scrolls the scrollback',
+      fn: async (ctx) => {
+        await openWorkspaceTerminal(ctx, `scroll-pi-${tag}`);
+        // pi keeps the normal buffer but turns mouse reporting on: the wheel must not be swallowed.
+        await run(
+          ctx.page,
+          "printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; seq 1 400; printf 'SCROLL_%s\\n' DONE",
+        );
+        await screenHas(ctx.page, 'SCROLL_DONE');
+        const bottom = await firstVisibleNumber(ctx.page);
+        ctx.assert(bottom > 1, `the screen should show the tail of the output (first line ${bottom})`);
+        await wheel(ctx.page, -600);
+        const up = await waitForFirstLine(ctx.page, (n) => n < bottom, 'the wheel up should show earlier lines');
+        await wheel(ctx.page, 600);
+        await waitForFirstLine(ctx.page, (n) => n > up, 'the wheel down should show later lines');
+      },
+    },
+    {
       name: 'alternate screen + mouse reporting: the wheel reaches the program as SGR mouse reports',
       fn: async (ctx) => {
         await openWorkspaceTerminal(ctx, `scroll-mouse-${tag}`);
