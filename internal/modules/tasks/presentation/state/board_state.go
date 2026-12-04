@@ -322,7 +322,15 @@ func CreateBranchesPath(workspaceID string, scope string, baseBranch string) str
 // ProjectBranchesPath is the address that loads the base branch select of one editable project of the create page in
 // the background: the branch list of the workspace, named after the project (see ProjectBaseBranchField).
 func ProjectBranchesPath(workspaceID string, scope string) string {
+	return ProjectBranchesPathFrom(workspaceID, scope, "")
+}
+
+// ProjectBranchesPathFrom is ProjectBranchesPath for a project that already has a base branch: it stays selected.
+func ProjectBranchesPathFrom(workspaceID string, scope string, baseBranch string) string {
 	query := url.Values{}
+	if baseBranch != "" {
+		query.Set("base_branch", baseBranch)
+	}
 	query.Set("workspace_id", workspaceID)
 	query.Set("scope", scope)
 	query.Set("slot", ProjectSlot)

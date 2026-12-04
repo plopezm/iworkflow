@@ -67,6 +67,16 @@ type ProjectChoice struct {
 	Primary bool
 	// Selected means the workspace is an editable project of the task (the project_id checkbox), not a related one.
 	Selected bool
+	// BaseBranch is the stored base branch of an editable project of a saved task; empty follows the workspace default.
+	BaseBranch string
+}
+
+// WithProjectBranches sets the stored base branch of the editable projects, by workspace id.
+func WithProjectBranches(choices []ProjectChoice, branches map[string]string) []ProjectChoice {
+	for index := range choices {
+		choices[index].BaseBranch = branches[choices[index].ID]
+	}
+	return choices
 }
 
 // ProjectChoices are the rows of the editable projects list: every workspace in the order the workspaces list them,
@@ -108,6 +118,8 @@ type ProjectPick struct {
 	Path    string
 	Primary bool
 	Mode    ProjectMode
+	// BaseBranch is the stored base branch of an editable project, kept selected when its branches load.
+	BaseBranch string
 }
 
 // ProjectPicks are the rows of the project picker, one per workspace in the order of the projects list. The primary is
@@ -132,7 +144,7 @@ func ProjectPicks(related []RelatedProjectChoice, projects []ProjectChoice) []Pr
 		case relatedChosen[project.ID]:
 			mode = ProjectModeRead
 		}
-		picks = append(picks, ProjectPick{ID: project.ID, Name: project.Name, Path: project.Path, Primary: project.Primary, Mode: mode})
+		picks = append(picks, ProjectPick{ID: project.ID, Name: project.Name, Path: project.Path, Primary: project.Primary, Mode: mode, BaseBranch: project.BaseBranch})
 	}
 	return picks
 }
@@ -208,7 +220,9 @@ type EditForm struct {
 	Existing      []dto.TaskAttachmentDTO
 	// RelatedProjects are the workspaces the task may relate to, with the stored ones marked.
 	RelatedProjects []RelatedProjectChoice
-	Error           string
+	// Projects are the workspaces the picker lists, with the editable projects of the task marked.
+	Projects []ProjectChoice
+	Error    string
 	// BoardPath is where the page goes after a save (the board of the task's workspace).
 	BoardPath string
 }

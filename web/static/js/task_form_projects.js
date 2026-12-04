@@ -56,6 +56,20 @@ function pickerRowOf(root, id) {
   return Array.from(root.querySelectorAll('[data-related-row]')).find((row) => row.dataset.workspaceId === id);
 }
 
+/** The loading line of a branch slot, the same markup as the server's shared.Loading. */
+function loadingLine(doc, text) {
+  const line = doc.createElement('p');
+  line.className = 'muted row gap-2';
+  line.setAttribute('aria-live', 'polite');
+  const spinner = doc.createElement('span');
+  spinner.className = 'spinner';
+  spinner.setAttribute('aria-hidden', 'true');
+  const label = doc.createElement('span');
+  label.textContent = text;
+  line.append(spinner, label);
+  return line;
+}
+
 /** The row of a chosen project below the picker button: its name, its mode badge, a remove button and, for an editable
  *  project, the slot of its own base branch select. The labels come from the picker root (the server renders the same). */
 function chosenRow(root, row, mode) {
@@ -89,6 +103,7 @@ function chosenRow(root, row, mode) {
     const slot = doc.createElement('div');
     slot.dataset.projectBranchSlot = '';
     slot.dataset.projectBranchSrc = row.dataset.branchSrc ?? '';
+    slot.append(loadingLine(doc, root.dataset.loadingLabel ?? ''));
     item.append(slot);
   }
   return item;
@@ -150,6 +165,8 @@ function finishLoad(slot, loaded) {
   } else {
     delete slot.dataset.loaded;
     slot.dataset.branchFailed = 'true';
+    // A failed slot holds no select, only the loading line: drop it so the spinner does not stay for good.
+    slot.replaceChildren?.();
   }
 }
 

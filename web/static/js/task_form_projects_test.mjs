@@ -434,6 +434,7 @@ test('syncPicker lists each chosen workspace in one row with its mode and counts
   const [readRow, editRow] = list.children;
   assert.equal(readRow.querySelector('[data-project-branch-slot]'), null, 'a read row has no branch slot');
   assert.equal(editRow.querySelector('[data-project-branch-slot]').dataset.projectBranchSrc, '/board/tasks/branches/b');
+  assert.ok(editRow.querySelector('[data-project-branch-slot] p.muted'), 'the edit row shows a loading line while its branches load');
   assert.equal(readRow.querySelector('[data-mode-badge]').textContent, 'Read only');
   assert.equal(editRow.querySelector('[data-mode-badge]').textContent, 'Edit');
   assert.deepEqual(requests.map((r) => r.path), ['/board/tasks/branches/b'], 'only the edit row loads its branch');

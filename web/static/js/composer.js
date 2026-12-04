@@ -160,7 +160,7 @@ async function fetchFiles(composer, query, signal) {
   if (workspaceSelect?.value) {
     url += `&workspace_id=${encodeURIComponent(workspaceSelect.value)}`;
   }
-  const relatedBoxes = form?.querySelectorAll('input[name="related_project_id"]') ?? [];
+  const relatedBoxes = form?.querySelectorAll('input[name="related_project_id"], input[name="project_id"]') ?? [];
   if (relatedBoxes.length > 0) {
     url += '&related_form=1';
     for (const box of relatedBoxes) {
