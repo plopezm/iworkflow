@@ -35,6 +35,8 @@ type fakeWorktree struct {
 	branches       []models.BranchOption
 	branchesErr    error
 	branchesAsked  []string
+	refreshAsked   []string
+	refreshErr     error
 	// created records the Create calls of the start tests; createErr fails them.
 	created     []worktreeCreate
 	createErr   error
@@ -137,6 +139,11 @@ func (w *fakeWorktree) SweepOrphans(_ context.Context, keep []string) (int, erro
 func (w *fakeWorktree) ListBranches(_ context.Context, repo string) ([]models.BranchOption, error) {
 	w.branchesAsked = append(w.branchesAsked, repo)
 	return w.branches, w.branchesErr
+}
+
+func (w *fakeWorktree) RefreshRemotes(_ context.Context, repo string) error {
+	w.refreshAsked = append(w.refreshAsked, repo)
+	return w.refreshErr
 }
 
 // fakeTrigger counts the graph evaluations of the merge.
@@ -570,5 +577,15 @@ func TestListWorkspaceBranchesOfUnknownWorkspaceIsRefused(t *testing.T) {
 	_, err := application.NewListWorkspaceBranches(lifecycle, worktrees).Execute(context.Background(), "missing")
 
 	assert.ErrorIs(t, err, werrors.WorkspaceNotFound(""))
+	assert.Empty(t, worktrees.branchesAsked)
+}
+
+func TestRefreshWorkspaceRemotesRefreshesTheRepositoryOfTheWorkspace(t *testing.T) {
+	worktrees := &fakeWorktree{}
+	lifecycle, _ := newLifecycle(newFakeRepository())
+
+	require.NoError(t, application.NewListWorkspaceBranches(lifecycle, worktrees).Refresh(context.Background(), "ws-1"))
+
+	assert.Equal(t, []string{"/repos/demo"}, worktrees.refreshAsked)
 	assert.Empty(t, worktrees.branchesAsked)
 }

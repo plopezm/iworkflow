@@ -131,6 +131,11 @@ func (c *CachingWorktree) ListBranches(ctx context.Context, repo string) ([]mode
 	return c.inner.ListBranches(ctx, repo)
 }
 
+// RefreshRemotes delegates to the inner worktree.
+func (c *CachingWorktree) RefreshRemotes(ctx context.Context, repo string) error {
+	return c.inner.RefreshRemotes(ctx, repo)
+}
+
 // Create delegates to the inner worktree.
 func (c *CachingWorktree) Create(ctx context.Context, repo string, baseBranch string, branch string, path string) error {
 	return c.inner.Create(ctx, repo, baseBranch, branch, path)

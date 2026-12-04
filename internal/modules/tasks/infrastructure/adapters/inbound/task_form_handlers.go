@@ -38,6 +38,14 @@ func (h *BoardHandlers) branches(w http.ResponseWriter, r *http.Request) {
 		id = state.Scoped(state.EditBranchSlot, scope)
 	}
 	workspaceID := r.URL.Query().Get("workspace_id")
+	// The first request lists what is known and returns at once; the select it renders asks for the same list with
+	// refresh=1, which fetches the remotes first. The branch picked meanwhile is the last base_branch of the request.
+	refresh := r.URL.Query().Get("refresh") == "1"
+	if refresh {
+		if values := r.URL.Query()["base_branch"]; len(values) > 0 {
+			selected = values[len(values)-1]
+		}
+	}
 	// An editable project of the create page has its own slot, and its select posts under its own base branch field.
 	field := "base_branch"
 	if slot == state.ProjectSlot {
@@ -48,6 +56,12 @@ func (h *BoardHandlers) branches(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		web.Render(w, r, http.StatusOK, components.SlotFailed(id, err.Error()))
 		return
+	}
+	if refresh && workspaceID != "" {
+		// Best effort: a remote that cannot be reached leaves the branches already known listable.
+		if err := h.uc.ListBranches.Refresh(ctx, workspaceID); err != nil {
+			web.LogError(ctx, "could not refresh the remote branches", err)
+		}
 	}
 	options, err := h.branchesOf(ctx, workspaceID)
 	if err != nil {
@@ -70,7 +84,14 @@ func (h *BoardHandlers) branches(w http.ResponseWriter, r *http.Request) {
 	} else {
 		label = components.BaseBranchLabel(ctx, state.WorkspaceName(workspaces, workspaceID))
 	}
-	web.Render(w, r, http.StatusOK, components.BranchSelectOf(id, field, label, choices, selected, defaultBranchOf(workspaces, workspaceID)))
+	defaultBranch := defaultBranchOf(workspaces, workspaceID)
+	if refresh || workspaceID == "" {
+		web.Render(w, r, http.StatusOK, components.BranchSelectOf(id, field, label, choices, selected, defaultBranch))
+		return
+	}
+	query := r.URL.Query()
+	query.Set("refresh", "1")
+	web.Render(w, r, http.StatusOK, components.BranchSelectRefreshing(id, field, label, choices, selected, defaultBranch, "/board/tasks/branches?"+query.Encode()))
 }
 
 // createWorkspaces serves the workspace fields of the create page (workspace, base branch, related projects) once the
