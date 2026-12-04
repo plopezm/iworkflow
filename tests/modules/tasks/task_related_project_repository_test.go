@@ -204,3 +204,47 @@ func assertRowCount(t *testing.T, repo *Repo, query string, arg string, want int
 	require.NoError(t, repo.DB.QueryRowContext(context.Background(), query, arg).Scan(&count))
 	assert.Equal(t, want, count)
 }
+
+// With replaceProjects the details, the related list and the editable projects change together; a failing project row
+// rolls all of them back, so a save is never half applied.
+func TestUpdateDetailsRelatedAndProjectsRollsEverythingBackWhenAProjectFails(t *testing.T) {
+	t.Parallel()
+	f := newRelatedFixture(t)
+	require.NoError(t, f.repo.RelatedProjects.Replace(bg(), f.task.ID, []string{f.first}))
+	require.NoError(t, f.repo.Projects.Replace(bg(), f.task.ID, []models.TaskProject{{WorkspaceID: f.second, BaseBranch: "develop"}}))
+
+	updated, err := f.repo.Tasks.UpdateDetailsRelatedAndProjectsIfBacklog(bg(), f.task.ID, "nuevo", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, "", []string{f.third}, []models.TaskProject{{WorkspaceID: uuid.NewString()}}, true)
+
+	require.Error(t, err)
+	assert.False(t, updated)
+	assert.Equal(t, f.task.Title, storedTitle(t, f.repo, f.task.ID), "the details are rolled back")
+	related, relErr := f.repo.RelatedProjects.ListByTask(bg(), f.task.ID)
+	require.NoError(t, relErr)
+	assert.Equal(t, []string{f.first}, related, "the related list is rolled back")
+	projects, projErr := f.repo.Projects.ListByTask(bg(), f.task.ID)
+	require.NoError(t, projErr)
+	require.Len(t, projects, 1)
+	assert.Equal(t, models.TaskProject{WorkspaceID: f.second, BaseBranch: "develop"}, projects[0], "the projects are rolled back")
+}
+
+// Without replaceProjects the stored projects stay as they are, and with it an empty list clears them.
+func TestUpdateDetailsRelatedAndProjectsKeepsOrClearsTheProjects(t *testing.T) {
+	t.Parallel()
+	f := newRelatedFixture(t)
+	require.NoError(t, f.repo.Projects.Replace(bg(), f.task.ID, []models.TaskProject{{WorkspaceID: f.second, BaseBranch: "develop"}}))
+	update := func(replace bool) {
+		updated, err := f.repo.Tasks.UpdateDetailsRelatedAndProjectsIfBacklog(bg(), f.task.ID, "nuevo", "prompt", models.DefaultTaskPriority, models.ResourceLimits{}, "main", models.TaskAgentOptions{}, "", nil, nil, replace)
+		require.NoError(t, err)
+		require.True(t, updated)
+	}
+
+	update(false)
+	kept, err := f.repo.Projects.ListByTask(bg(), f.task.ID)
+	require.NoError(t, err)
+	assert.Len(t, kept, 1, "the projects stay without replaceProjects")
+
+	update(true)
+	cleared, err := f.repo.Projects.ListByTask(bg(), f.task.ID)
+	require.NoError(t, err)
+	assert.Empty(t, cleared, "an empty list clears the projects")
+}

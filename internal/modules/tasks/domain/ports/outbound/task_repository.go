@@ -33,6 +33,10 @@ type TaskRepository interface {
 	// workspaceIDs, in one transaction: either both change or neither does. It returns false, changing nothing, when the
 	// task is missing or left backlog. A failing workspace id (for example one that does not exist) is an error.
 	UpdateDetailsAndRelatedIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string) (bool, error)
+	// UpdateDetailsRelatedAndProjectsIfBacklog does what UpdateDetailsAndRelatedIfBacklog does and, when replaceProjects
+	// is set, also replaces the editable projects with projects (an empty list clears them), all in one transaction:
+	// either everything changes or nothing does. Without replaceProjects the stored projects stay as they are.
+	UpdateDetailsRelatedAndProjectsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string, projects []models.TaskProject, replaceProjects bool) (bool, error)
 	// ClaimForStart atomically moves a backlog task to starting and fixes its plan (branch, worktree
 	// path and base branch) in one conditional update. It returns false, changing nothing, when the
 	// task is missing or left backlog, so two concurrent starts cannot claim the same task.

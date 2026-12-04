@@ -155,6 +155,12 @@ func (r *RetryingTaskRepository) UpdateDetailsAndRelatedIfBacklog(ctx context.Co
 	})
 }
 
+func (r *RetryingTaskRepository) UpdateDetailsRelatedAndProjectsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string, projects []models.TaskProject, replaceProjects bool) (bool, error) {
+	return retry(r, ctx, "update_details_related_and_projects_if_backlog", func() (bool, error) {
+		return r.inner.UpdateDetailsRelatedAndProjectsIfBacklog(ctx, id, title, prompt, priority, limits, baseBranch, agent, viewMode, workspaceIDs, projects, replaceProjects)
+	})
+}
+
 func (r *RetryingTaskRepository) ClaimForStart(ctx context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error) {
 	return retry(r, ctx, "claim_for_start", func() (bool, error) {
 		return r.inner.ClaimForStart(ctx, id, branch, worktreePath, baseBranch)

@@ -276,6 +276,12 @@ func (r *TaskRepository) UpdateDetailsIfBacklog(ctx context.Context, id models.T
 // UpdateDetailsAndRelatedIfBacklog changes the editable fields and replaces the related workspaces in one
 // BEGIN IMMEDIATE transaction. When the related rows fail, the details roll back with them.
 func (r *TaskRepository) UpdateDetailsAndRelatedIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string) (bool, error) {
+	return r.UpdateDetailsRelatedAndProjectsIfBacklog(ctx, id, title, prompt, priority, limits, baseBranch, agent, viewMode, workspaceIDs, nil, false)
+}
+
+// UpdateDetailsRelatedAndProjectsIfBacklog is UpdateDetailsAndRelatedIfBacklog that can also replace the editable
+// projects, in the same transaction: a failing project row rolls the details and the related rows back too.
+func (r *TaskRepository) UpdateDetailsRelatedAndProjectsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string, projects []models.TaskProject, replaceProjects bool) (bool, error) {
 	var updated bool
 	err := r.withImmediateTx(ctx, func(queries *gen.Queries) error {
 		changed, err := queries.UpdateTaskDetailsIfBacklog(ctx, r.detailsParams(id, title, prompt, priority, limits, baseBranch, agent, viewMode))
@@ -286,7 +292,13 @@ func (r *TaskRepository) UpdateDetailsAndRelatedIfBacklog(ctx context.Context, i
 			return nil
 		}
 		updated = true
-		return replaceRelatedProjects(ctx, queries, id, workspaceIDs)
+		if err := replaceRelatedProjects(ctx, queries, id, workspaceIDs); err != nil {
+			return err
+		}
+		if !replaceProjects {
+			return nil
+		}
+		return replaceTaskProjects(ctx, queries, id, projects)
 	})
 	if err != nil {
 		return false, err

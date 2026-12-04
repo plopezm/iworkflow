@@ -72,6 +72,8 @@ type fakeRepository struct {
 	detailsResult *bool
 	// relatedByTask holds the related workspace ids written by UpdateDetailsAndRelatedIfBacklog.
 	relatedByTask map[models.TaskID][]string
+	// projectsByTask holds the editable projects written by UpdateDetailsRelatedAndProjectsIfBacklog.
+	projectsByTask map[models.TaskID][]models.TaskProject
 	// updateDetailsCalls counts UpdateDetailsAndRelatedIfBacklog calls; updateDetailsRelatedErr makes them fail
 	// without changing anything, as a rolled-back transaction does.
 	updateDetailsCalls      int
@@ -113,7 +115,7 @@ type fakeRepository struct {
 }
 
 func newFakeRepository(tasks ...models.Task) *fakeRepository {
-	repo := &fakeRepository{tasks: map[models.TaskID]models.Task{}, relatedByTask: map[models.TaskID][]string{}}
+	repo := &fakeRepository{tasks: map[models.TaskID]models.Task{}, relatedByTask: map[models.TaskID][]string{}, projectsByTask: map[models.TaskID][]models.TaskProject{}}
 	for _, task := range tasks {
 		repo.tasks[task.ID] = task
 	}
@@ -215,6 +217,17 @@ func (r *fakeRepository) UpdateDetailsAndRelatedIfBacklog(_ context.Context, id 
 	task.Title, task.Prompt, task.Priority, task.Limits, task.BaseBranch, task.Agent, task.ViewMode = title, prompt, priority, limits, baseBranch, agent, viewMode
 	r.tasks[id] = task
 	r.relatedByTask[id] = append([]string(nil), workspaceIDs...)
+	return true, nil
+}
+
+func (r *fakeRepository) UpdateDetailsRelatedAndProjectsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string, projects []models.TaskProject, replaceProjects bool) (bool, error) {
+	updated, err := r.UpdateDetailsAndRelatedIfBacklog(ctx, id, title, prompt, priority, limits, baseBranch, agent, viewMode, workspaceIDs)
+	if err != nil || !updated {
+		return updated, err
+	}
+	if replaceProjects {
+		r.projectsByTask[id] = append([]models.TaskProject(nil), projects...)
+	}
 	return true, nil
 }
 

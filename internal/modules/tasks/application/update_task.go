@@ -39,13 +39,6 @@ type UpdateTask struct {
 	attachments outbound.TaskAttachmentRepository
 	storage     outbound.AttachmentStorage
 	newUUID     UUIDGenerator
-	projects    outbound.TaskProjectRepository
-}
-
-// SetTaskProjects gives the use case the store of the editable projects of a task. Without it the projects of an input
-// are refused.
-func (u *UpdateTask) SetTaskProjects(projects outbound.TaskProjectRepository) {
-	u.projects = projects
 }
 
 // NewUpdateTask builds the use case.
@@ -84,9 +77,6 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 	if err := ensureWorkspacesExist(ctx, u.lifecycle, projectIDs(validated.Projects)); err != nil {
 		return models.Task{}, err
 	}
-	if input.ReplaceProjects && len(validated.Projects) > 0 && u.projects == nil {
-		return models.Task{}, werrors.InvalidTaskProject("los proyectos adicionales no están disponibles")
-	}
 	// As on creation: without a chosen branch, the workspace base branch.
 	baseBranch := ""
 	if validated.BaseBranch != nil {
@@ -118,18 +108,14 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 			return models.Task{}, werrors.InvalidAttachment(fmt.Sprintf("máximo %d imágenes por tarea", models.MaxImagesPerMessage))
 		}
 	}
-	// The details and the related projects are one write: a failure leaves both as they were.
-	updated, err := u.lifecycle.Repository().UpdateDetailsAndRelatedIfBacklog(ctx, id, validated.Title, validated.Prompt, validated.Priority, validated.Limits, baseBranch, validated.Agent, validated.ViewMode, validated.RelatedProjectIDs)
+	// The details, the related projects and (when the input carries them) the editable projects are one write: a failure
+	// leaves all of them as they were.
+	updated, err := u.lifecycle.Repository().UpdateDetailsRelatedAndProjectsIfBacklog(ctx, id, validated.Title, validated.Prompt, validated.Priority, validated.Limits, baseBranch, validated.Agent, validated.ViewMode, validated.RelatedProjectIDs, validated.Projects, input.ReplaceProjects)
 	if err != nil {
 		return models.Task{}, err
 	}
 	if !updated {
 		return models.Task{}, u.lifecycle.Conflict(ctx, id, "editar")
-	}
-	if input.ReplaceProjects && u.projects != nil {
-		if err := u.projects.Replace(ctx, id, validated.Projects); err != nil {
-			return models.Task{}, err
-		}
 	}
 	if len(removableIDs) > 0 {
 		if err := u.removeAttachments(ctx, id, removableIDs); err != nil {

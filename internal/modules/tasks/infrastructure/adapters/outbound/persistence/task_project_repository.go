@@ -28,22 +28,27 @@ func NewTaskProjectRepository(db *sql.DB) *TaskProjectRepository {
 // Replace swaps the projects of the task for the given ones, keeping their order.
 func (r *TaskProjectRepository) Replace(ctx context.Context, taskID models.TaskID, projects []models.TaskProject) error {
 	return withImmediateTx(ctx, r.db, func(queries *gen.Queries) error {
-		if err := queries.DeleteTaskProjects(ctx, taskID.String()); err != nil {
+		return replaceTaskProjects(ctx, queries, taskID, projects)
+	})
+}
+
+// replaceTaskProjects swaps the projects of the task inside a transaction the caller owns.
+func replaceTaskProjects(ctx context.Context, queries *gen.Queries, taskID models.TaskID, projects []models.TaskProject) error {
+	if err := queries.DeleteTaskProjects(ctx, taskID.String()); err != nil {
+		return dbError(err)
+	}
+	for index, project := range projects {
+		err := queries.InsertTaskProject(ctx, gen.InsertTaskProjectParams{
+			TaskID:      taskID.String(),
+			WorkspaceID: project.WorkspaceID,
+			Position:    int64(index),
+			BaseBranch:  project.BaseBranch,
+		})
+		if err != nil {
 			return dbError(err)
 		}
-		for index, project := range projects {
-			err := queries.InsertTaskProject(ctx, gen.InsertTaskProjectParams{
-				TaskID:      taskID.String(),
-				WorkspaceID: project.WorkspaceID,
-				Position:    int64(index),
-				BaseBranch:  project.BaseBranch,
-			})
-			if err != nil {
-				return dbError(err)
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // MarkMerged flags the project as merged and stores its range (both SHAs, or none when rng is nil). A project the

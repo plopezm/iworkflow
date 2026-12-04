@@ -224,9 +224,14 @@ func (h *BoardHandlers) loadEdit(ctx context.Context, id models.TaskID) (state.E
 	if err != nil {
 		return state.EditForm{}, false, fmt.Errorf("list the related projects: %w", err)
 	}
-	projects, err := h.uc.ListProjects.Execute(ctx, id)
-	if err != nil {
-		return state.EditForm{}, false, fmt.Errorf("list the projects: %w", err)
+	// Without the use case wired the task has no editable projects to show. A failing read is an error, like the related
+	// projects above: showing the page without them would let a save clear the stored ones.
+	var projects []models.TaskProject
+	if h.uc.ListProjects != nil {
+		projects, err = h.uc.ListProjects.Execute(ctx, id)
+		if err != nil {
+			return state.EditForm{}, false, fmt.Errorf("list the projects: %w", err)
+		}
 	}
 	// The branch list is loaded by the page in the background (BranchSelectLazy): it must not delay the page.
 	view := dto.TaskFromDomain(task, h.now())
