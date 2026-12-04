@@ -143,12 +143,15 @@ module.exports = {
         await ctx.page.locator(`${CREATE} input[name=start_now]`).uncheck();
         await submitCreate(ctx);
 
-        // The task exists in the backlog, and its edit page has no project picker (projects cannot change after creation).
+        // The task exists in the backlog, and its edit page lists the stored editable project with its base branch.
         await openEditFromCard(ctx, prompt);
-        ctx.assert((await ctx.page.locator('form:has([data-related-projects]):visible [data-project-picker]').count()) === 0,
-          'la edición de una tarea muestra el selector de proyectos de la nueva tarea');
-        ctx.assert((await ctx.page.locator('form:has([data-related-projects]):visible input[name="project_id"]').count()) === 0,
-          'la edición de una tarea muestra proyectos editables');
+        const editForm = 'form:has([data-related-projects]):visible';
+        ctx.assert((await ctx.page.locator(`${editForm} [data-project-picker]`).count()) > 0,
+          'la edición de una tarea no muestra el selector de proyectos');
+        const stored = ctx.page.locator(`${editForm} [data-chosen-row][data-workspace-id="${idB}"][data-mode="edit"]`);
+        ctx.assert((await stored.count()) === 1, 'la edición no lista el proyecto editable guardado');
+        ctx.assert((await stored.locator(`select[name="project_base_branch_${idB}"]`).inputValue()) === 'develop',
+          'la edición no conserva la rama base del proyecto editable');
       },
     },
     {

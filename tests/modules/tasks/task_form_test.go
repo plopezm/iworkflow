@@ -358,7 +358,7 @@ func TestEditTabRefusesATaskThatLeftBacklog(t *testing.T) {
 	assert.NotContains(t, page, `name="prompt"`, "the form is not offered for a running task")
 }
 
-func TestUpdateSavesTheBacklogTaskAndLeavesThePage(t *testing.T) {
+func TestUpdateSavesTheBacklogTaskAndClosesItsTab(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
 	workspaceID := insertWorkspace(t, repo.DB, t.TempDir())
@@ -373,7 +373,8 @@ func TestUpdateSavesTheBacklogTaskAndLeavesThePage(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "after", storedTitle(t, repo, id))
-	assert.Contains(t, body, `data-dock-leave="/board/`+workspaceID+`"`, "the page closes and returns to the board")
+	assert.Contains(t, body, `data-dock-close`, "the page closes its own tab")
+	assert.NotContains(t, body, `data-dock-leave`, "the save must not open the board of the workspace")
 	assert.Equal(t, "board:refresh", recorder.Header().Get("HX-Trigger"))
 }
 
