@@ -3,6 +3,7 @@ package inbound
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -239,7 +240,8 @@ func (h *Handlers) registerForm(ctx context.Context, input dto.RegisterWorkspace
 		runtimes []state.AgentsOption
 	)
 	// The two lookups are independent reads (a database query and the runtime probes), so they overlap.
-	runConcurrently(
+	// A failed lookup leaves its options empty, as a failure to list them always did.
+	_ = runConcurrently( //nolint:errcheck // degrades to empty options; see above
 		func() { options = h.agentsOptions(ctx) },
 		func() { runtimes = h.runtimeOptions(ctx) },
 	)
@@ -256,17 +258,27 @@ func (h *Handlers) registerForm(ctx context.Context, input dto.RegisterWorkspace
 	}
 }
 
-// runConcurrently runs every step in its own goroutine and returns when all of them have finished. Steps
-// report through the variables they close over and never fail, so there is no error to collect.
-func runConcurrently(steps ...func()) {
+// errStepPanicked reports that one of the concurrent steps panicked.
+var errStepPanicked = errors.New("a concurrent step panicked")
+
+// runConcurrently runs every step in its own goroutine and returns when all of them have finished. Each step
+// must write only to variables no other step touches, and the caller reads them after this returns. A panic in a
+// step is contained here, as net/http contained it when the steps ran on the request goroutine: it comes back as
+// an error wrapping errStepPanicked instead of ending the process.
+func runConcurrently(steps ...func()) error {
 	var group errgroup.Group
 	for _, step := range steps {
-		group.Go(func() error {
+		group.Go(func() (err error) {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					err = fmt.Errorf("%w: %v", errStepPanicked, recovered)
+				}
+			}()
 			step()
 			return nil
 		})
 	}
-	_ = group.Wait() // steps never return an error
+	return group.Wait() //nolint:wrapcheck // the error is already wrapped by the recovering step
 }
 
 // registerGroups answers the group selector of the registration form. The form asks for it once it is shown, so reading

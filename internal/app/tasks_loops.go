@@ -129,7 +129,8 @@ func (a *App) startLoops(ctx context.Context) {
 }
 
 // runRuntimeWarmup fills the installed-runtime cache once, so the first registration or edit screen does not wait
-// for the login-shell probes. It ends with the probes or when ctx does.
+// for the login-shell probes. It returns when the probes finish or ctx ends; a probe still running when ctx ends
+// finishes on its own, bounded by its timeout, so shutdown never waits for it.
 func (a *App) runRuntimeWarmup(ctx context.Context) {
 	defer a.loops.wg.Done()
 	if a.warmRuntimes != nil {

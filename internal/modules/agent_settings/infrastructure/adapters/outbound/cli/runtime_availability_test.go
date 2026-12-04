@@ -76,11 +76,16 @@ func TestInstalledColdConcurrentCallsShareOneProbe(t *testing.T) {
 	}
 
 	const callers = 8
+	var entered atomic.Int32
 	results := make(chan bool, callers)
 	for i := 0; i < callers; i++ {
-		go func() { results <- adapter.Installed(context.Background(), models.RuntimePi) }()
+		go func() {
+			entered.Add(1)
+			results <- adapter.Installed(context.Background(), models.RuntimePi)
+		}()
 	}
-	time.Sleep(100 * time.Millisecond)
+	// Release the probe only once every caller has started, so they overlap it instead of reading the cache.
+	require.Eventually(t, func() bool { return entered.Load() == callers && probes.Load() == 1 }, 5*time.Second, time.Millisecond)
 	close(release)
 	for i := 0; i < callers; i++ {
 		require.True(t, <-results)
@@ -98,4 +103,26 @@ func TestWarmInstalledFillsTheCacheForEveryRegisteredRuntime(t *testing.T) {
 	require.EqualValues(t, 2, probes.Load())
 	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
 	require.EqualValues(t, 2, probes.Load(), "warmed answers are served from the cache")
+}
+
+func TestInstalledStopsWaitingWhenTheCallerContextEndsAndKeepsTheProbeForOthers(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	adapter.probe = func(context.Context, string) bool {
+		started <- struct{}{}
+		<-release
+		return true
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	answer := make(chan bool, 1)
+	go func() { answer <- adapter.Installed(ctx, models.RuntimePi) }()
+	<-started
+
+	cancel()
+
+	require.False(t, <-answer, "a cancelled caller stops waiting for the probe")
+	close(release)
+	require.Eventually(t, func() bool { return adapter.Installed(context.Background(), models.RuntimePi) }, 5*time.Second, time.Millisecond,
+		"the detached probe still fills the cache for later callers")
 }

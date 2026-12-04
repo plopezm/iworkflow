@@ -39,21 +39,29 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 	if found && a.clock().Sub(entry.checkedAt) < installedCacheTTL {
 		return entry.found
 	}
-	// Concurrent cold misses of one runtime share a single login shell. The probe is detached from
-	// the first caller's cancellation so its answer still serves the callers that are waiting.
-	answer, _, _ := a.probes.Do(string(runtime), func() (any, error) {
+	// Concurrent cold misses of one runtime share a single login shell. The probe is detached from the
+	// first caller's cancellation so its answer still serves the callers that are waiting and fills the cache;
+	// it is bounded by installedProbeTimeout. A caller whose own context ends stops waiting and reports "not
+	// installed" without caching that answer: the probe keeps running for the others.
+	flight := a.probes.DoChan(string(runtime), func() (any, error) {
 		resolved := a.probe(context.WithoutCancel(ctx), bin)
 		a.mu.Lock()
 		a.installed[runtime] = installedEntry{checkedAt: a.clock(), found: resolved}
 		a.mu.Unlock()
 		return resolved, nil
 	})
-	resolved, _ := answer.(bool)
-	return resolved
+	select {
+	case <-ctx.Done():
+		return false
+	case result := <-flight:
+		resolved, ok := result.Val.(bool)
+		return result.Err == nil && ok && resolved
+	}
 }
 
 // WarmInstalled probes every registered runtime concurrently so the first page render finds the
-// cache filled instead of paying for a login shell. It returns when all probes have finished.
+// cache filled instead of paying for a login shell. It returns when all probes have finished or ctx ends;
+// a probe still running then finishes on its own, bounded by installedProbeTimeout.
 func (a *AgentCLIModelCatalogAdapter) WarmInstalled(ctx context.Context) {
 	var group sync.WaitGroup
 	for runtime := range a.bins {

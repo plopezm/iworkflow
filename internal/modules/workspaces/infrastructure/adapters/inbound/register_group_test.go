@@ -228,3 +228,47 @@ func TestSuccessfulRegisterDoesNotBuildTheFormLookups(t *testing.T) {
 	assert.Zero(t, agents.calls.Load(), "a saved workspace needs no agents file options")
 	assert.Equal(t, runtimesBefore, runtimes.calls.Load(), "a saved workspace needs no runtime probes for the form")
 }
+
+// listedRuntimes offers one installed runtime.
+type listedRuntimes struct{}
+
+func (listedRuntimes) Installed(context.Context) []string { return []string{"pi"} }
+
+func TestRejectedRegisterStillOffersTheRuntimesAndKeepsTheInput(t *testing.T) {
+	repo := &fakeRegisterRepository{}
+	agents := fakeRegisterAgents{}
+	runtimes := listedRuntimes{}
+	id, err := models.NewWorkspaceID()
+	require.NoError(t, err)
+	handlers := NewHandlers(UseCases{
+		Register: application.NewRegisterWorkspace(repo, fakeRegisterGit{}, agents, runtimes,
+			func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) },
+			func() (models.WorkspaceID, error) { return id, nil }),
+		ListAgentRuntimes: application.NewListAgentRuntimes(runtimes),
+		ListAgentsFiles:   application.NewListAgentsFileOptions(agents),
+	})
+	path := t.TempDir()
+
+	rec := postRegister(t, handlers, url.Values{"name": {""}, "path": {path}})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, repo.saved, "a rejected register saves nothing")
+	body := rec.Body.String()
+	assert.Contains(t, body, `value="pi"`, "the form offers the installed runtimes again")
+	assert.Contains(t, body, path, "the typed path is echoed back")
+}
+
+func TestRunConcurrentlyWaitsForEveryStepAndContainsAPanic(t *testing.T) {
+	var first, second atomic.Bool
+
+	err := runConcurrently(
+		func() { first.Store(true) },
+		func() { panic("boom") },
+		func() { second.Store(true) },
+	)
+
+	require.ErrorIs(t, err, errStepPanicked)
+	assert.Contains(t, err.Error(), "boom")
+	assert.True(t, first.Load() && second.Load(), "the other steps still run to completion")
+	require.NoError(t, runConcurrently(func() {}, func() {}), "steps that finish cleanly report no error")
+}

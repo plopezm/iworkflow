@@ -45,8 +45,10 @@ type Module struct {
 	ListRuntimes        *application.ListRuntimes
 	UpdateAgentSettings *application.UpdateAgentSettings
 	// PrepareLaunch is consumed by other modules (the tasks launch) through the composition root.
-	PrepareLaunch  *application.PrepareLaunch
-	ModelCatalog   outbound.ModelCatalogPort
+	PrepareLaunch *application.PrepareLaunch
+	ModelCatalog  outbound.ModelCatalogPort
+	// runtimeCatalog is the same object as ModelCatalog, kept as its concrete type for WarmRuntimes, which the
+	// outbound port does not expose.
 	runtimeCatalog *cli.AgentCLIModelCatalogAdapter
 
 	handlers *inbound.Handlers
