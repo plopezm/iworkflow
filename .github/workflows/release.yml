@@ -218,16 +218,57 @@ jobs:
 
   release:
     name: Publish release
-    if: github.ref_type == 'tag'
+    # always(): a macOS leg that never got a runner ends "cancelled" (continue-on-error does not cover that) and
+    # would skip this job. The "Check build legs" step decides whether the build is releasable.
+    if: ${{ always() && github.ref_type == 'tag' && (needs.build.result == 'success' || needs.build.result == 'cancelled') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read # lets "Check build legs" read the job conclusions of this run
     steps:
+      # Linux and Windows must have succeeded. A macOS leg may fail or be cancelled only when it never started
+      # (no steps ran = no runner was provisioned); a macOS leg cancelled mid-run means someone aborted the run.
+      - name: Check build legs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          JOBS="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | select(.name | startswith("Build ("))')"
+          echo "$JOBS" | jq -r '"\(.name): \(.conclusion) (steps: \(.steps | length))"'
+          for leg in linux-x86_64 windows-x86_64; do
+            C="$(echo "$JOBS" | jq -r --arg n "Build ($leg)" 'select(.name == $n) | .conclusion')"
+            if [ "$C" != "success" ]; then
+              echo "Mandatory leg $leg did not succeed (conclusion: '${C:-missing}')." >&2
+              exit 1
+            fi
+          done
+          ABORTED="$(echo "$JOBS" | jq -r 'select(.name | startswith("Build (macos")) | select(.conclusion == "cancelled" and (.steps | length) > 0) | .name')"
+          if [ -n "$ABORTED" ]; then
+            echo "Run aborted while these legs were running: $ABORTED" >&2
+            exit 1
+          fi
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
           merge-multiple: true
+
+      # The macOS installers are best-effort; every Linux and Windows deliverable is mandatory.
+      - name: Check required artifacts
+        run: |
+          set -euo pipefail
+          ls -l artifacts
+          for pat in 'iworkflow-*-linux-x86_64.tar.gz' 'iworkflow-*-windows-x86_64.zip' 'iworkflow-*.AppImage' \
+                     'iworkflow-*.exe' 'latest-linux.yml' 'latest.yml'; do
+            if ! compgen -G "artifacts/$pat" > /dev/null; then
+              echo "Missing required artifact: $pat" >&2
+              exit 1
+            fi
+          done
 
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
