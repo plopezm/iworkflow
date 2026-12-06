@@ -43,3 +43,23 @@ func TestBoardToolbarPutsTheMemoriesButtonBeforeNewTaskOnlyForAWorkspace(t *test
 	none := renderComponent(t, i18n.Es, components.BoardToolbar(state.BoardView{Scope: "s"}))
 	assert.NotContains(t, none, "/memories")
 }
+
+func TestBoardEmptyStateLinksToWorkspacesAsADockTab(t *testing.T) {
+	t.Parallel()
+
+	html := renderComponent(t, i18n.Es, components.BoardListBody(state.BoardView{Scope: "s", Choice: state.WorkspaceChoice{Kind: state.ChoiceEmpty}}))
+
+	assert.Contains(t, html, `href="/workspaces"`)
+	assert.Contains(t, html, `data-dock-link`, "a plain anchor would reload the whole page")
+	assert.Contains(t, html, `data-dock-path="/workspaces"`)
+}
+
+func TestDashboardEmptyStateLinksToWorkspacesAsADockTab(t *testing.T) {
+	t.Parallel()
+
+	html := renderComponent(t, i18n.Es, components.DashboardBody(state.DashboardView{Scope: "s"}))
+
+	assert.Contains(t, html, `href="/workspaces"`)
+	assert.Contains(t, html, `data-dock-link`)
+	assert.Contains(t, html, `data-dock-path="/workspaces"`)
+}

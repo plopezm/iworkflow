@@ -614,7 +614,7 @@ func group(v View, g *Group) templ.Component {
 					Active:      tab.ID == g.Active,
 					Src:         paneSrc(tab.Path),
 					ActiveClass: "absolute inset-0 overflow-hidden",
-					Attrs:       templ.Attributes{"data-dock-pane": "", "data-tab-id": id(tab.ID), "data-path": tab.Path},
+					Attrs:       templ.Attributes{"id": "dock-pane-" + id(tab.ID), "data-dock-pane": "", "data-tab-id": id(tab.ID), "data-path": tab.Path},
 				}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

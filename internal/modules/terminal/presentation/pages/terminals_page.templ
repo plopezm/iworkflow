@@ -26,7 +26,7 @@ templ TerminalsPage(list state.ListView) {
 					class="btn-secondary min-h-8 px-2.5 py-1 text-xs"
 					hx-get="/terminal/sessions"
 					hx-target="#terminal-sessions"
-					hx-swap="outerHTML"
+					hx-swap="morph:outerHTML"
 				>{ msgRefresh.T(ctx) }</button>
 			</div>
 		</div>

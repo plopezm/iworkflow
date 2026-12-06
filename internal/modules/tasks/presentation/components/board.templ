@@ -139,7 +139,9 @@ templ BoardListBody(view state.BoardView) {
 			case state.ChoiceEmpty:
 				<div class="stack items-center gap-3 p-8 text-center">
 					<p class="muted">{ msgNoWorkspaces.T(ctx) }</p>
-					<a href="/workspaces" class="btn-secondary">{ msgGoWorkspaces.T(ctx) }</a>
+					@link.Tab(link.Props{Href: "/workspaces", Class: "btn-secondary"}) {
+					{ msgGoWorkspaces.T(ctx) }
+				}
 				</div>
 			case state.ChoiceMissing:
 				<p class="muted p-8 text-center">{ msgWorkspaceGone.T(ctx) }</p>

@@ -60,7 +60,7 @@ func TerminalsPage(list state.ListView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</button> <button type=\"button\" class=\"btn-secondary min-h-8 px-2.5 py-1 text-xs\" hx-get=\"/terminal/sessions\" hx-target=\"#terminal-sessions\" hx-swap=\"outerHTML\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</button> <button type=\"button\" class=\"btn-secondary min-h-8 px-2.5 py-1 text-xs\" hx-get=\"/terminal/sessions\" hx-target=\"#terminal-sessions\" hx-swap=\"morph:outerHTML\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

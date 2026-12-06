@@ -39,3 +39,10 @@ func TestConvertPageHidesRelatedProjectsWithASingleWorkspace(t *testing.T) {
 	assert.NotContains(t, html, `related_project_id`)
 	assert.Contains(t, html, `data-composer`)
 }
+
+func TestConvertPageWithoutWorkspacesLinksToWorkspacesAsADockTab(t *testing.T) {
+	html := renderConvert(t, nil, nil)
+
+	assert.Contains(t, html, `data-dock-path="/workspaces"`, "the link opens a dock tab, a plain anchor would reload the page")
+	assert.Contains(t, html, `data-dock-path="/jira/A-1"`, "the back link to the issue is a dock tab too")
+}

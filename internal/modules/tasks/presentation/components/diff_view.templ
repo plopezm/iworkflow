@@ -9,7 +9,7 @@ import (
 // tree of the changed files and the cards. The whole view is one element, so each control swaps it for the same
 // address in another layout, and the layout lives in that address.
 templ DiffView(view state.DiffView) {
-	<div id={ state.DiffViewRegionID(view.Scope) } class="stack @container" hx-get={ state.DiffViewPath(view, view.Layout) } hx-trigger={ state.DiffSavedEvent + " from:body" } hx-target="this" hx-swap="outerHTML">
+	<div id={ state.DiffViewRegionID(view.Scope) } class="stack @container" hx-get={ state.DiffViewPath(view, view.Layout) } hx-trigger={ state.DiffSavedEvent + " from:body" } hx-target="this" hx-swap="morph:outerHTML">
 		@diffProjectTabs(view)
 		if view.Failure != "" {
 			@diffToolbar(view)

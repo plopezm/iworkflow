@@ -2,7 +2,7 @@
 // Requires the server from end2end/run_tests.sh to already be up on SMOKE_BASE_URL.
 const { chromium } = require(
   process.env.PLAYWRIGHT_MODULE ||
-  '/home/pablolm/.cache/iwf-playwright/node_modules/playwright',
+  '/home/pablolm/.cache/playwright-shared/node_modules/playwright',
 );
 
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:7777';

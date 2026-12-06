@@ -60,16 +60,14 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 		<div class="mx-auto stack w-full max-w-3xl gap-4 p-4 pb-10 md:p-6 md:pb-12">
 			<div class="row items-center justify-between gap-2">
 				<h1 class="page-title">{ FormatConvertHeading(ctx, view.Preparation.Issue.Key) }</h1>
-				<a href={ templ.SafeURL(fmt.Sprintf("/jira/%s", view.Preparation.Issue.Key)) } class="btn-ghost">
+				@link.Tab(link.Props{Href: fmt.Sprintf("/jira/%s", view.Preparation.Issue.Key), Class: "btn-ghost"}) {
 					{ msgViewJiraIssue.T(ctx) }
-				</a>
+				}
 			</div>
 			<p class="muted text-sm">{ msgReviewHint.T(ctx) }</p>
-
 			if view.Error != "" {
 				@shared.ErrorText(view.Error)
 			}
-
 			if view.Converted != nil {
 				if view.Converted.StartError == nil || *view.Converted.StartError == "" {
 					<p class="sr-only" data-dock-leave="/"></p>
@@ -80,9 +78,9 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 							@link.Tab(link.Props{Href: "/", Class: "btn-primary", Role: "button", Reuse: "board"}) {
 								{ msgBoardButton.T(ctx) }
 							}
-							<a href={ templ.SafeURL(fmt.Sprintf("/jira/%s", view.Preparation.Issue.Key)) } class="btn-ghost">
+							@link.Tab(link.Props{Href: fmt.Sprintf("/jira/%s", view.Preparation.Issue.Key), Class: "btn-ghost"}) {
 								{ msgViewJiraIssue.T(ctx) }
-							</a>
+							}
 						</div>
 					}
 				}
@@ -99,7 +97,9 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 						if len(view.Preparation.Workspaces) == 0 {
 							<p class="text-sm muted">
 								{ msgNoWorkspacePrefix.T(ctx) }
-								<a href="/workspaces" class="link">{ msgNoWorkspaceLink.T(ctx) }</a>
+								@link.Tab(link.Props{Href: "/workspaces", Class: "link"}) {
+									{ msgNoWorkspaceLink.T(ctx) }
+								}
 								{ msgNoWorkspaceSuffix.T(ctx) }
 							</p>
 						} else {
@@ -129,13 +129,11 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 								</select>
 							</label>
 						}
-
 						if view.BranchesSrc != "" {
 							@ConversionBranchLazy(view.BranchesSrc)
 						} else {
 							@ConversionBranchContainer(view.Branches)
 						}
-
 						<label class="stack gap-1.5">
 							<span class="text-sm font-medium text-fg">{ msgTitleLabel.T(ctx) }</span>
 							<input
@@ -147,9 +145,7 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 								required
 							/>
 						</label>
-
 						@relatedProjectsField(view)
-
 						<div
 							class="stack gap-1.5 composer"
 							data-composer
@@ -170,7 +166,6 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 							</div>
 							<ul class="composer-refs flex flex-wrap gap-1" data-composer-refs hidden></ul>
 						</div>
-
 						<label class="stack gap-1.5">
 							<span class="text-sm font-medium text-fg">{ msgPriorityLabel.T(ctx) }</span>
 							<select class="input" name="priority" aria-label={ msgPriorityLabel.T(ctx) }>
@@ -184,12 +179,10 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 								}
 							</select>
 						</label>
-
 						<label class="row items-center gap-2">
-							<input type="checkbox" name="start_now" value="true" class="checkbox" />
+							<input type="checkbox" name="start_now" value="true" class="checkbox"/>
 							<span class="text-sm">{ msgStartNowLabel.T(ctx) }</span>
 						</label>
-
 						<div class="row justify-end">
 							<button type="submit" class="btn-primary" disabled?={ len(view.Preparation.Workspaces) == 0 }>
 								{ msgCreateTaskButton.T(ctx) }

@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"iworkflow/internal/core/dock/link"
 
 	shared "iworkflow/internal/core/components"
 	"iworkflow/internal/core/i18n"
@@ -45,9 +46,13 @@ templ JiraIssuePage(view state.IssueDetailView) {
 				</dl>
 				<div class="row flex-wrap gap-2">
 					if view.Issue.LocalState == "converted" && view.TaskPath() != "" {
-						<a href={ templ.SafeURL(view.TaskPath()) } class="btn-secondary">{ msgViewIworkflowTask.T(ctx) }</a>
+						@link.Tab(link.Props{Href: view.TaskPath(), Class: "btn-secondary"}) {
+							{ msgViewIworkflowTask.T(ctx) }
+						}
 					} else if view.Issue.LocalState != "converted" {
-						<a href={ templ.SafeURL(view.ConvertPath()) } class="btn-primary">{ msgConvertToTask.T(ctx) }</a>
+						@link.Tab(link.Props{Href: view.ConvertPath(), Class: "btn-primary"}) {
+							{ msgConvertToTask.T(ctx) }
+						}
 					}
 					if view.Issue.LocalState == "new" {
 						<button class="btn-ghost" hx-post={ fmt.Sprintf("/jira/%s/ignore?ignored=true", view.Issue.Key) } hx-target="#jira-issue-container" hx-swap="outerHTML">
