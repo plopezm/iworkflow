@@ -412,9 +412,9 @@ function loadActivePanes(dock) {
 }
 
 // Forgets the scroll offsets of the panes that no longer exist: they reference DOM nodes of closed tabs.
-function pruneScrolls(dock) {
+export function pruneScrolls(dock, store = scrolls) {
   const open = new Set([...dock.querySelectorAll('[data-dock-pane][data-tab-id]')].map((pane) => pane.dataset.tabId));
-  for (const id of scrolls.keys()) if (!open.has(id)) scrolls.delete(id);
+  for (const id of [...store.keys()]) if (!open.has(id)) store.delete(id);
 }
 
 function onDockSettled(dock) {

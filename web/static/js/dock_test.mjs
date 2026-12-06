@@ -1,7 +1,7 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, keepPane, ratioAt, withSplitRatio } from './dock.js';
+import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, keepPane, pruneScrolls, ratioAt, withSplitRatio } from './dock.js';
 
 test('data-dock-* attributes become the form fields of an action', () => {
   const dataset = { dockAction: 'move_tab', dockTab: '7', dockGroup: '2', dockZone: 'left' };
@@ -54,6 +54,13 @@ test('a kept pane with unchanged classes is not written to at all', () => {
   Object.defineProperty(old, 'className', { get: () => 'hidden', set: () => { writes += 1; } });
   assert.equal(keepPane(old, fakePane('1', '/a', 'hidden')), false);
   assert.equal(writes, 0);
+});
+
+test('scroll offsets of closed tabs are forgotten, those of open tabs are kept', () => {
+  const store = new Map([['1', ['a']], ['2', ['b']], ['3', ['c']]]);
+  const dock = { querySelectorAll: () => [{ dataset: { tabId: '1' } }, { dataset: { tabId: '3' } }] };
+  pruneScrolls(dock, store);
+  assert.deepEqual([...store.keys()], ['1', '3']);
 });
 
 test('a replaced tab (same id, new path) is morphed to its placeholder so it loads the new content', () => {
