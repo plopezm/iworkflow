@@ -304,7 +304,8 @@ func TestCreateTaskRoundTripRefreshesTheBoard(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "board:refresh", recorder.Header().Get("HX-Trigger"))
 	assert.NotContains(t, body, `name="prompt"`, "a created task does not show the form again")
-	assert.Contains(t, body, `data-dock-leave="/board/`+workspaceID+`"`, "a clean create ends the tab and opens the board")
+	assert.Contains(t, body, "data-dock-close", "a clean create only closes the tab")
+	assert.NotContains(t, body, "data-dock-leave", "a clean create opens nothing")
 	_, list := doRequest(t, router, http.MethodGet, "/board/list?workspace="+workspaceID, nil)
 	assert.Contains(t, list, "Fix the login", "the new task shows on the board")
 }

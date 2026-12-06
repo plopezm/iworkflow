@@ -88,29 +88,21 @@ func TestCreateTabWithAnUnsafeOriginRendersNoReturn(t *testing.T) {
 	assert.NotContains(t, body, "evil.com")
 }
 
-func TestCreatedTaskReturnsToItsOriginOrToTheBoard(t *testing.T) {
-	cases := []struct {
-		name     string
-		returnTo string
-		want     func(workspaceID string) string
-	}{
-		{name: "dashboard origin", returnTo: "/", want: func(string) string { return "/" }},
-		{name: "no origin falls back to the board", returnTo: "", want: func(id string) string { return "/board/" + id }},
-		{name: "unsafe origin falls back to the board", returnTo: "//evil.com", want: func(id string) string { return "/board/" + id }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+func TestCreatedTaskOnlyClosesTheCreateTab(t *testing.T) {
+	for _, returnTo := range []string{"/", "", "//evil.com"} {
+		t.Run("return_to="+returnTo, func(t *testing.T) {
 			handler := newRouter(t)
 			workspaceID := registerWorkspace(t, handler, "demo", gitRepoWithCommit(t), "")
 			values := url.Values{"workspace_id": {workspaceID}, "title": {"demo task"}, "prompt": {"do the thing"}}
-			if tc.returnTo != "" {
-				values.Set("return_to", tc.returnTo)
+			if returnTo != "" {
+				values.Set("return_to", returnTo)
 			}
 
 			rec := postForm(t, handler, "/board/tasks", values)
 
 			require.Equal(t, http.StatusOK, rec.Code)
-			assert.Contains(t, rec.Body.String(), `data-dock-leave="`+tc.want(workspaceID)+`"`)
+			assert.Contains(t, rec.Body.String(), "data-dock-close")
+			assert.NotContains(t, rec.Body.String(), "data-dock-leave")
 		})
 	}
 }
