@@ -2,7 +2,6 @@ package pages
 
 import (
 	shared "iworkflow/internal/core/components"
-	"iworkflow/internal/core/dock/link"
 	"iworkflow/internal/modules/tasks/presentation/components"
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
@@ -28,9 +27,7 @@ templ TaskCreatePage(form state.CreateForm) {
 					}
 				</div>
 				<div class="row justify-end gap-2">
-					@link.Tab(link.Props{Href: form.BoardPath, Class: "btn-secondary"}) {
-						{ msgCancel.T(ctx) }
-					}
+					<button type="button" class="btn-secondary" data-dock-close-self>{ msgCancel.T(ctx) }</button>
 					<button type="submit" class="btn-primary">{ msgCreateTask.T(ctx) }</button>
 				</div>
 				@shared.SubmitProgress(components.CreateProgress(ctx))
