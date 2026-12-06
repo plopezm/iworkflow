@@ -1,7 +1,7 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, ratioAt, reconcilePanes, withSplitRatio } from './dock.js';
+import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, keepPane, ratioAt, withSplitRatio } from './dock.js';
 
 test('data-dock-* attributes become the form fields of an action', () => {
   const dataset = { dockAction: 'move_tab', dockTab: '7', dockGroup: '2', dockZone: 'left' };
@@ -30,27 +30,43 @@ test('a divider position becomes a clamped fraction of its container', () => {
   assert.equal(ratioAt(10, 100, 200), 0.12, 'dragged past the start');
 });
 
-test('a kept pane is re-attached when its tab still shows the same path (keep-alive)', () => {
-  const { reattach, discard } = reconcilePanes(
-    [{ id: '1', path: '/terminals' }, { id: '3', path: '/jira' }],
-    [{ id: '1', path: '/terminals' }, { id: '2', path: '/models' }],
-  );
-  assert.deepEqual(reattach, ['1']);
-  assert.deepEqual(discard, ['2']);
+const fakePane = (id, path, className, visible = true) => ({
+  id: `dock-pane-${id}`,
+  className,
+  dataset: { tabId: id, path },
+  matches: (selector) => selector === '[data-dock-pane]',
+  getClientRects: () => (visible ? [{}] : []),
+  scrollTop: 0,
+  scrollLeft: 0,
+  querySelectorAll: () => [],
 });
 
-test('a replaced tab gets a fresh pane that loads its new content, not the old pane', () => {
-  // replace keeps the tab id but changes its path: the old pane still shows the list.
-  const { reattach, discard } = reconcilePanes(
-    [{ id: '1', path: '/terminals/s1' }],
-    [{ id: '1', path: '/terminals' }],
-  );
-  assert.deepEqual(reattach, []);
-  assert.deepEqual(discard, ['1']);
+test('a pane whose tab keeps its id and path is left alone and only takes the new visibility class', () => {
+  const old = fakePane('1', '/terminals', 'absolute inset-0');
+  const placeholder = fakePane('1', '/terminals', 'hidden');
+  assert.equal(keepPane(old, placeholder), false, 'the morph of the node (and its content) is vetoed');
+  assert.equal(old.className, 'hidden');
 });
 
-test('no kept panes means nothing to re-attach', () => {
-  assert.deepEqual(reconcilePanes([{ id: '1', path: '/a' }], []), { reattach: [], discard: [] });
+test('a kept pane with unchanged classes is not written to at all', () => {
+  let writes = 0;
+  const old = fakePane('1', '/a', 'hidden');
+  Object.defineProperty(old, 'className', { get: () => 'hidden', set: () => { writes += 1; } });
+  assert.equal(keepPane(old, fakePane('1', '/a', 'hidden')), false);
+  assert.equal(writes, 0);
+});
+
+test('a replaced tab (same id, new path) is morphed to its placeholder so it loads the new content', () => {
+  const old = fakePane('1', '/terminals', 'absolute inset-0');
+  const placeholder = fakePane('1', '/terminals/s1', 'absolute inset-0');
+  assert.equal(keepPane(old, placeholder), undefined);
+  assert.equal(old.className, 'absolute inset-0', 'the old pane is not touched');
+});
+
+test('nodes that are not dock panes are not vetoed', () => {
+  const plain = { matches: () => false };
+  assert.equal(keepPane(plain, plain), undefined);
+  assert.equal(keepPane(undefined, undefined), undefined);
 });
 
 test('the address bar shows the focused tab path, and nothing for an empty group', () => {

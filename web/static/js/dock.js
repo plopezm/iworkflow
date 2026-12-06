@@ -1,10 +1,13 @@
 // Dock behaviour in the browser: the layout is kept in localStorage, every change is an htmx
-// request that returns the new dock fragment, and the tab panes are re-attached after each swap
-// so their state (unsaved text, scroll) survives. Replaces src/core/dock/dock.js and the
+// request that returns the new dock fragment, morphed into the page (idiomorph). The tab panes are never
+// detached: the morph leaves a pane whose tab is unchanged as it is (see keepPane), so their state
+// (unsaved text, scroll, playing media) survives. Replaces src/core/dock/dock.js and the
 // browser glue of src/core/dock/context.rs and host.rs.
 //
 // The pure helpers are exported for the Node tests (dock_test.mjs); the wiring runs only when a
 // document exists.
+
+import { registerMorphNodeHook } from './morph_hooks.js';
 
 export const LAYOUT_STORAGE_KEY = 'iwf-dock-layout';
 export const NARROW_QUERY = '(max-width: 767px)';
@@ -70,19 +73,24 @@ export function withSplitRatio(layoutJson, splitId, ratio) {
   return found ? JSON.stringify(layout) : null;
 }
 
-// Decides which kept panes can be re-attached after a dock swap. `placeholders` and `kept` are
-// arrays of { id, path }: the tabs of the new fragment and the panes still in memory. A kept pane
-// is reused only while its tab shows the same path. A tab whose path changed (replace) or that was
-// closed gets its pane discarded, so the new placeholder loads its own content.
-export function reconcilePanes(placeholders, kept) {
-  const wanted = new Map(placeholders.map((tab) => [tab.id, tab.path]));
-  const reattach = [];
-  const discard = [];
-  for (const pane of kept) {
-    if (wanted.get(pane.id) === pane.path) reattach.push(pane.id);
-    else discard.push(pane.id);
-  }
-  return { reattach, discard };
+// Last offsets seen while each pane was visible, keyed by tab id. A pane that is already hidden reports 0, so
+// only a visible one refreshes its entry; otherwise switching tabs twice would lose the position.
+const scrolls = new Map();
+
+// Idiomorph node hook for the dock morph. A pane whose tab keeps its id and path is left untouched (content and
+// all) apart from its visibility classes, so a dock action never reloads or re-renders the open pages. A tab whose
+// path changed (replace) is morphed to the empty placeholder, which then loads its own content. Returns false to
+// veto the morph of the node, undefined to let it go on.
+export function keepPane(oldNode, newNode) {
+  if (!oldNode?.matches?.('[data-dock-pane]') || !newNode?.matches?.('[data-dock-pane]')) return undefined;
+  if (oldNode.id !== newNode.id || oldNode.dataset.path !== newNode.dataset.path) return undefined;
+  // Same classes: the pane is not touched at all (not even a no-op write, which the browser reports as a mutation).
+  if (oldNode.className === newNode.className) return false;
+  const id = oldNode.dataset.tabId;
+  if (oldNode.getClientRects().length > 0) scrolls.set(id, captureScroll(oldNode));
+  oldNode.className = newNode.className;
+  if (oldNode.getClientRects().length > 0 && scrolls.has(id)) applyScroll(scrolls.get(id));
+  return false;
 }
 
 // Which action a tab's close handle or menu item posts; the nearest action wins over its ancestors.
@@ -170,21 +178,6 @@ function writeLayout(json) {
   }
 }
 
-// Panes that are not in the DOM right now, keyed by tab id. They keep their content while the
-// dock is rebuilt around them.
-const kept = new Map();
-
-function stash() {
-  let container = document.getElementById('dock-stash');
-  if (!container) {
-    container = document.createElement('div');
-    container.id = 'dock-stash';
-    container.hidden = true;
-    document.body.appendChild(container);
-  }
-  return container;
-}
-
 // Scroll offsets of a pane and of everything scrollable inside it, as [{ el, top, left }]. Detaching a
 // pane or hiding it (display: none) makes the browser forget these offsets, so they are saved first.
 export function captureScroll(pane) {
@@ -203,43 +196,6 @@ export function applyScroll(saved) {
   }
 }
 
-// Last offsets seen while each pane was visible, keyed by tab id. A pane that is already hidden reports 0, so
-// only a visible one refreshes its entry; otherwise switching tabs twice would lose the position.
-const scrolls = new Map();
-
-// Before htmx replaces the dock: lift every pane out so the swap cannot remove it.
-function keepPanes(dock) {
-  for (const pane of dock.querySelectorAll('[data-dock-pane][data-tab-id]')) {
-    if (pane.getClientRects().length > 0) scrolls.set(pane.dataset.tabId, captureScroll(pane));
-    kept.set(pane.dataset.tabId, pane);
-    stash().appendChild(pane);
-  }
-}
-
-// After the swap: put the kept panes back into their new placeholders, and drop the panes of
-// closed tabs.
-function attachPanes(dock) {
-  const placeholders = [...dock.querySelectorAll('[data-dock-pane][data-tab-id]')];
-  const { reattach, discard } = reconcilePanes(
-    placeholders.map((el) => ({ id: el.dataset.tabId, path: el.dataset.path })),
-    [...kept].map(([id, pane]) => ({ id, path: pane.dataset.path })),
-  );
-  for (const placeholder of placeholders) {
-    const id = placeholder.dataset.tabId;
-    if (!reattach.includes(id)) continue;
-    const pane = kept.get(id);
-    pane.className = placeholder.className;
-    placeholder.replaceWith(pane);
-    kept.delete(id);
-    if (pane.getClientRects().length > 0 && scrolls.has(id)) applyScroll(scrolls.get(id));
-  }
-  for (const id of discard) {
-    kept.get(id)?.remove();
-    kept.delete(id);
-    scrolls.delete(id);
-  }
-}
-
 // Dock requests run one at a time. Each one reads the layout the previous one stored, and htmx swaps
 // responses in arrival order: two requests in flight could land out of order and the older layout would
 // replace the newer one (a tab opened right after another one was lost). The queue sends the next request
@@ -250,7 +206,7 @@ function dockAction(op, values) {
   requests.enqueue(() => {
     htmx.ajax('POST', `/dock/action/${op}`, {
       target: '#dock',
-      swap: 'outerHTML',
+      swap: 'morph:outerHTML',
       values: { layout: readLayout(), ...values },
     });
   });
@@ -260,7 +216,7 @@ function restore(boot) {
   requests.enqueue(() => {
     htmx.ajax('POST', '/dock/layout', {
       target: '#dock',
-      swap: 'outerHTML',
+      swap: 'morph:outerHTML',
       values: { layout: readLayout(), boot: boot || '' },
     });
   });
@@ -446,7 +402,7 @@ function onPaneSettled(pane, act) {
   }
 }
 
-// Loads the content of the panes that became visible for the first time (the kept ones already have it).
+// Loads the content of the panes that became visible for the first time (the ones kept by the morph already have it).
 function loadActivePanes(dock) {
   for (const pane of dock.querySelectorAll('[data-dock-pane][data-src]')) {
     if (pane.dataset.loaded || pane.classList.contains('hidden')) continue;
@@ -457,7 +413,6 @@ function loadActivePanes(dock) {
 
 function onDockSettled(dock) {
   try {
-    attachPanes(dock);
     loadActivePanes(dock);
     writeLayout(dock.dataset.layout || '');
   } finally {
@@ -496,9 +451,7 @@ function init() {
   document.addEventListener('dragend', onDragEnd);
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('drop', onDrop);
-  document.body.addEventListener('htmx:beforeSwap', (event) => {
-    if (event.detail.target?.id === 'dock') keepPanes(event.detail.target);
-  });
+  registerMorphNodeHook(keepPane);
   document.body.addEventListener('htmx:afterSettle', (event) => handleAfterSettle(event));
   // A failed request never settles: release the queue so the dock does not stop accepting actions.
   document.body.addEventListener('htmx:afterRequest', (event) => {

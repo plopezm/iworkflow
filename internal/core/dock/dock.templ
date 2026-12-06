@@ -70,7 +70,7 @@ templ group(v View, g *Group) {
 						Active:      tab.ID == g.Active,
 						Src:         paneSrc(tab.Path),
 						ActiveClass: "absolute inset-0 overflow-hidden",
-						Attrs:       templ.Attributes{"data-dock-pane": "", "data-tab-id": id(tab.ID), "data-path": tab.Path},
+						Attrs:       templ.Attributes{"id": "dock-pane-" + id(tab.ID), "data-dock-pane": "", "data-tab-id": id(tab.ID), "data-path": tab.Path},
 					})
 				}
 				if len(g.Tabs) == 0 {
