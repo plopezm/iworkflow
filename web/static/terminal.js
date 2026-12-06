@@ -248,6 +248,9 @@
     });
 
     function safeFit() {
+      // Con la pestaña oculta (display:none) el contenedor mide 0: ajustar daría un tamaño
+      // transitorio que el shell vería como un resize y redibujaría el prompt.
+      if (!el.clientWidth || !el.clientHeight) return;
       try {
         fit.fit();
         if (term.element) {
@@ -286,8 +289,15 @@
     var quickFailures = 0;
     var retryTimer = null;
 
+    // Último tamaño conocido por el servidor: un resize repetido no cambia nada, pero un
+    // shell interactivo (fish) podría redibujar el prompt igualmente.
+    var sentCols = 0;
+    var sentRows = 0;
     function sendResize() {
+      if (term.cols === sentCols && term.rows === sentRows) return;
       if (ws && ws.readyState === WebSocket.OPEN) {
+        sentCols = term.cols;
+        sentRows = term.rows;
         ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
       }
     }
@@ -296,6 +306,8 @@
     // servidor sigue viva: se reconecta y el servidor reenvía el scrollback.
     function connect() {
       var socket = new WebSocket(socketUrl(sessionId, term.cols, term.rows));
+      sentCols = term.cols;
+      sentRows = term.rows;
       socket.binaryType = "arraybuffer";
       ws = socket;
       socket.onmessage = function (event) {
