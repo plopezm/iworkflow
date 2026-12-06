@@ -43,7 +43,9 @@ templ DashboardBody(view state.DashboardView) {
 	} else if len(view.Projects) == 0 {
 		<div class="stack items-center gap-3 p-8 text-center">
 			<p class="muted">{ msgNoWorkspaces.T(ctx) }</p>
-			<a href="/workspaces" class="btn-secondary">{ msgGoWorkspaces.T(ctx) }</a>
+			@link.Tab(link.Props{Href: "/workspaces", Class: "btn-secondary"}) {
+					{ msgGoWorkspaces.T(ctx) }
+				}
 		</div>
 	} else {
 		@shared.SegmentedControl(shared.SegmentedControlProps{
