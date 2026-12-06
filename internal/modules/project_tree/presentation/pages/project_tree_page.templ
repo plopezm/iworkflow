@@ -20,7 +20,7 @@ templ ProjectTreePage(v state.TreePage) {
 				aria-label={ msgReload.T(ctx) }
 				hx-get={ state.TreeURL(v.View.Scope.Wire()) }
 				hx-target={ "#" + state.ID("pt-tree", v.View.Scope.Wire()) }
-				hx-swap="innerHTML"
+				hx-swap="morph:innerHTML"
 			>↻</button>
 			@coreui.DropdownMenu(coreui.DropdownMenuProps{Label: "⋯", AriaLabel: msgProjectActions.T(ctx), TriggerClass: "icon-btn", MenuClass: "min-w-44"}) {
 				@link.Tab(link.Props{Href: v.Terminal, Class: "menu-item"}) {
@@ -40,7 +40,7 @@ templ ProjectTreePage(v state.TreePage) {
 			hx-get={ state.PathContent }
 			hx-trigger="input changed delay:250ms, change[target.type=='checkbox'], submit"
 			hx-target={ "#" + state.ID("pt-tree", v.View.Scope.Wire()) }
-			hx-swap="innerHTML"
+			hx-swap="morph:innerHTML"
 			hx-sync="this:replace"
 		>
 			<input type="hidden" name="scope" value={ v.View.Scope.Wire() }/>

@@ -15,7 +15,8 @@ templ IssueFilters(filter dto.IssueFilterDTO, statuses []string, mode state.Boar
 		hx-get="/jira/board"
 		hx-trigger="change, keyup delay:300ms from:input[type='search']"
 		hx-target="#jira-board"
-		hx-swap="outerHTML"
+		hx-swap="morph:outerHTML"
+		hx-sync="this:replace"
 	>
 		<input type="hidden" name="mode" value={ string(mode) }/>
 		<input type="hidden" name="epic" value={ epic }/>

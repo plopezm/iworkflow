@@ -20,7 +20,7 @@ templ GitChangesPanel(p GitChangesPanelProps) {
 				aria-label={ msgReload.T(ctx) }
 				hx-get={ state.ChangesURL(wireOf(p.View)) }
 				hx-target={ "#" + gitBodyID(p.View) }
-				hx-swap="innerHTML"
+				hx-swap="morph:innerHTML"
 			>↻</button>
 		</div>
 		@GitErrorSlot(p.View, false)
