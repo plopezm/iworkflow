@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '/home/pablolm/.cache/iwf-playwright/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '/home/pablolm/.cache/playwright-shared/node_modules/playwright');
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
 const MODEL_DIR = process.env.IWF_ASR_MODEL_DIR || '';

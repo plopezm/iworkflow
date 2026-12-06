@@ -12,7 +12,7 @@ temp DB, fake agents) and adds service mocks for Jira and the code host (GitHub/
   UI (routes in `src/app.rs`) and asserts the observable outcome (text, DOM state, URL, HTTP
   response) — never internal DB state directly.
 - S2. "ya tienes playwright instalado de forma local" — use the local install
-  `/home/pablolm/.cache/iwf-playwright/node_modules/playwright` (playwright + playwright-core
+  `/home/pablolm/.cache/playwright-shared/node_modules/playwright` (playwright + playwright-core
   1.64.1, Chromium cached at `~/.cache/ms-playwright`, confirmed launching). NO network install,
   NO `@playwright/test` (absent in the local install). Extend the existing CJS smoke pattern with a
   shared harness fixture + a single runner.
