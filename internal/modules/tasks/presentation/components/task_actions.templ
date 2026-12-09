@@ -167,10 +167,12 @@ templ TaskInvolvedProjects(view state.TaskDetailView) {
 			<ul class="involved-projects">
 				for _, project := range view.InvolvedProjects {
 					<li class="involved-project">
-						<span class="involved-project-name">{ project.Name }</span>
-						if project.Primary {
-							<span class="badge" data-involved-primary>{ msgPrimaryProject.T(ctx) }</span>
-						}
+						<div class="involved-project-main">
+							<span class="involved-project-name">{ project.Name }</span>
+							if project.Primary {
+								<span class="badge" data-involved-primary>{ msgPrimaryProject.T(ctx) }</span>
+							}
+						</div>
 						if project.Branch != "" {
 							<code class="involved-project-branch">{ project.Branch }</code>
 						}
