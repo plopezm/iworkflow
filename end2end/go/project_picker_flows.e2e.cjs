@@ -23,6 +23,11 @@ const EDIT = 'form:has([data-related-open]):visible';
 // The branches request of one editable project: the server names its slot "project" (ProjectSlot).
 const PROJECT_BRANCHES = /\/board\/tasks\/branches\?.*slot=project/;
 const LOADING_BRANCHES = 'Cargando ramas…';
+// The picker's loading line: the placeholder the slot of an editable row holds until its select arrives (the server's
+// shared.Loading, a direct child of the slot). The select has a second "Cargando ramas…" line of its own, shown while the
+// remotes are read in the background (.branch-slot.htmx-request, see branch_remote_loading.e2e.cjs). That one is not the
+// picker's placeholder, so it is not matched here: it would show again whenever that background read is in flight.
+const placeholderLine = (ctx, id) => H.chosenRow(ctx, id).locator('[data-project-branch-slot] > p');
 
 const UUID = /\/tasks\/([0-9a-f-]{36})/;
 
@@ -99,8 +104,9 @@ module.exports = {
           await H.chooseMode(ctx, idExtra, 'edit');
           await H.closePicker(ctx);
 
-          const line = H.chosenRow(ctx, idExtra).getByText(LOADING_BRANCHES);
+          const line = placeholderLine(ctx, idExtra);
           await line.waitFor({ state: 'visible', timeout: 10000 });
+          ctx.assert((await line.innerText()).includes(LOADING_BRANCHES), 'la línea de carga del picker debe decir "Cargando ramas…"');
           ctx.assert(await projectBranch(ctx, idExtra).count() === 0, 'el select de rama aparece antes de que llegue la respuesta');
 
           // The rest of the form is usable while the branches load.
@@ -116,8 +122,8 @@ module.exports = {
           // The loaded select replaces the request's slot content; the loading line stays in the DOM, hidden (see
           // tasks_edit.e2e.cjs edit_lazy), so the wait is for it to stop being visible.
           await projectBranch(ctx, idExtra).waitFor({ state: 'visible', timeout: 15000 });
-          await H.chosenRow(ctx, idExtra).getByText(LOADING_BRANCHES).waitFor({ state: 'hidden', timeout: 15000 });
-          ctx.assert(!(await H.chosenRow(ctx, idExtra).getByText(LOADING_BRANCHES).isVisible()), 'la línea de carga sigue visible tras cargar las ramas');
+          await placeholderLine(ctx, idExtra).waitFor({ state: 'hidden', timeout: 15000 });
+          ctx.assert(!(await placeholderLine(ctx, idExtra).isVisible()), 'la línea de carga sigue visible tras cargar las ramas');
           const options = await projectBranch(ctx, idExtra).locator('option').allTextContents();
           ctx.assert(options.some((o) => o.includes('develop')), `la rama develop no está entre las opciones: ${options.join(', ')}`);
           await H.revealBlock(ctx, H.chosenRow(ctx, idExtra));

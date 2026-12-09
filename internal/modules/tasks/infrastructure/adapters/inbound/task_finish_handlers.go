@@ -60,5 +60,5 @@ func finishNotice(outcome application.FinishOutcome) error {
 	for _, process := range outcome.NotClosed {
 		names = append(names, fmt.Sprintf("%s (PID %d)", process.Name, process.PID))
 	}
-	return werrors.ProcessesNotClosed(names, outcome.CloseError)
+	return werrors.ProcessesNotClosed(names, outcome.CloseError) //nolint:wrapcheck // the domain error text is user-visible and must stay identical
 }

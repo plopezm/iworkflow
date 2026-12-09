@@ -3,6 +3,7 @@
 // Usage:
 //   node end2end/run.e2e.cjs                 # all modules
 //   node end2end/run.e2e.cjs workspaces      # only modules whose name/file matches
+//   node end2end/run.e2e.cjs workspaces tasks_board   # several filters: a module matching any of them runs
 //   IWF_E2E_TARGET=go node end2end/run.e2e.cjs   # Go server: end2end/go/*.e2e.cjs replace the
 //                                               # root module of the same name; root modules
 //                                               # without a Go copy still run (they show the gaps).
@@ -11,7 +12,10 @@ const fs = require('fs');
 const path = require('path');
 const harness = require('./harness.cjs');
 
-const FILTER = process.argv[2] || '';
+// Several filters (argv after the script) select the modules matching any of them: run_go.sh passes its
+// arguments through, so a chunk of modules can run as one browser session.
+const FILTERS = process.argv.slice(2);
+const FILTER = FILTERS.join(' ');
 const SMOKE_TMP = process.env.SMOKE_TMP_DIR || '/tmp/iwf-e2e-fail';
 const GO_TARGET = process.env.IWF_E2E_TARGET === 'go';
 const GO_DIR = path.join(__dirname, 'go');
@@ -37,7 +41,7 @@ function collectModules() {
       const bW = b.name === 'workspaces' ? 0 : 1;
       return aW === bW ? a.name.localeCompare(b.name) : aW - bW;
     });
-  return modules.filter((m) => !FILTER || m.name.includes(FILTER) || m.file.includes(FILTER));
+  return modules.filter((m) => FILTERS.length === 0 || FILTERS.some((f) => m.name.includes(f) || m.file.includes(f)));
 }
 
 async function main() {

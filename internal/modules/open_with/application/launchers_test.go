@@ -62,6 +62,38 @@ func TestLaunchStartsTheLauncherInTheWorktree(t *testing.T) {
 	}}, starter.specs)
 }
 
+func TestLaunchInTheChosenProjectStartsTheApplicationThere(t *testing.T) {
+	starter := &fakeStarter{}
+	worktrees := fakeWorktrees{path: "/work/container", projects: twoProjects()}
+
+	_, err := application.NewLaunch(stored(t), worktrees, starter).Execute(context.Background(), application.LaunchInput{TaskID: "t", LauncherID: "a1", Project: "p2"})
+
+	require.NoError(t, err)
+	require.Equal(t, []models.LaunchSpec{{
+		Path: "/usr/bin/code", Args: []string{"--new-window", "/work/container/web"}, Env: []models.EnvVar{{Name: "K", Value: "v"}}, Dir: "/work/container/web",
+	}}, starter.specs)
+}
+
+func TestLaunchWithoutProjectOpensTheTaskFolderEvenWhenItHasSeveralProjects(t *testing.T) {
+	starter := &fakeStarter{}
+	worktrees := fakeWorktrees{path: "/work/container", projects: twoProjects()}
+
+	_, err := application.NewLaunch(stored(t), worktrees, starter).Execute(context.Background(), application.LaunchInput{TaskID: "t", LauncherID: "a1"})
+
+	require.NoError(t, err)
+	require.Equal(t, "/work/container", starter.specs[0].Dir)
+}
+
+func TestLaunchStartsNothingForAProjectTheTaskDoesNotHave(t *testing.T) {
+	starter := &fakeStarter{}
+	worktrees := fakeWorktrees{path: "/work/container", projects: twoProjects()}
+
+	_, err := application.NewLaunch(stored(t), worktrees, starter).Execute(context.Background(), application.LaunchInput{TaskID: "t", LauncherID: "a1", Project: "stranger"})
+
+	require.ErrorIs(t, err, openerrors.ErrProjectNotFound)
+	require.Empty(t, starter.specs)
+}
+
 func TestLaunchStartsNothingWhenLauncherOrWorktreeIsUnknown(t *testing.T) {
 	tests := map[string]struct {
 		launcherID string
@@ -98,6 +130,26 @@ func TestDeleteLauncherRemovesItAndReportsUnknownIDs(t *testing.T) {
 	require.NoError(t, useCase.Execute(context.Background(), "a1"))
 	require.Empty(t, repo.items)
 	require.ErrorIs(t, useCase.Execute(context.Background(), "a1"), openerrors.ErrLauncherNotFound)
+}
+
+func twoProjects() []models.Project {
+	return []models.Project{
+		{ID: "p1", Label: "api", Path: "/work/container/api"},
+		{ID: "p2", Label: "web", Path: "/work/container/web"},
+	}
+}
+
+func TestListProjectsReturnsTheEditableProjectsOfTheTask(t *testing.T) {
+	list, err := application.NewListProjects(fakeWorktrees{projects: twoProjects()}).Execute(context.Background(), "t")
+
+	require.NoError(t, err)
+	require.Equal(t, twoProjects(), list)
+}
+
+func TestListProjectsReportsATaskWithoutWorktree(t *testing.T) {
+	_, err := application.NewListProjects(fakeWorktrees{err: openerrors.ErrWorktreeNotFound}).Execute(context.Background(), "t")
+
+	require.ErrorIs(t, err, openerrors.ErrWorktreeNotFound)
 }
 
 func TestListLaunchersReturnsTheStoredOnes(t *testing.T) {

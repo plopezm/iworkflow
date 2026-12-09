@@ -1,6 +1,21 @@
 package components
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/a-h/templ"
+
+	"iworkflow/internal/modules/open_with/presentation/state"
+)
+
+// launchChoice is the attribute set of a launch button. With several editable projects the request includes the
+// project choice; with one project there is none and the markup stays as it was.
+func launchChoice(view state.DialogView) templ.Attributes {
+	if len(view.Projects) == 0 {
+		return templ.Attributes{}
+	}
+	return templ.Attributes{"hx-include": "#" + state.ProjectSelectID(view.Scope)}
+}
 
 // pickerVals is the hx-vals of a picker request: the folder to list and the filter to apply.
 func pickerVals(dir string, filter string) string {

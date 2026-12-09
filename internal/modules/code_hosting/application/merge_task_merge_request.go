@@ -40,7 +40,7 @@ func (u *MergeTaskMergeRequest) SetMergedObserver(observer outbound.MergedReques
 // for it: a slow observer (Jira) would hold a merge the user already sees as done. The notification runs detached from
 // the request, so closing the page does not lose it, with its own deadline, and Wait joins it. A failure is only logged:
 // the merge stands.
-func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string, provider models.HostingProvider, merged models.MergeRequest) {
+func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string, provider models.HostingProvider, project string, merged models.MergeRequest) {
 	if u.observer == nil {
 		return
 	}
@@ -54,7 +54,7 @@ func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string,
 				slog.Error("the merged request observer panicked", "task_id", taskID, "panic", recovered)
 			}
 		}()
-		if err := u.observer.MergeRequestMerged(notifyCtx, taskID, provider, merged); err != nil {
+		if err := u.observer.MergeRequestMerged(notifyCtx, taskID, provider, project, merged); err != nil {
 			slog.Warn("could not tell that the merge request was merged", "task_id", taskID, "error", err)
 		}
 	}()
@@ -78,14 +78,23 @@ func (u *MergeTaskMergeRequest) WaitNotifications(ctx context.Context) error {
 
 // Execute merges the open merge request, deleting its source branch on the provider when removeSourceBranch is set and squashing its commits when squash is set, or fails with MergeRequestNotFound when there is none.
 func (u *MergeTaskMergeRequest) Execute(ctx context.Context, taskID string, removeSourceBranch bool, squash bool) (models.MergeRequestStatus, error) {
-	status, err := u.executeIfOpen(ctx, taskID, removeSourceBranch, squash)
+	return u.ExecuteFor(ctx, taskID, "", removeSourceBranch, squash)
+}
+
+// ExecuteFor is Execute for one repository of a multi-project task; an empty workspaceID is the primary one.
+func (u *MergeTaskMergeRequest) ExecuteFor(ctx context.Context, taskID string, workspaceID string, removeSourceBranch bool, squash bool) (models.MergeRequestStatus, error) {
+	inspected, err := u.inspectFor(ctx, taskID, workspaceID)
+	if err != nil {
+		return models.MergeRequestStatus{}, err
+	}
+	status, err := u.mergeInspected(ctx, inspected, removeSourceBranch, squash)
 	if err != nil {
 		return models.MergeRequestStatus{}, err
 	}
 	if status != nil {
 		return *status, nil
 	}
-	resolved, err := u.resolver.Resolve(ctx, taskID)
+	resolved, err := u.resolver.ResolveFor(ctx, taskID, workspaceID)
 	if err != nil {
 		return models.MergeRequestStatus{}, err
 	}
@@ -210,7 +219,7 @@ func (u *MergeTaskMergeRequest) mergeInspected(ctx context.Context, inspected in
 	if err != nil {
 		return nil, err
 	}
-	u.notifyMerged(ctx, inspected.taskID, resolved.Settings.Provider(), merged)
+	u.notifyMerged(ctx, inspected.taskID, resolved.Settings.Provider(), resolved.Project, merged)
 	// The merge already happened: a failure reading the pipeline must not look like a failed merge
 	// (the user would retry it). The merged request is returned without its pipeline instead.
 	status, err := u.resolver.StatusOf(ctx, resolved, merged)

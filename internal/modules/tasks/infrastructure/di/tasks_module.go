@@ -370,6 +370,7 @@ func NewModule(deps Deps) (*Module, error) {
 		SetRelatedProjects:  application.NewSetTaskRelatedProjects(lifecycle, relatedProjects, listRelatedProjects, probe.NewRelatedProjectProbe(), relatedRestarter),
 		ListRelatedProjects: listRelatedProjects,
 		Workspaces:          deps.Workspaces,
+		ListProjects:        listProjects,
 		HookStrip:           deps.HookStrip,
 		Memory:              memory,
 	}, clock)

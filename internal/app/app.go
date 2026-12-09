@@ -253,6 +253,10 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	fileSearch.search = projectTree.SearchFiles
 	fileSearch.tasks = tasks.Get
 	panels.inner = projectTree
+	// The PR/MR tab reads the repositories of a multi-project task, so it is bound with the tasks lookups.
+	panels.get = tasks.Get
+	panels.lifecycle = tasks.Lifecycle
+	panels.workspaces = workspaces.Get
 	codeHosting := codehostingdi.NewModule(codehostingdi.Deps{
 		DB:             deps.DB,
 		Tasks:          &taskSourceLookup{get: tasks.Get, workspaces: workspaces.Get, lifecycle: tasks.Lifecycle},
@@ -276,10 +280,13 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	jiraPanel.inner = jiraModule
 	jiraRelease.inner = jiraModule.ReleaseTaskIssue
 	mergedJiraLink.inner = jiraModule.AddTaskLink
+	// The link names the project of the request when the task has several: the tasks lookups tell which those are.
+	mergedJiraLink.multiProject = taskSeveralProjects(tasks.Get, tasks.Lifecycle)
+	mergedJiraLink.logger = deps.Logger
 
 	openWith := openwithdi.NewModule(openwithdi.Deps{
 		DB:        deps.DB,
-		Worktrees: &openWithWorktrees{get: tasks.Get},
+		Worktrees: &openWithWorktrees{get: tasks.Get, lifecycle: tasks.Lifecycle, workspaces: workspaces.Get},
 	})
 	shellPicker.pick = openWith.Pick.Execute
 

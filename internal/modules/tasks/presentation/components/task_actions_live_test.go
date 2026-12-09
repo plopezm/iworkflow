@@ -22,7 +22,7 @@ func TestTaskActionsBodyOfATerminalTaskRefreshesItselfWithMorph(t *testing.T) {
 
 	assert.Contains(t, body, `id="task-actions-abc123"`)
 	assert.Contains(t, body, `hx-get="/tasks/t1/actions?scope=abc123"`)
-	assert.Contains(t, body, `hx-trigger="`+html.EscapeString(state.ActivityTrigger("t1"))+`"`)
+	assert.Contains(t, body, `hx-trigger="`+html.EscapeString("load, "+state.ActivityTrigger("t1"))+`"`, "the actions ask for their state when processed, then on each event")
 	assert.Contains(t, body, `hx-swap="morph:innerHTML"`, "the refresh morphs the content, as AGENTS.md section 3.5 requires")
 	assert.Contains(t, body, `hx-sync="this:replace"`)
 }

@@ -1,0 +1,12 @@
+/* Search inside the open file (file_search.js): every match, and the current one.
+   These rules use the CSS Custom Highlight API (::highlight()). They live outside web/tailwind.css on purpose: the
+   Tailwind optimizer does not recognise ::highlight() and prints a warning for each rule on every build. This file
+   is served as is. */
+::highlight(iwf-search) {
+  background-color: rgb(250 204 21 / 0.35);
+}
+
+::highlight(iwf-search-current) {
+  background-color: rgb(249 115 22 / 0.85);
+  color: #000;
+}

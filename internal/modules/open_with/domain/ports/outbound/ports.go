@@ -16,10 +16,13 @@ type LauncherRepository interface {
 	Delete(ctx context.Context, id string) error
 }
 
-// WorktreeLookup resolves the worktree directory of a task. It returns errors.ErrWorktreeNotFound when the
-// task does not exist or has no worktree.
+// WorktreeLookup resolves the worktree directory of a task and its editable projects. Path is the folder of the
+// task (the container of a multi-project task). Both return errors.ErrWorktreeNotFound when the task does not
+// exist or has no worktree. Projects lists the primary repository and the extra editable projects, never the
+// read-only related ones; a single-project task has exactly one.
 type WorktreeLookup interface {
 	Path(ctx context.Context, taskID string) (string, error)
+	Projects(ctx context.Context, taskID string) ([]models.Project, error)
 }
 
 // ProcessStarter starts the process of a launch spec detached from the server. It returns once the process

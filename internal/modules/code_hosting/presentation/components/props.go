@@ -38,6 +38,23 @@ type ConnectionResultProps struct {
 // embedding screen needs no data of its own.
 type TaskMergeRequestPanelProps struct {
 	TaskID string
+	// WorkspaceID picks one project of a multi-project task; empty is the primary one.
+	WorkspaceID string
+}
+
+// TaskMergeRequestProjectProps is one project of a multi-project task in its merge request tab. Name is the
+// heading of its block: the workspace name, or the folder of its worktree when the name is unknown.
+// WorkspaceID is empty for the primary project and the workspace of the project otherwise.
+type TaskMergeRequestProjectProps struct {
+	Name        string
+	WorkspaceID string
+}
+
+// TaskMergeRequestProjectsProps is the merge request tab of a multi-project task: one titled panel per project,
+// in the order given (the primary project first).
+type TaskMergeRequestProjectsProps struct {
+	TaskID   string
+	Projects []TaskMergeRequestProjectProps
 }
 
 // TaskMergeRequestBodyProps is the content of the panel after a read or an action.
@@ -46,6 +63,7 @@ type TaskMergeRequestPanelProps struct {
 // form that opens one); Status is set when it has one. Both are nil when the read failed.
 type TaskMergeRequestBodyProps struct {
 	TaskID       string
+	WorkspaceID  string
 	Title        string
 	RefreshLabel string
 	Error        string
@@ -105,6 +123,7 @@ type PipelineJobProps struct {
 // shown when Pipeline is nil.
 type MergeRequestStatusProps struct {
 	TaskID          string
+	WorkspaceID     string
 	Heading         string
 	Branches        string
 	State           BadgeProps

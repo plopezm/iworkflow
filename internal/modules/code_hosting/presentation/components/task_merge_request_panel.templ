@@ -10,7 +10,7 @@ import (
 // appears it loads its body from MergeRequestPath, and the body replaces it. The screen that embeds
 // it only passes the task id.
 templ TaskMergeRequestPanel(p TaskMergeRequestPanelProps) {
-	<div id={ MergeRequestPanelID(p.TaskID) } class="stack gap-3" hx-get={ MergeRequestPath(p.TaskID) } hx-trigger="load" hx-swap="outerHTML">
+	<div id={ MergeRequestPanelID(p.TaskID, p.WorkspaceID) } class="stack gap-3" hx-get={ MergeRequestPath(p.TaskID, p.WorkspaceID) } hx-trigger="load" hx-swap="outerHTML">
 		@ui.Loading(msgLoading.T(ctx))
 	</div>
 }
@@ -18,10 +18,10 @@ templ TaskMergeRequestPanel(p TaskMergeRequestPanelProps) {
 // TaskMergeRequestBody is the panel content: the header, the notices, and either the form that opens
 // a request or the state of the existing one.
 templ TaskMergeRequestBody(p TaskMergeRequestBodyProps) {
-	<div id={ MergeRequestPanelID(p.TaskID) } class="stack gap-3">
+	<div id={ MergeRequestPanelID(p.TaskID, p.WorkspaceID) } class="stack gap-3">
 		<div class="row items-center justify-between">
 			<span class="action-section">{ p.Title }</span>
-			<button type="button" class="btn-secondary min-h-8 px-3 py-1 text-xs" hx-get={ MergeRequestPath(p.TaskID) } hx-target={ "#" + MergeRequestPanelID(p.TaskID) } hx-swap="outerHTML">{ p.RefreshLabel }</button>
+			<button type="button" class="btn-secondary min-h-8 px-3 py-1 text-xs" hx-get={ MergeRequestPath(p.TaskID, p.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(p.TaskID, p.WorkspaceID) } hx-swap="outerHTML">{ p.RefreshLabel }</button>
 		</div>
 		if p.Error != "" {
 			@ui.ErrorText(p.Error)
@@ -33,7 +33,7 @@ templ TaskMergeRequestBody(p TaskMergeRequestBodyProps) {
 			@stepper(p.Steps)
 		}
 		if p.Create != nil {
-			@createRequestForm(p.TaskID, *p.Create)
+			@createRequestForm(p.TaskID, p.WorkspaceID, *p.Create)
 		}
 		if p.Status != nil {
 			@mergeRequestStatus(*p.Status)
@@ -55,25 +55,25 @@ templ stepper(steps []StepProps) {
 
 // createRequestForm opens the request (which also publishes the branch) and, apart, offers to save
 // the commits to the remote without opening anything.
-templ createRequestForm(taskID string, c CreateRequestProps) {
+templ createRequestForm(taskID string, workspaceID string, c CreateRequestProps) {
 	<div class="stack gap-4">
 		<p class="muted text-sm">{ c.Intro }</p>
-		<form hx-post={ MergeRequestPath(taskID) } hx-target={ "#" + MergeRequestPanelID(taskID) } hx-swap="outerHTML" class="stack gap-3">
+		<form hx-post={ MergeRequestPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML" class="stack gap-3">
 			@ui.TextField(ui.FieldProps{Label: c.TitleLabel, Name: "title", Value: c.Title})
 			<p class="muted text-xs">{ c.Note }</p>
 			<div>
 				<button type="submit" class="btn-primary">{ c.Action }</button>
 			</div>
 		</form>
-		@saveToRemote(taskID, c.SaveLabel, c.SaveHint)
+		@saveToRemote(taskID, workspaceID, c.SaveLabel, c.SaveHint)
 	</div>
 }
 
 // saveToRemote pushes the branch and nothing else: a save point that opens no request and merges nothing.
-templ saveToRemote(taskID string, label string, hint string) {
+templ saveToRemote(taskID string, workspaceID string, label string, hint string) {
 	<div class="stack gap-1 border-t border-border/40 pt-3" data-testid="mr-save">
 		<div>
-			<button type="button" class="btn-secondary min-h-8 px-3 py-1 text-xs" hx-post={ PushPath(taskID) } hx-target={ "#" + MergeRequestPanelID(taskID) } hx-swap="outerHTML">{ label }</button>
+			<button type="button" class="btn-secondary min-h-8 px-3 py-1 text-xs" hx-post={ PushPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML">{ label }</button>
 		</div>
 		<p class="muted text-xs">{ hint }</p>
 	</div>
@@ -107,24 +107,24 @@ templ mergeRequestStatus(s MergeRequestStatusProps) {
 		if s.Open {
 			if s.Confirm {
 				<label class="row items-center gap-2 text-sm text-fg">
-					<input type="checkbox" name="remove_source_branch" id={ "mr-remove-branch-" + s.TaskID } data-testid="mr-remove-branch"/>
+					<input type="checkbox" name="remove_source_branch" id={ "mr-remove-branch-" + PanelKey(s.TaskID, s.WorkspaceID) } data-testid="mr-remove-branch"/>
 					{ s.RemoveBranchLabel }
 				</label>
 				<label class="row items-center gap-2 text-sm text-fg">
-					<input type="checkbox" name="squash" id={ "mr-squash-" + s.TaskID } data-testid="mr-squash"/>
+					<input type="checkbox" name="squash" id={ "mr-squash-" + PanelKey(s.TaskID, s.WorkspaceID) } data-testid="mr-squash"/>
 					{ s.SquashLabel }
 				</label>
 				@ui.ConfirmPanel(s.ConfirmMessage, s.MergeLabel, false,
-					templ.Attributes{"hx-post": MergePath(s.TaskID), "hx-include": "#mr-remove-branch-" + s.TaskID + ", #mr-squash-" + s.TaskID, "hx-target": "#" + MergeRequestPanelID(s.TaskID), "hx-swap": "outerHTML"},
-					templ.Attributes{"hx-get": MergeRequestPath(s.TaskID), "hx-target": "#" + MergeRequestPanelID(s.TaskID), "hx-swap": "outerHTML"})
+					templ.Attributes{"hx-post": MergePath(s.TaskID, s.WorkspaceID), "hx-include": "#mr-remove-branch-" + PanelKey(s.TaskID, s.WorkspaceID) + ", #mr-squash-" + PanelKey(s.TaskID, s.WorkspaceID), "hx-target": "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID), "hx-swap": "outerHTML"},
+					templ.Attributes{"hx-get": MergeRequestPath(s.TaskID, s.WorkspaceID), "hx-target": "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID), "hx-swap": "outerHTML"})
 			} else {
 				<div class="row items-center gap-2">
-					<button type="button" class="btn-primary" hx-get={ MergeRequestPath(s.TaskID) + "?confirm=1" } hx-target={ "#" + MergeRequestPanelID(s.TaskID) } hx-swap="outerHTML">{ s.MergeButton }</button>
+					<button type="button" class="btn-primary" hx-get={ MergeRequestConfirmPath(s.TaskID, s.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="outerHTML">{ s.MergeButton }</button>
 				</div>
 			}
 		}
 		if !s.Merged {
-			@saveToRemote(s.TaskID, s.PushLabel, s.SaveHint)
+			@saveToRemote(s.TaskID, s.WorkspaceID, s.PushLabel, s.SaveHint)
 		}
 	</div>
 }

@@ -21,6 +21,7 @@ func TestShellSetsLanguageTitleAndAssets(t *testing.T) {
 	require.Contains(t, html, `<html lang="de">`)
 	require.Contains(t, html, "<title>Board</title>")
 	require.Contains(t, html, `/static/app.css`)
+	require.Contains(t, html, `/static/css/search-highlight.css`, "the CSS Custom Highlight rules live outside Tailwind")
 	require.Contains(t, html, `/static/vendor/htmx.min.js`)
 	require.Contains(t, html, "pi-theme")
 	require.Contains(t, html, "pi-palette")

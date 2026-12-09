@@ -35,7 +35,8 @@ module.exports = {
         await addApp(dialog, `A ${tag}`, '/usr/bin/true');
         await dialog.locator('[data-open-with-new]').click();
         await addApp(dialog, `Un editor con un nombre larguísimo para forzar el salto de línea ${tag}`, '/usr/bin/true');
-        const rows = dialog.locator('[data-launcher]');
+        // The launchers are global to the server and earlier modules leave theirs: only the two this test added count.
+        const rows = dialog.locator('[data-launcher]').filter({ hasText: tag });
         ctx.assert((await rows.count()) === 2, 'se esperaban dos aplicaciones');
         const boxes = [];
         for (const label of ['Abrir', 'Eliminar']) {

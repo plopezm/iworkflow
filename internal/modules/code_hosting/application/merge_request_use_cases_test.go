@@ -326,6 +326,7 @@ func TestMergePassesTheRemoveSourceBranchChoiceToTheProvider(t *testing.T) {
 type recordedMerge struct {
 	taskID   string
 	provider models.HostingProvider
+	project  string
 	request  models.MergeRequest
 }
 
@@ -334,8 +335,8 @@ type fakeMergedObserver struct {
 	err    error
 }
 
-func (o *fakeMergedObserver) MergeRequestMerged(_ context.Context, taskID string, provider models.HostingProvider, request models.MergeRequest) error {
-	o.merges = append(o.merges, recordedMerge{taskID: taskID, provider: provider, request: request})
+func (o *fakeMergedObserver) MergeRequestMerged(_ context.Context, taskID string, provider models.HostingProvider, project string, request models.MergeRequest) error {
+	o.merges = append(o.merges, recordedMerge{taskID: taskID, provider: provider, project: project, request: request})
 	return o.err
 }
 
@@ -354,6 +355,7 @@ func TestMergeTellsTheObserverAboutTheMergedRequest(t *testing.T) {
 	require.NoError(t, merge.WaitNotifications(context.Background()))
 	require.Len(t, observer.merges, 1)
 	require.Equal(t, taskID, observer.merges[0].taskID)
+	require.Equal(t, project, observer.merges[0].project, "the observer must learn which project the request belongs to")
 	require.Equal(t, uint64(7), observer.merges[0].request.IID)
 	require.Equal(t, "merged", observer.merges[0].request.State)
 }
@@ -394,7 +396,7 @@ type ctxObserver struct {
 	hasDeadline bool
 }
 
-func (o *ctxObserver) MergeRequestMerged(ctx context.Context, _ string, _ models.HostingProvider, _ models.MergeRequest) error {
+func (o *ctxObserver) MergeRequestMerged(ctx context.Context, _ string, _ models.HostingProvider, _ string, _ models.MergeRequest) error {
 	o.cancelled = ctx.Err() != nil
 	_, o.hasDeadline = ctx.Deadline()
 	return nil
@@ -437,7 +439,7 @@ type blockingObserver struct {
 	done    chan struct{}
 }
 
-func (o *blockingObserver) MergeRequestMerged(context.Context, string, models.HostingProvider, models.MergeRequest) error {
+func (o *blockingObserver) MergeRequestMerged(context.Context, string, models.HostingProvider, string, models.MergeRequest) error {
 	close(o.started)
 	<-o.release
 	close(o.done)
@@ -470,7 +472,7 @@ func TestMergeAnswersWithoutWaitingForASlowObserverAndShutdownJoinsIt(t *testing
 
 type panickingObserver struct{}
 
-func (panickingObserver) MergeRequestMerged(context.Context, string, models.HostingProvider, models.MergeRequest) error {
+func (panickingObserver) MergeRequestMerged(context.Context, string, models.HostingProvider, string, models.MergeRequest) error {
 	panic("boom")
 }
 

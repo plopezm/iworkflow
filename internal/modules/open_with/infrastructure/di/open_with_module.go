@@ -25,12 +25,13 @@ type Deps struct {
 
 // Module exposes the use cases and mounts the dialog endpoints.
 type Module struct {
-	List   *application.ListLaunchers
-	Create *application.CreateLauncher
-	Delete *application.DeleteLauncher
-	Launch *application.Launch
-	Browse *application.BrowseFiles
-	Pick   *application.PickExecutable
+	List     *application.ListLaunchers
+	Create   *application.CreateLauncher
+	Delete   *application.DeleteLauncher
+	Launch   *application.Launch
+	Projects *application.ListProjects
+	Browse   *application.BrowseFiles
+	Pick     *application.PickExecutable
 
 	handlers *inbound.Handlers
 }
@@ -45,15 +46,16 @@ func (uuidGenerator) NewID() string { return uuid.NewString() }
 func NewModule(deps Deps) *Module {
 	repository := persistence.NewLauncherRepository(deps.DB)
 	module := &Module{
-		List:   application.NewListLaunchers(repository),
-		Create: application.NewCreateLauncher(repository, uuidGenerator{}),
-		Delete: application.NewDeleteLauncher(repository),
-		Launch: application.NewLaunch(repository, deps.Worktrees, process.NewStarter()),
-		Browse: application.NewBrowseFiles(filesystem.NewBrowser()),
-		Pick:   application.NewPickExecutable(filesystem.NewNativePicker()),
+		List:     application.NewListLaunchers(repository),
+		Create:   application.NewCreateLauncher(repository, uuidGenerator{}),
+		Delete:   application.NewDeleteLauncher(repository),
+		Launch:   application.NewLaunch(repository, deps.Worktrees, process.NewStarter()),
+		Projects: application.NewListProjects(deps.Worktrees),
+		Browse:   application.NewBrowseFiles(filesystem.NewBrowser()),
+		Pick:     application.NewPickExecutable(filesystem.NewNativePicker()),
 	}
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
-		List: module.List, Create: module.Create, Delete: module.Delete, Launch: module.Launch, Browse: module.Browse, Pick: module.Pick,
+		List: module.List, Create: module.Create, Delete: module.Delete, Launch: module.Launch, Projects: module.Projects, Browse: module.Browse, Pick: module.Pick,
 	})
 	return module
 }

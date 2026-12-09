@@ -21,12 +21,13 @@ import (
 
 // UseCases are the use cases the handlers call.
 type UseCases struct {
-	List   *application.ListLaunchers
-	Create *application.CreateLauncher
-	Delete *application.DeleteLauncher
-	Launch *application.Launch
-	Browse *application.BrowseFiles
-	Pick   *application.PickExecutable
+	List     *application.ListLaunchers
+	Create   *application.CreateLauncher
+	Delete   *application.DeleteLauncher
+	Launch   *application.Launch
+	Projects *application.ListProjects
+	Browse   *application.BrowseFiles
+	Pick     *application.PickExecutable
 }
 
 // Handlers serves the dialog.
@@ -45,7 +46,7 @@ func NewHandlers(uc UseCases) *Handlers { return &Handlers{uc: uc} }
 //	GET  /open-with/tasks/{id}/browse                       the dialog with the file picker (dir, filter + the form values)
 //	GET  /open-with/tasks/{id}/native                       the native file dialog of the system (falls back to the picker)
 //	GET  /open-with/tasks/{id}/choose                       the dialog without the picker (file fills the path field)
-//	POST /open-with/tasks/{id}/launchers/{launcher}/launch  open the worktree with the application
+//	POST /open-with/tasks/{id}/launchers/{launcher}/launch  open the worktree with the application (form project: the project of a multi-project task)
 //	POST /open-with/tasks/{id}/launchers/{launcher}/delete  remove the application
 func (h *Handlers) Mount(r chi.Router) {
 	r.Get("/open-with/tasks/{id}", h.show)
@@ -156,11 +157,16 @@ func (h *Handlers) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) launch(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	project := r.PostForm.Get(dto.FieldProject)
 	_, err := h.uc.Launch.Execute(r.Context(), application.LaunchInput{
-		TaskID: chi.URLParam(r, "id"), LauncherID: chi.URLParam(r, "launcher"),
+		TaskID: chi.URLParam(r, "id"), LauncherID: chi.URLParam(r, "launcher"), Project: project,
 	})
 	if err != nil {
-		h.render(w, r, state.DialogView{}, "", err)
+		h.render(w, r, state.DialogView{Selected: project}, "", err)
 		return
 	}
 	web.Render(w, r, http.StatusOK, components.Closed(r.URL.Query().Get("scope"))) //nolint:contextcheck // templ components receive the request context at Render time
@@ -185,6 +191,15 @@ func (h *Handlers) render(w http.ResponseWriter, r *http.Request, view state.Dia
 	launchers, err := h.uc.List.Execute(r.Context())
 	if err != nil && view.Failure == "" {
 		view.Failure = err.Error()
+	}
+	projects, err := h.uc.Projects.Execute(r.Context(), view.TaskID)
+	if err != nil && view.Failure == "" && !errors.Is(err, openerrors.ErrWorktreeNotFound) {
+		view.Failure = err.Error()
+	}
+	if len(projects) > 1 {
+		for _, project := range projects {
+			view.Projects = append(view.Projects, state.Project{ID: project.ID, Label: project.Label})
+		}
 	}
 	for _, launcher := range launchers {
 		view.Rows = append(view.Rows, state.Row{

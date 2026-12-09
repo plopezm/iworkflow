@@ -31,6 +31,17 @@ func (emptyRepo) Get(context.Context, string) (models.Launcher, error) {
 func (emptyRepo) Save(context.Context, models.Launcher) error { return nil }
 func (emptyRepo) Delete(context.Context, string) error        { return nil }
 
+// noWorktrees is a task lookup for a task without worktree: the dialog lists no projects.
+type noWorktrees struct{}
+
+func (noWorktrees) Path(context.Context, string) (string, error) {
+	return "", openerrors.ErrWorktreeNotFound
+}
+
+func (noWorktrees) Projects(context.Context, string) ([]models.Project, error) {
+	return nil, openerrors.ErrWorktreeNotFound
+}
+
 type emptyBrowser struct{}
 
 func (emptyBrowser) Browse(context.Context, string) (models.Listing, error) {
@@ -40,9 +51,10 @@ func (emptyBrowser) Browse(context.Context, string) (models.Listing, error) {
 func nativeRequest(t *testing.T, picker stubPicker, query string) string {
 	t.Helper()
 	handlers := inbound.NewHandlers(inbound.UseCases{
-		List:   application.NewListLaunchers(emptyRepo{}),
-		Browse: application.NewBrowseFiles(emptyBrowser{}),
-		Pick:   application.NewPickExecutable(picker),
+		List:     application.NewListLaunchers(emptyRepo{}),
+		Projects: application.NewListProjects(noWorktrees{}),
+		Browse:   application.NewBrowseFiles(emptyBrowser{}),
+		Pick:     application.NewPickExecutable(picker),
 	})
 	router := chi.NewRouter()
 	handlers.Mount(router)

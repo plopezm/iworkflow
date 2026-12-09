@@ -59,6 +59,7 @@ func NewHandlers(
 //	POST /code-host/settings/{provider}        save the URL, token and TLS option (form)
 //	POST /code-host/settings/{provider}/test   test the saved connection
 //	GET  /code-host/tasks/{id}/merge-request   the merge request panel (?confirm=1 asks to confirm a merge)
+//	every task route takes ?workspace=<id> to act on one project of a multi-project task (default: the primary one)
 //	POST /code-host/tasks/{id}/merge-request   open the merge request (form: title)
 //	POST /code-host/tasks/{id}/merge           merge the open request
 //	POST /code-host/tasks/{id}/push            publish the task branch to origin

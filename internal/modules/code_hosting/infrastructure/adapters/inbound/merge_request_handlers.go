@@ -23,10 +23,15 @@ type panelOutcome struct {
 	title string
 }
 
+// workspaceOf is the project of a multi-project task a panel request is about; empty is the primary one.
+func workspaceOf(r *http.Request) string {
+	return r.URL.Query().Get("workspace")
+}
+
 // showPanel renders the panel of a task. ?confirm=1 shows the merge confirmation.
 func (h *Handlers) showPanel(w http.ResponseWriter, r *http.Request) {
 	confirming := r.URL.Query().Get("confirm") == "1"
-	h.renderPanel(w, r, chi.URLParam(r, "id"), panelOutcome{confirming: confirming})
+	h.renderPanel(w, r, chi.URLParam(r, "id"), workspaceOf(r), panelOutcome{confirming: confirming})
 }
 
 // createPanel opens the merge request of a task with the optional title of the form.
@@ -36,9 +41,11 @@ func (h *Handlers) createPanel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
+	workspaceID := workspaceOf(r)
 	input := dto.CreateMergeRequestFromForm(taskID, r.PostForm).ToInput()
+	input.WorkspaceID = workspaceID
 	_, err := h.createMergeRequest.Execute(r.Context(), input)
-	h.renderPanel(w, r, taskID, panelOutcome{err: err, title: input.Title})
+	h.renderPanel(w, r, taskID, workspaceID, panelOutcome{err: err, title: input.Title})
 }
 
 // mergePanel merges the open request of a task on the provider.
@@ -48,33 +55,36 @@ func (h *Handlers) mergePanel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err := h.mergeMergeRequest.Execute(r.Context(), taskID, dto.RemoveSourceBranchFromForm(r.PostForm), dto.SquashFromForm(r.PostForm))
-	h.renderPanel(w, r, taskID, panelOutcome{err: err})
+	workspaceID := workspaceOf(r)
+	_, err := h.mergeMergeRequest.ExecuteFor(r.Context(), taskID, workspaceID, dto.RemoveSourceBranchFromForm(r.PostForm), dto.SquashFromForm(r.PostForm))
+	h.renderPanel(w, r, taskID, workspaceID, panelOutcome{err: err})
 }
 
 // pushPanel publishes the branch of a task to origin.
 func (h *Handlers) pushPanel(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "id")
-	err := h.pushBranch.Execute(r.Context(), taskID)
+	workspaceID := workspaceOf(r)
+	err := h.pushBranch.ExecuteFor(r.Context(), taskID, workspaceID)
 	notice := state.NoNotice
 	if err == nil {
 		notice = state.NoticePushed
 	}
-	h.renderPanel(w, r, taskID, panelOutcome{err: err, notice: notice})
+	h.renderPanel(w, r, taskID, workspaceID, panelOutcome{err: err, notice: notice})
 }
 
 // renderPanel reads the request of the task again and renders the panel. Re-reading after every
 // action keeps the panel in step with the provider. An action failure is shown instead of the state,
 // as the Rust version did; a failed read leaves only the error.
-func (h *Handlers) renderPanel(w http.ResponseWriter, r *http.Request, taskID string, outcome panelOutcome) {
+func (h *Handlers) renderPanel(w http.ResponseWriter, r *http.Request, taskID string, workspaceID string, outcome panelOutcome) {
 	ctx := r.Context()
 	data := state.PanelData{
-		TaskID:     taskID,
-		Title:      outcome.title,
-		Notice:     outcome.notice,
-		Confirming: outcome.confirming,
+		TaskID:      taskID,
+		WorkspaceID: workspaceID,
+		Title:       outcome.title,
+		Notice:      outcome.notice,
+		Confirming:  outcome.confirming,
 	}
-	status, readErr := h.getMergeRequest.Execute(ctx, taskID)
+	status, readErr := h.getMergeRequest.ExecuteFor(ctx, taskID, workspaceID)
 	switch {
 	case readErr != nil:
 		data.Err = readErr.Error()

@@ -1,0 +1,26 @@
+package components
+
+import ui "iworkflow/internal/core/components"
+
+// TaskMergeRequestProjects is the merge request tab of a multi-project task: one block per project, each
+// with a heading naming the project and its own merge request panel. The first block is the primary project,
+// which carries a badge. A divider separates each block from the one before it. The blocks only lay out the
+// panels; the panels load and act on their own project.
+templ TaskMergeRequestProjects(p TaskMergeRequestProjectsProps) {
+	<div class="stack gap-6" data-testid="mr-projects">
+		for i, project := range p.Projects {
+			if i > 0 {
+				<div role="separator" class="h-px w-full bg-border" data-testid="mr-project-divider"></div>
+			}
+			<section class="stack gap-3" data-testid="mr-project">
+				<header class="row items-center gap-2">
+					<h3 class="text-base font-semibold text-fg">{ project.Name }</h3>
+					if i == 0 {
+						@ui.Badge(msgPrimaryProject.T(ctx), "muted")
+					}
+				</header>
+				@TaskMergeRequestPanel(TaskMergeRequestPanelProps{TaskID: p.TaskID, WorkspaceID: project.WorkspaceID})
+			</section>
+		}
+	</div>
+}

@@ -31,23 +31,49 @@ func TestResultID(provider string) string {
 	return "code-host-test-" + provider
 }
 
-// MergeRequestPath is the endpoint of the merge request panel of a task: GET reads it (add
-// `confirm=1` to show the merge confirmation) and POST creates the request.
-func MergeRequestPath(taskID string) string {
-	return tasksRoot + url.PathEscape(taskID) + "/merge-request"
+// withWorkspace adds the repository of a multi-project task to an endpoint of the panel. An empty workspaceID is the
+// primary repository of the task and leaves the path as it was.
+func withWorkspace(path string, workspaceID string) string {
+	if workspaceID == "" {
+		return path
+	}
+	return path + "?workspace=" + url.QueryEscape(workspaceID)
 }
 
-// MergePath is the endpoint that merges the open request of a task (POST).
-func MergePath(taskID string) string {
-	return tasksRoot + url.PathEscape(taskID) + "/merge"
+// MergeRequestPath is the endpoint of the merge request panel of a task, for the primary repository or, with a
+// workspaceID, for one project of a multi-project task: GET reads it and POST creates the request.
+func MergeRequestPath(taskID string, workspaceID string) string {
+	return withWorkspace(tasksRoot+url.PathEscape(taskID)+"/merge-request", workspaceID)
 }
 
-// PushPath is the endpoint that publishes the branch of a task to origin (POST).
-func PushPath(taskID string) string {
-	return tasksRoot + url.PathEscape(taskID) + "/push"
+// MergeRequestConfirmPath is MergeRequestPath asking to confirm a merge (GET).
+func MergeRequestConfirmPath(taskID string, workspaceID string) string {
+	path := tasksRoot + url.PathEscape(taskID) + "/merge-request?confirm=1"
+	if workspaceID == "" {
+		return path
+	}
+	return path + "&workspace=" + url.QueryEscape(workspaceID)
 }
 
-// MergeRequestPanelID is the root of the panel of a task. Every action swaps it.
-func MergeRequestPanelID(taskID string) string {
-	return "code-host-mr-" + taskID
+// MergePath is the endpoint that merges the open request of a task, or of one of its projects (POST).
+func MergePath(taskID string, workspaceID string) string {
+	return withWorkspace(tasksRoot+url.PathEscape(taskID)+"/merge", workspaceID)
+}
+
+// PushPath is the endpoint that publishes the branch of a task, or of one of its projects, to origin (POST).
+func PushPath(taskID string, workspaceID string) string {
+	return withWorkspace(tasksRoot+url.PathEscape(taskID)+"/push", workspaceID)
+}
+
+// PanelKey identifies one panel in the page: the task, plus the project when the task has several.
+func PanelKey(taskID string, workspaceID string) string {
+	if workspaceID == "" {
+		return taskID
+	}
+	return taskID + "-" + workspaceID
+}
+
+// MergeRequestPanelID is the root of the panel of a task or of one of its projects. Every action swaps it.
+func MergeRequestPanelID(taskID string, workspaceID string) string {
+	return "code-host-mr-" + PanelKey(taskID, workspaceID)
 }

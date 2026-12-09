@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -85,6 +86,9 @@ type DetailUseCases struct {
 	SetRelatedProjects  RelatedProjectsSetter
 	ListRelatedProjects RelatedProjectsLister
 	Workspaces          WorkspaceLister
+	// ListProjects reads the editable projects of a task, so the actions tab lists the projects involved. Optional: nil
+	// (or a single-project task) shows no section.
+	ListProjects StoredProjects
 	// HookStrip shows the status of the hooks of the workspace of a task and toggles their skip for it. Optional: nil
 	// shows no strip and offers no toggle.
 	HookStrip outbound.HookStrip
@@ -199,6 +203,7 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	}
 	view.WorkspaceName, view.WorkspaceColor = h.workspaceName(ctx, task)
 	view.RelatedProjects = h.relatedChoices(ctx, task)
+	view.InvolvedProjects = h.involvedProjects(ctx, task)
 	preview := h.mergePreview(ctx, task)
 	view.MergeCleanupOnly = preview.CleanupOnly
 	view.MergeBranchDiffers = preview.BranchDiffers
@@ -402,6 +407,42 @@ func (h *DetailHandlers) renderPage(w http.ResponseWriter, r *http.Request, scop
 		return
 	}
 	web.Render(w, r, http.StatusOK, h.detailPage(r.Context(), scope, task, notice))
+}
+
+// involvedProjects are the editable projects of a multi-project task: its own workspace first, then the extra ones in
+// the stored order. A single-project task, a page without the use cases and a list that cannot be read give none, and
+// the section stays hidden: the rest of the page still renders.
+func (h *DetailHandlers) involvedProjects(ctx context.Context, task models.Task) []state.InvolvedProject {
+	if h.uc.ListProjects == nil || h.uc.Workspaces == nil {
+		return nil
+	}
+	extras, err := h.uc.ListProjects.Execute(ctx, task.ID)
+	if err != nil {
+		web.LogError(ctx, "could not list the projects of the task", err)
+		return nil
+	}
+	if len(extras) == 0 {
+		return nil
+	}
+	refs, err := h.uc.Workspaces.List(ctx)
+	if err != nil {
+		web.LogError(ctx, "could not list the workspaces for the projects of the task", err)
+		return nil
+	}
+	known := make(map[string]models.WorkspaceRef, len(refs))
+	for _, ref := range refs {
+		known[ref.ID] = ref
+	}
+	projects := []state.InvolvedProject{{Name: known[task.WorkspaceID].Name, Branch: task.BaseBranch, Primary: true}}
+	for _, extra := range extras {
+		ref := known[extra.WorkspaceID]
+		branch := strings.TrimSpace(extra.BaseBranch)
+		if branch == "" {
+			branch = ref.BaseBranch
+		}
+		projects = append(projects, state.InvolvedProject{Name: ref.Name, Branch: branch})
+	}
+	return projects
 }
 
 // relatedChoices are the rows of the related projects chooser of a task. A closed task, a page without the use cases

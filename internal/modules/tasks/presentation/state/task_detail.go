@@ -6,6 +6,13 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
 )
 
+// InvolvedProject is one editable project of a task: the name of its workspace and the base branch its branch starts from.
+type InvolvedProject struct {
+	Name    string
+	Branch  string
+	Primary bool
+}
+
 // TaskDetailView is what the detail page of one task shows. Scope is the page instance: its element ids and its
 // action targets carry it, so two tabs of the same task never share an id in one document. Notice is the answer
 // of the last action on the page, empty when there is none. CanMessage says whether the agent takes messages, which
@@ -29,6 +36,9 @@ type TaskDetailView struct {
 	// RelatedProjects are the projects the task may relate to, with the stored ones marked. It is empty when the task is
 	// closed, when no other project exists or when the list could not be read: the section is then not shown.
 	RelatedProjects []RelatedProjectChoice
+	// InvolvedProjects are the editable projects of the task: its own workspace first, then the extra ones. It is empty for
+	// a single-project task, and then the section is not shown.
+	InvolvedProjects []InvolvedProject
 	// MergeCleanupOnly is true when merging the task only removes its worktree, because its merge request was already
 	// merged on the provider: the merge action is then labelled as a clean up.
 	MergeCleanupOnly bool
