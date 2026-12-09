@@ -416,6 +416,26 @@ function onTreeEdit(event) {
   document.dispatchEvent(new CustomEvent(FILTER_EVENT, { detail: { scope } }));
 }
 
+// restoreTreeFilters refills a tree query box that came back empty. The dock re-renders the tree pane when a file opens
+// beside it, and the new box has no query, while the stored query still filters the tree. The box shows the stored query
+// and the form re-runs its request. A box the user already typed in, or a form without a stored query, is left alone.
+function restoreTreeFilters(node) {
+  const forms = node.matches?.('form[data-content-filter]') ? [node] : [...(node.querySelectorAll?.('form[data-content-filter]') ?? [])];
+  for (const form of forms) {
+    const input = form.querySelector('input[name="q"]');
+    if (!input || input.value !== '') continue;
+    const scope = form.querySelector('input[name="scope"]')?.value || '';
+    const filter = loadFilter(storage(), scope);
+    if (!filter) continue;
+    input.value = filter.q;
+    for (const [name, on] of [['re', filter.re], ['cs', filter.cs], ['ww', filter.ww]]) {
+      const box = form.querySelector(`input[name="${name}"]`);
+      if (box) box.checked = on;
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
 function onHitClick(event) {
   const link = event.target instanceof Element ? event.target.closest('a[data-hit-file], a[data-hit-line]') : null;
   if (!link) return;
@@ -434,7 +454,9 @@ if (typeof document !== 'undefined') {
   const start = () => {
     initViewers(document);
     document.body.addEventListener('htmx:afterSettle', (event) => {
-      if (event.target instanceof Element) initViewers(event.target);
+      if (!(event.target instanceof Element)) return;
+      initViewers(event.target);
+      restoreTreeFilters(event.target);
     });
     document.addEventListener('input', onTreeEdit);
     document.addEventListener('change', onTreeEdit);
