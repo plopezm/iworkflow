@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/i18n"
+	"iworkflow/internal/modules/tasks/application"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
@@ -28,6 +29,7 @@ type finishFake struct {
 	executed   int
 	closing    bool
 	closed     []models.WorktreeProcess
+	outcome    application.FinishOutcome
 	previews   int
 }
 
@@ -41,10 +43,10 @@ func (f *finishFake) Preview(_ context.Context, _ models.TaskID) ([]models.Workt
 	return f.processes, f.previewErr
 }
 
-func (f *finishFake) ExecuteClosing(_ context.Context, _ models.TaskID, selected []models.WorktreeProcess) error {
+func (f *finishFake) ExecuteClosing(_ context.Context, _ models.TaskID, selected []models.WorktreeProcess) (application.FinishOutcome, error) {
 	f.closing = true
 	f.closed = selected
-	return f.executeErr
+	return f.outcome, f.executeErr
 }
 
 // finishHandlerRouter mounts the detail handlers over the finish fake and a task that exists.
@@ -226,14 +228,29 @@ func TestFinishPreviewWithAnIncompleteScanStillOffersTheListAndWarns(t *testing.
 	assert.Contains(t, body, "The search for processes did not finish")
 }
 
-func TestFinishThatLeavesAProcessRunningShowsTheNotice(t *testing.T) {
+func TestFinishThatLeavesAProcessRunningShowsTheNoticeOnTheTaskPage(t *testing.T) {
 	t.Parallel()
 	id := newDiffTaskForTest(t).ID.String()
-	finish := &finishFake{executeErr: werrors.ProcessesNotClosed([]string{"node (PID 42)"}, errors.New("permission denied"))}
+	finish := &finishFake{outcome: application.FinishOutcome{
+		NotClosed:  []models.WorktreeProcess{{PID: 42, Name: "node", Started: "t1"}},
+		CloseError: errors.New("permission denied"),
+	}}
 
-	rec := finishPost(t, finishHandlerRouter(t, finish), id, "42|t1")
+	rec := finishPost(t, finishHandlerRouter(t, finish), id, "42|t1", "77|t2")
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "no se pudieron cerrar todos los procesos seleccionados")
-	assert.Contains(t, rec.Body.String(), "node (PID 42)")
+	body := rec.Body.String()
+	assert.Contains(t, body, `id="task-detail-abc123"`, "the answer is still the page of the task, not a bare error")
+	assert.Contains(t, body, "no se pudieron cerrar todos los procesos seleccionados")
+	assert.Contains(t, body, "node (PID 42)", "the survivor is named")
+	assert.NotContains(t, body, "PID 77", "a process that closed is not named")
+}
+
+func TestFinishThatClosedEveryProcessShowsNoNotice(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+
+	rec := finishPost(t, finishHandlerRouter(t, &finishFake{}), id, "42|t1")
+
+	assert.NotContains(t, rec.Body.String(), "no se pudieron cerrar")
 }
