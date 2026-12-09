@@ -46,3 +46,11 @@ func TestConvertPageWithoutWorkspacesLinksToWorkspacesAsADockTab(t *testing.T) {
 	assert.Contains(t, html, `data-dock-path="/workspaces"`, "the link opens a dock tab, a plain anchor would reload the page")
 	assert.Contains(t, html, `data-dock-path="/jira/A-1"`, "the back link to the issue is a dock tab too")
 }
+
+func TestConvertFormShowsTheSubmitProgressPanelWhileCreating(t *testing.T) {
+	html := renderConvert(t, []dto.WorkspaceDTO{{ID: "w1", Name: "one"}}, nil)
+
+	assert.Contains(t, html, `data-submit-progress`, "the form is covered by the same progress panel as the task create form")
+	assert.Contains(t, html, `data-progress-phase="start"`, "the start steps exist so the script can hide them without Start now")
+	assert.Regexp(t, `<form[^>]*class="[^"]*\brelative\b`, html, "the panel is absolutely positioned inside the form")
+}
