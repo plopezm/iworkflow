@@ -66,7 +66,8 @@ func TestCreateTabOpenedFromTheDashboardKeepsTheOriginAsReturn(t *testing.T) {
 	body := dockPane(t, handler, "/board/new/from/%2F")
 
 	assert.Contains(t, body, `<input type="hidden" name="return_to" value="/">`)
-	assert.Contains(t, body, `data-dock-path="/"`, "Cancel goes back to the origin")
+	assert.Contains(t, body, `data-dock-close-self`, "Cancel closes the create tab")
+	assert.NotContains(t, body, `data-dock-path=`, "Cancel does not navigate the tab to the origin")
 }
 
 func TestCreateTabOpenedFromABoardKeepsTheOriginAndTheWorkspace(t *testing.T) {
@@ -76,7 +77,8 @@ func TestCreateTabOpenedFromABoardKeepsTheOriginAndTheWorkspace(t *testing.T) {
 	body := dockPane(t, handler, "/board/"+workspaceID+"/new/from/%2Fboard%2F"+workspaceID)
 
 	assert.Contains(t, body, `<input type="hidden" name="return_to" value="/board/`+workspaceID+`">`)
-	assert.Contains(t, body, `data-dock-path="/board/`+workspaceID+`"`, "Cancel goes back to the origin board")
+	assert.Contains(t, body, `data-dock-close-self`, "Cancel closes the create tab")
+	assert.NotContains(t, body, `data-dock-path=`, "Cancel does not navigate the tab to the origin board")
 }
 
 func TestCreateTabWithAnUnsafeOriginRendersNoReturn(t *testing.T) {
