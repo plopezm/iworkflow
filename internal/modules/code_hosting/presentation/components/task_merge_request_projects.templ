@@ -1,0 +1,15 @@
+package components
+
+// TaskMergeRequestProjects is the merge request tab of a multi-project task: one block per project, each
+// with a heading naming the project and its own merge request panel. The blocks only lay out the panels;
+// the panels load and act on their own project.
+templ TaskMergeRequestProjects(p TaskMergeRequestProjectsProps) {
+	<div class="stack gap-6" data-testid="mr-projects">
+		for _, project := range p.Projects {
+			<section class="stack gap-3" data-testid="mr-project">
+				<h3 class="text-sm font-semibold text-fg">{ project.Name }</h3>
+				@TaskMergeRequestPanel(TaskMergeRequestPanelProps{TaskID: p.TaskID, WorkspaceID: project.WorkspaceID})
+			</section>
+		}
+	</div>
+}

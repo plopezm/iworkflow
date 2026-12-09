@@ -253,6 +253,10 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	fileSearch.search = projectTree.SearchFiles
 	fileSearch.tasks = tasks.Get
 	panels.inner = projectTree
+	// The PR/MR tab reads the repositories of a multi-project task, so it is bound with the tasks lookups.
+	panels.get = tasks.Get
+	panels.lifecycle = tasks.Lifecycle
+	panels.workspaces = workspaces.Get
 	codeHosting := codehostingdi.NewModule(codehostingdi.Deps{
 		DB:             deps.DB,
 		Tasks:          &taskSourceLookup{get: tasks.Get, workspaces: workspaces.Get, lifecycle: tasks.Lifecycle},

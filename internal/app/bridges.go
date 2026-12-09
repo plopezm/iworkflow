@@ -728,9 +728,15 @@ type projectTreePanels interface {
 }
 
 // taskPanels gives the Files and Changes tabs of a task the project views of the project tree, and the PR/MR tab
-// the merge request panel of code hosting.
+// the merge request panel of code hosting. The PR/MR tab shows one titled panel per repository of a multi-project task;
+// the lookups below are bound after the tasks and workspaces modules exist (see New).
 type taskPanels struct {
 	inner projectTreePanels
+	// get, lifecycle and workspaces read the repositories of a task. Without them, or when they fail, the tab shows the
+	// single panel of the primary repository.
+	get        *tasksapp.GetTask
+	lifecycle  *tasksapp.TaskLifecycle
+	workspaces *workspacesapp.GetWorkspace
 }
 
 var _ tasksinbound.ProjectPanels = (*taskPanels)(nil)
@@ -755,11 +761,76 @@ func (b *taskPanels) RenderFile(ctx context.Context, rawScope string, file strin
 	return b.inner.RenderFile(ctx, rawScope, file)
 }
 
-// MergeRequestPanel is the merge/pull request panel of a task.
-func (b *taskPanels) MergeRequestPanel(_ context.Context, taskID string) templ.Component {
-	return codehostingcomponents.TaskMergeRequestPanel(codehostingcomponents.TaskMergeRequestPanelProps{
-		TaskID: taskID,
+// MergeRequestPanel is the merge/pull request panel of a task. A single-project task has the one panel of its primary
+// repository; a multi-project task has one block per repository, primary first, each titled with its project.
+func (b *taskPanels) MergeRequestPanel(ctx context.Context, taskID string) templ.Component {
+	projects := b.mergeRequestProjects(ctx, taskID)
+	if projects == nil {
+		return codehostingcomponents.TaskMergeRequestPanel(codehostingcomponents.TaskMergeRequestPanelProps{
+			TaskID: taskID,
+		})
+	}
+	return codehostingcomponents.TaskMergeRequestProjects(codehostingcomponents.TaskMergeRequestProjectsProps{
+		TaskID:   taskID,
+		Projects: projects,
 	})
+}
+
+// mergeRequestProjects names the repositories of a multi-project task, primary first, for the PR/MR tab. It returns nil
+// when the task is single-project, when the lookups are unbound, or when the repositories cannot be read: the tab then
+// keeps its single panel. A failed read is logged, never returned, so it never fails the tab.
+func (b *taskPanels) mergeRequestProjects(ctx context.Context, taskID string) []codehostingcomponents.TaskMergeRequestProjectProps {
+	if b.get == nil || b.lifecycle == nil {
+		return nil
+	}
+	id, err := uuid.Parse(taskID)
+	if err != nil {
+		return nil
+	}
+	task, err := b.get.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
+	if errors.Is(err, taskserrors.NotFound("")) {
+		return nil
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "cannot read the task of the merge request tab", "task", taskID, "error", err)
+		return nil
+	}
+	repos, multi, err := b.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		slog.WarnContext(ctx, "cannot read the repositories of the merge request tab", "task", taskID, "error", err)
+		return nil
+	}
+	if !multi {
+		return nil
+	}
+	projects := make([]codehostingcomponents.TaskMergeRequestProjectProps, 0, len(repos))
+	for _, repo := range repos {
+		projectID := repo.WorkspaceID
+		if projectID == task.WorkspaceID {
+			projectID = ""
+		}
+		projects = append(projects, codehostingcomponents.TaskMergeRequestProjectProps{
+			Name:        b.projectName(ctx, repo),
+			WorkspaceID: projectID,
+		})
+	}
+	return projects
+}
+
+// projectName is the heading of a repository of a task: its workspace name, or the folder of its worktree when the
+// workspace cannot be read. A failed read is logged and the folder names the project instead.
+func (b *taskPanels) projectName(ctx context.Context, repo tasksapp.TaskRepo) string {
+	if b.workspaces != nil {
+		if id, err := uuid.Parse(repo.WorkspaceID); err == nil {
+			workspace, err := findWorkspace(ctx, b.workspaces, id)
+			if err != nil {
+				slog.WarnContext(ctx, "cannot read the workspace of a repository of the merge request tab", "workspace", repo.WorkspaceID, "error", err)
+			} else if workspace != nil && workspace.Name != "" {
+				return workspace.Name
+			}
+		}
+	}
+	return repo.Folder()
 }
 
 // jiraTaskCreation adapts tasks.Create to jira's outbound.TaskCreation interface.

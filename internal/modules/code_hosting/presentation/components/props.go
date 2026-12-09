@@ -42,6 +42,21 @@ type TaskMergeRequestPanelProps struct {
 	WorkspaceID string
 }
 
+// TaskMergeRequestProjectProps is one project of a multi-project task in its merge request tab. Name is the
+// heading of its block: the workspace name, or the folder of its worktree when the name is unknown.
+// WorkspaceID is empty for the primary project and the workspace of the project otherwise.
+type TaskMergeRequestProjectProps struct {
+	Name        string
+	WorkspaceID string
+}
+
+// TaskMergeRequestProjectsProps is the merge request tab of a multi-project task: one titled panel per project,
+// in the order given (the primary project first).
+type TaskMergeRequestProjectsProps struct {
+	TaskID   string
+	Projects []TaskMergeRequestProjectProps
+}
+
 // TaskMergeRequestBodyProps is the content of the panel after a read or an action.
 //
 // Error and Notice are shown above the content. Create is set when the task has no request yet (the
