@@ -87,7 +87,7 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 			} else {
 				@shared.Card("") {
 					<form
-						class="stack gap-4"
+						class="stack gap-4 relative"
 						method="post"
 						action={ templ.SafeURL(fmt.Sprintf("/jira/%s/convert", view.Preparation.Issue.Key)) }
 						hx-post={ fmt.Sprintf("/jira/%s/convert", view.Preparation.Issue.Key) }
@@ -188,6 +188,7 @@ templ JiraConvertPage(view state.ConvertIssueView) {
 								{ msgCreateTaskButton.T(ctx) }
 							</button>
 						</div>
+						@shared.SubmitProgress(convertProgress(ctx))
 					</form>
 				}
 			}

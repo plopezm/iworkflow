@@ -316,7 +316,11 @@ func (h *DetailHandlers) finishTask(w http.ResponseWriter, r *http.Request) {
 		if len(selected) == 0 {
 			return h.uc.Finish.Execute(ctx, id) //nolint:wrapcheck // the domain error is user-visible and must stay identical
 		}
-		return h.uc.Finish.ExecuteClosing(ctx, id, selected) //nolint:wrapcheck // the domain error is user-visible and must stay identical
+		outcome, err := h.uc.Finish.ExecuteClosing(ctx, id, selected)
+		if err != nil {
+			return err //nolint:wrapcheck // the domain error is user-visible and must stay identical
+		}
+		return finishNotice(outcome)
 	})
 }
 

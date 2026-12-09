@@ -7,6 +7,7 @@ package errors
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Error is a business failure. Two errors match with errors.Is when they have the same kind and,
@@ -61,6 +62,20 @@ const (
 // ErrHookBlocked means a lifecycle hook blocked the task action before it changed anything. The hooks adapter
 // maps its block to this sentinel; callers match it with errors.Is.
 var ErrHookBlocked = errors.New("un hook bloqueó la acción de la tarea")
+
+// ErrProcessScanIncomplete means the search for the processes using a worktree failed or ran out of time, so the list
+// shown to the user may be missing some. The finish itself is never blocked by it.
+var ErrProcessScanIncomplete = errors.New("no se pudo comprobar todos los procesos que usan el worktree: la lista puede estar incompleta")
+
+// ErrProcessesNotClosed means a task was finished but some of the processes the user chose to close are still
+// running. Callers match it with errors.Is and show it as a notice, not as a failed finish.
+var ErrProcessesNotClosed = errors.New("la tarea se finalizó, pero no se pudieron cerrar todos los procesos seleccionados")
+
+// ProcessesNotClosed builds the notice of a finish that left selected processes running; names are the processes the
+// user selected and cause is what the closer reported.
+func ProcessesNotClosed(names []string, cause error) error {
+	return fmt.Errorf("%w (%s): %w", ErrProcessesNotClosed, strings.Join(names, ", "), cause)
+}
 
 // Error returns the message shown to the user.
 func (e Error) Error() string {

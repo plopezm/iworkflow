@@ -25,6 +25,7 @@ templ TaskActions(view state.TaskDetailView) {
 						hx-target={ "#" + state.FinishSlotID(view.Scope) }
 						hx-swap="innerHTML"
 						hx-disabled-elt="this"
+						hx-indicator={ "#" + state.FinishSlotID(view.Scope) + "-loading" }
 					>{ msgFinishAndReview.T(ctx) }</button>
 				}
 				if view.Task.Actions.CanResume {
@@ -50,6 +51,9 @@ templ TaskActions(view state.TaskDetailView) {
 				</button>
 			</div>
 			<div id={ state.Scoped("task-subagents", view.Scope) }></div>
+			<div id={ state.FinishSlotID(view.Scope) + "-loading" } class="htmx-indicator">
+				@shared.Loading(msgFinishScanning.T(ctx))
+			</div>
 			<div id={ state.FinishSlotID(view.Scope) }></div>
 		</div>
 		@TaskInvolvedProjects(view)

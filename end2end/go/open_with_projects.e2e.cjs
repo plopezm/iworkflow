@@ -171,6 +171,35 @@ function launcherRow(dialog, name) {
   return dialog.locator('[data-launcher]').filter({ hasText: name });
 }
 
+// The launchers of "Abrir con" are global to the server, and other modules (task_actions_layout) count them. So every
+// test deletes the launcher it added, whether it passed or failed, and a failure of the cleanup never hides the failure
+// of the test itself.
+function removingLauncher(name, fn) {
+  return async (ctx) => {
+    let failure = null;
+    try {
+      await fn(ctx);
+    } catch (error) {
+      failure = error;
+    }
+    try {
+      const page = ctx.page;
+      if (!(await page.locator('[data-modal]').filter({ hasText: 'Abrir con' }).count())) {
+        await page.getByRole('button', { name: 'Abrir con', exact: true }).click();
+      }
+      const dialog = page.locator('[data-modal]').filter({ hasText: 'Abrir con' });
+      const row = launcherRow(dialog, name);
+      await row.waitFor({ timeout: 10000 });
+      await row.getByRole('button', { name: 'Eliminar' }).click();
+      await row.waitFor({ state: 'detached', timeout: 10000 });
+      await page.keyboard.press('Escape');
+    } catch (cleanupError) {
+      if (!failure) failure = cleanupError;
+    }
+    if (failure) throw failure;
+  };
+}
+
 // The task container (task.WorktreePath). The detail prints the first worktree path it finds: for a multi-project task
 // that is the folder of the primary project, which sits inside the container next to the extra project's folder. So when
 // the extra project's folder is a sibling of the printed path, the container is its parent.
@@ -228,7 +257,7 @@ module.exports = {
   tests: [
     {
       name: 'abrir con (dos proyectos): el selector ofrece la tarea entera y cada proyecto editable, sin el de solo lectura',
-      fn: async (ctx) => {
+      fn: removingLauncher(`Selector ${tag}`, async (ctx) => {
         ctx.assert(WORKTREES, 'falta SMOKE_WORKTREES (directorio de worktrees del servidor)');
         const t = await twoProjectTask(ctx);
         await ctx.goto(`/tasks/${t.id}`);
@@ -260,11 +289,11 @@ module.exports = {
         ctx.assert(!fs.existsSync(path.join(container, 'opened-by-e2e-extra')),
           'el marcador quedó en la raíz de la tarea, no en el proyecto elegido');
         await shot(ctx, '04-after-launch-extra-project.png');
-      },
+      }),
     },
     {
       name: 'abrir con (dos proyectos): elegir "Toda la tarea" abre la aplicación en la carpeta de la tarea',
-      fn: async (ctx) => {
+      fn: removingLauncher(`Entera ${tag}`, async (ctx) => {
         const t = await twoProjectTask(ctx);
         await ctx.goto(`/tasks/${t.id}`);
         const dialog = await addMarkerLauncher(ctx, { marker: 'opened-by-e2e-whole', name: `Entera ${tag}` });
@@ -283,11 +312,11 @@ module.exports = {
         const extraDir = projectFolder(container, t.ids[t.b.name]);
         ctx.assert(!fs.existsSync(path.join(extraDir, 'opened-by-e2e-whole')),
           'el marcador de la tarea entera quedó también en el proyecto adicional');
-      },
+      }),
     },
     {
       name: 'abrir con (un proyecto): no hay selector y la aplicación se abre en el worktree de la tarea',
-      fn: async (ctx) => {
+      fn: removingLauncher(`Unica ${tag}`, async (ctx) => {
         const a = await registerWs(ctx, 'single');
         const made = await createTask(ctx, { key: 'single', primary: a });
         await finishTask(ctx, made.id);
@@ -305,7 +334,7 @@ module.exports = {
         const written = await waitForFile(path.join(worktree, 'opened-by-e2e-single'));
         ctx.assert(written === 'ok', `el marcador de la tarea de un proyecto tiene contenido inesperado: "${written}"`);
         await shot(ctx, '05-after-launch-single-project.png');
-      },
+      }),
     },
   ],
 };
