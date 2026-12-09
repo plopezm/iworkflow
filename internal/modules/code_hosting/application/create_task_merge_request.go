@@ -11,9 +11,10 @@ import (
 )
 
 // CreateTaskMergeRequestInput is the request to open a merge request for a task. A blank Title or
-// Description uses the one of the task.
+// Description uses the one of the task. WorkspaceID picks one repository of a multi-project task; empty is the primary.
 type CreateTaskMergeRequestInput struct {
 	TaskID      string
+	WorkspaceID string
 	Title       string
 	Description string
 }
@@ -32,7 +33,7 @@ func NewCreateTaskMergeRequest(resolver *TaskProjectResolver, remote outbound.Gi
 
 // Execute returns the status of the open merge request, creating it when there is none.
 func (u *CreateTaskMergeRequest) Execute(ctx context.Context, input CreateTaskMergeRequestInput) (models.MergeRequestStatus, error) {
-	resolved, err := u.resolver.Resolve(ctx, input.TaskID)
+	resolved, err := u.resolver.ResolveFor(ctx, input.TaskID, input.WorkspaceID)
 	if err != nil {
 		return models.MergeRequestStatus{}, err
 	}

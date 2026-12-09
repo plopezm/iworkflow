@@ -19,7 +19,12 @@ func NewGetTaskMergeRequest(resolver *TaskProjectResolver) *GetTaskMergeRequest 
 
 // Execute returns nil and no error when the task has no merge request yet.
 func (u *GetTaskMergeRequest) Execute(ctx context.Context, taskID string) (*models.MergeRequestStatus, error) {
-	resolved, err := u.resolver.Resolve(ctx, taskID)
+	return u.ExecuteFor(ctx, taskID, "")
+}
+
+// ExecuteFor is Execute for one repository of a multi-project task; an empty workspaceID is the primary one.
+func (u *GetTaskMergeRequest) ExecuteFor(ctx context.Context, taskID string, workspaceID string) (*models.MergeRequestStatus, error) {
+	resolved, err := u.resolver.ResolveFor(ctx, taskID, workspaceID)
 	if err != nil {
 		return nil, err
 	}

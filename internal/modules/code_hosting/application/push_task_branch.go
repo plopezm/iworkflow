@@ -20,7 +20,12 @@ func NewPushTaskBranch(resolver *TaskProjectResolver, remote outbound.GitRemote)
 
 // Execute publishes the task branch to the project of its provider.
 func (u *PushTaskBranch) Execute(ctx context.Context, taskID string) error {
-	resolved, err := u.resolver.Resolve(ctx, taskID)
+	return u.ExecuteFor(ctx, taskID, "")
+}
+
+// ExecuteFor is Execute for one repository of a multi-project task; an empty workspaceID is the primary one.
+func (u *PushTaskBranch) ExecuteFor(ctx context.Context, taskID string, workspaceID string) error {
+	resolved, err := u.resolver.ResolveFor(ctx, taskID, workspaceID)
 	if err != nil {
 		return err
 	}

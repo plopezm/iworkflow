@@ -22,6 +22,8 @@ const (
 // PanelData is what the merge request panel of a task shows after a read or an action.
 type PanelData struct {
 	TaskID string
+	// WorkspaceID is the project of a multi-project task the panel shows; empty is the primary one.
+	WorkspaceID string
 	// Title keeps the title typed in the creation form when that action fails.
 	Title string
 	// Status is the request of the task; nil when it has none or the read failed.
@@ -40,6 +42,7 @@ type PanelData struct {
 func MergeRequestPanel(ctx context.Context, data PanelData) components.TaskMergeRequestBodyProps {
 	props := components.TaskMergeRequestBodyProps{
 		TaskID:       data.TaskID,
+		WorkspaceID:  data.WorkspaceID,
 		Title:        msgPanelTitle.T(ctx),
 		RefreshLabel: msgRefresh.T(ctx),
 		Error:        data.Err,
@@ -47,7 +50,7 @@ func MergeRequestPanel(ctx context.Context, data PanelData) components.TaskMerge
 	}
 	switch {
 	case data.Status != nil:
-		props.Status = statusProps(ctx, data.TaskID, *data.Status, data.Confirming)
+		props.Status = statusProps(ctx, data.TaskID, data.WorkspaceID, *data.Status, data.Confirming)
 		props.Steps = steps(ctx, stageOf(data.Status.MergeRequest.State))
 	case data.NoRequest:
 		props.Steps = steps(ctx, stageNone)
@@ -72,13 +75,14 @@ func noticeText(ctx context.Context, notice Notice) string {
 }
 
 // statusProps builds the view of an existing request. Actions are offered only while it is open.
-func statusProps(ctx context.Context, taskID string, status dto.MergeRequestStatusDTO, confirming bool) *components.MergeRequestStatusProps {
+func statusProps(ctx context.Context, taskID string, workspaceID string, status dto.MergeRequestStatusDTO, confirming bool) *components.MergeRequestStatusProps {
 	provider := status.Provider
 	request := status.MergeRequest
 	abbrev := requestAbbrev(provider)
 	open := request.IsOpen()
 	return &components.MergeRequestStatusProps{
 		TaskID:            taskID,
+		WorkspaceID:       workspaceID,
 		Heading:           requestPrefix(provider) + strconv.FormatUint(request.IID, 10) + " " + request.Title,
 		Branches:          fmt.Sprintf("%s → %s · %s", request.SourceBranch, request.TargetBranch, status.ProjectPath),
 		State:             badge(statusLabel(ctx, request.State), statusVariant(request.State)),
