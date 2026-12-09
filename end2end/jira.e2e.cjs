@@ -397,6 +397,51 @@ module.exports = {
       },
     },
     {
+      name: 'convert_progress: crear con "Iniciar ahora" cubre el formulario con el panel de progreso',
+      fn: async (ctx) => {
+        await connectAndSync(ctx);
+        const wsName = await registerWorkspace(ctx, `ws-pg-${tag}`);
+        await ctx.goto('/jira/ABC-1/convert');
+        await ctx.page.getByText(/Convertir ABC-1 en tarea de iworkflow/).first().waitFor({ timeout: 15000 });
+        await selectWhenReady(ctx.page, 'Workspace', `${wsName} (main)`);
+        await ctx.page.getByLabel('Workspace', { exact: true }).selectOption({ label: `${wsName} (main)` });
+        await ctx.page.locator('input[name=start_now]').check();
+
+        // Hold the POST: the form must show the progress panel while the server works, and nothing is created.
+        let release;
+        const gate = new Promise((resolve) => { release = resolve; });
+        await ctx.page.route('**/jira/ABC-1/convert', async (route) => {
+          if (route.request().method() !== 'POST') return route.continue().catch(() => {});
+          await gate;
+          await route.abort().catch(() => {});
+        });
+        try {
+          const form = ctx.page.locator('form:has(select[name=workspace_id]):visible');
+          await form.locator('button[type=submit]').click();
+          const panel = form.locator('[data-submit-progress]');
+          await panel.waitFor({ state: 'visible', timeout: 8000 });
+          const text = (await panel.textContent()).replace(/\s+/g, ' ');
+          ctx.assert(text.includes('Creando tu tarea'), `el panel debe titularse "Creando tu tarea" y dice "${text}"`);
+          ctx.assert(text.includes('Arrancando el agente'), 'con "Iniciar ahora" deben verse los pasos de inicio');
+          await ctx.page.waitForFunction(
+            () => document.querySelector('[data-progress-step][data-state="active"]') !== null,
+            null,
+            { timeout: 5000 },
+          );
+          // The panel fades in (200 ms): wait for it so the check and the screenshot see it fully shown.
+          await ctx.page.waitForTimeout(600);
+          ctx.assert(
+            (await panel.evaluate((el) => Number(getComputedStyle(el).opacity))) === 1,
+            'el panel de progreso debe verse con opacidad 1',
+          );
+          await shot(ctx, 'jira-convert-3-progress');
+        } finally {
+          release();
+          await ctx.page.unroute('**/jira/ABC-1/convert').catch(() => {});
+        }
+      },
+    },
+    {
       name: 'convert_issue: convertir ABC-3 crea una tarea y la marca Convertida',
       fn: async (ctx) => {
         await connectAndSync(ctx);
