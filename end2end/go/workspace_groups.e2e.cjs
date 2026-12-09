@@ -227,6 +227,11 @@ module.exports = {
           ctx.assert(snap.ungrouped.some((r) => r.id === ws.id), `${ws.name} empieza sin grupo`);
         }
 
+        // The database is shared by the suite: workspace_create_flow leaves groups behind (it runs before this module).
+        // This test counts only the groups it creates; the ones that were already listed are not its groups.
+        const foreignGroups = new Set(snap.groups.map((g) => g.id));
+        const ownGroups = (s) => s.groups.filter((g) => !foreignGroups.has(g.id));
+
         // ---- 1. S1: crear un grupo con el "+" (dialogo de nombre) ----
         const groupName = `Grupo ${tag}`;
         await answerPrompt(ctx, groupName, () => page.locator('#board-sidebar').getByRole('button', { name: /Nuevo grupo|New group/ }).click());
@@ -436,7 +441,7 @@ module.exports = {
           await page.getByRole('button', { name: 'Eliminar grupo', exact: true }).click(); // the harness accepts the confirm
           snap = await until(() => readSidebar(page), (s) => !groupByName(s, extraName));
           ctx.assert(!groupByName(snap, extraName), 'el grupo eliminado desde el gestor desaparece de la barra lateral');
-          ctx.assert(snap.groups.length === 1, 'eliminar el grupo extra no toca el otro grupo');
+          ctx.assert(ownGroups(snap).length === 1, 'eliminar el grupo extra no toca el otro grupo');
           ctx.assert(groupById(snap, group.id)?.count === '2', 'ni sus asignaciones');
         }
 
@@ -448,7 +453,7 @@ module.exports = {
         }
         snap = await until(() => readSidebar(page), (s) => groupById(s, group.id)?.name === renamed);
         ctx.assert(groupById(snap, group.id)?.name === renamed, `nombre tras renombrar: ${groupById(snap, group.id)?.name}`);
-        ctx.assert(snap.groups.length === 1, 'renombrar no crea ni duplica grupos');
+        ctx.assert(ownGroups(snap).length === 1, 'renombrar no crea ni duplica grupos');
         await ctx.goto('/');
         snap = await until(() => readSidebar(page), (s) => groupById(s, group.id)?.name === renamed);
         ctx.assert(groupById(snap, group.id)?.name === renamed, 'tras recargar el grupo conserva el nombre nuevo');
@@ -483,13 +488,13 @@ module.exports = {
           snap = await until(() => readSidebar(page), (s) => !groupById(s, group.id));
         }
         ctx.assert(!groupById(snap, group.id), 'el grupo eliminado desaparece');
-        ctx.assert(snap.groups.length === 0, 'no queda ningún grupo');
+        ctx.assert(ownGroups(snap).length === 0, 'no queda ningún grupo de este test');
         ctx.assert(snap.ungrouped.some((r) => r.id === alpha.id) && snap.ungrouped.some((r) => r.id === beta.id), 'alpha y beta vuelven a estar sin grupo');
         ctx.assert(rowCount(snap, alpha.id) === 1 && rowCount(snap, beta.id) === 1, 'cada workspace aparece una sola vez tras eliminar');
         ctx.assert(snap.pinned?.some((r) => r.id === gamma.id), 'eliminar un grupo no toca los fijados');
         await ctx.goto('/');
         snap = await until(() => readSidebar(page), (s) => s.ungrouped.some((r) => r.id === alpha.id));
-        ctx.assert(snap.groups.length === 0, 'tras recargar no hay grupos');
+        ctx.assert(ownGroups(snap).length === 0, 'tras recargar no hay grupos de este test');
         ctx.assert(snap.ungrouped.some((r) => r.id === beta.id), 'tras recargar beta sigue sin grupo');
 
         // Problems the browser reported (uncaught errors, HTTP failures) fail the test.

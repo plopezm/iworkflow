@@ -309,15 +309,22 @@ module.exports = {
         ctx.assert(paths.length === 1 && paths[0] === `/board/${wsId}`, `tras crear desde el tablero se vuelve al tablero: ${JSON.stringify(paths)}`);
         await page.screenshot({ path: path.join(SHOTS, 'task-created-back-on-board.png'), fullPage: true });
 
-        // 3) Cancelar también vuelve a la pantalla de origen (se parte de la pestaña del inicio, ya abierta).
+        // 3) Cancelar cierra la pestaña de creación y no navega la de origen (commit 8d9ce3fe: el botón lleva data-dock-close-self).
         await page.locator('[data-dock-tab-button]', { hasText: /Tablero/ }).first().click();
         await until(() => visiblePaths(page), (p) => p.includes('/'));
         await page.locator('[data-dock-pane]:not(.hidden) a[role=button][data-dock-title="Nueva tarea"]:visible').first().waitFor({ state: 'visible', timeout: 12000 });
+        // The origin is the pane that opened the create tab: the Cancel must leave it open and not navigate it.
+        const origin = await page.locator('[data-dock-pane]:not(.hidden) a[role=button][data-dock-title="Nueva tarea"]:visible').first()
+          .evaluate((a) => a.closest('[data-dock-pane]').dataset.path);
         await page.locator('[data-dock-pane]:not(.hidden) a[role=button][data-dock-title="Nueva tarea"]:visible').first().click();
         await page.locator('form:has(select[name=workspace_id]):visible').waitFor({ state: 'visible', timeout: 10000 });
-        await page.locator('a[data-dock-link]:visible', { hasText: 'Cancelar' }).first().click();
-        paths = await until(() => visiblePaths(page), (p) => p.includes('/'));
-        ctx.assert(paths.includes('/'), `cancelar desde el inicio vuelve al inicio: ${JSON.stringify(paths)}`);
+        const createPane = page.locator('form:has(select[name=workspace_id]):visible');
+        await createPane.locator('[data-dock-close-self]', { hasText: 'Cancelar' }).first().click();
+        await createPane.first().waitFor({ state: 'hidden', timeout: 10000 });
+        // Every open tab (the visible ones only tell the active tab of each group, the origin may be hidden behind it).
+        const tabPaths = () => page.evaluate(() => [...document.querySelectorAll('[data-dock-tab-button]')].map((b) => b.dataset.dockPath));
+        const openTabs = await until(tabPaths, (t) => !t.some((x) => x.includes('/new/')));
+        ctx.assert(openTabs.includes(origin) && !openTabs.some((x) => x.includes('/new/')), `cancelar cierra la pestaña de creación y deja el origen (${origin}) abierto: ${JSON.stringify(openTabs)}`);
       },
     },
   ],
