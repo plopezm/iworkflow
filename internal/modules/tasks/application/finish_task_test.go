@@ -384,14 +384,14 @@ func TestFinishTaskPreviewRejectsAStatusThatCannotFinish(t *testing.T) {
 	assert.Empty(t, closer.listCalls)
 }
 
-func TestFinishTaskPreviewTreatsAListingFailureAsNoProcesses(t *testing.T) {
+func TestFinishTaskPreviewReportsAnIncompleteListWithoutBlockingTheFinish(t *testing.T) {
 	task, fixture := newFinishFixture(models.StatusIdle)
-	closer := &fakeProcessCloser{fixture: fixture, listErr: assert.AnError}
+	closer := &fakeProcessCloser{fixture: fixture, listed: []models.WorktreeProcess{devServer}, listErr: assert.AnError}
 
 	users, err := newClosingUseCase(fixture, closer).Preview(context.Background(), task.ID)
 
-	require.NoError(t, err)
-	assert.Empty(t, users, "a failed scan must not block the finish")
+	require.ErrorIs(t, err, werrors.ErrProcessScanIncomplete, "the caller must be able to warn that the list may be partial")
+	assert.Equal(t, []models.WorktreeProcess{devServer}, users, "what the scan found is still offered")
 }
 
 func TestFinishTaskClosesTheSelectedProcessesBetweenStopAndCommit(t *testing.T) {
@@ -427,7 +427,8 @@ func TestFinishTaskContinuesWhenClosingTheProcessesFails(t *testing.T) {
 
 	err := newClosingUseCase(fixture, closer).ExecuteClosing(context.Background(), task.ID, []models.WorktreeProcess{devServer})
 
-	require.NoError(t, err)
+	require.ErrorIs(t, err, werrors.ErrProcessesNotClosed, "the finish is done but the user is told a process stayed")
+	assert.Contains(t, err.Error(), "node")
 	assert.Len(t, fixture.worktrees.committed, 1)
 	assert.Equal(t, []models.TaskStatus{models.StatusFinishing, models.StatusAwaitingReview}, fixture.repo.statuses)
 }

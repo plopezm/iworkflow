@@ -3,6 +3,7 @@ package inbound
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/i18n"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -205,4 +207,33 @@ func TestFinishFailureShowsTheErrorInPlace(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "no se pudo consolidar")
 	assert.Contains(t, rec.Body.String(), "text-error")
+}
+
+func TestFinishPreviewWithAnIncompleteScanStillOffersTheListAndWarns(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	finish := &finishFake{
+		processes:  []models.WorktreeProcess{{PID: 42, Name: "node", Path: "/wt/app", Reason: models.ProcessReasonWorkingDirectory, Started: "t1"}},
+		previewErr: fmt.Errorf("%w: lsof timed out", werrors.ErrProcessScanIncomplete),
+	}
+
+	rec := serveFinish(t, finishHandlerRouter(t, finish), i18n.En, httptest.NewRequest(http.MethodGet, "/tasks/"+id+"/finish/preview?scope=abc123", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, `role="dialog"`, "the dialog still opens: the scan never blocks the finish")
+	assert.Contains(t, body, `name="process"`, "what the scan found is offered")
+	assert.Contains(t, body, "The search for processes did not finish")
+}
+
+func TestFinishThatLeavesAProcessRunningShowsTheNotice(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	finish := &finishFake{executeErr: werrors.ProcessesNotClosed([]string{"node (PID 42)"}, errors.New("permission denied"))}
+
+	rec := finishPost(t, finishHandlerRouter(t, finish), id, "42|t1")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "no se pudieron cerrar todos los procesos seleccionados")
+	assert.Contains(t, rec.Body.String(), "node (PID 42)")
 }

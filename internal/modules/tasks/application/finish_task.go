@@ -67,8 +67,9 @@ func (u *FinishTask) Execute(ctx context.Context, id models.TaskID) error {
 
 // Preview lists the processes that use the files of the worktree, so the user can decide which ones to close
 // before the finish. It changes nothing: the status, the agent and the worktree stay as they are. A task that
-// cannot finish is refused with the same error as Execute. A scan that fails is logged and answers no processes,
-// because it must never block the finish.
+// cannot finish is refused with the same error as Execute. A scan that fails is logged and answers what it found with
+// an error wrapping werrors.ErrProcessScanIncomplete: the list may be partial, so the caller warns and still offers
+// it, because the scan must never block the finish.
 func (u *FinishTask) Preview(ctx context.Context, id models.TaskID) ([]models.WorktreeProcess, error) {
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
@@ -83,6 +84,7 @@ func (u *FinishTask) Preview(ctx context.Context, id models.TaskID) ([]models.Wo
 	users, err := u.closer.ListUsers(ctx, id, task.WorktreePath)
 	if err != nil {
 		slog.Warn("could not list the processes using the worktree", "task_id", id.String(), "error", err)
+		return users, fmt.Errorf("%w: %w", werrors.ErrProcessScanIncomplete, err)
 	}
 	return users, nil
 }
@@ -133,7 +135,7 @@ func (u *FinishTask) ExecuteClosing(ctx context.Context, id models.TaskID, selec
 	if err := u.lifecycle.Transition(detached, id, models.StatusFinishing, nil); err != nil {
 		return err
 	}
-	agent, err := u.consolidate(detached, task, selected)
+	agent, notClosed, err := u.consolidate(detached, task, selected)
 	if err != nil {
 		return u.rollback(detached, id, previous, agent, err)
 	}
@@ -144,7 +146,8 @@ func (u *FinishTask) ExecuteClosing(ctx context.Context, id models.TaskID, selec
 	task.Status = models.StatusAwaitingReview
 	runPostLifecycleHooks(ctx, u.hooks, models.HookEventFinish, task, workspacePath)
 	u.cleanup.CleanupTask(detached, id)
-	return nil
+	// The finish is done; a process that stayed running is reported so the user is not left believing it was closed.
+	return notClosed
 }
 
 func (u *FinishTask) begin(id models.TaskID) bool {
@@ -212,41 +215,48 @@ func (u *FinishTask) rollback(ctx context.Context, id models.TaskID, previous mo
 // consolidate stops the agent when it is still alive and commits every pending change of the task. A multi-project task
 // commits each of its repositories in its own worktree, in the order TaskRepos gives them; the first failure stops the
 // consolidation, so the repositories after it are not committed. It reports what is left of the agent: a failed stop
-// leaves it alive, so the previous status is kept as it was.
-func (u *FinishTask) consolidate(ctx context.Context, task models.Task, selected []models.WorktreeProcess) (agentLeft, error) {
+// leaves it alive, so the previous status is kept as it was. The second result is not a failure of the consolidation:
+// it tells that some selected process could not be closed (werrors.ErrProcessesNotClosed), and the commit still runs.
+func (u *FinishTask) consolidate(ctx context.Context, task models.Task, selected []models.WorktreeProcess) (agentLeft, error, error) {
 	agent := agentNotRunning
 	if u.runtime.IsRunning(ctx, task.ID) {
 		if err := u.runtime.Stop(ctx, task.ID); err != nil {
-			return agentAlive, err
+			return agentAlive, nil, err
 		}
 		agent = agentStopped
 	}
-	u.closeWorktreeUsers(ctx, task, selected)
+	notClosed := u.closeWorktreeUsers(ctx, task, selected)
 	repos, _, err := u.lifecycle.TaskRepos(ctx, task)
 	if err != nil {
-		return agent, err
+		return agent, nil, err
 	}
 	message := "pi: " + task.Title
 	for _, repo := range repos {
 		if _, err := u.worktrees.CommitAll(ctx, repo.WorktreePath, message); err != nil {
-			return agent, err
+			return agent, nil, err
 		}
 	}
-	return agent, nil
+	return agent, notClosed, nil
 }
 
 // closeWorktreeUsers closes the processes the user selected (terminals, dev servers, children the agent left
-// behind), so nothing keeps writing while the commit is made and nothing holds the files afterwards. It is best
-// effort: a failure is logged and never fails the finish.
-func (u *FinishTask) closeWorktreeUsers(ctx context.Context, task models.Task, selected []models.WorktreeProcess) {
+// behind), so nothing keeps writing while the commit is made and nothing holds the files afterwards. It never fails
+// the finish: a failure is logged and returned as werrors.ProcessesNotClosed for the caller to report.
+func (u *FinishTask) closeWorktreeUsers(ctx context.Context, task models.Task, selected []models.WorktreeProcess) error {
 	if u.closer == nil || task.WorktreePath == "" || len(selected) == 0 {
-		return
+		return nil
 	}
 	closed, err := u.closer.CloseUsers(ctx, task.WorktreePath, selected)
-	if err != nil {
-		slog.Warn("could not close every selected process", "task_id", task.ID.String(), "error", err)
-	}
 	if closed > 0 {
 		slog.Info("closed the processes using the worktree", "task_id", task.ID.String(), "count", closed)
 	}
+	if err == nil {
+		return nil
+	}
+	slog.Warn("could not close every selected process", "task_id", task.ID.String(), "error", err)
+	names := make([]string, 0, len(selected))
+	for _, item := range selected {
+		names = append(names, fmt.Sprintf("%s (PID %d)", item.Name, item.PID))
+	}
+	return werrors.ProcessesNotClosed(names, err)
 }

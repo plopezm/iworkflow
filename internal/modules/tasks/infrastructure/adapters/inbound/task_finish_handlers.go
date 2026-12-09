@@ -3,12 +3,14 @@ package inbound
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
 	shared "iworkflow/internal/core/components"
 	"iworkflow/internal/core/web"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/tasks/presentation/components"
@@ -32,7 +34,9 @@ func (h *DetailHandlers) finishPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	processes, err := h.uc.Finish.Preview(r.Context(), id)
-	if err != nil {
+	// A scan that did not finish still opens the dialog with what it found, and says the list may be partial.
+	incomplete := errors.Is(err, werrors.ErrProcessScanIncomplete)
+	if err != nil && !incomplete {
 		web.Render(w, r, http.StatusOK, shared.ErrorText(err.Error()))
 		return
 	}
@@ -40,6 +44,6 @@ func (h *DetailHandlers) finishPreview(w http.ResponseWriter, r *http.Request) {
 	for _, process := range processes {
 		rows = append(rows, dto.FinishProcessFromDomain(process))
 	}
-	view := state.FinishPreviewView{Scope: scope, TaskID: id.String(), Processes: rows}
+	view := state.FinishPreviewView{Scope: scope, TaskID: id.String(), Processes: rows, Incomplete: incomplete}
 	web.Render(w, r, http.StatusOK, components.FinishPreview(view))
 }

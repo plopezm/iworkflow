@@ -8,6 +8,8 @@ type FinishPreviewView struct {
 	Scope     string
 	TaskID    string
 	Processes []dto.FinishProcessDTO
+	// Incomplete is set when the search for processes failed or timed out, so the list may be missing some.
+	Incomplete bool
 }
 
 // FinishPreviewPath is the address of the finish dialog of a task, with the page scope when it is set.

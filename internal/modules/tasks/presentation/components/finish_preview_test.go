@@ -92,3 +92,25 @@ func TestTaskActionsFinishAsksThroughTheDialogSlot(t *testing.T) {
 	assert.NotContains(t, body, `hx-confirm="Finish the task?`, "the native confirm gives way to the dialog")
 	assert.NotContains(t, body, `hx-post="/tasks/t1/finish`, "the button does not finish by itself")
 }
+
+func TestFinishDialogShowsProgressWhileTheProcessesAreClosed(t *testing.T) {
+	t.Parallel()
+
+	body := renderIn(t, i18n.En, components.FinishPreview(finishPreviewView()))
+
+	assert.Contains(t, body, `data-submit-progress`, "the form is covered by the progress panel while it posts")
+	assert.Contains(t, body, "Finishing the task…")
+	assert.Contains(t, body, "Closing the selected processes")
+}
+
+func TestTaskActionsFinishShowsLoadingWhileTheProcessesAreScanned(t *testing.T) {
+	t.Parallel()
+	view := taskActionsView("t1", false, false)
+	view.Task.Actions.CanFinish = true
+
+	body := renderIn(t, i18n.En, components.TaskActions(view))
+
+	assert.Contains(t, body, `hx-indicator="#task-finish-abc123-loading"`)
+	assert.Contains(t, body, `id="task-finish-abc123-loading"`)
+	assert.Contains(t, body, "Looking for processes using the worktree…")
+}

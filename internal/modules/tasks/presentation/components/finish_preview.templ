@@ -17,12 +17,15 @@ templ FinishPreview(view state.FinishPreviewView) {
 	@shared.Modal(shared.ModalProps{Title: msgFinishAndReview.T(ctx), Open: true, ID: state.Scoped("finish-panel", view.Scope)}) {
 		<p class="text-sm text-fg">{ msgConfirmFinish.T(ctx) }</p>
 		<form
-			class="stack gap-3"
+			class="stack relative gap-3"
 			hx-post={ state.FinishActionPath(view.TaskID, view.Scope) }
 			hx-target={ "#" + state.Scoped("task-detail", view.Scope) }
 			hx-swap="outerHTML"
 			data-task-finish
 		>
+			if view.Incomplete {
+				<p class="text-xs text-warn" role="alert">{ msgFinishScanIncomplete.T(ctx) }</p>
+			}
 			if len(view.Processes) > 0 {
 				<p class="text-sm font-medium text-fg">{ msgFinishProcessesTitle.T(ctx) }</p>
 				<p class="text-xs text-muted">{ msgFinishProcessesHint.T(ctx) }</p>
@@ -41,6 +44,7 @@ templ FinishPreview(view state.FinishPreviewView) {
 					}
 				</ul>
 			}
+			@shared.SubmitProgress(FinishProgress(ctx))
 			<div class="row justify-end gap-2">
 				<button type="button" class="btn-secondary" data-modal-close>{ msgCancel.T(ctx) }</button>
 				<button type="submit" class="btn-primary" hx-disabled-elt="this">{ msgFinishConfirmButton.T(ctx) }</button>
@@ -64,6 +68,13 @@ func finishReasonLabel(ctx context.Context, reason string) string {
 }
 
 var (
+	msgFinishing          = i18n.Msg{En: "Finishing the task…", Es: "Finalizando la tarea…", Zh: "正在完成任务…", De: "Aufgabe wird abgeschlossen …", Fr: "Finalisation de la tâche…"}
+	msgStepStopAgent      = i18n.Msg{En: "Stopping the agent", Es: "Deteniendo el agente", Zh: "正在停止代理", De: "Agent wird gestoppt", Fr: "Arrêt de l'agent"}
+	msgStepCloseProcesses = i18n.Msg{En: "Closing the selected processes", Es: "Cerrando los procesos seleccionados", Zh: "正在关闭所选进程", De: "Ausgewählte Prozesse werden beendet", Fr: "Fermeture des processus sélectionnés"}
+	msgStepCommit         = i18n.Msg{En: "Committing the changes", Es: "Guardando los cambios (commit)", Zh: "正在提交更改", De: "Änderungen werden committet", Fr: "Validation des modifications"}
+	msgFinishSlow         = i18n.Msg{En: "This is taking longer than usual: a process may be slow to exit (it is stopped after a few seconds). Keep waiting.", Es: "Está tardando más de lo habitual: algún proceso tarda en cerrarse (se fuerza el cierre tras unos segundos). Sigue esperando.", Zh: "耗时比平时长：某个进程退出较慢（几秒后会被强制结束）。请继续等待。", De: "Das dauert länger als üblich: Ein Prozess beendet sich langsam (er wird nach wenigen Sekunden erzwungen beendet). Bitte warten.", Fr: "Cela prend plus de temps que d'habitude : un processus tarde à se fermer (il est forcé après quelques secondes). Patientez."}
+	msgFinishScanIncomplete = i18n.Msg{En: "The search for processes did not finish, so the list may be incomplete. You can still finish.", Es: "La búsqueda de procesos no terminó, así que la lista puede estar incompleta. Aun así puedes finalizar.", Zh: "进程搜索未完成，列表可能不完整。仍可继续完成。", De: "Die Prozesssuche wurde nicht abgeschlossen, die Liste ist möglicherweise unvollständig. Du kannst trotzdem abschließen.", Fr: "La recherche des processus n'a pas abouti : la liste peut être incomplète. Vous pouvez quand même terminer."}
+	msgFinishScanning     = i18n.Msg{En: "Looking for processes using the worktree…", Es: "Buscando procesos que usan el worktree…", Zh: "正在查找使用工作树的进程…", De: "Prozesse, die den Worktree verwenden, werden gesucht …", Fr: "Recherche des processus qui utilisent le worktree…"}
 	msgFinishConfirmButton  = i18n.Msg{En: "Finish", Es: "Finalizar", Zh: "完成", De: "Abschließen", Fr: "Terminer"}
 	msgFinishProcessesTitle = i18n.Msg{En: "Processes using the worktree", Es: "Procesos que usan el worktree", Zh: "正在使用工作树的进程", De: "Prozesse, die den Worktree verwenden", Fr: "Processus qui utilisent le worktree"}
 	msgFinishProcessesHint  = i18n.Msg{En: "Checked processes will be closed. Unchecked ones keep running.", Es: "Los procesos marcados se cerrarán. Los desmarcados seguirán en marcha.", Zh: "勾选的进程将被关闭，未勾选的继续运行。", De: "Markierte Prozesse werden beendet. Nicht markierte laufen weiter.", Fr: "Les processus cochés seront fermés. Les autres continuent de tourner."}

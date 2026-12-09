@@ -35,3 +35,17 @@ func EditProgress(ctx context.Context) shared.SubmitProgressProps {
 		SlowHint: msgSubmitSlow.T(ctx),
 	}
 }
+
+// FinishProgress is the panel of the finish dialog: it covers the form while the agent is stopped, the selected
+// processes are closed and the changes are committed.
+func FinishProgress(ctx context.Context) shared.SubmitProgressProps {
+	return shared.SubmitProgressProps{
+		Title: msgFinishing.T(ctx),
+		Steps: []shared.ProgressStep{
+			{Label: msgStepStopAgent.T(ctx)},
+			{Label: msgStepCloseProcesses.T(ctx)},
+			{Label: msgStepCommit.T(ctx)},
+		},
+		SlowHint: msgFinishSlow.T(ctx),
+	}
+}
