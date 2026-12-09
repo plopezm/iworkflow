@@ -40,7 +40,7 @@ func (u *MergeTaskMergeRequest) SetMergedObserver(observer outbound.MergedReques
 // for it: a slow observer (Jira) would hold a merge the user already sees as done. The notification runs detached from
 // the request, so closing the page does not lose it, with its own deadline, and Wait joins it. A failure is only logged:
 // the merge stands.
-func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string, provider models.HostingProvider, merged models.MergeRequest) {
+func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string, provider models.HostingProvider, project string, merged models.MergeRequest) {
 	if u.observer == nil {
 		return
 	}
@@ -54,7 +54,7 @@ func (u *MergeTaskMergeRequest) notifyMerged(ctx context.Context, taskID string,
 				slog.Error("the merged request observer panicked", "task_id", taskID, "panic", recovered)
 			}
 		}()
-		if err := u.observer.MergeRequestMerged(notifyCtx, taskID, provider, merged); err != nil {
+		if err := u.observer.MergeRequestMerged(notifyCtx, taskID, provider, project, merged); err != nil {
 			slog.Warn("could not tell that the merge request was merged", "task_id", taskID, "error", err)
 		}
 	}()
@@ -219,7 +219,7 @@ func (u *MergeTaskMergeRequest) mergeInspected(ctx context.Context, inspected in
 	if err != nil {
 		return nil, err
 	}
-	u.notifyMerged(ctx, inspected.taskID, resolved.Settings.Provider(), merged)
+	u.notifyMerged(ctx, inspected.taskID, resolved.Settings.Provider(), resolved.Project, merged)
 	// The merge already happened: a failure reading the pipeline must not look like a failed merge
 	// (the user would retry it). The merged request is returned without its pipeline instead.
 	status, err := u.resolver.StatusOf(ctx, resolved, merged)

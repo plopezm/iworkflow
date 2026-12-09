@@ -1093,6 +1093,10 @@ type jiraTaskLinker interface {
 // module is built after code_hosting, so it is bound afterwards; before that nothing is linked.
 type mergedRequestJiraLink struct {
 	inner jiraTaskLinker
+	// multiProject tells whether the task has several projects, so the link names the project of the request. Unbound,
+	// or when it fails, the title keeps the single-project form and the failure is logged.
+	multiProject func(ctx context.Context, taskID string) (bool, error)
+	logger       *slog.Logger
 	// retryPause overrides mergedLinkPause (tests).
 	retryPause time.Duration
 }
@@ -1101,11 +1105,11 @@ var _ codehostingoutbound.MergedRequestObserver = (*mergedRequestJiraLink)(nil)
 
 // MergeRequestMerged adds the request as a link of the issue of the task. A task without issue, or without Jira
 // connection, is skipped silently: only a real Jira failure is returned (and logged by the caller).
-func (b *mergedRequestJiraLink) MergeRequestMerged(ctx context.Context, taskID string, provider codehostingmodels.HostingProvider, request codehostingmodels.MergeRequest) error {
+func (b *mergedRequestJiraLink) MergeRequestMerged(ctx context.Context, taskID string, provider codehostingmodels.HostingProvider, project string, request codehostingmodels.MergeRequest) error {
 	if b.inner == nil {
 		return nil
 	}
-	title := mergeRequestLinkTitle(provider, request)
+	title := mergeRequestLinkTitle(provider, project, request, b.hasSeveralProjects(ctx, taskID))
 	var err error
 	// Adding the same URL again only updates the link, so a transient failure is simply tried again, within the
 	// deadline of ctx. A permanent one (rejected token, missing issue) is returned at once: repeating it changes nothing.
@@ -1129,6 +1133,29 @@ func (b *mergedRequestJiraLink) MergeRequestMerged(ctx context.Context, taskID s
 	return err
 }
 
+// hasSeveralProjects tells whether the task has more than one project, which is when the link title must name the project
+// of the request. Without the check, or when it fails, the answer is no: the title keeps the single-project form.
+func (b *mergedRequestJiraLink) hasSeveralProjects(ctx context.Context, taskID string) bool {
+	if b.multiProject == nil {
+		b.log().WarnContext(ctx, "the project check of the merged request link is not bound; the link title names no project", "task_id", taskID)
+		return false
+	}
+	multi, err := b.multiProject(ctx, taskID)
+	if err != nil {
+		b.log().WarnContext(ctx, "cannot tell whether the task has several projects; the link title names no project", "task_id", taskID, "error", err)
+		return false
+	}
+	return multi
+}
+
+// log is the logger of the bridge, the default one unless it was given.
+func (b *mergedRequestJiraLink) log() *slog.Logger {
+	if b.logger != nil {
+		return b.logger
+	}
+	return slog.Default()
+}
+
 // pause is the wait before the next attempt, multiplied by the attempt number.
 func (b *mergedRequestJiraLink) pause() time.Duration {
 	if b.retryPause > 0 {
@@ -1143,11 +1170,36 @@ const mergedLinkPause = 400 * time.Millisecond
 // mergedLinkAttempts is how many times adding the link of a merged request to Jira is tried.
 const mergedLinkAttempts = 3
 
-// mergeRequestLinkTitle names the link like the provider does: `MR !7: title` on GitLab, `PR #7: title` on GitHub.
-func mergeRequestLinkTitle(provider codehostingmodels.HostingProvider, request codehostingmodels.MergeRequest) string {
+// taskSeveralProjects is the check of the merged request link: whether the task has more than one repository, read through
+// the lifecycle of the tasks module that knows the repositories of a task.
+func taskSeveralProjects(get *tasksapp.GetTask, lifecycle *tasksapp.TaskLifecycle) func(ctx context.Context, taskID string) (bool, error) {
+	return func(ctx context.Context, taskID string) (bool, error) {
+		id, err := uuid.Parse(taskID)
+		if err != nil {
+			return false, fmt.Errorf("parsing the task id %q: %w", taskID, err)
+		}
+		task, err := get.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
+		if err != nil {
+			return false, fmt.Errorf("reading the task %q: %w", taskID, err)
+		}
+		repos, _, err := lifecycle.TaskRepos(ctx, task)
+		if err != nil {
+			return false, fmt.Errorf("reading the repositories of the task %q: %w", taskID, err)
+		}
+		return len(repos) > 1, nil
+	}
+}
+
+// mergeRequestLinkTitle names the link like the provider does: `MR !7: title` on GitLab, `PR #7: title` on GitHub. When
+// the task has several projects the label names the project of the request too: `MR !7 (acme/api): title`, and
+// `PR #7 (owner/repo): title` on GitHub, so the same IID of two projects can be told apart.
+func mergeRequestLinkTitle(provider codehostingmodels.HostingProvider, project string, request codehostingmodels.MergeRequest, withProject bool) string {
 	label := fmt.Sprintf("MR !%d", request.IID)
 	if provider == codehostingmodels.GitHub {
 		label = fmt.Sprintf("PR #%d", request.IID)
+	}
+	if withProject && project != "" {
+		label += " (" + project + ")"
 	}
 	if title := strings.TrimSpace(request.Title); title != "" {
 		return label + ": " + title

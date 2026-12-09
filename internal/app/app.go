@@ -280,6 +280,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	jiraPanel.inner = jiraModule
 	jiraRelease.inner = jiraModule.ReleaseTaskIssue
 	mergedJiraLink.inner = jiraModule.AddTaskLink
+	// The link names the project of the request when the task has several: the tasks lookups tell which those are.
+	mergedJiraLink.multiProject = taskSeveralProjects(tasks.Get, tasks.Lifecycle)
+	mergedJiraLink.logger = deps.Logger
 
 	openWith := openwithdi.NewModule(openwithdi.Deps{
 		DB:        deps.DB,

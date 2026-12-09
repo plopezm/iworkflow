@@ -7,11 +7,11 @@
 //     loads by itself (hx-get, with ?workspace= for the extra one). A single-project task has exactly one panel (S2).
 //   - A read-only related project never appears in either tab (S0).
 //   - Creating the MR in the extra project makes it show as open in that project's panel (S2, create/read).
-// Not covered here: the merged MR links in the Jira task (S3) and "Abrir con" (S4).
+// Not covered here: "Abrir con" (S4). The merged MR links in the Jira task (S3) are in merge_jira_link.e2e.cjs.
 //
 // The tasks are created through the create dialog, with the GitLab mock (end2end/gitlab_mock.cjs) as the origin of
-// every repo that has one. The mock keys its merge requests by source branch only, and every project of a task shares
-// the task branch, so the isolation of an MR between two panels is not asserted here (see the report of this change).
+// every repo that has one. The mock keys its merge requests by project path, so an MR created in one panel does not
+// show up in the other even though both projects share the task branch.
 // Spanish UI (the language cookie of the harness). Screenshots go to MULTIPROJECT_SHOTS_DIR (default
 // /tmp/e2e-multiproject-shots), each one with a fixed name.
 const fs = require('fs');

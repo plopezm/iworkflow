@@ -8,6 +8,8 @@
 //   GET  /api/v4/projects/:p/merge_requests/:iid
 //   GET  /api/v4/projects/:p/merge_requests/:iid/pipelines    (vacío)
 //   PUT  /api/v4/projects/:p/merge_requests/:iid/merge        (pasa a "merged")
+// The merge requests belong to the project of the path (:p, URL-encoded, e.g. acme%2Fapi): two projects with a branch of
+// the same name, as the projects of a multi-project task, do not see each other's requests. The IIDs keep one counter.
 // Control: GET /_health, GET /_reset.
 const http = require('node:http');
 
@@ -16,6 +18,12 @@ const TOKEN = process.env.GITLAB_MOCK_TOKEN || 'gl-good-token';
 
 let mrs = [];
 let nextIid = 1;
+
+// The project path of a /projects/:p/... request, decoded ("acme%2Fapi" -> "acme/api").
+function projectOf(pathname) {
+  const m = pathname.match(/\/projects\/([^/]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
 
 function send(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -27,6 +35,7 @@ const server = http.createServer((req, res) => {
   const p = url.pathname;
   if (p === '/_health') return send(res, 200, { ok: true });
   if (p === '/_reset') { mrs = []; nextIid = 1; return send(res, 200, { ok: true }); }
+  const project = projectOf(p);
   if (req.headers['private-token'] !== TOKEN) return send(res, 401, { message: '401 Unauthorized' });
 
   let body = '';
@@ -37,12 +46,13 @@ const server = http.createServer((req, res) => {
     let m = p.match(/\/projects\/[^/]+\/merge_requests$/);
     if (m && req.method === 'GET') {
       const src = url.searchParams.get('source_branch');
-      return send(res, 200, mrs.filter((x) => !src || x.source_branch === src).reverse());
+      return send(res, 200, mrs.filter((x) => x.project === project && (!src || x.source_branch === src)).reverse());
     }
     if (m && req.method === 'POST') {
       const input = JSON.parse(body || '{}');
       const mr = {
         iid: nextIid++,
+        project,
         title: input.title,
         state: 'opened',
         source_branch: input.source_branch,
@@ -58,14 +68,14 @@ const server = http.createServer((req, res) => {
     if (m) return send(res, 200, []);
     m = p.match(/\/merge_requests\/(\d+)\/merge$/);
     if (m && req.method === 'PUT') {
-      const mr = mrs.find((x) => x.iid === Number(m[1]));
+      const mr = mrs.find((x) => x.project === project && x.iid === Number(m[1]));
       if (!mr) return send(res, 404, { message: '404 Not found' });
       mr.state = 'merged';
       return send(res, 200, mr);
     }
     m = p.match(/\/merge_requests\/(\d+)$/);
     if (m) {
-      const mr = mrs.find((x) => x.iid === Number(m[1]));
+      const mr = mrs.find((x) => x.project === project && x.iid === Number(m[1]));
       return mr ? send(res, 200, mr) : send(res, 404, { message: '404 Not found' });
     }
     return send(res, 404, { message: `no mock for ${req.method} ${p}` });
