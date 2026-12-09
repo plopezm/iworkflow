@@ -3,6 +3,7 @@ package inbound
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/i18n"
+	"iworkflow/internal/modules/tasks/application"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -26,6 +29,7 @@ type finishFake struct {
 	executed   int
 	closing    bool
 	closed     []models.WorktreeProcess
+	outcome    application.FinishOutcome
 	previews   int
 }
 
@@ -39,10 +43,10 @@ func (f *finishFake) Preview(_ context.Context, _ models.TaskID) ([]models.Workt
 	return f.processes, f.previewErr
 }
 
-func (f *finishFake) ExecuteClosing(_ context.Context, _ models.TaskID, selected []models.WorktreeProcess) error {
+func (f *finishFake) ExecuteClosing(_ context.Context, _ models.TaskID, selected []models.WorktreeProcess) (application.FinishOutcome, error) {
 	f.closing = true
 	f.closed = selected
-	return f.executeErr
+	return f.outcome, f.executeErr
 }
 
 // finishHandlerRouter mounts the detail handlers over the finish fake and a task that exists.
@@ -205,4 +209,48 @@ func TestFinishFailureShowsTheErrorInPlace(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "no se pudo consolidar")
 	assert.Contains(t, rec.Body.String(), "text-error")
+}
+
+func TestFinishPreviewWithAnIncompleteScanStillOffersTheListAndWarns(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	finish := &finishFake{
+		processes:  []models.WorktreeProcess{{PID: 42, Name: "node", Path: "/wt/app", Reason: models.ProcessReasonWorkingDirectory, Started: "t1"}},
+		previewErr: fmt.Errorf("%w: lsof timed out", werrors.ErrProcessScanIncomplete),
+	}
+
+	rec := serveFinish(t, finishHandlerRouter(t, finish), i18n.En, httptest.NewRequest(http.MethodGet, "/tasks/"+id+"/finish/preview?scope=abc123", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, `role="dialog"`, "the dialog still opens: the scan never blocks the finish")
+	assert.Contains(t, body, `name="process"`, "what the scan found is offered")
+	assert.Contains(t, body, "The search for processes did not finish")
+}
+
+func TestFinishThatLeavesAProcessRunningShowsTheNoticeOnTheTaskPage(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	finish := &finishFake{outcome: application.FinishOutcome{
+		NotClosed:  []models.WorktreeProcess{{PID: 42, Name: "node", Started: "t1"}},
+		CloseError: errors.New("permission denied"),
+	}}
+
+	rec := finishPost(t, finishHandlerRouter(t, finish), id, "42|t1", "77|t2")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, `id="task-detail-abc123"`, "the answer is still the page of the task, not a bare error")
+	assert.Contains(t, body, "no se pudieron cerrar todos los procesos seleccionados")
+	assert.Contains(t, body, "node (PID 42)", "the survivor is named")
+	assert.NotContains(t, body, "PID 77", "a process that closed is not named")
+}
+
+func TestFinishThatClosedEveryProcessShowsNoNotice(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+
+	rec := finishPost(t, finishHandlerRouter(t, &finishFake{}), id, "42|t1")
+
+	assert.NotContains(t, rec.Body.String(), "no se pudieron cerrar")
 }

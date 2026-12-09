@@ -384,14 +384,14 @@ func TestFinishTaskPreviewRejectsAStatusThatCannotFinish(t *testing.T) {
 	assert.Empty(t, closer.listCalls)
 }
 
-func TestFinishTaskPreviewTreatsAListingFailureAsNoProcesses(t *testing.T) {
+func TestFinishTaskPreviewReportsAnIncompleteListWithoutBlockingTheFinish(t *testing.T) {
 	task, fixture := newFinishFixture(models.StatusIdle)
-	closer := &fakeProcessCloser{fixture: fixture, listErr: assert.AnError}
+	closer := &fakeProcessCloser{fixture: fixture, listed: []models.WorktreeProcess{devServer}, listErr: assert.AnError}
 
 	users, err := newClosingUseCase(fixture, closer).Preview(context.Background(), task.ID)
 
-	require.NoError(t, err)
-	assert.Empty(t, users, "a failed scan must not block the finish")
+	require.ErrorIs(t, err, werrors.ErrProcessScanIncomplete, "the caller must be able to warn that the list may be partial")
+	assert.Equal(t, []models.WorktreeProcess{devServer}, users, "what the scan found is still offered")
 }
 
 func TestFinishTaskClosesTheSelectedProcessesBetweenStopAndCommit(t *testing.T) {
@@ -399,9 +399,10 @@ func TestFinishTaskClosesTheSelectedProcessesBetweenStopAndCommit(t *testing.T) 
 	fixture.runtime.running = true
 	closer := &fakeProcessCloser{fixture: fixture}
 
-	err := newClosingUseCase(fixture, closer).ExecuteClosing(context.Background(), task.ID, []models.WorktreeProcess{devServer})
+	outcome, err := newClosingUseCase(fixture, closer).ExecuteClosing(context.Background(), task.ID, []models.WorktreeProcess{devServer})
 
 	require.NoError(t, err)
+	assert.Empty(t, outcome.NotClosed)
 	assert.Equal(t, [][]models.WorktreeProcess{{devServer}}, closer.closeCalls)
 	assert.Equal(t, []string{"/worktrees/demo/abc-task"}, closer.closedPaths)
 	assert.Equal(t, 1, closer.stoppedAtClose, "the agent is stopped first")
@@ -421,13 +422,38 @@ func TestFinishTaskExecuteClosesNothing(t *testing.T) {
 	assert.Len(t, fixture.worktrees.committed, 1)
 }
 
-func TestFinishTaskContinuesWhenClosingTheProcessesFails(t *testing.T) {
+func TestFinishTaskReportsOnlyTheProcessesStillRunningAfterAFailedClose(t *testing.T) {
+	task, fixture := newFinishFixture(models.StatusIdle)
+	closed := models.WorktreeProcess{PID: 1, Name: "vim", Path: "/worktrees/demo/abc-task/a.go", Reason: models.ProcessReasonOpenFile, Started: "t0"}
+	// The rescan after the failed close still finds devServer, and no longer finds the other one.
+	closer := &fakeProcessCloser{fixture: fixture, listed: []models.WorktreeProcess{devServer}, closeErr: assert.AnError}
+
+	outcome, err := newClosingUseCase(fixture, closer).ExecuteClosing(context.Background(), task.ID, []models.WorktreeProcess{devServer, closed})
+
+	require.NoError(t, err, "the finish itself succeeded")
+	assert.Equal(t, []models.WorktreeProcess{devServer}, outcome.NotClosed, "only the survivor is reported")
+	assert.ErrorIs(t, outcome.CloseError, assert.AnError)
+	assert.Len(t, fixture.worktrees.committed, 1)
+	assert.Equal(t, []models.TaskStatus{models.StatusFinishing, models.StatusAwaitingReview}, fixture.repo.statuses)
+}
+
+func TestFinishTaskReportsEverySelectedProcessWhenTheRecheckFails(t *testing.T) {
+	task, fixture := newFinishFixture(models.StatusIdle)
+	closer := &fakeProcessCloser{fixture: fixture, listErr: assert.AnError, closeErr: assert.AnError}
+
+	outcome, err := newClosingUseCase(fixture, closer).ExecuteClosing(context.Background(), task.ID, []models.WorktreeProcess{devServer})
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.WorktreeProcess{devServer}, outcome.NotClosed, "nothing could be confirmed closed")
+}
+
+func TestFinishTaskReportsNothingWhenTheCloseFailedButEveryProcessIsGone(t *testing.T) {
 	task, fixture := newFinishFixture(models.StatusIdle)
 	closer := &fakeProcessCloser{fixture: fixture, closeErr: assert.AnError}
 
-	err := newClosingUseCase(fixture, closer).ExecuteClosing(context.Background(), task.ID, []models.WorktreeProcess{devServer})
+	outcome, err := newClosingUseCase(fixture, closer).ExecuteClosing(context.Background(), task.ID, []models.WorktreeProcess{devServer})
 
 	require.NoError(t, err)
-	assert.Len(t, fixture.worktrees.committed, 1)
-	assert.Equal(t, []models.TaskStatus{models.StatusFinishing, models.StatusAwaitingReview}, fixture.repo.statuses)
+	assert.Empty(t, outcome.NotClosed)
+	assert.NoError(t, outcome.CloseError)
 }
