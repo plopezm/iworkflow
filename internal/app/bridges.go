@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	openwitherrors "iworkflow/internal/modules/open_with/domain/errors"
+	openwithmodels "iworkflow/internal/modules/open_with/domain/models"
 	openwithoutbound "iworkflow/internal/modules/open_with/domain/ports/outbound"
 	prefsapp "iworkflow/internal/modules/preferences/application"
 	prefserrors "iworkflow/internal/modules/preferences/domain/errors"
@@ -921,9 +922,11 @@ func (b *jiraWorkspaceCatalog) Branches(ctx context.Context, workspaceID string)
 	return opts, nil
 }
 
-// openWithWorktrees gives the open_with module the worktree of a task.
+// openWithWorktrees gives the open_with module the worktree of a task and its editable projects.
 type openWithWorktrees struct {
-	get *tasksapp.GetTask
+	get        *tasksapp.GetTask
+	lifecycle  *tasksapp.TaskLifecycle
+	workspaces *workspacesapp.GetWorkspace
 }
 
 var _ openwithoutbound.WorktreeLookup = (*openWithWorktrees)(nil)
@@ -942,6 +945,49 @@ func (l *openWithWorktrees) Path(ctx context.Context, taskID string) (string, er
 		return "", openwitherrors.ErrWorktreeNotFound
 	}
 	return target.Path, nil
+}
+
+// Projects lists the editable projects of the task: its primary repository and its extra projects, in the order of the
+// task repositories. Each is labelled with its workspace name. A read-only related project is not one of them, and a
+// task without worktree has none.
+func (l *openWithWorktrees) Projects(ctx context.Context, taskID string) ([]openwithmodels.Project, error) {
+	id, err := uuid.Parse(taskID)
+	if err != nil {
+		return nil, openwitherrors.ErrWorktreeNotFound
+	}
+	task, err := l.get.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
+	if errors.Is(err, taskserrors.NotFound("")) {
+		return nil, openwitherrors.ErrWorktreeNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find task: %w", err)
+	}
+	if !task.Status.HasWorktree() || task.WorktreePath == "" {
+		return nil, openwitherrors.ErrWorktreeNotFound
+	}
+	repos, _, err := l.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return nil, fmt.Errorf("task repositories: %w", err)
+	}
+	projects := make([]openwithmodels.Project, 0, len(repos))
+	for _, repo := range repos {
+		projects = append(projects, openwithmodels.Project{ID: repo.WorkspaceID, Label: l.projectLabel(ctx, repo), Path: repo.WorktreePath})
+	}
+	return projects, nil
+}
+
+// projectLabel names an editable project after its workspace, or after the folder of its worktree when the workspace
+// cannot be read. A failed read is logged, never returned, so one unreadable workspace does not hide the others.
+func (l *openWithWorktrees) projectLabel(ctx context.Context, repo tasksapp.TaskRepo) string {
+	if id, err := uuid.Parse(repo.WorkspaceID); err == nil {
+		workspace, err := findWorkspace(ctx, l.workspaces, id)
+		if err != nil {
+			slog.WarnContext(ctx, "cannot read the workspace of a project of the open with dialog", "workspace", repo.WorkspaceID, "error", err)
+		} else if workspace != nil && workspace.Name != "" {
+			return workspace.Name
+		}
+	}
+	return repo.Folder()
 }
 
 // settingsNotifier turns "the agent settings changed" into the notice that every open page receives

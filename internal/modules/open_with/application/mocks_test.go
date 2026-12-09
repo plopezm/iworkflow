@@ -42,11 +42,16 @@ func (f *fakeRepository) Delete(_ context.Context, id string) error {
 }
 
 type fakeWorktrees struct {
-	path string
-	err  error
+	path     string
+	projects []models.Project
+	err      error
 }
 
 func (f fakeWorktrees) Path(context.Context, string) (string, error) { return f.path, f.err }
+
+func (f fakeWorktrees) Projects(context.Context, string) ([]models.Project, error) {
+	return f.projects, f.err
+}
 
 type fakeStarter struct {
 	specs []models.LaunchSpec

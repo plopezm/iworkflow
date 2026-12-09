@@ -23,7 +23,7 @@ templ Dialog(view state.DialogView) {
 			if len(view.Rows) == 0 && !view.Adding {
 				<p class="muted text-sm">{ msgEmpty.T(ctx) }</p>
 			} else if len(view.Rows) > 0 {
-				<ul class="launcher-list" data-open-with-list>
+				@projectChoice(view)<ul class="launcher-list" data-open-with-list>
 					for _, row := range view.Rows {
 						@launcherRow(view, row)
 					}
@@ -71,6 +71,7 @@ templ launcherRow(view state.DialogView, row state.Row) {
 				hx-target={ "#" + state.HostID(view.Scope) }
 				hx-swap="outerHTML"
 				hx-disabled-elt="this"
+				{ launchChoice(view)... }
 			>{ msgOpen.T(ctx) }</button>
 			<button
 				type="button"
@@ -82,6 +83,22 @@ templ launcherRow(view state.DialogView, row state.Row) {
 			>{ msgDelete.T(ctx) }</button>
 		</div>
 	</li>
+}
+
+// projectChoice lets the user pick the editable project a launch opens. The first option is the task folder, which
+// is the default when nothing is picked. It is only shown for a task with several editable projects.
+templ projectChoice(view state.DialogView) {
+	if len(view.Projects) > 0 {
+		<label class="stack gap-1.5">
+			<span class="text-sm font-medium text-fg">{ msgProject.T(ctx) }</span>
+			<select id={ state.ProjectSelectID(view.Scope) } name="project" class="input" data-open-with-project>
+				<option value="" selected?={ view.Selected == "" }>{ msgWholeTask.T(ctx) }</option>
+				for _, project := range view.Projects {
+					<option value={ project.ID } selected?={ project.ID == view.Selected }>{ project.Label }</option>
+				}
+			</select>
+		</label>
+	}
 }
 
 templ addForm(view state.DialogView) {

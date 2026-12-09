@@ -283,7 +283,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 
 	openWith := openwithdi.NewModule(openwithdi.Deps{
 		DB:        deps.DB,
-		Worktrees: &openWithWorktrees{get: tasks.Get},
+		Worktrees: &openWithWorktrees{get: tasks.Get, lifecycle: tasks.Lifecycle, workspaces: workspaces.Get},
 	})
 	shellPicker.pick = openWith.Pick.Execute
 

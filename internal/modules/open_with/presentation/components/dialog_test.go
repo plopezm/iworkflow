@@ -52,6 +52,30 @@ func TestDialogListsRowsWithTheirActionsAndSummary(t *testing.T) {
 	require.Contains(t, body, "Abrir con")
 }
 
+// The launch button of a single-project task keeps its markup: the project choice is only added with several projects.
+func TestSingleProjectLaunchButtonKeepsItsMarkup(t *testing.T) {
+	body := render(t, i18n.En, state.DialogView{TaskID: "t1", Rows: []state.Row{{ID: "a1", Name: "Editor", Path: "/usr/bin/code"}}})
+
+	require.Contains(t, body, `<button type="button" class="btn-primary" hx-post="/open-with/tasks/t1/launchers/a1/launch" hx-target="#task-open-with" hx-swap="outerHTML" hx-disabled-elt="this">Open</button>`)
+	require.NotContains(t, body, `name="project"`)
+	require.NotContains(t, body, "hx-include")
+}
+
+func TestDialogOffersAProjectSelectWithTheWholeTaskAndEachProject(t *testing.T) {
+	view := state.DialogView{
+		TaskID: "t1", Scope: "s", Rows: []state.Row{{ID: "a1", Name: "Editor", Path: "/usr/bin/code"}},
+		Projects: []state.Project{{ID: "p1", Label: "api"}, {ID: "p2", Label: "web"}}, Selected: "p2",
+	}
+
+	body := render(t, i18n.En, view)
+
+	require.Contains(t, body, `<select id="task-open-with-s-project" name="project"`)
+	require.Contains(t, body, `<option value="">Whole task (all projects)</option>`)
+	require.Contains(t, body, `<option value="p1">api</option>`)
+	require.Contains(t, body, `<option value="p2" selected>web</option>`)
+	require.Contains(t, body, `hx-include="#task-open-with-s-project"`)
+}
+
 func TestDialogShowsTheOutcomeAndKeepsTheTypedValues(t *testing.T) {
 	body := render(t, i18n.En, state.DialogView{
 		TaskID: "t1", Started: "Editor", Failure: "the path is required", Adding: true,

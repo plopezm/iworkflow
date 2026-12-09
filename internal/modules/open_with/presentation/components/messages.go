@@ -26,4 +26,6 @@ var (
 	msgTruncated   = i18n.Msg{En: "Showing the first entries only; use the filter to narrow the list.", Es: "Solo se muestran las primeras entradas; usa el filtro para acotar la lista.", Zh: "仅显示前面的条目；请使用筛选缩小范围。", De: "Nur die ersten Einträge werden angezeigt; verwenden Sie den Filter.", Fr: "Seules les premières entrées sont affichées ; utilisez le filtre."}
 	msgWithArgs    = i18n.Msg{En: "args", Es: "parámetros", Zh: "参数", De: "Argumente", Fr: "arguments"}
 	msgWithEnv     = i18n.Msg{En: "env", Es: "entorno", Zh: "环境", De: "Umgebung", Fr: "environnement"}
+	msgProject     = i18n.Msg{En: "Project", Es: "Proyecto", Zh: "项目", De: "Projekt", Fr: "Projet"}
+	msgWholeTask   = i18n.Msg{En: "Whole task (all projects)", Es: "Toda la tarea (todos los proyectos)", Zh: "整个任务（所有项目）", De: "Ganze Aufgabe (alle Projekte)", Fr: "Toute la tâche (tous les projets)"}
 )

@@ -14,16 +14,30 @@ import (
 
 	"iworkflow/internal/core/db/dbtest"
 	openerrors "iworkflow/internal/modules/open_with/domain/errors"
+	"iworkflow/internal/modules/open_with/domain/models"
 	openwithdi "iworkflow/internal/modules/open_with/infrastructure/di"
 )
 
-type worktrees struct{ dir string }
+type worktrees struct {
+	dir      string
+	projects []models.Project
+}
 
 func (w worktrees) Path(_ context.Context, taskID string) (string, error) {
 	if taskID == "gone" {
 		return "", openerrors.ErrWorktreeNotFound
 	}
 	return w.dir, nil
+}
+
+func (w worktrees) Projects(_ context.Context, taskID string) ([]models.Project, error) {
+	if taskID == "gone" {
+		return nil, openerrors.ErrWorktreeNotFound
+	}
+	if w.projects == nil {
+		return []models.Project{{ID: "p1", Label: "task", Path: w.dir}}, nil
+	}
+	return w.projects, nil
 }
 
 func serve(t *testing.T) (http.Handler, string) {

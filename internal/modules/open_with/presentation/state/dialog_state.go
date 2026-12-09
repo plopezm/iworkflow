@@ -23,6 +23,12 @@ type Entered struct {
 	Env  string
 }
 
+// Project is one editable project of a multi-project task that an application can open.
+type Project struct {
+	ID    string
+	Label string
+}
+
 // DialogView is the whole dialog: the list, the add form and the outcome of the last action.
 type DialogView struct {
 	TaskID  string
@@ -33,6 +39,11 @@ type DialogView struct {
 	Adding  bool
 	Started string
 	Failure string
+	// Projects are the editable projects to choose from. They are empty unless the task has several, so a
+	// single-project task has no choice to show.
+	Projects []Project
+	// Selected is the project the last launch asked for, kept so that a failed launch keeps the choice.
+	Selected string
 	// Picker is the file picker, nil while it is closed.
 	Picker *Picker
 }
@@ -74,6 +85,9 @@ func ShowPath(taskID string, scope string) string { return Path(taskID, scope, "
 
 // ChoosePath is the address that closes the picker, optionally filling the path field.
 func ChoosePath(taskID string, scope string) string { return Path(taskID, scope, "/choose") }
+
+// ProjectSelectID is the id of the project choice; the launch requests include its value.
+func ProjectSelectID(scope string) string { return HostID(scope) + "-project" }
 
 // HostID is the id of the element the dialog replaces; the instance scope keeps two open tabs apart.
 func HostID(scope string) string {

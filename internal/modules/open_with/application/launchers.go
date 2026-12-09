@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 
+	openerrors "iworkflow/internal/modules/open_with/domain/errors"
 	"iworkflow/internal/modules/open_with/domain/models"
 	"iworkflow/internal/modules/open_with/domain/ports/outbound"
 )
@@ -77,10 +78,12 @@ func (u *DeleteLauncher) Execute(ctx context.Context, id string) error {
 	return nil
 }
 
-// LaunchInput names the task whose worktree is the working directory and the launcher to run.
+// LaunchInput names the task whose worktree is the working directory, the launcher to run and, for a multi-project
+// task, the project to open. An empty project is the folder of the task.
 type LaunchInput struct {
 	TaskID     string
 	LauncherID string
+	Project    string
 }
 
 // Launch runs a launcher in the worktree of a task.
@@ -95,19 +98,41 @@ func NewLaunch(repository outbound.LauncherRepository, worktrees outbound.Worktr
 	return &Launch{repository: repository, worktrees: worktrees, starter: starter}
 }
 
-// Execute starts the application and returns the launcher that was run. Nothing starts when the launcher or the
-// worktree is unknown.
+// Execute starts the application and returns the launcher that was run. Nothing starts when the launcher, the
+// worktree or the chosen project is unknown.
 func (u *Launch) Execute(ctx context.Context, input LaunchInput) (models.Launcher, error) {
 	launcher, err := u.repository.Get(ctx, input.LauncherID)
 	if err != nil {
 		return models.Launcher{}, fmt.Errorf("find launcher: %w", err)
 	}
-	dir, err := u.worktrees.Path(ctx, input.TaskID)
+	dir, err := u.directory(ctx, input)
 	if err != nil {
-		return models.Launcher{}, fmt.Errorf("find worktree: %w", err)
+		return models.Launcher{}, err
 	}
 	if err := u.starter.Start(ctx, launcher.SpecIn(dir)); err != nil {
 		return models.Launcher{}, fmt.Errorf("start %s: %w", launcher.Name(), err)
 	}
 	return launcher, nil
+}
+
+// directory is the folder the application opens: the folder of the task without a project, otherwise the worktree of
+// the chosen editable project.
+func (u *Launch) directory(ctx context.Context, input LaunchInput) (string, error) {
+	if input.Project == "" {
+		dir, err := u.worktrees.Path(ctx, input.TaskID)
+		if err != nil {
+			return "", fmt.Errorf("find worktree: %w", err)
+		}
+		return dir, nil
+	}
+	projects, err := u.worktrees.Projects(ctx, input.TaskID)
+	if err != nil {
+		return "", fmt.Errorf("find projects: %w", err)
+	}
+	for _, project := range projects {
+		if project.ID == input.Project {
+			return project.Path, nil
+		}
+	}
+	return "", fmt.Errorf("find project: %w", openerrors.ErrProjectNotFound)
 }

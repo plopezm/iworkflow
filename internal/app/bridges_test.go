@@ -166,11 +166,17 @@ func TestWorkspaceTasksBridgeDeletesNothingForAWorkspaceWithoutTasks(t *testing.
 // registerRepository registers a real git repository as a workspace of the composed server.
 func registerRepository(t *testing.T, application *App) workspacesmodels.Workspace {
 	t.Helper()
+	return registerNamed(t, application, "Proyecto")
+}
+
+// registerNamed registers a new git repository as a workspace of the given name.
+func registerNamed(t *testing.T, application *App, name string) workspacesmodels.Workspace {
+	t.Helper()
 	ctx := context.Background()
 	repo := t.TempDir()
 	runGit(t, repo, "init", "-q", "-b", "main")
 	runGit(t, repo, "-c", "user.name=iworkflow", "-c", "user.email=iworkflow@example.com", "commit", "-q", "--allow-empty", "-m", "init")
-	workspace, err := application.workspaces.Register.Execute(ctx, workspacesmodels.NewWorkspace{Name: "Proyecto", Path: repo})
+	workspace, err := application.workspaces.Register.Execute(ctx, workspacesmodels.NewWorkspace{Name: name, Path: repo})
 	require.NoError(t, err)
 	return workspace
 }

@@ -18,6 +18,9 @@ const (
 	FieldEnv  = "env"
 )
 
+// FieldProject is the project chosen for a launch of a multi-project task. It is absent or empty for the task folder.
+const FieldProject = "project"
+
 // CreateLauncherFromForm reads the add form: arguments one per line and variables as NAME=VALUE per line. Blank
 // lines are ignored. A variable line without "=" is rejected.
 func CreateLauncherFromForm(form url.Values) (application.CreateLauncherInput, error) {
