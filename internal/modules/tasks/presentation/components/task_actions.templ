@@ -52,6 +52,7 @@ templ TaskActions(view state.TaskDetailView) {
 			<div id={ state.Scoped("task-subagents", view.Scope) }></div>
 			<div id={ state.FinishSlotID(view.Scope) }></div>
 		</div>
+		@TaskInvolvedProjects(view)
 		<div class="actions-group">
 			@TaskRelatedProjects(view)
 		</div>
@@ -154,5 +155,28 @@ templ TaskRelatedProjects(view state.TaskDetailView) {
 		>
 			@relatedProjectsField(view.RelatedProjects, true)
 		</form>
+	}
+}
+
+// TaskInvolvedProjects lists the editable projects of a multi-project task, each with the base branch its own branch
+// starts from. The PR / MR tab has one section per project listed here. It renders nothing for a single-project task.
+templ TaskInvolvedProjects(view state.TaskDetailView) {
+	if len(view.InvolvedProjects) > 0 {
+		<div class="actions-group" data-involved-projects>
+			<h3 class="actions-title">{ msgInvolvedProjects.T(ctx) }</h3>
+			<ul class="involved-projects">
+				for _, project := range view.InvolvedProjects {
+					<li class="involved-project">
+						<span class="involved-project-name">{ project.Name }</span>
+						if project.Primary {
+							<span class="badge" data-involved-primary>{ msgPrimaryProject.T(ctx) }</span>
+						}
+						if project.Branch != "" {
+							<code class="involved-project-branch">{ project.Branch }</code>
+						}
+					</li>
+				}
+			</ul>
+		</div>
 	}
 }
