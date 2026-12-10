@@ -478,7 +478,7 @@ func TaskActions(view state.TaskDetailView) templ.Component {
 				}
 			}
 			if view.Task.Actions.CanDiscard {
-				templ_7745c5c3_Err = taskAction(view, "discard", msgDiscard.T(ctx), "btn-danger", msgConfirmDiscard.T(ctx), false).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = taskAction(view, "discard", msgDiscard.T(ctx), "btn-danger", msgConfirmDiscard.T(ctx), true).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

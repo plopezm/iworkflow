@@ -324,12 +324,12 @@ func (h *DetailHandlers) finishTask(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// discardTask discards the task: its worktree and its branch go, and the task stays on the page as discarded.
+// discardTask discards the task: its worktree and its branch go, and the tab closes without opening another.
 func (h *DetailHandlers) discardTask(w http.ResponseWriter, r *http.Request) {
-	h.answerAction(w, r, h.uc.Discard.Execute)
+	h.leaveAction(w, r, h.uc.Discard.Execute)
 }
 
-// resetTask returns the task to backlog. The tab closes and opens the board, as the Rust version does.
+// resetTask returns the task to backlog. The tab closes and nothing opens.
 func (h *DetailHandlers) resetTask(w http.ResponseWriter, r *http.Request) {
 	h.leaveAction(w, r, h.uc.Reset.Execute)
 }
@@ -354,7 +354,7 @@ func (h *DetailHandlers) mergeTask(w http.ResponseWriter, r *http.Request) {
 	h.renderPage(w, r, scope, id, components.MergeNotice(ctx, mapped.Conflict, mapped.Files))
 }
 
-// deleteTask deletes a backlog task from its detail. The tab closes and opens the board of the task.
+// deleteTask deletes a backlog task from its detail. The tab closes and nothing opens.
 func (h *DetailHandlers) deleteTask(w http.ResponseWriter, r *http.Request) {
 	h.leaveAction(w, r, h.uc.Delete.Execute)
 }
@@ -373,16 +373,11 @@ func (h *DetailHandlers) answerAction(w http.ResponseWriter, r *http.Request, ru
 	h.renderPage(w, r, scope, id, errorText(runErr))
 }
 
-// leaveAction runs an action that ends the page of the task. A success closes the tab and opens the board of the
-// task; a refused action keeps the tab and shows why in the result slot, where its button answers.
+// leaveAction runs an action that ends the page of the task. A success closes the tab and opens nothing; a
+// refused action keeps the tab and shows why in the result slot, where its button answers.
 func (h *DetailHandlers) leaveAction(w http.ResponseWriter, r *http.Request, run func(context.Context, models.TaskID) error) {
 	ctx := r.Context()
 	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
-	if err != nil {
-		web.Render(w, r, http.StatusOK, shared.ErrorText(err.Error()))
-		return
-	}
-	task, err := h.uc.Get.Execute(ctx, id)
 	if err != nil {
 		web.Render(w, r, http.StatusOK, shared.ErrorText(err.Error()))
 		return
@@ -392,7 +387,7 @@ func (h *DetailHandlers) leaveAction(w http.ResponseWriter, r *http.Request, run
 		return
 	}
 	web.Trigger(w, boardRefreshEvent)
-	web.Render(w, r, http.StatusOK, components.TaskSaved(state.BoardPath(task.WorkspaceID)))
+	web.Render(w, r, http.StatusOK, components.TaskEditSaved())
 }
 
 // renderPage answers with the page of the task as it is now, carrying the notice of the action that asked for it.

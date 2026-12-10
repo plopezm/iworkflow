@@ -160,7 +160,8 @@ func TestDeleteFromTheDetailRemovesABacklogTaskAndClosesItsTab(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "board:refresh", recorder.Header().Get("HX-Trigger"))
-	assert.Contains(t, body, `data-dock-leave="/board/`+workspaceID+`"`, "the tab closes and opens the board")
+	assert.Contains(t, body, `data-dock-close`, "the tab closes")
+	assert.NotContains(t, body, "data-dock-leave", "no other tab opens")
 	assert.Equal(t, 0, taskCount(t, repo))
 }
 
