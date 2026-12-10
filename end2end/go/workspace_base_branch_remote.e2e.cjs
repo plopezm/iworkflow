@@ -8,6 +8,8 @@ const { execSync } = require('child_process');
 
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
+const SHOTS = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
+const shot = (page, file) => page.screenshot({ path: path.join(SHOTS, file), fullPage: true });
 const git = (dir, args) => execSync(`git -C '${dir}' -c user.name=t -c user.email=t@l ${args}`, { stdio: 'ignore' });
 
 // A clone whose remote has a "develop" branch the clone has not fetched yet.
@@ -31,6 +33,8 @@ function repoWithUnfetchedRemoteBranch(prefix) {
   return clone;
 }
 
+fs.mkdirSync(SHOTS, { recursive: true });
+
 const optionValues = (page) => page.locator('select[name=base_branch]').first().locator('option').evaluateAll((o) => o.map((x) => x.value));
 
 module.exports = {
@@ -49,6 +53,7 @@ module.exports = {
 
         const select = page.locator('select[name=base_branch]').first();
         await select.waitFor({ timeout: 12000 });
+        await shot(page, 'base-branch-create-listed.png');
         await page.waitForFunction(
           () => [...document.querySelectorAll('select[name=base_branch] option')].some((o) => o.value === 'origin/develop'),
           null,
@@ -57,9 +62,12 @@ module.exports = {
         const values = await optionValues(page);
         ctx.assert(values.includes('main') && values.includes('origin/develop'), `la rama remota recién subida aparece tras el fetch: ${JSON.stringify(values)}`);
 
+        await shot(page, 'base-branch-create-fetched.png');
         await select.selectOption('origin/develop');
+        await shot(page, 'base-branch-create-picked.png');
         await page.getByRole('button', { name: /Registrar|Register/ }).first().click();
         await page.getByText(dir).first().waitFor({ timeout: 12000 });
+        await shot(page, 'base-branch-create-registered.png');
         ctx.assert((await page.getByText('origin/develop').count()) > 0, 'el workspace queda registrado con origin/develop como rama base');
       },
     },
@@ -85,12 +93,14 @@ module.exports = {
           null,
           { timeout: 15000 },
         );
+        await shot(page, 'base-branch-edit-fetched.png');
         const selected = await page.locator('select[name=base_branch]').first().inputValue();
         ctx.assert(selected === 'main', `la rama guardada sigue seleccionada: ${selected}`);
 
         await page.locator('select[name=base_branch]').first().selectOption('origin/develop');
         await page.getByRole('button', { name: /Guardar cambios|Save changes/ }).first().click();
         await page.getByText('origin/develop').first().waitFor({ timeout: 12000 });
+        await shot(page, 'base-branch-edit-saved.png');
       },
     },
   ],
