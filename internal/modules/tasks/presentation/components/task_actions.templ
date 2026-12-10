@@ -112,7 +112,7 @@ templ TaskActions(view state.TaskDetailView) {
 						@taskAction(view, "reset", msgReset.T(ctx), "btn-danger", msgConfirmReset.T(ctx), true)
 					}
 					if view.Task.Actions.CanDiscard {
-						@taskAction(view, "discard", msgDiscard.T(ctx), "btn-danger", msgConfirmDiscard.T(ctx), false)
+						@taskAction(view, "discard", msgDiscard.T(ctx), "btn-danger", msgConfirmDiscard.T(ctx), true)
 					}
 				</div>
 			</details>

@@ -182,11 +182,12 @@ func TestResetFromTheDetailReturnsTheTaskToBacklogAndClosesTheTab(t *testing.T) 
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "board:refresh", recorder.Header().Get("HX-Trigger"))
-	assert.Contains(t, body, `data-dock-leave="/board/`+workspaceID+`"`, "the tab closes and opens the board")
+	assert.Contains(t, body, `data-dock-close`, "the tab closes")
+	assert.NotContains(t, body, "data-dock-leave", "no other tab opens")
 	assert.Equal(t, string(models.StatusBacklog), statusOf(t, repo, reviewed.ID))
 }
 
-func TestDiscardFromTheDetailDiscardsTheTaskAndAnswersThePage(t *testing.T) {
+func TestDiscardFromTheDetailDiscardsTheTaskAndClosesTheTab(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
 	workspaceID := insertWorkspace(t, repo.DB, t.TempDir())
@@ -197,10 +198,9 @@ func TestDiscardFromTheDetailDiscardsTheTaskAndAnswersThePage(t *testing.T) {
 	recorder, body := doRequest(t, inLocale(router, i18n.Es), http.MethodPost, "/tasks/"+reviewed.ID.String()+"/discard?scope=abc123", nil)
 
 	require.Equal(t, http.StatusOK, recorder.Code)
-	assert.Contains(t, body, `id="task-detail-abc123"`, "the tab stays and shows the discarded task")
-	assert.NotContains(t, body, "data-dock-leave")
+	assert.Contains(t, body, `data-dock-close`, "the tab closes")
+	assert.NotContains(t, body, "data-dock-leave", "no other tab opens")
 	assert.Equal(t, string(models.StatusDiscarded), statusOf(t, repo, reviewed.ID))
-	assert.Contains(t, body, "Descartada", "the badge of the discarded task")
 }
 
 func TestResetOfAMergedTaskFromTheDetailIsRefusedAndTheTabStays(t *testing.T) {
