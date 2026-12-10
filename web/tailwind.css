@@ -2657,6 +2657,11 @@ article.card:hover {
 .actions-group:not(:has(*)) {
   display: none;
 }
+/* Empty result slots and the idle loading indicator take no space: each would add a flex gap to the group. */
+.actions-group > div:empty,
+.actions-group > .htmx-indicator:not(.htmx-request) {
+  display: none;
+}
 .actions-group + .actions-group,
 .actions-group + .actions-danger {
   border-top: 1px solid var(--c-border);
