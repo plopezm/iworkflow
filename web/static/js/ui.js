@@ -567,6 +567,9 @@ const CLIENT_OWNED = [
   ['style', '[data-menu-panel], [data-section-body]'],
   ['aria-expanded', '[data-menu-trigger], [data-section-toggle], [data-search-toggle]'],
   ['hidden', '[data-search-panel]'],
+  // The branch the user picked while the remotes were being fetched: the refreshed list was requested before the pick,
+  // so it carries the old choice and must not overwrite the new one.
+  ['selected', '[data-keep-selection] option'],
 ];
 
 // keepClientState is the idiomorph hook that stops a refresh from resetting those attributes: without it every

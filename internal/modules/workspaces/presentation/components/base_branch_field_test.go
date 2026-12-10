@@ -26,4 +26,5 @@ func TestBaseBranchContentRefreshingAsksForTheFetchedListOnce(t *testing.T) {
 	assert.Contains(t, body, `<option value="origin/develop" selected`)
 	assert.Contains(t, body, `hx-get="/workspaces/branches?refresh=1"`)
 	assert.Contains(t, body, `hx-trigger="load"`)
+	assert.Contains(t, body, "data-keep-selection", "a pick made while the fetch runs survives the refreshed list")
 }

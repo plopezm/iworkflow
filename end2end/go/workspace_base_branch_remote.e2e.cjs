@@ -72,6 +72,49 @@ module.exports = {
       },
     },
     {
+      name: 'alta: la lista sale sin esperar al fetch, que corre en segundo plano y la actualiza después',
+      fn: async (ctx) => {
+        const { page } = ctx;
+        const dir = repoWithUnfetchedRemoteBranch('fondo');
+        // Holds back only the request that fetches, so the state before the fetch ends can be observed.
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        let fetchRequests = 0;
+        await page.route(/\/workspaces\/branches\?.*refresh=1/, async (route) => {
+          fetchRequests += 1;
+          await held;
+          await route.continue();
+        });
+        await ctx.goto('/workspaces/new');
+        await page.getByLabel('Nombre').first().fill(`rama-fondo-${tag}`);
+        await page.getByLabel(/^Ruta absoluta/).first().fill(dir);
+        await page.getByLabel('Nombre').first().click();
+
+        // 1. The known branches are listed while the fetch is still pending.
+        await page.locator('select[name=base_branch]').first().waitFor({ timeout: 12000 });
+        const notice = page.getByText('Actualizando ramas desde los remotos');
+        await notice.waitFor({ timeout: 5000 });
+        const before = await optionValues(page);
+        ctx.assert(before.includes('main') && !before.includes('origin/develop'), `antes del fetch solo salen las ramas conocidas: ${JSON.stringify(before)}`);
+        ctx.assert(fetchRequests === 1, `el fetch se pide una vez, en segundo plano: ${fetchRequests}`);
+        await shot(page, 'base-branch-background-fetching.png');
+
+        // 2. The form stays usable meanwhile: a branch can be picked and survives the refresh.
+        await page.locator('select[name=base_branch]').first().selectOption('main');
+        release();
+        await page.waitForFunction(
+          () => [...document.querySelectorAll('select[name=base_branch] option')].some((o) => o.value === 'origin/develop'),
+          null,
+          { timeout: 15000 },
+        );
+        await notice.waitFor({ state: 'detached', timeout: 5000 });
+        const picked = await page.locator('select[name=base_branch]').first().inputValue();
+        ctx.assert(picked === 'main', `la rama elegida mientras se hacía el fetch se conserva: ${picked}`);
+        ctx.assert(fetchRequests === 1, `la lista actualizada no vuelve a pedir el fetch: ${fetchRequests}`);
+        await shot(page, 'base-branch-background-fetched.png');
+      },
+    },
+    {
       name: 'edición: la rama base guardada sigue seleccionada y se puede cambiar a una remota',
       fn: async (ctx) => {
         const { page } = ctx;

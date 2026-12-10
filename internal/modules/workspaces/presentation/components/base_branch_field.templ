@@ -34,7 +34,7 @@ templ BaseBranchContent(field state.BaseBranchField) {
 	} else {
 		<label class="stack gap-1.5">
 			<span class="text-sm font-medium text-fg">{ baseBranchLabel(ctx, field.Edit) }</span>
-			<select class="input" name="base_branch" { shared.SearchableAttrs(ctx)... }>
+			<select class="input" name="base_branch" data-keep-selection { shared.SearchableAttrs(ctx)... }>
 				if !field.Edit {
 					<option value="" selected?={ field.Selected == "" }>{ msgCurrentBranch.T(ctx) }</option>
 				}
