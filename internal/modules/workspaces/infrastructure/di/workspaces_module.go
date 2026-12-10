@@ -53,6 +53,8 @@ type Module struct {
 	BrowseDirectories *application.BrowseDirectories
 	CreateDirectory   *application.CreateDirectory
 	ListAgentsFiles   *application.ListAgentsFileOptions
+	// ListBranchChoices lists the branches of a repository for the base branch field.
+	ListBranchChoices *application.ListBranchChoices
 	// ListAgentRuntimes lists the agents a workspace can take as its default.
 	ListAgentRuntimes *application.ListAgentRuntimes
 	// ListWithMemory lists the workspaces with the memory summary of each row.
@@ -77,6 +79,7 @@ func NewModule(deps Deps) *Module {
 		BrowseDirectories: application.NewBrowseDirectories(browser, deps.HomeDir),
 		CreateDirectory:   application.NewCreateDirectory(browser),
 		ListAgentsFiles:   application.NewListAgentsFileOptions(deps.AgentsFiles),
+		ListBranchChoices: application.NewListBranchChoices(gitRepository),
 		ListAgentRuntimes: application.NewListAgentRuntimes(deps.AgentRuntimes),
 	}
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
@@ -88,6 +91,7 @@ func NewModule(deps Deps) *Module {
 		BrowseDirectory:   module.BrowseDirectories,
 		CreateDirectory:   module.CreateDirectory,
 		ListAgentsFiles:   module.ListAgentsFiles,
+		ListBranchChoices: module.ListBranchChoices,
 		ListAgentRuntimes: module.ListAgentRuntimes,
 		ListWithMemory:    module.ListWithMemory,
 		Groups:            deps.Groups,

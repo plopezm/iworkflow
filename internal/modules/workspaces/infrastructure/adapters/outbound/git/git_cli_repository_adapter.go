@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"time"
 
 	"iworkflow/internal/core/gitx"
 	werrors "iworkflow/internal/modules/workspaces/domain/errors"
@@ -66,9 +67,59 @@ func (a *RepositoryAdapter) Inspect(ctx context.Context, path string) (models.Gi
 	return models.GitRepositoryInfo{Root: root, CurrentBranch: currentBranch, HasCommits: hasCommits}, nil
 }
 
-// BranchExists reports whether a local branch exists.
+// fetchTimeout bounds the refresh of the remotes, so an unreachable remote cannot hold the form for long.
+const fetchTimeout = 30 * time.Second
+
+// BranchExists reports whether a local branch or a remote-tracking one ("origin/develop") exists.
 func (a *RepositoryAdapter) BranchExists(ctx context.Context, root string, branch string) (bool, error) {
-	return runSucceeds(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	local, err := runSucceeds(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil || local {
+		return local, err
+	}
+	return runSucceeds(ctx, root, "rev-parse", "--verify", "--quiet", "refs/remotes/"+branch)
+}
+
+// ListBranches lists the local branches, then the remote-tracking ones, each group sorted by name. The symbolic
+// remote HEAD ("origin/HEAD") is skipped.
+func (a *RepositoryAdapter) ListBranches(ctx context.Context, root string) ([]string, error) {
+	local, err := gitx.Run(ctx, root, "for-each-ref", "--format=%(refname:short)", "--sort=refname", "refs/heads")
+	if err != nil {
+		return nil, werrors.Git(err.Error())
+	}
+	remote, err := gitx.Run(ctx, root, "for-each-ref", "--format=%(refname)", "--sort=refname", "refs/remotes")
+	if err != nil {
+		return nil, werrors.Git(err.Error())
+	}
+	branches := nonEmptyLines(local)
+	for _, ref := range nonEmptyLines(remote) {
+		name := strings.TrimPrefix(ref, "refs/remotes/")
+		if strings.HasSuffix(name, "/HEAD") {
+			continue
+		}
+		branches = append(branches, name)
+	}
+	return branches, nil
+}
+
+// RefreshRemotes fetches and prunes every remote.
+func (a *RepositoryAdapter) RefreshRemotes(ctx context.Context, root string) error {
+	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	if _, err := gitx.Run(fetchCtx, root, "fetch", "--quiet", "--all", "--prune"); err != nil {
+		return werrors.Git(err.Error())
+	}
+	return nil
+}
+
+// nonEmptyLines splits git output into its trimmed, non-empty lines.
+func nonEmptyLines(output string) []string {
+	var lines []string
+	for _, line := range strings.Split(output, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 // InitRepository creates the folder (and missing parents) and runs `git init` on the branch.

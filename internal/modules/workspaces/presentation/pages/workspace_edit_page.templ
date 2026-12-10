@@ -20,7 +20,7 @@ templ WorkspaceEditPage(page state.EditPage) {
 					<p class="-mt-2 text-xs text-muted" data-path-locked>{ page.PathLockReason }</p>
 				}
 				@shared.ColorPicker(shared.ColorPickerProps{Label: msgColorLabel.T(ctx), NoneLabel: msgNoColorLabel.T(ctx), Name: "color", Value: page.Color})
-				@shared.TextField(shared.FieldProps{Label: msgBaseBranchLabel.T(ctx), Name: "base_branch", Value: page.BaseBranch, Placeholder: "main"})
+				@components.BaseBranchSlot(state.BaseBranchField{Edit: true, Selected: page.BaseBranch})
 				if len(page.Runtimes) > 0 {
 					@shared.SelectField(shared.SelectFieldProps{Label: msgDefaultAgentLabel.T(ctx), Name: "default_runtime", Value: page.DefaultRuntime, Placeholder: msgSystemAgentLabel.T(ctx), Options: editFormOptions(page.Runtimes)})
 				}

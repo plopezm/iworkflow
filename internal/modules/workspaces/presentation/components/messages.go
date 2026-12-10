@@ -73,3 +73,10 @@ var (
 func AgentsLoadFailedText(ctx context.Context, err error) string {
 	return msgAgentsLoadFailed.Fmt(ctx, map[string]string{"error": err.Error()})
 }
+
+// Texts of the base branch field.
+var (
+	msgBaseBranchPlain  = i18n.Msg{En: "Base branch", Es: "Rama base", Zh: "基础分支", De: "Basis-Branch", Fr: "Branche de base"}
+	msgCurrentBranch    = i18n.Msg{En: "Current branch of the repository", Es: "Rama actual del repositorio", Zh: "仓库的当前分支", De: "Aktueller Branch des Repositorys", Fr: "Branche actuelle du dépôt"}
+	msgUpdatingBranches = i18n.Msg{En: "Updating branches from the remotes…", Es: "Actualizando ramas desde los remotos…", Zh: "正在从远程更新分支…", De: "Branches werden von den Remotes aktualisiert …", Fr: "Mise à jour des branches depuis les dépôts distants…"}
+)

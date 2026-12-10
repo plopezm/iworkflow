@@ -1,0 +1,63 @@
+package components
+
+import (
+	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/workspaces/presentation/state"
+)
+
+// BaseBranchSlot is the base branch field of a form. It starts as a text field and asks for its content once the form is
+// shown and every time the path changes (typed, or chosen in the folder picker), so the select of the branches of that
+// repository takes its place. The slot stays in the page and only its content is morphed, so an open menu and the focus
+// survive; hx-sync drops a request that a newer path made stale.
+templ BaseBranchSlot(field state.BaseBranchField) {
+	<div
+		id={ state.BaseBranchSlotID }
+		hx-get={ field.BranchesURL() }
+		hx-trigger={ baseBranchTriggers(field) }
+		hx-include="closest form"
+		hx-target="this"
+		hx-swap="morph:innerHTML"
+		hx-sync="this:replace"
+		hx-disabled-elt="unset"
+		hx-disinherit="hx-swap hx-target hx-disabled-elt"
+		class="stack"
+	>
+		@BaseBranchContent(field)
+	</div>
+}
+
+// BaseBranchContent is what the slot holds: a select of the branches, or a text field when there are none to offer. While
+// Refreshing, it carries a request for the same list after fetching the remotes; the answer has none and replaces it.
+templ BaseBranchContent(field state.BaseBranchField) {
+	if len(field.Branches) == 0 {
+		@shared.TextField(shared.FieldProps{Label: baseBranchLabel(ctx, field.Edit), Name: "base_branch", Value: field.Selected, Placeholder: "main"})
+	} else {
+		<label class="stack gap-1.5">
+			<span class="text-sm font-medium text-fg">{ baseBranchLabel(ctx, field.Edit) }</span>
+			<select class="input" name="base_branch" { shared.SearchableAttrs(ctx)... }>
+				if !field.Edit {
+					<option value="" selected?={ field.Selected == "" }>{ msgCurrentBranch.T(ctx) }</option>
+				}
+				for _, branch := range state.BranchOptions(field.Branches, field.Selected) {
+					<option value={ branch } selected?={ branch == field.Selected }>{ branch }</option>
+				}
+			</select>
+		</label>
+	}
+	if field.Refreshing {
+		<p
+			class="text-xs text-muted"
+			aria-live="polite"
+			hx-get={ field.RefreshBranchesURL() }
+			hx-trigger="load"
+			hx-include="closest form"
+			hx-target={ "#" + state.BaseBranchSlotID }
+			hx-swap="morph:innerHTML"
+			hx-sync={ "#" + state.BaseBranchSlotID + ":replace" }
+			hx-disabled-elt="unset"
+		>
+			<span class="spinner" aria-hidden="true"></span>
+			{ msgUpdatingBranches.T(ctx) }
+		</p>
+	}
+}

@@ -22,7 +22,6 @@ var (
 	msgNameLabel          = i18n.Msg{En: "Name", Es: "Nombre", Zh: "名称", De: "Name", Fr: "Nom"}
 	msgNamePlaceholder    = i18n.Msg{En: "my-project", Es: "mi-proyecto", Zh: "我的项目", De: "mein-projekt", Fr: "mon-projet"}
 	msgPathLabel          = i18n.Msg{En: "Path", Es: "Ruta", Zh: "路径", De: "Pfad", Fr: "Chemin"}
-	msgBaseBranchLabel    = i18n.Msg{En: "Base branch", Es: "Rama base", Zh: "基础分支", De: "Basis-Branch", Fr: "Branche de base"}
 	msgReplaceAgentsLabel = i18n.Msg{En: "Replace AGENTS.md (optional)", Es: "Sustituir AGENTS.md (opcional)", Zh: "替换 AGENTS.md（可选）", De: "AGENTS.md ersetzen (optional)", Fr: "Remplacer AGENTS.md (facultatif)"}
 	msgKeepCurrentLabel   = i18n.Msg{En: "Keep the current one", Es: "Mantener el actual", Zh: "保留当前文件", De: "Aktuelle beibehalten", Fr: "Conserver l'actuel"}
 	msgDefaultAgentLabel  = i18n.Msg{En: "Default agent", Es: "Agente por defecto", Zh: "默认智能体", De: "Standard-Agent", Fr: "Agent par défaut"}

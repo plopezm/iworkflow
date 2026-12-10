@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/workspaces/domain/models"
 	"iworkflow/internal/modules/workspaces/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/workspaces/presentation/components"
@@ -40,6 +41,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Post("/workspaces/register", h.register)
 	r.Get("/workspaces/register/dismiss", h.dismissPrompt)
 	r.Get("/workspaces/register/groups", h.registerGroups)
+	r.Get(state.BranchesPath, h.branches)
 	r.Get("/workspaces/{id}/edit/groups", h.editGroups)
 	r.Post("/workspaces/{id}/update", h.update)
 	r.Post("/workspaces/{id}/delete", h.delete)
@@ -409,4 +411,30 @@ func writeFragments(w http.ResponseWriter, r *http.Request, fragments ...templ.C
 			return
 		}
 	}
+}
+
+// branches answers the content of the base branch field for the repository at the "path" of the form. The first request
+// lists what the repository already knows and returns at once; its answer asks for the same list after fetching the
+// remotes, so a branch pushed from elsewhere (origin/develop) shows up without having delayed the field. A path that is
+// not a repository (yet) leaves a text field, which still lets a new repository start on the branch typed there.
+func (h *Handlers) branches(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	query := r.URL.Query()
+	refresh := query.Get("refresh") == "1"
+	field := state.BaseBranchField{
+		Edit:     query.Get("slot") == state.BranchesEditSlot,
+		Selected: strings.TrimSpace(query.Get("base_branch")),
+	}
+	if path := strings.TrimSpace(query.Get("path")); path != "" {
+		choices, err := h.uc.ListBranchChoices.Execute(ctx, path, refresh)
+		if err == nil {
+			field.Branches = choices.Branches
+			field.Refreshing = !refresh && len(choices.Branches) > 0
+			if choices.RefreshErr != nil {
+				// Best effort: a remote that cannot be reached leaves the branches already known listable.
+				web.LogError(ctx, "could not refresh the remote branches", choices.RefreshErr)
+			}
+		}
+	}
+	writeFragments(w, r, components.BaseBranchContent(field))
 }
