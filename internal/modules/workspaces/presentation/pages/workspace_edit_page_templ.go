@@ -103,7 +103,7 @@ func WorkspaceEditPage(page state.EditPage) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = shared.TextField(shared.FieldProps{Label: msgBaseBranchLabel.T(ctx), Name: "base_branch", Value: page.BaseBranch, Placeholder: "main"}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = components.BaseBranchSlot(state.BaseBranchField{Edit: true, Selected: page.BaseBranch}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

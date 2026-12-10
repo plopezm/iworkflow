@@ -255,3 +255,58 @@ func FilterEntries(entries []DirectoryEntry, needle string) []DirectoryEntry {
 	}
 	return filtered
 }
+
+// Addresses and ids of the base branch field, shared by the forms, the handler and the templates.
+const (
+	// BranchesPath serves the content of the base branch field. It reads the repository at the "path" of the form.
+	BranchesPath = "/workspaces/branches"
+	// BaseBranchSlotID is the element that owns the base branch field and asks for its content.
+	BaseBranchSlotID = "workspace-base-branch"
+	// BranchesEditSlot is the slot value of the edit tab; the registration form sends none.
+	BranchesEditSlot = "edit"
+)
+
+// BaseBranchField is the base branch field of the registration form and of the edit tab. Without Branches it is a text
+// field (a folder that is not a repository yet can still start on a branch of the user's choice); with them it is a
+// select, so a remote-tracking branch such as "origin/develop" can be picked.
+type BaseBranchField struct {
+	// Edit selects the edit tab: its label is plain and its select has no empty option (an empty branch keeps the saved one).
+	Edit bool
+	// Selected is the branch the form holds now: the saved one, or the one picked or typed meanwhile.
+	Selected string
+	// Branches are the local and remote-tracking branches of the repository, empty when it could not be read.
+	Branches []string
+	// Refreshing asks for the same list again, fetching the remotes first, in the background.
+	Refreshing bool
+}
+
+// BranchOptions returns branches with selected added when the list lacks it, so a saved branch that no longer exists (or
+// one the repository has not fetched yet) stays selected and a save never drops it.
+func BranchOptions(branches []string, selected string) []string {
+	options := append([]string(nil), branches...)
+	if selected == "" {
+		return options
+	}
+	for _, branch := range options {
+		if branch == selected {
+			return options
+		}
+	}
+	return append([]string{selected}, options...)
+}
+
+// RefreshBranchesURL is the address that lists the branches again after fetching the remotes.
+func (f BaseBranchField) RefreshBranchesURL() string {
+	if f.Edit {
+		return BranchesPath + "?refresh=1&slot=" + BranchesEditSlot
+	}
+	return BranchesPath + "?refresh=1"
+}
+
+// BranchesURL is the address that lists the branches without fetching.
+func (f BaseBranchField) BranchesURL() string {
+	if f.Edit {
+		return BranchesPath + "?slot=" + BranchesEditSlot
+	}
+	return BranchesPath
+}

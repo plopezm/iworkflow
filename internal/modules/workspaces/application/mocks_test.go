@@ -115,6 +115,10 @@ func (r *fakeRepository) Delete(_ context.Context, id models.WorkspaceID) error 
 // fakeGit is an in-memory GitRepository. repos maps a path to its state; a missing path yields
 // PathNotFound, and a path present as a plain folder yields NotAGitRepository.
 type fakeGit struct {
+	listed       map[string][]string
+	listErr      error
+	refreshed    []string
+	refreshErr   error
 	repos        map[string]models.GitRepositoryInfo
 	plainFolders map[string]bool
 	branches     map[string]bool
@@ -192,6 +196,18 @@ func (g *fakeGit) BranchExists(_ context.Context, root string, branch string) (b
 		return false, g.branchErr
 	}
 	return g.branches[root+"|"+branch], nil
+}
+
+func (g *fakeGit) ListBranches(_ context.Context, root string) ([]string, error) {
+	if g.listErr != nil {
+		return nil, g.listErr
+	}
+	return g.listed[root], nil
+}
+
+func (g *fakeGit) RefreshRemotes(_ context.Context, root string) error {
+	g.refreshed = append(g.refreshed, root)
+	return g.refreshErr
 }
 
 func (g *fakeGit) InitRepository(_ context.Context, path string, initialBranch string) error {

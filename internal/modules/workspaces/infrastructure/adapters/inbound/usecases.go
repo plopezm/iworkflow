@@ -34,6 +34,8 @@ type UseCases struct {
 	BrowseDirectory *application.BrowseDirectories
 	CreateDirectory *application.CreateDirectory
 	ListAgentsFiles *application.ListAgentsFileOptions
+	// ListBranchChoices lists the branches of a repository for the base branch field.
+	ListBranchChoices *application.ListBranchChoices
 	// ListAgentRuntimes lists the agents a workspace can take as its default.
 	ListAgentRuntimes *application.ListAgentRuntimes
 	// ListWithMemory lists the workspaces of the table with their memory summary.

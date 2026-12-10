@@ -145,3 +145,12 @@ func TestEditFailureTextIsTheExactReasonOfEachRuleInEveryLanguage(t *testing.T) 
 		})
 	}
 }
+
+func TestEditPageBaseBranchSlotAsksForTheBranchesOfTheEditTab(t *testing.T) {
+	body := renderIn(t, i18n.En, WorkspaceEditPage(state.EditPage{ID: "w1", Name: "alpha", Path: "/repo/alpha", BaseBranch: "origin/develop"}))
+
+	assert.Contains(t, body, `id="workspace-base-branch"`)
+	assert.Contains(t, body, `hx-get="/workspaces/branches?slot=edit"`)
+	assert.Contains(t, body, `hx-swap="morph:innerHTML"`)
+	assert.Contains(t, body, `value="origin/develop"`)
+}

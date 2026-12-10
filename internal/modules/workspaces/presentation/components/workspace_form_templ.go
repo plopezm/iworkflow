@@ -83,7 +83,7 @@ func WorkspaceRegister(form state.RegisterForm) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = shared.TextField(shared.FieldProps{Label: msgBaseBranch.T(ctx), Name: "base_branch", Value: form.BaseBranch, Placeholder: "main"}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = BaseBranchSlot(state.BaseBranchField{Selected: form.BaseBranch}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

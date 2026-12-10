@@ -251,3 +251,60 @@ func TestGitRepairWorktreesReconnectsALinkedWorktreeAfterTheRepositoryMoved(t *t
 func runGitError(dir string, args ...string) error {
 	return exec.Command("git", append([]string{"-C", dir}, args...)...).Run()
 }
+
+// newRepoWithRemote clones a bare remote that has main and develop, and returns the clone. The clone starts without
+// develop: only a fetch brings origin/develop in.
+func newRepoWithRemote(t *testing.T) (clone string, remote string) {
+	t.Helper()
+	remote = filepath.Join(t.TempDir(), "remote.git")
+	runGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", remote)
+	clone = newGitRepo(t)
+	runGit(t, clone, "remote", "add", "origin", remote)
+	runGit(t, clone, "push", "-q", "origin", "main")
+	runGit(t, clone, "fetch", "-q", "origin")
+	other := filepath.Join(t.TempDir(), "other")
+	runGit(t, t.TempDir(), "clone", "-q", remote, other)
+	runGit(t, other, "config", "user.email", "test@example.com")
+	runGit(t, other, "config", "user.name", "Test")
+	runGit(t, other, "checkout", "-q", "-b", "develop")
+	runGit(t, other, "commit", "-q", "--allow-empty", "-m", "develop")
+	runGit(t, other, "push", "-q", "origin", "develop")
+	return clone, remote
+}
+
+func TestGitListBranchesListsLocalThenRemoteTrackingAndSkipsRemoteHead(t *testing.T) {
+	clone, _ := newRepoWithRemote(t)
+	runGit(t, clone, "branch", "feature")
+	runGit(t, clone, "remote", "set-head", "origin", "main")
+
+	branches, err := git.NewRepositoryAdapter().ListBranches(context.Background(), clone)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"feature", "main", "origin/main"}, branches)
+}
+
+func TestGitRefreshRemotesBringsInARemoteBranchPushedFromElsewhere(t *testing.T) {
+	clone, _ := newRepoWithRemote(t)
+	adapter := git.NewRepositoryAdapter()
+	before, err := adapter.ListBranches(context.Background(), clone)
+	require.NoError(t, err)
+	require.NotContains(t, before, "origin/develop")
+
+	require.NoError(t, adapter.RefreshRemotes(context.Background(), clone))
+
+	after, err := adapter.ListBranches(context.Background(), clone)
+	require.NoError(t, err)
+	assert.Contains(t, after, "origin/develop")
+	exists, err := adapter.BranchExists(context.Background(), clone, "origin/develop")
+	require.NoError(t, err)
+	assert.True(t, exists, "a remote-tracking branch is a valid base branch")
+}
+
+func TestGitBranchExistsStillRejectsAnUnknownRemoteBranch(t *testing.T) {
+	clone, _ := newRepoWithRemote(t)
+
+	exists, err := git.NewRepositoryAdapter().BranchExists(context.Background(), clone, "origin/nope")
+
+	require.NoError(t, err)
+	assert.False(t, exists)
+}

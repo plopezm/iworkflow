@@ -282,6 +282,7 @@ test('keepClientState vetoes the attributes of menus and sidebar sections that t
   assert.equal(keepClientState('aria-expanded', node('[data-menu-trigger]')), false);
   assert.equal(keepClientState('style', node('[data-section-body]')), false);
   assert.equal(keepClientState('aria-expanded', node('[data-section-toggle]')), false);
+  assert.equal(keepClientState('selected', node('[data-keep-selection] option')), false);
   assert.equal(keepClientState('class', node('[data-menu-panel]')), undefined);
   assert.equal(keepClientState('style', node('[data-other]')), undefined);
 

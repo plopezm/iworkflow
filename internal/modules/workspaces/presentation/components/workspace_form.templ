@@ -19,7 +19,7 @@ templ WorkspaceRegister(form state.RegisterForm) {
 				</div>
 			</div>
 			@shared.ColorPicker(shared.ColorPickerProps{Label: msgColor.T(ctx), NoneLabel: msgNoColor.T(ctx), Name: "color", Value: form.Color})
-			@shared.TextField(shared.FieldProps{Label: msgBaseBranch.T(ctx), Name: "base_branch", Value: form.BaseBranch, Placeholder: "main"})
+			@BaseBranchSlot(state.BaseBranchField{Selected: form.BaseBranch})
 			@RegisterGroupsLazy(form.GroupID)
 			if len(form.Options) > 0 {
 				@shared.SelectField(shared.SelectFieldProps{Label: msgInitialAgents.T(ctx), Name: "agents_file_id", Value: form.AgentsFileID, Placeholder: msgNoAgents.T(ctx), Options: formOptions(form.Options)})
