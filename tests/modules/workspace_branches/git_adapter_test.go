@@ -142,6 +142,19 @@ func TestDeleteRemoteOfABranchAlreadyGoneFromTheRemoteDropsItsStaleTrackingRef(t
 	assert.Contains(t, branchNames(t, fx.repo, "refs/heads/"), "refs/heads/feature/old", "the local branch of the same name stays")
 }
 
+// "feature" is only the path prefix of the tracking refs feature/old and feature/keep: it names no branch, so nothing
+// may be removed and the outcome stays an explicit not-found.
+func TestDeleteRemoteOfAPathPrefixOfTrackingRefsIsNotFoundAndRemovesNothing(t *testing.T) {
+	fx := newFixture(t)
+	before := branchNames(t, fx.repo, "refs/remotes/")
+
+	err := git.NewAdapter().DeleteRemote(context.Background(), fx.repo, "origin", "feature")
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, werrors.ErrBranchNotFound)
+	assert.Equal(t, before, branchNames(t, fx.repo, "refs/remotes/"), "no tracking ref is touched")
+}
+
 func TestOptionLikeNamesNeverReachGit(t *testing.T) {
 	fx := newFixture(t)
 	adapter := git.NewAdapter()
