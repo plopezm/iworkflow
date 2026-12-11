@@ -101,7 +101,9 @@ func (a *Adapter) DeleteLocal(ctx context.Context, repoPath string, name string)
 //  2. The remote is asked whether it lists the branch; a missing branch fails with werrors.ErrBranchNotFound without
 //     deleting anything. The branch is sent as its full ref, refs/heads/<name>: a bare name such as "tags/x" can
 //     match a tag too and git refuses it as ambiguous, and a full ref that does not exist on the remote is not an
-//     error for git push, which is why step 2 exists.
+//     error for git push, which is why step 2 exists. When the remote no longer lists the branch but this clone
+//     still holds its remote-tracking ref (the branch was deleted on the server by someone else), that stale ref is
+//     deleted instead and the call succeeds; with no such ref either, the result is werrors.ErrBranchNotFound.
 //  3. The push deletes the ref.
 //  4. The remote is asked again: a ref that is still listed means the push did not delete it, and that is an error.
 func (a *Adapter) DeleteRemote(ctx context.Context, repoPath string, remote string, name string) error {
@@ -124,7 +126,18 @@ func (a *Adapter) DeleteRemote(ctx context.Context, repoPath string, remote stri
 		return err
 	}
 	if !listsRef(listed, ref) {
-		return fmt.Errorf("%s on remote %s: %w", ref, remote, werrors.ErrBranchNotFound)
+		// The server no longer has the branch. If this clone still holds its remote-tracking ref, that stale ref is the
+		// only thing left to delete: the screen lists it, so it has to be removable.
+		tracking := remoteRefPrefix + remote + "/" + name
+		stale, err := bounded(ctx, listTimeout, repoPath, "for-each-ref", "--format=%(refname)", tracking)
+		if err != nil {
+			return err
+		}
+		if stale != tracking {
+			return fmt.Errorf("%s on remote %s: %w", ref, remote, werrors.ErrBranchNotFound)
+		}
+		_, err = bounded(ctx, deleteLocalTimeout, repoPath, "update-ref", "-d", "--", tracking)
+		return err
 	}
 	if _, err := bounded(ctx, deleteRemoteTimeout, repoPath, "push", remote, "--delete", "--", ref); err != nil {
 		return err

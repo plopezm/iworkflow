@@ -128,6 +128,33 @@ func TestDeleteRemoteOfAMissingBranchFailsAndChangesNothing(t *testing.T) {
 	assert.Equal(t, before, branchNames(t, fx.remote, "refs/heads/"))
 }
 
+// A branch deleted on the server by someone else (a merged request that removes its source branch) leaves its
+// remote-tracking ref behind. Deleting it from the screen has to clear that ref, or the row never goes away.
+func TestDeleteRemoteOfABranchAlreadyGoneFromTheRemoteDropsItsStaleTrackingRef(t *testing.T) {
+	fx := newFixture(t)
+	gitIn(t, fx.remote, "branch", "-q", "-D", "feature/old")
+	require.Contains(t, branchNames(t, fx.repo, "refs/remotes/"), "refs/remotes/origin/feature/old", "the stale ref is the precondition")
+
+	require.NoError(t, git.NewAdapter().DeleteRemote(context.Background(), fx.repo, "origin", "feature/old"))
+
+	assert.NotContains(t, branchNames(t, fx.repo, "refs/remotes/"), "refs/remotes/origin/feature/old")
+	assert.Contains(t, branchNames(t, fx.repo, "refs/remotes/"), "refs/remotes/origin/feature/keep", "other tracking refs stay")
+	assert.Contains(t, branchNames(t, fx.repo, "refs/heads/"), "refs/heads/feature/old", "the local branch of the same name stays")
+}
+
+// "feature" is only the path prefix of the tracking refs feature/old and feature/keep: it names no branch, so nothing
+// may be removed and the outcome stays an explicit not-found.
+func TestDeleteRemoteOfAPathPrefixOfTrackingRefsIsNotFoundAndRemovesNothing(t *testing.T) {
+	fx := newFixture(t)
+	before := branchNames(t, fx.repo, "refs/remotes/")
+
+	err := git.NewAdapter().DeleteRemote(context.Background(), fx.repo, "origin", "feature")
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, werrors.ErrBranchNotFound)
+	assert.Equal(t, before, branchNames(t, fx.repo, "refs/remotes/"), "no tracking ref is touched")
+}
+
 func TestOptionLikeNamesNeverReachGit(t *testing.T) {
 	fx := newFixture(t)
 	adapter := git.NewAdapter()
