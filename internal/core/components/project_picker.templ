@@ -19,6 +19,9 @@ templ ProjectPicker(picks []ProjectPickerRow) {
 			data-remove-text={ msgRemoveProject.T(ctx) }
 			data-remove-label={ msgRemoveProjectOf.T(ctx) }
 			data-loading-label={ msgLoadingBranches.T(ctx) }
+			data-failed-label={ msgBranchesFailed.T(ctx) }
+			data-failed-hint={ msgBranchesFailedHint.T(ctx) }
+			data-retry-label={ msgRetry.T(ctx) }
 		>
 			<div class="row items-center gap-2">
 				<button type="button" class="btn-secondary self-start" data-related-open>
