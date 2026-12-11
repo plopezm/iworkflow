@@ -36,6 +36,15 @@ templ WorkspaceTableBody(table state.TableView) {
 		} else {
 			<div class="stack">
 				for _, row := range table.Rows {
+					if row.SectionStart {
+						<h2 class="mt-2 text-xs font-semibold uppercase tracking-wide text-muted first:mt-0" data-workspace-group>
+							if row.GroupName != "" {
+								@shared.WorkspaceName(row.GroupName, row.GroupColor)
+							} else {
+								{ msgNoGroup.T(ctx) }
+							}
+						</h2>
+					}
 					<article class="card stack gap-1.5 animate-slide-up">
 						<div class="row justify-between">
 							<span class="font-medium text-fg">
@@ -43,11 +52,6 @@ templ WorkspaceTableBody(table state.TableView) {
 									<span class="mr-1.5 inline-block h-2 w-2 rounded-full bg-accent"></span>
 								}
 								@shared.WorkspaceName(row.Name, row.Color)
-								if row.GroupName != "" {
-									<span class="ml-2 text-xs font-normal text-muted" data-workspace-group>
-										@shared.WorkspaceName(row.GroupName, row.GroupColor)
-									</span>
-								}
 							</span>
 							<div class="row gap-1.5">
 								@link.Tab(link.Props{Href: row.BoardHref, Class: "btn-primary min-h-9 rounded-lg px-2.5 py-1 text-xs"}) {
