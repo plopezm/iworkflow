@@ -16,6 +16,8 @@ type Worktree interface {
 	// RefreshRemotes fetches and prunes every remote so the remote-tracking branches are current. It is the
 	// slow, network-bound counterpart of ListBranches, which never touches the network.
 	RefreshRemotes(ctx context.Context, repo string) error
+	// BranchExists reports whether branch is a local branch or a remote-tracking one ("origin/develop") of repo.
+	BranchExists(ctx context.Context, repo string, branch string) (bool, error)
 	// Create creates branch from baseBranch (local or remote) and checks it out in path.
 	Create(ctx context.Context, repo string, baseBranch string, branch string, path string) error
 	// CommitAll commits every pending change. It returns false when there was nothing to commit.

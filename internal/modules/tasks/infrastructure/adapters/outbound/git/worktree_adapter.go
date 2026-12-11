@@ -82,6 +82,18 @@ func (a *WorktreeAdapter) ListBranches(ctx context.Context, repo string) ([]mode
 	return parseBranches(refs, current), nil
 }
 
+// BranchExists reports whether branch is a local branch or a remote-tracking one ("origin/develop") of repo.
+func (a *WorktreeAdapter) BranchExists(ctx context.Context, repo string, branch string) (bool, error) {
+	if err := checkRefArgument(branch); err != nil {
+		return false, err
+	}
+	local, err := refExists(ctx, repo, localRefsPrefix+branch)
+	if err != nil || local {
+		return local, err
+	}
+	return refExists(ctx, repo, remoteRefsPrefix+branch)
+}
+
 // Create checks out a new branch from baseBranch in path. The folder's parent is created when missing.
 // Both the branch and the base are validated before git sees them: a value that starts with "-" would
 // be read as an option.

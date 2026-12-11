@@ -191,6 +191,9 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 // already created are removed with the branch, and so is the container of a multi-project task (its folder may exist
 // already). The creation error is returned.
 func (u *StartTask) createWorktrees(ctx context.Context, task models.Task, repos []TaskRepo, container bool) error {
+	if err := ensureBaseBranches(ctx, u.worktrees, repos); err != nil {
+		return err
+	}
 	created := make([]TaskRepo, 0, len(repos))
 	for _, repo := range repos {
 		if err := u.worktrees.Create(ctx, repo.RepoPath, repo.BaseBranch, task.Branch, repo.WorktreePath); err != nil {
@@ -281,4 +284,19 @@ func (u *StartTask) loadImages(ctx context.Context, taskID models.TaskID) ([]mod
 		images = append(images, models.ImageAttachment{Name: attachment.Name, MimeType: attachment.MimeType, Data: data})
 	}
 	return images, nil
+}
+
+// ensureBaseBranches checks that the base branch of every repository exists, local or remote-tracking, before any
+// worktree is created, so a missing branch in one project fails the start with its name and leaves nothing to undo.
+func ensureBaseBranches(ctx context.Context, worktrees outbound.Worktree, repos []TaskRepo) error {
+	for _, repo := range repos {
+		exists, err := worktrees.BranchExists(ctx, repo.RepoPath, repo.BaseBranch)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return werrors.Git(fmt.Sprintf("la rama base %q no existe en %s", repo.BaseBranch, repo.RepoPath))
+		}
+	}
+	return nil
 }

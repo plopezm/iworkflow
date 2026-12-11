@@ -17,26 +17,28 @@ import (
 // fakeWorktree is the git port seen by the use cases. Calls are recorded; the *Err fields inject failures.
 type fakeWorktree struct {
 	outbound.Worktree
-	exists         bool
-	pinErr         error
-	mergeOutcome   models.MergeOutcome
-	mergeErr       error
-	removeErr      error
-	removed        []string
-	merged         []string
-	pinned         []string
-	diffCalls      []string
-	liveCalls      []string
-	committedCalls []string
-	rangeCalls     []models.DiffRange
-	sweepKeep      []string
-	sweepRemoved   int
-	sweepErr       error
-	branches       []models.BranchOption
-	branchesErr    error
-	branchesAsked  []string
-	refreshAsked   []string
-	refreshErr     error
+	// missingBranches lists "repo|branch" pairs that do not exist; every other branch exists.
+	missingBranches map[string]bool
+	exists          bool
+	pinErr          error
+	mergeOutcome    models.MergeOutcome
+	mergeErr        error
+	removeErr       error
+	removed         []string
+	merged          []string
+	pinned          []string
+	diffCalls       []string
+	liveCalls       []string
+	committedCalls  []string
+	rangeCalls      []models.DiffRange
+	sweepKeep       []string
+	sweepRemoved    int
+	sweepErr        error
+	branches        []models.BranchOption
+	branchesErr     error
+	branchesAsked   []string
+	refreshAsked    []string
+	refreshErr      error
 	// created records the Create calls of the start tests; createErr fails them.
 	created     []worktreeCreate
 	createErr   error
@@ -75,6 +77,10 @@ func (w *fakeWorktree) Exists(context.Context, string) bool {
 // WorktreePath places the worktree under "/wt", the way the test fixtures expect.
 func (w *fakeWorktree) WorktreePath(workspaceName string, dirName string) string {
 	return "/wt/" + workspaceName + "/" + dirName
+}
+
+func (w *fakeWorktree) BranchExists(_ context.Context, repo string, branch string) (bool, error) {
+	return !w.missingBranches[repo+"|"+branch], nil
 }
 
 func (w *fakeWorktree) Create(_ context.Context, repo string, base string, branch string, path string) error {

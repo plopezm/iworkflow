@@ -132,3 +132,23 @@ func TestStartTaskSingleProjectNeverRemovesAContainer(t *testing.T) {
 		})
 	}
 }
+
+// A base branch missing in one project fails the start with its name before any worktree is created, so there is
+// nothing to roll back and the task goes back to backlog.
+func TestStartTaskRejectsAMissingBaseBranchBeforeCreatingAnyWorktree(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	fx := newStartFixture(task)
+	projects := newFakeTaskProjects()
+	projects.stored[task.ID.String()] = []models.TaskProject{{WorkspaceID: "ws-api", BaseBranch: "origin/develop"}}
+	fx.lifecycle = multiProjectLifecycle(fx.repo, projects)
+	fx.worktrees.missingBranches = map[string]bool{"/repos/api|origin/develop": true}
+
+	_, err := fx.start(newUUID).Execute(context.Background(), task.ID)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "origin/develop")
+	assert.Contains(t, err.Error(), "/repos/api")
+	assert.Empty(t, fx.worktrees.created, "no worktree is created when a base branch is missing")
+	assert.Empty(t, fx.worktrees.containerRemoved)
+}

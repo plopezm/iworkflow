@@ -85,7 +85,7 @@ func (u *UpdateWorkspace) Execute(ctx context.Context, id models.WorkspaceID, in
 	}
 
 	baseBranch := current.BaseBranch
-	if validated.BaseBranch != "" && validated.BaseBranch != current.BaseBranch {
+	if validated.BaseBranch != "" {
 		exists, err := u.git.BranchExists(ctx, root, validated.BaseBranch)
 		if err != nil {
 			return models.Workspace{}, err

@@ -136,6 +136,11 @@ func (c *CachingWorktree) RefreshRemotes(ctx context.Context, repo string) error
 	return c.inner.RefreshRemotes(ctx, repo)
 }
 
+// BranchExists delegates to the inner worktree.
+func (c *CachingWorktree) BranchExists(ctx context.Context, repo string, branch string) (bool, error) {
+	return c.inner.BranchExists(ctx, repo, branch)
+}
+
 // Create delegates to the inner worktree.
 func (c *CachingWorktree) Create(ctx context.Context, repo string, baseBranch string, branch string, path string) error {
 	return c.inner.Create(ctx, repo, baseBranch, branch, path)
