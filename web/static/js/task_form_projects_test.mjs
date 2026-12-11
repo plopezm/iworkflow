@@ -623,6 +623,43 @@ test('a failed branch load removes the loading line, so the spinner does not sta
   assert.equal(slot.dataset.branchFailed, 'true');
 });
 
+test('a load mark with no request behind it is sent again once it is stale, not before', () => {
+  const doc = setup();
+  const { root, list } = pickerForm(doc, [{ id: 'a', name: 'Api' }]);
+  tick(doc, boxOf(root, 'a', 'edit'), true);
+  assert.equal(requests.length, 1);
+  const slot = list.children[0].querySelector('[data-project-branch-slot]');
+  assert.equal(slot.dataset.loading, 'true');
+
+  syncPicker(root);
+  assert.equal(requests.length, 1, 'a fresh load mark is respected');
+
+  slot.classList.remove('htmx-request');
+  const realNow = Date.now;
+  Date.now = () => realNow() + 60000;
+  try {
+    syncPicker(root);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(requests.length, 2, 'a lost request is sent again');
+});
+
+test('a failed refresh keeps the select that was already loaded and drops only the spinner', () => {
+  const doc = setup();
+  const { root, list } = pickerForm(doc, [{ id: 'a', name: 'Api' }]);
+  tick(doc, boxOf(root, 'a', 'edit'), true);
+  const slot = list.children[0].querySelector('[data-project-branch-slot]');
+  const select = doc.createElement('select');
+  select.setAttribute('name', 'project_base_branch_a');
+  slot.append(select);
+
+  fail(doc, slot);
+
+  assert.ok(slot.querySelector('select[name="project_base_branch_a"]'), 'the loaded select is kept');
+  assert.equal(slot.querySelector('p.muted'), null, 'the spinner is gone');
+});
+
 test('a failed branch load of a chosen project is sent again only by a change of that project, not by an unrelated settle or another project', () => {
   const doc = setup();
   const { form, root, list, agent } = pickerForm(doc, [

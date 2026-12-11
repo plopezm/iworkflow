@@ -70,6 +70,26 @@ function loadingLine(doc, text) {
   return line;
 }
 
+/** The failure notice of a branch slot: what failed (with the explanation as its tooltip) and a button to retry. The texts
+ *  come from the picker root the server renders. Null when there is no root to take them from. */
+function failureLine(doc, root) {
+  if (!root?.dataset?.failedLabel) return null;
+  const line = doc.createElement('div');
+  line.className = 'row flex-wrap items-center gap-2 text-sm text-error';
+  line.dataset.branchError = '';
+  line.setAttribute('role', 'alert');
+  line.setAttribute('title', root.dataset.failedHint ?? '');
+  const label = doc.createElement('span');
+  label.textContent = root.dataset.failedLabel;
+  const retry = doc.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn-secondary';
+  retry.dataset.branchRetry = '';
+  retry.textContent = root.dataset.retryLabel ?? '';
+  line.append(label, retry);
+  return line;
+}
+
 /** The row of a chosen project below the picker button: its name, its mode badge, a remove button and, for an editable
  *  project, the slot of its own base branch select. The labels come from the picker root (the server renders the same). */
 function chosenRow(root, row, mode) {
@@ -135,7 +155,9 @@ export function syncPicker(root) {
 
 /** Starts the request that loads the select into an empty slot. */
 function loadBranchSlot(slot) {
-  if (slot.dataset.loaded === 'true' || slot.dataset.loading === 'true') return;
+  if (slot.dataset.loaded === 'true') return;
+  // A load mark with no request behind it (htmx dropped or aborted it without an event) must not block the slot for good.
+  if (slot.dataset.loading === 'true' && !loadMarkIsStale(slot)) return;
   if (slot.querySelector(BRANCH_SELECT)) {
     finishLoad(slot, true);
     return;
@@ -145,8 +167,30 @@ function loadBranchSlot(slot) {
   const htmx = globalThis.htmx;
   if (!htmx) return;
   slot.dataset.loading = 'true';
+  slot.dataset.loadingSince = String(Date.now());
+  const since = slot.dataset.loadingSince;
   const pending = htmx.ajax('GET', slot.dataset.projectBranchSrc, { target: slot, swap: 'innerHTML' });
   pending?.catch?.(() => finishLoad(slot, false));
+  // A request that never answers would keep the spinner for good: give up on it after LOAD_TIMEOUT_MS.
+  const timer = setTimeout(() => {
+    if (slot.dataset.loading !== 'true' || slot.dataset.loadingSince !== since) return;
+    htmx.trigger?.(slot, 'htmx:abort');
+    slot.classList.remove('htmx-request');
+    finishLoad(slot, false);
+  }, LOAD_TIMEOUT_MS);
+  timer?.unref?.();
+}
+
+/** Milliseconds a branches request may take before the slot gives up on it and shows no spinner. */
+const LOAD_TIMEOUT_MS = 30000;
+
+/** Milliseconds after which a load mark with no request in flight is taken as lost. */
+const STALE_LOAD_MS = 15000;
+
+/** Whether the loading mark of a slot has outlived its request: no htmx request on it and older than STALE_LOAD_MS. */
+function loadMarkIsStale(slot) {
+  if (slot.classList?.contains('htmx-request')) return false;
+  return Date.now() - Number(slot.dataset.loadingSince ?? 0) > STALE_LOAD_MS;
 }
 
 /** Loads the branch slots of a subtree that has them, the subtree's root included. */
@@ -159,14 +203,23 @@ function loadSlotsIn(root) {
 /** Clears the loading mark of a slot and records whether it now holds its select. A slot that holds none has failed. */
 function finishLoad(slot, loaded) {
   delete slot.dataset.loading;
+  delete slot.dataset.loadingSince;
   if (loaded) {
     slot.dataset.loaded = 'true';
     delete slot.dataset.branchFailed;
   } else {
     delete slot.dataset.loaded;
     slot.dataset.branchFailed = 'true';
-    // A failed slot holds no select, only the loading line: drop it so the spinner does not stay for good.
-    slot.replaceChildren();
+    // A failed slot holds no select, only the loading line: drop it so the spinner does not stay for good. A select
+    // that was already loaded (a failed background refresh) stays, so the field is still submitted.
+    const kept = slot.querySelector(BRANCH_SELECT);
+    if (kept) slot.querySelectorAll('.spinner').forEach((spinner) => spinner.closest('p')?.remove());
+    else {
+      const root = slot.closest?.('[data-project-picker]');
+      const notice = failureLine(slot.ownerDocument, root);
+      if (notice) slot.replaceChildren(notice);
+      else slot.replaceChildren();
+    }
   }
 }
 
@@ -277,6 +330,26 @@ export function installTaskFormProjects(doc) {
     }
   });
 
+  // The retry button of a failed branch load sends the request again: the slot of a chosen project loads again, the
+  // primary's lazy placeholder asks for its select again.
+  doc.addEventListener('click', (event) => {
+    const retry = event.target?.closest?.('[data-branch-retry]');
+    if (!retry) return;
+    const root = retry.closest('[data-project-picker]');
+    const slot = retry.closest('[data-project-branch-slot]');
+    if (slot) {
+      delete slot.dataset.branchFailed;
+      slot.replaceChildren(loadingLine(slot.ownerDocument, root?.dataset.loadingLabel ?? ''));
+      loadBranchSlot(slot);
+      return;
+    }
+    const primary = retry.closest('[data-primary-project] [aria-busy]');
+    if (!primary) return;
+    retry.closest('[data-branch-error]')?.remove();
+    delete primary.dataset.branchFailed;
+    globalThis.htmx?.ajax('GET', primary.getAttribute('hx-get'), { target: primary, swap: 'outerHTML' });
+  });
+
   // A chosen row's remove button un-chooses its workspace in the dialog, and the row goes with it.
   doc.addEventListener('click', (event) => {
     const remove = event.target?.closest?.('[data-project-remove]');
@@ -323,6 +396,13 @@ export function installTaskFormProjects(doc) {
       return;
     }
     const primary = primarySlotOf(event);
-    if (primary) primary.dataset.branchFailed = 'true';
+    if (primary) {
+      primary.dataset.branchFailed = 'true';
+      // The request is over: do not leave its spinner on the screen (the select stays usable with the stored branch).
+      primary.querySelectorAll('.spinner').forEach((spinner) => spinner.closest('p')?.remove());
+      const form = primary.closest?.('form');
+      const notice = failureLine(primary.ownerDocument, form?.querySelector?.('[data-project-picker]'));
+      if (notice) primary.append(notice);
+    }
   });
 }
