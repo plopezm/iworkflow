@@ -103,14 +103,13 @@ func TestUpdateWorkspaceRejectsUnknownBranchWithoutSaving(t *testing.T) {
 	assert.Empty(t, repository.updated)
 }
 
-func TestUpdateWorkspaceDoesNotVerifyUnchangedBranch(t *testing.T) {
-	existing, repository, git, _, useCase := updateFixture(t)
-	git.branchErr = werrors.Git("must not be called")
+func TestUpdateWorkspaceRejectsSavedBranchThatNoLongerExists(t *testing.T) {
+	existing, repository, _, _, useCase := updateFixture(t)
 
 	_, err := useCase.Execute(context.Background(), existing.ID, models.WorkspaceUpdate{Name: "Demo", BaseBranch: "main"})
 
-	require.NoError(t, err)
-	assert.Len(t, repository.updated, 1)
+	require.ErrorIs(t, err, werrors.BranchNotFound("main"))
+	assert.Empty(t, repository.updated)
 }
 
 func TestUpdateWorkspaceSavesThenInstallsAgentsFileWithOverwrite(t *testing.T) {

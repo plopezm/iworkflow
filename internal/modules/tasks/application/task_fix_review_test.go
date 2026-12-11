@@ -40,6 +40,10 @@ func (w *ctxRecordingWorktrees) WorktreePath(workspaceName string, dirName strin
 	return "/wt/" + workspaceName + "/" + dirName
 }
 
+func (w *ctxRecordingWorktrees) BranchExists(context.Context, string, string) (bool, error) {
+	return true, nil
+}
+
 func (w *ctxRecordingWorktrees) Create(_ context.Context, repo string, base string, branch string, path string) error {
 	w.created = append(w.created, worktreeCreate{repo: repo, base: base, branch: branch, path: path})
 	return w.createErrByRepo[repo]
