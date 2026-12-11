@@ -192,12 +192,22 @@ func TestTableRowLinksTheFileExplorer(t *testing.T) {
 }
 
 func TestTableRowShowsItsGroupOnlyWhenItHasOne(t *testing.T) {
-	grouped := render(t, WorkspaceTable(state.TableView{Rows: []state.WorkspaceRow{{ID: "w1", Name: "alpha", GroupName: "Family", GroupColor: "teal"}}}))
+	grouped := render(t, WorkspaceTable(state.TableView{Rows: []state.WorkspaceRow{{ID: "w1", Name: "alpha", GroupName: "Family", GroupColor: "teal", SectionStart: true}}}))
 	ungrouped := render(t, WorkspaceTable(state.TableView{Rows: []state.WorkspaceRow{{ID: "w2", Name: "beta"}}}))
 
 	assert.Contains(t, grouped, "data-workspace-group")
 	assert.Contains(t, grouped, "Family")
 	assert.NotContains(t, ungrouped, "data-workspace-group")
+}
+
+func TestTableHeadsTheUngroupedSectionWhenThereAreGroups(t *testing.T) {
+	body := render(t, WorkspaceTable(state.TableView{Rows: []state.WorkspaceRow{
+		{ID: "w1", Name: "alpha", GroupName: "Family", SectionStart: true},
+		{ID: "w2", Name: "beta", SectionStart: true},
+	}}))
+
+	assert.Equal(t, 2, strings.Count(body, "data-workspace-group"))
+	assert.Contains(t, body, "Sin grupo")
 }
 
 func TestTableRefreshesItselfWithAMorph(t *testing.T) {

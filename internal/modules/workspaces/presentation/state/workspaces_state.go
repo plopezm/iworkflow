@@ -70,6 +70,9 @@ type WorkspaceRow struct {
 	// GroupName and GroupColor describe the group of the workspace; GroupName is empty when it has none.
 	GroupName  string
 	GroupColor string
+	// SectionStart marks the first row of a section: the table puts the heading of its group (or "No group") above it.
+	// It is only set when at least one workspace is grouped.
+	SectionStart bool
 }
 
 // AgentsOption is a stored AGENTS.md offered in a drop-down.

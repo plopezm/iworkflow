@@ -277,6 +277,21 @@ module.exports = {
         snap = await until(() => readSidebar(page), (s) => groupById(s, group.id)?.count === '2');
         ctx.assert(groupById(snap, group.id).count === '2', 'beta vuelve a entrar en el grupo');
 
+        // The workspaces screen lists the workspaces under the heading of their group; the ungrouped ones come last under "Sin grupo".
+        {
+          await ctx.goto('/workspaces');
+          await page.locator('#workspace-table article').first().waitFor({ state: 'visible', timeout: 12000 });
+          const readList = () => page.evaluate(() => [...document.querySelectorAll('#workspace-table h2[data-workspace-group], #workspace-table article')].map((el) => (
+            el.tagName === 'H2' ? `# ${el.textContent.trim()}` : (el.querySelector('.font-medium')?.textContent.trim() ?? ''))));
+          const list = await until(readList, (l) => l.includes(`# ${groupName}`));
+          const at = (label) => list.findIndex((l) => l === label);
+          ctx.assert(at(`# ${groupName}`) >= 0, `la lista de workspaces muestra el encabezado del grupo: ${JSON.stringify(list)}`);
+          ctx.assert(at(`# ${groupName}`) < at(alpha.name) && at(`# ${groupName}`) < at(beta.name), `alpha y beta van bajo el encabezado de su grupo: ${JSON.stringify(list)}`);
+          const none = at('# Sin grupo');
+          ctx.assert(none > at(alpha.name) && none > at(beta.name) && none < at(gamma.name), `gamma va bajo "Sin grupo", despues de los grupos: ${JSON.stringify(list)}`);
+          await shot('workspaces-list-grouped.png');
+        }
+
         // S3: the sidebar menus offer no colors, no move to a group and no removal from it; the group menu links to the manager.
         {
           const groupMenu = await openMenu(groupEl(page, group.id));

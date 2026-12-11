@@ -206,32 +206,46 @@ func (h *Handlers) table(ctx context.Context, deleteErr error) state.TableView {
 		view.Error = err.Error()
 		return view
 	}
-	groups, groupOf := h.groupDirectory(ctx)
+	groups, groupOf, order := h.groupDirectory(ctx)
+	rowsByGroup := map[string][]state.WorkspaceRow{}
 	for _, entry := range entries {
 		row := workspaceRow(dto.FromWorkspace(entry.Workspace), memoryChip(entry.Memory))
+		groupID := ""
 		if group, ok := groups[groupOf[row.ID]]; ok {
 			row.GroupName, row.GroupColor = group.Name, group.Color
+			groupID = group.ID
 		}
-		view.Rows = append(view.Rows, row)
+		rowsByGroup[groupID] = append(rowsByGroup[groupID], row)
+	}
+	// Workspaces come grouped, in the order of the groups, with the ungrouped ones last.
+	ordered := append(append([]string{}, order...), "")
+	grouped := len(entries) > len(rowsByGroup[""])
+	for _, id := range ordered {
+		for i, row := range rowsByGroup[id] {
+			row.SectionStart = grouped && i == 0
+			view.Rows = append(view.Rows, row)
+		}
 	}
 	return view
 }
 
 // groupDirectory reads the groups by id and the group id of each workspace. Without a directory, or when it cannot be
 // read, nothing is grouped: the screens still work, they just show no groups.
-func (h *Handlers) groupDirectory(ctx context.Context) (map[string]GroupInfo, map[string]string) {
+func (h *Handlers) groupDirectory(ctx context.Context) (map[string]GroupInfo, map[string]string, []string) {
 	if h.uc.Groups == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	list, groupOf, err := h.uc.Groups.Directory(ctx)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	byID := make(map[string]GroupInfo, len(list))
+	order := make([]string, 0, len(list))
 	for _, group := range list {
 		byID[group.ID] = group
+		order = append(order, group.ID)
 	}
-	return byID, groupOf
+	return byID, groupOf, order
 }
 
 // registerForm builds the registration form, echoing the submitted values and offering the stored
