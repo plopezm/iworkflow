@@ -5,10 +5,28 @@
 // the browser sends (the Cookie header of the request that follows the redirect), not on the login page.
 // Run it with end2end/qr_login.sh, which starts the server on the LAN address and exports the variables below.
 const http = require('http');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '/home/pablolm/.cache/playwright-shared/node_modules/playwright');
+const os = require('os');
+const path = require('path');
+
+// Playwright is not a dependency of the repo: PLAYWRIGHT_MODULE (path to the package) wins, then a normal install,
+// then the shared cache the other e2e scripts use.
+function loadPlaywright() {
+  const candidates = [
+    process.env.PLAYWRIGHT_MODULE,
+    'playwright',
+    path.join(os.homedir(), '.cache/playwright-shared/node_modules/playwright'),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try { return require(candidate); } catch { /* try the next one */ }
+  }
+  throw new Error(`Playwright not found; set PLAYWRIGHT_MODULE to its path (tried: ${candidates.join(', ')})`);
+}
+const { chromium } = loadPlaywright();
 
 const BASE = process.env.QR_BASE_URL;
 const TOKEN = process.env.QR_TOKEN;
+const LANG = 'es';
+const NAV_NAME = 'Navegación'; // accessible name of the main navigation in LANG
 const SHOTS = process.env.QR_SCREENSHOT_DIR || '.';
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -27,24 +45,24 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   try {
     // The certificate is self-signed: this is the "accept and continue" step of the report.
     const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
-    await ctx.addCookies([{ name: 'iw-lang', value: 'es', url: BASE }]);
+    await ctx.addCookies([{ name: 'iw-lang', value: LANG, url: BASE }]);
     const page = await ctx.newPage();
-    const rootRequests = [];
-    page.on('request', async (req) => {
-      const u = new URL(req.url());
-      if (u.origin === new URL(BASE).origin && u.pathname === '/' && !u.search) {
-        rootRequests.push(req.allHeaders());
-      }
-    });
+    const baseOrigin = new URL(BASE).origin;
 
     await page.goto(originURL);
     await page.screenshot({ path: `${SHOTS}/1-qr-origin-page.png` });
+    // The request the browser makes by following the 303: the clean URL, reached through the URL that carried the token.
+    // It is created right before the click (the only thing that triggers it), so a failure earlier leaves nothing pending.
+    const afterRedirect = page.waitForRequest((req) => {
+      const u = new URL(req.url());
+      const from = req.redirectedFrom();
+      return u.origin === baseOrigin && u.pathname === '/' && !u.search &&
+        from !== null && new URL(from.url()).searchParams.get('token') === TOKEN;
+    });
     await Promise.all([page.waitForURL(`${BASE}/`), page.click('#qr')]);
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(500);
 
-    const followUp = (await Promise.all(rootRequests))[0];
-    assert(followUp, 'the browser never requested the clean URL after the redirect');
+    const followUp = await (await afterRedirect).allHeaders();
     const cookie = followUp.cookie || '';
     assert(cookie.includes(`iw-token=${TOKEN}`),
       `the request after the QR redirect carries no session cookie (Cookie: "${cookie}"): the browser would show the login page`);
@@ -52,10 +70,14 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     console.log('✔ cross-site QR scan: the follow-up request carries the session cookie');
 
     // A fresh data home asks once how to show agents; pick Chat so the screenshots show the app, not the prompt.
+    // The shell and the first-run prompt come in the same server-rendered HTML, so once the navigation is visible the
+    // prompt, if there is one, is already in the DOM. The landmark name is Spanish because the iw-lang cookie is "es".
+    const shell = page.getByRole('navigation', { name: NAV_NAME }).first();
+    await shell.waitFor();
     const chat = page.getByRole('button', { name: /^Chat/ });
     if (await chat.count()) {
       await chat.first().click();
-      await page.waitForTimeout(800);
+      await chat.first().waitFor({ state: 'hidden' });
     }
     await page.screenshot({ path: `${SHOTS}/2-after-qr-scan.png` });
 
@@ -67,7 +89,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     // Returning later, same-site (typed URL or bookmark): still signed in.
     await page.goto(`${BASE}/`);
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(800);
+    await shell.waitFor();
     await page.screenshot({ path: `${SHOTS}/3-revisit.png` });
     assert((await page.locator('input[name="token"]').count()) === 0, 'the revisit shows the login form');
     console.log('✔ revisit keeps the session');
