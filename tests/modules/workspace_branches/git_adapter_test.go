@@ -128,6 +128,20 @@ func TestDeleteRemoteOfAMissingBranchFailsAndChangesNothing(t *testing.T) {
 	assert.Equal(t, before, branchNames(t, fx.remote, "refs/heads/"))
 }
 
+// A branch deleted on the server by someone else (a merged request that removes its source branch) leaves its
+// remote-tracking ref behind. Deleting it from the screen has to clear that ref, or the row never goes away.
+func TestDeleteRemoteOfABranchAlreadyGoneFromTheRemoteDropsItsStaleTrackingRef(t *testing.T) {
+	fx := newFixture(t)
+	gitIn(t, fx.remote, "branch", "-q", "-D", "feature/old")
+	require.Contains(t, branchNames(t, fx.repo, "refs/remotes/"), "refs/remotes/origin/feature/old", "the stale ref is the precondition")
+
+	require.NoError(t, git.NewAdapter().DeleteRemote(context.Background(), fx.repo, "origin", "feature/old"))
+
+	assert.NotContains(t, branchNames(t, fx.repo, "refs/remotes/"), "refs/remotes/origin/feature/old")
+	assert.Contains(t, branchNames(t, fx.repo, "refs/remotes/"), "refs/remotes/origin/feature/keep", "other tracking refs stay")
+	assert.Contains(t, branchNames(t, fx.repo, "refs/heads/"), "refs/heads/feature/old", "the local branch of the same name stays")
+}
+
 func TestOptionLikeNamesNeverReachGit(t *testing.T) {
 	fx := newFixture(t)
 	adapter := git.NewAdapter()
