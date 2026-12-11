@@ -120,9 +120,11 @@ func (g *AccessGuard) IsEnforcing() bool {
 	return g.enforce
 }
 
-// SessionCookie returns the Set-Cookie value that stores the current token in the browser.
+// SessionCookie returns the Set-Cookie value that stores the current token in the browser. It is SameSite=Lax, not
+// Strict: a QR scan opens the link as a cross-site navigation and the 303 that strips the token keeps that origin, so a
+// Strict cookie would be withheld from the follow-up request and the login page would show.
 func (g *AccessGuard) SessionCookie() string {
-	return fmt.Sprintf("%s=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d",
+	return fmt.Sprintf("%s=%s; HttpOnly; SameSite=Lax; Path=/; Max-Age=%d",
 		AccessCookie, g.current().Value(), sessionMaxAgeSecs)
 }
 

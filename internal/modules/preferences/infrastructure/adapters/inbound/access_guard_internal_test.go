@@ -158,7 +158,7 @@ func TestLocaleFallsBackToEnglishForUnknownCodes(t *testing.T) {
 func TestSessionCookieUsesTheCurrentToken(t *testing.T) {
 	first := mustToken(t)
 	guard := NewAccessGuard(first, true)
-	require.True(t, strings.HasPrefix(guard.SessionCookie(), "iw-token="+first.Value()+"; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000"))
+	require.True(t, strings.HasPrefix(guard.SessionCookie(), "iw-token="+first.Value()+"; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"))
 
 	second := mustToken(t)
 	guard.SetToken(second)

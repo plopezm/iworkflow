@@ -103,7 +103,7 @@ func cookieFor(token models.AccessToken) string {
 }
 
 func expectedSetCookie(token models.AccessToken) string {
-	return "iw-token=" + token.Value() + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000"
+	return "iw-token=" + token.Value() + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"
 }
 
 func TestWithoutEnforcementEverythingPasses(t *testing.T) {
