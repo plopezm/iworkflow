@@ -58,11 +58,17 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       const from = req.redirectedFrom();
       return u.origin === baseOrigin && u.pathname === '/' && !u.search &&
         from !== null && new URL(from.url()).searchParams.get('token') === TOKEN;
-    });
+    }, { timeout: 10_000 });
+    // If an earlier step throws, the browser closes with this still pending; swallow that rejection so it cannot mask
+    // the real error. The awaited use below still reports a timeout, with a clear message.
+    afterRedirect.catch(() => {});
     await Promise.all([page.waitForURL(`${BASE}/`), page.click('#qr')]);
     await page.waitForLoadState('domcontentloaded');
 
-    const followUp = await (await afterRedirect).allHeaders();
+    const redirected = await afterRedirect.catch(() => {
+      throw new Error('no request reached the clean URL through the token URL: the server did not answer the QR link with a redirect');
+    });
+    const followUp = await redirected.allHeaders();
     const cookie = followUp.cookie || '';
     assert(cookie.includes(`iw-token=${TOKEN}`),
       `the request after the QR redirect carries no session cookie (Cookie: "${cookie}"): the browser would show the login page`);
@@ -74,10 +80,10 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     // prompt, if there is one, is already in the DOM. The landmark name is Spanish because the iw-lang cookie is "es".
     const shell = page.getByRole('navigation', { name: NAV_NAME }).first();
     await shell.waitFor();
-    const chat = page.getByRole('button', { name: /^Chat/ });
-    if (await chat.count()) {
-      await chat.first().click();
-      await chat.first().waitFor({ state: 'hidden' });
+    const prompt = page.getByRole('dialog');
+    if (await prompt.count()) {
+      await prompt.getByRole('button', { name: /^Chat/ }).click();
+      await prompt.waitFor({ state: 'hidden' });
     }
     await page.screenshot({ path: `${SHOTS}/2-after-qr-scan.png` });
 
