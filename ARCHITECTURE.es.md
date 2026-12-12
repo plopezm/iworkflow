@@ -39,9 +39,9 @@ internal/
   app/                  composición de todos los módulos, router, shell, puentes entre módulos
   core/                 código transversal; nunca importa internal/modules
   modules/<feature>/    un slice vertical por feature (sección 3)
-docs/                   documentación de usuario (docs/*.md, docs/es/*.md) y los GIFs del README (docs/media/)
+docs/                   documentación de usuario (docs/*.md, docs/es/*.md), los GIFs (docs/media/) y las capturas (docs/screenshots/)
 web/                    tailwind.css y recursos estáticos (web/static/: CSS compilado, JS)
-electron/               carcasa de escritorio e instaladores de Windows/macOS/Linux
+electron/               carcasa de escritorio (decisiones de ventana translúcida en src/window-style.js) e instaladores de Windows/macOS/Linux
 tests/modules/<f>/      tests de integración por módulo (SQLite temporal)
 end2end/                suites Playwright; end2end/go/run_go.sh las ejecuta contra el servidor Go
 scripts/                utilidades de empaquetado (stage_server.sh, copy_sherpa_libs.sh) y el grabador de los GIFs de la documentación (ver docs/media/README.md)
@@ -154,6 +154,7 @@ Cada codec traduce entre el formato de cable del runtime y los tipos de dominio 
 - Las páginas se abren como pestañas del **dock** (`internal/core/dock`): un árbol de grupos divisibles, cada uno con sus pestañas; `internal/core/urlpath` codifica las rutas de fichero en las URL de las pestañas.
 - Las actualizaciones en vivo usan un único stream SSE por página (`/api/tasks/events`) y `internal/core/refresh` / `internal/core/notify` para avisar entre módulos de que un dato ha cambiado. Los terminales usan un WebSocket (`terminal/.../terminal_ws.go`) que solo acepta peticiones del mismo origen.
 - El JavaScript del navegador vive en `web/static/js/`, con tests en Node plano; el CSS se compila desde `web/tailwind.css` a `web/static/app.css`.
+- La **apariencia** es estado del servidor: `preferences` la guarda, `internal/core/web` instala un `AppearanceSource` que se ejecuta una vez por petición, y el shell la dibuja como `data-theme`, `data-palette`, `data-glow` y variables CSS (`--glass-bg`, desenfoque, tinte de ventana) en `<html>`, de modo que el primer pintado ya tiene el aspecto correcto. Las tarjetas (`internal/core/components/appearance_card.*`, `palette_picker.templ`, `theme_toggle.templ`) las gobierna `web/static/js/appearance.js`, que guarda a través de los endpoints de preferencias y conserva el aspecto anterior si el guardado falla. Los rangos de los controles y sus valores por defecto vienen del dominio, nunca del cliente.
 - Los textos se localizan con `internal/core/i18n` (idioma por petición, mensajes por módulo).
 
 ## 9. Otros módulos e `internal/core`
@@ -168,12 +169,16 @@ Cada codec traduce entre el formato de cable del runtime y los tipos de dominio 
 | `project_tree` | Árbol de ficheros, editor, estado, stage y commit de git de un proyecto. |
 | `code_hosting` | Merge/pull requests y estado de CI de GitLab y GitHub. |
 | `jira` | Importación desde Jira Server / Data Center, carriles, conversión en tareas. |
-| `preferences` | Idioma, acceso a la red, puerto, token de acceso, petición de reinicio. |
+| `preferences` | Idioma, acceso a la red, puerto, token de acceso, petición de reinicio, y la **apariencia** (esquema de color, paleta, transparencia de paneles/desenfoque/ventana, burbujas, resplandor), guardada en SQLite y servida por `appearance_handlers.go`. |
 | `open_with` | Lanzadores externos y selector de ejecutables. |
 | `transcription` | Dictado por voz con sherpa-onnx (Qwen3-ASR). |
 | `task_hooks` | Biblioteca de hooks (script o agente) asignados por proyecto a `task_start` / `task_finish`, antes o después, con una política de fallo (`block`, `warn`, `ignore`), una prueba y un historial de ejecuciones. Los hooks de agente se ejecutan como una sesión de agente efímera (sin fila de tarea ni nodo en el grafo) a través de los puentes de `internal/app/task_hooks_*_bridge.go`, que lo conectan con el módulo de tareas sin importarlo. |
 | `usage_limits` | Barra de uso: ventanas de cinco horas y semanal de la suscripción de Claude (credenciales OAuth y endpoint de uso) y de Codex (fichero de sesión más reciente, sin red). Una caché sirve la última lectura correcta como desactualizada cuando un proveedor falla. |
 | `engram` | Cliente de solo lectura de la API HTTP local de Engram (`IWF_ENGRAM_URL`): número de memorias por workspace y memorias recientes por tarea. Desactivado si la variable no está definida. |
+| `workspace_groups` | Grupos con nombre de workspaces: crear, renombrar, borrar y ordenar; la lista muestra cada workspace bajo el encabezado de su grupo. |
+| `workspace_branches` | Lista y gestiona las ramas del repositorio de un workspace (locales y remotas, sin bloquear por un fetch) para el selector de rama base y el gestor de ramas. |
+| `memories` | Navegador de solo lectura de las memorias de un workspace (lista y detalle, contenido en Markdown) sobre un puerto `MemoryProvider` que el cliente de Engram satisface a través de `internal/app`. |
+| `logs` | Tarjeta que consulta periódicamente la cola del log de la aplicación (`get_logs`, `/logs/card`). |
 | `data_home` | Tarjeta de ajustes que pide mover la carpeta de datos; el movimiento en sí se ejecuta al arrancar (ver más abajo). |
 
 | Paquete de `internal/core` | Función |
@@ -183,6 +188,7 @@ Cada codec traduce entre el formato de cable del runtime y los tipos de dominio 
 | `web`, `components`, `site`, `browser` | Contrato `Module`, middlewares, componentes templ compartidos, recursos estáticos y contrato con el navegador. |
 | `listen`, `tlsx`, `launch`, `restart` | Dirección de escucha, TLS, flags y apertura del navegador, reinicio supervisado. |
 | `gitx`, `process`, `linediff` | Ejecutor de la CLI de git, parada de árboles de procesos, marcas de cambio por línea. |
+| `datahome`, `sidechannel` | Puntero de la carpeta de datos y motor de movimiento (sección 10); traducción de los hooks de un agente a eventos de ciclo de vida neutros para el modo Terminal (`claude_hook.go`), compartida por el comando oculto de hooks y el runtime de terminal. |
 | `dock`, `i18n`, `markdown`, `urlpath`, `refresh`, `notify` | Shell del workspace, idiomas, Markdown seguro, rutas en URL, avisos de cambio. |
 
 ## 10. Configuración y carpeta de datos

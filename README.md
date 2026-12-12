@@ -5,7 +5,7 @@
 **iworkflow is an ADE (Agentic Development Environment)**: a self-hosted web app to launch, follow and review several AI coding agents in parallel. Instead of editing files yourself, you manage **tasks**: each one runs an agent in its own git worktree, and you review the diff before anything reaches your branch.
 
 <p align="center">
-  <img src="docs/media/task-graph.gif" alt="iworkflow task graph: chained tasks wait for their predecessors, and a merged task starts its successors automatically" width="900" />
+  <img src="docs/media/task-graph.gif" alt="iworkflow task graph: chained tasks wait for their predecessors, and a merged task starts its successors automatically" width="1100" />
   <br />
   <sub>Chain tasks on a board; when one is merged, the tasks that depend on it start on their own.</sub>
 </p>
@@ -25,6 +25,7 @@
 - **Mobile-first**: check progress, answer an agent's question and merge from your phone (through Tailscale).
 - **Tabbed IDE-like workspace**: board, task, diff, terminal and file editor as draggable, splittable tabs, plus voice dictation for prompts.
 - **Content search**: type in the project tree to keep only the files with matches (literal by default, with case, regex and whole-word toggles, ripgrep with a Go fallback); open a hit and the file jumps to it with `Ctrl+F`, `F3` / `Shift+F3` or the arrows to move between matches.
+- **Your look**: color scheme, color themes, glass panels with adjustable transparency and blur, rounded chat bubbles and a translucent desktop window, all saved on the server; [how to change it](docs/appearance.md).
 - **Desktop app**: an Electron installer for Linux, macOS and Windows wraps the same server.
 
 iworkflow imposes no workflow: each agent uses the configuration and plugins you already have installed, plus the project's `AGENTS.md`. Under the hood agents are driven over RPC (or ACP / stream-json, depending on the runtime). It is built with Go (`net/http` + `chi`), SSR with `templ` and `htmx`, Tailwind CSS, `sqlc` and SQLite.
@@ -42,7 +43,7 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
 > **Security:** iworkflow is protected only by an optional access token and launches agents that run commands as your user. Do not expose it to untrusted networks.
 
 <p align="center">
-  <img src="docs/media/task-review.gif" alt="iworkflow task review: launch an agent, follow it live, review its diff and merge it" width="800" />
+  <img src="docs/media/task-review.gif" alt="iworkflow task review: launch an agent, follow it live, review its diff and merge it" width="1000" />
   <br />
   <sub>One task end to end: launch, follow the agent live, review the diff, merge.</sub>
 </p>
@@ -55,6 +56,7 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
 | [Workspace, board and lifecycle](docs/workspace.md) | Tabbed workspace, task graph, task states, [usage limits](docs/workspace.md#usage-limits), [task hooks](docs/workspace.md#task-hooks) |
 | [Multi-project tasks](docs/multi-project.md) | One task across several repositories: when to use it, how to create it, what the agent sees, and how review, merge, GitLab/GitHub and Jira fit in |
 | [Agent modes: Chat and Terminal](docs/agent-modes.md) | How a task shows its agent as a chat or as the agent's own terminal, and how to choose the mode |
+| [Appearance](docs/appearance.md) | Color scheme and themes, panel and window transparency, blur, chat bubbles, accent glow |
 | [Integrations](docs/integrations.md) | GitLab and GitHub, Jira, Gentle AI profiles and models, Engram memory |
 | [Configuration](docs/configuration.md) | Environment variables, data folder, logging, voice dictation, HTTPS, agent runtimes, network access |
 | [Production](docs/production.md) | Release build, running and deploying the server |

@@ -43,7 +43,7 @@ Cada tarjeta de la lista de **Workspaces** tiene el botón **Ramas**, entre **Ab
 ## Ciclo de vida de una tarea
 
 <p align="center">
-  <img src="../media/task-review.gif" alt="Revisión de una tarea en iworkflow: lanzar un agente, seguirlo en vivo, revisar su diff e integrarlo" width="800" />
+  <img src="../media/task-review.gif" alt="Revisión de una tarea en iworkflow: lanzar un agente, seguirlo en vivo, revisar su diff e integrarlo" width="1000" />
   <br />
   <sub>Una tarea de principio a fin: lanzar, seguir al agente en vivo, revisar el diff e integrar.</sub>
 </p>
@@ -68,7 +68,7 @@ starting → running ⇄ idle → finishing → awaiting_review → merged
 
 ## Límites de uso
 
-<p align="center"><img src="../media/usage-limits.gif" alt="La barra de uso con las ventanas de cinco horas y semanal de Claude y Codex, con colores de aviso y de nivel crítico" width="800" /></p>
+<p align="center"><img src="../media/usage-limits.gif" alt="La barra de uso con las ventanas de cinco horas y semanal de Claude y Codex, con colores de aviso y de nivel crítico" width="1000" /></p>
 
 La app muestra cuánto has consumido de tus límites de suscripción, para que sepas si un agente está a punto de verse limitado antes de lanzar más tareas.
 
@@ -79,7 +79,7 @@ La app muestra cuánto has consumido de tus límites de suscripción, para que s
 
 ## Hooks de tareas
 
-<p align="center"><img src="../media/task-hooks.gif" alt="Creación de un hook de script, asignación a un evento del proyecto y ejecución al arrancar una tarea" width="800" /></p>
+<p align="center"><img src="../media/task-hooks.gif" alt="Creación de un hook de script, asignación a un evento del proyecto y ejecución al arrancar una tarea" width="1000" /></p>
 
 La pestaña **Hooks** (⚓) contiene una biblioteca de acciones que se ejecutan **antes o después de que una tarea arranque o termine**. Crea un hook una vez y asígnalo a los proyectos a los que se aplique.
 

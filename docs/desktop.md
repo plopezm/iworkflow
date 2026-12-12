@@ -57,6 +57,17 @@ You can also pin the address before launching, e.g. `IWORKFLOW_ADDR=0.0.0.0:9000
 - `git` (and the agent CLIs you use) must be installed and on the `PATH`; the installer does not bundle them. With network access on, Windows and macOS ask once to allow the app through the firewall. On macOS the app adds `/opt/homebrew/bin` and `/usr/local/bin` to its `PATH`, since apps opened from Finder do not inherit your shell's.
 - The installers are not code-signed, so Windows SmartScreen warns on first run. On macOS the app is only ad-hoc signed and not notarized: Gatekeeper blocks the first launch, so right-click the app → **Open** (or run `xattr -dr com.apple.quarantine /Applications/iworkflow.app`).
 
+### Translucent window
+
+The window can let the desktop show through, following **Settings → Appearance → Window transparency** (0-90 %, see [Appearance](appearance.md)). It is a window feature, so it only exists in the desktop app:
+
+- **macOS**: vibrancy behind the whole window.
+- **Windows 11** (build 22000 or newer): acrylic material. Windows 10 has no such material and stays opaque.
+- **Linux**: a transparent surface. Wayland always composites, so it is on by default; on X11 a compositor cannot be detected (a transparent window without one renders black), so it is opt-in with `IWORKFLOW_TRANSPARENT=1`.
+- `IWORKFLOW_OPAQUE=1` forces the classic opaque window on any platform.
+
+Where the window stays opaque, the page is not made transparent either; the glass panels still work over the page background.
+
 ### Updates
 
 The app checks the latest GitHub release 15 seconds after start and every 6 hours, and from the tray menu (**Check for updates**). Nothing is installed without asking:

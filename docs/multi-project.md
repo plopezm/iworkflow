@@ -19,7 +19,7 @@ One task, several repositories. Use it when a single change spans more than one 
 3. For every **Edit** project, choose its own **Base branch of <project>**. Then create or start the task.
 
 <p align="center">
-  <img src="screenshots/multi-project/multi-04-two-chosen.png" alt="Create screen with the main project and two chosen projects, each with its mode and base branch" width="800" />
+  <img src="screenshots/multi-project/multi-04-two-chosen.png" alt="Create screen with the main project and two chosen projects, each with its mode and base branch" width="1000" />
   <br />
   <sub>The main project plus two chosen projects: the form only lists what you picked.</sub>
 </p>
@@ -59,7 +59,7 @@ One task, several repositories. Use it when a single change spans more than one 
 - Single-project tasks behave exactly as before.
 
 <p align="center">
-  <img src="screenshots/multi-project/multi-07-diff-tabs.png" alt="Diff view of a multi-project task with one tab per repository" width="800" />
+  <img src="screenshots/multi-project/multi-07-diff-tabs.png" alt="Diff view of a multi-project task with one tab per repository" width="1000" />
   <br />
   <sub>The diff of a multi-project task: one tab per repository.</sub>
 </p>

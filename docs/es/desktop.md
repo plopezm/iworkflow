@@ -57,6 +57,17 @@ También puedes fijar la dirección antes de lanzar, p. ej. `IWORKFLOW_ADDR=0.0.
 - `git` (y los CLI de los agentes que uses) deben estar instalados y en el `PATH`; el instalador no los incluye. Con el acceso desde la red activo, Windows y macOS piden una vez permitir la aplicación en el cortafuegos. En macOS, la aplicación añade `/opt/homebrew/bin` y `/usr/local/bin` a su `PATH`, porque las aplicaciones abiertas desde Finder no heredan el de tu shell.
 - Los instaladores no están firmados digitalmente, así que Windows SmartScreen avisa en la primera ejecución. En macOS, la aplicación solo tiene firma ad hoc y no está notarizada: Gatekeeper bloquea el primer arranque, así que pulsa con el botón derecho → **Abrir** (o ejecuta `xattr -dr com.apple.quarantine /Applications/iworkflow.app`).
 
+### Ventana translúcida
+
+La ventana puede dejar ver el escritorio según **Ajustes → Apariencia → Transparencia de la ventana** (0-90 %, ver [Apariencia](appearance.md)). Es una función de la ventana, así que solo existe en la app de escritorio:
+
+- **macOS**: vibrancy detrás de toda la ventana.
+- **Windows 11** (build 22000 o superior): material acrílico. Windows 10 no tiene ese material y se queda opaco.
+- **Linux**: superficie transparente. Wayland siempre compone, así que viene activada; en X11 no se puede detectar un compositor (una ventana transparente sin él se ve negra), por lo que es opcional con `IWORKFLOW_TRANSPARENT=1`.
+- `IWORKFLOW_OPAQUE=1` fuerza la ventana opaca clásica en cualquier plataforma.
+
+Donde la ventana sigue opaca, la página tampoco se hace transparente; los paneles de cristal siguen funcionando sobre el fondo de la página.
+
 ### Actualizaciones
 
 La aplicación consulta la última release de GitHub 15 segundos después de arrancar, cada 6 horas y desde el menú de la bandeja (**Check for updates**). No instala nada sin preguntar:

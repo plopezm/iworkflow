@@ -26,8 +26,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT_ROOT="${DOCS_GIF_OUT:-/tmp/iwf-docs-gifs}"
 RUN_OUT="$OUT_ROOT/$(date +%Y%m%d-%H%M%S)-$$"
 MEDIA="$ROOT/docs/media"
-# 8 fps at 900 px keeps every GIF under 3 MB for its length (the 960 px / 10 fps variant made 4-6 MB).
-GIF_FILTER='fps=8,scale=900:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=96[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4'
+# 8 fps at 1200 px keeps the GIFs readable at the larger README size while staying a few MB each.
+GIF_FILTER='fps=8,scale=1200:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=96[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4'
 
 command -v ffmpeg >/dev/null 2>&1 || { echo "ffmpeg is required to convert the recordings" >&2; exit 1; }
 mkdir -p "$RUN_OUT" "$MEDIA"

@@ -16,7 +16,7 @@ A task always runs the same kind of agent (`gentle-shell`, `pi`, `claude`, `curs
 ## Chat (default)
 
 <p align="center">
-  <img src="screenshots/agent-modes/task-chat-mode.png" alt="Task in Chat mode: agent transcript, a pending dialog and the message box" width="800" />
+  <img src="screenshots/agent-modes/task-chat-mode.png" alt="Task in Chat mode: agent transcript, a pending dialog and the message box" width="1000" />
   <br />
   <sub>Task in Chat mode: transcript, an agent dialog waiting for an answer and the message box below.</sub>
 </p>
@@ -26,7 +26,7 @@ The server talks to the agent over its structured protocol (pi/gentle-shell RPC,
 ## Terminal
 
 <p align="center">
-  <img src="screenshots/agent-modes/task-terminal-mode.png" alt="Task in Terminal mode: a terminal with the agent interface and the key bar below" width="800" />
+  <img src="screenshots/agent-modes/task-terminal-mode.png" alt="Task in Terminal mode: a terminal with the agent interface and the key bar below" width="1000" />
   <br />
   <sub>Task in Terminal mode. The picture comes from the e2e suite, which uses a fake agent: in real use the terminal shows the pi, gentle-shell or Claude TUI.</sub>
 </p>
@@ -41,7 +41,7 @@ What carries over from chat: related projects are handed to the agent, memory an
 2. **Per task:** the **Agent mode** field of the task form offers *Default (from settings)*, *Chat* and *Terminal*. A task left on *Default* follows the global setting; with *Chat* or *Terminal* it keeps its mode whatever the setting becomes.
 
 <p align="center">
-  <img src="screenshots/agent-modes/settings-default-agent-mode.png" alt="Settings, Terminal tab, Default agent mode card with Terminal selected" width="800" />
+  <img src="screenshots/agent-modes/settings-default-agent-mode.png" alt="Settings, Terminal tab, Default agent mode card with Terminal selected" width="1000" />
   <br />
   <sub>Settings → General → Terminal → Default agent mode.</sub>
 </p>
@@ -53,7 +53,7 @@ What carries over from chat: related projects are handed to the agent, memory an
 They come from the Go-mode e2e suites (`end2end/go/agent_view_mode.e2e.cjs` and `end2end/go/default_agent_mode.e2e.cjs`), which use fake agents and no model:
 
 ```bash
-SMOKE_SCREENSHOT_DIR=/tmp/shots end2end/go/run_go.sh agent_view_mode
+SMOKE_DEVICE_SCALE=1.5 IWF_E2E_RUN_DIR=/tmp/shots end2end/go/run_go.sh agent_view_mode
 ```
 
-Copy the ones that changed into `docs/screenshots/agent-modes/`: `02-task-in-chat-mode.png` → `task-chat-mode.png`, `06-terminal-task-idle-after-side-channel.png` → `task-terminal-mode.png` and `03-settings-terminal.png` → `settings-default-agent-mode.png`. The runner requirements are in `end2end/go/README.md`.
+The pictures land in `/tmp/shots/screenshots`. Copy the ones that changed into `docs/screenshots/agent-modes/`: `02-task-in-chat-mode.png` → `task-chat-mode.png`, `06-terminal-task-idle-after-side-channel.png` → `task-terminal-mode.png` and `03-settings-terminal.png` → `settings-default-agent-mode.png`. The runner requirements are in `end2end/go/README.md`.

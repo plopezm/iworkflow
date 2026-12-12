@@ -16,7 +16,7 @@ Una tarea ejecuta siempre el mismo tipo de agente (`gentle-shell`, `pi`, `claude
 ## Chat (por defecto)
 
 <p align="center">
-  <img src="../screenshots/agent-modes/task-chat-mode.png" alt="Tarea en modo Chat: transcripción del agente, un diálogo pendiente y la caja de mensaje" width="800" />
+  <img src="../screenshots/agent-modes/task-chat-mode.png" alt="Tarea en modo Chat: transcripción del agente, un diálogo pendiente y la caja de mensaje" width="1000" />
   <br />
   <sub>Tarea en modo Chat: transcripción, diálogo del agente pendiente de respuesta y caja de mensaje abajo.</sub>
 </p>
@@ -26,7 +26,7 @@ El servidor se comunica con el agente por su protocolo estructurado (RPC de pi/g
 ## Terminal
 
 <p align="center">
-  <img src="../screenshots/agent-modes/task-terminal-mode.png" alt="Tarea en modo Terminal: un terminal con la interfaz del agente y la barra de teclas inferior" width="800" />
+  <img src="../screenshots/agent-modes/task-terminal-mode.png" alt="Tarea en modo Terminal: un terminal con la interfaz del agente y la barra de teclas inferior" width="1000" />
   <br />
   <sub>Tarea en modo Terminal. La captura sale de los e2e, que usan un agente falso: en un uso real el terminal muestra la TUI de pi, gentle-shell o Claude.</sub>
 </p>
@@ -41,7 +41,7 @@ Qué se mantiene respecto al chat: los proyectos relacionados se entregan al age
 2. **Por tarea:** el campo **Modo del agente** del formulario de la tarea ofrece *Por defecto (según ajustes)*, *Chat* y *Terminal*. Una tarea con *Por defecto* sigue el ajuste global; con *Chat* o *Terminal* conserva su modo aunque el ajuste cambie.
 
 <p align="center">
-  <img src="../screenshots/agent-modes/settings-default-agent-mode.png" alt="Configuración, pestaña Terminal, tarjeta Modo agente por defecto con Terminal seleccionado" width="800" />
+  <img src="../screenshots/agent-modes/settings-default-agent-mode.png" alt="Configuración, pestaña Terminal, tarjeta Modo agente por defecto con Terminal seleccionado" width="1000" />
   <br />
   <sub>Configuración → General → Terminal → Modo agente por defecto.</sub>
 </p>
@@ -53,7 +53,7 @@ Qué se mantiene respecto al chat: los proyectos relacionados se entregan al age
 Salen de los e2e en modo Go (`end2end/go/agent_view_mode.e2e.cjs` y `end2end/go/default_agent_mode.e2e.cjs`), que usan agentes falsos y no gastan modelo:
 
 ```bash
-SMOKE_SCREENSHOT_DIR=/tmp/shots end2end/go/run_go.sh agent_view_mode
+SMOKE_DEVICE_SCALE=1.5 IWF_E2E_RUN_DIR=/tmp/shots end2end/go/run_go.sh agent_view_mode
 ```
 
-Copia a `docs/screenshots/agent-modes/` las que cambien: `02-task-in-chat-mode.png` → `task-chat-mode.png`, `06-terminal-task-idle-after-side-channel.png` → `task-terminal-mode.png` y `03-settings-terminal.png` → `settings-default-agent-mode.png`. Los requisitos del runner están en `end2end/go/README.md`.
+Las imágenes quedan en `/tmp/shots/screenshots`. Copia a `docs/screenshots/agent-modes/` las que cambien: `02-task-in-chat-mode.png` → `task-chat-mode.png`, `06-terminal-task-idle-after-side-channel.png` → `task-terminal-mode.png` y `03-settings-terminal.png` → `settings-default-agent-mode.png`. Los requisitos del runner están en `end2end/go/README.md`.

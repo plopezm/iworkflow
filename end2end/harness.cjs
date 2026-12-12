@@ -24,7 +24,8 @@ async function launchBrowser() {
 async function makePage() {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 860 },
-    deviceScaleFactor: 1,
+    // SMOKE_DEVICE_SCALE=2 renders sharper screenshots (the documentation ones); the default keeps the suite fast.
+    deviceScaleFactor: Number(process.env.SMOKE_DEVICE_SCALE) || 1,
   });
   // Without the language cookie the app shows a blocking language prompt.
   await ctx.addCookies([{ name: 'iw-lang', value: LANG, url: BASE }]);

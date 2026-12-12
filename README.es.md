@@ -5,7 +5,7 @@
 **iworkflow es un ADE (Agentic Development Environment)**: una aplicación web autoalojada para lanzar, seguir y revisar varios agentes de código con IA en paralelo. En lugar de editar ficheros tú mismo, gestionas **tareas**: cada una ejecuta un agente en su propio git worktree y revisas el diff antes de que nada llegue a tu rama.
 
 <p align="center">
-  <img src="docs/media/task-graph.gif" alt="Grafo de tareas de iworkflow: las tareas encadenadas esperan a sus predecesoras, y una tarea integrada arranca sus sucesoras automáticamente" width="900" />
+  <img src="docs/media/task-graph.gif" alt="Grafo de tareas de iworkflow: las tareas encadenadas esperan a sus predecesoras, y una tarea integrada arranca sus sucesoras automáticamente" width="1100" />
   <br />
   <sub>Encadena tareas en un tablero; cuando una se integra, las que dependen de ella arrancan solas.</sub>
 </p>
@@ -25,6 +25,7 @@
 - **Mobile-first**: consulta el progreso, responde a una pregunta del agente e integra desde el móvil (a través de Tailscale).
 - **Espacio de trabajo con pestañas, estilo IDE**: tablero, tarea, diff, terminal y editor de ficheros como pestañas arrastrables y divisibles, además de dictado por voz para los prompts.
 - **Búsqueda por contenido**: escribe en el árbol del proyecto para dejar solo los ficheros con coincidencias (literal por defecto, con interruptores de mayúsculas, regex y palabra completa; ripgrep con respaldo en Go); al abrir una coincidencia, el fichero salta a ella, y `Ctrl+F`, `F3` / `Shift+F3` o las flechas recorren las coincidencias.
+- **Tu aspecto**: esquema de color, temas de color, paneles de cristal con transparencia y desenfoque ajustables, burbujas de chat redondeadas y ventana de escritorio translúcida, todo guardado en el servidor; [cómo cambiarlo](docs/es/appearance.md).
 - **Aplicación de escritorio**: un instalador de Electron para Linux, macOS y Windows envuelve el mismo servidor.
 
 iworkflow no impone ningún flujo de trabajo: cada agente usa la configuración y los plugins que ya tengas instalados, más el `AGENTS.md` del proyecto. Por debajo, los agentes se manejan por RPC (o ACP / stream-json, según el runtime). Está construido con Go (`net/http` + `chi`), SSR con `templ` y `htmx`, Tailwind CSS, `sqlc` y SQLite.
@@ -42,7 +43,7 @@ Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalad
 > **Seguridad:** iworkflow solo se protege con un token de acceso opcional y lanza agentes que ejecutan comandos con tu usuario. No lo expongas a redes no confiables.
 
 <p align="center">
-  <img src="docs/media/task-review.gif" alt="Revisión de una tarea en iworkflow: lanzar un agente, seguirlo en vivo, revisar su diff e integrarlo" width="800" />
+  <img src="docs/media/task-review.gif" alt="Revisión de una tarea en iworkflow: lanzar un agente, seguirlo en vivo, revisar su diff e integrarlo" width="1000" />
   <br />
   <sub>Una tarea de principio a fin: lanzar, seguir al agente en vivo, revisar el diff e integrar.</sub>
 </p>
@@ -55,6 +56,7 @@ Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalad
 | [Espacio de trabajo, tablero y ciclo de vida](docs/es/workspace.md) | Espacio con pestañas, grafo de tareas, estados de la tarea, [límites de uso](docs/es/workspace.md#límites-de-uso), [hooks de tareas](docs/es/workspace.md#hooks-de-tareas) |
 | [Tareas multiproyecto](docs/es/multi-project.md) | Una tarea sobre varios repositorios: cuándo usarla, cómo crearla, qué ve el agente y cómo encajan revisión, merge, GitLab/GitHub y Jira |
 | [Modos del agente: Chat y Terminal](docs/es/agent-modes.md) | Cómo muestra una tarea a su agente, como chat o como el terminal del propio agente, y cómo elegir el modo |
+| [Apariencia](docs/es/appearance.md) | Esquema y temas de color, transparencia de paneles y ventana, desenfoque, burbujas del chat, resplandor de acento |
 | [Integraciones](docs/es/integrations.md) | GitLab y GitHub, Jira, perfiles y modelos de Gentle AI, memoria de Engram |
 | [Configuración](docs/es/configuration.md) | Variables de entorno, carpeta de datos, logs, dictado por voz, HTTPS, runtimes de agente, acceso por red |
 | [Producción](docs/es/production.md) | Build de release, arranque y despliegue del servidor |

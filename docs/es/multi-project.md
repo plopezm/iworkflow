@@ -19,7 +19,7 @@ Una tarea, varios repositorios. Úsala cuando un único cambio afecta a más de 
 3. Para cada proyecto en **Editar**, elige su propia **Rama base de <proyecto>**. Luego crea o inicia la tarea.
 
 <p align="center">
-  <img src="../screenshots/multi-project/multi-04-two-chosen.png" alt="Pantalla de crear con el proyecto principal y dos proyectos elegidos, cada uno con su modo y su rama base" width="800" />
+  <img src="../screenshots/multi-project/multi-04-two-chosen.png" alt="Pantalla de crear con el proyecto principal y dos proyectos elegidos, cada uno con su modo y su rama base" width="1000" />
   <br />
   <sub>El proyecto principal y dos proyectos elegidos: el formulario solo lista lo que eliges.</sub>
 </p>
@@ -59,7 +59,7 @@ Una tarea, varios repositorios. Úsala cuando un único cambio afecta a más de 
 - Las tareas de un solo proyecto se comportan igual que antes.
 
 <p align="center">
-  <img src="../screenshots/multi-project/multi-07-diff-tabs.png" alt="Vista de diff de una tarea multiproyecto con una pestaña por repositorio" width="800" />
+  <img src="../screenshots/multi-project/multi-07-diff-tabs.png" alt="Vista de diff de una tarea multiproyecto con una pestaña por repositorio" width="1000" />
   <br />
   <sub>El diff de una tarea multiproyecto: una pestaña por repositorio.</sub>
 </p>
