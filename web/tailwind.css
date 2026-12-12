@@ -2864,3 +2864,15 @@ aside[aria-label] {
 :root[data-glow="off"] body {
   background: var(--color-bg);
 }
+
+/* A backdrop-filter makes its element the containing block of fixed descendants, which would trap a modal inside the
+   panel or card that holds it. Such a container drops the filter so the modal covers the viewport and sits centred. */
+aside[aria-label]:has([data-modal]),
+.card:has([data-modal]),
+.msg:has([data-modal]) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.card:has([data-modal]) {
+  overflow: visible;
+}

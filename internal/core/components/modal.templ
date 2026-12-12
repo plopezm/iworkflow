@@ -22,18 +22,18 @@ func (p ModalProps) PanelID() string {
 	return p.ID
 }
 
-// Modal is a generic dialog: a bottom sheet on mobile and a centred dialog on desktop. Escape and
+// Modal is a generic dialog: a centred dialog on every screen size. Escape and
 // clicks on the backdrop close it; the header close button carries data-modal-close.
 templ Modal(p ModalProps) {
 	<div
-		class="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-md sm:items-center"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
 		data-modal
 		style={ hiddenStyle(!p.Open) }
 		{ p.CloseAttrs... }
 	>
 		<div
 			id={ p.PanelID() }
-			class={ "stack max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl border border-border/60 bg-surface/95 p-4 sm:rounded-3xl sm:p-6 animate-scale-in backdrop-blur-xl", templ.KV("sm:max-w-lg", !p.Compact), templ.KV("sm:max-w-sm", p.Compact) }
+			class={ "stack max-h-[90dvh] w-full overflow-y-auto rounded-3xl border border-border/60 bg-surface/95 p-4 sm:p-6 animate-scale-in backdrop-blur-xl", templ.KV("sm:max-w-lg", !p.Compact), templ.KV("sm:max-w-sm", p.Compact) }
 			role="dialog"
 			tabindex="-1"
 			aria-modal="true"
