@@ -1,108 +1,144 @@
-// Appearance customization of the glass look: panel transparency, blur, desktop-window transparency, chat bubble
-// style and the accent glow. Client-only (localStorage), like the color theme.
+// Color scheme, color theme and glass look of the interface. The saved values live on the server (SQLite, see
+// internal/modules/preferences); the server renders them into the page, so nothing is stored in the browser.
+//
+// This module applies the settings to the document, reflects them on the controls and saves them. The settings the
+// page holds in memory are the truth between saves: every save sends the full set, so one failed save is repaired
+// by the next one and never resets the other controls.
 
-export const APPEARANCE_STORAGE_KEY = 'pi-appearance';
+export const APPEARANCE_STATE_ID = 'appearance-state';
+export const APPEARANCE_ENDPOINT = '/preferences/appearance';
+export const APPEARANCE_RESET_ENDPOINT = '/preferences/appearance/reset';
 
-// panel: % of transparency of the glass panels; blur: px; window: % of transparency of the desktop window (Electron).
-export const APPEARANCE_DEFAULTS = Object.freeze({ panel: 28, blur: 14, window: 42, bubbles: 'rounded', glow: 'on' });
-export const APPEARANCE_LIMITS = Object.freeze({ panel: [0, 80], blur: [0, 30], window: [0, 90] });
-const CHOICES = Object.freeze({ bubbles: ['rounded', 'classic'], glow: ['on', 'off'] });
+const FIELDS = ['theme', 'palette', 'panel', 'blur', 'window', 'bubbles', 'glow'];
+const THEME_NEXT = Object.freeze({ system: 'light', light: 'dark', dark: 'system' });
 
-function parse(stored) {
-  if (stored && typeof stored === 'object') return stored;
+// Keeps the known fields of a settings object. Returns null when the text is not an object.
+export function readAppearanceState(text) {
+  let value;
   try {
-    const value = JSON.parse(stored);
-    return value && typeof value === 'object' ? value : {};
+    value = JSON.parse(text);
   } catch {
-    return {};
+    return null;
   }
+  if (!value || typeof value !== 'object') return null;
+  return pickSettings(value);
 }
 
-// Any stored value (object or JSON text) becomes a complete, in-range settings object.
-export function normalizeAppearance(stored) {
-  const raw = parse(stored);
-  const result = { ...APPEARANCE_DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(APPEARANCE_LIMITS)) {
-    const value = Number(raw[key]);
-    if (raw[key] !== null && raw[key] !== '' && Number.isFinite(value)) {
-      result[key] = Math.min(max, Math.max(min, Math.round(value)));
-    }
-  }
-  for (const [key, allowed] of Object.entries(CHOICES)) {
-    if (allowed.includes(raw[key])) result[key] = raw[key];
-  }
-  return result;
+export function pickSettings(value) {
+  const settings = {};
+  for (const field of FIELDS) settings[field] = value[field];
+  return settings;
 }
 
-// The CSS variables and root attributes that express the settings.
+// The theme a choice shows: light or dark, and system resolves through the browser's preference.
+export function resolveTheme(choice, prefersDark) {
+  if (choice === 'light' || choice === 'dark') return choice;
+  return prefersDark ? 'dark' : 'light';
+}
+
+// The theme the selector cycles to: system, light, dark, then system again.
+export function nextThemeMode(choice) {
+  return THEME_NEXT[choice] ?? 'light';
+}
+
+// The CSS variables and attributes that express the settings on the document.
 export function appearanceStyle(settings) {
-  const s = normalizeAppearance(settings);
   return {
     vars: {
-      '--glass-n': String(100 - s.panel),
-      '--glass-blur-px': `${s.blur}px`,
-      '--window-tint': String(100 - s.window),
+      '--glass-n': String(100 - settings.panel),
+      '--glass-blur-px': `${settings.blur}px`,
+      '--window-tint': String(100 - settings.window),
     },
-    attrs: { 'data-bubbles': s.bubbles, 'data-glow': s.glow },
+    attrs: { 'data-bubbles': settings.bubbles, 'data-glow': settings.glow },
   };
 }
 
-export function applyAppearance(root, settings) {
+// Applies every setting to the root element. The default palette removes data-palette so the base variables apply.
+export function applyAppearance(root, settings, prefersDark) {
   const { vars, attrs } = appearanceStyle(settings);
   for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
   for (const [name, value] of Object.entries(attrs)) root.setAttribute(name, value);
+  root.setAttribute('data-theme-mode', settings.theme);
+  root.setAttribute('data-theme', resolveTheme(settings.theme, prefersDark));
+  if (settings.palette && settings.palette !== 'default') root.setAttribute('data-palette', settings.palette);
+  else root.removeAttribute('data-palette');
 }
 
-export function loadAppearance(storage) {
-  try {
-    return normalizeAppearance(storage?.getItem(APPEARANCE_STORAGE_KEY));
-  } catch {
-    return normalizeAppearance(null);
-  }
-}
-
-export function saveAppearance(storage, settings) {
-  try {
-    storage?.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(normalizeAppearance(settings)));
-  } catch {
-    // Storage can be full or blocked: the setting then lasts until the page closes.
-  }
-}
-
-// Reflects the settings on the controls of the settings card.
+// Reflects the settings on the controls of the settings screen and the selector of the sidebar.
 export function markAppearance(root, settings) {
-  const s = normalizeAppearance(settings);
   for (const input of root.querySelectorAll('[data-appearance-range]')) {
     const key = input.dataset.appearanceRange;
-    if (key in s) input.value = String(s[key]);
+    if (key in settings) input.value = String(settings[key]);
   }
   for (const output of root.querySelectorAll('[data-appearance-output]')) {
     const key = output.dataset.appearanceOutput;
-    if (key in s) output.textContent = key === 'blur' ? `${s[key]} px` : `${s[key]} %`;
+    if (key in settings) output.textContent = `${settings[key]} ${output.dataset.appearanceUnit ?? ''}`.trim();
   }
-  for (const button of root.querySelectorAll('[data-appearance-choice]')) {
+  markChoices(root.querySelectorAll('[data-appearance-choice]'), (button) => {
     const [key, value] = button.dataset.appearanceChoice.split(':');
-    const selected = s[key] === value;
+    return settings[key] === value;
+  });
+  markChoices(root.querySelectorAll('[data-theme-choice]'), (button) => button.dataset.themeChoice === settings.theme);
+  markChoices(root.querySelectorAll('[data-palette-choice]'), (button) => button.dataset.paletteChoice === settings.palette);
+}
+
+function markChoices(buttons, isSelected) {
+  for (const button of buttons) {
+    const selected = isSelected(button);
     button.setAttribute('aria-pressed', String(selected));
     button.classList.toggle('chip-selected', selected);
   }
 }
 
-// Applies one change (a range or a choice) and persists the result. Returns the new settings.
-export function updateAppearance(storage, root, change) {
-  const next = normalizeAppearance({ ...loadAppearance(storage), ...change });
-  saveAppearance(storage, next);
-  applyAppearance(root.documentElement ?? root, next);
-  return next;
+// POSTs the full settings and resolves with the saved ones. Rejects when the server does not keep them.
+export async function saveAppearance(fetchImpl, settings) {
+  const response = await fetchImpl(APPEARANCE_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(pickSettings(settings)),
+  });
+  if (!response.ok) throw new Error(`appearance not saved: HTTP ${response.status}`);
+  return pickSettings(await response.json());
 }
 
-export function resetAppearance(storage, root) {
-  try {
-    storage?.removeItem(APPEARANCE_STORAGE_KEY);
-  } catch {
-    // Nothing stored or storage blocked: the defaults apply anyway.
-  }
-  const next = normalizeAppearance(null);
-  applyAppearance(root.documentElement ?? root, next);
-  return next;
+// POSTs the reset and resolves with the defaults the server stored.
+export async function resetAppearanceOnServer(fetchImpl) {
+  const response = await fetchImpl(APPEARANCE_RESET_ENDPOINT, { method: 'POST', credentials: 'same-origin' });
+  if (!response.ok) throw new Error(`appearance not reset: HTTP ${response.status}`);
+  return pickSettings(await response.json());
+}
+
+// Holds the settings the page shows. update() changes them in memory; save() and reset() run one after another,
+// and each save sends the settings as they are when it runs. A failed request calls onError and leaves the
+// settings in memory, so the next save sends them again.
+export function createAppearanceSession({ initial, save, reset, onError = () => {} }) {
+  let current = pickSettings(initial);
+  let queue = Promise.resolve();
+  const enqueue = (task) => {
+    const run = queue.then(task).catch((error) => {
+      onError(error);
+    });
+    queue = run;
+    return run;
+  };
+  return {
+    get settings() {
+      return current;
+    },
+    update(change) {
+      current = { ...current, ...change };
+      return current;
+    },
+    save() {
+      return enqueue(() => save(current));
+    },
+    // Resolves with the defaults the server stored, or undefined when the reset failed.
+    reset() {
+      return enqueue(async () => {
+        current = pickSettings(await reset());
+        return current;
+      });
+    },
+  };
 }

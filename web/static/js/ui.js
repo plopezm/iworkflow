@@ -1,15 +1,21 @@
 // Small UI behaviour shared by the components: dropdown menus, collapsible panels and the sidebar,
-// modal dialogs, the theme selector, auto-dismissing toasts and lazily loaded panes.
+// modal dialogs, the appearance controls (theme, color theme, glass look), auto-dismissing toasts and lazily loaded panes.
 // Each behaviour is driven by a data attribute documented in internal/core/components.
 // Replaces the signal-based state of src/core/components/*.rs.
 
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { isBackdropClick } from './backdrop_click.js';
-import { applyAppearance, loadAppearance, markAppearance, resetAppearance, updateAppearance } from './appearance.js';
+import {
+  APPEARANCE_STATE_ID,
+  applyAppearance,
+  createAppearanceSession,
+  markAppearance,
+  nextThemeMode,
+  readAppearanceState,
+  resetAppearanceOnServer,
+  saveAppearance,
+} from './appearance.js';
 
-export const THEME_STORAGE_KEY = 'pi-theme';
-export const PALETTE_STORAGE_KEY = 'pi-palette';
-export const PALETTES = ['default', 'ocean', 'forest', 'sunset', 'rose'];
 export const SIDEBAR_STORAGE_KEY = 'iwf-sidebar-open';
 export const BOARD_TAB_STORAGE_KEY = 'iwf-board-tab';
 export const SESSION_BAR_STORAGE_KEY = 'iwf-session-bar-open';
@@ -85,17 +91,6 @@ export function restoreBoardTab(root = document) {
       switchBoardTab(targetBtn);
     }
   }
-}
-
-// Resolves a stored theme preference to the theme to apply: "light" or "dark".
-export function resolveTheme(stored, systemPrefersDark) {
-  if (stored === 'light' || stored === 'dark') return stored;
-  return systemPrefersDark ? 'dark' : 'light';
-}
-
-// Resolves a stored color theme to a known one; anything else is the default palette.
-export function normalizePalette(stored) {
-  return PALETTES.includes(stored) ? stored : 'default';
 }
 
 // The sidebar is open unless it was explicitly stored closed ("0").
@@ -239,6 +234,45 @@ function toggleCollapsiblePanel(toggle) {
   toggle.querySelector('span').textContent = collapsed ? '▸' : '▾';
 }
 
+// The saved appearance is in the page (the shell renders it). The session keeps it in memory from then on.
+let appearance = null;
+
+function appearanceSession() {
+  if (appearance) return appearance;
+  const source = document.getElementById(APPEARANCE_STATE_ID);
+  const initial = source ? readAppearanceState(source.textContent) : null;
+  if (!initial) return null;
+  appearance = createAppearanceSession({
+    initial,
+    save: (settings) => saveAppearance((...args) => globalThis.fetch(...args), settings),
+    reset: () => resetAppearanceOnServer((...args) => globalThis.fetch(...args)),
+    onError: (error) => console.warn('appearance', error),
+  });
+  return appearance;
+}
+
+// Applies the settings to the document and the controls. Nothing is saved here.
+function showAppearance(settings) {
+  applyAppearance(document.documentElement, settings, prefersDark());
+  markAppearance(document, settings);
+  updateThemeIndicators(settings.theme);
+}
+
+// Applies a change at once and saves the full set of settings.
+function setAppearance(change) {
+  const session = appearanceSession();
+  if (!session) return;
+  showAppearance(session.update(change));
+  session.save();
+}
+
+async function resetAppearance() {
+  const session = appearanceSession();
+  if (!session) return;
+  const defaults = await session.reset();
+  if (defaults) showAppearance(defaults);
+}
+
 function updateThemeIndicators(choice) {
   let label = '⚙ Auto';
   if (choice === 'dark') label = '☾ Oscuro';
@@ -248,65 +282,20 @@ function updateThemeIndicators(choice) {
   }
 }
 
-function restoreTheme(root = document) {
-  const choice = storage()?.getItem(THEME_STORAGE_KEY) || 'system';
-  for (const button of root.querySelectorAll('[data-theme-choice]')) {
-    const selected = button.dataset.themeChoice === choice;
-    button.setAttribute('aria-pressed', String(selected));
-    button.classList.toggle('chip-selected', selected);
-  }
-  updateThemeIndicators(choice);
+// Shows the in-memory settings again, on the controls a swap just rendered too.
+function restoreAppearance() {
+  const session = appearanceSession();
+  if (session) showAppearance(session.settings);
 }
 
-// The choice is stored as light, dark or system (the Rust version stored the same values).
-function applyTheme(choice) {
-  storage()?.setItem(THEME_STORAGE_KEY, choice);
-  document.documentElement.setAttribute('data-theme', resolveTheme(choice, prefersDark()));
-  for (const button of document.querySelectorAll('[data-theme-choice]')) {
-    const selected = button.dataset.themeChoice === choice;
-    button.setAttribute('aria-pressed', String(selected));
-    button.classList.toggle('chip-selected', selected);
-  }
-  updateThemeIndicators(choice);
-}
-
-export function markPalette(root, palette) {
-  for (const button of root.querySelectorAll('[data-palette-choice]')) {
-    const selected = button.dataset.paletteChoice === palette;
-    button.setAttribute('aria-pressed', String(selected));
-    button.classList.toggle('chip-selected', selected);
-  }
-}
-
-function restorePalette(root = document) {
-  markPalette(root, normalizePalette(storage()?.getItem(PALETTE_STORAGE_KEY)));
-}
-
-// The default palette removes the attribute, so the original variables apply untouched.
-export function applyPalette(choice) {
-  const palette = normalizePalette(choice);
-  storage()?.setItem(PALETTE_STORAGE_KEY, palette);
-  if (palette === 'default') document.documentElement.removeAttribute('data-palette');
-  else document.documentElement.setAttribute('data-palette', palette);
-  markPalette(document, palette);
-}
-
-function restoreAppearance(root = document) {
-  const settings = loadAppearance(storage());
-  applyAppearance(document.documentElement, settings);
-  markAppearance(root, settings);
-}
-
-function onAppearanceInput(event) {
+// A slider moves the look at once; the saved value follows when the user lets go of it (change).
+function onAppearanceRange(event, save) {
   const range = event.target?.closest?.('[data-appearance-range]');
   if (!range) return;
-  markAppearance(document, updateAppearance(storage(), document, { [range.dataset.appearanceRange]: range.value }));
-}
-
-function cycleTheme() {
-  const current = storage()?.getItem(THEME_STORAGE_KEY) || 'system';
-  const next = current === 'system' ? 'light' : current === 'light' ? 'dark' : 'system';
-  applyTheme(next);
+  const session = appearanceSession();
+  if (!session) return;
+  showAppearance(session.update({ [range.dataset.appearanceRange]: Number(range.value) }));
+  if (save) session.save();
 }
 
 function setSessionBarOpen(root, open) {
@@ -432,20 +421,24 @@ function onClick(event) {
   if (panel) return toggleCollapsiblePanel(panel);
 
   const choice = target.closest?.('[data-theme-choice]');
-  if (choice) return applyTheme(choice.dataset.themeChoice);
+  if (choice) return setAppearance({ theme: choice.dataset.themeChoice });
 
   const paletteChoice = target.closest?.('[data-palette-choice]');
-  if (paletteChoice) return applyPalette(paletteChoice.dataset.paletteChoice);
+  if (paletteChoice) return setAppearance({ palette: paletteChoice.dataset.paletteChoice });
 
   const appearanceChoice = target.closest?.('[data-appearance-choice]');
   if (appearanceChoice) {
     const [key, value] = appearanceChoice.dataset.appearanceChoice.split(':');
-    return markAppearance(document, updateAppearance(storage(), document, { [key]: value }));
+    return setAppearance({ [key]: value });
   }
-  if (target.closest?.('[data-appearance-reset]')) return markAppearance(document, resetAppearance(storage(), document));
+  if (target.closest?.('[data-appearance-reset]')) return resetAppearance();
 
   const cycle = target.closest?.('[data-theme-cycle]');
-  if (cycle) return cycleTheme();
+  if (cycle) {
+    const session = appearanceSession();
+    if (session) setAppearance({ theme: nextThemeMode(session.settings.theme) });
+    return;
+  }
 
   const boardTab = target.closest?.('[data-board-tab], .board-tabs [role="tab"]');
   if (boardTab) {
@@ -558,9 +551,7 @@ function init() {
       loadPanes(event.target);
       restoreSidebars(event.target);
       restoreSessionBar(event.target);
-      restoreTheme(event.target);
-      restorePalette(event.target);
-      markAppearance(event.target, loadAppearance(storage()));
+      restoreAppearance();
       restoreBoardTab(event.target);
       setupDashboardFilters(event.target);
       // Moving or opening tabs closes the mobile sidebar overlay.
@@ -569,10 +560,9 @@ function init() {
   });
   restoreSidebars();
   restoreSessionBar();
-  restoreTheme();
-  restorePalette();
   restoreAppearance();
-  document.addEventListener('input', onAppearanceInput);
+  document.addEventListener('input', (event) => onAppearanceRange(event, false));
+  document.addEventListener('change', (event) => onAppearanceRange(event, true));
   armToasts(document);
   loadPanes(document);
   restoreBoardTab(document);

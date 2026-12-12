@@ -2771,7 +2771,8 @@ article.card:hover {
 /* Shape and translucency apply to every palette; colors come from the active palette. Unlayered so they win over
    the flat rules above. */
 :root {
-  /* Set from Settings → Appearance (web/static/js/appearance.js): --glass-n is the panel opacity in %. */
+  /* Fallbacks for the saved look: the shell sets these from the stored settings (internal/core/web/appearance.go).
+     --glass-n is the panel opacity in %; the defaults are pinned against the domain in presentation/state tests. */
   --glass-n: 72;
   --glass-blur-px: 14px;
   --window-tint: 58;
