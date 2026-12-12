@@ -28,6 +28,7 @@ const {
   isMoveProgress,
   isStartTimedOut,
 } = require('./launcher');
+const { transparencyOptions, wantsTransparency, TRANSPARENT_PAGE_CSS } = require('./window-style');
 const { startUpdater } = require('./updater');
 
 const READY_TIMEOUT_MS = 60_000;
@@ -227,6 +228,7 @@ async function createWindow(addr) {
     height: 900,
     show: false,
     icon: ICON_PATH,
+    ...transparencyOptions({ platform: process.platform, env: process.env }),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   mainWindow.once('ready-to-show', () => mainWindow.show());
@@ -240,6 +242,12 @@ async function createWindow(addr) {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+  // The page paints an opaque body; replace it on every load so the window material shows through.
+  if (wantsTransparency(process.env)) {
+    mainWindow.webContents.on('did-finish-load', () => {
+      void mainWindow?.webContents.insertCSS(TRANSPARENT_PAGE_CSS);
+    });
+  }
   const keepLocal = (event, url) => {
     if (!isTrustedUrl(url, serverAddr)) {
       event.preventDefault();
