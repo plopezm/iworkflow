@@ -13,8 +13,12 @@ import (
 // saveAppearance stores the whole look the browser sends and answers with the stored one. An invalid theme is a
 // request error (400); a storage failure is logged and answered with 500, and the browser keeps its values.
 func (h *Handlers) saveAppearance(w http.ResponseWriter, r *http.Request) {
-	input, err := dto.DecodeAppearance(r)
+	input, err := dto.DecodeAppearance(w, r)
 	if err != nil {
+		if errors.Is(err, dto.ErrBodyTooLarge) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		badRequest(w, err)
 		return
 	}

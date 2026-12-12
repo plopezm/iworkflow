@@ -20,15 +20,24 @@ type Appearance struct {
 
 // SliderLimits is the range one slider accepts.
 type SliderLimits struct {
-	Min int
-	Max int
+	Min int `json:"min"`
+	Max int `json:"max"`
 }
 
 // AppearanceLimits holds the ranges of the three sliders. The owning module supplies them.
 type AppearanceLimits struct {
-	Panel  SliderLimits
-	Blur   SliderLimits
-	Window SliderLimits
+	Panel  SliderLimits `json:"panel"`
+	Blur   SliderLimits `json:"blur"`
+	Window SliderLimits `json:"window"`
+}
+
+// AppearanceState is what the document carries about the look: the saved values, the slider ranges and the defaults.
+// The browser checks a stored state against the ranges and defaults in it, so it needs no copy of either. It is the
+// JSON of the appearance-state block; the owning module supplies it.
+type AppearanceState struct {
+	Appearance
+	Limits   AppearanceLimits `json:"limits"`
+	Defaults Appearance       `json:"defaults"`
 }
 
 // AppearanceRange is one slider of the appearance card.
@@ -131,4 +140,12 @@ var (
 	msgAppearanceOn      = i18n.Msg{En: "On", Es: "Activado", Zh: "开", De: "An", Fr: "Activé"}
 	msgAppearanceOff     = i18n.Msg{En: "Off", Es: "Desactivado", Zh: "关", De: "Aus", Fr: "Désactivé"}
 	msgAppearanceReset   = i18n.Msg{En: "Restore defaults", Es: "Restablecer valores", Zh: "恢复默认", De: "Standard wiederherstellen", Fr: "Rétablir les valeurs par défaut"}
+	// msgAppearanceSaveFailed is shown while the last save or reset was refused; the client clears it on the next success.
+	msgAppearanceSaveFailed = i18n.Msg{
+		En: "The look could not be saved. It is sent again with your next change.",
+		Es: "No se pudo guardar el aspecto. Se volverá a enviar con tu próximo cambio.",
+		Zh: "无法保存外观。下次更改时会重新发送。",
+		De: "Die Darstellung konnte nicht gespeichert werden. Sie wird mit deiner nächsten Änderung erneut gesendet.",
+		Fr: "L'apparence n'a pas pu être enregistrée. Elle sera renvoyée avec votre prochain changement.",
+	}
 )

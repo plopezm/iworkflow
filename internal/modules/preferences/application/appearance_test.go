@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -41,6 +42,18 @@ func TestGetAppearanceReportsStorageFailures(t *testing.T) {
 	require.Equal(t, models.DefaultAppearance(), look)
 }
 
+// A corrupt stored look answers with the defaults and the typed error, so the caller can log it apart from a
+// storage failure.
+func TestGetAppearanceFallsBackToTheDefaultsForACorruptRow(t *testing.T) {
+	repository := newFakeRepository()
+	repository.readErr = fmt.Errorf("%w: bad json", domainerrors.ErrCorruptAppearance)
+
+	look, err := application.NewGetAppearance(repository).Execute(context.Background())
+
+	require.ErrorIs(t, err, domainerrors.ErrCorruptAppearance)
+	require.Equal(t, models.DefaultAppearance(), look)
+}
+
 func TestSaveAppearanceStoresTheValidatedLook(t *testing.T) {
 	repository := newFakeRepository()
 
@@ -49,7 +62,7 @@ func TestSaveAppearanceStoresTheValidatedLook(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.Equal(t, 80, look.Panel())
+	require.Equal(t, models.PanelBounds().Max, look.Panel())
 	require.Equal(t, 1, repository.writes)
 	require.NotNil(t, repository.appearance)
 	require.Equal(t, look, *repository.appearance)

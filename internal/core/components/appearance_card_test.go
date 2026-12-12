@@ -5,6 +5,7 @@ import (
 	"context"
 	htmlpkg "html"
 	"regexp"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -60,6 +61,30 @@ func TestAppearanceSlidersTakeTheirBoundsFromTheOwningModule(t *testing.T) {
 	require.Regexp(t, regexp.MustCompile(`min="0" max="80"[^>]*data-appearance-range="panel"`), html)
 	require.Regexp(t, regexp.MustCompile(`min="0" max="30"[^>]*data-appearance-range="blur"`), html)
 	require.Regexp(t, regexp.MustCompile(`min="0" max="90"[^>]*data-appearance-range="window"`), html)
+}
+
+// Each slider shows the unit of its range definition, so the rendered output and AppearanceRanges cannot drift apart.
+func TestAppearanceSliderOutputShowsTheUnitOfItsRange(t *testing.T) {
+	html := renderAppearanceCard(t, i18n.En)
+
+	for _, slider := range components.AppearanceRanges(savedLook, limits) {
+		require.Contains(t, html, `data-appearance-unit="`+slider.Unit+`"`, slider.Name)
+		require.Contains(t, html, `>`+strconv.Itoa(slider.Value)+` `+slider.Unit+`<`, slider.Name)
+	}
+}
+
+// The save-failure notice is in the card, hidden until the client reports a refused save, in every language.
+func TestAppearanceCardKeepsTheSaveFailureNoticeHiddenInEveryLanguage(t *testing.T) {
+	for locale, phrase := range map[i18n.Locale]string{
+		i18n.En: "could not be saved",
+		i18n.Es: "No se pudo guardar",
+		i18n.Zh: "无法保存外观",
+		i18n.De: "nicht gespeichert werden",
+		i18n.Fr: "n'a pas pu être enregistrée",
+	} {
+		html := renderAppearanceCard(t, locale)
+		require.Regexp(t, regexp.MustCompile(`<p[^>]*role="alert"[^>]*data-appearance-error[^>]*hidden[^>]*>[^<]*`+regexp.QuoteMeta(phrase)), html, string(locale))
+	}
 }
 
 func TestAppearanceHelpSaysTheLookIsSavedInTheAppInEveryLanguage(t *testing.T) {

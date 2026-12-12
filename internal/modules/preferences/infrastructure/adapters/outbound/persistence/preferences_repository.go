@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 
 	domainerrors "iworkflow/internal/modules/preferences/domain/errors"
@@ -184,54 +185,29 @@ func (r *PreferencesRepository) SaveAccessToken(ctx context.Context, token model
 	return r.store(ctx, accessTokenKey, token.Value())
 }
 
-// storedAppearance is the JSON form of the look in its row. Its fields mirror models.AppearanceInput.
-type storedAppearance struct {
-	Theme   string `json:"theme"`
-	Palette string `json:"palette"`
-	Panel   int    `json:"panel"`
-	Blur    int    `json:"blur"`
-	Window  int    `json:"window"`
-	Bubbles string `json:"bubbles"`
-	Glow    string `json:"glow"`
-}
-
-// Appearance returns the saved look. A damaged value, or one this build cannot validate, counts as unset so the
-// defaults apply.
+// Appearance returns the saved look, or nil when none is saved. A row this build cannot decode or validate is
+// reported as domainerrors.ErrCorruptAppearance with no look, so the caller falls back to the defaults and can
+// tell the damage apart from an empty row.
 func (r *PreferencesRepository) Appearance(ctx context.Context) (*models.Appearance, error) {
 	value, found, err := r.lookup(ctx, appearanceKey)
 	if err != nil || !found {
 		return nil, err
 	}
-	var stored storedAppearance
-	if json.Unmarshal([]byte(value), &stored) != nil {
-		return nil, nil
+	var input models.AppearanceInput
+	if decodeErr := json.Unmarshal([]byte(value), &input); decodeErr != nil {
+		return nil, fmt.Errorf("%w: %w", domainerrors.ErrCorruptAppearance, decodeErr)
 	}
-	look, parseErr := models.NewAppearance(models.AppearanceInput{
-		Theme:   stored.Theme,
-		Palette: stored.Palette,
-		Panel:   stored.Panel,
-		Blur:    stored.Blur,
-		Window:  stored.Window,
-		Bubbles: stored.Bubbles,
-		Glow:    stored.Glow,
-	})
+	look, parseErr := models.NewAppearance(input)
 	if parseErr != nil {
-		return nil, nil
+		return nil, fmt.Errorf("%w: %w", domainerrors.ErrCorruptAppearance, parseErr)
 	}
 	return &look, nil
 }
 
-// SaveAppearance stores the whole look as one JSON row.
+// SaveAppearance stores the whole look as one JSON row. The row is the marshaled models.AppearanceInput, so a field
+// added to the look is stored without a second list to keep in step.
 func (r *PreferencesRepository) SaveAppearance(ctx context.Context, look models.Appearance) error {
-	data, err := json.Marshal(storedAppearance{
-		Theme:   string(look.Theme()),
-		Palette: string(look.Palette()),
-		Panel:   look.Panel(),
-		Blur:    look.Blur(),
-		Window:  look.Window(),
-		Bubbles: string(look.Bubbles()),
-		Glow:    string(look.Glow()),
-	})
+	data, err := json.Marshal(look.Input())
 	if err != nil {
 		return &domainerrors.RepositoryError{Cause: err}
 	}

@@ -46,6 +46,7 @@ import (
 	prefssystem "iworkflow/internal/modules/preferences/infrastructure/adapters/outbound/system"
 	prefsdi "iworkflow/internal/modules/preferences/infrastructure/di"
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
+	prefsstate "iworkflow/internal/modules/preferences/presentation/state"
 	projecttreedi "iworkflow/internal/modules/project_tree/infrastructure/di"
 	taskhookssystem "iworkflow/internal/modules/task_hooks/infrastructure/adapters/outbound/system"
 	taskhooksdi "iworkflow/internal/modules/task_hooks/infrastructure/di"
@@ -454,8 +455,7 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 			ID:    "appearance",
 			Label: msgSettingsAppearance.T,
 			Content: func(ctx context.Context) templ.Component {
-				values, _ := web.AppearanceFrom(ctx)
-				return prefspages.AppearanceSection(values)
+				return prefspages.AppearanceSection(prefsstate.SavedAppearance(ctx))
 			},
 		}),
 		inGroup(agentsettingspages.GroupGeneral, withAgentModeCard(agentsettingspages.SettingsSection{

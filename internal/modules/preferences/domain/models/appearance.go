@@ -16,13 +16,14 @@ const (
 	ThemeSystem ThemeMode = "system"
 )
 
-// ParseThemeMode accepts one of the three schemes, ignoring surrounding spaces. Anything else is rejected.
+// ParseThemeMode is the strict parser: it accepts one of the three schemes, ignoring surrounding spaces. Anything
+// else returns the zero ThemeMode and an InvalidThemeError.
 func ParseThemeMode(raw string) (ThemeMode, error) {
 	switch mode := ThemeMode(strings.TrimSpace(raw)); mode {
 	case ThemeLight, ThemeDark, ThemeSystem:
 		return mode, nil
 	default:
-		return ThemeSystem, &domainerrors.InvalidThemeError{Value: raw}
+		return "", &domainerrors.InvalidThemeError{Value: raw}
 	}
 }
 
@@ -43,8 +44,9 @@ func AppearancePalettes() []Palette {
 	return []Palette{PaletteDefault, PaletteOcean, PaletteForest, PaletteSunset, PaletteRose}
 }
 
-// ParsePalette returns the palette with the given name; an unknown name is the default palette.
-func ParsePalette(raw string) Palette {
+// PaletteOrDefault is the lenient parser: it returns the palette with the given name, and an unknown name becomes
+// the default palette. Use ParseThemeMode when a wrong value must be reported.
+func PaletteOrDefault(raw string) Palette {
 	name := strings.TrimSpace(raw)
 	for _, palette := range AppearancePalettes() {
 		if string(palette) == name {
@@ -63,8 +65,8 @@ const (
 	BubblesClassic BubbleStyle = "classic"
 )
 
-// ParseBubbleStyle returns the style with the given name; an unknown name is rounded.
-func ParseBubbleStyle(raw string) BubbleStyle {
+// BubbleStyleOrDefault is the lenient parser: an unknown name becomes rounded, the default style.
+func BubbleStyleOrDefault(raw string) BubbleStyle {
 	if strings.TrimSpace(raw) == string(BubblesClassic) {
 		return BubblesClassic
 	}
@@ -80,8 +82,8 @@ const (
 	GlowOff Glow = "off"
 )
 
-// ParseGlow returns the glow state with the given name; an unknown name is on.
-func ParseGlow(raw string) Glow {
+// GlowOrDefault is the lenient parser: an unknown state becomes on, the default.
+func GlowOrDefault(raw string) Glow {
 	if strings.TrimSpace(raw) == string(GlowOff) {
 		return GlowOff
 	}
@@ -100,14 +102,23 @@ func (b Bounds) Clamp(value int) int {
 	return min(b.Max, max(b.Min, value))
 }
 
+// The slider ranges. Each upper limit keeps the glass readable: the panel keeps at least 20% opacity so its text
+// keeps a backdrop, the blur stops at 30 px, and the window keeps at least 10% opacity so it stays visible. The
+// values are package-level and never change at runtime, so the accessors return copies without rebuilding them.
+var (
+	panelBounds  = Bounds{Min: 0, Max: 80, Default: 28}
+	blurBounds   = Bounds{Min: 0, Max: 30, Default: 14}
+	windowBounds = Bounds{Min: 0, Max: 90, Default: 42}
+)
+
 // PanelBounds is the transparency of the glass panels, in percent.
-func PanelBounds() Bounds { return Bounds{Min: 0, Max: 80, Default: 28} }
+func PanelBounds() Bounds { return panelBounds }
 
 // BlurBounds is the blur behind the glass panels, in pixels.
-func BlurBounds() Bounds { return Bounds{Min: 0, Max: 30, Default: 14} }
+func BlurBounds() Bounds { return blurBounds }
 
 // WindowBounds is the transparency of the desktop window, in percent (desktop app only).
-func WindowBounds() Bounds { return Bounds{Min: 0, Max: 90, Default: 42} }
+func WindowBounds() Bounds { return windowBounds }
 
 // Appearance is the look the user chose. Its fields are only set through NewAppearance or DefaultAppearance,
 // so every value is valid.
@@ -121,15 +132,16 @@ type Appearance struct {
 	glow    Glow
 }
 
-// AppearanceInput is the settings as they were received or stored, before validation.
+// AppearanceInput is the settings as they were received or stored, before validation. Its JSON names are the stored
+// form, so storage marshals and unmarshals this struct and cannot drift from the fields.
 type AppearanceInput struct {
-	Theme   string
-	Palette string
-	Panel   int
-	Blur    int
-	Window  int
-	Bubbles string
-	Glow    string
+	Theme   string `json:"theme"`
+	Palette string `json:"palette"`
+	Panel   int    `json:"panel"`
+	Blur    int    `json:"blur"`
+	Window  int    `json:"window"`
+	Bubbles string `json:"bubbles"`
+	Glow    string `json:"glow"`
 }
 
 // NewAppearance validates the settings. The theme must be light, dark or system; numbers are clamped to their
@@ -141,12 +153,12 @@ func NewAppearance(input AppearanceInput) (Appearance, error) {
 	}
 	return Appearance{
 		theme:   theme,
-		palette: ParsePalette(input.Palette),
+		palette: PaletteOrDefault(input.Palette),
 		panel:   PanelBounds().Clamp(input.Panel),
 		blur:    BlurBounds().Clamp(input.Blur),
 		window:  WindowBounds().Clamp(input.Window),
-		bubbles: ParseBubbleStyle(input.Bubbles),
-		glow:    ParseGlow(input.Glow),
+		bubbles: BubbleStyleOrDefault(input.Bubbles),
+		glow:    GlowOrDefault(input.Glow),
 	}, nil
 }
 
@@ -160,6 +172,20 @@ func DefaultAppearance() Appearance {
 		window:  WindowBounds().Default,
 		bubbles: BubblesRounded,
 		glow:    GlowOn,
+	}
+}
+
+// Input returns the look as the settings input it validates from. Storage uses it, so the stored form is always the
+// full field list of the look.
+func (a Appearance) Input() AppearanceInput {
+	return AppearanceInput{
+		Theme:   string(a.theme),
+		Palette: string(a.palette),
+		Panel:   a.panel,
+		Blur:    a.blur,
+		Window:  a.window,
+		Bubbles: string(a.bubbles),
+		Glow:    string(a.glow),
 	}
 }
 

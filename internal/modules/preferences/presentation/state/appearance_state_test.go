@@ -12,6 +12,7 @@ import (
 
 	corecomponents "iworkflow/internal/core/components"
 	"iworkflow/internal/core/i18n"
+	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/preferences/domain/models"
 	"iworkflow/internal/modules/preferences/presentation/state"
 )
@@ -61,6 +62,60 @@ func TestTheSettingsPalettesAreTheDomainPalettes(t *testing.T) {
 	}
 
 	require.Equal(t, models.AppearancePalettes(), offered)
+}
+
+// Without a source installed the settings cards show the domain defaults: a zero look would render no chip selected
+// and a 0 px blur. With a source installed they show the look of the request.
+func TestTheSettingsCardsFallBackToTheDomainDefaultsWithoutASource(t *testing.T) {
+	ctx := i18n.WithState(context.Background(), i18n.State{Locale: i18n.En, Chosen: true})
+
+	values := state.SavedAppearance(ctx)
+
+	require.Equal(t, state.NewAppearanceValues(models.DefaultAppearance()), values)
+	var out bytes.Buffer
+	require.NoError(t, corecomponents.AppearanceCard(values, state.AppearanceLimits()).Render(ctx, &out))
+	html := out.String()
+	require.Regexp(t, regexp.MustCompile(`value="`+strconv.Itoa(models.PanelBounds().Default)+`"[^>]*data-appearance-range="panel"`), html)
+	require.Regexp(t, regexp.MustCompile(`data-appearance-output="blur"[^>]*>`+strconv.Itoa(models.BlurBounds().Default)+` px<`), html)
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-appearance-choice="glow:on"`), html)
+}
+
+func TestTheSettingsCardsShowTheLookOfTheRequestWhenASourceIsInstalled(t *testing.T) {
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Panel: 40})
+	require.NoError(t, err)
+	ctx := web.WithAppearance(context.Background(), func(context.Context) corecomponents.AppearanceState {
+		return state.NewAppearanceState(look)
+	})
+
+	require.Equal(t, state.NewAppearanceValues(look), state.SavedAppearance(ctx))
+}
+
+// The client keeps its own list of palettes, to check a stored state. This ties that list to the domain.
+func TestTheClientKnowsTheSamePalettesAsTheDomain(t *testing.T) {
+	source, err := os.ReadFile("../../../../../web/static/js/appearance.js")
+	require.NoError(t, err)
+	list := regexp.MustCompile(`palette: \[([^\]]*)\]`).FindSubmatch(source)
+	require.NotNil(t, list, "appearance.js must declare the palette choices")
+	var fromClient []string
+	for _, quoted := range regexp.MustCompile(`'([a-z]+)'`).FindAllSubmatch(list[1], -1) {
+		fromClient = append(fromClient, string(quoted[1]))
+	}
+	var fromDomain []string
+	for _, palette := range models.AppearancePalettes() {
+		fromDomain = append(fromDomain, string(palette))
+	}
+
+	require.Equal(t, fromDomain, fromClient)
+}
+
+// The state block carries the ranges and the defaults the client checks a stored state against.
+func TestTheAppearanceStateCarriesTheDomainRangesAndDefaults(t *testing.T) {
+	carried := state.NewAppearanceState(models.DefaultAppearance())
+
+	require.Equal(t, state.NewAppearanceValues(models.DefaultAppearance()), carried.Defaults)
+	require.Equal(t, corecomponents.SliderLimits{Min: models.PanelBounds().Min, Max: models.PanelBounds().Max}, carried.Limits.Panel)
+	require.Equal(t, corecomponents.SliderLimits{Min: models.BlurBounds().Min, Max: models.BlurBounds().Max}, carried.Limits.Blur)
+	require.Equal(t, corecomponents.SliderLimits{Min: models.WindowBounds().Min, Max: models.WindowBounds().Max}, carried.Limits.Window)
 }
 
 func TestAStoredLookMapsOntoTheValuesTheCardsRender(t *testing.T) {

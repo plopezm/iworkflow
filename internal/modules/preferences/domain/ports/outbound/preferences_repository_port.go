@@ -36,8 +36,8 @@ type PreferencesRepository interface {
 	// AccessToken returns the stored token, if one has been generated.
 	AccessToken(ctx context.Context) (*models.AccessToken, error)
 	SaveAccessToken(ctx context.Context, token models.AccessToken) error
-	// Appearance returns the saved look of the interface; nil until one is saved, and nil for a value this build
-	// cannot read.
+	// Appearance returns the saved look of the interface: nil and no error until one is saved. A stored value this
+	// build cannot read returns nil with an error wrapping domainerrors.ErrCorruptAppearance.
 	Appearance(ctx context.Context) (*models.Appearance, error)
 	// SaveAppearance stores the whole look in one step, so the browser always reads a complete set.
 	SaveAppearance(ctx context.Context, appearance models.Appearance) error

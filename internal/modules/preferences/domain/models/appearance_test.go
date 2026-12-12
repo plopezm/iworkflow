@@ -14,29 +14,38 @@ func TestDefaultAppearanceIsTheFreshInstallLook(t *testing.T) {
 
 	require.Equal(t, models.ThemeSystem, look.Theme())
 	require.Equal(t, models.PaletteDefault, look.Palette())
-	require.Equal(t, 28, look.Panel())
-	require.Equal(t, 14, look.Blur())
-	require.Equal(t, 42, look.Window())
+	require.Equal(t, models.PanelBounds().Default, look.Panel())
+	require.Equal(t, models.BlurBounds().Default, look.Blur())
+	require.Equal(t, models.WindowBounds().Default, look.Window())
 	require.Equal(t, models.BubblesRounded, look.Bubbles())
 	require.Equal(t, models.GlowOn, look.Glow())
 }
 
+func TestBoundsAccessorsReturnTheSameRangeEveryTime(t *testing.T) {
+	require.Equal(t, models.PanelBounds(), models.PanelBounds())
+	require.Equal(t, models.BlurBounds(), models.BlurBounds())
+	require.Equal(t, models.WindowBounds(), models.WindowBounds())
+	require.Less(t, models.PanelBounds().Min, models.PanelBounds().Max)
+}
+
 func TestNewAppearanceClampsEverySliderIntoItsRange(t *testing.T) {
-	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Panel: 500, Blur: -3, Window: 91})
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Panel: models.PanelBounds().Max + 420, Blur: models.BlurBounds().Min - 3, Window: models.WindowBounds().Max + 1})
 
 	require.NoError(t, err)
-	require.Equal(t, 80, look.Panel())
-	require.Equal(t, 0, look.Blur())
-	require.Equal(t, 90, look.Window())
+	require.Equal(t, models.PanelBounds().Max, look.Panel())
+	require.Equal(t, models.BlurBounds().Min, look.Blur())
+	require.Equal(t, models.WindowBounds().Max, look.Window())
 }
 
 func TestNewAppearanceKeepsValuesInsideTheRanges(t *testing.T) {
-	look, err := models.NewAppearance(models.AppearanceInput{Theme: "light", Panel: 0, Blur: 30, Window: 45})
+	look, err := models.NewAppearance(models.AppearanceInput{
+		Theme: "light", Panel: models.PanelBounds().Min, Blur: models.BlurBounds().Max, Window: models.WindowBounds().Default,
+	})
 
 	require.NoError(t, err)
-	require.Equal(t, 0, look.Panel())
-	require.Equal(t, 30, look.Blur())
-	require.Equal(t, 45, look.Window())
+	require.Equal(t, models.PanelBounds().Min, look.Panel())
+	require.Equal(t, models.BlurBounds().Max, look.Blur())
+	require.Equal(t, models.WindowBounds().Default, look.Window())
 }
 
 func TestNewAppearanceFallsBackToDefaultsForUnknownChoices(t *testing.T) {
@@ -67,8 +76,47 @@ func TestNewAppearanceRejectsAThemeOutsideLightDarkSystem(t *testing.T) {
 	}
 }
 
+func TestParseThemeModeIsStrictAndReturnsTheZeroValueOnError(t *testing.T) {
+	mode, err := models.ParseThemeMode(" dark ")
+	require.NoError(t, err)
+	require.Equal(t, models.ThemeDark, mode)
+
+	mode, err = models.ParseThemeMode("neon")
+	var invalid *domainerrors.InvalidThemeError
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, models.ThemeMode(""), mode, "a rejected theme carries no meaningful value")
+}
+
+func TestLenientParsersFallBackToTheirDefaults(t *testing.T) {
+	require.Equal(t, models.PaletteOcean, models.PaletteOrDefault(" ocean "))
+	require.Equal(t, models.PaletteDefault, models.PaletteOrDefault("neon"))
+	require.Equal(t, models.BubblesClassic, models.BubbleStyleOrDefault("classic"))
+	require.Equal(t, models.BubblesRounded, models.BubbleStyleOrDefault("square"))
+	require.Equal(t, models.GlowOff, models.GlowOrDefault("off"))
+	require.Equal(t, models.GlowOn, models.GlowOrDefault("maybe"))
+}
+
 func TestPaletteListStartsWithTheDefaultAndKeepsItsOrder(t *testing.T) {
 	require.Equal(t, []models.Palette{
 		models.PaletteDefault, models.PaletteOcean, models.PaletteForest, models.PaletteSunset, models.PaletteRose,
 	}, models.AppearancePalettes())
+}
+
+func TestInputRebuildsTheSameLook(t *testing.T) {
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Palette: "sunset", Panel: 35, Blur: 6, Window: 80, Bubbles: "classic", Glow: "off"})
+	require.NoError(t, err)
+
+	again, err := models.NewAppearance(look.Input())
+
+	require.NoError(t, err)
+	require.Equal(t, look, again)
+}
+
+func TestInputCarriesEveryFieldOfTheLook(t *testing.T) {
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Palette: "sunset", Panel: 35, Blur: 6, Window: 80, Bubbles: "classic", Glow: "off"})
+	require.NoError(t, err)
+
+	input := look.Input()
+
+	require.Equal(t, models.AppearanceInput{Theme: "dark", Palette: "sunset", Panel: 35, Blur: 6, Window: 80, Bubbles: "classic", Glow: "off"}, input)
 }

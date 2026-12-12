@@ -15,9 +15,22 @@ import (
 // savedLook is a look that differs from every default, so the rendered attributes prove where they came from.
 var savedLook = components.Appearance{Theme: "dark", Palette: "ocean", Panel: 40, Blur: 8, Window: 10, Bubbles: "classic", Glow: "off"}
 
+// savedState wraps the look with the ranges and defaults a module supplies.
+func savedState(look components.Appearance) components.AppearanceState {
+	return components.AppearanceState{
+		Appearance: look,
+		Limits: components.AppearanceLimits{
+			Panel:  components.SliderLimits{Min: 0, Max: 80},
+			Blur:   components.SliderLimits{Min: 0, Max: 30},
+			Window: components.SliderLimits{Min: 0, Max: 90},
+		},
+		Defaults: components.Appearance{Theme: "system", Palette: "default", Panel: 28, Blur: 14, Window: 42, Bubbles: "rounded", Glow: "on"},
+	}
+}
+
 func withLook(look components.Appearance) context.Context {
 	ctx := i18n.WithState(context.Background(), i18n.State{Locale: i18n.De, Chosen: true})
-	return web.WithAppearance(ctx, func(context.Context) components.Appearance { return look })
+	return web.WithAppearance(ctx, func(context.Context) components.AppearanceState { return savedState(look) })
 }
 
 func renderShell(t *testing.T, ctx context.Context) string {
@@ -51,7 +64,11 @@ func TestShellRendersTheSavedLookIntoTheFirstPaint(t *testing.T) {
 	require.Contains(t, html, `data-palette="ocean"`)
 	require.Contains(t, html, `data-bubbles="classic"`)
 	require.Contains(t, html, `data-glow="off"`)
-	require.Contains(t, html, `style="--glass-n:60;--glass-blur-px:8px;--window-tint:90;"`)
+	// The style is checked property by property: templ decides the separator and the trailing semicolon.
+	require.Contains(t, html, `style="`)
+	require.Contains(t, html, "--glass-n:60")
+	require.Contains(t, html, "--glass-blur-px:8px")
+	require.Contains(t, html, "--window-tint:90")
 }
 
 func TestShellSendsTheSavedLookToTheClientAsJSON(t *testing.T) {
@@ -61,6 +78,33 @@ func TestShellSendsTheSavedLookToTheClientAsJSON(t *testing.T) {
 	require.Contains(t, html, `"theme":"dark"`)
 	require.Contains(t, html, `"panel":40`)
 	require.Contains(t, html, `"window":10`)
+}
+
+// The client validates a stored state against the ranges and defaults carried in the same block.
+func TestShellStateCarriesTheRangesAndTheDefaults(t *testing.T) {
+	html := renderShell(t, withLook(savedLook))
+
+	require.Contains(t, html, `"limits":{"panel":{"min":0,"max":80},"blur":{"min":0,"max":30},"window":{"min":0,"max":90}}`)
+	require.Contains(t, html, `"defaults":{"theme":"system","palette":"default","panel":28,"blur":14,"window":42,"bubbles":"rounded","glow":"on"}`)
+}
+
+// The source runs once per request: the document attributes, the state block and a settings section rendered in the
+// same request read the same answer, even when the stored look changes between the reads.
+func TestTheLookIsReadOnceForAllTheReadersOfARequest(t *testing.T) {
+	reads := 0
+	ctx := i18n.WithState(context.Background(), i18n.State{Locale: i18n.En, Chosen: true})
+	ctx = web.WithAppearance(ctx, func(context.Context) components.AppearanceState {
+		reads++
+		return savedState(components.Appearance{Theme: "light", Palette: "default", Panel: 10, Blur: 1, Window: 2, Bubbles: "rounded", Glow: "on"})
+	})
+
+	html := renderShell(t, ctx)
+	state, ok := web.AppearanceFrom(ctx)
+
+	require.Equal(t, 1, reads)
+	require.True(t, ok)
+	require.Equal(t, "light", state.Theme)
+	require.Contains(t, html, `data-theme-mode="light"`)
 }
 
 func TestShellLeavesTheDefaultPaletteWithoutAnAttribute(t *testing.T) {

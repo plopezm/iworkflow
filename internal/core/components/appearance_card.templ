@@ -42,5 +42,6 @@ templ AppearanceCard(values Appearance, limits AppearanceLimits) {
 		<div class="row">
 			<button type="button" class="btn-secondary" data-appearance-reset>{ msgAppearanceReset.T(ctx) }</button>
 		</div>
+		<p class="text-sm text-error" role="alert" data-appearance-error hidden>{ msgAppearanceSaveFailed.T(ctx) }</p>
 	</section>
 }

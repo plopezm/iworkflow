@@ -12,6 +12,10 @@ import (
 // ErrInvalidAccessToken reports a value that is not a well-formed access token.
 var ErrInvalidAccessToken = errors.New("token de acceso no válido")
 
+// ErrCorruptAppearance reports a stored look this build cannot read or validate. The repository returns it with no
+// look, and the use case answers with the defaults; the caller can log it apart from a storage failure.
+var ErrCorruptAppearance = errors.New("saved appearance is corrupt")
+
 // UnsupportedLanguageError reports a language code the interface is not translated into.
 type UnsupportedLanguageError struct {
 	Code string
