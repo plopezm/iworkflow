@@ -23,6 +23,8 @@ type ResumeRateLimitedTasks struct {
 	runtime   outbound.AgentRuntime
 	resume    *ResumeTask
 	send      *SendMessage
+	// retries is told which agents the sweep restarted. Optional: nil opens no window.
+	retries *RetryWatch
 
 	// mu serializes the sweeps. It is held for the whole sweep.
 	mu sync.Mutex
@@ -32,6 +34,12 @@ type ResumeRateLimitedTasks struct {
 // message use case that sends the continuation.
 func NewResumeRateLimitedTasks(lifecycle *TaskLifecycle, runtime outbound.AgentRuntime, resume *ResumeTask, send *SendMessage) *ResumeRateLimitedTasks {
 	return &ResumeRateLimitedTasks{lifecycle: lifecycle, runtime: runtime, resume: resume, send: send}
+}
+
+// SetRetryWatch makes the sweep open a retry window for each agent it restarts, so an exit of that agent before it
+// completes a turn puts the task back on the retry schedule.
+func (u *ResumeRateLimitedTasks) SetRetryWatch(watch *RetryWatch) {
+	u.retries = watch
 }
 
 // Execute resumes the due tasks and returns how many resumed. It is the RateLimitedResumer port.
@@ -73,10 +81,12 @@ func (u *ResumeRateLimitedTasks) resumeOne(ctx context.Context, id models.TaskID
 	if err := u.resume.Execute(ctx, id); err != nil {
 		return err
 	}
+	u.retries.Open(id)
 	continuationErr := u.sendContinuation(ctx, id)
 	if continuationErr == nil {
 		return nil
 	}
+	u.retries.Close(id)
 	u.parkAgain(ctx, id, continuationErr)
 	return continuationErr
 }
