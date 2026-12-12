@@ -218,6 +218,41 @@ module.exports = {
       },
     },
     {
+      name: 'jira_tab_sticky_bar: con scroll largo la barra de tiempo queda pegada abajo sin hacer scroll',
+      fn: async (ctx) => {
+        await connectAndSync(ctx, { fresh: true });
+        await finishedTask(ctx, 'tab-sticky');
+        await linkIssue(ctx, ISSUE);
+        const pane = panel(ctx);
+        await ctx.page.setViewportSize({ width: 1280, height: 420 });
+        await sleep(300);
+        // Todas las secciones abiertas para alargar el contenido.
+        for (const d of await pane.locator('details').all()) {
+          await d.evaluate((el) => { el.open = true; });
+        }
+        await pane.locator('textarea[name="description"]').evaluate((el) => { el.closest('form').querySelector('input[type=checkbox].peer').checked = true; });
+        await sleep(200);
+        const m = await pane.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+        ctx.assert(m.sh > m.ch + 100, `el panel debía desbordar con holgura (scrollHeight ${m.sh}, clientHeight ${m.ch})`);
+        const register = pane.getByRole('button', { name: 'Registrar', exact: true });
+        const inView = async (label) => {
+          const box = await register.boundingBox();
+          const rect = await pane.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+          ctx.assert(box && box.y >= rect.top && box.y + box.height <= rect.bottom + 1,
+            `${label}: el botón Registrar no está visible en el panel (y=${box && box.y}, panel ${rect.top}-${rect.bottom})`);
+        };
+        await pane.evaluate((el) => { el.scrollTop = 0; });
+        await sleep(150);
+        await inView('arriba del todo');
+        await shot(ctx, '05-sticky-bar-top');
+        await pane.evaluate((el) => { el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2); });
+        await sleep(150);
+        await inView('a mitad de scroll');
+        await shot(ctx, '05b-sticky-bar-middle');
+        await ctx.page.setViewportSize({ width: 1440, height: 860 });
+      },
+    },
+    {
       name: 'log_worklog_invalid: un tiempo inválido ("abc") muestra error inline y no envía nada',
       fn: async (ctx) => {
         await connectAndSync(ctx, { fresh: true });
