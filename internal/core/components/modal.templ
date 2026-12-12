@@ -22,6 +22,8 @@ func (p ModalProps) PanelID() string {
 	return p.ID
 }
 
+// The overlay keeps a 1rem gutter (p-4) so the dialog never touches the screen edges on narrow phones.
+// An ancestor's backdrop-filter would trap the fixed overlay; web/tailwind.css drops it while a modal is open.
 // Modal is a generic dialog: a centred dialog on every screen size. Escape and
 // clicks on the backdrop close it; the header close button carries data-modal-close.
 templ Modal(p ModalProps) {

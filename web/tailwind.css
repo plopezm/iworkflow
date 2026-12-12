@@ -2866,13 +2866,12 @@ aside[aria-label] {
 }
 
 /* A backdrop-filter makes its element the containing block of fixed descendants, which would trap a modal inside the
-   panel or card that holds it. Such a container drops the filter so the modal covers the viewport and sits centred. */
-aside[aria-label]:has([data-modal]),
-.card:has([data-modal]),
-.msg:has([data-modal]) {
+   panel or card that holds it. While a modal is open, every ancestor of it drops its filter, so the overlay covers the
+   viewport and the dialog sits centred. Matching any ancestor (not a list of known containers) keeps a new glass
+   container from bringing the bug back; a closed modal (display: none) leaves its containers untouched. The selector
+   carries enough specificity to beat the container rules above, including the bubble style of .msg. An ancestor with
+   overflow: hidden does not clip a fixed descendant once it is no longer the containing block, so none is overridden. */
+:root :has([data-modal]:not([style*="display: none"])) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-.card:has([data-modal]) {
-  overflow: visible;
 }
