@@ -187,3 +187,79 @@ func TestEnsureCommitsAheadLeavesABranchThatAlreadyAdvances(t *testing.T) {
 	require.False(t, created)
 	require.Equal(t, headBefore, runGit(t, repo, "rev-parse", "iwf/feature"))
 }
+
+func commitFile(t *testing.T, repo string, name string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(repo, name), []byte(name), 0o600))
+	runGit(t, repo, "add", ".")
+	runGit(t, repo, "commit", "-q", "-m", name)
+}
+
+func TestCommitsAheadIsUnknownWhenOriginHasNoCopyOfTheBranch(t *testing.T) {
+	repo := gitRepo(t)
+	runGit(t, repo, "branch", "iwf/feature")
+
+	count, known, err := git.NewRemoteAdapter().CommitsAhead(context.Background(), repo, "iwf/feature")
+
+	require.NoError(t, err)
+	require.False(t, known)
+	require.Zero(t, count)
+}
+
+func TestCommitsAheadCountsTheCommitsMissingFromTheTrackingRef(t *testing.T) {
+	repo := gitRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "iwf/feature")
+	runGit(t, repo, "update-ref", "refs/remotes/origin/iwf/feature", "HEAD")
+	commitFile(t, repo, "a.txt")
+	commitFile(t, repo, "b.txt")
+
+	count, known, err := git.NewRemoteAdapter().CommitsAhead(context.Background(), repo, "iwf/feature")
+
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, 2, count)
+}
+
+func TestCommitsAheadIsZeroWhenTheTrackingRefIsAtTheTip(t *testing.T) {
+	repo := gitRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "iwf/feature")
+	runGit(t, repo, "update-ref", "refs/remotes/origin/iwf/feature", "HEAD")
+
+	count, known, err := git.NewRemoteAdapter().CommitsAhead(context.Background(), repo, "iwf/feature")
+
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Zero(t, count)
+}
+
+func TestFetchBranchUpdatesTheTrackingRefFromTheProvider(t *testing.T) {
+	repo := gitRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "iwf/feature")
+	bare := filepath.Join(t.TempDir(), "remote.git")
+	runGit(t, repo, "init", "-q", "--bare", bare)
+	runGit(t, repo, "push", "-q", bare, "iwf/feature")
+	commitFile(t, repo, "local.txt")
+	// The provider URL is served by the local bare repository.
+	runGit(t, repo, "config", "url."+bare+".insteadOf", "http://127.0.0.1:1/acme/app.git")
+	settings, err := models.NewCodeHostSettings(models.GitHub, "http://127.0.0.1:1", "ghp_secret", false)
+	require.NoError(t, err)
+	remote := git.NewRemoteAdapter()
+
+	require.NoError(t, remote.FetchBranch(context.Background(), repo, "iwf/feature", settings, "acme/app"))
+
+	count, known, err := remote.CommitsAhead(context.Background(), repo, "iwf/feature")
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, 1, count)
+}
+
+func TestFetchBranchFailsWhenTheProviderIsUnreachable(t *testing.T) {
+	repo := gitRepo(t)
+	settings, err := models.NewCodeHostSettings(models.GitHub, "http://127.0.0.1:1", "ghp_secret", false)
+	require.NoError(t, err)
+
+	err = git.NewRemoteAdapter().FetchBranch(context.Background(), repo, "iwf/feature", settings, "acme/app")
+
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "ghp_secret")
+}

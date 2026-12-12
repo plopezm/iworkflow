@@ -1,0 +1,34 @@
+{
+  "title": "Subir cambios en el panel PR / MR",
+  "brief": "Hacer de «Subir cambios» (publicar la rama de la tarea en origin como copia de seguridad) una acción de primera clase en el panel PR / MR de 420 px y en móvil de 390 px. Debe verse, indicar si hay algo que subir, dar feedback mientras sube y después, y no competir con la acción principal (Mezclar MR / Crear merge/pull request). Estados: sin MR, MR listo, subiendo, recién subido, al día; y fallo en móvil. Requiere un dato nuevo: commits por delante de origin, que el panel no tiene hoy. Las opciones que no lo usan lo dicen en su tradeoff.",
+  "artboards": [
+    {
+      "file": "01-sync-strip.html",
+      "title": "Franja de sincronización",
+      "tradeoff": "Muy visible y explica el estado sin abrir nada, pero añade una franja fija bajo el título que ocupa alto en el panel y necesita el dato de commits pendientes para decir «3 commits sin subir».",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-split-action.html",
+      "title": "Acción dividida junto a Mezclar",
+      "tradeoff": "Sitúa Subir en la misma fila que la acción principal, con cifra en una píldora; la acción principal sigue llena y dominante, pero la fila se llena en 390 px y la cifra también necesita el dato nuevo.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-sticky-footer.html",
+      "title": "Barra inferior fija",
+      "tradeoff": "Botones grandes al alcance del pulgar y estado siempre visible, pero reserva unos 100 px de alto fijo y compite más con Mezclar: los dos botones pesan lo mismo en el panel de escritorio.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-smart-button.html",
+      "title": "Botón inteligente de un solo estado",
+      "tradeoff": "Un solo botón que cambia de texto (Subir 3 commits, Subiendo…, Subido, Al día) y deja libre la fila; la etiqueta cambia y el atajo Ctrl+Shift+U queda en el tooltip, pero sin el dato de commits se queda en «Subir cambios» y no puede decir «Al día».",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

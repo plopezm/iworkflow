@@ -55,10 +55,69 @@ func (a *RemoteAdapter) PublishBranch(ctx context.Context, repo string, branch s
 	if err != nil {
 		return codeerrors.Git(err.Error())
 	}
-	if output.Success {
-		return nil
+	if !output.Success {
+		return codeerrors.BranchPublishFailed(branch, output.Stderr)
 	}
-	return codeerrors.BranchPublishFailed(branch, output.Stderr)
+	// The branch is on origin: failing to note it locally must not turn a successful push into an error. The
+	// next FetchBranch repairs the tracking ref.
+	_ = a.recordPublished(ctx, repo, branch) //nolint:errcheck // Best effort, see above.
+	return nil
+}
+
+// recordPublished moves the origin tracking ref of the branch to the local tip. A push to a URL does not
+// update it, and CommitsAhead counts against it.
+func (a *RemoteAdapter) recordPublished(ctx context.Context, repo string, branch string) error {
+	head, err := revParse(ctx, repo, "refs/heads/"+branch)
+	if err != nil {
+		return err
+	}
+	updated, err := gitx.RunRaw(ctx, repo, "update-ref", trackingRef(branch), head)
+	if err != nil {
+		return codeerrors.Git(err.Error())
+	}
+	if !updated.Success {
+		return codeerrors.Git(updated.Stderr)
+	}
+	return nil
+}
+
+// FetchBranch brings the tracking ref of the branch up to what the provider has, so the unpushed count
+// does not go stale when commits reach origin from somewhere else. Like the push, it authenticates with the
+// token in the environment of the git process.
+func (a *RemoteAdapter) FetchBranch(ctx context.Context, repo string, branch string, settings models.CodeHostSettings, project string) error {
+	refspec := "+refs/heads/" + branch + ":" + trackingRef(branch)
+	output, err := gitx.RunRawEnv(ctx, repo, tokenEnv(settings), "fetch", "--quiet", "--no-tags", settings.PushURL(project), refspec)
+	if err != nil {
+		return codeerrors.Git(err.Error())
+	}
+	if !output.Success {
+		return codeerrors.Git(output.Stderr)
+	}
+	return nil
+}
+
+// trackingRef is the local copy of the branch on origin.
+func trackingRef(branch string) string {
+	return "refs/remotes/" + originRemote + "/" + branch
+}
+
+// CommitsAhead counts the commits of the branch missing from its origin tracking ref.
+func (a *RemoteAdapter) CommitsAhead(ctx context.Context, repo string, branch string) (int, bool, error) {
+	if _, err := revParse(ctx, repo, trackingRef(branch)); err != nil {
+		return 0, false, nil //nolint:nilerr // A missing tracking ref means the branch was never pushed, which is a state and not a failure.
+	}
+	output, err := gitx.RunRaw(ctx, repo, "rev-list", "--count", trackingRef(branch)+"..refs/heads/"+branch)
+	if err != nil {
+		return 0, false, codeerrors.Git(err.Error())
+	}
+	if !output.Success {
+		return 0, false, codeerrors.Git(output.Stderr)
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(output.Stdout))
+	if err != nil {
+		return 0, false, codeerrors.Git(err.Error())
+	}
+	return count, true, nil
 }
 
 // BranchHead returns the commit the local branch points to.

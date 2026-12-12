@@ -299,7 +299,7 @@ module.exports = {
         await primary.getByText(NO_MR).waitFor({ timeout: 20000 });
 
         await extra.getByRole('button', { name: 'Crear merge/pull request' }).click();
-        await extra.getByText('abierto', { exact: true }).waitFor({ timeout: 25000 });
+        await extra.getByTestId('mr-phase').waitFor({ timeout: 25000 });
         ctx.assert(await extra.getByRole('button', { name: /^Mezclar/ }).count() > 0,
           'el MR abierto del proyecto adicional no ofrece Mezclar');
         // The primary panel was loaded before, and it is not refreshed here: it still offers to create its own MR.

@@ -312,6 +312,59 @@ func TestPushTaskBranchReportsUnknownTaskAndPushesNothing(t *testing.T) {
 	require.Empty(t, f.remote.publishes)
 }
 
+func TestCountUnpushedCommitsReadsTheBranchOfTheTask(t *testing.T) {
+	f := newFixture(t)
+	f.remote.ahead = 3
+	f.remote.aheadKnown = true
+
+	count, known, err := application.NewCountUnpushedCommits(f.resolver(), f.remote).ExecuteFor(context.Background(), taskID, "")
+
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, 3, count)
+}
+
+func TestCountUnpushedCommitsRefreshesTheTrackingRefBeforeCounting(t *testing.T) {
+	f := newFixture(t)
+	f.remote.aheadKnown = true
+
+	_, _, err := application.NewCountUnpushedCommits(f.resolver(), f.remote).ExecuteFor(context.Background(), taskID, "")
+
+	require.NoError(t, err)
+	require.Equal(t, []publishCall{{repo: "/repo", branch: "iwf/feature", project: project, token: token}}, f.remote.fetches)
+}
+
+func TestCountUnpushedCommitsStillCountsWhenTheRefreshFails(t *testing.T) {
+	f := newFixture(t)
+	f.remote.fetchErr = codeerrors.Git("unreachable")
+	f.remote.ahead = 2
+	f.remote.aheadKnown = true
+
+	count, known, err := application.NewCountUnpushedCommits(f.resolver(), f.remote).ExecuteFor(context.Background(), taskID, "")
+
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, 2, count)
+}
+
+func TestCountUnpushedCommitsPropagatesTheGitFailure(t *testing.T) {
+	f := newFixture(t)
+	f.remote.aheadErr = codeerrors.Git("boom")
+
+	_, _, err := application.NewCountUnpushedCommits(f.resolver(), f.remote).ExecuteFor(context.Background(), taskID, "")
+
+	require.Equal(t, codeerrors.Git("boom"), err)
+}
+
+func TestCountUnpushedCommitsReportsUnknownTask(t *testing.T) {
+	f := newFixture(t)
+	f.tasks.source = nil
+
+	_, _, err := application.NewCountUnpushedCommits(f.resolver(), f.remote).ExecuteFor(context.Background(), taskID, "")
+
+	require.Equal(t, codeerrors.TaskNotFound(taskID), err)
+}
+
 func TestMergePassesTheRemoveSourceBranchChoiceToTheProvider(t *testing.T) {
 	f := newFixture(t)
 	open := mergeRequest(7, "opened")

@@ -31,6 +31,7 @@ type Handlers struct {
 	createMergeRequest *application.CreateTaskMergeRequest
 	mergeMergeRequest  *application.MergeTaskMergeRequest
 	pushBranch         *application.PushTaskBranch
+	countUnpushed      *application.CountUnpushedCommits
 }
 
 // NewHandlers builds the handlers over the use cases of the module.
@@ -42,6 +43,7 @@ func NewHandlers(
 	createMergeRequest *application.CreateTaskMergeRequest,
 	mergeMergeRequest *application.MergeTaskMergeRequest,
 	pushBranch *application.PushTaskBranch,
+	countUnpushed *application.CountUnpushedCommits,
 ) *Handlers {
 	return &Handlers{
 		getSettings:        getSettings,
@@ -51,6 +53,7 @@ func NewHandlers(
 		createMergeRequest: createMergeRequest,
 		mergeMergeRequest:  mergeMergeRequest,
 		pushBranch:         pushBranch,
+		countUnpushed:      countUnpushed,
 	}
 }
 

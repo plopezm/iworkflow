@@ -185,7 +185,7 @@ func TestPanelShowsAnOpenRequestWithItsActions(t *testing.T) {
 	body := recorder.Body.String()
 	require.Contains(t, body, "!7 T")
 	require.Contains(t, body, "Merge MR")
-	require.Contains(t, body, "Save to remote")
+	require.Contains(t, body, "Push changes")
 	require.Contains(t, body, "No CI pipeline.")
 }
 
@@ -252,7 +252,9 @@ func TestPushFailureIsShownWithoutTheToken(t *testing.T) {
 	recorder := send(t, f.router, http.MethodPost, "/code-host/tasks/"+taskID+"/push", nil)
 
 	require.Equal(t, http.StatusOK, recorder.Code)
-	require.NotContains(t, recorder.Body.String(), "Branch pushed to origin.")
+	require.NotContains(t, recorder.Body.String(), "Pushed to origin")
+	require.Contains(t, recorder.Body.String(), `data-sync="failed"`)
+	require.Contains(t, recorder.Body.String(), ">Retry<")
 	require.NotContains(t, recorder.Body.String(), "glpat-secret")
 }
 

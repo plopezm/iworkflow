@@ -1,7 +1,7 @@
 package components
 
 import (
-	"strconv"
+	"strings"
 
 	ui "iworkflow/internal/core/components"
 )
@@ -15,85 +15,106 @@ templ TaskMergeRequestPanel(p TaskMergeRequestPanelProps) {
 	</div>
 }
 
-// TaskMergeRequestBody is the panel content: the header, the notices, and either the form that opens
-// a request or the state of the existing one.
+// TaskMergeRequestBody is the panel content: the notices, and either the form that opens a request or
+// a compact card with the state of the existing one. The card answers one question, "what do I do
+// now?": a single phase badge, a single primary action, the CI folded into one line.
 templ TaskMergeRequestBody(p TaskMergeRequestBodyProps) {
-	<div id={ MergeRequestPanelID(p.TaskID, p.WorkspaceID) } class="stack gap-3">
-		<div class="row items-center justify-between">
-			<span class="action-section">{ p.Title }</span>
-			<button type="button" class="btn-secondary min-h-8 px-3 py-1 text-xs" hx-get={ MergeRequestPath(p.TaskID, p.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(p.TaskID, p.WorkspaceID) } hx-swap="outerHTML">{ p.RefreshLabel }</button>
-		</div>
+	<div id={ MergeRequestPanelID(p.TaskID, p.WorkspaceID) } class="stack gap-3" data-testid="mr-card">
 		if p.Error != "" {
 			@ui.ErrorText(p.Error)
 		}
 		if p.Notice != "" {
 			<p class="text-sm text-ok">{ p.Notice }</p>
 		}
-		if len(p.Steps) > 0 {
-			@stepper(p.Steps)
-		}
 		if p.Create != nil {
-			@createRequestForm(p.TaskID, p.WorkspaceID, *p.Create)
+			@createRequestForm(p.TaskID, p.WorkspaceID, p.RefreshLabel, *p.Create)
 		}
 		if p.Status != nil {
-			@mergeRequestStatus(*p.Status)
+			@mergeRequestStatus(p.RefreshLabel, *p.Status)
 		}
-	</div>
-}
-
-// stepper shows where the branch is on its way to the target branch.
-templ stepper(steps []StepProps) {
-	<ol class="row flex-wrap items-center gap-2 text-xs" data-testid="mr-steps">
-		for i, step := range steps {
-			<li class={ "row items-center gap-1 rounded-full border px-2 py-1", templ.KV("border-ok text-ok", step.State == "done"), templ.KV("border-accent text-fg font-medium", step.State == "current"), templ.KV("border-border/60 muted", step.State == "todo") } data-step-state={ step.State }>
-				<span aria-hidden="true">{ stepMark(i, step.State) }</span>
-				<span>{ step.Label }</span>
-			</li>
-		}
-	</ol>
-}
-
-// createRequestForm opens the request (which also publishes the branch) and, apart, offers to save
-// the commits to the remote without opening anything.
-templ createRequestForm(taskID string, workspaceID string, c CreateRequestProps) {
-	<div class="stack gap-4">
-		<p class="muted text-sm">{ c.Intro }</p>
-		<form hx-post={ MergeRequestPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML" class="stack gap-3">
-			@ui.TextField(ui.FieldProps{Label: c.TitleLabel, Name: "title", Value: c.Title})
-			<p class="muted text-xs">{ c.Note }</p>
-			<div>
-				<button type="submit" class="btn-primary">{ c.Action }</button>
+		if p.Create == nil && p.Status == nil {
+			<div class="row justify-end">
+				@refreshButton(p.TaskID, p.WorkspaceID, p.RefreshLabel)
 			</div>
-		</form>
-		@saveToRemote(taskID, workspaceID, c.SaveLabel, c.SaveHint)
+		}
 	</div>
 }
 
-// saveToRemote pushes the branch and nothing else: a save point that opens no request and merges nothing.
-templ saveToRemote(taskID string, workspaceID string, label string, hint string) {
-	<div class="stack gap-1 border-t border-border/40 pt-3" data-testid="mr-save">
-		<div>
-			<button type="button" class="btn-secondary min-h-8 px-3 py-1 text-xs" hx-post={ PushPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML">{ label }</button>
-		</div>
-		<p class="muted text-xs">{ hint }</p>
-	</div>
+// refreshButton reloads the panel. It is an icon: the label is its name and its tooltip.
+templ refreshButton(taskID string, workspaceID string, label string) {
+	<button type="button" class="btn-secondary min-h-8 min-w-8 px-2 py-1 text-xs" aria-label={ label } title={ label } data-testid="mr-refresh" hx-get={ MergeRequestPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML">
+		<span aria-hidden="true">↻</span>
+	</button>
 }
 
-// mergeRequestStatus shows the request, its CI pipeline and, while it is open, the actions.
-templ mergeRequestStatus(s MergeRequestStatusProps) {
+// createRequestForm opens the request (which also publishes the branch): one optional field and one
+// button on a line. Saving the commits without opening anything stays apart, as a quiet link.
+templ createRequestForm(taskID string, workspaceID string, refreshLabel string, c CreateRequestProps) {
 	<div class="stack gap-3">
-		<div class="stack gap-1">
-			<span class="text-sm font-medium text-fg">{ s.Heading }</span>
-			<span class="muted text-xs">{ s.Branches }</span>
-			<div class="row flex-wrap items-center gap-2">
-				@ui.Badge(s.State.Text, s.State.Variant)
-				if s.ShowMergeStatus {
-					@ui.Badge(s.MergeStatus.Text, s.MergeStatus.Variant)
+		@syncStrip(c.Sync)
+		<p class="text-sm text-fg">{ c.Intro }</p>
+		<form hx-post={ MergeRequestPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML" class="flex flex-wrap items-end gap-2">
+			<div class="min-w-48 flex-1">
+				@ui.TextField(ui.FieldProps{Label: c.TitleLabel, Name: "title", Value: c.Title, Placeholder: c.TitlePlaceholder})
+			</div>
+			<button type="submit" class="btn-primary" title={ c.Note }>{ c.Action }</button>
+		</form>
+		<div class="row justify-end">
+			@refreshButton(taskID, workspaceID, refreshLabel)
+		</div>
+	</div>
+}
+
+// syncStrip says how far the branch is from origin and offers the push that closes the gap. It is a
+// status line first and a button second: when there is nothing to push it only confirms. While the push
+// runs the button is disabled and the line says so (htmx shows the indicator during the request).
+templ syncStrip(s SyncProps) {
+	<div class="row items-center justify-between gap-2 rounded-md border border-border/40 px-3 py-2 text-sm" data-testid="mr-sync" data-sync={ s.State }>
+		<span class="min-w-0 text-fg">
+			switch s.State {
+				case "ahead":
+					<span aria-hidden="true">↑</span>
+					<strong data-testid="mr-sync-count">{ s.Count }</strong>
+					{ strings.TrimSpace(strings.TrimPrefix(s.Text, s.Count)) }
+				case "pushed", "synced":
+					<span class="text-ok" aria-hidden="true">✓</span>
+					{ s.Text }
+				case "failed":
+					<span class="text-error" aria-hidden="true">✕</span>
+					{ s.Text }
+				default:
+					{ s.Text }
+			}
+			<span class="htmx-indicator muted" data-testid="mr-sync-pushing">{ s.Pushing }</span>
+		</span>
+		if s.Action != "" {
+			<button type="button" class="btn-secondary min-h-8 shrink-0 px-3 py-1 text-xs" title={ s.Hint } hx-post={ PushPath(s.TaskID, s.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="outerHTML" hx-disabled-elt="this">{ s.Action }</button>
+		}
+	</div>
+}
+
+// mergeRequestStatus is the card of an existing request: phase and title on the left, the main action
+// on the right, the CI as one line below, and the quiet actions at the foot.
+templ mergeRequestStatus(refreshLabel string, s MergeRequestStatusProps) {
+	<div class="stack gap-3" data-phase={ s.Phase }>
+		<div class="row flex-wrap items-center justify-between gap-x-3 gap-y-2">
+			<div class="stack min-w-0 flex-1 gap-1">
+				<div class="row min-w-0 items-center gap-2">
+					<span data-testid="mr-phase" data-phase={ s.Phase } class="shrink-0">
+						@ui.Badge(s.PhaseBadge.Text, s.PhaseBadge.Variant)
+					</span>
+					<span class="min-w-0 truncate text-sm font-medium text-fg" title={ s.Heading }>{ s.Heading }</span>
+				</div>
+				<span class="muted truncate text-xs" title={ s.Branches }>{ s.Branches }</span>
+			</div>
+			<div class="row shrink-0 items-center gap-2">
+				if s.Open && !s.Confirm {
+					<button type="button" class={ templ.KV("btn-primary", s.MergeReady), templ.KV("btn-secondary", !s.MergeReady) } hx-get={ MergeRequestConfirmPath(s.TaskID, s.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="outerHTML">{ s.MergeButton }</button>
 				}
-				if s.HasConflicts {
-					@ui.Badge(s.ConflictLabel, "error")
-				}
-				<a class="text-sm underline" href={ s.WebURL } target="_blank" rel="noopener noreferrer">{ s.OpenLabel }</a>
+				<a class="btn-secondary inline-flex min-h-8 min-w-8 items-center justify-center px-2 py-1 text-xs" href={ s.WebURL } target="_blank" rel="noopener noreferrer" aria-label={ s.OpenLabel } title={ s.OpenLabel } data-testid="mr-open">
+					<span aria-hidden="true">↗</span>
+				</a>
+				@refreshButton(s.TaskID, s.WorkspaceID, refreshLabel)
 			</div>
 		</div>
 		if s.Merged {
@@ -101,11 +122,11 @@ templ mergeRequestStatus(s MergeRequestStatusProps) {
 		}
 		if s.Pipeline != nil {
 			@pipelineView(*s.Pipeline)
-		} else {
-			<p class="muted text-sm">{ s.NoPipeline }</p>
+		} else if !s.Merged {
+			<p class="muted text-xs">{ s.NoPipeline }</p>
 		}
-		if s.Open {
-			if s.Confirm {
+		if s.Open && s.Confirm {
+			<div class="stack gap-2 rounded-md border border-border/60 p-3" data-testid="mr-confirm">
 				<label class="row items-center gap-2 text-sm text-fg">
 					<input type="checkbox" name="remove_source_branch" id={ "mr-remove-branch-" + PanelKey(s.TaskID, s.WorkspaceID) } data-testid="mr-remove-branch"/>
 					{ s.RemoveBranchLabel }
@@ -117,43 +138,44 @@ templ mergeRequestStatus(s MergeRequestStatusProps) {
 				@ui.ConfirmPanel(s.ConfirmMessage, s.MergeLabel, false,
 					templ.Attributes{"hx-post": MergePath(s.TaskID, s.WorkspaceID), "hx-include": "#mr-remove-branch-" + PanelKey(s.TaskID, s.WorkspaceID) + ", #mr-squash-" + PanelKey(s.TaskID, s.WorkspaceID), "hx-target": "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID), "hx-swap": "outerHTML"},
 					templ.Attributes{"hx-get": MergeRequestPath(s.TaskID, s.WorkspaceID), "hx-target": "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID), "hx-swap": "outerHTML"})
-			} else {
-				<div class="row items-center gap-2">
-					<button type="button" class="btn-primary" hx-get={ MergeRequestConfirmPath(s.TaskID, s.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="outerHTML">{ s.MergeButton }</button>
-				</div>
-			}
+			</div>
 		}
 		if !s.Merged {
-			@saveToRemote(s.TaskID, s.WorkspaceID, s.PushLabel, s.SaveHint)
+			@syncStrip(s.Sync)
 		}
 	</div>
 }
 
-// pipelineView shows the CI run and its jobs.
+// pipelineView is the CI run folded into one line: its status, its name and "5/6 jobs". The jobs
+// open on demand, and by themselves when one failed (the failed ones first).
 templ pipelineView(p PipelineProps) {
-	<div class="stack gap-2">
-		<div class="row items-center gap-2">
-			<span class="text-sm font-medium text-fg">{ p.Title }</span>
+	if len(p.Jobs) == 0 {
+		<div class="row items-center gap-2 text-sm" data-testid="mr-ci">
 			@ui.Badge(p.Status.Text, p.Status.Variant)
-			<a class="text-sm underline" href={ p.WebURL } target="_blank" rel="noopener noreferrer">{ p.OpenLabel }</a>
+			<span class="text-fg">{ p.Title }</span>
+			<a class="text-xs underline" href={ p.WebURL } target="_blank" rel="noopener noreferrer">{ p.OpenLabel }</a>
 		</div>
-		<ul class="stack gap-1">
-			for _, job := range p.Jobs {
-				<li class="row items-center gap-2 text-sm">
-					@ui.Badge(job.Status.Text, job.Status.Variant)
-					<span class="text-fg">{ job.Name }</span>
-					<span class="muted">{ job.StageLabel }</span>
-					<a class="text-sm underline" href={ job.WebURL } target="_blank" rel="noopener noreferrer">{ job.LogLabel }</a>
+	} else {
+		<details class="group rounded-md border border-border/40 px-3 py-2" data-testid="mr-ci" open?={ p.Expanded }>
+			<summary class="row cursor-pointer items-center gap-2 text-sm">
+				<span class="muted text-xs transition-transform group-open:rotate-90" aria-hidden="true">▸</span>
+				@ui.Badge(p.Status.Text, p.Status.Variant)
+				<span class="text-fg">{ p.Title }</span>
+				<span class="muted text-xs">{ p.Summary }</span>
+			</summary>
+			<ul class="stack mt-2 gap-1">
+				for _, job := range p.Jobs {
+					<li class="row flex-wrap items-center gap-2 text-sm" data-testid="mr-job">
+						@ui.Badge(job.Status.Text, job.Status.Variant)
+						<span class="text-fg">{ job.Name }</span>
+						<span class="muted text-xs">{ job.StageLabel }</span>
+						<a class="text-xs underline" href={ job.WebURL } target="_blank" rel="noopener noreferrer">{ job.LogLabel }</a>
+					</li>
+				}
+				<li>
+					<a class="text-xs underline" href={ p.WebURL } target="_blank" rel="noopener noreferrer">{ p.OpenLabel }</a>
 				</li>
-			}
-		</ul>
-	</div>
-}
-
-// stepMark is the glyph before a step: a check when done, its number otherwise.
-func stepMark(index int, state string) string {
-	if state == "done" {
-		return "✓"
+			</ul>
+		</details>
 	}
-	return strconv.Itoa(index + 1)
 }

@@ -25,26 +25,36 @@ var (
 // Merge request panel.
 var (
 	msgNoPushNote         = i18n.Msg{En: "If the branch is not on origin yet, it is pushed automatically.", Es: "Si la rama aún no está en origin, se publica automáticamente (push).", Zh: "如果分支尚未在 origin 上，将自动执行 push 发布。", De: "Ist der Branch noch nicht auf origin, wird er automatisch gepusht.", Fr: "Si la branche n'est pas encore sur origin, elle est publiée automatiquement (push)."}
-	msgHasConflicts       = i18n.Msg{En: "has conflicts", Es: "con conflictos", Zh: "存在冲突", De: "mit Konflikten", Fr: "avec conflits"}
 	msgOpenIn             = i18n.Msg{En: "Open in {provider}", Es: "Abrir en {provider}", Zh: "在 {provider} 中打开", De: "In {provider} öffnen", Fr: "Ouvrir dans {provider}"}
 	msgOpenRequestIn      = i18n.Msg{En: "Open {abbrev} in {provider}", Es: "Abrir {abbrev} en {provider}", Zh: "在 {provider} 中打开 {abbrev}", De: "{abbrev} in {provider} öffnen", Fr: "Ouvrir la {abbrev} dans {provider}"}
 	msgMergeRequestButton = i18n.Msg{En: "Merge {abbrev}", Es: "Mezclar {abbrev}", Zh: "合并 {abbrev}", De: "{abbrev} mergen", Fr: "Fusionner la {abbrev}"}
 	msgMergeConfirm       = i18n.Msg{En: "Merge the {abbrev} into {provider}? The target branch will be updated on the server.", Es: "¿Mezclar el {abbrev} en {provider}? La rama destino se actualizará en el servidor.", Zh: "要将 {abbrev} 合并到 {provider} 吗？目标分支将在服务器上更新。", De: "{abbrev} in {provider} mergen? Der Zielbranch wird auf dem Server aktualisiert.", Fr: "Fusionner la {abbrev} dans {provider} ? La branche cible sera mise à jour sur le serveur."}
 	msgRemoveSourceBranch = i18n.Msg{En: "Delete source branch when merging", Es: "Borrar la rama de origen al mezclar", Zh: "合并时删除源分支", De: "Quell-Branch beim Mergen löschen", Fr: "Supprimer la branche source lors de la fusion"}
 	msgSquashCommits      = i18n.Msg{En: "Squash commits when merging", Es: "Hacer squash de los commits al mezclar", Zh: "合并时压缩提交", De: "Commits beim Mergen zusammenfassen (Squash)", Fr: "Squasher les commits lors de la fusion"}
-	msgPushBranch         = i18n.Msg{En: "Save to remote", Es: "Guardar en remoto", Zh: "保存到远程", De: "Auf Remote sichern", Fr: "Enregistrer sur le remote"}
+	msgPushBranch         = i18n.Msg{En: "Push changes", Es: "Subir cambios", Zh: "推送更改", De: "Änderungen pushen", Fr: "Pousser les changements"}
 	msgSaveHint           = i18n.Msg{En: "Pushes your commits to origin as a backup. It does not open a request or merge anything.", Es: "Sube tus commits a origin como guardado. No abre solicitud ni mezcla nada.", Zh: "将提交推送到 origin 作为备份，不会创建请求或合并。", De: "Pusht deine Commits als Sicherung nach origin. Es wird keine Anfrage geöffnet und nichts gemergt.", Fr: "Pousse vos commits vers origin comme sauvegarde. N'ouvre aucune demande et ne fusionne rien."}
-	msgPushDone           = i18n.Msg{En: "Branch pushed to origin.", Es: "Rama subida a origin.", Zh: "分支已推送到 origin。", De: "Branch wurde zu origin gepusht.", Fr: "Branche poussée vers origin."}
+	msgPushDone           = i18n.Msg{En: "Pushed to origin · just now", Es: "Subido a origin · ahora", Zh: "已推送到 origin · 刚刚", De: "Zu origin gepusht · gerade eben", Fr: "Poussé vers origin · à l'instant"}
+	msgSyncAhead          = i18n.Msg{En: "{count} commits not pushed", Es: "{count} commits sin subir", Zh: "{count} 个提交未推送", De: "{count} Commits nicht gepusht", Fr: "{count} commits non poussés"}
+	msgSyncAheadOne       = i18n.Msg{En: "1 commit not pushed", Es: "1 commit sin subir", Zh: "1 个提交未推送", De: "1 Commit nicht gepusht", Fr: "1 commit non poussé"}
+	msgSyncUpToDate       = i18n.Msg{En: "Up to date with origin", Es: "Al día con origin", Zh: "与 origin 保持同步", De: "Auf dem Stand von origin", Fr: "À jour avec origin"}
+	msgSyncUnpublished    = i18n.Msg{En: "This branch is not on origin yet", Es: "Esta rama aún no está en origin", Zh: "此分支尚未在 origin 上", De: "Dieser Branch ist noch nicht auf origin", Fr: "Cette branche n'est pas encore sur origin"}
+	msgSyncUnknown        = i18n.Msg{En: "Push your commits to origin", Es: "Sube tus commits a origin", Zh: "将提交推送到 origin", De: "Pushe deine Commits nach origin", Fr: "Poussez vos commits vers origin"}
+	msgSyncPushing        = i18n.Msg{En: "Pushing to origin…", Es: "Subiendo a origin…", Zh: "正在推送到 origin…", De: "Pushe nach origin…", Fr: "Envoi vers origin…"}
+	msgSyncFailed         = i18n.Msg{En: "Could not push: {error}", Es: "No se pudo subir: {error}", Zh: "无法推送：{error}", De: "Push fehlgeschlagen: {error}", Fr: "Échec de l'envoi : {error}"}
+	msgRetry              = i18n.Msg{En: "Retry", Es: "Reintentar", Zh: "重试", De: "Erneut versuchen", Fr: "Réessayer"}
 	msgNoPipeline         = i18n.Msg{En: "No CI pipeline.", Es: "Sin pipeline de CI.", Zh: "没有 CI 流水线。", De: "Keine CI-Pipeline.", Fr: "Aucun pipeline de CI."}
 	msgMerge              = i18n.Msg{En: "Merge", Es: "Mezclar", Zh: "合并", De: "Mergen", Fr: "Fusionner"}
 	msgNoMRYet            = i18n.Msg{En: "This branch has no merge/pull request yet.", Es: "Esta rama aún no tiene merge/pull request.", Zh: "此分支还没有 merge/pull request。", De: "Dieser Branch hat noch keinen Merge/Pull Request.", Fr: "Cette branche n'a pas encore de merge/pull request."}
-	msgTitleOptional      = i18n.Msg{En: "Title (optional, defaults to the task's)", Es: "Título (opcional, por defecto el de la tarea)", Zh: "标题（可选，默认为任务标题）", De: "Titel (optional, standardmäßig der der Aufgabe)", Fr: "Titre (facultatif, par défaut celui de la tâche)"}
+	msgTitleShort         = i18n.Msg{En: "Title", Es: "Título", Zh: "标题", De: "Titel", Fr: "Titre"}
+	msgTitlePlaceholder   = i18n.Msg{En: "Defaults to the task's title", Es: "Por defecto, el de la tarea", Zh: "默认为任务标题", De: "Standardmäßig der der Aufgabe", Fr: "Par défaut, celui de la tâche"}
 	msgCreateMR           = i18n.Msg{En: "Create merge/pull request", Es: "Crear merge/pull request", Zh: "创建 merge/pull request", De: "Merge/Pull Request erstellen", Fr: "Créer une merge/pull request"}
-	msgPanelTitle         = i18n.Msg{En: "Merge / Pull request", Es: "Merge / Pull request", Zh: "Merge / Pull request", De: "Merge / Pull Request", Fr: "Merge / Pull request"}
-	msgStepPublish        = i18n.Msg{En: "Publish branch", Es: "Publicar rama", Zh: "发布分支", De: "Branch veröffentlichen", Fr: "Publier la branche"}
-	msgStepRequest        = i18n.Msg{En: "Open request", Es: "Abrir solicitud", Zh: "创建请求", De: "Anfrage öffnen", Fr: "Ouvrir la demande"}
-	msgStepReview         = i18n.Msg{En: "Review CI", Es: "Revisar CI", Zh: "检查 CI", De: "CI prüfen", Fr: "Vérifier la CI"}
-	msgStepMerge          = i18n.Msg{En: "Merge", Es: "Mezclar", Zh: "合并", De: "Mergen", Fr: "Fusionner"}
+	msgPhaseReady         = i18n.Msg{En: "Ready to merge", Es: "Lista para mezclar", Zh: "可以合并", De: "Bereit zum Mergen", Fr: "Prête à fusionner"}
+	msgPhaseCIFailed      = i18n.Msg{En: "CI failed", Es: "CI fallido", Zh: "CI 失败", De: "CI fehlgeschlagen", Fr: "CI en échec"}
+	msgPhaseCIRunning     = i18n.Msg{En: "CI running", Es: "CI en curso", Zh: "CI 运行中", De: "CI läuft", Fr: "CI en cours"}
+	msgPhaseConflicts     = i18n.Msg{En: "Conflicts", Es: "Con conflictos", Zh: "存在冲突", De: "Konflikte", Fr: "Conflits"}
+	msgPhaseMerged        = i18n.Msg{En: "Merged", Es: "Mezclado", Zh: "已合并", De: "Gemergt", Fr: "Fusionné"}
+	msgPhaseClosed        = i18n.Msg{En: "Closed", Es: "Cerrado", Zh: "已关闭", De: "Geschlossen", Fr: "Fermé"}
+	msgJobsSummary        = i18n.Msg{En: "{passed}/{total} jobs", Es: "{passed}/{total} jobs", Zh: "{passed}/{total} 个作业", De: "{passed}/{total} Jobs", Fr: "{passed}/{total} jobs"}
 	msgMergedDone         = i18n.Msg{En: "Merged. The work is on the target branch.", Es: "Mezclado. El trabajo ya está en la rama destino.", Zh: "已合并，工作已进入目标分支。", De: "Gemergt. Die Arbeit ist im Zielbranch.", Fr: "Fusionné. Le travail est sur la branche cible."}
 	msgRefresh            = i18n.Msg{En: "Refresh", Es: "Actualizar", Zh: "刷新", De: "Aktualisieren", Fr: "Actualiser"}
 )

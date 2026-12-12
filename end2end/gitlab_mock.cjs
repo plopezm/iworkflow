@@ -6,7 +6,11 @@
 //   GET  /api/v4/projects/:p/merge_requests?source_branch=    (lista, más reciente primero)
 //   POST /api/v4/projects/:p/merge_requests                   (crea un MR abierto)
 //   GET  /api/v4/projects/:p/merge_requests/:iid
-//   GET  /api/v4/projects/:p/merge_requests/:iid/pipelines    (vacío)
+//   GET  /api/v4/projects/:p/merge_requests/:iid/pipelines    (vacío; ver marcadores del título)
+//   GET  /api/v4/projects/:p/pipelines/:id/jobs               (jobs del pipeline del marcador)
+// Marcadores en el título del MR (los pone el e2e al crearlo) para ver cada fase del panel:
+//   [ci:ok] pipeline correcto, [ci:failed] pipeline con un job fallido, [ci:running] pipeline en curso,
+//   [conflict] el MR tiene conflictos. Sin marcador: sin pipeline y mezclable.
 //   PUT  /api/v4/projects/:p/merge_requests/:iid/merge        (pasa a "merged")
 // The merge requests belong to the project of the path (:p, URL-encoded, e.g. acme%2Fapi): two projects with a branch of
 // the same name, as the projects of a multi-project task, do not see each other's requests. The IIDs keep one counter.
@@ -58,14 +62,29 @@ const server = http.createServer((req, res) => {
         source_branch: input.source_branch,
         target_branch: input.target_branch,
         web_url: `http://127.0.0.1:${PORT}/mr/${nextIid - 1}`,
-        detailed_merge_status: 'mergeable',
-        has_conflicts: false,
+        detailed_merge_status: /\[conflict\]/.test(input.title || '') ? 'conflict' : 'mergeable',
+        has_conflicts: /\[conflict\]/.test(input.title || ''),
       };
       mrs.push(mr);
       return send(res, 201, mr);
     }
     m = p.match(/\/merge_requests\/(\d+)\/pipelines$/);
-    if (m) return send(res, 200, []);
+    if (m) {
+      const mr = mrs.find((x) => x.project === project && x.iid === Number(m[1]));
+      const kind = ((mr && mr.title) || '').match(/\[ci:(ok|failed|running)\]/);
+      if (!kind) return send(res, 200, []);
+      const status = { ok: 'success', failed: 'failed', running: 'running' }[kind[1]];
+      return send(res, 200, [{ id: 1000 + Number(m[1]), status, web_url: `http://127.0.0.1:${PORT}/pipelines/${1000 + Number(m[1])}` }]);
+    }
+    m = p.match(/\/pipelines\/(\d+)\/jobs$/);
+    if (m) {
+      const iid = Number(m[1]) - 1000;
+      const mr = mrs.find((x) => x.project === project && x.iid === iid);
+      const kind = ((mr && mr.title) || '').match(/\[ci:(ok|failed|running)\]/);
+      const mk = (id, name, stage, status) => ({ id, name, stage, status, web_url: `http://127.0.0.1:${PORT}/jobs/${id}` });
+      const state = { ok: ['success', 'success', 'success'], failed: ['success', 'failed', 'skipped'], running: ['success', 'running', 'pending'] }[kind ? kind[1] : 'ok'];
+      return send(res, 200, [mk(1, 'build', 'build', state[0]), mk(2, 'test', 'test', state[1]), mk(3, 'deploy', 'deploy', state[2])]);
+    }
     m = p.match(/\/merge_requests\/(\d+)\/merge$/);
     if (m && req.method === 'PUT') {
       const mr = mrs.find((x) => x.project === project && x.iid === Number(m[1]));
