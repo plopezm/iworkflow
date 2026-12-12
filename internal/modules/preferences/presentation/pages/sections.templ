@@ -33,9 +33,10 @@ templ AgentModePromptSection() {
 	@components.AgentModePromptPlaceholder()
 }
 
-// AppearanceSection is the color theme card. The choice lives in the browser, so it needs no server state.
+// AppearanceSection is the color theme and glass look cards. The choices live in the browser, so they need no server state.
 templ AppearanceSection() {
 	@corecomponents.PaletteCard()
+	@corecomponents.AppearanceCard()
 }
 
 // NetworkSection is the network access card, loaded lazily by the settings page.

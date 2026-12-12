@@ -41,6 +41,11 @@ func themeInitScript() string {
 		`document.documentElement.setAttribute('data-theme',m);`,
 		`var p=localStorage.getItem('pi-palette');`,
 		`if(` + string(names) + `.indexOf(p)>=0){document.documentElement.setAttribute('data-palette',p);}`,
+		// Glass look settings (see web/static/js/appearance.js), applied before first paint.
+		`var a=JSON.parse(localStorage.getItem('pi-appearance')||'{}'),r=document.documentElement,n=function(v,lo,hi){v=Math.round(Number(v));return isFinite(v)?Math.min(hi,Math.max(lo,v)):null;};`,
+		`var q=n(a.panel,0,80),b=n(a.blur,0,30),w=n(a.window,0,90);`,
+		`if(q!==null)r.style.setProperty('--glass-n',100-q);if(b!==null)r.style.setProperty('--glass-blur-px',b+'px');if(w!==null)r.style.setProperty('--window-tint',100-w);`,
+		`if(a.bubbles==='classic')r.setAttribute('data-bubbles','classic');if(a.glow==='off')r.setAttribute('data-glow','off');`,
 		`}catch(e){}})();`,
 	}, "")
 }
@@ -71,7 +76,7 @@ func Shell(title string) templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(i18n.StateFrom(ctx).Locale.Code()).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/core/web/shell.templ`, Line: 42, Col: 47}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/core/web/shell.templ`, Line: 47, Col: 47}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 		if templ_7745c5c3_Err != nil {
@@ -92,7 +97,7 @@ func Shell(title string) templ.Component {
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/core/web/shell.templ`, Line: 55, Col: 17}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/core/web/shell.templ`, Line: 60, Col: 17}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 		if templ_7745c5c3_Err != nil {
@@ -105,7 +110,7 @@ func Shell(title string) templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(components.ConfirmLabel(ctx)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/core/web/shell.templ`, Line: 62, Col: 73}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/core/web/shell.templ`, Line: 67, Col: 73}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 		if templ_7745c5c3_Err != nil {
@@ -118,7 +123,7 @@ func Shell(title string) templ.Component {
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(components.CancelLabel(ctx)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/core/web/shell.templ`, Line: 62, Col: 125}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/core/web/shell.templ`, Line: 67, Col: 125}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 		if templ_7745c5c3_Err != nil {

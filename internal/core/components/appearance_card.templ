@@ -1,0 +1,46 @@
+package components
+
+import "strconv"
+
+// AppearanceCard is the settings card with the glass look customizations. web/static/js/appearance.js stores the
+// values, applies them as CSS variables on the document and reflects them on these controls.
+templ AppearanceCard() {
+	<section class="card stack" data-appearance-card>
+		<h2 class="card-title">{ msgAppearanceTitle.T(ctx) }</h2>
+		<p class="muted text-sm">{ msgAppearanceHelp.T(ctx) }</p>
+		for _, slider := range AppearanceRanges() {
+			<div class="stack gap-1">
+				<label class="row justify-between text-sm font-medium" for={ "appearance-" + slider.Name }>
+					<span>{ slider.Label.T(ctx) }</span>
+					<output class="muted text-xs" data-appearance-output={ slider.Name }>{ strconv.Itoa(slider.Default) }</output>
+				</label>
+				<input
+					type="range"
+					id={ "appearance-" + slider.Name }
+					class="w-full accent-[var(--c-accent)]"
+					min={ strconv.Itoa(slider.Min) }
+					max={ strconv.Itoa(slider.Max) }
+					step="1"
+					value={ strconv.Itoa(slider.Default) }
+					data-appearance-range={ slider.Name }
+				/>
+				<p class="muted text-xs">{ slider.Help.T(ctx) }</p>
+			</div>
+		}
+		for _, group := range AppearanceChoiceGroups() {
+			<div class="stack gap-1">
+				<span class="text-sm font-medium">{ group.Label.T(ctx) }</span>
+				<div class="row flex-wrap gap-2" role="group" aria-label={ group.Label.T(ctx) }>
+					for _, choice := range group.Choices {
+						<button type="button" class="chip" aria-pressed="false" data-appearance-choice={ group.Name + ":" + choice.Value }>
+							{ choice.Label.T(ctx) }
+						</button>
+					}
+				</div>
+			</div>
+		}
+		<div class="row">
+			<button type="button" class="btn-secondary" data-appearance-reset>{ msgAppearanceReset.T(ctx) }</button>
+		</div>
+	</section>
+}

@@ -107,7 +107,7 @@ func AgentModePromptSection() templ.Component {
 	})
 }
 
-// AppearanceSection is the color theme card. The choice lives in the browser, so it needs no server state.
+// AppearanceSection is the color theme and glass look cards. The choices live in the browser, so they need no server state.
 func AppearanceSection() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -126,6 +126,10 @@ func AppearanceSection() templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		templ_7745c5c3_Err = corecomponents.PaletteCard().Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = corecomponents.AppearanceCard().Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

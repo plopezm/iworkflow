@@ -32,6 +32,11 @@ func themeInitScript() string {
 		`document.documentElement.setAttribute('data-theme',m);`,
 		`var p=localStorage.getItem('pi-palette');`,
 		`if(` + string(names) + `.indexOf(p)>=0){document.documentElement.setAttribute('data-palette',p);}`,
+		// Glass look settings (see web/static/js/appearance.js), applied before first paint.
+		`var a=JSON.parse(localStorage.getItem('pi-appearance')||'{}'),r=document.documentElement,n=function(v,lo,hi){v=Math.round(Number(v));return isFinite(v)?Math.min(hi,Math.max(lo,v)):null;};`,
+		`var q=n(a.panel,0,80),b=n(a.blur,0,30),w=n(a.window,0,90);`,
+		`if(q!==null)r.style.setProperty('--glass-n',100-q);if(b!==null)r.style.setProperty('--glass-blur-px',b+'px');if(w!==null)r.style.setProperty('--window-tint',100-w);`,
+		`if(a.bubbles==='classic')r.setAttribute('data-bubbles','classic');if(a.glow==='off')r.setAttribute('data-glow','off');`,
 		`}catch(e){}})();`,
 	}, "")
 }

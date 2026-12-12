@@ -5,6 +5,7 @@
 
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { isBackdropClick } from './backdrop_click.js';
+import { applyAppearance, loadAppearance, markAppearance, resetAppearance, updateAppearance } from './appearance.js';
 
 export const THEME_STORAGE_KEY = 'pi-theme';
 export const PALETTE_STORAGE_KEY = 'pi-palette';
@@ -290,6 +291,18 @@ export function applyPalette(choice) {
   markPalette(document, palette);
 }
 
+function restoreAppearance(root = document) {
+  const settings = loadAppearance(storage());
+  applyAppearance(document.documentElement, settings);
+  markAppearance(root, settings);
+}
+
+function onAppearanceInput(event) {
+  const range = event.target?.closest?.('[data-appearance-range]');
+  if (!range) return;
+  markAppearance(document, updateAppearance(storage(), document, { [range.dataset.appearanceRange]: range.value }));
+}
+
 function cycleTheme() {
   const current = storage()?.getItem(THEME_STORAGE_KEY) || 'system';
   const next = current === 'system' ? 'light' : current === 'light' ? 'dark' : 'system';
@@ -424,6 +437,13 @@ function onClick(event) {
   const paletteChoice = target.closest?.('[data-palette-choice]');
   if (paletteChoice) return applyPalette(paletteChoice.dataset.paletteChoice);
 
+  const appearanceChoice = target.closest?.('[data-appearance-choice]');
+  if (appearanceChoice) {
+    const [key, value] = appearanceChoice.dataset.appearanceChoice.split(':');
+    return markAppearance(document, updateAppearance(storage(), document, { [key]: value }));
+  }
+  if (target.closest?.('[data-appearance-reset]')) return markAppearance(document, resetAppearance(storage(), document));
+
   const cycle = target.closest?.('[data-theme-cycle]');
   if (cycle) return cycleTheme();
 
@@ -540,6 +560,7 @@ function init() {
       restoreSessionBar(event.target);
       restoreTheme(event.target);
       restorePalette(event.target);
+      markAppearance(event.target, loadAppearance(storage()));
       restoreBoardTab(event.target);
       setupDashboardFilters(event.target);
       // Moving or opening tabs closes the mobile sidebar overlay.
@@ -550,6 +571,8 @@ function init() {
   restoreSessionBar();
   restoreTheme();
   restorePalette();
+  restoreAppearance();
+  document.addEventListener('input', onAppearanceInput);
   armToasts(document);
   loadPanes(document);
   restoreBoardTab(document);
