@@ -2875,3 +2875,8 @@ aside[aria-label] {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* Count next to a collapsible section title, such as the comments of the Jira panel of a task. */
+.badge-count {
+  @apply inline-grid h-5 min-w-5 place-items-center rounded-full bg-surface-3 px-1.5 text-[11px] font-medium text-fg;
+}

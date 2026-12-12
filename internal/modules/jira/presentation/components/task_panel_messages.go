@@ -125,4 +125,11 @@ var (
 		De: "Frühere Erfassungen",
 		Fr: "Saisies précédentes",
 	}
+	msgStatusHint = i18n.Msg{
+		En: "Status · tap to change",
+		Es: "Estado · pulsa para cambiar",
+		Zh: "状态 · 点按更改",
+		De: "Status · zum Ändern tippen",
+		Fr: "Statut · touchez pour changer",
+	}
 )
