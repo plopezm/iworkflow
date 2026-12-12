@@ -35,7 +35,31 @@ async function makePage() {
   // to reject/inspect one removes the default listener and sets its own (below).
   let dialogMode = 'accept';
   page.on('dialog', (d) => (dialogMode === 'accept' ? d.accept() : d.dismiss()));
-  const setDialog = (mode) => { dialogMode = mode === 'accept' ? 'accept' : 'reject'; };
+  // hx-confirm opens an in-page <dialog data-confirm-dialog>, not a native one: an init script answers it the same
+  // way (window.__iwfConfirm: 'accept' | 'reject' | 'manual'; 'manual' leaves it open for the test to drive).
+  await ctx.addInitScript(() => {
+    window.__iwfConfirm = 'accept';
+    const answer = (dialog) => {
+      const mode = window.__iwfConfirm;
+      if (mode === 'manual') return;
+      // The buttons are found by the data-confirm-action attribute confirm_dialog.js sets, never by position.
+      dialog.querySelector(`[data-confirm-action="${mode === 'accept' ? 'ok' : 'cancel'}"]`).click();
+    };
+    new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of r.addedNodes) {
+          // The dialog is appended, then opened in the same tick: answer once it is open.
+          if (n.matches && n.matches('[data-confirm-dialog]')) setTimeout(() => answer(n), 0);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  // The mode lives in the page and starts as 'accept' on every navigation, so a test sets it after each goto.
+  const setConfirmDialog = (mode) => page.evaluate((m) => { window.__iwfConfirm = m; }, mode);
+  const setDialog = (mode) => {
+    dialogMode = mode === 'accept' ? 'accept' : 'reject';
+    return setConfirmDialog(dialogMode);
+  };
   const acceptAll = () => { page.on('dialog', (d) => d.accept()); };
 
   // Filter the expected noise (favicon, hydration resource warnings, known 404s).
@@ -85,6 +109,7 @@ async function makePage() {
     fill,
     click,
     setDialog,
+    setConfirmDialog,
     acceptAll,
     screenshot,
     problems,
