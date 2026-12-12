@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-sync-strip.html",
+  "handoffs": {
+    "01-sync-strip.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-12T15:31:57.263Z",
+      "startedAt": "2026-12-12T15:32:00.134Z",
+      "implementedAt": "2026-12-12T15:36:17.245Z",
+      "note": "Franja de sincronización en el panel PR/MR (con y sin MR). E2E Playwright no ejecutado."
+    }
+  }
+}

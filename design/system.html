@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sistema de diseño · iworkflow</title>
+<style>
+:root{color-scheme:light;--c-bg:#ffffff;--c-surface:#f6f6fa;--c-surface-2:#ececf3;--c-surface-3:#e0e0ea;--c-border:#dcdce6;--c-fg:#18181b;--c-muted:#6b6b76;--c-accent:#5b4bdb;--c-on-accent:#ffffff;--c-ok:#1f8f55;--c-warn:#b7791f;--c-error:#d1384f;--font-ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;--font-mono:"JetBrains Mono","SF Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;--radius:6px;--radius-lg:12px}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{width:1440px;min-height:900px;padding:24px 28px 32px;background:var(--c-surface);color:var(--c-fg);font:13px/1.45 var(--font-ui);-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+h1,h2,p{margin:0}
+h1{font-size:20px;line-height:1.2;font-weight:600;letter-spacing:-.01em}
+h2{font-size:12px;font-weight:600;color:var(--c-muted);margin-bottom:8px}
+section{margin-top:20px}
+.muted{font-size:12px;color:var(--c-muted)}
+.sw{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.chip{border:1px solid var(--c-border);border-radius:var(--radius-lg);background:var(--c-bg);overflow:hidden}
+.chip i{display:block;height:44px}
+.chip b{display:block;padding:6px 8px 0;font:500 11px/1.3 var(--font-mono)}
+.chip span{display:block;padding:0 8px 8px;font-size:11px;color:var(--c-muted)}
+.type{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--c-border);border-radius:var(--radius-lg);background:var(--c-bg)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 12px;border:1px solid var(--c-border);border-radius:var(--radius);background:var(--c-surface);color:var(--c-fg);font:500 12px/1 var(--font-ui);white-space:nowrap;cursor:pointer;transition:background-color .15s,opacity .15s}
+.btn:hover{background:var(--c-surface-2)}
+.btn-primary{border-color:var(--c-accent);background:var(--c-accent);color:var(--c-on-accent)}
+.btn-primary:hover{opacity:.9;background:var(--c-accent)}
+.btn-secondary{background:var(--c-surface);color:var(--c-fg)}
+.btn:disabled{cursor:not-allowed;opacity:.5}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid;border-radius:999px;font-size:11px;font-weight:600;line-height:1.4}
+.badge::before{content:"";width:6px;height:6px;border-radius:999px;background:currentColor}
+.badge-ok{border-color:color-mix(in srgb,var(--c-ok) 40%,transparent);background:color-mix(in srgb,var(--c-ok) 10%,transparent);color:var(--c-ok)}
+.badge-muted{border-color:color-mix(in srgb,var(--c-border) 60%,transparent);background:color-mix(in srgb,var(--c-surface-2) 80%,transparent);color:var(--c-muted)}
+.input{width:260px;min-height:32px;padding:6px 10px;border:1px solid var(--c-border);border-radius:var(--radius);background:var(--c-bg);color:var(--c-fg);font:13px var(--font-ui)}
+.input::placeholder{color:var(--c-muted)}
+.input:focus-visible{outline:none;border-color:var(--c-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--c-accent) 22%,transparent)}
+.motion{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.motion div{padding:10px 12px;border:1px solid var(--c-border);border-radius:var(--radius-lg);background:var(--c-bg)}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:999px}
+@media (prefers-reduced-motion:no-preference){.spin{animation:spin .7s linear infinite}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.note{margin-top:16px;font-size:12px;color:var(--c-muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sistema de diseño · iworkflow</h1>
+  <p class="muted">Fuente: web/tailwind.css (tokens y clases base). Solo valores de esa fuente. Generado a partir de design/system.md.</p>
+</header>
+
+<section>
+  <h2>Colores</h2>
+  <div class="sw">
+    <div class="chip"><i style="background:var(--c-bg)"></i><b>--c-bg</b><span>#ffffff</span></div>
+    <div class="chip"><i style="background:var(--c-surface)"></i><b>--c-surface</b><span>#f6f6fa</span></div>
+    <div class="chip"><i style="background:var(--c-surface-2)"></i><b>--c-surface-2</b><span>#ececf3</span></div>
+    <div class="chip"><i style="background:var(--c-surface-3)"></i><b>--c-surface-3</b><span>#e0e0ea</span></div>
+    <div class="chip"><i style="background:var(--c-border)"></i><b>--c-border</b><span>#dcdce6</span></div>
+    <div class="chip"><i style="background:var(--c-fg)"></i><b>--c-fg</b><span>#18181b</span></div>
+    <div class="chip"><i style="background:var(--c-muted)"></i><b>--c-muted</b><span>#6b6b76</span></div>
+    <div class="chip"><i style="background:var(--c-accent)"></i><b>--c-accent</b><span>#5b4bdb</span></div>
+    <div class="chip"><i style="background:var(--c-ok)"></i><b>--c-ok</b><span>#1f8f55</span></div>
+    <div class="chip"><i style="background:var(--c-warn)"></i><b>--c-warn</b><span>#b7791f</span></div>
+    <div class="chip"><i style="background:var(--c-error)"></i><b>--c-error</b><span>#d1384f</span></div>
+    <div class="chip"><i style="background:var(--c-on-accent);box-shadow:inset 0 0 0 1px var(--c-border)"></i><b>--c-on-accent</b><span>#ffffff</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>Tipografía</h2>
+  <div class="type">
+    <p style="font-size:20px;font-weight:600;letter-spacing:-.01em">Rediseño del checkout · 20px / 600 (page-title)</p>
+    <p style="font-size:14px;font-weight:600">!12 Rediseño del checkout · 14px / 600 (título de panel)</p>
+    <p style="font-size:13px">Cuerpo de texto · 13px (body)</p>
+    <p class="muted" style="font-size:12px">iwf/checkout-redesign-3f2a · 12px (texto secundario)</p>
+    <p style="font-size:11px;font-weight:500;color:var(--c-muted)">Etiqueta · 11px / 500 (eyebrow)</p>
+    <p style="font:13px var(--font-mono)">Ctrl+Shift+U · --font-mono</p>
+  </div>
+</section>
+
+<section>
+  <h2>Botones e insumos</h2>
+  <div class="row">
+    <button class="btn btn-primary" type="button">Mezclar MR</button>
+    <button class="btn btn-secondary" type="button">Subir cambios</button>
+    <button class="btn btn-secondary" type="button" disabled><span class="spin" aria-hidden="true"></span>Subiendo…</button>
+    <button class="btn btn-secondary" type="button" disabled>Al día</button>
+    <input class="input" aria-label="Título" placeholder="Por defecto, el de la tarea">
+  </div>
+</section>
+
+<section>
+  <h2>Estado</h2>
+  <div class="row">
+    <span class="badge badge-ok">Lista para mezclar</span>
+    <span class="badge badge-muted">Sin pipeline</span>
+  </div>
+</section>
+
+<section>
+  <h2>Movimiento</h2>
+  <div class="motion">
+    <div><b>Transición de color</b><p class="muted">150 ms, color y fondo</p></div>
+    <div><b>Giro de carga</b><p class="muted">0,7 s lineal infinito; se detiene con reducir movimiento</p></div>
+    <div><b>Reducir movimiento</b><p class="muted">Sin animaciones de carga ni de barra; los textos siguen</p></div>
+  </div>
+</section>
+
+<p class="note">Reduce movimiento: el giro de carga solo corre con prefers-reduced-motion: no-preference.</p>
+</body>
+</html>
