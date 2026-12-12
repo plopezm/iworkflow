@@ -39,9 +39,9 @@ internal/
   app/                  composition of all modules, router, shell, cross-module bridges
   core/                 transversal code; never imports internal/modules
   modules/<feature>/    one vertical slice per feature (section 3)
-docs/                   user documentation (docs/*.md, docs/es/*.md) and the GIFs of the README (docs/media/)
+docs/                   user documentation (docs/*.md, docs/es/*.md), the GIFs (docs/media/) and the screenshots (docs/screenshots/)
 web/                    tailwind.css and static assets (web/static/: compiled CSS, JS)
-electron/               desktop shell and Windows/macOS/Linux installers
+electron/               desktop shell (translucent window decisions in src/window-style.js) and Windows/macOS/Linux installers
 tests/modules/<f>/      integration tests per module (temporary SQLite)
 end2end/                Playwright suites; end2end/go/run_go.sh runs them against the Go server
 scripts/                packaging helpers (stage_server.sh, copy_sherpa_libs.sh) and the documentation GIF recorder (see docs/media/README.md)
@@ -154,6 +154,7 @@ Each codec translates between the runtime's wire format and the domain `AgentCom
 - Pages open as tabs of the **dock** (`internal/core/dock`): a tree of split groups, each with tabs; `internal/core/urlpath` encodes file paths in tab URLs.
 - Live updates use one SSE stream per page (`/api/tasks/events`) and `internal/core/refresh` / `internal/core/notify` to announce changed data across modules. Terminals use a WebSocket (`terminal/.../terminal_ws.go`) that accepts only same-origin requests.
 - Browser-side JavaScript lives in `web/static/js/` with plain-Node unit tests; CSS is built from `web/tailwind.css` into `web/static/app.css`.
+- **Appearance** is server state: `preferences` stores it, `internal/core/web` installs an `AppearanceSource` that runs once per request, and the shell renders it as `data-theme`, `data-palette`, `data-glow` and CSS variables (`--glass-bg`, blur, window tint) on `<html>`, so the first paint already has the right look. The cards (`internal/core/components/appearance_card.*`, `palette_picker.templ`, `theme_toggle.templ`) are driven by `web/static/js/appearance.js`, which saves through the preferences endpoints and keeps the previous look when saving fails. The slider ranges and defaults come from the domain, never from the client.
 - Text is localized through `internal/core/i18n` (per-request locale, messages per module).
 
 ## 9. Other modules and `internal/core`
@@ -168,12 +169,16 @@ Each codec translates between the runtime's wire format and the domain `AgentCom
 | `project_tree` | File tree, editor, git status/stage/commit of a project. |
 | `code_hosting` | GitLab and GitHub merge/pull requests and CI status. |
 | `jira` | Jira Server / Data Center import, lanes, conversion to tasks. |
-| `preferences` | Language, network access, port, access token, restart request. |
+| `preferences` | Language, network access, port, access token, restart request, and the **appearance** (color scheme, palette, panel/blur/window transparency, chat bubbles, glow), stored in SQLite and served by `appearance_handlers.go`. |
 | `open_with` | External launchers and executable picker. |
 | `transcription` | Voice dictation with sherpa-onnx (Qwen3-ASR). |
 | `task_hooks` | Library of hooks (script or agent) assigned per project to `task_start` / `task_finish`, pre or post, with a failure policy (`block`, `warn`, `ignore`), a test run and a run history. Agent hooks run as an ephemeral agent session (no task row, no graph node) through the bridges in `internal/app/task_hooks_*_bridge.go`, which connect it to the tasks module without importing it. |
 | `usage_limits` | Usage bar: five-hour and weekly windows of the Claude subscription (OAuth credentials + usage endpoint) and of Codex (newest session rollout file, no network). A cache serves the last good reading as stale when a provider fails. |
 | `engram` | Read-only client of the local Engram HTTP API (`IWF_ENGRAM_URL`): memory counts per workspace and recent memories per task. Off when the variable is unset. |
+| `workspace_groups` | Named groups of workspaces: create, rename, delete and arrange them; the workspace list shows each under the heading of its group. |
+| `workspace_branches` | Lists and manages the branches of a workspace repository (local and remote, without blocking on a fetch) for the base-branch select and the branch manager. |
+| `memories` | Read-only browser of the memories of a workspace (list and detail, content rendered as Markdown) over a `MemoryProvider` port that the Engram client satisfies through `internal/app`. |
+| `logs` | Card that polls the tail of the application log (`get_logs`, `/logs/card`). |
 | `data_home` | Settings card that requests moving the data folder; the move itself runs at startup (see below). |
 
 | `internal/core` package | Purpose |
@@ -183,6 +188,7 @@ Each codec translates between the runtime's wire format and the domain `AgentCom
 | `web`, `components`, `site`, `browser` | `Module` contract, middlewares, shared templ components, static assets, browser contract. |
 | `listen`, `tlsx`, `launch`, `restart` | Bind address, TLS, flags and opening the browser, supervised restart. |
 | `gitx`, `process`, `linediff` | git CLI runner, process-tree kill, per-line change marks. |
+| `datahome`, `sidechannel` | Data-folder pointer and move engine (section 10); translation of an agent's hooks into neutral lifecycle events for Terminal mode (`claude_hook.go`), shared by the hidden hook command and the terminal runtime. |
 | `dock`, `i18n`, `markdown`, `urlpath`, `refresh`, `notify` | Workspace shell, locales, safe Markdown, URL paths, change notices. |
 
 ## 10. Configuration and data folder
