@@ -231,3 +231,35 @@ func TestCommitsAheadIsZeroWhenTheTrackingRefIsAtTheTip(t *testing.T) {
 	require.True(t, known)
 	require.Zero(t, count)
 }
+
+func TestFetchBranchUpdatesTheTrackingRefFromTheProvider(t *testing.T) {
+	repo := gitRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "iwf/feature")
+	bare := filepath.Join(t.TempDir(), "remote.git")
+	runGit(t, repo, "init", "-q", "--bare", bare)
+	runGit(t, repo, "push", "-q", bare, "iwf/feature")
+	commitFile(t, repo, "local.txt")
+	// The provider URL is served by the local bare repository.
+	runGit(t, repo, "config", "url."+bare+".insteadOf", "http://127.0.0.1:1/acme/app.git")
+	settings, err := models.NewCodeHostSettings(models.GitHub, "http://127.0.0.1:1", "ghp_secret", false)
+	require.NoError(t, err)
+	remote := git.NewRemoteAdapter()
+
+	require.NoError(t, remote.FetchBranch(context.Background(), repo, "iwf/feature", settings, "acme/app"))
+
+	count, known, err := remote.CommitsAhead(context.Background(), repo, "iwf/feature")
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, 1, count)
+}
+
+func TestFetchBranchFailsWhenTheProviderIsUnreachable(t *testing.T) {
+	repo := gitRepo(t)
+	settings, err := models.NewCodeHostSettings(models.GitHub, "http://127.0.0.1:1", "ghp_secret", false)
+	require.NoError(t, err)
+
+	err = git.NewRemoteAdapter().FetchBranch(context.Background(), repo, "iwf/feature", settings, "acme/app")
+
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "ghp_secret")
+}

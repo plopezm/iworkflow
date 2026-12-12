@@ -58,7 +58,10 @@ func (a *RemoteAdapter) PublishBranch(ctx context.Context, repo string, branch s
 	if !output.Success {
 		return codeerrors.BranchPublishFailed(branch, output.Stderr)
 	}
-	return a.recordPublished(ctx, repo, branch)
+	// The branch is on origin: failing to note it locally must not turn a successful push into an error. The
+	// next FetchBranch repairs the tracking ref.
+	_ = a.recordPublished(ctx, repo, branch) //nolint:errcheck // Best effort, see above.
+	return nil
 }
 
 // recordPublished moves the origin tracking ref of the branch to the local tip. A push to a URL does not
@@ -74,6 +77,21 @@ func (a *RemoteAdapter) recordPublished(ctx context.Context, repo string, branch
 	}
 	if !updated.Success {
 		return codeerrors.Git(updated.Stderr)
+	}
+	return nil
+}
+
+// FetchBranch brings the tracking ref of the branch up to what the provider has, so the unpushed count
+// does not go stale when commits reach origin from somewhere else. Like the push, it authenticates with the
+// token in the environment of the git process.
+func (a *RemoteAdapter) FetchBranch(ctx context.Context, repo string, branch string, settings models.CodeHostSettings, project string) error {
+	refspec := "+refs/heads/" + branch + ":" + trackingRef(branch)
+	output, err := gitx.RunRawEnv(ctx, repo, tokenEnv(settings), "fetch", "--quiet", "--no-tags", settings.PushURL(project), refspec)
+	if err != nil {
+		return codeerrors.Git(err.Error())
+	}
+	if !output.Success {
+		return codeerrors.Git(output.Stderr)
 	}
 	return nil
 }

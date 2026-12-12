@@ -19,6 +19,9 @@ type GitRemote interface {
 	// adds an empty commit without touching the working tree, because providers reject requests with
 	// no commits. It reports whether it created that commit.
 	EnsureCommitsAhead(ctx context.Context, repo string, branch string, base string) (bool, error)
+	// FetchBranch refreshes the origin tracking ref of the branch from the project of the provider, with the
+	// token of settings. It fails when the provider has no such branch or cannot be reached.
+	FetchBranch(ctx context.Context, repo string, branch string, settings models.CodeHostSettings, project string) error
 	// CommitsAhead counts the commits of the local branch that origin does not have yet. known is false
 	// when origin has no copy of the branch (it was never pushed), and then the count is meaningless.
 	CommitsAhead(ctx context.Context, repo string, branch string) (count int, known bool, err error)

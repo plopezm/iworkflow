@@ -103,6 +103,8 @@ type fakeGitRemote struct {
 	ahead       int
 	aheadKnown  bool
 	aheadErr    error
+	fetchErr    error
+	fetches     []publishCall
 	publishes   []publishCall
 	events      *[]string
 }
@@ -128,6 +130,12 @@ func (r *fakeGitRemote) PublishBranch(_ context.Context, repo string, branch str
 
 func (r *fakeGitRemote) BranchHead(_ context.Context, _ string, _ string) (string, error) {
 	return r.head, r.headErr
+}
+
+func (r *fakeGitRemote) FetchBranch(_ context.Context, repo string, branch string, settings models.CodeHostSettings, project string) error {
+	r.record("fetch")
+	r.fetches = append(r.fetches, publishCall{repo: repo, branch: branch, project: project, token: settings.Token()})
+	return r.fetchErr
 }
 
 func (r *fakeGitRemote) CommitsAhead(_ context.Context, _ string, _ string) (int, bool, error) {

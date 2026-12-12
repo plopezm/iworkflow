@@ -3,9 +3,13 @@ package application
 
 import (
 	"context"
+	"time"
 
 	"iworkflow/internal/modules/code_hosting/domain/ports/outbound"
 )
+
+// fetchTimeout bounds the refresh of the tracking ref: the panel must not wait on a slow provider.
+const fetchTimeout = 8 * time.Second
 
 // CountUnpushedCommits tells how many commits of the task branch origin does not have yet.
 type CountUnpushedCommits struct {
@@ -25,5 +29,10 @@ func (u *CountUnpushedCommits) ExecuteFor(ctx context.Context, taskID string, wo
 	if err != nil {
 		return 0, false, err
 	}
+	// Best effort: when the provider cannot be reached, or has no such branch yet, the count uses the last
+	// state this clone recorded.
+	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	_ = u.remote.FetchBranch(fetchCtx, resolved.Source.RepoPath, resolved.Source.Branch, resolved.Settings, resolved.Project) //nolint:errcheck // Best effort, see above.
 	return u.remote.CommitsAhead(ctx, resolved.Source.RepoPath, resolved.Source.Branch)
 }
