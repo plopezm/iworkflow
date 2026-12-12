@@ -23,7 +23,7 @@ const BASE = process.env.SMOKE_BASE_URL || '';
 const OUT = process.env.DOCS_GIF_OUT || '';
 const TMP = process.env.WORK_TMP_DIR || process.env.SMOKE_TMP_DIR || '/tmp';
 const LANG = 'en';
-const VIEW = Object.freeze({ width: 1280, height: 760 });
+const VIEW = Object.freeze({ width: 1440, height: 860 });
 const TAG = Date.now().toString(36);
 
 // A small dot that follows the pointer: Playwright video does not draw the cursor, and the viewer needs to see
@@ -164,6 +164,15 @@ async function taskIdOf(page, prompt) {
   return match[1];
 }
 
+// Finish and Merge ask for confirmation in an in-page dialog (not a native confirm): the viewer sees it for a moment
+// and the pointer clicks its confirm button.
+async function confirmDialog(page) {
+  const ok = page.locator('dialog[data-confirm-dialog][open] [data-confirm-action="ok"]');
+  await ok.waitFor({ state: 'visible', timeout: 10000 });
+  await beat(1000);
+  await clickVisible(ok);
+}
+
 // Finish and review, read the diff and merge: the review path shared by the task scenes. The task is awaiting review
 // when its status reads "Awaiting review" (the same signal the e2e suite waits for).
 async function finishReviewAndMerge(page, { showDiff, taskTitle }) {
@@ -173,6 +182,11 @@ async function finishReviewAndMerge(page, { showDiff, taskTitle }) {
     await clickVisible(page.getByText('Actions', { exact: true }));
   }
   await clickVisible(page.getByRole('button', { name: /Finish and review/ }), { timeout: 40000 });
+  // Finishing asks through its own modal (it may list the processes using the worktree): confirm it with its button.
+  const finishForm = page.locator('form[data-task-finish]');
+  await finishForm.waitFor({ state: 'visible', timeout: 15000 });
+  await beat(1000);
+  await clickVisible(finishForm.locator('button[type="submit"]'));
   await page.getByText('Awaiting review', { exact: true }).first().waitFor({ state: 'visible', timeout: 25000 });
   await beat(400);
   if (showDiff) {
@@ -185,6 +199,7 @@ async function finishReviewAndMerge(page, { showDiff, taskTitle }) {
   await page.getByText('Actions', { exact: true }).first().click({ timeout: 3000 }).catch(() => {});
   await beat(200);
   await clickVisible(page.getByRole('button', { name: 'Merge', exact: true }), { timeout: 15000 });
+  await confirmDialog(page);
   await page.getByRole('button', { name: 'Merge', exact: true }).first().waitFor({ state: 'detached', timeout: 30000 });
   await beat(300);
 }
@@ -268,6 +283,32 @@ const SCENES = {
       document.getElementById('usage-bar')?.scrollIntoView({ block: 'end' });
     });
     await beat(3200);
+  },
+
+  // Appearance: the transparency and style card of Settings. The panels turn glassy as the sliders move, the color
+  // theme and the chat bubbles change, and the card is restored to its defaults at the end.
+  async appearance(page) {
+    await goto(page, '/settings/appearance');
+    const card = page.locator('[data-appearance-card]').first();
+    await card.waitFor({ state: 'visible', timeout: 20000 });
+    await beat(1200);
+    await clickVisible(page.locator('[data-palette-choice="ocean"]'));
+    await beat(900);
+    const panel = page.locator('[data-appearance-range="panel"]').first();
+    await panel.scrollIntoViewIfNeeded();
+    await panel.focus();
+    for (let i = 0; i < 6; i += 1) { await page.keyboard.press('ArrowRight'); await beat(120); }
+    for (let i = 0; i < 8; i += 1) { await page.keyboard.press('PageUp'); await beat(120); }
+    await beat(900);
+    await clickVisible(page.locator('[data-palette-choice="sunset"]'));
+    await beat(900);
+    await clickVisible(page.locator('[data-theme-choice="light"]'));
+    await beat(1200);
+    await clickVisible(page.locator('[data-theme-choice="dark"]'));
+    await beat(900);
+    await clickVisible(page.locator('[data-appearance-reset]').first());
+    await clickVisible(page.locator('[data-palette-choice="default"]'));
+    await beat(1500);
   },
 
   // Task hooks: a script hook is created, assigned to a project before a task starts, and its run is shown in the task.
@@ -372,8 +413,6 @@ async function main() {
       fs.mkdirSync(dir, { recursive: true });
       const ctx = await newContext(browser, dir);
       const page = await ctx.newPage();
-      // Finish and Merge ask for confirmation first: the demo accepts them, as the e2e suite does.
-      page.on('dialog', (dialog) => dialog.accept());
       const problems = [];
       page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
       page.on('response', (res) => { if (res.status() >= 500) problems.push(`HTTP ${res.status()} ${res.url()}`); });
