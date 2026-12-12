@@ -233,6 +233,15 @@ func TestSyncStripOffersThePushWhenOriginHasNoCopyOfTheBranch(t *testing.T) {
 	require.Equal(t, "Subir cambios", sync.Action)
 }
 
+func TestSyncStripDoesNotClaimTheBranchIsUnpublishedWhenARequestExists(t *testing.T) {
+	status := statusDTO(mergeRequestDTO("opened", "mergeable"), nil)
+
+	props := MergeRequestPanel(spanish(), PanelData{TaskID: "task-1", Status: &status})
+
+	require.Equal(t, "unknown", props.Status.Sync.State)
+	require.Equal(t, "Subir cambios", props.Status.Sync.Action)
+}
+
 func TestSyncStripOffersThePushWhenTheCountCannotBeRead(t *testing.T) {
 	sync := syncOf(context.Background(), PanelData{Sync: SyncData{Unavailable: true}})
 

@@ -36,6 +36,41 @@ async function saveSettings(ctx, token) {
   await ctx.page.waitForTimeout(1200);
 }
 
+// The worktree of the task just created: the most recently touched git worktree under the server's
+// worktrees directory (each test creates its own task right before looking).
+function newestWorktree() {
+  const fs = require('fs');
+  const path = require('path');
+  const root = process.env.SMOKE_WORKTREES;
+  if (!root) throw new Error('falta SMOKE_WORKTREES (directorio de worktrees del servidor)');
+  const found = [];
+  const walk = (dir, depth) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      if (fs.existsSync(path.join(full, '.git'))) found.push([fs.statSync(full).mtimeMs, full]);
+      else if (depth < 3) walk(full, depth + 1);
+    }
+  };
+  walk(root, 0);
+  found.sort((a, b) => b[0] - a[0]);
+  if (!found.length) throw new Error(`no hay worktrees bajo ${root}`);
+  return found[0][1];
+}
+
+function commitIn(dir, file) {
+  const { execFileSync } = require('child_process');
+  const fs = require('fs');
+  const path = require('path');
+  fs.writeFileSync(path.join(dir, file), `${file}\n`);
+  execFileSync('git', ['-C', dir, 'add', '.'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', dir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', 'commit', '-q', '-m', file], { stdio: 'ignore' });
+}
+
+async function refreshPanel(ctx) {
+  await ctx.page.getByTestId('mr-refresh').first().click();
+}
+
 async function openMrTab(ctx) {
   await ctx.page.getByRole('tab', { name: 'PR / MR' }).first().click();
 }
@@ -191,14 +226,71 @@ module.exports = {
       },
     },
     {
-      name: 'franja de sincronización: al abrir la PR la rama queda subida y la franja lo confirma sin botón',
+      name: 'franja de sincronización: al abrir la PR con la PR abierta y sin referencia de origin, la franja solo ofrece subir',
       fn: async (ctx) => {
         await mrTask(ctx, 'mr-push');
         await createOnly(ctx);
         await phase(ctx, 'Lista para mezclar');
         const strip = ctx.page.getByTestId('mr-sync').first();
-        await strip.getByText('Al día con origin').waitFor({ timeout: 25000 });
-        ctx.assert(await strip.getByRole('button', { name: 'Subir cambios' }).count() === 0, 'sin commits pendientes no hay botón');
+        await strip.getByRole('button', { name: 'Subir cambios' }).waitFor({ timeout: 25000 });
+        ctx.assert(await strip.getAttribute('data-sync') === 'unknown', 'sin referencia de origin la distancia es desconocida, no "sin publicar"');
+      },
+    },
+    {
+      name: 'franja de sincronización: cuenta los commits sin subir, los sube y lo confirma',
+      fn: async (ctx) => {
+        await mrTask(ctx, 'mr-sync');
+        await createOnly(ctx);
+        await phase(ctx, 'Lista para mezclar');
+        const strip = ctx.page.getByTestId('mr-sync').first();
+        await strip.getByRole('button', { name: 'Subir cambios' }).click();
+        await strip.getByText('Subido a origin · ahora').waitFor({ timeout: 25000 });
+        await shot(ctx, '03-recien-subido');
+        await refreshPanel(ctx);
+        await strip.getByText('Al día con origin').waitFor({ timeout: 15000 });
+        await shot(ctx, '03-al-dia');
+        const worktree = newestWorktree();
+        commitIn(worktree, 'uno.txt');
+        commitIn(worktree, 'dos.txt');
+        await refreshPanel(ctx);
+        await strip.getByTestId('mr-sync-count').waitFor({ timeout: 15000 });
+        ctx.assert((await strip.getByTestId('mr-sync-count').innerText()).trim() === '2', 'el contador debe decir 2');
+        ctx.assert(/commits sin subir/.test(await strip.innerText()), 'falta "commits sin subir"');
+        await shot(ctx, '04-commits-sin-subir');
+        await strip.getByRole('button', { name: 'Subir cambios' }).click();
+        await strip.getByText('Subido a origin · ahora').waitFor({ timeout: 25000 });
+        ctx.assert(await strip.getByRole('button').count() === 0, 'tras subir no hay botón');
+        await shot(ctx, '05-recien-subido-2');
+        await refreshPanel(ctx);
+        await strip.getByText('Al día con origin').waitFor({ timeout: 15000 });
+      },
+    },
+    {
+      name: 'franja de sincronización: un push fallido se explica en la franja y se reintenta',
+      fn: async (ctx) => {
+        const fs = require('fs');
+        const { execFileSync } = require('child_process');
+        await mrTask(ctx, 'mr-sync-fail');
+        await createOnly(ctx);
+        await phase(ctx, 'Lista para mezclar');
+        const worktree = newestWorktree();
+        commitIn(worktree, 'tres.txt');
+        const key = execFileSync('git', ['-C', worktree, 'config', '--get-regexp', '^url\\..*\\.pushinsteadof$'], { encoding: 'utf8' }).split(' ')[0];
+        const bare = key.slice('url.'.length, -'.pushinsteadof'.length);
+        fs.renameSync(bare, `${bare}.away`);
+        try {
+          await refreshPanel(ctx);
+          const strip = ctx.page.getByTestId('mr-sync').first();
+          await strip.getByRole('button', { name: 'Subir cambios' }).click();
+          await strip.getByText(/No se pudo subir/).waitFor({ timeout: 25000 });
+          ctx.assert(await strip.getAttribute('data-sync') === 'failed', 'la franja debe quedar en fallo');
+          await shot(ctx, '06-fallo-al-subir');
+          fs.renameSync(`${bare}.away`, bare);
+          await strip.getByRole('button', { name: 'Reintentar' }).click();
+          await strip.getByText('Subido a origin · ahora').waitFor({ timeout: 25000 });
+        } finally {
+          if (fs.existsSync(`${bare}.away`)) fs.renameSync(`${bare}.away`, bare);
+        }
       },
     },
     {

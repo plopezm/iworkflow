@@ -84,7 +84,9 @@ func syncProps(ctx context.Context, taskID string, workspaceID string, data Pane
 		props.State = syncPushed
 		props.Text = msgPushDone.T(ctx)
 		props.Action = ""
-	case data.Sync.Unavailable:
+	case data.Sync.Unavailable, !data.Sync.Known && data.Status != nil:
+		// An open request means the provider has the branch, so a missing tracking ref only means that
+		// this clone never recorded it: the distance is unknown, not "never pushed".
 		props.State = syncUnknown
 		props.Text = msgSyncUnknown.T(ctx)
 	case !data.Sync.Known:
