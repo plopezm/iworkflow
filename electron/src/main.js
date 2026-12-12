@@ -28,7 +28,7 @@ const {
   isMoveProgress,
   isStartTimedOut,
 } = require('./launcher');
-const { transparencyOptions, wantsTransparency, TRANSPARENT_PAGE_CSS } = require('./window-style');
+const { transparencyOptions, isTranslucent, TRANSPARENT_PAGE_CSS } = require('./window-style');
 const { startUpdater } = require('./updater');
 
 const READY_TIMEOUT_MS = 60_000;
@@ -222,13 +222,14 @@ function showWindow() {
 
 async function createWindow(addr) {
   serverAddr = addr;
+  const translucent = transparencyOptions({ platform: process.platform, env: process.env, release: os.release() });
   mainWindow = new BrowserWindow({
     title: APP_TITLE,
     width: 1400,
     height: 900,
     show: false,
     icon: ICON_PATH,
-    ...transparencyOptions({ platform: process.platform, env: process.env }),
+    ...translucent,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   mainWindow.once('ready-to-show', () => mainWindow.show());
@@ -242,10 +243,17 @@ async function createWindow(addr) {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
-  // The page paints an opaque body; replace it on every load so the window material shows through.
-  if (wantsTransparency(process.env)) {
-    mainWindow.webContents.on('did-finish-load', () => {
-      void mainWindow?.webContents.insertCSS(TRANSPARENT_PAGE_CSS);
+  // The page paints an opaque body; replace it so the window material shows through. dom-ready fires before the first
+  // paint of each load, and the previous sheet is removed first so loads do not stack copies.
+  if (isTranslucent(translucent)) {
+    let cssKey = null;
+    mainWindow.webContents.on('dom-ready', async () => {
+      try {
+        if (cssKey) await mainWindow?.webContents.removeInsertedCSS(cssKey).catch(() => {});
+        cssKey = (await mainWindow?.webContents.insertCSS(TRANSPARENT_PAGE_CSS)) ?? null;
+      } catch (err) {
+        rememberLog(`could not make the page translucent: ${err.message}`);
+      }
     });
   }
   const keepLocal = (event, url) => {
