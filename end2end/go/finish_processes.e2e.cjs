@@ -122,6 +122,11 @@ module.exports = {
         const pid = startWorktreeProcess(worktree);
         try {
           const page = ctx.page;
+          // IWF_E2E_MOBILE=1 reruns the dialog steps on a phone-sized viewport (the navigation above needs the desktop one).
+          if (process.env.IWF_E2E_MOBILE) {
+            await page.setViewportSize({ width: 390, height: 844 });
+            await page.getByRole('button', { name: 'Panel' }).first().click();
+          }
           await holdRequests(page, [
             { method: 'GET', matches: (p) => p.endsWith('/finish/preview'), delayMs: 2500 },
             { method: 'POST', matches: (p) => p.endsWith('/finish'), delayMs: 3500 },

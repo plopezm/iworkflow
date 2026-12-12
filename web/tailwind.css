@@ -2877,3 +2877,23 @@ aside[aria-label] {
 .badge-count {
   @apply inline-grid h-5 min-w-5 place-items-center rounded-full bg-surface-3 px-1.5 text-[11px] font-medium text-fg;
 }
+
+/* A confirm dialog whose form shows the submit progress: the dialog gives way to the progress panel, which then stands
+   alone (no card inside the card). The form keeps its height so the panel has room while the dialog content hides. */
+[data-modal]:has(form[data-task-finish].htmx-request) > [role='dialog'] {
+  @apply border-transparent bg-transparent shadow-none backdrop-blur-none;
+}
+[data-modal]:has(form[data-task-finish].htmx-request) > [role='dialog'] > :not(form) {
+  visibility: hidden;
+  height: 0;
+  margin: 0;
+}
+form[data-task-finish].htmx-request {
+  min-height: 14rem;
+}
+form[data-task-finish].htmx-request > :not(.submit-progress) {
+  visibility: hidden;
+}
+form[data-task-finish].htmx-request > .submit-progress {
+  @apply bg-transparent backdrop-blur-none;
+}
