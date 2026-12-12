@@ -59,7 +59,7 @@ templ Shell(title string) {
 			<script src="/static/vendor/htmx-ext-sse.js"></script>
 			<script src="/static/vendor/idiomorph-ext.min.js"></script>
 		</head>
-		<body hx-ext="sse,morph" data-confirm-ok={ components.ConfirmOKLabel(ctx) } data-confirm-cancel={ components.CancelLabel(ctx) }>
+		<body hx-ext="sse,morph" data-confirm-ok={ components.ConfirmLabel(ctx) } data-confirm-cancel={ components.CancelLabel(ctx) }>
 			{ children... }
 		</body>
 	</html>

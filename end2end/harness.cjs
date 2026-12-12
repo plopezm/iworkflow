@@ -42,18 +42,24 @@ async function makePage() {
     const answer = (dialog) => {
       const mode = window.__iwfConfirm;
       if (mode === 'manual') return;
-      const buttons = dialog.querySelectorAll('button');
-      (mode === 'accept' ? dialog.querySelector('button[type="submit"]') : buttons[0]).click();
+      // The buttons are found by the data-confirm-action attribute confirm_dialog.js sets, never by position.
+      dialog.querySelector(`[data-confirm-action="${mode === 'accept' ? 'ok' : 'cancel'}"]`).click();
     };
     new MutationObserver((records) => {
-      for (const r of records) for (const n of r.addedNodes) if (n.matches && n.matches('[data-confirm-dialog]')) answer(n);
+      for (const r of records) {
+        for (const n of r.addedNodes) {
+          // The dialog is appended, then opened in the same tick: answer once it is open.
+          if (n.matches && n.matches('[data-confirm-dialog]')) setTimeout(() => answer(n), 0);
+        }
+      }
     }).observe(document, { childList: true, subtree: true });
   });
+  // The mode lives in the page and starts as 'accept' on every navigation, so a test sets it after each goto.
+  const setConfirmDialog = (mode) => page.evaluate((m) => { window.__iwfConfirm = m; }, mode);
   const setDialog = (mode) => {
     dialogMode = mode === 'accept' ? 'accept' : 'reject';
-    page.evaluate((m) => { window.__iwfConfirm = m; }, dialogMode).catch(() => {});
+    return setConfirmDialog(dialogMode);
   };
-  const setConfirmDialog = (mode) => page.evaluate((m) => { window.__iwfConfirm = m; }, mode);
   const acceptAll = () => { page.on('dialog', (d) => d.accept()); };
 
   // Filter the expected noise (favicon, hydration resource warnings, known 404s).

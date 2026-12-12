@@ -3,6 +3,8 @@ import { isBackdropClick } from './backdrop_click.js';
 // it shows as a sheet anchored to the bottom and differs from the desktop one. This one is the same centred dialog on
 // every screen. The button texts come from the body (data-confirm-ok, data-confirm-cancel), already translated.
 
+// bodyAttr reads a button text from the body. The fallbacks only show when the server did not render them, which a
+// translated page never does.
 function bodyAttr(root, name, fallback) {
   const value = root.body && root.body.getAttribute ? root.body.getAttribute(name) : null;
   return value || fallback;
@@ -26,11 +28,13 @@ export function confirmInDialog(question, root = document) {
     const cancel = root.createElement('button');
     cancel.type = 'button';
     cancel.className = 'btn-ghost';
+    cancel.setAttribute('data-confirm-action', 'cancel');
     cancel.textContent = bodyAttr(root, 'data-confirm-cancel', 'Cancel');
     const ok = root.createElement('button');
     ok.type = 'submit';
     ok.className = 'btn-primary';
-    ok.textContent = bodyAttr(root, 'data-confirm-ok', 'OK');
+    ok.setAttribute('data-confirm-action', 'ok');
+    ok.textContent = bodyAttr(root, 'data-confirm-ok', 'Confirm');
     buttons.append(cancel, ok);
     form.append(message, buttons);
     dialog.append(form);
@@ -58,6 +62,9 @@ export function setupConfirmDialog(root = document, ask = confirmInDialog) {
     event.preventDefault();
     ask(question, root).then((confirmed) => {
       if (confirmed) event.detail.issueRequest(true);
+    }).catch((error) => {
+      // Fail closed: a confirmation that could not be asked never sends the request.
+      console.error('confirm dialog failed', error);
     });
   });
 }

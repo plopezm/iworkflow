@@ -49,10 +49,12 @@ module.exports = {
         fn: async (ctx) => {
           const { dialog } = await openMergeConfirm(ctx, `cd-cancel-${viewport}`, viewport);
           let posted = false;
-          ctx.page.on('request', (r) => { if (r.method() === 'POST' && /\/merge$/.test(r.url())) posted = true; });
+          const onRequest = (r) => { if (r.method() === 'POST' && /\/merge$/.test(r.url())) posted = true; };
+          ctx.page.on('request', onRequest);
           await dialog.getByRole('button', { name: 'Cancelar' }).click();
           await dialog.waitFor({ state: 'detached', timeout: 5000 });
           await sleep(500);
+          ctx.page.off('request', onRequest);
           ctx.assert(!posted, 'Cancelar no debe enviar el merge');
           ctx.assert(await ctx.page.getByRole('button', { name: 'Merge' }).isVisible(), 'Merge debe seguir disponible');
         },
