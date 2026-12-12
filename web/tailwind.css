@@ -2847,10 +2847,7 @@ aside[aria-label] {
   border-style: dashed;
 }
 
-/* Composer: glass bar with a rounded field. */
-.composer {
-  border-top: 1px solid var(--c-border);
-}
+/* Composer: glass bar with a rounded field. The separator line comes from its wrapper (agent_area.templ). */
 :root:not([data-bubbles="classic"]) .composer textarea {
   border-radius: 14px;
   background: color-mix(in srgb, var(--c-bg) 65%, transparent);
