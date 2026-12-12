@@ -132,7 +132,7 @@ module.exports = {
         await connectAndSync(ctx, { fresh: true });
         await finishedTask(ctx, 'tab-d');
         await linkIssue(ctx, ISSUE);
-        await panel(ctx).getByText('Registrar tiempo', { exact: true }).first().waitFor({ timeout: 15000 });
+        await panel(ctx).getByLabel('Tiempo', { exact: true }).waitFor({ timeout: 15000 });
         await shot(ctx, '01-linked-worklog-prefilled');
         const time = panel(ctx).getByLabel('Tiempo', { exact: true });
         const prefilled = await time.inputValue();
