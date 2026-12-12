@@ -7,6 +7,7 @@ const path = require('path');
 const { liveTask } = require('./tasks_actions.e2e.cjs').helpers;
 const H = require('./_task_creation_helpers.cjs');
 const { finishedTask } = require('./tasks_actions.e2e.cjs').helpers;
+const { runningTaskWithImage } = require('./task_attachments_lightbox.e2e.cjs').helpers;
 
 const SHOTS = process.env.E2E_SHOTS_DIR || '/tmp/iwf-e2e-screens/modals-mobile';
 const PHONE = { width: 390, height: 844 };
@@ -186,6 +187,41 @@ module.exports = {
         await ctx.goto('/');
         await resize(ctx.page, PHONE);
         await sweepClosedModals(ctx, 'tablero');
+      },
+    },
+    {
+      name: 'modals_mobile: el visor de una imagen adjunta se muestra centrado',
+      fn: async (ctx) => {
+        const page = ctx.page;
+        await runningTaskWithImage(ctx, 'modalimage', `modal-${Date.now()}.png`);
+        await openTaskPanelOnPhone(ctx);
+        await page.locator('[data-image-lightbox]').first().click();
+        await page.locator(OPEN_PANEL).waitFor({ state: 'visible', timeout: 5000 });
+        await assertCentred(ctx, 'Visor de adjuntos');
+        await shot(ctx, '7-attachment-lightbox');
+      },
+    },
+    {
+      name: 'modals_mobile: el diálogo de progreso del informe del diff se muestra centrado',
+      fn: async (ctx) => {
+        const page = ctx.page;
+        await finishedTask(ctx, 'modalreport');
+        await openTaskPanelOnPhone(ctx);
+        await page.locator('a[href$="/diff"]').first().click();
+        await page.waitForURL(/\/tasks\/[0-9a-f-]{36}\/diff/, { timeout: 15000 });
+        await page.getByText('cambio del agente').first().waitFor({ timeout: 20000 });
+        // "PDF con explicaciones" waits for the agent: the answer to the click is the waiting view with the progress
+        // dialog, and the polls that follow are held back so the dialog stays on screen while it is measured.
+        let reportRequests = 0;
+        await page.route('**/diff/report**', async (route) => {
+          reportRequests += 1;
+          if (reportRequests > 1) await new Promise((r) => setTimeout(r, 8000));
+          await route.continue();
+        });
+        await page.getByRole('button', { name: 'PDF con explicaciones' }).first().click();
+        await page.locator(OPEN_PANEL).waitFor({ state: 'visible', timeout: 8000 });
+        await assertCentred(ctx, 'Progreso del informe');
+        await shot(ctx, '8-report-progress');
       },
     },
   ],
