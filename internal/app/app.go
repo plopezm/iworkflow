@@ -409,6 +409,8 @@ func (a *App) Router() http.Handler {
 		// must read that header to build the request language state.
 		prefsinbound.SyncLanguageCookie(a.logger, a.prefs.GetLanguage, a.prefs.SaveLanguage),
 		web.Locale,
+		// The saved look reaches the document through the context; the shell reads it while it renders.
+		prefsinbound.AppearanceSource(a.logger, a.prefs.GetAppearance),
 	)
 	r.Handle("/static/*", web.StaticHandler(a.staticDir))
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })

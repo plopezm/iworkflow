@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -456,10 +457,16 @@ func TestEngramFeatureIsOnWithAValidURLAndReadsTheProjectsOnce(t *testing.T) {
 // routerWithStoredLanguage builds the composed server on a database that already holds a language.
 func routerWithStoredLanguage(t *testing.T, code string) http.Handler {
 	t.Helper()
+	return routerWithStoredPreference(t, "language", code)
+}
+
+// routerWithStoredPreference builds the composed server on a database that already holds one preference row.
+func routerWithStoredPreference(t *testing.T, key string, value string) http.Handler {
+	t.Helper()
 	static := t.TempDir()
 	database := dbtest.New(t)
 	_, err := database.ExecContext(context.Background(),
-		"INSERT INTO app_preferences (key, value) VALUES ('language', ?)", code)
+		"INSERT INTO app_preferences (key, value) VALUES (?, ?)", key, value)
 	require.NoError(t, err)
 	application, err := app.New(context.Background(), app.Deps{
 		DB:        database,
@@ -474,6 +481,21 @@ func routerWithStoredLanguage(t *testing.T, code string) http.Handler {
 	return application.Router()
 }
 
+// The Appearance card of the settings renders the look saved on the server, not the defaults.
+func TestTheAppearanceSettingsRenderTheSavedLook(t *testing.T) {
+	handler := routerWithStoredPreference(t, "appearance", `{"theme":"dark","palette":"ocean","panel":40,"blur":8,"window":10,"bubbles":"classic","glow":"off"}`)
+
+	rec := get(t, handler, "/dock/pane?path=/settings/appearance")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-theme-choice="dark"`), body)
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-palette-choice="ocean"`), body)
+	require.Regexp(t, regexp.MustCompile(`value="40"[^>]*data-appearance-range="panel"`), body)
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-appearance-choice="bubbles:classic"`), body)
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-appearance-choice="glow:off"`), body)
+}
+
 func TestStoredLanguageIsAppliedOnTheFirstLoadOfABrowserWithoutCookie(t *testing.T) {
 	handler := routerWithStoredLanguage(t, "de")
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -484,7 +506,7 @@ func TestStoredLanguageIsAppliedOnTheFirstLoadOfABrowserWithoutCookie(t *testing
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	require.Contains(t, body, `<html lang="de">`)
+	require.Contains(t, body, `<html lang="de"`)
 	require.NotContains(t, body, "language-prompt-title")
 	require.Contains(t, rec.Header().Values("Set-Cookie"), "iw-lang=de; Path=/; Max-Age=31536000; SameSite=Lax")
 }

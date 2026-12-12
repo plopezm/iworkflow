@@ -98,15 +98,15 @@ async function saveEdit(ctx) {
 }
 
 async function setTheme(ctx, want) {
-  // The theme cycle button (system -> light -> dark -> system) is on the board; it stores the choice in localStorage.
+  // The theme cycle button (system -> light -> dark -> system) is on the board; the choice is saved in SQLite and rendered as data-theme-mode.
   const { page } = ctx;
   for (let i = 0; i < 3; i++) {
-    const stored = await page.evaluate(() => localStorage.getItem('pi-theme'));
+    const stored = await page.evaluate(() => document.documentElement.getAttribute('data-theme-mode'));
     if (stored === want) break;
     await page.locator('[data-theme-cycle]:visible').first().click();
     await page.waitForTimeout(200);
   }
-  const stored = await page.evaluate(() => localStorage.getItem('pi-theme'));
+  const stored = await page.evaluate(() => document.documentElement.getAttribute('data-theme-mode'));
   ctx.assert(stored === want, `tema persistido esperado ${want}, obtenido ${stored}`);
   const applied = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
   ctx.assert(applied === want, `data-theme del documento esperado ${want}, obtenido ${applied}`);
@@ -271,8 +271,10 @@ module.exports = {
         await page.waitForTimeout(200);
         const palette = await page.evaluate(() => document.documentElement.getAttribute('data-palette'));
         ctx.assert(palette === 'ocean', `data-palette esperado ocean, obtenido ${palette}`);
-        const storedPalette = await page.evaluate(() => localStorage.getItem('pi-palette'));
-        ctx.assert(storedPalette === 'ocean', `pi-palette persistido esperado ocean, obtenido ${storedPalette}`);
+        await page.waitForTimeout(500);
+        await page.reload();
+        const storedPalette = await page.evaluate(() => document.documentElement.getAttribute('data-palette'));
+        ctx.assert(storedPalette === 'ocean', `paleta persistida en el servidor esperada ocean, obtenida ${storedPalette}`);
         await ctx.goto('/workspaces');
         await card(page).locator('.ws-name.ws-violet').waitFor({ timeout: 12000 });
         const oceanDot = await tintOf(card(page).locator('.ws-name .ws-dot'));
