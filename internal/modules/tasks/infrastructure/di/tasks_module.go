@@ -288,6 +288,8 @@ func NewModule(deps Deps) (*Module, error) {
 	// being recorded as a crash, and the idle hook starts the restart once the agent is idle.
 	restartGuard := application.NewRestartGuard()
 	agentEvents.SetRestartGuard(restartGuard)
+	retryWatch := application.NewRetryWatch()
+	agentEvents.SetRetryWatch(retryWatch)
 	relatedRestarter := application.NewRelatedProjectsRestarter(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch, eventSink, restartGuard)
 	agentEvents.SetIdleHook(relatedRestarter.TaskIdle)
 
@@ -298,6 +300,7 @@ func NewModule(deps Deps) (*Module, error) {
 	resumeTask := application.NewResumeTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch)
 	newSession := application.NewNewSession(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch, eventSink, restartGuard)
 	resumeRateLimited := application.NewResumeRateLimitedTasks(lifecycle, agentRuntime, resumeTask, send)
+	resumeRateLimited.SetRetryWatch(retryWatch)
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
 	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock)
 	createTask.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))

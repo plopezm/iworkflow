@@ -21,6 +21,8 @@ type HandleAgentEvent struct {
 	guard *RestartGuard
 	// onIdle is told when a task becomes idle. Optional. It runs on the event worker, so it must not block.
 	onIdle func(models.TaskID)
+	// retries marks the agents the usage-limit sweep restarted. Optional: nil never reschedules an exit.
+	retries *RetryWatch
 	// toaster shows the notices of terminal-mode tasks, which the transcript does not render. Optional: nil shows none.
 	toaster outbound.TaskToaster
 	// shownToasts coalesces the identical notices of a task.
@@ -40,6 +42,11 @@ func (u *HandleAgentEvent) SetToaster(toaster outbound.TaskToaster) {
 // SetRestartGuard makes the use case drop the exit of the agents the guard marks, because they are restarted on purpose.
 func (u *HandleAgentEvent) SetRestartGuard(guard *RestartGuard) {
 	u.guard = guard
+}
+
+// SetRetryWatch makes the use case put a task back on the retry schedule when its agent exits inside a retry window.
+func (u *HandleAgentEvent) SetRetryWatch(watch *RetryWatch) {
+	u.retries = watch
 }
 
 // SetIdleHook sets the function told each time a task becomes idle after an event.
@@ -71,6 +78,20 @@ func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event 
 	var usageLimit *models.UsageLimitState
 	if task != nil {
 		usageLimit = u.usageLimitAfter(task, event)
+		// An agent the sweep restarted that exits before completing a turn goes back to rate-limited, never to
+		// interrupted: the sweep only retries rate-limited tasks, so interrupting would end the retries. Other
+		// exits (finish, discard, reset, a crash) are outside the window and keep their meaning.
+		if exit, exited := event.(models.ProcessExited); exited && task.Status.HasLiveAgent() && task.UsageLimit.Attempts > 0 && u.retries.Active(id) {
+			message := "el agente terminó antes de resolver el límite de uso (" + exitDescription(exit.Code) + ")"
+			next, nextError, hasNext = models.StatusRateLimited, &message, true
+			state := task.UsageLimit.AfterHit(nil, u.clock())
+			usageLimit = &state
+		}
+	}
+	// The window ends with the first settled turn, the limit being hit again, or the exit of the agent.
+	switch event.(type) {
+	case models.RunSettled, models.UsageLimitReached, models.ProcessExited:
+		u.retries.Close(id)
 	}
 	if err := u.lifecycle.Record(ctx, id, event); err != nil {
 		return err
@@ -197,4 +218,12 @@ func (u *GetTaskSubagents) Execute(ctx context.Context, id models.TaskID) ([]mod
 		return nil, err
 	}
 	return u.runtime.Subagents(ctx, id), nil
+}
+
+// exitDescription describes the exit code of an agent for the status detail.
+func exitDescription(code *int32) string {
+	if code == nil {
+		return "sin código"
+	}
+	return fmt.Sprintf("código %d", *code)
 }
