@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { liveTask } = require('./tasks_actions.e2e.cjs').helpers;
 const H = require('./_task_creation_helpers.cjs');
+const { finishedTask } = require('./tasks_actions.e2e.cjs').helpers;
 
 const SHOTS = process.env.E2E_SHOTS_DIR || '/tmp/iwf-e2e-screens/modals-mobile';
 const PHONE = { width: 390, height: 844 };
@@ -58,6 +59,43 @@ async function assertCentred(ctx, what) {
   ctx.assert(parseFloat(g.radius) > 0, `${what}: el diálogo redondea también las esquinas de abajo: ${g.radius}`);
 }
 
+const CLOSE = '[data-modal]:not([style*="display: none"]) [data-modal-close][aria-label]';
+
+// Opens the panel of the task on a phone and its Actions tab.
+async function openTaskPanelOnPhone(ctx) {
+  await resize(ctx.page, PHONE);
+  await ctx.page.locator('[data-mobile-open][data-target^="task-panel"]').first().click();
+  await ctx.page.getByRole('tab', { name: 'Acciones' }).first().click();
+}
+
+// Shows each closed modal of the page one at a time (the server renders closed modals hidden: lightbox, chat image,
+// project picker...) and checks it the same way as an opened one. Modals inside a hidden container have no box and
+// are skipped. Returns how many were checked.
+async function sweepClosedModals(ctx, where) {
+  const total = await ctx.page.locator('[data-modal][style*="display: none"]:not([data-sweep-skipped])').count();
+  let checked = 0;
+  for (let i = 0; i < total; i += 1) {
+    const overlay = ctx.page.locator('[data-modal][style*="display: none"]:not([data-sweep-skipped])').nth(0);
+    const handle = await overlay.elementHandle();
+    const visible = await handle.evaluate((el) => {
+      el.style.display = '';
+      const hasBox = el.getClientRects().length > 0;
+      if (!hasBox) el.style.display = 'none';
+      return hasBox;
+    });
+    if (!visible) {
+      // Keep it out of the next round: mark it as skipped.
+      await handle.evaluate((el) => { el.style.display = 'none'; el.dataset.sweepSkipped = ''; });
+      continue;
+    }
+    await assertCentred(ctx, `${where} (modal ${i + 1}/${total})`);
+    await shot(ctx, `sweep-${where.replace(/\W+/g, '-')}-${i + 1}`);
+    await handle.evaluate((el) => { el.style.display = 'none'; el.dataset.sweepSkipped = ''; });
+    checked += 1;
+  }
+  return checked;
+}
+
 module.exports = {
   name: 'modals_mobile',
   tests: [
@@ -102,6 +140,52 @@ module.exports = {
         const width = await page.locator(OPEN_PANEL).evaluate((p) => Math.round(p.getBoundingClientRect().width));
         ctx.assert(width <= 512, `escritorio: el diálogo no pasa de 32rem: ${width}px`);
         await shot(ctx, '3-related-projects-desktop');
+      },
+    },
+    {
+      name: 'modals_mobile: Abrir con y Subagentes se muestran centrados, y los modales cerrados de la tarea también',
+      fn: async (ctx) => {
+        await finishedTask(ctx, 'modalactions');
+        const page = ctx.page;
+        await openTaskPanelOnPhone(ctx);
+        await page.getByRole('button', { name: 'Abrir con', exact: true }).click();
+        await page.locator(OPEN_PANEL).waitFor({ state: 'visible', timeout: 10000 });
+        await assertCentred(ctx, 'Abrir con');
+        await shot(ctx, '4-open-with');
+        await page.locator(CLOSE).click();
+        await page.getByRole('button', { name: /Subagentes/ }).first().click();
+        await page.locator(OPEN_PANEL).waitFor({ state: 'visible', timeout: 10000 });
+        await assertCentred(ctx, 'Subagentes');
+        await shot(ctx, '5-subagents');
+        await page.locator(CLOSE).click();
+        const checked = await sweepClosedModals(ctx, 'tarea');
+        ctx.assert(checked >= 1, 'la página de la tarea tiene al menos un modal cerrado visible que revisar');
+      },
+    },
+    {
+      name: 'modals_mobile: el selector de carpetas del registro se muestra centrado',
+      fn: async (ctx) => {
+        const page = ctx.page;
+        await resize(page, PHONE);
+        await ctx.goto('/workspaces/new');
+        await page.getByLabel(/^Ruta absoluta/).first().fill('/tmp');
+        await page.getByRole('button', { name: /Elegir/ }).first().click();
+        await page.locator(OPEN_PANEL).waitFor({ state: 'visible', timeout: 10000 });
+        await assertCentred(ctx, 'Elegir carpeta');
+        await shot(ctx, '6-directory-picker');
+      },
+    },
+    {
+      name: 'modals_mobile: los modales cerrados del tablero y del formulario de creación se muestran centrados',
+      fn: async (ctx) => {
+        const ws = await H.registerRepo(ctx, 'modalsweep');
+        await H.openCreate(ctx, ws);
+        await resize(ctx.page, PHONE);
+        const create = await sweepClosedModals(ctx, 'formulario de creacion');
+        ctx.assert(create >= 1, 'el formulario de creación tiene al menos un modal cerrado visible que revisar');
+        await ctx.goto('/');
+        await resize(ctx.page, PHONE);
+        await sweepClosedModals(ctx, 'tablero');
       },
     },
   ],
