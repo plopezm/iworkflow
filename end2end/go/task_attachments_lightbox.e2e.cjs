@@ -176,3 +176,6 @@ module.exports = {
     },
   ],
 };
+
+// Reused by modals_mobile.e2e.cjs: a running task with an image attachment, on its Actions tab.
+module.exports.helpers = { runningTaskWithImage };
