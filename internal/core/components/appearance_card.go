@@ -1,16 +1,53 @@
 package components
 
-import "iworkflow/internal/core/i18n"
+import (
+	"strconv"
 
-// AppearanceRange is one slider of the appearance card. Min, Max and Default mirror APPEARANCE_LIMITS and
-// APPEARANCE_DEFAULTS in web/static/js/appearance.js, which stores and applies the value.
+	"iworkflow/internal/core/i18n"
+)
+
+// Appearance is the look the settings cards and the document show. The owning module validates the values before
+// they reach here, so the fields hold valid stored forms. It is also the JSON the browser reads.
+type Appearance struct {
+	Theme   string `json:"theme"`
+	Palette string `json:"palette"`
+	Panel   int    `json:"panel"`
+	Blur    int    `json:"blur"`
+	Window  int    `json:"window"`
+	Bubbles string `json:"bubbles"`
+	Glow    string `json:"glow"`
+}
+
+// SliderLimits is the range one slider accepts.
+type SliderLimits struct {
+	Min int
+	Max int
+}
+
+// AppearanceLimits holds the ranges of the three sliders. The owning module supplies them.
+type AppearanceLimits struct {
+	Panel  SliderLimits
+	Blur   SliderLimits
+	Window SliderLimits
+}
+
+// AppearanceRange is one slider of the appearance card.
 type AppearanceRange struct {
-	Name    string
-	Label   i18n.Msg
-	Help    i18n.Msg
-	Min     int
-	Max     int
-	Default int
+	Name   string
+	Label  i18n.Msg
+	Help   i18n.Msg
+	Unit   string
+	Limits SliderLimits
+	Value  int
+}
+
+// AppearanceRanges lists the sliders in the order the card shows them, at the saved values.
+func AppearanceRanges(values Appearance, limits AppearanceLimits) []AppearanceRange {
+	return []AppearanceRange{
+		{Name: "panel", Label: msgAppearancePanel, Help: msgAppearancePanelHelp, Unit: "%", Limits: limits.Panel, Value: values.Panel},
+		{Name: "blur", Label: msgAppearanceBlur, Help: msgAppearanceBlurHelp, Unit: "px", Limits: limits.Blur, Value: values.Blur},
+		{Name: "window", Label: msgAppearanceWindow, Help: msgAppearanceWindowHelp, Unit: "%", Limits: limits.Window, Value: values.Window},
+	}
 }
 
 // AppearanceChoice is one option of a choice row (chat bubbles, accent glow).
@@ -19,44 +56,49 @@ type AppearanceChoice struct {
 	Label i18n.Msg
 }
 
-// AppearanceChoiceGroup is a row of mutually exclusive chips.
+// AppearanceChoiceGroup is a row of mutually exclusive chips. Selected is the saved value of the row.
 type AppearanceChoiceGroup struct {
-	Name    string
-	Label   i18n.Msg
-	Choices []AppearanceChoice
+	Name     string
+	Label    i18n.Msg
+	Selected string
+	Choices  []AppearanceChoice
 }
 
-// AppearanceRanges lists the sliders in the order the card shows them.
-func AppearanceRanges() []AppearanceRange {
-	return []AppearanceRange{
-		{Name: "panel", Label: msgAppearancePanel, Help: msgAppearancePanelHelp, Min: 0, Max: 80, Default: 28},
-		{Name: "blur", Label: msgAppearanceBlur, Help: msgAppearanceBlurHelp, Min: 0, Max: 30, Default: 14},
-		{Name: "window", Label: msgAppearanceWindow, Help: msgAppearanceWindowHelp, Min: 0, Max: 90, Default: 42},
-	}
-}
-
-// AppearanceChoiceGroups lists the choice rows in the order the card shows them.
-func AppearanceChoiceGroups() []AppearanceChoiceGroup {
+// AppearanceChoiceGroups lists the choice rows in the order the card shows them, at the saved values.
+func AppearanceChoiceGroups(values Appearance) []AppearanceChoiceGroup {
 	return []AppearanceChoiceGroup{
-		{Name: "bubbles", Label: msgAppearanceBubbles, Choices: []AppearanceChoice{
+		{Name: "bubbles", Label: msgAppearanceBubbles, Selected: values.Bubbles, Choices: []AppearanceChoice{
 			{Value: "rounded", Label: msgAppearanceRounded},
 			{Value: "classic", Label: msgAppearanceClassic},
 		}},
-		{Name: "glow", Label: msgAppearanceGlow, Choices: []AppearanceChoice{
+		{Name: "glow", Label: msgAppearanceGlow, Selected: values.Glow, Choices: []AppearanceChoice{
 			{Value: "on", Label: msgAppearanceOn},
 			{Value: "off", Label: msgAppearanceOff},
 		}},
 	}
 }
 
+// chipClass is the class of a chip; the selected one is highlighted.
+func chipClass(selected bool) string {
+	if selected {
+		return "chip chip-selected"
+	}
+	return "chip"
+}
+
+// sliderOutput is the value shown next to a slider label, such as "28 %".
+func sliderOutput(slider AppearanceRange) string {
+	return strconv.Itoa(slider.Value) + " " + slider.Unit
+}
+
 var (
 	msgAppearanceTitle = i18n.Msg{En: "Transparency and style", Es: "Transparencia y estilo", Zh: "透明度与样式", De: "Transparenz und Stil", Fr: "Transparence et style"}
 	msgAppearanceHelp  = i18n.Msg{
-		En: "Glass look of the interface. Changes apply at once and are kept on this device.",
-		Es: "Aspecto de cristal de la interfaz. Los cambios se aplican al instante y se guardan en este dispositivo.",
-		Zh: "界面的玻璃效果。更改会立即生效，并保存在此设备上。",
-		De: "Glasoptik der Oberfläche. Änderungen gelten sofort und werden auf diesem Gerät gespeichert.",
-		Fr: "Aspect verre de l'interface. Les changements s'appliquent immédiatement et restent sur cet appareil.",
+		En: "Glass look of the interface. Changes apply at once and are saved in the app, so every device shows them.",
+		Es: "Aspecto de cristal de la interfaz. Los cambios se aplican al instante y se guardan en la aplicación, así que se ven igual en todos los dispositivos.",
+		Zh: "界面的玻璃效果。更改会立即生效，并保存在应用中，所有设备显示相同。",
+		De: "Glasoptik der Oberfläche. Änderungen gelten sofort und werden in der App gespeichert, daher auf allen Geräten gleich.",
+		Fr: "Aspect verre de l'interface. Les changements s'appliquent immédiatement et sont enregistrés dans l'application, donc identiques sur tous les appareils.",
 	}
 	msgAppearancePanel     = i18n.Msg{En: "Panel transparency", Es: "Transparencia de paneles", Zh: "面板透明度", De: "Panel-Transparenz", Fr: "Transparence des panneaux"}
 	msgAppearancePanelHelp = i18n.Msg{

@@ -451,8 +451,9 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
 			ID:    "appearance",
 			Label: msgSettingsAppearance.T,
-			Content: func(context.Context) templ.Component {
-				return prefspages.AppearanceSection()
+			Content: func(ctx context.Context) templ.Component {
+				values, _ := web.AppearanceFrom(ctx)
+				return prefspages.AppearanceSection(values)
 			},
 		}),
 		inGroup(agentsettingspages.GroupGeneral, withAgentModeCard(agentsettingspages.SettingsSection{

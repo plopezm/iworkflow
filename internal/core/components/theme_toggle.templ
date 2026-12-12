@@ -1,7 +1,7 @@
 package components
 
-// ThemeToggle is the light / dark / system selector. web/static/js/ui.js stores the choice and
-// applies data-theme to the document; the chip carrying the stored mode is marked selected.
+// ThemeToggle is the light / dark / system selector. web/static/js/ui.js saves the choice through the appearance
+// endpoint and applies data-theme to the document; the chip carrying the saved mode is marked selected.
 templ ThemeToggle(p ThemeToggleProps) {
 	<div class="flex gap-1.5" role="group" aria-label={ msgTheme.T(ctx) }>
 		for _, option := range ThemeToggleOptions(msgThemeLight.T(ctx), msgThemeDark.T(ctx), msgThemeAuto.T(ctx)) {
@@ -13,4 +13,12 @@ templ ThemeToggle(p ThemeToggleProps) {
 			>{ option.Label }</button>
 		}
 	</div>
+}
+
+// ThemeCard is the settings card with the light / dark / system choice.
+templ ThemeCard(selected ThemeMode) {
+	<section class="card stack">
+		<h2 class="card-title">{ msgTheme.T(ctx) }</h2>
+		@ThemeToggle(ThemeToggleProps{Selected: selected})
+	</section>
 }

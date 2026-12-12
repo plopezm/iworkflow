@@ -3,10 +3,12 @@ package pages_test
 import (
 	"bytes"
 	"context"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	corecomponents "iworkflow/internal/core/components"
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/preferences/presentation/pages"
 )
@@ -44,12 +46,18 @@ func TestLanguageChoiceAttrsPostToTheModuleRoute(t *testing.T) {
 	require.Equal(t, "/preferences/language/fr", attrs["hx-post"])
 }
 
-func TestAppearanceSectionRendersTheColorThemeChoices(t *testing.T) {
+func TestAppearanceSectionRendersTheSavedLook(t *testing.T) {
 	ctx := i18n.WithState(context.Background(), i18n.State{Locale: i18n.En, Chosen: true})
 	var buf bytes.Buffer
+	values := corecomponents.Appearance{Theme: "dark", Palette: "ocean", Panel: 40, Blur: 8, Window: 10, Bubbles: "classic", Glow: "off"}
 
-	require.NoError(t, pages.AppearanceSection().Render(ctx, &buf))
+	require.NoError(t, pages.AppearanceSection(values).Render(ctx, &buf))
 
-	require.Contains(t, buf.String(), `data-palette-choice="default"`)
-	require.Contains(t, buf.String(), `data-palette-choice="ocean"`)
+	html := buf.String()
+	require.Contains(t, html, `data-palette-choice="default"`)
+	require.Contains(t, html, `data-palette-choice="ocean"`)
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-palette-choice="ocean"`), html)
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-theme-choice="dark"`), html)
+	require.Regexp(t, regexp.MustCompile(`value="40"[^>]*data-appearance-range="panel"`), html)
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-appearance-choice="bubbles:classic"`), html)
 }

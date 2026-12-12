@@ -1,53 +1,19 @@
 package web
 
 import (
-	"encoding/json"
-	"strings"
-
 	"iworkflow/internal/core/components"
 	"iworkflow/internal/core/i18n"
 )
 
-// namedPalettes lists the palettes that set a data-palette attribute: every option of the selector but the default,
-// which keeps the original variables. The init script is built from the same list as the selector.
-func namedPalettes() []string {
-	names := make([]string, 0)
-	for _, option := range components.PaletteOptions() {
-		if option.Palette != components.PaletteDefault {
-			names = append(names, string(option.Palette))
-		}
-	}
-	return names
-}
-
-// themeInitScript applies the saved theme and palette before first paint to avoid a flash.
-func themeInitScript() string {
-	names, err := json.Marshal(namedPalettes())
-	if err != nil {
-		return ""
-	}
-	return strings.Join([]string{
-		`(function(){try{var m=localStorage.getItem('pi-theme');`,
-		`if(m!=='light'&&m!=='dark'){m=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}`,
-		`document.documentElement.setAttribute('data-theme',m);`,
-		`var p=localStorage.getItem('pi-palette');`,
-		`if(` + string(names) + `.indexOf(p)>=0){document.documentElement.setAttribute('data-palette',p);}`,
-		// Glass look settings (see web/static/js/appearance.js), applied before first paint.
-		`var a=JSON.parse(localStorage.getItem('pi-appearance')||'{}'),r=document.documentElement,n=function(v,lo,hi){v=Math.round(Number(v));return isFinite(v)?Math.min(hi,Math.max(lo,v)):null;};`,
-		`var q=n(a.panel,0,80),b=n(a.blur,0,30),w=n(a.window,0,90);`,
-		`if(q!==null)r.style.setProperty('--glass-n',100-q);if(b!==null)r.style.setProperty('--glass-blur-px',b+'px');if(w!==null)r.style.setProperty('--window-tint',100-w);`,
-		`if(a.bubbles==='classic')r.setAttribute('data-bubbles','classic');if(a.glow==='off')r.setAttribute('data-glow','off');`,
-		`}catch(e){}})();`,
-	}, "")
-}
-
-// Shell is the HTML document every full-page response is rendered into.
+// Shell is the HTML document every full-page response is rendered into. The saved appearance is rendered into it
+// (see appearance.go), so the first paint already has the stored look.
 templ Shell(title string) {
 	<!DOCTYPE html>
-	<html lang={ i18n.StateFrom(ctx).Locale.Code() }>
+	<html lang={ i18n.StateFrom(ctx).Locale.Code() } { htmlAttrs(ctx)... }>
 		<head>
 			<meta charset="utf-8"/>
-			@templ.Raw("<script>" + themeInitScript() + "</script>")
+			@templ.Raw("<script>" + themeInitScript + "</script>")
+			@appearanceState(ctx)
 			<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"/>
 			<meta name="theme-color" content="#0b0b12" media="(prefers-color-scheme: dark)"/>
 			<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"/>

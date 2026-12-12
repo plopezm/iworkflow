@@ -17,6 +17,7 @@ import (
 	corecomponents "iworkflow/internal/core/components"
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/preferences/presentation/components"
+	"iworkflow/internal/modules/preferences/presentation/state"
 )
 
 // LanguageChoiceAttrs is the behaviour of one language button: it stores the choice and the
@@ -107,8 +108,9 @@ func AgentModePromptSection() templ.Component {
 	})
 }
 
-// AppearanceSection is the color theme and glass look cards. The choices live in the browser, so they need no server state.
-func AppearanceSection() templ.Component {
+// AppearanceSection is the color scheme, color theme and glass look cards, rendered at the saved values. The
+// choices are saved on the server by web/static/js/ui.js.
+func AppearanceSection(values corecomponents.Appearance) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -125,11 +127,15 @@ func AppearanceSection() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = corecomponents.PaletteCard().Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = corecomponents.ThemeCard(corecomponents.ThemeMode(values.Theme)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = corecomponents.AppearanceCard().Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = corecomponents.PaletteCard(values.Palette).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = corecomponents.AppearanceCard(values, state.AppearanceLimits()).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
