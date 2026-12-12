@@ -88,9 +88,8 @@ func (h *Handlers) renderPanel(w http.ResponseWriter, r *http.Request, taskID st
 		PushFailed:  outcome.pushFailed,
 	}
 	// The count is a nicety of the sync strip: when it cannot be read the strip offers the push alone.
-	if ahead, known, err := h.countUnpushed.ExecuteFor(ctx, taskID, workspaceID); err == nil {
-		data.Sync = state.SyncData{Ahead: ahead, Known: known}
-	}
+	ahead, known, countErr := h.countUnpushed.ExecuteFor(ctx, taskID, workspaceID)
+	data.Sync = state.SyncData{Ahead: ahead, Known: known, Unavailable: countErr != nil}
 	status, readErr := h.getMergeRequest.ExecuteFor(ctx, taskID, workspaceID)
 	switch {
 	case readErr != nil:
