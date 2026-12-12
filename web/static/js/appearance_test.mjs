@@ -7,6 +7,7 @@ import {
   createAppearanceSession,
   markAppearance,
   nextThemeMode,
+  parseAppearanceState,
   readAppearanceState,
   resolveTheme,
   saveAppearance,
@@ -14,6 +15,12 @@ import {
 } from './appearance.js';
 
 const SAVED = Object.freeze({ theme: 'system', palette: 'default', panel: 28, blur: 14, window: 42, bubbles: 'rounded', glow: 'on' });
+const CHANGED = Object.freeze({ theme: 'dark', palette: 'ocean', panel: 40, blur: 8, window: 10, bubbles: 'classic', glow: 'off' });
+// The ranges and defaults the server carries in the state block next to the values.
+const LIMITS = Object.freeze({ panel: { min: 0, max: 80 }, blur: { min: 0, max: 30 }, window: { min: 0, max: 90 } });
+const DEFAULTS = SAVED;
+const stateOf = (values) => ({ ...values, limits: LIMITS, defaults: DEFAULTS });
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 function fakeRoot() {
   const recordedVars = new Map();
@@ -42,16 +49,68 @@ function fakeButton(dataset) {
   };
 }
 
+// The save and reset fakes answer the settings they store, as the server does.
+function echoingSession(extra = {}) {
+  return createAppearanceSession({
+    initial: SAVED,
+    save: async (settings) => settings,
+    reset: async () => SAVED,
+    ...extra,
+  });
+}
+
+// ---- reading the state block the server rendered ----
+
 test('the state the server rendered keeps only the known fields', () => {
-  const text = JSON.stringify({ ...SAVED, extra: 'ignored' });
-  assert.deepEqual(readAppearanceState(text), SAVED);
+  const text = JSON.stringify({ ...stateOf(CHANGED), extra: 'ignored' });
+  assert.deepEqual(readAppearanceState(text), CHANGED);
 });
 
-test('a missing or damaged state is null, so nothing is applied from a guess', () => {
+test('a missing or damaged state is null, and parseAppearanceState says why', () => {
   assert.equal(readAppearanceState(''), null);
   assert.equal(readAppearanceState('not json'), null);
   assert.equal(readAppearanceState('42'), null);
+  assert.deepEqual(parseAppearanceState('not json'), { problem: 'not JSON' });
+  assert.deepEqual(parseAppearanceState('[]'), { problem: 'not an object' });
 });
+
+test('a state without slider ranges or defaults is unusable and reads as null', () => {
+  assert.equal(readAppearanceState(JSON.stringify(CHANGED)), null, 'no limits and no defaults');
+  assert.equal(readAppearanceState(JSON.stringify({ ...CHANGED, limits: { panel: LIMITS.panel }, defaults: DEFAULTS })), null, 'blur and window ranges missing');
+  assert.equal(readAppearanceState(JSON.stringify({ ...CHANGED, limits: LIMITS })), null, 'no defaults');
+  assert.equal(readAppearanceState(JSON.stringify({ ...CHANGED, limits: LIMITS, defaults: { theme: 'system' } })), null, 'defaults without every field');
+});
+
+test('a partial state is completed from the defaults it carries', () => {
+  const settings = readAppearanceState(JSON.stringify({ theme: 'dark', limits: LIMITS, defaults: DEFAULTS }));
+
+  assert.deepEqual(settings, { ...DEFAULTS, theme: 'dark' });
+});
+
+test('numbers out of their range are clamped to the ranges the state carries', () => {
+  const settings = readAppearanceState(JSON.stringify({ ...CHANGED, panel: 500, blur: -4, window: 999, limits: LIMITS, defaults: DEFAULTS }));
+
+  assert.deepEqual([settings.panel, settings.blur, settings.window], [80, 0, 90]);
+});
+
+test('values that are not numbers fall back to the defaults, and fractions are rounded', () => {
+  const settings = readAppearanceState(JSON.stringify({ ...CHANGED, panel: 'lots', blur: null, window: 12.6, limits: LIMITS, defaults: DEFAULTS }));
+
+  assert.equal(settings.panel, DEFAULTS.panel);
+  assert.equal(settings.blur, DEFAULTS.blur);
+  assert.equal(settings.window, 13);
+  for (const value of Object.values(settings)) {
+    assert.ok(value !== undefined && !Number.isNaN(value), 'nothing undefined or NaN reaches applyAppearance');
+  }
+});
+
+test('choices the client does not know fall back to the defaults', () => {
+  const settings = readAppearanceState(JSON.stringify({ theme: 'blue', palette: 'neon', bubbles: 'square', glow: 'maybe', limits: LIMITS, defaults: DEFAULTS }));
+
+  assert.deepEqual(settings, DEFAULTS);
+});
+
+// ---- theme and style helpers ----
 
 test('light and dark are kept; system resolves through the browser preference', () => {
   assert.equal(resolveTheme('light', true), 'light');
@@ -118,15 +177,57 @@ test('markAppearance reflects the settings on sliders, outputs and every chip gr
   assert.equal(ocean.state.pressed, 'true');
 });
 
+// ---- the session: updates, saves, resets ----
+
 test('a session applies a change at once and saves the full set of settings', async () => {
   const saved = [];
-  const session = createAppearanceSession({ initial: SAVED, save: async (settings) => { saved.push(settings); } });
+  const session = createAppearanceSession({ initial: SAVED, save: async (settings) => { saved.push(settings); return settings; } });
 
   session.update({ panel: 60 });
   await session.save();
 
   assert.equal(session.settings.panel, 60);
   assert.deepEqual(saved, [{ ...SAVED, panel: 60 }]);
+});
+
+test('a save answer reconciles the settings, so a value the server clamped is shown as clamped', async () => {
+  const shown = [];
+  const session = createAppearanceSession({
+    initial: SAVED,
+    save: async (settings) => ({ ...settings, panel: 80 }),
+    onSaved: () => shown.push('saved'),
+  });
+
+  session.update({ panel: 500 });
+  await session.save();
+
+  assert.equal(session.settings.panel, 80);
+  assert.deepEqual(shown, ['saved']);
+});
+
+test('a change made while a save is in flight survives its answer and goes out with the next save', async () => {
+  const sent = [];
+  let release;
+  const session = createAppearanceSession({
+    initial: SAVED,
+    save: async (settings) => {
+      sent.push(settings.panel);
+      if (sent.length === 1) await new Promise((resolve) => { release = resolve; });
+      // The first answer clamps the value it was sent; the second one is accepted as sent.
+      return sent.length === 1 ? { ...settings, panel: 10 } : settings;
+    },
+  });
+
+  session.update({ panel: 10 });
+  const first = session.save();
+  await tick();
+  session.update({ panel: 20 });
+  release();
+  await first;
+  await session.save();
+
+  assert.equal(session.settings.panel, 20, 'the server answer does not undo the newer change');
+  assert.deepEqual(sent, [10, 20]);
 });
 
 test('a failed save keeps the other controls and the next save repairs it with the full set', async () => {
@@ -138,6 +239,7 @@ test('a failed save keeps the other controls and the next save repairs it with t
     save: async (settings) => {
       sent.push(settings);
       if (fail) throw new Error('storage blocked');
+      return settings;
     },
     onError: (error) => errors.push(error.message),
   });
@@ -153,6 +255,26 @@ test('a failed save keeps the other controls and the next save repairs it with t
   assert.deepEqual(sent[1], { ...SAVED, blur: 25, window: 70 }, 'the next save carries every setting');
 });
 
+test('onSaved runs after each accepted save and never after a refused one', async () => {
+  const events = [];
+  let fail = true;
+  const session = createAppearanceSession({
+    initial: SAVED,
+    save: async (settings) => {
+      if (fail) throw new Error('refused');
+      return settings;
+    },
+    onError: () => events.push('error'),
+    onSaved: () => events.push('saved'),
+  });
+
+  await session.save();
+  fail = false;
+  await session.save();
+
+  assert.deepEqual(events, ['error', 'saved']);
+});
+
 test('saves run one after another and each one sends the settings it finds when it starts', async () => {
   const started = [];
   let release;
@@ -163,9 +285,9 @@ test('saves run one after another and each one sends the settings it finds when 
       calls += 1;
       started.push(settings.panel);
       if (calls === 1) await new Promise((resolve) => { release = resolve; });
+      return settings;
     },
   });
-  const tick = () => new Promise((resolve) => setImmediate(resolve));
 
   session.update({ panel: 10 });
   const first = session.save();
@@ -181,7 +303,7 @@ test('saves run one after another and each one sends the settings it finds when 
 });
 
 test('a reset replaces the settings with the defaults the server stored', async () => {
-  const session = createAppearanceSession({ initial: { ...SAVED, panel: 80 }, save: async () => {}, reset: async () => SAVED });
+  const session = createAppearanceSession({ initial: { ...SAVED, panel: 80 }, save: async (s) => s, reset: async () => SAVED });
 
   const defaults = await session.reset();
 
@@ -189,11 +311,51 @@ test('a reset replaces the settings with the defaults the server stored', async 
   assert.deepEqual(session.settings, SAVED);
 });
 
+test('a reset that resolves while the user changed a control keeps that change, and the queued save sends it', async () => {
+  const sent = [];
+  let finishReset;
+  const session = createAppearanceSession({
+    initial: { ...SAVED, panel: 80 },
+    save: async (settings) => { sent.push(settings); return settings; },
+    reset: () => new Promise((resolve) => { finishReset = () => resolve(SAVED); }),
+  });
+
+  const reset = session.reset();
+  session.update({ blur: 25 });
+  const save = session.save();
+  await tick();
+  finishReset();
+  await reset;
+  await save;
+
+  assert.equal(session.settings.blur, 25, 'the change made during the reset is applied on top of the defaults');
+  assert.equal(session.settings.panel, SAVED.panel, 'the rest of the settings are the defaults the server stored');
+  assert.deepEqual(sent, [{ ...SAVED, blur: 25 }], 'the queued save sends the defaults with the change, not the defaults alone');
+});
+
+test('a reset requested before a save still wins over the earlier settings, but not over a later change', async () => {
+  const sent = [];
+  const session = createAppearanceSession({
+    initial: { ...SAVED, panel: 80 },
+    save: async (settings) => { sent.push(settings.panel); return settings; },
+    reset: async () => SAVED,
+  });
+
+  session.update({ panel: 5 });
+  const reset = session.reset();
+  session.update({ window: 1 });
+  await reset;
+  await session.save();
+
+  assert.deepEqual(sent, [SAVED.panel], 'the change made before the reset is replaced by the defaults');
+  assert.equal(session.settings.window, 1, 'the change made after the reset call is kept');
+});
+
 test('a failed reset keeps the settings in memory and resolves without them', async () => {
   const errors = [];
   const session = createAppearanceSession({
     initial: { ...SAVED, panel: 80 },
-    save: async () => {},
+    save: async (s) => s,
     reset: async () => { throw new Error('offline'); },
     onError: (error) => errors.push(error.message),
   });
@@ -203,17 +365,20 @@ test('a failed reset keeps the settings in memory and resolves without them', as
   assert.deepEqual(errors, ['offline']);
 });
 
-test('saveAppearance posts the full JSON body to the endpoint and rejects a refused save', async () => {
+// ---- the requests ----
+
+test('saveAppearance posts the full JSON body and returns the saved settings only', async () => {
   const calls = [];
   const ok = async (url, init) => {
     calls.push([url, init]);
-    return { ok: true, json: async () => SAVED };
+    return { ok: true, json: async () => ({ ...SAVED, extra: 1 }) };
   };
-  await saveAppearance(ok, { ...SAVED, extra: 1, theme: 'dark' });
+  const saved = await saveAppearance(ok, { ...CHANGED, extra: 1 });
 
   assert.equal(calls[0][0], '/preferences/appearance');
   assert.equal(calls[0][1].method, 'POST');
-  assert.deepEqual(JSON.parse(calls[0][1].body), { ...SAVED, theme: 'dark' });
+  assert.deepEqual(JSON.parse(calls[0][1].body), CHANGED);
+  assert.deepEqual(saved, SAVED);
 
   const refused = async () => ({ ok: false, status: 400 });
   await assert.rejects(saveAppearance(refused, SAVED), /HTTP 400/);

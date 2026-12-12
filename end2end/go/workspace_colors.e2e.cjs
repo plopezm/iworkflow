@@ -267,11 +267,14 @@ module.exports = {
 
         // ---- 4b. Paleta distinta a la predeterminada ----
         await ctx.goto('/settings/appearance');
+        // Registered before the click, so the answer to the save cannot be missed; the reload waits for it.
+        const appearanceSaved = page.waitForResponse((r) => new URL(r.url()).pathname === '/preferences/appearance' && r.request().method() === 'POST');
         await page.locator('[data-palette-choice="ocean"]').first().click();
         await page.waitForTimeout(200);
         const palette = await page.evaluate(() => document.documentElement.getAttribute('data-palette'));
         ctx.assert(palette === 'ocean', `data-palette esperado ocean, obtenido ${palette}`);
-        await page.waitForTimeout(500);
+        const answer = await appearanceSaved;
+        ctx.assert(answer.ok(), `POST /preferences/appearance respondió ${answer.status()}`);
         await page.reload();
         const storedPalette = await page.evaluate(() => document.documentElement.getAttribute('data-palette'));
         ctx.assert(storedPalette === 'ocean', `paleta persistida en el servidor esperada ocean, obtenida ${storedPalette}`);

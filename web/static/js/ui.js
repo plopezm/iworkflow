@@ -11,7 +11,7 @@ import {
   createAppearanceSession,
   markAppearance,
   nextThemeMode,
-  readAppearanceState,
+  parseAppearanceState,
   resetAppearanceOnServer,
   saveAppearance,
 } from './appearance.js';
@@ -234,68 +234,109 @@ function toggleCollapsiblePanel(toggle) {
   toggle.querySelector('span').textContent = collapsed ? '▸' : '▾';
 }
 
-// The saved appearance is in the page (the shell renders it). The session keeps it in memory from then on.
-let appearance = null;
+// The appearance controls of one document. The document, the request function, the color scheme query and the warning
+// are passed in, so the glue can be tested with a fake document; the page passes the real ones (see appearanceControls).
+// The saved look is read from the page's state block on first use, and the result is kept: a page without a usable
+// block is reported once, with its cause, and its controls stay inactive.
+export function createAppearanceControls({ doc, fetchImpl, prefersDark: isDark, warn = (...args) => console.warn(...args) }) {
+  // undefined: the page was not read yet. null: it was read and has no usable state. The null is kept, so the page is
+  // not parsed again on every call.
+  let session;
 
-function appearanceSession() {
-  if (appearance) return appearance;
-  const source = document.getElementById(APPEARANCE_STATE_ID);
-  const initial = source ? readAppearanceState(source.textContent) : null;
-  if (!initial) return null;
-  appearance = createAppearanceSession({
-    initial,
-    save: (settings) => saveAppearance((...args) => globalThis.fetch(...args), settings),
-    reset: () => resetAppearanceOnServer((...args) => globalThis.fetch(...args)),
-    onError: (error) => console.warn('appearance', error),
-  });
-  return appearance;
+  function load() {
+    if (session !== undefined) return session;
+    const element = doc.getElementById(APPEARANCE_STATE_ID);
+    if (!element) {
+      warn('appearance: no #appearance-state element on this page; the appearance controls stay inactive');
+      session = null;
+      return session;
+    }
+    const parsed = parseAppearanceState(element.textContent);
+    if (!parsed.settings) {
+      warn(`appearance: the #appearance-state element cannot be used (${parsed.problem}); the appearance controls stay inactive`);
+      session = null;
+      return session;
+    }
+    session = createAppearanceSession({
+      initial: parsed.settings,
+      save: (settings) => saveAppearance(fetchImpl, settings),
+      reset: () => resetAppearanceOnServer(fetchImpl),
+      onError: (error) => {
+        warn('appearance', error);
+        showSaveFailure(true);
+      },
+      onSaved: () => showSaveFailure(false),
+    });
+    return session;
+  }
+
+  // The notice inside the appearance card: shown while the last save or reset was refused.
+  function showSaveFailure(failed) {
+    for (const notice of doc.querySelectorAll('[data-appearance-error]')) notice.hidden = !failed;
+  }
+
+  // Applies the settings to the document and the controls. Nothing is saved here.
+  function show(settings) {
+    applyAppearance(doc.documentElement, settings, isDark());
+    markAppearance(doc, settings);
+    updateThemeIndicators(doc, settings.theme);
+  }
+
+  // Applies a change at once and saves the full set of settings.
+  function setAppearance(change) {
+    const current = load();
+    if (!current) return;
+    show(current.update(change));
+    current.save();
+  }
+
+  return {
+    setAppearance,
+    async resetAppearance() {
+      const current = load();
+      if (!current) return;
+      if (await current.reset()) show(current.settings);
+    },
+    // Shows the in-memory settings again, on the controls a swap just rendered too.
+    restore() {
+      const current = load();
+      if (current) show(current.settings);
+    },
+    // A slider moves the look at once; the saved value follows when the user lets go of it (change).
+    onRange(event, save) {
+      const range = event.target?.closest?.('[data-appearance-range]');
+      if (!range) return;
+      const current = load();
+      if (!current) return;
+      show(current.update({ [range.dataset.appearanceRange]: Number(range.value) }));
+      if (save) current.save();
+    },
+    // The sidebar selector: system, light, dark, then system again.
+    cycleTheme() {
+      const current = load();
+      if (current) setAppearance({ theme: nextThemeMode(current.settings.theme) });
+    },
+  };
 }
 
-// Applies the settings to the document and the controls. Nothing is saved here.
-function showAppearance(settings) {
-  applyAppearance(document.documentElement, settings, prefersDark());
-  markAppearance(document, settings);
-  updateThemeIndicators(settings.theme);
+// The page's fetch is looked up at each request, not when the controls are created, so a replaced global is honoured.
+const lateBoundFetch = (...args) => globalThis.fetch(...args);
+
+let controls = null;
+
+// The controls of this document, created on first use.
+function appearanceControls() {
+  controls ??= createAppearanceControls({ doc: document, fetchImpl: lateBoundFetch, prefersDark });
+  return controls;
 }
 
-// Applies a change at once and saves the full set of settings.
-function setAppearance(change) {
-  const session = appearanceSession();
-  if (!session) return;
-  showAppearance(session.update(change));
-  session.save();
-}
-
-async function resetAppearance() {
-  const session = appearanceSession();
-  if (!session) return;
-  const defaults = await session.reset();
-  if (defaults) showAppearance(defaults);
-}
-
-function updateThemeIndicators(choice) {
+function updateThemeIndicators(doc, choice) {
   let label = '⚙ Auto';
   if (choice === 'dark') label = '☾ Oscuro';
   else if (choice === 'light') label = '☀ Claro';
-  for (const el of document.querySelectorAll('[data-active-theme-label]')) {
+  for (const el of doc.querySelectorAll('[data-active-theme-label]')) {
     el.textContent = label;
   }
-}
-
-// Shows the in-memory settings again, on the controls a swap just rendered too.
-function restoreAppearance() {
-  const session = appearanceSession();
-  if (session) showAppearance(session.settings);
-}
-
-// A slider moves the look at once; the saved value follows when the user lets go of it (change).
-function onAppearanceRange(event, save) {
-  const range = event.target?.closest?.('[data-appearance-range]');
-  if (!range) return;
-  const session = appearanceSession();
-  if (!session) return;
-  showAppearance(session.update({ [range.dataset.appearanceRange]: Number(range.value) }));
-  if (save) session.save();
 }
 
 function setSessionBarOpen(root, open) {
@@ -421,24 +462,20 @@ function onClick(event) {
   if (panel) return toggleCollapsiblePanel(panel);
 
   const choice = target.closest?.('[data-theme-choice]');
-  if (choice) return setAppearance({ theme: choice.dataset.themeChoice });
+  if (choice) return appearanceControls().setAppearance({ theme: choice.dataset.themeChoice });
 
   const paletteChoice = target.closest?.('[data-palette-choice]');
-  if (paletteChoice) return setAppearance({ palette: paletteChoice.dataset.paletteChoice });
+  if (paletteChoice) return appearanceControls().setAppearance({ palette: paletteChoice.dataset.paletteChoice });
 
   const appearanceChoice = target.closest?.('[data-appearance-choice]');
   if (appearanceChoice) {
     const [key, value] = appearanceChoice.dataset.appearanceChoice.split(':');
-    return setAppearance({ [key]: value });
+    return appearanceControls().setAppearance({ [key]: value });
   }
-  if (target.closest?.('[data-appearance-reset]')) return resetAppearance();
+  if (target.closest?.('[data-appearance-reset]')) return appearanceControls().resetAppearance();
 
   const cycle = target.closest?.('[data-theme-cycle]');
-  if (cycle) {
-    const session = appearanceSession();
-    if (session) setAppearance({ theme: nextThemeMode(session.settings.theme) });
-    return;
-  }
+  if (cycle) return appearanceControls().cycleTheme();
 
   const boardTab = target.closest?.('[data-board-tab], .board-tabs [role="tab"]');
   if (boardTab) {
@@ -551,7 +588,7 @@ function init() {
       loadPanes(event.target);
       restoreSidebars(event.target);
       restoreSessionBar(event.target);
-      restoreAppearance();
+      appearanceControls().restore();
       restoreBoardTab(event.target);
       setupDashboardFilters(event.target);
       // Moving or opening tabs closes the mobile sidebar overlay.
@@ -560,9 +597,9 @@ function init() {
   });
   restoreSidebars();
   restoreSessionBar();
-  restoreAppearance();
-  document.addEventListener('input', (event) => onAppearanceRange(event, false));
-  document.addEventListener('change', (event) => onAppearanceRange(event, true));
+  appearanceControls().restore();
+  document.addEventListener('input', (event) => appearanceControls().onRange(event, false));
+  document.addEventListener('change', (event) => appearanceControls().onRange(event, true));
   armToasts(document);
   loadPanes(document);
   restoreBoardTab(document);
