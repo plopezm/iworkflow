@@ -226,6 +226,23 @@ module.exports = {
       },
     },
     {
+      name: 'jira_status_pipeline: pulsar una transición del pipeline cambia el estado sin select ni botón Aplicar',
+      fn: async (ctx) => {
+        await connectAndSync(ctx, { fresh: true });
+        await liveTask(ctx, 'tab-pipeline');
+        await linkIssue(ctx, ISSUE);
+        const p = panel(ctx);
+        await p.getByText('To Do', { exact: true }).first().waitFor({ timeout: 15000 });
+        ctx.assert(await p.locator('select').count() === 0, 'ya no debe haber un select de transición');
+        ctx.assert(await p.getByRole('button', { name: 'Aplicar', exact: true }).count() === 0, 'ya no debe haber botón Aplicar');
+        const next = p.locator('button[name="transition_id"]').first();
+        const target = (await next.innerText()).trim();
+        await next.click();
+        await p.locator('[aria-current="true"]', { hasText: target }).first().waitFor({ timeout: 15000 });
+        await shot(ctx, '04-status-pipeline');
+      },
+    },
+    {
       name: 'jira_tab_hidden: sin conexión configurada la tarea no muestra la pestaña "Jira"',
       fn: async (ctx) => {
         try {
