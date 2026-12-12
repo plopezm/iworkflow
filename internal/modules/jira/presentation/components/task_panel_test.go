@@ -259,7 +259,7 @@ func TestJiraTaskPanelTimeBarKeepsTheDescriptionInTheFormBehindAToggle(t *testin
 	html := renderPanel(t, i18n.Es, view)
 
 	assert.Contains(t, html, "sticky bottom-2")
-	assert.Contains(t, html, `<textarea class="input min-h-20" name="description"`)
+	assert.Contains(t, html, `<textarea class="input min-h-[3.25rem] resize-none py-1 text-sm leading-5" rows="2" name="description"`)
 	assert.NotContains(t, html, `class="peer sr-only" aria-label="Descripción" checked`)
 	assert.Contains(t, html, `aria-label="Tiempo"`)
 }
@@ -306,6 +306,6 @@ func TestJiraTaskPanelDescriptionSheetStartsHidden(t *testing.T) {
 	html := renderPanel(t, i18n.Es, view)
 
 	// ".stack" is unlayered CSS and would beat "hidden", so the sheet must not use it.
-	assert.Contains(t, html, `class="hidden flex-col gap-2`)
+	assert.Contains(t, html, `class="hidden max-h-[26vh] flex-col gap-2`)
 	assert.Contains(t, html, "peer-checked:flex")
 }

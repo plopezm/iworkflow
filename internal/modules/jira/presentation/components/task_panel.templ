@@ -157,8 +157,8 @@ templ taskCommentsList(view state.TaskPanelView) {
 templ taskWorklogSection(view state.TaskPanelView) {
 	<form class="sticky bottom-2 z-10 stack gap-2 rounded-xl border border-accent/45 bg-surface-2 p-2.5 text-sm" hx-post={ view.Path("worklog") } hx-target={ "#" + view.RootID() } hx-swap="outerHTML">
 		<input type="checkbox" id={ "worklog-sheet-" + view.TaskID } class="peer sr-only" aria-label={ msgWorklogDescription.T(ctx) } checked?={ view.WorklogErr != "" }/>
-		<div class="hidden flex-col gap-2 rounded-lg border border-border bg-bg p-2 peer-checked:flex">
-			<textarea class="input min-h-20" name="description" aria-label={ msgWorklogDescription.T(ctx) }>{ view.Description }</textarea>
+		<div class="hidden max-h-[26vh] flex-col gap-2 overflow-y-auto rounded-lg border border-border bg-bg p-2 peer-checked:flex">
+			<textarea class="input min-h-[3.25rem] resize-none py-1 text-sm leading-5" rows="2" name="description" aria-label={ msgWorklogDescription.T(ctx) }>{ view.Description }</textarea>
 			<label class="row items-center gap-2">
 				<input type="checkbox" name="also_comment" value="on" checked?={ view.AlsoComment }/>
 				<span>{ msgAlsoComment.T(ctx) }</span>

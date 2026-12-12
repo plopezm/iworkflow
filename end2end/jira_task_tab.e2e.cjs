@@ -241,6 +241,9 @@ module.exports = {
           ctx.assert(box && box.y >= rect.top && box.y + box.height <= rect.bottom + 1,
             `${label}: el botón Registrar no está visible en el panel (y=${box && box.y}, panel ${rect.top}-${rect.bottom})`);
         };
+        // La barra con la hoja abierta no puede tapar el panel: debe dejar al menos 100 px de contenido visible encima.
+        const barH = (await pane.locator('form[hx-post$="/worklog"]').boundingBox()).height;
+        ctx.assert(m.ch - barH >= 100, `la barra abierta ocupa ${Math.round(barH)} px de ${m.ch} y deja menos de 100 px de contenido`);
         await pane.evaluate((el) => { el.scrollTop = 0; });
         await sleep(150);
         await inView('arriba del todo');
