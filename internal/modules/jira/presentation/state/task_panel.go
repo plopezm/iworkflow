@@ -91,3 +91,14 @@ func (v TaskPanelView) LatestComments() []dto.CommentDTO {
 	}
 	return v.Comments[len(v.Comments)-latestCommentCount:]
 }
+
+// TransitionLabel is the text of a transition button: the status it leads to, plus the transition name when another
+// transition leads to the same status, so two buttons never look alike.
+func (v TaskPanelView) TransitionLabel(transition dto.TransitionDTO) string {
+	for _, other := range v.Transitions {
+		if other.ID != transition.ID && other.ToStatus == transition.ToStatus {
+			return transition.Name + " → " + transition.ToStatus
+		}
+	}
+	return transition.ToStatus
+}

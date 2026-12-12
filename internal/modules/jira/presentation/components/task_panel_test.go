@@ -272,3 +272,29 @@ func TestJiraTaskPanelOpensTheDescriptionWhenTheWorklogFails(t *testing.T) {
 
 	assert.Contains(t, html, "<details open")
 }
+
+func TestJiraTaskPanelNamesTheTransitionsThatShareATarget(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue(), Transitions: []dto.TransitionDTO{
+		{ID: "11", Name: "Iniciar", ToStatus: "In Progress"},
+		{ID: "10", Name: "Reabrir", ToStatus: "In Progress"},
+		{ID: "31", Name: "Cerrar", ToStatus: "Done"},
+	}}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.Contains(t, html, "Iniciar → In Progress")
+	assert.Contains(t, html, "Reabrir → In Progress")
+	assert.Contains(t, html, "Done</button>")
+	assert.NotContains(t, html, "Cerrar → Done")
+}
+
+func TestJiraTaskPanelWithoutTransitionsOnlyShowsTheCurrentStatus(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue()}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.Contains(t, html, `aria-current="true"`)
+	assert.NotContains(t, html, `name="transition_id"`)
+}

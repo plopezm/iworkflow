@@ -76,7 +76,7 @@ templ taskTransitionForm(view state.TaskPanelView) {
 			for _, transition := range view.Transitions {
 				<button type="submit" name="transition_id" value={ transition.ID } title={ transition.Name } data-busy-request class="flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-surface-2 px-2 text-center text-xs text-muted transition-colors duration-150 hover:text-fg">
 					<span class="size-2.5 shrink-0 rounded-full border border-muted" aria-hidden="true"></span>
-					{ transition.ToStatus }
+					{ view.TransitionLabel(transition) }
 				</button>
 			}
 		</div>
