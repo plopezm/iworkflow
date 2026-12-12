@@ -2804,7 +2804,6 @@ aside[aria-label] {
 }
 .dock-tab-active {
   background: var(--glass-bg-strong);
-  border-radius: 999px;
 }
 .composer-menu {
   background: var(--glass-bg-strong);
