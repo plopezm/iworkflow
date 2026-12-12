@@ -1,18 +1,8 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openMobilePanels, reopenMobilePanels, resolveTheme, shouldArmToast, shouldLoadPane, sidebarIsOpen, sidebarToggleLabel, switchBoardTab, restoreBoardTab, BOARD_TAB_STORAGE_KEY } from './ui.js';
-
-test('a stored light or dark theme wins over the system preference', () => {
-  assert.equal(resolveTheme('light', true), 'light');
-  assert.equal(resolveTheme('dark', false), 'dark');
-});
-
-test('system (or nothing stored) follows the system preference', () => {
-  assert.equal(resolveTheme('system', true), 'dark');
-  assert.equal(resolveTheme(null, false), 'light');
-  assert.equal(resolveTheme('garbage', true), 'dark');
-});
+import { openMobilePanels, reopenMobilePanels, shouldArmToast, shouldLoadPane, sidebarIsOpen, sidebarToggleLabel, switchBoardTab, restoreBoardTab, BOARD_TAB_STORAGE_KEY, createAppearanceControls } from './ui.js';
+import { APPEARANCE_STATE_ID } from './appearance.js';
 
 test('the sidebar is open unless it was explicitly stored closed', () => {
   assert.equal(sidebarIsOpen(null), true);
@@ -220,59 +210,6 @@ test('a mobile panel open before a swap is found and opened again after it', () 
   assert.equal(overlay.hidden, false);
 });
 
-test('normalizePalette keeps known palettes and falls back to default', async () => {
-  const { normalizePalette } = await import('./ui.js');
-  assert.equal(normalizePalette('ocean'), 'ocean');
-  assert.equal(normalizePalette('rose'), 'rose');
-  assert.equal(normalizePalette('neon'), 'default');
-  assert.equal(normalizePalette(null), 'default');
-});
-
-function fakePaletteDom() {
-  const attrs = {};
-  const store = new Map();
-  const button = (choice) => {
-    const state = { pressed: null, selected: false };
-    return {
-      state,
-      dataset: { paletteChoice: choice },
-      setAttribute: (name, value) => { if (name === 'aria-pressed') state.pressed = value; },
-      classList: { toggle: (name, on) => { if (name === 'chip-selected') state.selected = on; } },
-    };
-  };
-  const buttons = ['default', 'ocean', 'rose'].map(button);
-  globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
-  globalThis.document = {
-    documentElement: {
-      setAttribute: (name, value) => { attrs[name] = value; },
-      removeAttribute: (name) => { delete attrs[name]; },
-    },
-    querySelectorAll: () => buttons,
-  };
-  return { attrs, store, buttons };
-}
-
-test('applyPalette stores the choice, sets data-palette and marks only the chosen button', async () => {
-  const { applyPalette, PALETTE_STORAGE_KEY } = await import('./ui.js');
-  const dom = fakePaletteDom();
-  applyPalette('ocean');
-  assert.equal(dom.store.get(PALETTE_STORAGE_KEY), 'ocean');
-  assert.equal(dom.attrs['data-palette'], 'ocean');
-  assert.deepEqual(dom.buttons.map((b) => [b.state.pressed, b.state.selected]), [['false', false], ['true', true], ['false', false]]);
-});
-
-test('applyPalette with the default or an unknown value removes data-palette', async () => {
-  const { applyPalette, PALETTE_STORAGE_KEY } = await import('./ui.js');
-  const dom = fakePaletteDom();
-  applyPalette('rose');
-  applyPalette('default');
-  assert.equal('data-palette' in dom.attrs, false);
-  applyPalette('rose');
-  applyPalette('neon');
-  assert.equal('data-palette' in dom.attrs, false);
-  assert.equal(dom.store.get(PALETTE_STORAGE_KEY), 'default');
-  assert.equal(dom.buttons[0].state.pressed, 'true');
-});
 
 test('keepClientState vetoes the attributes of menus and sidebar sections that the client owns', async () => {
   const { keepClientState } = await import('./ui.js');
@@ -299,6 +236,216 @@ test('keepClientState keeps the open or closed state of the workspace search acr
   assert.equal(keepClientState('hidden', node('[data-search-panel]')), false, 'a refresh keeps the wrapper closed or open');
   assert.equal(keepClientState('aria-expanded', node('[data-search-toggle]')), false, 'a refresh keeps the icon state');
   assert.equal(keepClientState('class', node('[data-search-panel]')), undefined);
+});
+
+// ---- the appearance glue ----
+
+const LIMITS = { panel: { min: 0, max: 80 }, blur: { min: 0, max: 30 }, window: { min: 0, max: 90 } };
+const DEFAULTS = { theme: 'system', palette: 'default', panel: 28, blur: 14, window: 42, bubbles: 'rounded', glow: 'on' };
+const STATE_TEXT = JSON.stringify({ ...DEFAULTS, limits: LIMITS, defaults: DEFAULTS });
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function fakeRoot() {
+  const vars = new Map();
+  const attrs = new Map();
+  return {
+    style: { setProperty: (name, value) => vars.set(name, value) },
+    setAttribute: (name, value) => attrs.set(name, value),
+    removeAttribute: (name) => attrs.delete(name),
+    vars,
+    attrs,
+  };
+}
+
+// A slider; closest() answers the way the event target does for a range inside a card.
+function fakeRange(key, value) {
+  const range = { dataset: { appearanceRange: key }, value };
+  range.closest = (selector) => (selector === '[data-appearance-range]' ? range : null);
+  return range;
+}
+
+const eventOn = (element) => ({ target: element });
+
+// The page: the state element (or none), the sliders the document currently holds, and an optional notice.
+function fakeDocument({ stateText, error = null } = {}) {
+  const calls = { getElementById: 0 };
+  let stateElement = stateText === undefined ? null : { textContent: stateText };
+  const doc = {
+    // Makes the state block appear after the document was first read.
+    addStateElement(text) {
+      stateElement = { textContent: text };
+    },
+    documentElement: fakeRoot(),
+    ranges: [],
+    calls,
+    getElementById(id) {
+      calls.getElementById += 1;
+      return id === APPEARANCE_STATE_ID ? stateElement : null;
+    },
+    querySelectorAll(selector) {
+      if (selector === '[data-appearance-range]') return doc.ranges;
+      if (selector === '[data-appearance-error]') return error ? [error] : [];
+      return [];
+    },
+  };
+  return doc;
+}
+
+// Answers like the server: a save echoes the settings it was sent, a reset answers the defaults.
+function serverFetch(sent, { refuse = false } = {}) {
+  return async (url, init) => {
+    sent.push({ url, body: init.body ? JSON.parse(init.body) : null });
+    return { ok: !refuse, status: refuse ? 500 : 200, json: async () => (init.body ? JSON.parse(init.body) : DEFAULTS) };
+  };
+}
+
+function controlsOn(doc, { fetchImpl, warnings = [] } = {}) {
+  return createAppearanceControls({
+    doc,
+    fetchImpl: fetchImpl ?? serverFetch([]),
+    prefersDark: () => false,
+    warn: (...args) => warnings.push(args.join(' ')),
+  });
+}
+
+test('the appearance controls read the state element once, when first used, and fetch nothing on their own', () => {
+  const doc = fakeDocument({ stateText: STATE_TEXT });
+  const sent = [];
+  const controls = controlsOn(doc, { fetchImpl: serverFetch(sent) });
+
+  assert.equal(doc.calls.getElementById, 0, 'creating the controls reads nothing');
+  controls.restore();
+  controls.restore();
+  assert.equal(doc.calls.getElementById, 1, 'the state element is read once');
+  assert.deepEqual(sent, []);
+});
+
+test('a slider moves the look on input and saves the value only on change', async () => {
+  const doc = fakeDocument({ stateText: STATE_TEXT });
+  const range = fakeRange('panel', '28');
+  doc.ranges.push(range);
+  const sent = [];
+  const controls = controlsOn(doc, { fetchImpl: serverFetch(sent) });
+
+  range.value = '50';
+  controls.onRange(eventOn(range), false);
+  await tick();
+  assert.equal(doc.documentElement.vars.get('--glass-n'), '50', 'the look follows the drag');
+  assert.deepEqual(sent, [], 'nothing is saved while the user drags');
+
+  controls.onRange(eventOn(range), true);
+  await tick();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body.panel, 50);
+});
+
+test('the theme selector cycles system, light and dark, and saves each step', async () => {
+  const doc = fakeDocument({ stateText: STATE_TEXT });
+  const sent = [];
+  const controls = controlsOn(doc, { fetchImpl: serverFetch(sent) });
+
+  controls.cycleTheme();
+  await tick();
+  controls.cycleTheme();
+  await tick();
+
+  assert.deepEqual(sent.map((request) => request.body.theme), ['light', 'dark']);
+  assert.equal(doc.documentElement.attrs.get('data-theme-mode'), 'dark');
+});
+
+test('restore shows the in-memory settings on the sliders a swap rendered again', async () => {
+  const doc = fakeDocument({ stateText: STATE_TEXT });
+  const range = fakeRange('panel', '28');
+  doc.ranges.push(range);
+  const controls = controlsOn(doc, { fetchImpl: serverFetch([]) });
+  range.value = '55';
+  controls.onRange(eventOn(range), false);
+
+  const fresh = fakeRange('panel', '28');
+  doc.ranges = [fresh];
+  controls.restore();
+
+  assert.equal(fresh.value, '55');
+});
+
+test('a page without the state element is a no-op for the controls, with one warning', async () => {
+  const doc = fakeDocument({ stateText: undefined });
+  const warnings = [];
+  const sent = [];
+  const controls = controlsOn(doc, { fetchImpl: serverFetch(sent), warnings });
+
+  controls.setAppearance({ theme: 'dark' });
+  controls.cycleTheme();
+  controls.restore();
+  await tick();
+
+  assert.deepEqual(sent, []);
+  assert.equal(warnings.length, 1, 'the missing element is reported once, however often it is looked up');
+  assert.match(warnings[0], /no #appearance-state/);
+});
+
+test('a state element that arrives after the first lookup activates the controls', async () => {
+  const doc = fakeDocument({ stateText: undefined });
+  const sent = [];
+  const controls = controlsOn(doc, { fetchImpl: serverFetch(sent) });
+
+  controls.setAppearance({ theme: 'dark' });
+  assert.deepEqual(sent, []);
+
+  doc.addStateElement(STATE_TEXT);
+  controls.setAppearance({ theme: 'dark' });
+  await tick();
+
+  assert.equal(sent.length, 1, 'the late block is found and the change is saved');
+});
+
+test('an unreadable state element is reported once with its cause and is not parsed again', () => {
+  const doc = fakeDocument({ stateText: 'not json' });
+  const warnings = [];
+  const controls = controlsOn(doc, { warnings });
+
+  controls.restore();
+  controls.restore();
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /not JSON/);
+  assert.equal(doc.calls.getElementById, 1);
+});
+
+test('a refused save shows the notice in the card and an accepted save clears it', async () => {
+  const notice = { hidden: true };
+  const doc = fakeDocument({ stateText: STATE_TEXT, error: notice });
+  const warnings = [];
+  let refuse = true;
+  const controls = createAppearanceControls({
+    doc,
+    fetchImpl: async (url, init) => {
+      const answer = serverFetch([], { refuse })(url, init);
+      return answer;
+    },
+    prefersDark: () => false,
+    warn: (...args) => warnings.push(args.join(' ')),
+  });
+
+  controls.setAppearance({ panel: 10 });
+  await tick();
+  assert.equal(notice.hidden, false, 'the failure is visible on the page');
+  assert.equal(warnings.length, 1, 'the failure is still logged');
+
+  refuse = false;
+  controls.setAppearance({ panel: 11 });
+  await tick();
+  assert.equal(notice.hidden, true, 'a saved look clears the notice');
+});
+
+test('reset shows the defaults the server stored', async () => {
+  const doc = fakeDocument({ stateText: STATE_TEXT });
+  const controls = controlsOn(doc, { fetchImpl: serverFetch([]) });
+  controls.setAppearance({ theme: 'dark' });
+
+  await controls.resetAppearance();
+
+  assert.equal(doc.documentElement.attrs.get('data-theme-mode'), 'system');
 });
 
 test('registerMorphHook chains into idiomorph, or waits for the document when idiomorph is not there yet', async () => {

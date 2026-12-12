@@ -55,6 +55,9 @@ type Module struct {
 	SaveDefaultAgentMode     *application.SaveDefaultAgentMode
 	IsDefaultAgentModeChosen *application.IsDefaultAgentModeChosen
 	ChooseDefaultAgentMode   *application.ChooseDefaultAgentMode
+	GetAppearance            *application.GetAppearance
+	SaveAppearance           *application.SaveAppearance
+	ResetAppearance          *application.ResetAppearance
 
 	handlers *inbound.Handlers
 }
@@ -78,6 +81,9 @@ func NewModule(deps Deps) *Module {
 	saveAgentMode := application.NewSaveDefaultAgentMode(repository)
 	isAgentModeChosen := application.NewIsDefaultAgentModeChosen(repository)
 	chooseAgentMode := application.NewChooseDefaultAgentMode(repository)
+	getAppearance := application.NewGetAppearance(repository)
+	saveAppearance := application.NewSaveAppearance(repository)
+	resetAppearance := application.NewResetAppearance(repository)
 
 	return &Module{
 		GetLanguage:              application.NewGetLanguage(repository),
@@ -98,6 +104,9 @@ func NewModule(deps Deps) *Module {
 		SaveDefaultAgentMode:     saveAgentMode,
 		IsDefaultAgentModeChosen: isAgentModeChosen,
 		ChooseDefaultAgentMode:   chooseAgentMode,
+		GetAppearance:            getAppearance,
+		SaveAppearance:           saveAppearance,
+		ResetAppearance:          resetAppearance,
 		handlers: inbound.NewHandlers(deps.Logger, deps.Guard, inbound.UseCases{
 			SaveLanguage:             saveLanguage,
 			BuildNetworkAccess:       buildNetwork,
@@ -113,6 +122,8 @@ func NewModule(deps Deps) *Module {
 			SaveDefaultAgentMode:     saveAgentMode,
 			IsDefaultAgentModeChosen: isAgentModeChosen,
 			ChooseDefaultAgentMode:   chooseAgentMode,
+			SaveAppearance:           saveAppearance,
+			ResetAppearance:          resetAppearance,
 		}),
 	}
 }

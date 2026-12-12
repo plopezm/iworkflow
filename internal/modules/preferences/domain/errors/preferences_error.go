@@ -12,6 +12,10 @@ import (
 // ErrInvalidAccessToken reports a value that is not a well-formed access token.
 var ErrInvalidAccessToken = errors.New("token de acceso no válido")
 
+// ErrCorruptAppearance reports a stored look this build cannot read or validate. The repository returns it with no
+// look, and the use case answers with the defaults; the caller can log it apart from a storage failure.
+var ErrCorruptAppearance = errors.New("saved appearance is corrupt")
+
 // UnsupportedLanguageError reports a language code the interface is not translated into.
 type UnsupportedLanguageError struct {
 	Code string
@@ -64,4 +68,13 @@ type InvalidAgentModeError struct {
 
 func (e *InvalidAgentModeError) Error() string {
 	return fmt.Sprintf("modo de agente no válido: %q (usa chat o terminal)", e.Value)
+}
+
+// InvalidThemeError reports a color scheme that is neither light, dark nor system.
+type InvalidThemeError struct {
+	Value string
+}
+
+func (e *InvalidThemeError) Error() string {
+	return fmt.Sprintf("tema no válido: %q (usa light, dark o system)", e.Value)
 }

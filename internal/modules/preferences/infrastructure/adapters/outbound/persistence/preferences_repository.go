@@ -4,7 +4,9 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 
 	domainerrors "iworkflow/internal/modules/preferences/domain/errors"
@@ -22,6 +24,7 @@ const (
 	accessTokenKey   = "access_token"
 	terminalShellKey = "terminal_shell"
 	agentModeKey     = "default_agent_mode"
+	appearanceKey    = "appearance"
 )
 
 // Stored booleans. Anything other than the explicit value counts as the default.
@@ -180,6 +183,35 @@ func (r *PreferencesRepository) AccessToken(ctx context.Context) (*models.Access
 // SaveAccessToken stores the token value.
 func (r *PreferencesRepository) SaveAccessToken(ctx context.Context, token models.AccessToken) error {
 	return r.store(ctx, accessTokenKey, token.Value())
+}
+
+// Appearance returns the saved look, or nil when none is saved. A row this build cannot decode or validate is
+// reported as domainerrors.ErrCorruptAppearance with no look, so the caller falls back to the defaults and can
+// tell the damage apart from an empty row.
+func (r *PreferencesRepository) Appearance(ctx context.Context) (*models.Appearance, error) {
+	value, found, err := r.lookup(ctx, appearanceKey)
+	if err != nil || !found {
+		return nil, err
+	}
+	var input models.AppearanceInput
+	if decodeErr := json.Unmarshal([]byte(value), &input); decodeErr != nil {
+		return nil, fmt.Errorf("%w: %w", domainerrors.ErrCorruptAppearance, decodeErr)
+	}
+	look, parseErr := models.NewAppearance(input)
+	if parseErr != nil {
+		return nil, fmt.Errorf("%w: %w", domainerrors.ErrCorruptAppearance, parseErr)
+	}
+	return &look, nil
+}
+
+// SaveAppearance stores the whole look as one JSON row. The row is the marshaled models.AppearanceInput, so a field
+// added to the look is stored without a second list to keep in step.
+func (r *PreferencesRepository) SaveAppearance(ctx context.Context, look models.Appearance) error {
+	data, err := json.Marshal(look.Input())
+	if err != nil {
+		return &domainerrors.RepositoryError{Cause: err}
+	}
+	return r.store(ctx, appearanceKey, string(data))
 }
 
 // lookup reads one preference; found is false when the row does not exist.

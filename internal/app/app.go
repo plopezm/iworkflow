@@ -46,6 +46,7 @@ import (
 	prefssystem "iworkflow/internal/modules/preferences/infrastructure/adapters/outbound/system"
 	prefsdi "iworkflow/internal/modules/preferences/infrastructure/di"
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
+	prefsstate "iworkflow/internal/modules/preferences/presentation/state"
 	projecttreedi "iworkflow/internal/modules/project_tree/infrastructure/di"
 	taskhookssystem "iworkflow/internal/modules/task_hooks/infrastructure/adapters/outbound/system"
 	taskhooksdi "iworkflow/internal/modules/task_hooks/infrastructure/di"
@@ -409,6 +410,8 @@ func (a *App) Router() http.Handler {
 		// must read that header to build the request language state.
 		prefsinbound.SyncLanguageCookie(a.logger, a.prefs.GetLanguage, a.prefs.SaveLanguage),
 		web.Locale,
+		// The saved look reaches the document through the context; the shell reads it while it renders.
+		prefsinbound.AppearanceSource(a.logger, a.prefs.GetAppearance),
 	)
 	r.Handle("/static/*", web.StaticHandler(a.staticDir))
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -451,8 +454,8 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
 			ID:    "appearance",
 			Label: msgSettingsAppearance.T,
-			Content: func(context.Context) templ.Component {
-				return prefspages.AppearanceSection()
+			Content: func(ctx context.Context) templ.Component {
+				return prefspages.AppearanceSection(prefsstate.SavedAppearance(ctx))
 			},
 		}),
 		inGroup(agentsettingspages.GroupGeneral, withAgentModeCard(agentsettingspages.SettingsSection{

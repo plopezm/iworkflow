@@ -1,39 +1,14 @@
 package components
 
-// ThemeStorageKey is the localStorage key of the theme preference (shared with the init script).
-const ThemeStorageKey = "pi-theme"
-
-// ThemeMode is the user's theme preference.
+// ThemeMode is the color scheme the user chose. The saved value is sent to the server by web/static/js/ui.js.
 type ThemeMode string
 
-// Theme preferences. The values are the stored form.
+// Color schemes. The values are the stored form and the data-theme-choice value.
 const (
 	ThemeLight  ThemeMode = "light"
 	ThemeDark   ThemeMode = "dark"
 	ThemeSystem ThemeMode = "system"
 )
-
-// ParseThemeMode reads a stored preference; unknown values fall back to ThemeSystem.
-func ParseThemeMode(value string) ThemeMode {
-	switch ThemeMode(value) {
-	case ThemeLight:
-		return ThemeLight
-	case ThemeDark:
-		return ThemeDark
-	default:
-		return ThemeSystem
-	}
-}
-
-// Resolve returns the effective theme ("light" or "dark") for the system preference.
-func (m ThemeMode) Resolve(systemPrefersDark bool) string {
-	switch {
-	case m == ThemeDark, m == ThemeSystem && systemPrefersDark:
-		return "dark"
-	default:
-		return "light"
-	}
-}
 
 // ThemeToggleOption is one choice of the theme selector.
 type ThemeToggleOption struct {
@@ -50,7 +25,7 @@ func ThemeToggleOptions(light, dark, auto string) []ThemeToggleOption {
 	}
 }
 
-// ThemeToggleProps configures the light / dark / system selector. Selected is the stored mode.
+// ThemeToggleProps configures the light / dark / system selector. Selected is the saved mode.
 type ThemeToggleProps struct {
 	Selected ThemeMode
 }

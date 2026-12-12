@@ -6,6 +6,7 @@ import (
 	corecomponents "iworkflow/internal/core/components"
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/preferences/presentation/components"
+	"iworkflow/internal/modules/preferences/presentation/state"
 )
 
 // LanguageChoiceAttrs is the behaviour of one language button: it stores the choice and the
@@ -33,9 +34,12 @@ templ AgentModePromptSection() {
 	@components.AgentModePromptPlaceholder()
 }
 
-// AppearanceSection is the color theme card. The choice lives in the browser, so it needs no server state.
-templ AppearanceSection() {
-	@corecomponents.PaletteCard()
+// AppearanceSection is the color scheme, color theme and glass look cards, rendered at the saved values. The
+// choices are saved on the server by web/static/js/ui.js.
+templ AppearanceSection(values corecomponents.Appearance) {
+	@corecomponents.ThemeCard(corecomponents.ThemeMode(values.Theme))
+	@corecomponents.PaletteCard(values.Palette)
+	@corecomponents.AppearanceCard(values, state.AppearanceLimits())
 }
 
 // NetworkSection is the network access card, loaded lazily by the settings page.

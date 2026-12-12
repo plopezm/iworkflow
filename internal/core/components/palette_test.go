@@ -3,9 +3,8 @@ package components_test
 import (
 	"bytes"
 	"context"
-	"os"
+	htmlpkg "html"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,20 +13,11 @@ import (
 	"iworkflow/internal/core/i18n"
 )
 
-func TestParsePaletteFallsBackToTheDefault(t *testing.T) {
-	for _, option := range components.PaletteOptions() {
-		require.Equal(t, option.Palette, components.ParsePalette(string(option.Palette)))
-	}
-	require.Equal(t, components.PaletteDefault, components.ParsePalette("neon"))
-	require.Equal(t, components.PaletteDefault, components.ParsePalette(""))
-	require.Equal(t, "pi-palette", components.PaletteStorageKey)
-}
-
 func TestPaletteCardOffersEveryPaletteAndTheDefaultFirst(t *testing.T) {
 	ctx := i18n.WithState(context.Background(), i18n.State{Locale: i18n.Es, Chosen: true})
 	var out bytes.Buffer
 
-	require.NoError(t, components.PaletteCard().Render(ctx, &out))
+	require.NoError(t, components.PaletteCard("default").Render(ctx, &out))
 
 	html := out.String()
 	for _, value := range []string{"default", "ocean", "forest", "sunset", "rose"} {
@@ -38,19 +28,33 @@ func TestPaletteCardOffersEveryPaletteAndTheDefaultFirst(t *testing.T) {
 	require.Contains(t, html, "Predeterminado")
 }
 
-func TestPaletteListMatchesTheClientScript(t *testing.T) {
-	source, err := os.ReadFile("../../../web/static/js/ui.js")
-	require.NoError(t, err)
-	match := regexp.MustCompile(`PALETTES = \[([^\]]*)\]`).FindSubmatch(source)
-	require.NotNil(t, match, "ui.js must declare PALETTES")
+func TestPaletteCardMarksTheSavedPaletteOnly(t *testing.T) {
+	ctx := i18n.WithState(context.Background(), i18n.State{Locale: i18n.En, Chosen: true})
+	var out bytes.Buffer
 
-	var client []string
-	for _, quoted := range strings.Split(string(match[1]), ",") {
-		client = append(client, strings.Trim(strings.TrimSpace(quoted), "'\""))
+	require.NoError(t, components.PaletteCard("ocean").Render(ctx, &out))
+
+	html := out.String()
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-palette-choice="ocean"`), html)
+	require.Regexp(t, regexp.MustCompile(`aria-pressed="false"[^>]*data-palette-choice="rose"`), html)
+	require.NotRegexp(t, regexp.MustCompile(`aria-pressed="true"[^>]*data-palette-choice="rose"`), html)
+}
+
+func TestPaletteHelpSaysTheChoiceIsSavedInTheAppInEveryLanguage(t *testing.T) {
+	for locale, phrase := range map[i18n.Locale]string{
+		i18n.En: "saved in the app",
+		i18n.Es: "se guarda en la aplicación",
+		i18n.Zh: "保存在应用中",
+		i18n.De: "in der App gespeichert",
+		i18n.Fr: "enregistré dans l'application",
+	} {
+		ctx := i18n.WithState(context.Background(), i18n.State{Locale: locale, Chosen: true})
+		var out bytes.Buffer
+
+		require.NoError(t, components.PaletteCard("default").Render(ctx, &out))
+
+		page := htmlpkg.UnescapeString(out.String())
+		require.Contains(t, page, phrase, string(locale))
+		require.NotContains(t, page, "this device", string(locale))
 	}
-	var server []string
-	for _, option := range components.PaletteOptions() {
-		server = append(server, string(option.Palette))
-	}
-	require.Equal(t, server, client)
 }

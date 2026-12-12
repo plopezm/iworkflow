@@ -34,6 +34,8 @@ type UseCases struct {
 	SaveDefaultAgentMode     *application.SaveDefaultAgentMode
 	IsDefaultAgentModeChosen *application.IsDefaultAgentModeChosen
 	ChooseDefaultAgentMode   *application.ChooseDefaultAgentMode
+	SaveAppearance           *application.SaveAppearance
+	ResetAppearance          *application.ResetAppearance
 }
 
 // Handlers answers the settings actions. Each action runs one use case, then renders the network
@@ -72,6 +74,8 @@ func (h *Handlers) Routes(r chi.Router) {
 		r.Post("/agent-mode", h.saveAgentMode)
 		r.Get("/agent-mode/prompt", h.showAgentModePrompt)
 		r.Post("/agent-mode/prompt", h.saveAgentModePrompt)
+		r.Post("/appearance", h.saveAppearance)
+		r.Post("/appearance/reset", h.resetAppearance)
 	})
 }
 

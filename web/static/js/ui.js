@@ -1,14 +1,21 @@
 // Small UI behaviour shared by the components: dropdown menus, collapsible panels and the sidebar,
-// modal dialogs, the theme selector, auto-dismissing toasts and lazily loaded panes.
+// modal dialogs, the appearance controls (theme, color theme, glass look), auto-dismissing toasts and lazily loaded panes.
 // Each behaviour is driven by a data attribute documented in internal/core/components.
 // Replaces the signal-based state of src/core/components/*.rs.
 
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { isBackdropClick } from './backdrop_click.js';
+import {
+  APPEARANCE_STATE_ID,
+  applyAppearance,
+  createAppearanceSession,
+  markAppearance,
+  nextThemeMode,
+  parseAppearanceState,
+  resetAppearanceOnServer,
+  saveAppearance,
+} from './appearance.js';
 
-export const THEME_STORAGE_KEY = 'pi-theme';
-export const PALETTE_STORAGE_KEY = 'pi-palette';
-export const PALETTES = ['default', 'ocean', 'forest', 'sunset', 'rose'];
 export const SIDEBAR_STORAGE_KEY = 'iwf-sidebar-open';
 export const BOARD_TAB_STORAGE_KEY = 'iwf-board-tab';
 export const SESSION_BAR_STORAGE_KEY = 'iwf-session-bar-open';
@@ -84,17 +91,6 @@ export function restoreBoardTab(root = document) {
       switchBoardTab(targetBtn);
     }
   }
-}
-
-// Resolves a stored theme preference to the theme to apply: "light" or "dark".
-export function resolveTheme(stored, systemPrefersDark) {
-  if (stored === 'light' || stored === 'dark') return stored;
-  return systemPrefersDark ? 'dark' : 'light';
-}
-
-// Resolves a stored color theme to a known one; anything else is the default palette.
-export function normalizePalette(stored) {
-  return PALETTES.includes(stored) ? stored : 'default';
 }
 
 // The sidebar is open unless it was explicitly stored closed ("0").
@@ -238,62 +234,110 @@ function toggleCollapsiblePanel(toggle) {
   toggle.querySelector('span').textContent = collapsed ? '▸' : '▾';
 }
 
-function updateThemeIndicators(choice) {
+// The appearance controls of one document. The document, the request function, the color scheme query and the warning
+// are passed in, so the glue can be tested with a fake document; the page passes the real ones (see appearanceControls).
+// The saved look is read from the page's state block on first use. A block that is missing is reported once and looked
+// up again on the next use, so one that arrives later still activates the controls; a block that is there but unusable
+// is reported once with its cause and kept as unusable, so it is not parsed again on every call.
+export function createAppearanceControls({ doc, fetchImpl, prefersDark: isDark, warn = (...args) => console.warn(...args) }) {
+  // undefined: the page was not read yet. null: the block was read and is unusable (kept, so it is not parsed again).
+  let session;
+  let warnedMissing = false;
+
+  function load() {
+    if (session !== undefined) return session;
+    const element = doc.getElementById(APPEARANCE_STATE_ID);
+    if (!element) {
+      if (!warnedMissing) warn('appearance: no #appearance-state element on this page; the appearance controls stay inactive');
+      warnedMissing = true;
+      return null;
+    }
+    const parsed = parseAppearanceState(element.textContent);
+    if (!parsed.settings) {
+      warn(`appearance: the #appearance-state element cannot be used (${parsed.problem}); the appearance controls stay inactive`);
+      session = null;
+      return session;
+    }
+    session = createAppearanceSession({
+      initial: parsed.settings,
+      save: (settings) => saveAppearance(fetchImpl, settings),
+      reset: () => resetAppearanceOnServer(fetchImpl),
+      onError: (error) => {
+        warn('appearance', error);
+        showSaveFailure(true);
+      },
+      onSaved: () => showSaveFailure(false),
+    });
+    return session;
+  }
+
+  // The notice inside the appearance card: shown while the last save or reset was refused.
+  function showSaveFailure(failed) {
+    for (const notice of doc.querySelectorAll('[data-appearance-error]')) notice.hidden = !failed;
+  }
+
+  // Applies the settings to the document and the controls. Nothing is saved here.
+  function show(settings) {
+    applyAppearance(doc.documentElement, settings, isDark());
+    markAppearance(doc, settings);
+    updateThemeIndicators(doc, settings.theme);
+  }
+
+  // Applies a change at once and saves the full set of settings.
+  function setAppearance(change) {
+    const current = load();
+    if (!current) return;
+    show(current.update(change));
+    current.save();
+  }
+
+  return {
+    setAppearance,
+    async resetAppearance() {
+      const current = load();
+      if (!current) return;
+      if (await current.reset()) show(current.settings);
+    },
+    // Shows the in-memory settings again, on the controls a swap just rendered too.
+    restore() {
+      const current = load();
+      if (current) show(current.settings);
+    },
+    // A slider moves the look at once; the saved value follows when the user lets go of it (change).
+    onRange(event, save) {
+      const range = event.target?.closest?.('[data-appearance-range]');
+      if (!range) return;
+      const current = load();
+      if (!current) return;
+      show(current.update({ [range.dataset.appearanceRange]: Number(range.value) }));
+      if (save) current.save();
+    },
+    // The sidebar selector: system, light, dark, then system again.
+    cycleTheme() {
+      const current = load();
+      if (current) setAppearance({ theme: nextThemeMode(current.settings.theme) });
+    },
+  };
+}
+
+// The page's fetch is looked up at each request, not when the controls are created, so a replaced global is honoured.
+const lateBoundFetch = (...args) => globalThis.fetch(...args);
+
+let controls = null;
+
+// The controls of this document, created on first use.
+function appearanceControls() {
+  controls ??= createAppearanceControls({ doc: document, fetchImpl: lateBoundFetch, prefersDark });
+  return controls;
+}
+
+function updateThemeIndicators(doc, choice) {
   let label = '⚙ Auto';
   if (choice === 'dark') label = '☾ Oscuro';
   else if (choice === 'light') label = '☀ Claro';
-  for (const el of document.querySelectorAll('[data-active-theme-label]')) {
+  for (const el of doc.querySelectorAll('[data-active-theme-label]')) {
     el.textContent = label;
   }
-}
-
-function restoreTheme(root = document) {
-  const choice = storage()?.getItem(THEME_STORAGE_KEY) || 'system';
-  for (const button of root.querySelectorAll('[data-theme-choice]')) {
-    const selected = button.dataset.themeChoice === choice;
-    button.setAttribute('aria-pressed', String(selected));
-    button.classList.toggle('chip-selected', selected);
-  }
-  updateThemeIndicators(choice);
-}
-
-// The choice is stored as light, dark or system (the Rust version stored the same values).
-function applyTheme(choice) {
-  storage()?.setItem(THEME_STORAGE_KEY, choice);
-  document.documentElement.setAttribute('data-theme', resolveTheme(choice, prefersDark()));
-  for (const button of document.querySelectorAll('[data-theme-choice]')) {
-    const selected = button.dataset.themeChoice === choice;
-    button.setAttribute('aria-pressed', String(selected));
-    button.classList.toggle('chip-selected', selected);
-  }
-  updateThemeIndicators(choice);
-}
-
-export function markPalette(root, palette) {
-  for (const button of root.querySelectorAll('[data-palette-choice]')) {
-    const selected = button.dataset.paletteChoice === palette;
-    button.setAttribute('aria-pressed', String(selected));
-    button.classList.toggle('chip-selected', selected);
-  }
-}
-
-function restorePalette(root = document) {
-  markPalette(root, normalizePalette(storage()?.getItem(PALETTE_STORAGE_KEY)));
-}
-
-// The default palette removes the attribute, so the original variables apply untouched.
-export function applyPalette(choice) {
-  const palette = normalizePalette(choice);
-  storage()?.setItem(PALETTE_STORAGE_KEY, palette);
-  if (palette === 'default') document.documentElement.removeAttribute('data-palette');
-  else document.documentElement.setAttribute('data-palette', palette);
-  markPalette(document, palette);
-}
-
-function cycleTheme() {
-  const current = storage()?.getItem(THEME_STORAGE_KEY) || 'system';
-  const next = current === 'system' ? 'light' : current === 'light' ? 'dark' : 'system';
-  applyTheme(next);
 }
 
 function setSessionBarOpen(root, open) {
@@ -419,13 +463,20 @@ function onClick(event) {
   if (panel) return toggleCollapsiblePanel(panel);
 
   const choice = target.closest?.('[data-theme-choice]');
-  if (choice) return applyTheme(choice.dataset.themeChoice);
+  if (choice) return appearanceControls().setAppearance({ theme: choice.dataset.themeChoice });
 
   const paletteChoice = target.closest?.('[data-palette-choice]');
-  if (paletteChoice) return applyPalette(paletteChoice.dataset.paletteChoice);
+  if (paletteChoice) return appearanceControls().setAppearance({ palette: paletteChoice.dataset.paletteChoice });
+
+  const appearanceChoice = target.closest?.('[data-appearance-choice]');
+  if (appearanceChoice) {
+    const [key, value] = appearanceChoice.dataset.appearanceChoice.split(':');
+    return appearanceControls().setAppearance({ [key]: value });
+  }
+  if (target.closest?.('[data-appearance-reset]')) return appearanceControls().resetAppearance();
 
   const cycle = target.closest?.('[data-theme-cycle]');
-  if (cycle) return cycleTheme();
+  if (cycle) return appearanceControls().cycleTheme();
 
   const boardTab = target.closest?.('[data-board-tab], .board-tabs [role="tab"]');
   if (boardTab) {
@@ -538,8 +589,7 @@ function init() {
       loadPanes(event.target);
       restoreSidebars(event.target);
       restoreSessionBar(event.target);
-      restoreTheme(event.target);
-      restorePalette(event.target);
+      appearanceControls().restore();
       restoreBoardTab(event.target);
       setupDashboardFilters(event.target);
       // Moving or opening tabs closes the mobile sidebar overlay.
@@ -548,8 +598,9 @@ function init() {
   });
   restoreSidebars();
   restoreSessionBar();
-  restoreTheme();
-  restorePalette();
+  appearanceControls().restore();
+  document.addEventListener('input', (event) => appearanceControls().onRange(event, false));
+  document.addEventListener('change', (event) => appearanceControls().onRange(event, true));
   armToasts(document);
   loadPanes(document);
   restoreBoardTab(document);
