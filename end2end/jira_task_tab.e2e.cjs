@@ -134,6 +134,13 @@ module.exports = {
         await linkIssue(ctx, ISSUE);
         await panel(ctx).getByLabel('Tiempo', { exact: true }).waitFor({ timeout: 15000 });
         await shot(ctx, '01-linked-worklog-prefilled');
+        // La descripción vive en una hoja sobre la barra de tiempo: se abre con el botón «Descripción».
+        const sheet = panel(ctx).locator('textarea[name="description"]');
+        ctx.assert(!(await sheet.isVisible()), 'la hoja de descripción debe empezar cerrada');
+        await panel(ctx).locator('label', { hasText: 'Descripción' }).last().click();
+        ctx.assert(await sheet.isVisible(), 'el botón Descripción debe abrir la hoja');
+        await shot(ctx, '01b-description-sheet-open');
+        await panel(ctx).locator('label', { hasText: 'Descripción' }).last().click();
         const time = panel(ctx).getByLabel('Tiempo', { exact: true });
         const prefilled = await time.inputValue();
         const minutes = jiraMinutes(prefilled);
@@ -153,13 +160,13 @@ module.exports = {
         // S8: tarea terminada con tiempo pendiente, un aviso discreto (no un modal).
         await panel(ctx).getByRole('status').filter({ hasText: /Task terminada/ }).first().waitFor({ timeout: 15000 });
         await panel(ctx).getByLabel('Tiempo', { exact: true }).fill('15m');
-        await panel(ctx).getByRole('button', { name: 'Registrar en Jira', exact: true }).click();
+        await panel(ctx).getByRole('button', { name: 'Registrar', exact: true }).click();
         await panel(ctx).getByText('Registrado: 15m', { exact: true }).first().waitFor({ timeout: 15000 });
         await shot(ctx, '02-worklog-registered');
         const sent = (await mockWorklogs()).filter((w) => w.issueKey === ISSUE);
         ctx.assert(sent.length === 1, `el mock debía recibir 1 worklog y recibió ${sent.length}`);
         ctx.assert(sent[0].timeSpentSeconds === 900, `timeSpentSeconds ${sent[0].timeSpentSeconds} !== 900`);
-        ctx.assert(await panel(ctx).getByRole('button', { name: 'Registrar en Jira', exact: true }).isEnabled(),
+        ctx.assert(await panel(ctx).getByRole('button', { name: 'Registrar', exact: true }).isEnabled(),
           'el botón debe seguir habilitado tras registrar: se puede registrar más tiempo a mano');
       },
     },
@@ -169,7 +176,7 @@ module.exports = {
         await connectAndSync(ctx, { fresh: true });
         await finishedTask(ctx, 'tab-repeat');
         await linkIssue(ctx, ISSUE);
-        const register = panel(ctx).getByRole('button', { name: 'Registrar en Jira', exact: true });
+        const register = panel(ctx).getByRole('button', { name: 'Registrar', exact: true });
         // Primer registro por encima de lo pendiente: ya no queda tiempo por registrar.
         await panel(ctx).getByLabel('Tiempo', { exact: true }).fill('8h');
         await register.click();
@@ -188,7 +195,7 @@ module.exports = {
       },
     },
     {
-      name: 'jira_tab_scroll: con poca altura el panel Jira hace scroll y el botón "Registrar en Jira" es alcanzable',
+      name: 'jira_tab_scroll: con poca altura el panel Jira hace scroll y el botón "Registrar" es alcanzable',
       fn: async (ctx) => {
         await connectAndSync(ctx, { fresh: true });
         await finishedTask(ctx, 'tab-scroll');
@@ -202,10 +209,10 @@ module.exports = {
         await sleep(200);
         const top = await pane.evaluate((el) => el.scrollTop);
         ctx.assert(top > 0, 'el panel no se desplazó (scrollTop 0)');
-        const button = pane.getByRole('button', { name: 'Registrar en Jira', exact: true });
+        const button = pane.getByRole('button', { name: 'Registrar', exact: true });
         const box = await button.boundingBox();
         const view = ctx.page.viewportSize();
-        ctx.assert(box && box.y >= 0 && box.y + box.height <= view.height, 'el botón Registrar en Jira no es visible tras hacer scroll');
+        ctx.assert(box && box.y >= 0 && box.y + box.height <= view.height, 'el botón Registrar no es visible tras hacer scroll');
         await shot(ctx, '03-scrolled-low-viewport');
         await ctx.page.setViewportSize({ width: 1440, height: 860 });
       },
@@ -218,7 +225,7 @@ module.exports = {
         await linkIssue(ctx, ISSUE);
         const before = (await mockWorklogs()).length;
         await panel(ctx).getByLabel('Tiempo', { exact: true }).fill('abc');
-        await panel(ctx).getByRole('button', { name: 'Registrar en Jira', exact: true }).click();
+        await panel(ctx).getByRole('button', { name: 'Registrar', exact: true }).click();
         await panel(ctx).getByText(/duración inválida/).first().waitFor({ timeout: 15000 });
         ctx.assert(await panel(ctx).getByText(/^Registrado:/).count() === 0, 'no debe mostrarse "Registrado" con un tiempo inválido');
         const after = (await mockWorklogs()).length;

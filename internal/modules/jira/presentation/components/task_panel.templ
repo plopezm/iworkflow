@@ -69,12 +69,12 @@ templ taskTransitionForm(view state.TaskPanelView) {
 	<form class="stack gap-1.5" hx-post={ view.Path("transition") } hx-target={ "#" + view.RootID() } hx-swap="outerHTML" aria-label={ msgTransition.T(ctx) }>
 		<span class="eyebrow">{ msgStatusHint.T(ctx) }</span>
 		<div class="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1">
-			<div class="flex min-h-14 flex-col items-center justify-center gap-1 rounded-md border border-accent bg-surface-2 px-1.5 text-center text-[11px] leading-tight font-semibold" aria-current="true">
+			<div class="flex min-h-13 flex-col items-center justify-center gap-1 rounded-md border border-accent bg-accent/15 px-1.5 text-center text-[11px] leading-tight font-semibold" aria-current="true">
 				<span class="size-2.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span>
 				{ view.Issue.Status }
 			</div>
 			for _, transition := range view.Transitions {
-				<button type="submit" name="transition_id" value={ transition.ID } title={ transition.Name } data-busy-request class="flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-border bg-surface-2 px-1.5 text-center text-[11px] leading-tight text-muted transition-colors duration-150 hover:text-fg">
+				<button type="submit" name="transition_id" value={ transition.ID } title={ transition.Name } data-busy-request class="flex min-h-13 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-border bg-surface-2 px-1.5 text-center text-[11px] leading-tight text-muted transition-colors duration-150 hover:text-fg">
 					<span class="size-2.5 shrink-0 rounded-full border border-muted" aria-hidden="true"></span>
 					{ view.TransitionLabel(transition) }
 				</button>
@@ -86,12 +86,12 @@ templ taskTransitionForm(view state.TaskPanelView) {
 templ taskLinksList(view state.TaskPanelView) {
 	if view.LinksErr != "" {
 		<details class="group border-t border-border text-sm">
-			<summary class="flex min-h-11 cursor-pointer items-center gap-2 font-medium">{ msgLinks.T(ctx) }@iconChevron()</summary>
+			<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-[13px] font-medium">{ msgLinks.T(ctx) }@iconChevron()</summary>
 			@shared.ErrorText(view.LinksErr)
 		</details>
 	} else if len(view.Links) > 0 {
 		<details class="group border-t border-border text-sm" data-testid="jira-links">
-			<summary class="flex min-h-11 cursor-pointer items-center gap-2 font-medium">
+			<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-[13px] font-medium">
 				{ msgLinks.T(ctx) }
 				<span class="badge-count">{ fmt.Sprint(len(view.Links)) }</span>
 				@iconChevron()
@@ -113,7 +113,7 @@ templ taskLinksList(view state.TaskPanelView) {
 
 templ taskDescription(view state.TaskPanelView) {
 	<details class="group border-t border-border text-sm">
-		<summary class="flex min-h-11 cursor-pointer items-center gap-2 font-medium">{ msgDescription.T(ctx) }@iconChevron()</summary>
+		<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-[13px] font-medium">{ msgDescription.T(ctx) }@iconChevron()</summary>
 		if view.Issue.Description != "" {
 			<pre class="mb-3 whitespace-pre-wrap break-words text-sm">{ view.Issue.Description }</pre>
 		} else {
@@ -123,8 +123,8 @@ templ taskDescription(view state.TaskPanelView) {
 }
 
 templ taskCommentsList(view state.TaskPanelView) {
-	<details class="group border-t border-border text-sm">
-		<summary class="flex min-h-11 cursor-pointer items-center gap-2 font-medium">
+	<details class="group border-t border-border text-sm" open?={ len(view.Comments) > 0 }>
+		<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-[13px] font-medium">
 			{ msgComments.T(ctx) }
 			if len(view.Comments) > 0 {
 				<span class="badge-count">{ fmt.Sprint(len(view.Comments)) }</span>
@@ -155,36 +155,34 @@ templ taskCommentsList(view state.TaskPanelView) {
 // register button. The description and the comment option sit behind a toggle, but stay in the form so the
 // server-side validation still answers an empty description inline.
 templ taskWorklogSection(view state.TaskPanelView) {
-	<form class="sticky bottom-2 z-10 stack gap-1.5 rounded-lg border border-accent/40 bg-surface-2 p-2.5 text-sm" hx-post={ view.Path("worklog") } hx-target={ "#" + view.RootID() } hx-swap="outerHTML">
+	<form class="sticky bottom-2 z-10 stack gap-2 rounded-xl border border-accent/45 bg-surface-2 p-2.5 text-sm" hx-post={ view.Path("worklog") } hx-target={ "#" + view.RootID() } hx-swap="outerHTML">
+		<input type="checkbox" id={ "worklog-sheet-" + view.TaskID } class="peer sr-only" aria-label={ msgWorklogDescription.T(ctx) } checked?={ view.WorklogErr != "" }/>
+		<div class="hidden flex-col gap-2 rounded-lg border border-border bg-bg p-2 peer-checked:flex">
+			<textarea class="input min-h-20" name="description" aria-label={ msgWorklogDescription.T(ctx) }>{ view.Description }</textarea>
+			<label class="row items-center gap-2">
+				<input type="checkbox" name="also_comment" value="on" checked?={ view.AlsoComment }/>
+				<span>{ msgAlsoComment.T(ctx) }</span>
+			</label>
+		</div>
 		if view.WorklogErr != "" {
 			@shared.ErrorText(view.WorklogErr)
 		}
 		<div class="row flex-nowrap items-center gap-2">
 			@iconClock()
 			<input class="input min-h-11 min-w-0 flex-1 text-base font-semibold tabular-nums" name="time" value={ view.TimeText } title={ msgWorklogTitle.T(ctx) } placeholder="1h 30m" autocomplete="off" aria-label={ msgTimeLabel.T(ctx) } required/>
+			<label for={ "worklog-sheet-" + view.TaskID } class="btn-secondary min-h-11 shrink-0 px-2.5 peer-focus-visible:outline-2">{ msgWorklogDescription.T(ctx) }</label>
 			<button type="submit" class="btn-primary min-h-11 shrink-0">{ msgRegister.T(ctx) }</button>
 		</div>
-		<details open?={ view.WorklogErr != "" } class="group stack gap-2">
-			<summary class="muted flex min-h-9 cursor-pointer flex-wrap items-center gap-x-2 text-xs">
-				if view.ShowBanner() {
-					<span role="status">{ fmt.Sprintf(msgBanner.T(ctx), view.ProposedTime) }</span>
-				} else if !view.Pending && view.WorklogErr == "" {
-					<span>{ msgNothingPending.T(ctx) }</span>
-				}
-				if view.HasLogged() {
-					<span class="font-medium text-fg">{ fmt.Sprintf(msgRegistered.T(ctx), view.Logged) }</span>
-				}
-				<span class="ml-auto inline-flex items-center gap-1">
-					{ msgWorklogDescription.T(ctx) }
-					@iconChevron()
-				</span>
-			</summary>
-			<textarea class="input min-h-20" name="description" aria-label={ msgWorklogDescription.T(ctx) }>{ view.Description }</textarea>
-			<label class="row items-center gap-2">
-				<input type="checkbox" name="also_comment" value="on" checked?={ view.AlsoComment }/>
-				<span>{ msgAlsoComment.T(ctx) }</span>
-			</label>
-		</details>
+		<div class="muted flex flex-wrap gap-x-2 text-[11px] empty:hidden">
+			if view.ShowBanner() {
+				<span role="status">{ fmt.Sprintf(msgBanner.T(ctx), view.ProposedTime) }</span>
+			} else if !view.Pending && view.WorklogErr == "" {
+				<span>{ msgNothingPending.T(ctx) }</span>
+			}
+			if view.HasLogged() {
+				<span class="font-medium text-fg">{ fmt.Sprintf(msgRegistered.T(ctx), view.Logged) }</span>
+			}
+		</div>
 		if len(view.Worklogs) > 0 {
 			<details class="text-xs">
 				<summary class="muted cursor-pointer">{ msgPreviousWorklogs.T(ctx) }</summary>

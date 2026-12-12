@@ -49,7 +49,7 @@ func TestJiraTaskPanelWithoutAnIssueOnlyOffersTheLink(t *testing.T) {
 	assert.Contains(t, html, `hx-target="#jira-task-panel-t1"`)
 	assert.Contains(t, html, `hx-swap="outerHTML"`)
 	assert.NotContains(t, html, `name="time"`)
-	assert.NotContains(t, html, "Registrar en Jira")
+	assert.NotContains(t, html, ">Registrar<")
 }
 
 func TestJiraTaskPanelLinkedShowsTheIssueAndItsActions(t *testing.T) {
@@ -120,7 +120,7 @@ func TestJiraTaskPanelWorklogIsPrefilledAndUncheckedByDefault(t *testing.T) {
 	assert.NotContains(t, html, `name="also_comment" value="on" checked`)
 	assert.Contains(t, html, "Comentar también en el issue")
 	assert.Contains(t, html, `class="btn-primary `)
-	assert.Contains(t, html, "Registrar en Jira")
+	assert.Contains(t, html, ">Registrar<")
 	assert.NotContains(t, html, "disabled")
 }
 
@@ -260,7 +260,7 @@ func TestJiraTaskPanelTimeBarKeepsTheDescriptionInTheFormBehindAToggle(t *testin
 
 	assert.Contains(t, html, "sticky bottom-2")
 	assert.Contains(t, html, `<textarea class="input min-h-20" name="description"`)
-	assert.NotContains(t, html, "<details open")
+	assert.NotContains(t, html, `class="peer sr-only" aria-label="Descripción" checked`)
 	assert.Contains(t, html, `aria-label="Tiempo"`)
 }
 
@@ -270,7 +270,7 @@ func TestJiraTaskPanelOpensTheDescriptionWhenTheWorklogFails(t *testing.T) {
 
 	html := renderPanel(t, i18n.Es, view)
 
-	assert.Contains(t, html, "<details open")
+	assert.Contains(t, html, `class="peer sr-only" aria-label="Descripción" checked`)
 }
 
 func TestJiraTaskPanelNamesTheTransitionsThatShareATarget(t *testing.T) {
@@ -297,4 +297,15 @@ func TestJiraTaskPanelWithoutTransitionsOnlyShowsTheCurrentStatus(t *testing.T) 
 
 	assert.Contains(t, html, `aria-current="true"`)
 	assert.NotContains(t, html, `name="transition_id"`)
+}
+
+func TestJiraTaskPanelDescriptionSheetStartsHidden(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue()}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	// ".stack" is unlayered CSS and would beat "hidden", so the sheet must not use it.
+	assert.Contains(t, html, `class="hidden flex-col gap-2`)
+	assert.Contains(t, html, "peer-checked:flex")
 }

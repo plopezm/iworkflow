@@ -97,13 +97,7 @@ var (
 		De: "Auch im Issue kommentieren",
 		Fr: "Commenter aussi le ticket",
 	}
-	msgRegister = i18n.Msg{
-		En: "Log in Jira",
-		Es: "Registrar en Jira",
-		Zh: "记录到 Jira",
-		De: "In Jira erfassen",
-		Fr: "Saisir dans Jira",
-	}
+	msgRegister   = i18n.Msg{En: "Log", Es: "Registrar", Zh: "记录", De: "Erfassen", Fr: "Saisir"}
 	msgRegistered = i18n.Msg{
 		En: "Logged: %s",
 		Es: "Registrado: %s",
