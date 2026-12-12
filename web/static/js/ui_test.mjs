@@ -269,8 +269,12 @@ const eventOn = (element) => ({ target: element });
 // The page: the state element (or none), the sliders the document currently holds, and an optional notice.
 function fakeDocument({ stateText, error = null } = {}) {
   const calls = { getElementById: 0 };
-  const stateElement = stateText === undefined ? null : { textContent: stateText };
+  let stateElement = stateText === undefined ? null : { textContent: stateText };
   const doc = {
+    // Makes the state block appear after the document was first read.
+    addStateElement(text) {
+      stateElement = { textContent: text };
+    },
     documentElement: fakeRoot(),
     ranges: [],
     calls,
@@ -376,9 +380,23 @@ test('a page without the state element is a no-op for the controls, with one war
   await tick();
 
   assert.deepEqual(sent, []);
-  assert.equal(warnings.length, 1);
+  assert.equal(warnings.length, 1, 'the missing element is reported once, however often it is looked up');
   assert.match(warnings[0], /no #appearance-state/);
-  assert.equal(doc.calls.getElementById, 1, 'the missing element is not looked up again');
+});
+
+test('a state element that arrives after the first lookup activates the controls', async () => {
+  const doc = fakeDocument({ stateText: undefined });
+  const sent = [];
+  const controls = controlsOn(doc, { fetchImpl: serverFetch(sent) });
+
+  controls.setAppearance({ theme: 'dark' });
+  assert.deepEqual(sent, []);
+
+  doc.addStateElement(STATE_TEXT);
+  controls.setAppearance({ theme: 'dark' });
+  await tick();
+
+  assert.equal(sent.length, 1, 'the late block is found and the change is saved');
 });
 
 test('an unreadable state element is reported once with its cause and is not parsed again', () => {

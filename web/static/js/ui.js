@@ -236,20 +236,21 @@ function toggleCollapsiblePanel(toggle) {
 
 // The appearance controls of one document. The document, the request function, the color scheme query and the warning
 // are passed in, so the glue can be tested with a fake document; the page passes the real ones (see appearanceControls).
-// The saved look is read from the page's state block on first use, and the result is kept: a page without a usable
-// block is reported once, with its cause, and its controls stay inactive.
+// The saved look is read from the page's state block on first use. A block that is missing is reported once and looked
+// up again on the next use, so one that arrives later still activates the controls; a block that is there but unusable
+// is reported once with its cause and kept as unusable, so it is not parsed again on every call.
 export function createAppearanceControls({ doc, fetchImpl, prefersDark: isDark, warn = (...args) => console.warn(...args) }) {
-  // undefined: the page was not read yet. null: it was read and has no usable state. The null is kept, so the page is
-  // not parsed again on every call.
+  // undefined: the page was not read yet. null: the block was read and is unusable (kept, so it is not parsed again).
   let session;
+  let warnedMissing = false;
 
   function load() {
     if (session !== undefined) return session;
     const element = doc.getElementById(APPEARANCE_STATE_ID);
     if (!element) {
-      warn('appearance: no #appearance-state element on this page; the appearance controls stay inactive');
-      session = null;
-      return session;
+      if (!warnedMissing) warn('appearance: no #appearance-state element on this page; the appearance controls stay inactive');
+      warnedMissing = true;
+      return null;
     }
     const parsed = parseAppearanceState(element.textContent);
     if (!parsed.settings) {
