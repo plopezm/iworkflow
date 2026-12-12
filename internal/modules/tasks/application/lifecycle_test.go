@@ -208,3 +208,37 @@ func TestHandleAgentEventExitAfterFinishingIsRecordedWithoutStatusChange(t *test
 	assert.Empty(t, repo.statuses)
 	assert.Equal(t, []models.TaskEventKind{models.AgentEventKind{Event: models.ProcessExited{Code: &code}}}, repo.events)
 }
+
+// An agent that exits while the limit is still unresolved (attempts pending) must not leave the task
+// interrupted: it goes back to rate-limited with a new schedule so the sweep keeps retrying.
+func TestHandleAgentEventExitWithPendingLimitAttemptsReschedulesInsteadOfInterrupting(t *testing.T) {
+	t.Parallel()
+	for _, status := range []models.TaskStatus{models.StatusIdle, models.StatusRunning} {
+		task := newTask(status)
+		task.UsageLimit = models.UsageLimitState{Attempts: 3}
+		repo := newFakeRepository(task)
+		lifecycle, _ := newLifecycle(repo)
+		code := int32(0)
+
+		require.NoError(t, application.NewHandleAgentEvent(lifecycle, clock).Execute(context.Background(), task.ID, models.ProcessExited{Code: &code}))
+
+		assert.Equal(t, []models.TaskStatus{models.StatusRateLimited}, repo.statuses, string(status))
+		require.Len(t, repo.usageLimits, 1, string(status))
+		assert.Equal(t, uint32(4), repo.usageLimits[0].Attempts)
+		require.NotNil(t, repo.usageLimits[0].ResumeAt)
+		assert.True(t, repo.usageLimits[0].ResumeAt.After(fixedNow))
+	}
+}
+
+func TestHandleAgentEventExitWithoutPendingLimitStillInterrupts(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusRunning)
+	repo := newFakeRepository(task)
+	lifecycle, _ := newLifecycle(repo)
+	code := int32(0)
+
+	require.NoError(t, application.NewHandleAgentEvent(lifecycle, clock).Execute(context.Background(), task.ID, models.ProcessExited{Code: &code}))
+
+	assert.Equal(t, []models.TaskStatus{models.StatusInterrupted}, repo.statuses)
+	assert.Empty(t, repo.usageLimits)
+}

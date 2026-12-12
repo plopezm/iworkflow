@@ -71,6 +71,14 @@ func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event 
 	var usageLimit *models.UsageLimitState
 	if task != nil {
 		usageLimit = u.usageLimitAfter(task, event)
+		// An agent that exits while its usage limit is unresolved goes back to rate-limited, never to
+		// interrupted: the sweep only retries rate-limited tasks, so interrupting would end the retries.
+		if exit, exited := event.(models.ProcessExited); exited && task.Status.HasLiveAgent() && task.UsageLimit.Attempts > 0 {
+			message := "el agente terminó antes de resolver el límite de uso (" + exitDescription(exit.Code) + ")"
+			next, nextError, hasNext = models.StatusRateLimited, &message, true
+			state := task.UsageLimit.AfterHit(nil, u.clock())
+			usageLimit = &state
+		}
 	}
 	if err := u.lifecycle.Record(ctx, id, event); err != nil {
 		return err
@@ -197,4 +205,12 @@ func (u *GetTaskSubagents) Execute(ctx context.Context, id models.TaskID) ([]mod
 		return nil, err
 	}
 	return u.runtime.Subagents(ctx, id), nil
+}
+
+// exitDescription describes the exit code of an agent for the status detail.
+func exitDescription(code *int32) string {
+	if code == nil {
+		return "sin código"
+	}
+	return fmt.Sprintf("código %d", *code)
 }
