@@ -65,3 +65,12 @@ type InvalidAgentModeError struct {
 func (e *InvalidAgentModeError) Error() string {
 	return fmt.Sprintf("modo de agente no válido: %q (usa chat o terminal)", e.Value)
 }
+
+// InvalidThemeError reports a color scheme that is neither light, dark nor system.
+type InvalidThemeError struct {
+	Value string
+}
+
+func (e *InvalidThemeError) Error() string {
+	return fmt.Sprintf("tema no válido: %q (usa light, dark o system)", e.Value)
+}

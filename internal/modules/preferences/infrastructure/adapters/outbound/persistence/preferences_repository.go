@@ -4,6 +4,7 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 
@@ -22,6 +23,7 @@ const (
 	accessTokenKey   = "access_token"
 	terminalShellKey = "terminal_shell"
 	agentModeKey     = "default_agent_mode"
+	appearanceKey    = "appearance"
 )
 
 // Stored booleans. Anything other than the explicit value counts as the default.
@@ -180,6 +182,60 @@ func (r *PreferencesRepository) AccessToken(ctx context.Context) (*models.Access
 // SaveAccessToken stores the token value.
 func (r *PreferencesRepository) SaveAccessToken(ctx context.Context, token models.AccessToken) error {
 	return r.store(ctx, accessTokenKey, token.Value())
+}
+
+// storedAppearance is the JSON form of the look in its row. Its fields mirror models.AppearanceInput.
+type storedAppearance struct {
+	Theme   string `json:"theme"`
+	Palette string `json:"palette"`
+	Panel   int    `json:"panel"`
+	Blur    int    `json:"blur"`
+	Window  int    `json:"window"`
+	Bubbles string `json:"bubbles"`
+	Glow    string `json:"glow"`
+}
+
+// Appearance returns the saved look. A damaged value, or one this build cannot validate, counts as unset so the
+// defaults apply.
+func (r *PreferencesRepository) Appearance(ctx context.Context) (*models.Appearance, error) {
+	value, found, err := r.lookup(ctx, appearanceKey)
+	if err != nil || !found {
+		return nil, err
+	}
+	var stored storedAppearance
+	if json.Unmarshal([]byte(value), &stored) != nil {
+		return nil, nil
+	}
+	look, parseErr := models.NewAppearance(models.AppearanceInput{
+		Theme:   stored.Theme,
+		Palette: stored.Palette,
+		Panel:   stored.Panel,
+		Blur:    stored.Blur,
+		Window:  stored.Window,
+		Bubbles: stored.Bubbles,
+		Glow:    stored.Glow,
+	})
+	if parseErr != nil {
+		return nil, nil
+	}
+	return &look, nil
+}
+
+// SaveAppearance stores the whole look as one JSON row.
+func (r *PreferencesRepository) SaveAppearance(ctx context.Context, look models.Appearance) error {
+	data, err := json.Marshal(storedAppearance{
+		Theme:   string(look.Theme()),
+		Palette: string(look.Palette()),
+		Panel:   look.Panel(),
+		Blur:    look.Blur(),
+		Window:  look.Window(),
+		Bubbles: string(look.Bubbles()),
+		Glow:    string(look.Glow()),
+	})
+	if err != nil {
+		return &domainerrors.RepositoryError{Cause: err}
+	}
+	return r.store(ctx, appearanceKey, string(data))
 }
 
 // lookup reads one preference; found is false when the row does not exist.

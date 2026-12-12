@@ -20,6 +20,7 @@ type fakeRepository struct {
 	accessToken   *models.AccessToken
 	terminalShell models.TerminalShell
 	agentMode     models.DefaultAgentMode
+	appearance    *models.Appearance
 	// readErr fails every read; writeErr fails every write.
 	readErr  error
 	writeErr error
@@ -177,4 +178,16 @@ type fakePicker struct {
 
 func (f *fakePicker) Pick(context.Context) (string, error) {
 	return f.path, f.err
+}
+
+func (f *fakeRepository) Appearance(context.Context) (*models.Appearance, error) {
+	return f.appearance, f.readErr
+}
+
+func (f *fakeRepository) SaveAppearance(_ context.Context, appearance models.Appearance) error {
+	f.writes++
+	if f.writeErr == nil {
+		f.appearance = &appearance
+	}
+	return f.writeErr
 }
