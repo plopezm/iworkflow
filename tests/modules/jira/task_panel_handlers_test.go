@@ -224,7 +224,8 @@ func TestTaskPanelTransitionMovesTheIssueAndRejectsAnEmptyChoice(t *testing.T) {
 	body := f.send(http.MethodPost, "/jira/tasks/"+panelTaskID+"/transition", url.Values{"transition_id": {"31"}})
 
 	assert.Equal(t, 1, f.countRequests(http.MethodPost, "/transitions"))
-	assert.Contains(t, body, "Cerrar → Done")
+	assert.Contains(t, body, `name="transition_id" value="31"`)
+	assert.Contains(t, body, "Done</button>")
 	assert.NotContains(t, body, "Elige un estado.")
 }
 

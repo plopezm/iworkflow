@@ -49,7 +49,7 @@ func TestJiraTaskPanelWithoutAnIssueOnlyOffersTheLink(t *testing.T) {
 	assert.Contains(t, html, `hx-target="#jira-task-panel-t1"`)
 	assert.Contains(t, html, `hx-swap="outerHTML"`)
 	assert.NotContains(t, html, `name="time"`)
-	assert.NotContains(t, html, "Registrar en Jira")
+	assert.NotContains(t, html, ">Registrar<")
 }
 
 func TestJiraTaskPanelLinkedShowsTheIssueAndItsActions(t *testing.T) {
@@ -72,12 +72,16 @@ func TestJiraTaskPanelLinkedShowsTheIssueAndItsActions(t *testing.T) {
 	assert.Contains(t, html, "Ana")
 	assert.Contains(t, html, `href="https://jira.example/browse/B-7"`)
 	assert.Contains(t, html, `hx-post="/jira/tasks/t1/refresh"`)
-	assert.Contains(t, html, ">Refrescar<")
-	assert.Contains(t, html, "<details>")
+	assert.Contains(t, html, `aria-label="Refrescar"`)
+	assert.Contains(t, html, "<details")
 	assert.Contains(t, html, "No entra nadie")
 	assert.Contains(t, html, "Luis")
 	assert.Contains(t, html, `hx-post="/jira/tasks/t1/transition"`)
-	assert.Contains(t, html, "Cerrar → Done")
+	assert.Contains(t, html, `name="transition_id" value="31"`)
+	assert.Contains(t, html, `title="Cerrar"`)
+	assert.Contains(t, html, `aria-current="true"`)
+	assert.NotContains(t, html, "<select")
+	assert.NotContains(t, html, ">Aplicar<")
 	assert.NotContains(t, html, `hx-post="/jira/tasks/t1/link"`)
 }
 
@@ -115,9 +119,9 @@ func TestJiraTaskPanelWorklogIsPrefilledAndUncheckedByDefault(t *testing.T) {
 	assert.Contains(t, html, `name="also_comment"`)
 	assert.NotContains(t, html, `name="also_comment" value="on" checked`)
 	assert.Contains(t, html, "Comentar también en el issue")
-	assert.Contains(t, html, `class="btn-primary"`)
-	assert.Contains(t, html, "Registrar en Jira")
-	assert.NotContains(t, html, `class="btn-primary" disabled`)
+	assert.Contains(t, html, `class="btn-primary `)
+	assert.Contains(t, html, ">Registrar<")
+	assert.NotContains(t, html, "disabled")
 }
 
 func TestJiraTaskPanelFinishedTaskShowsABannerNotAModal(t *testing.T) {
@@ -216,7 +220,7 @@ func TestJiraTaskPanelListsTheLinksOfTheIssueAndHidesTheSectionWithoutThem(t *te
 	assert.Contains(t, html, `data-testid="jira-links"`)
 	assert.Contains(t, html, `href="https://git/mr/7"`)
 	assert.Contains(t, html, "MR !7: Fix")
-	assert.Contains(t, html, ">Enlaces<")
+	assert.Contains(t, html, "Enlaces")
 
 	view.Links = nil
 	assert.NotContains(t, renderPanel(t, i18n.Es, view), `data-testid="jira-links"`)
@@ -244,6 +248,64 @@ func TestJiraTaskPanelShowsAFailedLinksReadInItsOwnSection(t *testing.T) {
 	html := renderPanel(t, i18n.Es, view)
 
 	assert.Contains(t, html, "Jira no responde")
-	assert.Contains(t, html, ">Enlaces<")
+	assert.Contains(t, html, "Enlaces")
 	assert.Contains(t, html, "Últimos comentarios", "the other sections stay")
+}
+
+func TestJiraTaskPanelTimeBarKeepsTheDescriptionInTheFormBehindAToggle(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue(), Description: "Migrar login", TimeText: "1h"}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.Contains(t, html, "sticky bottom-2")
+	assert.Contains(t, html, `<textarea class="input min-h-[3.25rem] resize-none py-1 text-sm leading-5" rows="2" name="description"`)
+	assert.NotContains(t, html, `class="peer sr-only" aria-label="Descripción" checked`)
+	assert.Contains(t, html, `aria-label="Tiempo"`)
+}
+
+func TestJiraTaskPanelOpensTheDescriptionWhenTheWorklogFails(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue(), WorklogErr: "descripción vacía"}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.Contains(t, html, `class="peer sr-only" aria-label="Descripción" checked`)
+}
+
+func TestJiraTaskPanelNamesTheTransitionsThatShareATarget(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue(), Transitions: []dto.TransitionDTO{
+		{ID: "11", Name: "Iniciar", ToStatus: "In Progress"},
+		{ID: "10", Name: "Reabrir", ToStatus: "In Progress"},
+		{ID: "31", Name: "Cerrar", ToStatus: "Done"},
+	}}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.Contains(t, html, "Iniciar → In Progress")
+	assert.Contains(t, html, "Reabrir → In Progress")
+	assert.Contains(t, html, "Done</button>")
+	assert.NotContains(t, html, "Cerrar → Done")
+}
+
+func TestJiraTaskPanelWithoutTransitionsOnlyShowsTheCurrentStatus(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue()}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	assert.Contains(t, html, `aria-current="true"`)
+	assert.NotContains(t, html, `name="transition_id"`)
+}
+
+func TestJiraTaskPanelDescriptionSheetStartsHidden(t *testing.T) {
+	t.Parallel()
+	view := state.TaskPanelView{TaskID: "t1", Issue: linkedIssue()}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	// ".stack" is unlayered CSS and would beat "hidden", so the sheet must not use it.
+	assert.Contains(t, html, `class="hidden max-h-[26vh] flex-col gap-2`)
+	assert.Contains(t, html, "peer-checked:flex")
 }
