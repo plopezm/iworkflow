@@ -35,7 +35,25 @@ async function makePage() {
   // to reject/inspect one removes the default listener and sets its own (below).
   let dialogMode = 'accept';
   page.on('dialog', (d) => (dialogMode === 'accept' ? d.accept() : d.dismiss()));
-  const setDialog = (mode) => { dialogMode = mode === 'accept' ? 'accept' : 'reject'; };
+  // hx-confirm opens an in-page <dialog data-confirm-dialog>, not a native one: an init script answers it the same
+  // way (window.__iwfConfirm: 'accept' | 'reject' | 'manual'; 'manual' leaves it open for the test to drive).
+  await ctx.addInitScript(() => {
+    window.__iwfConfirm = 'accept';
+    const answer = (dialog) => {
+      const mode = window.__iwfConfirm;
+      if (mode === 'manual') return;
+      const buttons = dialog.querySelectorAll('button');
+      (mode === 'accept' ? dialog.querySelector('button[type="submit"]') : buttons[0]).click();
+    };
+    new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n.matches && n.matches('[data-confirm-dialog]')) answer(n);
+    }).observe(document, { childList: true, subtree: true });
+  });
+  const setDialog = (mode) => {
+    dialogMode = mode === 'accept' ? 'accept' : 'reject';
+    page.evaluate((m) => { window.__iwfConfirm = m; }, dialogMode).catch(() => {});
+  };
+  const setConfirmDialog = (mode) => page.evaluate((m) => { window.__iwfConfirm = m; }, mode);
   const acceptAll = () => { page.on('dialog', (d) => d.accept()); };
 
   // Filter the expected noise (favicon, hydration resource warnings, known 404s).
@@ -85,6 +103,7 @@ async function makePage() {
     fill,
     click,
     setDialog,
+    setConfirmDialog,
     acceptAll,
     screenshot,
     problems,

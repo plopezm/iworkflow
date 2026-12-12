@@ -7,8 +7,9 @@ import "iworkflow/internal/core/i18n"
 var (
 	msgLoading = i18n.Msg{En: "Loading", Es: "Cargando", Zh: "加载中", De: "Wird geladen", Fr: "Chargement"}
 
-	msgCancel = i18n.Msg{En: "Cancel", Es: "Cancelar", Zh: "取消", De: "Abbrechen", Fr: "Annuler"}
-	msgClose  = i18n.Msg{En: "Close", Es: "Cerrar", Zh: "关闭", De: "Schließen", Fr: "Fermer"}
+	msgCancel  = i18n.Msg{En: "Cancel", Es: "Cancelar", Zh: "取消", De: "Abbrechen", Fr: "Annuler"}
+	msgConfirm = i18n.Msg{En: "Confirm", Es: "Confirmar", Zh: "确认", De: "Bestätigen", Fr: "Confirmer"}
+	msgClose   = i18n.Msg{En: "Close", Es: "Cerrar", Zh: "关闭", De: "Schließen", Fr: "Fermer"}
 
 	msgInProgress = i18n.Msg{En: "In progress", Es: "En curso", Zh: "进行中", De: "Läuft", Fr: "En cours"}
 
