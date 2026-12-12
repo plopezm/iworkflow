@@ -166,3 +166,20 @@ func TestTaskActionsOffersNoMemoriesButtonOutsideTheReviewGroup(t *testing.T) {
 
 	assert.NotContains(t, body, "/tasks/t1/memories", "a backlog task has no branch, so no review group and no memories entry")
 }
+
+func TestTaskActionsLeavingButtonsShowLoadingWhileRequestRuns(t *testing.T) {
+	view := taskActionsView("t1", false, false)
+	view.Task.Actions.CanReset = true
+	view.Task.Actions.CanDiscard = true
+	body := renderIn(t, i18n.En, components.TaskActions(view))
+	for _, action := range []string{"/reset", "/discard"} {
+		idx := strings.Index(body, `hx-post="/tasks/t1`+action)
+		if idx < 0 {
+			t.Fatalf("no %s button in %s", action, body)
+		}
+		end := strings.Index(body[idx:], "</button>")
+		if !strings.Contains(body[idx:idx+end], "data-busy-request") {
+			t.Errorf("%s button lacks data-busy-request", action)
+		}
+	}
+}

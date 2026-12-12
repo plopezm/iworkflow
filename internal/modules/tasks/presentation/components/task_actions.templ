@@ -132,6 +132,7 @@ templ taskAction(view state.TaskDetailView, action string, label string, class s
 			hx-swap="innerHTML"
 			hx-confirm={ confirm }
 			hx-disabled-elt="this"
+			data-busy-request
 		>{ label }</button>
 	} else {
 		<button
@@ -142,6 +143,7 @@ templ taskAction(view state.TaskDetailView, action string, label string, class s
 			hx-swap="outerHTML"
 			hx-confirm={ confirm }
 			hx-disabled-elt="this"
+			data-busy-request
 		>{ label }</button>
 	}
 }
