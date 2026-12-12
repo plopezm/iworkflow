@@ -21,6 +21,8 @@ type panelOutcome struct {
 	confirming bool
 	// title keeps the title typed in the creation form.
 	title string
+	// pushFailed marks err as the failure of a push, which the sync strip shows with a retry.
+	pushFailed bool
 }
 
 // workspaceOf is the project of a multi-project task a panel request is about; empty is the primary one.
@@ -69,7 +71,7 @@ func (h *Handlers) pushPanel(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		notice = state.NoticePushed
 	}
-	h.renderPanel(w, r, taskID, workspaceID, panelOutcome{err: err, notice: notice})
+	h.renderPanel(w, r, taskID, workspaceID, panelOutcome{err: err, notice: notice, pushFailed: err != nil})
 }
 
 // renderPanel reads the request of the task again and renders the panel. Re-reading after every
@@ -83,6 +85,11 @@ func (h *Handlers) renderPanel(w http.ResponseWriter, r *http.Request, taskID st
 		Title:       outcome.title,
 		Notice:      outcome.notice,
 		Confirming:  outcome.confirming,
+		PushFailed:  outcome.pushFailed,
+	}
+	// The count is a nicety of the sync strip: when it cannot be read the strip offers the push alone.
+	if ahead, known, err := h.countUnpushed.ExecuteFor(ctx, taskID, workspaceID); err == nil {
+		data.Sync = state.SyncData{Ahead: ahead, Known: known}
 	}
 	status, readErr := h.getMergeRequest.ExecuteFor(ctx, taskID, workspaceID)
 	switch {

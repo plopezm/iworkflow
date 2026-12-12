@@ -64,32 +64,41 @@ type TaskMergeRequestProjectsProps struct {
 type TaskMergeRequestBodyProps struct {
 	TaskID       string
 	WorkspaceID  string
-	Title        string
 	RefreshLabel string
 	Error        string
 	Notice       string
-	Steps        []StepProps
 	Create       *CreateRequestProps
 	Status       *MergeRequestStatusProps
 }
 
-// StepProps is one step of the flow shown above the panel. State is done, current or todo.
-type StepProps struct {
-	Label string
-	State string
+// SyncProps is the sync strip: how far the branch is from origin and the push that closes the gap.
+//
+// State is ahead (commits to push), unpublished (origin has no copy), pushed (just confirmed), synced
+// (nothing to push) or failed (the last push did not work). Text is the headline, already translated, and
+// Count is the number shown in bold at its start, when there is one. Action is the button label; it is
+// empty when there is nothing to push.
+type SyncProps struct {
+	TaskID      string
+	WorkspaceID string
+	State       string
+	Count       string
+	Text        string
+	Action      string
+	Pushing     string
+	Hint        string
 }
 
 // CreateRequestProps configures the form that opens a merge request. Title keeps the typed title when
-// the creation fails.
+// the creation fails. Note is the tooltip of the submit button.
 type CreateRequestProps struct {
-	Intro      string
-	TitleLabel string
-	Title      string
-	Note       string
-	Action     string
-	// SaveLabel and SaveHint describe the push-only action: it publishes the commits and nothing else.
-	SaveLabel string
-	SaveHint  string
+	Intro            string
+	TitleLabel       string
+	TitlePlaceholder string
+	Title            string
+	Note             string
+	Action           string
+	// Sync is the strip under the intro.
+	Sync SyncProps
 }
 
 // BadgeProps is a semantic label: Variant is one of ok, warn, error, info, muted.
@@ -98,12 +107,16 @@ type BadgeProps struct {
 	Variant string
 }
 
-// PipelineProps is the latest CI run of a request with its jobs.
+// PipelineProps is the latest CI run of a request with its jobs. Summary is the one-line digest
+// ("5/6 jobs"); Jobs lists the failed ones first. Expanded opens the job list, which is collapsed
+// unless something failed.
 type PipelineProps struct {
 	Title     string
 	Status    BadgeProps
+	Summary   string
 	WebURL    string
 	OpenLabel string
+	Expanded  bool
 	Jobs      []PipelineJobProps
 }
 
@@ -118,34 +131,35 @@ type PipelineJobProps struct {
 
 // MergeRequestStatusProps configures an existing request.
 //
-// Open enables the actions (merge and push). ShowMergeStatus is set for open requests only, as in the
-// Rust version. Confirm replaces the merge button with the confirmation panel. NoPipeline is the text
-// shown when Pipeline is nil.
+// Phase is the single derived state of the request (ready, ci_running, ci_failed, conflicts, blocked,
+// merged or closed) and PhaseBadge its label: the user reads one state instead of combining several.
+// Open enables the actions (merge and push); MergeReady makes the merge button the primary one.
+// Confirm replaces the merge button with the confirmation panel. NoPipeline is the text shown when
+// Pipeline is nil.
 type MergeRequestStatusProps struct {
-	TaskID          string
-	WorkspaceID     string
-	Heading         string
-	Branches        string
-	State           BadgeProps
-	MergeStatus     BadgeProps
-	ShowMergeStatus bool
-	HasConflicts    bool
-	ConflictLabel   string
-	WebURL          string
-	OpenLabel       string
-	Pipeline        *PipelineProps
-	NoPipeline      string
-	Open            bool
-	Confirm         bool
-	ConfirmMessage  string
+	TaskID      string
+	WorkspaceID string
+	Heading     string
+	Branches    string
+	Phase       string
+	PhaseBadge  BadgeProps
+	WebURL      string
+	OpenLabel   string
+	Pipeline    *PipelineProps
+	NoPipeline  string
+	Open        bool
+	MergeReady  bool
+	Confirm     bool
+	// ConfirmMessage is the question of the confirmation panel.
+	ConfirmMessage string
 	// RemoveBranchLabel is the checkbox that also deletes the source branch on merge.
 	RemoveBranchLabel string
 	// SquashLabel is the checkbox that squashes the commits on merge.
 	SquashLabel string
 	MergeLabel  string
 	MergeButton string
-	PushLabel   string
-	SaveHint    string
+	// Sync is the strip under the heading; it is not shown once merged.
+	Sync SyncProps
 	// Merged shows MergedNotice as a success banner.
 	Merged       bool
 	MergedNotice string

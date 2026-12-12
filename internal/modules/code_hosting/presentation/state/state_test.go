@@ -8,6 +8,7 @@ import (
 
 	"iworkflow/internal/core/i18n"
 	dto "iworkflow/internal/modules/code_hosting/infrastructure/adapters/inbound/dto"
+	"iworkflow/internal/modules/code_hosting/presentation/components"
 )
 
 func spanish() context.Context {
@@ -157,12 +158,12 @@ func TestOpenRequestOffersMergeAndPush(t *testing.T) {
 
 	require.NotNil(t, props.Status)
 	require.True(t, props.Status.Open)
-	require.True(t, props.Status.ShowMergeStatus)
+	require.Equal(t, "ready", props.Status.Phase)
+	require.True(t, props.Status.MergeReady)
 	require.False(t, props.Status.Confirm)
 	require.Equal(t, "!7 Mi tarea", props.Status.Heading)
 	require.Equal(t, "iwf/feature → main · g/p", props.Status.Branches)
 	require.Equal(t, "Merge MR", props.Status.MergeButton)
-	require.Equal(t, "Save to remote", props.Status.PushLabel)
 	require.Equal(t, "Open MR in GitLab", props.Status.OpenLabel)
 	require.Equal(t, "No CI pipeline.", props.Status.NoPipeline)
 }
@@ -183,14 +184,85 @@ func TestMergedRequestOffersNoActions(t *testing.T) {
 
 	require.False(t, props.Status.Open)
 	require.False(t, props.Status.Confirm)
-	require.False(t, props.Status.ShowMergeStatus)
-	require.Equal(t, "merged", props.Status.State.Text)
+	require.Equal(t, "merged", props.Status.Phase)
+	require.Equal(t, "Merged", props.Status.PhaseBadge.Text)
 }
 
-func TestPushedNoticeIsTranslatedAndShown(t *testing.T) {
-	props := MergeRequestPanel(spanish(), PanelData{TaskID: "task-1", NoRequest: true, Notice: NoticePushed})
+func syncOf(ctx context.Context, data PanelData) components.SyncProps {
+	data.TaskID = "task-1"
+	data.NoRequest = true
+	return MergeRequestPanel(ctx, data).Create.Sync
+}
 
-	require.Equal(t, "Rama subida a origin.", props.Notice)
+func TestSyncStripCountsTheCommitsOriginDoesNotHave(t *testing.T) {
+	sync := syncOf(spanish(), PanelData{Sync: SyncData{Known: true, Ahead: 3}})
+
+	require.Equal(t, "ahead", sync.State)
+	require.Equal(t, "3", sync.Count)
+	require.Equal(t, "3 commits sin subir", sync.Text)
+	require.Equal(t, "Subir cambios", sync.Action)
+}
+
+func TestSyncStripSpeaksInTheSingularForOneCommit(t *testing.T) {
+	sync := syncOf(spanish(), PanelData{Sync: SyncData{Known: true, Ahead: 1}})
+
+	require.Equal(t, "1", sync.Count)
+	require.Equal(t, "1 commit sin subir", sync.Text)
+}
+
+func TestSyncStripConfirmsWithoutAButtonWhenThereIsNothingToPush(t *testing.T) {
+	sync := syncOf(spanish(), PanelData{Sync: SyncData{Known: true}})
+
+	require.Equal(t, "synced", sync.State)
+	require.Equal(t, "Al día con origin", sync.Text)
+	require.Empty(t, sync.Action)
+}
+
+func TestSyncStripConfirmsAPushThatJustWorked(t *testing.T) {
+	sync := syncOf(spanish(), PanelData{Notice: NoticePushed, Sync: SyncData{Known: true}})
+
+	require.Equal(t, "pushed", sync.State)
+	require.Equal(t, "Subido a origin · ahora", sync.Text)
+	require.Empty(t, sync.Action)
+}
+
+func TestSyncStripOffersThePushWhenOriginHasNoCopyOfTheBranch(t *testing.T) {
+	sync := syncOf(spanish(), PanelData{})
+
+	require.Equal(t, "unpublished", sync.State)
+	require.Equal(t, "Subir cambios", sync.Action)
+}
+
+func TestSyncStripOffersThePushWhenTheCountCannotBeRead(t *testing.T) {
+	sync := syncOf(context.Background(), PanelData{Sync: SyncData{Unavailable: true}})
+
+	require.Equal(t, "unknown", sync.State)
+	require.Equal(t, "Push changes", sync.Action)
+}
+
+func TestFailedPushIsShownInTheStripWithARetryAndNotAboveThePanel(t *testing.T) {
+	props := MergeRequestPanel(spanish(), PanelData{TaskID: "task-1", NoRequest: true, Err: "origin rechazó el envío", PushFailed: true, Sync: SyncData{Known: true, Ahead: 3}})
+
+	require.Equal(t, "failed", props.Create.Sync.State)
+	require.Equal(t, "No se pudo subir: origin rechazó el envío", props.Create.Sync.Text)
+	require.Equal(t, "Reintentar", props.Create.Sync.Action)
+	require.Empty(t, props.Error)
+}
+
+func TestOtherFailuresStayAboveThePanel(t *testing.T) {
+	props := MergeRequestPanel(spanish(), PanelData{TaskID: "task-1", NoRequest: true, Err: "boom", Sync: SyncData{Known: true, Ahead: 3}})
+
+	require.Equal(t, "boom", props.Error)
+	require.Equal(t, "ahead", props.Create.Sync.State)
+}
+
+func TestOpenRequestCarriesTheSyncStrip(t *testing.T) {
+	status := statusDTO(mergeRequestDTO("opened", "mergeable"), nil)
+
+	props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", Status: &status, Sync: SyncData{Known: true, Ahead: 2}})
+
+	require.Equal(t, "ahead", props.Status.Sync.State)
+	require.Equal(t, "2 commits not pushed", props.Status.Sync.Text)
 }
 
 func TestPipelineShowsItsJobsWithTheProviderNoun(t *testing.T) {
@@ -212,36 +284,68 @@ func TestPipelineShowsItsJobsWithTheProviderNoun(t *testing.T) {
 	require.Equal(t, "successful", props.Status.Pipeline.Jobs[0].Status.Text)
 }
 
-func TestPanelWithoutRequestOffersToSaveToTheRemoteAndStartsAtTheFirstStep(t *testing.T) {
+func TestPanelWithoutRequestOffersTheCreationForm(t *testing.T) {
 	props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", NoRequest: true})
 
-	require.Equal(t, "Save to remote", props.Create.SaveLabel)
-	require.Contains(t, props.Create.SaveHint, "does not open a request or merge")
-	require.Len(t, props.Steps, 4)
-	require.Equal(t, "current", props.Steps[0].State)
-	require.Equal(t, "todo", props.Steps[3].State)
+	require.Equal(t, "Title", props.Create.TitleLabel)
+	require.Equal(t, "Defaults to the task's title", props.Create.TitlePlaceholder)
 }
 
-func TestStepsFollowTheStateOfTheRequest(t *testing.T) {
-	open := statusDTO(mergeRequestDTO("opened", "mergeable"), nil)
-	merged := statusDTO(mergeRequestDTO("merged", "checking"), nil)
+func TestPhaseFoldsTheBadgesIntoOneStateByUrgency(t *testing.T) {
+	failed := &dto.PipelineDTO{ID: 1, Status: "failed"}
+	running := &dto.PipelineDTO{ID: 1, Status: "running"}
+	passed := &dto.PipelineDTO{ID: 1, Status: "success"}
+	conflicted := mergeRequestDTO("opened", "mergeable")
+	conflicted.HasConflicts = true
+	cases := []struct {
+		name     string
+		request  dto.MergeRequestDTO
+		pipeline *dto.PipelineDTO
+		phase    string
+		label    string
+		variant  string
+	}{
+		{"ready without CI", mergeRequestDTO("opened", "mergeable"), nil, "ready", "Ready to merge", "ok"},
+		{"ready with green CI", mergeRequestDTO("opened", "can_be_merged"), passed, "ready", "Ready to merge", "ok"},
+		{"CI running", mergeRequestDTO("opened", "mergeable"), running, "ci_running", "CI running", "info"},
+		{"merge status says CI running", mergeRequestDTO("opened", "ci_still_running"), nil, "ci_running", "CI running", "info"},
+		{"CI failed", mergeRequestDTO("opened", "mergeable"), failed, "ci_failed", "CI failed", "error"},
+		{"conflicts beat a failed CI", conflicted, failed, "conflicts", "Conflicts", "error"},
+		{"conflict merge status", mergeRequestDTO("opened", "conflict"), nil, "conflicts", "Conflicts", "error"},
+		{"approval pending is shown as it arrives", mergeRequestDTO("opened", "not_approved"), passed, "blocked", "Pending approval", "warn"},
+		{"merged", mergeRequestDTO("merged", "checking"), failed, "merged", "Merged", "ok"},
+		{"closed", mergeRequestDTO("closed", "checking"), nil, "closed", "Closed", "muted"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			status := statusDTO(tc.request, tc.pipeline)
 
-	openProps := MergeRequestPanel(context.Background(), PanelData{TaskID: "t", Status: &open})
-	mergedProps := MergeRequestPanel(context.Background(), PanelData{TaskID: "t", Status: &merged})
+			props := MergeRequestPanel(context.Background(), PanelData{TaskID: "t", Status: &status})
 
-	require.Equal(t, "current", openProps.Steps[2].State)
-	require.Equal(t, "done", openProps.Steps[1].State)
-	require.True(t, mergedProps.Status.Merged)
-	for _, step := range mergedProps.Steps {
-		require.Equal(t, "done", step.State)
+			require.Equal(t, tc.phase, props.Status.Phase)
+			require.Equal(t, tc.label, props.Status.PhaseBadge.Text)
+			require.Equal(t, tc.variant, props.Status.PhaseBadge.Variant)
+			require.Equal(t, tc.phase == "ready", props.Status.MergeReady)
+			require.Equal(t, tc.phase == "merged", props.Status.Merged)
+		})
 	}
 }
 
-func TestStepsOfAClosedRequestStopBeforeTheReview(t *testing.T) {
-	closed := statusDTO(mergeRequestDTO("closed", "checking"), nil)
+func TestPipelineSummarizesItsJobsAndOpensOnlyWhenOneFailed(t *testing.T) {
+	jobs := []dto.PipelineJobDTO{
+		{ID: 1, Name: "build", Stage: "build", Status: "success"},
+		{ID: 2, Name: "test", Stage: "test", Status: "failed"},
+		{ID: 3, Name: "lint", Stage: "test", Status: "success"},
+	}
+	failing := statusDTO(mergeRequestDTO("opened", "mergeable"), &dto.PipelineDTO{ID: 9, Status: "failed", Jobs: jobs})
+	green := statusDTO(mergeRequestDTO("opened", "mergeable"), &dto.PipelineDTO{ID: 9, Status: "success", Jobs: []dto.PipelineJobDTO{jobs[0], jobs[2]}})
 
-	props := MergeRequestPanel(context.Background(), PanelData{TaskID: "t", Status: &closed})
+	failingProps := MergeRequestPanel(context.Background(), PanelData{TaskID: "t", Status: &failing}).Status.Pipeline
+	greenProps := MergeRequestPanel(context.Background(), PanelData{TaskID: "t", Status: &green}).Status.Pipeline
 
-	require.Equal(t, []string{"done", "done", "todo", "todo"}, []string{props.Steps[0].State, props.Steps[1].State, props.Steps[2].State, props.Steps[3].State})
-	require.False(t, props.Status.Merged)
+	require.Equal(t, "2/3 jobs", failingProps.Summary)
+	require.True(t, failingProps.Expanded)
+	require.Equal(t, "test", failingProps.Jobs[0].Name, "the failed job goes first")
+	require.Equal(t, "2/2 jobs", greenProps.Summary)
+	require.False(t, greenProps.Expanded)
 }

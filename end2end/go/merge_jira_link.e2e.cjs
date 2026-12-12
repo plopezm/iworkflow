@@ -68,7 +68,7 @@ async function linkIssue(ctx, key) {
 async function createAndMerge(ctx) {
   await ctx.page.getByRole('tab', { name: 'PR / MR' }).first().click();
   await ctx.page.getByRole('button', { name: 'Crear merge/pull request' }).first().click();
-  await ctx.page.getByText('abierto', { exact: true }).first().waitFor({ timeout: 25000 });
+  await ctx.page.getByTestId('mr-phase').first().waitFor({ timeout: 25000 });
   await ctx.page.getByRole('button', { name: /^Mezclar/ }).first().click();
   const confirm = ctx.page.locator('button.btn-primary', { hasText: /^Mezclar$/ }).first();
   await confirm.waitFor({ timeout: 8000 });
@@ -179,7 +179,7 @@ async function finishTask(ctx, id) {
 async function createAndMergeIn(ctx, panel) {
   await ctx.page.getByRole('tab', { name: 'PR / MR' }).first().click();
   await panel.getByRole('button', { name: 'Crear merge/pull request' }).first().click();
-  await panel.getByText('abierto', { exact: true }).first().waitFor({ timeout: 25000 });
+  await panel.getByTestId('mr-phase').first().waitFor({ timeout: 25000 });
   await panel.getByRole('button', { name: /^Mezclar/ }).first().click();
   const confirm = ctx.page.locator('button.btn-primary', { hasText: /^Mezclar$/ }).first();
   await confirm.waitFor({ timeout: 8000 });

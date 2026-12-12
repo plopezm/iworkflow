@@ -93,6 +93,7 @@ func NewModule(deps Deps) *Module {
 	getMergeRequest := application.NewGetTaskMergeRequest(resolver)
 	createMergeRequest := application.NewCreateTaskMergeRequest(resolver, gitRemote)
 	pushTaskBranch := application.NewPushTaskBranch(resolver, gitRemote)
+	countUnpushed := application.NewCountUnpushedCommits(resolver, gitRemote)
 	return &Module{
 		GetSettings:            getSettings,
 		SaveSettings:           saveSettings,
@@ -110,6 +111,7 @@ func NewModule(deps Deps) *Module {
 			createMergeRequest,
 			merge,
 			pushTaskBranch,
+			countUnpushed,
 		),
 	}
 }

@@ -100,9 +100,9 @@ func openStatus() *components.MergeRequestStatusProps {
 		TaskID:            "task-1",
 		Heading:           "!7 Mi tarea",
 		Branches:          "iwf/feature → main · g/p",
-		State:             components.BadgeProps{Text: "open", Variant: "info"},
-		MergeStatus:       components.BadgeProps{Text: "can be merged", Variant: "ok"},
-		ShowMergeStatus:   true,
+		Phase:             "ready",
+		PhaseBadge:        components.BadgeProps{Text: "Ready to merge", Variant: "ok"},
+		MergeReady:        true,
 		OpenLabel:         "Open MR in GitLab",
 		NoPipeline:        "No CI pipeline.",
 		Open:              true,
@@ -111,14 +111,13 @@ func openStatus() *components.MergeRequestStatusProps {
 		SquashLabel:       "Squash commits when merging",
 		MergeLabel:        "Merge",
 		MergeButton:       "Merge MR",
-		PushLabel:         "Push branch",
+		Sync:              components.SyncProps{TaskID: "task-1", State: "ahead", Count: "3", Text: "3 commits not pushed", Action: "Push changes", Pushing: "Pushing to origin…", Hint: "Backup."},
 	}
 }
 
 func body(status *components.MergeRequestStatusProps) components.TaskMergeRequestBodyProps {
 	return components.TaskMergeRequestBodyProps{
 		TaskID:       "task-1",
-		Title:        "Merge / Pull request",
 		RefreshLabel: "Refresh",
 		Status:       status,
 	}
@@ -130,7 +129,41 @@ func TestOpenRequestOffersTheMergeConfirmationFirst(t *testing.T) {
 	require.Contains(t, html, "Merge MR")
 	require.Contains(t, html, `hx-get="/code-host/tasks/task-1/merge-request?confirm=1"`)
 	require.NotContains(t, html, `hx-post="/code-host/tasks/task-1/merge"`)
-	require.Contains(t, html, "Push branch")
+	require.Contains(t, html, "Push changes")
+	require.Contains(t, html, `hx-post="/code-host/tasks/task-1/push"`)
+}
+
+func TestSyncStripShowsTheCountInBoldAndAPushButtonWhileAhead(t *testing.T) {
+	html := render(t, components.TaskMergeRequestBody(body(openStatus())))
+
+	require.Contains(t, html, `data-sync="ahead"`)
+	require.Contains(t, html, `<strong data-testid="mr-sync-count">3</strong> commits not pushed`)
+	require.Contains(t, html, `hx-disabled-elt="this"`)
+	require.Contains(t, html, `class="htmx-indicator muted" data-testid="mr-sync-pushing">Pushing to origin…`)
+}
+
+func TestSyncStripOffersNoButtonWhenThereIsNothingToPush(t *testing.T) {
+	for _, state := range []string{"synced", "pushed"} {
+		status := openStatus()
+		status.Sync = components.SyncProps{TaskID: "task-1", State: state, Text: "Up to date with origin"}
+
+		html := render(t, components.TaskMergeRequestBody(body(status)))
+
+		require.Contains(t, html, `data-sync="`+state+`"`)
+		require.Contains(t, html, "Up to date with origin")
+		require.NotContains(t, html, `/push"`)
+	}
+}
+
+func TestSyncStripShowsAFailedPushWithARetry(t *testing.T) {
+	status := openStatus()
+	status.Sync = components.SyncProps{TaskID: "task-1", State: "failed", Text: "Could not push: rejected", Action: "Retry"}
+
+	html := render(t, components.TaskMergeRequestBody(body(status)))
+
+	require.Contains(t, html, `data-sync="failed"`)
+	require.Contains(t, html, "Could not push: rejected")
+	require.Contains(t, html, ">Retry<")
 	require.Contains(t, html, `hx-post="/code-host/tasks/task-1/push"`)
 }
 
@@ -162,19 +195,17 @@ func TestMergedRequestOffersNoActions(t *testing.T) {
 	status := openStatus()
 	status.Open = false
 	status.Merged = true
-	status.ShowMergeStatus = false
 
 	html := render(t, components.TaskMergeRequestBody(body(status)))
 
 	require.NotContains(t, html, "Merge MR")
 	require.NotContains(t, html, "Push branch")
-	require.NotContains(t, html, "can be merged")
+	require.NotContains(t, html, "Merge MR")
 }
 
 func TestCreateFormKeepsTheTypedTitleAndPostsToThePanel(t *testing.T) {
 	props := components.TaskMergeRequestBodyProps{
 		TaskID: "task-1",
-		Title:  "Merge / Pull request",
 		Create: &components.CreateRequestProps{
 			Intro:      "This branch has no merge/pull request yet.",
 			TitleLabel: "Title (optional, defaults to the task's)",
@@ -194,39 +225,35 @@ func TestCreateFormKeepsTheTypedTitleAndPostsToThePanel(t *testing.T) {
 func TestErrorAndNoticeAreShownAboveTheContent(t *testing.T) {
 	props := components.TaskMergeRequestBodyProps{
 		TaskID:       "task-1",
-		Title:        "Merge / Pull request",
 		RefreshLabel: "Refresh",
-		Notice:       "Branch pushed to origin.",
+		Notice:       "Done.",
 		Error:        "no hay merge request abierto para la rama iwf/feature",
 	}
 
 	html := render(t, components.TaskMergeRequestBody(props))
 
-	require.Contains(t, html, "Branch pushed to origin.")
+	require.Contains(t, html, "Done.")
 	require.Contains(t, html, "no hay merge request abierto para la rama iwf/feature")
-	require.True(t, strings.Index(html, "Refresh") < strings.Index(html, "Branch pushed"),
-		"the notice is rendered below the header")
+	require.Contains(t, html, `aria-label="Refresh"`)
 }
 
-func TestCreateStateOffersSaveToRemoteThatOnlyPushes(t *testing.T) {
+func TestCreateStateOffersThePushThroughTheSyncStrip(t *testing.T) {
 	props := components.TaskMergeRequestBodyProps{
 		TaskID: "task-1",
-		Steps:  []components.StepProps{{Label: "Publish branch", State: "current"}, {Label: "Merge", State: "todo"}},
-		Create: &components.CreateRequestProps{Action: "Create merge/pull request", SaveLabel: "Save to remote", SaveHint: "No merge."},
+		Create: &components.CreateRequestProps{Action: "Create merge/pull request", Sync: components.SyncProps{TaskID: "task-1", State: "unpublished", Text: "Not on origin yet", Action: "Push changes"}},
 	}
 
 	html := render(t, components.TaskMergeRequestBody(props))
 
 	require.Contains(t, html, `hx-post="/code-host/tasks/task-1/push"`)
-	require.Contains(t, html, "Save to remote")
+	require.Contains(t, html, "Push changes")
 	require.NotContains(t, html, "/merge\"")
-	require.Contains(t, html, `data-step-state="current"`)
+	require.NotContains(t, html, "mr-steps")
 }
 
-func TestClosedUnmergedRequestOffersOnlySaveToRemote(t *testing.T) {
+func TestClosedUnmergedRequestOffersOnlyThePush(t *testing.T) {
 	status := openStatus()
 	status.Open = false
-	status.ShowMergeStatus = false
 
 	html := render(t, components.TaskMergeRequestBody(body(status)))
 
@@ -244,4 +271,71 @@ func TestConfirmationOffersAnUncheckedSquashCheckboxBelowRemoveBranchIncludedInT
 	require.Contains(t, html, "Squash commits when merging")
 	require.Contains(t, html, "#mr-squash-task-1")
 	require.Less(t, strings.Index(html, `name="remove_source_branch"`), strings.Index(html, `name="squash"`))
+}
+
+func TestRequestIsOneCardWithASinglePhaseBadgeAndNoStepper(t *testing.T) {
+	html := render(t, components.TaskMergeRequestBody(body(openStatus())))
+
+	require.Equal(t, 1, strings.Count(html, `data-testid="mr-phase"`))
+	require.Contains(t, html, "Ready to merge")
+	require.NotContains(t, html, "mr-steps")
+	require.Contains(t, html, `data-testid="mr-open"`)
+	require.Contains(t, html, `aria-label="Open MR in GitLab"`)
+}
+
+func TestMergeButtonIsPrimaryOnlyWhenTheRequestIsReady(t *testing.T) {
+	ready := render(t, components.TaskMergeRequestBody(body(openStatus())))
+	blocked := openStatus()
+	blocked.MergeReady = false
+	blocked.Phase = "ci_failed"
+
+	other := render(t, components.TaskMergeRequestBody(body(blocked)))
+
+	require.Regexp(t, `class="btn-primary"[^>]*>Merge MR`, ready)
+	require.Regexp(t, `class="btn-secondary"[^>]*>Merge MR`, other)
+}
+
+func pipelineStatus(expanded bool) *components.MergeRequestStatusProps {
+	status := openStatus()
+	status.Pipeline = &components.PipelineProps{
+		Title:     "Pipeline #22",
+		Status:    components.BadgeProps{Text: "failed", Variant: "error"},
+		Summary:   "1/2 jobs",
+		WebURL:    "http://gl/p/22",
+		OpenLabel: "Open in GitLab",
+		Expanded:  expanded,
+		Jobs: []components.PipelineJobProps{
+			{Status: components.BadgeProps{Text: "failed", Variant: "error"}, Name: "test", StageLabel: "(test)", WebURL: "http://gl/j/2", LogLabel: "log"},
+			{Status: components.BadgeProps{Text: "successful", Variant: "ok"}, Name: "build", StageLabel: "(build)", WebURL: "http://gl/j/1", LogLabel: "log"},
+		},
+	}
+	return status
+}
+
+func TestPipelineIsOneCollapsedLineUnlessAJobFailed(t *testing.T) {
+	collapsed := render(t, components.TaskMergeRequestBody(body(pipelineStatus(false))))
+	expanded := render(t, components.TaskMergeRequestBody(body(pipelineStatus(true))))
+
+	require.Contains(t, collapsed, "1/2 jobs")
+	require.Contains(t, collapsed, "<details")
+	require.NotContains(t, collapsed, " open")
+	require.Contains(t, expanded, "<details")
+	require.Regexp(t, `<details[^>]* open`, expanded)
+	require.Less(t, strings.Index(expanded, ">test<"), strings.Index(expanded, ">build<"))
+}
+
+func TestCreateFormIsOneLineWithTheNoteAsTooltip(t *testing.T) {
+	props := components.TaskMergeRequestBodyProps{
+		TaskID: "task-1",
+		Create: &components.CreateRequestProps{
+			Intro: "No request yet.", TitleLabel: "Title", TitlePlaceholder: "Defaults to the task's",
+			Note: "Pushed automatically.", Action: "Create",
+		},
+	}
+
+	html := render(t, components.TaskMergeRequestBody(props))
+
+	require.Contains(t, html, `placeholder="Defaults to the task&#39;s"`)
+	require.Contains(t, html, `title="Pushed automatically."`)
+	require.NotContains(t, html, ">Pushed automatically.<")
 }

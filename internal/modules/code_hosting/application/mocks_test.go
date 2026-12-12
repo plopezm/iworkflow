@@ -100,6 +100,9 @@ type fakeGitRemote struct {
 	head        string
 	headErr     error
 	ensureCalls [][2]string
+	ahead       int
+	aheadKnown  bool
+	aheadErr    error
 	publishes   []publishCall
 	events      *[]string
 }
@@ -125,6 +128,10 @@ func (r *fakeGitRemote) PublishBranch(_ context.Context, repo string, branch str
 
 func (r *fakeGitRemote) BranchHead(_ context.Context, _ string, _ string) (string, error) {
 	return r.head, r.headErr
+}
+
+func (r *fakeGitRemote) CommitsAhead(_ context.Context, _ string, _ string) (int, bool, error) {
+	return r.ahead, r.aheadKnown, r.aheadErr
 }
 
 func (r *fakeGitRemote) EnsureCommitsAhead(_ context.Context, _ string, branch string, base string) (bool, error) {

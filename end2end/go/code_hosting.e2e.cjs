@@ -48,8 +48,20 @@ async function shot(ctx, name) {
   await ctx.page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
-async function createOnly(ctx) {
+// Opens the request. A title with a marker ([ci:ok], [ci:failed], [ci:running], [conflict]) makes the mock
+// answer with that CI or conflict state (see end2end/gitlab_mock.cjs).
+async function createOnly(ctx, title) {
+  if (title) await ctx.page.getByTestId('mr-card').first().getByLabel('Título').fill(title);
   await ctx.page.getByRole('button', { name: 'Crear merge/pull request' }).first().click();
+}
+
+// The panel shows one phase badge; wait for it and return its text.
+async function phase(ctx, expected) {
+  const badge = ctx.page.getByTestId('mr-phase').first();
+  await badge.waitFor({ timeout: 25000 });
+  const text = (await badge.innerText()).trim();
+  ctx.assert(text === expected, `fase "${text}", se esperaba "${expected}"`);
+  return badge;
 }
 
 // Tarea finalizada en un workspace cuyo `origin` apunta al GitLab mock.
@@ -100,31 +112,41 @@ module.exports = {
       fn: async (ctx) => {
         await mrTask(ctx, 'mr-none');
         await ctx.page.getByText('Esta rama aún no tiene merge/pull request.').first().waitFor({ timeout: 20000 });
-        ctx.assert(await ctx.page.getByTestId('mr-steps').count() > 0, 'falta el indicador de pasos');
+        ctx.assert(await ctx.page.getByTestId('mr-steps').count() === 0, 'ya no hay indicador de pasos');
+        ctx.assert(await ctx.page.getByText('Revisar CI').count() === 0, 'ya no hay indicador de pasos');
+        // Una línea: el título (opcional) y el botón principal, con el título solo como placeholder.
+        const field = ctx.page.getByTestId('mr-card').first().getByLabel('Título');
+        ctx.assert((await field.getAttribute('placeholder')) === 'Por defecto, el de la tarea', 'falta el placeholder del título');
+        const create = ctx.page.getByRole('button', { name: 'Crear merge/pull request' }).first();
+        const [fb, cb] = [await field.boundingBox(), await create.boundingBox()];
+        ctx.assert(Math.abs((fb.y + fb.height) - (cb.y + cb.height)) < 6, 'el campo y el botón van en la misma línea');
+        ctx.assert(await ctx.page.getByText('Si la rama aún no está en origin').count() === 0, 'la nota va como tooltip, no como texto');
+        const strip = ctx.page.getByTestId('mr-sync').first();
+        ctx.assert((await strip.getByRole('button', { name: 'Subir cambios' }).count()) === 1, 'la franja de sincronización ofrece subir cambios');
         await ctx.page.getByRole('button', { name: 'Crear merge/pull request' }).first().waitFor({ timeout: 5000 });
-        await ctx.page.getByRole('button', { name: 'Guardar en remoto' }).first().waitFor({ timeout: 5000 });
+        await ctx.page.getByRole('button', { name: 'Subir cambios' }).first().waitFor({ timeout: 5000 });
         ctx.assert(await ctx.page.getByRole('button', { name: /Publicar y mezclar/ }).count() === 0, 'no debe haber un botón que publique y mezcle de una vez');
         await shot(ctx, '01-sin-pr');
       },
     },
     {
-      name: 'tarea en ejecución: la pestaña PR / MR ofrece guardar en remoto sin haber subido la rama',
+      name: 'tarea en ejecución: la pestaña PR / MR ofrece subir cambios sin haber subido la rama',
       fn: async (ctx) => {
         await saveSettings(ctx, GOOD_TOKEN);
         await liveTask(ctx, 'mr-live', { origin: `${GITLAB_URL}/e2e/mr-live-${tag}.git` });
         await openMrTab(ctx);
-        await ctx.page.getByRole('button', { name: 'Guardar en remoto' }).first().waitFor({ timeout: 20000 });
+        await ctx.page.getByRole('button', { name: 'Subir cambios' }).first().waitFor({ timeout: 20000 });
         await shot(ctx, '00-tarea-en-ejecucion');
       },
     },
     {
-      name: 'push_task_branch: "Guardar en remoto" sube la rama sin abrir PR/MR ni mezclar',
+      name: 'push_task_branch: "Subir cambios" sube la rama sin abrir PR/MR ni mezclar',
       fn: async (ctx) => {
         await mrTask(ctx, 'mr-save');
-        await ctx.page.getByRole('button', { name: 'Guardar en remoto' }).first().click();
-        await ctx.page.getByText('Rama subida a origin.').first().waitFor({ timeout: 25000 });
+        await ctx.page.getByRole('button', { name: 'Subir cambios' }).first().click();
+        await ctx.page.getByText('Subido a origin · ahora').first().waitFor({ timeout: 25000 });
         await ctx.page.getByRole('button', { name: 'Crear merge/pull request' }).first().waitFor({ timeout: 5000 });
-        ctx.assert(await ctx.page.getByText('abierto', { exact: true }).count() === 0, 'guardar no debe abrir una PR/MR');
+        ctx.assert(await ctx.page.getByTestId('mr-phase').count() === 0, 'guardar no debe abrir una PR/MR');
         await shot(ctx, '02-guardado-en-remoto-sin-pr');
       },
     },
@@ -133,8 +155,12 @@ module.exports = {
       fn: async (ctx) => {
         await mrTask(ctx, 'mr-create');
         await createOnly(ctx);
-        await ctx.page.getByText('abierto', { exact: true }).first().waitFor({ timeout: 25000 });
+        await phase(ctx, 'Lista para mezclar');
         ctx.assert(await ctx.page.getByRole('button', { name: /^Mezclar/ }).count() > 0, 'falta el botón Mezclar');
+        ctx.assert(await ctx.page.getByTestId('mr-phase').count() === 1, 'un solo estado, no varios badges');
+        ctx.assert((await ctx.page.getByRole('button', { name: /^Mezclar/ }).first().getAttribute('class')).includes('btn-primary'), 'lista: Mezclar es la acción principal');
+        ctx.assert(await ctx.page.getByTestId('mr-open').first().getAttribute('href') !== null, 'falta el enlace a la solicitud');
+        ctx.assert(await ctx.page.getByText('Sin pipeline de CI.').count() > 0, 'sin CI se dice en una línea');
         await shot(ctx, '03-pr-abierta');
       },
     },
@@ -143,7 +169,7 @@ module.exports = {
       fn: async (ctx) => {
         await mrTask(ctx, 'mr-merge');
         await createOnly(ctx);
-        await ctx.page.getByText('abierto', { exact: true }).first().waitFor({ timeout: 25000 });
+        await phase(ctx, 'Lista para mezclar');
         await ctx.page.getByRole('button', { name: /^Mezclar/ }).first().click();
         // ConfirmPanel inline: el botón de confirmación también se llama "Mezclar".
         const confirm = ctx.page.locator('button.btn-primary', { hasText: /^Mezclar$/ }).first();
@@ -153,22 +179,79 @@ module.exports = {
         const squash = ctx.page.getByTestId('mr-squash').first();
         ctx.assert(await squash.isVisible() && !(await squash.isChecked()), 'la confirmación ofrece squash, desmarcado');
         ctx.assert((await squash.boundingBox()).y > (await removeBranch.boundingBox()).y, 'squash va debajo de borrar la rama');
+        ctx.assert(await ctx.page.getByTestId('mr-confirm').first().isVisible(), 'la confirmación es un bloque compacto');
+        ctx.assert(await ctx.page.getByRole('button', { name: /^Mezclar MR/ }).count() === 0, 'confirmando se oculta el botón principal');
         await shot(ctx, '04-confirmar-mezcla');
         await confirm.click();
-        await ctx.page.getByText('mezclado', { exact: true }).first().waitFor({ timeout: 25000 });
-        await ctx.page.getByTestId('mr-merged').waitFor({ timeout: 5000 });
-        ctx.assert(await ctx.page.getByRole('button', { name: 'Guardar en remoto' }).count() === 0, 'tras mezclar no se ofrece guardar');
+        await ctx.page.getByTestId('mr-merged').waitFor({ timeout: 25000 });
+        await phase(ctx, 'Mezclado');
+        ctx.assert(await ctx.page.getByRole('button', { name: /^Mezclar/ }).count() === 0, 'tras mezclar no hay acciones');
+        ctx.assert(await ctx.page.getByRole('button', { name: 'Subir cambios' }).count() === 0, 'tras mezclar no se ofrece subir');
         await shot(ctx, '05-mezclado');
       },
     },
     {
-      name: 'push_task_branch: con PR abierta, "Guardar en remoto" publica la rama en origin',
+      name: 'franja de sincronización: al abrir la PR la rama queda subida y la franja lo confirma sin botón',
       fn: async (ctx) => {
         await mrTask(ctx, 'mr-push');
         await createOnly(ctx);
-        await ctx.page.getByText('abierto', { exact: true }).first().waitFor({ timeout: 25000 });
-        await ctx.page.getByRole('button', { name: 'Guardar en remoto' }).first().click();
-        await ctx.page.getByText('Rama subida a origin.').first().waitFor({ timeout: 25000 });
+        await phase(ctx, 'Lista para mezclar');
+        const strip = ctx.page.getByTestId('mr-sync').first();
+        await strip.getByText('Al día con origin').waitFor({ timeout: 25000 });
+        ctx.assert(await strip.getByRole('button', { name: 'Subir cambios' }).count() === 0, 'sin commits pendientes no hay botón');
+      },
+    },
+    {
+      name: 'fase del MR: CI fallido abre los jobs con el fallido primero y baja el peso de Mezclar',
+      fn: async (ctx) => {
+        await mrTask(ctx, 'mr-ci-failed');
+        await createOnly(ctx, 'Falla [ci:failed]');
+        await phase(ctx, 'CI fallido');
+        const ci = ctx.page.getByTestId('mr-ci').first();
+        ctx.assert(await ci.evaluate((el) => el.open), 'con un job fallido la lista se abre sola');
+        ctx.assert((await ci.innerText()).includes('1/3 jobs'), 'resumen de jobs "1/3 jobs"');
+        const jobs = await ctx.page.getByTestId('mr-job').allInnerTexts();
+        ctx.assert(jobs[0].includes('test'), `el job fallido va primero: ${jobs[0]}`);
+        const merge = ctx.page.getByRole('button', { name: /^Mezclar/ }).first();
+        ctx.assert((await merge.getAttribute('class')).includes('btn-secondary'), 'con CI fallido Mezclar no es la acción principal');
+        await shot(ctx, '06-ci-fallido');
+      },
+    },
+    {
+      name: 'fase del MR: CI correcto es una sola línea plegada y los jobs se abren a demanda',
+      fn: async (ctx) => {
+        await mrTask(ctx, 'mr-ci-ok');
+        await createOnly(ctx, 'Verde [ci:ok]');
+        await phase(ctx, 'Lista para mezclar');
+        const ci = ctx.page.getByTestId('mr-ci').first();
+        ctx.assert(!(await ci.evaluate((el) => el.open)), 'con CI correcto los jobs van plegados');
+        ctx.assert(await ctx.page.getByTestId('mr-job').first().isHidden(), 'los jobs no se ven plegados');
+        ctx.assert((await ci.innerText()).includes('3/3 jobs'), 'resumen de jobs "3/3 jobs"');
+        await shot(ctx, '07-ci-correcto-plegado');
+        await ci.locator('summary').click();
+        await ctx.page.getByTestId('mr-job').first().waitFor({ state: 'visible', timeout: 5000 });
+        await shot(ctx, '08-ci-correcto-desplegado');
+      },
+    },
+    {
+      name: 'fase del MR: CI en curso se resume en un solo estado',
+      fn: async (ctx) => {
+        await mrTask(ctx, 'mr-ci-running');
+        await createOnly(ctx, 'En curso [ci:running]');
+        await phase(ctx, 'CI en curso');
+        await shot(ctx, '09-ci-en-curso');
+      },
+    },
+    {
+      name: 'fase del MR: los conflictos son un solo estado y Mezclar deja de ser la acción principal',
+      fn: async (ctx) => {
+        await mrTask(ctx, 'mr-conflict');
+        await createOnly(ctx, 'Choca [conflict]');
+        await phase(ctx, 'Con conflictos');
+        const merge = ctx.page.getByRole('button', { name: /^Mezclar/ }).first();
+        ctx.assert((await merge.getAttribute('class')).includes('btn-secondary'), 'con conflictos Mezclar no es la acción principal');
+        ctx.assert(await ctx.page.getByText('con conflictos', { exact: true }).count() === 0, 'sin badge de conflictos aparte');
+        await shot(ctx, '10-conflictos');
       },
     },
   ],
