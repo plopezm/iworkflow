@@ -291,10 +291,13 @@ body {
   @apply inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 border-current border-t-transparent;
   animation: spin 0.7s linear infinite;
 }
-.is-busy {
+.is-busy,
+[data-busy-request].htmx-request {
   @apply pointer-events-none opacity-70;
 }
-.is-busy::before {
+/* A control marked `data-busy-request` looks busy while its own htmx request is in flight. */
+.is-busy::before,
+[data-busy-request].htmx-request::before {
   content: '';
   @apply inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 border-current border-t-transparent;
   animation: spin 0.7s linear infinite;
@@ -303,7 +306,7 @@ body {
   to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .spinner, .is-busy::before { animation-duration: 2s; }
+  .spinner, .is-busy::before, [data-busy-request].htmx-request::before { animation-duration: 2s; }
 }
 
 /* The branch select of the create dialog says it is reloading while a workspace change fetches the remotes: htmx

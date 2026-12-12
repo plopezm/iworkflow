@@ -77,7 +77,24 @@ async function leaves(ctx, key, button) {
   await page.getByText('Zona de peligro').first().click();
   await page.getByRole('button', { name: button, exact: true }).waitFor({ timeout: 5000 });
   await shot(ctx, `${key}-1-before`);
-  await page.getByRole('button', { name: button, exact: true }).click();
+  // Hold the POST for a moment so the loading state of the button can be asserted and captured.
+  await page.route(new RegExp(`/tasks/[0-9a-f-]{36}/${key}`), async (route) => {
+    await sleep(1500);
+    await route.continue();
+  });
+  const action = page.getByRole('button', { name: button, exact: true });
+  await action.click();
+  await page.locator('button[data-busy-request].htmx-request').waitFor({ timeout: 3000 });
+  const busy = await action.evaluate((el) => ({
+    disabled: el.disabled,
+    pointer: getComputedStyle(el).pointerEvents,
+    spinner: getComputedStyle(el, '::before').content,
+    border: getComputedStyle(el, '::before').borderTopWidth,
+  }));
+  ctx.assert(busy.disabled, 'el botón queda deshabilitado mientras se procesa');
+  ctx.assert(busy.pointer === 'none', `el botón ignora clics (pointer-events ${busy.pointer})`);
+  ctx.assert(busy.spinner !== 'none' && busy.border !== '0px', `el botón muestra el spinner (${busy.spinner}, ${busy.border})`);
+  await shot(ctx, `${key}-1b-loading`);
   await page.locator(`${TABS}[data-dock-path="${taskPath}"]`).waitFor({ state: 'detached', timeout: 10000 });
   await sleep(1500);
   const after = await tabPaths(page);
