@@ -3,6 +3,7 @@ package runtime
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -29,6 +30,18 @@ func TestStderrTailTruncatesALongLine(t *testing.T) {
 	assert.LessOrEqual(t, len(tail.text()), stderrLineMax+len("…"))
 }
 
+func TestStderrTailTruncatesWithoutSplittingARune(t *testing.T) {
+	tail := &stderrTail{}
+	// "é" takes two bytes: with one ASCII byte first, the byte limit falls in the middle of a rune.
+	tail.add("a" + strings.Repeat("é", stderrLineMax))
+
+	text := tail.text()
+
+	assert.True(t, utf8.ValidString(text), "the kept line must be valid UTF-8")
+	assert.True(t, strings.HasSuffix(text, "…"))
+	assert.LessOrEqual(t, len(text), stderrLineMax+len("…"))
+}
+
 func TestFailureMessage(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -38,7 +51,7 @@ func TestFailureMessage(t *testing.T) {
 	}{
 		{"clean exit", codePtr(0), "noise", ""},
 		{"killed by signal", nil, "noise", ""},
-		{"command not found", codePtr(127), "sh: gentle-shell: not found", "no se encontró «gentle-shell» en el PATH (código 127):\nsh: gentle-shell: not found"},
+		{"command not found", codePtr(127), "sh: gentle-shell: not found", "se esperaba «gentle-shell» en el PATH (código 127):\nsh: gentle-shell: not found"},
 		{"not executable", codePtr(126), "", "«gentle-shell» no se puede ejecutar (código 126)"},
 		{"other failure with stderr", codePtr(1), "boom", "el agente terminó con error (código 1):\nboom"},
 		{"other failure without stderr", codePtr(2), "", "el agente terminó con error (código 2)"},

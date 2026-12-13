@@ -363,8 +363,9 @@ loop:
 	<-writerDone
 
 	logProcessExit(proc, code, waitErr)
-	if message := failureMessage(p.program, code, proc.stderr.text()); message != "" {
-		slog.Warn("el agente terminó con error", "task_id", proc.taskID, "code", *code, "stderr", proc.stderr.text())
+	stderrText := proc.stderr.text()
+	if message := failureMessage(p.program, code, stderrText); message != "" {
+		slog.Warn("el agente terminó con error", "task_id", proc.taskID, "code", *code, "stderr", stderrText)
 		proc.sink.Handle(ctx, proc.taskID, models.Notice{Level: models.NoticeError, Message: message})
 	}
 	proc.sink.Handle(ctx, proc.taskID, models.ProcessExited{Code: code})

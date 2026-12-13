@@ -1370,10 +1370,10 @@ func (d *workspaceGroupDirectory) Assign(ctx context.Context, workspaceID string
 	return nil
 }
 
-// runtimeResolver adapts the agent settings use case to the tasks module: the identifier of the agent a launch asks
+// installedRuntimeResolver adapts the agent settings use case to the tasks module: the identifier of the agent a launch asks
 // for goes in, the identifier of the one that will run comes out. An identifier it does not know is left as it is, so
 // the router reports it as unknown instead of hiding it behind another agent.
-func runtimeResolver(resolve *agentsettingsapp.ResolveRuntime) func(context.Context, string) (string, error) {
+func installedRuntimeResolver(resolve *agentsettingsapp.ResolveRuntime) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, requested string) (string, error) {
 		parsed, err := agentsettingsmodels.ParseAgentRuntime(requested)
 		if err != nil {

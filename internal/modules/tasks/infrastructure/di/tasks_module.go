@@ -524,7 +524,7 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}
 	if resolveRuntime != nil {
-		router = router.WithResolver(runtimeResolver(resolveRuntime))
+		router = router.WithResolver(toRouterResolver(resolveRuntime))
 	}
 	if terminal == nil {
 		return router, nil
@@ -552,8 +552,8 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 	return router, nil
 }
 
-// runtimeResolver adapts the string-based resolver of the composition root to the router's typed one.
-func runtimeResolver(resolve func(context.Context, string) (string, error)) runtime.RuntimeResolver {
+// toRouterResolver adapts the string-based resolver of the composition root to the router's typed one.
+func toRouterResolver(resolve func(context.Context, string) (string, error)) runtime.RuntimeResolver {
 	return func(ctx context.Context, requested models.RuntimeID) (models.RuntimeID, error) {
 		resolved, err := resolve(ctx, requested.String())
 		if err != nil {

@@ -206,7 +206,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 			Agy:               deps.Config.AgyBin,
 			AgySessionsDir:    deps.Config.AgySessionsDir,
 		},
-		ResolveRuntime: runtimeResolver(settings.ResolveRuntime),
+		ResolveRuntime: installedRuntimeResolver(settings.ResolveRuntime),
 		LaunchSettings: &launchSettings{prepareLaunch: settings.PrepareLaunch},
 		AgentCatalog: &agentCatalogBridge{
 			getSettings:  settings.GetAgentSettings,

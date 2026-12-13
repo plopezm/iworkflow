@@ -341,6 +341,7 @@ type fakeAgentRuntime struct {
 
 	mu                     sync.Mutex
 	starts                 int
+	lastResume             bool
 	lastOptions            models.LaunchOptions
 	sends                  int
 	stops                  int
@@ -351,9 +352,10 @@ type fakeAgentRuntime struct {
 	runtimeCapabilityCalls int
 }
 
-func (f *fakeAgentRuntime) Start(_ context.Context, _ models.TaskID, _ string, _ bool, options models.LaunchOptions, _ inbound.AgentEventSink) error {
+func (f *fakeAgentRuntime) Start(_ context.Context, _ models.TaskID, _ string, resume bool, options models.LaunchOptions, _ inbound.AgentEventSink) error {
 	f.mu.Lock()
 	f.starts++
+	f.lastResume = resume
 	f.lastOptions = options
 	f.mu.Unlock()
 	if f.startEntered != nil {
@@ -538,4 +540,37 @@ func TestRouterResolverErrorStopsTheStart(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no hay ningún agente instalado")
 	assert.Equal(t, 0, defaultAdapter.startCount())
+}
+
+// The session of a task lives with the agent that ran it. A resume whose agent was replaced starts a new session on the
+// replacement and tells the user, instead of resuming a session that does not exist.
+func TestRouterResolverStartsAFreshSessionAndWarnsWhenAResumeIsRedirected(t *testing.T) {
+	piAdapter := &fakeAgentRuntime{}
+	router := newRouter(t, &fakeAgentRuntime{}, piAdapter).WithResolver(resolverTo(mustRuntimeID(t, "pi")))
+	sink := &fakeEventSink{}
+	taskID := newTaskID(t)
+
+	require.NoError(t, router.Start(context.Background(), taskID, "/tmp", true, models.LaunchOptions{}, sink))
+
+	require.Equal(t, 1, piAdapter.startCount())
+	assert.False(t, piAdapter.lastResume, "the replacement has no session to resume")
+	events := sink.snapshot()
+	require.Len(t, events, 1)
+	notice, ok := events[0].event.(models.Notice)
+	require.True(t, ok, "the user is told about the new session")
+	assert.Equal(t, models.NoticeWarning, notice.Level)
+	assert.Contains(t, notice.Message, "gentle-shell")
+	assert.Contains(t, notice.Message, "sesión nueva")
+}
+
+// A resume on an installed agent is untouched: it resumes and says nothing.
+func TestRouterResolverKeepsTheResumeOfAnInstalledAgent(t *testing.T) {
+	defaultAdapter := &fakeAgentRuntime{}
+	router := newRouter(t, defaultAdapter, &fakeAgentRuntime{}).WithResolver(resolverTo(mustRuntimeID(t, gentleShellID)))
+	sink := &fakeEventSink{}
+
+	require.NoError(t, router.Start(context.Background(), newTaskID(t), "/tmp", true, models.LaunchOptions{}, sink))
+
+	assert.True(t, defaultAdapter.lastResume)
+	assert.Empty(t, sink.snapshot())
 }

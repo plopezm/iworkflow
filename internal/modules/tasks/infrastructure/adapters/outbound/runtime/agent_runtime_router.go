@@ -102,17 +102,21 @@ func (r *AgentRuntimeRouter) WithInteractive(adapters map[models.RuntimeID]outbo
 // A resolver, when set, first swaps a runtime that is not installed for an installed one. The swap is silent for the
 // user and logged once per launch; the model and thinking level chosen for the original runtime are dropped, because
 // they may not exist in the replacement, which then uses its own defaults.
-func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchOptions) (outbound.AgentRuntime, models.LaunchOptions, error) {
+//
+// swappedFrom is the runtime the launch asked for when it was replaced, nil otherwise.
+func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchOptions) (adapter outbound.AgentRuntime, resolvedOptions models.LaunchOptions, swappedFrom *models.RuntimeID, err error) {
 	id := r.defaultID
 	if options.Runtime != nil {
 		id = *options.Runtime
 	}
 	if r.resolver != nil {
-		resolved, err := r.resolver(ctx, id)
-		if err != nil {
-			return nil, options, err
+		resolved, resolveErr := r.resolver(ctx, id)
+		if resolveErr != nil {
+			return nil, options, nil, resolveErr
 		}
 		if resolved != id {
+			requested := id
+			swappedFrom = &requested
 			slog.Info("the requested agent is not installed; using another one", "requested", id.String(), "using", resolved.String())
 			id = resolved
 			options.Runtime = &resolved
@@ -122,16 +126,16 @@ func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchO
 	}
 	adapter, registered := r.runtimes[id]
 	if !registered {
-		return nil, options, werrors.Unsupported("runtime de agente desconocido: " + id.String())
+		return nil, options, nil, werrors.Unsupported("runtime de agente desconocido: " + id.String())
 	}
 	if !options.Interactive {
-		return adapter, options, nil
+		return adapter, options, swappedFrom, nil
 	}
 	if terminal, ok := r.interactive[id]; ok {
-		return terminal, options, nil
+		return terminal, options, swappedFrom, nil
 	}
 	r.logChatFallback(id)
-	return adapter, options, nil
+	return adapter, options, swappedFrom, nil
 }
 
 // logChatFallback logs once per runtime that an interactive launch runs in chat, because the runtime has no terminal UI.
@@ -180,9 +184,15 @@ func (r *AgentRuntimeRouter) chosenAdapter(taskID models.TaskID) (outbound.Agent
 // Start launches the task on the adapter its options select. A task whose recorded adapter still runs is
 // rejected. The choice is recorded only once the adapter has started.
 func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
-	adapter, options, err := r.resolve(ctx, options)
+	adapter, options, swappedFrom, err := r.resolve(ctx, options)
 	if err != nil {
 		return err
+	}
+	// The session of a task lives with the agent that ran it: the replacement has none to resume, so it starts a new one
+	// and the user is told, instead of a resume that fails or silently starts from scratch.
+	freshSession := swappedFrom != nil && resume
+	if freshSession {
+		resume = false
 	}
 	release, err := r.reserveStart(taskID)
 	if err != nil {
@@ -194,6 +204,11 @@ func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cw
 	}
 	if err := adapter.Start(ctx, taskID, cwd, resume, options, sink); err != nil {
 		return err
+	}
+	if freshSession {
+		sink.Handle(ctx, taskID, models.Notice{Level: models.NoticeWarning, Message: fmt.Sprintf(
+			"El agente «%s» de esta tarea no está instalado: se usa «%s» y empieza una sesión nueva, sin el historial anterior.",
+			swappedFrom.String(), options.Runtime.String())})
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -12,31 +12,31 @@ import (
 )
 
 func resolverWith(installed ...agentsettingsmodels.AgentRuntime) func(context.Context, string) (string, error) {
-	return runtimeResolver(agentsettingsapp.NewResolveRuntime(listRuntimesWith(installed...)))
+	return installedRuntimeResolver(agentsettingsapp.NewResolveRuntime(listRuntimesWith(installed...)))
 }
 
-func TestRuntimeResolverKeepsAnInstalledAgent(t *testing.T) {
+func TestInstalledRuntimeResolverKeepsAnInstalledAgent(t *testing.T) {
 	got, err := resolverWith(agentsettingsmodels.RuntimeGentleShell, agentsettingsmodels.RuntimePi)(context.Background(), "pi")
 
 	require.NoError(t, err)
 	assert.Equal(t, "pi", got)
 }
 
-func TestRuntimeResolverReplacesAnUninstalledAgentWithTheFirstInstalledOne(t *testing.T) {
+func TestInstalledRuntimeResolverReplacesAnUninstalledAgentWithTheFirstInstalledOne(t *testing.T) {
 	got, err := resolverWith(agentsettingsmodels.RuntimePi)(context.Background(), "gentle-shell")
 
 	require.NoError(t, err)
 	assert.Equal(t, "pi", got)
 }
 
-func TestRuntimeResolverLeavesAnUnknownIdentifierToTheRouter(t *testing.T) {
+func TestInstalledRuntimeResolverLeavesAnUnknownIdentifierToTheRouter(t *testing.T) {
 	got, err := resolverWith(agentsettingsmodels.RuntimePi)(context.Background(), "mystery")
 
 	require.NoError(t, err)
 	assert.Equal(t, "mystery", got)
 }
 
-func TestRuntimeResolverExplainsWhenNoAgentIsInstalled(t *testing.T) {
+func TestInstalledRuntimeResolverExplainsWhenNoAgentIsInstalled(t *testing.T) {
 	_, err := resolverWith()(context.Background(), "gentle-shell")
 
 	require.Error(t, err)

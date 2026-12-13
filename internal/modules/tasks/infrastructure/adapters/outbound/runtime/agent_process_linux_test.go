@@ -337,7 +337,7 @@ func TestMissingAgentBinaryIsReportedAsExitStatusThroughProcessExited(t *testing
 	// The user is told which program is missing, and what the shell said, instead of a bare exit code.
 	notices := sink.notices()
 	require.Len(t, notices, 1)
-	assert.Contains(t, notices[0], "no se encontró «definitely-missing-agent-binary»")
+	assert.Contains(t, notices[0], "se esperaba «definitely-missing-agent-binary»")
 	assert.Contains(t, notices[0], "(código 127)")
 	assert.Contains(t, notices[0], "definitely-missing-agent-binary")
 }
