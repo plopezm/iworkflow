@@ -43,6 +43,7 @@ type Module struct {
 	ListModels          *application.ListModels
 	ListProfiles        *application.ListProfiles
 	ListRuntimes        *application.ListRuntimes
+	ResolveRuntime      *application.ResolveRuntime
 	UpdateAgentSettings *application.UpdateAgentSettings
 	// PrepareLaunch is consumed by other modules (the tasks launch) through the composition root.
 	PrepareLaunch *application.PrepareLaunch
@@ -98,6 +99,7 @@ func NewModule(deps Dependencies) *Module {
 		ListModels:          listModels,
 		ListProfiles:        listProfiles,
 		ListRuntimes:        listRuntimes,
+		ResolveRuntime:      application.NewResolveRuntime(listRuntimes),
 		UpdateAgentSettings: update,
 		PrepareLaunch:       application.NewPrepareLaunch(repository, pin),
 		ModelCatalog:        modelCatalog,

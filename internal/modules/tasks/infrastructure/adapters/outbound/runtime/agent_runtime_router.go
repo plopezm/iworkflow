@@ -34,6 +34,9 @@ type AgentRuntimeRouter struct {
 	// interactive holds the adapters that run the agent's own terminal UI, by runtime. A launch with Interactive set
 	// uses one of them when its runtime has one; otherwise it runs in chat.
 	interactive map[models.RuntimeID]outbound.AgentRuntime
+	// resolver replaces a requested runtime that is not installed by one that is, or explains that none is. Nil keeps
+	// the requested runtime as it is.
+	resolver RuntimeResolver
 
 	// mu guards chosen, starting, generation and noInteractive. It is never held while an adapter is called, so an
 	// adapter may call back into the router (see TestRouterStopDoesNotPruneAnEntryRecreatedByAConcurrentStart).
@@ -42,6 +45,16 @@ type AgentRuntimeRouter struct {
 	starting      map[models.TaskID]struct{}
 	generation    uint64
 	noInteractive map[models.RuntimeID]struct{}
+}
+
+// RuntimeResolver maps the runtime a launch asks for to the one that can run on this machine: the same one when it is
+// installed, the first installed alternative otherwise, or an error when no agent is installed at all.
+type RuntimeResolver func(ctx context.Context, requested models.RuntimeID) (models.RuntimeID, error)
+
+// WithResolver sets the resolver applied to every launch. It returns the router for chaining.
+func (r *AgentRuntimeRouter) WithResolver(resolver RuntimeResolver) *AgentRuntimeRouter {
+	r.resolver = resolver
+	return r
 }
 
 // NewAgentRuntimeRouter registers the runtimes. It fails when the default is not registered or when an
@@ -85,23 +98,40 @@ func (r *AgentRuntimeRouter) WithInteractive(adapters map[models.RuntimeID]outbo
 
 // resolve returns the adapter the launch options select. An interactive launch takes the terminal adapter of its
 // runtime when there is one; any other runtime runs in chat, and the fallback is logged once per runtime.
-func (r *AgentRuntimeRouter) resolve(options models.LaunchOptions) (outbound.AgentRuntime, error) {
+//
+// A resolver, when set, first swaps a runtime that is not installed for an installed one. The swap is silent for the
+// user and logged once per launch; the model and thinking level chosen for the original runtime are dropped, because
+// they may not exist in the replacement, which then uses its own defaults.
+func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchOptions) (outbound.AgentRuntime, models.LaunchOptions, error) {
 	id := r.defaultID
 	if options.Runtime != nil {
 		id = *options.Runtime
 	}
+	if r.resolver != nil {
+		resolved, err := r.resolver(ctx, id)
+		if err != nil {
+			return nil, options, err
+		}
+		if resolved != id {
+			slog.Info("the requested agent is not installed; using another one", "requested", id.String(), "using", resolved.String())
+			id = resolved
+			options.Runtime = &resolved
+			options.Model = nil
+			options.Thinking = nil
+		}
+	}
 	adapter, registered := r.runtimes[id]
 	if !registered {
-		return nil, werrors.Unsupported("runtime de agente desconocido: " + id.String())
+		return nil, options, werrors.Unsupported("runtime de agente desconocido: " + id.String())
 	}
 	if !options.Interactive {
-		return adapter, nil
+		return adapter, options, nil
 	}
 	if terminal, ok := r.interactive[id]; ok {
-		return terminal, nil
+		return terminal, options, nil
 	}
 	r.logChatFallback(id)
-	return adapter, nil
+	return adapter, options, nil
 }
 
 // logChatFallback logs once per runtime that an interactive launch runs in chat, because the runtime has no terminal UI.
@@ -150,7 +180,7 @@ func (r *AgentRuntimeRouter) chosenAdapter(taskID models.TaskID) (outbound.Agent
 // Start launches the task on the adapter its options select. A task whose recorded adapter still runs is
 // rejected. The choice is recorded only once the adapter has started.
 func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
-	adapter, err := r.resolve(options)
+	adapter, options, err := r.resolve(ctx, options)
 	if err != nil {
 		return err
 	}
