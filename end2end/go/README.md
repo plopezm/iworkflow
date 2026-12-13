@@ -222,5 +222,7 @@ Test side:
 - `end2end/go/move_home_smoke.sh`: passes (HTTP checks and the browser card, exit 0).
 - `end2end/go/related_projects_real.sh`: uses the real `claude` binary and model usage. Run once: 1 of 2 scenarios passed.
   The second scenario timed out waiting for the task card link after the create (the same card-link gap as above).
+- `end2end/go/chat_flicker_real.sh`: runs `chat_flicker.e2e.cjs` against the real `pi` binary (it spends model usage; the
+  prompts ask for one word). `run_go.sh chat_flicker` runs the same scenarios with the fake agent. Both pass.
 - `end2end/touch_targets_smoke.cjs`: passes against the Go server, including the Jira tap in the shell navigation.
 - `end2end/agent_settings_runtime_test.cjs` (node unit test of the shared runtime helper): 5 of 5 pass, no server.
