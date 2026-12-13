@@ -54,6 +54,23 @@ export function keepDetailsOpen(name, node) {
 
 registerMorphHook(keepDetailsOpen);
 
+// Ids of the items each transcript body has shown. A body without an entry has just been mounted (opening a task or
+// switching tab): its history is recorded without animation. Later refreshes mark only the items not seen before.
+const seenItems = new WeakMap();
+
+export function markNewBubbles(body) {
+  const items = body?.querySelectorAll?.(':scope > [id]') ?? [];
+  const seen = seenItems.get(body);
+  const current = new Set();
+  for (const item of items) {
+    current.add(item.id);
+    if (seen && !seen.has(item.id)) {
+      for (const msg of item.querySelectorAll?.('.msg') ?? []) msg.classList?.add('msg-enter');
+    }
+  }
+  seenItems.set(body, current);
+}
+
 // pin follows the bottom of every transcript under root.
 export function pin(root) {
   if (!root) return;
@@ -86,6 +103,13 @@ export function onDockPanes(root = document) {
 }
 
 if (typeof document !== 'undefined') {
+  // Marked right after the swap, before the browser paints, so a new bubble never shows once without its animation.
+  document.body?.addEventListener?.('htmx:afterSwap', (event) => {
+    const target = event.target;
+    if (target?.matches?.('[data-follow-bottom]')) markNewBubbles(target);
+    // A container swapped in whole (task or tab switch) mounts its transcripts: record their history silently.
+    for (const body of target?.querySelectorAll?.('[data-follow-bottom]') ?? []) markNewBubbles(body);
+  });
   document.body?.addEventListener?.('htmx:afterSettle', (event) => {
     const target = event.target;
     if (target?.id === 'dock') {
@@ -94,6 +118,7 @@ if (typeof document !== 'undefined') {
     pin(target);
   });
   const start = () => {
+    for (const body of document.querySelectorAll('[data-follow-bottom]')) markNewBubbles(body);
     pin(document);
     onDockPanes(document);
   };
