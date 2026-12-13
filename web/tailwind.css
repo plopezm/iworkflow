@@ -2846,6 +2846,32 @@ aside[aria-label] {
 :root:not([data-bubbles="classic"]) .msg.streaming {
   border-style: dashed;
 }
+/* New bubbles appear WhatsApp-style: a soft rise and scale from the corner of their side. Morphing keeps existing
+   nodes, so only the bubbles that are inserted animate. */
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+:root:not([data-bubbles="classic"]) .msg {
+  animation: bubble-in 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+:root:not([data-bubbles="classic"]) .msg-user {
+  transform-origin: bottom right;
+}
+:root:not([data-bubbles="classic"]) .msg-assistant {
+  transform-origin: bottom left;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-bubbles="classic"]) .msg {
+    animation: none;
+  }
+}
 
 /* Composer: glass bar with a rounded field. The separator line comes from its wrapper (agent_area.templ). */
 :root:not([data-bubbles="classic"]) .composer textarea {
