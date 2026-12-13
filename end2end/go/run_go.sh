@@ -117,6 +117,8 @@ event = {
     "payload": {
         "type": "token_count",
         "info": None,
+        # Usage is judged against the pace of its window: 75 % with 30 minutes left of 5 hours is not ahead of pace and
+        # would show as normal, so the windows are almost full (5 h and 7 days left) for warn and critical to show.
         "rate_limits": {
             "primary": {"used_percent": 75.0, "window_minutes": 300, "resets_in_seconds": 18000},
             "secondary": {"used_percent": 95.0, "window_minutes": 10080, "resets_in_seconds": 604800},

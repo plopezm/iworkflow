@@ -161,6 +161,7 @@ async function formHeight(ctx) {
     last = box.height;
     if (stable < 4) await sleep(150);
   }
+  if (stable < 4) throw new Error(`el formulario de nueva tarea no se estabilizó: sigue cambiando (${last}px)`);
   return last;
 }
 
