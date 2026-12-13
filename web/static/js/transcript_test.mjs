@@ -84,3 +84,52 @@ test('keepDetailsOpen vetoes the open attribute of a details inside a transcript
   assert.equal(mod.keepDetailsOpen('open', elsewhere), undefined);
   assert.equal(mod.keepDetailsOpen('class', inTranscript), undefined);
 });
+
+function fakeBody(ids) {
+  const items = ids.map((id) => {
+    const msg = { classes: new Set(), listeners: {}, classList: { add(c) { msg.classes.add(c); } }, addEventListener(type, fn) { msg.listeners[type] = fn; } };
+    return { id, msg, querySelectorAll: () => [msg] };
+  });
+  return { items, querySelectorAll: () => items };
+}
+
+test('markNewBubbles records the first mount silently and animates only ids that appear later', () => {
+  const body = fakeBody(['a', 'b']);
+  mod.markNewBubbles(body);
+  assert.ok(body.items.every((i) => i.msg.classes.size === 0), 'history of a freshly mounted transcript does not animate');
+  mod.markNewBubbles(body);
+  assert.ok(body.items.every((i) => i.msg.classes.size === 0), 'an unchanged refresh adds nothing');
+  const next = fakeBody(['a', 'b', 'c']);
+  body.querySelectorAll = () => next.items;
+  mod.markNewBubbles(body);
+  assert.equal(next.items[0].msg.classes.size, 0);
+  assert.ok(next.items[2].msg.classes.has('msg-enter'), 'the new bubble animates');
+});
+
+test('markNewBubbles animates the first message of an empty transcript and ignores items without id', () => {
+  const body = fakeBody([]);
+  mod.markNewBubbles(body);
+  const next = fakeBody(['a', '']);
+  body.querySelectorAll = () => next.items;
+  mod.markNewBubbles(body);
+  assert.ok(next.items[0].msg.classes.has('msg-enter'));
+  assert.equal(next.items[1].msg.classes.size, 0);
+});
+
+test('keepBubbleEnter restores msg-enter after a morph rewrites the class of a bubble still animating', async () => {
+  const body = fakeBody([]);
+  mod.markNewBubbles(body);
+  const next = fakeBody(['a']);
+  body.querySelectorAll = () => next.items;
+  mod.markNewBubbles(body);
+  const msg = next.items[0].msg;
+  msg.classes.delete('msg-enter');
+  assert.equal(mod.keepBubbleEnter('class', msg), undefined, 'never vetoes the update');
+  await Promise.resolve();
+  assert.ok(msg.classes.has('msg-enter'));
+  msg.listeners.animationend();
+  msg.classes.delete('msg-enter');
+  mod.keepBubbleEnter('class', msg);
+  await Promise.resolve();
+  assert.ok(!msg.classes.has('msg-enter'), 'after the animation ended the class is left alone');
+});

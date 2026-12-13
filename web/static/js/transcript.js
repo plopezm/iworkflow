@@ -58,14 +58,35 @@ registerMorphHook(keepDetailsOpen);
 // switching tab): its history is recorded without animation. Later refreshes mark only the items not seen before.
 const seenItems = new WeakMap();
 
+// Bubbles whose entrance animation is still running. A morph rewrites the class attribute from the server markup,
+// which does not carry msg-enter; keepBubbleEnter puts it back so a refresh cannot cut the animation short.
+const entering = new WeakSet();
+
+export function keepBubbleEnter(name, node) {
+  if (name === 'class' && entering.has(node)) {
+    // The morph sets the attribute after this hook: restore the class right after, before the next style recalculation.
+    queueMicrotask(() => node.classList?.add('msg-enter'));
+  }
+  return undefined;
+}
+
+registerMorphHook(keepBubbleEnter);
+
+function enter(msg) {
+  msg.classList?.add('msg-enter');
+  entering.add(msg);
+  msg.addEventListener?.('animationend', () => entering.delete(msg), { once: true });
+}
+
 export function markNewBubbles(body) {
   const items = body?.querySelectorAll?.(':scope > [id]') ?? [];
   const seen = seenItems.get(body);
   const current = new Set();
   for (const item of items) {
+    if (!item.id) continue;
     current.add(item.id);
     if (seen && !seen.has(item.id)) {
-      for (const msg of item.querySelectorAll?.('.msg') ?? []) msg.classList?.add('msg-enter');
+      for (const msg of item.querySelectorAll?.('.msg') ?? []) enter(msg);
     }
   }
   seenItems.set(body, current);
