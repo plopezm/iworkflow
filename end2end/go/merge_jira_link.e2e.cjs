@@ -56,6 +56,14 @@ async function freshJiraConnection(ctx) {
   await ctx.page.waitForTimeout(1200);
 }
 
+// The links of the issue sit in a collapsed <details> (the compact task panel): opens it, once, and returns its locator.
+async function openJiraLinks(ctx) {
+  const linkList = ctx.page.getByTestId('jira-links').first();
+  await linkList.waitFor({ timeout: 15000 });
+  if (!(await linkList.evaluate((el) => el.open))) await linkList.locator('summary').click();
+  return linkList;
+}
+
 async function linkIssue(ctx, key) {
   await ctx.page.getByRole('tab', { name: 'Jira', exact: true }).first().click();
   const panel = ctx.page.locator('div[id$="-jira"]').first();
@@ -210,10 +218,9 @@ module.exports = {
         ctx.assert(links[0].issueKey === 'ABC-1', `enlace en el issue equivocado: ${links[0].issueKey}`);
         ctx.assert(/^MR !\d+/.test(links[0].title), `título inesperado: "${links[0].title}"`);
         ctx.assert(/\/mr\/\d+$/.test(links[0].url), `URL inesperada: "${links[0].url}"`);
-        // The Jira tab lists the link; reload the panel so it reads the issue again.
+        // The Jira tab lists the link; open its section to read it.
         await ctx.page.getByRole('tab', { name: 'Jira', exact: true }).first().click();
-        const linkList = ctx.page.getByTestId('jira-links').first();
-        await linkList.waitFor({ timeout: 15000 });
+        const linkList = await openJiraLinks(ctx);
         const anchor = linkList.getByRole('link', { name: /^MR !\d+/ }).first();
         ctx.assert(await anchor.getAttribute('href') === links[0].url, 'el enlace de la pestaña Jira no apunta al MR');
         await shot(ctx, '02-pestana-jira-con-enlace-al-mr');
@@ -267,8 +274,7 @@ module.exports = {
 
         // The Jira tab lists both links, each with the title that names its project.
         await ctx.page.getByRole('tab', { name: 'Jira', exact: true }).first().click();
-        const linkList = ctx.page.getByTestId('jira-links').first();
-        await linkList.waitFor({ timeout: 15000 });
+        const linkList = await openJiraLinks(ctx);
         await linkList.getByRole('link', { name: /^MR !\d+ \(/ }).nth(1).waitFor({ timeout: 15000 });
         ctx.assert(await linkList.getByRole('link', { name: /^MR !\d+ \(/ }).count() === 2,
           'la pestaña Jira debe listar los dos MR con su proyecto');

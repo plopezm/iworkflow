@@ -362,8 +362,18 @@ module.exports = {
         const editor = ctx.page.getByLabel('Contenido del fichero').first();
         await editor.waitFor({ timeout: 12000 });
         const edited = `# Editado ${tag}\nlínea nueva\n`;
+        // htmx binds the editor's change trigger (hx-post on input) once the tab shows it: an input fired before that is
+        // lost, and the server never hears of the draft (the same race branch_manager documents). Type again until the
+        // server answers with the unsaved-changes label; the final wait below still fails the test if it never does.
+        const unsaved = ctx.page.getByText('Cambios sin guardar').first();
         await editor.fill(edited);
-        await ctx.page.getByText('Cambios sin guardar').first().waitFor({ timeout: 8000 });
+        for (let attempt = 0; attempt < 3 && !(await unsaved.isVisible().catch(() => false)); attempt++) {
+          await unsaved.waitFor({ timeout: 3000 }).catch(() => {});
+          if (await unsaved.isVisible().catch(() => false)) break;
+          await editor.fill('');
+          await editor.fill(edited);
+        }
+        await unsaved.waitFor({ timeout: 8000 });
         await shot('2_editor_unsaved_changes');
         const form = ctx.page.locator('form[id^="agents-edit-"]');
         const saveBtn = form.getByRole('button', { name: 'Guardar', exact: true }).first();

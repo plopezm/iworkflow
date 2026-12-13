@@ -154,11 +154,9 @@ module.exports = {
       name: 'delete_task: borrar una tarea de Backlog la elimina',
       fn: async (ctx) => {
         await taskDetail(ctx, 'delete', `borrar-${tag}`);
+        // The harness accepts the in-page confirmation of Borrar (end2end/harness.cjs): the dialog is answered as soon as
+        // it opens, so the test must not look for its button (the click would race with the automatic answer).
         await ctx.page.getByRole('button', { name: 'Borrar' }).first().click();
-        const confirmBtn = ctx.page.getByRole('button', { name: /Eliminar|Confirmar/ });
-        if (await confirmBtn.count() > 0) {
-          await confirmBtn.first().click();
-        }
         await ctx.page.waitForURL((u) => u.pathname === '/' || u.pathname.startsWith('/board'), { timeout: 15000 });
       },
     },
@@ -240,10 +238,13 @@ module.exports = {
     {
       name: 'discard_task: Descartar borra el worktree y deja la tarea descartada',
       fn: async (ctx) => {
-        await finishedTask(ctx, 'discard');
+        const t = await finishedTask(ctx, 'discard');
         await openActions(ctx);
         await clickDanger(ctx, 'Descartar');
+        // Descartar cierra la pestaña y no abre ninguna otra (discardTask -> leaveAction): el estado "Descartada" se
+        // comprueba abriendo la tarea de nuevo, en la cabecera de su página.
         await ctx.page.getByRole('button', { name: 'Merge' }).waitFor({ state: 'detached', timeout: 15000 });
+        await ctx.goto(`/tasks/${t.id}`);
         await ctx.page.getByText(/Descartada/).first().waitFor({ timeout: 15000 });
       },
     },

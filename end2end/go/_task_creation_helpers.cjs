@@ -150,9 +150,18 @@ async function chooseMode(ctx, id, mode) {
 async function formHeight(ctx) {
   // The primary's branch list loads in the background and shows a loading line until it does: measure once it is settled.
   await ctx.page.locator(`${CREATE} [data-primary-project] [aria-busy="true"]`).first().waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
-  const box = await ctx.page.locator(CREATE).boundingBox();
-  if (!box) throw new Error('el formulario de nueva tarea no tiene caja visible');
-  return box.height;
+  // Fields that refresh by themselves (the workspaces registered meanwhile, the branch lists) add a transient line until
+  // they settle: the height is read once it stays the same for several samples, never from the first one.
+  let last = -1;
+  let stable = 0;
+  for (let attempt = 0; attempt < 40 && stable < 4; attempt += 1) {
+    const box = await ctx.page.locator(CREATE).boundingBox();
+    if (!box) throw new Error('el formulario de nueva tarea no tiene caja visible');
+    stable = Math.abs(box.height - last) < 0.5 ? stable + 1 : 0;
+    last = box.height;
+    if (stable < 4) await sleep(150);
+  }
+  return last;
 }
 
 // Registers a workspace from a new dock tab, so the create tab stays open and its workspace fields refresh by themselves.
@@ -311,7 +320,14 @@ async function discardFromActions(ctx) {
   if (!(await page.getByRole('button', { name: 'Descartar' }).isVisible().catch(() => false))) {
     await page.getByText(/Zona de peligro/i).first().click();
   }
+  // Descartar closes the tab and opens no other (discardTask -> leaveAction), so the page no longer shows the new state:
+  // the task is opened again and its header says "Descartada".
+  const taskId = /\/tasks\/([^/?#]+)/.exec(page.url());
   await page.getByRole('button', { name: 'Descartar' }).click();
+  if (taskId) {
+    await page.getByRole('button', { name: 'Descartar' }).waitFor({ state: 'detached', timeout: 25000 });
+    await ctx.goto(`/tasks/${taskId[1]}`);
+  }
   await page.getByText('Descartada', { exact: true }).first().waitFor({ timeout: 25000 });
 }
 

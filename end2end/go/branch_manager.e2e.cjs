@@ -60,13 +60,27 @@ async function openManager(ctx, name) {
 
 const rowOf = (page, branch) => page.locator('#branch-list li').filter({ has: page.locator(`input[aria-label="${branch}"]`) });
 
-// Records the text of the confirmations and answers them through the harness (its default listener accepts).
+// Records the text of the confirmations and answers them through the harness (its default listener accepts). The app
+// asks in an in-page <dialog> that the harness records when it opens, so `stop` is async: it fills `messages` from the
+// page, then restores the default answer.
+async function startAnswering(ctx, accept) {
+  await ctx.page.evaluate(() => { window.__iwfAsked = []; });
+  await ctx.setDialog(accept ? 'accept' : 'reject');
+}
 function answerDialogs(ctx, accept) {
   const messages = [];
   const handler = (dialog) => messages.push(dialog.message());
   ctx.page.on('dialog', handler);
-  ctx.setDialog(accept ? 'accept' : 'reject');
-  return { messages, stop: () => { ctx.page.off('dialog', handler); ctx.setDialog('accept'); } };
+  const ready = startAnswering(ctx, accept);
+  return {
+    messages,
+    ready,
+    stop: async () => {
+      ctx.page.off('dialog', handler);
+      messages.push(...(await ctx.page.evaluate(() => window.__iwfAsked || [])));
+      await ctx.setDialog('accept');
+    },
+  };
 }
 
 async function waitUntil(read, timeout = 12000) {
@@ -102,8 +116,14 @@ module.exports = {
       fn: async (ctx) => {
         await openManager(ctx, `bm-filter-${tag}`);
         const page = ctx.page;
-        await page.locator('#workspace-branches input[type=search]').fill('remote-x');
-        await waitUntil(async () => (await page.locator('#branch-list li').count()) === 1);
+        const search = page.locator('#workspace-branches input[type=search]');
+        // htmx binds the search box after the list appears: an input fired before that is lost. Type again until the
+        // server answers, instead of waiting out a single attempt.
+        for (let attempt = 0; attempt < 4; attempt++) {
+          await search.fill('');
+          await search.fill('remote-x');
+          if (await waitUntil(async () => (await page.locator('#branch-list li').count()) === 1, 3000)) break;
+        }
         const count = await page.locator('#branch-list li').count();
         ctx.assert(count === 1, `filtrar por "remote-x" debe dejar 1 rama y deja ${count}`);
         await shot(ctx, 'branch-manager-2-filtered');
@@ -114,9 +134,10 @@ module.exports = {
       fn: async (ctx) => {
         const repo = await openManager(ctx, `bm-cancel-${tag}`);
         const dialogs = answerDialogs(ctx, false);
+        await dialogs.ready;
         await rowOf(ctx.page, 'old/a').getByRole('button', { name: /Eliminar|Borrar/ }).click();
         await sleep(800);
-        dialogs.stop();
+        await dialogs.stop();
         ctx.assert(dialogs.messages.length === 1, `debe pedir confirmación una vez y pidió ${dialogs.messages.length}`);
         ctx.assert(localBranches(repo).includes('old/a'), 'la rama sigue existiendo tras cancelar');
         ctx.assert((await rowOf(ctx.page, 'old/a').count()) === 1, 'la fila sigue en la lista');
@@ -127,9 +148,10 @@ module.exports = {
       fn: async (ctx) => {
         const repo = await openManager(ctx, `bm-local-${tag}`);
         const dialogs = answerDialogs(ctx, true);
+        await dialogs.ready;
         await rowOf(ctx.page, 'old/a').getByRole('button', { name: /Eliminar|Borrar/ }).click();
         const gone = await waitUntil(async () => (await rowOf(ctx.page, 'old/a').count()) === 0);
-        dialogs.stop();
+        await dialogs.stop();
         ctx.assert(gone, 'la fila de old/a debe desaparecer de la lista');
         ctx.assert(!localBranches(repo).includes('old/a'), 'old/a debe borrarse del repositorio');
         ctx.assert(localBranches(repo).includes('old/b'), 'otra rama local no se toca (hx-params="none")');
@@ -145,10 +167,11 @@ module.exports = {
         await page.locator('#branch-list input[aria-label="origin/old/remote-x"]').check();
         await shot(ctx, 'branch-manager-4-selected');
         const dialogs = answerDialogs(ctx, true);
+        await dialogs.ready;
         await page.getByRole('button', { name: /Eliminar seleccionadas|Borrar seleccionadas/ }).click();
         const gone = await waitUntil(async () => (await rowOf(page, 'old/b').count()) === 0
           && (await rowOf(page, 'origin/old/remote-x').count()) === 0);
-        dialogs.stop();
+        await dialogs.stop();
         ctx.assert(gone, 'las filas seleccionadas deben desaparecer de la lista');
         ctx.assert(/remoto/i.test(dialogs.messages[0] || ''), `la confirmación debe mencionar el remoto: "${dialogs.messages[0]}"`);
         ctx.assert(!localBranches(repo).includes('old/b'), 'old/b debe borrarse del repositorio local');
@@ -172,9 +195,10 @@ module.exports = {
         ctx.assert(await page.locator('[data-branch-select-all]').evaluate((el) => el.indeterminate), 'con una desmarcada la casilla queda mixta');
         await page.locator('[data-branch-select-all]').check();
         const dialogs = answerDialogs(ctx, true);
+        await dialogs.ready;
         await page.getByRole('button', { name: /Eliminar seleccionadas/ }).click();
         const gone = await waitUntil(async () => (await page.locator('#branch-list input[name=branch]:not([disabled])').count()) === 0);
-        dialogs.stop();
+        await dialogs.stop();
         ctx.assert(gone, 'no deben quedar ramas borrables');
         ctx.assert(localBranches(repo).join(',') === 'main', `solo debe quedar main y queda "${localBranches(repo).join(',')}"`);
         ctx.assert(remoteBranches(repo).join(',') === 'main', 'el remoto conserva solo main');

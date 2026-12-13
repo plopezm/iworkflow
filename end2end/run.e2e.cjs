@@ -20,11 +20,16 @@ const SMOKE_TMP = process.env.SMOKE_TMP_DIR || '/tmp/iwf-e2e-fail';
 const GO_TARGET = process.env.IWF_E2E_TARGET === 'go';
 const GO_DIR = path.join(__dirname, 'go');
 
+// Scripts that start their own server and browser and have their own runner (qr_login.sh). They run when required, so
+// the suite must not load them: without their environment they abort the whole process and hide every later module.
+const STANDALONE = new Set(['qr_login.e2e.cjs']);
+
 function listSpecs(dir, prefix) {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir)
     .filter((f) => f.endsWith('.e2e.cjs'))
     .filter((f) => !f.startsWith('_') && f !== 'run.e2e.cjs') // throwaway probes + this runner
+    .filter((f) => !STANDALONE.has(f))
     .map((f) => ({ file: path.join(prefix, f), name: f.replace(/.e2e.cjs$/, '') }));
 }
 

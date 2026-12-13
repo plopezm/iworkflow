@@ -49,18 +49,37 @@ async function openEditPage(ctx, id) {
   await ctx.page.getByRole('heading', { name: 'Editar tarea' }).waitFor({ timeout: 15000 });
 }
 
-// Signs in the Jira mock (same steps as jira.e2e.cjs connectAndSync): re-seeds the mock, connects and syncs the issues.
+// Clicks Sincronizar and checks that the sync request reached the server. A click can be lost while the connection's answer
+// replaces the board under the pointer (the request never leaves the page); the sync is idempotent, so the click is sent
+// once more, and a second miss fails the test instead of waiting for issues that were never imported.
+async function syncIssues(ctx) {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const sent = ctx.page.waitForResponse((r) => new URL(r.url()).pathname === '/jira/sync' && r.request().method() === 'POST', { timeout: 5000 })
+      .then(() => true, () => false);
+    await ctx.page.getByRole('button', { name: /Sincronizar/ }).first().click();
+    if (await sent) return;
+  }
+  throw new Error('la sincronización de Jira no llegó al servidor tras dos clics en Sincronizar');
+}
+
+// Signs in the Jira mock with a fresh connection, then syncs the issues. The suites run one after another on the same
+// server, and the local state of the issues outlives the mock: an issue an earlier suite converted (ABC-1 in
+// merge_jira_link) stays converted, and a second conversion is refused ("ya se convirtió"). Disconnecting forgets the
+// imported issues and their task links (merge_jira_link.e2e.cjs freshJiraConnection does the same), so ABC-1 is free.
 async function connectAndSync(ctx) {
   try { await fetch(`${JIRA_URL}/_reset`); } catch (e) { /* the mock may be down: the connection below reports it */ }
   await ctx.goto('/jira');
   await ctx.page.getByText('Conexión con Jira').first().waitFor({ timeout: 10000 });
-  if ((await ctx.page.getByText('Editar conexión').first().count()) === 0) {
-    await ctx.page.getByLabel(/^URL del servidor/).first().fill(JIRA_URL);
-    await ctx.page.getByLabel(/^Token de usuario/).first().fill(JIRA_TOKEN);
-    await ctx.page.getByRole('button', { name: /Conectar|Comprobando/ }).first().click();
-    await ctx.page.getByText('Editar conexión').first().waitFor({ timeout: 15000 });
+  if ((await ctx.page.getByText('Editar conexión').first().count()) > 0) {
+    await ctx.page.getByRole('button', { name: 'Desconectar' }).first().click();
+    await ctx.page.locator('button.btn-danger', { hasText: 'Desconectar' }).first().click();
+    await ctx.page.getByLabel(/^URL del servidor/).first().waitFor({ timeout: 15000 });
   }
-  await ctx.page.getByRole('button', { name: /Sincronizar/ }).first().click();
+  await ctx.page.getByLabel(/^URL del servidor/).first().fill(JIRA_URL);
+  await ctx.page.getByLabel(/^Token de usuario/).first().fill(JIRA_TOKEN);
+  await ctx.page.getByRole('button', { name: /Conectar|Comprobando/ }).first().click();
+  await ctx.page.getByText('Editar conexión').first().waitFor({ timeout: 15000 });
+  await syncIssues(ctx);
   await ctx.page.getByRole('button', { name: /^Carriles$/ }).first().click();
   await ctx.page.getByText('Mis tareas').first().waitFor({ timeout: 15000 });
   await ctx.page.getByText('ABC-1').first().waitFor({ timeout: 15000 });

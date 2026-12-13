@@ -101,10 +101,21 @@ module.exports = {
         await registerWorkspace(ctx, first, a.repo);
         await registerWorkspace(ctx, second, b.repo);
 
+        // The first open makes two branch requests: the lazy load, and the background refresh of the remotes that the loaded
+        // select starts (refresh=1). The refresh holds the branch slot in htmx-request, and its loading line shows meanwhile
+        // (the behaviour checked further down). Wait for that refresh to answer and for the slot to be idle, so the stray
+        // check below sees only the form's own htmx-request.
+        const refreshed = ctx.page.waitForResponse((r) => r.url().includes('/board/tasks/branches') && r.url().includes('refresh=1'), { timeout: 20000 });
+        refreshed.catch(() => {});
         const form = await openDialog(ctx, first);
-        // Let the first lazy load finish, then hold the next branch request so the loading line stays visible.
+        await refreshed;
         await form.locator('select[name=base_branch]').first().waitFor({ state: 'attached', timeout: 20000 });
-        await ctx.page.locator('[aria-busy="true"]').first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+        const formHandle = await form.elementHandle();
+        await ctx.page.waitForFunction(
+          (el) => !el.querySelector('.branch-slot.htmx-request, [aria-busy="true"]'),
+          formHandle,
+          { timeout: 20000 },
+        );
         // htmx also puts .htmx-request on the element that issues a request (the form while it submits, the workspace
         // fields while they refresh). That must not show the branch loading line: only the branch slot does.
         const strayLine = await form.evaluate((el) => {

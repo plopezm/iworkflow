@@ -40,8 +40,11 @@ async function makePage() {
   // way (window.__iwfConfirm: 'accept' | 'reject' | 'manual'; 'manual' leaves it open for the test to drive).
   await ctx.addInitScript(() => {
     window.__iwfConfirm = 'accept';
+    // The question of every in-page confirmation, recorded when it opens: the dialog removes itself once answered.
+    window.__iwfAsked = [];
     const answer = (dialog) => {
       const mode = window.__iwfConfirm;
+      window.__iwfAsked.push((dialog.querySelector('p') || dialog).textContent.trim());
       if (mode === 'manual') return;
       // The buttons are found by the data-confirm-action attribute confirm_dialog.js sets, never by position.
       dialog.querySelector(`[data-confirm-action="${mode === 'accept' ? 'ok' : 'cancel'}"]`).click();

@@ -227,9 +227,13 @@ module.exports = {
     {
       name: 'discard_task: Descartar borra el worktree y deja la tarea descartada',
       fn: async (ctx) => {
-        await finishedTask(ctx, 'discard');
+        const t = await finishedTask(ctx, 'discard');
         await openActions(ctx);
         await clickDanger(ctx, 'Descartar');
+        // Descartar cierra la pestaña y no abre ninguna otra (discardTask -> leaveAction): el estado "Descartada" se
+        // comprueba abriendo la tarea de nuevo, en la cabecera de su página.
+        await ctx.page.getByRole('button', { name: 'Merge' }).waitFor({ state: 'detached', timeout: 15000 });
+        await ctx.goto(`/tasks/${t.id}`);
         await ctx.page.getByText('Descartada', { exact: true }).first().waitFor({ timeout: 20000 });
         await ctx.page.getByRole('button', { name: 'Merge' }).waitFor({ state: 'detached', timeout: 15000 });
       },
