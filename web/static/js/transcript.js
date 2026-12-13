@@ -75,7 +75,16 @@ registerMorphHook(keepBubbleEnter);
 function enter(msg) {
   msg.classList?.add('msg-enter');
   entering.add(msg);
-  msg.addEventListener?.('animationend', () => entering.delete(msg), { once: true });
+  // The class goes away with the animation: left on, it would replay bubble-in whenever the pane is shown again. A
+  // cancelled animation (the pane is hidden mid-entrance) ends the same way as a finished one. A child's event bubbles
+  // up here, so only the bubble's own counts.
+  const leave = (event) => {
+    if (event?.target && event.target !== msg) return;
+    entering.delete(msg);
+    msg.classList?.remove?.('msg-enter');
+  };
+  msg.addEventListener?.('animationend', leave);
+  msg.addEventListener?.('animationcancel', leave);
 }
 
 export function markNewBubbles(body) {
