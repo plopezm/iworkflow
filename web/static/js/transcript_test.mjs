@@ -87,7 +87,7 @@ test('keepDetailsOpen vetoes the open attribute of a details inside a transcript
 
 function fakeBody(ids) {
   const items = ids.map((id) => {
-    const msg = { classes: new Set(), listeners: {}, classList: { add(c) { msg.classes.add(c); } }, addEventListener(type, fn) { msg.listeners[type] = fn; } };
+    const msg = { classes: new Set(), listeners: {}, classList: { add(c) { msg.classes.add(c); }, remove(c) { msg.classes.delete(c); } }, addEventListener(type, fn) { msg.listeners[type] = fn; } };
     return { id, msg, querySelectorAll: () => [msg] };
   });
   return { items, querySelectorAll: () => items };
@@ -127,7 +127,11 @@ test('keepBubbleEnter restores msg-enter after a morph rewrites the class of a b
   assert.equal(mod.keepBubbleEnter('class', msg), undefined, 'never vetoes the update');
   await Promise.resolve();
   assert.ok(msg.classes.has('msg-enter'));
-  msg.listeners.animationend();
+  msg.listeners.animationend({ target: {} });
+  assert.ok(msg.classes.has('msg-enter'), 'a child animation ending does not end the bubble animation');
+  msg.listeners.animationend({ target: msg });
+  assert.ok(!msg.classes.has('msg-enter'), 'the class is removed when the bubble animation ends, so it cannot replay');
+  msg.classes.add('msg-enter');
   msg.classes.delete('msg-enter');
   mod.keepBubbleEnter('class', msg);
   await Promise.resolve();
