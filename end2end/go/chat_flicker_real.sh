@@ -8,7 +8,9 @@
 #   end2end/go/chat_flicker_real.sh
 #   IWF_REAL_PI_BIN=/path/to/pi end2end/go/chat_flicker_real.sh
 #   IWF_E2E_RUN_DIR=/path/to/run-dir end2end/go/chat_flicker_real.sh   # where the logs are kept
-# Requires go, node, python3, git, curl, tailwindcss and the Playwright install that run_go.sh needs.
+# Requires go, node, python3, git, curl, tailwindcss and the Playwright install that run_go.sh needs; set
+# PLAYWRIGHT_MODULE (path to node_modules/playwright) when it is not under ~/.cache/playwright-shared. Linux only: the
+# cleanup finds leftover agents through /proc.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -49,20 +49,37 @@ async function chat(ctx) {
   await ctx.page.addInitScript(installProbe);
   const t = await taskDetail(ctx, `flicker${runs}`, prompt('uno'), { start: true, match: REAL ? 'Responde solo' : `uno-${tag}` });
   await assistants(ctx).first().waitFor({ timeout: TIMEOUT });
-  // A real agent that failed to start also leaves a bubble: the scenarios only mean something with a real answer.
+  // A real agent that failed to start also leaves a bubble: the scenarios only mean something with a real answer. The
+  // user's own prompt holds the word too, so only the text of the assistant bubbles counts, and there is no fallback
+  // when it never comes.
   if (REAL) {
     await ctx.page.waitForFunction(
-      () => (document.querySelector('.msg-assistant .markdown')?.textContent || '').trim().length > 0,
+      () => [...document.querySelectorAll('.msg-assistant')].some((el) => /uno/i.test(el.textContent) && !/eco:/i.test(el.textContent)),
       null,
       { timeout: TIMEOUT },
-    ).catch(() => {});
-    const answer = (await ctx.page.locator("#task-transcript, [data-follow-bottom]").first().innerText()).replace(/\s+/g, " ").trim();
-    ctx.assert(/uno/i.test(answer) && !/eco:/i.test(answer), `el agente real no respondió "uno": ${answer.slice(0, 200)}`);
+    );
   }
+  await settled(ctx);
   return t;
 }
 
-// Sends a message and waits until the agent has added an answer.
+// Waits until the transcript stops changing (1.5 s without a change): a streaming agent has finished its answer, so a
+// late bubble cannot be mistaken for a flicker, or hide one.
+async function settled(ctx) {
+  const deadline = Date.now() + TIMEOUT;
+  let last = null;
+  let stable = 0;
+  while (Date.now() < deadline) {
+    const text = await ctx.page.evaluate(() => document.querySelector('[data-follow-bottom]')?.textContent ?? '');
+    stable = text === last ? stable + 1 : 0;
+    if (stable >= 3) return;
+    last = text;
+    await ctx.page.waitForTimeout(500);
+  }
+  throw new Error('el transcript no se estabilizó');
+}
+
+// Sends a message and waits until the agent has added an answer and finished it.
 async function send(ctx, word) {
   const before = await assistants(ctx).count();
   await box(ctx).fill(prompt(word));
@@ -72,6 +89,7 @@ async function send(ctx, word) {
     before,
     { timeout: TIMEOUT },
   );
+  await settled(ctx);
 }
 
 function assertSteady(ctx, probe, what) {
