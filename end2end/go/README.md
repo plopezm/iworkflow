@@ -26,7 +26,6 @@ mocks, and runs the scripts in Go mode (`IWF_E2E_TARGET=go`).
 | Node unit steps first (no server needed) | `IWF_E2E_UNIT=1 end2end/go/run_go.sh ...` |
 | Unit steps only, without a server | `node --test web/static/js/` |
 | Terminal keys and touch scroll unit test (29 tests, no server) | `node --test end2end/terminal_keys_test.mjs` |
-| Legacy follow-bottom test under Node | `node --import ./end2end/go/dom_shim.mjs --test end2end/follow_bottom_test.mjs` |
 
 Module filters match the module name or file name. `workspaces` runs `go/workspaces.e2e.cjs` only.
 
@@ -132,21 +131,14 @@ a board page that was already open, prefixed with the task title, and that it di
 
 ## Node unit steps
 
-`IWF_E2E_UNIT=1` runs two Node steps before the server starts:
+`IWF_E2E_UNIT=1` runs one Node step before the server starts:
 
 - `node --test web/static/js/`. This is the gate: a failure stops the run. It covers the browser helpers
-  of the Go module, including `follow_bottom.js` (7 tests). These tests need no shim.
-- `end2end/follow_bottom_test.mjs` with `end2end/go/dom_shim.mjs`. This is informational: a failure is
-  reported but does not stop the run.
+  of the Go module, including `follow_bottom.js` (`web/static/js/follow_bottom_test.mjs`). It needs no DOM shim.
 
-`dom_shim.mjs` adds an inert `MutationObserver` when the global is missing. It never fires the callbacks,
-so tests that depend on mutations must trigger them explicitly. It does not change a real global.
-
-`end2end/follow_bottom_test.mjs` targets the legacy `src/core/follow_bottom.js` (`pi_*` names), not the
-Go module. With the shim it runs 5/7. The two failures are expectation differences, not DOM gaps: the
-test calls `pi_follow_bottom(id)` without the `auto` argument, and its assertions for "stuck" and
-"does not move" depend on that argument. With `auto=true` in every call, two other tests fail the other
-way. The Go module's equivalent (`web/static/js/follow_bottom_test.mjs`) passes 7/7 without the shim.
+The legacy `end2end/follow_bottom_test.mjs` is no longer run: it imported `src/core/follow_bottom.js`, which no longer
+exists (the Rust tree was removed). Its seven cases are covered one-to-one by `web/static/js/follow_bottom_test.mjs`,
+which also tests `resetToBottom`. The `dom_shim.mjs` it needed is no longer used by the runner.
 
 ## Status of the scripts (measured on the current tree)
 
@@ -217,8 +209,6 @@ Product (not fixed here; the tests describe the expected behaviour):
 
 Test side:
 
-- `end2end/follow_bottom_test.mjs` targets the legacy `src/core` copy and needs its expectations updated, or removal,
-  once the Rust copy goes away. It is referenced by `run_go.sh` and this README, so it is kept.
 - `end2end/go/move_home_smoke.sh`: passes (HTTP checks and the browser card, exit 0).
 - `end2end/go/related_projects_real.sh`: uses the real `claude` binary and model usage. Run once: 1 of 2 scenarios passed.
   The second scenario timed out waiting for the task card link after the create (the same card-link gap as above).

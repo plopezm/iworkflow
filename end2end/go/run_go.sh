@@ -65,15 +65,11 @@ make_repo() {
 
 cd "$ROOT"
 
-# Optional unit steps. They need no server, so they run first and stop the script on failure.
-# The gate is web/static/js (the Go module's browser helpers). end2end/follow_bottom_test.mjs targets
-# the legacy src/core copy and has known failing expectations under the shim (see README), so it is
-# reported but does not stop the run.
+# Optional unit step. It needs no server, so it runs first and stops the script on failure.
+# web/static/js holds the browser helpers of the Go module, including follow_bottom_test.mjs.
 if [ "${IWF_E2E_UNIT:-0}" = "1" ]; then
   echo "▶ unit: web/static/js (browser helpers under plain Node)"
   node --test web/static/js/
-  echo "▶ unit (informational): end2end/follow_bottom_test.mjs with the DOM shim"
-  node --import "$ROOT/end2end/go/dom_shim.mjs" --test end2end/follow_bottom_test.mjs || echo "  ⚠ legacy follow_bottom test has known failures; see end2end/go/README.md"
 fi
 
 # web/static/app.css is a build artifact (git-ignored). Without it no Tailwind class applies: hidden panels
@@ -122,8 +118,8 @@ event = {
         "type": "token_count",
         "info": None,
         "rate_limits": {
-            "primary": {"used_percent": 75.0, "window_minutes": 300, "resets_in_seconds": 1800},
-            "secondary": {"used_percent": 95.0, "window_minutes": 10080, "resets_in_seconds": 86400},
+            "primary": {"used_percent": 75.0, "window_minutes": 300, "resets_in_seconds": 18000},
+            "secondary": {"used_percent": 95.0, "window_minutes": 10080, "resets_in_seconds": 604800},
         },
     },
 }
