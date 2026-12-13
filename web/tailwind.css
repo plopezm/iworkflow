@@ -706,7 +706,12 @@ select optgroup,
   @apply flex flex-col gap-3;
 }
 .msg {
-  @apply relative shrink-0 overflow-hidden rounded-md border border-border bg-surface p-3 animate-fade-in;
+  @apply relative shrink-0 overflow-hidden rounded-md border border-border bg-surface p-3;
+}
+/* The entrance belongs to .msg-enter only (transcript.js): a base animation would start again every time that class
+   is removed, which showed as a second flash of every bubble once its entrance ended. */
+.msg.msg-enter {
+  @apply animate-fade-in;
 }
 .msg-role {
   @apply mb-1.5 text-[11px] font-semibold text-muted;
