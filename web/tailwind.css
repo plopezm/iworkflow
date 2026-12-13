@@ -2846,8 +2846,9 @@ aside[aria-label] {
 :root:not([data-bubbles="classic"]) .msg.streaming {
   border-style: dashed;
 }
-/* New bubbles appear WhatsApp-style: a soft rise and scale from the corner of their side. Morphing keeps existing
-   nodes, so only the bubbles that are inserted animate. */
+/* New bubbles appear WhatsApp-style: a soft rise and scale from the corner of their side. Only the bubbles that a
+   refresh adds to a transcript already on screen get .msg-enter (transcript.js); a transcript that is mounted whole
+   (switching task or tab) shows its history without animating. */
 @keyframes bubble-in {
   from {
     opacity: 0;
@@ -2863,7 +2864,7 @@ aside[aria-label] {
 }
 /* Long enough to be felt and with a slight overshoot; the scroller pins to the bottom at once, so a short, small
    movement went unnoticed. */
-:root:not([data-bubbles="classic"]) .msg {
+:root:not([data-bubbles="classic"]) .msg.msg-enter {
   animation: bubble-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 :root:not([data-bubbles="classic"]) .msg-user {
@@ -2873,7 +2874,7 @@ aside[aria-label] {
   transform-origin: bottom left;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-bubbles="classic"]) .msg {
+  :root:not([data-bubbles="classic"]) .msg.msg-enter {
     animation: none;
   }
 }
