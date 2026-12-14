@@ -127,6 +127,10 @@ const (
 	agentModePromptSlotID = "agent-mode-prompt-slot"
 )
 
+// agentChosenEvent is sent by the agent prompt of the agent settings module (its AgentPromptChosenEvent) once an
+// agent is stored. The waiting slot listens for it: the names must match.
+const agentChosenEvent = "agent-chosen"
+
 // agentModePromptChoiceAttrs posts the mode picked in the dialog and swaps the dialog with the answer.
 func agentModePromptChoiceAttrs(mode models.DefaultAgentMode) templ.Attributes {
 	return templ.Attributes{

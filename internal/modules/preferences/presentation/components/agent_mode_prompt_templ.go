@@ -67,9 +67,9 @@ func AgentModePromptPlaceholder() templ.Component {
 	})
 }
 
-// AgentModePrompt is the first-run dialog that asks for the default agent mode, shaped like the language
-// prompt. Picking a card stores the mode and removes the dialog. errorText is shown when the choice was refused.
-func AgentModePrompt(errorText string) templ.Component {
+// AgentModePromptWaiting holds the slot while the agent is still to be chosen. The agent prompt sends its chosen event
+// with the answer, and the slot asks for the dialog then. Until that, nothing is shown.
+func AgentModePromptWaiting() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -91,41 +91,107 @@ func AgentModePrompt(errorText string) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var5 string
-		templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(agentModePromptID).Resolve(ctx)
+		templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(agentModePromptSlotID).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 17, Col: 28}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 17, Col: 32}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\" class=\"fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md\"><div class=\"stack w-full max-h-[90dvh] overflow-y-auto rounded-3xl border border-border/60 bg-surface/95 p-6 animate-scale-in sm:max-w-2xl\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"agent-mode-prompt-title\"><h2 id=\"agent-mode-prompt-title\" class=\"text-lg font-semibold text-fg\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\" hx-get=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var6 string
-		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(agentModePromptTitle.T(ctx))
+		templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(agentModePromptPath).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 19, Col: 103}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 17, Col: 63}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</h2><p class=\"muted text-sm\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\" hx-trigger=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var7 string
-		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(agentModePromptIntro.T(ctx))
+		templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(agentChosenEvent + " from:body").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 20, Col: 57}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 17, Col: 110}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</p><div class=\"grid min-w-0 gap-3 sm:grid-cols-2\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "\" hx-swap=\"outerHTML\"></div>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// AgentModePrompt is the first-run dialog that asks for the default agent mode, shaped like the language
+// prompt. Picking a card stores the mode and removes the dialog. errorText is shown when the choice was refused.
+func AgentModePrompt(errorText string) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<div id=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var9 string
+		templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression(agentModePromptID).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 23, Col: 28}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "\" class=\"fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md\"><div class=\"stack w-full max-h-[90dvh] overflow-y-auto rounded-3xl border border-border/60 bg-surface/95 p-6 animate-scale-in sm:max-w-2xl\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"agent-mode-prompt-title\"><h2 id=\"agent-mode-prompt-title\" class=\"text-lg font-semibold text-fg\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var10 string
+		templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(agentModePromptTitle.T(ctx))
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 25, Col: 103}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "</h2><p class=\"muted text-sm\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var11 string
+		templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(agentModePromptIntro.T(ctx))
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 26, Col: 57}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</p><div class=\"grid min-w-0 gap-3 sm:grid-cols-2\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -134,7 +200,7 @@ func AgentModePrompt(errorText string) templ.Component {
 				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 				templ_7745c5c3_Buffer := templ.GetBuffer()
 				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<button type=\"button\" class=\"card flex min-h-11 w-full min-w-0 flex-col items-stretch gap-3 p-4 text-left hover:border-accent focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<button type=\"button\" class=\"card flex min-h-11 w-full min-w-0 flex-col items-stretch gap-3 p-4 text-left hover:border-accent focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -152,7 +218,7 @@ func AgentModePrompt(errorText string) templ.Component {
 				}
 				templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, ">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, ">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -160,38 +226,38 @@ func AgentModePrompt(errorText string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<span class=\"text-base font-semibold text-fg\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<span class=\"text-base font-semibold text-fg\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var8 string
-			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(agentModeLabel(mode).T(ctx))
+			var templ_7745c5c3_Var12 string
+			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(agentModeLabel(mode).T(ctx))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 25, Col: 81}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 31, Col: 81}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</span> <span class=\"muted text-sm\">")
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var9 string
-			templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(agentModeChoiceHelp(mode).T(ctx))
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 26, Col: 68}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</span> <span class=\"muted text-sm\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</span></button>")
+			var templ_7745c5c3_Var13 string
+			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(agentModeChoiceHelp(mode).T(ctx))
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 32, Col: 68}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</span></button>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -201,20 +267,20 @@ func AgentModePrompt(errorText string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<p class=\"muted text-xs\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<p class=\"muted text-xs\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var10 string
-		templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(agentModePromptFooter.T(ctx))
+		var templ_7745c5c3_Var14 string
+		templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(agentModePromptFooter.T(ctx))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 33, Col: 58}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/preferences/presentation/components/agent_mode_prompt.templ`, Line: 39, Col: 58}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</p></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</p></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -273,7 +339,7 @@ func chatPicture() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<svg viewBox=\"0 0 160 96\" class=\"h-auto w-full\" aria-hidden=\"true\" focusable=\"false\"><rect x=\"1\" y=\"1\" width=\"158\" height=\"94\" rx=\"10\" class=\"fill-surface-2 stroke-border\" stroke-width=\"2\"></rect> <rect x=\"12\" y=\"12\" width=\"84\" height=\"16\" rx=\"8\" class=\"fill-surface-3\"></rect> <rect x=\"64\" y=\"34\" width=\"84\" height=\"16\" rx=\"8\" class=\"fill-accent\"></rect> <rect x=\"12\" y=\"56\" width=\"60\" height=\"12\" rx=\"6\" class=\"fill-surface-3\"></rect> <rect x=\"12\" y=\"74\" width=\"136\" height=\"14\" rx=\"7\" class=\"fill-surface stroke-border\" stroke-width=\"1.5\"></rect> <circle cx=\"139\" cy=\"81\" r=\"4\" class=\"fill-accent\"></circle></svg>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<svg viewBox=\"0 0 160 96\" class=\"h-auto w-full\" aria-hidden=\"true\" focusable=\"false\"><rect x=\"1\" y=\"1\" width=\"158\" height=\"94\" rx=\"10\" class=\"fill-surface-2 stroke-border\" stroke-width=\"2\"></rect> <rect x=\"12\" y=\"12\" width=\"84\" height=\"16\" rx=\"8\" class=\"fill-surface-3\"></rect> <rect x=\"64\" y=\"34\" width=\"84\" height=\"16\" rx=\"8\" class=\"fill-accent\"></rect> <rect x=\"12\" y=\"56\" width=\"60\" height=\"12\" rx=\"6\" class=\"fill-surface-3\"></rect> <rect x=\"12\" y=\"74\" width=\"136\" height=\"14\" rx=\"7\" class=\"fill-surface stroke-border\" stroke-width=\"1.5\"></rect> <circle cx=\"139\" cy=\"81\" r=\"4\" class=\"fill-accent\"></circle></svg>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -299,7 +365,7 @@ func terminalPicture() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<svg viewBox=\"0 0 160 96\" class=\"h-auto w-full\" aria-hidden=\"true\" focusable=\"false\"><rect x=\"1\" y=\"1\" width=\"158\" height=\"94\" rx=\"10\" fill=\"#0d1117\"></rect> <rect x=\"1\" y=\"1\" width=\"158\" height=\"18\" rx=\"10\" fill=\"#21262d\"></rect> <rect x=\"1\" y=\"12\" width=\"158\" height=\"7\" fill=\"#21262d\"></rect> <circle cx=\"12\" cy=\"10\" r=\"2.5\" fill=\"#ff5f57\"></circle> <circle cx=\"20\" cy=\"10\" r=\"2.5\" fill=\"#febc2e\"></circle> <circle cx=\"28\" cy=\"10\" r=\"2.5\" fill=\"#28c840\"></circle> <rect x=\"10\" y=\"27\" width=\"8\" height=\"6\" rx=\"1\" fill=\"#7ee787\"></rect> <rect x=\"22\" y=\"27\" width=\"60\" height=\"6\" rx=\"2\" fill=\"#c9d1d9\"></rect> <rect x=\"10\" y=\"41\" width=\"8\" height=\"6\" rx=\"1\" fill=\"#7ee787\"></rect> <rect x=\"22\" y=\"41\" width=\"92\" height=\"6\" rx=\"2\" fill=\"#c9d1d9\"></rect> <rect x=\"10\" y=\"55\" width=\"8\" height=\"6\" rx=\"1\" fill=\"#7ee787\"></rect> <rect x=\"22\" y=\"55\" width=\"44\" height=\"6\" rx=\"2\" fill=\"#8b949e\"></rect> <rect x=\"10\" y=\"69\" width=\"8\" height=\"6\" rx=\"1\" fill=\"#7ee787\"></rect> <rect x=\"22\" y=\"69\" width=\"6\" height=\"6\" rx=\"1\" fill=\"#58a6ff\"></rect></svg>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<svg viewBox=\"0 0 160 96\" class=\"h-auto w-full\" aria-hidden=\"true\" focusable=\"false\"><rect x=\"1\" y=\"1\" width=\"158\" height=\"94\" rx=\"10\" fill=\"#0d1117\"></rect> <rect x=\"1\" y=\"1\" width=\"158\" height=\"18\" rx=\"10\" fill=\"#21262d\"></rect> <rect x=\"1\" y=\"12\" width=\"158\" height=\"7\" fill=\"#21262d\"></rect> <circle cx=\"12\" cy=\"10\" r=\"2.5\" fill=\"#ff5f57\"></circle> <circle cx=\"20\" cy=\"10\" r=\"2.5\" fill=\"#febc2e\"></circle> <circle cx=\"28\" cy=\"10\" r=\"2.5\" fill=\"#28c840\"></circle> <rect x=\"10\" y=\"27\" width=\"8\" height=\"6\" rx=\"1\" fill=\"#7ee787\"></rect> <rect x=\"22\" y=\"27\" width=\"60\" height=\"6\" rx=\"2\" fill=\"#c9d1d9\"></rect> <rect x=\"10\" y=\"41\" width=\"8\" height=\"6\" rx=\"1\" fill=\"#7ee787\"></rect> <rect x=\"22\" y=\"41\" width=\"92\" height=\"6\" rx=\"2\" fill=\"#c9d1d9\"></rect> <rect x=\"10\" y=\"55\" width=\"8\" height=\"6\" rx=\"1\" fill=\"#7ee787\"></rect> <rect x=\"22\" y=\"55\" width=\"44\" height=\"6\" rx=\"2\" fill=\"#8b949e\"></rect> <rect x=\"10\" y=\"69\" width=\"8\" height=\"6\" rx=\"1\" fill=\"#7ee787\"></rect> <rect x=\"22\" y=\"69\" width=\"6\" height=\"6\" rx=\"1\" fill=\"#58a6ff\"></rect></svg>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

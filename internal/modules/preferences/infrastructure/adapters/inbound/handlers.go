@@ -36,6 +36,15 @@ type UseCases struct {
 	ChooseDefaultAgentMode   *application.ChooseDefaultAgentMode
 	SaveAppearance           *application.SaveAppearance
 	ResetAppearance          *application.ResetAppearance
+	// AgentChoice tells whether the first-run agent question is settled, so the mode prompt waits for it. Nil means
+	// there is no agent question here, and the mode prompt is asked as soon as the language is chosen.
+	AgentChoice AgentChoiceGate
+}
+
+// AgentChoiceGate tells whether the first-run agent question is settled: an agent is chosen, or none is installed. The
+// composition root answers it from the agent settings module, so this module never imports that one.
+type AgentChoiceGate interface {
+	AgentQuestionSettled(ctx context.Context) (bool, error)
 }
 
 // Handlers answers the settings actions. Each action runs one use case, then renders the network
@@ -253,9 +262,11 @@ func (h *Handlers) saveAgentMode(w http.ResponseWriter, r *http.Request) {
 }
 
 // showAgentModePrompt answers the first-run dialog. It is shown only once the language was chosen and no
-// mode is stored in SQLite; otherwise the body is empty, so the lazy placeholder that asked for it goes
-// away. A failed read is logged and shows nothing: asking again a user who may have chosen already could
-// overwrite the choice. The dialog comes back on a later load, once the read works.
+// mode is stored in SQLite. While the agent question is open (no agent chosen and one installed) the answer is
+// the waiting slot instead: it keeps the placeholder alive, so the dialog comes when the agent is chosen. Otherwise
+// the body is empty, so the lazy placeholder that asked for it goes away. A failed read is logged and shows
+// nothing: asking again a user who may have chosen already could overwrite the choice. The dialog comes back on a
+// later load, once the read works.
 func (h *Handlers) showAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 	if !i18n.StateFrom(r.Context()).Chosen {
 		writeEmpty(w)
@@ -271,7 +282,25 @@ func (h *Handlers) showAgentModePrompt(w http.ResponseWriter, r *http.Request) {
 		writeEmpty(w)
 		return
 	}
+	if !h.agentQuestionSettled(r.Context()) {
+		web.Render(w, r, http.StatusOK, components.AgentModePromptWaiting())
+		return
+	}
 	web.Render(w, r, http.StatusOK, components.AgentModePrompt(""))
+}
+
+// agentQuestionSettled reports whether the mode prompt may be asked: the agent is chosen or none is installed. Without
+// a gate there is no agent question. A failed read counts as not settled and is logged, so the prompt waits.
+func (h *Handlers) agentQuestionSettled(ctx context.Context) bool {
+	if h.useCases.AgentChoice == nil {
+		return true
+	}
+	settled, err := h.useCases.AgentChoice.AgentQuestionSettled(ctx)
+	if err != nil {
+		h.logger.Warn("could not read whether the agent was chosen", "error", err)
+		return false
+	}
+	return settled
 }
 
 // saveAgentModePrompt stores the mode picked in the dialog. The answer is an empty body, which removes
