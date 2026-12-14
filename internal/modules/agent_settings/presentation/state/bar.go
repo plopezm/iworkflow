@@ -12,10 +12,6 @@ import (
 	presentation "iworkflow/internal/modules/agent_settings/presentation/components"
 )
 
-// defaultRuntime is what the empty choice of the agent selector stands for. It is not listed as an
-// option (the empty choice already shows it), as in the Rust bar.
-const defaultRuntime = "gentle-shell"
-
 // Endpoints each selector posts its new value to. They are the inbound routes of the module.
 const (
 	runtimeEndpoint  = "/agent-settings/runtime"
@@ -60,19 +56,18 @@ func Bar(ctx context.Context, data BarData) presentation.AgentSettingsBarProps {
 	}
 }
 
-// runtimeSlot lists the installed runtimes offered by the selector, without the default one.
+// runtimeSlot lists the installed agents. While no agent is chosen, the empty choice reads "Choose an agent": it is not
+// an agent, so nothing is preselected.
 func runtimeSlot(ctx context.Context, data BarData) presentation.BarSlot {
 	settings := data.Settings
 	options := make([]components.SelectOption, 0, len(data.Runtimes))
 	for _, id := range data.Runtimes {
-		if id != defaultRuntime {
-			options = append(options, components.SelectOption{Value: id, Label: id})
-		}
+		options = append(options, components.SelectOption{Value: id, Label: id})
 	}
 	return presentation.BarSlot{Select: components.OptionSelectProps{
 		Label:        msgAgent.T(ctx),
 		Value:        stringOrEmpty(settings.Runtime),
-		DefaultLabel: defaultRuntime,
+		DefaultLabel: msgChooseAgent.T(ctx),
 		Options:      options,
 		Icon:         IconRuntime,
 		Class:        "select-pill-compact flex-1 min-w-0",
@@ -181,11 +176,9 @@ func currentModelValue(settings dto.AgentSettingsDTO) string {
 	return dto.EncodeModelValue(*settings.ModelProvider, *settings.ModelID)
 }
 
+// activeRuntimeName is the agent in use, or "" while none is chosen.
 func activeRuntimeName(settings dto.AgentSettingsDTO) string {
-	if settings.Runtime != nil && *settings.Runtime != "" {
-		return *settings.Runtime
-	}
-	return defaultRuntime
+	return stringOrEmpty(settings.Runtime)
 }
 
 func activeModelName(ctx context.Context, data BarData) string {

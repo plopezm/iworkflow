@@ -14,7 +14,9 @@ var (
 		De: "Änderungen gelten für neu gestartete Aufgaben, nicht für bereits laufende oder fortgesetzte.",
 		Fr: "Les modifications s'appliquent aux nouvelles tâches démarrées, pas à celles déjà en cours ni à celles qui sont reprises.",
 	}
-	msgAgent           = i18n.Msg{En: "Agent", Es: "Agente", Zh: "智能体", De: "Agent", Fr: "Agent"}
+	msgAgent = i18n.Msg{En: "Agent", Es: "Agente", Zh: "智能体", De: "Agent", Fr: "Agent"}
+	// msgChooseAgent is the empty choice of the agent selector while no agent is chosen.
+	msgChooseAgent     = i18n.Msg{En: "Choose an agent", Es: "Elige un agente", Zh: "请选择智能体", De: "Agent wählen", Fr: "Choisir un agent"}
 	msgModel           = i18n.Msg{En: "Model", Es: "Modelo", Zh: "模型", De: "Modell", Fr: "Modèle"}
 	msgProfile         = i18n.Msg{En: "Profile", Es: "Perfil", Zh: "配置文件", De: "Profil", Fr: "Profil"}
 	msgThinking        = i18n.Msg{En: "Reasoning", Es: "Razonamiento", Zh: "推理", De: "Reasoning", Fr: "Raisonnement"}

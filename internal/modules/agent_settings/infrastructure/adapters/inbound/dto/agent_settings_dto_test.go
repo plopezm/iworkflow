@@ -213,7 +213,7 @@ func TestModelOptionMapsProviderAndModel(t *testing.T) {
 }
 
 func TestRuntimeSupportsProfiles(t *testing.T) {
-	require.True(t, dto.RuntimeSupportsProfiles(nil), "default gentle-shell supports profiles")
+	require.False(t, dto.RuntimeSupportsProfiles(nil), "no agent chosen: there is no default agent whose profiles are offered")
 	require.True(t, dto.RuntimeSupportsProfiles(stringPointer("gentle-shell")))
 	require.True(t, dto.RuntimeSupportsProfiles(stringPointer("pi")))
 	require.False(t, dto.RuntimeSupportsProfiles(stringPointer("claude")))
