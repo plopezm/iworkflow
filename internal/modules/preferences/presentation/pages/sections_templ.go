@@ -81,8 +81,9 @@ func LanguagePromptSection(chosen bool) templ.Component {
 	})
 }
 
-// AgentModePromptSection is the first-run agent mode prompt. It loads once the page is shown and renders
-// nothing when the mode was already chosen or the language was not.
+// AgentModePromptSection is the first-run agent mode prompt. It loads once the page is shown. It renders nothing when
+// the mode was already chosen or the language was not; while the agent is still to be chosen it waits for it, and the
+// dialog comes after the agent prompt.
 func AgentModePromptSection() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

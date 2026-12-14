@@ -78,7 +78,7 @@ func (h *Handlers) EditTab(ctx context.Context, params dock.Params) templ.Compon
 }
 
 // savedRuntime is the default agent the edit form selects: the saved one while it still exists, and
-// otherwise empty, the system agent every launch falls back to.
+// otherwise empty, the chosen agent every launch falls back to.
 func savedRuntime(saved *string, runtimes []state.AgentsOption) string {
 	if saved == nil {
 		return ""

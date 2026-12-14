@@ -19,12 +19,15 @@ func NewListModels(repository outbound.AgentSettingsRepositoryPort, catalog outb
 	return &ListModels{repository: repository, catalog: catalog}
 }
 
-// Execute returns the models of the selected runtime (gentle-shell when none is saved).
+// Execute returns the models of the selected runtime. Without a chosen agent there are none to list.
 func (u *ListModels) Execute(ctx context.Context) ([]models.ModelRef, error) {
 	settings, err := u.repository.Get(ctx)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // port errors are domain errors; passed unchanged
 	}
-	available, err := u.catalog.List(ctx, models.RuntimeOrDefault(settings.Runtime))
+	if settings.Runtime == nil {
+		return []models.ModelRef{}, nil
+	}
+	available, err := u.catalog.List(ctx, *settings.Runtime)
 	return available, err //nolint:wrapcheck // port errors are domain errors; passed unchanged
 }

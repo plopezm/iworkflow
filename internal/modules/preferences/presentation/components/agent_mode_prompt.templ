@@ -11,6 +11,12 @@ templ AgentModePromptPlaceholder() {
 	<div id={ agentModePromptSlotID } hx-get={ agentModePromptPath } hx-trigger="load" hx-swap="outerHTML"></div>
 }
 
+// AgentModePromptWaiting holds the slot while the agent is still to be chosen. The agent prompt sends its chosen event
+// with the answer, and the slot asks for the dialog then. Until that, nothing is shown.
+templ AgentModePromptWaiting() {
+	<div id={ agentModePromptSlotID } hx-get={ agentModePromptPath } hx-trigger={ agentChosenEvent + " from:body" } hx-swap="outerHTML"></div>
+}
+
 // AgentModePrompt is the first-run dialog that asks for the default agent mode, shaped like the language
 // prompt. Picking a card stores the mode and removes the dialog. errorText is shown when the choice was refused.
 templ AgentModePrompt(errorText string) {

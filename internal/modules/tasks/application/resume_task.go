@@ -104,6 +104,11 @@ func prepareResume(ctx context.Context, worktrees outbound.Worktree, runtime out
 	if err != nil {
 		return models.LaunchOptions{}, err
 	}
+	if prepared.Runtime == nil {
+		// There is no default agent. Say so, instead of a capability error about an agent that does not exist, and
+		// before anything is stopped.
+		return models.LaunchOptions{}, werrors.NoAgentChosen()
+	}
 	capabilities := runtime.RuntimeCapabilities(prepared.Runtime)
 	if !capabilities.Resume {
 		return models.LaunchOptions{}, werrors.Unsupported("el agente no permite reanudar la sesión anterior")

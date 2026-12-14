@@ -45,13 +45,6 @@ func TestClaudeAndCursorAndAgyAreSelectableRuntimes(t *testing.T) {
 	require.Contains(t, models.AllRuntimes(), models.RuntimeAgy)
 }
 
-func TestRuntimeOrDefaultFallsBackToGentleShell(t *testing.T) {
-	pi := models.RuntimePi
-
-	require.Equal(t, models.RuntimeGentleShell, models.RuntimeOrDefault(nil))
-	require.Equal(t, models.RuntimePi, models.RuntimeOrDefault(&pi))
-}
-
 func TestRuntimeSupportsProfiles(t *testing.T) {
 	require.True(t, models.RuntimeGentleShell.SupportsProfiles())
 	require.True(t, models.RuntimePi.SupportsProfiles())

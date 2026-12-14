@@ -1,0 +1,42 @@
+package components
+
+import ui "iworkflow/internal/core/components"
+
+// Routes and ids of the first-run agent prompt. The handlers mount AgentPromptPath.
+const (
+	AgentPromptPath = "/agent-settings/prompt"
+	// AgentPromptID is the dialog; a choice replaces it, and an empty answer removes it.
+	AgentPromptID = "agent-prompt"
+	// AgentPromptSlotID is the placeholder that asks for the dialog once the page is shown.
+	AgentPromptSlotID = "agent-prompt-slot"
+	// AgentPromptChosenEvent is sent with the answer that stores an agent. The mode prompt of the preferences module
+	// listens for the same name (its agentChosenEvent): it asks for its dialog then.
+	AgentPromptChosenEvent = "agent-chosen"
+)
+
+// AgentPromptPlaceholder is where the first-run agent prompt loads. It asks for the prompt once the page is shown;
+// the answer replaces it, and an empty answer removes it.
+templ AgentPromptPlaceholder() {
+	<div id={ AgentPromptSlotID } hx-get={ AgentPromptPath } hx-trigger="load" hx-swap="outerHTML"></div>
+}
+
+// AgentPrompt is the first-run dialog that asks for the agent: one button per installed agent, shaped like the
+// language and agent mode prompts. Picking one stores it and removes the dialog. errorText is shown when the choice
+// was refused.
+templ AgentPrompt(runtimes []string, errorText string) {
+	<div id={ AgentPromptID } class="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">
+		<div class="stack w-full max-h-[90dvh] overflow-y-auto rounded-3xl border border-border/60 bg-surface/95 p-6 animate-scale-in sm:max-w-md" role="dialog" aria-modal="true" aria-labelledby="agent-prompt-title">
+			<h2 id="agent-prompt-title" class="text-lg font-semibold text-fg">{ msgAgentPromptTitle.T(ctx) }</h2>
+			<p class="muted text-sm">{ msgAgentPromptIntro.T(ctx) }</p>
+			<div class="stack gap-2">
+				for _, runtime := range runtimes {
+					<button type="button" class="btn-secondary justify-center" { agentPromptChoiceAttrs(runtime)... }>{ runtime }</button>
+				}
+			</div>
+			if errorText != "" {
+				@ui.ErrorText(errorText)
+			}
+			<p class="muted text-xs">{ msgAgentPromptFooter.T(ctx) }</p>
+		</div>
+	</div>
+}

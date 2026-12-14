@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,19 +29,21 @@ func TestResolveRuntime(t *testing.T) {
 		want      models.AgentRuntime
 		wantErr   error
 	}{
-		{"default installed", installedSet{models.RuntimeGentleShell: true, models.RuntimePi: true}, nil, models.RuntimeGentleShell, nil},
-		{"default missing falls back to pi", installedSet{models.RuntimePi: true}, nil, models.RuntimePi, nil},
+		{"no agent chosen is an error even when agents are installed", installedSet{models.RuntimeGentleShell: true, models.RuntimePi: true}, nil, "", agenterrors.ErrNoAgentChosen},
+		{"no agent chosen and none installed reports the missing choice", installedSet{}, nil, "", agenterrors.ErrNoAgentChosen},
 		{"explicit installed is kept", installedSet{models.RuntimeGentleShell: true, models.RuntimeClaude: true}, ptr(models.RuntimeClaude), models.RuntimeClaude, nil},
 		{"explicit uninstalled falls back silently", installedSet{models.RuntimePi: true, models.RuntimeClaude: true}, ptr(models.RuntimeCursor), models.RuntimePi, nil},
-		{"fallback follows selector order", installedSet{models.RuntimeAgy: true, models.RuntimeClaude: true}, nil, models.RuntimeClaude, nil},
-		{"none installed", installedSet{}, nil, "", agenterrors.ErrNoRuntimeInstalled},
+		{"fallback of a chosen agent follows selector order", installedSet{models.RuntimeAgy: true, models.RuntimeClaude: true}, ptr(models.RuntimeCursor), models.RuntimeClaude, nil},
+		{"chosen agent with none installed", installedSet{}, ptr(models.RuntimePi), "", agenterrors.ErrNoRuntimeInstalled},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := application.NewResolveRuntime(application.NewListRuntimes(tt.installed)).Execute(context.Background(), tt.requested)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.Contains(t, err.Error(), "IWF_GENTLE_SHELL_BIN")
+				if errors.Is(tt.wantErr, agenterrors.ErrNoRuntimeInstalled) {
+					assert.Contains(t, err.Error(), "IWF_GENTLE_SHELL_BIN")
+				}
 				return
 			}
 			require.NoError(t, err)

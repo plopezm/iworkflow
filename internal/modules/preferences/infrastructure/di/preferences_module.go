@@ -32,6 +32,9 @@ type Deps struct {
 	Restarter outbound.ServerRestarter
 	// Picker shows the native file dialog used to choose the terminal shell.
 	Picker outbound.ExecutablePicker
+	// AgentChoice tells whether the first-run agent question is settled; the mode prompt waits for it. Optional: nil
+	// asks the mode prompt as soon as the language is chosen.
+	AgentChoice inbound.AgentChoiceGate
 }
 
 // Module exposes the preferences use cases and mounts the settings endpoints. The composition root
@@ -124,6 +127,7 @@ func NewModule(deps Deps) *Module {
 			ChooseDefaultAgentMode:   chooseAgentMode,
 			SaveAppearance:           saveAppearance,
 			ResetAppearance:          resetAppearance,
+			AgentChoice:              deps.AgentChoice,
 		}),
 	}
 }

@@ -61,7 +61,7 @@ func workspacesOn(t *testing.T, db *sql.DB) *workspacesdi.Module {
 }
 
 // Spec workspace-default-agent S3: the tasks only see a workspace default while that agent is installed. A default
-// whose agent disappeared is dropped, so the launch falls back to the system agent.
+// whose agent disappeared is dropped, so the launch does not use it and runs with the agent the user chose.
 func TestTaskWorkspaceLookupKeepsDefaultRuntimeOnlyWhileInstalled(t *testing.T) {
 	claude := "claude"
 	cases := []struct {

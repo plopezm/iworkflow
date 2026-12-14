@@ -144,14 +144,17 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	projects.get = workspaces.Get
 
 	shellPicker := &executablePicker{}
+	// The mode prompt waits for the agent prompt: the gate is bound once the agent settings module exists, below.
+	agentChoice := &agentChoiceGate{}
 	prefs := prefsdi.NewModule(prefsdi.Deps{
-		DB:        deps.DB,
-		Logger:    deps.Logger,
-		Guard:     guard,
-		Network:   prefssystem.NewNetworkDetector(deps.Logger),
-		Runtime:   prefssystem.NewServerRuntime(deps.Listen),
-		Restarter: prefssystem.NewServerRestarter(deps.Restart),
-		Picker:    shellPicker,
+		DB:          deps.DB,
+		Logger:      deps.Logger,
+		Guard:       guard,
+		Network:     prefssystem.NewNetworkDetector(deps.Logger),
+		Runtime:     prefssystem.NewServerRuntime(deps.Listen),
+		Restarter:   prefssystem.NewServerRestarter(deps.Restart),
+		Picker:      shellPicker,
+		AgentChoice: agentChoice,
 	})
 	notices := notify.NewHub()
 	settings := agentsettingsdi.NewModule(agentsettingsdi.Dependencies{
@@ -163,7 +166,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		ClaudeBin:          deps.Config.ClaudeBin,
 		AgyBin:             deps.Config.AgyBin,
 		GentlePiConfigHome: deps.Config.GentlePiConfigHome,
+		Logger:             deps.Logger,
 	})
+	agentChoice.bind(settings.IsAgentChosen, settings.ListRuntimes)
 	workspaceAgents.list = settings.ListRuntimes
 
 	// The remote merge is shared: the tasks module merges through it and code_hosting binds its use case to it.

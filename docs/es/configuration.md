@@ -77,7 +77,7 @@ Límites conocidos del modo Terminal (decisiones de alcance, no fallos):
 
 El selector de runtime del menú lateral admite `gentle-shell`, `pi`, `claude`, `cursor` y `agy`. La elección se fija al arrancar cada tarea.
 
-El agente por defecto es `gentle-shell`. Si el agente que pide una tarea (el predeterminado o uno elegido antes) no está instalado, la tarea arranca con el primero instalado, en el orden anterior, sin preguntar; el modelo y el nivel de thinking elegidos para el agente que falta no se trasladan. Si no hay ninguno instalado, la tarea falla con un mensaje que indica la variable `IWF_*_BIN` que hay que definir. Cuando un agente termina con error, la tarea muestra su código de salida y las últimas líneas que escribió en stderr.
+No hay agente por defecto. La primera vez que se abre la app pregunta una sola vez, en este orden: idioma, agente (de la lista de agentes encontrados en esta máquina) y modo de agente. La elección se guarda en SQLite y se puede cambiar después en el selector de runtime; mientras no haya agente elegido, las tareas no arrancan y lo indican. Si el agente que pide una tarea (el que elegiste) no está instalado, la tarea arranca con el primero instalado, en el orden anterior, sin preguntar; el modelo y el nivel de thinking elegidos para el agente que falta no se trasladan. Si no hay ninguno instalado, la tarea falla con un mensaje que indica la variable `IWF_*_BIN` que hay que definir. Cuando un agente termina con error, la tarea muestra su código de salida y las últimas líneas que escribió en stderr.
 
 | Runtime | Binario | Capacidades |
 |---|---|---|

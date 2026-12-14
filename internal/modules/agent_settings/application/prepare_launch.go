@@ -34,8 +34,6 @@ func (u *PrepareLaunch) ExecuteWithOverrides(ctx context.Context, repoDir string
 	if overrides.Runtime != nil {
 		runtime = overrides.Runtime
 	}
-	effectiveRuntime := models.RuntimeOrDefault(runtime)
-
 	profile := settings.Profile
 	if overrides.Profile != nil {
 		profile = overrides.Profile
@@ -59,7 +57,7 @@ func (u *PrepareLaunch) ExecuteWithOverrides(ctx context.Context, repoDir string
 	return models.LaunchPreferences{
 		Runtime:         runtime,
 		Model:           model,
-		Thinking:        effectiveThinking(thinking, effectiveRuntime),
+		Thinking:        effectiveThinking(thinking, runtime),
 		MemoryLimitMB:   settings.MemoryLimitMB,
 		CPULimitPercent: settings.CPULimitPercent,
 		LimitsDisabled:  settings.LimitsDisabled,

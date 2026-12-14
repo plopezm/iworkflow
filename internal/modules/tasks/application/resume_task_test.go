@@ -89,6 +89,7 @@ func TestResumeTaskRejectsResumeWhenTheRuntimeLacksTheCapability(t *testing.T) {
 	t.Parallel()
 	task := newTask(models.StatusInterrupted)
 	fx := newResumeFixture(task)
+	fx.settings.options = models.LaunchOptions{Runtime: runtimeID(t, "pi")}
 	fx.runtime.capabilities = models.MinimalAgentCapabilities()
 
 	err := fx.resumeTask().Execute(context.Background(), task.ID)
@@ -107,6 +108,7 @@ func TestResumeTaskStripsModelAndThinkingTheRuntimeDoesNotSupport(t *testing.T) 
 	fx.runtime.capabilities = models.AgentCapabilities{Resume: true}
 	thinking := "high"
 	fx.settings.options = models.LaunchOptions{
+		Runtime:  chosenAgent(),
 		Model:    &models.LaunchModel{Provider: "anthropic", Model: "claude-5"},
 		Thinking: &thinking,
 	}
@@ -192,7 +194,8 @@ func TestResumeTaskAppliesTheTaskLimitsOverTheGlobalOnes(t *testing.T) {
 	task.Limits = models.ResourceLimits{MemoryMB: &taskMemory}
 	fx := newResumeFixture(task)
 	fx.settings.options = models.LaunchOptions{
-		Limits: models.ResourceLimits{MemoryMB: &globalMemory, CPUPercent: &globalCPU},
+		Runtime: chosenAgent(),
+		Limits:  models.ResourceLimits{MemoryMB: &globalMemory, CPUPercent: &globalCPU},
 	}
 
 	err := fx.resumeTask().Execute(context.Background(), task.ID)
@@ -247,6 +250,24 @@ func TestResumeTaskKeepsTheTaskStoppedWhenTheStartFails(t *testing.T) {
 	err := fx.resumeTask().Execute(context.Background(), task.ID)
 
 	require.ErrorIs(t, err, startErr)
+	assert.Empty(t, fx.repo.statuses)
+	assert.Equal(t, task, fx.repo.tasks[task.ID])
+}
+
+// With no agent chosen there is no runtime whose capabilities could be asked. The resume says that an agent has to be
+// chosen, not that "the agent cannot resume", and it starts nothing.
+func TestResumeTaskWithoutAChosenAgentSaysSoAndStartsNothing(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusInterrupted)
+	fx := newResumeFixture(task)
+	fx.settings.options = models.LaunchOptions{}
+	fx.runtime.capabilities = models.MinimalAgentCapabilities()
+
+	err := fx.resumeTask().Execute(context.Background(), task.ID)
+
+	require.Equal(t, werrors.NoAgentChosen(), err)
+	assert.Contains(t, err.Error(), "elige un agente")
+	assert.Empty(t, fx.runtime.started)
 	assert.Empty(t, fx.repo.statuses)
 	assert.Equal(t, task, fx.repo.tasks[task.ID])
 }

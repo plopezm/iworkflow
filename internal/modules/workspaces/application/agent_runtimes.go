@@ -27,7 +27,7 @@ func (u *ListAgentRuntimes) Execute(ctx context.Context) []string {
 // agent (nil); anything else must be an existing agent.
 func resolveDefaultRuntime(ctx context.Context, runtimes outbound.AgentRuntimes, requested string) (*string, error) {
 	if requested == "" {
-		return nil, nil //nolint:nilnil // nil is the stored "system agent"
+		return nil, nil //nolint:nilnil // nil is the stored "chosen agent"
 	}
 	if !slices.Contains(runtimes.Installed(ctx), requested) {
 		return nil, werrors.InvalidRuntime(requested) //nolint:wrapcheck // domain errors are returned unwrapped: their text is user-visible

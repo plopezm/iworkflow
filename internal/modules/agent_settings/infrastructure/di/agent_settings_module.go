@@ -6,6 +6,7 @@ package di
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 
 	"github.com/go-chi/chi/v5"
 
@@ -35,6 +36,8 @@ type Dependencies struct {
 	GentlePiConfigHome string
 	// Notifier tells the open pages that the settings changed. Optional.
 	Notifier outbound.ChangeNotifierPort
+	// Logger reports the first-run agent prompt reads that fail. Optional: the default logger is used.
+	Logger *slog.Logger
 }
 
 // Module exposes the use cases of the agent settings module.
@@ -47,7 +50,11 @@ type Module struct {
 	UpdateAgentSettings *application.UpdateAgentSettings
 	// PrepareLaunch is consumed by other modules (the tasks launch) through the composition root.
 	PrepareLaunch *application.PrepareLaunch
-	ModelCatalog  outbound.ModelCatalogPort
+	// IsAgentChosen tells whether an agent is stored; the mode prompt of the preferences module waits for it.
+	IsAgentChosen *application.IsAgentChosen
+	// ChooseAgent stores the agent picked in the first-run agent prompt.
+	ChooseAgent  *application.ChooseAgent
+	ModelCatalog outbound.ModelCatalogPort
 	// runtimeCatalog is the same object as ModelCatalog, kept as its concrete type for WarmRuntimes, which the
 	// outbound port does not expose.
 	runtimeCatalog *cli.AgentCLIModelCatalogAdapter
@@ -94,6 +101,8 @@ func NewModule(deps Dependencies) *Module {
 	listProfiles := application.NewListProfiles(profileCatalog)
 	listRuntimes := application.NewListRuntimes(modelCatalog)
 	update := application.NewUpdateAgentSettings(repository, modelCatalog, profileCatalog)
+	isAgentChosen := application.NewIsAgentChosen(repository)
+	chooseAgent := application.NewChooseAgent(repository, listRuntimes)
 	return &Module{
 		GetAgentSettings:    getSettings,
 		ListModels:          listModels,
@@ -102,8 +111,12 @@ func NewModule(deps Dependencies) *Module {
 		ResolveRuntime:      application.NewResolveRuntime(listRuntimes),
 		UpdateAgentSettings: update,
 		PrepareLaunch:       application.NewPrepareLaunch(repository, pin),
+		IsAgentChosen:       isAgentChosen,
+		ChooseAgent:         chooseAgent,
 		ModelCatalog:        modelCatalog,
 		runtimeCatalog:      modelCatalog,
-		handlers:            inbound.NewHandlers(getSettings, update, listModels, listProfiles, listRuntimes).WithNotifier(deps.Notifier),
+		handlers: inbound.NewHandlers(getSettings, update, listModels, listProfiles, listRuntimes).
+			WithNotifier(deps.Notifier).
+			WithAgentPrompt(deps.Logger, isAgentChosen, chooseAgent),
 	}
 }

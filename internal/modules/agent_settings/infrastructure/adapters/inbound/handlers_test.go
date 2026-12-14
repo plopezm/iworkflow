@@ -172,7 +172,7 @@ func TestBarRendersTheFourSelectorsWithTheStoredValues(t *testing.T) {
 }
 
 func TestBarIsTranslatedFromTheLanguageCookie(t *testing.T) {
-	h := newHarness(t, &fakeRepository{})
+	h := newHarness(t, &fakeRepository{settings: models.AgentSettings{Runtime: runtimeRef(models.RuntimePi)}})
 	req := httptest.NewRequest(http.MethodGet, "/agent-settings/bar", nil)
 	req.Header.Set("Cookie", "iw-lang=es")
 	rec := httptest.NewRecorder()
@@ -188,7 +188,7 @@ func TestBarIsTranslatedFromTheLanguageCookie(t *testing.T) {
 
 func TestBarReportsTheSavedModelAsSelectedAndGroupsItByProvider(t *testing.T) {
 	model := models.ModelRef{Provider: "anthropic", Model: "claude-5"}
-	h := newHarness(t, &fakeRepository{settings: models.AgentSettings{Model: &model}})
+	h := newHarness(t, &fakeRepository{settings: models.AgentSettings{Runtime: runtimeRef(models.RuntimePi), Model: &model}})
 
 	body := h.get(t, "/agent-settings/bar").Body.String()
 
@@ -355,12 +355,13 @@ func TestJSONPutMapsDomainErrorsToStatusAndMessage(t *testing.T) {
 		status  int
 		message string
 	}{
-		"invalid runtime":   {`{"runtime":"codex"}`, http.StatusBadRequest, "runtime de agente inválido: codex"},
-		"invalid profile":   {`{"profile":"bad name"}`, http.StatusBadRequest, "nombre de perfil inválido: bad name"},
-		"zero limit":        {`{"memory_limit_mb":0}`, http.StatusBadRequest, "límite de recursos inválido: el límite de memoria debe ser mayor que 0"},
-		"unknown profile":   {`{"profile":"Ghost"}`, http.StatusUnprocessableEntity, "perfil no encontrado: Ghost"},
-		"unknown model":     {`{"model_provider":"x","model_id":"y"}`, http.StatusUnprocessableEntity, "modelo no disponible: x/y"},
-		"malformed payload": {`{"runtime":`, http.StatusBadRequest, ""},
+		"invalid runtime":        {`{"runtime":"codex"}`, http.StatusBadRequest, "runtime de agente inválido: codex"},
+		"invalid profile":        {`{"profile":"bad name"}`, http.StatusBadRequest, "nombre de perfil inválido: bad name"},
+		"zero limit":             {`{"memory_limit_mb":0}`, http.StatusBadRequest, "límite de recursos inválido: el límite de memoria debe ser mayor que 0"},
+		"unknown profile":        {`{"profile":"Ghost"}`, http.StatusUnprocessableEntity, "perfil no encontrado: Ghost"},
+		"unknown model":          {`{"runtime":"pi","model_provider":"x","model_id":"y"}`, http.StatusUnprocessableEntity, "modelo no disponible: x/y"},
+		"model without an agent": {`{"model_provider":"x","model_id":"y"}`, http.StatusUnprocessableEntity, "no hay ningún agente elegido: elige un agente en los ajustes de agente antes de lanzar una tarea"},
+		"malformed payload":      {`{"runtime":`, http.StatusBadRequest, ""},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -390,8 +391,8 @@ func TestJSONListsReplaceTheRustServerFunctions(t *testing.T) {
 	badLevels := h.get(t, "/api/agent-settings/thinking-levels?runtime=codex")
 	require.Equal(t, http.StatusBadRequest, badLevels.Code)
 
-	models := h.get(t, "/api/agent-settings/models")
-	require.JSONEq(t, `[{"provider":"anthropic","model":"claude-5"}]`, models.Body.String())
+	noAgentModels := h.get(t, "/api/agent-settings/models")
+	require.JSONEq(t, `[]`, noAgentModels.Body.String())
 
 	profiles := h.get(t, "/api/agent-settings/profiles")
 	require.JSONEq(t, `{"active":"Claude","names":["Claude","Gentleman"]}`, profiles.Body.String())
@@ -466,3 +467,6 @@ func TestLimitsCardRefreshesItselfOnTheSettingsNoticeAndOnReconnect(t *testing.T
 	require.Contains(t, body, `hx-trigger="sse:agent-settings, sse:reset"`)
 	require.Contains(t, body, `hx-swap="morph:outerHTML"`)
 }
+
+// runtimeRef returns a pointer to the runtime, as the saved settings hold it.
+func runtimeRef(runtime models.AgentRuntime) *models.AgentRuntime { return &runtime }

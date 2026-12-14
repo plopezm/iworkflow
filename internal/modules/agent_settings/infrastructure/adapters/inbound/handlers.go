@@ -6,6 +6,7 @@ package inbound
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -37,6 +38,11 @@ type Handlers struct {
 	// row, so two overlapping changes (two selectors) would otherwise both start from the same row and
 	// the later save would drop the earlier change.
 	changeMu sync.Mutex
+	// logger reports the reads of the first-run agent prompt that fail; isAgentChosen and chooseAgent answer it. They
+	// are nil until WithAgentPrompt is called, and then the prompt routes are not mounted.
+	logger        *slog.Logger
+	isAgentChosen *application.IsAgentChosen
+	chooseAgent   *application.ChooseAgent
 }
 
 // NewHandlers builds the handlers over the use cases of the module.
@@ -67,6 +73,8 @@ func (h *Handlers) WithNotifier(notifier outbound.ChangeNotifierPort) *Handlers 
 //	POST /agent-settings/limits/memory   RAM cap in MiB (form: value)
 //	POST /agent-settings/limits/cpu      CPU cap in percent (form: value)
 //	POST /agent-settings/limits/enabled  master switch (form: enabled, present when on)
+//	GET  /agent-settings/prompt          the first-run agent prompt (only with WithAgentPrompt)
+//	POST /agent-settings/prompt          store the agent picked in the prompt (form: runtime)
 func (h *Handlers) Mount(r chi.Router) {
 	r.Get(components.BarPath, h.bar)
 	r.Post("/agent-settings/runtime", h.changeBar(changeRuntime))
@@ -77,6 +85,10 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Post("/agent-settings/limits/memory", h.changeLimits(changeMemoryLimitForm))
 	r.Post("/agent-settings/limits/cpu", h.changeLimits(changeCPULimitForm))
 	r.Post("/agent-settings/limits/enabled", h.changeLimits(changeLimitsEnabledForm))
+	if h.isAgentChosen != nil && h.chooseAgent != nil {
+		r.Get(components.AgentPromptPath, h.showAgentPrompt)
+		r.Post(components.AgentPromptPath, h.chooseAgentPrompt)
+	}
 	h.mountAPI(r)
 }
 

@@ -19,7 +19,7 @@ func newInteractiveRouter(t *testing.T, chat map[string]outbound.AgentRuntime, t
 	for name, adapter := range chat {
 		runtimes[mustRuntimeID(t, name)] = adapter
 	}
-	router, err := NewAgentRuntimeRouter(mustRuntimeID(t, gentleShellID), runtimes)
+	router, err := NewAgentRuntimeRouter(runtimes)
 	require.NoError(t, err)
 	interactive := make(map[models.RuntimeID]outbound.AgentRuntime, len(terminal))
 	for name, adapter := range terminal {
@@ -32,7 +32,7 @@ func newInteractiveRouter(t *testing.T, chat map[string]outbound.AgentRuntime, t
 
 func startInteractive(t *testing.T, router *AgentRuntimeRouter, taskID models.TaskID, runtime string, interactive bool) error {
 	t.Helper()
-	options := models.LaunchOptions{Interactive: interactive}
+	options := models.LaunchOptions{Runtime: gentleShellRef(t), Interactive: interactive}
 	if runtime != "" {
 		id := mustRuntimeID(t, runtime)
 		options.Runtime = &id
@@ -112,7 +112,7 @@ func TestTheTerminalRuntimeServesTheLaterCommandsOfItsTask(t *testing.T) {
 }
 
 func TestWithInteractiveRejectsAnUnregisteredRuntime(t *testing.T) {
-	router, err := NewAgentRuntimeRouter(mustRuntimeID(t, gentleShellID), map[models.RuntimeID]outbound.AgentRuntime{
+	router, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{
 		mustRuntimeID(t, gentleShellID): &fakeAgentRuntime{},
 	})
 	require.NoError(t, err)

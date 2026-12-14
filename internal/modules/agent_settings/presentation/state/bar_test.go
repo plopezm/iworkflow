@@ -29,16 +29,33 @@ func healthyData() state.BarData {
 	}
 }
 
-func TestBarHidesTheDefaultRuntimeFromTheOptionsAndSelectsTheSavedOne(t *testing.T) {
+// There is no default agent: every installed agent is an option, gentle-shell included, and nothing is preselected.
+func TestBarOffersEveryInstalledAgentAndSelectsTheSavedOne(t *testing.T) {
 	props := state.Bar(context.Background(), healthyData())
 
-	require.Equal(t, "gentle-shell", props.Runtime.Select.DefaultLabel)
+	require.Equal(t, "Choose an agent", props.Runtime.Select.DefaultLabel)
 	require.Equal(t, "pi", props.Runtime.Select.Value)
 	values := make([]string, 0)
 	for _, option := range props.Runtime.Select.Options {
 		values = append(values, option.Value)
 	}
-	require.Equal(t, []string{"pi", "claude", "cursor"}, values, "gentle-shell is the empty choice, not an option")
+	require.Equal(t, []string{"gentle-shell", "pi", "claude", "cursor"}, values, "the installed agents are the choices")
+}
+
+// With no agent chosen the selector shows the placeholder in the language of the page, the profile selector stays hidden
+// and no agent is named as active.
+func TestBarWithNoAgentChosenShowsThePlaceholderAndNoProfile(t *testing.T) {
+	data := healthyData()
+	data.Settings.Runtime = nil
+
+	english := state.Bar(context.Background(), data)
+	spanish := state.Bar(inLocale(i18n.Es), data)
+
+	require.Empty(t, english.Runtime.Select.Value, "nothing is preselected")
+	require.Equal(t, "Choose an agent", english.Runtime.Select.DefaultLabel)
+	require.Equal(t, "Elige un agente", spanish.Runtime.Select.DefaultLabel)
+	require.False(t, english.ShowProfile)
+	require.Empty(t, english.ActiveRuntime)
 }
 
 func TestBarEncodesModelOptionsAndGroupsThemByProvider(t *testing.T) {
@@ -163,7 +180,7 @@ func TestBarPopulatesActiveSessionSummary(t *testing.T) {
 		Profiles: dto.ProfileCatalogDTO{Active: str("Gemini"), Names: []string{"Claude", "Gemini"}},
 	}
 	propsDefault := state.Bar(ctx, dataDefault)
-	require.Equal(t, "gentle-shell", propsDefault.ActiveRuntime)
+	require.Empty(t, propsDefault.ActiveRuntime, "no agent chosen: none is named")
 	require.Equal(t, "Por defecto", propsDefault.ActiveModel)
 	require.Equal(t, "Por defecto", propsDefault.ActiveThinking)
 	require.Equal(t, "Gemini (activo)", propsDefault.ActiveProfile, "toma el perfil activo global cuando no hay perfil fijado")
@@ -177,10 +194,10 @@ func TestBarShowProfile(t *testing.T) {
 	props := state.Bar(ctx, healthyData())
 	require.True(t, props.ShowProfile)
 
-	// 2. Runtime default (gentle-shell) y perfiles -> true
+	// 2. No agent chosen -> false: there is no default agent whose profiles would be offered
 	defaultData := healthyData()
 	defaultData.Settings.Runtime = nil
-	require.True(t, state.Bar(ctx, defaultData).ShowProfile)
+	require.False(t, state.Bar(ctx, defaultData).ShowProfile)
 
 	// 3. Runtime sin soporte (claude, cursor, agy) -> false
 	for _, rt := range []string{"claude", "cursor", "agy"} {

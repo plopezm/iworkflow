@@ -489,8 +489,8 @@ func resolveHookExecutable(configured string) string {
 	return executable
 }
 
-// newAgentRuntime builds the router over the five runtime adapters. An unknown runtime identifier is routed
-// to the default (gentle-shell), as the Rust router does. hookExecutable is what the Claude hooks run.
+// newAgentRuntime builds the router over the five runtime adapters. There is no default runtime: a launch that names
+// none is rejected, and an unknown identifier is reported as unknown. hookExecutable is what the Claude hooks run.
 func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Context, string) (string, error), terminal outbound.InteractiveTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
 	gentleShellID, err := parseRuntimeID(runtimeGentleShell)
 	if err != nil {
@@ -519,7 +519,7 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		cursorID:      cursor.NewCursorAcpRuntimeAdapter(binaries.Cursor, binaries.CursorSessionsDir),
 		agyID:         agy.NewAgyAcpRuntimeAdapter(binaries.Agy, binaries.AgySessionsDir),
 	}
-	router, err := runtime.NewAgentRuntimeRouter(gentleShellID, runtimes)
+	router, err := runtime.NewAgentRuntimeRouter(runtimes)
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}

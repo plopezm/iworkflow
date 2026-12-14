@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	agentsettingserrors "iworkflow/internal/modules/agent_settings/domain/errors"
 	hookerrors "iworkflow/internal/modules/task_hooks/domain/errors"
 	hooksoutbound "iworkflow/internal/modules/task_hooks/domain/ports/outbound"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
@@ -76,9 +77,12 @@ func (f *fakeHookRuntime) RuntimeCapabilities(*tasksmodels.RuntimeID) tasksmodel
 	return tasksmodels.FullAgentCapabilities()
 }
 
-// fakeLaunchSettings records the overrides the session asks for and returns them as the launch options.
+// fakeLaunchSettings records the overrides the session asks for and returns them as the launch options. chosen is
+// the agent the user saved in the settings; nil means the user has not chosen one, so a launch without an override
+// has no runtime.
 type fakeLaunchSettings struct {
-	got tasksmodels.TaskAgentOptions
+	got    tasksmodels.TaskAgentOptions
+	chosen *tasksmodels.RuntimeID
 }
 
 var _ tasksoutbound.LaunchSettings = (*fakeLaunchSettings)(nil)
@@ -86,11 +90,23 @@ var _ tasksoutbound.LaunchSettings = (*fakeLaunchSettings)(nil)
 func (f *fakeLaunchSettings) Prepare(_ context.Context, _ string, agent tasksmodels.TaskAgentOptions) (tasksmodels.LaunchOptions, error) {
 	f.got = agent
 	options := tasksmodels.LaunchOptions{}
-	if agent.Runtime != nil {
-		runtime := *agent.Runtime
+	requested := agent.Runtime
+	if requested == nil {
+		requested = f.chosen
+	}
+	if requested != nil {
+		runtime := *requested
 		options.Runtime = &runtime
 	}
 	return options, nil
+}
+
+// chosenSettings returns settings in which the user chose the pi agent, the agent the hook sessions run with.
+func chosenSettings(t *testing.T) *fakeLaunchSettings {
+	t.Helper()
+	pi, err := tasksmodels.ParseRuntimeID("pi")
+	require.NoError(t, err)
+	return &fakeLaunchSettings{chosen: &pi}
 }
 
 // sinkRuntime delivers the scripted events through the sink of the session when the prompt is sent, so they arrive
@@ -132,7 +148,7 @@ func TestTaskHooksAgentSessionReturnsTheLastAnswerWhenTheTurnSettles(t *testing.
 		tasksmodels.AssistantMessage{Text: "VERDICT: OK"},
 		tasksmodels.RunSettled{},
 	}}}
-	settings := &fakeLaunchSettings{}
+	settings := chosenSettings(t)
 	request := hookRequest(t)
 
 	result, err := newHookSession(runtime, settings).Run(context.Background(), request)
@@ -154,7 +170,7 @@ func TestTaskHooksAgentSessionFailsWhenTheProcessExitsBeforeSettling(t *testing.
 		tasksmodels.ProcessExited{Code: &code},
 	}}}
 
-	result, err := newHookSession(runtime, &fakeLaunchSettings{}).Run(context.Background(), hookRequest(t))
+	result, err := newHookSession(runtime, chosenSettings(t)).Run(context.Background(), hookRequest(t))
 
 	require.NoError(t, err)
 	assert.True(t, result.Failed)
@@ -172,7 +188,7 @@ func TestTaskHooksAgentSessionFailsAtOnceOnADialogNobodyCanAnswer(t *testing.T) 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	result, err := newHookSession(runtime, &fakeLaunchSettings{}).Run(ctx, hookRequest(t))
+	result, err := newHookSession(runtime, chosenSettings(t)).Run(ctx, hookRequest(t))
 
 	require.NoError(t, err, "a dialog must end the session, not hang it until the deadline")
 	assert.True(t, result.Failed)
@@ -189,7 +205,7 @@ func TestTaskHooksAgentSessionFailsOnAnErrorNoticeEvenWhenItSettles(t *testing.T
 		tasksmodels.RunSettled{},
 	}}}
 
-	result, err := newHookSession(runtime, &fakeLaunchSettings{}).Run(context.Background(), hookRequest(t))
+	result, err := newHookSession(runtime, chosenSettings(t)).Run(context.Background(), hookRequest(t))
 
 	require.NoError(t, err)
 	assert.True(t, result.Failed)
@@ -202,7 +218,7 @@ func TestTaskHooksAgentSessionTimesOutAndStopsTheAgent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 
-	_, err := newHookSession(runtime, &fakeLaunchSettings{}).Run(ctx, hookRequest(t))
+	_, err := newHookSession(runtime, chosenSettings(t)).Run(ctx, hookRequest(t))
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Equal(t, 1, runtime.stops, "a session that outlives its deadline is still stopped")
@@ -233,7 +249,7 @@ func TestTaskHooksAgentSessionBoundsTheStopOfAStuckAgent(t *testing.T) {
 	runtime := &stuckStopRuntime{sinkRuntime: &sinkRuntime{fakeHookRuntime: &fakeHookRuntime{events: []tasksmodels.AgentEvent{
 		tasksmodels.RunSettled{},
 	}}}}
-	session := &taskHooksAgentSession{settings: &fakeLaunchSettings{}, runtime: runtime, stopTimeout: 50 * time.Millisecond}
+	session := &taskHooksAgentSession{settings: chosenSettings(t), runtime: runtime, stopTimeout: 50 * time.Millisecond}
 	started := time.Now()
 
 	_, err := session.Run(context.Background(), hookRequest(t))
@@ -247,7 +263,7 @@ func TestTaskHooksAgentSessionReportsAFailedPromptAsAFailedSession(t *testing.T)
 	t.Parallel()
 	runtime := &sinkRuntime{fakeHookRuntime: &fakeHookRuntime{sendErr: errors.New("agent not running")}}
 
-	result, err := newHookSession(runtime, &fakeLaunchSettings{}).Run(context.Background(), hookRequest(t))
+	result, err := newHookSession(runtime, chosenSettings(t)).Run(context.Background(), hookRequest(t))
 
 	require.NoError(t, err)
 	assert.True(t, result.Failed)
@@ -301,7 +317,7 @@ func TestTaskHooksAgentSessionRefusesToStartWithoutAttempting(t *testing.T) {
 			t.Parallel()
 			runtime := &sinkRuntime{fakeHookRuntime: &fakeHookRuntime{}}
 
-			_, err := newHookSession(runtime, &fakeLaunchSettings{}).Run(context.Background(), tc.request(t))
+			_, err := newHookSession(runtime, chosenSettings(t)).Run(context.Background(), tc.request(t))
 
 			require.ErrorIs(t, err, hookerrors.ErrRunNotStarted)
 			assert.Equal(t, 0, runtime.started, "the agent must not start")
@@ -314,7 +330,7 @@ func TestTaskHooksAgentSessionReportsAFailedStartAsNotStarted(t *testing.T) {
 	t.Parallel()
 	runtime := &sinkRuntime{fakeHookRuntime: &fakeHookRuntime{startErr: errors.New("no such binary")}}
 
-	_, err := newHookSession(runtime, &fakeLaunchSettings{}).Run(context.Background(), hookRequest(t))
+	_, err := newHookSession(runtime, chosenSettings(t)).Run(context.Background(), hookRequest(t))
 
 	require.ErrorIs(t, err, hookerrors.ErrRunNotStarted)
 	assert.Equal(t, 0, runtime.stops, "nothing was started, so nothing is stopped")
@@ -326,7 +342,7 @@ func TestTaskHooksAgentSessionPassesTheOverridesToTheLaunch(t *testing.T) {
 		tasksmodels.AssistantMessage{Text: "VERDICT: OK"},
 		tasksmodels.RunSettled{},
 	}}}
-	settings := &fakeLaunchSettings{}
+	settings := chosenSettings(t)
 	request := hookRequest(t)
 	request.Runtime = "claude"
 	request.Model = "anthropic/claude-x"
@@ -350,21 +366,37 @@ func TestTaskHooksAgentSessionPassesTheOverridesToTheLaunch(t *testing.T) {
 	assert.Equal(t, "claude", runtime.options.Runtime.String())
 }
 
-func TestTaskHooksAgentSessionUsesTheWorkspaceDefaultWithoutOverrides(t *testing.T) {
+func TestTaskHooksAgentSessionUsesTheChosenAgentWithoutOverrides(t *testing.T) {
 	t.Parallel()
 	runtime := &sinkRuntime{fakeHookRuntime: &fakeHookRuntime{events: []tasksmodels.AgentEvent{
 		tasksmodels.AssistantMessage{Text: "VERDICT: OK"},
 		tasksmodels.RunSettled{},
 	}}}
-	settings := &fakeLaunchSettings{}
+	settings := chosenSettings(t)
 
 	_, err := newHookSession(runtime, settings).Run(context.Background(), hookRequest(t))
 
 	require.NoError(t, err)
-	assert.Nil(t, settings.got.Runtime, "no override means the default runtime of the launch settings")
+	assert.Nil(t, settings.got.Runtime, "no override means the agent the user chose in the settings")
 	assert.Nil(t, settings.got.ModelID)
 	assert.Nil(t, settings.got.ModelProvider)
 	assert.Nil(t, settings.got.Thinking)
 	assert.Nil(t, settings.got.Profile)
-	assert.Nil(t, runtime.options.Runtime)
+	require.NotNil(t, runtime.options.Runtime, "the launch runs the chosen agent")
+	assert.Equal(t, "pi", runtime.options.Runtime.String())
+}
+
+// Spec no-default-agent S1/S3: a hook never falls back to an agent the user did not choose. Without a chosen agent and
+// without an override, the session is refused before anything starts, with the message that tells the user to choose.
+func TestTaskHooksAgentSessionRefusesToStartWithoutAChosenAgent(t *testing.T) {
+	t.Parallel()
+	runtime := &sinkRuntime{fakeHookRuntime: &fakeHookRuntime{}}
+
+	_, err := newHookSession(runtime, &fakeLaunchSettings{}).Run(context.Background(), hookRequest(t))
+
+	require.ErrorIs(t, err, hookerrors.ErrRunNotStarted)
+	require.ErrorIs(t, err, agentsettingserrors.ErrNoAgentChosen)
+	assert.ErrorContains(t, err, "elige un agente en los ajustes de agente antes de lanzar una tarea")
+	assert.Equal(t, 0, runtime.started, "the agent must not start")
+	assert.Equal(t, 0, runtime.stops)
 }

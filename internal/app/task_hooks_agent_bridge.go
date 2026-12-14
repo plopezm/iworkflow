@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	agentsettingserrors "iworkflow/internal/modules/agent_settings/domain/errors"
 	agentsettingsmodels "iworkflow/internal/modules/agent_settings/domain/models"
 	hookerrors "iworkflow/internal/modules/task_hooks/domain/errors"
 	hooksoutbound "iworkflow/internal/modules/task_hooks/domain/ports/outbound"
@@ -142,11 +143,11 @@ func hookAgentOptions(request hooksoutbound.AgentSessionRequest) (tasksmodels.Ta
 	return agent, nil
 }
 
-// effectiveRuntime returns the runtime a launch uses. A launch without a runtime uses gentle-shell, the default the
-// tasks router is registered with.
+// effectiveRuntime returns the runtime a launch uses. There is no default agent: a launch without a runtime means
+// the user has not chosen one, and the run does not start.
 func effectiveRuntime(options tasksmodels.LaunchOptions) (agentsettingsmodels.AgentRuntime, error) {
 	if options.Runtime == nil {
-		return agentsettingsmodels.RuntimeOrDefault(nil), nil
+		return "", fmt.Errorf("%w: %w", hookerrors.ErrRunNotStarted, agentsettingserrors.NoAgentChosen())
 	}
 	runtime, err := agentsettingsmodels.ParseAgentRuntime(options.Runtime.String())
 	if err != nil {

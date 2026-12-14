@@ -31,10 +31,12 @@ func NewUpdateAgentSettings(
 
 // Execute validates the settings against the catalogs, saves them and returns what was stored.
 func (u *UpdateAgentSettings) Execute(ctx context.Context, settings models.AgentSettings) (models.AgentSettings, error) {
-	runtime := models.RuntimeOrDefault(settings.Runtime)
-	settings.Thinking = effectiveThinking(settings.Thinking, runtime)
+	settings.Thinking = effectiveThinking(settings.Thinking, settings.Runtime)
 	if settings.Model != nil {
-		available, err := u.modelCatalog.List(ctx, runtime)
+		if settings.Runtime == nil {
+			return models.AgentSettings{}, agenterrors.NoAgentChosen() //nolint:wrapcheck // domain constructor returns a domain error
+		}
+		available, err := u.modelCatalog.List(ctx, *settings.Runtime)
 		if err != nil {
 			return models.AgentSettings{}, err //nolint:wrapcheck // port errors are domain errors; passed unchanged
 		}

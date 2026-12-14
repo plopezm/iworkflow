@@ -87,7 +87,10 @@ for _ in $(seq 1 50); do
 done
 curl -fs "http://127.0.0.1:$PORT/healthz" > /dev/null || { echo "the server did not start: see $WORK/server.log" >&2; exit 1; }
 
-# The first-run prompt that asks for the default agent mode would cover the page: answer it with chat, as run_go.sh does.
+# The first-run prompts (agent, then agent mode) would cover the page: answer them as run_go.sh does, with gentle-shell and
+# Chat. The prompt answers 200 even when it refuses the choice, so the store is checked too.
+curl -fsS -X POST -d 'runtime=gentle-shell' "http://127.0.0.1:$PORT/agent-settings/prompt" > /dev/null
+curl -fsS "http://127.0.0.1:$PORT/api/agent-settings" | grep -q '"runtime":"gentle-shell"' || { echo "the agent was not stored: see $WORK/server.log" >&2; exit 1; }
 curl -fsS -X POST -d 'mode=chat' "http://127.0.0.1:$PORT/preferences/agent-mode/prompt" > /dev/null
 
 export SMOKE_BASE_URL="http://127.0.0.1:$PORT"

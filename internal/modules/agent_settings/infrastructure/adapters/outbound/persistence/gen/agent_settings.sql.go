@@ -10,6 +10,26 @@ import (
 	"database/sql"
 )
 
+const chooseAgentRuntimeIfUnset = `-- name: ChooseAgentRuntimeIfUnset :execrows
+INSERT INTO agent_settings (id, runtime)
+VALUES (?, ?)
+ON CONFLICT (id) DO UPDATE SET runtime = excluded.runtime
+WHERE agent_settings.runtime IS NULL
+`
+
+type ChooseAgentRuntimeIfUnsetParams struct {
+	ID      int64
+	Runtime sql.NullString
+}
+
+func (q *Queries) ChooseAgentRuntimeIfUnset(ctx context.Context, arg ChooseAgentRuntimeIfUnsetParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, chooseAgentRuntimeIfUnset, arg.ID, arg.Runtime)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const findAgentSettings = `-- name: FindAgentSettings :one
 SELECT id, model_provider, model_id, profile, thinking, runtime, memory_limit_mb, cpu_limit_percent, limits_disabled
 FROM agent_settings

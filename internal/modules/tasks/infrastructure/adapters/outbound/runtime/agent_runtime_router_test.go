@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"testing"
@@ -28,7 +29,7 @@ func mustRuntimeID(t *testing.T, raw string) models.RuntimeID {
 
 func newRouter(t *testing.T, defaultAdapter outbound.AgentRuntime, piAdapter outbound.AgentRuntime) *AgentRuntimeRouter {
 	t.Helper()
-	router, err := NewAgentRuntimeRouter(mustRuntimeID(t, gentleShellID), map[models.RuntimeID]outbound.AgentRuntime{
+	router, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{
 		mustRuntimeID(t, gentleShellID): defaultAdapter,
 		mustRuntimeID(t, "pi"):          piAdapter,
 	})
@@ -36,27 +37,51 @@ func newRouter(t *testing.T, defaultAdapter outbound.AgentRuntime, piAdapter out
 	return router
 }
 
-// startWith starts a task on the router; an empty runtime means no explicit runtime in LaunchOptions.
+// startWith starts a task on the router. The router has no default runtime, so an empty runtime stands for the
+// gentle-shell the fixtures register; startWithoutRuntime launches with none.
 func startWith(t *testing.T, router *AgentRuntimeRouter, taskID models.TaskID, runtime string) error {
 	t.Helper()
-	options := models.LaunchOptions{}
-	if runtime != "" {
-		id := mustRuntimeID(t, runtime)
-		options.Runtime = &id
+	if runtime == "" {
+		runtime = gentleShellID
 	}
-	return router.Start(context.Background(), taskID, "/tmp", false, options, &fakeEventSink{})
+	id := mustRuntimeID(t, runtime)
+	return router.Start(context.Background(), taskID, "/tmp", false, models.LaunchOptions{Runtime: &id}, &fakeEventSink{})
 }
 
-// Rust: agent_runtime_router.rs::tests::no_runtime_routes_to_the_default
-func TestRouterWithoutRuntimeRoutesToTheDefault(t *testing.T) {
-	defaultAdapter := &fakeAgentRuntime{}
+// startWithoutRuntime starts a task whose launch options name no runtime.
+func startWithoutRuntime(t *testing.T, router *AgentRuntimeRouter, taskID models.TaskID) error {
+	t.Helper()
+	return router.Start(context.Background(), taskID, "/tmp", false, models.LaunchOptions{}, &fakeEventSink{})
+}
+
+// There is no default runtime: a launch that names none is rejected and no adapter is started.
+func TestRouterWithoutRuntimeIsRejected(t *testing.T) {
+	gentleShell := &fakeAgentRuntime{}
 	piAdapter := &fakeAgentRuntime{}
-	router := newRouter(t, defaultAdapter, piAdapter)
+	router := newRouter(t, gentleShell, piAdapter)
 
-	require.NoError(t, startWith(t, router, newTaskID(t), ""))
+	err := startWithoutRuntime(t, router, newTaskID(t))
 
-	assert.Equal(t, 1, defaultAdapter.startCount())
+	require.ErrorIs(t, err, werrors.NoAgentChosen())
+	assert.Equal(t, 0, gentleShell.startCount())
 	assert.Equal(t, 0, piAdapter.startCount())
+}
+
+// With a resolver, a launch without runtime reaches it with the empty identifier, so the resolver owns the message.
+func TestRouterWithoutRuntimeAsksTheResolver(t *testing.T) {
+	gentleShell := &fakeAgentRuntime{}
+	sentinel := errors.New("choose an agent first")
+	var asked []string
+	router := newRouter(t, gentleShell, &fakeAgentRuntime{}).WithResolver(func(_ context.Context, requested models.RuntimeID) (models.RuntimeID, error) {
+		asked = append(asked, requested.String())
+		return models.RuntimeID{}, sentinel
+	})
+
+	err := startWithoutRuntime(t, router, newTaskID(t))
+
+	require.ErrorIs(t, err, sentinel)
+	assert.Equal(t, []string{""}, asked)
+	assert.Equal(t, 0, gentleShell.startCount())
 }
 
 // Rust: agent_runtime_router.rs::tests::explicit_runtime_routes_to_that_adapter
@@ -272,19 +297,10 @@ func TestRouterConcurrentStartsOfTheSameTaskLaunchASingleAgent(t *testing.T) {
 	assert.Equal(t, 2, blocking.startCount())
 }
 
-// Rust: agent_runtime_router.rs::tests::default_must_be_registered
-func TestRouterDefaultMustBeRegistered(t *testing.T) {
-	_, err := NewAgentRuntimeRouter(mustRuntimeID(t, gentleShellID), map[models.RuntimeID]outbound.AgentRuntime{
-		mustRuntimeID(t, "pi"): &fakeAgentRuntime{},
-	})
-
-	require.ErrorIs(t, err, werrors.Unsupported("el runtime predeterminado 'gentle-shell' no está registrado"))
-}
-
 // Rule from source (Go port): a nil adapter would panic on the first call, so the router refuses it at
-// construction with the same kind of error as a missing default.
+// construction.
 func TestRouterRejectsANilAdapter(t *testing.T) {
-	_, err := NewAgentRuntimeRouter(mustRuntimeID(t, gentleShellID), map[models.RuntimeID]outbound.AgentRuntime{
+	_, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{
 		mustRuntimeID(t, gentleShellID): nil,
 	})
 
@@ -292,7 +308,7 @@ func TestRouterRejectsANilAdapter(t *testing.T) {
 }
 
 // Rule from source: RuntimeCapabilities answers for the runtime a launch would use, before any start.
-// nil means the default; an unknown runtime yields the minimal set without asking any adapter.
+// nil (no runtime, and there is no default) and an unknown runtime yield the minimal set without asking any adapter.
 func TestRouterRuntimeCapabilitiesUseTheRequestedRuntime(t *testing.T) {
 	defaultAdapter := &fakeAgentRuntime{runtimeCapabilities: models.MinimalAgentCapabilities()}
 	pi := &fakeAgentRuntime{runtimeCapabilities: models.FullAgentCapabilities()}
@@ -304,7 +320,7 @@ func TestRouterRuntimeCapabilitiesUseTheRequestedRuntime(t *testing.T) {
 	assert.Equal(t, models.MinimalAgentCapabilities(), router.RuntimeCapabilities(nil))
 	assert.Equal(t, models.MinimalAgentCapabilities(), router.RuntimeCapabilities(&unknown))
 	assert.Equal(t, 1, pi.runtimeCapabilitiesCount(), "only the explicit pi call reaches pi")
-	assert.Equal(t, 1, defaultAdapter.runtimeCapabilitiesCount(), "nil goes to the default only")
+	assert.Equal(t, 0, defaultAdapter.runtimeCapabilitiesCount(), "nil asks no adapter")
 }
 
 // Rule from source: the router never writes launch options to the logs. Options may carry model and
@@ -316,7 +332,7 @@ func TestRouterNeverLogsLaunchOptions(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	router := newRouter(t, &fakeAgentRuntime{startErr: werrors.Runtime("boom")}, &fakeAgentRuntime{})
 	thinking := "thinking-secret-42"
-	options := models.LaunchOptions{Thinking: &thinking}
+	options := models.LaunchOptions{Runtime: gentleShellRef(t), Thinking: &thinking}
 
 	err := router.Start(context.Background(), newTaskID(t), "/tmp", false, options, &fakeEventSink{})
 
@@ -519,7 +535,7 @@ func TestRouterResolverReplacesAnUninstalledRuntime(t *testing.T) {
 func TestRouterResolverKeepsAnInstalledRuntimeAndItsOptions(t *testing.T) {
 	defaultAdapter := &fakeAgentRuntime{}
 	router := newRouter(t, defaultAdapter, &fakeAgentRuntime{}).WithResolver(resolverTo(mustRuntimeID(t, gentleShellID)))
-	options := models.LaunchOptions{Model: &models.LaunchModel{Provider: "anthropic", Model: "opus"}}
+	options := models.LaunchOptions{Runtime: gentleShellRef(t), Model: &models.LaunchModel{Provider: "anthropic", Model: "opus"}}
 
 	require.NoError(t, router.Start(context.Background(), newTaskID(t), "/tmp", false, options, &fakeEventSink{}))
 
@@ -550,7 +566,7 @@ func TestRouterResolverStartsAFreshSessionAndWarnsWhenAResumeIsRedirected(t *tes
 	sink := &fakeEventSink{}
 	taskID := newTaskID(t)
 
-	require.NoError(t, router.Start(context.Background(), taskID, "/tmp", true, models.LaunchOptions{}, sink))
+	require.NoError(t, router.Start(context.Background(), taskID, "/tmp", true, models.LaunchOptions{Runtime: gentleShellRef(t)}, sink))
 
 	require.Equal(t, 1, piAdapter.startCount())
 	assert.False(t, piAdapter.lastResume, "the replacement has no session to resume")
@@ -569,8 +585,15 @@ func TestRouterResolverKeepsTheResumeOfAnInstalledAgent(t *testing.T) {
 	router := newRouter(t, defaultAdapter, &fakeAgentRuntime{}).WithResolver(resolverTo(mustRuntimeID(t, gentleShellID)))
 	sink := &fakeEventSink{}
 
-	require.NoError(t, router.Start(context.Background(), newTaskID(t), "/tmp", true, models.LaunchOptions{}, sink))
+	require.NoError(t, router.Start(context.Background(), newTaskID(t), "/tmp", true, models.LaunchOptions{Runtime: gentleShellRef(t)}, sink))
 
 	assert.True(t, defaultAdapter.lastResume)
 	assert.Empty(t, sink.snapshot())
+}
+
+// gentleShellRef is the explicit gentle-shell runtime the fixtures launch with, as the router has no default.
+func gentleShellRef(t *testing.T) *models.RuntimeID {
+	t.Helper()
+	id := mustRuntimeID(t, gentleShellID)
+	return &id
 }

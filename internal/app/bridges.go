@@ -222,7 +222,7 @@ func (l *taskWorkspaceLookup) Find(ctx context.Context, workspaceID string) (*ta
 }
 
 // existingRuntime keeps the default agent of a workspace only while that agent still exists. Otherwise it is
-// nil, which makes every launch fall back to the system agent.
+// nil, which makes every launch fall back to the chosen agent.
 func (l *taskWorkspaceLookup) existingRuntime(ctx context.Context, runtime *string) *string {
 	if runtime == nil || l.listRuntimes == nil {
 		return nil
@@ -539,28 +539,35 @@ func (b *agentCatalogBridge) CatalogForRuntime(ctx context.Context, requested st
 		return tasksoutbound.AgentCatalogInfo{}, fmt.Errorf("read agent settings: %w", err)
 	}
 
-	defaultRuntime := agentsettingsmodels.RuntimeOrDefault(settings.Runtime)
-	if b.resolve != nil {
-		// With no agent installed the saved default stays: the launch reports the missing agents.
-		if resolved, err := b.resolve.Execute(ctx, settings.Runtime); err == nil {
-			defaultRuntime = resolved
+	installedRuntimes := b.listRuntimes.Execute(ctx)
+	runtimeStrings := make([]string, 0, len(installedRuntimes))
+	for _, rt := range installedRuntimes {
+		runtimeStrings = append(runtimeStrings, string(rt))
+	}
+
+	// There is no default agent: the chosen one is the one the user saved, if any.
+	chosenRt := ""
+	if settings.Runtime != nil {
+		chosenRt = string(*settings.Runtime)
+		if b.resolve != nil {
+			// With no agent installed the saved choice stays: the launch reports the missing agents.
+			if resolved, err := b.resolve.Execute(ctx, settings.Runtime); err == nil {
+				chosenRt = string(resolved)
+			}
 		}
 	}
-	defaultRt := string(defaultRuntime)
-	effectiveRtStr := defaultRt
+	effectiveRtStr := chosenRt
 	if requested != "" {
 		effectiveRtStr = requested
 	}
 	parsedRt, err := agentsettingsmodels.ParseAgentRuntime(effectiveRtStr)
 	if err != nil {
-		parsedRt = defaultRuntime
-		effectiveRtStr = string(parsedRt)
+		parsedRt, err = agentsettingsmodels.ParseAgentRuntime(chosenRt)
+		effectiveRtStr = chosenRt
 	}
-
-	installedRuntimes := b.listRuntimes.Execute(ctx)
-	runtimeStrings := make([]string, 0, len(installedRuntimes))
-	for _, rt := range installedRuntimes {
-		runtimeStrings = append(runtimeStrings, string(rt))
+	if err != nil {
+		// No agent is chosen and none is requested: nothing to offer but the list of agents.
+		return tasksoutbound.AgentCatalogInfo{Runtimes: runtimeStrings}, nil
 	}
 
 	// Models
@@ -580,7 +587,7 @@ func (b *agentCatalogBridge) CatalogForRuntime(ctx context.Context, requested st
 	}
 
 	defaultModel := ""
-	if settings.Model != nil && defaultRt == effectiveRtStr {
+	if settings.Model != nil && chosenRt == effectiveRtStr {
 		defaultModel = settings.Model.Model
 	}
 
@@ -623,7 +630,7 @@ func (b *agentCatalogBridge) CatalogForRuntime(ctx context.Context, requested st
 	}
 
 	return tasksoutbound.AgentCatalogInfo{
-		DefaultRuntime:   defaultRt,
+		ChosenRuntime:    chosenRt,
 		Runtimes:         runtimeStrings,
 		SelectedRuntime:  effectiveRtStr,
 		SupportsModels:   supportsModels,
@@ -1375,6 +1382,11 @@ func (d *workspaceGroupDirectory) Assign(ctx context.Context, workspaceID string
 // the router reports it as unknown instead of hiding it behind another agent.
 func installedRuntimeResolver(resolve *agentsettingsapp.ResolveRuntime) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, requested string) (string, error) {
+		if requested == "" {
+			// No agent is requested and there is no default: the use case explains that one has to be chosen.
+			_, err := resolve.Execute(ctx, nil)
+			return "", err //nolint:wrapcheck // the message is user-visible and names how to fix it; passed unchanged
+		}
 		parsed, err := agentsettingsmodels.ParseAgentRuntime(requested)
 		if err != nil {
 			return requested, nil //nolint:nilerr // an unknown identifier is reported by the router, not replaced

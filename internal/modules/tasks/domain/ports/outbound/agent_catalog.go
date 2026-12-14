@@ -11,7 +11,8 @@ type AgentModelOption struct {
 // AgentCatalogInfo represents the configuration options available for a specific agent runtime,
 // indicating which features (models, thinking/effort levels, profiles) the agent supports.
 type AgentCatalogInfo struct {
-	DefaultRuntime   string
+	// ChosenRuntime is the agent the user chose in the agent settings; empty until one is chosen. There is no default.
+	ChosenRuntime    string
 	Runtimes         []string
 	SelectedRuntime  string
 	SupportsModels   bool

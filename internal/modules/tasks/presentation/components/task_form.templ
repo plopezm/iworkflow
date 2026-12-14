@@ -231,7 +231,7 @@ templ AgentSection(scope string, agent state.AgentFormState) {
 				hx-trigger="change"
 				hx-disabled-elt="this"
 			>
-				<option value="" selected?={ agent.SelectedRuntime == "" }>{ agentDefaultLabel(ctx, agent.Catalog.DefaultRuntime) }</option>
+				<option value="" selected?={ agent.SelectedRuntime == "" }>{ chosenAgentLabel(ctx, agent.Catalog.ChosenRuntime) }</option>
 				for _, rt := range agent.Catalog.Runtimes {
 					<option value={ rt } selected?={ agent.SelectedRuntime == rt }>{ rt }</option>
 				}
@@ -517,11 +517,13 @@ func EditTitle(ctx context.Context) string {
 	return msgEditTask.T(ctx)
 }
 
-func agentDefaultLabel(ctx context.Context, defaultRuntime string) string {
-	if defaultRuntime != "" {
-		return msgDefaultRuntime.Fmt(ctx, map[string]string{"runtime": defaultRuntime})
+// chosenAgentLabel names the empty choice of the agent selector: the agent the user chose in the agent settings, or
+// the request to choose one while none is. There is no default agent.
+func chosenAgentLabel(ctx context.Context, chosenRuntime string) string {
+	if chosenRuntime != "" {
+		return msgChosenRuntime.Fmt(ctx, map[string]string{"runtime": chosenRuntime})
 	}
-	return msgDefault.T(ctx)
+	return msgChooseAgent.T(ctx)
 }
 
 func modelPlaceholder(ctx context.Context, defaultModel string) string {

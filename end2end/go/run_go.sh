@@ -195,8 +195,12 @@ for _ in $(seq 1 50); do
   sleep 0.2
 done
 
-# The first-run agent mode prompt is asked while SQLite holds no default agent mode. Store Chat (the default) once,
-# so the suites never see the dialog; agent_mode_prompt.e2e.cjs deletes the row to test the first run.
+# The first-run agent prompt is asked while SQLite holds no agent, and the agent mode prompt waits for it. Store
+# gentle-shell (the agent the suites launched with before there was no default) and Chat once, so the suites never see
+# either dialog. agent_prompt.e2e.cjs and agent_mode_prompt.e2e.cjs clear the rows to test the first run and put them back.
+curl -fsS -X POST -d 'runtime=gentle-shell' "http://127.0.0.1:$PORT/agent-settings/prompt" > /dev/null
+# The prompt answers 200 even when it refuses the choice (it shows the reason in the dialog): check the store, not the status.
+curl -fsS "http://127.0.0.1:$PORT/api/agent-settings" | grep -q '"runtime":"gentle-shell"' || { echo "the agent was not stored: see $WORK/server.log" >&2; exit 1; }
 curl -fsS -X POST -d 'mode=chat' "http://127.0.0.1:$PORT/preferences/agent-mode/prompt" > /dev/null
 
 # Mocks for the jira and code_hosting (GitLab) modules.

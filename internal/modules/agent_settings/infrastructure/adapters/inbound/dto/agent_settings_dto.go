@@ -116,15 +116,16 @@ func FromProfileCatalog(catalog models.ProfileCatalog) ProfileCatalogDTO {
 }
 
 // ThinkingLevelIDs returns the identifiers of the levels that the runtime accepts. A nil or empty
-// runtime means the default one. The domain is the only source of truth; the UI only labels them.
+// runtime means no agent is chosen and there is no default one, so there are no levels. The domain is the only
+// source of truth; the UI only labels them.
 func ThinkingLevelIDs(runtime *string) ([]string, error) {
-	selected := models.RuntimeGentleShell
-	if raw := nonEmpty(runtime); raw != nil {
-		parsed, err := models.ParseAgentRuntime(*raw)
-		if err != nil {
-			return nil, err //nolint:wrapcheck // domain error; passed unchanged
-		}
-		selected = parsed
+	raw := nonEmpty(runtime)
+	if raw == nil {
+		return []string{}, nil
+	}
+	selected, err := models.ParseAgentRuntime(*raw)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // domain error; passed unchanged
 	}
 	levels := models.SupportedBy(selected)
 	ids := make([]string, 0, len(levels))
@@ -143,18 +144,18 @@ func RuntimeIDs(runtimes []models.AgentRuntime) []string {
 	return ids
 }
 
-// RuntimeSupportsProfiles reports whether the runtime accepts Gentle AI profiles.
-// A nil or empty runtime means the default one (gentle-shell).
+// RuntimeSupportsProfiles reports whether the runtime accepts Gentle AI profiles. No agent chosen (nil or empty) and an
+// invalid identifier both report false: there is no default agent whose profiles could be offered.
 func RuntimeSupportsProfiles(runtime *string) bool {
-	selected := models.RuntimeGentleShell
-	if raw := nonEmpty(runtime); raw != nil {
-		parsed, err := models.ParseAgentRuntime(*raw)
-		if err != nil {
-			return false
-		}
-		selected = parsed
+	raw := nonEmpty(runtime)
+	if raw == nil {
+		return false
 	}
-	return selected.SupportsProfiles()
+	parsed, err := models.ParseAgentRuntime(*raw)
+	if err != nil {
+		return false
+	}
+	return parsed.SupportsProfiles()
 }
 
 // positiveLimit rejects a defined limit of zero: a limit of 0 means nothing for cgroups.

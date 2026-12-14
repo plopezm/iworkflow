@@ -131,7 +131,7 @@ func (e Error) Error() string {
 	case kindRepository:
 		return "error de persistencia: " + e.detail
 	case kindInvalidRuntime:
-		return "el agente por defecto no existe: " + e.detail
+		return "el agente elegido para el workspace no existe: " + e.detail
 	default:
 		return "error desconocido: " + e.detail
 	}

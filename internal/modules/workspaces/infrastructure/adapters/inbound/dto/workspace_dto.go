@@ -34,7 +34,7 @@ type RegisterWorkspaceDTO struct {
 	Initialize bool `json:"initialize,omitempty"`
 	// AgentsFileID is the stored AGENTS.md installed in the project on registration.
 	AgentsFileID *string `json:"agents_file_id,omitempty"`
-	// DefaultRuntime is the default agent of the workspace; empty or absent means the system agent.
+	// DefaultRuntime is the default agent of the workspace; empty or absent means the chosen agent.
 	DefaultRuntime *string `json:"default_runtime,omitempty"`
 	// Color is the palette key of the workspace; empty or absent means none.
 	Color *string `json:"color,omitempty"`
@@ -55,7 +55,7 @@ type UpdateWorkspaceDTO struct {
 	// AgentsFileID is the stored AGENTS.md that replaces the project one.
 	AgentsFileID *string `json:"agents_file_id,omitempty"`
 	// DefaultRuntime is the default agent of the workspace. Absent keeps the saved one; present and empty
-	// clears it to the system agent.
+	// clears it to the chosen agent.
 	DefaultRuntime *string `json:"default_runtime,omitempty"`
 	// Color is the palette key. Absent keeps the saved one; present and empty removes it.
 	Color *string `json:"color,omitempty"`
