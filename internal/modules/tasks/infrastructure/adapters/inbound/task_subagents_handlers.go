@@ -20,8 +20,8 @@ type SubagentsReader interface {
 	Execute(ctx context.Context, id models.TaskID) ([]models.SubagentTask, error)
 }
 
-// subagents answers the subagents dialog of a task, or only its content when body is set (refresh and navigation). The selected subagent is the one whose detail is open; a failed read
-// is shown in the place of the panel.
+// subagents answers the team view of the subagents of a task: its cards and the log of the selected one. The Subagents tab
+// asks for it when it opens and every refresh and selection asks for it again. A failed read is shown in its place.
 func (h *DetailHandlers) subagents(w http.ResponseWriter, r *http.Request) {
 	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
 	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
@@ -39,9 +39,5 @@ func (h *DetailHandlers) subagents(w http.ResponseWriter, r *http.Request) {
 		subagents = append(subagents, dto.SubagentFromDomain(subagent))
 	}
 	view := state.NewSubagentsView(scope, id.String(), subagents, r.URL.Query().Get("selected"))
-	if r.URL.Query().Get("body") == "1" {
-		web.Render(w, r, http.StatusOK, components.SubagentsBody(view))
-		return
-	}
-	web.Render(w, r, http.StatusOK, components.SubagentsPanel(view))
+	web.Render(w, r, http.StatusOK, components.SubagentsBody(view))
 }

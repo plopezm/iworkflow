@@ -70,7 +70,7 @@ func TestSubagentsPanelListsEachSubagentWithItsStatusAndActivity(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, 1, reader.calls)
-	assert.Contains(t, rec.Body.String(), `id="task-subagents-abc123"`)
+	assert.Contains(t, rec.Body.String(), `id="task-subagents-body-abc123"`)
 	assert.Contains(t, rec.Body.String(), "claude · tests", "the agent and its label")
 	assert.Contains(t, rec.Body.String(), "Ejecutando", "the status of the running subagent")
 	assert.Contains(t, rec.Body.String(), "3 turnos · 2 herramientas")
@@ -86,9 +86,9 @@ func TestSubagentsPanelRefreshesWhileItStaysOpenAndKeepsTheScope(t *testing.T) {
 	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123")
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `hx-get="/tasks/`+id+`/subagents?body=1&amp;scope=abc123"`)
+	assert.Contains(t, rec.Body.String(), `hx-get="/tasks/`+id+`/subagents?body=1&amp;scope=abc123&amp;selected=s1"`, "the refresh keeps the open subagent")
 	assert.Contains(t, rec.Body.String(), `hx-trigger="sse:activity[event.detail.data==&#39;`+id+`&#39;] from:body delay:300ms, sse:reset from:body delay:300ms"`)
-	assert.Contains(t, rec.Body.String(), `hx-get="/tasks/`+id+`/subagents?body=1&amp;scope=abc123&amp;selected=s1"`, "each row opens its detail")
+	assert.Contains(t, rec.Body.String(), `hx-get="/tasks/`+id+`/subagents?body=1&amp;scope=abc123&amp;selected=s1"`, "each card opens its log")
 	assert.Contains(t, rec.Body.String(), `hx-swap="morph:outerHTML"`, "a refresh morphs the panel so the reader's scroll and selection survive")
 	assert.Contains(t, rec.Body.String(), `hx-sync="this:replace"`, "a slow refresh never overwrites a newer one")
 }
@@ -105,7 +105,12 @@ func TestSubagentsPanelShowsTheSelectedSubagentWithItsPromptAndThread(t *testing
 
 	vanished := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123&selected=gone")
 	require.Equal(t, http.StatusOK, vanished.Code)
-	assert.NotContains(t, vanished.Body.String(), "revisa los tests", "a subagent that left the list shows no detail")
+	assert.Contains(t, vanished.Body.String(), "revisa los tests", "a subagent that left the list gives way to the first one")
+
+	other := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123&selected=s2")
+	require.Equal(t, http.StatusOK, other.Code)
+	assert.NotContains(t, other.Body.String(), "revisa los tests", "the log is the one of the selected subagent")
+	assert.Contains(t, other.Body.String(), `aria-pressed="true"`)
 }
 
 func TestSubagentsPanelSaysSoWhenTheAgentLaunchedNone(t *testing.T) {
@@ -163,22 +168,22 @@ func TestSubagentsPanelShowsARunningToolCallAndItsError(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "permission denied", "the output of the call")
 }
 
-// The first request opens the dialog; the refresh and the navigation ask for the body alone, so a dialog the user
-// closed is never reopened, and the detail offers a way back to the list.
-func TestSubagentsOpenAsADialogAndTheBodyAloneDoesNotReopenIt(t *testing.T) {
+// The team view is served as a body that refreshes itself, never as a dialog: the Subagents tab holds it, so closing
+// and reopening has no meaning. The first working subagent is open and marked as pressed when none is chosen.
+func TestSubagentsAreServedAsATeamViewAndNeverAsADialog(t *testing.T) {
 	t.Parallel()
 	id := newDiffTaskForTest(t).ID.String()
 	reader := &subagentsReaderFake{list: subagentsOfTheTask()}
 
-	opened := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123")
-	body := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?body=1&scope=abc123&selected=s1")
+	for _, target := range []string{"/tasks/" + id + "/subagents?scope=abc123", "/tasks/" + id + "/subagents?body=1&scope=abc123&selected=s1"} {
+		rec := getSubagentsPanel(t, reader, i18n.En, target)
 
-	assert.Contains(t, opened.Body.String(), `role="dialog"`)
-	assert.NotContains(t, body.Body.String(), `role="dialog"`, "the body never brings the dialog back")
-	assert.Contains(t, body.Body.String(), `id="task-subagents-body-abc123"`)
-	assert.Contains(t, body.Body.String(), "revisa los tests", "the selected detail")
-	assert.Contains(t, body.Body.String(), `hx-get="/tasks/`+id+`/subagents?body=1&amp;scope=abc123"`, "the way back to the list")
-	assert.Contains(t, body.Body.String(), "Back")
+		assert.NotContains(t, rec.Body.String(), `role="dialog"`, target)
+		assert.Contains(t, rec.Body.String(), `id="task-subagents-body-abc123"`, target)
+		assert.Contains(t, rec.Body.String(), "revisa los tests", "the log of the selected subagent")
+		assert.Contains(t, rec.Body.String(), `aria-pressed="true"`)
+		assert.Contains(t, rec.Body.String(), "tool calls", "the totals of the team")
+	}
 }
 
 func TestSubagentsListShowsTheWorkingOnesFirst(t *testing.T) {

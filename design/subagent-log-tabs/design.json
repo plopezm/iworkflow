@@ -1,0 +1,9 @@
+{
+  "title": "Log de subagentes en pestañas",
+  "brief": "Al lanzar un subagente debe abrirse una pestaña con su log, hoy ilegible en un modal de dos pasos (lista y detalle) con cajas <pre> de scroll anidado. Prioriza legibilidad y que sea agradable de usar: estado en vivo, cabecera fija, tool calls colapsables, follow-bottom, errores visibles y resultado final. Escritorio y móvil.",
+  "artboards": [
+    {"file": "01-tab-per-subagent.html", "title": "Una pestaña por subagente con timeline", "tradeoff": "Es la lectura más cómoda de un log concreto (timeline, cabecera fija, filas de herramienta de una línea, chip de eventos nuevos), pero con muchos subagentes la barra de pestañas se llena y hay que agrupar o cerrar las terminadas.", "width": 1440, "height": 900},
+    {"file": "02-team-view.html", "title": "Pestaña Subagentes con vista de equipo", "tradeoff": "Permite vigilar varios en paralelo (tarjetas con sparkline, estado y última acción, y log en panel lateral), pero el log queda en 520 px y exige un clic extra para leer a fondo; la sparkline necesita marcas de tiempo por tool call.", "width": 1440, "height": 900},
+    {"file": "03-dense-console.html", "title": "Consola densa con filtros y resultado", "tradeoff": "Máxima densidad y control (filtros, búsqueda, agrupación, resultado final con ficheros tocados, atajos), pensada para quien revisa mucho; es menos amable a primera vista y el panel lateral de 240 px sobra en móvil.", "width": 1440, "height": 900}
+  ]
+}

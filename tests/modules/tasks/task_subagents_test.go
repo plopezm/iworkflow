@@ -24,7 +24,7 @@ func TestDetailOfARunningTaskOffersTheSubagentsPanel(t *testing.T) {
 
 	body := renderDetailTab(t, module, i18n.En, id)
 
-	assert.Contains(t, body, `hx-get="/tasks/`+id+`/subagents`, "the entry asks for the panel of this task")
+	assert.Contains(t, body, `hx-get="/tasks/`+id+`/tabs/subagents`, "the entry opens the Subagents tab of this task")
 	assert.Contains(t, body, ">Subagents", "the entry has its label")
 }
 
@@ -39,7 +39,7 @@ func TestSubagentsOfATaskWithoutAnAgentAnswerTheEmptyPanel(t *testing.T) {
 	recorder, body := doRequest(t, inLocale(router, i18n.Es), http.MethodGet, "/tasks/"+running.ID.String()+"/subagents?scope=abc123", nil)
 
 	require.Equal(t, http.StatusOK, recorder.Code)
-	assert.Contains(t, body, `id="task-subagents-abc123"`, "the answer is the panel of this instance")
+	assert.Contains(t, body, `id="task-subagents-body-abc123"`, "the answer is the team view of this instance")
 	assert.Contains(t, body, "Este agente no ha lanzado subagentes.")
 	assert.NotContains(t, body, "todavía no se ha migrado")
 }

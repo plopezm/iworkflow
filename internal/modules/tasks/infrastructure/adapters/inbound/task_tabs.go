@@ -132,7 +132,7 @@ func (h *DetailHandlers) fileTab(ctx context.Context, rawID string, file string)
 func (h *DetailHandlers) detailPage(ctx context.Context, scope string, task models.Task, notice string) templ.Component {
 	view := h.page(ctx, scope, task, notice)
 	jiraVisible, _ := h.jiraTab(ctx, task.ID)
-	tabs := state.TaskTabs{Scope: scope, TaskID: task.ID.String(), Active: state.TaskTabActions, JiraVisible: jiraVisible}
+	tabs := state.TaskTabs{Scope: scope, TaskID: task.ID.String(), Active: state.TaskTabActions, JiraVisible: jiraVisible, SubagentsActive: view.Transcript.SubagentsActive}
 	var filesBody, changesBody, codeHostBody templ.Component
 	if h.uc.Panels != nil {
 		filesBody = h.tabBody(ctx, scope, task, state.TaskTabFiles)
@@ -179,7 +179,8 @@ func (h *DetailHandlers) tab(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
-	tabs := state.TaskTabs{Scope: scope, TaskID: id.String(), Active: tab, JiraVisible: jiraVisible}
+	page := h.page(ctx, scope, task, "")
+	tabs := state.TaskTabs{Scope: scope, TaskID: id.String(), Active: tab, JiraVisible: jiraVisible, SubagentsActive: page.Transcript.SubagentsActive}
 	var filesBody, changesBody, codeHostBody, jiraBody templ.Component
 	switch tab {
 	case state.TaskTabFiles:
@@ -193,7 +194,7 @@ func (h *DetailHandlers) tab(w http.ResponseWriter, r *http.Request) {
 	}
 	web.Render(w, r, http.StatusOK, components.TaskTabRegion(
 		tabs,
-		components.TaskActionsBody(h.page(ctx, scope, task, "")),
+		components.TaskActionsBody(page),
 		filesBody,
 		changesBody,
 		codeHostBody,

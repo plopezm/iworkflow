@@ -144,7 +144,7 @@ module.exports = {
       },
     },
     {
-      name: 'modals_mobile: Abrir con y Subagentes se muestran centrados, y los modales cerrados de la tarea también',
+      name: 'modals_mobile: Abrir con se muestra centrado, Subagentes abre su pestaña, y los modales cerrados de la tarea también',
       fn: async (ctx) => {
         await finishedTask(ctx, 'modalactions');
         const page = ctx.page;
@@ -155,10 +155,10 @@ module.exports = {
         await shot(ctx, '4-open-with');
         await page.locator(CLOSE).click();
         await page.getByRole('button', { name: /Subagentes/ }).first().click();
-        await page.locator(OPEN_PANEL).waitFor({ state: 'visible', timeout: 10000 });
-        await assertCentred(ctx, 'Subagentes');
+        await page.locator('[id^="task-subagents-body"]').first().waitFor({ state: 'visible', timeout: 10000 });
+        ctx.assert(!(await page.locator(OPEN_PANEL).isVisible()), 'Subagentes ya no abre un diálogo: es una pestaña');
         await shot(ctx, '5-subagents');
-        await page.locator(CLOSE).click();
+        await page.getByRole('tab', { name: 'Acciones' }).first().click();
         const checked = await sweepClosedModals(ctx, 'tarea');
         ctx.assert(checked >= 1, 'la página de la tarea tiene al menos un modal cerrado visible que revisar');
       },
