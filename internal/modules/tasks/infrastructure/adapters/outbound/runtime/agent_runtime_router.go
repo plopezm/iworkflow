@@ -29,8 +29,7 @@ type chosenRuntime struct {
 // RuntimeCapabilities itself. The composition root registers each adapter under its RuntimeID. The
 // router never looks inside an adapter, so it stays the same for every protocol.
 type AgentRuntimeRouter struct {
-	defaultID models.RuntimeID
-	runtimes  map[models.RuntimeID]outbound.AgentRuntime
+	runtimes map[models.RuntimeID]outbound.AgentRuntime
 	// interactive holds the adapters that run the agent's own terminal UI, by runtime. A launch with Interactive set
 	// uses one of them when its runtime has one; otherwise it runs in chat.
 	interactive map[models.RuntimeID]outbound.AgentRuntime
@@ -57,28 +56,19 @@ func (r *AgentRuntimeRouter) WithResolver(resolver RuntimeResolver) *AgentRuntim
 	return r
 }
 
-// NewAgentRuntimeRouter registers the runtimes. It fails when the default is not registered or when an
-// adapter is nil, since a nil adapter would fail on its first call.
-func NewAgentRuntimeRouter(defaultID models.RuntimeID, runtimes map[models.RuntimeID]outbound.AgentRuntime) (*AgentRuntimeRouter, error) {
+// NewAgentRuntimeRouter registers the runtimes. It fails when an adapter is nil, since a nil adapter would fail on
+// its first call. There is no default runtime: a launch that names none is rejected.
+func NewAgentRuntimeRouter(runtimes map[models.RuntimeID]outbound.AgentRuntime) (*AgentRuntimeRouter, error) {
 	for id, adapter := range runtimes {
 		if adapter == nil {
 			return nil, werrors.Unsupported("runtime sin adaptador: " + id.String())
 		}
 	}
-	if _, registered := runtimes[defaultID]; !registered {
-		return nil, werrors.Unsupported(fmt.Sprintf("el runtime predeterminado '%s' no está registrado", defaultID))
-	}
 	return &AgentRuntimeRouter{
-		defaultID: defaultID,
-		runtimes:  maps.Clone(runtimes),
-		chosen:    make(map[models.TaskID]chosenRuntime),
-		starting:  make(map[models.TaskID]struct{}),
+		runtimes: maps.Clone(runtimes),
+		chosen:   make(map[models.TaskID]chosenRuntime),
+		starting: make(map[models.TaskID]struct{}),
 	}, nil
-}
-
-// DefaultRuntime returns the runtime used when the launch options name none.
-func (r *AgentRuntimeRouter) DefaultRuntime() models.RuntimeID {
-	return r.defaultID
 }
 
 // WithInteractive registers the adapters that run the agent's own terminal UI, by runtime. Each must be a runtime
@@ -105,9 +95,12 @@ func (r *AgentRuntimeRouter) WithInteractive(adapters map[models.RuntimeID]outbo
 //
 // swappedFrom is the runtime the launch asked for when it was replaced, nil otherwise.
 func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchOptions) (adapter outbound.AgentRuntime, resolvedOptions models.LaunchOptions, swappedFrom *models.RuntimeID, err error) {
-	id := r.defaultID
+	var id models.RuntimeID
 	if options.Runtime != nil {
 		id = *options.Runtime
+	}
+	if r.resolver == nil && id.String() == "" {
+		return nil, options, nil, werrors.Unsupported("no hay ningún agente elegido")
 	}
 	if r.resolver != nil {
 		resolved, resolveErr := r.resolver(ctx, id)
@@ -304,13 +297,13 @@ func (r *AgentRuntimeRouter) Capabilities(taskID models.TaskID) models.AgentCapa
 	return adapter.Capabilities(taskID)
 }
 
-// RuntimeCapabilities answers before any start, for the runtime a launch would use (nil means the default).
-// An unknown runtime yields the minimal set, and no adapter is asked.
+// RuntimeCapabilities answers before any start, for the runtime a launch would use. No runtime (nil) or an unknown
+// one yields the minimal set, and no adapter is asked.
 func (r *AgentRuntimeRouter) RuntimeCapabilities(runtime *models.RuntimeID) models.AgentCapabilities {
-	id := r.defaultID
-	if runtime != nil {
-		id = *runtime
+	if runtime == nil {
+		return models.MinimalAgentCapabilities()
 	}
+	id := *runtime
 	adapter, registered := r.runtimes[id]
 	if !registered {
 		return models.MinimalAgentCapabilities()
