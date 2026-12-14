@@ -19,6 +19,7 @@ templ BacklogView(view state.TaskDetailView) {
 					hx-target={ "#" + state.Scoped("task-detail", view.Scope) }
 					hx-swap="outerHTML"
 					hx-disabled-elt="this"
+					data-busy-request
 				>{ msgStart.T(ctx) }</button>
 			}
 			if view.Task.Actions.CanEdit {

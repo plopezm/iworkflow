@@ -43,6 +43,7 @@ templ backlogActions(task dto.TaskDTO, scope string) {
 				hx-post={ state.ScopedPath(state.BoardTaskPath(task.ID)+"/start", scope) }
 				hx-swap="none"
 				hx-disabled-elt="this"
+				data-busy-request
 			>{ msgStart.T(ctx) }</button>
 		}
 		if task.Actions.CanEdit {

@@ -110,5 +110,33 @@ module.exports = {
         await ctx.page.locator('[id^="board-list-"]:visible').getByText(prompt).first().waitFor({ timeout: 10000 });
       },
     },
+    {
+      name: 'start_task: Iniciar en la tarjeta muestra el spinner de carga mientras arranca',
+      fn: async (ctx) => {
+        const name = `tkb-busy-${tag}`;
+        const prompt = `busy-${tag}`;
+        await registerWs(ctx, name);
+        await openBoard(ctx, name);
+        await createFromDialog(ctx, name, { prompt });
+        const page = ctx.page;
+        // The start request is held back so the loading state can be observed.
+        let release;
+        const gate = new Promise((r) => { release = r; });
+        await page.route(/\/tasks\/[0-9a-f-]{36}\/start/, async (route) => { await gate; await route.continue(); });
+        const btn = page.locator('[id^="board-list-"]:visible').getByRole('button', { name: 'Iniciar', exact: true }).first();
+        await btn.waitFor({ timeout: 10000 });
+        await btn.click();
+        await page.locator('button[data-busy-request].htmx-request').first().waitFor({ timeout: 5000 });
+        ctx.assert(await btn.isDisabled(), 'Iniciar no se deshabilitó durante la carga');
+        const shotDir = process.env.SMOKE_SCREENSHOT_DIR;
+        if (shotDir) {
+          fs.mkdirSync(shotDir, { recursive: true });
+          await ctx.screenshot(path.join(shotDir, 'tasks_board_start_loading.png'));
+        }
+        const done = page.waitForResponse((r) => /\/tasks\/[0-9a-f-]{36}\/start/.test(r.url()), { timeout: 15000 });
+        release();
+        ctx.assert((await done).status() < 400, 'el arranque respondió con error');
+      },
+    },
   ],
 };
