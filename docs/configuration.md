@@ -77,6 +77,8 @@ Known limits of Terminal mode (scope decisions, not defects):
 
 The runtime selector in the side menu supports `gentle-shell`, `pi`, `claude`, `cursor` and `agy`. The choice is fixed when each task starts.
 
+The default agent is `gentle-shell`. If the agent a task asks for (the default or one you chose earlier) is not installed, the task starts on the first installed one, in the order above, without asking; the model and thinking level chosen for the missing agent are not carried over. If none is installed the task fails with a message naming the `IWF_*_BIN` variable to set. When an agent exits with an error, the task shows its exit code and the last lines it wrote to stderr.
+
 | Runtime | Binary | Capabilities |
 |---|---|---|
 | `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | all (steer, follow-up, dialogs, resume, model, thinking, subagents) |

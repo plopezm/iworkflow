@@ -1,0 +1,35 @@
+package application
+
+import (
+	"context"
+
+	agenterrors "iworkflow/internal/modules/agent_settings/domain/errors"
+	"iworkflow/internal/modules/agent_settings/domain/models"
+)
+
+// ResolveRuntime turns the agent a launch asks for into one that runs on this machine. The requested agent (or the
+// default one when none is requested) is used when installed. Otherwise the first installed agent, in selector
+// order, takes its place without asking: an agent that was uninstalled after being chosen must not block the work.
+type ResolveRuntime struct {
+	installed *ListRuntimes
+}
+
+// NewResolveRuntime builds the use case over the installed agents list.
+func NewResolveRuntime(installed *ListRuntimes) *ResolveRuntime {
+	return &ResolveRuntime{installed: installed}
+}
+
+// Execute returns the runtime to launch. It fails with NoRuntimeInstalled when no supported agent is installed.
+func (u *ResolveRuntime) Execute(ctx context.Context, requested *models.AgentRuntime) (models.AgentRuntime, error) {
+	wanted := models.RuntimeOrDefault(requested)
+	installed := u.installed.Execute(ctx)
+	for _, runtime := range installed {
+		if runtime == wanted {
+			return wanted, nil
+		}
+	}
+	if len(installed) == 0 {
+		return "", agenterrors.NoRuntimeInstalled() //nolint:wrapcheck // domain constructor returns a domain error
+	}
+	return installed[0], nil
+}

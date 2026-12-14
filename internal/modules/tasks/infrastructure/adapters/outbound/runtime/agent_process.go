@@ -55,6 +55,8 @@ type agentProcess struct {
 	done chan struct{}
 	// reaped is set once the leader was waited for. Windows reads it to avoid signalling a reused pid.
 	reaped atomic.Bool
+	// stderr keeps the last stderr lines, to explain an agent that fails to start.
+	stderr *stderrTail
 }
 
 // ProcessRuntime launches agent processes and controls them: one live process per task, line framing
@@ -125,6 +127,7 @@ func (p *ProcessRuntime) Start(ctx context.Context, taskID models.TaskID, cwd st
 		commands:    newLineQueue(),
 		codec:       &sharedCodec{codec: codec},
 		killRequest: make(chan struct{}, 1),
+		stderr:      &stderrTail{},
 		done:        make(chan struct{}),
 	}
 	for _, line := range proc.codec.start() {
@@ -269,7 +272,7 @@ func (p *ProcessRuntime) supervise(ctx context.Context, proc *agentProcess, pipe
 	loggerDone := make(chan struct{})
 	go writeCommands(pipes.stdin, proc.commands, writerDone)
 	go readEvents(ctx, proc.taskID, pipes.stdout, proc.codec, proc.commands, proc.sink, readerDone)
-	go logStderr(proc.taskID, pipes.stderr, loggerDone)
+	go logStderr(proc.taskID, pipes.stderr, proc.stderr, loggerDone)
 
 	// A nil channel is never selected, so each case disables itself once it has fired.
 	writerFinished := writerDone
@@ -360,6 +363,11 @@ loop:
 	<-writerDone
 
 	logProcessExit(proc, code, waitErr)
+	stderrText := proc.stderr.text()
+	if message := failureMessage(p.program, code, stderrText); message != "" {
+		slog.Warn("el agente terminó con error", "task_id", proc.taskID, "code", *code, "stderr", stderrText)
+		proc.sink.Handle(ctx, proc.taskID, models.Notice{Level: models.NoticeError, Message: message})
+	}
 	proc.sink.Handle(ctx, proc.taskID, models.ProcessExited{Code: code})
 
 	p.mu.Lock()

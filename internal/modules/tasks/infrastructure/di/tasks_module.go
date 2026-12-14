@@ -86,6 +86,9 @@ type Deps struct {
 	WorktreesDir string
 	// Binaries configure the agent runtimes. The module builds them, as the Rust tasks context does.
 	Binaries RuntimeBinaries
+	// ResolveRuntime replaces the agent a launch asks for with one installed on this machine, and fails with a user-facing
+	// message when none is. Optional: nil launches exactly the agent asked for.
+	ResolveRuntime func(ctx context.Context, requested string) (string, error)
 	// Terminal runs the agents of the terminal view mode in their own terminal sessions. Optional: nil keeps every
 	// task in chat. The composition root implements it over the terminal module, so tasks never imports it.
 	Terminal outbound.InteractiveTerminal
@@ -245,7 +248,7 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.Terminal, deps.SideChannelDir, resolveHookExecutable(deps.HookExecutable))
+	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.ResolveRuntime, deps.Terminal, deps.SideChannelDir, resolveHookExecutable(deps.HookExecutable))
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
@@ -488,7 +491,7 @@ func resolveHookExecutable(configured string) string {
 
 // newAgentRuntime builds the router over the five runtime adapters. An unknown runtime identifier is routed
 // to the default (gentle-shell), as the Rust router does. hookExecutable is what the Claude hooks run.
-func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
+func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Context, string) (string, error), terminal outbound.InteractiveTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
 	gentleShellID, err := parseRuntimeID(runtimeGentleShell)
 	if err != nil {
 		return nil, err
@@ -520,6 +523,9 @@ func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerm
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}
+	if resolveRuntime != nil {
+		router = router.WithResolver(toRouterResolver(resolveRuntime))
+	}
 	if terminal == nil {
 		return router, nil
 	}
@@ -544,6 +550,24 @@ func newAgentRuntime(binaries RuntimeBinaries, terminal outbound.InteractiveTerm
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}
 	return router, nil
+}
+
+// toRouterResolver adapts the string-based resolver of the composition root to the router's typed one.
+func toRouterResolver(resolve func(context.Context, string) (string, error)) runtime.RuntimeResolver {
+	return func(ctx context.Context, requested models.RuntimeID) (models.RuntimeID, error) {
+		resolved, err := resolve(ctx, requested.String())
+		if err != nil {
+			return models.RuntimeID{}, err
+		}
+		if resolved == requested.String() {
+			return requested, nil
+		}
+		id, err := parseRuntimeID(resolved)
+		if err != nil {
+			return models.RuntimeID{}, err
+		}
+		return id, nil
+	}
 }
 
 // parseRuntimeID reads the identifier of a runtime the module names itself.

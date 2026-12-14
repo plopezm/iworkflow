@@ -259,16 +259,21 @@ module.exports = {
         const name = `borrar-${tag}`;
         await createScriptHook(ctx, name, 'cleanup');
 
-        // The confirmation is the browser dialog of hx-confirm. The harness answers it with the mode set here; this
-        // listener only records the question, so the test sees what was asked.
-        const dialogs = [];
-        ctx.page.on('dialog', (dialog) => dialogs.push(dialog.message()));
+        // "Eliminar" asks with hx-confirm, which opens an in-page <dialog data-confirm-dialog> (not a native dialog).
+        // The harness records each question in window.__iwfAsked when it opens and answers it with window.__iwfConfirm.
+        await ctx.page.evaluate(() => { window.__iwfAsked = []; });
+        const asked = () => ctx.page.evaluate(() => (window.__iwfAsked || []).slice());
         ctx.setDialog('reject');
 
         await rowOf(ctx, name).getByRole('button', { name: 'Eliminar', exact: true }).click();
-        for (let attempt = 0; attempt < 50 && dialogs.length === 0; attempt++) await ctx.page.waitForTimeout(100);
-        ctx.assert(dialogs.length === 1, 'eliminar debe pedir confirmación');
-        ctx.assert(dialogs[0] === '¿Eliminar este hook y todas sus asignaciones?', `la pregunta de confirmación es "${dialogs[0]}"`);
+        let questions = [];
+        for (let attempt = 0; attempt < 50; attempt++) {
+          questions = await asked();
+          if (questions.length > 0) break;
+          await ctx.page.waitForTimeout(100);
+        }
+        ctx.assert(questions.length === 1, 'eliminar debe pedir confirmación');
+        ctx.assert(questions[0] === '¿Eliminar este hook y todas sus asignaciones?', `la pregunta de confirmación es "${questions[0]}"`);
         await ctx.page.waitForTimeout(500);
         ctx.assert((await rowOf(ctx, name).count()) === 1, 'cancelar la confirmación no debe quitar el hook');
         ctx.assert((await ctx.page.getByText('Hook eliminado.').count()) === 0, 'cancelar no debe mostrar que el hook se eliminó');
@@ -276,6 +281,7 @@ module.exports = {
         ctx.setDialog('accept');
         await rowOf(ctx, name).getByRole('button', { name: 'Eliminar', exact: true }).click();
         await ctx.page.getByText('Hook eliminado.').waitFor({ timeout: 10000 });
+        ctx.assert((await asked()).length === 2, 'aceptar debe pedir la misma confirmación una vez más');
         ctx.assert((await rowOf(ctx, name).count()) === 0, 'el hook sigue en la lista');
       },
     },

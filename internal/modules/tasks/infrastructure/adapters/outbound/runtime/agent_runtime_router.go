@@ -34,6 +34,9 @@ type AgentRuntimeRouter struct {
 	// interactive holds the adapters that run the agent's own terminal UI, by runtime. A launch with Interactive set
 	// uses one of them when its runtime has one; otherwise it runs in chat.
 	interactive map[models.RuntimeID]outbound.AgentRuntime
+	// resolver replaces a requested runtime that is not installed by one that is, or explains that none is. Nil keeps
+	// the requested runtime as it is.
+	resolver RuntimeResolver
 
 	// mu guards chosen, starting, generation and noInteractive. It is never held while an adapter is called, so an
 	// adapter may call back into the router (see TestRouterStopDoesNotPruneAnEntryRecreatedByAConcurrentStart).
@@ -42,6 +45,16 @@ type AgentRuntimeRouter struct {
 	starting      map[models.TaskID]struct{}
 	generation    uint64
 	noInteractive map[models.RuntimeID]struct{}
+}
+
+// RuntimeResolver maps the runtime a launch asks for to the one that can run on this machine: the same one when it is
+// installed, the first installed alternative otherwise, or an error when no agent is installed at all.
+type RuntimeResolver func(ctx context.Context, requested models.RuntimeID) (models.RuntimeID, error)
+
+// WithResolver sets the resolver applied to every launch. It returns the router for chaining.
+func (r *AgentRuntimeRouter) WithResolver(resolver RuntimeResolver) *AgentRuntimeRouter {
+	r.resolver = resolver
+	return r
 }
 
 // NewAgentRuntimeRouter registers the runtimes. It fails when the default is not registered or when an
@@ -85,23 +98,44 @@ func (r *AgentRuntimeRouter) WithInteractive(adapters map[models.RuntimeID]outbo
 
 // resolve returns the adapter the launch options select. An interactive launch takes the terminal adapter of its
 // runtime when there is one; any other runtime runs in chat, and the fallback is logged once per runtime.
-func (r *AgentRuntimeRouter) resolve(options models.LaunchOptions) (outbound.AgentRuntime, error) {
+//
+// A resolver, when set, first swaps a runtime that is not installed for an installed one. The swap is silent for the
+// user and logged once per launch; the model and thinking level chosen for the original runtime are dropped, because
+// they may not exist in the replacement, which then uses its own defaults.
+//
+// swappedFrom is the runtime the launch asked for when it was replaced, nil otherwise.
+func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchOptions) (adapter outbound.AgentRuntime, resolvedOptions models.LaunchOptions, swappedFrom *models.RuntimeID, err error) {
 	id := r.defaultID
 	if options.Runtime != nil {
 		id = *options.Runtime
 	}
+	if r.resolver != nil {
+		resolved, resolveErr := r.resolver(ctx, id)
+		if resolveErr != nil {
+			return nil, options, nil, resolveErr
+		}
+		if resolved != id {
+			requested := id
+			swappedFrom = &requested
+			slog.Info("the requested agent is not installed; using another one", "requested", id.String(), "using", resolved.String())
+			id = resolved
+			options.Runtime = &resolved
+			options.Model = nil
+			options.Thinking = nil
+		}
+	}
 	adapter, registered := r.runtimes[id]
 	if !registered {
-		return nil, werrors.Unsupported("runtime de agente desconocido: " + id.String())
+		return nil, options, nil, werrors.Unsupported("runtime de agente desconocido: " + id.String())
 	}
 	if !options.Interactive {
-		return adapter, nil
+		return adapter, options, swappedFrom, nil
 	}
 	if terminal, ok := r.interactive[id]; ok {
-		return terminal, nil
+		return terminal, options, swappedFrom, nil
 	}
 	r.logChatFallback(id)
-	return adapter, nil
+	return adapter, options, swappedFrom, nil
 }
 
 // logChatFallback logs once per runtime that an interactive launch runs in chat, because the runtime has no terminal UI.
@@ -150,9 +184,15 @@ func (r *AgentRuntimeRouter) chosenAdapter(taskID models.TaskID) (outbound.Agent
 // Start launches the task on the adapter its options select. A task whose recorded adapter still runs is
 // rejected. The choice is recorded only once the adapter has started.
 func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
-	adapter, err := r.resolve(options)
+	adapter, options, swappedFrom, err := r.resolve(ctx, options)
 	if err != nil {
 		return err
+	}
+	// The session of a task lives with the agent that ran it: the replacement has none to resume, so it starts a new one
+	// and the user is told, instead of a resume that fails or silently starts from scratch.
+	freshSession := swappedFrom != nil && resume
+	if freshSession {
+		resume = false
 	}
 	release, err := r.reserveStart(taskID)
 	if err != nil {
@@ -164,6 +204,11 @@ func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cw
 	}
 	if err := adapter.Start(ctx, taskID, cwd, resume, options, sink); err != nil {
 		return err
+	}
+	if freshSession {
+		sink.Handle(ctx, taskID, models.Notice{Level: models.NoticeWarning, Message: fmt.Sprintf(
+			"El agente «%s» de esta tarea no está instalado: se usa «%s» y empieza una sesión nueva, sin el historial anterior.",
+			swappedFrom.String(), options.Runtime.String())})
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

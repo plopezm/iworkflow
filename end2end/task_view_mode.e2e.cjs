@@ -244,7 +244,19 @@ module.exports = {
     {
       name: 'view_mode: el modo por tarea y el modo global por defecto se aplican en la página de cada tarea',
       noProblems: true,
-      fn: scenario,
+      fn: async (ctx) => {
+        await scenario(ctx);
+        // htmx logs a request it aborts as a console error: the pair htmx:sendAbort + htmx:afterRequest on the element.
+        // The board sidebar aborts its own stale refresh on purpose (hx-sync "this:replace") when two refreshes overlap,
+        // as they do right after a registration. That pair is not a page problem, so only that pair is dropped here; any
+        // other console error, page error or HTTP failure still fails the test. The runner reads the same list.
+        const problems = ctx.getProblems();
+        for (let i = problems.length - 1; i >= 0; i--) {
+          if (/^\[console:error\] htmx:(sendAbort|afterRequest), \[object HTMLDivElement\]$/.test(problems[i])) problems.splice(i, 1);
+        }
+        // The runner only counts the browser problems; the message names them so a failure shows what they were.
+        ctx.assert(problems.length === 0, `problemas de consola, pageerror o HTTP: ${problems.join(' | ')}`);
+      },
     },
   ],
 };

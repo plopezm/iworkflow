@@ -527,6 +527,8 @@ type agentCatalogBridge struct {
 	modelCatalog agentsettingsoutbound.ModelCatalogPort
 	listProfiles *agentsettingsapp.ListProfiles
 	listRuntimes *agentsettingsapp.ListRuntimes
+	// resolve picks the agent that runs when none is requested, so the form preselects one that is installed.
+	resolve *agentsettingsapp.ResolveRuntime
 }
 
 var _ tasksoutbound.AgentCatalogPort = (*agentCatalogBridge)(nil)
@@ -537,14 +539,21 @@ func (b *agentCatalogBridge) CatalogForRuntime(ctx context.Context, requested st
 		return tasksoutbound.AgentCatalogInfo{}, fmt.Errorf("read agent settings: %w", err)
 	}
 
-	defaultRt := string(agentsettingsmodels.RuntimeOrDefault(settings.Runtime))
+	defaultRuntime := agentsettingsmodels.RuntimeOrDefault(settings.Runtime)
+	if b.resolve != nil {
+		// With no agent installed the saved default stays: the launch reports the missing agents.
+		if resolved, err := b.resolve.Execute(ctx, settings.Runtime); err == nil {
+			defaultRuntime = resolved
+		}
+	}
+	defaultRt := string(defaultRuntime)
 	effectiveRtStr := defaultRt
 	if requested != "" {
 		effectiveRtStr = requested
 	}
 	parsedRt, err := agentsettingsmodels.ParseAgentRuntime(effectiveRtStr)
 	if err != nil {
-		parsedRt = agentsettingsmodels.RuntimeOrDefault(settings.Runtime)
+		parsedRt = defaultRuntime
 		effectiveRtStr = string(parsedRt)
 	}
 
@@ -571,7 +580,7 @@ func (b *agentCatalogBridge) CatalogForRuntime(ctx context.Context, requested st
 	}
 
 	defaultModel := ""
-	if settings.Model != nil && string(agentsettingsmodels.RuntimeOrDefault(settings.Runtime)) == effectiveRtStr {
+	if settings.Model != nil && defaultRt == effectiveRtStr {
 		defaultModel = settings.Model.Model
 	}
 
@@ -1359,4 +1368,21 @@ func (d *workspaceGroupDirectory) Assign(ctx context.Context, workspaceID string
 		return fmt.Errorf("put the workspace in its group: %w", err)
 	}
 	return nil
+}
+
+// installedRuntimeResolver adapts the agent settings use case to the tasks module: the identifier of the agent a launch asks
+// for goes in, the identifier of the one that will run comes out. An identifier it does not know is left as it is, so
+// the router reports it as unknown instead of hiding it behind another agent.
+func installedRuntimeResolver(resolve *agentsettingsapp.ResolveRuntime) func(context.Context, string) (string, error) {
+	return func(ctx context.Context, requested string) (string, error) {
+		parsed, err := agentsettingsmodels.ParseAgentRuntime(requested)
+		if err != nil {
+			return requested, nil //nolint:nilerr // an unknown identifier is reported by the router, not replaced
+		}
+		resolved, err := resolve.Execute(ctx, &parsed)
+		if err != nil {
+			return "", err //nolint:wrapcheck // the message is user-visible and names how to fix it; passed unchanged
+		}
+		return string(resolved), nil
+	}
 }

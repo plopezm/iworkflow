@@ -341,6 +341,8 @@ type fakeAgentRuntime struct {
 
 	mu                     sync.Mutex
 	starts                 int
+	lastResume             bool
+	lastOptions            models.LaunchOptions
 	sends                  int
 	stops                  int
 	stopAlls               int
@@ -350,9 +352,11 @@ type fakeAgentRuntime struct {
 	runtimeCapabilityCalls int
 }
 
-func (f *fakeAgentRuntime) Start(_ context.Context, _ models.TaskID, _ string, _ bool, _ models.LaunchOptions, _ inbound.AgentEventSink) error {
+func (f *fakeAgentRuntime) Start(_ context.Context, _ models.TaskID, _ string, resume bool, options models.LaunchOptions, _ inbound.AgentEventSink) error {
 	f.mu.Lock()
 	f.starts++
+	f.lastResume = resume
+	f.lastOptions = options
 	f.mu.Unlock()
 	if f.startEntered != nil {
 		f.startEntered <- struct{}{}
@@ -486,4 +490,87 @@ func TestRouterAgentPIDAsksTheAdaptersThatKnowTheTask(t *testing.T) {
 	assert.True(t, found)
 	assert.Equal(t, 4242, pid)
 	assert.False(t, unknown)
+}
+
+// resolverTo returns a resolver that replaces every runtime by to.
+func resolverTo(to models.RuntimeID) RuntimeResolver {
+	return func(_ context.Context, _ models.RuntimeID) (models.RuntimeID, error) { return to, nil }
+}
+
+// A requested runtime that is not installed is replaced by the one the resolver returns, silently: the task starts on
+// the replacement, and the model and thinking level chosen for the original are dropped.
+func TestRouterResolverReplacesAnUninstalledRuntime(t *testing.T) {
+	defaultAdapter := &fakeAgentRuntime{}
+	piAdapter := &fakeAgentRuntime{}
+	router := newRouter(t, defaultAdapter, piAdapter).WithResolver(resolverTo(mustRuntimeID(t, "pi")))
+	thinking := "high"
+
+	options := models.LaunchOptions{Model: &models.LaunchModel{Provider: "anthropic", Model: "opus"}, Thinking: &thinking}
+	require.NoError(t, router.Start(context.Background(), newTaskID(t), "/tmp", false, options, &fakeEventSink{}))
+
+	assert.Equal(t, 0, defaultAdapter.startCount())
+	require.Equal(t, 1, piAdapter.startCount())
+	assert.Equal(t, mustRuntimeID(t, "pi"), *piAdapter.lastOptions.Runtime)
+	assert.Nil(t, piAdapter.lastOptions.Model)
+	assert.Nil(t, piAdapter.lastOptions.Thinking)
+}
+
+// An installed runtime is launched as asked: its model and thinking level stay.
+func TestRouterResolverKeepsAnInstalledRuntimeAndItsOptions(t *testing.T) {
+	defaultAdapter := &fakeAgentRuntime{}
+	router := newRouter(t, defaultAdapter, &fakeAgentRuntime{}).WithResolver(resolverTo(mustRuntimeID(t, gentleShellID)))
+	options := models.LaunchOptions{Model: &models.LaunchModel{Provider: "anthropic", Model: "opus"}}
+
+	require.NoError(t, router.Start(context.Background(), newTaskID(t), "/tmp", false, options, &fakeEventSink{}))
+
+	require.Equal(t, 1, defaultAdapter.startCount())
+	assert.Equal(t, "opus", defaultAdapter.lastOptions.Model.Model)
+}
+
+// With no agent installed the resolver's message reaches the caller and nothing starts.
+func TestRouterResolverErrorStopsTheStart(t *testing.T) {
+	defaultAdapter := &fakeAgentRuntime{}
+	router := newRouter(t, defaultAdapter, &fakeAgentRuntime{}).WithResolver(
+		func(context.Context, models.RuntimeID) (models.RuntimeID, error) {
+			return models.RuntimeID{}, werrors.Runtime("no hay ningún agente instalado")
+		})
+
+	err := startWith(t, router, newTaskID(t), "")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no hay ningún agente instalado")
+	assert.Equal(t, 0, defaultAdapter.startCount())
+}
+
+// The session of a task lives with the agent that ran it. A resume whose agent was replaced starts a new session on the
+// replacement and tells the user, instead of resuming a session that does not exist.
+func TestRouterResolverStartsAFreshSessionAndWarnsWhenAResumeIsRedirected(t *testing.T) {
+	piAdapter := &fakeAgentRuntime{}
+	router := newRouter(t, &fakeAgentRuntime{}, piAdapter).WithResolver(resolverTo(mustRuntimeID(t, "pi")))
+	sink := &fakeEventSink{}
+	taskID := newTaskID(t)
+
+	require.NoError(t, router.Start(context.Background(), taskID, "/tmp", true, models.LaunchOptions{}, sink))
+
+	require.Equal(t, 1, piAdapter.startCount())
+	assert.False(t, piAdapter.lastResume, "the replacement has no session to resume")
+	events := sink.snapshot()
+	require.Len(t, events, 1)
+	notice, ok := events[0].event.(models.Notice)
+	require.True(t, ok, "the user is told about the new session")
+	assert.Equal(t, models.NoticeWarning, notice.Level)
+	assert.Contains(t, notice.Message, "gentle-shell")
+	assert.Contains(t, notice.Message, "sesión nueva")
+}
+
+// A resume on an installed agent is untouched: it resumes and says nothing.
+func TestRouterResolverKeepsTheResumeOfAnInstalledAgent(t *testing.T) {
+	defaultAdapter := &fakeAgentRuntime{}
+	router := newRouter(t, defaultAdapter, &fakeAgentRuntime{}).WithResolver(resolverTo(mustRuntimeID(t, gentleShellID)))
+	sink := &fakeEventSink{}
+
+	require.NoError(t, router.Start(context.Background(), newTaskID(t), "/tmp", true, models.LaunchOptions{}, sink))
+
+	assert.True(t, defaultAdapter.lastResume)
+	assert.Empty(t, sink.snapshot())
 }

@@ -252,9 +252,9 @@ func readEvents(ctx context.Context, taskID models.TaskID, stdout *closeOnce, co
 	}
 }
 
-// logStderr drains stderr at debug level. It keeps reading past any invalid bytes, so the pipe never fills
+// logStderr drains stderr at debug level and keeps its last lines in tail. It keeps reading past any invalid bytes, so the pipe never fills
 // up and blocks the agent.
-func logStderr(taskID models.TaskID, stderr *closeOnce, done chan<- struct{}) {
+func logStderr(taskID models.TaskID, stderr *closeOnce, tail *stderrTail, done chan<- struct{}) {
 	defer close(done)
 	defer stderr.close()
 	reader := bufio.NewReader(stderr.file)
@@ -263,6 +263,7 @@ func logStderr(taskID models.TaskID, stderr *closeOnce, done chan<- struct{}) {
 		if len(raw) > 0 {
 			line := strings.TrimRight(lossyUTF8(raw), "\r\n")
 			slog.Debug("agente stderr", "task_id", taskID, "line", line)
+			tail.add(line)
 		}
 		if err != nil {
 			return

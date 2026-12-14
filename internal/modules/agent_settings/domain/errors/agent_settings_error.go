@@ -18,6 +18,7 @@ var (
 	ErrCatalog              = errors.New("error de catálogo")
 	ErrRepository           = errors.New("error de persistencia")
 	ErrIO                   = errors.New("error de E/S")
+	ErrNoRuntimeInstalled   = errors.New("no hay ningún agente instalado")
 )
 
 // InvalidProfileName reports a profile name that breaks the naming rules.
@@ -63,4 +64,11 @@ func Repository(cause error) error {
 // IO wraps a filesystem or process failure.
 func IO(cause error) error {
 	return fmt.Errorf("%w: %w", ErrIO, cause)
+}
+
+// NoRuntimeInstalled reports that none of the supported agents resolves on this machine. The message names how
+// to fix it: install one, or point the matching variable at its executable.
+func NoRuntimeInstalled() error {
+	return fmt.Errorf("%w: no se encontró ninguno de gentle-shell, pi, claude, cursor ni agy en el PATH. "+
+		"Instala uno, o indica su ruta con IWF_GENTLE_SHELL_BIN, IWF_PI_BIN, IWF_CLAUDE_BIN, IWF_CURSOR_BIN o IWF_AGY_BIN", ErrNoRuntimeInstalled)
 }
