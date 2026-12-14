@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consola densa con filtros</title>
+<style>
+:root{--c-bg:#fff;--c-surface:#f6f6fa;--c-surface-2:#ececf3;--c-surface-3:#e0e0ea;--c-border:#dcdce6;--c-fg:#18181b;--c-muted:#6b6b76;--c-accent:#5b4bdb;--c-on-accent:#fff;--c-ok:#1f8f55;--c-warn:#b7791f;--c-error:#d1384f;--c-review:#2b78c8;
+--font-ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;--font-mono:"JetBrains Mono","SF Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+--r-sm:4px;--r:6px;--r-md:8px;--r-lg:12px;--r-xl:16px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--c-surface);color:var(--c-fg);font:13px/1.45 var(--font-ui)}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.mono{font-family:var(--font-mono)}.muted{color:var(--c-muted)}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--c-muted)}
+.row{display:flex;align-items:center;gap:8px}.stack{display:flex;flex-direction:column;gap:12px}.grow{flex:1;min-width:0}.trunc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app{background:var(--c-bg);border:1px solid var(--c-border);border-radius:var(--r-lg);display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--c-border)}
+.top h1{font-size:16px;margin:0;font-weight:700}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--c-surface-2);color:var(--c-fg);white-space:nowrap}
+.badge i{width:7px;height:7px;border-radius:50%;background:var(--c-muted)}
+.badge.run i{background:var(--c-accent)}.badge.ok i{background:var(--c-ok)}.badge.err i{background:var(--c-error)}.badge.wait i{background:var(--c-warn)}
+.btn{border:1px solid var(--c-border);background:var(--c-surface);border-radius:var(--r-md);padding:6px 12px;font-size:12px;font-weight:500;min-height:32px}
+.btn:hover{background:var(--c-surface-2)}.btn.ghost{background:transparent;border-color:transparent;color:var(--c-muted)}.btn.ghost:hover{background:var(--c-surface-2);color:var(--c-fg)}
+.btn.primary{background:var(--c-accent);border-color:var(--c-accent);color:var(--c-on-accent)}
+.tabs{display:flex;align-items:flex-end;gap:2px;padding:0 12px;border-bottom:1px solid var(--c-border);overflow-x:auto;scrollbar-width:none}
+.tab{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border:0;background:none;border-bottom:2px solid transparent;color:var(--c-muted);white-space:nowrap;font-weight:500;min-height:40px}
+.tab:hover{color:var(--c-fg)}.tab[aria-selected=true]{color:var(--c-fg);border-bottom-color:var(--c-accent);font-weight:600}
+.tab .x{border:0;background:none;color:var(--c-muted);border-radius:4px;padding:0 4px;font-size:14px;line-height:1}.tab .x:hover{background:var(--c-surface-3);color:var(--c-fg)}
+.sep{width:1px;align-self:center;height:20px;background:var(--c-border);margin:0 6px}
+.spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--c-surface-3);border-top-color:var(--c-accent);animation:sp .9s linear infinite}
+.new{width:8px;height:8px;border-radius:50%;background:var(--c-accent)}
+.tick{color:var(--c-ok);font-weight:700}.cross{color:var(--c-error);font-weight:700}
+@keyframes sp{to{transform:rotate(360deg)}}@keyframes pl{50%{opacity:.45}}
+.pulse{animation:pl 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.spin,.pulse{animation:none}}
+.ico{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+pre{margin:0;font:11px/1.5 var(--font-mono);white-space:pre-wrap;word-break:break-all}
+.out{background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--r);padding:8px 10px;color:var(--c-muted)}
+.out.err{border-color:color-mix(in srgb,var(--c-error) 45%,transparent);background:color-mix(in srgb,var(--c-error) 6%,var(--c-bg));color:var(--c-fg)}
+.out .add{color:var(--c-ok)}.out .del{color:var(--c-error)}
+summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
+.chev{transition:transform .15s}details[open]>summary .chev{transform:rotate(90deg)}
+@media (prefers-reduced-motion:reduce){.chev{transition:none}}
+/* tool row */
+.tool{border:1px solid var(--c-border);border-radius:var(--r-md);background:var(--c-bg)}
+.tool>summary{display:flex;align-items:center;gap:8px;padding:6px 10px;min-height:34px}
+.tool>summary:hover{background:var(--c-surface)}
+.tool .name{font:600 12px var(--font-mono)}.tool .arg{font:12px var(--font-mono);color:var(--c-muted)}.tool .dur{font:11px var(--font-mono);color:var(--c-muted)}
+.tool .body{padding:0 10px 10px;display:flex;flex-direction:column;gap:8px}
+.tool.error{border-color:color-mix(in srgb,var(--c-error) 45%,transparent)}
+.chip{border:1px solid var(--c-border);background:var(--c-bg);border-radius:99px;padding:3px 10px;font-size:12px;min-height:28px}
+.chip[aria-pressed=true]{background:var(--c-fg);color:var(--c-bg);border-color:var(--c-fg)}
+.follow{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:var(--c-fg);color:var(--c-bg);border:0;border-radius:99px;padding:7px 14px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.kbd{font:11px var(--font-mono);border:1px solid var(--c-border);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--c-surface)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-read" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+<symbol id="i-grep" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
+<symbol id="i-bash" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2-3 2M13 15h4"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+</defs></svg>
+<style>
+.stage{padding:24px;height:900px;display:flex}.stage .app{flex:1}
+.wrap{flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr)}
+.runs{border-right:1px solid var(--c-border);background:var(--c-surface);padding:10px;display:flex;flex-direction:column;gap:4px;overflow:auto}
+.run{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid transparent;background:none;border-radius:var(--r-md);padding:8px 10px}
+.run:hover{background:var(--c-surface-2)}.run[aria-current=true]{background:var(--c-bg);border-color:var(--c-border);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.main{display:flex;flex-direction:column;min-height:0;position:relative}
+.tools{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--c-border);flex-wrap:wrap}
+.search{border:1px solid var(--c-border);border-radius:var(--r-md);padding:5px 10px;min-height:32px;background:var(--c-bg);width:200px;font:inherit}
+.console{flex:1;overflow:auto;padding:6px 0 40px}
+.ln{display:grid;grid-template-columns:54px 22px minmax(0,1fr);gap:6px;padding:3px 14px;align-items:start}
+.ln:hover{background:var(--c-surface)}.ln time{font:11px var(--font-mono);color:var(--c-muted);padding-top:3px}
+.ln .k{color:var(--c-muted);padding-top:2px}.ln.e .k{color:var(--c-error)}
+.ln.hid{display:none}
+.ln.sub{padding-left:50px}
+.result{margin:12px 14px;border:1px solid color-mix(in srgb,var(--c-ok) 45%,transparent);background:color-mix(in srgb,var(--c-ok) 7%,var(--c-bg));border-radius:var(--r-lg);padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.files{display:flex;flex-wrap:wrap;gap:6px}.files a{font:11px var(--font-mono);border:1px solid var(--c-border);background:var(--c-bg);border-radius:var(--r);padding:2px 8px;color:var(--c-fg);text-decoration:none}.files a:hover{background:var(--c-surface-2)}
+.sw{display:inline-flex;align-items:center;gap:6px}
+</style>
+<main class="stage"><section class="app" aria-label="Detalle de tarea">
+  <div class="top"><h1>Migrar módulo jira a Go</h1><span class="badge run"><i></i>Trabajando</span></div>
+  <div class="tabs" role="tablist"><button class="tab" role="tab">Acciones</button><button class="tab" role="tab">Archivos</button><button class="tab" role="tab">Cambios</button><button class="tab" role="tab">PR / MR</button>
+    <button class="tab" role="tab" aria-selected="true">Subagentes<span class="badge">4</span></button></div>
+  <div class="wrap">
+    <nav class="runs" aria-label="Subagentes">
+      <span class="eyebrow" style="padding:4px 10px">En curso</span>
+      <button class="run"><div class="row"><span class="spin" aria-hidden="true"></span><strong class="trunc grow">explore</strong></div><span class="muted trunc">map footer data sources</span></button>
+      <button class="run"><div class="row"><span class="new" aria-hidden="true"></span><strong class="trunc grow">verify</strong></div><span class="muted trunc">specs S1–S4</span></button>
+      <span class="eyebrow" style="padding:10px 10px 4px">Terminados</span>
+      <button class="run" aria-current="true"><div class="row"><span class="tick" aria-hidden="true">✓</span><strong class="trunc grow">worker · T2</strong><span class="muted mono" style="font-size:11px">06:31</span></div><span class="muted trunc">handlers inbound de jira</span></button>
+      <button class="run"><div class="row"><span class="cross" aria-hidden="true">✕</span><strong class="trunc grow">worker · T1</strong></div><span class="muted trunc">Falló: tests rojos</span></button>
+    </nav>
+    <section class="main" aria-label="Log de worker · T2">
+      <div class="row" style="padding:10px 14px;border-bottom:1px solid var(--c-border)"><strong>worker · T2</strong><span class="badge ok"><i></i>Terminado</span><span class="muted mono">06:31 · 14 turnos · 38 tool calls</span><span class="grow"></span><button class="btn">Copiar log</button><button class="btn ghost">Ver en Cambios →</button></div>
+      <div class="tools" role="toolbar" aria-label="Filtros del log">
+        <button class="chip" data-f="all" aria-pressed="true">Todo</button><button class="chip" data-f="t" aria-pressed="false">Texto</button><button class="chip" data-f="x" aria-pressed="false">Herramientas</button><button class="chip" data-f="e" aria-pressed="false">Errores · 1</button>
+        <input class="search" type="search" placeholder="Buscar en el log…" aria-label="Buscar en el log"><span class="grow"></span>
+        <label class="sw muted"><input type="checkbox" checked> Agrupar llamadas</label><label class="sw muted"><input type="checkbox"> Mostrar razonamiento</label></div>
+      <div class="console" id="c">
+        <div class="result" role="region" aria-label="Resultado del subagente"><div class="row"><strong>Resultado</strong><span class="muted">de worker · T2</span></div>
+          <p style="margin:0">Implementados los handlers inbound de Jira con sus DTOs y 9 tests table-driven. <code class="mono">go vet</code> y <code class="mono">golangci-lint</code> sin avisos; T3 pendiente de decisión sobre el nombre de clase.</p>
+          <div class="files"><a href="#">handlers.go +112 −4</a><a href="#">dto/issue_dto.go +58</a><a href="#">handlers_test.go +203</a><a href="#">jira_module.go +6 −1</a></div></div>
+        <div class="ln t"><time>00:02</time><span class="k">▸</span><div>Voy a leer el módulo actual para respetar el patrón de handlers.</div></div>
+        <div class="ln x"><time>00:05</time><span class="k"><svg class="ico"><use href="#i-read"/></svg></span><div class="row"><span class="mono" style="font-size:12px"><b>Leyó 4 ficheros</b> <span class="muted">handlers.go, dto/, …</span></span><span class="muted mono" style="font-size:11px;margin-left:auto">0,9 s</span></div></div>
+        <div class="ln x"><time>01:48</time><span class="k"><svg class="ico"><use href="#i-edit"/></svg></span><div><details><summary class="row"><svg class="ico chev"><use href="#i-chev"/></svg><span class="mono" style="font-size:12px"><b>edit</b> <span class="muted">handlers.go</span></span><span class="badge" style="background:color-mix(in srgb,var(--c-ok) 14%,var(--c-bg))">+12 −2</span></summary>
+          <pre class="out" style="margin-top:6px"><span class="del">- h.create.Execute(ctx, in)</span>
+<span class="add">+ issue, err := h.create.Execute(r.Context(), in.ToDomain())</span>
+<span class="add">+ if err != nil { h.renderError(w, r, err); return }</span></pre></details></div></div>
+        <div class="ln x e"><time>02:30</time><span class="k"><svg class="ico"><use href="#i-bash"/></svg></span><div><details open><summary class="row"><svg class="ico chev"><use href="#i-chev"/></svg><span class="mono" style="font-size:12px"><b>bash</b> <span class="muted">go test -p 2 ./internal/modules/jira/…</span></span><span class="cross" style="margin-left:auto">✕ exit 1</span></summary>
+          <pre class="out err" style="margin-top:6px">--- FAIL: TestCreateIssueMapsDomainError
+    handlers_test.go:88: status 500, want 422</pre></details></div></div>
+        <div class="ln t"><time>02:41</time><span class="k">▸</span><div>El mapeo de errores de dominio no cubre <code class="mono">ErrInvalidIssue</code>. Lo añado y reejecuto.</div></div>
+        <div class="ln x"><time>03:02</time><span class="k"><svg class="ico"><use href="#i-bash"/></svg></span><div class="row"><span class="mono" style="font-size:12px"><b>bash</b> <span class="muted">go test -p 2 ./internal/modules/jira/…</span></span><span class="tick" style="margin-left:auto">✓ 4,1 s</span></div></div>
+      </div>
+      <div class="row muted" style="padding:6px 14px;border-top:1px solid var(--c-border);font-size:11px"><span class="kbd">j</span><span class="kbd">k</span> evento <span class="kbd">e</span> expandir todo <span class="kbd">/</span> buscar <span class="kbd">[</span><span class="kbd">]</span> subagente</div>
+    </section>
+  </div>
+</section></main>
+<script>
+const rows=[...document.querySelectorAll('.ln')],chips=[...document.querySelectorAll('.chip')];
+chips.forEach(b=>b.addEventListener('click',()=>{chips.forEach(c=>c.setAttribute('aria-pressed',c===b));const f=b.dataset.f;rows.forEach(r=>r.classList.toggle('hid',f!=='all'&&!r.classList.contains(f)))}));
+document.querySelector('.search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();rows.forEach(r=>r.classList.toggle('hid',q&&!r.textContent.toLowerCase().includes(q)))});
+</script></body></html>

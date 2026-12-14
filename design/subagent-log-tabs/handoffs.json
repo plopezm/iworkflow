@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "02-team-view.html",
+  "handoffs": {
+    "02-team-view.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-14T13:18:31.917Z",
+      "startedAt": null,
+      "implementedAt": "2026-12-14T13:33:16.373Z",
+      "note": "Pestaña Subagentes con totales, tarjetas con sparkline y log lateral; sustituye al modal. Tests Go y lint en verde; e2e migrados pero no ejecutados; sin comprobación visual en navegador."
+    }
+  }
+}
