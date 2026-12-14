@@ -176,7 +176,7 @@ func TestThinkingLevelIDsFollowTheRuntime(t *testing.T) {
 		"cursor":       {},
 		"pi":           {"off", "minimal", "low", "medium", "high", "xhigh", "max"},
 		"gentle-shell": {"off", "minimal", "low", "medium", "high", "xhigh", "max"},
-		"":             {"off", "minimal", "low", "medium", "high", "xhigh", "max"},
+		"":             {},
 	}
 	for raw, expected := range cases {
 		t.Run(raw, func(t *testing.T) {
@@ -188,11 +188,11 @@ func TestThinkingLevelIDsFollowTheRuntime(t *testing.T) {
 	}
 }
 
-func TestThinkingLevelIDsWithoutRuntimeUseTheDefault(t *testing.T) {
+func TestThinkingLevelIDsWithoutAChosenAgentAreEmpty(t *testing.T) {
 	ids, err := dto.ThinkingLevelIDs(nil)
 
 	require.NoError(t, err)
-	require.Len(t, ids, 7)
+	require.Equal(t, []string{}, ids, "there is no default agent whose levels could be offered")
 }
 
 func TestThinkingLevelIDsRejectUnknownRuntimeWithTheDomainMessage(t *testing.T) {

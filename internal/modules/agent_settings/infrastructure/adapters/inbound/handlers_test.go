@@ -172,7 +172,7 @@ func TestBarRendersTheFourSelectorsWithTheStoredValues(t *testing.T) {
 }
 
 func TestBarIsTranslatedFromTheLanguageCookie(t *testing.T) {
-	h := newHarness(t, &fakeRepository{})
+	h := newHarness(t, &fakeRepository{settings: models.AgentSettings{Runtime: runtimeRef(models.RuntimePi)}})
 	req := httptest.NewRequest(http.MethodGet, "/agent-settings/bar", nil)
 	req.Header.Set("Cookie", "iw-lang=es")
 	rec := httptest.NewRecorder()
