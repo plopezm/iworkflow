@@ -215,6 +215,10 @@ func (h *DiffHandlers) fileTab(ctx context.Context, rawID string, file string) t
 	if err != nil {
 		return shared.ErrorText(msgInvalidTask.T(ctx))
 	}
+	task, err := h.uc.Get.Execute(ctx, id)
+	if err != nil {
+		return diffFailure(ctx, id, fmt.Errorf("read the task of the diff: %w", err))
+	}
 	repos, err := h.uc.Diff.Repos(ctx, id)
 	if err != nil {
 		return diffFailure(ctx, id, fmt.Errorf("read the repositories of the task: %w", err))
@@ -223,10 +227,12 @@ func (h *DiffHandlers) fileTab(ctx context.Context, rawID string, file string) t
 	if !found {
 		return shared.ErrorText(msgDiffFileUnchanged.T(ctx))
 	}
-	view, err := h.load(ctx, id, newScope(), layout)
+	// The repositories are read once: the layout was resolved from them and the diff reads inside the one it names.
+	read, err := h.readIn(ctx, id, task, repos, layout.Project)
 	if err != nil {
 		return diffFailure(ctx, id, err)
 	}
+	view := h.buildView(ctx, id, read, newScope(), layout)
 	for _, candidate := range view.Files {
 		if candidate.Path == inside {
 			return pages.TaskDiffFilePage(candidate, view)
@@ -423,6 +429,11 @@ func (h *DiffHandlers) read(ctx context.Context, id models.TaskID, project strin
 	if err != nil {
 		return taskDiff{}, fmt.Errorf("read the repositories of the task: %w", err)
 	}
+	return h.readIn(ctx, id, task, repos, project)
+}
+
+// readIn reads the diff of the repository that the project names among the repositories already read for the task.
+func (h *DiffHandlers) readIn(ctx context.Context, id models.TaskID, task models.Task, repos []application.TaskRepo, project string) (taskDiff, error) {
 	repo, err := application.TaskRepoFor(repos, project)
 	if err != nil {
 		return taskDiff{}, fmt.Errorf("resolve the repository of the diff: %w", err)
