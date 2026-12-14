@@ -1,6 +1,7 @@
 // end2end/go/agent_mode_prompt.e2e.cjs
-// First-run prompt of the default agent mode. It is asked once, after the language, while no mode is stored
-// in SQLite (app_preferences, key default_agent_mode). The choice lives only in SQLite: no cookie and no
+// First-run prompt of the default agent mode. It is asked once, after the language and the agent (agent_prompt.e2e.cjs),
+// while no mode is stored in SQLite (app_preferences, key default_agent_mode). run_go.sh stores an agent first, so the
+// suite finds the dialog at once. The choice lives only in SQLite: no cookie and no
 // browser storage. Each case deletes the stored row to start from "never chosen", then answers the dialog
 // (desktop 1440x860 and phone 390x844) and checks the row, the reload and the Settings card.
 // Screenshots go to SMOKE_SCREENSHOT_DIR. The suite runs in Spanish; the case that stores Terminal puts Chat
