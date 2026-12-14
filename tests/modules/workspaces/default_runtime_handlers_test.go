@@ -91,7 +91,7 @@ func TestRegisterWithValidDefaultRuntimeSavesIt(t *testing.T) {
 	assert.Equal(t, "codex", *saved.DefaultRuntime)
 }
 
-func TestRegisterWithoutDefaultRuntimeSavesTheSystemAgent(t *testing.T) {
+func TestRegisterWithoutDefaultRuntimeSavesNoWorkspaceAgent(t *testing.T) {
 	fixture := newHTTPFixture(t)
 
 	fixture.register("Demo", newGitRepo(t))
@@ -107,13 +107,13 @@ func TestRegisterWithUnknownDefaultRuntimeShowsErrorAndSavesNothing(t *testing.T
 	})
 
 	assert.Equal(t, http.StatusOK, response.Code, "domain errors are shown as fragments with status 200")
-	assert.Contains(t, response.Body.String(), "el agente por defecto no existe: no-existe")
+	assert.Contains(t, response.Body.String(), "el agente elegido para el workspace no existe: no-existe")
 	assert.Contains(t, response.Body.String(), `id="workspace-register-slot"`, "the form keeps its slot so the user can fix it")
 	assert.NotContains(t, response.Body.String(), "data-dock-redirect")
 	assert.Empty(t, mustList(t, fixture), "nothing is saved")
 }
 
-func TestRegisterFormRendersDefaultRuntimeSelectWithSystemPlaceholderAndInstalledRuntimes(t *testing.T) {
+func TestRegisterFormRendersDefaultRuntimeSelectWithChosenAgentPlaceholderAndInstalledRuntimes(t *testing.T) {
 	fixture := newHTTPFixture(t)
 	fixture.runtimes.installed = []string{"claude", "codex"}
 	tab := tabNamed(t, fixture, "workspace_new")
@@ -121,10 +121,10 @@ func TestRegisterFormRendersDefaultRuntimeSelectWithSystemPlaceholderAndInstalle
 	spanish := defaultRuntimeSelect(t, renderTab(t, tab.Render(spanishContext(), dock.Params{})))
 	english := defaultRuntimeSelect(t, renderInEnglish(t, tab.Render(englishContext(), dock.Params{})))
 
-	assert.Contains(t, spanish, "Agente del sistema", "the placeholder is the system agent")
-	assert.Equal(t, []string{"", "claude", "codex"}, optionValues(spanish), "system agent first, then the installed agents")
-	assert.Equal(t, []string{""}, selectedValues(spanish), "the system agent is preselected on a new workspace")
-	assert.Contains(t, english, "System agent")
+	assert.Contains(t, spanish, "Agente elegido", "the placeholder is the chosen agent")
+	assert.Equal(t, []string{"", "claude", "codex"}, optionValues(spanish), "chosen-agent placeholder first, then the installed agents")
+	assert.Equal(t, []string{""}, selectedValues(spanish), "no agent is preselected on a new workspace")
+	assert.Contains(t, english, "Chosen agent")
 }
 
 func TestEditFormPreselectsSavedRuntimeWhileInstalled(t *testing.T) {
@@ -142,7 +142,7 @@ func TestEditFormPreselectsSavedRuntimeWhileInstalled(t *testing.T) {
 	assert.Equal(t, []string{"", "claude", "codex"}, optionValues(selectHTML))
 }
 
-func TestEditFormSelectsSystemAgentWhenSavedRuntimeIsNoLongerInstalled(t *testing.T) {
+func TestEditFormSelectsChosenAgentPlaceholderWhenSavedRuntimeIsNoLongerInstalled(t *testing.T) {
 	fixture := newHTTPFixture(t)
 	fixture.post("/workspaces/register", url.Values{
 		"name": {"Demo"}, "path": {newGitRepo(t)}, "base_branch": {"main"}, "default_runtime": {"codex"},
@@ -154,11 +154,11 @@ func TestEditFormSelectsSystemAgentWhenSavedRuntimeIsNoLongerInstalled(t *testin
 	spanish := defaultRuntimeSelect(t, renderTab(t, tab.Render(spanishContext(), dock.Params{"id": id})))
 	english := defaultRuntimeSelect(t, renderInEnglish(t, tab.Render(englishContext(), dock.Params{"id": id})))
 
-	assert.Equal(t, []string{""}, selectedValues(spanish), "the system agent is selected, not the missing one")
+	assert.Equal(t, []string{""}, selectedValues(spanish), "the chosen-agent placeholder is selected, not the missing one")
 	assert.NotContains(t, optionValues(spanish), "codex", "a missing agent is not offered")
-	assert.Contains(t, spanish, `value="" selected>Agente del sistema`)
+	assert.Contains(t, spanish, `value="" selected>Agente elegido`)
 	assert.Equal(t, []string{""}, selectedValues(english))
-	assert.Contains(t, english, "System agent")
+	assert.Contains(t, english, "Chosen agent")
 }
 
 func TestEditFormRendersTheSelectWhenNoRuntimeIsSavedYet(t *testing.T) {
@@ -169,7 +169,7 @@ func TestEditFormRendersTheSelectWhenNoRuntimeIsSavedYet(t *testing.T) {
 
 	selectHTML := defaultRuntimeSelect(t, renderTab(t, tab.Render(spanishContext(), dock.Params{"id": id})))
 
-	assert.Equal(t, []string{""}, selectedValues(selectHTML), "no saved agent means the system agent")
+	assert.Equal(t, []string{""}, selectedValues(selectHTML), "no saved agent means the chosen-agent placeholder is selected")
 }
 
 func TestUpdateSetsAndClearsTheDefaultRuntime(t *testing.T) {
@@ -225,7 +225,7 @@ func TestUpdateWithUnknownDefaultRuntimeShowsErrorAndKeepsTheSavedOne(t *testing
 		"name": {"Demo"}, "base_branch": {"main"}, "default_runtime": {"no-existe"},
 	})
 
-	assert.Contains(t, response.Body.String(), "el agente por defecto no existe: no-existe")
+	assert.Contains(t, response.Body.String(), "el agente elegido para el workspace no existe: no-existe")
 	assert.NotContains(t, response.Body.String(), "data-dock-redirect")
 	saved := workspaceNamed(t, fixture, "Demo")
 	require.NotNil(t, saved.DefaultRuntime)

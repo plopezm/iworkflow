@@ -355,11 +355,11 @@ var (
 	}
 
 	msgStartNowLabel = i18n.Msg{
-		En: "Start task immediately with the default agent",
-		Es: "Arrancar la tarea inmediatamente con el agente por defecto",
-		Zh: "立即使用默认智能体启动任务",
-		De: "Aufgabe sofort mit dem Standard-Agenten starten",
-		Fr: "Démarrer la tâche immédiatement avec l'agent par défaut",
+		En: "Start task immediately with the chosen agent",
+		Es: "Arrancar la tarea inmediatamente con el agente elegido",
+		Zh: "立即使用所选智能体启动任务",
+		De: "Aufgabe sofort mit dem gewählten Agenten starten",
+		Fr: "Démarrer la tâche immédiatement avec l'agent choisi",
 	}
 
 	msgCreateTaskButton = i18n.Msg{

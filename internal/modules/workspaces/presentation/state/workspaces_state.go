@@ -126,7 +126,7 @@ type RegisterForm struct {
 	BaseBranch   string
 	AgentsFileID string
 	Options      []AgentsOption
-	// DefaultRuntime is the chosen default agent; empty is the system agent.
+	// DefaultRuntime is the chosen default agent; empty is the chosen agent.
 	DefaultRuntime string
 	// Runtimes are the agents that can be chosen as the default.
 	Runtimes []AgentsOption
@@ -217,7 +217,7 @@ type EditPage struct {
 	BaseBranch     string
 	AgentsFileID   string
 	Options        []AgentsOption
-	// DefaultRuntime is the saved default agent; empty is the system agent, which is also what a saved
+	// DefaultRuntime is the saved default agent; empty is the chosen agent, which is also what a saved
 	// agent that no longer exists shows.
 	DefaultRuntime string
 	// Runtimes are the agents that can be chosen as the default.

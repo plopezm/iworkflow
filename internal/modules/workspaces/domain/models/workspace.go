@@ -96,7 +96,7 @@ type Workspace struct {
 	// BaseBranch is the branch worktrees are created from and tasks are integrated into.
 	BaseBranch string
 	CreatedAt  time.Time
-	// DefaultRuntime is the agent new tasks of the workspace launch with. Nil means the system agent.
+	// DefaultRuntime is the agent new tasks of the workspace launch with. Nil means the chosen agent.
 	DefaultRuntime *string
 	// Color is the palette key that marks the workspace; nil means none.
 	Color *string
@@ -113,7 +113,7 @@ type NewWorkspace struct {
 	Initialize bool
 	// AgentsFileID is the stored AGENTS.md installed at the project root on registration.
 	AgentsFileID string
-	// DefaultRuntime is the agent new tasks launch with. Empty means the system agent.
+	// DefaultRuntime is the agent new tasks launch with. Empty means the chosen agent.
 	DefaultRuntime string
 	// Color is a palette key; empty means no color.
 	Color string
@@ -157,7 +157,7 @@ type WorkspaceUpdate struct {
 	// AgentsFileID is the stored AGENTS.md that replaces the project one. Empty keeps it.
 	AgentsFileID string
 	// DefaultRuntime is the agent new tasks launch with. Nil keeps the saved one (the field was absent);
-	// a non-nil empty value means the system agent.
+	// a non-nil empty value means the chosen agent.
 	DefaultRuntime *string
 	// Color is the palette key. Nil keeps the saved one (the field was absent); a non-nil empty value
 	// removes it.
