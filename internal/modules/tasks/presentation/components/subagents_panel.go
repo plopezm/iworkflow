@@ -66,7 +66,7 @@ func subagentCount(active uint32) string {
 	return strconv.FormatUint(uint64(active), 10)
 }
 
-// subagentRowClass is the row of a subagent in the list: a full-width touch target.
-func subagentRowClass() string {
-	return "stack min-h-14 w-full gap-1 rounded-lg border border-border/60 p-3 text-left transition-colors hover:bg-surface-2"
+// isWorking reports whether a subagent status is one of a subagent that has not finished.
+func isWorking(status string) bool {
+	return status == "running" || status == "queued" || status == "waiting"
 }

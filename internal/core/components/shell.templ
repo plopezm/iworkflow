@@ -177,6 +177,8 @@ templ SidebarItem(p SidebarItemProps, menu templ.Component) {
 type TabItem struct {
 	ID    string
 	Label string
+	// Count is a small badge after the label (for example the subagents still working). Empty shows none.
+	Count string
 	Attrs templ.Attributes
 }
 
@@ -192,9 +194,16 @@ templ TabBar(tabs []TabItem, active string) {
 				if tab.ID != active {
 					{ tab.Attrs... }
 				}
-			>{ tab.Label }</button>
+			>{ tab.Label }@tabCount(tab.Count)</button>
 		}
 	</div>
+}
+
+// tabCount is the small badge after the label of a tab; an empty count renders nothing.
+templ tabCount(count string) {
+	if count != "" {
+		<span class="badge badge-info">{ count }</span>
+	}
 }
 
 // SidebarToggleProps configures the button that hides or shows the sidebar on desktop.

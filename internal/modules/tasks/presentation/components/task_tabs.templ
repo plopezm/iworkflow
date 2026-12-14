@@ -38,6 +38,13 @@ templ TaskTabRegion(tabs state.TaskTabs, actionsBody, filesBody, changesBody, co
 					@codeHostBody
 				}
 			</div>
+			<div id={ tabs.RegionID() + "-subagents" } class={ taskPaneClass(tabs.Active == state.TaskTabSubagents) } hidden?={ tabs.Active != state.TaskTabSubagents }>
+				if tabs.Active == state.TaskTabSubagents {
+					<div hx-get={ state.SubagentsBodyPath(tabs.TaskID, tabs.Scope, "") } hx-trigger="load" hx-swap="outerHTML">
+						@coreui.Loading(msgSubagentsLoading.T(ctx))
+					</div>
+				}
+			</div>
 			if tabs.JiraVisible {
 				<div id={ tabs.RegionID() + "-jira" } class={ taskPaneClass(tabs.Active == state.TaskTabJira) } hidden?={ tabs.Active != state.TaskTabJira }>
 					if jiraBody != nil {

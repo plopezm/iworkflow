@@ -4,22 +4,13 @@ import (
 	shared "iworkflow/internal/core/components"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/tasks/presentation/state"
+	"strconv"
 )
 
-// SubagentsPanel is the dialog of the subagents of a task: a bottom sheet on mobile and a centred dialog on desktop.
-// It replaces the host of the actions tab; the content refreshes and navigates on its own (SubagentsBody), so closing
-// the dialog is not undone by a refresh.
-templ SubagentsPanel(view state.SubagentsView) {
-	<div id={ state.Scoped("task-subagents", view.Scope) }>
-		@shared.Modal(shared.ModalProps{Title: msgSubagents.T(ctx), Open: true}) {
-			@SubagentsBody(view)
-		}
-	</div>
-}
-
-// SubagentsBody is the content of the dialog: the list of subagents, or the detail of the selected one with a way back
-// to the list. It refreshes itself while it stays open: every stream event asks for it again with the same selection,
-// as the transcript does.
+// SubagentsBody is the content of the Subagents tab: the totals of the team, one card per subagent and the log of the
+// selected one beside them (below them on narrow screens). It refreshes itself while the tab stays open: every stream
+// event asks for it again with the same selection, as the transcript does, and the morph keeps the open tool rows, the
+// scroll and the focus.
 templ SubagentsBody(view state.SubagentsView) {
 	<div
 		id={ state.Scoped("task-subagents-body", view.Scope) }
@@ -29,48 +20,97 @@ templ SubagentsBody(view state.SubagentsView) {
 		hx-sync="this:replace"
 		hx-target="this"
 		hx-swap="morph:outerHTML"
+		hx-disinherit="hx-swap"
 	>
 		if len(view.Subagents) == 0 {
 			<p class="muted">{ msgSubagentsEmpty.T(ctx) }</p>
-		} else if view.Detail != nil {
-			<button
-				type="button"
-				class="btn-ghost min-h-10 self-start"
-				hx-get={ state.SubagentsBodyPath(view.TaskID, view.Scope, "") }
-				hx-target={ "#" + state.Scoped("task-subagents-body", view.Scope) }
-				hx-swap="outerHTML"
-			>← { msgSubagentsBack.T(ctx) }</button>
-			<div class="stack gap-1">
-				<div class="row justify-between gap-2">
-					<span class="text-sm font-semibold break-words">{ subagentDisplayName(*view.Detail) }</span>
-					@shared.Badge(subagentStatusLabel(ctx, view.Detail.Status), subagentStatusVariant(view.Detail.Status))
-				</div>
-				<span class="text-[11px] text-muted">{ subagentActivity(ctx, view.Detail.Turns, view.Detail.ToolCalls) }</span>
-			</div>
-			@subagentDetail(*view.Detail)
 		} else {
-			<ul class="stack gap-2">
-				for _, subagent := range view.Subagents {
-					<li>
-						<button
-							type="button"
-							class={ subagentRowClass() }
-							hx-get={ state.SubagentsBodyPath(view.TaskID, view.Scope, subagent.ID) }
-							hx-target={ "#" + state.Scoped("task-subagents-body", view.Scope) }
-							hx-swap="outerHTML"
-						>
-							<div class="row justify-between gap-2">
-								<span class="truncate text-sm font-semibold">{ subagentDisplayName(subagent) }</span>
-								@shared.Badge(subagentStatusLabel(ctx, subagent.Status), subagentStatusVariant(subagent.Status))
-							</div>
-							<span class="text-[11px] text-muted">{ subagentActivity(ctx, subagent.Turns, subagent.ToolCalls) }</span>
-							if subagent.LastStep != nil {
-								<span class="truncate text-[11px] text-muted">{ *subagent.LastStep }</span>
-							}
-						</button>
-					</li>
+			@subagentTotals(view.Totals)
+			<div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,32.5rem)]">
+				<ul class="grid content-start gap-2 sm:grid-cols-2" aria-label={ msgTeamList.T(ctx) }>
+					for _, subagent := range view.Subagents {
+						<li class="contents">
+							@subagentCard(view, subagent)
+						</li>
+					}
+				</ul>
+				if view.Detail != nil {
+					<section class="card stack min-h-0 gap-2 lg:max-h-[75vh] lg:overflow-y-auto" aria-label={ msgTeamLog.T(ctx) }>
+						@subagentLogHeader(*view.Detail)
+						@subagentDetail(*view.Detail)
+					</section>
 				}
-			</ul>
+			</div>
+		}
+	</div>
+}
+
+// subagentTotals is the strip of the team: how many are working, waiting and finished, and the tool calls made.
+templ subagentTotals(totals state.SubagentTotals) {
+	<div class="row flex-wrap gap-2">
+		@subagentTotal(subagentCount(totals.Working), msgTotalWorking.T(ctx))
+		@subagentTotal(subagentCount(totals.Waiting), msgTotalWaiting.T(ctx))
+		@subagentTotal(subagentCount(totals.Finished), msgTotalFinished.T(ctx))
+		@subagentTotal(subagentCount(totals.ToolCalls), msgTotalTools.T(ctx))
+	</div>
+}
+
+templ subagentTotal(value string, label string) {
+	<div class="rounded-md border border-border bg-surface px-3 py-1.5">
+		<strong class="block text-base font-semibold">{ value }</strong>
+		<span class="text-xs text-muted">{ label }</span>
+	</div>
+}
+
+// subagentCard is one subagent of the team: its state, the sparkline of its tool calls and its last step. Pressing it
+// opens its log beside the cards; the selected card is marked for assistive technology too.
+templ subagentCard(view state.SubagentsView, subagent dto.SubagentDTO) {
+	<button
+		type="button"
+		class={ "stack min-h-14 w-full gap-2 rounded-lg border bg-bg p-3 text-left transition-colors hover:bg-surface", templ.KV("border-accent ring-2 ring-accent/25", subagent.ID == view.Selected), templ.KV("border-border", subagent.ID != view.Selected) }
+		aria-pressed={ strconv.FormatBool(subagent.ID == view.Selected) }
+		hx-get={ state.SubagentsBodyPath(view.TaskID, view.Scope, subagent.ID) }
+		hx-target={ "#" + state.Scoped("task-subagents-body", view.Scope) }
+		hx-swap="outerHTML"
+	>
+		<div class="row justify-between gap-2">
+			<span class="truncate text-sm font-semibold">{ subagentDisplayName(subagent) }</span>
+			@shared.Badge(subagentStatusLabel(ctx, subagent.Status), subagentStatusVariant(subagent.Status))
+		</div>
+		@subagentSpark(subagent)
+		if subagent.LastStep != nil {
+			<span class="truncate font-mono text-[11px] text-muted">{ *subagent.LastStep }</span>
+		}
+		<span class="text-[11px] text-muted">{ subagentActivity(ctx, subagent.Turns, subagent.ToolCalls) }</span>
+	</button>
+}
+
+// subagentSpark is the sparkline of a subagent: one bar per recent tool call, red when it failed. It is decoration:
+// the counts beside it say the same in words.
+templ subagentSpark(subagent dto.SubagentDTO) {
+	<div class="flex h-7 items-end gap-0.5" aria-hidden="true">
+		for _, bar := range state.SparkBars(subagent.Thread) {
+			<i
+				class={ "min-h-0.5 flex-1 rounded-t-sm", templ.KV("bg-error", bar.Error), templ.KV("bg-accent/55", !bar.Error && isWorking(subagent.Status)), templ.KV("bg-surface-3", !bar.Error && !isWorking(subagent.Status)) }
+				style={ templ.SafeCSS("height:" + strconv.Itoa(int(bar.Height)) + "%") }
+			></i>
+		}
+	</div>
+}
+
+// subagentLogHeader is the title of the log: the subagent, its state and what it is doing now.
+templ subagentLogHeader(subagent dto.SubagentDTO) {
+	<div class="stack gap-1.5">
+		<div class="row justify-between gap-2">
+			<strong class="break-words text-sm">{ subagentDisplayName(subagent) }</strong>
+			@shared.Badge(subagentStatusLabel(ctx, subagent.Status), subagentStatusVariant(subagent.Status))
+		</div>
+		<span class="text-[11px] text-muted">{ subagentActivity(ctx, subagent.Turns, subagent.ToolCalls) }</span>
+		if subagent.LastStep != nil && isWorking(subagent.Status) {
+			<div class="row gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs">
+				<span class="eyebrow">{ msgNow.T(ctx) }</span>
+				<span class="truncate font-mono">{ *subagent.LastStep }</span>
+			</div>
 		}
 	</div>
 }
@@ -79,15 +119,17 @@ templ SubagentsBody(view state.SubagentsView) {
 templ subagentDetail(subagent dto.SubagentDTO) {
 	<div class="stack gap-2">
 		if subagent.Prompt != nil {
-			<div class="stack gap-1">
-				<span class="eyebrow">Prompt</span>
-				@subagentCode(*subagent.Prompt)
-			</div>
+			<details class="rounded-md border border-border bg-surface px-3 py-1.5">
+				<summary class="eyebrow cursor-pointer">Prompt</summary>
+				<div class="mt-1.5">
+					@subagentCode(*subagent.Prompt)
+				</div>
+			</details>
 		}
 		if subagent.Error != nil {
 			<p class="notice notice-warn">{ *subagent.Error }</p>
 		}
-		<div class="stack gap-1">
+		<div class="stack gap-1.5">
 			<span class="eyebrow">{ msgSubagentActivity.T(ctx) }</span>
 			for _, item := range subagent.Thread {
 				@subagentItem(item)
@@ -96,32 +138,46 @@ templ subagentDetail(subagent dto.SubagentDTO) {
 	</div>
 }
 
-// subagentItem is one item of the thread: a text, its reasoning, a note, or a tool call with its arguments and output.
+// subagentItem is one item of the thread: a text, its reasoning folded, a note, or a tool call as a one-line row that
+// opens to its arguments and output. A failed call is open by default so the error is the first thing read.
 templ subagentItem(item dto.SubagentItemDTO) {
 	if item.Kind == "text" {
 		<p class="text-sm whitespace-pre-wrap text-fg">{ item.Text }</p>
 	} else if item.Kind == "thinking" {
-		<p class="text-xs whitespace-pre-wrap text-muted italic">{ item.Text }</p>
+		<details>
+			<summary class="cursor-pointer text-xs text-muted italic">{ msgSubagentReasoning.T(ctx) }</summary>
+			<p class="mt-1 text-xs whitespace-pre-wrap text-muted italic">{ item.Text }</p>
+		</details>
 	} else if item.Kind == "note" {
 		<p class="notice notice-info">{ item.Text }</p>
 	} else if item.Kind == "tool" {
-		<div class="stack gap-1 rounded-md border border-border/60 p-2">
-			<div class="row gap-2">
-				<code class="font-mono text-xs font-semibold">{ item.Name }</code>
+		<details
+			class={ "rounded-md border bg-bg", templ.KV("border-error/45", item.IsError), templ.KV("border-border", !item.IsError) }
+			open?={ item.IsError }
+		>
+			<summary class="row min-h-9 cursor-pointer gap-2 px-2.5 py-1.5">
+				<code class="shrink-0 font-mono text-xs font-semibold">{ item.Name }</code>
+				if item.Args != nil {
+					<span class="grow truncate font-mono text-xs text-muted">{ *item.Args }</span>
+				} else {
+					<span class="grow"></span>
+				}
 				if item.Running {
 					@shared.Badge(msgBadgeRunning.T(ctx), "info")
 				}
 				if item.IsError {
 					@shared.Badge(msgBadgeError.T(ctx), "error")
 				}
+			</summary>
+			<div class="stack gap-1.5 px-2.5 pb-2.5">
+				if item.Args != nil {
+					@subagentCode(*item.Args)
+				}
+				if item.Output != nil {
+					@subagentCode(*item.Output)
+				}
 			</div>
-			if item.Args != nil {
-				@subagentCode(*item.Args)
-			}
-			if item.Output != nil {
-				@subagentCode(*item.Output)
-			}
-		</div>
+		</details>
 	}
 }
 
@@ -129,3 +185,4 @@ templ subagentItem(item dto.SubagentItemDTO) {
 templ subagentCode(text string) {
 	<pre class="max-h-48 overflow-auto rounded-md bg-surface-2/60 p-2 font-mono text-[11px] whitespace-pre-wrap break-all text-muted">{ text }</pre>
 }
+

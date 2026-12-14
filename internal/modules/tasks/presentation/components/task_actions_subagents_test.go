@@ -22,7 +22,8 @@ func TestTaskActionsOffersTheSubagentsWithTheActiveCount(t *testing.T) {
 
 	body := renderIn(t, i18n.En, components.TaskActions(view))
 
-	assert.Contains(t, body, `hx-get="/tasks/t1/subagents?scope=abc123"`, "the entry asks for the panel of this task")
+	assert.Contains(t, body, `hx-get="/tasks/t1/tabs/subagents?scope=abc123"`, "the entry opens the Subagents tab of this task")
+	assert.Contains(t, body, `hx-target="#task-tabs-abc123"`)
 	assert.Contains(t, body, ">Subagents", "the entry has its label")
 	assert.Contains(t, body, `badge-info">2<`, "two subagents are still working")
 }
@@ -33,6 +34,6 @@ func TestTaskActionsHidesTheSubagentsCountWhenNoneIsWorking(t *testing.T) {
 
 	body := renderIn(t, i18n.En, components.TaskActions(view))
 
-	assert.Contains(t, body, `hx-get="/tasks/t1/subagents?scope=abc123"`)
+	assert.Contains(t, body, `hx-get="/tasks/t1/tabs/subagents?scope=abc123"`)
 	assert.NotContains(t, body, "badge-info", "no badge without active subagents")
 }

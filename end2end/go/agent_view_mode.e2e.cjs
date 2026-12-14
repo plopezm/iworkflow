@@ -155,7 +155,7 @@ module.exports = {
       },
     },
     {
-      name: 'Terminal: a refresh of the actions keeps the finish panel, the subagents dialog and the unsaved related projects the user opened',
+      name: 'Terminal: a refresh of the actions keeps the finish panel, the subagents tab and the unsaved related projects the user opened',
       fn: async (ctx) => {
         try {
           await chooseDefaultMode(ctx, 'terminal');
@@ -182,13 +182,18 @@ module.exports = {
           ctx.assert(await finish.isVisible(), 'the finish panel must stay open after an activity event refreshes the actions');
           await ctx.page.locator('[data-modal]:visible [data-modal-close]').first().click();
 
-          // The subagents dialog, opened from the same actions body.
+          // The Subagents tab, opened from the same actions body. Its team view refreshes on the same stream event and
+          // stays on screen; the Actions tab brings the actions back for the steps that follow.
           await ctx.page.getByRole('button', { name: 'Subagentes' }).first().click();
-          const subagents = ctx.page.locator('[id^="task-subagents"] [data-modal]').first();
+          const subagents = ctx.page.locator('[id^="task-subagents-body"]').first();
           await subagents.waitFor({ state: 'visible', timeout: 10000 });
-          await activityRefresh();
-          ctx.assert(await subagents.isVisible(), 'the subagents dialog must stay open after an activity event refreshes the actions');
-          await ctx.page.locator('[data-modal]:visible [data-modal-close]').first().click();
+          const teamRefresh = ctx.page.waitForResponse((r) => r.url().includes(`/tasks/${id}/subagents`) && r.url().includes('body=1'));
+          await ctx.page.evaluate((taskId) => {
+            document.body.dispatchEvent(new CustomEvent('sse:activity', { bubbles: true, detail: { data: taskId } }));
+          }, id);
+          await teamRefresh;
+          ctx.assert(await subagents.isVisible(), 'the subagents tab must stay on screen after an activity event refreshes it');
+          await ctx.page.getByRole('tab', { name: 'Acciones' }).first().click();
 
           // The related projects chooser with a choice that is not saved yet.
           await ctx.page.getByRole('button', { name: 'Elegir proyectos' }).first().click();
