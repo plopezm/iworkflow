@@ -42,6 +42,8 @@ type diffReaderFake struct {
 	repos    []application.TaskRepo
 	reposErr error
 	projects []string
+	// reposCalls counts the reads of the repositories.
+	reposCalls int
 }
 
 func (f *diffReaderFake) Execute(ctx context.Context, id models.TaskID) (models.TaskDiff, error) {
@@ -55,6 +57,7 @@ func (f *diffReaderFake) ExecuteFor(_ context.Context, _ models.TaskID, project 
 }
 
 func (f *diffReaderFake) Repos(_ context.Context, _ models.TaskID) ([]application.TaskRepo, error) {
+	f.reposCalls++
 	return f.repos, f.reposErr
 }
 
@@ -591,6 +594,55 @@ func TestDiffFileTabSaysWhenTheFileHasNoChanges(t *testing.T) {
 
 	assert.Contains(t, body, "This file has no changes.")
 	assert.NotContains(t, body, "diff-card")
+}
+
+func TestDiffFileTabOfAMultiProjectTaskResolvesTheRepositoryFromTheFolder(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	repos := []application.TaskRepo{
+		{WorkspaceID: "ws-main", WorktreePath: "/wt/main-1111"},
+		{WorkspaceID: "ws-api", WorktreePath: "/wt/api-2222"},
+	}
+	for _, tc := range []struct {
+		name         string
+		file         string
+		wantProjects []string
+		wantChanged  bool
+	}{
+		{name: "primary repository", file: "main-1111/src/a.rs", wantProjects: []string{""}, wantChanged: true},
+		{name: "extra repository", file: "api-2222/src/a.rs", wantProjects: []string{"ws-api"}, wantChanged: true},
+		{name: "file the repository does not change", file: "api-2222/src/none.rs", wantProjects: []string{"ws-api"}, wantChanged: false},
+		{name: "unknown folder reads no diff", file: "web-3333/src/a.rs", wantProjects: nil, wantChanged: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reader := &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}, repos: repos}
+			h := newDiffHandlersForTest(&diffTaskFake{task: task}, reader)
+
+			body := renderDiffFileTab(t, h, task.ID.String(), tc.file)
+
+			assert.Equal(t, tc.wantChanged, strings.Contains(body, `class="diff-card"`))
+			assert.Equal(t, !tc.wantChanged, strings.Contains(body, "This file has no changes."))
+			assert.Equal(t, tc.wantProjects, reader.projects)
+		})
+	}
+}
+
+func TestDiffFileTabReadsTheRepositoriesOnceAndAnswersTheirFailure(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+
+	failing := &diffReaderFake{reposErr: errors.New("boom"), repos: []application.TaskRepo{{WorktreePath: task.WorktreePath}}}
+	h := newDiffHandlersForTest(&diffTaskFake{task: task}, failing)
+	body := renderDiffFileTab(t, h, task.ID.String(), "src/a.rs")
+	assert.Contains(t, body, msgDiffUnavailable.En)
+	assert.NotContains(t, body, "boom")
+	assert.Zero(t, failing.calls)
+
+	reader := &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}}
+	h = newDiffHandlersForTest(&diffTaskFake{task: task}, reader)
+	assert.Contains(t, renderDiffFileTab(t, h, task.ID.String(), "src/a.rs"), `class="diff-card"`)
+	assert.Equal(t, 1, reader.reposCalls)
 }
 
 func TestDiffFileTabRejectsAnInvalidTaskAndSaysWhenTheTaskIsGone(t *testing.T) {

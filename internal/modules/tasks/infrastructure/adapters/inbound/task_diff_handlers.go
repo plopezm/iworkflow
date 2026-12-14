@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strings"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -214,16 +215,51 @@ func (h *DiffHandlers) fileTab(ctx context.Context, rawID string, file string) t
 	if err != nil {
 		return shared.ErrorText(msgInvalidTask.T(ctx))
 	}
-	view, err := h.load(ctx, id, newScope(), state.DefaultDiffLayout())
+	task, err := h.uc.Get.Execute(ctx, id)
+	if err != nil {
+		return diffFailure(ctx, id, fmt.Errorf("read the task of the diff: %w", err))
+	}
+	repos, err := h.uc.Diff.Repos(ctx, id)
+	if err != nil {
+		return diffFailure(ctx, id, fmt.Errorf("read the repositories of the task: %w", err))
+	}
+	layout, inside, found := fileLayout(repos, file)
+	if !found {
+		return shared.ErrorText(msgDiffFileUnchanged.T(ctx))
+	}
+	// The repositories are read once: the layout was resolved from them and the diff reads inside the one it names.
+	read, err := h.readIn(ctx, id, task, repos, layout.Project)
 	if err != nil {
 		return diffFailure(ctx, id, err)
 	}
+	view := h.buildView(ctx, id, read, newScope(), layout)
 	for _, candidate := range view.Files {
-		if candidate.Path == file {
+		if candidate.Path == inside {
 			return pages.TaskDiffFilePage(candidate, view)
 		}
 	}
 	return shared.ErrorText(msgDiffFileUnchanged.T(ctx))
+}
+
+// fileLayout resolves the repository of a file of the changes panel. A single-project task has no folder in the path of
+// its files. A multi-project task addresses a file with the folder of its repository as first segment, so the layout
+// asks for that repository and the file is looked up by its path inside it. found is false when no repository has the folder.
+func fileLayout(repos []application.TaskRepo, file string) (layout state.DiffLayout, inside string, found bool) {
+	layout = state.DefaultDiffLayout()
+	if len(repos) <= 1 {
+		return layout, file, true
+	}
+	folder, rest, _ := strings.Cut(file, "/")
+	for i, repo := range repos {
+		if repo.Folder() != folder {
+			continue
+		}
+		if i > 0 {
+			layout = layout.WithProject(repo.WorkspaceID)
+		}
+		return layout, rest, true
+	}
+	return layout, file, false
 }
 
 // view answers the diff view in the layout of the query, for the instance named by its scope.
@@ -393,6 +429,11 @@ func (h *DiffHandlers) read(ctx context.Context, id models.TaskID, project strin
 	if err != nil {
 		return taskDiff{}, fmt.Errorf("read the repositories of the task: %w", err)
 	}
+	return h.readIn(ctx, id, task, repos, project)
+}
+
+// readIn reads the diff of the repository that the project names among the repositories already read for the task.
+func (h *DiffHandlers) readIn(ctx context.Context, id models.TaskID, task models.Task, repos []application.TaskRepo, project string) (taskDiff, error) {
 	repo, err := application.TaskRepoFor(repos, project)
 	if err != nil {
 		return taskDiff{}, fmt.Errorf("resolve the repository of the diff: %w", err)
