@@ -212,6 +212,12 @@ func InvalidRuntime(value string) Error { return Error{kind: kindInvalidRuntime,
 // Unsupported means the agent does not offer the operation.
 func Unsupported(detail string) Error { return Error{kind: kindUnsupported, detail: detail} }
 
+// NoAgentChosen means the user has not chosen an agent and there is no default one to fall back to. The text is the
+// one the agent settings module gives for the same case, so the user reads one message wherever it appears.
+func NoAgentChosen() Error {
+	return Unsupported("no hay ningún agente elegido: elige un agente en los ajustes de agente antes de lanzar una tarea")
+}
+
 // AgentNotRunning means the task has no live agent process.
 func AgentNotRunning() Error { return Error{kind: kindAgentNotRunning} }
 

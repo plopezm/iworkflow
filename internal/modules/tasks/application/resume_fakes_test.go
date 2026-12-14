@@ -148,7 +148,12 @@ type fakeLaunchSettings struct {
 func (f *fakeLaunchSettings) Prepare(_ context.Context, cwd string, agent models.TaskAgentOptions) (models.LaunchOptions, error) {
 	f.asked = append(f.asked, cwd)
 	f.agents = append(f.agents, agent)
-	return f.options, f.err
+	options := f.options
+	if agent.Runtime != nil {
+		// Like the real preparation: the agent of the task wins over the one chosen in the settings.
+		options.Runtime = agent.Runtime
+	}
+	return options, f.err
 }
 
 // usageWrite is one SetUsageLimit call the resume tests observe.
@@ -224,7 +229,7 @@ func newResumeFixture(tasks ...models.Task) *resumeFixture {
 		publisher: publisher,
 		runtime:   newResumeRuntime(),
 		worktrees: &fakeWorktree{exists: true},
-		settings:  &fakeLaunchSettings{},
+		settings:  &fakeLaunchSettings{options: models.LaunchOptions{Runtime: chosenAgent()}},
 		sink:      &resumeSink{},
 		related:   newFakeRelatedProjects(),
 		probe:     &fakeRelatedProbe{},
@@ -254,6 +259,15 @@ func instantAt(offset time.Duration) *time.Time {
 }
 
 // runtimeID parses a runtime slug or fails the test.
+// chosenAgent is the agent the resume fixtures launch with: there is no default agent, so a launch names one.
+func chosenAgent() *models.RuntimeID {
+	parsed, err := models.ParseRuntimeID("pi")
+	if err != nil {
+		panic(err) // a constant identifier; only reachable if the test data is broken
+	}
+	return &parsed
+}
+
 func runtimeID(t *testing.T, raw string) *models.RuntimeID {
 	t.Helper()
 	parsed, err := models.ParseRuntimeID(raw)

@@ -100,7 +100,7 @@ func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchO
 		id = *options.Runtime
 	}
 	if r.resolver == nil && id.String() == "" {
-		return nil, options, nil, werrors.Unsupported("no hay ningún agente elegido")
+		return nil, options, nil, werrors.NoAgentChosen()
 	}
 	if r.resolver != nil {
 		resolved, resolveErr := r.resolver(ctx, id)

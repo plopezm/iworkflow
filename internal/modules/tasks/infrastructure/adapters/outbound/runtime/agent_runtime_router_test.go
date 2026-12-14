@@ -62,7 +62,7 @@ func TestRouterWithoutRuntimeIsRejected(t *testing.T) {
 
 	err := startWithoutRuntime(t, router, newTaskID(t))
 
-	require.ErrorIs(t, err, werrors.Unsupported("no hay ningún agente elegido"))
+	require.ErrorIs(t, err, werrors.NoAgentChosen())
 	assert.Equal(t, 0, gentleShell.startCount())
 	assert.Equal(t, 0, piAdapter.startCount())
 }

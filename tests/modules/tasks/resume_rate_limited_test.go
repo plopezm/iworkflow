@@ -49,8 +49,13 @@ func (sweepWorktree) Exists(context.Context, string) bool { return true }
 
 type sweepSettings struct{}
 
+// Prepare returns the launch of an agent the user chose: there is no default agent, so a resume without one is refused.
 func (sweepSettings) Prepare(context.Context, string, models.TaskAgentOptions) (models.LaunchOptions, error) {
-	return models.LaunchOptions{}, nil
+	chosen, err := models.ParseRuntimeID("pi")
+	if err != nil {
+		return models.LaunchOptions{}, err
+	}
+	return models.LaunchOptions{Runtime: &chosen}, nil
 }
 
 type sweepSink struct{}
