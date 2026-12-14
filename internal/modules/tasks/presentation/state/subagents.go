@@ -33,7 +33,7 @@ type SubagentTotals struct {
 // sparkMaxBars is how many tool calls the sparkline of a subagent shows: the most recent ones.
 const sparkMaxBars = 12
 
-// SparkBar is one bar of the sparkline of a subagent: one tool call. Height is a percentage between 15 and 100 that
+// SparkBar is one bar of the sparkline of a subagent: one tool call. Height is a percentage between 25 and 100 that
 // grows with the size of its output, and Error marks a failed call.
 type SparkBar struct {
 	Height uint8
@@ -52,7 +52,7 @@ func SparkBars(thread []dto.SubagentItemDTO) []SparkBar {
 		if item.Output != nil {
 			size = len(*item.Output)
 		}
-		height := 15 + size/40
+		height := 25 + size/25
 		if height > 100 {
 			height = 100
 		}

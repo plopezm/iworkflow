@@ -64,7 +64,7 @@ func TestSparkBarsAreOnePerToolCallAndMarkErrors(t *testing.T) {
 	assert.False(t, bars[0].Error)
 	assert.Greater(t, bars[1].Height, bars[0].Height, "more output is a taller bar")
 	assert.LessOrEqual(t, bars[1].Height, uint8(100))
-	assert.GreaterOrEqual(t, bars[2].Height, uint8(15), "a bar is never invisible")
+	assert.GreaterOrEqual(t, bars[2].Height, uint8(25), "a bar is never invisible")
 
 	many := make([]dto.SubagentItemDTO, 30)
 	for i := range many {
