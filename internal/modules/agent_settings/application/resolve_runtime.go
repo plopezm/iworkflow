@@ -7,8 +7,8 @@ import (
 	"iworkflow/internal/modules/agent_settings/domain/models"
 )
 
-// ResolveRuntime turns the agent a launch asks for into one that runs on this machine. The requested agent (or the
-// default one when none is requested) is used when installed. Otherwise the first installed agent, in selector
+// ResolveRuntime turns the agent a launch asks for into one that runs on this machine. There is no default agent: a
+// launch that asks for none fails with NoAgentChosen. The requested agent is used when installed. Otherwise the first installed agent, in selector
 // order, takes its place without asking: an agent that was uninstalled after being chosen must not block the work.
 type ResolveRuntime struct {
 	installed *ListRuntimes
@@ -19,9 +19,13 @@ func NewResolveRuntime(installed *ListRuntimes) *ResolveRuntime {
 	return &ResolveRuntime{installed: installed}
 }
 
-// Execute returns the runtime to launch. It fails with NoRuntimeInstalled when no supported agent is installed.
+// Execute returns the runtime to launch. It fails with NoAgentChosen when none is requested and with
+// NoRuntimeInstalled when no supported agent is installed.
 func (u *ResolveRuntime) Execute(ctx context.Context, requested *models.AgentRuntime) (models.AgentRuntime, error) {
-	wanted := models.RuntimeOrDefault(requested)
+	if requested == nil {
+		return "", agenterrors.NoAgentChosen() //nolint:wrapcheck // domain constructor returns a domain error
+	}
+	wanted := *requested
 	installed := u.installed.Execute(ctx)
 	for _, runtime := range installed {
 		if runtime == wanted {

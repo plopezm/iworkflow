@@ -1289,9 +1289,9 @@ func AgentSection(scope string, agent state.AgentFormState) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var61 string
-		templ_7745c5c3_Var61, templ_7745c5c3_Err = templ.JoinStringErrs(agentDefaultLabel(ctx, agent.Catalog.DefaultRuntime))
+		templ_7745c5c3_Var61, templ_7745c5c3_Err = templ.JoinStringErrs(chosenAgentLabel(ctx, agent.Catalog.ChosenRuntime))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/tasks/presentation/components/task_form.templ`, Line: 234, Col: 117}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/tasks/presentation/components/task_form.templ`, Line: 234, Col: 115}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var61))
 		if templ_7745c5c3_Err != nil {
@@ -2500,11 +2500,13 @@ func EditTitle(ctx context.Context) string {
 	return msgEditTask.T(ctx)
 }
 
-func agentDefaultLabel(ctx context.Context, defaultRuntime string) string {
-	if defaultRuntime != "" {
-		return msgDefaultRuntime.Fmt(ctx, map[string]string{"runtime": defaultRuntime})
+// chosenAgentLabel names the empty choice of the agent selector: the agent the user chose in the agent settings, or
+// the request to choose one while none is. There is no default agent.
+func chosenAgentLabel(ctx context.Context, chosenRuntime string) string {
+	if chosenRuntime != "" {
+		return msgChosenRuntime.Fmt(ctx, map[string]string{"runtime": chosenRuntime})
 	}
-	return msgDefault.T(ctx)
+	return msgChooseAgent.T(ctx)
 }
 
 func modelPlaceholder(ctx context.Context, defaultModel string) string {
@@ -2618,7 +2620,7 @@ func DictationMic() templ.Component {
 		var templ_7745c5c3_Var117 string
 		templ_7745c5c3_Var117, templ_7745c5c3_Err = templruntime.NewAttributeExpression(msgDictationRecord.T(ctx)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/tasks/presentation/components/task_form.templ`, Line: 618, Col: 40}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/tasks/presentation/components/task_form.templ`, Line: 620, Col: 40}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var117)
 		if templ_7745c5c3_Err != nil {
@@ -2631,7 +2633,7 @@ func DictationMic() templ.Component {
 		var templ_7745c5c3_Var118 string
 		templ_7745c5c3_Var118, templ_7745c5c3_Err = templruntime.NewAttributeExpression(msgDictationRecord.T(ctx)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/tasks/presentation/components/task_form.templ`, Line: 620, Col: 35}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/tasks/presentation/components/task_form.templ`, Line: 622, Col: 35}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var118)
 		if templ_7745c5c3_Err != nil {

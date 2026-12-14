@@ -44,7 +44,8 @@ var (
 	msgThinking            = i18n.Msg{En: "Reasoning effort", Es: "Esfuerzo de razonamiento", Zh: "推理级别", De: "Denkaufwand", Fr: "Effort de réflexion"}
 	msgProfile             = i18n.Msg{En: "Profile", Es: "Perfil", Zh: "配置文件", De: "Profil", Fr: "Profil"}
 	msgDefault             = i18n.Msg{En: "Default", Es: "Por defecto", Zh: "默认", De: "Standard", Fr: "Par défaut"}
-	msgDefaultRuntime      = i18n.Msg{En: "Default ({runtime})", Es: "Por defecto ({runtime})", Zh: "默认（{runtime}）", De: "Standard ({runtime})", Fr: "Par défaut ({runtime})"}
+	msgChosenRuntime       = i18n.Msg{En: "Chosen agent ({runtime})", Es: "Agente elegido ({runtime})", Zh: "已选智能体（{runtime}）", De: "Gewählter Agent ({runtime})", Fr: "Agent choisi ({runtime})"}
+	msgChooseAgent         = i18n.Msg{En: "Choose an agent", Es: "Elige un agente", Zh: "请选择智能体", De: "Agent wählen", Fr: "Choisir un agent"}
 	msgThinkingOff         = i18n.Msg{En: "off", Es: "desactivado", Zh: "关闭", De: "aus", Fr: "désactivé"}
 	msgThinkingMinimal     = i18n.Msg{En: "minimal", Es: "mínimo", Zh: "极低", De: "minimal", Fr: "minimal"}
 	msgThinkingLow         = i18n.Msg{En: "low", Es: "bajo", Zh: "低", De: "niedrig", Fr: "bas"}

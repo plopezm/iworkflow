@@ -10,7 +10,7 @@ type WorkspaceRef struct {
 	// Color is the palette key that marks the workspace; empty means none.
 	Color string
 	// DefaultRuntime is the agent new launches of the workspace use when the task sets none. Nil means the
-	// system agent. The provider only sets it while the agent still exists.
+	// chosen agent. The provider only sets it while the agent still exists.
 	DefaultRuntime *string
 }
 

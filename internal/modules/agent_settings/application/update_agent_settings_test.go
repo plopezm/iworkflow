@@ -23,6 +23,7 @@ func TestUpdateAgentSettingsSavesWhenModelAndProfileAreValid(t *testing.T) {
 	profileCatalog := &fakeProfileCatalog{catalog: models.ProfileCatalog{Names: []string{"Claude"}}}
 	useCase := application.NewUpdateAgentSettings(repository, modelCatalog, profileCatalog)
 	settings := models.AgentSettings{
+		Runtime:  runtimePointer(models.RuntimePi),
 		Model:    &model,
 		Profile:  profileName(t, "Claude"),
 		Thinking: thinkingPointer(models.ThinkingHigh),
@@ -35,12 +36,26 @@ func TestUpdateAgentSettingsSavesWhenModelAndProfileAreValid(t *testing.T) {
 	require.Equal(t, []models.AgentSettings{settings}, repository.saved)
 }
 
+func TestUpdateAgentSettingsRejectsAModelWhenNoAgentIsChosen(t *testing.T) {
+	repository := &fakeRepository{}
+	catalog := &fakeModelCatalog{models: []models.ModelRef{validModel()}}
+	useCase := application.NewUpdateAgentSettings(repository, catalog, &fakeProfileCatalog{})
+	model := validModel()
+
+	result, err := useCase.Execute(context.Background(), models.AgentSettings{Model: &model})
+
+	require.ErrorIs(t, err, agenterrors.ErrNoAgentChosen)
+	require.Equal(t, models.AgentSettings{}, result)
+	require.Empty(t, repository.saved)
+	require.Empty(t, catalog.requests)
+}
+
 func TestUpdateAgentSettingsRejectsModelNotInCatalog(t *testing.T) {
 	repository := &fakeRepository{}
 	useCase := application.NewUpdateAgentSettings(repository, &fakeModelCatalog{}, &fakeProfileCatalog{})
 	model := validModel()
 
-	result, err := useCase.Execute(context.Background(), models.AgentSettings{Model: &model})
+	result, err := useCase.Execute(context.Background(), models.AgentSettings{Runtime: runtimePointer(models.RuntimePi), Model: &model})
 
 	require.EqualError(t, err, "modelo no disponible: anthropic/claude-5")
 	require.ErrorIs(t, err, agenterrors.ErrModelNotFound)

@@ -12,15 +12,15 @@ import (
 	"iworkflow/internal/modules/agent_settings/domain/models"
 )
 
-func TestListModelsUsesGentleShellWhenNoRuntimeIsSaved(t *testing.T) {
+func TestListModelsIsEmptyAndAsksNoCatalogWhenNoAgentIsChosen(t *testing.T) {
 	catalog := &fakeModelCatalog{models: []models.ModelRef{{Provider: "anthropic", Model: "claude-5"}}}
 	useCase := application.NewListModels(&fakeRepository{}, catalog)
 
 	result, err := useCase.Execute(context.Background())
 
 	require.NoError(t, err)
-	require.Len(t, result, 1)
-	require.Equal(t, []models.AgentRuntime{models.RuntimeGentleShell}, catalog.requests)
+	require.Empty(t, result)
+	require.Empty(t, catalog.requests)
 }
 
 func TestListModelsQueriesTheCatalogOfTheSelectedRuntime(t *testing.T) {
@@ -36,7 +36,7 @@ func TestListModelsQueriesTheCatalogOfTheSelectedRuntime(t *testing.T) {
 
 func TestListModelsPropagatesCatalogError(t *testing.T) {
 	catalog := &fakeModelCatalog{err: agenterrors.Catalog("boom")}
-	useCase := application.NewListModels(&fakeRepository{}, catalog)
+	useCase := application.NewListModels(&fakeRepository{settings: models.AgentSettings{Runtime: runtimePointer(models.RuntimePi)}}, catalog)
 
 	result, err := useCase.Execute(context.Background())
 

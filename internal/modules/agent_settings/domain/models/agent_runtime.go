@@ -30,14 +30,6 @@ func ParseAgentRuntime(raw string) (AgentRuntime, error) {
 	}
 }
 
-// RuntimeOrDefault returns the runtime, or gentle-shell when none is set.
-func RuntimeOrDefault(runtime *AgentRuntime) AgentRuntime {
-	if runtime == nil {
-		return RuntimeGentleShell
-	}
-	return *runtime
-}
-
 // SupportsProfiles reports whether the runtime supports Gentle AI profiles.
 func (r AgentRuntime) SupportsProfiles() bool {
 	switch r {

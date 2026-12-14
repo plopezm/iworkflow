@@ -19,6 +19,8 @@ var (
 	ErrRepository           = errors.New("error de persistencia")
 	ErrIO                   = errors.New("error de E/S")
 	ErrNoRuntimeInstalled   = errors.New("no hay ningún agente instalado")
+	ErrNoAgentChosen        = errors.New("no hay ningún agente elegido")
+	ErrRuntimeNotInstalled  = errors.New("agente no instalado")
 )
 
 // InvalidProfileName reports a profile name that breaks the naming rules.
@@ -34,6 +36,11 @@ func InvalidThinkingLevel(raw string) error {
 // InvalidRuntime reports an unknown agent runtime identifier.
 func InvalidRuntime(raw string) error {
 	return fmt.Errorf("%w: %s", ErrInvalidRuntime, raw)
+}
+
+// RuntimeNotInstalled reports an agent that does not resolve on this machine, so it cannot be chosen.
+func RuntimeNotInstalled(raw string) error {
+	return fmt.Errorf("%w: %s", ErrRuntimeNotInstalled, raw)
 }
 
 // InvalidLimit reports a resource limit that cannot be applied.
@@ -71,4 +78,10 @@ func IO(cause error) error {
 func NoRuntimeInstalled() error {
 	return fmt.Errorf("%w: no se encontró ninguno de gentle-shell, pi, claude, cursor ni agy en el PATH. "+
 		"Instala uno, o indica su ruta con IWF_GENTLE_SHELL_BIN, IWF_PI_BIN, IWF_CLAUDE_BIN, IWF_CURSOR_BIN o IWF_AGY_BIN", ErrNoRuntimeInstalled)
+}
+
+// NoAgentChosen reports that the user has not picked an agent yet. There is no default agent: the choice is made
+// once, in the first-run dialog or in the agent settings.
+func NoAgentChosen() error {
+	return fmt.Errorf("%w: elige un agente en los ajustes de agente antes de lanzar una tarea", ErrNoAgentChosen)
 }

@@ -21,6 +21,7 @@ func TestStatusOfClassifiesDomainErrors(t *testing.T) {
 		"invalid limit":        {agenterrors.InvalidLimit("zero"), http.StatusBadRequest},
 		"model not found":      {agenterrors.ModelNotFound("a", "b"), http.StatusUnprocessableEntity},
 		"profile not found":    {agenterrors.ProfileNotFound("Ghost"), http.StatusUnprocessableEntity},
+		"no agent chosen":      {agenterrors.NoAgentChosen(), http.StatusUnprocessableEntity},
 		"catalog failure":      {agenterrors.Catalog("boom"), http.StatusBadGateway},
 		"repository failure":   {agenterrors.Repository(fmt.Errorf("locked")), http.StatusInternalServerError},
 		"io failure":           {agenterrors.IO(fmt.Errorf("denied")), http.StatusInternalServerError},

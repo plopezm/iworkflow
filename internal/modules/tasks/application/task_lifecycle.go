@@ -105,7 +105,7 @@ func (l *TaskLifecycle) Workspace(ctx context.Context, workspaceID string) (mode
 
 // EffectiveAgent returns the agent options a launch of the task uses: the options of the task, with the
 // default agent of its workspace as the runtime when the task sets none. A workspace that cannot be read, or
-// one without a valid default, leaves the options untouched, so the launch falls back to the system agent.
+// one without a valid default, leaves the options untouched, so the launch falls back to the chosen agent.
 func (l *TaskLifecycle) EffectiveAgent(ctx context.Context, task models.Task) models.TaskAgentOptions {
 	agent := task.Agent
 	if agent.Runtime != nil {
@@ -113,7 +113,7 @@ func (l *TaskLifecycle) EffectiveAgent(ctx context.Context, task models.Task) mo
 	}
 	workspace, err := l.Workspace(ctx, task.WorkspaceID)
 	if err != nil {
-		slog.Warn("could not read the workspace to resolve its default agent; the system agent is used", "task_id", task.ID.String(), "workspace_id", task.WorkspaceID, "error", err)
+		slog.Warn("could not read the workspace to resolve its default agent; the chosen agent is used", "task_id", task.ID.String(), "workspace_id", task.WorkspaceID, "error", err)
 		return agent
 	}
 	if workspace.DefaultRuntime == nil {
@@ -121,7 +121,7 @@ func (l *TaskLifecycle) EffectiveAgent(ctx context.Context, task models.Task) mo
 	}
 	runtime, err := models.ParseRuntimeID(*workspace.DefaultRuntime)
 	if err != nil {
-		slog.Warn("the default agent of the workspace is not valid; the system agent is used", "task_id", task.ID.String(), "workspace_id", task.WorkspaceID, "runtime", *workspace.DefaultRuntime, "error", err)
+		slog.Warn("the default agent of the workspace is not valid; the chosen agent is used", "task_id", task.ID.String(), "workspace_id", task.WorkspaceID, "runtime", *workspace.DefaultRuntime, "error", err)
 		return agent
 	}
 	agent.Runtime = &runtime
