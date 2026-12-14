@@ -189,7 +189,11 @@ module.exports = {
           await subagents.waitFor({ state: 'visible', timeout: 10000 });
           const teamRefresh = ctx.page.waitForResponse((r) => r.url().includes(`/tasks/${id}/subagents`) && r.url().includes('body=1'));
           // The view listens from the moment htmx processes it, which can land just after it is visible on a busy
-          // machine, so the event is sent again until the refresh it asks for answers.
+          // machine: wait for htmx to have processed it, and send the event again until the refresh it asks for answers.
+          await ctx.page.waitForFunction(() => {
+            const view = document.querySelector('[id^="task-subagents-body"]');
+            return view !== null && view['htmx-internal-data'] !== undefined;
+          }, null, { timeout: 10000 });
           let refreshed = false;
           teamRefresh.then(() => { refreshed = true; }, () => {});
           for (let attempt = 0; !refreshed && attempt < 40; attempt += 1) {
