@@ -188,9 +188,16 @@ module.exports = {
           const subagents = ctx.page.locator('[id^="task-subagents-body"]').first();
           await subagents.waitFor({ state: 'visible', timeout: 10000 });
           const teamRefresh = ctx.page.waitForResponse((r) => r.url().includes(`/tasks/${id}/subagents`) && r.url().includes('body=1'));
-          await ctx.page.evaluate((taskId) => {
-            document.body.dispatchEvent(new CustomEvent('sse:activity', { bubbles: true, detail: { data: taskId } }));
-          }, id);
+          // The view listens from the moment htmx processes it, which can land just after it is visible on a busy
+          // machine, so the event is sent again until the refresh it asks for answers.
+          let refreshed = false;
+          teamRefresh.then(() => { refreshed = true; }, () => {});
+          for (let attempt = 0; !refreshed && attempt < 40; attempt += 1) {
+            await ctx.page.evaluate((taskId) => {
+              document.body.dispatchEvent(new CustomEvent('sse:activity', { bubbles: true, detail: { data: taskId } }));
+            }, id);
+            await ctx.page.waitForTimeout(500);
+          }
           await teamRefresh;
           ctx.assert(await subagents.isVisible(), 'the subagents tab must stay on screen after an activity event refreshes it');
           await ctx.page.getByRole('tab', { name: 'Acciones' }).first().click();
