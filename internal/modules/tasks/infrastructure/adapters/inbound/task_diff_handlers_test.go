@@ -593,6 +593,38 @@ func TestDiffFileTabSaysWhenTheFileHasNoChanges(t *testing.T) {
 	assert.NotContains(t, body, "diff-card")
 }
 
+func TestDiffFileTabOfAMultiProjectTaskResolvesTheRepositoryFromTheFolder(t *testing.T) {
+	t.Parallel()
+	task := newDiffTaskForTest(t)
+	repos := []application.TaskRepo{
+		{WorkspaceID: "ws-main", WorktreePath: "/wt/main-1111"},
+		{WorkspaceID: "ws-api", WorktreePath: "/wt/api-2222"},
+	}
+	for _, tc := range []struct {
+		name         string
+		file         string
+		wantProjects []string
+		wantChanged  bool
+	}{
+		{name: "primary repository", file: "main-1111/src/a.rs", wantProjects: []string{""}, wantChanged: true},
+		{name: "extra repository", file: "api-2222/src/a.rs", wantProjects: []string{"ws-api"}, wantChanged: true},
+		{name: "file the repository does not change", file: "api-2222/src/none.rs", wantProjects: []string{"ws-api"}, wantChanged: false},
+		{name: "unknown folder reads no diff", file: "web-3333/src/a.rs", wantProjects: nil, wantChanged: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reader := &diffReaderFake{diff: models.TaskDiff{Patch: diffTestPatch}, repos: repos}
+			h := newDiffHandlersForTest(&diffTaskFake{task: task}, reader)
+
+			body := renderDiffFileTab(t, h, task.ID.String(), tc.file)
+
+			assert.Equal(t, tc.wantChanged, strings.Contains(body, `class="diff-card"`))
+			assert.Equal(t, !tc.wantChanged, strings.Contains(body, "This file has no changes."))
+			assert.Equal(t, tc.wantProjects, reader.projects)
+		})
+	}
+}
+
 func TestDiffFileTabRejectsAnInvalidTaskAndSaysWhenTheTaskIsGone(t *testing.T) {
 	t.Parallel()
 	h := newDiffHandlersForTest(&diffTaskFake{}, &diffReaderFake{})
