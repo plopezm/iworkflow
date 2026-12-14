@@ -21,7 +21,10 @@ type AgentSettingsRepositoryAdapter struct {
 	queries *gen.Queries
 }
 
-var _ outbound.AgentSettingsRepositoryPort = (*AgentSettingsRepositoryAdapter)(nil)
+var (
+	_ outbound.AgentSettingsRepositoryPort = (*AgentSettingsRepositoryAdapter)(nil)
+	_ outbound.AgentRuntimeChoicePort      = (*AgentSettingsRepositoryAdapter)(nil)
+)
 
 // NewAgentSettingsRepositoryAdapter builds the adapter over an open database.
 func NewAgentSettingsRepositoryAdapter(db *sql.DB) *AgentSettingsRepositoryAdapter {
@@ -46,4 +49,17 @@ func (a *AgentSettingsRepositoryAdapter) Save(ctx context.Context, settings mode
 		return agenterrors.Repository(err) //nolint:wrapcheck // domain constructor returns a domain error
 	}
 	return nil
+}
+
+// ChooseRuntimeIfUnset stores the runtime in one statement, and only while the runtime column is NULL. A stored choice
+// is never overwritten, and the other columns are not touched, so concurrent first answers keep exactly one of them.
+func (a *AgentSettingsRepositoryAdapter) ChooseRuntimeIfUnset(ctx context.Context, runtime models.AgentRuntime) (bool, error) {
+	rows, err := a.queries.ChooseAgentRuntimeIfUnset(ctx, gen.ChooseAgentRuntimeIfUnsetParams{
+		ID:      settingsRowID,
+		Runtime: sql.NullString{String: string(runtime), Valid: true},
+	})
+	if err != nil {
+		return false, agenterrors.Repository(err) //nolint:wrapcheck // domain constructor returns a domain error
+	}
+	return rows > 0, nil
 }
