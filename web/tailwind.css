@@ -2798,7 +2798,6 @@ main {
 aside[aria-label],
 .card,
 .dock-tabbar,
-.composer,
 .composer-menu {
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -2884,10 +2883,11 @@ aside[aria-label] {
   }
 }
 
-/* Composer: glass bar with a rounded field. The separator line comes from its wrapper (agent_area.templ). */
+/* Composer: flat bar (no backdrop blur: it painted a dark halo around the field on Windows) with a rounded field. The separator line comes from its wrapper (agent_area.templ). */
 :root:not([data-bubbles="classic"]) .composer textarea {
   border-radius: 14px;
-  background: color-mix(in srgb, var(--c-bg) 65%, transparent);
+  background: var(--c-bg);
+  box-shadow: none;
 }
 :root:not([data-bubbles="classic"]) .composer textarea:focus-visible {
   border-color: var(--c-accent);
