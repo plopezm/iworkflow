@@ -934,9 +934,9 @@ func mergeRequestStatus(refreshLabel string, s MergeRequestStatusProps) templ.Co
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var51 string
-			templ_7745c5c3_Var51, templ_7745c5c3_Err = templruntime.NewAttributeExpression(MergeRequestPath(s.TaskID, s.WorkspaceID)).Resolve(ctx)
+			templ_7745c5c3_Var51, templ_7745c5c3_Err = templruntime.NewAttributeExpression(s.PollPath).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/code_hosting/presentation/components/task_merge_request_panel.templ`, Line: 147, Col: 87}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/code_hosting/presentation/components/task_merge_request_panel.templ`, Line: 147, Col: 56}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var51)
 			if templ_7745c5c3_Err != nil {
@@ -949,7 +949,7 @@ func mergeRequestStatus(refreshLabel string, s MergeRequestStatusProps) templ.Co
 			var templ_7745c5c3_Var52 string
 			templ_7745c5c3_Var52, templ_7745c5c3_Err = templruntime.NewAttributeExpression("#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/code_hosting/presentation/components/task_merge_request_panel.templ`, Line: 147, Col: 194}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/code_hosting/presentation/components/task_merge_request_panel.templ`, Line: 147, Col: 163}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var52)
 			if templ_7745c5c3_Err != nil {

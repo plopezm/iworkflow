@@ -162,6 +162,8 @@ type MergeRequestStatusProps struct {
 	Sync SyncProps
 	// Polling asks the panel to reload itself until the request settles (CI or merge check running).
 	Polling bool
+	// PollPath is the endpoint of that reload, carrying the number of the next poll.
+	PollPath string
 	// Merged shows MergedNotice as a success banner.
 	Merged       bool
 	MergedNotice string

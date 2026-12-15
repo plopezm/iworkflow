@@ -43,6 +43,9 @@ type PanelData struct {
 	Sync SyncData
 	// PushFailed marks Err as the failure of a push: the sync strip shows it, with a retry.
 	PushFailed bool
+	// PollCount is how many automatic reloads of the panel came before this one; a read without it (a
+	// manual refresh or an action) starts the count again.
+	PollCount int
 }
 
 // SyncData is the distance between the task branch and origin.
@@ -120,7 +123,7 @@ func MergeRequestPanel(ctx context.Context, data PanelData) components.TaskMerge
 	}
 	switch {
 	case data.Status != nil:
-		props.Status = statusProps(ctx, data.TaskID, data.WorkspaceID, *data.Status, data.Confirming)
+		props.Status = statusProps(ctx, data.TaskID, data.WorkspaceID, *data.Status, data.Confirming, data.PollCount)
 		props.Status.Sync = syncProps(ctx, data.TaskID, data.WorkspaceID, data)
 	case data.NoRequest:
 		props.Create = &components.CreateRequestProps{
@@ -136,8 +139,13 @@ func MergeRequestPanel(ctx context.Context, data PanelData) components.TaskMerge
 	return props
 }
 
-// statusProps builds the view of an existing request. Actions are offered only while it is open.
-func statusProps(ctx context.Context, taskID string, workspaceID string, status dto.MergeRequestStatusDTO, confirming bool) *components.MergeRequestStatusProps {
+// maxPolls bounds the automatic reloads of a panel whose request keeps running: 30 reloads every 10s are
+// about five minutes. A merge status GitLab never settles then stops the polling instead of running forever.
+const maxPolls = 30
+
+// statusProps builds the view of an existing request. Actions are offered only while it is open. pollCount is
+// the number of automatic reloads before this one.
+func statusProps(ctx context.Context, taskID string, workspaceID string, status dto.MergeRequestStatusDTO, confirming bool, pollCount int) *components.MergeRequestStatusProps {
 	provider := status.Provider
 	request := status.MergeRequest
 	abbrev := requestAbbrev(provider)
@@ -164,7 +172,8 @@ func statusProps(ctx context.Context, taskID string, workspaceID string, status 
 		MergeButton:       msgMergeRequestButton.Fmt(ctx, map[string]string{"abbrev": abbrev}),
 		MergedNotice:      msgMergedDone.T(ctx),
 		Merged:            phase == phaseMerged,
-		Polling:           open && !confirming && phase == phaseCIRunning,
+		Polling:           open && !confirming && phase == phaseCIRunning && pollCount < maxPolls,
+		PollPath:          components.MergeRequestPollPath(taskID, workspaceID, pollCount+1),
 	}
 }
 

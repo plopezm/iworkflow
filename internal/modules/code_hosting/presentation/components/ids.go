@@ -3,7 +3,11 @@
 // already translated.
 package components
 
-import "net/url"
+import (
+	"net/url"
+	"strconv"
+	"strings"
+)
 
 // Route roots of the module. The templates post and get to these paths, and the handlers mount them.
 const (
@@ -44,6 +48,17 @@ func withWorkspace(path string, workspaceID string) string {
 // workspaceID, for one project of a multi-project task: GET reads it and POST creates the request.
 func MergeRequestPath(taskID string, workspaceID string) string {
 	return withWorkspace(tasksRoot+url.PathEscape(taskID)+"/merge-request", workspaceID)
+}
+
+// MergeRequestPollPath is MergeRequestPath for the reload the panel sends itself while the request settles. The
+// poll number tells the server how many reloads came before, so polling stops after a cap.
+func MergeRequestPollPath(taskID string, workspaceID string, poll int) string {
+	path := MergeRequestPath(taskID, workspaceID)
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + "poll=" + strconv.Itoa(poll)
 }
 
 // MergeRequestConfirmPath is MergeRequestPath asking to confirm a merge (GET).

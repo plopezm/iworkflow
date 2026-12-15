@@ -343,15 +343,22 @@ func TestCreateFormIsOneLineWithTheNoteAsTooltip(t *testing.T) {
 func TestPollingPanelReloadsItselfWithAMorphUntilItSettles(t *testing.T) {
 	status := openStatus()
 	status.Polling = true
+	status.PollPath = "/code-host/tasks/task-1/merge-request?poll=4"
 	html := render(t, components.TaskMergeRequestBody(body(status)))
 
 	require.Contains(t, html, `data-testid="mr-poll"`)
+	require.Contains(t, html, `hx-get="/code-host/tasks/task-1/merge-request?poll=4"`)
 	require.Contains(t, html, `hx-trigger="every 10s [!document.hidden]"`)
 	require.Contains(t, html, `hx-swap="morph:outerHTML"`)
 	require.Contains(t, html, `hx-sync="this:replace"`)
 
 	settled := render(t, components.TaskMergeRequestBody(body(openStatus())))
 	require.NotContains(t, settled, `data-testid="mr-poll"`)
+}
+
+func TestMergeRequestPollPathCountsThePollWithTheRightSeparator(t *testing.T) {
+	require.Equal(t, "/code-host/tasks/t/merge-request?poll=2", components.MergeRequestPollPath("t", "", 2))
+	require.Equal(t, "/code-host/tasks/t/merge-request?workspace=w&poll=2", components.MergeRequestPollPath("t", "w", 2))
 }
 
 func TestPanelButtonsShowBusyWhileTheirRequestIsInFlight(t *testing.T) {

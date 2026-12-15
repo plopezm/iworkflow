@@ -384,3 +384,37 @@ func TestPanelPollsOnlyWhileTheOpenRequestIsStillBeingChecked(t *testing.T) {
 		})
 	}
 }
+
+func TestPollingStopsAtTheCapAndCarriesTheNextPollNumber(t *testing.T) {
+	pending := statusDTO(mergeRequestDTO("opened", "unchecked"), nil)
+	tests := []struct {
+		name        string
+		workspaceID string
+		pollCount   int
+		wantPolling bool
+		wantPath    string
+	}{
+		{"first automatic reload", "", 0, true, "/code-host/tasks/task-1/merge-request?poll=1"},
+		{"last reload under the cap", "", maxPolls - 1, true, "/code-host/tasks/task-1/merge-request?poll=30"},
+		{"cap reached", "", maxPolls, false, "/code-host/tasks/task-1/merge-request?poll=31"},
+		{"cap reached with a workspace", "ws-2", maxPolls, false, "/code-host/tasks/task-1/merge-request?workspace=ws-2&poll=31"},
+		{"below the cap with a workspace", "ws-2", 4, true, "/code-host/tasks/task-1/merge-request?workspace=ws-2&poll=5"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", WorkspaceID: tt.workspaceID, Status: &pending, PollCount: tt.pollCount})
+
+			require.Equal(t, tt.wantPolling, props.Status.Polling)
+			require.Equal(t, tt.wantPath, props.Status.PollPath)
+		})
+	}
+}
+
+func TestManualReadRestartsThePollCount(t *testing.T) {
+	pending := statusDTO(mergeRequestDTO("opened", "unchecked"), nil)
+
+	props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", Status: &pending})
+
+	require.True(t, props.Status.Polling)
+	require.Equal(t, "/code-host/tasks/task-1/merge-request?poll=1", props.Status.PollPath)
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	codeerrors "iworkflow/internal/modules/code_hosting/domain/errors"
@@ -149,6 +150,8 @@ func (c *GitLabClient) FindLatestMergeRequest(ctx context.Context, settings mode
 		// "unchecked" with no conflicts); reading the request itself asks for the recheck.
 		if fresh, err := c.GetMergeRequest(ctx, settings, project, found.IID); err == nil {
 			found = fresh
+		} else {
+			slog.Warn("could not recheck the merge request, using the listed status", "project", project, "iid", found.IID, "error", err)
 		}
 	}
 	return &found, nil
