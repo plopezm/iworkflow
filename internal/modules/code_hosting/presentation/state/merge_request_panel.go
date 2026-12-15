@@ -164,6 +164,7 @@ func statusProps(ctx context.Context, taskID string, workspaceID string, status 
 		MergeButton:       msgMergeRequestButton.Fmt(ctx, map[string]string{"abbrev": abbrev}),
 		MergedNotice:      msgMergedDone.T(ctx),
 		Merged:            phase == phaseMerged,
+		Polling:           open && !confirming && phase == phaseCIRunning,
 	}
 }
 
@@ -198,7 +199,7 @@ func phaseOf(ctx context.Context, request dto.MergeRequestDTO, pipeline *dto.Pip
 		return phaseConflicts, badge(msgPhaseConflicts.T(ctx), "error")
 	case pipelineStatus == "failed":
 		return phaseCIFailed, badge(msgPhaseCIFailed.T(ctx), "error")
-	case isPipelineActive(pipelineStatus) || request.MergeStatus == "ci_still_running" || request.MergeStatus == "checking":
+	case isPipelineActive(pipelineStatus) || request.MergeStatus == "ci_still_running" || request.MergeStatus == "checking" || request.MergeStatus == "unchecked":
 		return phaseCIRunning, badge(msgPhaseCIRunning.T(ctx), "info")
 	}
 	switch request.MergeStatus {

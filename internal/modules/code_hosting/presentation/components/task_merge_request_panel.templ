@@ -42,7 +42,7 @@ templ TaskMergeRequestBody(p TaskMergeRequestBodyProps) {
 
 // refreshButton reloads the panel. It is an icon: the label is its name and its tooltip.
 templ refreshButton(taskID string, workspaceID string, label string) {
-	<button type="button" class="btn-secondary min-h-8 min-w-8 px-2 py-1 text-xs" aria-label={ label } title={ label } data-testid="mr-refresh" hx-get={ MergeRequestPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML">
+	<button type="button" class="btn-secondary min-h-8 min-w-8 px-2 py-1 text-xs" aria-label={ label } title={ label } data-testid="mr-refresh" data-busy-request hx-disabled-elt="this" hx-get={ MergeRequestPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML">
 		<span aria-hidden="true">↻</span>
 	</button>
 }
@@ -57,7 +57,7 @@ templ createRequestForm(taskID string, workspaceID string, refreshLabel string, 
 			<div class="min-w-48 flex-1">
 				@ui.TextField(ui.FieldProps{Label: c.TitleLabel, Name: "title", Value: c.Title, Placeholder: c.TitlePlaceholder})
 			</div>
-			<button type="submit" class="btn-primary" title={ c.Note }>{ c.Action }</button>
+			<button type="submit" class="btn-primary" title={ c.Note } data-busy-request hx-indicator="this" hx-disabled-elt="this">{ c.Action }</button>
 		</form>
 		<div class="row justify-end">
 			@refreshButton(taskID, workspaceID, refreshLabel)
@@ -88,7 +88,7 @@ templ syncStrip(s SyncProps) {
 			<span class="htmx-indicator muted" data-testid="mr-sync-pushing">{ s.Pushing }</span>
 		</span>
 		if s.Action != "" {
-			<button type="button" class="btn-secondary min-h-8 shrink-0 px-3 py-1 text-xs" title={ s.Hint } hx-post={ PushPath(s.TaskID, s.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="outerHTML" hx-disabled-elt="this">{ s.Action }</button>
+			<button type="button" class="btn-secondary min-h-8 shrink-0 px-3 py-1 text-xs" title={ s.Hint } hx-post={ PushPath(s.TaskID, s.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="outerHTML" data-busy-request hx-disabled-elt="this">{ s.Action }</button>
 		}
 	</div>
 }
@@ -109,7 +109,7 @@ templ mergeRequestStatus(refreshLabel string, s MergeRequestStatusProps) {
 			</div>
 			<div class="row shrink-0 items-center gap-2">
 				if s.Open && !s.Confirm {
-					<button type="button" class={ templ.KV("btn-primary", s.MergeReady), templ.KV("btn-secondary", !s.MergeReady) } hx-get={ MergeRequestConfirmPath(s.TaskID, s.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="outerHTML">{ s.MergeButton }</button>
+					<button type="button" class={ templ.KV("btn-primary", s.MergeReady), templ.KV("btn-secondary", !s.MergeReady) } data-busy-request hx-disabled-elt="this" hx-get={ MergeRequestConfirmPath(s.TaskID, s.WorkspaceID) } hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="outerHTML">{ s.MergeButton }</button>
 				}
 				<a class="btn-secondary inline-flex min-h-8 min-w-8 items-center justify-center px-2 py-1 text-xs" href={ s.WebURL } target="_blank" rel="noopener noreferrer" aria-label={ s.OpenLabel } title={ s.OpenLabel } data-testid="mr-open">
 					<span aria-hidden="true">↗</span>
@@ -136,12 +136,15 @@ templ mergeRequestStatus(refreshLabel string, s MergeRequestStatusProps) {
 					{ s.SquashLabel }
 				</label>
 				@ui.ConfirmPanel(s.ConfirmMessage, s.MergeLabel, false,
-					templ.Attributes{"hx-post": MergePath(s.TaskID, s.WorkspaceID), "hx-include": "#mr-remove-branch-" + PanelKey(s.TaskID, s.WorkspaceID) + ", #mr-squash-" + PanelKey(s.TaskID, s.WorkspaceID), "hx-target": "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID), "hx-swap": "outerHTML"},
+					templ.Attributes{"hx-post": MergePath(s.TaskID, s.WorkspaceID), "hx-include": "#mr-remove-branch-" + PanelKey(s.TaskID, s.WorkspaceID) + ", #mr-squash-" + PanelKey(s.TaskID, s.WorkspaceID), "hx-target": "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID), "hx-swap": "outerHTML", "data-busy-request": "", "hx-disabled-elt": "this"},
 					templ.Attributes{"hx-get": MergeRequestPath(s.TaskID, s.WorkspaceID), "hx-target": "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID), "hx-swap": "outerHTML"})
 			</div>
 		}
 		if !s.Merged {
 			@syncStrip(s.Sync)
+		}
+		if s.Polling {
+			<div hidden data-testid="mr-poll" hx-get={ MergeRequestPath(s.TaskID, s.WorkspaceID) } hx-trigger="every 10s [!document.hidden]" hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="morph:outerHTML" hx-sync="this:replace"></div>
 		}
 	</div>
 }

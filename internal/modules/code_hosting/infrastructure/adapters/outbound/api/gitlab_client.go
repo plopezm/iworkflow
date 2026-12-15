@@ -144,6 +144,13 @@ func (c *GitLabClient) FindLatestMergeRequest(ctx context.Context, settings mode
 		}
 	}
 	found := list[index].toDomain()
+	if found.State == "opened" {
+		// The list carries a merge status that GitLab does not recompute after a push (it stays
+		// "unchecked" with no conflicts); reading the request itself asks for the recheck.
+		if fresh, err := c.GetMergeRequest(ctx, settings, project, found.IID); err == nil {
+			found = fresh
+		}
+	}
 	return &found, nil
 }
 
@@ -167,7 +174,11 @@ func (c *GitLabClient) CreateMergeRequest(ctx context.Context, settings models.C
 
 // GetMergeRequest reads one merge request by its iid.
 func (c *GitLabClient) GetMergeRequest(ctx context.Context, settings models.CodeHostSettings, project string, iid uint64) (models.MergeRequest, error) {
-	body, err := c.do(ctx, settings, http.MethodGet, fmt.Sprintf("/projects/%s/merge_requests/%d", encodeComponent(project), iid), nil)
+	path := withQuery(
+		fmt.Sprintf("/projects/%s/merge_requests/%d", encodeComponent(project), iid),
+		[2]string{"with_merge_status_recheck", "true"},
+	)
+	body, err := c.do(ctx, settings, http.MethodGet, path, nil)
 	if err != nil {
 		return models.MergeRequest{}, err
 	}

@@ -160,6 +160,8 @@ type MergeRequestStatusProps struct {
 	MergeButton string
 	// Sync is the strip under the heading; it is not shown once merged.
 	Sync SyncProps
+	// Polling asks the panel to reload itself until the request settles (CI or merge check running).
+	Polling bool
 	// Merged shows MergedNotice as a success banner.
 	Merged       bool
 	MergedNotice string

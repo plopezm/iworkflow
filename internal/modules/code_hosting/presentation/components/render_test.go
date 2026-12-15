@@ -339,3 +339,28 @@ func TestCreateFormIsOneLineWithTheNoteAsTooltip(t *testing.T) {
 	require.Contains(t, html, `title="Pushed automatically."`)
 	require.NotContains(t, html, ">Pushed automatically.<")
 }
+
+func TestPollingPanelReloadsItselfWithAMorphUntilItSettles(t *testing.T) {
+	status := openStatus()
+	status.Polling = true
+	html := render(t, components.TaskMergeRequestBody(body(status)))
+
+	require.Contains(t, html, `data-testid="mr-poll"`)
+	require.Contains(t, html, `hx-trigger="every 10s [!document.hidden]"`)
+	require.Contains(t, html, `hx-swap="morph:outerHTML"`)
+	require.Contains(t, html, `hx-sync="this:replace"`)
+
+	settled := render(t, components.TaskMergeRequestBody(body(openStatus())))
+	require.NotContains(t, settled, `data-testid="mr-poll"`)
+}
+
+func TestPanelButtonsShowBusyWhileTheirRequestIsInFlight(t *testing.T) {
+	status := openStatus()
+	html := render(t, components.TaskMergeRequestBody(body(status)))
+	require.Equal(t, 3, strings.Count(html, `data-busy-request`), "merge, refresh and push")
+
+	status.Confirm = true
+	html = render(t, components.TaskMergeRequestBody(body(status)))
+	require.Contains(t, html, `data-busy-request=""`, "the confirm button")
+	require.Contains(t, html, `hx-disabled-elt="this"`)
+}

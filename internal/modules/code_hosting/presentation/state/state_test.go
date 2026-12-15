@@ -358,3 +358,29 @@ func TestPipelineSummarizesItsJobsAndOpensOnlyWhenOneFailed(t *testing.T) {
 	require.Equal(t, "2/2 jobs", greenProps.Summary)
 	require.False(t, greenProps.Expanded)
 }
+
+func TestPanelPollsOnlyWhileTheOpenRequestIsStillBeingChecked(t *testing.T) {
+	running := &dto.PipelineDTO{ID: 1, Status: "running"}
+	tests := []struct {
+		name       string
+		request    dto.MergeRequestDTO
+		pipeline   *dto.PipelineDTO
+		confirming bool
+		want       bool
+	}{
+		{"CI running", mergeRequestDTO("opened", "mergeable"), running, false, true},
+		{"merge check running", mergeRequestDTO("opened", "checking"), nil, false, true},
+		{"merge check not started", mergeRequestDTO("opened", "unchecked"), nil, false, true},
+		{"settled and ready", mergeRequestDTO("opened", "mergeable"), nil, false, false},
+		{"settled with conflicts", mergeRequestDTO("opened", "conflict"), nil, false, false},
+		{"merged", mergeRequestDTO("merged", "checking"), running, false, false},
+		{"confirming the merge", mergeRequestDTO("opened", "checking"), nil, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status := statusDTO(tt.request, tt.pipeline)
+			props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", Status: &status, Confirming: tt.confirming})
+			require.Equal(t, tt.want, props.Status.Polling)
+		})
+	}
+}
