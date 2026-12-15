@@ -57,6 +57,7 @@ Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalad
 | [Tareas multiproyecto](docs/es/multi-project.md) | Una tarea sobre varios repositorios: cuándo usarla, cómo crearla, qué ve el agente y cómo encajan revisión, merge, GitLab/GitHub y Jira |
 | [Modos del agente: Chat y Terminal](docs/es/agent-modes.md) | Cómo muestra una tarea a su agente, como chat o como el terminal del propio agente, y cómo elegir el modo |
 | [Apariencia](docs/es/appearance.md) | Esquema y temas de color, transparencia de paneles y ventana, desenfoque, burbujas del chat, resplandor de acento |
+| [Resúmenes de trabajo](docs/es/summaries.md) | Genera un informe en Markdown de las tareas hechas o a medias entre dos fechas, con enlaces a Jira/MR, y velo o descárgalo en PDF |
 | [Integraciones](docs/es/integrations.md) | GitLab y GitHub, Jira, perfiles y modelos de Gentle AI, memoria de Engram |
 | [Configuración](docs/es/configuration.md) | Variables de entorno, carpeta de datos, logs, dictado por voz, HTTPS, runtimes de agente, acceso por red |
 | [Producción](docs/es/production.md) | Build de release, arranque y despliegue del servidor |

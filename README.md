@@ -57,6 +57,7 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
 | [Multi-project tasks](docs/multi-project.md) | One task across several repositories: when to use it, how to create it, what the agent sees, and how review, merge, GitLab/GitHub and Jira fit in |
 | [Agent modes: Chat and Terminal](docs/agent-modes.md) | How a task shows its agent as a chat or as the agent's own terminal, and how to choose the mode |
 | [Appearance](docs/appearance.md) | Color scheme and themes, panel and window transparency, blur, chat bubbles, accent glow |
+| [Work summaries](docs/summaries.md) | Generate a Markdown report of the tasks finished or in progress between two dates, with Jira/MR links, and view or download it as PDF |
 | [Integrations](docs/integrations.md) | GitLab and GitHub, Jira, Gentle AI profiles and models, Engram memory |
 | [Configuration](docs/configuration.md) | Environment variables, data folder, logging, voice dictation, HTTPS, agent runtimes, network access |
 | [Production](docs/production.md) | Release build, running and deploying the server |
