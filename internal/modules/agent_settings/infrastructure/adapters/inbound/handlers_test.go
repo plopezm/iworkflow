@@ -24,16 +24,20 @@ import (
 	"iworkflow/internal/modules/agent_settings/infrastructure/adapters/inbound/dto"
 )
 
-// fakeRepository keeps the settings in memory; saveErr makes every save fail. getDelay holds a read
+// fakeRepository keeps the settings in memory; saveErr makes every save fail and getErr every read. getDelay holds a read
 // for a while after it took its snapshot, so a concurrent change can save before the read returns.
 type fakeRepository struct {
 	mu       sync.Mutex
 	settings models.AgentSettings
 	saveErr  error
+	getErr   error
 	getDelay time.Duration
 }
 
 func (f *fakeRepository) Get(context.Context) (models.AgentSettings, error) {
+	if f.getErr != nil {
+		return models.AgentSettings{}, f.getErr
+	}
 	f.mu.Lock()
 	snapshot := f.settings
 	f.mu.Unlock()

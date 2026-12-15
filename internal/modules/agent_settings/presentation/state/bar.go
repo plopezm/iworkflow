@@ -226,3 +226,15 @@ func stringOrEmpty(value *string) string {
 	}
 	return *value
 }
+
+// cardChangeAttrs makes the selector of the agent card post its value and replace the card with the answer.
+func cardChangeAttrs() templ.Attributes {
+	return templ.Attributes{
+		"name":            "value",
+		"hx-post":         presentation.RuntimeCardPath,
+		"hx-trigger":      "change",
+		"hx-target":       "#" + presentation.RuntimeCardID,
+		"hx-swap":         "outerHTML",
+		"hx-disabled-elt": "this",
+	}
+}

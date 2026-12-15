@@ -2,6 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"os"
+	"os/exec"
 	"runtime"
 	"sync/atomic"
 	"testing"
@@ -46,6 +49,94 @@ func TestInstalledReusesTheAnswerUntilTheCacheExpires(t *testing.T) {
 	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "expired answer is probed again")
 }
 
+func TestInstalledRetriesAnUnknownAnswerSoonerThanAMissingOne(t *testing.T) {
+	now := time.Now()
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	adapter.clock = func() time.Time { return now }
+	var answer atomic.Int32
+	answer.Store(int32(probeUnknown))
+	var probes atomic.Int32
+	adapter.probe = func(context.Context, string) probeResult {
+		probes.Add(1)
+		return probeResult(answer.Load())
+	}
+
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "an indeterminate probe is not installed")
+	require.EqualValues(t, 1, probes.Load())
+
+	// The probe could not finish: it must be taken again soon, and the executable now resolves.
+	now = now.Add(installedUnknownCacheTTL + time.Second)
+	answer.Store(int32(probeFound))
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "an unknown answer is probed again soon")
+	require.EqualValues(t, 2, probes.Load())
+}
+
+func TestInstalledKeepsAMissingAnswerForTheDefinitiveTTL(t *testing.T) {
+	now := time.Now()
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	adapter.clock = func() time.Time { return now }
+	var probes atomic.Int32
+	adapter.probe = func(context.Context, string) probeResult {
+		probes.Add(1)
+		return probeMissing
+	}
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	// Past the unknown TTL but not the definitive one: the missing answer is still reused, so no login shell runs.
+	now = now.Add(installedUnknownCacheTTL + time.Second)
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi))
+	require.EqualValues(t, 1, probes.Load(), "a missing answer is reused until installedCacheTTL")
+
+	now = now.Add(installedCacheTTL - installedUnknownCacheTTL - 2*time.Second)
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi))
+	require.EqualValues(t, 1, probes.Load(), "still reused just before installedCacheTTL")
+
+	now = now.Add(2 * time.Second)
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi))
+	require.EqualValues(t, 2, probes.Load(), "probed again once installedCacheTTL has passed")
+}
+
+func TestAProbeInFlightDuringRescanCannotOverwriteTheNewAnswer(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	var probes atomic.Int32
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	adapter.probe = func(context.Context, string) probeResult {
+		if probes.Add(1) == 1 {
+			entered <- struct{}{}
+			<-release
+			return probeMissing
+		}
+		return probeFound
+	}
+
+	stale := make(chan bool, 1)
+	go func() { stale <- adapter.Installed(context.Background(), models.RuntimePi) }()
+	<-entered
+
+	adapter.Rescan(context.Background())
+	close(release)
+	require.False(t, <-stale, "the caller that started before the rescan keeps its own answer")
+
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi),
+		"the probe that began before the rescan must not overwrite the post-rescan answer")
+	require.EqualValues(t, 2, probes.Load())
+}
+
+func TestProbeInstalledClassifiesAShellThatRanToTheEnd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login shell")
+	}
+	t.Setenv("SHELL", "/bin/sh")
+
+	require.Equal(t, probeFound, probeInstalled(context.Background(), "sh", os.Environ()))
+	require.Equal(t, probeMissing, probeInstalled(context.Background(), "iwf-definitely-not-installed", os.Environ()))
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.Equal(t, probeUnknown, probeInstalled(cancelled, "sh", os.Environ()), "a shell that never ran says nothing")
+}
+
 func TestListModelsOfAMissingBinaryIsEmptyNotAnError(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX login shell")
@@ -69,10 +160,10 @@ func TestInstalledColdConcurrentCallsShareOneProbe(t *testing.T) {
 	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
 	var probes atomic.Int32
 	release := make(chan struct{})
-	adapter.probe = func(context.Context, string) bool {
+	adapter.probe = func(context.Context, string) probeResult {
 		probes.Add(1)
 		<-release
-		return true
+		return probeFound
 	}
 
 	const callers = 8
@@ -97,7 +188,7 @@ func TestInstalledColdConcurrentCallsShareOneProbe(t *testing.T) {
 func TestWarmInstalledFillsTheCacheForEveryRegisteredRuntime(t *testing.T) {
 	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi", models.RuntimeClaude: "claude"})
 	var probes atomic.Int32
-	adapter.probe = func(context.Context, string) bool { probes.Add(1); return true }
+	adapter.probe = func(context.Context, string) probeResult { probes.Add(1); return probeFound }
 
 	adapter.WarmInstalled(context.Background())
 	require.EqualValues(t, 2, probes.Load())
@@ -109,10 +200,10 @@ func TestInstalledStopsWaitingWhenTheCallerContextEndsAndKeepsTheProbeForOthers(
 	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
 	release := make(chan struct{})
 	started := make(chan struct{}, 1)
-	adapter.probe = func(context.Context, string) bool {
+	adapter.probe = func(context.Context, string) probeResult {
 		started <- struct{}{}
 		<-release
-		return true
+		return probeFound
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	answer := make(chan bool, 1)
@@ -125,4 +216,35 @@ func TestInstalledStopsWaitingWhenTheCallerContextEndsAndKeepsTheProbeForOthers(
 	close(release)
 	require.Eventually(t, func() bool { return adapter.Installed(context.Background(), models.RuntimePi) }, 5*time.Second, time.Millisecond,
 		"the detached probe still fills the cache for later callers")
+}
+
+func TestRescanForgetsTheCachedAnswersAndProbesAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login shell")
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "sh"})
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	adapter.bins[models.RuntimePi] = "iwf-definitely-not-installed"
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "fresh answer is reused")
+
+	adapter.Rescan(context.Background())
+
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "the rescan probed again")
+}
+
+func TestClassifyProbeOnlyProvesMissingWhenTheShellReportsNotResolved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell")
+	}
+	run := func(script string) error { return exec.Command("/bin/sh", "-c", script).Run() }
+
+	require.Equal(t, probeFound, classifyProbe(run("exit 0"), nil))
+	require.Equal(t, probeMissing, classifyProbe(run("exit 1"), nil), "bash, zsh and fish report an unresolved program with 1")
+	require.Equal(t, probeMissing, classifyProbe(run("exit 127"), nil), "command not found")
+	require.Equal(t, probeUnknown, classifyProbe(run("exit 2"), nil), "an rc file that fails says nothing about the program")
+	require.Equal(t, probeUnknown, classifyProbe(run("kill -9 $$"), nil), "a shell killed by a signal says nothing about the program")
+	require.Equal(t, probeUnknown, classifyProbe(run("exit 1"), context.DeadlineExceeded), "a probe that ended with its context is unknown")
+	require.Equal(t, probeUnknown, classifyProbe(errors.New("fork/exec: no such file"), nil), "a shell that did not start is unknown")
 }

@@ -43,6 +43,8 @@ type Handlers struct {
 	logger        *slog.Logger
 	isAgentChosen *application.IsAgentChosen
 	chooseAgent   *application.ChooseAgent
+	// rescan probes the installed agents again for the agent card; nil leaves the card with the cached answers.
+	rescan *application.RescanRuntimes
 }
 
 // NewHandlers builds the handlers over the use cases of the module.
@@ -62,6 +64,12 @@ func (h *Handlers) WithNotifier(notifier outbound.ChangeNotifierPort) *Handlers 
 	return h
 }
 
+// WithRuntimeRescan lets the agent card probe the installed agents again and returns the handlers.
+func (h *Handlers) WithRuntimeRescan(rescan *application.RescanRuntimes) *Handlers {
+	h.rescan = rescan
+	return h
+}
+
 // Mount registers the htmx fragments and the JSON API on r.
 //
 //	GET  /agent-settings/bar             the agent bar (loaded by the shell on page load)
@@ -69,6 +77,9 @@ func (h *Handlers) WithNotifier(notifier outbound.ChangeNotifierPort) *Handlers 
 //	POST /agent-settings/model           change the model (form: value)
 //	POST /agent-settings/profile         change the profile (form: value)
 //	POST /agent-settings/thinking        change the reasoning level (form: value)
+//	GET  /agent-settings/runtime-card    the agent card of the settings screen
+//	POST /agent-settings/runtime-card    change the runtime from the card (form: value)
+//	POST /agent-settings/runtime-card/rescan  probe the installed agents again
 //	GET  /agent-settings/limits          the resource limits card
 //	POST /agent-settings/limits/memory   RAM cap in MiB (form: value)
 //	POST /agent-settings/limits/cpu      CPU cap in percent (form: value)
@@ -81,6 +92,9 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Post("/agent-settings/model", h.changeBar(changeModel))
 	r.Post("/agent-settings/profile", h.changeBar(changeProfile))
 	r.Post("/agent-settings/thinking", h.changeBar(changeThinking))
+	r.Get(components.RuntimeCardPath, h.runtimeCardFragment)
+	r.Post(components.RuntimeCardPath, h.changeRuntimeCard)
+	r.Post(components.RuntimeRescanPath, h.rescanRuntimeCard)
 	r.Get(components.LimitsPath, h.limits)
 	r.Post("/agent-settings/limits/memory", h.changeLimits(changeMemoryLimitForm))
 	r.Post("/agent-settings/limits/cpu", h.changeLimits(changeCPULimitForm))
@@ -226,4 +240,53 @@ func changeLimitsEnabledForm(current dto.AgentSettingsDTO, form url.Values) dto.
 // noticeID returns a fresh id for an out-of-band notification.
 func noticeID() string {
 	return "agent-settings-notice-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+// RuntimeCard is the agent card for the context: the stored agent and the installed ones, or the read error.
+func (h *Handlers) RuntimeCard(ctx context.Context) templ.Component {
+	return h.runtimeCard(ctx, "")
+}
+
+// runtimeCard composes the agent card with notice, the one place that renders it for every route.
+func (h *Handlers) runtimeCard(ctx context.Context, notice string) templ.Component {
+	return components.RuntimeCard(state.RuntimeCard(ctx, h.runtimeCardData(ctx, notice)))
+}
+
+func (h *Handlers) runtimeCardFragment(w http.ResponseWriter, r *http.Request) {
+	web.Render(w, r, http.StatusOK, h.runtimeCard(r.Context(), ""))
+}
+
+func (h *Handlers) runtimeCardData(ctx context.Context, notice string) state.RuntimeCardData {
+	settings, err := h.getSettings.Execute(ctx)
+	if err != nil {
+		return state.RuntimeCardData{Err: err.Error(), Notice: notice}
+	}
+	return state.RuntimeCardData{
+		Settings: dto.FromAgentSettings(settings),
+		Runtimes: dto.RuntimeIDs(h.listRuntimes.Execute(ctx)),
+		Notice:   notice,
+	}
+}
+
+// changeRuntimeCard stores the agent picked in the card and answers the card read again from the store. The empty
+// choice only clears the stored agent: the list of installed agents is read on every answer.
+func (h *Handlers) changeRuntimeCard(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	notice := h.applyChange(ctx, func(current dto.AgentSettingsDTO) dto.AgentSettingsDTO {
+		return changeRuntime(current, r.PostForm.Get("value"))
+	})
+	web.Render(w, r, http.StatusOK, h.runtimeCard(ctx, notice))
+}
+
+// rescanRuntimeCard probes the installed agents again and answers the card.
+func (h *Handlers) rescanRuntimeCard(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if h.rescan != nil {
+		h.rescan.Execute(ctx)
+	}
+	web.Render(w, r, http.StatusOK, h.runtimeCard(ctx, ""))
 }

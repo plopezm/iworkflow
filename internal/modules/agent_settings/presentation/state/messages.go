@@ -49,3 +49,17 @@ var (
 		Fr: "Limite la RAM et le CPU de l'agent de chaque tâche (Linux avec systemd uniquement). Chaque tâche peut définir ses propres valeurs, qui prévalent sur celles-ci. S'applique aux tâches démarrées ou reprises à partir de maintenant.",
 	}
 )
+
+var (
+	msgRuntimeCardHelp = i18n.Msg{
+		En: "The agent that runs new tasks. Only the agents installed on this machine are listed.",
+		Es: "El agente que ejecuta las tareas nuevas. Solo se listan los agentes instalados en este equipo.",
+		Zh: "运行新任务的智能体。仅列出本机已安装的智能体。",
+		De: "Der Agent, der neue Aufgaben ausführt. Es werden nur auf diesem Rechner installierte Agents angezeigt.",
+		Fr: "L'agent qui exécute les nouvelles tâches. Seuls les agents installés sur cette machine sont listés.",
+	}
+	msgRescan = i18n.Msg{En: "Scan again", Es: "Escanear de nuevo", Zh: "重新扫描", De: "Erneut suchen", Fr: "Analyser à nouveau"}
+	// msgInstalledAgents prefixes the list of the detected agents.
+	msgInstalledAgents  = i18n.Msg{En: "Detected agents", Es: "Agentes detectados", Zh: "已检测到的智能体", De: "Erkannte Agents", Fr: "Agents détectés"}
+	msgNoAgentsDetected = i18n.Msg{En: "No installed agent was detected.", Es: "No se ha detectado ningún agente instalado.", Zh: "未检测到已安装的智能体。", De: "Es wurde kein installierter Agent erkannt.", Fr: "Aucun agent installé n'a été détecté."}
+)
