@@ -320,3 +320,29 @@ func TestSummariesCaptureRunnerShutdownCancelsTheWaiters(t *testing.T) {
 	capturer.mu.Unlock()
 	assert.Equal(t, []string{"task-one"}, captured, "the waiting capture never starts")
 }
+
+// Once a capture ends the task is no longer pending: a later finish starts a new capture instead of being dropped as
+// a duplicate of one that is long gone.
+func TestSummariesCaptureRunnerCapturesAgainAfterTheTaskEnded(t *testing.T) {
+	t.Parallel()
+	capturer := newGatedCapturer()
+	runner := newSummariesCaptureRunnerWithLimit(capturer, discardLogger(), 2)
+	runner.Start("task-one")
+	awaitEntered(t, capturer)
+	release(t, capturer)
+	require.Eventually(t, func() bool {
+		runner.mu.Lock()
+		defer runner.mu.Unlock()
+		return len(runner.pending) == 0
+	}, 5*time.Second, 5*time.Millisecond, "a finished capture leaves no pending entry")
+
+	runner.Start("task-one")
+	assert.Equal(t, "task-one", awaitEntered(t, capturer), "a finish after the end starts a new capture")
+	release(t, capturer)
+	runner.Shutdown()
+
+	capturer.mu.Lock()
+	captured := append([]string(nil), capturer.taskIDs...)
+	capturer.mu.Unlock()
+	assert.Equal(t, []string{"task-one", "task-one"}, captured)
+}
