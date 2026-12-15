@@ -132,12 +132,29 @@ func probeInstalled(ctx context.Context, bin string, vars []string) probeResult 
 	command := exec.CommandContext(boundedCtx, invocation.Shell, invocation.Args...)
 	command.Env = invocation.Env
 	command.WaitDelay = time.Second
-	err := command.Run()
-	if err == nil {
+	return classifyProbe(command.Run(), boundedCtx.Err())
+}
+
+// Exit codes with which a login shell reports that `command -v` (or PowerShell's Get-Command check) did not resolve
+// the program: 1 from bash, zsh, fish and the PowerShell script, 127 from shells that use "command not found".
+const (
+	exitNotResolved       = 1
+	exitCommandNotFoundSh = 127
+)
+
+// classifyProbe turns the end of a probe into what it proved. Only those exit codes of a shell that ran to the end
+// prove the program is missing. A shell killed by a signal (exit code -1, for example by the OOM killer), one that
+// exits with another code (a failing rc file) and one that ended because its context did say nothing about the
+// program, so they stay unknown and are probed again soon instead of hiding an installed agent for the whole TTL.
+func classifyProbe(runErr error, ctxErr error) probeResult {
+	if runErr == nil {
 		return probeFound
 	}
 	var exit *exec.ExitError
-	if errors.As(err, &exit) && boundedCtx.Err() == nil {
+	if ctxErr != nil || !errors.As(runErr, &exit) {
+		return probeUnknown
+	}
+	if code := exit.ExitCode(); code == exitNotResolved || code == exitCommandNotFoundSh {
 		return probeMissing
 	}
 	return probeUnknown

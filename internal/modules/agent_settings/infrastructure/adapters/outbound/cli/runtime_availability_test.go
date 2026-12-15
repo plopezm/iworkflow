@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"runtime"
 	"sync/atomic"
 	"testing"
@@ -230,4 +232,19 @@ func TestRescanForgetsTheCachedAnswersAndProbesAgain(t *testing.T) {
 	adapter.Rescan(context.Background())
 
 	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "the rescan probed again")
+}
+
+func TestClassifyProbeOnlyProvesMissingWhenTheShellReportsNotResolved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell")
+	}
+	run := func(script string) error { return exec.Command("/bin/sh", "-c", script).Run() }
+
+	require.Equal(t, probeFound, classifyProbe(run("exit 0"), nil))
+	require.Equal(t, probeMissing, classifyProbe(run("exit 1"), nil), "bash, zsh and fish report an unresolved program with 1")
+	require.Equal(t, probeMissing, classifyProbe(run("exit 127"), nil), "command not found")
+	require.Equal(t, probeUnknown, classifyProbe(run("exit 2"), nil), "an rc file that fails says nothing about the program")
+	require.Equal(t, probeUnknown, classifyProbe(run("kill -9 $$"), nil), "a shell killed by a signal says nothing about the program")
+	require.Equal(t, probeUnknown, classifyProbe(run("exit 1"), context.DeadlineExceeded), "a probe that ended with its context is unknown")
+	require.Equal(t, probeUnknown, classifyProbe(errors.New("fork/exec: no such file"), nil), "a shell that did not start is unknown")
 }
