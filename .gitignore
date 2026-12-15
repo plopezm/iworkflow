@@ -16,3 +16,6 @@ end2end/test-results
 /bin
 /web/static/app.css
 /iworkflow
+
+# Local screenshots of the agent font size e2e
+/docs/screenshots/agent-font/

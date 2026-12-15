@@ -14,8 +14,8 @@ import {
   resetAppearanceOnServer,
 } from './appearance.js';
 
-const SAVED = Object.freeze({ theme: 'system', palette: 'default', panel: 28, blur: 14, window: 42, bubbles: 'rounded', glow: 'on' });
-const CHANGED = Object.freeze({ theme: 'dark', palette: 'ocean', panel: 40, blur: 8, window: 10, bubbles: 'classic', glow: 'off' });
+const SAVED = Object.freeze({ theme: 'system', palette: 'default', panel: 28, blur: 14, window: 42, bubbles: 'rounded', glow: 'on', agentFont: 'normal' });
+const CHANGED = Object.freeze({ theme: 'dark', palette: 'ocean', panel: 40, blur: 8, window: 10, bubbles: 'classic', glow: 'off', agentFont: 'large' });
 // The ranges and defaults the server carries in the state block next to the values.
 const LIMITS = Object.freeze({ panel: { min: 0, max: 80 }, blur: { min: 0, max: 30 }, window: { min: 0, max: 90 } });
 const DEFAULTS = SAVED;
@@ -127,9 +127,9 @@ test('the theme selector cycles system, light, dark and back to system', () => {
 });
 
 test('the settings become the css variables and attributes the stylesheet reads', () => {
-  const { vars, attrs } = appearanceStyle({ ...SAVED, panel: 40, blur: 8, window: 10, bubbles: 'classic', glow: 'off' });
+  const { vars, attrs } = appearanceStyle({ ...SAVED, panel: 40, blur: 8, window: 10, bubbles: 'classic', glow: 'off', agentFont: 'xlarge' });
   assert.deepEqual(vars, { '--glass-n': '60', '--glass-blur-px': '8px', '--window-tint': '90' });
-  assert.deepEqual(attrs, { 'data-bubbles': 'classic', 'data-glow': 'off' });
+  assert.deepEqual(attrs, { 'data-bubbles': 'classic', 'data-glow': 'off', 'data-agent-font': 'xlarge' });
 });
 
 test('applying the settings sets the theme, palette and glass attributes on the root', () => {

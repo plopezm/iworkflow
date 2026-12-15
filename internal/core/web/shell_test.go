@@ -13,7 +13,7 @@ import (
 )
 
 // savedLook is a look that differs from every default, so the rendered attributes prove where they came from.
-var savedLook = components.Appearance{Theme: "dark", Palette: "ocean", Panel: 40, Blur: 8, Window: 10, Bubbles: "classic", Glow: "off"}
+var savedLook = components.Appearance{Theme: "dark", Palette: "ocean", Panel: 40, Blur: 8, Window: 10, Bubbles: "classic", Glow: "off", AgentFont: "xlarge"}
 
 // savedState wraps the look with the ranges and defaults a module supplies.
 func savedState(look components.Appearance) components.AppearanceState {
@@ -24,7 +24,7 @@ func savedState(look components.Appearance) components.AppearanceState {
 			Blur:   components.SliderLimits{Min: 0, Max: 30},
 			Window: components.SliderLimits{Min: 0, Max: 90},
 		},
-		Defaults: components.Appearance{Theme: "system", Palette: "default", Panel: 28, Blur: 14, Window: 42, Bubbles: "rounded", Glow: "on"},
+		Defaults: components.Appearance{Theme: "system", Palette: "default", Panel: 28, Blur: 14, Window: 42, Bubbles: "rounded", Glow: "on", AgentFont: "normal"},
 	}
 }
 
@@ -85,7 +85,7 @@ func TestShellStateCarriesTheRangesAndTheDefaults(t *testing.T) {
 	html := renderShell(t, withLook(savedLook))
 
 	require.Contains(t, html, `"limits":{"panel":{"min":0,"max":80},"blur":{"min":0,"max":30},"window":{"min":0,"max":90}}`)
-	require.Contains(t, html, `"defaults":{"theme":"system","palette":"default","panel":28,"blur":14,"window":42,"bubbles":"rounded","glow":"on"}`)
+	require.Contains(t, html, `"defaults":{"theme":"system","palette":"default","panel":28,"blur":14,"window":42,"bubbles":"rounded","glow":"on","agentFont":"normal"}`)
 }
 
 // The source runs once per request: the document attributes, the state block and a settings section rendered in the

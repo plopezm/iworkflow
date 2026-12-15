@@ -119,10 +119,10 @@ func TestTheAppearanceStateCarriesTheDomainRangesAndDefaults(t *testing.T) {
 }
 
 func TestAStoredLookMapsOntoTheValuesTheCardsRender(t *testing.T) {
-	look, err := models.NewAppearance(models.AppearanceInput{Theme: "light", Palette: "rose", Panel: 999, Blur: 2, Window: 7, Bubbles: "classic", Glow: "off"})
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "light", Palette: "rose", Panel: 999, Blur: 2, Window: 7, Bubbles: "classic", Glow: "off", AgentFont: "small"})
 	require.NoError(t, err)
 
 	values := state.NewAppearanceValues(look)
 
-	require.Equal(t, corecomponents.Appearance{Theme: "light", Palette: "rose", Panel: 80, Blur: 2, Window: 7, Bubbles: "classic", Glow: "off"}, values)
+	require.Equal(t, corecomponents.Appearance{Theme: "light", Palette: "rose", Panel: 80, Blur: 2, Window: 7, Bubbles: "classic", Glow: "off", AgentFont: "small"}, values)
 }

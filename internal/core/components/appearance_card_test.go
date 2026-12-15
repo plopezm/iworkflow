@@ -36,11 +36,12 @@ func TestAppearanceCardOffersEveryCustomization(t *testing.T) {
 	for _, name := range []string{"panel", "blur", "window"} {
 		require.Contains(t, html, `data-appearance-range="`+name+`"`)
 	}
-	for _, choice := range []string{"bubbles:rounded", "bubbles:classic", "glow:on", "glow:off"} {
+	for _, choice := range []string{"bubbles:rounded", "bubbles:classic", "agentFont:small", "agentFont:normal", "agentFont:large", "agentFont:xlarge", "glow:on", "glow:off"} {
 		require.Contains(t, html, `data-appearance-choice="`+choice+`"`)
 	}
 	require.Contains(t, html, "data-appearance-reset")
 	require.Contains(t, html, "Transparencia de paneles")
+	require.Contains(t, html, "Tamaño del texto del agente")
 }
 
 func TestAppearanceCardRendersTheSavedValues(t *testing.T) {

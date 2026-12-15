@@ -241,7 +241,7 @@ test('keepClientState keeps the open or closed state of the workspace search acr
 // ---- the appearance glue ----
 
 const LIMITS = { panel: { min: 0, max: 80 }, blur: { min: 0, max: 30 }, window: { min: 0, max: 90 } };
-const DEFAULTS = { theme: 'system', palette: 'default', panel: 28, blur: 14, window: 42, bubbles: 'rounded', glow: 'on' };
+const DEFAULTS = { theme: 'system', palette: 'default', panel: 28, blur: 14, window: 42, bubbles: 'rounded', glow: 'on', agentFont: 'normal' };
 const STATE_TEXT = JSON.stringify({ ...DEFAULTS, limits: LIMITS, defaults: DEFAULTS });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 

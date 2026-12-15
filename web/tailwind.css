@@ -732,6 +732,21 @@ select optgroup,
 .markdown {
   @apply text-sm leading-relaxed break-words;
 }
+/* Agent text size (Settings → Appearance). Only the agent's replies scale; "normal" keeps text-sm. */
+:root[data-agent-font="small"] .msg-assistant .markdown {
+  font-size: 0.8125rem;
+}
+:root[data-agent-font="large"] .msg-assistant .markdown {
+  font-size: 1rem;
+}
+:root[data-agent-font="xlarge"] .msg-assistant .markdown {
+  font-size: 1.125rem;
+}
+:root[data-agent-font="small"] .msg-assistant .markdown code,
+:root[data-agent-font="large"] .msg-assistant .markdown code,
+:root[data-agent-font="xlarge"] .msg-assistant .markdown code {
+  font-size: 0.85em;
+}
 /* Code | Rendered switch of the Markdown editors (web/static/js/md_view.js). */
 .md-switch {
   @apply inline-flex overflow-hidden rounded-md border border-border text-xs;

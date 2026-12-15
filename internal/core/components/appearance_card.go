@@ -9,13 +9,14 @@ import (
 // Appearance is the look the settings cards and the document show. The owning module validates the values before
 // they reach here, so the fields hold valid stored forms. It is also the JSON the browser reads.
 type Appearance struct {
-	Theme   string `json:"theme"`
-	Palette string `json:"palette"`
-	Panel   int    `json:"panel"`
-	Blur    int    `json:"blur"`
-	Window  int    `json:"window"`
-	Bubbles string `json:"bubbles"`
-	Glow    string `json:"glow"`
+	Theme     string `json:"theme"`
+	Palette   string `json:"palette"`
+	Panel     int    `json:"panel"`
+	Blur      int    `json:"blur"`
+	Window    int    `json:"window"`
+	Bubbles   string `json:"bubbles"`
+	Glow      string `json:"glow"`
+	AgentFont string `json:"agentFont"`
 }
 
 // SliderLimits is the range one slider accepts.
@@ -80,6 +81,12 @@ func AppearanceChoiceGroups(values Appearance) []AppearanceChoiceGroup {
 			{Value: "rounded", Label: msgAppearanceRounded},
 			{Value: "classic", Label: msgAppearanceClassic},
 		}},
+		{Name: "agentFont", Label: msgAppearanceAgentFont, Selected: values.AgentFont, Choices: []AppearanceChoice{
+			{Value: "small", Label: msgAppearanceFontSmall},
+			{Value: "normal", Label: msgAppearanceFontNormal},
+			{Value: "large", Label: msgAppearanceFontLarge},
+			{Value: "xlarge", Label: msgAppearanceFontXLarge},
+		}},
 		{Name: "glow", Label: msgAppearanceGlow, Selected: values.Glow, Choices: []AppearanceChoice{
 			{Value: "on", Label: msgAppearanceOn},
 			{Value: "off", Label: msgAppearanceOff},
@@ -133,13 +140,18 @@ var (
 		De: "Nur Desktop-App: wie viel vom Desktop durch das Fenster scheint.",
 		Fr: "Application de bureau uniquement : part du bureau visible à travers la fenêtre.",
 	}
-	msgAppearanceBubbles = i18n.Msg{En: "Chat messages", Es: "Mensajes del chat", Zh: "聊天消息", De: "Chat-Nachrichten", Fr: "Messages du chat"}
-	msgAppearanceRounded = i18n.Msg{En: "Rounded bubbles", Es: "Burbujas redondeadas", Zh: "圆角气泡", De: "Runde Blasen", Fr: "Bulles arrondies"}
-	msgAppearanceClassic = i18n.Msg{En: "Classic", Es: "Clásico", Zh: "经典", De: "Klassisch", Fr: "Classique"}
-	msgAppearanceGlow    = i18n.Msg{En: "Accent glow", Es: "Resplandor de acento", Zh: "强调色光晕", De: "Akzent-Glühen", Fr: "Halo d'accent"}
-	msgAppearanceOn      = i18n.Msg{En: "On", Es: "Activado", Zh: "开", De: "An", Fr: "Activé"}
-	msgAppearanceOff     = i18n.Msg{En: "Off", Es: "Desactivado", Zh: "关", De: "Aus", Fr: "Désactivé"}
-	msgAppearanceReset   = i18n.Msg{En: "Restore defaults", Es: "Restablecer valores", Zh: "恢复默认", De: "Standard wiederherstellen", Fr: "Rétablir les valeurs par défaut"}
+	msgAppearanceBubbles    = i18n.Msg{En: "Chat messages", Es: "Mensajes del chat", Zh: "聊天消息", De: "Chat-Nachrichten", Fr: "Messages du chat"}
+	msgAppearanceRounded    = i18n.Msg{En: "Rounded bubbles", Es: "Burbujas redondeadas", Zh: "圆角气泡", De: "Runde Blasen", Fr: "Bulles arrondies"}
+	msgAppearanceClassic    = i18n.Msg{En: "Classic", Es: "Clásico", Zh: "经典", De: "Klassisch", Fr: "Classique"}
+	msgAppearanceAgentFont  = i18n.Msg{En: "Agent text size", Es: "Tamaño del texto del agente", Zh: "智能体文字大小", De: "Textgröße des Agenten", Fr: "Taille du texte de l'agent"}
+	msgAppearanceFontSmall  = i18n.Msg{En: "Small", Es: "Pequeño", Zh: "小", De: "Klein", Fr: "Petit"}
+	msgAppearanceFontNormal = i18n.Msg{En: "Normal", Es: "Normal", Zh: "正常", De: "Normal", Fr: "Normal"}
+	msgAppearanceFontLarge  = i18n.Msg{En: "Large", Es: "Grande", Zh: "大", De: "Groß", Fr: "Grand"}
+	msgAppearanceFontXLarge = i18n.Msg{En: "Extra large", Es: "Muy grande", Zh: "特大", De: "Sehr groß", Fr: "Très grand"}
+	msgAppearanceGlow       = i18n.Msg{En: "Accent glow", Es: "Resplandor de acento", Zh: "强调色光晕", De: "Akzent-Glühen", Fr: "Halo d'accent"}
+	msgAppearanceOn         = i18n.Msg{En: "On", Es: "Activado", Zh: "开", De: "An", Fr: "Activé"}
+	msgAppearanceOff        = i18n.Msg{En: "Off", Es: "Desactivado", Zh: "关", De: "Aus", Fr: "Désactivé"}
+	msgAppearanceReset      = i18n.Msg{En: "Restore defaults", Es: "Restablecer valores", Zh: "恢复默认", De: "Standard wiederherstellen", Fr: "Rétablir les valeurs par défaut"}
 	// msgAppearanceSaveFailed is shown while the last save or reset was refused; the client clears it on the next success.
 	msgAppearanceSaveFailed = i18n.Msg{
 		En: "The look could not be saved. It is sent again with your next change.",

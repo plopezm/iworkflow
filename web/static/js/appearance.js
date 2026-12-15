@@ -17,7 +17,7 @@ export const APPEARANCE_STATE_ID = 'appearance-state';
 export const APPEARANCE_ENDPOINT = '/preferences/appearance';
 export const APPEARANCE_RESET_ENDPOINT = '/preferences/appearance/reset';
 
-const FIELDS = ['theme', 'palette', 'panel', 'blur', 'window', 'bubbles', 'glow'];
+const FIELDS = ['theme', 'palette', 'panel', 'blur', 'window', 'bubbles', 'glow', 'agentFont'];
 const SLIDERS = ['panel', 'blur', 'window'];
 // The choices the client knows. They mirror internal/modules/preferences/domain/models; a Go test pins the palette list.
 const CHOICES = Object.freeze({
@@ -25,6 +25,7 @@ const CHOICES = Object.freeze({
   palette: ['default', 'ocean', 'forest', 'sunset', 'rose'],
   bubbles: ['rounded', 'classic'],
   glow: ['on', 'off'],
+  agentFont: ['small', 'normal', 'large', 'xlarge'],
 });
 const THEME_NEXT = Object.freeze({ system: 'light', light: 'dark', dark: 'system' });
 
@@ -85,7 +86,7 @@ export function readAppearanceState(text) {
   return parseAppearanceState(text).settings ?? null;
 }
 
-// Keeps the seven fields of an answer from the server. Used by the request helpers only; see the note at the top.
+// Keeps the eight fields of an answer from the server. Used by the request helpers only; see the note at the top.
 export function pickSettings(value) {
   const settings = {};
   for (const field of FIELDS) settings[field] = value[field];
@@ -111,7 +112,7 @@ export function appearanceStyle(settings) {
       '--glass-blur-px': `${settings.blur}px`,
       '--window-tint': String(100 - settings.window),
     },
-    attrs: { 'data-bubbles': settings.bubbles, 'data-glow': settings.glow },
+    attrs: { 'data-bubbles': settings.bubbles, 'data-glow': settings.glow, 'data-agent-font': settings.agentFont },
   };
 }
 
