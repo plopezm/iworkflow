@@ -55,8 +55,10 @@ type AgentCLIModelCatalogAdapter struct {
 	installed map[models.AgentRuntime]installedEntry
 	// probes collapses concurrent cold-cache probes of one runtime into a single login shell.
 	probes singleflight.Group
+	// generation counts the rescans; a probe only writes its answer while its generation is still the current one.
+	generation uint64
 	// probe asks whether bin resolves; replaced in tests.
-	probe func(ctx context.Context, bin string) bool
+	probe func(ctx context.Context, bin string) probeResult
 }
 
 var _ outbound.ModelCatalogPort = (*AgentCLIModelCatalogAdapter)(nil)
@@ -74,7 +76,7 @@ func NewAgentCLIModelCatalogAdapter(bins map[models.AgentRuntime]string) *AgentC
 		cache:   make(map[models.AgentRuntime]cacheEntry),
 
 		installed: make(map[models.AgentRuntime]installedEntry),
-		probe: func(ctx context.Context, bin string) bool {
+		probe: func(ctx context.Context, bin string) probeResult {
 			return probeInstalled(ctx, bin, os.Environ())
 		},
 	}

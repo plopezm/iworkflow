@@ -244,11 +244,16 @@ func noticeID() string {
 
 // RuntimeCard is the agent card for the context: the stored agent and the installed ones, or the read error.
 func (h *Handlers) RuntimeCard(ctx context.Context) templ.Component {
-	return components.RuntimeCard(state.RuntimeCard(ctx, h.runtimeCardData(ctx, "")))
+	return h.runtimeCard(ctx, "")
+}
+
+// runtimeCard composes the agent card with notice, the one place that renders it for every route.
+func (h *Handlers) runtimeCard(ctx context.Context, notice string) templ.Component {
+	return components.RuntimeCard(state.RuntimeCard(ctx, h.runtimeCardData(ctx, notice)))
 }
 
 func (h *Handlers) runtimeCardFragment(w http.ResponseWriter, r *http.Request) {
-	web.Render(w, r, http.StatusOK, h.RuntimeCard(r.Context()))
+	web.Render(w, r, http.StatusOK, h.runtimeCard(r.Context(), ""))
 }
 
 func (h *Handlers) runtimeCardData(ctx context.Context, notice string) state.RuntimeCardData {
@@ -274,7 +279,7 @@ func (h *Handlers) changeRuntimeCard(w http.ResponseWriter, r *http.Request) {
 	notice := h.applyChange(ctx, func(current dto.AgentSettingsDTO) dto.AgentSettingsDTO {
 		return changeRuntime(current, r.PostForm.Get("value"))
 	})
-	web.Render(w, r, http.StatusOK, components.RuntimeCard(state.RuntimeCard(ctx, h.runtimeCardData(ctx, notice))))
+	web.Render(w, r, http.StatusOK, h.runtimeCard(ctx, notice))
 }
 
 // rescanRuntimeCard probes the installed agents again and answers the card.
@@ -283,5 +288,5 @@ func (h *Handlers) rescanRuntimeCard(w http.ResponseWriter, r *http.Request) {
 	if h.rescan != nil {
 		h.rescan.Execute(ctx)
 	}
-	web.Render(w, r, http.StatusOK, h.RuntimeCard(ctx))
+	web.Render(w, r, http.StatusOK, h.runtimeCard(ctx, ""))
 }
