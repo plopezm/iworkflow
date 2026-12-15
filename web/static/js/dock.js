@@ -494,6 +494,8 @@ function init() {
     if (event.detail?.successful === false && isDockRequest(event.detail)) requests.settle();
   });
   // A request that never reached the server (or timed out) has no answer to swap in: say so instead of spinning.
+  // A 4xx/5xx answer never gets here: the shell swaps it in as the pane content (ui.js responseHandling, error: false),
+  // so htmx:responseError does not fire for a pane. dock_loading_smoke.cjs pins that with its 500 and 404 cases.
   for (const name of ['htmx:sendError', 'htmx:timeout']) {
     document.body.addEventListener(name, (event) => {
       const pane = failedPane(event.detail);
