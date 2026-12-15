@@ -12,6 +12,7 @@ import (
 	"iworkflow/internal/core/dock"
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/tasks/domain/models"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/tasks/infrastructure/di"
 )
 
@@ -110,9 +111,12 @@ func TestDetailRouteTakesPrecedenceOverTheNotMigratedTasksCatchAll(t *testing.T)
 	require.True(t, ok)
 	assert.Equal(t, "task_diff", diff.Name, "the diff of a task is its own tab")
 
-	// Subagents are a panel of the detail page (see task_subagents_test.go), not a dock tab: the dock still has no
-	// route for them, and the catch-all keeps the address that the panel never serves as a tab.
+	// The team of subagents is a dock tab of its own (see task_subagents_test.go); an address no tab owns still falls
+	// through to the catch-all.
 	subagents, _, ok := registry.Match("/tasks/" + id + "/subagents")
 	require.True(t, ok)
-	assert.Equal(t, "not_migrated", subagents.Name, "subagents are not a dock tab; the panel lives in the detail")
+	assert.Equal(t, inbound.TaskSubagentsRouteName, subagents.Name, "the subagents team is a dock tab")
+	other, _, ok := registry.Match("/tasks/" + id + "/terminal")
+	require.True(t, ok)
+	assert.Equal(t, "not_migrated", other.Name, "an address no tab owns falls through to the catch-all")
 }

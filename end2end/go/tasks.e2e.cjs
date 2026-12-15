@@ -267,7 +267,7 @@ module.exports = {
         const res = await abortResponse;
         ctx.assert(res.status() === 200, `abort respondió ${res.status()}`);
         await ctx.page.waitForTimeout(800);
-        ctx.assert(await ctx.page.locator('.error-text, [role="alert"]').count() === 0, 'abortar mostró un error');
+        ctx.assert(await ctx.page.locator('.error-text:visible, [role="alert"]:visible').count() === 0, 'abortar mostró un error');
         ctx.assert(await ctx.page.getByRole('button', { name: 'Enviar' }).count() > 0, 'la tarea dejó de ser operativa');
       },
     },

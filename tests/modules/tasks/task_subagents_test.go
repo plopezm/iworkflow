@@ -11,7 +11,7 @@ import (
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
-// The subagents panel of a task: the detail offers it, and the panel answers the subagents the runtime reports.
+// The subagents team of a task: the detail offers it as a dock tab, and its body answers the subagents the runtime reports.
 
 func TestDetailOfARunningTaskOffersTheSubagentsPanel(t *testing.T) {
 	t.Parallel()
@@ -24,7 +24,7 @@ func TestDetailOfARunningTaskOffersTheSubagentsPanel(t *testing.T) {
 
 	body := renderDetailTab(t, module, i18n.En, id)
 
-	assert.Contains(t, body, `hx-get="/tasks/`+id+`/tabs/subagents`, "the entry opens the Subagents tab of this task")
+	assert.Contains(t, body, `data-dock-path="/tasks/`+id+`/subagents"`, "the entry opens the Subagents dock tab of this task")
 	assert.Contains(t, body, ">Subagents", "the entry has its label")
 }
 
@@ -36,7 +36,7 @@ func TestSubagentsOfATaskWithoutAnAgentAnswerTheEmptyPanel(t *testing.T) {
 	insertTask(t, repo, running)
 	_, router := boardRouter(t, repo)
 
-	recorder, body := doRequest(t, inLocale(router, i18n.Es), http.MethodGet, "/tasks/"+running.ID.String()+"/subagents?scope=abc123", nil)
+	recorder, body := doRequest(t, inLocale(router, i18n.Es), http.MethodGet, "/tasks/"+running.ID.String()+"/subagents-body?scope=abc123", nil)
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	assert.Contains(t, body, `id="task-subagents-body-abc123"`, "the answer is the team view of this instance")
@@ -49,7 +49,7 @@ func TestSubagentsOfAnUnknownTaskShowTheErrorInPlace(t *testing.T) {
 	repo := newRepo(t)
 	_, router := boardRouter(t, repo)
 
-	recorder, body := doRequest(t, router, http.MethodGet, "/tasks/"+newIDForTest(t)+"/subagents?scope=abc123", nil)
+	recorder, body := doRequest(t, router, http.MethodGet, "/tasks/"+newIDForTest(t)+"/subagents-body?scope=abc123", nil)
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	assert.Contains(t, body, `text-error`, "the lookup failure is shown")

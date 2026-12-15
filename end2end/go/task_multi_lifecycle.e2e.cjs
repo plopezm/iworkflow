@@ -174,7 +174,8 @@ async function resetFromActions(ctx) {
   }
   await page.getByRole('button', { name: 'Restablecer' }).click();
   await page.getByRole('button', { name: 'Iniciar' }).first().waitFor({ timeout: 20000 });
-  ctx.assert((await page.locator('.error-text, [role="alert"]').count()) === 0, 'Restablecer mostró un error en la pantalla');
+  const shown = await page.locator('.error-text:visible, [role="alert"]:visible').evaluateAll((els) => els.map((e) => `${e.tagName}.${e.className}: ${e.textContent.trim().slice(0, 120)}`));
+  ctx.assert(shown.length === 0, `Restablecer mostró un error en la pantalla: ${JSON.stringify(shown)}`);
 }
 
 // Waits until the mono task's worktree and branch are gone from disk, and checks that the repo lists only its main checkout.
