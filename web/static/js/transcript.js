@@ -45,10 +45,10 @@ function watchVisibility(scroller) {
   visibilityObserver.observe(scroller);
 }
 
-// keepDetailsOpen is the idiomorph hook that stops a refresh from closing (or opening) a <details> of the transcript:
+// keepDetailsOpen is the idiomorph hook that stops a refresh from closing (or opening) a <details> of the transcript or of a subagent log (data-keep-details):
 // the open state is the reader's, and the refreshed HTML never carries it.
 export function keepDetailsOpen(name, node) {
-  if (name === 'open' && node?.tagName === 'DETAILS' && node.closest?.('[data-follow-bottom]')) return false;
+  if (name === 'open' && node?.tagName === 'DETAILS' && node.closest?.('[data-follow-bottom], [data-keep-details]')) return false;
   return undefined;
 }
 

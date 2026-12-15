@@ -77,8 +77,10 @@ test('checkVisibility resets to bottom on transition to visible', () => {
   assert.equal(scroller.scrollTop, scroller.scrollHeight, 'must go back to bottom when entering again');
 });
 
-test('keepDetailsOpen vetoes the open attribute of a details inside a transcript only', () => {
-  const inTranscript = { tagName: 'DETAILS', closest: (sel) => (sel === '[data-follow-bottom]' ? {} : null) };
+test('keepDetailsOpen vetoes the open attribute of a details inside a transcript or a subagent log only', () => {
+  const inTranscript = { tagName: 'DETAILS', closest: (sel) => (sel.includes('[data-follow-bottom]') ? {} : null) };
+  const inSubagentLog = { tagName: 'DETAILS', closest: (sel) => (sel.includes('[data-keep-details]') ? {} : null) };
+  assert.equal(mod.keepDetailsOpen('open', inSubagentLog), false);
   const elsewhere = { tagName: 'DETAILS', closest: () => null };
   assert.equal(mod.keepDetailsOpen('open', inTranscript), false);
   assert.equal(mod.keepDetailsOpen('open', elsewhere), undefined);

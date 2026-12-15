@@ -9,24 +9,29 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// Rust: resolve_selection. The selected subagent survives only while it is in the list.
-func TestSubagentsViewKeepsTheSelectionOnlyWhileTheSubagentExists(t *testing.T) {
-	t.Parallel()
-	list := []dto.SubagentDTO{{ID: "a"}, {ID: "b"}}
-
-	assert.Equal(t, "b", state.NewSubagentsView("", "t1", list, "b").Selected)
-	assert.Equal(t, "a", state.NewSubagentsView("", "t1", list, "gone").Selected, "a vanished subagent falls back to the first one")
-	assert.Equal(t, "a", state.NewSubagentsView("", "t1", list, "").Selected, "with no selection the first subagent is open")
-	assert.Empty(t, state.NewSubagentsView("", "t1", nil, "").Selected, "no subagents, nothing to select")
-	assert.Nil(t, state.NewSubagentsView("", "t1", nil, "").Detail)
-}
-
-// The team view opens on the subagent that needs attention: the working ones are listed first.
-func TestSubagentsViewOpensOnTheFirstWorkingSubagent(t *testing.T) {
+// The team view lists the working subagents first, so what needs attention is on top.
+func TestSubagentsViewListsTheWorkingSubagentsFirst(t *testing.T) {
 	t.Parallel()
 	list := []dto.SubagentDTO{{ID: "done", Status: "completed"}, {ID: "live", Status: "running"}}
 
-	assert.Equal(t, "live", state.NewSubagentsView("", "t1", list, "").Selected)
+	view := state.NewSubagentsView("", "t1", list)
+
+	assert.Equal(t, "live", view.Subagents[0].ID)
+	assert.Equal(t, "done", list[0].ID, "the given list is left untouched")
+}
+
+// The page of a subagent finds it by identifier and says so when it left the list.
+func TestSubagentLogViewFindsTheSubagentOnlyWhileItExists(t *testing.T) {
+	t.Parallel()
+	list := []dto.SubagentDTO{{ID: "a", Agent: "claude"}, {ID: "b", Agent: "pi"}}
+
+	found := state.NewSubagentLogView("sc", "t1", list, "b")
+	assert.True(t, found.Found)
+	assert.Equal(t, "pi", found.Subagent.Agent)
+
+	gone := state.NewSubagentLogView("sc", "t1", list, "gone")
+	assert.False(t, gone.Found)
+	assert.Equal(t, "gone", gone.Subagent.ID, "the refresh keeps asking for the same subagent")
 }
 
 // The totals of the team: working (running or queued), waiting, finished (everything else) and every tool call.
@@ -40,7 +45,7 @@ func TestSubagentsViewCountsTheTeam(t *testing.T) {
 		{ID: "e", Status: "failed"},
 	}
 
-	totals := state.NewSubagentsView("", "t1", list, "").Totals
+	totals := state.NewSubagentsView("", "t1", list).Totals
 
 	assert.Equal(t, state.SubagentTotals{Working: 2, Waiting: 1, Finished: 2, ToolCalls: 18}, totals)
 }
@@ -73,21 +78,28 @@ func TestSparkBarsAreOnePerToolCallAndMarkErrors(t *testing.T) {
 	assert.Len(t, state.SparkBars(many), 12, "the sparkline keeps the last twelve")
 }
 
-// The subagents tab is one of the tabs of a task.
-func TestTheSubagentsTabIsParsedAndHasItsAddress(t *testing.T) {
+// The team is a tab of the central dock, not one of the tabs inside the task page.
+func TestTheSubagentsAreNotATabInsideTheTaskPage(t *testing.T) {
 	t.Parallel()
 
-	tab, ok := state.ParseTaskTab("subagents")
-	assert.True(t, ok)
-	assert.Equal(t, state.TaskTabSubagents, tab)
-	assert.Equal(t, "/tasks/t1/tabs/subagents?scope=abc123", state.TaskTabs{Scope: "abc123", TaskID: "t1"}.Path(state.TaskTabSubagents))
+	_, ok := state.ParseTaskTab("subagents")
+	assert.False(t, ok)
 }
 
-// The path carries the selection and the scope only when they are set, so the list address stays plain.
-func TestSubagentsPathCarriesTheSelectionAndTheScope(t *testing.T) {
+// The team tab has its own address, and its body refreshes through another one that carries the scope when it is set.
+func TestSubagentsTabAndBodyAddresses(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "/tasks/t1/subagents", state.SubagentsPath("t1", "", ""))
-	assert.Equal(t, "/tasks/t1/subagents?scope=abc123", state.SubagentsPath("t1", "abc123", ""))
-	assert.Equal(t, "/tasks/t1/subagents?scope=abc123&selected=s1", state.SubagentsPath("t1", "abc123", "s1"))
+	assert.Equal(t, "/tasks/t1/subagents", state.SubagentsTabPath("t1"))
+	assert.Equal(t, "/tasks/t1/subagents-body", state.SubagentsBodyPath("t1", ""))
+	assert.Equal(t, "/tasks/t1/subagents-body?scope=abc123", state.SubagentsBodyPath("t1", "abc123"))
+}
+
+// Each subagent has a tab of its own, and the tab refreshes through its own body address.
+func TestSubagentTabAndLogBodyAddresses(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "/tasks/t1/subagents/s%2F1", state.SubagentTabPath("t1", "s/1"))
+	assert.Equal(t, "/tasks/t1/subagent-log/s1", state.SubagentLogBodyPath("t1", "s1", ""))
+	assert.Equal(t, "/tasks/t1/subagent-log/s1?scope=abc123", state.SubagentLogBodyPath("t1", "s1", "abc123"))
 }

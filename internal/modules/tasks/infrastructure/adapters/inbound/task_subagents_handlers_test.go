@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/dock"
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
@@ -66,7 +67,7 @@ func TestSubagentsPanelListsEachSubagentWithItsStatusAndActivity(t *testing.T) {
 	id := newDiffTaskForTest(t).ID.String()
 	reader := &subagentsReaderFake{list: subagentsOfTheTask()}
 
-	rec := getSubagentsPanel(t, reader, i18n.Es, "/tasks/"+id+"/subagents?scope=abc123")
+	rec := getSubagentsPanel(t, reader, i18n.Es, "/tasks/"+id+"/subagents-body?scope=abc123")
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, 1, reader.calls)
@@ -77,47 +78,116 @@ func TestSubagentsPanelListsEachSubagentWithItsStatusAndActivity(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "Completado", "the status of the finished subagent")
 }
 
-// The panel refreshes itself while it stays open, as the transcript does, and its rows keep the scope.
+// The panel refreshes itself while it stays open, as the transcript does, and keeps the scope.
 func TestSubagentsPanelRefreshesWhileItStaysOpenAndKeepsTheScope(t *testing.T) {
 	t.Parallel()
 	id := newDiffTaskForTest(t).ID.String()
 	reader := &subagentsReaderFake{list: subagentsOfTheTask()}
 
-	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123")
+	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents-body?scope=abc123")
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `hx-get="/tasks/`+id+`/subagents?body=1&amp;scope=abc123&amp;selected=s1"`, "the refresh keeps the open subagent")
+	assert.Contains(t, rec.Body.String(), `hx-get="/tasks/`+id+`/subagents-body?scope=abc123"`)
 	assert.Contains(t, rec.Body.String(), `hx-trigger="sse:activity[event.detail.data==&#39;`+id+`&#39;] from:body delay:300ms, sse:reset from:body delay:300ms"`)
-	assert.Contains(t, rec.Body.String(), `hx-get="/tasks/`+id+`/subagents?body=1&amp;scope=abc123&amp;selected=s1"`, "each card opens its log")
-	assert.Contains(t, rec.Body.String(), `hx-swap="morph:outerHTML"`, "a refresh morphs the panel so the reader's scroll and selection survive")
+	assert.Contains(t, rec.Body.String(), `hx-swap="morph:outerHTML"`, "a refresh morphs the panel so the reader's scroll and focus survive")
 	assert.Contains(t, rec.Body.String(), `hx-sync="this:replace"`, "a slow refresh never overwrites a newer one")
 }
 
-func TestSubagentsPanelShowsTheSelectedSubagentWithItsPromptAndThread(t *testing.T) {
+// Each card opens its subagent in a tab of its own: it is a dock link, not an in-panel selection, and the panel
+// shows no log beside the cards.
+func TestSubagentCardsOpenTheirSubagentInATabOfItsOwn(t *testing.T) {
 	t.Parallel()
 	id := newDiffTaskForTest(t).ID.String()
 	reader := &subagentsReaderFake{list: subagentsOfTheTask()}
 
-	selected := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123&selected=s1")
-	require.Equal(t, http.StatusOK, selected.Code)
-	assert.Contains(t, selected.Body.String(), "revisa los tests", "the prompt of the selected subagent")
-	assert.Contains(t, selected.Body.String(), "mirando auth", "its thread")
+	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents-body?scope=abc123")
 
-	vanished := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123&selected=gone")
-	require.Equal(t, http.StatusOK, vanished.Code)
-	assert.Contains(t, vanished.Body.String(), "revisa los tests", "a subagent that left the list gives way to the first one")
+	body := rec.Body.String()
+	assert.Contains(t, body, `data-dock-path="/tasks/`+id+`/subagents/s1"`)
+	assert.Contains(t, body, `data-dock-path="/tasks/`+id+`/subagents/s2"`)
+	assert.Contains(t, body, `data-dock-title="claude · tests"`)
+	assert.NotContains(t, body, "revisa los tests", "the prompt and the log live in the tab, not in the panel")
+	assert.NotContains(t, body, "mirando auth")
+}
 
-	other := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123&selected=s2")
-	require.Equal(t, http.StatusOK, other.Code)
-	assert.NotContains(t, other.Body.String(), "revisa los tests", "the log is the one of the selected subagent")
-	assert.Contains(t, other.Body.String(), `aria-pressed="true"`)
+func renderSubagentTab(t *testing.T, reader *subagentsReaderFake, locale i18n.Locale, subagent string) (string, string) {
+	t.Helper()
+	id := newDiffTaskForTest(t).ID.String()
+	h := NewDetailHandlers(DetailUseCases{Subagents: reader}, time.Now)
+	var route dock.Route
+	for _, candidate := range h.Tabs() {
+		if candidate.Name == TaskSubagentRouteName {
+			route = candidate
+		}
+	}
+	require.NotNil(t, route.Render, "the subagent tab route is registered")
+	ctx := inLanguage(locale)
+	params := dock.Params{"id": id, "subagent": subagent}
+	var out strings.Builder
+	require.NoError(t, route.Render(ctx, params).Render(ctx, &out))
+	return route.Title(ctx, params), out.String()
+}
+
+// The tab of a subagent shows its info on top and its whole log below, and is named after the subagent.
+func TestSubagentTabShowsItsInfoAndItsLog(t *testing.T) {
+	t.Parallel()
+	reader := &subagentsReaderFake{list: subagentsOfTheTask()}
+
+	title, body := renderSubagentTab(t, reader, i18n.En, "s1")
+
+	assert.Equal(t, "claude · tests", title)
+	assert.Contains(t, body, "Running", "its status")
+	assert.Contains(t, body, "3 turns · 2 tools")
+	assert.Contains(t, body, "revisa los tests", "its prompt")
+	assert.Contains(t, body, "mirando auth", "its log")
+	assert.Less(t, strings.Index(body, "Running"), strings.Index(body, "mirando auth"), "the info is above the log")
+}
+
+// The tab refreshes itself while it stays open, through its own body address, and morphs instead of replacing.
+func TestSubagentTabRefreshesWhileItStaysOpen(t *testing.T) {
+	t.Parallel()
+	reader := &subagentsReaderFake{list: subagentsOfTheTask()}
+
+	_, body := renderSubagentTab(t, reader, i18n.En, "s1")
+
+	assert.Contains(t, body, `/subagent-log/s1?scope=`)
+	assert.Contains(t, body, `hx-swap="morph:outerHTML"`)
+	assert.Contains(t, body, `hx-sync="this:replace"`)
+	assert.Contains(t, body, `sse:activity[event.detail.data==`)
+}
+
+// The body the tab asks for is the same page, for the subagent the address names.
+func TestSubagentLogBodyAnswersThePageOfOneSubagent(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	reader := &subagentsReaderFake{list: subagentsOfTheTask()}
+
+	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagent-log/s2?scope=abc123")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `id="subagent-log-body-abc123"`)
+	assert.NotContains(t, rec.Body.String(), "revisa los tests", "the log is the one of s2, not of s1")
+	assert.Contains(t, rec.Body.String(), "Completed")
+}
+
+// A subagent that left the list, or a task that cannot be read, is said in place and the tab keeps a plain title.
+func TestSubagentTabSaysSoWhenTheSubagentIsGoneOrUnreadable(t *testing.T) {
+	t.Parallel()
+
+	title, body := renderSubagentTab(t, &subagentsReaderFake{list: subagentsOfTheTask()}, i18n.En, "gone")
+	assert.Equal(t, "Subagent", title)
+	assert.Contains(t, body, "This subagent is no longer in the list of the task.")
+
+	title, body = renderSubagentTab(t, &subagentsReaderFake{err: errors.New("la tarea no existe")}, i18n.En, "s1")
+	assert.Equal(t, "Subagent", title)
+	assert.Contains(t, body, "la tarea no existe")
 }
 
 func TestSubagentsPanelSaysSoWhenTheAgentLaunchedNone(t *testing.T) {
 	t.Parallel()
 	id := newDiffTaskForTest(t).ID.String()
 
-	rec := getSubagentsPanel(t, &subagentsReaderFake{}, i18n.Es, "/tasks/"+id+"/subagents?scope=abc123")
+	rec := getSubagentsPanel(t, &subagentsReaderFake{}, i18n.Es, "/tasks/"+id+"/subagents-body?scope=abc123")
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "Este agente no ha lanzado subagentes.")
@@ -128,7 +198,7 @@ func TestSubagentsOfAnUnknownTaskShowTheErrorInPlace(t *testing.T) {
 	id := newDiffTaskForTest(t).ID.String()
 	reader := &subagentsReaderFake{err: errors.New("la tarea no existe")}
 
-	rec := getSubagentsPanel(t, reader, i18n.Es, "/tasks/"+id+"/subagents?scope=abc123")
+	rec := getSubagentsPanel(t, reader, i18n.Es, "/tasks/"+id+"/subagents-body?scope=abc123")
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "la tarea no existe")
@@ -139,7 +209,7 @@ func TestSubagentsOfAnInvalidIdentifierDoNotReadTheRuntime(t *testing.T) {
 	t.Parallel()
 	reader := &subagentsReaderFake{}
 
-	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/no-es-un-uuid/subagents")
+	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/no-es-un-uuid/subagents-body")
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, 0, reader.calls)
@@ -159,7 +229,7 @@ func TestSubagentsPanelShowsARunningToolCallAndItsError(t *testing.T) {
 		Thread: []models.SubagentThreadItem{models.SubagentTool{Name: "read", Args: &args, Running: true, IsError: true, Output: &output}},
 	}}}
 
-	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?scope=abc123&selected=s1")
+	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagent-log/s1?scope=abc123")
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `badge-info">running<`, "the call is still running")
@@ -168,20 +238,17 @@ func TestSubagentsPanelShowsARunningToolCallAndItsError(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "permission denied", "the output of the call")
 }
 
-// The team view is served as a body that refreshes itself, never as a dialog: the Subagents tab holds it, so closing
-// and reopening has no meaning. The first working subagent is open and marked as pressed when none is chosen.
+// The team view is served as a body that refreshes itself, never as a dialog: the Subagents tab holds it.
 func TestSubagentsAreServedAsATeamViewAndNeverAsADialog(t *testing.T) {
 	t.Parallel()
 	id := newDiffTaskForTest(t).ID.String()
 	reader := &subagentsReaderFake{list: subagentsOfTheTask()}
 
-	for _, target := range []string{"/tasks/" + id + "/subagents?scope=abc123", "/tasks/" + id + "/subagents?body=1&scope=abc123&selected=s1"} {
+	for _, target := range []string{"/tasks/" + id + "/subagents-body?scope=abc123", "/tasks/" + id + "/subagents-body?body=1&scope=abc123"} {
 		rec := getSubagentsPanel(t, reader, i18n.En, target)
 
 		assert.NotContains(t, rec.Body.String(), `role="dialog"`, target)
 		assert.Contains(t, rec.Body.String(), `id="task-subagents-body-abc123"`, target)
-		assert.Contains(t, rec.Body.String(), "revisa los tests", "the log of the selected subagent")
-		assert.Contains(t, rec.Body.String(), `aria-pressed="true"`)
 		assert.Contains(t, rec.Body.String(), "tool calls", "the totals of the team")
 	}
 }
@@ -193,7 +260,30 @@ func TestSubagentsListShowsTheWorkingOnesFirst(t *testing.T) {
 	list[0], list[1] = list[1], list[0] // the finished one arrives first
 	reader := &subagentsReaderFake{list: list}
 
-	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents?body=1")
+	rec := getSubagentsPanel(t, reader, i18n.En, "/tasks/"+id+"/subagents-body?body=1")
 
 	assert.Less(t, strings.Index(rec.Body.String(), "claude · tests"), strings.Index(rec.Body.String(), "Completed"))
+}
+
+// The team of a task is a tab of the central dock of its own, named after the subagents, with the cards in it.
+func TestTheTeamIsATabOfTheDock(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	h := NewDetailHandlers(DetailUseCases{Subagents: &subagentsReaderFake{list: subagentsOfTheTask()}}, time.Now)
+	var route dock.Route
+	for _, candidate := range h.Tabs() {
+		if candidate.Name == TaskSubagentsRouteName {
+			route = candidate
+		}
+	}
+	require.NotNil(t, route.Render, "the team tab route is registered")
+	ctx := inLanguage(i18n.Es)
+	params := dock.Params{"id": id}
+	var out strings.Builder
+	require.NoError(t, route.Render(ctx, params).Render(ctx, &out))
+
+	assert.Equal(t, "/tasks/{id}/subagents", route.Pattern)
+	assert.Equal(t, "Subagentes", route.Title(ctx, params))
+	assert.Contains(t, out.String(), `data-dock-path="/tasks/`+id+`/subagents/s1"`, "each card opens the log of its subagent")
+	assert.Contains(t, out.String(), `/subagents-body?scope=`, "the tab refreshes through the body address")
 }

@@ -267,7 +267,7 @@ module.exports = {
       },
     },
     {
-      name: 'subagents: la pestaña "Subagentes" (abierta desde Acciones) lista las subagentes del agente',
+      name: 'subagents: la pestaña "Subagentes" del panel central (abierta desde Acciones) lista las subagentes del agente',
       fn: async (ctx) => {
         await finishedTask(ctx, 'subagents');
         await openActions(ctx);

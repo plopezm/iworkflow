@@ -37,18 +37,12 @@ templ TaskActions(view state.TaskDetailView) {
 				if view.Task.Actions.CanAbort {
 					@taskAction(view, "abort", msgAbortRun.T(ctx), "btn-secondary", "", false)
 				}
-				<button
-					type="button"
-					class="btn-secondary"
-					hx-get={ state.TaskTabs{Scope: view.Scope, TaskID: view.Task.ID}.Path(state.TaskTabSubagents) }
-					hx-target={ "#" + state.Scoped("task-tabs", view.Scope) }
-					hx-swap="outerHTML"
-				>
+				@link.Tab(link.Props{Href: state.SubagentsTabPath(view.Task.ID), Title: msgSubagents.T(ctx), Class: "btn-secondary", Role: "button"}) {
 					{ msgSubagents.T(ctx) }
 					if view.Transcript.SubagentsActive > 0 {
 						@shared.Badge(subagentCount(view.Transcript.SubagentsActive), "info")
 					}
-				</button>
+				}
 			</div>
 			<div id={ state.FinishSlotID(view.Scope) + "-loading" } class="htmx-indicator">
 				@shared.Loading(msgFinishScanning.T(ctx))

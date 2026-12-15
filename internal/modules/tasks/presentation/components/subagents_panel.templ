@@ -2,20 +2,20 @@ package components
 
 import (
 	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/core/dock/link"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/tasks/presentation/state"
 	"strconv"
 )
 
-// SubagentsBody is the content of the Subagents tab: the totals of the team, one card per subagent and the log of the
-// selected one beside them (below them on narrow screens). It refreshes itself while the tab stays open: every stream
-// event asks for it again with the same selection, as the transcript does, and the morph keeps the open tool rows, the
-// scroll and the focus.
+// SubagentsBody is the content of the Subagents tab: the totals of the team and one card per subagent. A card opens the
+// info and the log of its subagent in a tab of its own, where they have the room they need. The body refreshes itself
+// while the tab stays open: every stream event asks for it again, as the transcript does, and the morph keeps the focus.
 templ SubagentsBody(view state.SubagentsView) {
 	<div
 		id={ state.Scoped("task-subagents-body", view.Scope) }
 		class="stack gap-3"
-		hx-get={ state.SubagentsBodyPath(view.TaskID, view.Scope, view.Selected) }
+		hx-get={ state.SubagentsBodyPath(view.TaskID, view.Scope) }
 		hx-trigger={ state.BodyActivityTrigger(view.TaskID) }
 		hx-sync="this:replace"
 		hx-target="this"
@@ -26,21 +26,40 @@ templ SubagentsBody(view state.SubagentsView) {
 			<p class="muted">{ msgSubagentsEmpty.T(ctx) }</p>
 		} else {
 			@subagentTotals(view.Totals)
-			<div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,32.5rem)]">
-				<ul class="grid content-start gap-2 sm:grid-cols-2" aria-label={ msgTeamList.T(ctx) }>
-					for _, subagent := range view.Subagents {
-						<li class="contents">
-							@subagentCard(view, subagent)
-						</li>
-					}
-				</ul>
-				if view.Detail != nil {
-					<section class="card stack min-h-0 gap-2 lg:max-h-[75vh] lg:overflow-y-auto" aria-label={ msgTeamLog.T(ctx) }>
-						@subagentLogHeader(*view.Detail)
-						@subagentDetail(*view.Detail)
-					</section>
+			<ul class="grid content-start gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label={ msgTeamList.T(ctx) }>
+				for _, subagent := range view.Subagents {
+					<li class="contents" id={ state.Scoped("subagent-card-"+subagent.ID, view.Scope) }>
+						@subagentCard(view, subagent)
+					</li>
 				}
-			</div>
+			</ul>
+		}
+	</div>
+}
+
+// SubagentLogBody is the page of one subagent: its info on top (name, state, what it does now, prompt and error) and its
+// log below, as wide as the tab. It refreshes itself while the tab stays open, like the team view.
+templ SubagentLogBody(view state.SubagentLogView) {
+	<div
+		id={ state.Scoped("subagent-log-body", view.Scope) }
+		class="stack gap-3 p-3"
+		data-keep-details
+		hx-get={ state.SubagentLogBodyPath(view.TaskID, view.Subagent.ID, view.Scope) }
+		hx-trigger={ state.BodyActivityTrigger(view.TaskID) }
+		hx-sync="this:replace"
+		hx-target="this"
+		hx-swap="morph:outerHTML"
+		hx-disinherit="hx-swap"
+	>
+		if !view.Found {
+			<p class="muted">{ msgSubagentGone.T(ctx) }</p>
+		} else {
+			<section class="card stack gap-2" aria-label={ msgSubagentInfo.T(ctx) }>
+				@subagentLogHeader(view.Subagent)
+			</section>
+			<section class="card stack gap-2" aria-label={ msgTeamLog.T(ctx) }>
+				@subagentDetail(view.Subagent)
+			</section>
 		}
 	</div>
 }
@@ -63,16 +82,9 @@ templ subagentTotal(value string, label string) {
 }
 
 // subagentCard is one subagent of the team: its state, the sparkline of its tool calls and its last step. Pressing it
-// opens its log beside the cards; the selected card is marked for assistive technology too.
+// opens its info and log in a tab of its own, or brings that tab forward when it is already open.
 templ subagentCard(view state.SubagentsView, subagent dto.SubagentDTO) {
-	<button
-		type="button"
-		class={ "stack min-h-14 w-full gap-2 rounded-lg border bg-bg p-3 text-left transition-colors hover:bg-surface", templ.KV("border-accent ring-2 ring-accent/25", subagent.ID == view.Selected), templ.KV("border-border", subagent.ID != view.Selected) }
-		aria-pressed={ strconv.FormatBool(subagent.ID == view.Selected) }
-		hx-get={ state.SubagentsBodyPath(view.TaskID, view.Scope, subagent.ID) }
-		hx-target={ "#" + state.Scoped("task-subagents-body", view.Scope) }
-		hx-swap="outerHTML"
-	>
+	@link.Tab(link.Props{Href: state.SubagentTabPath(view.TaskID, subagent.ID), Title: subagentDisplayName(subagent), Class: "stack min-h-14 w-full gap-2 rounded-lg border border-border bg-bg p-3 text-left transition-colors hover:bg-surface"}) {
 		<div class="row justify-between gap-2">
 			<span class="truncate text-sm font-semibold">{ subagentDisplayName(subagent) }</span>
 			@shared.Badge(subagentStatusLabel(ctx, subagent.Status), subagentStatusVariant(subagent.Status))
@@ -82,7 +94,7 @@ templ subagentCard(view state.SubagentsView, subagent dto.SubagentDTO) {
 			<span class="truncate font-mono text-[11px] text-muted">{ *subagent.LastStep }</span>
 		}
 		<span class="text-[11px] text-muted">{ subagentActivity(ctx, subagent.Turns, subagent.ToolCalls) }</span>
-	</button>
+	}
 }
 
 // subagentSpark is the sparkline of a subagent: one bar per recent tool call, red when it failed. It is decoration:

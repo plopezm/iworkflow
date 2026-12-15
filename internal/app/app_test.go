@@ -194,7 +194,7 @@ func TestEveryNotMigratedPathResolvesAndTheHomeIsTheDashboard(t *testing.T) {
 		require.Contains(t, rec.Body.String(), "todavía no se ha migrado", "%s keeps its not-migrated explanation", path)
 	}
 	// The subagents panel of a task is migrated: an unknown task answers its error, not the explanation.
-	panel := get(t, handler, "/tasks/0b6b7a1e-5f5e-4c44-9a4e-2f1d0c9a7b11/subagents?scope=abc123")
+	panel := get(t, handler, "/tasks/0b6b7a1e-5f5e-4c44-9a4e-2f1d0c9a7b11/subagents-body?scope=abc123")
 	require.Equal(t, http.StatusOK, panel.Code)
 	require.NotContains(t, panel.Body.String(), "todavía no se ha migrado")
 	require.Contains(t, panel.Body.String(), "text-error")

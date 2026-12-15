@@ -128,7 +128,7 @@ func (h *DetailHandlers) Tabs() []dock.Route {
 				return h.detailTab(ctx, params["id"])
 			},
 		},
-	}, h.fileRoutes()...)
+	}, append(h.fileRoutes(), h.subagentRoutes()...)...)
 }
 
 // Mount registers the htmx endpoints of the detail page. Start, abort, resume, finish and discard answer the page;
@@ -151,7 +151,8 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Get("/tasks/{id}/agent-area", h.agentArea)
 	r.Get("/tasks/{id}/status", h.taskStatus)
 	r.Get("/tasks/{id}/actions", h.taskActions)
-	r.Get("/tasks/{id}/subagents", h.subagents)
+	r.Get("/tasks/{id}/subagents-body", h.subagents)
+	r.Get("/tasks/{id}/subagent-log/{sid}", h.subagentLog)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
 }

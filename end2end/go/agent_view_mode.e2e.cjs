@@ -182,12 +182,12 @@ module.exports = {
           ctx.assert(await finish.isVisible(), 'the finish panel must stay open after an activity event refreshes the actions');
           await ctx.page.locator('[data-modal]:visible [data-modal-close]').first().click();
 
-          // The Subagents tab, opened from the same actions body. Its team view refreshes on the same stream event and
+          // The Subagents tab of the dock, opened from the same actions body. Its team view refreshes on the same stream event and
           // stays on screen; the Actions tab brings the actions back for the steps that follow.
           await ctx.page.getByRole('button', { name: 'Subagentes' }).first().click();
           const subagents = ctx.page.locator('[id^="task-subagents-body"]').first();
           await subagents.waitFor({ state: 'visible', timeout: 10000 });
-          const teamRefresh = ctx.page.waitForResponse((r) => r.url().includes(`/tasks/${id}/subagents`) && r.url().includes('body=1'));
+          const teamRefresh = ctx.page.waitForResponse((r) => r.url().includes(`/tasks/${id}/subagents-body`));
           // The view listens from the moment htmx processes it, which can land just after it is visible on a busy
           // machine: wait for htmx to have processed it, and send the event again until the refresh it asks for answers.
           await ctx.page.waitForFunction(() => {
@@ -204,6 +204,8 @@ module.exports = {
           }
           await teamRefresh;
           ctx.assert(await subagents.isVisible(), 'the subagents tab must stay on screen after an activity event refreshes it');
+          // The team is a tab of the dock: the task tab brings the actions back for the steps that follow.
+          await ctx.page.locator('[data-dock-tab-button]').filter({ hasNotText: 'Subagentes' }).last().click();
           await ctx.page.getByRole('tab', { name: 'Acciones' }).first().click();
 
           // The related projects chooser with a choice that is not saved yet.

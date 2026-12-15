@@ -17,6 +17,35 @@ def emit(record):
         sys.stdout.flush()
 
 
+# Prompt that makes the fake agent publish the gentle-agents widget with a team of two subagents: one running, one failed.
+SUBAGENTS_PROMPT = "subagents-team"
+
+
+def subagents_widget():
+    long_output = "\n".join("linea %d del resultado" % n for n in range(1, 40))
+    running = {
+        "summary": {"id": "sub-run", "agent": "gentle-ai-explore", "label": "map chest-reading integration points",
+                    "prompt": "Explora el codigo y mapea los puntos de integracion.", "status": "running",
+                    "lastStep": "read", "turns": 2, "toolCalls": 3},
+        "thread": {"items": [
+            {"kind": "note", "text": "gentle-agents: requested tools missing in child: codegraph"},
+            {"kind": "thinking", "text": "Busco donde se tocan los pedestales."},
+            {"kind": "tool", "name": "grep", "args": "{\"pattern\":\"pedestal_touched\"}", "output": long_output},
+            {"kind": "text", "text": "Encontre tres puntos de integracion."},
+            {"kind": "tool", "name": "read", "args": "{\"path\":\"src/app/main.gd\"}", "running": True},
+        ]},
+    }
+    failed = {
+        "summary": {"id": "sub-fail", "agent": "gentle-ai-verify", "status": "failed", "turns": 1, "toolCalls": 1,
+                    "error": "permission denied"},
+        "thread": {"items": [{"kind": "tool", "name": "read", "args": "{\"path\":\"auth.rs\"}",
+                              "isError": True, "output": "permission denied"}]},
+    }
+    payload = {"schema": "gentle-agents.activity/1", "tasks": [running, failed]}
+    emit({"type": "extension_ui_request", "id": "agents", "method": "setWidget", "widgetKey": "gentle-agents",
+          "widgetLines": [json.dumps(payload)]})
+
+
 def set_jobs_status(text):
     emit({"type": "extension_ui_request", "id": "jobs", "method": "setStatus",
           "statusKey": JOB_STATUS_KEY, "statusText": text})
@@ -115,6 +144,8 @@ for raw in sys.stdin:
         if explanation_reply(command["message"]) is not None:
             emit({"type": "agent_settled"})  # an unattended run: no dialog to answer
             continue
+        if command["message"].startswith(SUBAGENTS_PROMPT):
+            subagents_widget()
         if command["message"] == JOB_PROMPT:
             set_jobs_status("\u29d7 1 job")
             emit({"type": "agent_settled"})

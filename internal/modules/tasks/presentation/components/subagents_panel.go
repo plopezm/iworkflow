@@ -70,3 +70,18 @@ func subagentCount(active uint32) string {
 func isWorking(status string) bool {
 	return status == "running" || status == "queued" || status == "waiting"
 }
+
+// SubagentTabTitle is the title of the dock tab of a subagent: its agent and label.
+func SubagentTabTitle(subagent dto.SubagentDTO) string {
+	return subagentDisplayName(subagent)
+}
+
+// SubagentFallbackTitle is the title of the tab of a subagent that cannot be read.
+func SubagentFallbackTitle(ctx context.Context) string {
+	return msgSubagentTitle.T(ctx)
+}
+
+// SubagentsTabTitle is the title of the dock tab of the team of a task.
+func SubagentsTabTitle(ctx context.Context) string {
+	return msgSubagents.T(ctx)
+}
