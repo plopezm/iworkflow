@@ -30,7 +30,7 @@ func (b *blockingExplainer) Explain(ctx context.Context, _ string, _ string) (st
 }
 
 func newJobs(explainer *blockingExplainer, store *fakeStore) *application.SummaryJobs {
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, explainer, store)
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, explainer, store, &fakeKeyPoints{})
 	return application.NewSummaryJobs(generate)
 }
 

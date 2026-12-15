@@ -4,6 +4,8 @@ package di
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/a-h/templ"
@@ -16,6 +18,7 @@ import (
 	"iworkflow/internal/modules/summaries/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/summaries/infrastructure/adapters/outbound/files"
 	"iworkflow/internal/modules/summaries/infrastructure/adapters/outbound/pdf"
+	"iworkflow/internal/modules/summaries/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/summaries/presentation/pages"
 	"iworkflow/internal/modules/summaries/presentation/state"
 )
@@ -28,6 +31,8 @@ type Deps struct {
 	Links outbound.LinkResolver
 	// Explainer writes the explanation of each task.
 	Explainer outbound.Explainer
+	// DB holds the key points of the tasks, saved when the tasks finish.
+	DB *sql.DB
 	// Dir is the folder the summaries are saved in (the data folder, under summaries/).
 	Dir string
 	// Now is the clock that sets the default range of the screen; nil means time.Now.
@@ -37,6 +42,7 @@ type Deps struct {
 // Module exposes the dock tab, the fragment routes and the shutdown of the background generation.
 type Module struct {
 	jobs     *application.SummaryJobs
+	capture  *application.CaptureKeyPoints
 	handlers *inbound.Handlers
 }
 
@@ -50,8 +56,10 @@ func NewModule(deps Deps) *Module {
 	}
 	store := files.NewFileStore(deps.Dir)
 	renderer := pdf.NewRenderer()
-	generate := application.NewGenerateSummary(deps.Tasks, deps.Links, deps.Explainer, store)
+	keyPoints := persistence.NewKeyPointRepository(deps.DB)
+	generate := application.NewGenerateSummary(deps.Tasks, deps.Links, deps.Explainer, store, keyPoints)
 	jobs := application.NewSummaryJobs(generate)
+	capture := application.NewCaptureKeyPoints(deps.Tasks, deps.Explainer, keyPoints, now)
 	handlers := inbound.NewHandlers(inbound.Deps{
 		Candidates: application.NewListCandidates(deps.Tasks),
 		Jobs:       jobs,
@@ -60,7 +68,16 @@ func NewModule(deps Deps) *Module {
 		PDF:        application.NewConvertToPDF(store, renderer),
 		Now:        now,
 	})
-	return &Module{jobs: jobs, handlers: handlers}
+	return &Module{jobs: jobs, capture: capture, handlers: handlers}
+}
+
+// CaptureKeyPoints asks the agent for the key points of a finished task and saves them for the work summaries. It
+// runs the agent, so the caller bounds it and cancels it on shutdown through its context.
+func (m *Module) CaptureKeyPoints(ctx context.Context, taskID string) error {
+	if err := m.capture.Execute(ctx, taskID); err != nil {
+		return fmt.Errorf("capture the key points: %w", err)
+	}
+	return nil
 }
 
 // Routes mounts the fragment and file routes. It implements web.Module.

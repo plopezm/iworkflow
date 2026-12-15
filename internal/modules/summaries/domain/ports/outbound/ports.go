@@ -21,6 +21,8 @@ type TaskInfo struct {
 type TaskSource interface {
 	// List returns every task of every workspace.
 	List(ctx context.Context) ([]TaskInfo, error)
+	// Get returns one task; found is false when the task does not exist. The Dir of a task with no folder is empty.
+	Get(ctx context.Context, taskID string) (TaskInfo, bool, error)
 	// Changes returns the commit messages and diff stat of the task, or an empty text when it has none.
 	Changes(ctx context.Context, taskID string) (string, error)
 }
@@ -40,6 +42,14 @@ type LinkResolver interface {
 // Explainer answers one prompt with an ephemeral agent run in the directory.
 type Explainer interface {
 	Explain(ctx context.Context, dir string, prompt string) (string, error)
+}
+
+// KeyPointStore keeps the key points of each task: what the task did, written by the agent when the task finishes.
+type KeyPointStore interface {
+	// Save replaces the key points of the task, stamped with the time they were written.
+	Save(ctx context.Context, taskID string, points string, at time.Time) error
+	// Get returns the key points of the task; found is false when none were saved.
+	Get(ctx context.Context, taskID string) (string, bool, error)
 }
 
 // StoredSummary is a generated summary kept on disk.

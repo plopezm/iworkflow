@@ -15,6 +15,7 @@ import (
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	summariesoutbound "iworkflow/internal/modules/summaries/domain/ports/outbound"
+	taskserrors "iworkflow/internal/modules/tasks/domain/errors"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
 	workspaceserrors "iworkflow/internal/modules/workspaces/domain/errors"
 	workspacesmodels "iworkflow/internal/modules/workspaces/domain/models"
@@ -312,4 +313,62 @@ func TestSummariesListSkipsAPathThatIsAFile(t *testing.T) {
 	infos, err := source.List(context.Background())
 	require.NoError(t, err)
 	assert.Empty(t, infos, "a file is not a folder an agent can run in")
+}
+
+type fakeGetTask struct {
+	task tasksmodels.Task
+	err  error
+}
+
+func (f fakeGetTask) Execute(context.Context, tasksmodels.TaskID) (tasksmodels.Task, error) {
+	return f.task, f.err
+}
+
+func TestSummariesGetReturnsTheTaskWithItsFolder(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	task := summariesTask(uuid.New(), folder, time.Now())
+	source := &summariesTaskSource{get: fakeGetTask{task: task}, workspaces: fakeWorkspaces{}}
+
+	info, found, err := source.Get(context.Background(), task.ID.String())
+
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, task.ID.String(), info.ID)
+	assert.Equal(t, folder, info.Dir)
+}
+
+func TestSummariesGetTaskWithoutFolderHasNoDir(t *testing.T) {
+	t.Parallel()
+	task := summariesTask(uuid.New(), "", time.Now())
+	source := &summariesTaskSource{get: fakeGetTask{task: task}, workspaces: fakeWorkspaces{}}
+
+	info, found, err := source.Get(context.Background(), task.ID.String())
+
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Empty(t, info.Dir)
+}
+
+func TestSummariesGetUnknownOrMalformedTaskIsNotFound(t *testing.T) {
+	t.Parallel()
+	source := &summariesTaskSource{get: fakeGetTask{err: taskserrors.NotFound("")}, workspaces: fakeWorkspaces{}}
+
+	_, found, err := source.Get(context.Background(), uuid.NewString())
+	require.NoError(t, err)
+	assert.False(t, found)
+
+	_, found, err = source.Get(context.Background(), "not-a-uuid")
+	require.NoError(t, err)
+	assert.False(t, found)
+}
+
+func TestSummariesGetReturnsLoadFailures(t *testing.T) {
+	t.Parallel()
+	source := &summariesTaskSource{get: fakeGetTask{err: errors.New("database is locked")}, workspaces: fakeWorkspaces{}}
+
+	_, _, err := source.Get(context.Background(), uuid.NewString())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "database is locked")
 }

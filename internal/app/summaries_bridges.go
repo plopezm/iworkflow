@@ -13,6 +13,7 @@ import (
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	summariesoutbound "iworkflow/internal/modules/summaries/domain/ports/outbound"
+	taskserrors "iworkflow/internal/modules/tasks/domain/errors"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
 	workspaceserrors "iworkflow/internal/modules/workspaces/domain/errors"
 	workspacesmodels "iworkflow/internal/modules/workspaces/domain/models"
@@ -46,6 +47,11 @@ type summariesDoneTasks interface {
 	Execute(ctx context.Context, workspaceID *string, limit int64, offset int64) ([]tasksmodels.Task, error)
 }
 
+// summariesGetTask loads one task; a task that does not exist is taskserrors.NotFound.
+type summariesGetTask interface {
+	Execute(ctx context.Context, id tasksmodels.TaskID) (tasksmodels.Task, error)
+}
+
 // summariesCommittedDiff gives the commits and the diff stat of a task against its base.
 type summariesCommittedDiff interface {
 	Execute(ctx context.Context, id tasksmodels.TaskID) (tasksmodels.TaskDiff, error)
@@ -61,6 +67,7 @@ type summariesWorkspaces interface {
 type summariesTaskSource struct {
 	active     summariesActiveTasks
 	done       summariesDoneTasks
+	get        summariesGetTask
 	diff       summariesCommittedDiff
 	workspaces summariesWorkspaces
 }
@@ -81,16 +88,42 @@ func (s *summariesTaskSource) List(ctx context.Context) ([]summariesoutbound.Tas
 		if dir == "" {
 			continue
 		}
-		infos = append(infos, summariesoutbound.TaskInfo{
-			ID:        task.ID.String(),
-			Title:     task.Title,
-			Prompt:    task.Prompt,
-			Status:    task.Status.String(),
-			UpdatedAt: task.UpdatedAt,
-			Dir:       dir,
-		})
+		infos = append(infos, summariesTaskInfo(task, dir))
 	}
 	return infos, nil
+}
+
+// Get returns one task with the folder an agent runs in; its Dir is empty when it has none. A malformed identifier or
+// a task that does not exist is not found, with no error.
+func (s *summariesTaskSource) Get(ctx context.Context, taskID string) (summariesoutbound.TaskInfo, bool, error) {
+	id, err := uuid.Parse(taskID)
+	if err != nil {
+		return summariesoutbound.TaskInfo{}, false, nil
+	}
+	task, err := s.get.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
+	if errors.Is(err, taskserrors.NotFound("")) {
+		return summariesoutbound.TaskInfo{}, false, nil
+	}
+	if err != nil {
+		return summariesoutbound.TaskInfo{}, false, fmt.Errorf("load task %s: %w", taskID, err)
+	}
+	dir, err := s.taskDir(ctx, task, map[string]string{})
+	if err != nil {
+		return summariesoutbound.TaskInfo{}, false, err
+	}
+	return summariesTaskInfo(task, dir), true, nil
+}
+
+// summariesTaskInfo is the view of a task the summaries module reads.
+func summariesTaskInfo(task tasksmodels.Task, dir string) summariesoutbound.TaskInfo {
+	return summariesoutbound.TaskInfo{
+		ID:        task.ID.String(),
+		Title:     task.Title,
+		Prompt:    task.Prompt,
+		Status:    task.Status.String(),
+		UpdatedAt: task.UpdatedAt,
+		Dir:       dir,
+	}
 }
 
 // allTasks reads the unfinished tasks, then every page of the finished ones.

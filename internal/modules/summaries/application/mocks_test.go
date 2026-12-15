@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"iworkflow/internal/modules/summaries/domain/ports/outbound"
 )
@@ -14,6 +15,15 @@ type fakeSource struct {
 }
 
 func (f *fakeSource) List(context.Context) ([]outbound.TaskInfo, error) { return f.tasks, nil }
+
+func (f *fakeSource) Get(_ context.Context, id string) (outbound.TaskInfo, bool, error) {
+	for _, task := range f.tasks {
+		if task.ID == id {
+			return task, true, nil
+		}
+	}
+	return outbound.TaskInfo{}, false, nil
+}
 func (f *fakeSource) Changes(_ context.Context, id string) (string, error) {
 	return f.changes[id], nil
 }
@@ -41,6 +51,36 @@ func (f *fakeExplainer) Explain(_ context.Context, dir string, prompt string) (s
 	f.dirs = append(f.dirs, dir)
 	f.prompts = append(f.prompts, prompt)
 	return f.answer, f.err
+}
+
+// fakeKeyPoints keeps the key points in memory; getErr and saveErr make the store fail.
+type fakeKeyPoints struct {
+	points  map[string]string
+	savedAt time.Time
+	saves   int
+	getErr  error
+	saveErr error
+}
+
+func (f *fakeKeyPoints) Save(_ context.Context, id string, points string, at time.Time) error {
+	if f.saveErr != nil {
+		return f.saveErr
+	}
+	if f.points == nil {
+		f.points = map[string]string{}
+	}
+	f.points[id] = points
+	f.savedAt = at
+	f.saves++
+	return nil
+}
+
+func (f *fakeKeyPoints) Get(_ context.Context, id string) (string, bool, error) {
+	if f.getErr != nil {
+		return "", false, f.getErr
+	}
+	points, ok := f.points[id]
+	return points, ok, nil
 }
 
 type fakeStore struct {

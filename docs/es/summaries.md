@@ -19,6 +19,7 @@ Una tarea pertenece a un periodo si su última actualización cae dentro de él.
 
 - El título de la tarea y su explicación (a partir de la petición original y de los commits de la tarea).
 - Un enlace: la **incidencia de Jira** si la tarea tiene una; si no, la **merge/pull request** si la tiene; si no, ningún enlace.
+- La explicación usa los puntos clave guardados al terminar la tarea: una breve ejecución del agente en la carpeta de la tarea que lista de 3 a 6 viñetas. Una tarea sin puntos clave (por ejemplo, terminada antes de esta función) la explica el agente a partir de su petición, como antes.
 - Si el agente no puede explicar una tarea, la entrada usa la petición original, de modo que un fallo no hace perder el informe. Si un enlace no se puede resolver (por ejemplo, sin red), la entrada se escribe sin él.
 
 ## Ficheros

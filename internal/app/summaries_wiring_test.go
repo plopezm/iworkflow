@@ -81,3 +81,20 @@ func TestSummaryGenerationStopsBeforeTheAgents(t *testing.T) {
 	require.NotEqual(t, -1, agents)
 	assert.Less(t, generation, agents)
 }
+
+// The key points captures started by the finishes are stopped with the summary generation, before the agents.
+func TestSummaryGenerationStopsTheKeyPointsCaptures(t *testing.T) {
+	t.Parallel()
+	application := composeSummariesApp(t)
+	var generation shutdownStep
+	for _, step := range application.shutdownSteps() {
+		if step.name == "stop the summary generation" {
+			generation = step
+		}
+	}
+	require.NotNil(t, generation.run, "the summary generation shutdown step is missing")
+
+	require.NoError(t, generation.run(context.Background()))
+
+	assert.Error(t, application.summariesCapture.ctx.Err(), "the captures must be cancelled")
+}

@@ -58,7 +58,7 @@ func TestGenerateSummaryBuildsAndStoresTheMarkdown(t *testing.T) {
 	explainer := &fakeExplainer{answer: "Adds the login form."}
 	links := &fakeLinks{links: map[string]outbound.Link{"a": {Label: "PROJ-1", URL: "https://jira.example/PROJ-1"}}}
 	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), links, explainer, store)
+	generate := application.NewGenerateSummary(sampleSource(), links, explainer, store, &fakeKeyPoints{})
 
 	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 
@@ -80,7 +80,7 @@ func TestGenerateSummaryBuildsAndStoresTheMarkdown(t *testing.T) {
 func TestGenerateSummaryKeepsGoingWhenAnExplanationFails(t *testing.T) {
 	explainer := &fakeExplainer{err: errors.New("agent down")}
 	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, explainer, store)
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, explainer, store, &fakeKeyPoints{})
 
 	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 
@@ -92,7 +92,7 @@ func TestGenerateSummaryKeepsGoingWhenAnExplanationFails(t *testing.T) {
 
 func TestGenerateSummaryOmitsTheLinkWhenTheLookupFails(t *testing.T) {
 	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{err: errors.New("offline")}, &fakeExplainer{answer: "ok"}, store)
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{err: errors.New("offline")}, &fakeExplainer{answer: "ok"}, store, &fakeKeyPoints{})
 
 	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 
@@ -102,7 +102,7 @@ func TestGenerateSummaryOmitsTheLinkWhenTheLookupFails(t *testing.T) {
 
 func TestGenerateSummaryFailsWhenTheFileCannotBeSaved(t *testing.T) {
 	store := &fakeStore{err: errors.New("disk full")}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, &fakeExplainer{answer: "ok"}, store)
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, &fakeExplainer{answer: "ok"}, store, &fakeKeyPoints{})
 
 	_, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 

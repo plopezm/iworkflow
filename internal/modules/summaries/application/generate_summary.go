@@ -29,11 +29,13 @@ type GenerateSummary struct {
 	links      outbound.LinkResolver
 	explainer  outbound.Explainer
 	store      outbound.SummaryStore
+	points     outbound.KeyPointStore
 }
 
-// NewGenerateSummary builds the use case.
-func NewGenerateSummary(tasks outbound.TaskSource, links outbound.LinkResolver, explainer outbound.Explainer, store outbound.SummaryStore) *GenerateSummary {
-	return &GenerateSummary{candidates: NewListCandidates(tasks), tasks: tasks, links: links, explainer: explainer, store: store}
+// NewGenerateSummary builds the use case. The key points are read from points: a task with saved key points is
+// explained with them instead of the agent.
+func NewGenerateSummary(tasks outbound.TaskSource, links outbound.LinkResolver, explainer outbound.Explainer, store outbound.SummaryStore, points outbound.KeyPointStore) *GenerateSummary {
+	return &GenerateSummary{candidates: NewListCandidates(tasks), tasks: tasks, links: links, explainer: explainer, store: store, points: points}
 }
 
 // FileName is the name of the file of a range. Generating the same range again replaces it.
@@ -84,10 +86,16 @@ func (u *GenerateSummary) ExecuteWithProgress(ctx context.Context, rng models.Ra
 	return GeneratedSummary{Name: name}, nil
 }
 
+// entry builds the entry of a task. Its explanation is the key points saved when the task finished, when there are
+// some, and the agent's explanation otherwise: a failing store is treated as having none.
 func (u *GenerateSummary) entry(ctx context.Context, task outbound.TaskInfo) models.Entry {
 	entry := models.Entry{Title: task.Title}
 	if link, err := u.links.Resolve(ctx, task.ID); err == nil {
 		entry.LinkLabel, entry.LinkURL = link.Label, link.URL
+	}
+	if points, found, err := u.points.Get(ctx, task.ID); err == nil && found && strings.TrimSpace(points) != "" {
+		entry.Explanation = strings.TrimSpace(points)
+		return entry
 	}
 	changes, _ := u.tasks.Changes(ctx, task.ID) //nolint:errcheck // The changes only enrich the prompt; the request alone is enough.
 	callCtx, cancel := context.WithTimeout(ctx, explainTimeout)
