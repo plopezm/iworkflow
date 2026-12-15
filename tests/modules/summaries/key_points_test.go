@@ -106,6 +106,37 @@ func TestKeyPointsSaveForAnUnknownTaskFails(t *testing.T) {
 	require.Error(t, store.Save(ctx, uuid.NewString(), "- point", time.Now()))
 }
 
+func TestKeyPointsDeleteRemovesThePoints(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	handle := dbtest.New(t)
+	store := newKeyPointStore(handle)
+	taskID := seedTask(t, handle)
+	require.NoError(t, store.Save(ctx, taskID, "- first finish", time.Now()))
+
+	require.NoError(t, store.Delete(ctx, taskID))
+
+	_, found, err := store.Get(ctx, taskID)
+	require.NoError(t, err)
+	assert.False(t, found, "the deleted points must not be read back")
+	var rows int
+	require.NoError(t, handle.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_key_points WHERE task_id = ?`, taskID).Scan(&rows))
+	assert.Equal(t, 0, rows)
+	require.NoError(t, store.Delete(ctx, taskID), "deleting again is idempotent")
+}
+
+// Deleting the points of a task that has none, or that does not exist, is not an error: a capture clears the points
+// before it runs, whether or not the task has any.
+func TestKeyPointsDeleteWithNothingSavedIsNotAnError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	handle := dbtest.New(t)
+	store := newKeyPointStore(handle)
+
+	require.NoError(t, store.Delete(ctx, uuid.NewString()))
+	require.NoError(t, store.Delete(ctx, seedTask(t, handle)))
+}
+
 func TestKeyPointsAreDeletedWithTheTask(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

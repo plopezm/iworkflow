@@ -5,3 +5,6 @@ ON CONFLICT (task_id) DO UPDATE SET points = excluded.points, updated_at = exclu
 
 -- name: GetKeyPoints :one
 SELECT points FROM task_key_points WHERE task_id = sqlc.arg(task_id);
+
+-- name: DeleteKeyPoints :exec
+DELETE FROM task_key_points WHERE task_id = sqlc.arg(task_id);

@@ -50,6 +50,9 @@ type KeyPointStore interface {
 	Save(ctx context.Context, taskID string, points string, at time.Time) error
 	// Get returns the key points of the task; found is false when none were saved.
 	Get(ctx context.Context, taskID string) (string, bool, error)
+	// Delete removes the key points of the task. Deleting a task without saved points, or a task that does not exist,
+	// is not an error.
+	Delete(ctx context.Context, taskID string) error
 }
 
 // StoredSummary is a generated summary kept on disk.

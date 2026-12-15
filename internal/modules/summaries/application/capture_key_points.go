@@ -34,8 +34,10 @@ func NewCaptureKeyPoints(tasks outbound.TaskSource, explainer outbound.Explainer
 	return &CaptureKeyPoints{tasks: tasks, explainer: explainer, store: store, now: now}
 }
 
-// Execute runs the agent in the folder of the task, without modifying any file, and replaces the saved key points
-// with its answer. An agent failure or an empty answer saves nothing and is returned.
+// Execute clears the saved key points of the task, then runs the agent in its folder, without modifying any file, and
+// saves its answer. The points are cleared first, so a failed capture (an agent failure, an empty answer, or a task
+// with no folder) leaves none behind and the summary explains the task with the agent. A task that does not exist is
+// returned before anything is cleared.
 func (u *CaptureKeyPoints) Execute(ctx context.Context, taskID string) error {
 	task, found, err := u.tasks.Get(ctx, taskID)
 	if err != nil {
@@ -43,6 +45,9 @@ func (u *CaptureKeyPoints) Execute(ctx context.Context, taskID string) error {
 	}
 	if !found {
 		return fmt.Errorf("task %s: %w", taskID, ErrTaskNotFound)
+	}
+	if err := u.store.Delete(ctx, taskID); err != nil {
+		return fmt.Errorf("clear the previous key points of task %s: %w", taskID, err)
 	}
 	if task.Dir == "" {
 		return fmt.Errorf("task %s: %w", taskID, ErrNoTaskFolder)
@@ -69,9 +74,6 @@ func buildKeyPointsPrompt(task outbound.TaskInfo, changes string) string {
 	prompt.WriteString("List the key points of what this development task implemented, for a work report. Reply with 3 to 6 short bullet points, ")
 	prompt.WriteString("each one line starting with \"- \" (no heading, no other text, no code blocks). ")
 	prompt.WriteString("Write in the language of the task request. Do not modify any file.\n\n")
-	fmt.Fprintf(&prompt, "Task title: %s\nStatus: %s\n\nTask request:\n%s\n", task.Title, task.Status, truncate(strings.TrimSpace(task.Prompt), maxPromptRunes))
-	if strings.TrimSpace(changes) != "" {
-		fmt.Fprintf(&prompt, "\nCommits and changed files:\n%s\n", truncate(strings.TrimSpace(changes), maxChangesRunes))
-	}
+	writeUntrustedData(&prompt, task, changes)
 	return prompt.String()
 }

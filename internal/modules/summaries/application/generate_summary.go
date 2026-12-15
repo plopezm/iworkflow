@@ -114,10 +114,7 @@ func buildPrompt(task outbound.TaskInfo, changes string) string {
 	prompt.WriteString("Summarize this development task for a work report. Reply with at most two short paragraphs of plain text ")
 	prompt.WriteString("(no headings, no lists, no code blocks): what the task is about and what was implemented. ")
 	prompt.WriteString("Write in the language of the task request. Do not modify any file.\n\n")
-	fmt.Fprintf(&prompt, "Task title: %s\nStatus: %s\n\nTask request:\n%s\n", task.Title, task.Status, truncate(strings.TrimSpace(task.Prompt), maxPromptRunes))
-	if strings.TrimSpace(changes) != "" {
-		fmt.Fprintf(&prompt, "\nCommits and changed files:\n%s\n", truncate(strings.TrimSpace(changes), maxChangesRunes))
-	}
+	writeUntrustedData(&prompt, task, changes)
 	return prompt.String()
 }
 

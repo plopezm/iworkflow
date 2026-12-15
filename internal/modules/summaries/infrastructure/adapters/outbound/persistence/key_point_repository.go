@@ -41,6 +41,14 @@ func (r *KeyPointRepository) Save(ctx context.Context, taskID string, points str
 	return nil
 }
 
+// Delete removes the key points of the task. Deleting nothing is not an error.
+func (r *KeyPointRepository) Delete(ctx context.Context, taskID string) error {
+	if err := r.queries.DeleteKeyPoints(ctx, taskID); err != nil {
+		return fmt.Errorf("delete the key points of task %s: %w", taskID, err)
+	}
+	return nil
+}
+
 // Get returns the key points of the task. A task without saved points is not found, with no error.
 func (r *KeyPointRepository) Get(ctx context.Context, taskID string) (string, bool, error) {
 	points, err := r.queries.GetKeyPoints(ctx, taskID)

@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const deleteKeyPoints = `-- name: DeleteKeyPoints :exec
+DELETE FROM task_key_points WHERE task_id = ?1
+`
+
+func (q *Queries) DeleteKeyPoints(ctx context.Context, taskID string) error {
+	_, err := q.db.ExecContext(ctx, deleteKeyPoints, taskID)
+	return err
+}
+
 const getKeyPoints = `-- name: GetKeyPoints :one
 SELECT points FROM task_key_points WHERE task_id = ?1
 `

@@ -53,13 +53,24 @@ func (f *fakeExplainer) Explain(_ context.Context, dir string, prompt string) (s
 	return f.answer, f.err
 }
 
-// fakeKeyPoints keeps the key points in memory; getErr and saveErr make the store fail.
+// fakeKeyPoints keeps the key points in memory; getErr, saveErr and deleteErr make the store fail.
 type fakeKeyPoints struct {
-	points  map[string]string
-	savedAt time.Time
-	saves   int
-	getErr  error
-	saveErr error
+	points    map[string]string
+	savedAt   time.Time
+	saves     int
+	deletes   int
+	getErr    error
+	saveErr   error
+	deleteErr error
+}
+
+func (f *fakeKeyPoints) Delete(_ context.Context, id string) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	delete(f.points, id)
+	f.deletes++
+	return nil
 }
 
 func (f *fakeKeyPoints) Save(_ context.Context, id string, points string, at time.Time) error {

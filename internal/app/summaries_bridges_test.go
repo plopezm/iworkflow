@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -361,6 +362,29 @@ func TestSummariesGetUnknownOrMalformedTaskIsNotFound(t *testing.T) {
 	_, found, err = source.Get(context.Background(), "not-a-uuid")
 	require.NoError(t, err)
 	assert.False(t, found)
+}
+
+// The tasks module returns NotFound carrying the real identifier of the task, possibly wrapped; that is still not found.
+func TestSummariesGetNotFoundCarryingTheRealTaskIDIsNotFound(t *testing.T) {
+	t.Parallel()
+	taskID := uuid.New()
+	notFound := taskserrors.NotFound(taskID.String())
+	tests := map[string]error{
+		"bare":    notFound,
+		"wrapped": fmt.Errorf("load task %s: %w", taskID, notFound),
+	}
+	for name, loadErr := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			source := &summariesTaskSource{get: fakeGetTask{err: loadErr}, workspaces: fakeWorkspaces{}}
+
+			info, found, err := source.Get(context.Background(), taskID.String())
+
+			require.NoError(t, err)
+			assert.False(t, found)
+			assert.Empty(t, info.ID)
+		})
+	}
 }
 
 func TestSummariesGetReturnsLoadFailures(t *testing.T) {

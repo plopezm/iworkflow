@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -126,6 +127,7 @@ func TestSummariesCaptureRunnerLogsAFailingCaptureWithoutFailingTheFinish(t *tes
 		Phase: tasksmodels.HookPhasePost,
 		Task:  tasksmodels.Task{ID: tasksmodels.TaskIDFromUUID(uuid.New())},
 	})
+	require.Eventually(t, func() bool { return len(capturer.captured()) == 1 }, 5*time.Second, time.Millisecond)
 	runner.Shutdown()
 
 	require.NoError(t, err)
@@ -141,6 +143,8 @@ func TestSummariesCaptureRunnerCapturesInTheBackground(t *testing.T) {
 
 	runner.Start("task-one")
 	runner.Start("task-two")
+	// A capture that has not started when Shutdown begins is cancelled before it runs, so wait for both to start.
+	require.Eventually(t, func() bool { return len(capturer.captured()) == 2 }, 5*time.Second, time.Millisecond)
 	runner.Shutdown()
 
 	assert.ElementsMatch(t, []string{"task-one", "task-two"}, capturer.captured())
@@ -176,4 +180,143 @@ func TestSummariesCaptureRunnerShutdownCancelsAndWaits(t *testing.T) {
 
 	runner.Start("task-late")
 	assert.Equal(t, []string{"task-one"}, capturer.captured(), "no capture starts after Shutdown")
+}
+
+// gatedCapturer runs each capture until the test releases it through gate, and counts the captures running at once.
+type gatedCapturer struct {
+	mu        sync.Mutex
+	active    int
+	maxActive int
+	taskIDs   []string
+	entered   chan string
+	gate      chan struct{}
+}
+
+func newGatedCapturer() *gatedCapturer {
+	return &gatedCapturer{entered: make(chan string, 100), gate: make(chan struct{})}
+}
+
+func (g *gatedCapturer) CaptureKeyPoints(ctx context.Context, taskID string) error {
+	g.mu.Lock()
+	g.active++
+	g.maxActive = max(g.maxActive, g.active)
+	g.taskIDs = append(g.taskIDs, taskID)
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		g.active--
+		g.mu.Unlock()
+	}()
+	g.entered <- taskID
+	select {
+	case <-g.gate:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g *gatedCapturer) peak() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.maxActive
+}
+
+// awaitEntered waits until a capture has started, failing the test rather than hanging.
+func awaitEntered(t *testing.T, g *gatedCapturer) string {
+	t.Helper()
+	select {
+	case taskID := <-g.entered:
+		return taskID
+	case <-time.After(5 * time.Second):
+		t.Fatal("a capture never started")
+		return ""
+	}
+}
+
+// release lets one running capture finish, failing the test rather than hanging.
+func release(t *testing.T, g *gatedCapturer) {
+	t.Helper()
+	select {
+	case g.gate <- struct{}{}:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no capture was running to release")
+	}
+}
+
+// Many finishes of different tasks never run more captures at once than the runner allows.
+func TestSummariesCaptureRunnerNeverRunsMoreCapturesThanItsLimit(t *testing.T) {
+	t.Parallel()
+	const limit = 2
+	const tasks = 10
+	capturer := newGatedCapturer()
+	runner := newSummariesCaptureRunnerWithLimit(capturer, discardLogger(), limit)
+	for index := range tasks {
+		runner.Start(fmt.Sprintf("task-%d", index))
+	}
+	for range limit {
+		awaitEntered(t, capturer)
+	}
+	// The other tasks wait for a slot: no capture beyond the limit starts while the limit is busy.
+	assert.Never(t, func() bool { return len(capturer.entered) > 0 }, 100*time.Millisecond, 5*time.Millisecond, "no capture starts beyond the limit")
+
+	for range tasks {
+		release(t, capturer)
+	}
+	runner.Shutdown()
+
+	assert.Equal(t, limit, capturer.peak(), "the captures fill the limit and never exceed it")
+	capturer.mu.Lock()
+	captured := append([]string(nil), capturer.taskIDs...)
+	capturer.mu.Unlock()
+	assert.Len(t, captured, tasks, "every task is captured once")
+}
+
+// Repeated finishes of one task while its capture runs produce exactly one rerun, never a parallel run.
+func TestSummariesCaptureRunnerCoalescesRepeatedFinishesOfOneTask(t *testing.T) {
+	t.Parallel()
+	capturer := newGatedCapturer()
+	runner := newSummariesCaptureRunnerWithLimit(capturer, discardLogger(), 2)
+	runner.Start("task-one")
+	awaitEntered(t, capturer)
+
+	runner.Start("task-one")
+	runner.Start("task-one")
+	runner.Start("task-one")
+	release(t, capturer)
+	assert.Equal(t, "task-one", awaitEntered(t, capturer), "the finishes that arrived meanwhile cause one rerun")
+	release(t, capturer)
+	runner.Shutdown()
+
+	assert.Equal(t, 1, capturer.peak(), "one task is never captured twice at once")
+	capturer.mu.Lock()
+	captured := append([]string(nil), capturer.taskIDs...)
+	capturer.mu.Unlock()
+	assert.Equal(t, []string{"task-one", "task-one"}, captured)
+}
+
+// Shutdown cancels the captures waiting for a slot, so they never start and Shutdown returns.
+func TestSummariesCaptureRunnerShutdownCancelsTheWaiters(t *testing.T) {
+	t.Parallel()
+	capturer := newGatedCapturer()
+	runner := newSummariesCaptureRunnerWithLimit(capturer, discardLogger(), 1)
+	runner.Start("task-one")
+	awaitEntered(t, capturer)
+	runner.Start("task-two")
+
+	done := make(chan struct{})
+	go func() {
+		runner.Shutdown()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown hung on a capture waiting for a slot")
+	}
+
+	capturer.mu.Lock()
+	captured := append([]string(nil), capturer.taskIDs...)
+	capturer.mu.Unlock()
+	assert.Equal(t, []string{"task-one"}, captured, "the waiting capture never starts")
 }
