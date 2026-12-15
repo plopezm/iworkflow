@@ -74,9 +74,7 @@ async function mrTask(ctx, key) {
   return t;
 }
 
-module.exports = {
-  name: 'code_hosting',
-  tests: [
+const baseTests = [
     {
       name: 'save_code_host_settings + get_code_host_settings: guardar URL y token los persiste',
       fn: async (ctx) => {
@@ -140,15 +138,19 @@ module.exports = {
       },
     },
     {
-      name: 'push_task_branch: "Subir rama (push)" publica la rama en origin',
+      name: 'push_task_branch: "Subir cambios" publica la rama en origin',
       fn: async (ctx) => {
         await mrTask(ctx, 'mr-push');
         await ctx.page.getByRole('button', { name: 'Crear merge/pull request' }).first().click();
         await ctx.page.getByText('abierto', { exact: true }).first().waitFor({ timeout: 25000 });
-        await ctx.page.getByRole('button', { name: 'Subir rama (push)' }).first().click();
-        await ctx.page.getByText('Rama subida a origin.').first().waitFor({ timeout: 25000 });
+        await ctx.page.getByRole('button', { name: 'Subir cambios' }).first().click();
+        await ctx.page.getByText('Subido a origin · ahora').first().waitFor({ timeout: 25000 });
       },
     },
+  ];
+
+// The MR panel tests. The Go copy (end2end/go/code_hosting.e2e.cjs) runs them too, so they are exported.
+const mrPanelTests = [
     {
       name: 'mr panel reload: the chip moves from CI running to conflicts without a refresh, the poll number advances and polling stops',
       fn: async (ctx) => {
@@ -245,7 +247,12 @@ module.exports = {
         await page.getByTestId('mr-refresh').first().waitFor({ state: 'visible' });
       },
     },
-  ],
+];
+
+module.exports = {
+  name: 'code_hosting',
+  tests: [...baseTests, ...mrPanelTests],
+  mrPanelTests,
 };
 
 // Standalone run (IWF_E2E_SCRIPTS=end2end/code_hosting.e2e.cjs), one fresh page per test, as run.e2e.cjs does.
