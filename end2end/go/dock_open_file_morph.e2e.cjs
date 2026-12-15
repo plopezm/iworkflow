@@ -62,7 +62,11 @@ module.exports = {
         ctx.assert((await page.evaluate(() => window.__marker)) === 'alive', 'la app se recargó al abrir el primer fichero');
 
         // The pane loads its content after the tab appears: wait for it before taking the baseline.
-        await page.waitForFunction(() => document.querySelector('#dock [data-dock-pane][data-path*="README.md"]')?.childElementCount > 0);
+        // The loading placeholder already has children, so wait until it is gone and the real content is in.
+        await page.waitForFunction(() => {
+          const pane = document.querySelector('#dock [data-dock-pane][data-path*="README.md"]');
+          return pane && pane.childElementCount > 0 && !pane.querySelector('[data-pane-loading]');
+        });
 
         // Keep a handle on the group and its tab bar: a plain outerHTML swap of #dock would detach them.
         await page.evaluate(() => {

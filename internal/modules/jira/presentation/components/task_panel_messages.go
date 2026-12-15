@@ -20,9 +20,6 @@ var (
 	}
 	msgLinkAction  = i18n.Msg{En: "Link", Es: "Vincular", Zh: "关联", De: "Verknüpfen", Fr: "Lier"}
 	msgRefresh     = i18n.Msg{En: "Refresh", Es: "Refrescar", Zh: "刷新", De: "Aktualisieren", Fr: "Actualiser"}
-	msgStatus      = i18n.Msg{En: "Status", Es: "Estado", Zh: "状态", De: "Status", Fr: "Statut"}
-	msgPriority    = i18n.Msg{En: "Priority", Es: "Prioridad", Zh: "优先级", De: "Priorität", Fr: "Priorité"}
-	msgAssignee    = i18n.Msg{En: "Assignee", Es: "Asignado", Zh: "经办人", De: "Bearbeiter", Fr: "Assigné"}
 	msgDescription = i18n.Msg{
 		En: "Description",
 		Es: "Descripción",
@@ -51,23 +48,8 @@ var (
 		De: "Links",
 		Fr: "Liens",
 	}
-	msgNoComments     = i18n.Msg{En: "No comments.", Es: "Sin comentarios.", Zh: "没有评论。", De: "Keine Kommentare.", Fr: "Aucun commentaire."}
-	msgTransition     = i18n.Msg{En: "Change status", Es: "Cambiar estado", Zh: "更改状态", De: "Status ändern", Fr: "Changer le statut"}
-	msgPickTransition = i18n.Msg{
-		En: "Choose…",
-		Es: "Elegir…",
-		Zh: "选择…",
-		De: "Auswählen…",
-		Fr: "Choisir…",
-	}
-	msgApplyTransition   = i18n.Msg{En: "Apply", Es: "Aplicar", Zh: "应用", De: "Anwenden", Fr: "Appliquer"}
-	msgTaskNoTransitions = i18n.Msg{
-		En: "No status changes are available.",
-		Es: "No hay cambios de estado disponibles.",
-		Zh: "没有可用的状态更改。",
-		De: "Keine Statusänderungen verfügbar.",
-		Fr: "Aucun changement de statut disponible.",
-	}
+	msgNoComments   = i18n.Msg{En: "No comments.", Es: "Sin comentarios.", Zh: "没有评论。", De: "Keine Kommentare.", Fr: "Aucun commentaire."}
+	msgTransition   = i18n.Msg{En: "Change status", Es: "Cambiar estado", Zh: "更改状态", De: "Status ändern", Fr: "Changer le statut"}
 	msgWorklogTitle = i18n.Msg{
 		En: "Log time",
 		Es: "Registrar tiempo",
