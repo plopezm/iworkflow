@@ -1061,6 +1061,26 @@ form[data-md-mode="rendered"] [data-md-hide] {
 .diff-segment-active {
   @apply bg-accent/15 text-accent;
 }
+/* Project tabs of a multi-project diff: a header bar docked to the top of the diff, as wide as the scroll area, that
+   stays in place while the diff scrolls so the project can be changed from anywhere. The negative margins cancel the
+   padding of the scroll area (p-3) so the bar sits flush against its top and side edges. */
+.diff-projects {
+  @apply sticky -top-3 z-20 -mx-3 -mt-3 flex overflow-x-auto rounded-none border-0 border-b border-border bg-surface px-3 shadow-sm;
+}
+.diff-projects .diff-segment {
+  @apply shrink-0 whitespace-nowrap border-b-2 border-transparent bg-transparent;
+}
+.diff-projects .diff-segment + .diff-segment {
+  @apply border-l-0;
+}
+.diff-projects .diff-segment-active {
+  @apply border-accent bg-transparent;
+}
+/* The pinned file tree starts below the header bar instead of sliding under it. */
+.stack:has(> .diff-projects) .diff-sidebar,
+.stack:has(> .diff-projects) .diff-resizer {
+  top: 2.25rem;
+}
 .diff-summary {
   @apply rounded-md border border-border bg-surface;
 }
