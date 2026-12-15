@@ -31,7 +31,6 @@ func taskTabItems(ctx context.Context, tabs state.TaskTabs) []coreui.TabItem {
 		{state.TaskTabFiles, msgTabFiles.T(ctx)},
 		{state.TaskTabChanges, msgTabChanges.T(ctx)},
 		{state.TaskTabCodeHost, msgTabCodeHost.T(ctx)},
-		{state.TaskTabSubagents, msgSubagents.T(ctx)},
 	}
 	if tabs.JiraVisible {
 		labels = append(labels, struct {
@@ -41,14 +40,9 @@ func taskTabItems(ctx context.Context, tabs state.TaskTabs) []coreui.TabItem {
 	}
 	items := make([]coreui.TabItem, 0, len(labels))
 	for _, tab := range labels {
-		count := ""
-		if tab.id == state.TaskTabSubagents && tabs.SubagentsActive > 0 {
-			count = subagentCount(tabs.SubagentsActive)
-		}
 		items = append(items, coreui.TabItem{
 			ID:    tab.id,
 			Label: tab.label,
-			Count: count,
 			Attrs: templ.Attributes{
 				"hx-get":    tabs.Path(tab.id),
 				"hx-target": "#" + tabs.RegionID(),

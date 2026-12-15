@@ -158,6 +158,7 @@ module.exports = {
         await page.locator('[id^="task-subagents-body"]').first().waitFor({ state: 'visible', timeout: 10000 });
         ctx.assert(!(await page.locator(OPEN_PANEL).isVisible()), 'Subagentes ya no abre un diálogo: es una pestaña');
         await shot(ctx, '5-subagents');
+        await page.locator('[data-dock-tab-button]').filter({ hasNotText: 'Subagentes' }).last().click();
         await page.getByRole('tab', { name: 'Acciones' }).first().click();
         const checked = await sweepClosedModals(ctx, 'tarea');
         ctx.assert(checked >= 1, 'la página de la tarea tiene al menos un modal cerrado visible que revisar');

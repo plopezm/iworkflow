@@ -7,18 +7,41 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
 )
 
-// SubagentsView is the panel of the subagents of a task. Selected is the subagent whose detail is open, and Detail is
-// that subagent. The selection survives only while the subagent is in the list; otherwise the first subagent, the one
-// that most needs attention, is open. Scope is the page instance the panel
-// answers to.
+// SubagentsView is the panel of the subagents of a task: the totals of the team and one card per subagent, the ones
+// still working first. A card opens the log of its subagent in a tab of its own (see SubagentTabPath). Scope is the page
+// instance the panel answers to.
 type SubagentsView struct {
 	Scope     string
 	TaskID    string
 	Subagents []dto.SubagentDTO
-	Selected  string
-	Detail    *dto.SubagentDTO
 	// Totals sums the team: the cards header shows it.
 	Totals SubagentTotals
+}
+
+// SubagentLogView is the page of one subagent: its info on top and its log below. Found is false when the subagent is
+// no longer in the list of the task. Scope is the page instance the page answers to.
+type SubagentLogView struct {
+	Scope    string
+	TaskID   string
+	Subagent dto.SubagentDTO
+	Found    bool
+}
+
+// NewSubagentLogView picks the subagent with the given identifier out of the list of a task.
+func NewSubagentLogView(scope string, taskID string, subagents []dto.SubagentDTO, subagentID string) SubagentLogView {
+	view := SubagentLogView{Scope: scope, TaskID: taskID}
+	for _, subagent := range subagents {
+		if subagent.ID == subagentID {
+			view.Subagent = subagent
+			view.Found = true
+			view.Subagent.ID = subagentID
+			break
+		}
+	}
+	if !view.Found {
+		view.Subagent.ID = subagentID
+	}
+	return view
 }
 
 // SubagentTotals counts the subagents of a task by what the user cares about: still working (running or queued),
@@ -64,11 +87,10 @@ func SparkBars(thread []dto.SubagentItemDTO) []SparkBar {
 	return bars
 }
 
-// NewSubagentsView builds the team view of a task. A selection that is no longer in the list gives way to the first one.
-func NewSubagentsView(scope string, taskID string, subagents []dto.SubagentDTO, selected string) SubagentsView {
+// NewSubagentsView builds the team view of a task.
+func NewSubagentsView(scope string, taskID string, subagents []dto.SubagentDTO) SubagentsView {
 	subagents = workingFirst(subagents)
 	view := SubagentsView{Scope: scope, TaskID: taskID, Subagents: subagents}
-	chosen := -1
 	for index := range subagents {
 		switch subagents[index].Status {
 		case "waiting":
@@ -79,16 +101,6 @@ func NewSubagentsView(scope string, taskID string, subagents []dto.SubagentDTO, 
 			view.Totals.Finished++
 		}
 		view.Totals.ToolCalls = saturatingAdd(view.Totals.ToolCalls, subagents[index].ToolCalls)
-		if subagents[index].ID == selected {
-			chosen = index
-		}
-	}
-	if chosen < 0 && len(subagents) > 0 {
-		chosen = 0
-	}
-	if chosen >= 0 {
-		view.Selected = subagents[chosen].ID
-		view.Detail = &subagents[chosen]
 	}
 	return view
 }
@@ -108,32 +120,37 @@ func isWorking(status string) bool {
 	return status == "running" || status == "queued" || status == "waiting"
 }
 
-// SubagentsPath is the address of the subagents panel of a task, with the page scope and the selected subagent when
-// they are set.
-func SubagentsPath(taskID string, scope string, selected string) string {
-	return subagentsPath(taskID, scope, selected, false)
+// SubagentsTabPattern is the dock pattern of the tab of the team of a task.
+const SubagentsTabPattern = "/tasks/{id}/subagents"
+
+// SubagentsTabPath is the address of the dock tab that lists the subagents of a task.
+func SubagentsTabPath(taskID string) string {
+	return TaskPath(taskID) + "/subagents"
 }
 
-// SubagentsBodyPath is the address of the content of the subagents dialog alone: the list or the selected detail. It is
-// what the dialog asks for when it refreshes or navigates, so that it never reopens a dialog the user closed.
-func SubagentsBodyPath(taskID string, scope string, selected string) string {
-	return subagentsPath(taskID, scope, selected, true)
-}
-
-func subagentsPath(taskID string, scope string, selected string, body bool) string {
-	query := url.Values{}
-	if body {
-		query.Set("body", "1")
-	}
+// SubagentsBodyPath is the address of the content of the team tab alone. It is what the tab asks for when it refreshes.
+func SubagentsBodyPath(taskID string, scope string) string {
+	path := TaskPath(taskID) + "/subagents-body"
 	if scope != "" {
-		query.Set("scope", scope)
+		path += "?" + url.Values{"scope": {scope}}.Encode()
 	}
-	if selected != "" {
-		query.Set("selected", selected)
-	}
-	path := TaskPath(taskID) + "/subagents"
-	if encoded := query.Encode(); encoded != "" {
-		return path + "?" + encoded
+	return path
+}
+
+// SubagentTabPattern is the dock pattern of the tab of one subagent.
+const SubagentTabPattern = "/tasks/{id}/subagents/{subagent}"
+
+// SubagentTabPath is the address of the dock tab that shows the info and the log of one subagent.
+func SubagentTabPath(taskID string, subagentID string) string {
+	return TaskPath(taskID) + "/subagents/" + url.PathEscape(subagentID)
+}
+
+// SubagentLogBodyPath is the address of the content of the tab of a subagent alone: what the tab asks for when it
+// refreshes.
+func SubagentLogBodyPath(taskID string, subagentID string, scope string) string {
+	path := TaskPath(taskID) + "/subagent-log/" + url.PathEscape(subagentID)
+	if scope != "" {
+		path += "?" + url.Values{"scope": {scope}}.Encode()
 	}
 	return path
 }

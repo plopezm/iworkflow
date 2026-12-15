@@ -12,15 +12,15 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-func TestTaskTabRegionShowsTheFiveTabsAndTheActiveBody(t *testing.T) {
+func TestTaskTabRegionShowsTheFourTabsAndTheActiveBody(t *testing.T) {
 	t.Parallel()
 	tabs := state.TaskTabs{Scope: "s1", TaskID: editTaskID, Active: state.TaskTabFiles}
 
 	html := renderIn(t, i18n.Es, components.TaskTabRegion(tabs, nil, templ.Raw("<p>cuerpo-visible</p>"), nil, nil, nil))
 
 	assert.Contains(t, html, `id="task-tabs-s1"`)
-	assert.Equal(t, 5, strings.Count(html, `role="tab"`))
-	for _, label := range []string{">Acciones<", ">Archivos<", ">Cambios<", ">PR / MR<", ">Subagentes<"} {
+	assert.Equal(t, 4, strings.Count(html, `role="tab"`))
+	for _, label := range []string{">Acciones<", ">Archivos<", ">Cambios<", ">PR / MR<"} {
 		assert.Contains(t, html, label)
 	}
 	assert.Contains(t, html, `hx-get="/tasks/`+editTaskID+`/tabs/changes?scope=s1"`)
@@ -48,7 +48,7 @@ func TestTaskTabRegionHidesTheJiraTabWithoutAConnection(t *testing.T) {
 
 	html := renderIn(t, i18n.Es, components.TaskTabRegion(tabs, templ.Raw(""), nil, nil, nil, nil))
 
-	assert.Equal(t, 5, strings.Count(html, `role="tab"`))
+	assert.Equal(t, 4, strings.Count(html, `role="tab"`))
 	assert.NotContains(t, html, ">Jira<")
 	assert.NotContains(t, html, `id="task-tabs-s1-jira"`, "no pane is kept for a tab the strip does not show")
 }
@@ -59,7 +59,7 @@ func TestTaskTabRegionOffersTheJiraTabWithAConnection(t *testing.T) {
 
 	html := renderIn(t, i18n.Es, components.TaskTabRegion(tabs, templ.Raw(""), templ.Raw("<p>archivos</p>"), nil, nil, templ.Raw("<p>panel-jira</p>")))
 
-	assert.Equal(t, 6, strings.Count(html, `role="tab"`))
+	assert.Equal(t, 5, strings.Count(html, `role="tab"`))
 	assert.Contains(t, html, ">Jira<")
 	assert.Contains(t, html, `hx-get="/tasks/`+editTaskID+`/tabs/jira?scope=s1"`)
 	assert.Contains(t, html, `id="task-tabs-s1-jira" class="hidden"`, "the Jira pane is kept, hidden while another tab is active")
@@ -77,27 +77,13 @@ func TestTaskTabRegionShowsTheJiraPaneWhenItIsActive(t *testing.T) {
 	assert.Contains(t, html, "<p>panel-jira</p>")
 }
 
-// The Subagents tab loads the team view when it opens, from the address that also refreshes it, and its label counts the
-// subagents still working.
-func TestTaskTabRegionLoadsTheTeamViewOnTheSubagentsTab(t *testing.T) {
-	t.Parallel()
-	tabs := state.TaskTabs{Scope: "s1", TaskID: "t1", Active: state.TaskTabSubagents, SubagentsActive: 2}
-
-	html := renderIn(t, i18n.En, components.TaskTabRegion(tabs, templ.Raw(""), nil, nil, nil, nil))
-
-	assert.Contains(t, html, `hx-get="/tasks/t1/subagents?body=1&amp;scope=s1"`)
-	assert.Contains(t, html, `hx-trigger="load"`)
-	assert.Contains(t, html, `id="task-tabs-s1-subagents"`)
-	assert.Contains(t, html, `badge-info">2<`, "two subagents are still working")
-}
-
-func TestTaskTabRegionShowsNoSubagentsCountWhenNoneIsWorking(t *testing.T) {
+// The subagents are not a tab of the strip: they open as a tab of the central dock from the actions.
+func TestTaskTabRegionHasNoSubagentsTab(t *testing.T) {
 	t.Parallel()
 	tabs := state.TaskTabs{Scope: "s1", TaskID: "t1", Active: state.TaskTabActions}
 
 	html := renderIn(t, i18n.En, components.TaskTabRegion(tabs, templ.Raw(""), nil, nil, nil, nil))
 
-	assert.Contains(t, html, `hx-get="/tasks/t1/tabs/subagents?scope=s1"`, "the tab is always in the strip")
-	assert.NotContains(t, html, "badge-info")
-	assert.NotContains(t, html, `hx-trigger="load"`, "the team view is only loaded by its own tab")
+	assert.NotContains(t, html, "subagents")
+	assert.NotContains(t, html, ">Subagents<")
 }
