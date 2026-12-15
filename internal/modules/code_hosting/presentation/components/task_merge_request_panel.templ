@@ -53,11 +53,11 @@ templ createRequestForm(taskID string, workspaceID string, refreshLabel string, 
 	<div class="stack gap-3">
 		@syncStrip(c.Sync)
 		<p class="text-sm text-fg">{ c.Intro }</p>
-		<form hx-post={ MergeRequestPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML" class="flex flex-wrap items-end gap-2">
+		<form hx-post={ MergeRequestPath(taskID, workspaceID) } hx-target={ "#" + MergeRequestPanelID(taskID, workspaceID) } hx-swap="outerHTML" hx-indicator="find button[type=submit]" hx-disabled-elt="find button[type=submit]" class="flex flex-wrap items-end gap-2">
 			<div class="min-w-48 flex-1">
 				@ui.TextField(ui.FieldProps{Label: c.TitleLabel, Name: "title", Value: c.Title, Placeholder: c.TitlePlaceholder})
 			</div>
-			<button type="submit" class="btn-primary" title={ c.Note } data-busy-request hx-indicator="this" hx-disabled-elt="this">{ c.Action }</button>
+			<button type="submit" class="btn-primary" title={ c.Note } data-busy-request>{ c.Action }</button>
 		</form>
 		<div class="row justify-end">
 			@refreshButton(taskID, workspaceID, refreshLabel)

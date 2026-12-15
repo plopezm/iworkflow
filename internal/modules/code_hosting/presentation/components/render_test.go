@@ -364,3 +364,15 @@ func TestPanelButtonsShowBusyWhileTheirRequestIsInFlight(t *testing.T) {
 	require.Contains(t, html, `data-busy-request=""`, "the confirm button")
 	require.Contains(t, html, `hx-disabled-elt="this"`)
 }
+
+func TestCreateFormMarksItsSubmitButtonBusyFromTheForm(t *testing.T) {
+	html := render(t, components.TaskMergeRequestBody(components.TaskMergeRequestBodyProps{
+		TaskID: "task-1",
+		Create: &components.CreateRequestProps{Action: "Create merge/pull request", Sync: components.SyncProps{TaskID: "task-1", State: "unpublished"}},
+	}))
+
+	// htmx reads these from the element that sends the request, which is the form, not the button.
+	require.Contains(t, html, `hx-indicator="find button[type=submit]"`)
+	require.Contains(t, html, `hx-disabled-elt="find button[type=submit]"`)
+	require.Contains(t, html, `data-busy-request`)
+}
