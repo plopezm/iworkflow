@@ -146,6 +146,9 @@ templ mergeRequestStatus(refreshLabel string, s MergeRequestStatusProps) {
 		if s.Polling {
 			<div hidden data-testid="mr-poll" hx-get={ s.PollPath } hx-trigger="every 10s [!document.hidden]" hx-target={ "#" + MergeRequestPanelID(s.TaskID, s.WorkspaceID) } hx-swap="morph:outerHTML" hx-sync="this:replace"></div>
 		}
+		if s.PollPaused != "" {
+			<p class="muted text-xs" data-testid="mr-poll-paused">{ s.PollPaused }</p>
+		}
 	</div>
 }
 

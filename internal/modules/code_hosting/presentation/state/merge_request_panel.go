@@ -151,6 +151,11 @@ func statusProps(ctx context.Context, taskID string, workspaceID string, status 
 	abbrev := requestAbbrev(provider)
 	open := request.IsOpen()
 	phase, phaseBadge := phaseOf(ctx, request, status.Pipeline)
+	// The reloads stop at the cap while the CI still runs: the panel says so, so the user knows to refresh.
+	pollPaused := ""
+	if open && !confirming && phase == phaseCIRunning && pollCount >= maxPolls {
+		pollPaused = msgPollPaused.T(ctx)
+	}
 	return &components.MergeRequestStatusProps{
 		TaskID:            taskID,
 		WorkspaceID:       workspaceID,
@@ -174,6 +179,7 @@ func statusProps(ctx context.Context, taskID string, workspaceID string, status 
 		Merged:            phase == phaseMerged,
 		Polling:           open && !confirming && phase == phaseCIRunning && pollCount < maxPolls,
 		PollPath:          components.MergeRequestPollPath(taskID, workspaceID, pollCount+1),
+		PollPaused:        pollPaused,
 	}
 }
 

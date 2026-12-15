@@ -11,6 +11,9 @@
 // Marcadores en el título del MR (los pone el e2e al crearlo) para ver cada fase del panel:
 //   [ci:ok] pipeline correcto, [ci:failed] pipeline con un job fallido, [ci:running] pipeline en curso,
 //   [conflict] el MR tiene conflictos. Sin marcador: sin pipeline y mezclable.
+//   [checking] the merge check never finishes (detailed_merge_status "checking" on every read).
+//   [checking-then-conflict] "checking" for the first CHECKS_BEFORE_CONFLICT reads of the request, then "conflict". Each
+//   panel render is one read (a list by branch), so the panel reloads itself until the conflict shows.
 //   PUT  /api/v4/projects/:p/merge_requests/:iid/merge        (pasa a "merged")
 // The merge requests belong to the project of the path (:p, URL-encoded, e.g. acme%2Fapi): two projects with a branch of
 // the same name, as the projects of a multi-project task, do not see each other's requests. The IIDs keep one counter.
@@ -19,9 +22,24 @@ const http = require('node:http');
 
 const PORT = process.env.GITLAB_MOCK_PORT || '9998';
 const TOKEN = process.env.GITLAB_MOCK_TOKEN || 'gl-good-token';
+// Reads of a [checking-then-conflict] request that still answer "checking" before it reports the conflict.
+const CHECKS_BEFORE_CONFLICT = 4;
 
 let mrs = [];
 let nextIid = 1;
+
+// The JSON of a merge request as a read answers it. Each read of a [checking-then-conflict] request counts one, so the
+// merge status depends on how many times the panel has asked for it.
+function readView(mr) {
+  const title = mr.title || '';
+  if (/\[checking-then-conflict\]/.test(title)) {
+    mr.reads = (mr.reads || 0) + 1;
+    const conflict = mr.reads > CHECKS_BEFORE_CONFLICT;
+    return { ...mr, detailed_merge_status: conflict ? 'conflict' : 'checking', has_conflicts: conflict };
+  }
+  if (/\[checking\]/.test(title)) return { ...mr, detailed_merge_status: 'checking', has_conflicts: false };
+  return mr;
+}
 
 // The project path of a /projects/:p/... request, decoded ("acme%2Fapi" -> "acme/api").
 function projectOf(pathname) {
@@ -50,7 +68,7 @@ const server = http.createServer((req, res) => {
     let m = p.match(/\/projects\/[^/]+\/merge_requests$/);
     if (m && req.method === 'GET') {
       const src = url.searchParams.get('source_branch');
-      return send(res, 200, mrs.filter((x) => x.project === project && (!src || x.source_branch === src)).reverse());
+      return send(res, 200, mrs.filter((x) => x.project === project && (!src || x.source_branch === src)).reverse().map(readView));
     }
     if (m && req.method === 'POST') {
       const input = JSON.parse(body || '{}');
@@ -95,7 +113,7 @@ const server = http.createServer((req, res) => {
     m = p.match(/\/merge_requests\/(\d+)$/);
     if (m) {
       const mr = mrs.find((x) => x.project === project && x.iid === Number(m[1]));
-      return mr ? send(res, 200, mr) : send(res, 404, { message: '404 Not found' });
+      return mr ? send(res, 200, readView(mr)) : send(res, 404, { message: '404 Not found' });
     }
     return send(res, 404, { message: `no mock for ${req.method} ${p}` });
   });

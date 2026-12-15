@@ -356,6 +356,19 @@ func TestPollingPanelReloadsItselfWithAMorphUntilItSettles(t *testing.T) {
 	require.NotContains(t, settled, `data-testid="mr-poll"`)
 }
 
+func TestPausedPanelSaysItStoppedReloadingAndPollsNoMore(t *testing.T) {
+	status := openStatus()
+	status.PollPaused = "Auto-refresh paused. Press refresh to update."
+	html := render(t, components.TaskMergeRequestBody(body(status)))
+
+	require.Contains(t, html, `data-testid="mr-poll-paused"`)
+	require.Contains(t, html, ">Auto-refresh paused. Press refresh to update.</p>")
+	require.NotContains(t, html, `data-testid="mr-poll"`)
+
+	running := render(t, components.TaskMergeRequestBody(body(openStatus())))
+	require.NotContains(t, running, `data-testid="mr-poll-paused"`)
+}
+
 func TestMergeRequestPollPathCountsThePollWithTheRightSeparator(t *testing.T) {
 	require.Equal(t, "/code-host/tasks/t/merge-request?poll=2", components.MergeRequestPollPath("t", "", 2))
 	require.Equal(t, "/code-host/tasks/t/merge-request?workspace=w&poll=2", components.MergeRequestPollPath("t", "w", 2))

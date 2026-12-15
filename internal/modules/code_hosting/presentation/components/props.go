@@ -164,6 +164,8 @@ type MergeRequestStatusProps struct {
 	Polling bool
 	// PollPath is the endpoint of that reload, carrying the number of the next poll.
 	PollPath string
+	// PollPaused is the note shown when the reloads stopped at the cap while the CI still runs; empty otherwise.
+	PollPaused string
 	// Merged shows MergedNotice as a success banner.
 	Merged       bool
 	MergedNotice string
