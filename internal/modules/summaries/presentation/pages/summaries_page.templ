@@ -1,0 +1,155 @@
+package pages
+
+import (
+	"strconv"
+
+	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/summaries/presentation/state"
+)
+
+// SummariesPage is the screen: the range form, the preview of the tasks, the generation progress, the generated
+// files and the PDF viewer. The fragments below load themselves, so the page itself holds no business data.
+templ SummariesPage(page state.Page) {
+	<div class="flex h-full min-h-0 flex-col" data-summaries>
+		<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2.5">
+			<h1 class="page-title">{ msgTitle.T(ctx) }</h1>
+		</div>
+		<div class="stack min-h-0 flex-1 gap-4 overflow-y-auto p-4">
+			<p class="muted">{ msgIntro.T(ctx) }</p>
+			<form
+				id="summaries-form"
+				class="row flex-wrap items-end gap-3"
+				hx-get={ state.CandidatesPath }
+				hx-trigger="load, change"
+				hx-target="#summaries-candidates"
+				hx-swap="innerHTML"
+			>
+				<label class="stack gap-1 text-xs text-muted">
+					{ msgFrom.T(ctx) }
+					<input type="date" name="from" class="input" value={ page.From } required/>
+				</label>
+				<label class="stack gap-1 text-xs text-muted">
+					{ msgTo.T(ctx) }
+					<input type="date" name="to" class="input" value={ page.To } required/>
+				</label>
+				<button
+					type="button"
+					class="btn-primary"
+					data-summaries-generate
+					hx-post={ state.GeneratePath }
+					hx-include="#summaries-form"
+					hx-target="#summaries-job"
+					hx-swap="innerHTML"
+				>{ msgGenerate.T(ctx) }</button>
+			</form>
+			<div id="summaries-job" aria-live="polite"></div>
+			<div id="summaries-candidates" class="stack gap-4"></div>
+			<section class="stack gap-2">
+				<h2 class="text-sm font-semibold text-fg">{ msgSaved.T(ctx) }</h2>
+				<div
+					id="summaries-files"
+					hx-get={ state.FilesPath }
+					hx-trigger={ "load, " + state.FilesChanged + " from:body" }
+					hx-swap="morph:innerHTML"
+					hx-sync="this:replace"
+					hx-disinherit="hx-swap"
+				></div>
+			</section>
+			<section class="stack gap-2">
+				<h2 class="text-sm font-semibold text-fg">{ msgViewerTitle.T(ctx) }</h2>
+				<div id="summaries-viewer">
+					<p class="muted">{ msgPickViewer.T(ctx) }</p>
+				</div>
+			</section>
+		</div>
+	</div>
+}
+
+// CandidatesPanel previews the tasks a summary of the range would cover, in its two sections.
+templ CandidatesPanel(view state.Candidates) {
+	if view.Error != "" {
+		@shared.ErrorText(view.Error)
+	} else {
+		@taskSection(msgDone.T(ctx), view.Done, "done")
+		@taskSection(msgInProgress.T(ctx), view.InProgress, "in-progress")
+	}
+}
+
+templ taskSection(title string, tasks []state.Task, kind string) {
+	<section class="stack gap-2" data-summaries-section={ kind }>
+		<h2 class="text-sm font-semibold text-fg">{ title } <span class="badge">{ strconv.Itoa(len(tasks)) } { msgTasksCounter.T(ctx) }</span></h2>
+		if len(tasks) == 0 {
+			<p class="muted">{ msgNoTasks.T(ctx) }</p>
+		} else {
+			<ul class="stack gap-1">
+				for _, task := range tasks {
+					<li class="card stack gap-0.5" data-summaries-task>
+						<span class="truncate font-medium text-fg">{ task.Title }</span>
+						<span class="text-xs text-muted">{ task.Status } · { task.Updated }</span>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// JobPanel shows the generation progress. The poll element stays on the page and is morphed, so the polling keeps
+// running; its address carries the state the client saw, and the server raises the files event once on the change.
+templ JobPanel(view state.Job) {
+	<div
+		id="summaries-job-panel"
+		data-summaries-job
+		hx-get={ view.PollPath }
+		hx-trigger="every 2s [!document.hidden]"
+		hx-swap="morph:outerHTML"
+		hx-sync="this:replace"
+	>
+		switch {
+			case view.Running:
+				<p class="muted" role="status">{ msgGenerating.T(ctx) } { strconv.Itoa(view.Done) }/{ strconv.Itoa(view.Total) }</p>
+			case view.Failed:
+				@shared.ErrorText(msgFailed.T(ctx) + ": " + view.Error)
+			case view.Finished:
+				<p role="status">{ msgGenerated.T(ctx) }: <span class="font-medium">{ view.Name }</span></p>
+		}
+	</div>
+}
+
+// FilesList lists the generated summaries with their actions.
+templ FilesList(view state.Files) {
+	if len(view.Items) == 0 {
+		<p class="muted">{ msgNoFiles.T(ctx) }</p>
+	} else {
+		<ul class="stack gap-2">
+			for _, file := range view.Items {
+				<li id={ "summary-" + file.Name } class="card row flex-wrap items-center justify-between gap-2" data-summaries-file>
+					<span class="stack gap-0.5">
+						<span class="truncate font-medium text-fg">{ file.Name }</span>
+						<span class="text-xs text-muted">{ file.Created } · { file.Size }</span>
+					</span>
+					<span class="row gap-2">
+						<button
+							type="button"
+							class="btn-secondary min-h-9 rounded-lg px-2.5 py-1 text-xs"
+							hx-get={ file.View }
+							hx-target="#summaries-viewer"
+							hx-swap="innerHTML"
+						>{ msgViewPDF.T(ctx) }</button>
+						<a class="btn-secondary min-h-9 rounded-lg px-2.5 py-1 text-xs" href={ templ.URL(file.PDF + "?download=1") }>{ msgDownloadPDF.T(ctx) }</a>
+						<a class="btn-secondary min-h-9 rounded-lg px-2.5 py-1 text-xs" href={ templ.URL(file.MD) }>{ msgDownloadMD.T(ctx) }</a>
+					</span>
+				</li>
+			}
+		</ul>
+	}
+}
+
+// PDFViewer embeds the PDF of one summary.
+templ PDFViewer(view state.Viewer) {
+	<iframe
+		class="h-[70vh] w-full rounded-lg border border-border bg-surface"
+		title={ msgViewerTitle.T(ctx) + ": " + view.Name }
+		src={ templ.URL(view.PDF) }
+		data-summaries-pdf
+	></iframe>
+}
