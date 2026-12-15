@@ -198,8 +198,6 @@ function setCollapsed(root, collapsed) {
     toggle.setAttribute('aria-label', label);
     toggle.setAttribute('title', label);
   }
-  const rail = document.querySelector('[data-sidebar-rail]');
-  if (rail) rail.style.display = collapsed ? '' : 'none';
   const key = root.dataset.persistKey;
   if (key && storage()) storage().setItem(key, collapsed ? '0' : '1');
 }
