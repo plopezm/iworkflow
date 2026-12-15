@@ -63,13 +63,13 @@ func TestSaveAppearanceStoresTheWholeLookAndAnswersWithTheStoredValues(t *testin
 	app := newAppearanceRouter(t)
 
 	recorder := app.post(t, "/preferences/appearance",
-		`{"theme":"dark","palette":"ocean","panel":500,"blur":8,"window":10,"bubbles":"classic","glow":"off"}`)
+		`{"theme":"dark","palette":"ocean","panel":500,"blur":8,"window":10,"bubbles":"classic","glow":"off","agentFont":"large"}`)
 
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
 	var answer dto.AppearanceBody
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &answer))
-	require.Equal(t, dto.AppearanceBody{Theme: "dark", Palette: "ocean", Panel: models.PanelBounds().Max, Blur: 8, Window: 10, Bubbles: "classic", Glow: "off"}, answer)
+	require.Equal(t, dto.AppearanceBody{Theme: "dark", Palette: "ocean", Panel: models.PanelBounds().Max, Blur: 8, Window: 10, Bubbles: "classic", Glow: "off", AgentFont: "large"}, answer)
 
 	stored, err := app.repository.Appearance(t.Context())
 	require.NoError(t, err)

@@ -25,6 +25,8 @@ type AppearanceBody struct {
 	Window  int    `json:"window"`
 	Bubbles string `json:"bubbles"`
 	Glow    string `json:"glow"`
+	// AgentFont is optional on the wire: a body without it keeps the default size.
+	AgentFont string `json:"agentFont"`
 }
 
 // DecodeAppearance reads the JSON body of a save. The body is capped at AppearanceBodyBytes; oversized bodies wrap
@@ -59,13 +61,14 @@ func decodeError(err error) error {
 // ToInput maps the body to the domain input.
 func (b AppearanceBody) ToInput() models.AppearanceInput {
 	return models.AppearanceInput{
-		Theme:   b.Theme,
-		Palette: b.Palette,
-		Panel:   b.Panel,
-		Blur:    b.Blur,
-		Window:  b.Window,
-		Bubbles: b.Bubbles,
-		Glow:    b.Glow,
+		Theme:     b.Theme,
+		Palette:   b.Palette,
+		Panel:     b.Panel,
+		Blur:      b.Blur,
+		Window:    b.Window,
+		Bubbles:   b.Bubbles,
+		Glow:      b.Glow,
+		AgentFont: b.AgentFont,
 	}
 }
 
@@ -73,12 +76,13 @@ func (b AppearanceBody) ToInput() models.AppearanceInput {
 func FromAppearance(look models.Appearance) AppearanceBody {
 	input := look.Input()
 	return AppearanceBody{
-		Theme:   input.Theme,
-		Palette: input.Palette,
-		Panel:   input.Panel,
-		Blur:    input.Blur,
-		Window:  input.Window,
-		Bubbles: input.Bubbles,
-		Glow:    input.Glow,
+		Theme:     input.Theme,
+		Palette:   input.Palette,
+		Panel:     input.Panel,
+		Blur:      input.Blur,
+		Window:    input.Window,
+		Bubbles:   input.Bubbles,
+		Glow:      input.Glow,
+		AgentFont: input.AgentFont,
 	}
 }
