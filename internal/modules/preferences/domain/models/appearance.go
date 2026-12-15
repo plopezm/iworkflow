@@ -90,6 +90,28 @@ func GlowOrDefault(raw string) Glow {
 	return GlowOn
 }
 
+// FontSize is the size of the text of the agent's replies in the chat. Normal is the default.
+type FontSize string
+
+// Agent text sizes. The values are the stored form and the data-agent-font attribute value.
+const (
+	FontSmall  FontSize = "small"
+	FontNormal FontSize = "normal"
+	FontLarge  FontSize = "large"
+	FontXLarge FontSize = "xlarge"
+)
+
+// FontSizeOrDefault is the lenient parser: an unknown name, such as the empty one of a look saved before this
+// setting existed, becomes normal, the default.
+func FontSizeOrDefault(raw string) FontSize {
+	switch size := FontSize(strings.TrimSpace(raw)); size {
+	case FontSmall, FontNormal, FontLarge, FontXLarge:
+		return size
+	default:
+		return FontNormal
+	}
+}
+
 // Bounds is the allowed range of one slider and the value it starts with.
 type Bounds struct {
 	Min     int
@@ -130,6 +152,7 @@ type Appearance struct {
 	window  int
 	bubbles BubbleStyle
 	glow    Glow
+	font    FontSize
 }
 
 // AppearanceInput is the settings as they were received or stored, before validation. Its JSON names are the stored
@@ -142,6 +165,8 @@ type AppearanceInput struct {
 	Window  int    `json:"window"`
 	Bubbles string `json:"bubbles"`
 	Glow    string `json:"glow"`
+	// AgentFont is the size of the agent replies. Looks saved before it existed lack it and read as normal.
+	AgentFont string `json:"agentFont"`
 }
 
 // NewAppearance validates the settings. The theme must be light, dark or system; numbers are clamped to their
@@ -159,6 +184,7 @@ func NewAppearance(input AppearanceInput) (Appearance, error) {
 		window:  WindowBounds().Clamp(input.Window),
 		bubbles: BubbleStyleOrDefault(input.Bubbles),
 		glow:    GlowOrDefault(input.Glow),
+		font:    FontSizeOrDefault(input.AgentFont),
 	}, nil
 }
 
@@ -172,6 +198,7 @@ func DefaultAppearance() Appearance {
 		window:  WindowBounds().Default,
 		bubbles: BubblesRounded,
 		glow:    GlowOn,
+		font:    FontNormal,
 	}
 }
 
@@ -179,13 +206,14 @@ func DefaultAppearance() Appearance {
 // full field list of the look.
 func (a Appearance) Input() AppearanceInput {
 	return AppearanceInput{
-		Theme:   string(a.theme),
-		Palette: string(a.palette),
-		Panel:   a.panel,
-		Blur:    a.blur,
-		Window:  a.window,
-		Bubbles: string(a.bubbles),
-		Glow:    string(a.glow),
+		Theme:     string(a.theme),
+		Palette:   string(a.palette),
+		Panel:     a.panel,
+		Blur:      a.blur,
+		Window:    a.window,
+		Bubbles:   string(a.bubbles),
+		Glow:      string(a.glow),
+		AgentFont: string(a.font),
 	}
 }
 
@@ -206,6 +234,9 @@ func (a Appearance) Window() int { return a.window }
 
 // Bubbles returns the chat message style.
 func (a Appearance) Bubbles() BubbleStyle { return a.bubbles }
+
+// AgentFont returns the size of the agent replies.
+func (a Appearance) AgentFont() FontSize { return a.font }
 
 // Glow returns the accent glow state.
 func (a Appearance) Glow() Glow { return a.glow }

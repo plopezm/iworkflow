@@ -59,6 +59,7 @@ func appearanceAttrs(look components.Appearance) templ.Attributes {
 		"data-theme-mode": look.Theme,
 		"data-bubbles":    look.Bubbles,
 		"data-glow":       look.Glow,
+		"data-agent-font": look.AgentFont,
 		"style": fmt.Sprintf("--glass-n:%d;--glass-blur-px:%dpx;--window-tint:%d",
 			opacityPercent(look.Panel), look.Blur, opacityPercent(look.Window)),
 	}

@@ -18,6 +18,7 @@
 | | Blur | 0-30 px (default 14 px): frosted-glass blur behind the translucent panels |
 | | Window transparency | 0-90 % (default 42 %): how much the desktop shows through the app window (see below) |
 | | Chat messages | Rounded bubbles (default) or Classic |
+| | Agent text size | Small, Normal (default), Large or Extra large. Scales only the agent's replies in the chat, for when they are hard to read |
 | | Accent glow | On (default) or Off: the soft accent-colored light behind the interface |
 
 *Restore defaults* resets the transparency card in one click. A change is applied immediately and saved in the background; if saving fails, the card says so and keeps the previous look.

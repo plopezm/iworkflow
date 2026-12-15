@@ -358,3 +358,105 @@ func TestPipelineSummarizesItsJobsAndOpensOnlyWhenOneFailed(t *testing.T) {
 	require.Equal(t, "2/2 jobs", greenProps.Summary)
 	require.False(t, greenProps.Expanded)
 }
+
+func TestPanelPollsOnlyWhileTheOpenRequestIsStillBeingChecked(t *testing.T) {
+	running := &dto.PipelineDTO{ID: 1, Status: "running"}
+	tests := []struct {
+		name       string
+		request    dto.MergeRequestDTO
+		pipeline   *dto.PipelineDTO
+		confirming bool
+		want       bool
+	}{
+		{"CI running", mergeRequestDTO("opened", "mergeable"), running, false, true},
+		{"merge check running", mergeRequestDTO("opened", "checking"), nil, false, true},
+		{"merge check not started", mergeRequestDTO("opened", "unchecked"), nil, false, true},
+		{"settled and ready", mergeRequestDTO("opened", "mergeable"), nil, false, false},
+		{"settled with conflicts", mergeRequestDTO("opened", "conflict"), nil, false, false},
+		{"merged", mergeRequestDTO("merged", "checking"), running, false, false},
+		{"confirming the merge", mergeRequestDTO("opened", "checking"), nil, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status := statusDTO(tt.request, tt.pipeline)
+			props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", Status: &status, Confirming: tt.confirming})
+			require.Equal(t, tt.want, props.Status.Polling)
+		})
+	}
+}
+
+func TestPollingStopsAtTheCapAndCarriesTheNextPollNumber(t *testing.T) {
+	pending := statusDTO(mergeRequestDTO("opened", "unchecked"), nil)
+	tests := []struct {
+		name        string
+		workspaceID string
+		pollCount   int
+		wantPolling bool
+		wantPath    string
+	}{
+		{"first automatic reload", "", 0, true, "/code-host/tasks/task-1/merge-request?poll=1"},
+		{"last reload under the cap", "", maxPolls - 1, true, "/code-host/tasks/task-1/merge-request?poll=30"},
+		{"cap reached", "", maxPolls, false, "/code-host/tasks/task-1/merge-request?poll=31"},
+		{"cap reached with a workspace", "ws-2", maxPolls, false, "/code-host/tasks/task-1/merge-request?workspace=ws-2&poll=31"},
+		{"below the cap with a workspace", "ws-2", 4, true, "/code-host/tasks/task-1/merge-request?workspace=ws-2&poll=5"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", WorkspaceID: tt.workspaceID, Status: &pending, PollCount: tt.pollCount})
+
+			require.Equal(t, tt.wantPolling, props.Status.Polling)
+			require.Equal(t, tt.wantPath, props.Status.PollPath)
+		})
+	}
+}
+
+func TestManualReadRestartsThePollCount(t *testing.T) {
+	pending := statusDTO(mergeRequestDTO("opened", "unchecked"), nil)
+
+	props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", Status: &pending})
+
+	require.True(t, props.Status.Polling)
+	require.Equal(t, "/code-host/tasks/task-1/merge-request?poll=1", props.Status.PollPath)
+}
+
+func TestPanelSaysItsReloadsArePausedOnlyWhileCIStillRunsAtTheCap(t *testing.T) {
+	running := &dto.PipelineDTO{ID: 1, Status: "running"}
+	const note = "Auto-refresh paused. Press refresh to update."
+	tests := []struct {
+		name       string
+		request    dto.MergeRequestDTO
+		pipeline   *dto.PipelineDTO
+		confirming bool
+		pollCount  int
+		want       string
+	}{
+		{"CI still running at the cap", mergeRequestDTO("opened", "mergeable"), running, false, maxPolls, note},
+		{"merge check still running at the cap", mergeRequestDTO("opened", "checking"), nil, false, maxPolls, note},
+		{"CI still running past the cap", mergeRequestDTO("opened", "mergeable"), running, false, maxPolls + 1, note},
+		{"below the cap", mergeRequestDTO("opened", "checking"), nil, false, maxPolls - 1, ""},
+		{"settled at the cap", mergeRequestDTO("opened", "conflict"), nil, false, maxPolls, ""},
+		{"ready at the cap", mergeRequestDTO("opened", "mergeable"), nil, false, maxPolls, ""},
+		{"confirming at the cap", mergeRequestDTO("opened", "checking"), nil, true, maxPolls, ""},
+		{"merged at the cap", mergeRequestDTO("merged", "checking"), running, false, maxPolls, ""},
+		{"closed at the cap", mergeRequestDTO("closed", "checking"), nil, false, maxPolls, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status := statusDTO(tt.request, tt.pipeline)
+			props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", Status: &status, Confirming: tt.confirming, PollCount: tt.pollCount})
+
+			require.Equal(t, tt.want, props.Status.PollPaused)
+			require.False(t, props.Status.Polling && tt.want != "", "a paused panel does not poll")
+		})
+	}
+}
+
+func TestPollingAndPauseSplitTheWantedReloadsAtTheCap(t *testing.T) {
+	running := &dto.PipelineDTO{ID: 1, Status: "running"}
+	status := statusDTO(mergeRequestDTO("opened", "mergeable"), running)
+	for _, pollCount := range []int{0, maxPolls - 1, maxPolls, maxPolls + 1} {
+		props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", Status: &status, PollCount: pollCount})
+		// While CI runs the panel either polls or says the reloads are paused: never both, never neither.
+		require.NotEqual(t, props.Status.Polling, props.Status.PollPaused != "", "poll count %d", pollCount)
+	}
+}

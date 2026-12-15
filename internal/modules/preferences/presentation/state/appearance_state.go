@@ -11,13 +11,14 @@ import (
 // NewAppearanceValues maps the saved look to the values the settings cards and the document render.
 func NewAppearanceValues(look models.Appearance) corecomponents.Appearance {
 	return corecomponents.Appearance{
-		Theme:   string(look.Theme()),
-		Palette: string(look.Palette()),
-		Panel:   look.Panel(),
-		Blur:    look.Blur(),
-		Window:  look.Window(),
-		Bubbles: string(look.Bubbles()),
-		Glow:    string(look.Glow()),
+		Theme:     string(look.Theme()),
+		Palette:   string(look.Palette()),
+		Panel:     look.Panel(),
+		Blur:      look.Blur(),
+		Window:    look.Window(),
+		Bubbles:   string(look.Bubbles()),
+		Glow:      string(look.Glow()),
+		AgentFont: string(look.AgentFont()),
 	}
 }
 

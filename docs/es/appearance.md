@@ -18,6 +18,7 @@
 | | Desenfoque | 0-30 px (por defecto 14 px): desenfoque de cristal esmerilado detrás de los paneles translúcidos |
 | | Transparencia de la ventana | 0-90 % (por defecto 42 %): cuánto deja ver el escritorio la ventana de la app (ver abajo) |
 | | Mensajes del chat | Burbujas redondeadas (por defecto) o Clásico |
+| | Tamaño del texto del agente | Pequeño, Normal (por defecto), Grande o Muy grande. Escala solo las respuestas del agente en el chat, para cuando cuesta leerlas |
 | | Resplandor de acento | Activado (por defecto) o Desactivado: la luz suave del color de acento tras la interfaz |
 
 *Restablecer valores* devuelve la tarjeta de transparencia a su estado inicial con un clic. Cada cambio se aplica al instante y se guarda en segundo plano; si el guardado falla, la tarjeta lo indica y mantiene el aspecto anterior.

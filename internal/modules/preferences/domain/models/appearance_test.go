@@ -19,6 +19,7 @@ func TestDefaultAppearanceIsTheFreshInstallLook(t *testing.T) {
 	require.Equal(t, models.WindowBounds().Default, look.Window())
 	require.Equal(t, models.BubblesRounded, look.Bubbles())
 	require.Equal(t, models.GlowOn, look.Glow())
+	require.Equal(t, models.FontNormal, look.AgentFont())
 }
 
 func TestBoundsAccessorsReturnTheSameRangeEveryTime(t *testing.T) {
@@ -49,18 +50,20 @@ func TestNewAppearanceKeepsValuesInsideTheRanges(t *testing.T) {
 }
 
 func TestNewAppearanceFallsBackToDefaultsForUnknownChoices(t *testing.T) {
-	look, err := models.NewAppearance(models.AppearanceInput{Theme: "system", Palette: "neon", Bubbles: "square", Glow: "maybe"})
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "system", Palette: "neon", Bubbles: "square", Glow: "maybe", AgentFont: "huge"})
 
 	require.NoError(t, err)
 	require.Equal(t, models.PaletteDefault, look.Palette())
 	require.Equal(t, models.BubblesRounded, look.Bubbles())
 	require.Equal(t, models.GlowOn, look.Glow())
+	require.Equal(t, models.FontNormal, look.AgentFont())
 }
 
 func TestNewAppearanceAcceptsEveryKnownChoice(t *testing.T) {
-	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Palette: "rose", Bubbles: "classic", Glow: "off"})
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Palette: "rose", Bubbles: "classic", Glow: "off", AgentFont: "xlarge"})
 
 	require.NoError(t, err)
+	require.Equal(t, models.FontXLarge, look.AgentFont())
 	require.Equal(t, models.ThemeDark, look.Theme())
 	require.Equal(t, models.PaletteRose, look.Palette())
 	require.Equal(t, models.BubblesClassic, look.Bubbles())
@@ -113,10 +116,18 @@ func TestInputRebuildsTheSameLook(t *testing.T) {
 }
 
 func TestInputCarriesEveryFieldOfTheLook(t *testing.T) {
-	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Palette: "sunset", Panel: 35, Blur: 6, Window: 80, Bubbles: "classic", Glow: "off"})
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark", Palette: "sunset", Panel: 35, Blur: 6, Window: 80, Bubbles: "classic", Glow: "off", AgentFont: "large"})
 	require.NoError(t, err)
 
 	input := look.Input()
 
-	require.Equal(t, models.AppearanceInput{Theme: "dark", Palette: "sunset", Panel: 35, Blur: 6, Window: 80, Bubbles: "classic", Glow: "off"}, input)
+	require.Equal(t, models.AppearanceInput{Theme: "dark", Palette: "sunset", Panel: 35, Blur: 6, Window: 80, Bubbles: "classic", Glow: "off", AgentFont: "large"}, input)
+}
+
+func TestAgentFontDefaultsToNormalForLooksSavedBeforeTheSetting(t *testing.T) {
+	look, err := models.NewAppearance(models.AppearanceInput{Theme: "dark"})
+
+	require.NoError(t, err)
+	require.Equal(t, models.FontNormal, look.AgentFont())
+	require.Equal(t, models.FontNormal, models.DefaultAppearance().AgentFont())
 }

@@ -339,3 +339,60 @@ func TestCreateFormIsOneLineWithTheNoteAsTooltip(t *testing.T) {
 	require.Contains(t, html, `title="Pushed automatically."`)
 	require.NotContains(t, html, ">Pushed automatically.<")
 }
+
+func TestPollingPanelReloadsItselfWithAMorphUntilItSettles(t *testing.T) {
+	status := openStatus()
+	status.Polling = true
+	status.PollPath = "/code-host/tasks/task-1/merge-request?poll=4"
+	html := render(t, components.TaskMergeRequestBody(body(status)))
+
+	require.Contains(t, html, `data-testid="mr-poll"`)
+	require.Contains(t, html, `hx-get="/code-host/tasks/task-1/merge-request?poll=4"`)
+	require.Contains(t, html, `hx-trigger="every 10s [!document.hidden]"`)
+	require.Contains(t, html, `hx-swap="morph:outerHTML"`)
+	require.Contains(t, html, `hx-sync="this:replace"`)
+
+	settled := render(t, components.TaskMergeRequestBody(body(openStatus())))
+	require.NotContains(t, settled, `data-testid="mr-poll"`)
+}
+
+func TestPausedPanelSaysItStoppedReloadingAndPollsNoMore(t *testing.T) {
+	status := openStatus()
+	status.PollPaused = "Auto-refresh paused. Press refresh to update."
+	html := render(t, components.TaskMergeRequestBody(body(status)))
+
+	require.Contains(t, html, `data-testid="mr-poll-paused"`)
+	require.Contains(t, html, ">Auto-refresh paused. Press refresh to update.</p>")
+	require.NotContains(t, html, `data-testid="mr-poll"`)
+
+	running := render(t, components.TaskMergeRequestBody(body(openStatus())))
+	require.NotContains(t, running, `data-testid="mr-poll-paused"`)
+}
+
+func TestMergeRequestPollPathCountsThePollWithTheRightSeparator(t *testing.T) {
+	require.Equal(t, "/code-host/tasks/t/merge-request?poll=2", components.MergeRequestPollPath("t", "", 2))
+	require.Equal(t, "/code-host/tasks/t/merge-request?workspace=w&poll=2", components.MergeRequestPollPath("t", "w", 2))
+}
+
+func TestPanelButtonsShowBusyWhileTheirRequestIsInFlight(t *testing.T) {
+	status := openStatus()
+	html := render(t, components.TaskMergeRequestBody(body(status)))
+	require.Equal(t, 3, strings.Count(html, `data-busy-request`), "merge, refresh and push")
+
+	status.Confirm = true
+	html = render(t, components.TaskMergeRequestBody(body(status)))
+	require.Contains(t, html, `data-busy-request=""`, "the confirm button")
+	require.Contains(t, html, `hx-disabled-elt="this"`)
+}
+
+func TestCreateFormMarksItsSubmitButtonBusyFromTheForm(t *testing.T) {
+	html := render(t, components.TaskMergeRequestBody(components.TaskMergeRequestBodyProps{
+		TaskID: "task-1",
+		Create: &components.CreateRequestProps{Action: "Create merge/pull request", Sync: components.SyncProps{TaskID: "task-1", State: "unpublished"}},
+	}))
+
+	// htmx reads these from the element that sends the request, which is the form, not the button.
+	require.Contains(t, html, `hx-indicator="find button[type=submit]"`)
+	require.Contains(t, html, `hx-disabled-elt="find button[type=submit]"`)
+	require.Contains(t, html, `data-busy-request`)
+}

@@ -465,13 +465,13 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 				return prefspages.AppearanceSection(prefsstate.SavedAppearance(ctx))
 			},
 		}),
-		inGroup(agentsettingspages.GroupGeneral, withAgentModeCard(agentsettingspages.SettingsSection{
+		inGroup(agentsettingspages.GroupGeneral, withAgentModeCard(withAgentRuntimeCard(agentsettingspages.SettingsSection{
 			ID:    "terminal",
 			Label: msgSettingsTerminal.T,
 			Content: func(context.Context) templ.Component {
 				return prefspages.TerminalSection()
 			},
-		})),
+		}, settings))),
 		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
 			ID:      "jira",
 			Label:   func(context.Context) string { return "Jira" },
@@ -571,6 +571,20 @@ func withPruneCard(section agentsettingspages.SettingsSection, tasks *tasksdi.Mo
 				return err //nolint:wrapcheck // The render error passes through to the caller of the component.
 			}
 			return tasks.PruneSetting.Card(ctx).Render(ctx, w)
+		})
+	}
+	return section
+}
+
+// withAgentRuntimeCard adds the agent card (selector and rescan) below the content of the section.
+func withAgentRuntimeCard(section agentsettingspages.SettingsSection, agents *agentsettingsdi.Module) agentsettingspages.SettingsSection {
+	content := section.Content
+	section.Content = func(ctx context.Context) templ.Component {
+		return templ.ComponentFunc(func(renderCtx context.Context, w io.Writer) error {
+			if err := content(ctx).Render(renderCtx, w); err != nil {
+				return err //nolint:wrapcheck // The render error passes through to the caller of the component.
+			}
+			return agents.RuntimeCard(renderCtx).Render(renderCtx, w)
 		})
 	}
 	return section
