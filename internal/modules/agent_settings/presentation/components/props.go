@@ -13,6 +13,8 @@ const (
 	SettingsChangedNotice = "agent-settings"
 	// LimitsID is the root of the resource limits card.
 	LimitsID = "agent-settings-limits"
+	// RuntimeCardID is the root of the agent card of the settings screen.
+	RuntimeCardID = "agent-runtime-card"
 )
 
 // BarSlot is one selector of the bar. Err, when set, replaces the selector with the error text
@@ -58,6 +60,22 @@ type ResourceLimitsProps struct {
 	Help        string
 	Switch      string
 	NoLimitText string
+	Error       string
+	Notice      string
+}
+
+// RuntimeCardProps configures the card of the settings screen that picks the agent and rescans the installed ones.
+//
+// Loaded is false when the stored settings could not be read; the card then shows only Error. Select is the agent
+// selector, whose empty choice is "Choose an agent". Notice reports a failed change. Every text is translated by the
+// state package.
+type RuntimeCardProps struct {
+	Loaded      bool
+	Title       string
+	Help        string
+	Select      components.OptionSelectProps
+	Installed   string
+	RescanLabel string
 	Error       string
 	Notice      string
 }

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"log/slog"
 
+	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 
 	"iworkflow/internal/core/dock"
@@ -78,6 +79,11 @@ func (m *Module) ResourcesSection(label func(ctx context.Context) string) pages.
 	return m.handlers.ResourcesSection(label)
 }
 
+// RuntimeCard returns the agent card (selector and rescan of the installed agents) for the settings screen.
+func (m *Module) RuntimeCard(ctx context.Context) templ.Component {
+	return m.handlers.RuntimeCard(ctx)
+}
+
 // WarmRuntimes probes which runtimes are installed so the first screen that lists them finds the answer
 // cached instead of waiting for a login shell per runtime. It returns when the probes finish.
 func (m *Module) WarmRuntimes(ctx context.Context) {
@@ -117,6 +123,7 @@ func NewModule(deps Dependencies) *Module {
 		runtimeCatalog:      modelCatalog,
 		handlers: inbound.NewHandlers(getSettings, update, listModels, listProfiles, listRuntimes).
 			WithNotifier(deps.Notifier).
+			WithRuntimeRescan(application.NewRescanRuntimes(modelCatalog)).
 			WithAgentPrompt(deps.Logger, isAgentChosen, chooseAgent),
 	}
 }

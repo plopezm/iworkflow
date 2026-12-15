@@ -46,6 +46,22 @@ func TestInstalledReusesTheAnswerUntilTheCacheExpires(t *testing.T) {
 	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "expired answer is probed again")
 }
 
+func TestInstalledRetriesANegativeAnswerSoonerThanAPositiveOne(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login shell")
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	now := time.Now()
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "iwf-definitely-not-installed"})
+	adapter.clock = func() time.Time { return now }
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	// The executable shows up (or the first probe failed under load): a negative answer must not hide it for the whole TTL.
+	adapter.bins[models.RuntimePi] = "sh"
+	now = now.Add(installedNegativeCacheTTL + time.Second)
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "negative answer is probed again soon")
+}
+
 func TestListModelsOfAMissingBinaryIsEmptyNotAnError(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX login shell")
@@ -125,4 +141,20 @@ func TestInstalledStopsWaitingWhenTheCallerContextEndsAndKeepsTheProbeForOthers(
 	close(release)
 	require.Eventually(t, func() bool { return adapter.Installed(context.Background(), models.RuntimePi) }, 5*time.Second, time.Millisecond,
 		"the detached probe still fills the cache for later callers")
+}
+
+func TestRescanForgetsTheCachedAnswersAndProbesAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login shell")
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "sh"})
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	adapter.bins[models.RuntimePi] = "iwf-definitely-not-installed"
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "fresh answer is reused")
+
+	adapter.Rescan(context.Background())
+
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "the rescan probed again")
 }

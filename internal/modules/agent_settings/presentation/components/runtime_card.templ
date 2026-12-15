@@ -1,0 +1,47 @@
+package components
+
+import ui "iworkflow/internal/core/components"
+
+// Routes of the agent card of the settings screen.
+const (
+	// RuntimeCardPath loads the card; a POST to it stores the agent picked in the selector.
+	RuntimeCardPath = "/agent-settings/runtime-card"
+	// RuntimeRescanPath probes the installed agents again and answers the card.
+	RuntimeRescanPath = "/agent-settings/runtime-card/rescan"
+)
+
+// RuntimeCard is the card with the agent selector and the scan of the installed agents. Picking an agent or asking
+// for a rescan replaces the card with the answer.
+templ RuntimeCard(p RuntimeCardProps) {
+	<div
+		id={ RuntimeCardID }
+		hx-get={ RuntimeCardPath }
+		hx-trigger={ "sse:" + SettingsChangedNotice + ", sse:reset" }
+		hx-sync="this:replace"
+		hx-swap="morph:outerHTML"
+		hx-disinherit="hx-swap"
+	>
+		@ui.Card(p.Title) {
+			if !p.Loaded {
+				@ui.ErrorText(p.Error)
+			} else {
+				if p.Notice != "" {
+					@ui.ErrorText(p.Notice)
+				}
+				<p class="muted text-sm">{ p.Help }</p>
+				<div class="row flex-wrap items-center gap-2">
+					@ui.OptionSelect(p.Select)
+					<button
+						type="button"
+						class="btn-secondary"
+						hx-post={ RuntimeRescanPath }
+						hx-target={ "#" + RuntimeCardID }
+						hx-swap="outerHTML"
+						hx-disabled-elt="this"
+					>{ p.RescanLabel }</button>
+				</div>
+				<p class="muted text-xs">{ p.Installed }</p>
+			}
+		}
+	</div>
+}
