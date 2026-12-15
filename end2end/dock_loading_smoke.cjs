@@ -39,5 +39,21 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   await page.screenshot({ path: path.join(SHOTS, '2-content-loaded.png') });
   console.log('✔ the spinner disappears when the content lands');
 
+  // A pane whose request cannot reach the server (a 5xx answer is swapped in as its content) shows a message and a retry instead of an endless spinner.
+  let fail = true;
+  await page.unroute('**/dock/pane**');
+  await page.route('**/dock/pane**', (route) => (fail ? route.abort('failed') : route.continue()));
+  await nav('Hooks').click();
+  await page.locator('[data-dock-pane]:not(.hidden) [data-pane-error]:not(.hidden)').waitFor({ state: 'visible' });
+  assert((await page.locator('[data-dock-pane]:not(.hidden) [data-pane-loading]:not(.hidden)').count()) === 0, 'no spinner after a failure');
+  await page.screenshot({ path: path.join(SHOTS, '3-load-failed.png') });
+  console.log('✔ a failed load shows the message and the retry button');
+
+  fail = false;
+  await page.locator('[data-pane-retry]:visible').click();
+  await page.locator('[data-dock-pane]:not(.hidden) [data-pane-error]').waitFor({ state: 'detached' });
+  await page.screenshot({ path: path.join(SHOTS, '4-retry-loaded.png') });
+  console.log('✔ retry loads the content');
+
   await browser.close();
 })().catch((e) => { console.error('✘', e.message); process.exit(1); });

@@ -411,6 +411,28 @@ function loadActivePanes(dock) {
   }
 }
 
+// The pane a failed request was loading, or null: the request targeted the pane itself and asked for its source.
+export function failedPane(detail) {
+  const target = detail?.target;
+  if (!target?.matches?.('[data-dock-pane][data-src]')) return null;
+  const path = detail?.pathInfo?.requestPath ?? detail?.requestConfig?.path ?? '';
+  return path === target.dataset.src ? target : null;
+}
+
+// Swaps the spinner of a pane whose content failed to load for its message and retry button.
+export function showPaneFailure(pane) {
+  pane.querySelector('[data-pane-loading]')?.classList.add('hidden');
+  pane.querySelector('[data-pane-error]')?.classList.remove('hidden');
+  delete pane.dataset.loaded;
+}
+
+// Retry: back to the spinner, and the next pass of loadActivePanes fetches the pane again.
+export function retryPane(pane, dock) {
+  pane.querySelector('[data-pane-loading]')?.classList.remove('hidden');
+  pane.querySelector('[data-pane-error]')?.classList.add('hidden');
+  loadActivePanes(dock);
+}
+
 // Forgets the scroll offsets of the panes that no longer exist: they reference DOM nodes of closed tabs.
 export function pruneScrolls(dock, store = scrolls) {
   const open = new Set([...dock.querySelectorAll('[data-dock-pane][data-tab-id]')].map((pane) => pane.dataset.tabId));
@@ -450,7 +472,14 @@ export function handleAfterSettle(event, act = dockAction) {
   if (leave && pane) act('close_and_open', { tab: pane.dataset.tabId, path: leave.dataset.dockLeave });
 }
 
+function onRetryClick(event) {
+  const button = event.target?.closest?.('[data-pane-retry]');
+  const pane = button?.closest('[data-dock-pane]');
+  if (pane) retryPane(pane, document.getElementById('dock') ?? document);
+}
+
 function init() {
+  document.addEventListener('click', onRetryClick);
   document.addEventListener('click', onClick);
   document.addEventListener('auxclick', onAuxClick);
   document.addEventListener('pointerdown', onPointerDown);
@@ -464,6 +493,13 @@ function init() {
   document.body.addEventListener('htmx:afterRequest', (event) => {
     if (event.detail?.successful === false && isDockRequest(event.detail)) requests.settle();
   });
+  // A request that never reached the server (or timed out) has no answer to swap in: say so instead of spinning.
+  for (const name of ['htmx:sendError', 'htmx:timeout']) {
+    document.body.addEventListener(name, (event) => {
+      const pane = failedPane(event.detail);
+      if (pane) showPaneFailure(pane);
+    });
+  }
   document.body.addEventListener('htmx:swapError', (event) => {
     if (isDockRequest(event.detail)) requests.settle();
   });

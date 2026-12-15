@@ -174,8 +174,12 @@ func TestKeepAliveShowsASpinnerUntilItsContentLoads(t *testing.T) {
 	require.Contains(t, lazy, `class="spinner"`)
 	require.Contains(t, lazy, `class="flex h-full w-full items-center justify-center p-4"`, "the spinner is centered in the pane")
 
+	require.Contains(t, lazy, `data-pane-error`, "a failed load swaps the spinner for a message")
+	require.Contains(t, lazy, `data-pane-retry`)
+
 	eager := renderHTML(t, components.KeepAlive(components.KeepAliveProps{Active: true}))
 	require.NotContains(t, eager, `data-pane-loading`, "a pane without a source has nothing to wait for")
+	require.NotContains(t, eager, `data-pane-error`)
 }
 
 func TestCodeViewCarriesTheTextForHighlighting(t *testing.T) {
