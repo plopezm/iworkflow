@@ -450,3 +450,13 @@ func TestPanelSaysItsReloadsArePausedOnlyWhileCIStillRunsAtTheCap(t *testing.T) 
 		})
 	}
 }
+
+func TestPollingAndPauseSplitTheWantedReloadsAtTheCap(t *testing.T) {
+	running := &dto.PipelineDTO{ID: 1, Status: "running"}
+	status := statusDTO(mergeRequestDTO("opened", "mergeable"), running)
+	for _, pollCount := range []int{0, maxPolls - 1, maxPolls, maxPolls + 1} {
+		props := MergeRequestPanel(context.Background(), PanelData{TaskID: "task-1", Status: &status, PollCount: pollCount})
+		// While CI runs the panel either polls or says the reloads are paused: never both, never neither.
+		require.NotEqual(t, props.Status.Polling, props.Status.PollPaused != "", "poll count %d", pollCount)
+	}
+}

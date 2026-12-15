@@ -149,64 +149,126 @@ const baseTests = [
     },
   ];
 
-// The MR panel tests. The Go copy (end2end/go/code_hosting.e2e.cjs) runs them too, so they are exported.
+// The poll number of a reload request of the panel (`.../merge-request?poll=N`), or null for any other request.
+function pollOf(url) {
+  const u = new URL(url);
+  if (!u.pathname.endsWith('/merge-request') || !u.searchParams.has('poll')) return null;
+  return Number(u.searchParams.get('poll'));
+}
+
+// Records the poll number of every reload the browser sends, in the order it sends them.
+function recordPolls(page) {
+  const polls = [];
+  const onRequest = (req) => {
+    const n = pollOf(req.url());
+    if (n !== null) polls.push(n);
+  };
+  page.on('request', onRequest);
+  return { polls, stop: () => page.off('request', onRequest) };
+}
+
+// Pauses the fake clock once the panel has mounted. The tab mounts its panel on its own timers, and a clock paused
+// before that would leave them waiting. From then on only clock.runFor() moves time.
+async function pauseClockWhenMounted(ctx) {
+  await ctx.page.locator('[data-testid="mr-card"] input[name="title"]').first().waitFor({ timeout: 15000 });
+  await ctx.page.clock.pauseAt(new Date(Date.now() + 1000));
+}
+
+// Fires the panel's reload timer (htmx `every 10s`, which the fake clock runs) and waits until the reload has landed:
+// the request is answered and the panel either shows the next reload (poll=n+1) or no longer polls.
+async function tick(ctx, n) {
+  const page = ctx.page;
+  ctx.assert(await page.getByTestId('mr-poll').count() === 1, `no reload timer before poll=${n}`);
+  // htmx runs the settle step of a swap 20 ms later, on a timer too; a reload timer set by that step is due 20 ms after
+  // the swap. Flushing those 20 ms first keeps every runFor(10000) window firing exactly one reload.
+  await page.clock.runFor(20);
+  const answered = page.waitForResponse((r) => pollOf(r.url()) === n, { timeout: 10000 });
+  await page.clock.runFor(10000);
+  const response = await answered;
+  ctx.assert(response.status() === 200, `poll=${n} answered ${response.status()}`);
+  await page.waitForFunction((next) => {
+    const poll = document.querySelector('[data-testid="mr-poll"]');
+    return poll === null || poll.getAttribute('hx-get').endsWith(`poll=${next}`);
+  }, n + 1, { timeout: 10000 });
+}
+
+// The Go copy (end2end/go/code_hosting.e2e.cjs) runs these tests too, so they are exported.
 const mrPanelTests = [
     {
       name: 'mr panel reload: the chip moves from CI running to conflicts without a refresh, the poll number advances and polling stops',
       fn: async (ctx) => {
         const page = ctx.page;
+        // The fake clock is installed before the task loads (it is per context). It is paused once the tab is open, so
+        // the reload timer only fires on clock.runFor(); nothing waits on real time.
+        await page.clock.install();
         await mrTaskWithPanel(ctx, 'mr-reload');
-        // Every automatic reload is a request to the panel with ?poll=N; record N in the order the browser sends them.
-        const polls = [];
-        const onRequest = (req) => {
-          const url = new URL(req.url());
-          if (url.pathname.endsWith('/merge-request') && url.searchParams.has('poll')) polls.push(Number(url.searchParams.get('poll')));
-        };
-        page.on('request', onRequest);
+        await pauseClockWhenMounted(ctx);
+        const recorded = recordPolls(page);
         try {
           await createMergeRequest(ctx, `reload ${tag} [checking-then-conflict]`);
           await page.locator('[data-testid="mr-phase"][data-phase="ci_running"]').first().waitFor({ timeout: 25000 });
           await shot(ctx, 'mr-1-checking.png');
 
-          // The mock answers "checking" for its first reads, then "conflict": the panel gets there by itself, no refresh pressed.
-          await page.locator('[data-testid="mr-phase"][data-phase="conflicts"]').first().waitFor({ timeout: 50000 });
+          // Counting rule (end2end/gitlab_mock.cjs): the create render is the first single-request read, poll n is read
+          // n+1, and the mock answers "conflict" from read 5 on. So polls 1-3 still show the check running and poll 4 shows
+          // the conflict, with no refresh pressed.
+          const conflictPoll = 4;
+          for (let n = 1; n < conflictPoll; n++) {
+            await tick(ctx, n);
+            ctx.assert(await page.locator('[data-testid="mr-phase"][data-phase="ci_running"]').count() === 1, `poll=${n} should still show the check running`);
+          }
+          await tick(ctx, conflictPoll);
+          await page.locator('[data-testid="mr-phase"][data-phase="conflicts"]').first().waitFor({ timeout: 5000 });
           await shot(ctx, 'mr-2-conflicts-after-poll.png');
 
-          // htmx must re-read the poll URL the morph wrote: the numbers have to advance, not repeat.
-          ctx.assert(polls.length >= 2, `expected at least two automatic reloads, saw ${JSON.stringify(polls)}`);
-          ctx.assert(polls[0] === 1, `the first reload must be poll=1, saw ${JSON.stringify(polls)}`);
-          ctx.assert(polls.every((n, i) => i === 0 || n > polls[i - 1]), `poll numbers do not advance: ${JSON.stringify(polls)}`);
+          // htmx re-reads the poll URL the morph wrote: the numbers advance one by one, from 1.
+          const expected = Array.from({ length: conflictPoll }, (_, i) => i + 1);
+          ctx.assert(JSON.stringify(recorded.polls) === JSON.stringify(expected), `expected polls ${JSON.stringify(expected)}, saw ${JSON.stringify(recorded.polls)}`);
 
-          // Settled: the poll element is gone and no further reload leaves the browser.
-          await page.waitForTimeout(1000);
-          const settledAt = polls.length;
+          // Settled: no poll element, and no reload leaves the browser however long the clock runs.
           ctx.assert(await page.getByTestId('mr-poll').count() === 0, 'a settled panel still has the poll element');
-          await page.waitForTimeout(11000);
-          ctx.assert(polls.length === settledAt, `polling continued after the conflict: ${JSON.stringify(polls)}`);
+          const settledAt = recorded.polls.length;
+          await page.clock.runFor(30000);
+          await page.waitForTimeout(500);
+          ctx.assert(recorded.polls.length === settledAt, `polling continued after the conflict: ${JSON.stringify(recorded.polls)}`);
         } finally {
-          page.off('request', onRequest);
+          recorded.stop();
         }
       },
     },
     {
-      name: 'mr panel pause: at the reload cap a running CI shows the refresh hint and no poll element',
+      name: 'mr panel pause: a CI that never settles stops the reloads at the cap (poll=30), shows the refresh hint and no poll element',
       fn: async (ctx) => {
         const page = ctx.page;
+        await page.clock.install();
         await mrTaskWithPanel(ctx, 'mr-cap');
-        await createMergeRequest(ctx, `cap ${tag} [checking]`);
-        await page.getByTestId('mr-poll').first().waitFor({ state: 'attached', timeout: 25000 });
-        const pollPath = await page.getByTestId('mr-poll').first().getAttribute('hx-get');
-        ctx.assert(/poll=1$/.test(pollPath), `the first reload path must carry poll=1, saw ${pollPath}`);
-        // Thirty reloads take five minutes: ask for the reload at the cap directly, through htmx as the panel does.
-        const capPath = pollPath.replace(/poll=\d+$/, 'poll=30');
-        await page.evaluate((url) => {
-          const panel = document.querySelector('[id^="code-host-mr-"]');
-          htmx.ajax('GET', url, { target: '#' + panel.id, swap: 'morph:outerHTML' });
-        }, capPath);
-        await page.getByTestId('mr-poll-paused').first().waitFor({ timeout: 10000 });
-        ctx.assert(await page.getByTestId('mr-poll').count() === 0, 'the capped panel still polls');
-        ctx.assert(/pausada/.test(await page.getByTestId('mr-poll-paused').first().innerText()), 'the paused hint is not shown in Spanish');
-        await shot(ctx, 'mr-3-paused.png');
+        await pauseClockWhenMounted(ctx);
+        const recorded = recordPolls(page);
+        try {
+          await createMergeRequest(ctx, `cap ${tag} [checking]`);
+          await page.getByTestId('mr-poll').first().waitFor({ state: 'attached', timeout: 25000 });
+          const pollPath = await page.getByTestId('mr-poll').first().getAttribute('hx-get');
+          ctx.assert(/poll=1$/.test(pollPath), `the first reload path must carry poll=1, saw ${pollPath}`);
+
+          // The merge check never settles: each reload asks for the next poll, until the cap of 30 (10 s each).
+          const cap = 30;
+          for (let n = 1; n <= cap; n++) await tick(ctx, n);
+
+          await page.getByTestId('mr-poll-paused').first().waitFor({ timeout: 10000 });
+          ctx.assert(await page.getByTestId('mr-poll').count() === 0, 'the capped panel still polls');
+          ctx.assert(/pausada/.test(await page.getByTestId('mr-poll-paused').first().innerText()), 'the paused hint is not shown in Spanish');
+          const expected = Array.from({ length: cap }, (_, i) => i + 1);
+          ctx.assert(JSON.stringify(recorded.polls) === JSON.stringify(expected), `expected polls 1..${cap}, saw ${JSON.stringify(recorded.polls)}`);
+          await shot(ctx, 'mr-3-paused.png');
+
+          // Paused: no further reload, however long the clock runs.
+          const settledAt = recorded.polls.length;
+          await page.clock.runFor(30000);
+          await page.waitForTimeout(500);
+          ctx.assert(recorded.polls.length === settledAt, `a paused panel kept reloading: ${JSON.stringify(recorded.polls)}`);
+        } finally {
+          recorded.stop();
+        }
       },
     },
     {
