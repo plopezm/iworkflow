@@ -57,6 +57,7 @@ var (
 	msgJobsSummary        = i18n.Msg{En: "{passed}/{total} jobs", Es: "{passed}/{total} jobs", Zh: "{passed}/{total} 个作业", De: "{passed}/{total} Jobs", Fr: "{passed}/{total} jobs"}
 	msgMergedDone         = i18n.Msg{En: "Merged. The work is on the target branch.", Es: "Mezclado. El trabajo ya está en la rama destino.", Zh: "已合并，工作已进入目标分支。", De: "Gemergt. Die Arbeit ist im Zielbranch.", Fr: "Fusionné. Le travail est sur la branche cible."}
 	msgRefresh            = i18n.Msg{En: "Refresh", Es: "Actualizar", Zh: "刷新", De: "Aktualisieren", Fr: "Actualiser"}
+	msgPollPaused         = i18n.Msg{En: "Auto-refresh paused. Press refresh to update.", Es: "Actualización automática pausada. Pulsa actualizar para refrescar.", Zh: "自动刷新已暂停，点击刷新以更新。", De: "Automatische Aktualisierung pausiert. Zum Aktualisieren auf Aktualisieren drücken.", Fr: "Actualisation automatique suspendue. Appuyez sur Actualiser pour mettre à jour."}
 )
 
 // Request, pipeline and job states.

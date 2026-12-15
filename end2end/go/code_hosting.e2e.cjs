@@ -16,6 +16,8 @@
 // tests need the tasks screen to exist (finishedTask and openActions come from it).
 const tasks = require('./tasks_actions.e2e.cjs');
 const { finishedTask, liveTask, openActions } = tasks.helpers;
+// The MR panel tests (reload, pause, busy) are defined once in the root copy and run here too.
+const { mrPanelTests } = require('../code_hosting.e2e.cjs');
 
 const GITLAB_URL = process.env.GITLAB_MOCK_URL || 'http://127.0.0.1:9998';
 const GOOD_TOKEN = 'gl-good-token';
@@ -346,5 +348,6 @@ module.exports = {
         await shot(ctx, '10-conflictos');
       },
     },
+    ...mrPanelTests,
   ],
 };

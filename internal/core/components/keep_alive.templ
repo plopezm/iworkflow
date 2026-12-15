@@ -4,6 +4,17 @@ package components
 // unsaved form state survives switching tabs. The content is fetched from Src when first active.
 templ KeepAlive(p KeepAliveProps) {
 	<div class={ paneClass(p.Active, p.ActiveClass) } data-keep-alive data-src={ p.Src } { p.Attrs... }>
+		if p.Src != "" {
+			<div class="flex h-full w-full items-center justify-center p-4" data-pane-loading>
+				@Loading(msgLoading.T(ctx))
+			</div>
+			<div class="hidden h-full w-full" data-pane-error role="alert">
+				<div class="flex h-full w-full flex-col items-center justify-center gap-3 p-4">
+					<p class="muted">{ msgLoadFailed.T(ctx) }</p>
+					<button type="button" class="btn-secondary" data-pane-retry>{ msgRetry.T(ctx) }</button>
+				</div>
+			</div>
+		}
 		{ children... }
 	</div>
 }

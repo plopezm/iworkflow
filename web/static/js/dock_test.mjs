@@ -1,7 +1,7 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, keepPane, pruneScrolls, ratioAt, withSplitRatio } from './dock.js';
+import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, failedPane, keepPane, showPaneFailure, pruneScrolls, ratioAt, withSplitRatio } from './dock.js';
 
 test('data-dock-* attributes become the form fields of an action', () => {
   const dataset = { dockAction: 'move_tab', dockTab: '7', dockGroup: '2', dockZone: 'left' };
@@ -105,4 +105,36 @@ test('withSplitRatio changes only the named split and clamps it', () => {
   assert.equal(JSON.parse(withSplitRatio(JSON.stringify(layout), '1', 0.99)).root.Split.ratio, 0.88);
   assert.equal(withSplitRatio(JSON.stringify(layout), '9', 0.3), null);
   assert.equal(withSplitRatio('not json', '1', 0.3), null);
+});
+
+function classList(initial = []) {
+  const set = new Set(initial);
+  return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) };
+}
+
+function loadingPane(src) {
+  const loading = { classList: classList() };
+  const error = { classList: classList(['hidden']) };
+  return {
+    dataset: { src, loaded: 'true' },
+    matches: (selector) => selector === '[data-dock-pane][data-src]',
+    querySelector: (selector) => (selector === '[data-pane-loading]' ? loading : selector === '[data-pane-error]' ? error : null),
+    loading,
+    error,
+  };
+}
+
+test('a failed request that was loading a pane identifies that pane', () => {
+  const pane = loadingPane('/dock/pane?path=%2Fx');
+  assert.equal(failedPane({ target: pane, pathInfo: { requestPath: '/dock/pane?path=%2Fx' } }), pane);
+  assert.equal(failedPane({ target: pane, pathInfo: { requestPath: '/other' } }), null, 'another request inside the pane is not its load');
+  assert.equal(failedPane({ target: { matches: () => false }, pathInfo: { requestPath: '/dock/pane?path=%2Fx' } }), null);
+});
+
+test('a pane that failed to load swaps its spinner for the message and can be fetched again', () => {
+  const pane = loadingPane('/dock/pane?path=%2Fx');
+  showPaneFailure(pane);
+  assert.equal(pane.loading.classList.contains('hidden'), true);
+  assert.equal(pane.error.classList.contains('hidden'), false);
+  assert.equal(pane.dataset.loaded, undefined, 'the loaded mark is cleared so a retry fetches it again');
 });
