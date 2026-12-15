@@ -1,0 +1,257 @@
+// Package inbound holds the HTTP handlers of the summaries module: they decode the request, call a use case and
+// render a fragment or serve a file. They hold no business logic.
+//
+//nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
+package inbound
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"mime"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/a-h/templ"
+	"github.com/go-chi/chi/v5"
+
+	"iworkflow/internal/core/web"
+	"iworkflow/internal/modules/summaries/application"
+	sumerrors "iworkflow/internal/modules/summaries/domain/errors"
+	"iworkflow/internal/modules/summaries/domain/models"
+	"iworkflow/internal/modules/summaries/domain/ports/outbound"
+	"iworkflow/internal/modules/summaries/presentation/pages"
+	"iworkflow/internal/modules/summaries/presentation/state"
+
+	shared "iworkflow/internal/core/components"
+)
+
+const (
+	defaultSpanDays = 6
+	timeLayout      = "2006-01-02 15:04"
+	kilobyte        = 1024
+)
+
+type candidatesUseCase interface {
+	Execute(ctx context.Context, rng models.Range) (application.Candidates, error)
+}
+
+type jobs interface {
+	Start(rng models.Range) error
+	Snapshot() application.JobSnapshot
+}
+
+type listUseCase interface {
+	Execute(ctx context.Context) ([]outbound.StoredSummary, error)
+}
+
+type readUseCase interface {
+	Execute(ctx context.Context, name string) (string, error)
+}
+
+type pdfUseCase interface {
+	Execute(ctx context.Context, name string) ([]byte, error)
+}
+
+// Deps are the use cases the handlers call and the clock that sets the default range.
+type Deps struct {
+	Candidates candidatesUseCase
+	Jobs       jobs
+	List       listUseCase
+	Read       readUseCase
+	PDF        pdfUseCase
+	Now        func() time.Time
+}
+
+// Handlers serves the summaries screen.
+type Handlers struct {
+	deps Deps
+}
+
+// NewHandlers builds the handlers.
+func NewHandlers(deps Deps) *Handlers {
+	return &Handlers{deps: deps}
+}
+
+// Mount registers the fragment and file routes. The screen itself is a dock tab.
+func (h *Handlers) Mount(r chi.Router) {
+	r.Get(state.CandidatesPath, h.candidates)
+	r.Post(state.GeneratePath, h.generate)
+	r.Get(state.JobPath, h.job)
+	r.Get(state.FilesPath, h.files)
+	r.Get(state.FilesPath+"/{name}/viewer", h.viewer)
+	r.Get(state.FilesPath+"/{name}/pdf", h.pdf)
+	r.Get(state.FilesPath+"/{name}/md", h.markdown)
+}
+
+// Tab renders the screen with the last seven days as the starting range.
+func (h *Handlers) Tab(_ context.Context) templ.Component {
+	now := h.deps.Now()
+	return pages.SummariesPage(state.Page{
+		From: now.AddDate(0, 0, -defaultSpanDays).Format(state.DateLayout),
+		To:   now.Format(state.DateLayout),
+	})
+}
+
+// parseRange reads the two dates of the form. The message is ready to show.
+func (h *Handlers) parseRange(r *http.Request) (models.Range, string) {
+	location := h.deps.Now().Location()
+	from, errFrom := time.ParseInLocation(state.DateLayout, r.FormValue("from"), location)
+	to, errTo := time.ParseInLocation(state.DateLayout, r.FormValue("to"), location)
+	if errFrom != nil || errTo != nil {
+		return models.Range{}, pages.InvalidDateText(r.Context())
+	}
+	rng, err := models.NewRange(from, to)
+	if err != nil {
+		return models.Range{}, pages.InvalidRangeText(r.Context())
+	}
+	return rng, ""
+}
+
+func (h *Handlers) candidates(w http.ResponseWriter, r *http.Request) {
+	rng, message := h.parseRange(r)
+	if message != "" {
+		web.Render(w, r, http.StatusOK, pages.CandidatesPanel(state.Candidates{Error: message}))
+		return
+	}
+	found, err := h.deps.Candidates.Execute(r.Context(), rng)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	web.Render(w, r, http.StatusOK, pages.CandidatesPanel(state.Candidates{Done: taskRows(found.Done), InProgress: taskRows(found.InProgress)}))
+}
+
+func (h *Handlers) generate(w http.ResponseWriter, r *http.Request) {
+	rng, message := h.parseRange(r)
+	if message != "" {
+		web.Render(w, r, http.StatusOK, shared.ErrorText(message))
+		return
+	}
+	if err := h.deps.Jobs.Start(rng); err != nil && !errors.Is(err, application.ErrJobRunning) {
+		h.fail(w, r, err)
+		return
+	}
+	web.Render(w, r, http.StatusOK, pages.JobPanel(jobView(h.deps.Jobs.Snapshot())))
+}
+
+// job answers the poll of the progress panel. The client says which state it shows; the files event is raised
+// once, when a job it saw running has ended.
+func (h *Handlers) job(w http.ResponseWriter, r *http.Request) {
+	snap := h.deps.Jobs.Snapshot()
+	ended := snap.State == application.JobDone || snap.State == application.JobFailed
+	if ended && r.URL.Query().Get("prev") == string(application.JobRunning) {
+		web.Trigger(w, state.FilesChanged)
+	}
+	web.Render(w, r, http.StatusOK, pages.JobPanel(jobView(snap)))
+}
+
+func (h *Handlers) files(w http.ResponseWriter, r *http.Request) {
+	list, err := h.deps.List.Execute(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	items := make([]state.File, 0, len(list))
+	for _, item := range list {
+		items = append(items, state.File{
+			Name:    item.Name,
+			Created: item.CreatedAt.Format(timeLayout),
+			Size:    formatSize(item.Size),
+			View:    state.FilePath(item.Name, "viewer"),
+			PDF:     state.FilePath(item.Name, "pdf"),
+			MD:      state.FilePath(item.Name, "md"),
+		})
+	}
+	web.Render(w, r, http.StatusOK, pages.FilesList(state.Files{Items: items}))
+}
+
+func (h *Handlers) viewer(w http.ResponseWriter, r *http.Request) {
+	name := fileName(r)
+	if _, err := h.deps.Read.Execute(r.Context(), name); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	web.Render(w, r, http.StatusOK, pages.PDFViewer(state.Viewer{Name: name, PDF: state.FilePath(name, "pdf")}))
+}
+
+func (h *Handlers) pdf(w http.ResponseWriter, r *http.Request) {
+	name := fileName(r)
+	data, err := h.deps.PDF.Execute(r.Context(), name)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	disposition := "inline"
+	if r.URL.Query().Get("download") != "" {
+		disposition = "attachment"
+	}
+	writeFile(w, "application/pdf", disposition, application.PDFName(name), data)
+}
+
+func (h *Handlers) markdown(w http.ResponseWriter, r *http.Request) {
+	name := fileName(r)
+	text, err := h.deps.Read.Execute(r.Context(), name)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeFile(w, "text/markdown; charset=utf-8", "attachment", name, []byte(text))
+}
+
+// fail answers a missing or invalid file with 404 and anything else with a generic 500: internal details stay in the log.
+func (h *Handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, sumerrors.ErrInvalidName) {
+		http.NotFound(w, r)
+		return
+	}
+	web.LogError(r.Context(), "summaries request failed", err)
+	http.Error(w, pages.UnexpectedText(r.Context()), http.StatusInternalServerError)
+}
+
+func fileName(r *http.Request) string {
+	raw := chi.URLParam(r, "name")
+	name, err := url.PathUnescape(raw)
+	if err != nil {
+		return raw
+	}
+	return name
+}
+
+func writeFile(w http.ResponseWriter, contentType string, disposition string, filename string, data []byte) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename}))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data) //nolint:errcheck // The client may have gone away; there is nobody left to tell.
+}
+
+func taskRows(tasks []outbound.TaskInfo) []state.Task {
+	rows := make([]state.Task, 0, len(tasks))
+	for _, task := range tasks {
+		rows = append(rows, state.Task{Title: task.Title, Status: task.Status, Updated: task.UpdatedAt.Format(timeLayout)})
+	}
+	return rows
+}
+
+func jobView(snap application.JobSnapshot) state.Job {
+	return state.Job{
+		Running:  snap.State == application.JobRunning,
+		Finished: snap.State == application.JobDone,
+		Failed:   snap.State == application.JobFailed,
+		Done:     snap.Done,
+		Total:    snap.Total,
+		Name:     snap.Name,
+		Error:    snap.Error,
+		PollPath: state.PollPathFor(string(snap.State)),
+	}
+}
+
+func formatSize(bytes int64) string {
+	if bytes < kilobyte {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	return fmt.Sprintf("%.1f KB", float64(bytes)/kilobyte)
+}

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -48,6 +49,9 @@ import (
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
 	prefsstate "iworkflow/internal/modules/preferences/presentation/state"
 	projecttreedi "iworkflow/internal/modules/project_tree/infrastructure/di"
+	summariesdi "iworkflow/internal/modules/summaries/infrastructure/di"
+	summariespages "iworkflow/internal/modules/summaries/presentation/pages"
+	summariesstate "iworkflow/internal/modules/summaries/presentation/state"
 	taskhookssystem "iworkflow/internal/modules/task_hooks/infrastructure/adapters/outbound/system"
 	taskhooksdi "iworkflow/internal/modules/task_hooks/infrastructure/di"
 	taskhookscomponents "iworkflow/internal/modules/task_hooks/presentation/components"
@@ -100,10 +104,13 @@ type App struct {
 	tasks         *tasksdi.Module
 	taskHooks     *taskhooksdi.Module
 	codeHosting   *codehostingdi.Module
-	loops         *taskLoops
-	warmRuntimes  func(ctx context.Context)
-	modules       []web.Module
-	dock          *dock.Handlers
+	summaries     *summariesdi.Module
+	// summariesCapture runs the key points captures of the finished tasks; shutdown stops it with the generation.
+	summariesCapture *summariesCaptureRunner
+	loops            *taskLoops
+	warmRuntimes     func(ctx context.Context)
+	modules          []web.Module
+	dock             *dock.Handlers
 }
 
 // New composes the modules. The order matters only for the ports the modules share: the workspaces
@@ -251,8 +258,6 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Projects:     &taskHooksProjects{list: workspaces.List},
 	})
 	hookStrip.Bind(taskHooks.ListTaskHookState, taskHooks.SetTaskHookSkipped)
-	tasks.Start.SetLifecycleHooks(newLifecycleHooks(taskHooks.RunHooks))
-	tasks.Finish.SetLifecycleHooks(newLifecycleHooks(taskHooks.RunHooks))
 
 	projectTree := projecttreedi.NewModule(projecttreedi.Deps{
 		Workspaces: &workspaceRoots{get: workspaces.Get},
@@ -291,6 +296,21 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The link names the project of the request when the task has several: the tasks lookups tell which those are.
 	mergedJiraLink.multiProject = taskSeveralProjects(tasks.Get, tasks.Lifecycle)
 	mergedJiraLink.logger = deps.Logger
+
+	// The work summaries read the tasks, the links and the explainer only through the ports bound here.
+	summaries := summariesdi.NewModule(summariesdi.Deps{
+		Tasks:     &summariesTaskSource{active: tasks.List, done: tasks.ListDone, get: tasks.Get, diff: tasks.CommittedDiff, workspaces: workspaces.Get},
+		Links:     newSummariesLinkResolver(jiraModule.GetTaskIssue, codeHosting.GetTaskMergeRequest),
+		Explainer: diffExplainer,
+		DB:        deps.DB,
+		Dir:       filepath.Join(deps.Config.DataDir, "summaries"),
+	})
+	// The key points of a task are captured when its finish succeeds: the decorator starts the capture in the background
+	// and the runner, which shutdown stops, owns it. The hooks are set here, once the summaries module exists.
+	summariesCapture := newSummariesCaptureRunner(summaries, deps.Logger)
+	captureHooks := newSummariesCaptureHooks(newLifecycleHooks(taskHooks.RunHooks), summariesCapture.Start)
+	tasks.Start.SetLifecycleHooks(captureHooks)
+	tasks.Finish.SetLifecycleHooks(captureHooks)
 
 	openWith := openwithdi.NewModule(openwithdi.Deps{
 		DB:        deps.DB,
@@ -344,6 +364,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The terminal tabs must precede the not-migrated catch-alls: the first matching pattern wins.
 	routes = append(routes, terminal.Tabs()...)
 	routes = append(routes, jiraModule.Tabs()...)
+	routes = append(routes, summaries.Tabs()...)
 	routes = append(routes, notMigratedRoutes()...)
 	registry, err := dock.NewRegistry(routes...)
 	if err != nil {
@@ -351,23 +372,25 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	}
 
 	return &App{
-		version:       deps.Version,
-		logger:        deps.Logger,
-		staticDir:     deps.StaticDir,
-		guard:         guard,
-		prefs:         prefs,
-		dataHome:      dataHome,
-		workspaces:    workspaces,
-		transcription: transcription,
-		terminal:      terminal,
-		engram:        engram,
-		tasks:         tasks,
-		taskHooks:     taskHooks,
-		codeHosting:   codeHosting,
-		loops:         newTaskLoops(),
-		warmRuntimes:  settings.WarmRuntimes,
-		modules:       []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits},
-		dock:          dock.NewHandlers(registry, emptyGroup()),
+		version:          deps.Version,
+		logger:           deps.Logger,
+		staticDir:        deps.StaticDir,
+		guard:            guard,
+		prefs:            prefs,
+		dataHome:         dataHome,
+		workspaces:       workspaces,
+		transcription:    transcription,
+		terminal:         terminal,
+		engram:           engram,
+		tasks:            tasks,
+		taskHooks:        taskHooks,
+		codeHosting:      codeHosting,
+		summaries:        summaries,
+		summariesCapture: summariesCapture,
+		loops:            newTaskLoops(),
+		warmRuntimes:     settings.WarmRuntimes,
+		modules:          []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
+		dock:             dock.NewHandlers(registry, emptyGroup()),
 	}, nil
 }
 
@@ -387,6 +410,11 @@ func (a *App) shutdownSteps() []shutdownStep {
 		{name: "stop the background loops", run: a.stopLoops},
 		{name: "wait for the related projects restarts", run: func(context.Context) error { a.tasks.CloseRestarts(); return nil }},
 		{name: "cancel the diff explanations", run: func(context.Context) error { a.tasks.CloseExplanations(); return nil }},
+		{name: "stop the summary generation", run: func(context.Context) error {
+			a.summaries.Shutdown()
+			a.summariesCapture.Shutdown()
+			return nil
+		}},
 		{name: "stop the agents", run: func(ctx context.Context) error { a.tasks.StopAgents(ctx); return nil }},
 		{name: "wait for the merge notifications", run: func(ctx context.Context) error { return a.codeHosting.WaitMergeNotifications(ctx) }},
 		{name: "wait for the worktree removals", run: func(ctx context.Context) error { a.tasks.WaitWorktreeCleanup(ctx); return nil }},
@@ -531,6 +559,7 @@ var navEntries = []navEntry{
 	{Href: workspacesPath, Icon: "▤", Title: workspacespages.ListTitle},
 	{Href: agentsFilesPath, Icon: "§", Title: agentsfilespages.TabTitle.T},
 	{Href: jiraPath, Icon: "◈", Title: func(context.Context) string { return "Jira" }},
+	{Href: summariesstate.PagePath, Icon: "≡", Title: summariespages.Title},
 	{Href: taskhooksstate.ScreenPath, Icon: "⚓", Title: taskhookscomponents.TabTitle},
 	{Href: terminalsPath, Icon: "❯", Title: terminalpages.TerminalsTitle},
 	{Href: agentsettingspages.SettingsPath, Icon: "⚙", Title: agentsettingspages.SettingsTitle},
