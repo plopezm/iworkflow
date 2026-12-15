@@ -209,6 +209,12 @@ type TaskHookSkip struct {
 	AssignmentID string
 }
 
+type TaskKeyPoint struct {
+	TaskID    string
+	Points    string
+	UpdatedAt string
+}
+
 type TaskPosition struct {
 	TaskID string
 	X      float64
