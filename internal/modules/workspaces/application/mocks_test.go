@@ -183,6 +183,9 @@ func (g *fakeGit) Inspect(_ context.Context, path string) (models.GitRepositoryI
 		return models.GitRepositoryInfo{}, g.inspectErr
 	}
 	if info, ok := g.repos[path]; ok {
+		if info.Requested == "" {
+			info.Requested = path
+		}
 		return info, nil
 	}
 	if g.plainFolders[path] {

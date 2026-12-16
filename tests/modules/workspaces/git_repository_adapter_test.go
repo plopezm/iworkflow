@@ -308,3 +308,28 @@ func TestGitBranchExistsStillRejectsAnUnknownRemoteBranch(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, exists)
 }
+
+func TestGitInspectResolvesASymlinkedFolderToItsRepositoryRoot(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-q", "-b", "main")
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(dir, link))
+
+	info, err := git.NewRepositoryAdapter().Inspect(context.Background(), link)
+
+	require.NoError(t, err)
+	assert.Equal(t, evalSymlinks(t, dir), info.Root)
+	assert.Equal(t, info.Root, info.Requested, "a symlink to a repository root is the root itself")
+}
+
+func TestGitInspectSubfolderIsNotItsOwnRepositoryRoot(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-q", "-b", "main")
+	sub := filepath.Join(dir, "sub")
+	require.NoError(t, os.Mkdir(sub, 0o750))
+
+	info, err := git.NewRepositoryAdapter().Inspect(context.Background(), sub)
+
+	require.NoError(t, err)
+	assert.NotEqual(t, info.Root, info.Requested)
+}
