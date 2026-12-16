@@ -37,6 +37,9 @@ type VersionMismatchError struct {
 }
 
 func (e *VersionMismatchError) Error() string {
+	if e.Remote == 0 {
+		return fmt.Sprintf("relay protocol version mismatch: this side speaks %d, the node speaks another one; update the older one", e.Local)
+	}
 	return fmt.Sprintf("relay protocol version mismatch: this side speaks %d, the node speaks %d; update the older one", e.Local, e.Remote)
 }
 
@@ -72,15 +75,20 @@ func HandshakeVersion(ctx context.Context, client *http.Client, baseURL string, 
 	if resp.ProtoMajor != 2 {
 		return Hello{}, ErrNotHTTP2
 	}
+	// The body is only trusted after the status: a peer of another version, a proxy or a different server may answer
+	// with something that is not a Hello, and the diagnosis must not be lost to a decoding error.
 	var hello Hello
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxHelloBytes)).Decode(&hello); err != nil {
-		return Hello{}, fmt.Errorf("decode the handshake answer: %w", err)
-	}
-	if resp.StatusCode == http.StatusUpgradeRequired {
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxHelloBytes)).Decode(&hello)
+	switch {
+	case resp.StatusCode == http.StatusUpgradeRequired:
+		if decodeErr != nil {
+			hello = Hello{}
+		}
 		return Hello{}, &VersionMismatchError{Local: version, Remote: hello.Version}
-	}
-	if resp.StatusCode != http.StatusOK {
+	case resp.StatusCode != http.StatusOK:
 		return Hello{}, fmt.Errorf("relay handshake: unexpected status %d", resp.StatusCode)
+	case decodeErr != nil:
+		return Hello{}, fmt.Errorf("decode the handshake answer: %w", decodeErr)
 	}
 	return hello, nil
 }

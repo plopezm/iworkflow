@@ -99,6 +99,7 @@ func TestNodeRejectsAMasterThatIsNotPinned(t *testing.T) {
 	_, err := relayproto.Handshake(context.Background(), client, srv.URL)
 
 	require.Error(t, err)
+	assert.ErrorContains(t, err, "certificate")
 }
 
 func TestNodeRejectsAClientWithoutCertificate(t *testing.T) {
@@ -131,12 +132,47 @@ func TestHandshakeFailsWhenTheServerDoesNotSpeakHTTP2(t *testing.T) {
 	mux.Handle(relayproto.HelloPath, relayproto.HelloHandler(node))
 	srv := httptest.NewUnstartedServer(mux)
 	srv.TLS = relayproto.ServerTLS(node, master.Fingerprint)
-	srv.TLS.NextProtos = []string{"http/1.1"}
+	srv.TLS.NextProtos = nil
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	client := relayproto.NewClient(master, node.Fingerprint)
 
 	_, err := relayproto.Handshake(context.Background(), client, srv.URL)
 
+	assert.ErrorIs(t, err, relayproto.ErrNotHTTP2)
+}
+
+func TestHandshakeKeepsTheVersionDiagnosisWhenTheBodyIsNotJSON(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node")
+	mux := http.NewServeMux()
+	mux.HandleFunc(relayproto.HelloPath, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upgrade required", http.StatusUpgradeRequired)
+	})
+	srv := httptest.NewUnstartedServer(mux)
+	srv.TLS = relayproto.ServerTLS(node, master.Fingerprint)
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	_, err := relayproto.Handshake(context.Background(), relayproto.NewClient(master, node.Fingerprint), srv.URL)
+
+	var mismatch *relayproto.VersionMismatchError
+	require.True(t, errors.As(err, &mismatch))
+	assert.Equal(t, relayproto.ProtocolVersion, mismatch.Local)
+	assert.Zero(t, mismatch.Remote)
+}
+
+func TestHandshakeReportsTheStatusOfAnUnexpectedAnswer(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node")
+	mux := http.NewServeMux()
+	srv := httptest.NewUnstartedServer(mux)
+	srv.TLS = relayproto.ServerTLS(node, master.Fingerprint)
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	_, err := relayproto.Handshake(context.Background(), relayproto.NewClient(master, node.Fingerprint), srv.URL)
+
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unexpected status 404")
 }
