@@ -169,6 +169,7 @@ type Task struct {
 	AgentThinking      interface{}
 	AgentProfile       interface{}
 	ViewMode           string
+	NodeID             interface{}
 }
 
 type TaskAttachment struct {
