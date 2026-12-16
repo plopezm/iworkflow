@@ -206,6 +206,44 @@ module.exports = {
       },
     },
     {
+      name: 'editar workspace: Cancelar y Guardar cierran la pestaña de edición, y una ruta con symlink se acepta',
+      fn: async (ctx) => {
+        const { page } = ctx;
+        const name = `edicion-cierre-${tag}`;
+        const dir = gitRepo('edicion-cierre');
+        await register(ctx, name, dir, null);
+        await submitRegister(ctx, dir);
+        await ctx.goto('/');
+        const href = await page.locator('#board-sidebar').getByRole('link', { name }).first().getAttribute('href');
+        const wsId = href.replace('/board/', '');
+        const editPath = `/workspaces/${wsId}/edit`;
+        const tabPaths = () => page.evaluate(() => [...document.querySelectorAll('[data-dock-tab-button]')].map((b) => b.dataset.dockPath));
+
+        // Cancelar cierra la pestaña de edición.
+        await ctx.goto(editPath);
+        await page.getByLabel('Nombre').first().waitFor({ state: 'visible', timeout: 12000 });
+        await page.getByRole('button', { name: 'Cancelar' }).first().click();
+        const afterCancel = await until(tabPaths, (t) => !t.includes(editPath));
+        ctx.assert(!afterCancel.includes(editPath), `cancelar cierra la pestaña de edición: ${JSON.stringify(afterCancel)}`);
+
+        // Una ruta escrita a través de un symlink a la raíz del repositorio no se rechaza, y guardar cierra la pestaña.
+        const link = path.join(fs.mkdtempSync(path.join(TMP, `create-flow-link-${tag}-`)), 'enlace');
+        fs.symlinkSync(dir, link);
+        await ctx.goto(editPath);
+        await page.getByLabel('Nombre').first().waitFor({ state: 'visible', timeout: 12000 });
+        await page.locator('input[name=path]').first().fill(link);
+        await page.getByRole('button', { name: /Guardar cambios|Save changes/ }).first().click();
+        const afterSave = await until(tabPaths, (t) => !t.includes(editPath));
+        ctx.assert(!afterSave.includes(editPath), `guardar cierra la pestaña de edición: ${JSON.stringify(afterSave)}`);
+        ctx.assert((await page.getByText('no es la raíz de un repositorio').count()) === 0, 'la ruta con symlink no se rechaza como no raíz');
+
+        // Se guardó la raíz real, no el symlink.
+        await ctx.goto(editPath);
+        const saved = await page.locator('input[name=path]').first().inputValue();
+        ctx.assert(saved === fs.realpathSync(dir), `se guarda la raíz resuelta: ${saved}`);
+      },
+    },
+    {
       name: 'crear workspace: si fallan los grupos sale un error con Reintentar que los vuelve a pedir (HTTP 500)',
       fn: async (ctx) => {
         const { page } = ctx;

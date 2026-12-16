@@ -68,6 +68,9 @@ func (g *pathGit) Inspect(_ context.Context, path string) (models.GitRepositoryI
 		return models.GitRepositoryInfo{}, werrors.NotAGitRepository(path)
 	}
 	if info, ok := g.repos[path]; ok {
+		if info.Requested == "" {
+			info.Requested = path
+		}
 		return info, nil
 	}
 	return models.GitRepositoryInfo{}, werrors.PathNotFound(path)

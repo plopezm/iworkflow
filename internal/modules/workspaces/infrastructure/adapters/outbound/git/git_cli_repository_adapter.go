@@ -6,6 +6,7 @@ package git
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -51,6 +52,10 @@ func (a *RepositoryAdapter) Inspect(ctx context.Context, path string) (models.Gi
 		return models.GitRepositoryInfo{}, werrors.Git(toplevel.Stderr)
 	}
 	root := strings.TrimSpace(toplevel.Stdout)
+	requested, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return models.GitRepositoryInfo{}, werrors.PathNotFound(path)
+	}
 
 	hasCommits, err := runSucceeds(ctx, root, "rev-parse", "--verify", "--quiet", "HEAD")
 	if err != nil {
@@ -64,7 +69,7 @@ func (a *RepositoryAdapter) Inspect(ctx context.Context, path string) (models.Gi
 	if branch.Success {
 		currentBranch = strings.TrimSpace(branch.Stdout)
 	}
-	return models.GitRepositoryInfo{Root: root, CurrentBranch: currentBranch, HasCommits: hasCommits}, nil
+	return models.GitRepositoryInfo{Root: root, Requested: filepath.Clean(requested), CurrentBranch: currentBranch, HasCommits: hasCommits}, nil
 }
 
 // fetchTimeout bounds the refresh of the remotes, so an unreachable remote cannot hold the form for long.

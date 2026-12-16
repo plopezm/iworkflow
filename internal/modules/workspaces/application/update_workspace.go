@@ -67,10 +67,13 @@ func (u *UpdateWorkspace) Execute(ctx context.Context, id models.WorkspaceID, in
 	pathChanged := validated.Path != "" && validated.Path != current.Path
 	root := current.Path
 	if pathChanged {
-		if err := u.checkPathChange(ctx, *current, validated.Path, validated.ConfirmSameProject); err != nil {
+		resolved, err := u.checkPathChange(ctx, *current, validated.Path, validated.ConfirmSameProject)
+		if err != nil {
 			return models.Workspace{}, err
 		}
-		root = validated.Path
+		// The repository root is what registration stores, so a path typed through a symlink is saved resolved.
+		validated.Path = resolved
+		root = resolved
 	}
 
 	// An absent default agent keeps the saved one without checking it against the installed agents, so
@@ -137,35 +140,35 @@ func (u *UpdateWorkspace) Execute(ctx context.Context, id models.WorkspaceID, in
 //  4. The new repository shares a root commit with the old one, so the path does not point at another project. When
 //     the old folder is gone this cannot be checked, and the person must confirm the same project (S4b).
 //  5. No other workspace uses the new path.
-func (u *UpdateWorkspace) checkPathChange(ctx context.Context, current models.Workspace, newPath string, confirmSameProject bool) error {
+func (u *UpdateWorkspace) checkPathChange(ctx context.Context, current models.Workspace, newPath string, confirmSameProject bool) (string, error) {
 	blocked, err := u.tasks.HasBlocking(ctx, current.ID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if blocked {
-		return werrors.PathBlockedByTasks()
+		return "", werrors.PathBlockedByTasks()
 	}
 
 	info, err := u.git.Inspect(ctx, newPath)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if info.Root != newPath {
-		return werrors.PathNotRepositoryRoot(newPath)
-	}
-
-	if err := u.checkSameProject(ctx, current.Path, newPath, confirmSameProject); err != nil {
-		return err
+	if info.Root != info.Requested {
+		return "", werrors.PathNotRepositoryRoot(newPath)
 	}
 
-	existing, err := u.repository.FindByPath(ctx, newPath)
+	if err := u.checkSameProject(ctx, current.Path, info.Root, confirmSameProject); err != nil {
+		return "", err
+	}
+
+	existing, err := u.repository.FindByPath(ctx, info.Root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if existing != nil && existing.ID != current.ID {
-		return werrors.AlreadyRegistered(newPath)
+		return "", werrors.AlreadyRegistered(info.Root)
 	}
-	return nil
+	return info.Root, nil
 }
 
 // checkSameProject requires the old and the new repository to share a root commit (S4). When the old folder no

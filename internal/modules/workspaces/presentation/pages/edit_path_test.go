@@ -154,3 +154,9 @@ func TestEditPageBaseBranchSlotAsksForTheBranchesOfTheEditTab(t *testing.T) {
 	assert.Contains(t, body, `hx-swap="morph:innerHTML"`)
 	assert.Contains(t, body, `value="origin/develop"`)
 }
+
+func TestEditPageCancelClosesItsOwnTab(t *testing.T) {
+	body := renderIn(t, i18n.En, WorkspaceEditPage(state.EditPage{ID: "w1", Name: "alpha", Path: "/repo/alpha"}))
+
+	assert.Regexp(t, `<button[^>]*type="button"[^>]*data-dock-close-self[^>]*>\s*Cancel`, body)
+}
