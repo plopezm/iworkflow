@@ -172,6 +172,7 @@ func rowToTask(row gen.Task) (models.Task, error) {
 		},
 		Agent:          agentFromRow(row),
 		ViewMode:       viewModeFromRow(row.ViewMode),
+		NodeID:         nodeFromColumn(row.NodeID),
 		Error:          row.Error,
 		UsageLimit:     usage,
 		PendingDialogs: dialogs,
@@ -220,6 +221,7 @@ func taskToInsertParams(task models.Task) (gen.InsertTaskParams, error) {
 	params.AgentModelID = task.Agent.ModelID
 	params.AgentThinking = task.Agent.Thinking
 	params.AgentProfile = task.Agent.Profile
+	params.NodeID = nodeToColumn(task.NodeID)
 	if task.UsageLimit.ResumeAt != nil {
 		resumeAt := formatTimestamp(*task.UsageLimit.ResumeAt)
 		params.ResumeAt = &resumeAt
@@ -271,6 +273,22 @@ func viewModeFromRow(stored string) models.AgentViewMode {
 // viewModeToColumn stores the view mode; an unset mode is stored empty.
 func viewModeToColumn(mode models.AgentViewMode) string {
 	return viewModeFromRow(string(mode)).String()
+}
+
+// nodeFromColumn reads the node of a task. NULL, which every row written before the column holds, means this PC.
+func nodeFromColumn(stored *string) string {
+	if stored == nil {
+		return ""
+	}
+	return *stored
+}
+
+// nodeToColumn stores the node of a task; this PC is stored as NULL, the same as a row from before the column.
+func nodeToColumn(node string) *string {
+	if node == "" {
+		return nil
+	}
+	return &node
 }
 
 func clampActivity(value int64) uint32 {

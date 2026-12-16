@@ -204,9 +204,13 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The agents of the terminal view mode run in sessions of the terminal module, which is built after tasks: the bridge
 	// is attached to its port below.
 	agentTerminal := newDetachedTerminalAgentBridge()
+	// The relay nodes card reads the registry and probes the nodes with the master identity. The tasks offer the enabled
+	// nodes as the places a task can run on, so the module is built before them; it needs nothing from the tasks.
+	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, Now: time.Now, Logger: deps.Logger})
 	diffExplainer := &diffExplainerBridge{}
 	tasks, err := tasksdi.NewModule(tasksdi.Deps{ //nolint:contextcheck // the terminal port reports agent ends with no request context; the exit handler is set up here and runs detached
 		DiffExplainer:  diffExplainer,
+		NodeCatalog:    &taskNodeCatalog{list: relayNodes.Nodes()},
 		HookStrip:      hookStrip,
 		DB:             deps.DB,
 		Notices:        notices,
@@ -358,9 +362,6 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Workspaces: &branchWorkspaces{get: workspaces.Get},
 		Tasks:      &branchTaskBranches{list: tasks.List},
 	})
-
-	// The relay nodes card reads the registry and probes the nodes with the master identity.
-	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, Now: time.Now, Logger: deps.Logger})
 
 	routes := make([]dock.Route, 0, 24)
 	// The board owns the home address, so it precedes the not-migrated catch-alls below.

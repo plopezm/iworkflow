@@ -98,6 +98,11 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 	if !task.Status.CanStart() {
 		return models.Task{}, invalidState("iniciar", task.Status)
 	}
+	// A task that runs on an irelay node is never run on this PC instead. Remote execution does not exist yet, so the
+	// start is refused here, before the claim, and the task stays in backlog with no worktree.
+	if task.IsRemote() {
+		return models.Task{}, werrors.ErrNodeNotReady
+	}
 	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
 	if err != nil {
 		return models.Task{}, err

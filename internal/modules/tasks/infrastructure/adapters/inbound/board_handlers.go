@@ -63,6 +63,8 @@ type BoardUseCases struct {
 	SetPosition     *application.SetTaskPosition
 	DetachFromGraph *application.DetachTaskFromGraph
 	AgentCatalog    outbound.AgentCatalogPort
+	// NodeCatalog lists the irelay nodes of the run-on selector. Optional: nil shows no selector.
+	NodeCatalog outbound.NodeCatalog
 	// SidebarArranger groups the workspaces of the sidebar. Optional: nil keeps the flat list.
 	SidebarArranger outbound.SidebarArranger
 }
@@ -270,7 +272,9 @@ func (h *BoardHandlers) createTab(ctx context.Context, workspaceID string, kind 
 		input.LinkKind = kind
 		input.LinkAnchor = anchor
 	}
-	return pages.TaskCreatePage(createForm(newScope(), input))
+	form := createForm(newScope(), input)
+	form.Nodes = h.nodeChoices(ctx, "")
+	return pages.TaskCreatePage(form)
 }
 
 // createTask creates the task from the create tab, linked when the form says so. A form that does not validate, or a
@@ -317,6 +321,7 @@ func createForm(scope string, input dto.TaskForm) state.CreateForm {
 	}
 	hasAgentOverrides := input.AgentRuntime != "" || input.AgentModel != "" || input.AgentThinking != "" || input.AgentProfile != ""
 	return state.CreateForm{
+		Node:         input.Node,
 		Scope:        scope,
 		WorkspaceID:  input.WorkspaceID,
 		Title:        input.Title,
@@ -327,7 +332,7 @@ func createForm(scope string, input dto.TaskForm) state.CreateForm {
 		MemoryLimit:  input.MemoryLimit,
 		CPULimit:     input.CPULimit,
 		Agent:        agentState,
-		ShowAdvanced: input.ShowAdvanced || hasAgentOverrides,
+		ShowAdvanced: input.ShowAdvanced || hasAgentOverrides || input.Node != "",
 		StartNow:     input.StartNow,
 		LinkKind:     input.LinkKind,
 		LinkAnchor:   input.LinkAnchor,

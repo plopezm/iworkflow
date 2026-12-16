@@ -139,6 +139,12 @@ func (r *RetryingTaskRepository) ListByStatus(ctx context.Context, statuses []mo
 	return retry(r, ctx, "list_by_status", func() ([]models.Task, error) { return r.inner.ListByStatus(ctx, statuses) })
 }
 
+func (r *RetryingTaskRepository) SetNodeIfBacklog(ctx context.Context, id models.TaskID, node string) (bool, error) {
+	return retry(r, ctx, "set_node_if_backlog", func() (bool, error) {
+		return r.inner.SetNodeIfBacklog(ctx, id, node)
+	})
+}
+
 func (r *RetryingTaskRepository) UpdateStatus(ctx context.Context, id models.TaskID, status models.TaskStatus, errorText *string) error {
 	return retryVoid(r, ctx, "update_status", func() error { return r.inner.UpdateStatus(ctx, id, status, errorText) })
 }

@@ -20,7 +20,9 @@ type UpdateInput struct {
 	Limits   models.ResourceLimits
 	Agent    models.TaskAgentOptions
 	// ViewMode is the mode of the task; empty makes it follow the default agent mode of the user.
-	ViewMode   models.AgentViewMode
+	ViewMode models.AgentViewMode
+	// NodeID is the irelay node the task runs on; empty means this PC. It is editable only while the task is in backlog.
+	NodeID     string
 	BaseBranch *string
 	Images     []models.ImageAttachment
 	RemoveIDs  []string
@@ -39,6 +41,13 @@ type UpdateTask struct {
 	attachments outbound.TaskAttachmentRepository
 	storage     outbound.AttachmentStorage
 	newUUID     UUIDGenerator
+	// nodes tells which irelay nodes a task may run on. Nil means there are none: a task that names a node is refused.
+	nodes outbound.NodeCatalog
+}
+
+// SetNodeCatalog sets the catalog of the irelay nodes a task may run on.
+func (u *UpdateTask) SetNodeCatalog(nodes outbound.NodeCatalog) {
+	u.nodes = nodes
 }
 
 // NewUpdateTask builds the use case.
@@ -63,6 +72,7 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		Limits:            input.Limits,
 		Agent:             input.Agent,
 		ViewMode:          input.ViewMode,
+		NodeID:            input.NodeID,
 		BaseBranch:        input.BaseBranch,
 		RelatedProjectIDs: input.RelatedProjectIDs,
 		Projects:          input.Projects,
@@ -75,6 +85,10 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		return models.Task{}, err
 	}
 	if err := ensureWorkspacesExist(ctx, u.lifecycle, projectIDs(validated.Projects)); err != nil {
+		return models.Task{}, err
+	}
+	// Read-only check before the write: a node that is not available changes nothing.
+	if err := ensureNodeAvailable(ctx, u.nodes, validated.NodeID); err != nil {
 		return models.Task{}, err
 	}
 	// As on creation: without a chosen branch, the workspace base branch.
@@ -117,6 +131,10 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 	if !updated {
 		return models.Task{}, u.lifecycle.Conflict(ctx, id, "editar")
 	}
+	// The node is written with the details, and only while the task is in backlog as they are.
+	if _, err := u.lifecycle.Repository().SetNodeIfBacklog(ctx, id, validated.NodeID); err != nil {
+		return models.Task{}, err
+	}
 	if len(removableIDs) > 0 {
 		if err := u.removeAttachments(ctx, id, removableIDs); err != nil {
 			return models.Task{}, err
@@ -137,6 +155,7 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 	task.Agent = validated.Agent
 	task.ViewMode = validated.ViewMode
 	task.BaseBranch = baseBranch
+	task.NodeID = validated.NodeID
 	return task, nil
 }
 

@@ -128,6 +128,10 @@ type Deps struct {
 	// SidebarArranger groups the workspaces of the sidebar (pinned, groups, ungrouped). Optional: nil keeps the flat
 	// list. The composition root implements it with the workspace_groups module.
 	SidebarArranger outbound.SidebarArranger
+	// NodeCatalog lists the irelay nodes a task may run on, for the run-on selector and to check the node of a task.
+	// Optional: nil lists no nodes, so every task runs on this PC. The composition root implements it with the relay_nodes
+	// module, which tasks never imports.
+	NodeCatalog outbound.NodeCatalog
 	// AgentViewMode gives the view mode a new task takes when the input names none: the user's default agent mode.
 	// Optional: nil makes every new task a chat. The composition root implements it with the preferences module.
 	AgentViewMode outbound.AgentViewModeDefault
@@ -307,7 +311,9 @@ func NewModule(deps Deps) (*Module, error) {
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
 	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock)
 	createTask.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
+	createTask.SetNodeCatalog(deps.NodeCatalog)
 	updateTask := application.NewUpdateTask(lifecycle, attachments, attachmentStorage, newUUID)
+	updateTask.SetNodeCatalog(deps.NodeCatalog)
 	listProjects := application.NewListTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
 	deleteTask := application.NewDeleteTask(lifecycle, attachmentStorage)
 	addDependency := application.NewAddTaskDependency(lifecycle, graph, successors)
@@ -332,6 +338,7 @@ func NewModule(deps Deps) (*Module, error) {
 		SetPosition:         setPosition,
 		DetachFromGraph:     detachFromGraph,
 		AgentCatalog:        deps.AgentCatalog,
+		NodeCatalog:         deps.NodeCatalog,
 		SidebarArranger:     deps.SidebarArranger,
 	}, clock)
 	abortTask := application.NewAbortTask(lifecycle, agentRuntime)

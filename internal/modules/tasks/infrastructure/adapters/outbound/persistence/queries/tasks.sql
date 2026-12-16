@@ -3,7 +3,7 @@ INSERT INTO tasks (
     id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
     created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
     base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-    agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+    agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
 ) VALUES (
     sqlc.arg(id), sqlc.arg(workspace_id), sqlc.arg(title), sqlc.arg(prompt), sqlc.arg(branch),
     sqlc.arg(base_branch), sqlc.arg(worktree_path), sqlc.arg(status), sqlc.narg(error),
@@ -12,14 +12,14 @@ INSERT INTO tasks (
     sqlc.narg(base_sha), sqlc.narg(head_sha), sqlc.narg(memory_limit_mb), sqlc.narg(cpu_limit_percent),
     sqlc.narg(resume_at), sqlc.arg(resume_attempts),
     sqlc.narg(agent_runtime), sqlc.narg(agent_model_provider), sqlc.narg(agent_model_id),
-    sqlc.narg(agent_thinking), sqlc.narg(agent_profile), sqlc.arg(view_mode)
+    sqlc.narg(agent_thinking), sqlc.narg(agent_profile), sqlc.arg(view_mode), sqlc.narg(node_id)
 );
 
 -- name: GetTaskByID :one
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
 FROM tasks
 WHERE id = sqlc.arg(id);
 
@@ -27,7 +27,7 @@ WHERE id = sqlc.arg(id);
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
 FROM tasks
 WHERE (sqlc.narg(workspace_id) IS NULL OR workspace_id = sqlc.narg(workspace_id))
 ORDER BY created_at DESC;
@@ -36,7 +36,7 @@ ORDER BY created_at DESC;
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
 FROM tasks
 WHERE status NOT IN (SELECT value FROM json_each(sqlc.arg(closed_statuses)))
   AND (sqlc.narg(workspace_id) IS NULL OR workspace_id = sqlc.narg(workspace_id))
@@ -46,7 +46,7 @@ ORDER BY created_at DESC, id DESC;
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
 FROM tasks
 WHERE status IN (SELECT value FROM json_each(sqlc.arg(closed_statuses)))
   AND (sqlc.narg(workspace_id) IS NULL OR workspace_id = sqlc.narg(workspace_id))
@@ -57,7 +57,7 @@ LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
 FROM tasks
 WHERE status IN (SELECT value FROM json_each(sqlc.arg(statuses)));
 
@@ -103,6 +103,13 @@ SET title = sqlc.arg(title),
     agent_thinking = sqlc.narg(agent_thinking),
     agent_profile = sqlc.narg(agent_profile),
     view_mode = sqlc.arg(view_mode),
+    updated_at = sqlc.arg(updated_at)
+WHERE id = sqlc.arg(id)
+  AND status = 'backlog';
+
+-- name: SetTaskNodeIfBacklog :execrows
+UPDATE tasks
+SET node_id = sqlc.narg(node_id),
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id)
   AND status = 'backlog';

@@ -82,6 +82,8 @@ type Task struct {
 	Agent TaskAgentOptions
 	// ViewMode is how the agents screen shows the task: as a chat or as the agent's own terminal UI.
 	ViewMode AgentViewMode
+	// NodeID is the irelay node the task runs on. Empty means this PC, the default and the only value existing tasks have.
+	NodeID string
 	// Error is the failure message shown with the status, if any.
 	Error *string
 	// UsageLimit is the scheduled resume after a provider usage limit.
@@ -169,6 +171,9 @@ type NewTask struct {
 	Agent TaskAgentOptions
 	// ViewMode is optional: empty makes the task follow the user's default agent mode, read whenever it is needed.
 	ViewMode AgentViewMode
+	// NodeID is the irelay node the task runs on; empty means this PC. Whether the node exists and is enabled is checked
+	// by the use cases, which know the nodes; the domain only trims it.
+	NodeID string
 	// BaseBranch is a local or remote branch (for example origin/develop) the worktree starts from.
 	// Nil uses the workspace base branch.
 	BaseBranch *string
@@ -192,6 +197,11 @@ type TaskProject struct {
 	Merged bool
 	// DiffRange is the commit range of the project, recorded when it was integrated (nil if not captured).
 	DiffRange *DiffRange
+}
+
+// IsRemote reports whether the task runs on an irelay node instead of this PC.
+func (t Task) IsRemote() bool {
+	return t.NodeID != ""
 }
 
 // Validated normalizes the input (trimmed texts, derived title) and checks its invariants.
@@ -251,6 +261,7 @@ func (n NewTask) Validated() (NewTask, error) {
 		Limits:            limits,
 		Agent:             agent,
 		ViewMode:          viewMode,
+		NodeID:            strings.TrimSpace(n.NodeID),
 		BaseBranch:        baseBranch,
 		Images:            images,
 		StartNow:          n.StartNow,

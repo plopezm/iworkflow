@@ -881,3 +881,42 @@ func (h *recordingHooks) Run(ctx context.Context, req models.HookRequest) (model
 	}
 	return models.HookReport{Warnings: h.warnings}, h.preErr
 }
+
+// SetNodeIfBacklog stores the node of a backlog task, as the conditional update does: a task that left backlog keeps
+// its node, and the call reports false.
+func (r *fakeRepository) SetNodeIfBacklog(_ context.Context, id models.TaskID, node string) (bool, error) {
+	task, ok := r.tasks[id]
+	if !ok || task.Status != models.StatusBacklog {
+		return false, nil
+	}
+	task.NodeID = node
+	r.tasks[id] = task
+	return true, nil
+}
+
+// fakeNodeCatalog is the node catalog of the tests: the enabled nodes it holds, the failure it reports when err is set,
+// and the number of lookups made.
+type fakeNodeCatalog struct {
+	nodes   []outbound.NodeOption
+	err     error
+	lookups int
+}
+
+// Enabled lists the enabled nodes.
+func (c *fakeNodeCatalog) Enabled(_ context.Context) ([]outbound.NodeOption, error) {
+	return c.nodes, c.err
+}
+
+// Get reports the node when it is enabled.
+func (c *fakeNodeCatalog) Get(_ context.Context, id string) (outbound.NodeOption, bool, error) {
+	c.lookups++
+	if c.err != nil {
+		return outbound.NodeOption{}, false, c.err
+	}
+	for _, node := range c.nodes {
+		if node.ID == id {
+			return node, true, nil
+		}
+	}
+	return outbound.NodeOption{}, false, nil
+}

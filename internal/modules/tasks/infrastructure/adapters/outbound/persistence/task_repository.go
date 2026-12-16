@@ -331,6 +331,20 @@ func (r *TaskRepository) detailsParams(id models.TaskID, title string, prompt st
 	}
 }
 
+// SetNodeIfBacklog changes the node a task runs on only while it is in backlog; an empty node means this PC. It returns
+// false, changing nothing, when the task is missing or left backlog.
+func (r *TaskRepository) SetNodeIfBacklog(ctx context.Context, id models.TaskID, node string) (bool, error) {
+	updated, err := r.queries.SetTaskNodeIfBacklog(ctx, gen.SetTaskNodeIfBacklogParams{
+		NodeID:    nodeToColumn(node),
+		UpdatedAt: formatTimestamp(r.clock()),
+		ID:        id.String(),
+	})
+	if err != nil {
+		return false, dbError(err)
+	}
+	return updated > 0, nil
+}
+
 // ClaimForStart moves a backlog task to starting and fixes its plan in one conditional update. Two
 // concurrent claims of the same task cannot both succeed: the second one finds the status already changed.
 func (r *TaskRepository) ClaimForStart(ctx context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error) {

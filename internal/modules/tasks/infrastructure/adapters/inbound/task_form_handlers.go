@@ -13,6 +13,7 @@ import (
 
 	shared "iworkflow/internal/core/components"
 	"iworkflow/internal/core/web"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
@@ -191,7 +192,7 @@ func (h *BoardHandlers) updateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err = h.uc.Update.Execute(ctx, id, input)
 	if err != nil {
-		web.Render(w, r, http.StatusOK, components.TaskEditResult(err.Error()))
+		web.Render(w, r, http.StatusOK, components.TaskEditResult(boundaryText(ctx, err)))
 		return
 	}
 	web.Trigger(w, boardRefreshEvent)
@@ -279,11 +280,13 @@ func (h *BoardHandlers) loadEdit(ctx context.Context, id models.TaskID) (state.E
 		MemoryLimit:     limitText(view.MemoryLimitMB),
 		CPULimit:        limitText(view.CPUPercent),
 		Agent:           agentState,
-		ShowAdvanced:    view.MemoryLimitMB != nil || view.CPUPercent != nil || hasAgentOverrides,
+		ShowAdvanced:    view.MemoryLimitMB != nil || view.CPUPercent != nil || hasAgentOverrides || task.NodeID != "",
 		Existing:        existing,
 		RelatedProjects: state.RelatedProjectChoices(workspaces, task.WorkspaceID, workspaceIDs(related)),
 		Projects:        state.WithProjectBranches(state.ProjectChoices(workspaces, task.WorkspaceID, projectWorkspaceIDs(projects)), projectBranches(projects)),
 		BoardPath:       state.BoardPath(task.WorkspaceID),
+		Node:            task.NodeID,
+		Nodes:           h.nodeChoices(ctx, task.NodeID),
 	}
 	return form, true, nil
 }
@@ -387,7 +390,34 @@ func limitText(limit *uint32) string {
 
 // boundaryText is the message of a refused form in the language of the request. A form error carries its
 // translations; any other error (a domain rule, whose text is the Spanish one of the Rust version) shows as is.
+// nodeChoices are the choices of the run-on selector. The selector is shown only when a node is enabled or the task
+// names one: the enabled nodes, and the node the task names when that one is no longer enabled, marked unavailable, so
+// the selector never shows this PC for a task that names another node while still letting the user move it there. A
+// failed read offers none, and the save then refuses the node it keeps.
+func (h *BoardHandlers) nodeChoices(ctx context.Context, stored string) []state.NodeChoice {
+	if h.uc.NodeCatalog == nil {
+		return nil
+	}
+	options, err := h.uc.NodeCatalog.Enabled(ctx)
+	if err != nil || (len(options) == 0 && stored == "") {
+		return nil
+	}
+	choices := make([]state.NodeChoice, 0, len(options)+1)
+	listed := false
+	for _, option := range options {
+		choices = append(choices, state.NodeChoice{ID: option.ID, Name: option.Name})
+		listed = listed || option.ID == stored
+	}
+	if stored != "" && !listed {
+		choices = append(choices, state.NodeChoice{ID: stored, Name: stored, Unavailable: true})
+	}
+	return choices
+}
+
 func boundaryText(ctx context.Context, err error) string {
+	if errors.Is(err, werrors.ErrInvalidNode) {
+		return dto.NodeUnavailable().Text(ctx)
+	}
 	var formErr *dto.FormError
 	if errors.As(err, &formErr) {
 		return formErr.Text(ctx)

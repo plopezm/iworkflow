@@ -37,9 +37,10 @@ type Deps struct {
 
 var _ web.Module = (*Module)(nil)
 
-// Module exposes the settings card of the relay nodes.
+// Module exposes the settings card of the relay nodes, and the list of the nodes for the other modules.
 type Module struct {
 	handlers *inbound.Handlers
+	list     *application.ListNodes
 }
 
 // NewModule wires the adapters into the use cases and the handlers.
@@ -52,14 +53,21 @@ func NewModule(deps Deps) *Module {
 	probe := api.NewProbe(deps.Identity)
 	clock := system.NewClock(now)
 	ids := system.NewUUIDGenerator()
+	list := application.NewListNodes(repo)
 
-	return &Module{handlers: inbound.NewHandlers(inbound.UseCases{
+	return &Module{list: list, handlers: inbound.NewHandlers(inbound.UseCases{
 		Add:        application.NewAddNode(repo, ids, clock),
-		List:       application.NewListNodes(repo),
+		List:       list,
 		Remove:     application.NewRemoveNode(repo),
 		SetEnabled: application.NewSetNodeEnabled(repo),
 		Check:      application.NewCheckNodes(repo, probe, probeTimeout),
 	}).WithLogger(deps.Logger)}
+}
+
+// Nodes is the use case that lists the registered nodes. The composition root reads the enabled ones through it, to
+// offer them to the tasks.
+func (m *Module) Nodes() *application.ListNodes {
+	return m.list
 }
 
 // Routes mounts the settings card endpoints.
