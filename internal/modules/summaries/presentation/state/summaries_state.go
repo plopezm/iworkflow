@@ -12,6 +12,9 @@ const (
 	FilesPath      = PagePath + "/files"
 	// CaptureSettingPath loads the card of the summary block switch and receives its change.
 	CaptureSettingPath = PagePath + "/settings"
+	// NotesPath is the prefix of the notes tab of a task: NotesPattern is its dock pattern, NotesPathFor its address.
+	NotesPath    = PagePath + "/notes"
+	NotesPattern = NotesPath + "/{id}"
 )
 
 // CaptureSettingID is the id of the card of the summary block switch; a change swaps the whole card.
@@ -38,9 +41,22 @@ type Setting struct {
 
 // Task is one row of the preview.
 type Task struct {
+	ID      string
 	Title   string
 	Status  string
 	Updated string
+}
+
+// Notes is the notes tab of one task. Error is the message of a failed load, NotFound tells the task does not exist;
+// Request is the original request, shown only when the task has no points.
+type Notes struct {
+	Title    string
+	Status   string
+	Updated  string
+	Points   []string
+	Request  string
+	NotFound bool
+	Error    string
 }
 
 // Candidates is the preview of what a summary of the range would cover.
@@ -88,6 +104,11 @@ type Viewer struct {
 // FilePath is the address of one representation of a summary file: "pdf", "md" or "viewer".
 func FilePath(name string, kind string) string {
 	return FilesPath + "/" + url.PathEscape(name) + "/" + kind
+}
+
+// NotesPathFor is the address of the notes tab of a task.
+func NotesPathFor(taskID string) string {
+	return NotesPath + "/" + url.PathEscape(taskID)
 }
 
 // PollPathFor is the address the job panel polls, remembering the state the panel shows.

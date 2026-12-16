@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/core/dock/link"
 	"iworkflow/internal/modules/summaries/presentation/state"
 )
 
@@ -117,10 +118,10 @@ templ taskSection(title string, tasks []state.Task, kind string) {
 			<ul class="stack gap-0 divide-y divide-border">
 				for _, task := range tasks {
 					<li class="py-2 first:pt-0 last:pb-0" data-summaries-task>
-						<span class="flex items-baseline justify-between gap-3">
-							<span class="truncate text-sm font-medium text-fg">{ task.Title }</span>
+						@link.Tab(link.Props{Href: state.NotesPathFor(task.ID), Title: task.Title, Class: "group flex items-baseline justify-between gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-accent"}) {
+							<span class="truncate text-sm font-medium text-fg group-hover:text-accent">{ task.Title }</span>
 							<span class="shrink-0 text-xs text-muted">{ task.Status } · { task.Updated }</span>
-						</span>
+						}
 					</li>
 				}
 			</ul>
@@ -187,4 +188,43 @@ templ PDFViewer(view state.Viewer) {
 		src={ templ.URL(view.PDF) }
 		data-summaries-pdf
 	></iframe>
+}
+
+// NotesPage is the notes tab of one task: its saved notes as a list. With no notes it says how notes get saved and
+// shows the original request as the fallback text.
+templ NotesPage(view state.Notes) {
+	<div class="flex h-full min-h-0 flex-col" data-summaries-notes>
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			<div class="stack mx-auto w-full max-w-3xl gap-5 p-5">
+				if view.Error != "" {
+					@shared.ErrorText(view.Error)
+				} else if view.NotFound {
+					@shared.ErrorText(msgNotesNotFound.T(ctx))
+				} else {
+					<header class="stack gap-1">
+						<h1 class="page-title">{ view.Title }</h1>
+						<p class="muted text-xs">{ view.Status } · { view.Updated }</p>
+					</header>
+					if len(view.Points) > 0 {
+						<section class="card stack gap-3 p-4" data-summaries-notes-list>
+							<h2 class="text-sm font-semibold text-fg">{ msgNotesHeading.T(ctx) }</h2>
+							<ul class="stack list-disc gap-2 pl-5 text-sm text-fg">
+								for _, point := range view.Points {
+									<li data-summaries-note>{ point }</li>
+								}
+							</ul>
+						</section>
+					} else {
+						<section class="card stack gap-3 p-4" data-summaries-notes-empty>
+							<p class="muted text-sm">{ msgNotesEmpty.T(ctx) }</p>
+							if view.Request != "" {
+								<h2 class="text-sm font-semibold text-fg">{ msgNotesRequest.T(ctx) }</h2>
+								<p class="whitespace-pre-line text-sm text-fg" data-summaries-request>{ view.Request }</p>
+							}
+						</section>
+					}
+				}
+			</div>
+		</div>
+	</div>
 }

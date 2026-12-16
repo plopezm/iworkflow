@@ -44,6 +44,17 @@ var (
 	msgCaptureSaveFail = i18n.Msg{En: "The setting could not be saved.", Es: "No se pudo guardar la opción.", Zh: "无法保存该设置。", De: "Die Einstellung konnte nicht gespeichert werden.", Fr: "Le réglage n'a pas pu être enregistré."}
 )
 
+var (
+	msgNotesTab      = i18n.Msg{En: "Notes", Es: "Notas", Zh: "笔记", De: "Notizen", Fr: "Notes"}
+	msgNotesHeading  = i18n.Msg{En: "Saved notes", Es: "Notas guardadas", Zh: "已保存的笔记", De: "Gespeicherte Notizen", Fr: "Notes enregistrées"}
+	msgNotesEmpty    = i18n.Msg{En: "No notes are saved for this task. Notes are only saved when the summary block switch is on and the agent ends its last message with the summary block.", Es: "Esta tarea no tiene notas guardadas. Las notas solo se guardan cuando el interruptor del bloque de resumen está activado y el agente termina su último mensaje con ese bloque.", Zh: "此任务没有保存的笔记。只有在摘要块开关打开且代理在其最后一条消息末尾附上摘要块时才会保存笔记。", De: "Für diese Aufgabe sind keine Notizen gespeichert. Notizen werden nur gespeichert, wenn der Schalter für den Zusammenfassungsblock aktiv ist und der Agent seine letzte Nachricht mit dem Zusammenfassungsblock abschließt.", Fr: "Aucune note n'est enregistrée pour cette tâche. Les notes ne sont enregistrées que si le bloc de résumé est activé et que l'agent termine son dernier message par ce bloc."}
+	msgNotesRequest  = i18n.Msg{En: "Original request (fallback)", Es: "Petición original (alternativa)", Zh: "原始请求(备选)", De: "Ursprüngliche Anfrage (Ersatz)", Fr: "Demande d'origine (à défaut)"}
+	msgNotesNotFound = i18n.Msg{En: "The task does not exist.", Es: "La tarea no existe.", Zh: "任务不存在。", De: "Die Aufgabe existiert nicht.", Fr: "La tâche n'existe pas."}
+)
+
+// NotesTitle is the default title of the notes tab.
+func NotesTitle(ctx context.Context) string { return msgNotesTab.T(ctx) }
+
 // CaptureReadFailedText is the message when the switch cannot be read.
 func CaptureReadFailedText(ctx context.Context) string { return msgCaptureReadFail.T(ctx) }
 
