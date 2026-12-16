@@ -59,9 +59,15 @@ func (f *fakeEnable) Execute(_ context.Context, id string, enabled bool) error {
 	return f.err
 }
 
-type fakeCheck struct{ statuses []models.Status }
+type fakeCheck struct {
+	statuses []models.Status
+	calls    int
+}
 
-func (f *fakeCheck) Execute(context.Context) ([]models.Status, error) { return f.statuses, nil }
+func (f *fakeCheck) Execute(context.Context) ([]models.Status, error) {
+	f.calls++
+	return f.statuses, nil
+}
 
 type fixture struct {
 	add    *fakeAdd
@@ -193,4 +199,17 @@ func TestRemoveOfAMissingNodeStillRerendersTheCard(t *testing.T) {
 	rec := post(f.router, "/relay/nodes/ghost/delete", nil)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestActionsAndTheCardNeverWaitForAProbe(t *testing.T) {
+	f := newFixture(t, node(t, "n1", "box", "h:1", true))
+
+	get(f.router, "/relay/nodes")
+	post(f.router, "/relay/nodes", url.Values{"name": {"x"}, "address": {"h:9"}, "fingerprint": {fingerprint}})
+	post(f.router, "/relay/nodes/n1/delete", nil)
+	post(f.router, "/relay/nodes/n1/enabled", url.Values{"enabled": {"false"}})
+	assert.Zero(t, f.check.calls)
+
+	get(f.router, "/relay/nodes/list")
+	assert.Equal(t, 1, f.check.calls)
 }

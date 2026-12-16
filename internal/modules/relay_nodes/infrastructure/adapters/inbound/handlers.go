@@ -104,7 +104,7 @@ func (h *Handlers) setEnabled(w http.ResponseWriter, r *http.Request) {
 
 // list answers the rows of the nodes; the polling list morphs them in place.
 func (h *Handlers) list(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.rows(r.Context())
+	rows, err := h.rows(r.Context(), true)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -112,9 +112,10 @@ func (h *Handlers) list(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.NodesRows(rows))
 }
 
-// renderCard answers with the whole card. view carries the typed values and the error of the action.
+// renderCard answers with the whole card. view carries the typed values and the error of the action. It reads only the
+// registry: probing is left to the polling list, so an action never waits for a slow or unreachable node.
 func (h *Handlers) renderCard(w http.ResponseWriter, r *http.Request, view state.CardView) {
-	rows, err := h.rows(r.Context())
+	rows, err := h.rows(r.Context(), false)
 	if err != nil && view.Error == state.ErrNone {
 		view.Error = state.ErrFailed
 	}
@@ -122,16 +123,19 @@ func (h *Handlers) renderCard(w http.ResponseWriter, r *http.Request, view state
 	web.Render(w, r, http.StatusOK, components.NodesCard(view))
 }
 
-// rows joins the registered nodes with their last probe by node id. A node without a probe has an empty state.
-func (h *Handlers) rows(ctx context.Context) ([]state.Row, error) {
+// rows lists the registered nodes and, when probe is set, joins each with its probe by node id. A node without a
+// probe has an empty state.
+func (h *Handlers) rows(ctx context.Context, probe bool) ([]state.Row, error) {
 	nodes, err := h.uc.List.Execute(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list the relay nodes: %w", err)
 	}
 	// A failed probe pass leaves the nodes unchecked rather than failing the whole card: the list still shows every node.
-	statuses, err := h.uc.Check.Execute(ctx)
-	if err != nil {
-		statuses = nil
+	var statuses []models.Status
+	if probe {
+		if checked, checkErr := h.uc.Check.Execute(ctx); checkErr == nil {
+			statuses = checked
+		}
 	}
 	byID := make(map[string]models.Status, len(statuses))
 	for _, status := range statuses {

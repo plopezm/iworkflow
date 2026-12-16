@@ -243,9 +243,11 @@ func serve(ctx context.Context, logger *slog.Logger, options launch.Options, res
 	}
 
 	// The master certificate is created once and reused, so the fingerprint a node pinned stays valid across restarts.
+	// Relay nodes are optional: an unreadable identity leaves them unreachable instead of stopping the whole server.
 	relayIdentity, err := relayproto.LoadOrCreateIdentity(filepath.Join(cfg.DataDir, "relay"), relayMasterName, time.Now())
 	if err != nil {
-		return fmt.Errorf("relay identity: %w", err)
+		logger.Warn("relay identity unavailable; relay nodes will be unreachable", "error", err)
+		relayIdentity = relayproto.Identity{}
 	}
 
 	application, err := app.New(ctx, app.Deps{

@@ -74,3 +74,17 @@ func TestRepositorySetEnabledAndDeleteReportMissingNodes(t *testing.T) {
 	_, err = repo.Get(ctx, "n1")
 	assert.ErrorIs(t, err, nerrors.ErrNotFound)
 }
+
+func TestRepositoryOrdersByRegistrationEvenWithinTheSameSecond(t *testing.T) {
+	repo := persistence.NewNodeRepository(dbtest.New(t))
+	ctx := context.Background()
+	require.NoError(t, repo.Save(ctx, node(t, "late", "late", "h:2", created.Add(520*time.Millisecond))))
+	require.NoError(t, repo.Save(ctx, node(t, "early", "early", "h:1", created.Add(500*time.Millisecond))))
+
+	nodes, err := repo.List(ctx)
+
+	require.NoError(t, err)
+	require.Len(t, nodes, 2)
+	assert.Equal(t, "early", nodes[0].ID())
+	assert.Equal(t, "late", nodes[1].ID())
+}

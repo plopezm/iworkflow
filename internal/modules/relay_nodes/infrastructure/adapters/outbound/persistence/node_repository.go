@@ -19,6 +19,10 @@ import (
 // sqliteConstraintUnique is the extended result code SQLite reports for a UNIQUE violation.
 const sqliteConstraintUnique int = 2067
 
+// timeLayout has a fixed number of fractional digits: the column is ordered as text, and RFC3339Nano trims zeros, so
+// ".5Z" would sort after ".52Z".
+const timeLayout string = "2006-01-02T15:04:05.000000000Z"
+
 // NodeRepository stores the nodes in the relay_nodes table.
 type NodeRepository struct {
 	queries *gen.Queries
@@ -64,7 +68,7 @@ func (r *NodeRepository) Get(ctx context.Context, id string) (models.Node, error
 func (r *NodeRepository) Save(ctx context.Context, node models.Node) error {
 	err := r.queries.InsertNode(ctx, gen.InsertNodeParams{
 		ID: node.ID(), Name: node.Name(), Address: node.Address(), Fingerprint: node.Fingerprint(),
-		Enabled: boolInt(node.Enabled()), CreatedAt: node.CreatedAt().UTC().Format(time.RFC3339Nano),
+		Enabled: boolInt(node.Enabled()), CreatedAt: node.CreatedAt().UTC().Format(timeLayout),
 	})
 	return repositoryError(err)
 }
@@ -82,7 +86,7 @@ func (r *NodeRepository) SetEnabled(ctx context.Context, id string, enabled bool
 }
 
 func toNode(row gen.RelayNode) (models.Node, error) {
-	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
+	createdAt, err := time.Parse(timeLayout, row.CreatedAt)
 	if err != nil {
 		return models.Node{}, fmt.Errorf("%w: stored node %s: %w", nerrors.ErrRepository, row.ID, err)
 	}
