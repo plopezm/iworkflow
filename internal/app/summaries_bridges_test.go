@@ -16,6 +16,7 @@ import (
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	summariesoutbound "iworkflow/internal/modules/summaries/domain/ports/outbound"
+	hooksoutbound "iworkflow/internal/modules/task_hooks/domain/ports/outbound"
 	taskserrors "iworkflow/internal/modules/tasks/domain/errors"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
 	workspaceserrors "iworkflow/internal/modules/workspaces/domain/errors"
@@ -434,10 +435,42 @@ func TestSummariesReplySourceRejectsAMalformedIdentifierAndReadFailures(t *testi
 	require.ErrorIs(t, err, readFails)
 }
 
-// The prompt addendum is the instruction of the summaries module, whatever it says.
-func TestPromptAddendumAsksTheSummariesInstruction(t *testing.T) {
-	t.Parallel()
-	addendum := &promptAddendum{instruction: func(context.Context) string { return "INSTRUCTION" }}
+// agentSessionStub answers every run with its result and error, and records the request.
+type agentSessionStub struct {
+	result  hooksoutbound.AgentSessionResult
+	err     error
+	request hooksoutbound.AgentSessionRequest
+}
 
-	assert.Equal(t, "INSTRUCTION", addendum.Addendum(context.Background()))
+func (s *agentSessionStub) Run(_ context.Context, request hooksoutbound.AgentSessionRequest) (hooksoutbound.AgentSessionResult, error) {
+	s.request = request
+	return s.result, s.err
+}
+
+// The summary agent runs the prompt in the folder of the task and returns the text of the session.
+func TestSummariesAgentRunsThePromptInTheFolder(t *testing.T) {
+	t.Parallel()
+	session := &agentSessionStub{result: hooksoutbound.AgentSessionResult{Text: "REQUEST: a\nSOLUTION: b"}}
+
+	text, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt")
+
+	require.NoError(t, err)
+	assert.Equal(t, "REQUEST: a\nSOLUTION: b", text)
+	assert.Equal(t, hooksoutbound.AgentSessionRequest{Dir: "/wt/a", Prompt: "prompt"}, session.request)
+}
+
+// A failed session or a session that cannot run is an error, never an empty answer.
+func TestSummariesAgentReportsFailures(t *testing.T) {
+	t.Parallel()
+	tests := map[string]*agentSessionStub{
+		"session failed": {result: hooksoutbound.AgentSessionResult{Failed: true, FailureReason: "boom"}},
+		"run error":      {err: errors.New("no runtime")},
+	}
+	for name, session := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt")
+			require.Error(t, err)
+		})
+	}
 }

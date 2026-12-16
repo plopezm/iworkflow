@@ -11,49 +11,45 @@ import (
 	"iworkflow/internal/modules/summaries/application"
 )
 
-// blockingPoints is a key point store whose reads wait until released, so a generation stays running.
-type blockingPoints struct {
+// blockingAgent is an agent whose runs wait until released, so a generation stays running.
+type blockingAgent struct {
 	release chan struct{}
 	started chan struct{}
 }
 
-func (b *blockingPoints) Get(ctx context.Context, _ string) (string, bool, error) {
+func (b *blockingAgent) Run(ctx context.Context, _ string, _ string) (string, error) {
 	select {
 	case b.started <- struct{}{}:
 	default:
 	}
 	select {
 	case <-b.release:
-		return "explained", true, nil
+		return "REQUEST: asked\nSOLUTION: done", nil
 	case <-ctx.Done():
-		return "", false, ctx.Err()
+		return "", ctx.Err()
 	}
 }
 
-func (b *blockingPoints) Save(context.Context, string, string, time.Time) error { return nil }
-
-func (b *blockingPoints) Delete(context.Context, string) error { return nil }
-
-func newJobs(points *blockingPoints, store *fakeStore) *application.SummaryJobs {
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, &fakeSettings{enabled: true}, store, points)
+func newJobs(agent *blockingAgent, store *fakeStore) *application.SummaryJobs {
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, &fakeSettings{enabled: true}, &fakeReplies{}, agent, store)
 	return application.NewSummaryJobs(generate)
 }
 
 func TestSummaryJobsRunsInTheBackgroundAndReportsProgress(t *testing.T) {
-	points := &blockingPoints{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	agent := &blockingAgent{release: make(chan struct{}), started: make(chan struct{}, 1)}
 	store := &fakeStore{}
-	jobs := newJobs(points, store)
+	jobs := newJobs(agent, store)
 	t.Cleanup(jobs.Shutdown)
 
 	require.NoError(t, jobs.Start(newRange(t, "2026-12-01", "2026-12-07")))
-	<-points.started
+	<-agent.started
 
 	running := jobs.Snapshot()
 	assert.Equal(t, application.JobRunning, running.State)
 	assert.Equal(t, 2, running.Total)
 	assert.Equal(t, 0, running.Done)
 
-	close(points.release)
+	close(agent.release)
 	require.Eventually(t, func() bool { return jobs.Snapshot().State == application.JobDone }, 2*time.Second, 5*time.Millisecond)
 	finished := jobs.Snapshot()
 	assert.Equal(t, 2, finished.Done)
@@ -62,22 +58,22 @@ func TestSummaryJobsRunsInTheBackgroundAndReportsProgress(t *testing.T) {
 }
 
 func TestSummaryJobsAllowsOneJobAtATime(t *testing.T) {
-	points := &blockingPoints{release: make(chan struct{}), started: make(chan struct{}, 1)}
-	jobs := newJobs(points, &fakeStore{})
+	agent := &blockingAgent{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	jobs := newJobs(agent, &fakeStore{})
 	t.Cleanup(jobs.Shutdown)
 	rng := newRange(t, "2026-12-01", "2026-12-07")
 
 	require.NoError(t, jobs.Start(rng))
-	<-points.started
+	<-agent.started
 
 	require.ErrorIs(t, jobs.Start(rng), application.ErrJobRunning)
-	close(points.release)
+	close(agent.release)
 }
 
 func TestSummaryJobsReportsAFailureAndAllowsANewJob(t *testing.T) {
-	points := &blockingPoints{release: make(chan struct{}), started: make(chan struct{}, 1)}
-	close(points.release)
-	jobs := newJobs(points, &fakeStore{err: context.DeadlineExceeded})
+	agent := &blockingAgent{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	close(agent.release)
+	jobs := newJobs(agent, &fakeStore{err: context.DeadlineExceeded})
 	t.Cleanup(jobs.Shutdown)
 	rng := newRange(t, "2026-12-01", "2026-12-07")
 
@@ -89,10 +85,10 @@ func TestSummaryJobsReportsAFailureAndAllowsANewJob(t *testing.T) {
 }
 
 func TestSummaryJobsShutdownCancelsTheRunningJob(t *testing.T) {
-	points := &blockingPoints{release: make(chan struct{}), started: make(chan struct{}, 1)}
-	jobs := newJobs(points, &fakeStore{})
+	agent := &blockingAgent{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	jobs := newJobs(agent, &fakeStore{})
 	require.NoError(t, jobs.Start(newRange(t, "2026-12-01", "2026-12-07")))
-	<-points.started
+	<-agent.started
 
 	done := make(chan struct{})
 	go func() {
@@ -109,7 +105,7 @@ func TestSummaryJobsShutdownCancelsTheRunningJob(t *testing.T) {
 }
 
 func TestSummaryJobsStartsIdle(t *testing.T) {
-	jobs := newJobs(&blockingPoints{}, &fakeStore{})
+	jobs := newJobs(&blockingAgent{}, &fakeStore{})
 
 	assert.Equal(t, application.JobIdle, jobs.Snapshot().State)
 }

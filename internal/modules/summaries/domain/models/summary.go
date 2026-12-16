@@ -85,13 +85,17 @@ func startOfDay(value time.Time) time.Time {
 	return time.Date(year, month, day, 0, 0, 0, 0, value.Location())
 }
 
-// Entry is one task of a summary. LinkURL is the Jira issue when the task has one, otherwise the merge
-// request; both are empty when it has neither.
+// Entry is one task of a summary: what was asked for and what was done, one sentence each. Solution is empty when
+// no solution could be written. AgentOff is true when the entry was written without an agent, so no solution is
+// expected. LinkURL is the Jira issue when the task has one, otherwise the merge request; both
+// are empty when it has neither.
 type Entry struct {
-	Title       string
-	Explanation string
-	LinkLabel   string
-	LinkURL     string
+	Title     string
+	Request   string
+	Solution  string
+	AgentOff  bool
+	LinkLabel string
+	LinkURL   string
 }
 
 // Document is the content of a generated summary.
@@ -121,8 +125,13 @@ func writeSection(out *strings.Builder, title string, entries []Entry) {
 		if entry.LinkURL != "" {
 			fmt.Fprintf(out, "[%s](%s)\n\n", entry.LinkLabel, entry.LinkURL)
 		}
-		if text := strings.TrimSpace(entry.Explanation); text != "" {
-			fmt.Fprintf(out, "%s\n\n", text)
+		if text := strings.TrimSpace(entry.Request); text != "" {
+			fmt.Fprintf(out, "Request: %s\n\n", text)
+		}
+		if text := strings.TrimSpace(entry.Solution); text != "" {
+			fmt.Fprintf(out, "Solution: %s\n\n", text)
+		} else if !entry.AgentOff {
+			out.WriteString("_Solution not available._\n\n")
 		}
 	}
 }

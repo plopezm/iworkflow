@@ -43,7 +43,7 @@ type ReplySource interface {
 	AssistantReplies(ctx context.Context, taskID string) ([]string, error)
 }
 
-// SettingStore keeps the switch that asks the agent for a summary block in its last message.
+// SettingStore keeps the switch that makes the summaries use an agent to describe each task.
 type SettingStore interface {
 	// Enabled reports whether the switch is on. It is off until it is turned on.
 	Enabled(ctx context.Context) (bool, error)
@@ -51,15 +51,11 @@ type SettingStore interface {
 	SetEnabled(ctx context.Context, enabled bool) error
 }
 
-// KeyPointStore keeps the key points of each task: what the task did, written by the agent when the task finishes.
-type KeyPointStore interface {
-	// Save replaces the key points of the task, stamped with the time they were written.
-	Save(ctx context.Context, taskID string, points string, at time.Time) error
-	// Get returns the key points of the task; found is false when none were saved.
-	Get(ctx context.Context, taskID string) (string, bool, error)
-	// Delete removes the key points of the task. Deleting a task without saved points, or a task that does not exist,
-	// is not an error.
-	Delete(ctx context.Context, taskID string) error
+// AgentRunner runs an agent once, in a folder, and gives back its last answer. It is used to write the entry of a task.
+type AgentRunner interface {
+	// Run sends the prompt to a new agent session that runs in dir and returns its final text. The session ends with
+	// the call.
+	Run(ctx context.Context, dir string, prompt string) (string, error)
 }
 
 // StoredSummary is a generated summary kept on disk.

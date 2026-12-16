@@ -105,12 +105,10 @@ type App struct {
 	taskHooks     *taskhooksdi.Module
 	codeHosting   *codehostingdi.Module
 	summaries     *summariesdi.Module
-	// summariesCapture runs the key points captures of the finished tasks; shutdown stops it with the generation.
-	summariesCapture *summariesCaptureRunner
-	loops            *taskLoops
-	warmRuntimes     func(ctx context.Context)
-	modules          []web.Module
-	dock             *dock.Handlers
+	loops         *taskLoops
+	warmRuntimes  func(ctx context.Context)
+	modules       []web.Module
+	dock          *dock.Handlers
 }
 
 // New composes the modules. The order matters only for the ports the modules share: the workspaces
@@ -297,24 +295,19 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	mergedJiraLink.multiProject = taskSeveralProjects(tasks.Get, tasks.Lifecycle)
 	mergedJiraLink.logger = deps.Logger
 
-	// The work summaries read the tasks, the links and the messages of the agents only through the ports bound here.
+	// The work summaries read the tasks, the links and the messages of the agents, and run the agent that describes
+	// each task, only through the ports bound here.
 	summaries := summariesdi.NewModule(summariesdi.Deps{
 		Tasks:   &summariesTaskSource{active: tasks.List, done: tasks.ListDone, get: tasks.Get, workspaces: workspaces.Get},
 		Links:   newSummariesLinkResolver(jiraModule.GetTaskIssue, codeHosting.GetTaskMergeRequest),
 		Replies: newSummariesReplySource(tasks.Lifecycle.Repository(), tasks.FlushEvents),
 		DB:      deps.DB,
+		Agent:   &summariesAgent{session: hookSession},
 		Dir:     filepath.Join(deps.Config.DataDir, "summaries"),
 	})
-	// The key points of a task are captured when its finish succeeds: the decorator starts the capture in the background
-	// and the runner, which shutdown stops, owns it. The hooks are set here, once the summaries module exists.
-	summariesCapture := newSummariesCaptureRunner(summaries, deps.Logger)
-	captureHooks := newSummariesCaptureHooks(newLifecycleHooks(taskHooks.RunHooks), summariesCapture.Start)
-	tasks.Start.SetLifecycleHooks(captureHooks)
-	tasks.Finish.SetLifecycleHooks(captureHooks)
-	// The prompts the user sends carry the summary block instruction while its switch is on.
-	summaryInstruction := &promptAddendum{instruction: summaries.PromptInstruction}
-	tasks.Start.SetPromptAddendum(summaryInstruction)
-	tasks.Send.SetPromptAddendum(summaryInstruction)
+	lifecycleHooks := newLifecycleHooks(taskHooks.RunHooks)
+	tasks.Start.SetLifecycleHooks(lifecycleHooks)
+	tasks.Finish.SetLifecycleHooks(lifecycleHooks)
 
 	openWith := openwithdi.NewModule(openwithdi.Deps{
 		DB:        deps.DB,
@@ -376,25 +369,24 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	}
 
 	return &App{
-		version:          deps.Version,
-		logger:           deps.Logger,
-		staticDir:        deps.StaticDir,
-		guard:            guard,
-		prefs:            prefs,
-		dataHome:         dataHome,
-		workspaces:       workspaces,
-		transcription:    transcription,
-		terminal:         terminal,
-		engram:           engram,
-		tasks:            tasks,
-		taskHooks:        taskHooks,
-		codeHosting:      codeHosting,
-		summaries:        summaries,
-		summariesCapture: summariesCapture,
-		loops:            newTaskLoops(),
-		warmRuntimes:     settings.WarmRuntimes,
-		modules:          []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
-		dock:             dock.NewHandlers(registry, emptyGroup()),
+		version:       deps.Version,
+		logger:        deps.Logger,
+		staticDir:     deps.StaticDir,
+		guard:         guard,
+		prefs:         prefs,
+		dataHome:      dataHome,
+		workspaces:    workspaces,
+		transcription: transcription,
+		terminal:      terminal,
+		engram:        engram,
+		tasks:         tasks,
+		taskHooks:     taskHooks,
+		codeHosting:   codeHosting,
+		summaries:     summaries,
+		loops:         newTaskLoops(),
+		warmRuntimes:  settings.WarmRuntimes,
+		modules:       []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
+		dock:          dock.NewHandlers(registry, emptyGroup()),
 	}, nil
 }
 
@@ -416,7 +408,6 @@ func (a *App) shutdownSteps() []shutdownStep {
 		{name: "cancel the diff explanations", run: func(context.Context) error { a.tasks.CloseExplanations(); return nil }},
 		{name: "stop the summary generation", run: func(context.Context) error {
 			a.summaries.Shutdown()
-			a.summariesCapture.Shutdown()
 			return nil
 		}},
 		{name: "stop the agents", run: func(ctx context.Context) error { a.tasks.StopAgents(ctx); return nil }},
