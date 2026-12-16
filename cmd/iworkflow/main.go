@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,6 +28,7 @@ import (
 	"iworkflow/internal/core/listen"
 	"iworkflow/internal/core/logfile"
 	"iworkflow/internal/core/logx"
+	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/core/restart"
 	"iworkflow/internal/core/sidechannel"
 	"iworkflow/internal/core/site"
@@ -46,6 +48,9 @@ const (
 	defaultLogMaxMB        = 10
 	defaultBackups         = 5
 )
+
+// relayMasterName is the name of the master certificate the relay nodes pin.
+const relayMasterName string = "iworkflow-master"
 
 // version is stamped at build time (-ldflags "-X main.version=...") from electron/package.json.
 var version string = "dev"
@@ -237,16 +242,23 @@ func serve(ctx context.Context, logger *slog.Logger, options launch.Options, res
 		TLSPort:       tlsPort,
 	}
 
+	// The master certificate is created once and reused, so the fingerprint a node pinned stays valid across restarts.
+	relayIdentity, err := relayproto.LoadOrCreateIdentity(filepath.Join(cfg.DataDir, "relay"), relayMasterName, time.Now())
+	if err != nil {
+		return fmt.Errorf("relay identity: %w", err)
+	}
+
 	application, err := app.New(ctx, app.Deps{
-		DB:          handle,
-		Config:      cfg,
-		Logger:      logger,
-		StaticDir:   siteOptions.SiteRoot,
-		Listen:      info,
-		Preferences: prefs,
-		Restart:     restartHandle,
-		Version:     version,
-		EngramURL:   strings.TrimSpace(os.Getenv(engramURLVar)),
+		DB:            handle,
+		Config:        cfg,
+		Logger:        logger,
+		StaticDir:     siteOptions.SiteRoot,
+		Listen:        info,
+		Preferences:   prefs,
+		Restart:       restartHandle,
+		Version:       version,
+		EngramURL:     strings.TrimSpace(os.Getenv(engramURLVar)),
+		RelayIdentity: relayIdentity,
 	})
 	if err != nil {
 		return fmt.Errorf("compose application: %w", err)

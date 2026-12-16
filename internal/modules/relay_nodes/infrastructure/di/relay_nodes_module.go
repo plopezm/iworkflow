@@ -1,0 +1,70 @@
+// Package di is the composition root of the relay_nodes module: it builds the registry, the probe, the clock and the
+// use cases, and mounts the settings card.
+package di
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"github.com/a-h/templ"
+	"github.com/go-chi/chi/v5"
+
+	"iworkflow/internal/core/relayproto"
+	"iworkflow/internal/core/web"
+	"iworkflow/internal/modules/relay_nodes/application"
+	"iworkflow/internal/modules/relay_nodes/infrastructure/adapters/inbound"
+	"iworkflow/internal/modules/relay_nodes/infrastructure/adapters/outbound/api"
+	"iworkflow/internal/modules/relay_nodes/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/relay_nodes/infrastructure/adapters/outbound/system"
+	"iworkflow/internal/modules/relay_nodes/presentation/components"
+)
+
+// probeTimeout bounds each node probe, so a hung node never delays the answer about the others.
+const probeTimeout time.Duration = 3 * time.Second
+
+// Deps are what the module needs.
+type Deps struct {
+	DB *sql.DB
+	// Identity is the master certificate the probes present. The zero value makes every node unreachable.
+	Identity relayproto.Identity
+	// Now tells the time; nil means the wall clock.
+	Now func() time.Time
+}
+
+var _ web.Module = (*Module)(nil)
+
+// Module exposes the settings card of the relay nodes.
+type Module struct {
+	handlers *inbound.Handlers
+}
+
+// NewModule wires the adapters into the use cases and the handlers.
+func NewModule(deps Deps) *Module {
+	now := deps.Now
+	if now == nil {
+		now = time.Now
+	}
+	repo := persistence.NewNodeRepository(deps.DB)
+	probe := api.NewProbe(deps.Identity)
+	clock := system.NewClock(now)
+	ids := system.NewUUIDGenerator()
+
+	return &Module{handlers: inbound.NewHandlers(inbound.UseCases{
+		Add:        application.NewAddNode(repo, ids, clock),
+		List:       application.NewListNodes(repo),
+		Remove:     application.NewRemoveNode(repo),
+		SetEnabled: application.NewSetNodeEnabled(repo),
+		Check:      application.NewCheckNodes(repo, probe, probeTimeout),
+	})}
+}
+
+// Routes mounts the settings card endpoints.
+func (m *Module) Routes(r chi.Router) {
+	m.handlers.Mount(r)
+}
+
+// SettingsContent is the content of the relay nodes section of the settings screen.
+func (m *Module) SettingsContent() func(ctx context.Context) templ.Component {
+	return func(context.Context) templ.Component { return components.NodesPlaceholder() }
+}

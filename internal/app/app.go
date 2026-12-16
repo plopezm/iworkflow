@@ -25,6 +25,7 @@ import (
 	"iworkflow/internal/core/listen"
 	"iworkflow/internal/core/logfile"
 	"iworkflow/internal/core/notify"
+	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/core/restart"
 	"iworkflow/internal/core/web"
 	agentsettingsdi "iworkflow/internal/modules/agent_settings/infrastructure/di"
@@ -49,6 +50,7 @@ import (
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
 	prefsstate "iworkflow/internal/modules/preferences/presentation/state"
 	projecttreedi "iworkflow/internal/modules/project_tree/infrastructure/di"
+	relaydi "iworkflow/internal/modules/relay_nodes/infrastructure/di"
 	summariesdi "iworkflow/internal/modules/summaries/infrastructure/di"
 	summariespages "iworkflow/internal/modules/summaries/presentation/pages"
 	summariesstate "iworkflow/internal/modules/summaries/presentation/state"
@@ -87,6 +89,9 @@ type Deps struct {
 	Version string
 	// EngramURL is the base URL of the Engram HTTP API (IWF_ENGRAM_URL). Optional: empty or invalid keeps the feature off.
 	EngramURL string
+	// RelayIdentity is the master certificate the relay nodes pin (see relayproto.LoadOrCreateIdentity). The zero value
+	// leaves every node unreachable; the tests compose the app without it.
+	RelayIdentity relayproto.Identity
 }
 
 // App is the assembled server: the router and the modules it mounts.
@@ -354,6 +359,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Tasks:      &branchTaskBranches{list: tasks.List},
 	})
 
+	// The relay nodes card reads the registry and probes the nodes with the master identity.
+	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, Now: time.Now})
+
 	routes := make([]dock.Route, 0, 24)
 	// The board owns the home address, so it precedes the not-migrated catch-alls below.
 	routes = append(routes, tasks.Tabs()...)
@@ -364,7 +372,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	routes = append(routes, branches.Tabs()...)
 	routes = append(routes, taskHooks.Tabs()...)
 	routes = append(routes, projectTree.Tabs()...)
-	routes = append(routes, settings.Tabs(settingsSections(settings, tasks, codeHosting, jiraModule, dataHome, logs, engram))...)
+	routes = append(routes, settings.Tabs(settingsSections(settings, tasks, codeHosting, jiraModule, dataHome, logs, engram, relayNodes))...)
 	// The terminal tabs must precede the not-migrated catch-alls: the first matching pattern wins.
 	routes = append(routes, terminal.Tabs()...)
 	routes = append(routes, jiraModule.Tabs()...)
@@ -393,7 +401,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		summariesCapture: summariesCapture,
 		loops:            newTaskLoops(),
 		warmRuntimes:     settings.WarmRuntimes,
-		modules:          []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
+		modules:          []web.Module{engram, relayNodes, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
 		dock:             dock.NewHandlers(registry, emptyGroup()),
 	}, nil
 }
@@ -481,7 +489,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 }
 
 // settingsSections are the sections of the settings screen, in display order.
-func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, codeHosting *codehostingdi.Module, jira *jiradi.Module, home *datahomedi.Module, logs *logsdi.Module, engram *engramdi.Module) []agentsettingspages.SettingsSection {
+func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, codeHosting *codehostingdi.Module, jira *jiradi.Module, home *datahomedi.Module, logs *logsdi.Module, engram *engramdi.Module, relay *relaydi.Module) []agentsettingspages.SettingsSection {
 	return []agentsettingspages.SettingsSection{
 		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
 			ID:    "language",
@@ -523,6 +531,11 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 			ID:      "engram",
 			Label:   msgSettingsEngram.T,
 			Content: engram.SettingsContent(),
+		}),
+		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
+			ID:      "relay",
+			Label:   msgSettingsRelay.T,
+			Content: relay.SettingsContent(),
 		}),
 		inGroup(agentsettingspages.GroupAdvanced, withLogsCard(withHomeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks), home), logs)),
 		inGroup(agentsettingspages.GroupAdvanced, agentsettingspages.SettingsSection{

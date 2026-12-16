@@ -14,6 +14,7 @@ var (
 	msgResources          = i18n.Msg{En: "Resources", Es: "Recursos", Zh: "资源", De: "Ressourcen", Fr: "Ressources"}
 	msgSettingsLang       = i18n.Msg{En: "Language", Es: "Idioma", Zh: "语言", De: "Sprache", Fr: "Langue"}
 	msgSettingsEngram     = i18n.Msg{En: "Engram", Es: "Engram", Zh: "Engram", De: "Engram", Fr: "Engram"}
+	msgSettingsRelay      = i18n.Msg{En: "Relay nodes", Es: "Nodos relay", Zh: "中继节点", De: "Relay-Knoten", Fr: "Nœuds relais"}
 	msgSettingsTerminal   = i18n.Msg{En: "Terminal", Es: "Terminal", Zh: "终端", De: "Terminal", Fr: "Terminal"}
 	msgSettingsAppearance = i18n.Msg{En: "Appearance", Es: "Apariencia", Zh: "外观", De: "Darstellung", Fr: "Apparence"}
 	msgSettingsNet        = i18n.Msg{En: "Network", Es: "Red", Zh: "网络", De: "Netzwerk", Fr: "Réseau"}

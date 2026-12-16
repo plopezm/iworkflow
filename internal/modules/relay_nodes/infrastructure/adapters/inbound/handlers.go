@@ -1,0 +1,179 @@
+// Package inbound serves the relay nodes settings card.
+//
+//nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
+package inbound
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"iworkflow/internal/core/web"
+	"iworkflow/internal/modules/relay_nodes/application"
+	nerrors "iworkflow/internal/modules/relay_nodes/domain/errors"
+	"iworkflow/internal/modules/relay_nodes/domain/models"
+	"iworkflow/internal/modules/relay_nodes/infrastructure/adapters/inbound/dto"
+	"iworkflow/internal/modules/relay_nodes/presentation/components"
+	"iworkflow/internal/modules/relay_nodes/presentation/state"
+)
+
+// UseCases are the parts of the use cases the card needs.
+type UseCases struct {
+	Add        addNode
+	List       listNodes
+	Remove     removeNode
+	SetEnabled enableNode
+	Check      checkNodes
+}
+
+type addNode interface {
+	Execute(ctx context.Context, input application.AddNodeInput) (models.Node, error)
+}
+
+type listNodes interface {
+	Execute(ctx context.Context) ([]models.Node, error)
+}
+
+type removeNode interface {
+	Execute(ctx context.Context, id string) error
+}
+
+type enableNode interface {
+	Execute(ctx context.Context, id string, enabled bool) error
+}
+
+type checkNodes interface {
+	Execute(ctx context.Context) ([]models.Status, error)
+}
+
+// Handlers serves the card. It holds no business rule: it reads the form, calls a use case and renders.
+type Handlers struct {
+	uc UseCases
+}
+
+// NewHandlers builds the handlers.
+func NewHandlers(uc UseCases) *Handlers {
+	return &Handlers{uc: uc}
+}
+
+// Mount registers the card routes. The paths are the ones the components post to.
+func (h *Handlers) Mount(r chi.Router) {
+	r.Get("/relay/nodes", h.show)
+	r.Post("/relay/nodes", h.add)
+	r.Get("/relay/nodes/list", h.list)
+	r.Post("/relay/nodes/{id}/delete", h.remove)
+	r.Post("/relay/nodes/{id}/enabled", h.setEnabled)
+}
+
+func (h *Handlers) show(w http.ResponseWriter, r *http.Request) {
+	h.renderCard(w, r, state.CardView{})
+}
+
+// add registers the node. A failure keeps what was typed so the user can correct it.
+func (h *Handlers) add(w http.ResponseWriter, r *http.Request) {
+	form, err := dto.DecodeAddNode(r)
+	if err != nil {
+		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+	view := state.CardView{}
+	if _, err := h.uc.Add.Execute(r.Context(), form.ToInput()); err != nil {
+		view = state.CardView{Name: form.Name, Address: form.Address, Fingerprint: form.Fingerprint, Error: addErrorKey(err)}
+	}
+	h.renderCard(w, r, view)
+}
+
+func (h *Handlers) remove(w http.ResponseWriter, r *http.Request) {
+	err := h.uc.Remove.Execute(r.Context(), chi.URLParam(r, "id"))
+	h.renderCard(w, r, state.CardView{Error: actionErrorKey(err)})
+}
+
+// setEnabled revokes or restores a node. Any value other than true or false is rejected before the use case runs.
+func (h *Handlers) setEnabled(w http.ResponseWriter, r *http.Request) {
+	enabled, err := dto.DecodeEnabled(r)
+	if err != nil {
+		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+	err = h.uc.SetEnabled.Execute(r.Context(), chi.URLParam(r, "id"), enabled)
+	h.renderCard(w, r, state.CardView{Error: actionErrorKey(err)})
+}
+
+// list answers the rows of the nodes; the polling list morphs them in place.
+func (h *Handlers) list(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.rows(r.Context())
+	if err != nil {
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	web.Render(w, r, http.StatusOK, components.NodesRows(rows))
+}
+
+// renderCard answers with the whole card. view carries the typed values and the error of the action.
+func (h *Handlers) renderCard(w http.ResponseWriter, r *http.Request, view state.CardView) {
+	rows, err := h.rows(r.Context())
+	if err != nil && view.Error == state.ErrNone {
+		view.Error = state.ErrFailed
+	}
+	view.Rows = rows
+	web.Render(w, r, http.StatusOK, components.NodesCard(view))
+}
+
+// rows joins the registered nodes with their last probe by node id. A node without a probe has an empty state.
+func (h *Handlers) rows(ctx context.Context) ([]state.Row, error) {
+	nodes, err := h.uc.List.Execute(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the relay nodes: %w", err)
+	}
+	// A failed probe pass leaves the nodes unchecked rather than failing the whole card: the list still shows every node.
+	statuses, err := h.uc.Check.Execute(ctx)
+	if err != nil {
+		statuses = nil
+	}
+	byID := make(map[string]models.Status, len(statuses))
+	for _, status := range statuses {
+		byID[status.NodeID] = status
+	}
+	rows := make([]state.Row, 0, len(nodes))
+	for _, node := range nodes {
+		status := byID[node.ID()]
+		rows = append(rows, state.Row{
+			ID:          node.ID(),
+			Name:        node.Name(),
+			Address:     node.Address(),
+			Fingerprint: node.Fingerprint(),
+			Enabled:     node.Enabled(),
+			State:       string(status.State),
+			Detail:      status.Detail,
+		})
+	}
+	return rows, nil
+}
+
+// actionErrorKey maps the failure of remove or revoke. A node that is already gone is not a failure: the card shows
+// the registry as it is now.
+func actionErrorKey(err error) state.ErrorKey {
+	if err == nil || errors.Is(err, nerrors.ErrNotFound) {
+		return state.ErrNone
+	}
+	return state.ErrFailed
+}
+
+// addErrorKey maps the failure of the add use case to the message of the form.
+func addErrorKey(err error) state.ErrorKey {
+	switch {
+	case errors.Is(err, nerrors.ErrInvalidName):
+		return state.ErrInvalidName
+	case errors.Is(err, nerrors.ErrInvalidAddress):
+		return state.ErrInvalidAddress
+	case errors.Is(err, nerrors.ErrInvalidFingerprint):
+		return state.ErrInvalidFingerprint
+	case errors.Is(err, nerrors.ErrDuplicate):
+		return state.ErrDuplicate
+	default:
+		return state.ErrFailed
+	}
+}
