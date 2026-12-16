@@ -43,7 +43,7 @@ func TestGenerateSummaryExplanationSource(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			store := &fakeStore{}
-			generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, store, tc.points)
+			generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, &fakeSettings{enabled: true}, store, tc.points)
 
 			result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 
@@ -65,7 +65,7 @@ func TestGenerateSummaryStoredPointsKeepTheLink(t *testing.T) {
 	links := &fakeLinks{links: map[string]outbound.Link{"a": {Label: "PROJ-1", URL: "https://jira.example/PROJ-1"}}}
 	points := &fakeKeyPoints{points: map[string]string{"a": "- Adds the login form"}}
 	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), links, store, points)
+	generate := application.NewGenerateSummary(sampleSource(), links, &fakeSettings{enabled: true}, store, points)
 
 	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 

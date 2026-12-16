@@ -46,15 +46,6 @@ func (f *fakeDoneTasks) Execute(_ context.Context, _ *string, limit int64, offse
 	return f.pages[index], nil
 }
 
-type fakeCommittedDiff struct {
-	diff tasksmodels.TaskDiff
-	err  error
-}
-
-func (f fakeCommittedDiff) Execute(context.Context, tasksmodels.TaskID) (tasksmodels.TaskDiff, error) {
-	return f.diff, f.err
-}
-
 // fakeWorkspaces knows the workspaces of paths; any other id is not found.
 type fakeWorkspaces struct {
 	paths map[uuid.UUID]string
@@ -192,38 +183,6 @@ func TestSummariesLinkTimeoutFallsThroughToMergeRequest(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, summariesoutbound.Link{Label: "MR", URL: "https://git.example/mr/9"}, link)
 	assert.Less(t, time.Since(start), 5*time.Second, "a hung lookup must not hold the summary")
-}
-
-func TestSummariesChangesNeverIncludesThePatch(t *testing.T) {
-	t.Parallel()
-	source := &summariesTaskSource{diff: fakeCommittedDiff{diff: tasksmodels.TaskDiff{
-		Stat:    " 1 file changed",
-		Patch:   "SECRET-PATCH-BODY",
-		Commits: []string{"first commit", "second commit"},
-	}}}
-
-	text, err := source.Changes(context.Background(), uuid.NewString())
-	require.NoError(t, err)
-	assert.Equal(t, "first commit\nsecond commit\n 1 file changed", text)
-	assert.NotContains(t, text, "SECRET-PATCH-BODY")
-}
-
-func TestSummariesChangesWithoutCommitsIsEmpty(t *testing.T) {
-	t.Parallel()
-	source := &summariesTaskSource{diff: fakeCommittedDiff{}}
-
-	text, err := source.Changes(context.Background(), uuid.NewString())
-	require.NoError(t, err)
-	assert.Empty(t, text)
-}
-
-func TestSummariesChangesReturnsTheErrorWithEmptyText(t *testing.T) {
-	t.Parallel()
-	source := &summariesTaskSource{diff: fakeCommittedDiff{err: errors.New("git failed")}}
-
-	text, err := source.Changes(context.Background(), uuid.NewString())
-	require.Error(t, err)
-	assert.Empty(t, text)
 }
 
 func TestSummariesTaskDirectory(t *testing.T) {
@@ -395,4 +354,90 @@ func TestSummariesGetReturnsLoadFailures(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "database is locked")
+}
+
+// fakeTaskEvents serves the given history and records the call it was asked for.
+type fakeTaskEvents struct {
+	events []tasksmodels.TaskEvent
+	err    error
+	gotID  tasksmodels.TaskID
+	gotNil bool
+	calls  *[]string
+}
+
+func (f *fakeTaskEvents) Execute(_ context.Context, id tasksmodels.TaskID, afterSeq *int64) ([]tasksmodels.TaskEvent, error) {
+	f.gotID = id
+	f.gotNil = afterSeq == nil
+	if f.calls != nil {
+		*f.calls = append(*f.calls, "read")
+	}
+	return f.events, f.err
+}
+
+func agentKind(event tasksmodels.AgentEvent) tasksmodels.TaskEventKind {
+	return tasksmodels.AgentEventKind{Event: event}
+}
+
+// The replies are the non-empty agent messages, oldest first; other events are skipped.
+func TestSummariesReplySourceReturnsTheAssistantMessagesInOrder(t *testing.T) {
+	t.Parallel()
+	taskID := uuid.New()
+	events := &fakeTaskEvents{events: []tasksmodels.TaskEvent{
+		{Kind: agentKind(tasksmodels.AssistantMessage{Text: "first"})},
+		{Kind: agentKind(tasksmodels.AssistantMessage{Text: "   "})},
+		{Kind: tasksmodels.StatusEventKind{Status: tasksmodels.StatusRunning}},
+		{Kind: agentKind(tasksmodels.TextDelta{Delta: "partial"})},
+		{Kind: agentKind(tasksmodels.AssistantMessage{Text: "<task_summary>\n- last\n</task_summary>"})},
+	}}
+	source := &summariesReplySource{events: events, flush: func() {}}
+
+	texts, err := source.AssistantReplies(context.Background(), taskID.String())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"first", "<task_summary>\n- last\n</task_summary>"}, texts)
+	assert.Equal(t, tasksmodels.TaskIDFromUUID(taskID), events.gotID)
+	assert.True(t, events.gotNil, "the whole history is read")
+}
+
+// The queued events are persisted before the history is read, so a task that has just finished is complete.
+func TestSummariesReplySourceFlushesBeforeReadingTheHistory(t *testing.T) {
+	t.Parallel()
+	calls := []string{}
+	events := &fakeTaskEvents{calls: &calls}
+	source := &summariesReplySource{events: events, flush: func() { calls = append(calls, "flush") }}
+
+	_, err := source.AssistantReplies(context.Background(), uuid.NewString())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"flush", "read"}, calls)
+}
+
+func TestSummariesReplySourceWithoutMessagesIsEmpty(t *testing.T) {
+	t.Parallel()
+	source := &summariesReplySource{events: &fakeTaskEvents{}, flush: func() {}}
+
+	texts, err := source.AssistantReplies(context.Background(), uuid.NewString())
+
+	require.NoError(t, err)
+	assert.Empty(t, texts)
+}
+
+func TestSummariesReplySourceRejectsAMalformedIdentifierAndReadFailures(t *testing.T) {
+	t.Parallel()
+	source := &summariesReplySource{events: &fakeTaskEvents{}, flush: func() {}}
+	_, err := source.AssistantReplies(context.Background(), "not-a-uuid")
+	require.Error(t, err)
+
+	readFails := errors.New("database is locked")
+	source = &summariesReplySource{events: &fakeTaskEvents{err: readFails}, flush: func() {}}
+	_, err = source.AssistantReplies(context.Background(), uuid.NewString())
+	require.ErrorIs(t, err, readFails)
+}
+
+// The prompt addendum is the instruction of the summaries module, whatever it says.
+func TestPromptAddendumAsksTheSummariesInstruction(t *testing.T) {
+	t.Parallel()
+	addendum := &promptAddendum{instruction: func(context.Context) string { return "INSTRUCTION" }}
+
+	assert.Equal(t, "INSTRUCTION", addendum.Addendum(context.Background()))
 }

@@ -10,8 +10,7 @@ import (
 )
 
 type fakeSource struct {
-	tasks   []outbound.TaskInfo
-	changes map[string]string
+	tasks []outbound.TaskInfo
 }
 
 func (f *fakeSource) List(context.Context) ([]outbound.TaskInfo, error) { return f.tasks, nil }
@@ -24,9 +23,6 @@ func (f *fakeSource) Get(_ context.Context, id string) (outbound.TaskInfo, bool,
 	}
 	return outbound.TaskInfo{}, false, nil
 }
-func (f *fakeSource) Changes(_ context.Context, id string) (string, error) {
-	return f.changes[id], nil
-}
 
 type fakeLinks struct {
 	links map[string]outbound.Link
@@ -37,20 +33,39 @@ func (f *fakeLinks) Resolve(_ context.Context, id string) (outbound.Link, error)
 	return f.links[id], f.err
 }
 
-type fakeExplainer struct {
+// fakeReplies serves the agent messages of each task; err makes the read fail.
+type fakeReplies struct {
+	texts map[string][]string
+	err   error
+}
+
+func (f *fakeReplies) AssistantReplies(_ context.Context, id string) ([]string, error) {
+	return f.texts[id], f.err
+}
+
+// fakeSettings keeps the switch in memory; enabled is its value and err makes both calls fail.
+type fakeSettings struct {
 	mu      sync.Mutex
-	prompts []string
-	dirs    []string
-	answer  string
+	enabled bool
+	sets    []bool
 	err     error
 }
 
-func (f *fakeExplainer) Explain(_ context.Context, dir string, prompt string) (string, error) {
+func (f *fakeSettings) Enabled(context.Context) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.dirs = append(f.dirs, dir)
-	f.prompts = append(f.prompts, prompt)
-	return f.answer, f.err
+	return f.enabled, f.err
+}
+
+func (f *fakeSettings) SetEnabled(_ context.Context, enabled bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.enabled = enabled
+	f.sets = append(f.sets, enabled)
+	return nil
 }
 
 // fakeKeyPoints keeps the key points in memory; getErr, saveErr and deleteErr make the store fail.

@@ -38,7 +38,6 @@ func sampleSource() *fakeSource {
 			{ID: "d", Title: "Idea", Prompt: "Later", Status: "backlog", UpdatedAt: at("2026-12-03 10:00")},
 			{ID: "e", Title: "Dropped", Prompt: "No", Status: "discarded", UpdatedAt: at("2026-12-03 10:00")},
 		},
-		changes: map[string]string{"a": "feat: login form\n 3 files changed"},
 	}
 }
 
@@ -57,7 +56,7 @@ func TestListCandidatesGroupsByStatusWithinTheRange(t *testing.T) {
 func TestGenerateSummaryBuildsAndStoresTheMarkdown(t *testing.T) {
 	links := &fakeLinks{links: map[string]outbound.Link{"a": {Label: "PROJ-1", URL: "https://jira.example/PROJ-1"}}}
 	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), links, store, &fakeKeyPoints{points: map[string]string{"a": "Adds the login form."}})
+	generate := application.NewGenerateSummary(sampleSource(), links, &fakeSettings{enabled: true}, store, &fakeKeyPoints{points: map[string]string{"a": "Adds the login form."}})
 
 	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 
@@ -76,7 +75,7 @@ func TestGenerateSummaryBuildsAndStoresTheMarkdown(t *testing.T) {
 
 func TestGenerateSummaryOmitsTheLinkWhenTheLookupFails(t *testing.T) {
 	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{err: errors.New("offline")}, store, &fakeKeyPoints{})
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{err: errors.New("offline")}, &fakeSettings{enabled: true}, store, &fakeKeyPoints{})
 
 	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 
@@ -86,7 +85,7 @@ func TestGenerateSummaryOmitsTheLinkWhenTheLookupFails(t *testing.T) {
 
 func TestGenerateSummaryFailsWhenTheFileCannotBeSaved(t *testing.T) {
 	store := &fakeStore{err: errors.New("disk full")}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, store, &fakeKeyPoints{})
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, &fakeSettings{enabled: true}, store, &fakeKeyPoints{})
 
 	_, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 

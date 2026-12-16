@@ -25,13 +25,13 @@ import (
 
 // Deps are the ports and settings the module is built from. The composition root supplies every port.
 type Deps struct {
-	// Tasks lists the tasks and the changes they made.
+	// Tasks lists the tasks.
 	Tasks outbound.TaskSource
 	// Links finds the Jira issue or the merge request of a task.
 	Links outbound.LinkResolver
-	// Explainer writes the explanation of each task.
-	Explainer outbound.Explainer
-	// DB holds the key points of the tasks, saved when the tasks finish.
+	// Replies gives the messages the agent of a task wrote; the key points are read from them when a task finishes.
+	Replies outbound.ReplySource
+	// DB holds the key points of the tasks and the switch of the summary block, both saved in the database.
 	DB *sql.DB
 	// Dir is the folder the summaries are saved in (the data folder, under summaries/).
 	Dir string
@@ -39,11 +39,13 @@ type Deps struct {
 	Now func() time.Time
 }
 
-// Module exposes the dock tab, the fragment routes and the shutdown of the background generation.
+// Module exposes the dock tab, the fragment routes, the instruction of the prompts and the shutdown of the background
+// generation.
 type Module struct {
-	jobs     *application.SummaryJobs
-	capture  *application.CaptureKeyPoints
-	handlers *inbound.Handlers
+	jobs        *application.SummaryJobs
+	capture     *application.CaptureKeyPoints
+	instruction *application.GetPromptInstruction
+	handlers    *inbound.Handlers
 }
 
 var _ web.Module = (*Module)(nil)
@@ -57,9 +59,10 @@ func NewModule(deps Deps) *Module {
 	store := files.NewFileStore(deps.Dir)
 	renderer := pdf.NewRenderer()
 	keyPoints := persistence.NewKeyPointRepository(deps.DB)
-	generate := application.NewGenerateSummary(deps.Tasks, deps.Links, store, keyPoints)
+	settings := persistence.NewSettingRepository(deps.DB)
+	generate := application.NewGenerateSummary(deps.Tasks, deps.Links, settings, store, keyPoints)
 	jobs := application.NewSummaryJobs(generate)
-	capture := application.NewCaptureKeyPoints(deps.Tasks, deps.Explainer, keyPoints, now)
+	capture := application.NewCaptureKeyPoints(deps.Tasks, deps.Replies, settings, keyPoints, now)
 	handlers := inbound.NewHandlers(inbound.Deps{
 		Candidates: application.NewListCandidates(deps.Tasks),
 		Jobs:       jobs,
@@ -68,16 +71,27 @@ func NewModule(deps Deps) *Module {
 		PDF:        application.NewConvertToPDF(store, renderer),
 		Now:        now,
 	})
-	return &Module{jobs: jobs, capture: capture, handlers: handlers}
+	return &Module{
+		jobs:        jobs,
+		capture:     capture,
+		instruction: application.NewGetPromptInstruction(settings),
+		handlers:    handlers,
+	}
 }
 
-// CaptureKeyPoints asks the agent for the key points of a finished task and saves them for the work summaries. It
-// runs the agent, so the caller bounds it and cancels it on shutdown through its context.
+// CaptureKeyPoints saves the key points of a finished task, read from the messages of its agent. It runs no agent,
+// but it reads the messages from the database, so the caller runs it in the background.
 func (m *Module) CaptureKeyPoints(ctx context.Context, taskID string) error {
 	if err := m.capture.Execute(ctx, taskID); err != nil {
 		return fmt.Errorf("capture the key points: %w", err)
 	}
 	return nil
+}
+
+// PromptInstruction is the text appended to the prompts the user sends to a task agent while the summary block switch
+// is on, and "" otherwise.
+func (m *Module) PromptInstruction(ctx context.Context) string {
+	return m.instruction.Execute(ctx)
 }
 
 // Routes mounts the fragment and file routes. It implements web.Module.
@@ -100,7 +114,7 @@ func (m *Module) Tabs() []dock.Route {
 	}
 }
 
-// Shutdown cancels the running generation and waits for it to end. Generation runs agents, so it stops before them.
+// Shutdown cancels the running generation and waits for it to end.
 func (m *Module) Shutdown() {
 	m.jobs.Shutdown()
 }

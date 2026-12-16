@@ -35,7 +35,7 @@ func (b *blockingPoints) Save(context.Context, string, string, time.Time) error 
 func (b *blockingPoints) Delete(context.Context, string) error { return nil }
 
 func newJobs(points *blockingPoints, store *fakeStore) *application.SummaryJobs {
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, store, points)
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, &fakeSettings{enabled: true}, store, points)
 	return application.NewSummaryJobs(generate)
 }
 

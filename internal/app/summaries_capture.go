@@ -76,7 +76,7 @@ func (r *summariesCaptureRunner) Start(taskID string) {
 }
 
 // run captures one task, waiting for a slot first, and repeats while a finish arrived during the capture. A failure
-// is logged: the summary then explains the task with the agent, as before.
+// is logged: the summary then uses the request of the task.
 func (r *summariesCaptureRunner) run(taskID string) {
 	defer r.wg.Done()
 	for {
@@ -87,7 +87,7 @@ func (r *summariesCaptureRunner) run(taskID string) {
 		err := r.capture.CaptureKeyPoints(r.ctx, taskID)
 		<-r.slots
 		if err != nil {
-			r.logger.Warn("could not capture the key points of the task; its summary explains it with the agent", "task_id", taskID, "error", err)
+			r.logger.Warn("could not capture the key points of the task; its summary uses the request of the task", "task_id", taskID, "error", err)
 		}
 		if !r.takeRerun(taskID) {
 			return
