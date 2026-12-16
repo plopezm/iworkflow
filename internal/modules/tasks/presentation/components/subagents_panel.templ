@@ -14,7 +14,7 @@ import (
 templ SubagentsBody(view state.SubagentsView) {
 	<div
 		id={ state.Scoped("task-subagents-body", view.Scope) }
-		class="stack gap-3 p-3"
+		class="stack h-full min-h-0 gap-3 overflow-y-auto p-3"
 		hx-get={ state.SubagentsBodyPath(view.TaskID, view.Scope) }
 		hx-trigger={ state.BodyActivityTrigger(view.TaskID) }
 		hx-sync="this:replace"
@@ -42,7 +42,7 @@ templ SubagentsBody(view state.SubagentsView) {
 templ SubagentLogBody(view state.SubagentLogView) {
 	<div
 		id={ state.Scoped("subagent-log-body", view.Scope) }
-		class="stack gap-3 p-3"
+		class="stack h-full min-h-0 gap-3 overflow-y-auto p-3"
 		data-keep-details
 		hx-get={ state.SubagentLogBodyPath(view.TaskID, view.Subagent.ID, view.Scope) }
 		hx-trigger={ state.BodyActivityTrigger(view.TaskID) }
