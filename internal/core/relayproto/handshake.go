@@ -1,0 +1,86 @@
+package relayproto
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+const (
+	// ProtocolVersion is bumped on every incompatible change of the master-node protocol; peers with another
+	// version are rejected at the handshake instead of failing later in odd ways.
+	ProtocolVersion int = 1
+
+	// HelloPath is the first request of a master to a node. Later channels live under BasePath.
+	BasePath  string = "/relay/v1"
+	HelloPath string = BasePath + "/hello"
+
+	versionHeader string = "Relay-Protocol-Version"
+	maxHelloBytes int64  = 4096
+)
+
+// Hello is what a node answers to the handshake.
+type Hello struct {
+	Version     int    `json:"version"`
+	Name        string `json:"name"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// VersionMismatchError reports peers that speak different protocol versions.
+type VersionMismatchError struct {
+	Local  int
+	Remote int
+}
+
+func (e *VersionMismatchError) Error() string {
+	return fmt.Sprintf("relay protocol version mismatch: this side speaks %d, the node speaks %d; update the older one", e.Local, e.Remote)
+}
+
+// HelloHandler answers the handshake of a node, or 426 with its own version when the master speaks another one.
+func HelloHandler(node Identity) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hello := Hello{Version: ProtocolVersion, Name: node.Name, Fingerprint: node.Fingerprint}
+		w.Header().Set("Content-Type", "application/json")
+		if strings.TrimSpace(r.Header.Get(versionHeader)) != strconv.Itoa(ProtocolVersion) {
+			w.WriteHeader(http.StatusUpgradeRequired)
+		}
+		_ = json.NewEncoder(w).Encode(hello) //nolint:errcheck // nothing useful to do when the peer is gone
+	})
+}
+
+// Handshake performs the handshake with the current protocol version.
+func Handshake(ctx context.Context, client *http.Client, baseURL string) (Hello, error) {
+	return HandshakeVersion(ctx, client, baseURL, ProtocolVersion)
+}
+
+// HandshakeVersion is Handshake announcing an explicit version; tests use it to simulate an outdated peer.
+func HandshakeVersion(ctx context.Context, client *http.Client, baseURL string, version int) (Hello, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+HelloPath, nil)
+	if err != nil {
+		return Hello{}, fmt.Errorf("build the handshake request: %w", err)
+	}
+	req.Header.Set(versionHeader, strconv.Itoa(version))
+	resp, err := client.Do(req)
+	if err != nil {
+		return Hello{}, fmt.Errorf("relay handshake: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // read-only body
+	if resp.ProtoMajor != 2 {
+		return Hello{}, ErrNotHTTP2
+	}
+	var hello Hello
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxHelloBytes)).Decode(&hello); err != nil {
+		return Hello{}, fmt.Errorf("decode the handshake answer: %w", err)
+	}
+	if resp.StatusCode == http.StatusUpgradeRequired {
+		return Hello{}, &VersionMismatchError{Local: version, Remote: hello.Version}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Hello{}, fmt.Errorf("relay handshake: unexpected status %d", resp.StatusCode)
+	}
+	return hello, nil
+}
