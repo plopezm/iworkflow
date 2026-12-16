@@ -57,7 +57,7 @@ func NewModule(deps Deps) *Module {
 	store := files.NewFileStore(deps.Dir)
 	renderer := pdf.NewRenderer()
 	keyPoints := persistence.NewKeyPointRepository(deps.DB)
-	generate := application.NewGenerateSummary(deps.Tasks, deps.Links, deps.Explainer, store, keyPoints)
+	generate := application.NewGenerateSummary(deps.Tasks, deps.Links, store, keyPoints)
 	jobs := application.NewSummaryJobs(generate)
 	capture := application.NewCaptureKeyPoints(deps.Tasks, deps.Explainer, keyPoints, now)
 	handlers := inbound.NewHandlers(inbound.Deps{

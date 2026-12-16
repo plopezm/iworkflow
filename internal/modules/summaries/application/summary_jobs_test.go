@@ -11,44 +11,49 @@ import (
 	"iworkflow/internal/modules/summaries/application"
 )
 
-type blockingExplainer struct {
+// blockingPoints is a key point store whose reads wait until released, so a generation stays running.
+type blockingPoints struct {
 	release chan struct{}
 	started chan struct{}
 }
 
-func (b *blockingExplainer) Explain(ctx context.Context, _ string, _ string) (string, error) {
+func (b *blockingPoints) Get(ctx context.Context, _ string) (string, bool, error) {
 	select {
 	case b.started <- struct{}{}:
 	default:
 	}
 	select {
 	case <-b.release:
-		return "explained", nil
+		return "explained", true, nil
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", false, ctx.Err()
 	}
 }
 
-func newJobs(explainer *blockingExplainer, store *fakeStore) *application.SummaryJobs {
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, explainer, store, &fakeKeyPoints{})
+func (b *blockingPoints) Save(context.Context, string, string, time.Time) error { return nil }
+
+func (b *blockingPoints) Delete(context.Context, string) error { return nil }
+
+func newJobs(points *blockingPoints, store *fakeStore) *application.SummaryJobs {
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, store, points)
 	return application.NewSummaryJobs(generate)
 }
 
 func TestSummaryJobsRunsInTheBackgroundAndReportsProgress(t *testing.T) {
-	explainer := &blockingExplainer{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	points := &blockingPoints{release: make(chan struct{}), started: make(chan struct{}, 1)}
 	store := &fakeStore{}
-	jobs := newJobs(explainer, store)
+	jobs := newJobs(points, store)
 	t.Cleanup(jobs.Shutdown)
 
 	require.NoError(t, jobs.Start(newRange(t, "2026-12-01", "2026-12-07")))
-	<-explainer.started
+	<-points.started
 
 	running := jobs.Snapshot()
 	assert.Equal(t, application.JobRunning, running.State)
 	assert.Equal(t, 2, running.Total)
 	assert.Equal(t, 0, running.Done)
 
-	close(explainer.release)
+	close(points.release)
 	require.Eventually(t, func() bool { return jobs.Snapshot().State == application.JobDone }, 2*time.Second, 5*time.Millisecond)
 	finished := jobs.Snapshot()
 	assert.Equal(t, 2, finished.Done)
@@ -57,22 +62,22 @@ func TestSummaryJobsRunsInTheBackgroundAndReportsProgress(t *testing.T) {
 }
 
 func TestSummaryJobsAllowsOneJobAtATime(t *testing.T) {
-	explainer := &blockingExplainer{release: make(chan struct{}), started: make(chan struct{}, 1)}
-	jobs := newJobs(explainer, &fakeStore{})
+	points := &blockingPoints{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	jobs := newJobs(points, &fakeStore{})
 	t.Cleanup(jobs.Shutdown)
 	rng := newRange(t, "2026-12-01", "2026-12-07")
 
 	require.NoError(t, jobs.Start(rng))
-	<-explainer.started
+	<-points.started
 
 	require.ErrorIs(t, jobs.Start(rng), application.ErrJobRunning)
-	close(explainer.release)
+	close(points.release)
 }
 
 func TestSummaryJobsReportsAFailureAndAllowsANewJob(t *testing.T) {
-	explainer := &blockingExplainer{release: make(chan struct{}), started: make(chan struct{}, 1)}
-	close(explainer.release)
-	jobs := newJobs(explainer, &fakeStore{err: context.DeadlineExceeded})
+	points := &blockingPoints{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	close(points.release)
+	jobs := newJobs(points, &fakeStore{err: context.DeadlineExceeded})
 	t.Cleanup(jobs.Shutdown)
 	rng := newRange(t, "2026-12-01", "2026-12-07")
 
@@ -84,10 +89,10 @@ func TestSummaryJobsReportsAFailureAndAllowsANewJob(t *testing.T) {
 }
 
 func TestSummaryJobsShutdownCancelsTheRunningJob(t *testing.T) {
-	explainer := &blockingExplainer{release: make(chan struct{}), started: make(chan struct{}, 1)}
-	jobs := newJobs(explainer, &fakeStore{})
+	points := &blockingPoints{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	jobs := newJobs(points, &fakeStore{})
 	require.NoError(t, jobs.Start(newRange(t, "2026-12-01", "2026-12-07")))
-	<-explainer.started
+	<-points.started
 
 	done := make(chan struct{})
 	go func() {
@@ -104,7 +109,7 @@ func TestSummaryJobsShutdownCancelsTheRunningJob(t *testing.T) {
 }
 
 func TestSummaryJobsStartsIdle(t *testing.T) {
-	jobs := newJobs(&blockingExplainer{}, &fakeStore{})
+	jobs := newJobs(&blockingPoints{}, &fakeStore{})
 
 	assert.Equal(t, application.JobIdle, jobs.Snapshot().State)
 }

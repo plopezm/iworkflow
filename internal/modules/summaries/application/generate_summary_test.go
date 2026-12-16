@@ -55,10 +55,9 @@ func TestListCandidatesGroupsByStatusWithinTheRange(t *testing.T) {
 }
 
 func TestGenerateSummaryBuildsAndStoresTheMarkdown(t *testing.T) {
-	explainer := &fakeExplainer{answer: "Adds the login form."}
 	links := &fakeLinks{links: map[string]outbound.Link{"a": {Label: "PROJ-1", URL: "https://jira.example/PROJ-1"}}}
 	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), links, explainer, store, &fakeKeyPoints{})
+	generate := application.NewGenerateSummary(sampleSource(), links, store, &fakeKeyPoints{points: map[string]string{"a": "Adds the login form."}})
 
 	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 
@@ -71,28 +70,13 @@ func TestGenerateSummaryBuildsAndStoresTheMarkdown(t *testing.T) {
 	assert.Contains(t, saved, "### Refactor")
 	assert.NotContains(t, saved, "Too old")
 	assert.NotContains(t, saved, "Idea")
-	require.Len(t, explainer.prompts, 2)
-	assert.Equal(t, []string{"/wt/a", "/wt/b"}, explainer.dirs)
-	assert.Contains(t, explainer.prompts[0], "Make a login")
-	assert.Contains(t, explainer.prompts[0], "feat: login form")
-}
-
-func TestGenerateSummaryKeepsGoingWhenAnExplanationFails(t *testing.T) {
-	explainer := &fakeExplainer{err: errors.New("agent down")}
-	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, explainer, store, &fakeKeyPoints{})
-
-	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
-
-	require.NoError(t, err)
-	saved := string(store.files[result.Name])
-	assert.Contains(t, saved, "Make a login", "the fallback is the original request")
-	assert.Contains(t, saved, "Move code")
+	assert.Contains(t, saved, "Move code", "a task without notes uses its request")
+	assert.NotContains(t, saved, "Make a login", "a task with notes does not repeat its request")
 }
 
 func TestGenerateSummaryOmitsTheLinkWhenTheLookupFails(t *testing.T) {
 	store := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{err: errors.New("offline")}, &fakeExplainer{answer: "ok"}, store, &fakeKeyPoints{})
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{err: errors.New("offline")}, store, &fakeKeyPoints{})
 
 	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 
@@ -102,7 +86,7 @@ func TestGenerateSummaryOmitsTheLinkWhenTheLookupFails(t *testing.T) {
 
 func TestGenerateSummaryFailsWhenTheFileCannotBeSaved(t *testing.T) {
 	store := &fakeStore{err: errors.New("disk full")}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, &fakeExplainer{answer: "ok"}, store, &fakeKeyPoints{})
+	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, store, &fakeKeyPoints{})
 
 	_, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
 

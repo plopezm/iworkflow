@@ -29,9 +29,8 @@ import (
 )
 
 const (
-	defaultSpanDays = 6
-	timeLayout      = "2006-01-02 15:04"
-	kilobyte        = 1024
+	timeLayout = "2006-01-02 15:04"
+	kilobyte   = 1024
 )
 
 type candidatesUseCase interface {
@@ -86,12 +85,12 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Get(state.FilesPath+"/{name}/md", h.markdown)
 }
 
-// Tab renders the screen with the last seven days as the starting range.
+// Tab renders the screen with the current week, Monday to Friday, as the starting range.
 func (h *Handlers) Tab(_ context.Context) templ.Component {
-	now := h.deps.Now()
+	week := models.WorkWeek(h.deps.Now())
 	return pages.SummariesPage(state.Page{
-		From: now.AddDate(0, 0, -defaultSpanDays).Format(state.DateLayout),
-		To:   now.Format(state.DateLayout),
+		From: week.From().Format(state.DateLayout),
+		To:   week.To().Format(state.DateLayout),
 	})
 }
 

@@ -282,15 +282,15 @@ func TestFileRoutesAnswer500ForUnexpectedFailures(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "disk exploded", "internal errors are not leaked")
 }
 
-func TestTabStartsWithTheLastSevenDays(t *testing.T) {
+func TestTabStartsWithTheCurrentWorkWeek(t *testing.T) {
 	handlers := newFixtureHandlers()
 
 	var out strings.Builder
 	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
 
 	body := out.String()
-	assert.Contains(t, body, `value="2026-12-09"`)
-	assert.Contains(t, body, `value="2026-12-15"`)
+	assert.Contains(t, body, `value="2026-12-14"`, "the Monday of the week of the 15th")
+	assert.Contains(t, body, `value="2026-12-18"`, "the Friday of that week")
 	assert.Contains(t, body, `hx-post="/summaries/generate"`)
 }
 

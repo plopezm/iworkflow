@@ -128,26 +128,6 @@ func TestCaptureKeyPointsFailedRecaptureLeavesNoStalePoints(t *testing.T) {
 
 // A failed recapture leaves no points, so the summary explains the task with the agent again, as it does for a task
 // that was never captured.
-func TestCaptureKeyPointsFailedRecaptureFallsBackToTheAgentInTheSummary(t *testing.T) {
-	t.Parallel()
-	store := &fakeKeyPoints{}
-	recapture := application.NewCaptureKeyPoints(sampleSource(), &fakeExplainer{answer: "- Adds the login form"}, store, func() time.Time { return captureNow })
-	require.NoError(t, recapture.Execute(context.Background(), "a"))
-	failing := application.NewCaptureKeyPoints(sampleSource(), &fakeExplainer{err: errors.New("agent down")}, store, func() time.Time { return captureNow })
-	require.Error(t, failing.Execute(context.Background(), "a"))
-	explainer := &fakeExplainer{answer: "Agent says."}
-	storeOut := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, explainer, storeOut, store)
-
-	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"/wt/a", "/wt/b"}, explainer.dirs, "both tasks are explained by the agent")
-	saved := string(storeOut.files[result.Name])
-	assert.Contains(t, saved, "Agent says.")
-	assert.NotContains(t, saved, "Adds the login form")
-}
-
 // A successful recapture replaces the previous points.
 func TestCaptureKeyPointsSuccessfulRecaptureReplacesThePoints(t *testing.T) {
 	t.Parallel()
