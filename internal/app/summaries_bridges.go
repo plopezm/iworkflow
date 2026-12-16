@@ -13,8 +13,10 @@ import (
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	summariesoutbound "iworkflow/internal/modules/summaries/domain/ports/outbound"
+	tasksapp "iworkflow/internal/modules/tasks/application"
 	taskserrors "iworkflow/internal/modules/tasks/domain/errors"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
+	tasksoutbound "iworkflow/internal/modules/tasks/domain/ports/outbound"
 	workspaceserrors "iworkflow/internal/modules/workspaces/domain/errors"
 	workspacesmodels "iworkflow/internal/modules/workspaces/domain/models"
 )
@@ -34,7 +36,8 @@ const (
 var (
 	_ summariesoutbound.TaskSource   = (*summariesTaskSource)(nil)
 	_ summariesoutbound.LinkResolver = (*summariesLinkResolver)(nil)
-	_ summariesoutbound.Explainer    = (*diffExplainerBridge)(nil)
+	_ summariesoutbound.ReplySource  = (*summariesReplySource)(nil)
+	_ tasksoutbound.PromptAddendum   = (*promptAddendum)(nil)
 )
 
 // summariesActiveTasks lists the unfinished tasks (neither merged nor discarded).
@@ -52,11 +55,6 @@ type summariesGetTask interface {
 	Execute(ctx context.Context, id tasksmodels.TaskID) (tasksmodels.Task, error)
 }
 
-// summariesCommittedDiff gives the commits and the diff stat of a task against its base.
-type summariesCommittedDiff interface {
-	Execute(ctx context.Context, id tasksmodels.TaskID) (tasksmodels.TaskDiff, error)
-}
-
 // summariesWorkspaces gives the workspace of a task, which carries the folder a task without a worktree runs in.
 type summariesWorkspaces interface {
 	Execute(ctx context.Context, id workspacesmodels.WorkspaceID) (workspacesmodels.Workspace, error)
@@ -68,7 +66,6 @@ type summariesTaskSource struct {
 	active     summariesActiveTasks
 	done       summariesDoneTasks
 	get        summariesGetTask
-	diff       summariesCommittedDiff
 	workspaces summariesWorkspaces
 }
 
@@ -174,22 +171,6 @@ func (s *summariesTaskSource) taskDir(ctx context.Context, task tasksmodels.Task
 	return "", nil
 }
 
-// Changes returns the commit messages of the task followed by its diff stat. The patch is never included.
-func (s *summariesTaskSource) Changes(ctx context.Context, taskID string) (string, error) {
-	id, err := uuid.Parse(taskID)
-	if err != nil {
-		return "", fmt.Errorf("parse task id %q: %w", taskID, err)
-	}
-	diff, err := s.diff.Execute(ctx, tasksmodels.TaskIDFromUUID(id))
-	if err != nil {
-		return "", fmt.Errorf("committed diff of task %s: %w", taskID, err)
-	}
-	if len(diff.Commits) == 0 && diff.Stat == "" {
-		return "", nil
-	}
-	return strings.Join(diff.Commits, "\n") + "\n" + diff.Stat, nil
-}
-
 // summariesJiraIssue finds the Jira issue linked to a task; nil means it has none.
 type summariesJiraIssue interface {
 	Execute(ctx context.Context, taskID string) (*jiramodels.Issue, error)
@@ -241,6 +222,61 @@ func (r *summariesLinkResolver) mergeRequestLink(ctx context.Context, taskID str
 		return summariesoutbound.Link{}, false
 	}
 	return summariesoutbound.Link{Label: summariesMergeRequestLabel, URL: status.MergeRequest.WebURL}, true
+}
+
+// summariesTaskEvents reads the history of a task, as the tasks module records it.
+type summariesTaskEvents interface {
+	Execute(ctx context.Context, id tasksmodels.TaskID, afterSeq *int64) ([]tasksmodels.TaskEvent, error)
+}
+
+// summariesReplySource gives the summaries module the messages the agent of a task wrote, read from the history of
+// the task. flush waits until the events the agents reported are persisted, so the last message of a task that has
+// just finished is in the history.
+type summariesReplySource struct {
+	events summariesTaskEvents
+	flush  func()
+}
+
+func newSummariesReplySource(repository tasksoutbound.TaskRepository, flush func()) *summariesReplySource {
+	return &summariesReplySource{events: tasksapp.NewGetTaskEvents(repository), flush: flush}
+}
+
+// AssistantReplies returns the non-empty texts of the agent messages of the task, oldest first. A malformed
+// identifier is an error.
+func (s *summariesReplySource) AssistantReplies(ctx context.Context, taskID string) ([]string, error) {
+	id, err := uuid.Parse(taskID)
+	if err != nil {
+		return nil, fmt.Errorf("parse task id %q: %w", taskID, err)
+	}
+	s.flush()
+	events, err := s.events.Execute(ctx, tasksmodels.TaskIDFromUUID(id), nil)
+	if err != nil {
+		return nil, fmt.Errorf("read the events of task %s: %w", taskID, err)
+	}
+	texts := []string{}
+	for _, event := range events {
+		kind, ok := event.Kind.(tasksmodels.AgentEventKind)
+		if !ok {
+			continue
+		}
+		message, ok := kind.Event.(tasksmodels.AssistantMessage)
+		if !ok || strings.TrimSpace(message.Text) == "" {
+			continue
+		}
+		texts = append(texts, message.Text)
+	}
+	return texts, nil
+}
+
+// promptAddendum gives the tasks module the text appended to the prompts the user sends to the agents: the instruction
+// of the summary block, while its switch is on.
+type promptAddendum struct {
+	instruction func(ctx context.Context) string
+}
+
+// Addendum returns the instruction of the summaries module.
+func (a *promptAddendum) Addendum(ctx context.Context) string {
+	return a.instruction(ctx)
 }
 
 // isDir reports whether path is an existing folder.

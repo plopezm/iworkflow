@@ -60,6 +60,14 @@ func NewRange(from time.Time, to time.Time) (Range, error) {
 	return Range{from: start, to: end}, nil
 }
 
+// WorkWeek is the range from the Monday to the Friday of the week of the given day. A Saturday or a Sunday belongs
+// to the week that just ended.
+func WorkWeek(day time.Time) Range {
+	offset := (int(day.Weekday()) + 6) % 7 // days since Monday
+	monday := startOfDay(day).AddDate(0, 0, -offset)
+	return Range{from: monday, to: monday.AddDate(0, 0, 4)}
+}
+
 // From is the first day of the range.
 func (r Range) From() time.Time { return r.from }
 

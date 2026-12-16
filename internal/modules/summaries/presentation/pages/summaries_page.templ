@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/core/dock/link"
 	"iworkflow/internal/modules/summaries/presentation/state"
 )
 
@@ -14,54 +15,84 @@ templ SummariesPage(page state.Page) {
 		<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2.5">
 			<h1 class="page-title">{ msgTitle.T(ctx) }</h1>
 		</div>
-		<div class="stack min-h-0 flex-1 gap-4 overflow-y-auto p-4">
-			<p class="muted">{ msgIntro.T(ctx) }</p>
-			<form
-				id="summaries-form"
-				class="row flex-wrap items-end gap-3"
-				hx-get={ state.CandidatesPath }
-				hx-trigger="load, change"
-				hx-target="#summaries-candidates"
-				hx-swap="innerHTML"
-			>
-				<label class="stack gap-1 text-xs text-muted">
-					{ msgFrom.T(ctx) }
-					<input type="date" name="from" class="input" value={ page.From } required/>
-				</label>
-				<label class="stack gap-1 text-xs text-muted">
-					{ msgTo.T(ctx) }
-					<input type="date" name="to" class="input" value={ page.To } required/>
-				</label>
-				<button
-					type="button"
-					class="btn-primary"
-					data-summaries-generate
-					hx-post={ state.GeneratePath }
-					hx-include="#summaries-form"
-					hx-target="#summaries-job"
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			<div class="stack mx-auto w-full max-w-5xl gap-6 p-5">
+				<p class="muted max-w-2xl">{ msgIntro.T(ctx) }</p>
+				@CaptureSettingCard(page.Capture)
+				<form
+					id="summaries-form"
+					class="card flex flex-wrap items-end gap-4 p-4"
+					hx-get={ state.CandidatesPath }
+					hx-trigger="load, change"
+					hx-target="#summaries-candidates"
 					hx-swap="innerHTML"
-				>{ msgGenerate.T(ctx) }</button>
-			</form>
-			<div id="summaries-job" aria-live="polite"></div>
-			<div id="summaries-candidates" class="stack gap-4"></div>
-			<section class="stack gap-2">
-				<h2 class="text-sm font-semibold text-fg">{ msgSaved.T(ctx) }</h2>
-				<div
-					id="summaries-files"
-					hx-get={ state.FilesPath }
-					hx-trigger={ "load, " + state.FilesChanged + " from:body" }
-					hx-swap="morph:innerHTML"
-					hx-sync="this:replace"
-					hx-disinherit="hx-swap"
-				></div>
-			</section>
-			<section class="stack gap-2">
-				<h2 class="text-sm font-semibold text-fg">{ msgViewerTitle.T(ctx) }</h2>
-				<div id="summaries-viewer">
-					<p class="muted">{ msgPickViewer.T(ctx) }</p>
-				</div>
-			</section>
+				>
+					<label class="stack w-44 gap-1.5 text-xs font-medium text-muted">
+						{ msgFrom.T(ctx) }
+						<input type="date" name="from" class="input" value={ page.From } required/>
+					</label>
+					<label class="stack w-44 gap-1.5 text-xs font-medium text-muted">
+						{ msgTo.T(ctx) }
+						<input type="date" name="to" class="input" value={ page.To } required/>
+					</label>
+					<button
+						type="button"
+						class="btn-primary ml-auto min-h-[2.375rem] px-4 text-sm"
+						data-summaries-generate
+						hx-post={ state.GeneratePath }
+						hx-include="#summaries-form"
+						hx-target="#summaries-job"
+						hx-swap="innerHTML"
+					>{ msgGenerate.T(ctx) }</button>
+				</form>
+				<div id="summaries-job" aria-live="polite"></div>
+				<div id="summaries-candidates" class="grid items-start gap-4 md:grid-cols-2"></div>
+				<section class="stack gap-3">
+					<h2 class="text-sm font-semibold text-fg">{ msgSaved.T(ctx) }</h2>
+					<div
+						id="summaries-files"
+						hx-get={ state.FilesPath }
+						hx-trigger={ "load, " + state.FilesChanged + " from:body" }
+						hx-swap="morph:innerHTML"
+						hx-sync="this:replace"
+						hx-disinherit="hx-swap"
+					></div>
+				</section>
+				<section class="stack gap-3">
+					<h2 class="text-sm font-semibold text-fg">{ msgViewerTitle.T(ctx) }</h2>
+					<div id="summaries-viewer">
+						<p class="muted card border-dashed py-8 text-center">{ msgPickViewer.T(ctx) }</p>
+					</div>
+				</section>
+			</div>
 		</div>
+	</div>
+}
+
+// CaptureSettingCard is the switch that asks the agent for a summary block in its last message. A change posts the
+// checkbox and swaps the card with the answer, which shows the stored value.
+templ CaptureSettingCard(view state.Setting) {
+	<div id={ state.CaptureSettingID }>
+		@shared.Card(msgCaptureTitle.T(ctx)) {
+			if view.Error != "" {
+				@shared.ErrorText(view.Error)
+			}
+			<label class="row items-center gap-2 text-sm text-fg">
+				<input
+					type="checkbox"
+					name="enabled"
+					value="true"
+					class="h-4 w-4"
+					checked?={ view.Enabled }
+					hx-post={ state.CaptureSettingPath }
+					hx-trigger="change"
+					hx-target={ "#" + state.CaptureSettingID }
+					hx-swap="outerHTML"
+				/>
+				{ msgCaptureLabel.T(ctx) }
+			</label>
+			<p class="muted text-sm">{ msgCaptureHelp.T(ctx) }</p>
+		}
 	</div>
 }
 
@@ -76,16 +107,21 @@ templ CandidatesPanel(view state.Candidates) {
 }
 
 templ taskSection(title string, tasks []state.Task, kind string) {
-	<section class="stack gap-2" data-summaries-section={ kind }>
-		<h2 class="text-sm font-semibold text-fg">{ title } <span class="badge">{ strconv.Itoa(len(tasks)) } { msgTasksCounter.T(ctx) }</span></h2>
+	<section class="card stack gap-3 p-4" data-summaries-section={ kind }>
+		<h2 class="flex items-center justify-between gap-2 text-sm font-semibold text-fg">
+			{ title }
+			<span class="badge">{ strconv.Itoa(len(tasks)) } { msgTasksCounter.T(ctx) }</span>
+		</h2>
 		if len(tasks) == 0 {
 			<p class="muted">{ msgNoTasks.T(ctx) }</p>
 		} else {
-			<ul class="stack gap-1">
+			<ul class="stack gap-0 divide-y divide-border">
 				for _, task := range tasks {
-					<li class="card stack gap-0.5" data-summaries-task>
-						<span class="truncate font-medium text-fg">{ task.Title }</span>
-						<span class="text-xs text-muted">{ task.Status } · { task.Updated }</span>
+					<li class="py-2 first:pt-0 last:pb-0" data-summaries-task>
+						@link.Tab(link.Props{Href: state.NotesPathFor(task.ID), Title: task.Title, Class: "group flex items-baseline justify-between gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-accent"}) {
+							<span class="truncate text-sm font-medium text-fg group-hover:text-accent">{ task.Title }</span>
+							<span class="shrink-0 text-xs text-muted">{ task.Status } · { task.Updated }</span>
+						}
 					</li>
 				}
 			</ul>
@@ -106,11 +142,11 @@ templ JobPanel(view state.Job) {
 	>
 		switch {
 			case view.Running:
-				<p class="muted" role="status">{ msgGenerating.T(ctx) } { strconv.Itoa(view.Done) }/{ strconv.Itoa(view.Total) }</p>
+				<p class="muted card" role="status">{ msgGenerating.T(ctx) } { strconv.Itoa(view.Done) }/{ strconv.Itoa(view.Total) }</p>
 			case view.Failed:
 				@shared.ErrorText(msgFailed.T(ctx) + ": " + view.Error)
 			case view.Finished:
-				<p role="status">{ msgGenerated.T(ctx) }: <span class="font-medium">{ view.Name }</span></p>
+				<p class="card text-sm" role="status">{ msgGenerated.T(ctx) }: <span class="font-medium">{ view.Name }</span></p>
 		}
 	</div>
 }
@@ -118,25 +154,25 @@ templ JobPanel(view state.Job) {
 // FilesList lists the generated summaries with their actions.
 templ FilesList(view state.Files) {
 	if len(view.Items) == 0 {
-		<p class="muted">{ msgNoFiles.T(ctx) }</p>
+		<p class="muted card border-dashed py-6 text-center">{ msgNoFiles.T(ctx) }</p>
 	} else {
 		<ul class="stack gap-2">
 			for _, file := range view.Items {
-				<li id={ "summary-" + file.Name } class="card row flex-wrap items-center justify-between gap-2" data-summaries-file>
-					<span class="stack gap-0.5">
-						<span class="truncate font-medium text-fg">{ file.Name }</span>
+				<li id={ "summary-" + file.Name } class="card flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-summaries-file>
+					<span class="stack min-w-0 gap-0.5">
+						<span class="truncate text-sm font-medium text-fg">{ file.Name }</span>
 						<span class="text-xs text-muted">{ file.Created } · { file.Size }</span>
 					</span>
-					<span class="row gap-2">
+					<span class="flex shrink-0 items-center gap-2">
 						<button
 							type="button"
-							class="btn-secondary min-h-9 rounded-lg px-2.5 py-1 text-xs"
+							class="btn-secondary"
 							hx-get={ file.View }
 							hx-target="#summaries-viewer"
 							hx-swap="innerHTML"
 						>{ msgViewPDF.T(ctx) }</button>
-						<a class="btn-secondary min-h-9 rounded-lg px-2.5 py-1 text-xs" href={ templ.URL(file.PDF + "?download=1") }>{ msgDownloadPDF.T(ctx) }</a>
-						<a class="btn-secondary min-h-9 rounded-lg px-2.5 py-1 text-xs" href={ templ.URL(file.MD) }>{ msgDownloadMD.T(ctx) }</a>
+						<a class="btn-secondary" href={ templ.URL(file.PDF + "?download=1") }>{ msgDownloadPDF.T(ctx) }</a>
+						<a class="btn-secondary" href={ templ.URL(file.MD) }>{ msgDownloadMD.T(ctx) }</a>
 					</span>
 				</li>
 			}
@@ -152,4 +188,43 @@ templ PDFViewer(view state.Viewer) {
 		src={ templ.URL(view.PDF) }
 		data-summaries-pdf
 	></iframe>
+}
+
+// NotesPage is the notes tab of one task: its saved notes as a list. With no notes it says how notes get saved and
+// shows the original request as the fallback text.
+templ NotesPage(view state.Notes) {
+	<div class="flex h-full min-h-0 flex-col" data-summaries-notes>
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			<div class="stack mx-auto w-full max-w-3xl gap-5 p-5">
+				if view.Error != "" {
+					@shared.ErrorText(view.Error)
+				} else if view.NotFound {
+					@shared.ErrorText(msgNotesNotFound.T(ctx))
+				} else {
+					<header class="stack gap-1">
+						<h1 class="page-title">{ view.Title }</h1>
+						<p class="muted text-xs">{ view.Status } · { view.Updated }</p>
+					</header>
+					if len(view.Points) > 0 {
+						<section class="card stack gap-3 p-4" data-summaries-notes-list>
+							<h2 class="text-sm font-semibold text-fg">{ msgNotesHeading.T(ctx) }</h2>
+							<ul class="stack list-disc gap-2 pl-5 text-sm text-fg">
+								for _, point := range view.Points {
+									<li data-summaries-note>{ point }</li>
+								}
+							</ul>
+						</section>
+					} else {
+						<section class="card stack gap-3 p-4" data-summaries-notes-empty>
+							<p class="muted text-sm">{ msgNotesEmpty.T(ctx) }</p>
+							if view.Request != "" {
+								<h2 class="text-sm font-semibold text-fg">{ msgNotesRequest.T(ctx) }</h2>
+								<p class="whitespace-pre-line text-sm text-fg" data-summaries-request>{ view.Request }</p>
+							}
+						</section>
+					}
+				}
+			</div>
+		</div>
+	</div>
 }

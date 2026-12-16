@@ -3,6 +3,7 @@ package inbound_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -82,13 +83,15 @@ type fixture struct {
 	candidates *fakeCandidates
 	jobs       *fakeJobs
 	files      *fakeFiles
+	setting    *fakeSwitch
+	notes      *fakeNotes
 }
 
 func newFixture() *fixture {
 	files := &fakeFiles{md: map[string]string{"summary-a.md": "# A"}, list: []outbound.StoredSummary{{Name: "summary-a.md", CreatedAt: time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC), Size: 12}}}
-	fx := &fixture{candidates: &fakeCandidates{}, jobs: &fakeJobs{snap: application.JobSnapshot{State: application.JobIdle}}, files: files}
+	fx := &fixture{candidates: &fakeCandidates{}, jobs: &fakeJobs{snap: application.JobSnapshot{State: application.JobIdle}}, files: files, setting: &fakeSwitch{enabled: true}, notes: &fakeNotes{}}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	handlers := inbound.NewHandlers(inbound.Deps{Candidates: fx.candidates, Jobs: fx.jobs, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, Now: now})
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: fx.candidates, Jobs: fx.jobs, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, GetSetting: switchReader{fx.setting}, SetSetting: switchWriter{fx.setting}, Notes: fx.notes, Now: now})
 	router := chi.NewRouter()
 	handlers.Mount(router)
 	fx.router = router
@@ -282,20 +285,222 @@ func TestFileRoutesAnswer500ForUnexpectedFailures(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "disk exploded", "internal errors are not leaked")
 }
 
-func TestTabStartsWithTheLastSevenDays(t *testing.T) {
+func TestTabStartsWithTheCurrentWorkWeek(t *testing.T) {
 	handlers := newFixtureHandlers()
 
 	var out strings.Builder
 	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
 
 	body := out.String()
-	assert.Contains(t, body, `value="2026-12-09"`)
-	assert.Contains(t, body, `value="2026-12-15"`)
+	assert.Contains(t, body, `value="2026-12-14"`)
+	assert.Contains(t, body, `value="2026-12-18"`)
 	assert.Contains(t, body, `hx-post="/summaries/generate"`)
 }
 
 func newFixtureHandlers() *inbound.Handlers {
 	files := &fakeFiles{}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	return inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, Now: now})
+	setting := &fakeSwitch{enabled: true}
+	return inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+}
+
+// fakeSwitch is the stored switch of the summary block. readErr and writeErr make the store fail.
+type fakeSwitch struct {
+	enabled  bool
+	readErr  error
+	writeErr error
+	writes   []bool
+}
+
+type switchReader struct{ sw *fakeSwitch }
+
+func (r switchReader) Execute(context.Context) (bool, error) {
+	return r.sw.enabled, r.sw.readErr
+}
+
+type switchWriter struct{ sw *fakeSwitch }
+
+func (w switchWriter) Execute(_ context.Context, enabled bool) error {
+	if w.sw.writeErr != nil {
+		return w.sw.writeErr
+	}
+	w.sw.enabled = enabled
+	w.sw.writes = append(w.sw.writes, enabled)
+	return nil
+}
+
+// switchChecked tells whether the checkbox of the switch in the body is checked.
+func switchChecked(t *testing.T, body string) bool {
+	t.Helper()
+	start := strings.Index(body, `name="enabled"`)
+	require.GreaterOrEqual(t, start, 0, "the switch is missing")
+	tag := body[start:]
+	return strings.Contains(tag[:strings.Index(tag, ">")], " checked")
+}
+
+func TestTabShowsTheStoredSwitch(t *testing.T) {
+	setting := &fakeSwitch{enabled: false}
+	assert.False(t, switchChecked(t, newFixtureTab(t, setting)))
+
+	setting.enabled = true
+	assert.True(t, switchChecked(t, newFixtureTab(t, setting)))
+}
+
+// newFixtureTab renders the screen with the given stored switch.
+func newFixtureTab(t *testing.T, setting *fakeSwitch) string {
+	t.Helper()
+	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	var out strings.Builder
+	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
+	return out.String()
+}
+
+func TestSwitchPostStoresTheCheckboxAndAnswersTheCard(t *testing.T) {
+	tests := map[string]struct {
+		form url.Values
+		want bool
+	}{
+		"checked":   {form: url.Values{"enabled": {"true"}}, want: true},
+		"unchecked": {form: url.Values{}, want: false},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture()
+			fx.setting.enabled = !tc.want
+
+			rec := fx.do(http.MethodPost, "/summaries/settings", tc.form)
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, []bool{tc.want}, fx.setting.writes)
+			assert.Equal(t, tc.want, switchChecked(t, rec.Body.String()), "the card shows the stored value")
+			assert.Contains(t, rec.Body.String(), `id="summaries-capture-setting"`)
+			assert.Contains(t, rec.Body.String(), `hx-post="/summaries/settings"`)
+		})
+	}
+}
+
+// A failed save is shown with a generic message and the card still shows the stored value; the error text stays
+// in the log.
+func TestSwitchPostShowsAGenericMessageWhenTheSaveFails(t *testing.T) {
+	fx := newFixture()
+	fx.setting.enabled = true
+	fx.setting.writeErr = errors.New("disk exploded")
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{})
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "The setting could not be saved.")
+	assert.NotContains(t, rec.Body.String(), "disk exploded")
+	assert.True(t, switchChecked(t, rec.Body.String()), "the stored value is still on")
+}
+
+// A switch that cannot be read is shown as off with the read failure, never as a guess.
+func TestTabShowsAReadFailureAsOff(t *testing.T) {
+	setting := &fakeSwitch{enabled: true, readErr: errors.New("database is locked")}
+	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	var out strings.Builder
+	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
+
+	assert.False(t, switchChecked(t, out.String()))
+	assert.Contains(t, out.String(), "The setting could not be read.")
+	assert.NotContains(t, out.String(), "database is locked")
+}
+
+// fakeNotes serves one task's notes, or the error it was built with.
+type fakeNotes struct {
+	notes application.TaskNotes
+	err   error
+	asked []string
+}
+
+func (f *fakeNotes) Execute(_ context.Context, taskID string) (application.TaskNotes, error) {
+	f.asked = append(f.asked, taskID)
+	return f.notes, f.err
+}
+
+const notesTaskID = "3f1c0a52-8d7e-4c1b-9a10-0b2f6d4e7a11"
+
+func notesTask(prompt string) outbound.TaskInfo {
+	return outbound.TaskInfo{
+		ID:        notesTaskID,
+		Title:     "Add login",
+		Prompt:    prompt,
+		Status:    "merged",
+		UpdatedAt: time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC),
+	}
+}
+
+// The notes tab lists the saved bullets; their text is escaped, never rendered as markup.
+func TestNotesTabListsTheSavedBulletsEscaped(t *testing.T) {
+	fx := newFixture()
+	fx.notes.notes = application.TaskNotes{Task: notesTask("ignored"), Points: "- Adds <b>login</b>\n- Wires the session"}
+
+	rec := fx.do(http.MethodGet, "/summaries/notes/"+notesTaskID, nil)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Equal(t, []string{notesTaskID}, fx.notes.asked)
+	assert.Contains(t, body, "Add login")
+	assert.Contains(t, body, "merged · 2026-12-15 10:30")
+	assert.Contains(t, body, "<li data-summaries-note>Adds &lt;b&gt;login&lt;/b&gt;</li>")
+	assert.Contains(t, body, "<li data-summaries-note>Wires the session</li>")
+	assert.NotContains(t, body, "<b>login</b>", "the notes are plain text")
+	assert.NotContains(t, body, "data-summaries-notes-empty")
+}
+
+// Without saved notes the tab says when notes are saved and shows the request, truncated.
+func TestNotesTabWithoutNotesShowsTheEmptyStateAndTheTruncatedRequest(t *testing.T) {
+	fx := newFixture()
+	fx.notes.notes = application.TaskNotes{Task: notesTask(strings.Repeat("a", 2000))}
+
+	rec := fx.do(http.MethodGet, "/summaries/notes/"+notesTaskID, nil)
+
+	body := rec.Body.String()
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, body, "data-summaries-notes-empty")
+	assert.Contains(t, body, "No notes are saved for this task.")
+	assert.Contains(t, body, "the summary block switch is on")
+	assert.Contains(t, body, strings.Repeat("a", 1200)+"…")
+	assert.NotContains(t, body, strings.Repeat("a", 1201), "the request is truncated")
+	assert.NotContains(t, body, "data-summaries-notes-list")
+}
+
+func TestNotesTabOfAnUnknownTaskSaysItDoesNotExist(t *testing.T) {
+	fx := newFixture()
+	fx.notes.err = fmt.Errorf("task x: %w", application.ErrTaskNotFound)
+
+	rec := fx.do(http.MethodGet, "/summaries/notes/"+notesTaskID, nil)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "The task does not exist.")
+	assert.NotContains(t, rec.Body.String(), "data-summaries-note>")
+}
+
+func TestNotesTabShowsAGenericMessageWhenTheLoadFails(t *testing.T) {
+	fx := newFixture()
+	fx.notes.err = errors.New("database is locked")
+
+	rec := fx.do(http.MethodGet, "/summaries/notes/"+notesTaskID, nil)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "Something went wrong.")
+	assert.NotContains(t, rec.Body.String(), "database is locked")
+}
+
+// Each task row of the preview is a link that opens its notes tab, and keeps the row marker.
+func TestPreviewRowsAreLinksToTheNotesTab(t *testing.T) {
+	fx := newFixture()
+	fx.candidates.found = application.Candidates{Done: []outbound.TaskInfo{notesTask("p")}}
+
+	rec := fx.do(http.MethodGet, "/summaries/candidates?from=2026-12-14&to=2026-12-18", nil)
+
+	body := rec.Body.String()
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, body, "data-summaries-task")
+	assert.Contains(t, body, `href="/summaries/notes/`+notesTaskID+`"`)
+	assert.Contains(t, body, "data-dock-link")
+	assert.Contains(t, body, `data-dock-path="/summaries/notes/`+notesTaskID+`"`)
+	assert.Contains(t, body, `data-dock-title="Add login"`)
 }

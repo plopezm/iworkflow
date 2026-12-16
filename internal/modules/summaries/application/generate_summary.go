@@ -4,17 +4,14 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"iworkflow/internal/modules/summaries/domain/models"
 	"iworkflow/internal/modules/summaries/domain/ports/outbound"
 )
 
 const (
-	explainTimeout  = 5 * time.Minute
-	maxPromptRunes  = 4000
-	maxChangesRunes = 6000
-	fileDayLayout   = "2006-01-02"
+	maxPromptRunes = 4000
+	fileDayLayout  = "2006-01-02"
 )
 
 // GeneratedSummary is the result of a generation.
@@ -25,17 +22,17 @@ type GeneratedSummary struct {
 // GenerateSummary writes the Markdown summary of the tasks of a range.
 type GenerateSummary struct {
 	candidates *ListCandidates
-	tasks      outbound.TaskSource
 	links      outbound.LinkResolver
-	explainer  outbound.Explainer
+	settings   outbound.SettingStore
 	store      outbound.SummaryStore
 	points     outbound.KeyPointStore
 }
 
-// NewGenerateSummary builds the use case. The key points are read from points: a task with saved key points is
-// explained with them instead of the agent.
-func NewGenerateSummary(tasks outbound.TaskSource, links outbound.LinkResolver, explainer outbound.Explainer, store outbound.SummaryStore, points outbound.KeyPointStore) *GenerateSummary {
-	return &GenerateSummary{candidates: NewListCandidates(tasks), tasks: tasks, links: links, explainer: explainer, store: store, points: points}
+// NewGenerateSummary builds the use case. It never runs an agent. While the summary block switch of settings is on,
+// each task is described from the key points saved in points, else from its original request; while it is off, or
+// cannot be read, every task is described from its original request only, so no notes are used.
+func NewGenerateSummary(tasks outbound.TaskSource, links outbound.LinkResolver, settings outbound.SettingStore, store outbound.SummaryStore, points outbound.KeyPointStore) *GenerateSummary {
+	return &GenerateSummary{candidates: NewListCandidates(tasks), links: links, settings: settings, store: store, points: points}
 }
 
 // FileName is the name of the file of a range. Generating the same range again replaces it.
@@ -43,9 +40,8 @@ func FileName(rng models.Range) string {
 	return "summary-" + rng.From().Format(fileDayLayout) + "_" + rng.To().Format(fileDayLayout) + ".md"
 }
 
-// Execute explains each task with the agent, one after another, and stores the document. A task whose
-// explanation or link cannot be obtained still appears: its explanation falls back to the original request and
-// its link is left out, so one failure does not lose the whole summary.
+// Execute describes each task from its saved notes and its request, and stores the document. A task whose
+// link cannot be obtained still appears without it, so one failure does not lose the whole summary.
 func (u *GenerateSummary) Execute(ctx context.Context, rng models.Range) (GeneratedSummary, error) {
 	return u.ExecuteWithProgress(ctx, rng, nil)
 }
@@ -68,14 +64,15 @@ func (u *GenerateSummary) ExecuteWithProgress(ctx context.Context, rng models.Ra
 		}
 	}
 	report()
+	withNotes := u.notesEnabled(ctx)
 	doc := models.Document{Range: rng}
 	for _, task := range found.Done {
-		doc.Done = append(doc.Done, u.entry(ctx, task))
+		doc.Done = append(doc.Done, u.entry(ctx, task, withNotes))
 		done++
 		report()
 	}
 	for _, task := range found.InProgress {
-		doc.InProgress = append(doc.InProgress, u.entry(ctx, task))
+		doc.InProgress = append(doc.InProgress, u.entry(ctx, task, withNotes))
 		done++
 		report()
 	}
@@ -86,36 +83,31 @@ func (u *GenerateSummary) ExecuteWithProgress(ctx context.Context, rng models.Ra
 	return GeneratedSummary{Name: name}, nil
 }
 
-// entry builds the entry of a task. Its explanation is the key points saved when the task finished, when there are
-// some, and the agent's explanation otherwise: a failing store is treated as having none.
-func (u *GenerateSummary) entry(ctx context.Context, task outbound.TaskInfo) models.Entry {
+// notesEnabled reads the summary block switch once per generation. A switch that cannot be read counts as off, so the
+// summary is built from the prompts only.
+func (u *GenerateSummary) notesEnabled(ctx context.Context) bool {
+	enabled, err := u.settings.Enabled(ctx)
+	return err == nil && enabled
+}
+
+// entry builds the entry of a task. With notes allowed, its explanation is the key points saved when the task finished
+// when there are some; otherwise, and whenever notes are not allowed, it is the original request of the task. Stored
+// key points are not read at all when notes are not allowed.
+func (u *GenerateSummary) entry(ctx context.Context, task outbound.TaskInfo, withNotes bool) models.Entry {
 	entry := models.Entry{Title: task.Title}
 	if link, err := u.links.Resolve(ctx, task.ID); err == nil {
 		entry.LinkLabel, entry.LinkURL = link.Label, link.URL
+	}
+	if !withNotes {
+		entry.Explanation = truncate(strings.TrimSpace(task.Prompt), maxPromptRunes)
+		return entry
 	}
 	if points, found, err := u.points.Get(ctx, task.ID); err == nil && found && strings.TrimSpace(points) != "" {
 		entry.Explanation = strings.TrimSpace(points)
 		return entry
 	}
-	changes, _ := u.tasks.Changes(ctx, task.ID) //nolint:errcheck // The changes only enrich the prompt; the request alone is enough.
-	callCtx, cancel := context.WithTimeout(ctx, explainTimeout)
-	defer cancel()
-	text, err := u.explainer.Explain(callCtx, task.Dir, buildPrompt(task, changes))
-	if err != nil || strings.TrimSpace(text) == "" {
-		entry.Explanation = truncate(strings.TrimSpace(task.Prompt), maxPromptRunes)
-		return entry
-	}
-	entry.Explanation = strings.TrimSpace(text)
+	entry.Explanation = truncate(strings.TrimSpace(task.Prompt), maxPromptRunes)
 	return entry
-}
-
-func buildPrompt(task outbound.TaskInfo, changes string) string {
-	var prompt strings.Builder
-	prompt.WriteString("Summarize this development task for a work report. Reply with at most two short paragraphs of plain text ")
-	prompt.WriteString("(no headings, no lists, no code blocks): what the task is about and what was implemented. ")
-	prompt.WriteString("Write in the language of the task request. Do not modify any file.\n\n")
-	writeUntrustedData(&prompt, task, changes)
-	return prompt.String()
 }
 
 func truncate(text string, limit int) string {

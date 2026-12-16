@@ -17,14 +17,12 @@ type TaskInfo struct {
 	Dir string
 }
 
-// TaskSource lists the tasks and the changes they made.
+// TaskSource lists the tasks.
 type TaskSource interface {
 	// List returns every task of every workspace.
 	List(ctx context.Context) ([]TaskInfo, error)
 	// Get returns one task; found is false when the task does not exist. The Dir of a task with no folder is empty.
 	Get(ctx context.Context, taskID string) (TaskInfo, bool, error)
-	// Changes returns the commit messages and diff stat of the task, or an empty text when it has none.
-	Changes(ctx context.Context, taskID string) (string, error)
 }
 
 // Link is the reference of a task in an external system.
@@ -39,9 +37,18 @@ type LinkResolver interface {
 	Resolve(ctx context.Context, taskID string) (Link, error)
 }
 
-// Explainer answers one prompt with an ephemeral agent run in the directory.
-type Explainer interface {
-	Explain(ctx context.Context, dir string, prompt string) (string, error)
+// ReplySource gives the messages the agent of a task wrote, read from the history of the task.
+type ReplySource interface {
+	// AssistantReplies returns the non-empty texts of the agent messages of the task, oldest first.
+	AssistantReplies(ctx context.Context, taskID string) ([]string, error)
+}
+
+// SettingStore keeps the switch that asks the agent for a summary block in its last message.
+type SettingStore interface {
+	// Enabled reports whether the switch is on. It is off until it is turned on.
+	Enabled(ctx context.Context) (bool, error)
+	// SetEnabled stores the switch.
+	SetEnabled(ctx context.Context, enabled bool) error
 }
 
 // KeyPointStore keeps the key points of each task: what the task did, written by the agent when the task finishes.

@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -29,9 +30,10 @@ import (
 )
 
 const (
-	defaultSpanDays = 6
-	timeLayout      = "2006-01-02 15:04"
-	kilobyte        = 1024
+	timeLayout = "2006-01-02 15:04"
+	kilobyte   = 1024
+	// requestNoteRunes bounds the original request shown as the fallback of a task without notes.
+	requestNoteRunes = 1200
 )
 
 type candidatesUseCase interface {
@@ -55,13 +57,29 @@ type pdfUseCase interface {
 	Execute(ctx context.Context, name string) ([]byte, error)
 }
 
-// Deps are the use cases the handlers call and the clock that sets the default range.
+type getSettingUseCase interface {
+	Execute(ctx context.Context) (bool, error)
+}
+
+type setSettingUseCase interface {
+	Execute(ctx context.Context, enabled bool) error
+}
+
+type notesUseCase interface {
+	Execute(ctx context.Context, taskID string) (application.TaskNotes, error)
+}
+
+// Deps are the use cases the handlers call and the clock that sets the default range. GetSetting and SetSetting
+// read and store the switch that asks the agent for a summary block.
 type Deps struct {
 	Candidates candidatesUseCase
 	Jobs       jobs
 	List       listUseCase
 	Read       readUseCase
 	PDF        pdfUseCase
+	GetSetting getSettingUseCase
+	SetSetting setSettingUseCase
+	Notes      notesUseCase
 	Now        func() time.Time
 }
 
@@ -84,15 +102,45 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Get(state.FilesPath+"/{name}/viewer", h.viewer)
 	r.Get(state.FilesPath+"/{name}/pdf", h.pdf)
 	r.Get(state.FilesPath+"/{name}/md", h.markdown)
+	r.Post(state.CaptureSettingPath, h.saveCaptureSetting)
+	r.Get(state.NotesPattern, h.notes)
 }
 
-// Tab renders the screen with the last seven days as the starting range.
-func (h *Handlers) Tab(_ context.Context) templ.Component {
+// Tab renders the screen with the current week, Monday to Friday, as the starting range, and the stored switch.
+func (h *Handlers) Tab(ctx context.Context) templ.Component {
 	now := h.deps.Now()
+	week := models.WorkWeek(now)
 	return pages.SummariesPage(state.Page{
-		From: now.AddDate(0, 0, -defaultSpanDays).Format(state.DateLayout),
-		To:   now.Format(state.DateLayout),
+		From:    week.From().Format(state.DateLayout),
+		To:      week.To().Format(state.DateLayout),
+		Capture: h.captureSetting(ctx, ""),
 	})
+}
+
+// captureSetting is the switch for the view: the stored value, or the read error, which counts as off because no
+// instruction is sent then. A save error of the same request is shown next to the stored value.
+func (h *Handlers) captureSetting(ctx context.Context, saveErr string) state.Setting {
+	enabled, err := h.deps.GetSetting.Execute(ctx)
+	if err != nil {
+		web.LogError(ctx, "read the summary setting failed", err)
+		return state.Setting{Error: pages.CaptureReadFailedText(ctx)}
+	}
+	return state.Setting{Enabled: enabled, Error: saveErr}
+}
+
+// saveCaptureSetting stores the checkbox (form field enabled, "true" when on) and answers with the card read again,
+// so a failed save shows the stored value.
+func (h *Handlers) saveCaptureSetting(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	saveErr := ""
+	if err := h.deps.SetSetting.Execute(r.Context(), r.PostForm.Get("enabled") == "true"); err != nil {
+		web.LogError(r.Context(), "store the summary setting failed", err)
+		saveErr = pages.CaptureSaveFailedText(r.Context())
+	}
+	web.Render(w, r, http.StatusOK, pages.CaptureSettingCard(h.captureSetting(r.Context(), saveErr)))
 }
 
 // parseRange reads the two dates of the form. The message is ready to show.
@@ -228,10 +276,61 @@ func writeFile(w http.ResponseWriter, contentType string, disposition string, fi
 	_, _ = w.Write(data) //nolint:errcheck // The client may have gone away; there is nobody left to tell.
 }
 
+// NotesPane renders the notes tab of a task. The dock opens it as a tab; a task that does not exist, or a failed
+// read, is shown in the tab instead of an error status.
+func (h *Handlers) NotesPane(ctx context.Context, taskID string) templ.Component {
+	notes, err := h.deps.Notes.Execute(ctx, taskID)
+	switch {
+	case errors.Is(err, application.ErrTaskNotFound):
+		return pages.NotesPage(state.Notes{NotFound: true})
+	case err != nil:
+		web.LogError(ctx, "load the notes of a task failed", err)
+		return pages.NotesPage(state.Notes{Error: pages.UnexpectedText(ctx)})
+	}
+	view := state.Notes{
+		Title:   notes.Task.Title,
+		Status:  notes.Task.Status,
+		Updated: notes.Task.UpdatedAt.Format(timeLayout),
+		Points:  noteLines(notes.Points),
+	}
+	if len(view.Points) == 0 {
+		view.Request = truncateText(strings.TrimSpace(notes.Task.Prompt), requestNoteRunes)
+	}
+	return pages.NotesPage(view)
+}
+
+func (h *Handlers) notes(w http.ResponseWriter, r *http.Request) {
+	web.Render(w, r, http.StatusOK, h.NotesPane(r.Context(), chi.URLParam(r, "id")))
+}
+
+// noteLines splits the saved notes into their lines, without the bullet marks, and drops the blank ones.
+func noteLines(points string) []string {
+	lines := []string{}
+	for _, line := range strings.Split(points, "\n") {
+		line = strings.TrimSpace(line)
+		for _, mark := range []string{"- ", "• ", "* "} {
+			line = strings.TrimPrefix(line, mark)
+		}
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// truncateText keeps the first limit runes of text and marks the cut.
+func truncateText(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "…"
+}
+
 func taskRows(tasks []outbound.TaskInfo) []state.Task {
 	rows := make([]state.Task, 0, len(tasks))
 	for _, task := range tasks {
-		rows = append(rows, state.Task{Title: task.Title, Status: task.Status, Updated: task.UpdatedAt.Format(timeLayout)})
+		rows = append(rows, state.Task{ID: task.ID, Title: task.Title, Status: task.Status, Updated: task.UpdatedAt.Format(timeLayout)})
 	}
 	return rows
 }

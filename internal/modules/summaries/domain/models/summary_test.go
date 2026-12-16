@@ -121,3 +121,25 @@ func TestRenderMarkdownEmptySections(t *testing.T) {
 	assert.Contains(t, got, "## In progress")
 	assert.Equal(t, 2, strings.Count(got, "_No tasks._"))
 }
+
+func TestWorkWeekGoesFromMondayToFriday(t *testing.T) {
+	tests := map[string]struct{ day, from, to string }{
+		"monday":    {"2026-12-14", "2026-12-14", "2026-12-18"},
+		"wednesday": {"2026-12-16", "2026-12-14", "2026-12-18"},
+		"friday":    {"2026-12-18", "2026-12-14", "2026-12-18"},
+		"saturday":  {"2026-12-19", "2026-12-14", "2026-12-18"},
+		"sunday":    {"2026-12-20", "2026-12-14", "2026-12-18"},
+		"new year":  {"2027-01-01", "2026-12-28", "2027-01-01"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			day, err := time.Parse("2006-01-02", tc.day)
+			require.NoError(t, err)
+
+			week := models.WorkWeek(day.Add(15 * time.Hour))
+
+			assert.Equal(t, tc.from, week.From().Format("2006-01-02"))
+			assert.Equal(t, tc.to, week.To().Format("2006-01-02"))
+		})
+	}
+}

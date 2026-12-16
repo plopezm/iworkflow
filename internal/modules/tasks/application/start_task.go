@@ -30,6 +30,8 @@ type StartTask struct {
 	clock          Clock
 	// hooks are the optional lifecycle hooks around the start. Nil runs none.
 	hooks outbound.LifecycleHooks
+	// addendum is the optional text appended to the initial prompt. Nil appends none.
+	addendum outbound.PromptAddendum
 }
 
 var _ inbound.StartTaskUseCase = (*StartTask)(nil)
@@ -64,6 +66,20 @@ func NewStartTask(
 // SetLifecycleHooks sets the hooks run before and after the start. Nil, the default, runs none.
 func (u *StartTask) SetLifecycleHooks(hooks outbound.LifecycleHooks) {
 	u.hooks = hooks
+}
+
+// SetPromptAddendum sets the text appended to the initial prompt. Nil, the default, appends none.
+func (u *StartTask) SetPromptAddendum(addendum outbound.PromptAddendum) {
+	u.addendum = addendum
+}
+
+// promptAddendum is the text the addendum adds to a prompt: "" when there is no addendum or it says nothing. The
+// start and the messages of the user share it.
+func promptAddendum(ctx context.Context, addendum outbound.PromptAddendum) string {
+	if addendum == nil {
+		return ""
+	}
+	return addendum.Addendum(ctx)
 }
 
 // Start implements StartTaskUseCase: the create use case and the graph trigger start tasks through it.
@@ -266,6 +282,7 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	}
 	u.lifecycle.PinAgent(ctx, task, agent)
 	prompt := models.AppendPromptSection(models.AppendPromptSection(task.Prompt, projectsSection), related.PromptSection)
+	prompt = models.AppendPromptSection(prompt, promptAddendum(ctx, u.addendum))
 	return u.runtime.Send(ctx, task.ID, models.PromptCommand{Message: prompt, Images: images})
 }
 

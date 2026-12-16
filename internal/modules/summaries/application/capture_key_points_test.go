@@ -3,7 +3,6 @@ package application_test
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -11,208 +10,147 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/modules/summaries/application"
+	"iworkflow/internal/modules/summaries/domain/ports/outbound"
 )
-
-// deadlineExplainer records whether the call it serves carries a deadline.
-type deadlineExplainer struct {
-	hasDeadline bool
-	deadline    time.Time
-	answer      string
-}
-
-func (f *deadlineExplainer) Explain(ctx context.Context, _ string, _ string) (string, error) {
-	f.deadline, f.hasDeadline = ctx.Deadline()
-	return f.answer, nil
-}
 
 var captureNow = time.Date(2026, 12, 15, 9, 30, 0, 0, time.UTC)
 
-func TestCaptureKeyPointsSavesOrRefusesTheAnswer(t *testing.T) {
-	t.Parallel()
-	agentDown := errors.New("agent down")
-	diskFull := errors.New("disk full")
-	tests := map[string]struct {
-		taskID    string
-		explainer *fakeExplainer
-		store     *fakeKeyPoints
-		wantErr   error // matched with ErrorIs; nil means success
-		wantSaved string
-		wantRuns  int // agent runs
-	}{
-		"the trimmed answer is saved": {
-			taskID:    "a",
-			explainer: &fakeExplainer{answer: "\n- Adds the login form\n- Wires the session\n"},
-			store:     &fakeKeyPoints{},
-			wantSaved: "- Adds the login form\n- Wires the session",
-			wantRuns:  1,
-		},
-		"an empty answer saves nothing": {
-			taskID:    "a",
-			explainer: &fakeExplainer{answer: "   "},
-			store:     &fakeKeyPoints{},
-			wantErr:   application.ErrNoKeyPoints,
-			wantRuns:  1,
-		},
-		"an agent failure saves nothing": {
-			taskID:    "a",
-			explainer: &fakeExplainer{err: agentDown},
-			store:     &fakeKeyPoints{},
-			wantErr:   agentDown,
-			wantRuns:  1,
-		},
-		"a missing task saves nothing and runs no agent": {
-			taskID:    "missing",
-			explainer: &fakeExplainer{answer: "- point"},
-			store:     &fakeKeyPoints{},
-			wantErr:   application.ErrTaskNotFound,
-		},
-		"a task without a folder saves nothing and runs no agent": {
-			taskID:    "d",
-			explainer: &fakeExplainer{answer: "- point"},
-			store:     &fakeKeyPoints{},
-			wantErr:   application.ErrNoTaskFolder,
-		},
-		"a store failure is returned": {
-			taskID:    "a",
-			explainer: &fakeExplainer{answer: "- point"},
-			store:     &fakeKeyPoints{saveErr: diskFull},
-			wantErr:   diskFull,
-			wantRuns:  1,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			capture := application.NewCaptureKeyPoints(sampleSource(), tc.explainer, tc.store, func() time.Time { return captureNow })
+const summaryBlock = "<task_summary>\n- Adds the login form\n- Wires the session\n</task_summary>"
 
-			err := capture.Execute(context.Background(), tc.taskID)
-
-			if tc.wantErr == nil {
-				require.NoError(t, err)
-			} else {
-				require.ErrorIs(t, err, tc.wantErr)
-			}
-			assert.Equal(t, tc.wantSaved, tc.store.points[tc.taskID])
-			assert.Len(t, tc.explainer.prompts, tc.wantRuns)
-		})
-	}
+func captureSource() *fakeSource {
+	return &fakeSource{tasks: []outbound.TaskInfo{
+		{ID: "a", Title: "Add login", Prompt: "Make a login", Status: "merged", Dir: "/wt/a"},
+		{ID: "b", Title: "Without folder", Prompt: "No folder", Status: "merged"},
+	}}
 }
 
-// A recapture clears the previous points before the agent runs, so a failed one leaves none to be shown.
-func TestCaptureKeyPointsFailedRecaptureLeavesNoStalePoints(t *testing.T) {
-	t.Parallel()
-	agentDown := errors.New("agent down")
-	tests := map[string]struct {
-		taskID    string
-		explainer *fakeExplainer
-		wantErr   error
-	}{
-		"agent failure":       {taskID: "a", explainer: &fakeExplainer{err: agentDown}, wantErr: agentDown},
-		"empty answer":        {taskID: "a", explainer: &fakeExplainer{answer: " "}, wantErr: application.ErrNoKeyPoints},
-		"task without folder": {taskID: "d", explainer: &fakeExplainer{answer: "- point"}, wantErr: application.ErrNoTaskFolder},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			store := &fakeKeyPoints{points: map[string]string{tc.taskID: "- previous finish"}}
-			capture := application.NewCaptureKeyPoints(sampleSource(), tc.explainer, store, func() time.Time { return captureNow })
-
-			err := capture.Execute(context.Background(), tc.taskID)
-
-			require.ErrorIs(t, err, tc.wantErr)
-			_, found := store.points[tc.taskID]
-			assert.False(t, found, "the previous points must not survive a failed recapture")
-		})
-	}
-}
-
-// A failed recapture leaves no points, so the summary explains the task with the agent again, as it does for a task
-// that was never captured.
-func TestCaptureKeyPointsFailedRecaptureFallsBackToTheAgentInTheSummary(t *testing.T) {
+// The newest agent message with a summary block is saved, stamped with the capture time.
+func TestCaptureKeyPointsSavesTheSummaryBlockOfTheLastMessage(t *testing.T) {
 	t.Parallel()
 	store := &fakeKeyPoints{}
-	recapture := application.NewCaptureKeyPoints(sampleSource(), &fakeExplainer{answer: "- Adds the login form"}, store, func() time.Time { return captureNow })
-	require.NoError(t, recapture.Execute(context.Background(), "a"))
-	failing := application.NewCaptureKeyPoints(sampleSource(), &fakeExplainer{err: errors.New("agent down")}, store, func() time.Time { return captureNow })
-	require.Error(t, failing.Execute(context.Background(), "a"))
-	explainer := &fakeExplainer{answer: "Agent says."}
-	storeOut := &fakeStore{}
-	generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, explainer, storeOut, store)
-
-	result, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"/wt/a", "/wt/b"}, explainer.dirs, "both tasks are explained by the agent")
-	saved := string(storeOut.files[result.Name])
-	assert.Contains(t, saved, "Agent says.")
-	assert.NotContains(t, saved, "Adds the login form")
-}
-
-// A successful recapture replaces the previous points.
-func TestCaptureKeyPointsSuccessfulRecaptureReplacesThePoints(t *testing.T) {
-	t.Parallel()
-	store := &fakeKeyPoints{points: map[string]string{"a": "- previous finish"}}
-	capture := application.NewCaptureKeyPoints(sampleSource(), &fakeExplainer{answer: "- new finish"}, store, func() time.Time { return captureNow })
+	replies := &fakeReplies{texts: map[string][]string{"a": {"thinking aloud", "Done.\n" + summaryBlock}}}
+	capture := application.NewCaptureKeyPoints(captureSource(), replies, &fakeSettings{enabled: true}, store, func() time.Time { return captureNow })
 
 	require.NoError(t, capture.Execute(context.Background(), "a"))
 
-	assert.Equal(t, "- new finish", store.points["a"])
+	assert.Equal(t, "- Adds the login form\n- Wires the session", store.points["a"])
+	assert.Equal(t, captureNow, store.savedAt)
 }
 
-// The points are cleared before the agent runs: when clearing fails the agent does not run and the error is returned.
-func TestCaptureKeyPointsClearFailureRunsNoAgent(t *testing.T) {
+// A newer message without a block does not hide an older one that has it: the scan goes back until one does.
+func TestCaptureKeyPointsGoesBackToTheNewestMessageWithABlock(t *testing.T) {
 	t.Parallel()
-	diskFull := errors.New("disk full")
-	explainer := &fakeExplainer{answer: "- point"}
-	store := &fakeKeyPoints{deleteErr: diskFull}
-	capture := application.NewCaptureKeyPoints(sampleSource(), explainer, store, func() time.Time { return captureNow })
+	store := &fakeKeyPoints{}
+	replies := &fakeReplies{texts: map[string][]string{"a": {
+		"<task_summary>\n- older\n</task_summary>",
+		"<task_summary>\n- newest with a block\n</task_summary>",
+		"a last message without a block",
+	}}}
+	capture := application.NewCaptureKeyPoints(captureSource(), replies, &fakeSettings{enabled: true}, store, func() time.Time { return captureNow })
+
+	require.NoError(t, capture.Execute(context.Background(), "a"))
+
+	assert.Equal(t, "- newest with a block", store.points["a"])
+}
+
+// A capture that finds no block leaves nothing behind: the summary falls back to the request of the task.
+func TestCaptureKeyPointsWithoutAnyBlockSavesNothing(t *testing.T) {
+	t.Parallel()
+	store := &fakeKeyPoints{points: map[string]string{"a": "- stale points of an earlier finish"}}
+	replies := &fakeReplies{texts: map[string][]string{"a": {"no summary here"}}}
+	capture := application.NewCaptureKeyPoints(captureSource(), replies, &fakeSettings{enabled: true}, store, func() time.Time { return captureNow })
 
 	err := capture.Execute(context.Background(), "a")
 
-	require.ErrorIs(t, err, diskFull)
-	assert.Empty(t, explainer.prompts)
+	require.ErrorIs(t, err, application.ErrNoKeyPoints)
+	assert.NotContains(t, store.points, "a", "the previous points are cleared, none are saved")
+	assert.Zero(t, store.saves)
 }
 
-// A task that does not exist has nothing to recapture, so the points are not cleared by a failed lookup.
-func TestCaptureKeyPointsMissingTaskDoesNotClearPoints(t *testing.T) {
+// A task without any agent message has no key points, and that is not an error of the store.
+func TestCaptureKeyPointsWithoutMessagesIsNoKeyPoints(t *testing.T) {
 	t.Parallel()
-	store := &fakeKeyPoints{points: map[string]string{"missing": "- kept"}}
-	capture := application.NewCaptureKeyPoints(sampleSource(), &fakeExplainer{answer: "- point"}, store, func() time.Time { return captureNow })
+	store := &fakeKeyPoints{}
+	capture := application.NewCaptureKeyPoints(captureSource(), &fakeReplies{}, &fakeSettings{enabled: true}, store, func() time.Time { return captureNow })
 
-	require.ErrorIs(t, capture.Execute(context.Background(), "missing"), application.ErrTaskNotFound)
+	require.ErrorIs(t, capture.Execute(context.Background(), "a"), application.ErrNoKeyPoints)
+	assert.Zero(t, store.saves)
+}
 
+// With the switch off no message is read and nothing is saved, but the previous points are still cleared.
+func TestCaptureKeyPointsWhileTheSwitchIsOffSavesNothing(t *testing.T) {
+	t.Parallel()
+	store := &fakeKeyPoints{points: map[string]string{"a": "- points of an earlier finish"}}
+	replies := &fakeReplies{texts: map[string][]string{"a": {summaryBlock}}, err: errors.New("must not be read")}
+	capture := application.NewCaptureKeyPoints(captureSource(), replies, &fakeSettings{enabled: false}, store, func() time.Time { return captureNow })
+
+	require.NoError(t, capture.Execute(context.Background(), "a"))
+
+	assert.NotContains(t, store.points, "a")
+	assert.Zero(t, store.saves)
+}
+
+// A task that does not exist is rejected before anything is cleared.
+func TestCaptureKeyPointsUnknownTaskChangesNothing(t *testing.T) {
+	t.Parallel()
+	store := &fakeKeyPoints{points: map[string]string{"zzz": "- kept"}}
+	capture := application.NewCaptureKeyPoints(captureSource(), &fakeReplies{}, &fakeSettings{enabled: true}, store, func() time.Time { return captureNow })
+
+	err := capture.Execute(context.Background(), "zzz")
+
+	require.ErrorIs(t, err, application.ErrTaskNotFound)
 	assert.Equal(t, 0, store.deletes)
-	assert.Equal(t, "- kept", store.points["missing"])
+	assert.Equal(t, "- kept", store.points["zzz"])
 }
 
-func TestCaptureKeyPointsPromptAsksForBulletsInTheTaskFolder(t *testing.T) {
+func TestCaptureKeyPointsReportsEveryFailure(t *testing.T) {
 	t.Parallel()
-	explainer := &fakeExplainer{answer: "- point"}
-	store := &fakeKeyPoints{}
-	capture := application.NewCaptureKeyPoints(sampleSource(), explainer, store, func() time.Time { return captureNow })
+	storeFails := errors.New("disk full")
+	readFails := errors.New("database is locked")
+	tests := map[string]struct {
+		settings *fakeSettings
+		replies  *fakeReplies
+		store    *fakeKeyPoints
+		wantErr  error
+	}{
+		"the switch cannot be read": {
+			settings: &fakeSettings{err: readFails}, replies: &fakeReplies{}, store: &fakeKeyPoints{}, wantErr: readFails,
+		},
+		"the messages cannot be read": {
+			settings: &fakeSettings{enabled: true}, replies: &fakeReplies{err: readFails}, store: &fakeKeyPoints{}, wantErr: readFails,
+		},
+		"the points cannot be saved": {
+			settings: &fakeSettings{enabled: true},
+			replies:  &fakeReplies{texts: map[string][]string{"a": {summaryBlock}}},
+			store:    &fakeKeyPoints{saveErr: storeFails},
+			wantErr:  storeFails,
+		},
+		"the previous points cannot be cleared": {
+			settings: &fakeSettings{enabled: true}, replies: &fakeReplies{}, store: &fakeKeyPoints{deleteErr: storeFails}, wantErr: storeFails,
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			capture := application.NewCaptureKeyPoints(captureSource(), tc.replies, tc.settings, tc.store, func() time.Time { return captureNow })
 
-	require.NoError(t, capture.Execute(context.Background(), "a"))
+			err := capture.Execute(context.Background(), "a")
 
-	require.Len(t, explainer.prompts, 1)
-	assert.Equal(t, []string{"/wt/a"}, explainer.dirs)
-	prompt := explainer.prompts[0]
-	assert.Contains(t, prompt, "3 to 6")
-	assert.Contains(t, prompt, `"- "`)
-	assert.Contains(t, prompt, "Do not modify any file")
-	assert.Contains(t, prompt, "Make a login")
-	assert.Contains(t, prompt, "feat: login form")
-	assert.False(t, strings.Contains(prompt, "Summarize this development task"), "the prompt asks for key points, not the summary paragraphs")
+			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
 }
 
-func TestCaptureKeyPointsStampsWithTheClockAndRunsWithADeadline(t *testing.T) {
+// Capturing again replaces the points of the previous finish.
+func TestCaptureKeyPointsCapturesAgainAfterAFinishAgain(t *testing.T) {
 	t.Parallel()
-	explainer := &deadlineExplainer{answer: "- point"}
 	store := &fakeKeyPoints{}
-	capture := application.NewCaptureKeyPoints(sampleSource(), explainer, store, func() time.Time { return captureNow })
+	replies := &fakeReplies{texts: map[string][]string{"a": {"<task_summary>\n- first finish\n</task_summary>"}}}
+	settings := &fakeSettings{enabled: true}
+	require.NoError(t, application.NewCaptureKeyPoints(captureSource(), replies, settings, store, func() time.Time { return captureNow }).Execute(context.Background(), "a"))
 
-	require.NoError(t, capture.Execute(context.Background(), "a"))
+	replies.texts["a"] = append(replies.texts["a"], "<task_summary>\n- second finish\n</task_summary>")
+	require.NoError(t, application.NewCaptureKeyPoints(captureSource(), replies, settings, store, func() time.Time { return captureNow }).Execute(context.Background(), "a"))
 
-	assert.True(t, explainer.hasDeadline, "the agent run must be bounded")
-	assert.WithinDuration(t, time.Now().Add(5*time.Minute), explainer.deadline, time.Minute)
-	assert.Equal(t, captureNow, store.savedAt)
+	assert.Equal(t, "- second finish", store.points["a"])
 }

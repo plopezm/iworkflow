@@ -297,13 +297,13 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	mergedJiraLink.multiProject = taskSeveralProjects(tasks.Get, tasks.Lifecycle)
 	mergedJiraLink.logger = deps.Logger
 
-	// The work summaries read the tasks, the links and the explainer only through the ports bound here.
+	// The work summaries read the tasks, the links and the messages of the agents only through the ports bound here.
 	summaries := summariesdi.NewModule(summariesdi.Deps{
-		Tasks:     &summariesTaskSource{active: tasks.List, done: tasks.ListDone, get: tasks.Get, diff: tasks.CommittedDiff, workspaces: workspaces.Get},
-		Links:     newSummariesLinkResolver(jiraModule.GetTaskIssue, codeHosting.GetTaskMergeRequest),
-		Explainer: diffExplainer,
-		DB:        deps.DB,
-		Dir:       filepath.Join(deps.Config.DataDir, "summaries"),
+		Tasks:   &summariesTaskSource{active: tasks.List, done: tasks.ListDone, get: tasks.Get, workspaces: workspaces.Get},
+		Links:   newSummariesLinkResolver(jiraModule.GetTaskIssue, codeHosting.GetTaskMergeRequest),
+		Replies: newSummariesReplySource(tasks.Lifecycle.Repository(), tasks.FlushEvents),
+		DB:      deps.DB,
+		Dir:     filepath.Join(deps.Config.DataDir, "summaries"),
 	})
 	// The key points of a task are captured when its finish succeeds: the decorator starts the capture in the background
 	// and the runner, which shutdown stops, owns it. The hooks are set here, once the summaries module exists.
@@ -311,6 +311,10 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	captureHooks := newSummariesCaptureHooks(newLifecycleHooks(taskHooks.RunHooks), summariesCapture.Start)
 	tasks.Start.SetLifecycleHooks(captureHooks)
 	tasks.Finish.SetLifecycleHooks(captureHooks)
+	// The prompts the user sends carry the summary block instruction while its switch is on.
+	summaryInstruction := &promptAddendum{instruction: summaries.PromptInstruction}
+	tasks.Start.SetPromptAddendum(summaryInstruction)
+	tasks.Send.SetPromptAddendum(summaryInstruction)
 
 	openWith := openwithdi.NewModule(openwithdi.Deps{
 		DB:        deps.DB,
