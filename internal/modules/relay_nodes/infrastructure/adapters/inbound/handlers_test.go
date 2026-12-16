@@ -1,7 +1,10 @@
 package inbound
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -61,12 +64,13 @@ func (f *fakeEnable) Execute(_ context.Context, id string, enabled bool) error {
 
 type fakeCheck struct {
 	statuses []models.Status
+	err      error
 	calls    int
 }
 
 func (f *fakeCheck) Execute(context.Context) ([]models.Status, error) {
 	f.calls++
-	return f.statuses, nil
+	return f.statuses, f.err
 }
 
 type fixture struct {
@@ -212,4 +216,72 @@ func TestActionsAndTheCardNeverWaitForAProbe(t *testing.T) {
 
 	get(f.router, "/relay/nodes/list")
 	assert.Equal(t, 1, f.check.calls)
+}
+
+// newLoggedRouter mounts the card on a router whose handlers log into the returned buffer.
+func newLoggedRouter(t *testing.T, f *fixture) (http.Handler, *bytes.Buffer) {
+	t.Helper()
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	router := chi.NewRouter()
+	NewHandlers(UseCases{Add: f.add, List: f.list, Remove: f.remove, SetEnabled: f.enable, Check: f.check}).WithLogger(logger).Mount(router)
+	return router, &logs
+}
+
+func TestFailedProbePassLogsAWarningAndTheListStillRenders(t *testing.T) {
+	f := newFixture(t, node(t, "n1", "box", "h:1", true))
+	f.check.err = errors.New("probe pass broke")
+	router, logs := newLoggedRouter(t, f)
+
+	rec := get(router, "/relay/nodes/list")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `data-node-id="n1"`)
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "probe pass broke")
+}
+
+func TestStorageFailureOfAnActionLogsAnError(t *testing.T) {
+	cases := map[string]struct {
+		path string
+		form url.Values
+		arm  func(f *fixture)
+	}{
+		"add": {
+			path: "/relay/nodes",
+			form: url.Values{"name": {"box"}, "address": {"h:9"}, "fingerprint": {fingerprint}},
+			arm:  func(f *fixture) { f.add.err = nerrors.ErrRepository },
+		},
+		"remove": {
+			path: "/relay/nodes/n1/delete",
+			arm:  func(f *fixture) { f.remove.err = nerrors.ErrRepository },
+		},
+		"enabled": {
+			path: "/relay/nodes/n1/enabled",
+			form: url.Values{"enabled": {"true"}},
+			arm:  func(f *fixture) { f.enable.err = nerrors.ErrRepository },
+		},
+	}
+	for name, tt := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			tt.arm(f)
+			router, logs := newLoggedRouter(t, f)
+
+			rec := post(router, tt.path, tt.form)
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Contains(t, logs.String(), "level=ERROR")
+		})
+	}
+}
+
+func TestValidationErrorsAreNotLoggedAsStorageFailures(t *testing.T) {
+	f := newFixture(t)
+	f.add.err = nerrors.ErrInvalidName
+	router, logs := newLoggedRouter(t, f)
+
+	post(router, "/relay/nodes", url.Values{"name": {""}, "address": {"h:9"}, "fingerprint": {fingerprint}})
+
+	assert.NotContains(t, logs.String(), "level=ERROR")
 }

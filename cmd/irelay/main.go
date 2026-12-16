@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -36,7 +37,11 @@ func main() {
 
 // run starts the node with the given arguments and returns the exit code. It returns when ctx is cancelled.
 func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) int {
-	cfg, showVersion, err := parseConfig(args, os.Getenv)
+	cfg, showVersion, err := parseConfig(args, os.Getenv, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		// The flag set has already printed the usage to stderr; asking for help is not a failure.
+		return exitOK
+	}
 	if err != nil {
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitUsage
@@ -54,22 +59,29 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitRuntime
 	}
-	printStartup(stdout, cfg, identity)
+	// The port is bound before anything is printed, so the block shows the address the node really serves on. A port
+	// that cannot be bound fails here with no block printed.
+	ln, err := irelay.Listen(ctx, cfg.Listen)
+	if err != nil {
+		writeLine(stderr, "irelay: "+err.Error())
+		return exitRuntime
+	}
+	printStartup(stdout, cfg, ln.Addr().String(), identity)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	if err := irelay.Serve(ctx, cfg, logger); err != nil {
+	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, logger); err != nil {
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitRuntime
 	}
 	return exitOK
 }
 
-// printStartup shows the block the operator copies into iworkflow. The identity is loaded again by Serve; it is the
-// same file, so the fingerprint printed here is the one the node presents.
-func printStartup(w io.Writer, cfg irelay.Config, identity relayproto.Identity) {
+// printStartup shows the block the operator copies into iworkflow. It runs once the port is bound: listen is the address
+// the node serves on, and the identity is the one the node presents.
+func printStartup(w io.Writer, cfg irelay.Config, listen string, identity relayproto.Identity) {
 	rule := "============================================================"
 	writeLine(w, rule)
 	writeLine(w, fmt.Sprintf(" irelay %q is starting", cfg.Name))
-	writeLine(w, fmt.Sprintf("   Listen:      %s", cfg.Listen))
+	writeLine(w, fmt.Sprintf("   Listen:      %s", listen))
 	writeLine(w, fmt.Sprintf("   Fingerprint: %s", identity.Fingerprint))
 	writeLine(w, "")
 	writeLine(w, " Paste this fingerprint in iworkflow > Settings > Relay nodes.")
@@ -83,8 +95,9 @@ func writeLine(w io.Writer, line string) {
 }
 
 // parseConfig reads the flags. Each flag defaults to its environment variable, and the flags win when both are set.
-// IRELAY_ROOTS is a path list; repeated --root flags replace it. The config is not validated here.
-func parseConfig(args []string, env func(string) string) (irelay.Config, bool, error) {
+// IRELAY_ROOTS is a path list; repeated --root flags replace it. The config is not validated here. The flag errors and
+// the usage go to output; a help request returns an error that wraps flag.ErrHelp.
+func parseConfig(args []string, env func(string) string, output io.Writer) (irelay.Config, bool, error) {
 	cfg, err := irelay.DefaultConfig()
 	if err != nil {
 		return irelay.Config{}, false, fmt.Errorf("default configuration: %w", err)
@@ -100,6 +113,7 @@ func parseConfig(args []string, env func(string) string) (irelay.Config, bool, e
 	var showVersion bool
 	var roots rootList
 	flags := flag.NewFlagSet("irelay", flag.ContinueOnError)
+	flags.SetOutput(output)
 	flags.StringVar(&cfg.Listen, "listen", cfg.Listen, "address to listen on, host:port (env IRELAY_LISTEN)")
 	flags.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "folder for the node certificate (env IRELAY_DATA_DIR)")
 	flags.StringVar(&cfg.MasterFingerprint, "master-fingerprint", cfg.MasterFingerprint, "fingerprint of the master certificate (env IRELAY_MASTER_FINGERPRINT)")

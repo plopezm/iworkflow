@@ -47,13 +47,22 @@ func Serve(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// Binding is not a wait: a context cancelled before Serve starts still ends it cleanly, through ServeListener.
-	var listenConfig net.ListenConfig
-	ln, err := listenConfig.Listen(context.WithoutCancel(ctx), "tcp", cfg.Listen)
+	ln, err := Listen(ctx, cfg.Listen)
 	if err != nil {
-		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
+		return err
 	}
 	return ServeListener(ctx, ln, identity, cfg.MasterFingerprint, logger)
+}
+
+// Listen binds the address the node serves on. Binding is not a wait: a context cancelled before the call still binds,
+// so a cancelled node stops cleanly through ServeListener. The caller can read the bound address before serving.
+func Listen(ctx context.Context, addr string) (net.Listener, error) {
+	var listenConfig net.ListenConfig
+	ln, err := listenConfig.Listen(context.WithoutCancel(ctx), "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("listen on %s: %w", addr, err)
+	}
+	return ln, nil
 }
 
 // ServeListener serves the node on an existing listener, accepting only the master whose fingerprint is given. It

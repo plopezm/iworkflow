@@ -4,8 +4,11 @@ package pty
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,19 +18,44 @@ import (
 
 const readTimeout time.Duration = 5 * time.Second
 
-// readUntil reads from the session until want shows up in the output. A stalled read is reported as a failure
-// instead of hanging; the reader goroutine ends when the test closes the session (see the Cleanup in each test).
-func readUntil(t *testing.T, s Session, want string) string {
-	t.Helper()
-	var out bytes.Buffer
-	var readErr error
+// errReadTimeout reports that the wanted text did not show up before the timeout.
+var errReadTimeout error = errors.New("timed out waiting for the output")
+
+// syncBuffer holds the output of a session. The reader goroutine writes it while the caller may still read it after a
+// timeout, so every access takes the lock.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// collectUntil reads from the session until want shows up in the output. When the timeout fires first it returns the
+// output read so far and errReadTimeout while the reader goroutine may still be blocked in a read; the goroutine ends
+// when the test closes the session (see newSession).
+func collectUntil(s Session, want string, timeout time.Duration) (string, error) {
+	var out syncBuffer
+	var readErr error // written by the reader goroutine; read only after done is closed
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		buf := make([]byte, 256)
 		for !strings.Contains(out.String(), want) {
 			n, err := s.Read(buf)
-			out.Write(buf[:n])
+			if _, writeErr := out.Write(buf[:n]); writeErr != nil {
+				readErr = writeErr
+				return
+			}
 			if err != nil {
 				readErr = err
 				return
@@ -36,11 +64,35 @@ func readUntil(t *testing.T, s Session, want string) string {
 	}()
 	select {
 	case <-done:
-	case <-time.After(readTimeout):
-		t.Fatalf("timed out waiting for %q; output so far: %q", want, out.String())
+		return out.String(), readErr
+	case <-time.After(timeout):
+		return out.String(), fmt.Errorf("%w: %q", errReadTimeout, want)
 	}
-	require.NoError(t, readErr, "output so far: %q", out.String())
-	return out.String()
+}
+
+// readUntil reads from the session until want shows up in the output. A stalled read is reported as a failure
+// instead of hanging.
+func readUntil(t *testing.T, s Session, want string) string {
+	t.Helper()
+	out, err := collectUntil(s, want, readTimeout)
+	if errors.Is(err, errReadTimeout) {
+		t.Fatalf("timed out waiting for %q; output so far: %q", want, out)
+	}
+	require.NoError(t, err, "output so far: %q", out)
+	return out
+}
+
+// TestCollectUntilTimeoutIsRaceFreeWhileTheProgramKeepsWriting exercises the timeout branch while the reader goroutine
+// is still writing: the output read at the timeout must not race with those writes (run with -race).
+func TestCollectUntilTimeoutIsRaceFreeWhileTheProgramKeepsWriting(t *testing.T) {
+	requireProgram(t, "sh")
+	s := newSession(t)
+	require.NoError(t, s.Start(StartOptions{Name: "sh", Args: []string{"-c", "while :; do printf x; done"}, Rows: 24, Cols: 80}))
+
+	out, err := collectUntil(s, "never", 200*time.Millisecond)
+
+	assert.ErrorIs(t, err, errReadTimeout)
+	assert.NotEmpty(t, out)
 }
 
 func requireProgram(t *testing.T, name string) {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -51,12 +52,22 @@ type checkNodes interface {
 
 // Handlers serves the card. It holds no business rule: it reads the form, calls a use case and renders.
 type Handlers struct {
-	uc UseCases
+	uc     UseCases
+	logger *slog.Logger
 }
 
-// NewHandlers builds the handlers.
+// NewHandlers builds the handlers. They discard the failures they swallow until WithLogger gives them a logger.
 func NewHandlers(uc UseCases) *Handlers {
-	return &Handlers{uc: uc}
+	return &Handlers{uc: uc, logger: slog.New(slog.DiscardHandler)}
+}
+
+// WithLogger sets where the card logs the failures it answers without an error: a failed probe pass at Warn and a
+// failed action at Error. A nil logger keeps the discarding default.
+func (h *Handlers) WithLogger(logger *slog.Logger) *Handlers {
+	if logger != nil {
+		h.logger = logger
+	}
+	return h
 }
 
 // Mount registers the card routes. The paths are the ones the components post to.
@@ -82,13 +93,16 @@ func (h *Handlers) add(w http.ResponseWriter, r *http.Request) {
 	view := state.CardView{}
 	if _, err := h.uc.Add.Execute(r.Context(), form.ToInput()); err != nil {
 		view = state.CardView{Name: form.Name, Address: form.Address, Fingerprint: form.Fingerprint, Error: addErrorKey(err)}
+		h.logStorageFailure("add", view.Error, err)
 	}
 	h.renderCard(w, r, view)
 }
 
 func (h *Handlers) remove(w http.ResponseWriter, r *http.Request) {
 	err := h.uc.Remove.Execute(r.Context(), chi.URLParam(r, "id"))
-	h.renderCard(w, r, state.CardView{Error: actionErrorKey(err)})
+	key := actionErrorKey(err)
+	h.logStorageFailure("remove", key, err)
+	h.renderCard(w, r, state.CardView{Error: key})
 }
 
 // setEnabled revokes or restores a node. Any value other than true or false is rejected before the use case runs.
@@ -99,7 +113,9 @@ func (h *Handlers) setEnabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = h.uc.SetEnabled.Execute(r.Context(), chi.URLParam(r, "id"), enabled)
-	h.renderCard(w, r, state.CardView{Error: actionErrorKey(err)})
+	key := actionErrorKey(err)
+	h.logStorageFailure("set enabled", key, err)
+	h.renderCard(w, r, state.CardView{Error: key})
 }
 
 // list answers the rows of the nodes; the polling list morphs them in place.
@@ -135,6 +151,8 @@ func (h *Handlers) rows(ctx context.Context, probe bool) ([]state.Row, error) {
 	if probe {
 		if checked, checkErr := h.uc.Check.Execute(ctx); checkErr == nil {
 			statuses = checked
+		} else {
+			h.logger.Warn("relay node probe pass failed; the nodes are listed without their state", "error", checkErr)
 		}
 	}
 	byID := make(map[string]models.Status, len(statuses))
@@ -155,6 +173,14 @@ func (h *Handlers) rows(ctx context.Context, probe bool) ([]state.Row, error) {
 		})
 	}
 	return rows, nil
+}
+
+// logStorageFailure records an action that failed in storage at Error. A validation error is the user's input, not a
+// failure of the registry, so only the storage failure key is logged.
+func (h *Handlers) logStorageFailure(action string, key state.ErrorKey, err error) {
+	if key == state.ErrFailed {
+		h.logger.Error("relay node action failed", "action", action, "error", err)
+	}
 }
 
 // actionErrorKey maps the failure of remove or revoke. A node that is already gone is not a failure: the card shows

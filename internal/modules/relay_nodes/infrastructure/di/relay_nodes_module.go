@@ -5,6 +5,7 @@ package di
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"time"
 
 	"github.com/a-h/templ"
@@ -30,6 +31,8 @@ type Deps struct {
 	Identity relayproto.Identity
 	// Now tells the time; nil means the wall clock.
 	Now func() time.Time
+	// Logger receives the probe and storage failures of the card; nil discards them.
+	Logger *slog.Logger
 }
 
 var _ web.Module = (*Module)(nil)
@@ -56,7 +59,7 @@ func NewModule(deps Deps) *Module {
 		Remove:     application.NewRemoveNode(repo),
 		SetEnabled: application.NewSetNodeEnabled(repo),
 		Check:      application.NewCheckNodes(repo, probe, probeTimeout),
-	})}
+	}).WithLogger(deps.Logger)}
 }
 
 // Routes mounts the settings card endpoints.

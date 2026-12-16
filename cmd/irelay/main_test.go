@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,7 +42,7 @@ func TestParseConfigUsesEnvironmentAsFallback(t *testing.T) {
 		"IRELAY_NAME":               "box",
 	})
 
-	cfg, showVersion, err := parseConfig(nil, env)
+	cfg, showVersion, err := parseConfig(nil, env, io.Discard)
 
 	require.NoError(t, err)
 	assert.False(t, showVersion)
@@ -61,7 +64,7 @@ func TestParseConfigFlagsOverrideEnvironment(t *testing.T) {
 		"--root", filepath.Join("flag", "two"),
 	}
 
-	cfg, _, err := parseConfig(args, env)
+	cfg, _, err := parseConfig(args, env, io.Discard)
 
 	require.NoError(t, err)
 	assert.Equal(t, "127.0.0.1:2222", cfg.Listen)
@@ -69,7 +72,7 @@ func TestParseConfigFlagsOverrideEnvironment(t *testing.T) {
 }
 
 func TestParseConfigDefaultsWithoutEnvironment(t *testing.T) {
-	cfg, _, err := parseConfig(nil, fakeEnv(nil))
+	cfg, _, err := parseConfig(nil, fakeEnv(nil), io.Discard)
 
 	require.NoError(t, err)
 	assert.Equal(t, ":9443", cfg.Listen)
@@ -77,7 +80,7 @@ func TestParseConfigDefaultsWithoutEnvironment(t *testing.T) {
 }
 
 func TestParseConfigReportsVersionRequest(t *testing.T) {
-	_, showVersion, err := parseConfig([]string{"--version"}, fakeEnv(nil))
+	_, showVersion, err := parseConfig([]string{"--version"}, fakeEnv(nil), io.Discard)
 
 	require.NoError(t, err)
 	assert.True(t, showVersion)
@@ -124,7 +127,73 @@ func TestRunPrintsTheFingerprintBlockAndStopsWhenCancelled(t *testing.T) {
 	out := stdout.String()
 	assert.Contains(t, out, "Paste this fingerprint in iworkflow > Settings > Relay nodes")
 	assert.Contains(t, out, "Listen:")
-	assert.Contains(t, out, "127.0.0.1:0")
 	assert.Contains(t, out, "Fingerprint:")
 	assert.Regexp(t, "[0-9a-f]{64}", out)
+}
+
+func TestRunPrintsUsageToTheInjectedStderrAndExitsZeroForHelp(t *testing.T) {
+	for _, flagName := range []string{"--help", "-h"} {
+		t.Run(flagName, func(t *testing.T) {
+			clearEnv(t)
+			var stdout, stderr bytes.Buffer
+
+			code := run(context.Background(), []string{flagName}, &stdout, &stderr)
+
+			assert.Equal(t, 0, code)
+			assert.Contains(t, stderr.String(), "-listen")
+			assert.Empty(t, stdout.String())
+		})
+	}
+}
+
+func TestRunRejectsAnUnknownFlagWithUsageOnTheInjectedStderr(t *testing.T) {
+	clearEnv(t)
+	var stdout, stderr bytes.Buffer
+
+	code := run(context.Background(), []string{"--no-such-flag"}, &stdout, &stderr)
+
+	assert.Equal(t, 2, code)
+	assert.Contains(t, stderr.String(), "flag provided but not defined: -no-such-flag")
+	assert.Contains(t, stderr.String(), "-listen")
+	assert.Empty(t, stdout.String())
+}
+
+func TestRunPrintsNoStartupBlockWhenTheListenAddressIsTaken(t *testing.T) {
+	clearEnv(t)
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, taken.Close()) })
+	var stdout, stderr bytes.Buffer
+
+	code := run(context.Background(), []string{
+		"--listen", taken.Addr().String(),
+		"--data-dir", t.TempDir(),
+		"--root", t.TempDir(),
+		"--master-fingerprint", masterFingerprint,
+		"--name", "node-1",
+	}, &stdout, &stderr)
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout.String(), "no block may be printed before the port is bound")
+	assert.Contains(t, stderr.String(), "listen on "+taken.Addr().String())
+}
+
+func TestRunPrintsTheRealPortWhenListeningOnPortZero(t *testing.T) {
+	clearEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stdout, stderr bytes.Buffer
+
+	code := run(ctx, []string{
+		"--listen", "127.0.0.1:0",
+		"--data-dir", t.TempDir(),
+		"--root", t.TempDir(),
+		"--master-fingerprint", masterFingerprint,
+		"--name", "node-1",
+	}, &stdout, &stderr)
+
+	assert.Equal(t, 0, code, "stderr: %s", stderr.String())
+	match := regexp.MustCompile(`Listen:\s+127\.0\.0\.1:([0-9]+)`).FindStringSubmatch(stdout.String())
+	require.Len(t, match, 2, "stdout: %s", stdout.String())
+	assert.NotEqual(t, "0", match[1], "port 0 must show the port the node actually bound")
 }

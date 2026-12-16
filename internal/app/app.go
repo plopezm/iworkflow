@@ -360,7 +360,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	})
 
 	// The relay nodes card reads the registry and probes the nodes with the master identity.
-	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, Now: time.Now})
+	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, Now: time.Now, Logger: deps.Logger})
 
 	routes := make([]dock.Route, 0, 24)
 	// The board owns the home address, so it precedes the not-migrated catch-alls below.
