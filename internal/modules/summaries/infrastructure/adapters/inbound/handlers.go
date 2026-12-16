@@ -54,13 +54,24 @@ type pdfUseCase interface {
 	Execute(ctx context.Context, name string) ([]byte, error)
 }
 
-// Deps are the use cases the handlers call and the clock that sets the default range.
+type getSettingUseCase interface {
+	Execute(ctx context.Context) (bool, error)
+}
+
+type setSettingUseCase interface {
+	Execute(ctx context.Context, enabled bool) error
+}
+
+// Deps are the use cases the handlers call and the clock that sets the default range. GetSetting and SetSetting
+// read and store the switch that asks the agent for a summary block.
 type Deps struct {
 	Candidates candidatesUseCase
 	Jobs       jobs
 	List       listUseCase
 	Read       readUseCase
 	PDF        pdfUseCase
+	GetSetting getSettingUseCase
+	SetSetting setSettingUseCase
 	Now        func() time.Time
 }
 
@@ -83,15 +94,44 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Get(state.FilesPath+"/{name}/viewer", h.viewer)
 	r.Get(state.FilesPath+"/{name}/pdf", h.pdf)
 	r.Get(state.FilesPath+"/{name}/md", h.markdown)
+	r.Post(state.CaptureSettingPath, h.saveCaptureSetting)
 }
 
-// Tab renders the screen with the current week, Monday to Friday, as the starting range.
-func (h *Handlers) Tab(_ context.Context) templ.Component {
-	week := models.WorkWeek(h.deps.Now())
+// Tab renders the screen with the current week, Monday to Friday, as the starting range, and the stored switch.
+func (h *Handlers) Tab(ctx context.Context) templ.Component {
+	now := h.deps.Now()
+	week := models.WorkWeek(now)
 	return pages.SummariesPage(state.Page{
-		From: week.From().Format(state.DateLayout),
-		To:   week.To().Format(state.DateLayout),
+		From:    week.From().Format(state.DateLayout),
+		To:      week.To().Format(state.DateLayout),
+		Capture: h.captureSetting(ctx, ""),
 	})
+}
+
+// captureSetting is the switch for the view: the stored value, or the read error, which counts as off because no
+// instruction is sent then. A save error of the same request is shown next to the stored value.
+func (h *Handlers) captureSetting(ctx context.Context, saveErr string) state.Setting {
+	enabled, err := h.deps.GetSetting.Execute(ctx)
+	if err != nil {
+		web.LogError(ctx, "read the summary setting failed", err)
+		return state.Setting{Error: pages.CaptureReadFailedText(ctx)}
+	}
+	return state.Setting{Enabled: enabled, Error: saveErr}
+}
+
+// saveCaptureSetting stores the checkbox (form field enabled, "true" when on) and answers with the card read again,
+// so a failed save shows the stored value.
+func (h *Handlers) saveCaptureSetting(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	saveErr := ""
+	if err := h.deps.SetSetting.Execute(r.Context(), r.PostForm.Get("enabled") == "true"); err != nil {
+		web.LogError(r.Context(), "store the summary setting failed", err)
+		saveErr = pages.CaptureSaveFailedText(r.Context())
+	}
+	web.Render(w, r, http.StatusOK, pages.CaptureSettingCard(h.captureSetting(r.Context(), saveErr)))
 }
 
 // parseRange reads the two dates of the form. The message is ready to show.

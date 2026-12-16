@@ -69,6 +69,8 @@ func NewModule(deps Deps) *Module {
 		List:       application.NewListSummaries(store),
 		Read:       application.NewReadSummary(store),
 		PDF:        application.NewConvertToPDF(store, renderer),
+		GetSetting: application.NewGetCaptureSetting(settings),
+		SetSetting: application.NewSetCaptureSetting(settings),
 		Now:        now,
 	})
 	return &Module{

@@ -10,7 +10,12 @@ const (
 	GeneratePath   = PagePath + "/generate"
 	JobPath        = PagePath + "/job"
 	FilesPath      = PagePath + "/files"
+	// CaptureSettingPath loads the card of the summary block switch and receives its change.
+	CaptureSettingPath = PagePath + "/settings"
 )
+
+// CaptureSettingID is the id of the card of the summary block switch; a change swaps the whole card.
+const CaptureSettingID = "summaries-capture-setting"
 
 // FilesChanged is the event the job fragment raises when a generation ends, so the file list refreshes.
 const FilesChanged = "summaries-changed"
@@ -18,10 +23,17 @@ const FilesChanged = "summaries-changed"
 // DateLayout is the format of the date inputs.
 const DateLayout = "2006-01-02"
 
-// Page is the whole screen: the range the form starts with.
+// Page is the whole screen: the range the form starts with and the switch of the summary block.
 type Page struct {
-	From string
-	To   string
+	From    string
+	To      string
+	Capture Setting
+}
+
+// Setting is the switch that asks the agent for a summary block. Error is the message of a failed read or save.
+type Setting struct {
+	Enabled bool
+	Error   string
 }
 
 // Task is one row of the preview.

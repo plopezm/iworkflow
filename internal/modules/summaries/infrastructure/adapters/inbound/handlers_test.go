@@ -82,13 +82,14 @@ type fixture struct {
 	candidates *fakeCandidates
 	jobs       *fakeJobs
 	files      *fakeFiles
+	setting    *fakeSwitch
 }
 
 func newFixture() *fixture {
 	files := &fakeFiles{md: map[string]string{"summary-a.md": "# A"}, list: []outbound.StoredSummary{{Name: "summary-a.md", CreatedAt: time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC), Size: 12}}}
-	fx := &fixture{candidates: &fakeCandidates{}, jobs: &fakeJobs{snap: application.JobSnapshot{State: application.JobIdle}}, files: files}
+	fx := &fixture{candidates: &fakeCandidates{}, jobs: &fakeJobs{snap: application.JobSnapshot{State: application.JobIdle}}, files: files, setting: &fakeSwitch{enabled: true}}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	handlers := inbound.NewHandlers(inbound.Deps{Candidates: fx.candidates, Jobs: fx.jobs, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, Now: now})
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: fx.candidates, Jobs: fx.jobs, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, GetSetting: switchReader{fx.setting}, SetSetting: switchWriter{fx.setting}, Now: now})
 	router := chi.NewRouter()
 	handlers.Mount(router)
 	fx.router = router
@@ -289,13 +290,118 @@ func TestTabStartsWithTheCurrentWorkWeek(t *testing.T) {
 	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
 
 	body := out.String()
-	assert.Contains(t, body, `value="2026-12-14"`, "the Monday of the week of the 15th")
-	assert.Contains(t, body, `value="2026-12-18"`, "the Friday of that week")
+	assert.Contains(t, body, `value="2026-12-14"`)
+	assert.Contains(t, body, `value="2026-12-18"`)
 	assert.Contains(t, body, `hx-post="/summaries/generate"`)
 }
 
 func newFixtureHandlers() *inbound.Handlers {
 	files := &fakeFiles{}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	return inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, Now: now})
+	setting := &fakeSwitch{enabled: true}
+	return inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+}
+
+// fakeSwitch is the stored switch of the summary block. readErr and writeErr make the store fail.
+type fakeSwitch struct {
+	enabled  bool
+	readErr  error
+	writeErr error
+	writes   []bool
+}
+
+type switchReader struct{ sw *fakeSwitch }
+
+func (r switchReader) Execute(context.Context) (bool, error) {
+	return r.sw.enabled, r.sw.readErr
+}
+
+type switchWriter struct{ sw *fakeSwitch }
+
+func (w switchWriter) Execute(_ context.Context, enabled bool) error {
+	if w.sw.writeErr != nil {
+		return w.sw.writeErr
+	}
+	w.sw.enabled = enabled
+	w.sw.writes = append(w.sw.writes, enabled)
+	return nil
+}
+
+// switchChecked tells whether the checkbox of the switch in the body is checked.
+func switchChecked(t *testing.T, body string) bool {
+	t.Helper()
+	start := strings.Index(body, `name="enabled"`)
+	require.GreaterOrEqual(t, start, 0, "the switch is missing")
+	tag := body[start:]
+	return strings.Contains(tag[:strings.Index(tag, ">")], " checked")
+}
+
+func TestTabShowsTheStoredSwitch(t *testing.T) {
+	setting := &fakeSwitch{enabled: false}
+	assert.False(t, switchChecked(t, newFixtureTab(t, setting)))
+
+	setting.enabled = true
+	assert.True(t, switchChecked(t, newFixtureTab(t, setting)))
+}
+
+// newFixtureTab renders the screen with the given stored switch.
+func newFixtureTab(t *testing.T, setting *fakeSwitch) string {
+	t.Helper()
+	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	var out strings.Builder
+	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
+	return out.String()
+}
+
+func TestSwitchPostStoresTheCheckboxAndAnswersTheCard(t *testing.T) {
+	tests := map[string]struct {
+		form url.Values
+		want bool
+	}{
+		"checked":   {form: url.Values{"enabled": {"true"}}, want: true},
+		"unchecked": {form: url.Values{}, want: false},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture()
+			fx.setting.enabled = !tc.want
+
+			rec := fx.do(http.MethodPost, "/summaries/settings", tc.form)
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, []bool{tc.want}, fx.setting.writes)
+			assert.Equal(t, tc.want, switchChecked(t, rec.Body.String()), "the card shows the stored value")
+			assert.Contains(t, rec.Body.String(), `id="summaries-capture-setting"`)
+			assert.Contains(t, rec.Body.String(), `hx-post="/summaries/settings"`)
+		})
+	}
+}
+
+// A failed save is shown with a generic message and the card still shows the stored value; the error text stays
+// in the log.
+func TestSwitchPostShowsAGenericMessageWhenTheSaveFails(t *testing.T) {
+	fx := newFixture()
+	fx.setting.enabled = true
+	fx.setting.writeErr = errors.New("disk exploded")
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{})
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "The setting could not be saved.")
+	assert.NotContains(t, rec.Body.String(), "disk exploded")
+	assert.True(t, switchChecked(t, rec.Body.String()), "the stored value is still on")
+}
+
+// A switch that cannot be read is shown as off with the read failure, never as a guess.
+func TestTabShowsAReadFailureAsOff(t *testing.T) {
+	setting := &fakeSwitch{enabled: true, readErr: errors.New("database is locked")}
+	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	var out strings.Builder
+	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
+
+	assert.False(t, switchChecked(t, out.String()))
+	assert.Contains(t, out.String(), "The setting could not be read.")
+	assert.NotContains(t, out.String(), "database is locked")
 }
