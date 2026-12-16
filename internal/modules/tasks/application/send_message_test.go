@@ -192,3 +192,61 @@ func TestSendMessageRejectsUnknownModeWhileTheAgentWorks(t *testing.T) {
 	require.ErrorIs(t, err, werrors.Unsupported("modo de mensaje desconocido"))
 	assert.Empty(t, runtime.sent)
 }
+
+// The addendum is appended to the text of every message the user sends, whatever command it becomes.
+func TestSendMessageAppendsThePromptAddendumToTheText(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		status       models.TaskStatus
+		running      bool
+		capabilities models.AgentCapabilities
+		mode         models.MessageMode
+		want         models.AgentCommand
+	}{
+		"prompt to an idle agent": {
+			status: models.StatusIdle, capabilities: models.MinimalAgentCapabilities(), mode: models.MessageModeSteer,
+			want: models.PromptCommand{Message: "hola\n\nADDENDUM", Images: []models.ImageAttachment{}},
+		},
+		"steer to a working agent": {
+			status: models.StatusRunning, running: true, capabilities: models.FullAgentCapabilities(), mode: models.MessageModeSteer,
+			want: models.SteerCommand{Message: "hola\n\nADDENDUM", Images: []models.ImageAttachment{}},
+		},
+		"follow-up to a starting agent": {
+			status: models.StatusStarting, running: true, capabilities: models.FullAgentCapabilities(), mode: models.MessageModeFollowUp,
+			want: models.FollowUpCommand{Message: "hola\n\nADDENDUM", Images: []models.ImageAttachment{}},
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			useCase, _, runtime, id := messageFixture(t, tc.status, tc.running, tc.capabilities)
+			useCase.SetPromptAddendum(fakeAddendum{text: "ADDENDUM"})
+
+			require.NoError(t, useCase.Execute(context.Background(), id, "  hola ", nil, tc.mode))
+
+			assert.Equal(t, []models.AgentCommand{tc.want}, runtime.sent)
+		})
+	}
+}
+
+// A message with only images has no text to extend, so it is sent without the addendum.
+func TestSendMessageDoesNotAppendThePromptAddendumToAnImageOnlyMessage(t *testing.T) {
+	t.Parallel()
+	useCase, _, runtime, id := messageFixture(t, models.StatusIdle, false, models.MinimalAgentCapabilities())
+	useCase.SetPromptAddendum(fakeAddendum{text: "ADDENDUM"})
+
+	require.NoError(t, useCase.Execute(context.Background(), id, "  ", []models.ImageAttachment{messageImage()}, models.MessageModeSteer))
+
+	assert.Equal(t, []models.AgentCommand{models.PromptCommand{Images: []models.ImageAttachment{messageImage()}}}, runtime.sent)
+}
+
+// An addendum that says nothing leaves the text as it was.
+func TestSendMessageWithAnEmptyPromptAddendumSendsTheTextUnchanged(t *testing.T) {
+	t.Parallel()
+	useCase, _, runtime, id := messageFixture(t, models.StatusIdle, false, models.MinimalAgentCapabilities())
+	useCase.SetPromptAddendum(fakeAddendum{text: ""})
+
+	require.NoError(t, useCase.Execute(context.Background(), id, "  hola ", nil, models.MessageModeSteer))
+
+	assert.Equal(t, []models.AgentCommand{models.PromptCommand{Message: "hola", Images: []models.ImageAttachment{}}}, runtime.sent)
+}

@@ -15,11 +15,19 @@ import (
 type SendMessage struct {
 	lifecycle *TaskLifecycle
 	runtime   outbound.AgentRuntime
+	// addendum is the optional text appended to the text of each message. Nil appends none.
+	addendum outbound.PromptAddendum
 }
 
 // NewSendMessage builds the use case on its ports.
 func NewSendMessage(lifecycle *TaskLifecycle, runtime outbound.AgentRuntime) *SendMessage {
 	return &SendMessage{lifecycle: lifecycle, runtime: runtime}
+}
+
+// SetPromptAddendum sets the text appended to the text of each message the user sends. Nil, the default, appends none.
+// A message with no text (images only) is sent as it is.
+func (u *SendMessage) SetPromptAddendum(addendum outbound.PromptAddendum) {
+	u.addendum = addendum
 }
 
 // Execute sends the message. The text is trimmed and the images are validated before anything else. A message with
@@ -40,6 +48,9 @@ func (u *SendMessage) Execute(ctx context.Context, id models.TaskID, message str
 	}
 	if !task.Status.AcceptsMessages() {
 		return invalidState("enviar mensaje", task.Status)
+	}
+	if text != "" {
+		text = models.AppendPromptSection(text, promptAddendum(ctx, u.addendum))
 	}
 	command, err := commandFor(task.Status, mode, text, validated)
 	if err != nil {
