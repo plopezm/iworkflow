@@ -30,7 +30,7 @@ comma := ,
 # Where the packaged binary looks for the sherpa-onnx libraries: next to it (Windows needs no rpath).
 SHERPA_RPATH := $(if $(filter darwin,$(shell go env GOOS)),-Wl$(comma)-rpath$(comma)@loader_path/lib,$(if $(filter linux,$(shell go env GOOS)),-Wl$(comma)-rpath$(comma)$$ORIGIN/lib,))
 
-.PHONY: model tools generate templ sqlc css build dist run run-https prod dev dev-https test lint fmt vet bump-version electron electron-build electron-dev electron-dev-https electron-test e2e e2e-smoke
+.PHONY: model tools generate templ sqlc css build dist irelay irelay-cross run run-https prod dev dev-https test lint fmt vet bump-version electron electron-build electron-dev electron-dev-https electron-test e2e e2e-smoke
 
 # Installs the generators that are missing. templ follows the version of the library in go.mod (generated code must match
 # it); sqlc and goose take the latest release. Tailwind is a standalone binary: it is downloaded from the pinned release
@@ -107,6 +107,25 @@ dist: generate
 	cp -r web/static $(DIST_DIR)/site
 	@$(if $(findstring sherpa,$(GO_TAGS)),./scripts/copy_sherpa_libs.sh $(DIST_DIR),true)
 	@echo "Packaged into $(DIST_DIR)"
+
+# Relay node (irelay): a host build into bin/, and cross builds into $(DIST_DIR)/irelay/ for the supported targets.
+# Static (CGO_ENABLED=0) so each binary runs on its target without a toolchain. IRELAY_TARGETS overrides the list.
+IRELAY_BIN := irelay$(GOEXE)
+IRELAY_TARGETS ?= linux/amd64 darwin/arm64 windows/amd64
+
+irelay:
+	mkdir -p bin
+	go build -o bin/$(IRELAY_BIN) ./cmd/irelay
+
+irelay-cross:
+	@for target in $(IRELAY_TARGETS); do \
+		goos=$${target%/*}; goarch=$${target#*/}; ext=; \
+		if [ "$$goos" = windows ]; then ext=.exe; fi; \
+		out=$(DIST_DIR)/irelay/irelay-$$goos-$$goarch$$ext; \
+		mkdir -p $(DIST_DIR)/irelay && \
+		CGO_ENABLED=0 GOOS=$$goos GOARCH=$$goarch go build -o $$out ./cmd/irelay || exit 1; \
+		echo "Built $$out"; \
+	done
 
 # Start what `make dist` packaged. Pass flags with ARGS="--no-open"; listen address with SITE_ADDR.
 run:

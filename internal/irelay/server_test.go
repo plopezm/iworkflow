@@ -1,0 +1,188 @@
+package irelay
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"iworkflow/internal/core/relayproto"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var testNow time.Time = time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func newIdentity(t *testing.T, name string) relayproto.Identity {
+	t.Helper()
+	id, err := relayproto.NewIdentity(name, testNow)
+	require.NoError(t, err)
+	return id
+}
+
+// startNode runs the node on a loopback ephemeral port. It returns the base URL and an idempotent shutdown that
+// cancels the context and waits for the server goroutine, which is owned by this helper.
+func startNode(t *testing.T, node relayproto.Identity, masterFingerprint string) (string, func() error) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- ServeListener(ctx, ln, node, masterFingerprint, discardLogger())
+	}()
+	var once sync.Once
+	var stopErr error
+	shutdown := func() error {
+		once.Do(func() {
+			cancel()
+			stopErr = <-done
+		})
+		return stopErr
+	}
+	t.Cleanup(func() {
+		assert.NoError(t, shutdown())
+	})
+	return "https://" + ln.Addr().String(), shutdown
+}
+
+func TestNewHandlerAnswersTheHandshakeOnlyForTheRightVersion(t *testing.T) {
+	node := newIdentity(t, "node-1")
+	handler := NewHandler(node)
+
+	tests := []struct {
+		name       string
+		path       string
+		version    string
+		wantStatus int
+	}{
+		{name: "matching version", path: relayproto.HelloPath, version: "1", wantStatus: http.StatusOK},
+		{name: "other version", path: relayproto.HelloPath, version: "99", wantStatus: http.StatusUpgradeRequired},
+		{name: "missing version", path: relayproto.HelloPath, version: "", wantStatus: http.StatusUpgradeRequired},
+		{name: "unknown route", path: "/nope", version: "1", wantStatus: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			if tt.version != "" {
+				req.Header.Set("Relay-Protocol-Version", tt.version)
+			}
+			rec := httptest.NewRecorder()
+
+			handler.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+		})
+	}
+}
+
+func TestServeCompletesTheHandshakeWithThePinnedMaster(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node-1")
+	url, _ := startNode(t, node, master.Fingerprint)
+	client := relayproto.NewClient(master, node.Fingerprint)
+
+	hello, err := relayproto.Handshake(context.Background(), client, url)
+
+	require.NoError(t, err)
+	assert.Equal(t, relayproto.ProtocolVersion, hello.Version)
+	assert.Equal(t, node.Fingerprint, hello.Fingerprint)
+	assert.Equal(t, "node-1", hello.Name)
+}
+
+func TestServeRejectsClientsThatAreNotThePinnedMaster(t *testing.T) {
+	master, node, stranger := newIdentity(t, "master"), newIdentity(t, "node-1"), newIdentity(t, "stranger")
+	url, _ := startNode(t, node, master.Fingerprint)
+
+	tests := []struct {
+		name   string
+		client relayproto.Identity
+	}{
+		{name: "another certificate", client: stranger},
+		{name: "no certificate", client: relayproto.Identity{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := relayproto.NewClient(tt.client, node.Fingerprint)
+
+			_, err := relayproto.Handshake(context.Background(), client, url)
+
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestServeReportsAProtocolVersionMismatch(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node-1")
+	url, _ := startNode(t, node, master.Fingerprint)
+	client := relayproto.NewClient(master, node.Fingerprint)
+
+	_, err := relayproto.HandshakeVersion(context.Background(), client, url, relayproto.ProtocolVersion+1)
+
+	assert.ErrorContains(t, err, "protocol version")
+}
+
+func TestServeStopsListeningWhenTheContextIsCancelled(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node-1")
+	url, shutdown := startNode(t, node, master.Fingerprint)
+	addr := strings.TrimPrefix(url, "https://")
+
+	require.NoError(t, shutdown())
+
+	conn, err := net.DialTimeout("tcp", addr, time.Second)
+	if err == nil {
+		_ = conn.Close() // the dial succeeded, so the probe is what failed the test
+	}
+	assert.Error(t, err, "the port must be closed after shutdown")
+}
+
+func TestServeLoadsTheIdentityAndReturnsWhenAlreadyCancelled(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := Config{
+		Listen:            "127.0.0.1:0",
+		DataDir:           dataDir,
+		Roots:             []string{realDir(t)},
+		MasterFingerprint: strings.Repeat("a", 64),
+		Name:              "node-1",
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := Serve(ctx, cfg, discardLogger())
+
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(dataDir, "relay-cert.pem"))
+	assert.FileExists(t, filepath.Join(dataDir, "relay-key.pem"))
+}
+
+func TestServeRejectsInvalidConfigBeforeListening(t *testing.T) {
+	err := Serve(context.Background(), Config{Listen: "not-an-address"}, discardLogger())
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "host:port")
+}
+
+func TestLoadIdentityReusesTheSameFingerprint(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "irelay")
+
+	first, err := LoadIdentity(dir, "node-1", testNow)
+	require.NoError(t, err)
+	second, err := LoadIdentity(dir, "node-1", testNow)
+	require.NoError(t, err)
+
+	assert.Equal(t, first.Fingerprint, second.Fingerprint)
+	_, statErr := os.Stat(dir)
+	assert.NoError(t, statErr)
+}

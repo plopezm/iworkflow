@@ -1,0 +1,130 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"iworkflow/internal/core/relayproto"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const masterFingerprint string = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// clearEnv blanks every IRELAY_ variable for the test so the host environment cannot leak into the config.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"IRELAY_LISTEN", "IRELAY_DATA_DIR", "IRELAY_MASTER_FINGERPRINT", "IRELAY_ROOTS", "IRELAY_NAME"} {
+		t.Setenv(name, "")
+	}
+}
+
+func fakeEnv(values map[string]string) func(string) string {
+	return func(name string) string { return values[name] }
+}
+
+func TestParseConfigUsesEnvironmentAsFallback(t *testing.T) {
+	roots := []string{filepath.Join("a", "root"), filepath.Join("b", "root")}
+	env := fakeEnv(map[string]string{
+		"IRELAY_LISTEN":             "127.0.0.1:1234",
+		"IRELAY_DATA_DIR":           "data-dir",
+		"IRELAY_MASTER_FINGERPRINT": masterFingerprint,
+		"IRELAY_ROOTS":              strings.Join(roots, string(os.PathListSeparator)),
+		"IRELAY_NAME":               "box",
+	})
+
+	cfg, showVersion, err := parseConfig(nil, env)
+
+	require.NoError(t, err)
+	assert.False(t, showVersion)
+	assert.Equal(t, "127.0.0.1:1234", cfg.Listen)
+	assert.Equal(t, "data-dir", cfg.DataDir)
+	assert.Equal(t, masterFingerprint, cfg.MasterFingerprint)
+	assert.Equal(t, roots, cfg.Roots)
+	assert.Equal(t, "box", cfg.Name)
+}
+
+func TestParseConfigFlagsOverrideEnvironment(t *testing.T) {
+	env := fakeEnv(map[string]string{
+		"IRELAY_LISTEN": ":1111",
+		"IRELAY_ROOTS":  filepath.Join("env", "root"),
+	})
+	args := []string{
+		"--listen", "127.0.0.1:2222",
+		"--root", filepath.Join("flag", "one"),
+		"--root", filepath.Join("flag", "two"),
+	}
+
+	cfg, _, err := parseConfig(args, env)
+
+	require.NoError(t, err)
+	assert.Equal(t, "127.0.0.1:2222", cfg.Listen)
+	assert.Equal(t, []string{filepath.Join("flag", "one"), filepath.Join("flag", "two")}, cfg.Roots)
+}
+
+func TestParseConfigDefaultsWithoutEnvironment(t *testing.T) {
+	cfg, _, err := parseConfig(nil, fakeEnv(nil))
+
+	require.NoError(t, err)
+	assert.Equal(t, ":9443", cfg.Listen)
+	assert.Empty(t, cfg.Roots)
+}
+
+func TestParseConfigReportsVersionRequest(t *testing.T) {
+	_, showVersion, err := parseConfig([]string{"--version"}, fakeEnv(nil))
+
+	require.NoError(t, err)
+	assert.True(t, showVersion)
+}
+
+func TestRunPrintsTheProtocolVersion(t *testing.T) {
+	clearEnv(t)
+	var stdout, stderr bytes.Buffer
+
+	code := run(context.Background(), []string{"--version"}, &stdout, &stderr)
+
+	assert.Equal(t, 0, code)
+	assert.Contains(t, stdout.String(), "protocol version "+strconv.Itoa(relayproto.ProtocolVersion))
+	assert.Empty(t, stderr.String())
+}
+
+func TestRunRejectsAnInvalidConfigWithExitCodeTwo(t *testing.T) {
+	clearEnv(t)
+	var stdout, stderr bytes.Buffer
+
+	code := run(context.Background(), []string{"--data-dir", t.TempDir(), "--root", t.TempDir()}, &stdout, &stderr)
+
+	assert.Equal(t, 2, code)
+	assert.Contains(t, stderr.String(), "master fingerprint")
+	assert.Empty(t, stdout.String())
+}
+
+func TestRunPrintsTheFingerprintBlockAndStopsWhenCancelled(t *testing.T) {
+	clearEnv(t)
+	dataDir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stdout, stderr bytes.Buffer
+
+	code := run(ctx, []string{
+		"--listen", "127.0.0.1:0",
+		"--data-dir", dataDir,
+		"--root", t.TempDir(),
+		"--master-fingerprint", masterFingerprint,
+		"--name", "node-1",
+	}, &stdout, &stderr)
+
+	assert.Equal(t, 0, code, "stderr: %s", stderr.String())
+	out := stdout.String()
+	assert.Contains(t, out, "Paste this fingerprint in iworkflow > Settings > Relay nodes")
+	assert.Contains(t, out, "Listen:")
+	assert.Contains(t, out, "127.0.0.1:0")
+	assert.Contains(t, out, "Fingerprint:")
+	assert.Regexp(t, "[0-9a-f]{64}", out)
+}
