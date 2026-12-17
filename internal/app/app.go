@@ -298,12 +298,13 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The work summaries read the tasks, the links and the messages of the agents, and run the agent that describes
 	// each task, only through the ports bound here.
 	summaries := summariesdi.NewModule(summariesdi.Deps{
-		Tasks:   &summariesTaskSource{active: tasks.List, done: tasks.ListDone, get: tasks.Get, workspaces: workspaces.Get},
-		Links:   newSummariesLinkResolver(jiraModule.GetTaskIssue, codeHosting.GetTaskMergeRequest),
-		Replies: newSummariesReplySource(tasks.Lifecycle.Repository(), tasks.FlushEvents),
-		DB:      deps.DB,
-		Agent:   &summariesAgent{session: hookSession},
-		Dir:     filepath.Join(deps.Config.DataDir, "summaries"),
+		Tasks:        &summariesTaskSource{active: tasks.List, done: tasks.ListDone, get: tasks.Get, workspaces: workspaces.Get},
+		Links:        newSummariesLinkResolver(jiraModule.GetTaskIssue, codeHosting.GetTaskMergeRequest),
+		Replies:      newSummariesReplySource(tasks.Lifecycle.Repository(), tasks.FlushEvents),
+		DB:           deps.DB,
+		Agent:        &summariesAgent{session: hookSession},
+		AgentCatalog: &summariesAgentCatalog{runtimes: settings.ListRuntimes, models: settings.ModelCatalog},
+		Dir:          filepath.Join(deps.Config.DataDir, "summaries"),
 	})
 	lifecycleHooks := newLifecycleHooks(taskHooks.RunHooks)
 	tasks.Start.SetLifecycleHooks(lifecycleHooks)

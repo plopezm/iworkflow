@@ -32,6 +32,8 @@ type Deps struct {
 	Replies outbound.ReplySource
 	// DB holds the switch that makes the summaries use an agent.
 	DB *sql.DB
+	// AgentCatalog lists the agents and models the user can pick for the summaries.
+	AgentCatalog outbound.AgentCatalog
 	// Agent runs the agent that writes the request and the solution of each task.
 	Agent outbound.AgentRunner
 	// Dir is the folder the summaries are saved in (the data folder, under summaries/).
@@ -68,6 +70,8 @@ func NewModule(deps Deps) *Module {
 		PDF:        application.NewConvertToPDF(store, renderer),
 		GetSetting: application.NewGetAgentSetting(settings),
 		SetSetting: application.NewSetAgentSetting(settings),
+		GetAgent:   application.NewGetAgentChoice(settings, deps.AgentCatalog),
+		SetAgent:   application.NewSetAgentChoice(settings, deps.AgentCatalog),
 		Now:        now,
 	})
 	return &Module{jobs: jobs, handlers: handlers}

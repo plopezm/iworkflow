@@ -66,6 +66,14 @@ type setSettingUseCase interface {
 	Execute(ctx context.Context, enabled bool) error
 }
 
+type getAgentUseCase interface {
+	Execute(ctx context.Context) (application.AgentOptions, error)
+}
+
+type setAgentUseCase interface {
+	Execute(ctx context.Context, choice outbound.AgentChoice) error
+}
+
 // Deps are the use cases the handlers call and the clock that sets the default range. GetSetting and SetSetting
 // read and store the switch that makes the summaries use an agent.
 type Deps struct {
@@ -77,6 +85,8 @@ type Deps struct {
 	PDF        pdfUseCase
 	GetSetting getSettingUseCase
 	SetSetting setSettingUseCase
+	GetAgent   getAgentUseCase
+	SetAgent   setAgentUseCase
 	Now        func() time.Time
 }
 
@@ -122,10 +132,20 @@ func (h *Handlers) setting(ctx context.Context, saveErr string) state.Setting {
 		web.LogError(ctx, "read the summary setting failed", err)
 		return state.Setting{Error: pages.SettingReadFailedText(ctx)}
 	}
-	return state.Setting{Enabled: enabled, Error: saveErr}
+	view := state.Setting{Enabled: enabled, Error: saveErr}
+	options, err := h.deps.GetAgent.Execute(ctx)
+	if err != nil {
+		web.LogError(ctx, "read the summary agent failed", err)
+		view.Error = pages.SettingReadFailedText(ctx)
+		return view
+	}
+	view.Runtime, view.Model = options.Choice.Runtime, options.Choice.Model
+	view.Runtimes, view.Models = options.Runtimes, options.Models
+	return view
 }
 
-// saveSetting stores the checkbox (form field enabled, "true" when on) and answers with the card read again, so a
+// saveSetting stores the checkbox (form field enabled, "true" when on) and, when the form carries them, the agent
+// and model (fields runtime and model; the selects only exist while the switch is on) and answers with the card read again, so a
 // failed save shows the stored value.
 func (h *Handlers) saveSetting(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -136,6 +156,13 @@ func (h *Handlers) saveSetting(w http.ResponseWriter, r *http.Request) {
 	if err := h.deps.SetSetting.Execute(r.Context(), r.PostForm.Get("enabled") == "true"); err != nil {
 		web.LogError(r.Context(), "store the summary setting failed", err)
 		saveErr = pages.SettingSaveFailedText(r.Context())
+	}
+	if r.PostForm.Has("runtime") {
+		choice := outbound.AgentChoice{Runtime: r.PostForm.Get("runtime"), Model: r.PostForm.Get("model")}
+		if err := h.deps.SetAgent.Execute(r.Context(), choice); err != nil {
+			web.LogError(r.Context(), "store the summary agent failed", err)
+			saveErr = pages.SettingSaveFailedText(r.Context())
+		}
 	}
 	web.Render(w, r, http.StatusOK, pages.AgentSettingCard(h.setting(r.Context(), saveErr)))
 }

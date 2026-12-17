@@ -82,12 +82,13 @@ func (u *GenerateSummary) ExecuteWithProgress(ctx context.Context, rng models.Ra
 	}
 	report()
 	useAgent := u.agentEnabled(ctx)
+	choice := u.agentChoice(ctx)
 	entries := make([]models.Entry, total)
 	var group errgroup.Group
 	group.SetLimit(entryConcurrency)
 	for index, task := range tasks {
 		group.Go(func() error {
-			entry, err := u.entry(ctx, task, useAgent)
+			entry, err := u.entry(ctx, task, useAgent, choice)
 			if err != nil {
 				return err
 			}
@@ -118,9 +119,19 @@ func (u *GenerateSummary) agentEnabled(ctx context.Context) bool {
 	return err == nil && enabled
 }
 
+// agentChoice reads the agent once per generation. A choice that cannot be read counts as none, so the default of
+// the workspace runs.
+func (u *GenerateSummary) agentChoice(ctx context.Context) outbound.AgentChoice {
+	choice, err := u.settings.Choice(ctx)
+	if err != nil {
+		return outbound.AgentChoice{}
+	}
+	return choice
+}
+
 // entry builds the entry of a task. Without the agent it lists the request of the task only. The only error is the
 // end of ctx: any other failure leaves the entry with the start of the request and no solution.
-func (u *GenerateSummary) entry(ctx context.Context, task outbound.TaskInfo, useAgent bool) (models.Entry, error) {
+func (u *GenerateSummary) entry(ctx context.Context, task outbound.TaskInfo, useAgent bool, choice outbound.AgentChoice) (models.Entry, error) {
 	entry := models.Entry{Title: task.Title}
 	if link, err := u.links.Resolve(ctx, task.ID); err == nil {
 		entry.LinkLabel, entry.LinkURL = link.Label, link.URL
@@ -139,7 +150,7 @@ func (u *GenerateSummary) entry(ctx context.Context, task outbound.TaskInfo, use
 	}
 	runCtx, cancel := context.WithTimeout(ctx, entryTimeout)
 	defer cancel()
-	answer, err := u.agent.Run(runCtx, task.Dir, BuildEntryPrompt(task.Prompt, replies))
+	answer, err := u.agent.Run(runCtx, task.Dir, BuildEntryPrompt(task.Prompt, replies), choice)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return models.Entry{}, fmt.Errorf("describe task %s: %w", task.ID, ctxErr)
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/db/dbtest"
+	"iworkflow/internal/modules/summaries/domain/ports/outbound"
 	"iworkflow/internal/modules/summaries/infrastructure/adapters/outbound/persistence"
 )
 
@@ -106,4 +107,35 @@ func TestKeyPointsTableIsDropped(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Zero(t, count)
+}
+
+// The agent is empty by default, is stored under its own keys and is read back by another repository.
+func TestAgentChoiceDefaultsToEmptyAndIsStored(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	handle := dbtest.New(t)
+	store := persistence.NewSettingRepository(handle)
+
+	choice, err := store.Choice(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, outbound.AgentChoice{}, choice, "no agent is chosen by default")
+
+	require.NoError(t, store.SetChoice(ctx, outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"}))
+	runtime, _ := storedPreference(t, handle, "summaries.agent_runtime")
+	model, _ := storedPreference(t, handle, "summaries.agent_model")
+	assert.Equal(t, "pi", runtime)
+	assert.Equal(t, "anthropic/haiku", model)
+
+	choice, err = persistence.NewSettingRepository(handle).Choice(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"}, choice)
+
+	require.NoError(t, store.SetChoice(ctx, outbound.AgentChoice{}))
+	choice, err = store.Choice(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, outbound.AgentChoice{}, choice, "going back to the default clears the choice")
+
+	enabled, err := store.Enabled(ctx)
+	require.NoError(t, err)
+	assert.False(t, enabled, "the agent keys do not touch the switch")
 }

@@ -31,9 +31,15 @@ type Page struct {
 }
 
 // Setting is the switch that makes the summaries use an agent. Error is the message of a failed read or save.
+// Runtime and Model are the agent chosen ("" is the default of the workspace); Runtimes and Models are what can be
+// chosen, and Models are those of the chosen Runtime.
 type Setting struct {
-	Enabled bool
-	Error   string
+	Enabled  bool
+	Runtime  string
+	Model    string
+	Runtimes []string
+	Models   []string
+	Error    string
 }
 
 // Task is one row of the preview.

@@ -184,3 +184,34 @@ func TestGenerateSummaryWithTheAgentOffListsOnlyTheRequestAndRunsNoAgent(t *test
 		})
 	}
 }
+
+// The agent runs with the agent and model chosen for the summaries; an unreadable choice runs the default one.
+func TestGenerateSummaryRunsTheAgentOfTheChoice(t *testing.T) {
+	tests := map[string]struct {
+		settings *fakeSettings
+		want     outbound.AgentChoice
+	}{
+		"chosen": {
+			settings: &fakeSettings{enabled: true, choice: outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"}},
+			want:     outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"},
+		},
+		"unreadable": {
+			settings: &fakeSettings{enabled: true, choice: outbound.AgentChoice{Runtime: "pi"}, choiceErr: errors.New("locked")},
+			want:     outbound.AgentChoice{},
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			agent := &fakeAgent{answers: map[string]string{"/wt/a": "REQUEST: x\nSOLUTION: y"}}
+			generate := application.NewGenerateSummary(sampleSource(), &fakeLinks{}, test.settings, &fakeReplies{}, agent, &fakeStore{})
+
+			_, err := generate.Execute(context.Background(), newRange(t, "2026-12-01", "2026-12-07"))
+
+			require.NoError(t, err)
+			require.NotEmpty(t, agent.choices)
+			for _, got := range agent.choices {
+				assert.Equal(t, test.want, got)
+			}
+		})
+	}
+}

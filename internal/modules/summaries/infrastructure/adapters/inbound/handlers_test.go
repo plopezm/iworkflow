@@ -97,13 +97,14 @@ type fixture struct {
 	jobs       *fakeJobs
 	files      *fakeFiles
 	setting    *fakeSwitch
+	agent      *fakeAgentChoice
 }
 
 func newFixture() *fixture {
 	files := &fakeFiles{md: map[string]string{"summary-a.md": "# A"}, list: []outbound.StoredSummary{{Name: "summary-a.md", CreatedAt: time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC), Size: 12}}}
-	fx := &fixture{candidates: &fakeCandidates{}, jobs: &fakeJobs{snap: application.JobSnapshot{State: application.JobIdle}}, files: files, setting: &fakeSwitch{}}
+	fx := &fixture{candidates: &fakeCandidates{}, jobs: &fakeJobs{snap: application.JobSnapshot{State: application.JobIdle}}, files: files, setting: &fakeSwitch{}, agent: &fakeAgentChoice{}}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	handlers := inbound.NewHandlers(inbound.Deps{Candidates: fx.candidates, Jobs: fx.jobs, List: files, Read: fakeRead{files}, Delete: fakeDelete{files}, PDF: fakePDF{files}, GetSetting: switchReader{fx.setting}, SetSetting: switchWriter{fx.setting}, Now: now})
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: fx.candidates, Jobs: fx.jobs, List: files, Read: fakeRead{files}, Delete: fakeDelete{files}, PDF: fakePDF{files}, GetSetting: switchReader{fx.setting}, SetSetting: switchWriter{fx.setting}, GetAgent: agentReader{fx.agent}, SetAgent: agentWriter{fx.agent}, Now: now})
 	router := chi.NewRouter()
 	handlers.Mount(router)
 	fx.router = router
@@ -315,7 +316,7 @@ func newFixtureHandlers() *inbound.Handlers {
 	files := &fakeFiles{}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
 	setting := &fakeSwitch{}
-	return inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: files, Read: fakeRead{files}, Delete: fakeDelete{files}, PDF: fakePDF{files}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	return inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: files, Read: fakeRead{files}, Delete: fakeDelete{files}, PDF: fakePDF{files}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, GetAgent: agentReader{&fakeAgentChoice{}}, SetAgent: agentWriter{&fakeAgentChoice{}}, Now: now})
 }
 
 // fakeSwitch is the stored agent switch. readErr and writeErr make the store fail.
@@ -364,7 +365,7 @@ func TestTabShowsTheStoredSwitch(t *testing.T) {
 func newFixtureTab(t *testing.T, setting *fakeSwitch) string {
 	t.Helper()
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, Delete: fakeDelete{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, Delete: fakeDelete{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, GetAgent: agentReader{&fakeAgentChoice{}}, SetAgent: agentWriter{&fakeAgentChoice{}}, Now: now})
 	var out strings.Builder
 	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
 	return out.String()
@@ -413,7 +414,7 @@ func TestSwitchPostShowsAGenericMessageWhenTheSaveFails(t *testing.T) {
 func TestTabShowsAReadFailureAsOff(t *testing.T) {
 	setting := &fakeSwitch{enabled: true, readErr: errors.New("database is locked")}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, Delete: fakeDelete{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, Delete: fakeDelete{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, GetAgent: agentReader{&fakeAgentChoice{}}, SetAgent: agentWriter{&fakeAgentChoice{}}, Now: now})
 	var out strings.Builder
 	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
 
@@ -471,4 +472,92 @@ func TestDeleteSucceedsEvenWhenTheListCannotBeReadAfterwards(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, rec.Code, "the file is gone, so the delete itself succeeded")
 	assert.Equal(t, "summaries-changed", rec.Header().Get("HX-Trigger"), "the page reloads the list on its own")
 	assert.NotContains(t, rec.Body.String(), "summary-a.md")
+}
+
+// fakeAgentChoice is the stored agent. runtimes and models are what the catalog offers; writeErr makes the store fail.
+type fakeAgentChoice struct {
+	choice   outbound.AgentChoice
+	runtimes []string
+	models   []string
+	writeErr error
+	writes   []outbound.AgentChoice
+}
+
+type agentReader struct{ agent *fakeAgentChoice }
+
+func (r agentReader) Execute(context.Context) (application.AgentOptions, error) {
+	return application.AgentOptions{Choice: r.agent.choice, Runtimes: r.agent.runtimes, Models: r.agent.models}, nil
+}
+
+type agentWriter struct{ agent *fakeAgentChoice }
+
+func (w agentWriter) Execute(_ context.Context, choice outbound.AgentChoice) error {
+	if w.agent.writeErr != nil {
+		return w.agent.writeErr
+	}
+	w.agent.choice = choice
+	w.agent.writes = append(w.agent.writes, choice)
+	return nil
+}
+
+// With the switch on, the card offers the agents and the models of the chosen one, and selects the stored choice.
+func TestCardOffersTheAgentAndModelWhenTheSwitchIsOn(t *testing.T) {
+	fx := newFixture()
+	fx.setting.enabled = true
+	fx.agent.runtimes = []string{"pi", "claude"}
+	fx.agent.models = []string{"anthropic/haiku", "anthropic/opus"}
+	fx.agent.choice = outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"}
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{"enabled": {"true"}, "runtime": {"pi"}, "model": {"anthropic/haiku"}})
+
+	body := rec.Body.String()
+	assert.Contains(t, body, `name="runtime"`)
+	assert.Contains(t, body, `name="model"`)
+	assert.Contains(t, body, `<option value="claude">claude</option>`)
+	assert.Contains(t, body, `<option value="anthropic/haiku" selected>anthropic/haiku</option>`)
+	assert.Contains(t, body, `<option value="anthropic/opus">anthropic/opus</option>`)
+}
+
+// With the switch off no selector is shown, since no agent runs.
+func TestCardHidesTheSelectorsWhenTheSwitchIsOff(t *testing.T) {
+	fx := newFixture()
+	fx.agent.runtimes = []string{"pi"}
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{})
+
+	assert.NotContains(t, rec.Body.String(), `name="runtime"`)
+	assert.NotContains(t, rec.Body.String(), `name="model"`)
+}
+
+// The form posts the agent and the model with the switch; they are stored together.
+func TestSettingsPostStoresTheAgentAndModel(t *testing.T) {
+	fx := newFixture()
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{"enabled": {"true"}, "runtime": {"pi"}, "model": {"anthropic/haiku"}})
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, []outbound.AgentChoice{{Runtime: "pi", Model: "anthropic/haiku"}}, fx.agent.writes)
+	assert.Equal(t, []bool{true}, fx.setting.writes)
+}
+
+// A post that carries no agent fields (the checkbox alone) leaves the stored agent alone.
+func TestSettingsPostWithoutAgentFieldsKeepsTheAgent(t *testing.T) {
+	fx := newFixture()
+	fx.agent.choice = outbound.AgentChoice{Runtime: "pi"}
+
+	fx.do(http.MethodPost, "/summaries/settings", url.Values{"enabled": {"true"}})
+
+	assert.Empty(t, fx.agent.writes)
+	assert.Equal(t, outbound.AgentChoice{Runtime: "pi"}, fx.agent.choice)
+}
+
+// A failed agent save shows the generic message, not the cause.
+func TestSettingsPostShowsAGenericMessageWhenTheAgentSaveFails(t *testing.T) {
+	fx := newFixture()
+	fx.agent.writeErr = errors.New("disk exploded")
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{"enabled": {"true"}, "runtime": {"pi"}})
+
+	assert.Contains(t, rec.Body.String(), "The setting could not be saved.")
+	assert.NotContains(t, rec.Body.String(), "disk exploded")
 }

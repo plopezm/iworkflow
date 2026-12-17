@@ -14,6 +14,13 @@ import (
 // turns it on.
 const captureKey = "summaries.use_agent"
 
+// runtimeKey and modelKey are the app_preferences keys of the agent chosen for the summaries. An empty or missing
+// value means the default of the workspace.
+const (
+	runtimeKey = "summaries.agent_runtime"
+	modelKey   = "summaries.agent_model"
+)
+
 // SettingRepository stores the switch as one row of app_preferences.
 type SettingRepository struct {
 	queries *gen.Queries
@@ -49,4 +56,39 @@ func (r *SettingRepository) SetEnabled(ctx context.Context, enabled bool) error 
 		return fmt.Errorf("store the summary setting: %w", err)
 	}
 	return nil
+}
+
+// Choice returns the stored agent; unset values are empty.
+func (r *SettingRepository) Choice(ctx context.Context) (outbound.AgentChoice, error) {
+	runtime, err := r.value(ctx, runtimeKey)
+	if err != nil {
+		return outbound.AgentChoice{}, err
+	}
+	model, err := r.value(ctx, modelKey)
+	if err != nil {
+		return outbound.AgentChoice{}, err
+	}
+	return outbound.AgentChoice{Runtime: runtime, Model: model}, nil
+}
+
+// SetChoice stores the agent.
+func (r *SettingRepository) SetChoice(ctx context.Context, choice outbound.AgentChoice) error {
+	for key, value := range map[string]string{runtimeKey: choice.Runtime, modelKey: choice.Model} {
+		if err := r.queries.UpsertSummaryPreference(ctx, gen.UpsertSummaryPreferenceParams{Key: key, Value: value}); err != nil {
+			return fmt.Errorf("store the summary agent: %w", err)
+		}
+	}
+	return nil
+}
+
+// value reads one key; a key that was never stored is empty.
+func (r *SettingRepository) value(ctx context.Context, key string) (string, error) {
+	value, err := r.queries.GetSummaryPreference(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the summary agent: %w", err)
+	}
+	return value, nil
 }

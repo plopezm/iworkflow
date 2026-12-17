@@ -68,31 +68,62 @@ templ SummariesPage(page state.Page) {
 	</div>
 }
 
-// AgentSettingCard is the switch that makes the summaries use an agent. A change posts the checkbox and swaps the card
-// with the answer, which shows the stored value.
+// AgentSettingCard is the switch that makes the summaries use an agent, with the agent and the model that run. A
+// change posts the whole form and swaps the card with the answer, which shows the stored values.
 templ AgentSettingCard(view state.Setting) {
 	<div id={ state.CaptureSettingID }>
 		@shared.Card(msgAgentTitle.T(ctx)) {
 			if view.Error != "" {
 				@shared.ErrorText(view.Error)
 			}
-			<label class="row items-center gap-2 text-sm text-fg">
-				<input
-					type="checkbox"
-					name="enabled"
-					value="true"
-					class="h-4 w-4"
-					checked?={ view.Enabled }
-					hx-post={ state.CaptureSettingPath }
-					hx-trigger="change"
-					hx-target={ "#" + state.CaptureSettingID }
-					hx-swap="outerHTML"
-				/>
-				{ msgAgentLabel.T(ctx) }
-			</label>
+			<form
+				class="stack gap-3"
+				hx-post={ state.CaptureSettingPath }
+				hx-trigger="change"
+				hx-target={ "#" + state.CaptureSettingID }
+				hx-swap="outerHTML"
+			>
+				<label class="row items-center gap-2 text-sm text-fg">
+					<input type="checkbox" name="enabled" value="true" class="h-4 w-4" checked?={ view.Enabled }/>
+					{ msgAgentLabel.T(ctx) }
+				</label>
+				if view.Enabled {
+					<div class="row flex-wrap items-center gap-2">
+						<div class="w-64 max-w-full">
+							@shared.OptionSelect(shared.OptionSelectProps{
+								Label:        msgAgentRuntime.T(ctx),
+								Value:        view.Runtime,
+								DefaultLabel: msgAgentRuntimeDef.T(ctx),
+								Options:      selectOptions(view.Runtimes),
+								Attrs:        templ.Attributes{"name": "runtime"},
+							})
+						</div>
+						<div class="w-64 max-w-full">
+							@shared.OptionSelect(shared.OptionSelectProps{
+								Label:        msgAgentModel.T(ctx),
+								Value:        view.Model,
+								DefaultLabel: msgAgentModelDef.T(ctx),
+								Options:      selectOptions(view.Models),
+								Disabled:     view.Runtime == "",
+								Attrs:        templ.Attributes{"name": "model"},
+							})
+						</div>
+					</div>
+					<p class="muted text-sm">{ msgAgentModelHelp.T(ctx) }</p>
+				}
+			</form>
 			<p class="muted text-sm">{ msgAgentHelp.T(ctx) }</p>
 		}
 	</div>
+}
+
+// selectOptions turns the values into the options of a select, each shown as it is.
+func selectOptions(values []string) []shared.SelectOption {
+	options := make([]shared.SelectOption, 0, len(values))
+	for _, value := range values {
+		options = append(options, shared.SelectOption{Value: value, Label: value})
+	}
+	return options
 }
 
 // CandidatesPanel previews the tasks a summary of the range would cover, in its two sections.
@@ -139,7 +170,7 @@ templ JobPanel(view state.Job) {
 		hx-swap="morph:outerHTML"
 		hx-sync="this:replace"
 	>
-		switch {
+		switch  {
 			case view.Running:
 				<p class="muted card" role="status">{ msgGenerating.T(ctx) } { strconv.Itoa(view.Done) }/{ strconv.Itoa(view.Total) }</p>
 			case view.Failed:

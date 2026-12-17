@@ -91,6 +91,56 @@ module.exports = {
       },
     },
     {
+      name: 'resúmenes: con el agente activado se elige agente y modelo, y la elección persiste',
+      fn: async (ctx) => {
+        const card = ctx.page.locator('#summaries-capture-setting');
+        const box = () => card.locator('input[name="enabled"]');
+        // The card is swapped by htmx once the answer arrives: wait for it to settle before the next change.
+        const post = async (action) => {
+          await Promise.all([
+            ctx.page.waitForResponse((res) => res.url().includes('/summaries/settings') && res.request().method() === 'POST'),
+            action(),
+          ]);
+          await sleep(400);
+        };
+        await openSummaries(ctx);
+        await box().waitFor({ timeout: 15000 });
+        ctx.assert((await card.locator('select').count()) === 0, 'con el agente desactivado no hay selectores');
+
+        await post(() => box().setChecked(true));
+        const runtime = () => card.locator('select[name="runtime"]');
+        const model = () => card.locator('select[name="model"]');
+        await runtime().waitFor({ timeout: 10000 });
+        ctx.assert(await model().isDisabled(), 'sin agente elegido el modelo está desactivado');
+        const runtimes = await runtime().locator('option').evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+        ctx.assert(runtimes.length > 0, 'el servidor debe ofrecer al menos un agente instalado');
+        await shot(ctx, 'agent_picker');
+
+        await post(() => runtime().selectOption(runtimes[0]));
+        ctx.assert((await runtime().inputValue()) === runtimes[0], 'el agente elegido queda seleccionado');
+        await card.locator('select[name="model"]:not([disabled])').waitFor({ timeout: 10000 });
+        ctx.assert(!(await model().isDisabled()), 'con agente elegido el modelo se puede elegir');
+        await ctx.page.waitForFunction(() => document.querySelectorAll('#summaries-capture-setting select[name="model"] option').length > 1, null, { timeout: 5000 }).catch(() => {});
+        const models = await model().locator('option').evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+        if (models.length > 0) {
+          await post(() => model().selectOption(models[0]));
+          ctx.assert((await model().inputValue()) === models[0], 'el modelo elegido queda seleccionado');
+        }
+        await shot(ctx, 'agent_picked');
+
+        await ctx.page.reload({ waitUntil: 'domcontentloaded' });
+        await openSummaries(ctx);
+        await runtime().waitFor({ timeout: 15000 });
+        ctx.assert((await runtime().inputValue()) === runtimes[0], 'el agente persiste al recargar');
+        if (models.length > 0) ctx.assert((await model().inputValue()) === models[0], 'el modelo persiste al recargar');
+
+        // Changing the agent drops a model that belongs to the previous one; restore the defaults for the next scenarios.
+        await post(() => runtime().selectOption(''));
+        ctx.assert((await model().inputValue()) === '', 'sin agente tampoco hay modelo');
+        await post(() => box().setChecked(false));
+      },
+    },
+    {
       name: 'resúmenes: eliminar pide confirmación, borra el fichero y lo quita de la lista',
       fn: async (ctx) => {
         await goTasks.finishedTask(ctx, 'delete');
