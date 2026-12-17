@@ -52,15 +52,13 @@ width the docs use.
 
 | Folder | Produced by |
 | --- | --- |
-| `agent-modes/` | `agent_view_mode` and `default_agent_mode` (copied by hand, see [agent-modes.md](../agent-modes.md#regenerate-the-pictures)) |
-| `create-flow/` | `workspace_create_flow` |
-| `path-edit/` | `workspace_path_edit` |
-| `multi-project/` | `multiproject` |
-| `appearance/` | `appearance_card` (`settings-appearance.png`) |
+| `agent-modes/` | `agent_view_mode` (copied by hand, see [agent-modes.md](../agent-modes.md#regenerate-the-pictures)) |
+| `multi-project/` | `task_creation_projects` (`multi-04-two-chosen.png`, `multi-07-diff-tabs.png`) |
+| `appearance/` | `appearance_card` (written as `appearance_settings.png`; copy it as `settings-appearance.png`) |
 
 ```bash
 SMOKE_DEVICE_SCALE=1.5 IWF_E2E_RUN_DIR=/tmp/iwf-doc-shots \
-  end2end/go/run_go.sh workspace_path_edit workspace_create_flow multiproject agent_view_mode default_agent_mode appearance_card
+  end2end/go/run_go.sh task_creation_projects agent_view_mode appearance_card
 ```
 
 The suite runs in Spanish, so the screenshots show the Spanish interface.
