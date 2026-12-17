@@ -132,6 +132,8 @@ type fakeCatalog struct {
 	models   map[string][]string
 	thinking map[string][]string
 	err      error
+	// thinkingErr makes only the effort lookup fail.
+	thinkingErr error
 }
 
 func (f *fakeCatalog) Runtimes(context.Context) ([]string, error) { return f.runtimes, f.err }
@@ -141,6 +143,9 @@ func (f *fakeCatalog) Models(_ context.Context, runtime string) ([]string, error
 }
 
 func (f *fakeCatalog) Thinking(_ context.Context, runtime string) ([]string, error) {
+	if f.thinkingErr != nil {
+		return nil, f.thinkingErr
+	}
 	return f.thinking[runtime], f.err
 }
 

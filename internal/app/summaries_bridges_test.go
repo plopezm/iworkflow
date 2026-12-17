@@ -477,7 +477,7 @@ func TestSummariesAgentReportsFailures(t *testing.T) {
 }
 
 // The agent chosen for the summaries goes to the session; without a choice the session gets none and uses the default.
-func TestSummariesAgentPassesTheChosenAgentAndModel(t *testing.T) {
+func TestSummariesAgentPassesTheChosenAgentModelAndEffort(t *testing.T) {
 	t.Parallel()
 	session := &agentSessionStub{result: hooksoutbound.AgentSessionResult{Text: "ok"}}
 

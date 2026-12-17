@@ -74,6 +74,18 @@ func TestSetAgentChoiceDropsAThinkingLevelThatDoesNotFit(t *testing.T) {
 	}
 }
 
+// An effort lookup that fails on save drops the level, as the model does, and still stores the agent.
+func TestSetAgentChoiceDropsTheEffortWhenItsLookupFails(t *testing.T) {
+	settings := &fakeSettings{}
+	catalog := sampleCatalog()
+	catalog.thinkingErr = errors.New("no cli")
+
+	err := application.NewSetAgentChoice(settings, catalog).Execute(context.Background(), outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "high"})
+
+	require.NoError(t, err)
+	assert.Equal(t, outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"}, settings.choice)
+}
+
 func TestSetAgentChoiceRejectsARuntimeThatIsNotInstalled(t *testing.T) {
 	previous := outbound.AgentChoice{Runtime: "pi", Model: "anthropic/opus"}
 	settings := &fakeSettings{choice: previous}

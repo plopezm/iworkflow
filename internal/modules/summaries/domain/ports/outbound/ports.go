@@ -59,7 +59,8 @@ type AgentCatalog interface {
 	Runtimes(ctx context.Context) ([]string, error)
 	// Models returns the models of the runtime as "provider/model"; an unknown runtime has none.
 	Models(ctx context.Context, runtime string) ([]string, error)
-	// Thinking returns the effort levels the runtime supports; an unknown runtime has none.
+	// Thinking returns the effort levels the runtime supports, which the agents call thinking levels; an unknown
+	// runtime has none.
 	Thinking(ctx context.Context, runtime string) ([]string, error)
 }
 

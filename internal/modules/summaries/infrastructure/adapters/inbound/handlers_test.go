@@ -573,6 +573,16 @@ func TestSettingsPostStoresTheEffort(t *testing.T) {
 	assert.Equal(t, []outbound.AgentChoice{{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"}}, fx.agent.writes)
 }
 
+// A disabled select is not submitted: a runtime posted without the effort field stores an empty effort.
+func TestSettingsPostWithoutTheEffortFieldStoresNoEffort(t *testing.T) {
+	fx := newFixture()
+	fx.agent.choice = outbound.AgentChoice{Runtime: "pi", Thinking: "low"}
+
+	fx.do(http.MethodPost, "/summaries/settings", url.Values{"enabled": {"true"}, "runtime": {"cursor"}})
+
+	assert.Equal(t, []outbound.AgentChoice{{Runtime: "cursor"}}, fx.agent.writes)
+}
+
 // The form posts the agent and the model with the switch; they are stored together.
 func TestSettingsPostStoresTheAgentAndModel(t *testing.T) {
 	fx := newFixture()
