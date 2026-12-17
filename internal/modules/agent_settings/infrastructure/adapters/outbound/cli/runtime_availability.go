@@ -22,6 +22,9 @@ const (
 	// not start) is reused. It is two probe timeouts: long enough that a render does not pay a login shell for the
 	// same failure again at once, short enough that a probe that failed under load does not hide an installed agent.
 	installedUnknownCacheTTL = 2 * installedProbeTimeout
+	// installedStaleGrace bounds how long a "found" is carried over past the expiry of its definitive answer while
+	// probes keep failing to finish. After it the runtime is reported as not installed until a probe answers.
+	installedStaleGrace = 2 * time.Minute
 )
 
 // probeResult is what a probe learned. Only a definitive result is cached for installedCacheTTL: a probe that could
@@ -46,6 +49,8 @@ type installedEntry struct {
 	// provisional marks a "found" carried over from an earlier definitive answer because the latest probe could
 	// not finish. It is reused only for installedUnknownCacheTTL, so the probe is taken again soon.
 	provisional bool
+	// definitiveAt is when the last definitive answer was taken; a provisional entry keeps it, so its age is bounded.
+	definitiveAt time.Time
 }
 
 // ttl is how long the entry is reused: a definitive answer long, an indeterminate or provisional one briefly.
@@ -85,9 +90,11 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 		if a.generation == generation {
 			// An agent that was found must not vanish because one probe did not finish (a slow login shell under
 			// load): keep the earlier "found" for a short while and probe again soon.
-			next := installedEntry{checkedAt: a.clock(), result: resolved}
-			if previous, had := a.installed[runtime]; resolved == probeUnknown && had && previous.result == probeFound {
-				next.result, next.provisional = probeFound, true
+			now := a.clock()
+			next := installedEntry{checkedAt: now, result: resolved, definitiveAt: now}
+			if previous, had := a.installed[runtime]; resolved == probeUnknown && had && previous.result == probeFound &&
+				now.Sub(previous.definitiveAt) < installedCacheTTL+installedStaleGrace {
+				next.result, next.provisional, next.definitiveAt = probeFound, true, previous.definitiveAt
 			}
 			a.installed[runtime] = next
 			resolved = next.result

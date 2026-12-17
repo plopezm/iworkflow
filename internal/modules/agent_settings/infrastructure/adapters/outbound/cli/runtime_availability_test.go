@@ -97,6 +97,26 @@ func TestInstalledKeepsAFoundAgentWhenALaterProbeCannotFinish(t *testing.T) {
 	require.EqualValues(t, 3, probes.Load())
 }
 
+func TestInstalledStopsCarryingAFoundAgentOverWhenProbesKeepFailing(t *testing.T) {
+	now := time.Now()
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	adapter.clock = func() time.Time { return now }
+	var answer atomic.Int32
+	answer.Store(int32(probeFound))
+	adapter.probe = func(context.Context, string) probeResult { return probeResult(answer.Load()) }
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	answer.Store(int32(probeUnknown))
+	now = now.Add(installedCacheTTL + time.Second)
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "first unknown is carried over")
+	now = now.Add(installedUnknownCacheTTL + time.Second)
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "consecutive unknowns stay within the grace")
+
+	// Past the grace the stale answer is no longer served, however many probes failed in between.
+	now = now.Add(installedStaleGrace)
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "the carry-over is bounded")
+}
+
 func TestInstalledKeepsAMissingAnswerForTheDefinitiveTTL(t *testing.T) {
 	now := time.Now()
 	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
