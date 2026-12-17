@@ -48,6 +48,8 @@ type fakeFiles struct {
 	list []outbound.StoredSummary
 	md   map[string]string
 	err  error
+	// listErrAfterDelete makes the list fail once a file has been deleted.
+	listErrAfterDelete error
 }
 
 func (f *fakeFiles) Execute(context.Context) ([]outbound.StoredSummary, error) { return f.list, f.err }
@@ -73,6 +75,7 @@ func (f fakeDelete) Execute(_ context.Context, name string) error {
 	}
 	delete(f.files.md, name)
 	f.files.list = nil
+	f.files.err = f.files.listErrAfterDelete
 	return nil
 }
 
@@ -457,4 +460,15 @@ func TestDeleteOfAMissingSummaryIsNotFound(t *testing.T) {
 	rec := newFixture().do(http.MethodDelete, "/summaries/files/summary-x.md", nil)
 
 	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestDeleteSucceedsEvenWhenTheListCannotBeReadAfterwards(t *testing.T) {
+	fx := newFixture()
+	fx.files.listErrAfterDelete = errors.New("list down")
+
+	rec := fx.do(http.MethodDelete, "/summaries/files/summary-a.md", nil)
+
+	assert.Equal(t, http.StatusNoContent, rec.Code, "the file is gone, so the delete itself succeeded")
+	assert.Equal(t, "summaries-changed", rec.Header().Get("HX-Trigger"), "the page reloads the list on its own")
+	assert.NotContains(t, rec.Body.String(), "summary-a.md")
 }

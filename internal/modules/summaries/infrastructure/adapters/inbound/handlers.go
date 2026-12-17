@@ -199,7 +199,16 @@ func (h *Handlers) delete(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	h.files(w, r)
+	// The file is gone whatever happens next. When the list cannot be read, answer with no content and ask the page to
+	// reload it, instead of an error that would suggest the delete failed.
+	list, err := h.deps.List.Execute(r.Context())
+	if err != nil {
+		web.LogError(r.Context(), "list summaries after delete failed", err)
+		web.Trigger(w, state.FilesChanged)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	web.Render(w, r, http.StatusOK, pages.FilesList(filesView(list)))
 }
 
 func (h *Handlers) files(w http.ResponseWriter, r *http.Request) {
@@ -208,6 +217,10 @@ func (h *Handlers) files(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	web.Render(w, r, http.StatusOK, pages.FilesList(filesView(list)))
+}
+
+func filesView(list []outbound.StoredSummary) state.Files {
 	items := make([]state.File, 0, len(list))
 	for _, item := range list {
 		items = append(items, state.File{
@@ -220,7 +233,7 @@ func (h *Handlers) files(w http.ResponseWriter, r *http.Request) {
 			Delete:  state.FilePath(item.Name, ""),
 		})
 	}
-	web.Render(w, r, http.StatusOK, pages.FilesList(state.Files{Items: items}))
+	return state.Files{Items: items}
 }
 
 func (h *Handlers) viewer(w http.ResponseWriter, r *http.Request) {
