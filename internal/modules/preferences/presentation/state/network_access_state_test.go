@@ -47,6 +47,17 @@ func TestRestartIsPendingWhenOnlyThePortDiffers(t *testing.T) {
 	require.False(t, state.NewNetworkAccessView(pinned).RestartPending())
 }
 
+func TestRestartIsPendingWhenOnlyTheBindAddressDiffers(t *testing.T) {
+	changed := access(true, true, false).WithAddresses("0.0.0.0", "192.168.1.59")
+	require.True(t, state.NewNetworkAccessView(changed).RestartPending())
+
+	same := access(true, true, false).WithAddresses("192.168.1.59", "192.168.1.59")
+	require.False(t, state.NewNetworkAccessView(same).RestartPending())
+
+	pinned := access(true, true, true).WithAddresses("0.0.0.0", "192.168.1.59")
+	require.False(t, state.NewNetworkAccessView(pinned).RestartPending())
+}
+
 func TestPlainURLHintOnlyWhenReachableWithoutInterfaces(t *testing.T) {
 	reachable := state.NewNetworkAccessView(access(true, false, false))
 	require.Equal(t, "https://<IP>:3000", reachable.PlainURL())

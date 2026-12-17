@@ -3,9 +3,13 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 
+	"iworkflow/internal/core/listen"
+	domainerrors "iworkflow/internal/modules/preferences/domain/errors"
 	prefsmodels "iworkflow/internal/modules/preferences/domain/models"
 	prefsinbound "iworkflow/internal/modules/preferences/infrastructure/adapters/inbound"
 	prefsdi "iworkflow/internal/modules/preferences/infrastructure/di"
@@ -16,6 +20,8 @@ import (
 type Preferences struct {
 	// NetworkAccess is true when the saved choice is to listen on every interface.
 	NetworkAccess bool
+	// SavedAddress is the saved bind address for network access; the zero value means every interface.
+	SavedAddress netip.Addr
 	// SavedPort is the saved listen port, nil when none was saved.
 	SavedPort *uint16
 	// RequireToken is the saved choice to demand the access token on a network address.
@@ -47,6 +53,8 @@ func LoadPreferences(ctx context.Context, db *sql.DB, logger *slog.Logger) (Pref
 		prefs.SavedPort = &value
 	}
 
+	prefs.SavedAddress = savedBindAddress(ctx, module, logger, &prefs)
+
 	required, err := module.GetRequireAccessToken.Execute(ctx)
 	if err != nil {
 		logger.Warn("cannot read whether a token is required; requiring it", "error", err)
@@ -59,6 +67,34 @@ func LoadPreferences(ctx context.Context, db *sql.DB, logger *slog.Logger) (Pref
 	}
 	prefs.Token = token
 	return prefs, nil
+}
+
+// savedBindAddress returns the saved bind address of network access, or the zero value (every interface) when none
+// applies. A saved address that this computer no longer has (a changed DHCP lease, a VPN that is down) falls back to
+// every interface with a warning, so the server still starts and the choice can be fixed in the settings. A damaged
+// stored value also falls back, with a warning. A storage failure keeps the server private, like the token does.
+func savedBindAddress(ctx context.Context, module *prefsdi.Module, logger *slog.Logger, prefs *Preferences) netip.Addr {
+	address, err := module.GetListenAddress.Execute(ctx)
+	switch {
+	case errors.Is(err, domainerrors.ErrCorruptListenAddress):
+		logger.Warn("the saved listen address is damaged; listening on every interface", "error", err)
+		return netip.Addr{}
+	case err != nil:
+		logger.Warn("cannot read the saved listen address; listening on this computer only", "error", err)
+		prefs.NetworkAccess = false
+		return netip.Addr{}
+	}
+	saved := address.Addr()
+	if saved.IsUnspecified() {
+		return netip.Addr{}
+	}
+	local, listErr := listen.LocalNetworkInterfaces(ctx)
+	if listErr != nil || !listen.HasAddress(local, saved) {
+		logger.Warn("the saved listen address is not on this computer; listening on every interface",
+			"address", saved.String(), "error", listErr)
+		return netip.Addr{}
+	}
+	return saved
 }
 
 // AccessLink returns the link other devices use to reach the server, with the access token.

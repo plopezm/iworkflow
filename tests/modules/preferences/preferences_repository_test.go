@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/db/dbtest"
+	domainerrors "iworkflow/internal/modules/preferences/domain/errors"
 	"iworkflow/internal/modules/preferences/domain/models"
 	"iworkflow/internal/modules/preferences/infrastructure/adapters/outbound/persistence"
 )
@@ -270,4 +271,32 @@ func TestChooseDefaultAgentModeKeepsTheFirstChoice(t *testing.T) {
 	mode, err := repository.DefaultAgentMode(ctx)
 	require.NoError(t, err)
 	require.Equal(t, models.DefaultAgentModeTerminal, mode)
+}
+
+func TestListenAddressDefaultsToEveryInterface(t *testing.T) {
+	repository := persistence.NewPreferencesRepository(dbtest.New(t))
+
+	address, err := repository.ListenAddress(context.Background())
+
+	require.NoError(t, err)
+	require.Equal(t, "0.0.0.0", address.String())
+}
+
+func TestListenAddressRoundtripAndDamagedValue(t *testing.T) {
+	ctx := context.Background()
+	db := dbtest.New(t)
+	repository := persistence.NewPreferencesRepository(db)
+	chosen, err := models.ParseListenAddress("192.168.1.59")
+	require.NoError(t, err)
+
+	require.NoError(t, repository.SaveListenAddress(ctx, chosen))
+	stored, err := repository.ListenAddress(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "192.168.1.59", stored.String())
+
+	_, err = db.ExecContext(ctx, "UPDATE app_preferences SET value = 'not-an-ip' WHERE key = 'listen_address'")
+	require.NoError(t, err)
+	damaged, err := persistence.NewPreferencesRepository(db).ListenAddress(ctx)
+	require.ErrorIs(t, err, domainerrors.ErrCorruptListenAddress)
+	require.Equal(t, "0.0.0.0", damaged.String())
 }

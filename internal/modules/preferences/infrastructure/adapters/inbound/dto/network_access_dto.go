@@ -27,6 +27,11 @@ type NetworkAccessDTO struct {
 	LockedByEnv bool `json:"locked_by_env"`
 	// Port is the port the running server listens on.
 	Port uint16 `json:"port"`
+	// BindAddress is the address the running server is bound to.
+	BindAddress string `json:"bind_address"`
+	// ConfiguredAddress is the saved choice: "0.0.0.0" (every interface) or the address of one interface, applied on
+	// the next start.
+	ConfiguredAddress string `json:"configured_address"`
 	// ConfiguredPort is the saved choice: port to listen on the next time the server starts.
 	ConfiguredPort uint16 `json:"configured_port"`
 	// Targets are the interfaces other devices can use, preferred one first. Empty when no network
@@ -44,15 +49,17 @@ type NetworkAccessDTO struct {
 // one, the token is required and no secret or address is included.
 func NewNetworkAccessDTO(enabled bool, active bool, lockedByEnv bool, port uint16) NetworkAccessDTO {
 	return NetworkAccessDTO{
-		Enabled:        enabled,
-		Active:         active,
-		LockedByEnv:    lockedByEnv,
-		Port:           port,
-		ConfiguredPort: port,
-		Targets:        []AccessTargetDTO{},
-		RequireToken:   true,
-		TokenActive:    false,
-		Token:          nil,
+		Enabled:           enabled,
+		Active:            active,
+		LockedByEnv:       lockedByEnv,
+		Port:              port,
+		ConfiguredPort:    port,
+		BindAddress:       "0.0.0.0",
+		ConfiguredAddress: "0.0.0.0",
+		Targets:           []AccessTargetDTO{},
+		RequireToken:      true,
+		TokenActive:       false,
+		Token:             nil,
 	}
 }
 
@@ -78,6 +85,13 @@ func (d NetworkAccessDTO) WithTargets(targets []AccessTargetDTO) NetworkAccessDT
 // WithConfiguredPort sets the port that applies on the next start.
 func (d NetworkAccessDTO) WithConfiguredPort(configuredPort uint16) NetworkAccessDTO {
 	d.ConfiguredPort = configuredPort
+	return d
+}
+
+// WithAddresses sets the address the running server is bound to and the saved one.
+func (d NetworkAccessDTO) WithAddresses(bind string, configured string) NetworkAccessDTO {
+	d.BindAddress = bind
+	d.ConfiguredAddress = configured
 	return d
 }
 

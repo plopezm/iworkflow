@@ -88,7 +88,9 @@ func TestReachableCardShowsTheLinkQRAndTokenSection(t *testing.T) {
 
 	html := render(t, components.NetworkAccessCard(state.NewNetworkAccessView(access)))
 
-	require.Contains(t, html, `<option value="192.168.1.5" selected>eth0 — 192.168.1.5</option>`)
+	require.Contains(t, html, `<option value="0.0.0.0" selected>0.0.0.0 — Todas las interfaces`)
+	require.Contains(t, html, `<option value="192.168.1.5">eth0 — 192.168.1.5</option>`)
+	require.Contains(t, html, `hx-post="/preferences/network/address"`)
 	require.Contains(t, html, svg, "the QR is inlined unescaped")
 	require.Contains(t, html, `role="img"`)
 	require.Contains(t, html, "Generar un token nuevo")

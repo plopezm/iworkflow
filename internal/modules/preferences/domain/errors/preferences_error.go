@@ -16,6 +16,10 @@ var ErrInvalidAccessToken = errors.New("token de acceso no válido")
 // look, and the use case answers with the defaults; the caller can log it apart from a storage failure.
 var ErrCorruptAppearance = errors.New("saved appearance is corrupt")
 
+// ErrCorruptListenAddress reports a stored listen address this build cannot read. The repository returns it together
+// with the every-interface default, so the caller can log the widening apart from a storage failure.
+var ErrCorruptListenAddress = errors.New("saved listen address is corrupt")
+
 // UnsupportedLanguageError reports a language code the interface is not translated into.
 type UnsupportedLanguageError struct {
 	Code string
@@ -77,4 +81,13 @@ type InvalidThemeError struct {
 
 func (e *InvalidThemeError) Error() string {
 	return fmt.Sprintf("tema no válido: %q (usa light, dark o system)", e.Value)
+}
+
+// InvalidAddressError reports a listen address that is not an IPv4 address other devices could reach.
+type InvalidAddressError struct {
+	Address string
+}
+
+func (e *InvalidAddressError) Error() string {
+	return fmt.Sprintf("dirección no válida: %q (usa 0.0.0.0 o la dirección IPv4 de una interfaz)", e.Address)
 }

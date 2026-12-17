@@ -2,8 +2,10 @@ package application
 
 import (
 	"context"
+	"errors"
 	"slices"
 
+	domainerrors "iworkflow/internal/modules/preferences/domain/errors"
 	"iworkflow/internal/modules/preferences/domain/models"
 	"iworkflow/internal/modules/preferences/domain/ports/outbound"
 )
@@ -43,6 +45,10 @@ func (u *BuildNetworkAccess) Execute(ctx context.Context) (models.NetworkAccessS
 	if err != nil {
 		return models.NetworkAccessStatus{}, err //nolint:wrapcheck // storage errors reach the caller unchanged
 	}
+	address, err := u.repository.ListenAddress(ctx)
+	if err != nil && !errors.Is(err, domainerrors.ErrCorruptListenAddress) {
+		return models.NetworkAccessStatus{}, err //nolint:wrapcheck // storage errors reach the caller unchanged
+	}
 	configured := server.Port
 	if saved != nil {
 		configured = saved.Port()
@@ -61,16 +67,18 @@ func (u *BuildNetworkAccess) Execute(ctx context.Context) (models.NetworkAccessS
 	}
 
 	return models.NetworkAccessStatus{
-		Enabled:        enabled,
-		Active:         server.Exposed,
-		LockedByEnv:    server.LockedByEnv,
-		Port:           server.Port,
-		TLSPort:        server.TLSPort,
-		ConfiguredPort: configured,
-		Targets:        u.preferredFirst(ctx),
-		RequireToken:   require,
-		TokenActive:    server.TokenRequired,
-		Token:          token,
+		Enabled:           enabled,
+		Active:            server.Exposed,
+		LockedByEnv:       server.LockedByEnv,
+		Port:              server.Port,
+		TLSPort:           server.TLSPort,
+		BindAddress:       server.BindAddress,
+		ConfiguredAddress: address.String(),
+		ConfiguredPort:    configured,
+		Targets:           u.preferredFirst(ctx),
+		RequireToken:      require,
+		TokenActive:       server.TokenRequired,
+		Token:             token,
 	}, nil
 }
 

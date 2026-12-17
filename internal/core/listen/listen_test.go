@@ -22,28 +22,45 @@ func mustPort(port uint16) *uint16 {
 func TestResolveListenAddrStaysOnConfiguredHostByDefault(t *testing.T) {
 	loopback := mustAddrPort(t, "127.0.0.1:3000")
 
-	got := ResolveListenAddr(loopback, false, false, nil)
+	got := ResolveListenAddr(loopback, false, false, netip.Addr{}, nil)
 
 	assert.Equal(t, loopback, got)
 }
 
 func TestResolveListenAddrOptingInBindsEveryIPv4InterfaceKeepingThePort(t *testing.T) {
-	got := ResolveListenAddr(mustAddrPort(t, "127.0.0.1:3000"), false, true, nil)
+	got := ResolveListenAddr(mustAddrPort(t, "127.0.0.1:3000"), false, true, netip.Addr{}, nil)
 
 	assert.Equal(t, mustAddrPort(t, "0.0.0.0:3000"), got)
+}
+
+func TestHasAddressFindsOnlyAddressesOfTheListedInterfaces(t *testing.T) {
+	interfaces := []NetworkInterface{{Name: "eth0", IP: netip.MustParseAddr("192.168.1.59")}}
+
+	assert.True(t, HasAddress(interfaces, netip.MustParseAddr("192.168.1.59")))
+	assert.False(t, HasAddress(interfaces, netip.MustParseAddr("192.168.1.60")))
+	assert.False(t, HasAddress(nil, netip.MustParseAddr("192.168.1.59")))
+}
+
+func TestResolveListenAddrSavedAddressReplacesAllInterfacesOnlyWhenOptedIn(t *testing.T) {
+	loopback := mustAddrPort(t, "127.0.0.1:3000")
+	saved := netip.MustParseAddr("192.168.1.59")
+
+	assert.Equal(t, mustAddrPort(t, "192.168.1.59:3000"), ResolveListenAddr(loopback, false, true, saved, nil))
+	assert.Equal(t, loopback, ResolveListenAddr(loopback, false, false, saved, nil))
+	assert.Equal(t, loopback, ResolveListenAddr(loopback, true, true, saved, nil))
 }
 
 func TestResolveListenAddrSavedPortReplacesTheConfiguredOneInBothModes(t *testing.T) {
 	loopback := mustAddrPort(t, "127.0.0.1:3000")
 
-	assert.Equal(t, mustAddrPort(t, "127.0.0.1:9100"), ResolveListenAddr(loopback, false, false, mustPort(9100)))
-	assert.Equal(t, mustAddrPort(t, "0.0.0.0:9100"), ResolveListenAddr(loopback, false, true, mustPort(9100)))
+	assert.Equal(t, mustAddrPort(t, "127.0.0.1:9100"), ResolveListenAddr(loopback, false, false, netip.Addr{}, mustPort(9100)))
+	assert.Equal(t, mustAddrPort(t, "0.0.0.0:9100"), ResolveListenAddr(loopback, false, true, netip.Addr{}, mustPort(9100)))
 }
 
 func TestResolveListenAddrEnvironmentAddressWinsOverThePreference(t *testing.T) {
 	pinned := mustAddrPort(t, "127.0.0.1:9100")
 
-	got := ResolveListenAddr(pinned, true, true, mustPort(9500))
+	got := ResolveListenAddr(pinned, true, true, netip.Addr{}, mustPort(9500))
 
 	assert.Equal(t, pinned, got)
 }
