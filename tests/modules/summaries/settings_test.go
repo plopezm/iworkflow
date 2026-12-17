@@ -139,3 +139,24 @@ func TestAgentChoiceDefaultsToEmptyAndIsStored(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, enabled, "the agent keys do not touch the switch")
 }
+
+// The effort is stored under its own key, is read back by another repository and is cleared with the rest of the choice.
+func TestAgentThinkingIsStoredAndCleared(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	handle := dbtest.New(t)
+	store := persistence.NewSettingRepository(handle)
+
+	require.NoError(t, store.SetChoice(ctx, outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"}))
+	thinking, _ := storedPreference(t, handle, "summaries.agent_thinking")
+	assert.Equal(t, "low", thinking)
+
+	choice, err := persistence.NewSettingRepository(handle).Choice(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"}, choice)
+
+	require.NoError(t, store.SetChoice(ctx, outbound.AgentChoice{Runtime: "pi"}))
+	choice, err = store.Choice(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, outbound.AgentChoice{Runtime: "pi"}, choice, "a choice without effort clears the stored effort")
+}

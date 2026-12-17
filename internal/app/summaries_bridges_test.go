@@ -481,10 +481,10 @@ func TestSummariesAgentPassesTheChosenAgentAndModel(t *testing.T) {
 	t.Parallel()
 	session := &agentSessionStub{result: hooksoutbound.AgentSessionResult{Text: "ok"}}
 
-	_, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt", summariesoutbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"})
+	_, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt", summariesoutbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"})
 
 	require.NoError(t, err)
-	assert.Equal(t, hooksoutbound.AgentSessionRequest{Dir: "/wt/a", Prompt: "prompt", Runtime: "pi", Model: "anthropic/haiku"}, session.request)
+	assert.Equal(t, hooksoutbound.AgentSessionRequest{Dir: "/wt/a", Prompt: "prompt", Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"}, session.request)
 }
 
 type runtimeListerStub []agentsettingsmodels.AgentRuntime
@@ -520,6 +520,28 @@ func TestSummariesAgentCatalogListsModelsAsProviderSlashModel(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"anthropic/haiku", "sonnet"}, models)
+}
+
+// The effort levels are those the runtime supports, as text; an unknown runtime has none, with no error.
+func TestSummariesAgentCatalogOffersTheThinkingLevelsOfTheRuntime(t *testing.T) {
+	t.Parallel()
+	catalog := &summariesAgentCatalog{}
+
+	claude, err := catalog.Thinking(context.Background(), "claude")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, claude, "claude has no off or minimal effort")
+
+	pi, err := catalog.Thinking(context.Background(), "pi")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, pi)
+
+	cursor, err := catalog.Thinking(context.Background(), "cursor")
+	require.NoError(t, err)
+	assert.Empty(t, cursor, "cursor has no effort levels")
+
+	unknown, err := catalog.Thinking(context.Background(), "ghost")
+	require.NoError(t, err)
+	assert.Empty(t, unknown, "an unknown runtime has no levels")
 }
 
 func TestSummariesAgentCatalogModelsEdgeCases(t *testing.T) {

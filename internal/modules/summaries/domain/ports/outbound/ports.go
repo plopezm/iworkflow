@@ -46,10 +46,11 @@ type ReplySource interface {
 }
 
 // AgentChoice is the agent that describes the tasks. An empty field means the default of the workspace. Model is
-// "provider/model" and only has meaning together with a Runtime.
+// "provider/model" and Thinking is the effort level; both only have meaning together with a Runtime.
 type AgentChoice struct {
-	Runtime string
-	Model   string
+	Runtime  string
+	Model    string
+	Thinking string
 }
 
 // AgentCatalog lists what the user can pick as the agent of the summaries.
@@ -58,6 +59,8 @@ type AgentCatalog interface {
 	Runtimes(ctx context.Context) ([]string, error)
 	// Models returns the models of the runtime as "provider/model"; an unknown runtime has none.
 	Models(ctx context.Context, runtime string) ([]string, error)
+	// Thinking returns the effort levels the runtime supports; an unknown runtime has none.
+	Thinking(ctx context.Context, runtime string) ([]string, error)
 }
 
 // SettingStore keeps the switch that makes the summaries use an agent to describe each task, and which agent it is.

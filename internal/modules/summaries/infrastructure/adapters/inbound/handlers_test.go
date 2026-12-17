@@ -479,6 +479,7 @@ type fakeAgentChoice struct {
 	choice   outbound.AgentChoice
 	runtimes []string
 	models   []string
+	levels   []string
 	writeErr error
 	writes   []outbound.AgentChoice
 }
@@ -486,7 +487,7 @@ type fakeAgentChoice struct {
 type agentReader struct{ agent *fakeAgentChoice }
 
 func (r agentReader) Execute(context.Context) (application.AgentOptions, error) {
-	return application.AgentOptions{Choice: r.agent.choice, Runtimes: r.agent.runtimes, Models: r.agent.models}, nil
+	return application.AgentOptions{Choice: r.agent.choice, Runtimes: r.agent.runtimes, Models: r.agent.models, Thinking: r.agent.levels}, nil
 }
 
 type agentWriter struct{ agent *fakeAgentChoice }
@@ -527,6 +528,49 @@ func TestCardHidesTheSelectorsWhenTheSwitchIsOff(t *testing.T) {
 
 	assert.NotContains(t, rec.Body.String(), `name="runtime"`)
 	assert.NotContains(t, rec.Body.String(), `name="model"`)
+	assert.NotContains(t, rec.Body.String(), `name="thinking"`)
+}
+
+// With the switch on and a runtime that has effort levels, the card offers them and selects the stored level.
+func TestCardOffersTheEffortWhenTheSwitchIsOn(t *testing.T) {
+	fx := newFixture()
+	fx.setting.enabled = true
+	fx.agent.runtimes = []string{"pi"}
+	fx.agent.models = []string{"anthropic/haiku"}
+	fx.agent.levels = []string{"low", "high"}
+	fx.agent.choice = outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "high"}
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{"enabled": {"true"}, "runtime": {"pi"}, "model": {"anthropic/haiku"}, "thinking": {"high"}})
+
+	body := rec.Body.String()
+	assert.Contains(t, body, `name="thinking"`)
+	assert.Contains(t, body, `<option value="low">low</option>`)
+	assert.Contains(t, body, `<option value="high" selected>high</option>`)
+	assert.Contains(t, body, "Default effort")
+	assert.NotRegexp(t, `disabled[^>]*name="thinking"`, body, "the effort select is enabled with levels to pick")
+}
+
+// A runtime without effort levels shows the effort select disabled, with no option to pick.
+func TestCardDisablesTheEffortWhenTheRuntimeHasNoLevels(t *testing.T) {
+	fx := newFixture()
+	fx.setting.enabled = true
+	fx.agent.runtimes = []string{"cursor"}
+	fx.agent.choice = outbound.AgentChoice{Runtime: "cursor"}
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{"enabled": {"true"}, "runtime": {"cursor"}})
+
+	body := rec.Body.String()
+	assert.Regexp(t, `<select[^>]*disabled[^>]*name="thinking"|<select[^>]*name="thinking"[^>]*disabled`, body)
+}
+
+// The form posts the effort with the agent, and the stored choice keeps it.
+func TestSettingsPostStoresTheEffort(t *testing.T) {
+	fx := newFixture()
+
+	rec := fx.do(http.MethodPost, "/summaries/settings", url.Values{"enabled": {"true"}, "runtime": {"pi"}, "model": {"anthropic/haiku"}, "thinking": {"low"}})
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, []outbound.AgentChoice{{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"}}, fx.agent.writes)
 }
 
 // The form posts the agent and the model with the switch; they are stored together.

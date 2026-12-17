@@ -197,6 +197,10 @@ func TestGenerateSummaryRunsTheAgentOfTheChoice(t *testing.T) {
 			settings: &fakeSettings{enabled: true, choice: outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"}},
 			want:     outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku"},
 		},
+		"with effort": {
+			settings: &fakeSettings{enabled: true, choice: outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"}},
+			want:     outbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"},
+		},
 		"unreadable": {
 			settings: &fakeSettings{enabled: true, choice: outbound.AgentChoice{Runtime: "pi"}, choiceErr: errors.New("locked")},
 			want:     outbound.AgentChoice{},

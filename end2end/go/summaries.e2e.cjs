@@ -126,6 +126,14 @@ module.exports = {
           await post(() => model().selectOption(models[0]));
           ctx.assert((await model().inputValue()) === models[0], 'el modelo elegido queda seleccionado');
         }
+        // The effort select is disabled for a runtime without levels; otherwise it offers the first one.
+        const thinking = () => card.locator('select[name="thinking"]');
+        const levels = await thinking().locator('option').evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+        if (levels.length > 0) {
+          ctx.assert(!(await thinking().isDisabled()), 'con niveles de esfuerzo el selector se puede elegir');
+          await post(() => thinking().selectOption(levels[0]));
+          ctx.assert((await thinking().inputValue()) === levels[0], 'el esfuerzo elegido queda seleccionado');
+        }
         await shot(ctx, 'agent_picked');
 
         await ctx.page.reload({ waitUntil: 'domcontentloaded' });
@@ -133,10 +141,12 @@ module.exports = {
         await runtime().waitFor({ timeout: 15000 });
         ctx.assert((await runtime().inputValue()) === runtimes[0], 'el agente persiste al recargar');
         if (models.length > 0) ctx.assert((await model().inputValue()) === models[0], 'el modelo persiste al recargar');
+        if (levels.length > 0) ctx.assert((await thinking().inputValue()) === levels[0], 'el esfuerzo persiste al recargar');
 
-        // Changing the agent drops a model that belongs to the previous one; restore the defaults for the next scenarios.
+        // Changing the agent drops a model and an effort that belong to the previous one; restore the defaults for the next scenarios.
         await post(() => runtime().selectOption(''));
         ctx.assert((await model().inputValue()) === '', 'sin agente tampoco hay modelo');
+        ctx.assert((await thinking().inputValue()) === '', 'sin agente tampoco hay esfuerzo');
         await post(() => box().setChecked(false));
       },
     },

@@ -290,7 +290,7 @@ type summariesAgent struct {
 
 // Run sends the prompt to a new session that runs in dir, with the agent of choice, and returns its last answer.
 func (a *summariesAgent) Run(ctx context.Context, dir string, prompt string, choice summariesoutbound.AgentChoice) (string, error) {
-	result, err := a.session.Run(ctx, hooksoutbound.AgentSessionRequest{Dir: dir, Prompt: prompt, Runtime: choice.Runtime, Model: choice.Model})
+	result, err := a.session.Run(ctx, hooksoutbound.AgentSessionRequest{Dir: dir, Prompt: prompt, Runtime: choice.Runtime, Model: choice.Model, Thinking: choice.Thinking})
 	if err != nil {
 		return "", fmt.Errorf("run the summary agent: %w", err)
 	}
@@ -329,6 +329,20 @@ func (c *summariesAgentCatalog) Runtimes(ctx context.Context) ([]string, error) 
 		}
 	}
 	return runtimes, nil
+}
+
+// Thinking returns the effort levels the runtime supports, as their identifiers. An unknown runtime has none.
+func (c *summariesAgentCatalog) Thinking(_ context.Context, runtime string) ([]string, error) {
+	parsed, err := agentsettingsmodels.ParseAgentRuntime(runtime)
+	if err != nil {
+		return []string{}, nil //nolint:nilerr // an unknown runtime simply has no levels
+	}
+	levels := agentsettingsmodels.SupportedBy(parsed)
+	values := make([]string, 0, len(levels))
+	for _, level := range levels {
+		values = append(values, string(level))
+	}
+	return values, nil
 }
 
 // Models returns the models of the runtime as "provider/model", or just the id when it has no provider. An unknown

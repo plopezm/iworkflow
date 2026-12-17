@@ -108,6 +108,16 @@ templ AgentSettingCard(view state.Setting) {
 								Attrs:        templ.Attributes{"name": "model"},
 							})
 						</div>
+						<div class="w-64 max-w-full">
+							@shared.OptionSelect(shared.OptionSelectProps{
+								Label:        msgAgentThinking.T(ctx),
+								Value:        view.Thinking,
+								DefaultLabel: msgAgentThinkingDef.T(ctx),
+								Options:      selectOptions(view.ThinkingLevels),
+								Disabled:     view.Runtime == "" || len(view.ThinkingLevels) == 0,
+								Attrs:        templ.Attributes{"name": "thinking"},
+							})
+						</div>
 					</div>
 					<p class="muted text-sm">{ msgAgentModelHelp.T(ctx) }</p>
 				}

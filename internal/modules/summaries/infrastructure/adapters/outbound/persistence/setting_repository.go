@@ -14,11 +14,12 @@ import (
 // turns it on.
 const captureKey = "summaries.use_agent"
 
-// runtimeKey and modelKey are the app_preferences keys of the agent chosen for the summaries. An empty or missing
-// value means the default of the workspace.
+// runtimeKey, modelKey and thinkingKey are the app_preferences keys of the agent chosen for the summaries. An empty or
+// missing value means the default of the workspace.
 const (
-	runtimeKey = "summaries.agent_runtime"
-	modelKey   = "summaries.agent_model"
+	runtimeKey  = "summaries.agent_runtime"
+	modelKey    = "summaries.agent_model"
+	thinkingKey = "summaries.agent_thinking"
 )
 
 // SettingRepository stores the switch as one row of app_preferences.
@@ -68,12 +69,16 @@ func (r *SettingRepository) Choice(ctx context.Context) (outbound.AgentChoice, e
 	if err != nil {
 		return outbound.AgentChoice{}, err
 	}
-	return outbound.AgentChoice{Runtime: runtime, Model: model}, nil
+	thinking, err := r.value(ctx, thinkingKey)
+	if err != nil {
+		return outbound.AgentChoice{}, err
+	}
+	return outbound.AgentChoice{Runtime: runtime, Model: model, Thinking: thinking}, nil
 }
 
 // SetChoice stores the agent.
 func (r *SettingRepository) SetChoice(ctx context.Context, choice outbound.AgentChoice) error {
-	for key, value := range map[string]string{runtimeKey: choice.Runtime, modelKey: choice.Model} {
+	for key, value := range map[string]string{runtimeKey: choice.Runtime, modelKey: choice.Model, thinkingKey: choice.Thinking} {
 		if err := r.queries.UpsertSummaryPreference(ctx, gen.UpsertSummaryPreferenceParams{Key: key, Value: value}); err != nil {
 			return fmt.Errorf("store the summary agent: %w", err)
 		}

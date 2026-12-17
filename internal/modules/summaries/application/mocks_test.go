@@ -126,10 +126,11 @@ func (f *fakeSettings) SetChoice(_ context.Context, choice outbound.AgentChoice)
 	return nil
 }
 
-// fakeCatalog offers fixed runtimes and models by runtime; err makes the listing fail.
+// fakeCatalog offers fixed runtimes, models and thinking levels by runtime; err makes the listing fail.
 type fakeCatalog struct {
 	runtimes []string
 	models   map[string][]string
+	thinking map[string][]string
 	err      error
 }
 
@@ -137,6 +138,10 @@ func (f *fakeCatalog) Runtimes(context.Context) ([]string, error) { return f.run
 
 func (f *fakeCatalog) Models(_ context.Context, runtime string) ([]string, error) {
 	return f.models[runtime], f.err
+}
+
+func (f *fakeCatalog) Thinking(_ context.Context, runtime string) ([]string, error) {
+	return f.thinking[runtime], f.err
 }
 
 func (f *fakeSettings) Enabled(context.Context) (bool, error) { return f.enabled, f.err }

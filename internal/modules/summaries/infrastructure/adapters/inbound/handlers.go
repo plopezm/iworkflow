@@ -139,14 +139,14 @@ func (h *Handlers) setting(ctx context.Context, saveErr string) state.Setting {
 		view.Error = pages.SettingReadFailedText(ctx)
 		return view
 	}
-	view.Runtime, view.Model = options.Choice.Runtime, options.Choice.Model
-	view.Runtimes, view.Models = options.Runtimes, options.Models
+	view.Runtime, view.Model, view.Thinking = options.Choice.Runtime, options.Choice.Model, options.Choice.Thinking
+	view.Runtimes, view.Models, view.ThinkingLevels = options.Runtimes, options.Models, options.Thinking
 	return view
 }
 
-// saveSetting stores the checkbox (form field enabled, "true" when on) and, when the form carries them, the agent
-// and model (fields runtime and model; the selects only exist while the switch is on) and answers with the card read again, so a
-// failed save shows the stored value.
+// saveSetting stores the checkbox (form field enabled, "true" when on) and, when the form carries them, the agent,
+// its model and its effort (fields runtime, model and thinking; the selects only exist while the switch is on). It
+// answers with the card read again, so a failed save shows the stored value.
 func (h *Handlers) saveSetting(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
@@ -158,7 +158,7 @@ func (h *Handlers) saveSetting(w http.ResponseWriter, r *http.Request) {
 		saveErr = pages.SettingSaveFailedText(r.Context())
 	}
 	if r.PostForm.Has("runtime") {
-		choice := outbound.AgentChoice{Runtime: r.PostForm.Get("runtime"), Model: r.PostForm.Get("model")}
+		choice := outbound.AgentChoice{Runtime: r.PostForm.Get("runtime"), Model: r.PostForm.Get("model"), Thinking: r.PostForm.Get("thinking")}
 		if err := h.deps.SetAgent.Execute(r.Context(), choice); err != nil {
 			web.LogError(r.Context(), "store the summary agent failed", err)
 			saveErr = pages.SettingSaveFailedText(r.Context())
