@@ -20,6 +20,8 @@ type PreferencesRepository interface {
 	ListenPort(ctx context.Context) (*models.ListenPort, error)
 	SaveListenPort(ctx context.Context, port models.ListenPort) error
 	// ListenAddress returns the address the server binds to while network access is on; every interface until set.
+	// A stored value this build cannot read returns every interface with an error wrapping
+	// domainerrors.ErrCorruptListenAddress.
 	ListenAddress(ctx context.Context) (models.ListenAddress, error)
 	SaveListenAddress(ctx context.Context, address models.ListenAddress) error
 	// TerminalShell returns the shell chosen for the terminals; the zero value means the platform default.

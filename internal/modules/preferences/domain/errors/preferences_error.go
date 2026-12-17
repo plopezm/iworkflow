@@ -16,6 +16,10 @@ var ErrInvalidAccessToken = errors.New("token de acceso no válido")
 // look, and the use case answers with the defaults; the caller can log it apart from a storage failure.
 var ErrCorruptAppearance = errors.New("saved appearance is corrupt")
 
+// ErrCorruptListenAddress reports a stored listen address this build cannot read. The repository returns it together
+// with the every-interface default, so the caller can log the widening apart from a storage failure.
+var ErrCorruptListenAddress = errors.New("saved listen address is corrupt")
+
 // UnsupportedLanguageError reports a language code the interface is not translated into.
 type UnsupportedLanguageError struct {
 	Code string

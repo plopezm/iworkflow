@@ -97,7 +97,8 @@ func (r *PreferencesRepository) SaveListenPort(ctx context.Context, port models.
 	return r.store(ctx, listenPortKey, strconv.FormatUint(uint64(port.Port()), 10))
 }
 
-// ListenAddress returns the stored address; a missing or damaged value counts as every interface.
+// ListenAddress returns the stored address; a missing value counts as every interface. A damaged value also yields
+// every interface, but with an error wrapping domainerrors.ErrCorruptListenAddress so the caller can log it.
 func (r *PreferencesRepository) ListenAddress(ctx context.Context) (models.ListenAddress, error) {
 	value, found, err := r.lookup(ctx, listenAddressKey)
 	if err != nil || !found {
@@ -105,7 +106,7 @@ func (r *PreferencesRepository) ListenAddress(ctx context.Context) (models.Liste
 	}
 	address, parseErr := models.ParseListenAddress(value)
 	if parseErr != nil {
-		return models.AllInterfacesAddress(), nil
+		return models.AllInterfacesAddress(), fmt.Errorf("%w: %w", domainerrors.ErrCorruptListenAddress, parseErr)
 	}
 	return address, nil
 }

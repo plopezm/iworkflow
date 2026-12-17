@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/db/dbtest"
+	domainerrors "iworkflow/internal/modules/preferences/domain/errors"
 	"iworkflow/internal/modules/preferences/domain/models"
 	"iworkflow/internal/modules/preferences/infrastructure/adapters/outbound/persistence"
 )
@@ -296,6 +297,6 @@ func TestListenAddressRoundtripAndDamagedValue(t *testing.T) {
 	_, err = db.ExecContext(ctx, "UPDATE app_preferences SET value = 'not-an-ip' WHERE key = 'listen_address'")
 	require.NoError(t, err)
 	damaged, err := persistence.NewPreferencesRepository(db).ListenAddress(ctx)
-	require.NoError(t, err)
+	require.ErrorIs(t, err, domainerrors.ErrCorruptListenAddress)
 	require.Equal(t, "0.0.0.0", damaged.String())
 }

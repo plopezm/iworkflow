@@ -33,6 +33,14 @@ func TestResolveListenAddrOptingInBindsEveryIPv4InterfaceKeepingThePort(t *testi
 	assert.Equal(t, mustAddrPort(t, "0.0.0.0:3000"), got)
 }
 
+func TestHasAddressFindsOnlyAddressesOfTheListedInterfaces(t *testing.T) {
+	interfaces := []NetworkInterface{{Name: "eth0", IP: netip.MustParseAddr("192.168.1.59")}}
+
+	assert.True(t, HasAddress(interfaces, netip.MustParseAddr("192.168.1.59")))
+	assert.False(t, HasAddress(interfaces, netip.MustParseAddr("192.168.1.60")))
+	assert.False(t, HasAddress(nil, netip.MustParseAddr("192.168.1.59")))
+}
+
 func TestResolveListenAddrSavedAddressReplacesAllInterfacesOnlyWhenOptedIn(t *testing.T) {
 	loopback := mustAddrPort(t, "127.0.0.1:3000")
 	saved := netip.MustParseAddr("192.168.1.59")

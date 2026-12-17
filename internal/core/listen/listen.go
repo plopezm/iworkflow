@@ -99,6 +99,17 @@ func LocalNetworkInterfaces(ctx context.Context) ([]NetworkInterface, error) {
 	return localNetworkInterfaces(ctx)
 }
 
+// HasAddress reports whether one of the interfaces has the address, so a saved bind address can be checked
+// before the server tries to listen on it.
+func HasAddress(interfaces []NetworkInterface, address netip.Addr) bool {
+	for _, candidate := range interfaces {
+		if candidate.IP == address {
+			return true
+		}
+	}
+	return false
+}
+
 // reachableInterfaces keeps the addresses a phone could use: up, not loopback, unspecified or
 // link-local, and listed once.
 func reachableInterfaces(candidates []candidateInterface) []NetworkInterface {

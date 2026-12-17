@@ -2,11 +2,13 @@ package application_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/modules/preferences/application"
+	domainerrors "iworkflow/internal/modules/preferences/domain/errors"
 	"iworkflow/internal/modules/preferences/domain/models"
 )
 
@@ -116,6 +118,26 @@ func TestBuildNetworkAccessKeepsTheDetectedOrderWithoutAPreferredInterface(t *te
 func TestBuildNetworkAccessPropagatesStorageErrors(t *testing.T) {
 	repository := newFakeRepository()
 	repository.readErr = errStorage
+
+	_, err := newBuilder(repository, &fakeNetwork{}, &fakeRuntime{}).Execute(context.Background())
+
+	require.ErrorIs(t, err, errStorage)
+}
+
+func TestBuildNetworkAccessShowsEveryInterfaceWhenTheSavedAddressIsDamaged(t *testing.T) {
+	repository := newFakeRepository()
+	repository.listenAddress = models.AllInterfacesAddress()
+	repository.listenAddressErr = fmt.Errorf("%w: bad", domainerrors.ErrCorruptListenAddress)
+
+	status, err := newBuilder(repository, &fakeNetwork{}, &fakeRuntime{}).Execute(context.Background())
+
+	require.NoError(t, err)
+	require.Equal(t, "0.0.0.0", status.ConfiguredAddress)
+}
+
+func TestBuildNetworkAccessPropagatesAListenAddressStorageFailure(t *testing.T) {
+	repository := newFakeRepository()
+	repository.listenAddressErr = errStorage
 
 	_, err := newBuilder(repository, &fakeNetwork{}, &fakeRuntime{}).Execute(context.Background())
 
