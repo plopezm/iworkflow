@@ -2320,6 +2320,11 @@ aside[aria-label] {
 .sidebar-section-toggle {
   @apply text-[10px] font-semibold tracking-[0.08em] uppercase;
 }
+/* A closed section points right. */
+.sidebar-section-toggle[aria-expanded="false"] > span:first-child {
+  display: inline-block;
+  transform: rotate(-90deg);
+}
 
 /* Buttons. The primary button is a gradient with a 1px inner highlight. The hover rule repeats that same inset
    highlight on purpose: it keeps the button flat (no outer shadow) and only lifts it by 1px, whatever the base

@@ -1,6 +1,10 @@
 package components
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/a-h/templ"
+)
 
 // SidebarStorageKey is the localStorage key of the desktop sidebar state. Its value is "0"
 // (hidden) or "1" (shown); the Rust version stored the same key.
@@ -81,6 +85,18 @@ func tabClass(selected bool) string {
 		return "tab tab-selected"
 	}
 	return "tab"
+}
+
+// navKeyAttrs marks a section as a persisted navigation group; a plain section gets no attribute.
+func navKeyAttrs(key string) templ.Attributes {
+	if key == "" {
+		return nil
+	}
+	return templ.Attributes{"data-nav-key": key}
+}
+
+func fmtBool(value bool) string {
+	return strconv.FormatBool(value)
 }
 
 func fmtCount(count int) string {

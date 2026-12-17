@@ -546,18 +546,45 @@ type navEntry struct {
 	Href  string
 	Icon  string
 	Title func(ctx context.Context) string
+	// Group is the sidebar accordion that holds the entry; navTop and navBottom entries stay loose.
+	Group navGroup
+}
+
+// navGroup is the sidebar section of an entry.
+type navGroup string
+
+const (
+	navTop           navGroup = ""
+	navProjects      navGroup = "projects"
+	navDocumentation navGroup = "documentation"
+	navSystem        navGroup = "system"
+	navBottom        navGroup = "bottom"
+)
+
+// navAccordions are the collapsible groups of the sidebar, in display order.
+var navAccordions = []navGroup{navProjects, navDocumentation, navSystem}
+
+// navEntriesOf returns the entries of one group, in display order.
+func navEntriesOf(group navGroup) []navEntry {
+	entries := make([]navEntry, 0, len(navEntries))
+	for _, entry := range navEntries {
+		if entry.Group == group {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
 }
 
 // navEntries are the migrated top-level destinations, in display order.
 var navEntries = []navEntry{
 	{Href: "/", Icon: "▦", Title: func(ctx context.Context) string { return taskscomponents.BoardTitle(ctx, "") }},
-	{Href: workspacesPath, Icon: "▤", Title: workspacespages.ListTitle},
-	{Href: agentsFilesPath, Icon: "§", Title: agentsfilespages.TabTitle.T},
-	{Href: jiraPath, Icon: "◈", Title: func(context.Context) string { return "Jira" }},
-	{Href: summariesstate.PagePath, Icon: "≡", Title: summariespages.Title},
-	{Href: taskhooksstate.ScreenPath, Icon: "⚓", Title: taskhookscomponents.TabTitle},
-	{Href: terminalsPath, Icon: "❯", Title: terminalpages.TerminalsTitle},
-	{Href: agentsettingspages.SettingsPath, Icon: "⚙", Title: agentsettingspages.SettingsTitle},
+	{Href: workspacesPath, Icon: "▤", Title: workspacespages.ListTitle, Group: navProjects},
+	{Href: agentsFilesPath, Icon: "§", Title: agentsfilespages.TabTitle.T, Group: navProjects},
+	{Href: jiraPath, Icon: "◈", Title: func(context.Context) string { return "Jira" }, Group: navDocumentation},
+	{Href: summariesstate.PagePath, Icon: "≡", Title: summariespages.Title, Group: navDocumentation},
+	{Href: taskhooksstate.ScreenPath, Icon: "⚓", Title: taskhookscomponents.TabTitle, Group: navSystem},
+	{Href: terminalsPath, Icon: "❯", Title: terminalpages.TerminalsTitle, Group: navSystem},
+	{Href: agentsettingspages.SettingsPath, Icon: "⚙", Title: agentsettingspages.SettingsTitle, Group: navBottom},
 }
 
 // notMigratedRoutes are the screens that still belong to the Rust version. They keep their addresses
