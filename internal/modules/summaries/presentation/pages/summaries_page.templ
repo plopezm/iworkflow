@@ -26,17 +26,17 @@ templ SummariesPage(page state.Page) {
 					hx-target="#summaries-candidates"
 					hx-swap="innerHTML"
 				>
-					<label class="stack w-44 gap-1.5 text-xs font-medium text-muted">
+					<label class="stack w-full gap-1.5 text-xs font-medium text-muted sm:w-44">
 						{ msgFrom.T(ctx) }
 						<input type="date" name="from" class="input" value={ page.From } required/>
 					</label>
-					<label class="stack w-44 gap-1.5 text-xs font-medium text-muted">
+					<label class="stack w-full gap-1.5 text-xs font-medium text-muted sm:w-44">
 						{ msgTo.T(ctx) }
 						<input type="date" name="to" class="input" value={ page.To } required/>
 					</label>
 					<button
 						type="button"
-						class="btn-primary ml-auto min-h-[2.375rem] px-4 text-sm"
+						class="btn-primary min-h-[2.375rem] w-full px-4 text-sm sm:ml-auto sm:w-auto"
 						data-summaries-generate
 						hx-post={ state.GeneratePath }
 						hx-include="#summaries-form"
@@ -158,9 +158,9 @@ templ taskSection(title string, tasks []state.Task, kind string) {
 			<ul class="stack gap-0 divide-y divide-border">
 				for _, task := range tasks {
 					<li class="py-2 first:pt-0 last:pb-0" data-summaries-task>
-						<div class="flex items-baseline justify-between gap-3">
-							<span class="truncate text-sm font-medium text-fg">{ task.Title }</span>
-							<span class="shrink-0 text-xs text-muted">{ task.Status } · { task.Updated }</span>
+						<div class="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+							<span class="min-w-0 break-words text-sm font-medium text-fg sm:truncate">{ task.Title }</span>
+							<span class="text-xs text-muted sm:shrink-0">{ task.Status } · { task.Updated }</span>
 						</div>
 					</li>
 				}
@@ -198,12 +198,12 @@ templ FilesList(view state.Files) {
 	} else {
 		<ul class="stack gap-2">
 			for _, file := range view.Items {
-				<li id={ "summary-" + file.Name } class="card flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-summaries-file>
+				<li id={ "summary-" + file.Name } class="card flex flex-col gap-3 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between" data-summaries-file>
 					<span class="stack min-w-0 gap-0.5">
-						<span class="truncate text-sm font-medium text-fg">{ file.Name }</span>
+						<span class="break-all text-sm font-medium text-fg sm:truncate">{ file.Name }</span>
 						<span class="text-xs text-muted">{ file.Created } · { file.Size }</span>
 					</span>
-					<span class="flex shrink-0 items-center gap-2">
+					<span class="flex flex-wrap items-center gap-2 sm:shrink-0">
 						<button
 							type="button"
 							class="btn-secondary"
