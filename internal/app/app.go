@@ -546,7 +546,8 @@ type navEntry struct {
 	Href  string
 	Icon  string
 	Title func(ctx context.Context) string
-	// Group is the sidebar accordion that holds the entry; navTop and navBottom entries stay loose.
+	// Group is where the sidebar shows the entry: an accordion of navAccordions, or loose (navTop above
+	// the accordions, navBottom below). Every entry must name one (a test checks that each is rendered).
 	Group navGroup
 }
 
@@ -554,7 +555,7 @@ type navEntry struct {
 type navGroup string
 
 const (
-	navTop           navGroup = ""
+	navTop           navGroup = "top"
 	navProjects      navGroup = "projects"
 	navDocumentation navGroup = "documentation"
 	navSystem        navGroup = "system"
@@ -577,7 +578,7 @@ func navEntriesOf(group navGroup) []navEntry {
 
 // navEntries are the migrated top-level destinations, in display order.
 var navEntries = []navEntry{
-	{Href: "/", Icon: "▦", Title: func(ctx context.Context) string { return taskscomponents.BoardTitle(ctx, "") }},
+	{Href: "/", Icon: "▦", Title: func(ctx context.Context) string { return taskscomponents.BoardTitle(ctx, "") }, Group: navTop},
 	{Href: workspacesPath, Icon: "▤", Title: workspacespages.ListTitle, Group: navProjects},
 	{Href: agentsFilesPath, Icon: "§", Title: agentsfilespages.TabTitle.T, Group: navProjects},
 	{Href: jiraPath, Icon: "◈", Title: func(context.Context) string { return "Jira" }, Group: navDocumentation},

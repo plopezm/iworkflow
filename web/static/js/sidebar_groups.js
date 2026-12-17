@@ -27,6 +27,8 @@ function store() {
   }
 }
 
+// The open/closed state mirrors what ui.js does for any [data-section] (inline display and aria-expanded);
+// ui.js is not imported because it has side effects, so the two stay in step through that markup contract.
 export function setSectionOpen(section, open) {
   const body = section.querySelector('[data-section-body]');
   const toggle = section.querySelector('[data-section-toggle]');
@@ -35,44 +37,66 @@ export function setSectionOpen(section, open) {
   toggle.setAttribute('aria-expanded', String(open));
 }
 
-function isOpen(section) {
+export function isSectionOpen(section) {
   return section.querySelector('[data-section-toggle]')?.getAttribute('aria-expanded') === 'true';
 }
 
-// openCurrentGroup opens the group of the link that is the current page (not persisted).
-export function openCurrentGroup(root = document) {
-  const current = root.querySelector('[data-nav-key] a.sidebar-nav[aria-current="page"]');
-  const section = current?.closest('[data-nav-key]');
-  if (section && !isOpen(section)) setSectionOpen(section, true);
+// The group of the current page, or null.
+function currentSection(root) {
+  return root.querySelector('[data-nav-key] a.sidebar-nav[aria-current="page"]')?.closest('[data-nav-key]') ?? null;
 }
 
-export function setupSidebarGroups(root = document) {
-  if (!root.body) return;
-  let keys = parseOpenKeys(store()?.getItem(STORAGE_KEY) ?? null);
-  root.querySelectorAll('[data-nav-key]').forEach((section) => {
-    if (keys.includes(section.dataset.navKey)) setSectionOpen(section, true);
-  });
-  openCurrentGroup(root);
+// observeDom reports a change of the current page (aria-current) and of any section toggle (aria-expanded).
+function observeDom(root, { onCurrent, onToggle }) {
+  new MutationObserver((records) => {
+    if (records.some((record) => record.attributeName === 'aria-current')) onCurrent();
+    if (records.some((record) => record.attributeName === 'aria-expanded')) onToggle();
+  }).observe(root.body, { subtree: true, attributes: true, attributeFilter: ['aria-current', 'aria-expanded'] });
+}
 
-  // ui.js flips the section in its own click handler; read the result once it has run.
-  root.addEventListener('click', (event) => {
-    const toggle = event.target.closest?.('[data-section-toggle]');
-    const section = toggle?.closest('[data-nav-key]');
-    if (!section) return;
-    setTimeout(() => {
-      keys = withKey(keys, section.dataset.navKey, isOpen(section));
-      try {
-        store()?.setItem(STORAGE_KEY, JSON.stringify(keys));
-      } catch {
-        // Storage may be unavailable; the group simply is not remembered.
-      }
-    }, 0);
+// setupSidebarGroups restores the groups the user left open, opens the group of the current page and
+// remembers every later change of the toggles. A group opened only because it holds the current page is
+// not remembered. `storage` and `observe` are injectable for tests.
+export function setupSidebarGroups(root = document, { storage = store(), observe = observeDom } = {}) {
+  if (!root.body) return;
+  const sections = [...root.querySelectorAll('[data-nav-key]')];
+  let raw = null;
+  try {
+    raw = storage?.getItem(STORAGE_KEY) ?? null;
+  } catch {
+    // Storage may be unavailable; every group starts closed.
+  }
+  const stored = parseOpenKeys(raw);
+  const autoOpened = new Set();
+
+  sections.forEach((section) => {
+    if (stored.includes(section.dataset.navKey)) setSectionOpen(section, true);
   });
-  new MutationObserver(() => openCurrentGroup(root)).observe(root.body, {
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['aria-current'],
-  });
+
+  const openCurrentGroup = () => {
+    const section = currentSection(root);
+    if (section && !isSectionOpen(section)) {
+      autoOpened.add(section.dataset.navKey);
+      setSectionOpen(section, true);
+    }
+  };
+
+  const remember = () => {
+    let keys = [];
+    sections.forEach((section) => {
+      const key = section.dataset.navKey;
+      if (!isSectionOpen(section)) autoOpened.delete(key);
+      keys = withKey(keys, key, isSectionOpen(section) && !autoOpened.has(key));
+    });
+    try {
+      storage?.setItem(STORAGE_KEY, JSON.stringify(keys));
+    } catch {
+      // Storage may be unavailable; the groups simply are not remembered.
+    }
+  };
+
+  openCurrentGroup();
+  observe(root, { onCurrent: openCurrentGroup, onToggle: remember });
 }
 
 if (typeof document !== 'undefined') setupSidebarGroups(document);

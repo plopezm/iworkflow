@@ -213,7 +213,7 @@ func sidebar(boardSidebar templ.Component, version string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = navLinks(navEntriesOf(navBottom), msgNavigation.T(ctx)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = navLinks(navEntriesOf(navBottom), msgNavigationMore.T(ctx)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
