@@ -13,6 +13,8 @@ type TaskInfo struct {
 	Prompt    string
 	Status    string
 	UpdatedAt time.Time
+	// Workspace is the name of the workspace of the task; it is empty when it cannot be found.
+	Workspace string
 	// Dir is the folder the agent runs in: the worktree of the task, or its repository when it has none.
 	Dir string
 }

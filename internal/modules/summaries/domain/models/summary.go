@@ -4,6 +4,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -96,6 +97,10 @@ type Entry struct {
 	AgentOff  bool
 	LinkLabel string
 	LinkURL   string
+	// Workspace is the name of the workspace of the task; it is empty when the task has none.
+	Workspace string
+	// Finished is the day the task was completed. It is zero while the task is in progress.
+	Finished time.Time
 }
 
 // Document is the content of a generated summary.
@@ -105,33 +110,73 @@ type Document struct {
 	InProgress []Entry
 }
 
-// RenderMarkdown writes the document as Markdown, the working format shared with the agent.
+// noWorkspace is the heading of the tasks that belong to no workspace.
+const noWorkspace = "No workspace"
+
+// RenderMarkdown writes the document as Markdown, the working format shared with the agent. Tasks are grouped by
+// workspace, sorted by name; inside a workspace the finished tasks come first. Each task states when it finished,
+// or that it is still in progress.
 func RenderMarkdown(doc Document) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "# Work summary\n\n%s – %s\n\n", doc.Range.From().Format(dayLayout), doc.Range.To().Format(dayLayout))
-	writeSection(&out, "Done", doc.Done)
-	writeSection(&out, "In progress", doc.InProgress)
+	type item struct {
+		entry Entry
+		done  bool
+	}
+	groups := map[string][]item{}
+	names := []string{}
+	add := func(entries []Entry, done bool) {
+		for _, entry := range entries {
+			name := strings.TrimSpace(entry.Workspace)
+			if name == "" {
+				name = noWorkspace
+			}
+			if _, known := groups[name]; !known {
+				names = append(names, name)
+			}
+			groups[name] = append(groups[name], item{entry: entry, done: done})
+		}
+	}
+	add(doc.Done, true)
+	add(doc.InProgress, false)
+	if len(names) == 0 {
+		out.WriteString("_No tasks._\n\n")
+		return out.String()
+	}
+	sort.SliceStable(names, func(i int, j int) bool {
+		if (names[i] == noWorkspace) != (names[j] == noWorkspace) {
+			return names[j] == noWorkspace
+		}
+		return strings.ToLower(names[i]) < strings.ToLower(names[j])
+	})
+	for _, name := range names {
+		fmt.Fprintf(&out, "## %s\n\n", name)
+		for _, it := range groups[name] {
+			writeEntry(&out, it.entry, it.done)
+		}
+	}
 	return out.String()
 }
 
-func writeSection(out *strings.Builder, title string, entries []Entry) {
-	fmt.Fprintf(out, "## %s\n\n", title)
-	if len(entries) == 0 {
-		out.WriteString("_No tasks._\n\n")
-		return
+func writeEntry(out *strings.Builder, entry Entry, done bool) {
+	fmt.Fprintf(out, "### %s\n\n", entry.Title)
+	switch {
+	case !done:
+		out.WriteString("Status: In progress\n\n")
+	case entry.Finished.IsZero():
+		out.WriteString("Status: Done\n\n")
+	default:
+		fmt.Fprintf(out, "Finished: %s\n\n", entry.Finished.Format(dayLayout))
 	}
-	for _, entry := range entries {
-		fmt.Fprintf(out, "### %s\n\n", entry.Title)
-		if entry.LinkURL != "" {
-			fmt.Fprintf(out, "[%s](%s)\n\n", entry.LinkLabel, entry.LinkURL)
-		}
-		if text := strings.TrimSpace(entry.Request); text != "" {
-			fmt.Fprintf(out, "Request: %s\n\n", text)
-		}
-		if text := strings.TrimSpace(entry.Solution); text != "" {
-			fmt.Fprintf(out, "Solution: %s\n\n", text)
-		} else if !entry.AgentOff {
-			out.WriteString("_Solution not available._\n\n")
-		}
+	if entry.LinkURL != "" {
+		fmt.Fprintf(out, "[%s](%s)\n\n", entry.LinkLabel, entry.LinkURL)
+	}
+	if text := strings.TrimSpace(entry.Request); text != "" {
+		fmt.Fprintf(out, "Request: %s\n\n", text)
+	}
+	if text := strings.TrimSpace(entry.Solution); text != "" {
+		fmt.Fprintf(out, "Solution: %s\n\n", text)
+	} else if !entry.AgentOff {
+		out.WriteString("_Solution not available._\n\n")
 	}
 }

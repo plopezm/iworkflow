@@ -25,7 +25,7 @@ The **Summaries** entry of the sidebar turns the tasks of a period into a short 
 
 ## What each entry contains
 
-A list of tasks, each with:
+Tasks are grouped by **workspace** (sorted by name; tasks without one come last), finished tasks first. In the PDF, each workspace is a heading and the **completion date** of a finished task sits in a column on its left (*In progress* when it has not finished). The completion date is the last update of the task. Each task has:
 
 - The **task title**.
 - **Request**: what was wanted. With the agent on it is one sentence; with it off it is the first line of the original request.
