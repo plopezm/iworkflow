@@ -122,7 +122,8 @@ SET branch = sqlc.arg(branch),
     status = 'starting',
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id)
-  AND status = 'backlog';
+  AND status = 'backlog'
+  AND node_id IS NULL;
 
 -- name: RevertTaskStartClaim :execrows
 UPDATE tasks

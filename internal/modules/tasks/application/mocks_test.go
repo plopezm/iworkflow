@@ -79,7 +79,10 @@ type fakeRepository struct {
 	updateDetailsCalls      int
 	insertCalls             int
 	updateDetailsRelatedErr error
-	deleteResult            *bool
+	// setNodeErr makes SetNodeIfBacklog fail; setNodeResult, when set, is the bool it returns instead of the real check.
+	setNodeErr    error
+	setNodeResult *bool
+	deleteResult  *bool
 	// pinned lists the runtimes stored by PinAgentRuntime; pinErr makes it fail.
 	pinned         []string
 	pinErr         error
@@ -885,6 +888,12 @@ func (h *recordingHooks) Run(ctx context.Context, req models.HookRequest) (model
 // SetNodeIfBacklog stores the node of a backlog task, as the conditional update does: a task that left backlog keeps
 // its node, and the call reports false.
 func (r *fakeRepository) SetNodeIfBacklog(_ context.Context, id models.TaskID, node string) (bool, error) {
+	if r.setNodeErr != nil {
+		return false, r.setNodeErr
+	}
+	if r.setNodeResult != nil {
+		return *r.setNodeResult, nil
+	}
 	task, ok := r.tasks[id]
 	if !ok || task.Status != models.StatusBacklog {
 		return false, nil

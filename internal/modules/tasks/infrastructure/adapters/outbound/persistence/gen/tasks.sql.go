@@ -18,6 +18,7 @@ SET branch = ?1,
     updated_at = ?4
 WHERE id = ?5
   AND status = 'backlog'
+  AND node_id IS NULL
 `
 
 type ClaimTaskForStartParams struct {

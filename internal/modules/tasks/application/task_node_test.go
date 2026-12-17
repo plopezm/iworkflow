@@ -136,3 +136,74 @@ func TestStartTaskRefusesARemoteTaskBeforeClaiming(t *testing.T) {
 	assert.Equal(t, models.StatusBacklog, fx.repo.tasks[task.ID].Status)
 	assert.Equal(t, worktreeBefore, fx.repo.tasks[task.ID].WorktreePath, "no worktree is planned for it")
 }
+
+// The node write comes first: when it fails, the details are not written either, so nothing is half-applied.
+func TestUpdateTaskNodeWriteFailureLeavesTheDetailsUnwritten(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("disco lleno")
+	task := newTask(models.StatusBacklog)
+	repo := newFakeRepository(task)
+	repo.setNodeErr = failure
+	lifecycle, _ := newLifecycle(repo)
+	useCase := application.NewUpdateTask(lifecycle, &fakeAttachments{}, &fakeStorage{}, newUUID)
+	useCase.SetNodeCatalog(nodeCatalogWithAna())
+
+	_, err := useCase.Execute(context.Background(), task.ID, application.UpdateInput{
+		Title:    "nuevo título",
+		Prompt:   "p",
+		Priority: models.DefaultTaskPriority,
+		NodeID:   "node-ana",
+	})
+
+	require.ErrorIs(t, err, failure)
+	assert.Zero(t, repo.updateDetailsCalls, "the details must not be written when the node write fails")
+	assert.Equal(t, task.Title, repo.tasks[task.ID].Title)
+	assert.Empty(t, repo.tasks[task.ID].NodeID)
+}
+
+// A node write that finds the task out of backlog (it left between the load and the write) is refused with the
+// not-editable error, and the details are not written. The task never reports a node that was not stored.
+func TestUpdateTaskNodeNotStoredIsNotEditable(t *testing.T) {
+	t.Parallel()
+	notStored := false
+	task := newTask(models.StatusBacklog)
+	repo := newFakeRepository(task)
+	repo.setNodeResult = &notStored
+	lifecycle, _ := newLifecycle(repo)
+	useCase := application.NewUpdateTask(lifecycle, &fakeAttachments{}, &fakeStorage{}, newUUID)
+	useCase.SetNodeCatalog(nodeCatalogWithAna())
+
+	updated, err := useCase.Execute(context.Background(), task.ID, application.UpdateInput{
+		Title:    "nuevo título",
+		Prompt:   "p",
+		Priority: models.DefaultTaskPriority,
+		NodeID:   "node-ana",
+	})
+
+	require.ErrorIs(t, err, werrors.InvalidState("editar", models.StatusBacklog.String()))
+	assert.Empty(t, updated.NodeID, "no task is returned with a node that was never stored")
+	assert.Zero(t, repo.updateDetailsCalls, "the details must not be written when the node is refused")
+	assert.Equal(t, task.Title, repo.tasks[task.ID].Title)
+}
+
+// When the details write fails after the node was written, the node is put back: the failed update changes nothing.
+func TestUpdateTaskDetailsFailureRestoresTheNode(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("transacción revertida")
+	task := newTask(models.StatusBacklog)
+	repo := newFakeRepository(task)
+	repo.updateDetailsRelatedErr = failure
+	lifecycle, _ := newLifecycle(repo)
+	useCase := application.NewUpdateTask(lifecycle, &fakeAttachments{}, &fakeStorage{}, newUUID)
+	useCase.SetNodeCatalog(nodeCatalogWithAna())
+
+	_, err := useCase.Execute(context.Background(), task.ID, application.UpdateInput{
+		Title:    "nuevo título",
+		Prompt:   "p",
+		Priority: models.DefaultTaskPriority,
+		NodeID:   "node-ana",
+	})
+
+	require.ErrorIs(t, err, failure)
+	assert.Empty(t, repo.tasks[task.ID].NodeID, "the node written first must be restored")
+}
