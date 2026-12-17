@@ -132,7 +132,10 @@ func (u *GenerateSummary) agentChoice(ctx context.Context) outbound.AgentChoice 
 // entry builds the entry of a task. Without the agent it lists the request of the task only. The only error is the
 // end of ctx: any other failure leaves the entry with the start of the request and no solution.
 func (u *GenerateSummary) entry(ctx context.Context, task outbound.TaskInfo, useAgent bool, choice outbound.AgentChoice) (models.Entry, error) {
-	entry := models.Entry{Title: task.Title}
+	entry := models.Entry{Title: task.Title, Workspace: task.Workspace}
+	if section, ok := models.SectionOf(task.Status); ok && section == models.SectionDone {
+		entry.Finished = task.UpdatedAt
+	}
 	if link, err := u.links.Resolve(ctx, task.ID); err == nil {
 		entry.LinkLabel, entry.LinkURL = link.Label, link.URL
 	}

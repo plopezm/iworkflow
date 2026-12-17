@@ -1079,6 +1079,18 @@ form[data-md-mode="rendered"] [data-md-hide] {
 /* Project tabs of a multi-project diff: a header bar docked to the top of the diff, as wide as the scroll area, that
    stays in place while the diff scrolls so the project can be changed from anywhere. The negative margins cancel the
    padding of the scroll area (p-3) so the bar sits flush against its top and side edges. */
+/* Changing project tab: htmx puts .htmx-request on the loading line (hx-indicator of the tabs). The line replaces the
+   previous diff, so only the tabs and the loading line stay on screen until the new view arrives. */
+.diff-project-loading {
+  @apply hidden min-h-[60vh] items-center justify-center;
+}
+.diff-project-loading.htmx-request {
+  @apply flex;
+}
+.stack:has(> .diff-project-loading.htmx-request) > :not(.diff-projects):not(.diff-project-loading) {
+  @apply hidden;
+}
+
 .diff-projects {
   @apply sticky -top-3 z-20 -mx-3 -mt-3 flex overflow-x-auto rounded-none border-0 border-b border-border bg-surface px-3 shadow-sm;
 }
@@ -2316,9 +2328,48 @@ aside[aria-label] {
   color: var(--c-on-accent);
 }
 
-/* Section headings read as labels, not as body text. */
+/* Every sidebar section is a card: header with title and count, a hairline, then its rows. */
+.sidebar-card {
+  @apply shrink-0 overflow-hidden rounded-lg border border-border bg-surface;
+}
+.sidebar-card-head {
+  @apply min-h-10;
+}
+.sidebar-card-head:hover {
+  background: var(--c-surface-2);
+}
+.sidebar-card-body {
+  @apply border-t border-border px-1.5 pt-1 pb-1.5;
+}
+.sidebar-card-body > p {
+  @apply px-2 py-1;
+}
 .sidebar-section-toggle {
-  @apply text-[10px] font-semibold tracking-[0.08em] uppercase;
+  @apply min-h-10 text-[13px] font-semibold text-fg;
+}
+.sidebar-section-toggle > span:first-child {
+  @apply text-muted;
+}
+/* The page you are on, and the settings entry, sit outside the cards. */
+.sidebar-nav-top {
+  @apply pb-0;
+}
+.sidebar-nav-top .sidebar-nav {
+  @apply min-h-10 rounded-lg font-semibold text-fg;
+}
+.sidebar-nav-top .sidebar-nav[aria-current="page"] {
+  border: 1px solid color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+.sidebar-nav-top,
+.sidebar-nav-bottom {
+  @apply shrink-0;
+}
+.sidebar-nav-bottom .sidebar-nav {
+  @apply min-h-10 rounded-lg border border-dashed border-border;
+}
+.sidebar-nav-bottom .sidebar-nav:hover,
+.sidebar-nav-bottom .sidebar-nav[aria-current="page"] {
+  border-style: solid;
 }
 /* A closed section points right. */
 .sidebar-section-toggle[aria-expanded="false"] > span:first-child {

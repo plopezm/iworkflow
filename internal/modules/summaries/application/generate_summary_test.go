@@ -33,8 +33,8 @@ func newRange(t *testing.T, from string, to string) models.Range {
 func sampleSource() *fakeSource {
 	return &fakeSource{
 		tasks: []outbound.TaskInfo{
-			{ID: "a", Title: "Add login", Prompt: "Make a login", Status: "merged", UpdatedAt: at("2026-12-02 10:00"), Dir: "/wt/a"},
-			{ID: "b", Title: "Refactor", Prompt: "Move code", Status: "running", UpdatedAt: at("2026-12-07 23:30"), Dir: "/wt/b"},
+			{ID: "a", Title: "Add login", Prompt: "Make a login", Status: "merged", UpdatedAt: at("2026-12-02 10:00"), Workspace: "Alpha", Dir: "/wt/a"},
+			{ID: "b", Title: "Refactor", Prompt: "Move code", Status: "running", UpdatedAt: at("2026-12-07 23:30"), Workspace: "Alpha", Dir: "/wt/b"},
 			{ID: "c", Title: "Too old", Prompt: "Old", Status: "merged", UpdatedAt: at("2026-11-20 10:00"), Dir: "/wt/c"},
 			{ID: "d", Title: "Idea", Prompt: "Later", Status: "backlog", UpdatedAt: at("2026-12-03 10:00")},
 			{ID: "e", Title: "Dropped", Prompt: "No", Status: "discarded", UpdatedAt: at("2026-12-03 10:00")},
@@ -73,8 +73,10 @@ func TestGenerateSummaryListsEachTaskWithItsRequestAndItsSolution(t *testing.T) 
 	assert.Contains(t, saved, "### Add login\n")
 	assert.Contains(t, saved, "Request: Add a login form.\n\nSolution: A login form was added.\n")
 	assert.Contains(t, saved, "Request: Move the code.\n\nSolution: The code was moved to its own package.\n")
-	assert.Less(t, strings.Index(saved, "## Done"), strings.Index(saved, "### Add login"))
-	assert.Less(t, strings.Index(saved, "### Add login"), strings.Index(saved, "## In progress"))
+	assert.Equal(t, 1, strings.Count(saved, "## Alpha\n"), "both tasks sit under their workspace")
+	assert.Contains(t, saved, "### Add login\n\nFinished: 2026-12-02\n")
+	assert.Contains(t, saved, "### Refactor\n\nStatus: In progress\n")
+	assert.Less(t, strings.Index(saved, "### Add login"), strings.Index(saved, "### Refactor"))
 	assert.NotContains(t, saved, "Too old")
 	assert.NotContains(t, saved, "Idea")
 	assert.Contains(t, agent.prompts["/wt/a"], "Make a login", "the agent gets the request of the task")

@@ -1,0 +1,47 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Grupos en tarjeta</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>:root{--c-bg:#0b0b12;--c-surface:#12121b;--c-surface-2:#1a1a26;--c-surface-3:#252534;--c-border:#2a2a3a;--c-fg:#e8e8ea;--c-muted:#8b8b94;--c-accent:#8b7dff;--c-on-accent:#0b0b12;--c-pink:#f28dbd;--c-ok:#5fd38d;--c-warn:#f0b429;--radius:6px;--radius-md:8px;--radius-lg:12px;--font-ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;--font-mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;margin:0}
+body{background:var(--c-bg);color:var(--c-fg);font:13px/1.4 var(--font-ui);height:100vh;display:flex}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px;border-radius:var(--radius)}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.main{flex:1;padding:28px 32px;background:var(--c-bg)}
+.main h1{font-size:20px;font-weight:700}.main p{color:var(--c-muted);margin-top:6px}
+.ph{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:24px}
+.ph div{height:96px;background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius-lg)}
+.gem{width:20px;height:20px;border-radius:7px;background:linear-gradient(135deg,var(--c-accent),var(--c-pink));box-shadow:0 0 14px color-mix(in srgb,var(--c-accent) 55%,transparent)}
+.ico-btn{display:grid;place-items:center;width:28px;height:28px;border:0;background:none;color:var(--c-muted);border-radius:var(--radius);cursor:pointer}
+.ico-btn:hover{background:var(--c-surface-2);color:var(--c-fg)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+aside{width:272px;background:var(--c-bg);border-right:1px solid var(--c-border);display:flex;flex-direction:column;padding:14px 12px;gap:10px}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 4px 6px}
+.brand b{font-size:15px;font-weight:700}.brand .ver{margin-left:auto;font:10px var(--font-mono);color:var(--c-muted);border:1px solid var(--c-border);border-radius:99px;padding:2px 8px}
+.top{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:var(--radius-lg);background:linear-gradient(90deg,color-mix(in srgb,var(--c-accent) 26%,transparent),color-mix(in srgb,var(--c-accent) 6%,transparent));border:1px solid color-mix(in srgb,var(--c-accent) 45%,transparent);font-weight:600}
+.top svg{color:var(--c-accent)}
+.card{background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius-lg);overflow:hidden}
+.card summary{list-style:none;display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;cursor:pointer;font-weight:600}
+.card summary::-webkit-details-marker{display:none}
+.card summary:hover{background:var(--c-surface-2)}
+.card summary svg:first-child{color:var(--c-muted)}
+.card summary .chev{margin-left:auto;width:14px;height:14px;color:var(--c-muted);transition:transform .15s}
+.card[open] .chev{transform:rotate(90deg)}
+.card summary em{font:600 10px var(--font-mono);font-style:normal;color:var(--c-muted);background:var(--c-surface-3);padding:1px 7px;border-radius:99px;margin-left:auto}
+.card summary em + .chev{margin-left:0}
+.card .body{padding:2px 6px 6px;border-top:1px solid var(--c-border)}
+.card .body a{display:flex;align-items:center;gap:10px;height:34px;padding:0 8px;border-radius:var(--radius-md);color:var(--c-muted);font-weight:500;margin-top:2px}
+.card .body a:hover{background:var(--c-surface-2);color:var(--c-fg)}
+.sp{flex:1}
+.cfg{display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-radius:var(--radius-lg);color:var(--c-muted);font-weight:500;border:1px dashed var(--c-border)}
+.cfg:hover{color:var(--c-fg);border-style:solid;background:var(--c-surface)}
+</style></head><body>
+<aside aria-label="Navegación principal">
+<div class="brand"><span class="gem"></span><b>iworkflow</b><span class="ver">v0.57.0</span></div>
+<a class="top" href="#" aria-current="page"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="3.5" height="11" rx="1"/><rect x="6.5" y="2.5" width="3.5" height="7" rx="1"/><rect x="11" y="2.5" width="3" height="9" rx="1"/></svg> Tablero</a>
+<details class="card"><summary><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.500 3h2.800l1.400 1.500h4.800A1.500 1.500 0 0 1 14 6v5.500a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"/></svg> Proyectos <em>4</em><svg viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg></summary></details>
+<details class="card"><summary><svg viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3M6 8.500h4M6 11h4"/></svg> Documentación <em>12</em><svg viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg></summary></details>
+<details class="card" open><summary><svg viewBox="0 0 16 16"><path d="m8 2 6 3-6 3-6-3zM2 8l6 3 6-3M2 11l6 3 6-3"/></svg> Sistema <svg viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg></summary><div class="body"><a href="#"><svg viewBox="0 0 16 16"><circle cx="8" cy="3.500" r="1.500"/><path d="M8 5v7.500M3 9.500a5 5 0 0 0 10 0M3 9.500l-1 1.500M13 9.500l1 1.500"/></svg> Hooks</a><a href="#"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.500"/><path d="m5 6.500 2 1.500-2 1.500M8.500 10.500H11"/></svg> Terminales</a></div></details>
+<span class="sp"></span>
+<a class="cfg" href="#"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 1.500v2M8 12.500v2M1.500 8h2M12.500 8h2M3.400 3.400l1.400 1.400M11.200 11.200l1.400 1.400M12.600 3.400l-1.400 1.400M4.800 11.200l-1.400 1.400"/></svg> Configuración</a>
+</aside>
+<div class="main"><h1>Tablero</h1><p>Cada grupo es una tarjeta: se distingue qué pertenece a qué sin etiquetas diminutas.</p><div class="ph"><div></div><div></div><div></div></div></div>
+</body></html>

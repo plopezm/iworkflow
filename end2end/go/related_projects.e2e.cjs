@@ -114,7 +114,12 @@ async function registerWsInDock(ctx, prefix) {
   registrations += 1;
   const name = `${prefix}-${tag}-${registrations}`;
   const dir = uniqueGitRepo(name, { guide: false });
-  await ctx.nav('Workspaces').click();
+  // Workspaces lives in the "Proyectos" accordion of the sidebar, which starts closed.
+  const workspacesLink = ctx.page.locator('[data-nav-key="projects"]').getByRole('link', { name: 'Workspaces' });
+  if (!(await workspacesLink.isVisible())) {
+    await ctx.page.locator('[data-nav-key="projects"] [data-section-toggle]').click();
+  }
+  await workspacesLink.click();
   await ctx.page.getByRole('button', { name: /Nuevo workspace/ }).first().click();
   await ctx.page.getByLabel('Nombre').first().fill(name);
   await ctx.page.getByLabel(/^Ruta absoluta/).first().fill(dir);

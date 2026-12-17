@@ -25,7 +25,7 @@ La entrada **Resúmenes** de la barra lateral convierte las tareas de un periodo
 
 ## Qué contiene cada entrada
 
-Una lista de tareas, cada una con:
+Las tareas se agrupan por **workspace** (ordenados por nombre; las que no tienen workspace van al final), con las terminadas primero. En el PDF cada workspace es un encabezado y la **fecha de finalización** de una tarea terminada aparece en una columna a su izquierda (*In progress* si no ha terminado). La fecha de finalización es la última actualización de la tarea. Cada tarea tiene:
 
 - El **título de la tarea**.
 - **Request**: lo que se quería. Con el agente activado es una frase; desactivado, es la primera línea de la petición original.

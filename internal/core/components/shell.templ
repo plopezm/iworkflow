@@ -116,11 +116,11 @@ type SidebarSectionProps struct {
 
 // SidebarSection is a collapsible group of the sidebar; it starts open unless Collapsed is set.
 templ SidebarSection(p SidebarSectionProps) {
-	<section class="px-1 pb-1" data-section { navKeyAttrs(p.Key)... }>
-		<div class="flex items-center gap-2 px-2.5 py-1.5">
+	<section class="sidebar-card" data-section { navKeyAttrs(p.Key)... }>
+		<div class="sidebar-card-head flex items-center gap-2 px-3">
 			<button
 				type="button"
-				class="sidebar-section-toggle flex flex-1 cursor-pointer items-center gap-1.5 text-left text-[11px] font-medium text-muted hover:text-fg"
+				class="sidebar-section-toggle flex flex-1 cursor-pointer items-center gap-2 text-left"
 				aria-expanded={ fmtBool(!p.Collapsed) }
 				data-section-toggle
 			>
@@ -134,7 +134,7 @@ templ SidebarSection(p SidebarSectionProps) {
 				<span class="sidebar-count">{ fmtCount(p.Count) }</span>
 			}
 		</div>
-		<div class="flex flex-col gap-0.5 px-1.5 pb-2" style={ hiddenStyle(p.Collapsed) } data-section-body>
+		<div class="sidebar-card-body flex flex-col gap-0.5" style={ hiddenStyle(p.Collapsed) } data-section-body>
 			{ children... }
 		</div>
 	</section>

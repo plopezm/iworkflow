@@ -1,0 +1,9 @@
+{
+  "title": "Menú lateral",
+  "brief": "Rediseño del menú lateral de iworkflow (Tablero, Proyectos, Documentación, Sistema > Hooks/Terminales, Configuración). El actual mezcla chips de icono con iconos sueltos, sangrías distintas y etiquetas de sección diminutas.",
+  "artboards": [
+    { "file": "01-lista-limpia.html", "title": "Lista limpia", "tradeoff": "Cambio mínimo y coherente (iconos lineales, una sangría, contadores); mantiene el ancho", "width": 960, "height": 560 },
+    { "file": "02-rail-iconos.html", "title": "Rail de iconos + flyout", "tradeoff": "Gana ancho para el contenido; los nombres solo aparecen al abrir el grupo", "width": 960, "height": 560 },
+    { "file": "03-grupos-tarjeta.html", "title": "Grupos en tarjeta", "tradeoff": "Agrupación muy clara y táctil; consume más alto vertical", "width": 960, "height": 560 }
+  ]
+}

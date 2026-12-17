@@ -79,17 +79,17 @@ func (s *summariesTaskSource) List(ctx context.Context) ([]summariesoutbound.Tas
 	if err != nil {
 		return nil, err
 	}
-	workspacePaths := map[string]string{}
+	workspaces := map[string]summariesWorkspace{}
 	infos := make([]summariesoutbound.TaskInfo, 0, len(tasks))
 	for _, task := range tasks {
-		dir, err := s.taskDir(ctx, task, workspacePaths)
+		dir, name, err := s.taskDir(ctx, task, workspaces)
 		if err != nil {
 			return nil, err
 		}
 		if dir == "" {
 			continue
 		}
-		infos = append(infos, summariesTaskInfo(task, dir))
+		infos = append(infos, summariesTaskInfo(task, dir, name))
 	}
 	return infos, nil
 }
@@ -108,21 +108,22 @@ func (s *summariesTaskSource) Get(ctx context.Context, taskID string) (summaries
 	if err != nil {
 		return summariesoutbound.TaskInfo{}, false, fmt.Errorf("load task %s: %w", taskID, err)
 	}
-	dir, err := s.taskDir(ctx, task, map[string]string{})
+	dir, name, err := s.taskDir(ctx, task, map[string]summariesWorkspace{})
 	if err != nil {
 		return summariesoutbound.TaskInfo{}, false, err
 	}
-	return summariesTaskInfo(task, dir), true, nil
+	return summariesTaskInfo(task, dir, name), true, nil
 }
 
 // summariesTaskInfo is the view of a task the summaries module reads.
-func summariesTaskInfo(task tasksmodels.Task, dir string) summariesoutbound.TaskInfo {
+func summariesTaskInfo(task tasksmodels.Task, dir string, workspace string) summariesoutbound.TaskInfo {
 	return summariesoutbound.TaskInfo{
 		ID:        task.ID.String(),
 		Title:     task.Title,
 		Prompt:    task.Prompt,
 		Status:    task.Status.String(),
 		UpdatedAt: task.UpdatedAt,
+		Workspace: workspace,
 		Dir:       dir,
 	}
 }
@@ -146,33 +147,42 @@ func (s *summariesTaskSource) allTasks(ctx context.Context) ([]tasksmodels.Task,
 	}
 }
 
-// taskDir is the worktree of the task when it exists, else the folder of its workspace. An empty result means the
-// task has no folder an agent can run in.
-func (s *summariesTaskSource) taskDir(ctx context.Context, task tasksmodels.Task, workspacePaths map[string]string) (string, error) {
-	if isDir(task.WorktreePath) {
-		return task.WorktreePath, nil
-	}
+// summariesWorkspace is what the summaries need of a workspace: its folder and its name.
+type summariesWorkspace struct {
+	path string
+	name string
+}
+
+// taskDir is the worktree of the task when it exists, else the folder of its workspace, together with the name of the
+// workspace. An empty folder means the task has none an agent can run in.
+func (s *summariesTaskSource) taskDir(ctx context.Context, task tasksmodels.Task, cache map[string]summariesWorkspace) (string, string, error) {
 	workspaceUUID, err := uuid.Parse(task.WorkspaceID)
 	if err != nil {
-		return "", nil
+		if isDir(task.WorktreePath) {
+			return task.WorktreePath, "", nil
+		}
+		return "", "", nil
 	}
-	path, known := workspacePaths[task.WorkspaceID]
+	found, known := cache[task.WorkspaceID]
 	if !known {
 		workspace, err := s.workspaces.Execute(ctx, workspacesmodels.WorkspaceIDFromUUID(workspaceUUID))
 		switch {
 		case errors.Is(err, workspaceserrors.NotFound("")):
-			path = ""
+			found = summariesWorkspace{}
 		case err != nil:
-			return "", fmt.Errorf("find the workspace of task %s: %w", task.ID.String(), err)
+			return "", "", fmt.Errorf("find the workspace of task %s: %w", task.ID.String(), err)
 		default:
-			path = workspace.Path
+			found = summariesWorkspace{path: workspace.Path, name: workspace.Name}
 		}
-		workspacePaths[task.WorkspaceID] = path
+		cache[task.WorkspaceID] = found
 	}
-	if isDir(path) {
-		return path, nil
+	if isDir(task.WorktreePath) {
+		return task.WorktreePath, found.name, nil
 	}
-	return "", nil
+	if isDir(found.path) {
+		return found.path, found.name, nil
+	}
+	return "", found.name, nil
 }
 
 // summariesJiraIssue finds the Jira issue linked to a task; nil means it has none.

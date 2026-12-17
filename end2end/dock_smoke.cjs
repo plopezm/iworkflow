@@ -22,11 +22,17 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   const step = (s) => console.log('✔', s);
   const tabs = () => page.locator('.dock-tab');
   const groups = () => page.locator('.dock-group');
-  const nav = (name) => page.getByRole('navigation', { name: 'Navegación' }).getByRole('link', { name });
+  const nav = (name) => page.locator('aside').getByRole('link', { name });
+  const openNavGroups = async () => {
+    // The navigation accordions (Proyectos, Documentación, Sistema) start closed.
+    const closed = page.locator('aside [data-nav-key] [data-section-toggle][aria-expanded="false"]');
+  while ((await closed.count()) > 0) await closed.first().click();
+  };
 
   await page.goto(BASE + '/');
   await page.waitForLoadState('networkidle');
   assert((await tabs().count()) === 0, 'el dock arranca vacío, sin abrir el tablero');
+  await openNavGroups();
   await nav('Tablero').click();
   await page.locator('.dock-tab', { hasText: 'Tablero' }).waitFor();
   assert((await tabs().count()) === 1, 'abrir el tablero crea una única pestaña');
