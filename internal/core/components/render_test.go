@@ -272,3 +272,11 @@ func TestSidebarSectionCanStartClosedWithoutCounterAndWithAKey(t *testing.T) {
 	require.NotContains(t, open, "data-nav-key")
 	require.Contains(t, open, "sidebar-count")
 }
+
+func TestSidebarSectionRendersAsACardWithHeaderAndBody(t *testing.T) {
+	html := renderHTML(t, components.SidebarSection(components.SidebarSectionProps{Title: "Menu", Count: 2}))
+	require.Contains(t, html, `<section class="sidebar-card" data-section`)
+	require.Contains(t, html, "sidebar-card-head")
+	require.Contains(t, html, "sidebar-card-body")
+	require.Contains(t, html, "sidebar-section-toggle")
+}
