@@ -95,6 +95,17 @@ func TestCloseActiveTabSelectsNeighbourAndLastGroupSurvives(t *testing.T) {
 	require.Equal(t, TabID(0), layout.Groups[0].Active)
 }
 
+func TestCloseActiveTabPrefersLeftNeighbourThenRight(t *testing.T) {
+	layout, a, b := twoTabs(t)
+	c := layout.Open("/c", "C", 0)
+	layout.Activate(b)
+	layout.CloseTab(b)
+	require.Equal(t, a, layout.Groups[0].Active)
+	layout.Activate(a)
+	layout.CloseTab(a)
+	require.Equal(t, c, layout.Groups[0].Active)
+}
+
 func TestSplitGroupAddsAnEmptyFocusedGroup(t *testing.T) {
 	layout, _, _ := twoTabs(t)
 	newGroup := layout.SplitGroup(1, Row)

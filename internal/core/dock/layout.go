@@ -565,15 +565,16 @@ func edgeFirst(zone DropZone) bool {
 	return zone == Left || zone == Top
 }
 
-// neighbourTab picks the tab that takes the place of a removed one at index (or the last one).
+// neighbourTab picks the tab to activate after removing the one at index: the tab on its left
+// when there is one, otherwise the one that now sits at its place (its former right neighbour).
 func neighbourTab(tabs []Tab, index int) TabID {
 	switch {
-	case index < len(tabs):
-		return tabs[index].ID
-	case len(tabs) > 0:
-		return tabs[len(tabs)-1].ID
-	default:
+	case len(tabs) == 0:
 		return 0
+	case index > 0 && index-1 < len(tabs):
+		return tabs[index-1].ID
+	default:
+		return tabs[min(max(index, 0), len(tabs)-1)].ID
 	}
 }
 
