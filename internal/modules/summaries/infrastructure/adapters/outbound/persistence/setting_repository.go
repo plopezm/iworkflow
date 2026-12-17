@@ -10,9 +10,9 @@ import (
 	"iworkflow/internal/modules/summaries/infrastructure/adapters/outbound/persistence/gen"
 )
 
-// captureKey is the app_preferences key of the switch that asks the agent for a summary block. Only the value "true"
+// captureKey is the app_preferences key of the switch that makes the summaries use an agent. Only the value "true"
 // turns it on.
-const captureKey = "summaries.key_points"
+const captureKey = "summaries.use_agent"
 
 // SettingRepository stores the switch as one row of app_preferences.
 type SettingRepository struct {

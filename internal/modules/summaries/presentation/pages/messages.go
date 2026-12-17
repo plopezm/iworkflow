@@ -10,7 +10,7 @@ import (
 // User-facing texts of the summaries screen.
 var (
 	msgTitle        = i18n.Msg{En: "Summaries", Es: "Resúmenes", Zh: "摘要", De: "Zusammenfassungen", Fr: "Résumés"}
-	msgIntro        = i18n.Msg{En: "Pick two dates to summarize the tasks finished or in progress in that period. With the summary block switch off, only the original request of each task is used, so no AI is involved.", Es: "Elige dos fechas para resumir las tareas terminadas o a medias en ese periodo. Con el interruptor del bloque de resumen desactivado, solo se usa la petición original de cada tarea, así que no interviene ninguna IA.", Zh: "选择两个日期,汇总该期间已完成或进行中的任务。摘要开关关闭时仅使用每个任务的原始请求,不涉及任何 AI。", De: "Wähle zwei Daten, um die in diesem Zeitraum abgeschlossenen oder laufenden Aufgaben zusammenzufassen. Ist der Schalter für den Zusammenfassungsblock aus, wird nur die ursprüngliche Anfrage jeder Aufgabe verwendet, es ist keine KI beteiligt.", Fr: "Choisissez deux dates pour résumer les tâches terminées ou en cours sur cette période. Si le bloc de résumé est désactivé, seule la demande d'origine de chaque tâche est utilisée, sans IA."}
+	msgIntro        = i18n.Msg{En: "Pick two dates to summarize the tasks finished or in progress in that period. With the agent switch on, an agent reads each task and writes what was asked and what was done, so generating can take a few minutes.", Es: "Elige dos fechas para resumir las tareas terminadas o a medias en ese periodo. Con el interruptor del agente activado, un agente lee cada tarea y escribe qué se pedía y qué se hizo, así que generar puede tardar unos minutos.", Zh: "选择两个日期,汇总该期间已完成或进行中的任务。开启代理开关后,代理会阅读每个任务并写出需求与解决方案,因此生成可能需要几分钟。", De: "Wähle zwei Daten, um die in diesem Zeitraum abgeschlossenen oder laufenden Aufgaben zusammenzufassen. Bei aktiviertem Agent-Schalter liest ein Agent jede Aufgabe und schreibt, was gewünscht war und was getan wurde; die Erstellung kann einige Minuten dauern.", Fr: "Choisissez deux dates pour résumer les tâches terminées ou en cours sur cette période. Avec l'interrupteur de l'agent activé, un agent lit chaque tâche et écrit ce qui était demandé et ce qui a été fait ; la génération peut prendre quelques minutes."}
 	msgFrom         = i18n.Msg{En: "From", Es: "Desde", Zh: "从", De: "Von", Fr: "Du"}
 	msgTo           = i18n.Msg{En: "To", Es: "Hasta", Zh: "到", De: "Bis", Fr: "Au"}
 	msgGenerate     = i18n.Msg{En: "Generate summary", Es: "Generar resumen", Zh: "生成摘要", De: "Zusammenfassung erstellen", Fr: "Générer le résumé"}
@@ -31,35 +31,24 @@ var (
 )
 
 var (
+	msgAgentTitle      = i18n.Msg{En: "Agent", Es: "Agente", Zh: "代理", De: "Agent", Fr: "Agent"}
+	msgAgentLabel      = i18n.Msg{En: "Describe each task with an agent (uses tokens)", Es: "Describir cada tarea con un agente (consume tokens)", Zh: "用代理描述每个任务(消耗 token)", De: "Jede Aufgabe von einem Agenten beschreiben lassen (verbraucht Tokens)", Fr: "Décrire chaque tâche avec un agent (consomme des tokens)"}
+	msgAgentHelp       = i18n.Msg{En: "Off (default): each task lists only its original request and no agent runs. On: an agent reads each task and writes what was asked and what was done.", Es: "Desactivado (por defecto): cada tarea muestra solo su petición original y no se ejecuta ningún agente. Activado: un agente lee cada tarea y escribe qué se pedía y qué se hizo.", Zh: "关闭(默认):每个任务只列出其原始请求,不运行代理。开启:代理会阅读每个任务,写出需求与解决方案。", De: "Aus (Standard): Jede Aufgabe zeigt nur ihre ursprüngliche Anfrage, es läuft kein Agent. An: Ein Agent liest jede Aufgabe und schreibt, was gewünscht war und was getan wurde.", Fr: "Désactivé (par défaut) : chaque tâche n'affiche que sa demande d'origine et aucun agent ne tourne. Activé : un agent lit chaque tâche et écrit ce qui était demandé et ce qui a été fait."}
+	msgSettingReadFail = i18n.Msg{En: "The setting could not be read.", Es: "No se pudo leer la opción.", Zh: "无法读取该选项。", De: "Die Einstellung konnte nicht gelesen werden.", Fr: "Le réglage n'a pas pu être lu."}
+	msgSettingSaveFail = i18n.Msg{En: "The setting could not be saved.", Es: "No se pudo guardar la opción.", Zh: "无法保存该选项。", De: "Die Einstellung konnte nicht gespeichert werden.", Fr: "Le réglage n'a pas pu être enregistré."}
+)
+
+var (
 	msgInvalidDate  = i18n.Msg{En: "Enter a valid start and end date.", Es: "Indica una fecha de inicio y una de fin válidas.", Zh: "请输入有效的开始和结束日期。", De: "Gib ein gültiges Start- und Enddatum ein.", Fr: "Saisissez une date de début et une date de fin valides."}
 	msgInvalidRange = i18n.Msg{En: "The end date must not be before the start date.", Es: "La fecha de fin no puede ser anterior a la de inicio.", Zh: "结束日期不能早于开始日期。", De: "Das Enddatum darf nicht vor dem Startdatum liegen.", Fr: "La date de fin ne peut pas précéder la date de début."}
 	msgUnexpected   = i18n.Msg{En: "Something went wrong. Check the application log.", Es: "Algo ha fallado. Revisa el log de la aplicación.", Zh: "出错了。请查看应用日志。", De: "Etwas ist schiefgelaufen. Prüfe das Anwendungslog.", Fr: "Une erreur s'est produite. Consultez le journal de l'application."}
 )
 
-var (
-	msgCaptureTitle    = i18n.Msg{En: "Summary block", Es: "Bloque de resumen", Zh: "摘要块", De: "Zusammenfassungsblock", Fr: "Bloc de résumé"}
-	msgCaptureLabel    = i18n.Msg{En: "Capture a summary from the agent's last message (no extra tokens)", Es: "Capturar un resumen del último mensaje del agente (sin tokens extra)", Zh: "从代理的最后一条消息中捕获摘要(不额外消耗令牌)", De: "Zusammenfassung aus der letzten Nachricht des Agenten übernehmen (keine zusätzlichen Tokens)", Fr: "Capturer un résumé à partir du dernier message de l'agent (sans tokens supplémentaires)"}
-	msgCaptureHelp     = i18n.Msg{En: "Off (default): the summaries are built only from the prompts of the tasks, with no AI. On: each prompt also asks the agent to end its last message with a short summary block, and the summaries use those notes, saved when the task finishes.", Es: "Desactivado (por defecto): los resúmenes se construyen solo con los prompts de las tareas, sin IA. Activado: cada prompt también pide al agente terminar su último mensaje con un bloque de resumen breve, y los resúmenes usan esas notas, guardadas al terminar la tarea.", Zh: "关闭(默认):摘要仅根据任务的提示生成,不使用 AI。开启:每条提示还会要求代理在其最后一条消息末尾附上简短的摘要块,摘要会使用这些笔记,任务完成时保存。", De: "Deaktiviert (Standard): Die Zusammenfassungen entstehen nur aus den Prompts der Aufgaben, ohne KI. Aktiviert: Jeder Prompt bittet den Agenten zusätzlich, seine letzte Nachricht mit einem kurzen Zusammenfassungsblock abzuschließen, und die Zusammenfassungen verwenden diese Notizen, die beim Abschluss der Aufgabe gespeichert werden.", Fr: "Désactivé (par défaut) : les résumés sont construits uniquement à partir des prompts des tâches, sans IA. Activé : chaque prompt demande aussi à l'agent de terminer son dernier message par un court bloc de résumé, et les résumés utilisent ces notes, enregistrées à la fin de la tâche."}
-	msgCaptureReadFail = i18n.Msg{En: "The setting could not be read.", Es: "No se pudo leer la opción.", Zh: "无法读取该设置。", De: "Die Einstellung konnte nicht gelesen werden.", Fr: "Le réglage n'a pas pu être lu."}
-	msgCaptureSaveFail = i18n.Msg{En: "The setting could not be saved.", Es: "No se pudo guardar la opción.", Zh: "无法保存该设置。", De: "Die Einstellung konnte nicht gespeichert werden.", Fr: "Le réglage n'a pas pu être enregistré."}
-)
+// SettingReadFailedText is the message when the switch cannot be read.
+func SettingReadFailedText(ctx context.Context) string { return msgSettingReadFail.T(ctx) }
 
-var (
-	msgNotesTab      = i18n.Msg{En: "Notes", Es: "Notas", Zh: "笔记", De: "Notizen", Fr: "Notes"}
-	msgNotesHeading  = i18n.Msg{En: "Saved notes", Es: "Notas guardadas", Zh: "已保存的笔记", De: "Gespeicherte Notizen", Fr: "Notes enregistrées"}
-	msgNotesEmpty    = i18n.Msg{En: "No notes are saved for this task. Notes are only saved when the summary block switch is on and the agent ends its last message with the summary block.", Es: "Esta tarea no tiene notas guardadas. Las notas solo se guardan cuando el interruptor del bloque de resumen está activado y el agente termina su último mensaje con ese bloque.", Zh: "此任务没有保存的笔记。只有在摘要块开关打开且代理在其最后一条消息末尾附上摘要块时才会保存笔记。", De: "Für diese Aufgabe sind keine Notizen gespeichert. Notizen werden nur gespeichert, wenn der Schalter für den Zusammenfassungsblock aktiv ist und der Agent seine letzte Nachricht mit dem Zusammenfassungsblock abschließt.", Fr: "Aucune note n'est enregistrée pour cette tâche. Les notes ne sont enregistrées que si le bloc de résumé est activé et que l'agent termine son dernier message par ce bloc."}
-	msgNotesRequest  = i18n.Msg{En: "Original request (fallback)", Es: "Petición original (alternativa)", Zh: "原始请求(备选)", De: "Ursprüngliche Anfrage (Ersatz)", Fr: "Demande d'origine (à défaut)"}
-	msgNotesNotFound = i18n.Msg{En: "The task does not exist.", Es: "La tarea no existe.", Zh: "任务不存在。", De: "Die Aufgabe existiert nicht.", Fr: "La tâche n'existe pas."}
-)
-
-// NotesTitle is the default title of the notes tab.
-func NotesTitle(ctx context.Context) string { return msgNotesTab.T(ctx) }
-
-// CaptureReadFailedText is the message when the switch cannot be read.
-func CaptureReadFailedText(ctx context.Context) string { return msgCaptureReadFail.T(ctx) }
-
-// CaptureSaveFailedText is the message when the switch cannot be saved.
-func CaptureSaveFailedText(ctx context.Context) string { return msgCaptureSaveFail.T(ctx) }
+// SettingSaveFailedText is the message when the switch cannot be saved.
+func SettingSaveFailedText(ctx context.Context) string { return msgSettingSaveFail.T(ctx) }
 
 // InvalidDateText is the message for a missing or malformed date.
 func InvalidDateText(ctx context.Context) string { return msgInvalidDate.T(ctx) }

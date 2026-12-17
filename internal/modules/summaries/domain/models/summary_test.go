@@ -88,11 +88,11 @@ func TestRenderMarkdown(t *testing.T) {
 	doc := models.Document{
 		Range: rng,
 		Done: []models.Entry{
-			{Title: "Add login", Explanation: "Adds the login form.", LinkLabel: "PROJ-1", LinkURL: "https://jira.example/PROJ-1"},
-			{Title: "Fix typo", Explanation: "Fixes a typo.", LinkLabel: "MR", LinkURL: "https://git.example/mr/2"},
+			{Title: "Add login", Request: "Add a login form.", Solution: "The form was added.", LinkLabel: "PROJ-1", LinkURL: "https://jira.example/PROJ-1"},
+			{Title: "Fix typo", Request: "Fix a typo.", Solution: "The typo is fixed.", LinkLabel: "MR", LinkURL: "https://git.example/mr/2"},
 		},
 		InProgress: []models.Entry{
-			{Title: "Refactor", Explanation: "Moves code around."},
+			{Title: "Refactor", Request: "Move code."},
 		},
 	}
 
@@ -105,7 +105,8 @@ func TestRenderMarkdown(t *testing.T) {
 	assert.Contains(t, got, "### Add login")
 	assert.Contains(t, got, "[PROJ-1](https://jira.example/PROJ-1)")
 	assert.Contains(t, got, "[MR](https://git.example/mr/2)")
-	assert.Contains(t, got, "Adds the login form.")
+	assert.Contains(t, got, "Request: Add a login form.\n\nSolution: The form was added.\n")
+	assert.Contains(t, got, "Request: Move code.\n\n_Solution not available._\n")
 	assert.Less(t, strings.Index(got, "## Done"), strings.Index(got, "## In progress"))
 	refactor := got[strings.Index(got, "### Refactor"):]
 	assert.NotContains(t, refactor, "](", "an entry without link renders no link")

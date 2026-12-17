@@ -13,6 +13,7 @@ import (
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	summariesoutbound "iworkflow/internal/modules/summaries/domain/ports/outbound"
+	hooksoutbound "iworkflow/internal/modules/task_hooks/domain/ports/outbound"
 	tasksapp "iworkflow/internal/modules/tasks/application"
 	taskserrors "iworkflow/internal/modules/tasks/domain/errors"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
@@ -37,7 +38,7 @@ var (
 	_ summariesoutbound.TaskSource   = (*summariesTaskSource)(nil)
 	_ summariesoutbound.LinkResolver = (*summariesLinkResolver)(nil)
 	_ summariesoutbound.ReplySource  = (*summariesReplySource)(nil)
-	_ tasksoutbound.PromptAddendum   = (*promptAddendum)(nil)
+	_ summariesoutbound.AgentRunner  = (*summariesAgent)(nil)
 )
 
 // summariesActiveTasks lists the unfinished tasks (neither merged nor discarded).
@@ -268,15 +269,22 @@ func (s *summariesReplySource) AssistantReplies(ctx context.Context, taskID stri
 	return texts, nil
 }
 
-// promptAddendum gives the tasks module the text appended to the prompts the user sends to the agents: the instruction
-// of the summary block, while its switch is on.
-type promptAddendum struct {
-	instruction func(ctx context.Context) string
+// summariesAgent runs the agent that describes a task, in an ephemeral session of the task hooks. The run uses the
+// default agent of the workspace, so it needs no model of its own.
+type summariesAgent struct {
+	session hooksoutbound.AgentSession
 }
 
-// Addendum returns the instruction of the summaries module.
-func (a *promptAddendum) Addendum(ctx context.Context) string {
-	return a.instruction(ctx)
+// Run sends the prompt to a new session that runs in dir and returns its last answer.
+func (a *summariesAgent) Run(ctx context.Context, dir string, prompt string) (string, error) {
+	result, err := a.session.Run(ctx, hooksoutbound.AgentSessionRequest{Dir: dir, Prompt: prompt})
+	if err != nil {
+		return "", fmt.Errorf("run the summary agent: %w", err)
+	}
+	if result.Failed {
+		return "", fmt.Errorf("the summary agent failed: %s", result.FailureReason)
+	}
+	return result.Text, nil
 }
 
 // isDir reports whether path is an existing folder.
