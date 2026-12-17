@@ -48,6 +48,8 @@ type fakeFiles struct {
 	list []outbound.StoredSummary
 	md   map[string]string
 	err  error
+	// listErrAfterDelete makes the list fail once a file has been deleted.
+	listErrAfterDelete error
 }
 
 func (f *fakeFiles) Execute(context.Context) ([]outbound.StoredSummary, error) { return f.list, f.err }
@@ -63,6 +65,18 @@ func (f fakeRead) Execute(_ context.Context, name string) (string, error) {
 		return "", fs.ErrNotExist
 	}
 	return data, nil
+}
+
+type fakeDelete struct{ files *fakeFiles }
+
+func (f fakeDelete) Execute(_ context.Context, name string) error {
+	if _, ok := f.files.md[name]; !ok {
+		return fs.ErrNotExist
+	}
+	delete(f.files.md, name)
+	f.files.list = nil
+	f.files.err = f.files.listErrAfterDelete
+	return nil
 }
 
 type fakePDF struct{ files *fakeFiles }
@@ -89,7 +103,7 @@ func newFixture() *fixture {
 	files := &fakeFiles{md: map[string]string{"summary-a.md": "# A"}, list: []outbound.StoredSummary{{Name: "summary-a.md", CreatedAt: time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC), Size: 12}}}
 	fx := &fixture{candidates: &fakeCandidates{}, jobs: &fakeJobs{snap: application.JobSnapshot{State: application.JobIdle}}, files: files, setting: &fakeSwitch{}}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	handlers := inbound.NewHandlers(inbound.Deps{Candidates: fx.candidates, Jobs: fx.jobs, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, GetSetting: switchReader{fx.setting}, SetSetting: switchWriter{fx.setting}, Now: now})
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: fx.candidates, Jobs: fx.jobs, List: files, Read: fakeRead{files}, Delete: fakeDelete{files}, PDF: fakePDF{files}, GetSetting: switchReader{fx.setting}, SetSetting: switchWriter{fx.setting}, Now: now})
 	router := chi.NewRouter()
 	handlers.Mount(router)
 	fx.router = router
@@ -301,7 +315,7 @@ func newFixtureHandlers() *inbound.Handlers {
 	files := &fakeFiles{}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
 	setting := &fakeSwitch{}
-	return inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: files, Read: fakeRead{files}, PDF: fakePDF{files}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	return inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: files, Read: fakeRead{files}, Delete: fakeDelete{files}, PDF: fakePDF{files}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
 }
 
 // fakeSwitch is the stored agent switch. readErr and writeErr make the store fail.
@@ -350,7 +364,7 @@ func TestTabShowsTheStoredSwitch(t *testing.T) {
 func newFixtureTab(t *testing.T, setting *fakeSwitch) string {
 	t.Helper()
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, Delete: fakeDelete{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
 	var out strings.Builder
 	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
 	return out.String()
@@ -399,7 +413,7 @@ func TestSwitchPostShowsAGenericMessageWhenTheSaveFails(t *testing.T) {
 func TestTabShowsAReadFailureAsOff(t *testing.T) {
 	setting := &fakeSwitch{enabled: true, readErr: errors.New("database is locked")}
 	now := func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
-	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
+	handlers := inbound.NewHandlers(inbound.Deps{Candidates: &fakeCandidates{}, Jobs: &fakeJobs{}, List: &fakeFiles{}, Read: fakeRead{&fakeFiles{}}, Delete: fakeDelete{&fakeFiles{}}, PDF: fakePDF{&fakeFiles{}}, GetSetting: switchReader{setting}, SetSetting: switchWriter{setting}, Now: now})
 	var out strings.Builder
 	require.NoError(t, handlers.Tab(context.Background()).Render(context.Background(), &out))
 
@@ -420,4 +434,41 @@ func TestPreviewRowsShowTheTaskWithoutALink(t *testing.T) {
 	assert.Contains(t, body, "data-summaries-task")
 	assert.Contains(t, body, "Add login")
 	assert.NotContains(t, body, "data-dock-link")
+}
+
+func TestFilesListOffersAConfirmedDeleteForEachSummary(t *testing.T) {
+	body := newFixture().do(http.MethodGet, "/summaries/files", nil).Body.String()
+
+	assert.Contains(t, body, `hx-delete="/summaries/files/summary-a.md"`)
+	assert.Contains(t, body, `hx-confirm=`)
+	assert.Contains(t, body, `hx-target="#summaries-files"`)
+	assert.Contains(t, body, `hx-swap="morph:innerHTML"`)
+}
+
+func TestDeleteRemovesTheSummaryAndAnswersWithTheRefreshedList(t *testing.T) {
+	fx := newFixture()
+
+	rec := fx.do(http.MethodDelete, "/summaries/files/summary-a.md", nil)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "summary-a.md")
+	assert.Contains(t, rec.Body.String(), "No summaries generated yet.")
+	assert.Equal(t, http.StatusNotFound, fx.do(http.MethodGet, "/summaries/files/summary-a.md/md", nil).Code)
+}
+
+func TestDeleteOfAMissingSummaryIsNotFound(t *testing.T) {
+	rec := newFixture().do(http.MethodDelete, "/summaries/files/summary-x.md", nil)
+
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestDeleteSucceedsEvenWhenTheListCannotBeReadAfterwards(t *testing.T) {
+	fx := newFixture()
+	fx.files.listErrAfterDelete = errors.New("list down")
+
+	rec := fx.do(http.MethodDelete, "/summaries/files/summary-a.md", nil)
+
+	assert.Equal(t, http.StatusNoContent, rec.Code, "the file is gone, so the delete itself succeeded")
+	assert.Equal(t, "summaries-changed", rec.Header().Get("HX-Trigger"), "the page reloads the list on its own")
+	assert.NotContains(t, rec.Body.String(), "summary-a.md")
 }

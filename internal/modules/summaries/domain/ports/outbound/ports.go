@@ -70,6 +70,8 @@ type SummaryStore interface {
 	Save(ctx context.Context, name string, content []byte) error
 	List(ctx context.Context) ([]StoredSummary, error)
 	Read(ctx context.Context, name string) ([]byte, error)
+	// Delete removes the file; a file that does not exist yields an error that matches fs.ErrNotExist.
+	Delete(ctx context.Context, name string) error
 }
 
 // PDFRenderer converts the Markdown of a summary into a PDF document.

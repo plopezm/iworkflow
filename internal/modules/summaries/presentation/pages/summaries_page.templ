@@ -172,6 +172,15 @@ templ FilesList(view state.Files) {
 						>{ msgViewPDF.T(ctx) }</button>
 						<a class="btn-secondary" href={ templ.URL(file.PDF + "?download=1") }>{ msgDownloadPDF.T(ctx) }</a>
 						<a class="btn-secondary" href={ templ.URL(file.MD) }>{ msgDownloadMD.T(ctx) }</a>
+						<button
+							type="button"
+							class="btn-secondary"
+							data-summaries-delete
+							hx-delete={ file.Delete }
+							hx-confirm={ msgConfirmDelete.Fmt(ctx, map[string]string{"name": file.Name}) }
+							hx-target="#summaries-files"
+							hx-swap="morph:innerHTML"
+						>{ msgDelete.T(ctx) }</button>
 					</span>
 				</li>
 			}

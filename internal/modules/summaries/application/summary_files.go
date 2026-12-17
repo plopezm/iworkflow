@@ -46,6 +46,24 @@ func (u *ReadSummary) Execute(ctx context.Context, name string) (string, error) 
 	return string(data), nil
 }
 
+// DeleteSummary removes a generated summary.
+type DeleteSummary struct {
+	store outbound.SummaryStore
+}
+
+// NewDeleteSummary builds the use case.
+func NewDeleteSummary(store outbound.SummaryStore) *DeleteSummary {
+	return &DeleteSummary{store: store}
+}
+
+// Execute deletes the named summary.
+func (u *DeleteSummary) Execute(ctx context.Context, name string) error {
+	if err := u.store.Delete(ctx, name); err != nil {
+		return fmt.Errorf("delete summary: %w", err)
+	}
+	return nil
+}
+
 // ConvertToPDF turns a stored summary into a PDF, which the interface shows.
 type ConvertToPDF struct {
 	store    outbound.SummaryStore

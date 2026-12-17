@@ -73,3 +73,19 @@ func TestFileStoreRejectsNamesOutsideTheFolder(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "secret", string(data))
 }
+
+func TestFileStoreDeletesOnlyTheNamedSummary(t *testing.T) {
+	store := files.NewFileStore(t.TempDir())
+	ctx := context.Background()
+	require.NoError(t, store.Save(ctx, "summary-a.md", []byte("a")))
+	require.NoError(t, store.Save(ctx, "summary-b.md", []byte("b")))
+
+	require.NoError(t, store.Delete(ctx, "summary-a.md"))
+
+	list, err := store.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, "summary-b.md", list[0].Name)
+	assert.ErrorIs(t, store.Delete(ctx, "summary-a.md"), os.ErrNotExist)
+	assert.ErrorIs(t, store.Delete(ctx, "../summary-b.md"), sumerrors.ErrInvalidName)
+}

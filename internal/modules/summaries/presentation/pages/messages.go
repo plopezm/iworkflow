@@ -9,25 +9,27 @@ import (
 
 // User-facing texts of the summaries screen.
 var (
-	msgTitle        = i18n.Msg{En: "Summaries", Es: "Resúmenes", Zh: "摘要", De: "Zusammenfassungen", Fr: "Résumés"}
-	msgIntro        = i18n.Msg{En: "Pick two dates to summarize the tasks finished or in progress in that period. With the agent switch on, an agent reads each task and writes what was asked and what was done, so generating can take a few minutes.", Es: "Elige dos fechas para resumir las tareas terminadas o a medias en ese periodo. Con el interruptor del agente activado, un agente lee cada tarea y escribe qué se pedía y qué se hizo, así que generar puede tardar unos minutos.", Zh: "选择两个日期,汇总该期间已完成或进行中的任务。开启代理开关后,代理会阅读每个任务并写出需求与解决方案,因此生成可能需要几分钟。", De: "Wähle zwei Daten, um die in diesem Zeitraum abgeschlossenen oder laufenden Aufgaben zusammenzufassen. Bei aktiviertem Agent-Schalter liest ein Agent jede Aufgabe und schreibt, was gewünscht war und was getan wurde; die Erstellung kann einige Minuten dauern.", Fr: "Choisissez deux dates pour résumer les tâches terminées ou en cours sur cette période. Avec l'interrupteur de l'agent activé, un agent lit chaque tâche et écrit ce qui était demandé et ce qui a été fait ; la génération peut prendre quelques minutes."}
-	msgFrom         = i18n.Msg{En: "From", Es: "Desde", Zh: "从", De: "Von", Fr: "Du"}
-	msgTo           = i18n.Msg{En: "To", Es: "Hasta", Zh: "到", De: "Bis", Fr: "Au"}
-	msgGenerate     = i18n.Msg{En: "Generate summary", Es: "Generar resumen", Zh: "生成摘要", De: "Zusammenfassung erstellen", Fr: "Générer le résumé"}
-	msgDone         = i18n.Msg{En: "Finished tasks", Es: "Tareas hechas", Zh: "已完成任务", De: "Abgeschlossene Aufgaben", Fr: "Tâches terminées"}
-	msgInProgress   = i18n.Msg{En: "Tasks in progress", Es: "Tareas a medias", Zh: "进行中的任务", De: "Laufende Aufgaben", Fr: "Tâches en cours"}
-	msgNoTasks      = i18n.Msg{En: "No tasks in this period.", Es: "No hay tareas en este periodo.", Zh: "此期间没有任务。", De: "Keine Aufgaben in diesem Zeitraum.", Fr: "Aucune tâche sur cette période."}
-	msgGenerating   = i18n.Msg{En: "Generating summary…", Es: "Generando resumen…", Zh: "正在生成摘要…", De: "Zusammenfassung wird erstellt…", Fr: "Génération du résumé…"}
-	msgGenerated    = i18n.Msg{En: "Summary generated", Es: "Resumen generado", Zh: "摘要已生成", De: "Zusammenfassung erstellt", Fr: "Résumé généré"}
-	msgFailed       = i18n.Msg{En: "The summary could not be generated", Es: "No se pudo generar el resumen", Zh: "无法生成摘要", De: "Die Zusammenfassung konnte nicht erstellt werden", Fr: "Impossible de générer le résumé"}
-	msgSaved        = i18n.Msg{En: "Generated summaries", Es: "Resúmenes generados", Zh: "已生成的摘要", De: "Erstellte Zusammenfassungen", Fr: "Résumés générés"}
-	msgNoFiles      = i18n.Msg{En: "No summaries generated yet.", Es: "Aún no hay resúmenes generados.", Zh: "尚未生成摘要。", De: "Noch keine Zusammenfassungen erstellt.", Fr: "Aucun résumé généré pour l'instant."}
-	msgViewPDF      = i18n.Msg{En: "View PDF", Es: "Ver PDF", Zh: "查看 PDF", De: "PDF ansehen", Fr: "Voir le PDF"}
-	msgDownloadPDF  = i18n.Msg{En: "Download PDF", Es: "Descargar PDF", Zh: "下载 PDF", De: "PDF herunterladen", Fr: "Télécharger le PDF"}
-	msgDownloadMD   = i18n.Msg{En: "Download Markdown", Es: "Descargar Markdown", Zh: "下载 Markdown", De: "Markdown herunterladen", Fr: "Télécharger le Markdown"}
-	msgViewerTitle  = i18n.Msg{En: "PDF of the summary", Es: "PDF del resumen", Zh: "摘要的 PDF", De: "PDF der Zusammenfassung", Fr: "PDF du résumé"}
-	msgPickViewer   = i18n.Msg{En: "Choose \"View PDF\" on a summary to see it here.", Es: "Elige «Ver PDF» en un resumen para verlo aquí.", Zh: "在摘要上选择“查看 PDF”即可在此处显示。", De: "Wähle bei einer Zusammenfassung „PDF ansehen“, um sie hier anzuzeigen.", Fr: "Choisissez « Voir le PDF » sur un résumé pour l'afficher ici."}
-	msgTasksCounter = i18n.Msg{En: "tasks", Es: "tareas", Zh: "个任务", De: "Aufgaben", Fr: "tâches"}
+	msgTitle         = i18n.Msg{En: "Summaries", Es: "Resúmenes", Zh: "摘要", De: "Zusammenfassungen", Fr: "Résumés"}
+	msgIntro         = i18n.Msg{En: "Pick two dates to summarize the tasks finished or in progress in that period. With the agent switch on, an agent reads each task and writes what was asked and what was done, so generating can take a few minutes.", Es: "Elige dos fechas para resumir las tareas terminadas o a medias en ese periodo. Con el interruptor del agente activado, un agente lee cada tarea y escribe qué se pedía y qué se hizo, así que generar puede tardar unos minutos.", Zh: "选择两个日期,汇总该期间已完成或进行中的任务。开启代理开关后,代理会阅读每个任务并写出需求与解决方案,因此生成可能需要几分钟。", De: "Wähle zwei Daten, um die in diesem Zeitraum abgeschlossenen oder laufenden Aufgaben zusammenzufassen. Bei aktiviertem Agent-Schalter liest ein Agent jede Aufgabe und schreibt, was gewünscht war und was getan wurde; die Erstellung kann einige Minuten dauern.", Fr: "Choisissez deux dates pour résumer les tâches terminées ou en cours sur cette période. Avec l'interrupteur de l'agent activé, un agent lit chaque tâche et écrit ce qui était demandé et ce qui a été fait ; la génération peut prendre quelques minutes."}
+	msgFrom          = i18n.Msg{En: "From", Es: "Desde", Zh: "从", De: "Von", Fr: "Du"}
+	msgTo            = i18n.Msg{En: "To", Es: "Hasta", Zh: "到", De: "Bis", Fr: "Au"}
+	msgGenerate      = i18n.Msg{En: "Generate summary", Es: "Generar resumen", Zh: "生成摘要", De: "Zusammenfassung erstellen", Fr: "Générer le résumé"}
+	msgDone          = i18n.Msg{En: "Finished tasks", Es: "Tareas hechas", Zh: "已完成任务", De: "Abgeschlossene Aufgaben", Fr: "Tâches terminées"}
+	msgInProgress    = i18n.Msg{En: "Tasks in progress", Es: "Tareas a medias", Zh: "进行中的任务", De: "Laufende Aufgaben", Fr: "Tâches en cours"}
+	msgNoTasks       = i18n.Msg{En: "No tasks in this period.", Es: "No hay tareas en este periodo.", Zh: "此期间没有任务。", De: "Keine Aufgaben in diesem Zeitraum.", Fr: "Aucune tâche sur cette période."}
+	msgGenerating    = i18n.Msg{En: "Generating summary…", Es: "Generando resumen…", Zh: "正在生成摘要…", De: "Zusammenfassung wird erstellt…", Fr: "Génération du résumé…"}
+	msgGenerated     = i18n.Msg{En: "Summary generated", Es: "Resumen generado", Zh: "摘要已生成", De: "Zusammenfassung erstellt", Fr: "Résumé généré"}
+	msgFailed        = i18n.Msg{En: "The summary could not be generated", Es: "No se pudo generar el resumen", Zh: "无法生成摘要", De: "Die Zusammenfassung konnte nicht erstellt werden", Fr: "Impossible de générer le résumé"}
+	msgSaved         = i18n.Msg{En: "Generated summaries", Es: "Resúmenes generados", Zh: "已生成的摘要", De: "Erstellte Zusammenfassungen", Fr: "Résumés générés"}
+	msgNoFiles       = i18n.Msg{En: "No summaries generated yet.", Es: "Aún no hay resúmenes generados.", Zh: "尚未生成摘要。", De: "Noch keine Zusammenfassungen erstellt.", Fr: "Aucun résumé généré pour l'instant."}
+	msgViewPDF       = i18n.Msg{En: "View PDF", Es: "Ver PDF", Zh: "查看 PDF", De: "PDF ansehen", Fr: "Voir le PDF"}
+	msgDownloadPDF   = i18n.Msg{En: "Download PDF", Es: "Descargar PDF", Zh: "下载 PDF", De: "PDF herunterladen", Fr: "Télécharger le PDF"}
+	msgDownloadMD    = i18n.Msg{En: "Download Markdown", Es: "Descargar Markdown", Zh: "下载 Markdown", De: "Markdown herunterladen", Fr: "Télécharger le Markdown"}
+	msgViewerTitle   = i18n.Msg{En: "PDF of the summary", Es: "PDF del resumen", Zh: "摘要的 PDF", De: "PDF der Zusammenfassung", Fr: "PDF du résumé"}
+	msgPickViewer    = i18n.Msg{En: "Choose \"View PDF\" on a summary to see it here.", Es: "Elige «Ver PDF» en un resumen para verlo aquí.", Zh: "在摘要上选择“查看 PDF”即可在此处显示。", De: "Wähle bei einer Zusammenfassung „PDF ansehen“, um sie hier anzuzeigen.", Fr: "Choisissez « Voir le PDF » sur un résumé pour l'afficher ici."}
+	msgDelete        = i18n.Msg{En: "Delete", Es: "Eliminar", Zh: "删除", De: "Löschen", Fr: "Supprimer"}
+	msgConfirmDelete = i18n.Msg{En: "Delete the summary {name}? This cannot be undone.", Es: "¿Eliminar el resumen {name}? No se puede deshacer.", Zh: "删除摘要 {name}?此操作无法撤销。", De: "Zusammenfassung {name} löschen? Das kann nicht rückgängig gemacht werden.", Fr: "Supprimer le résumé {name} ? Cette action est irréversible."}
+	msgTasksCounter  = i18n.Msg{En: "tasks", Es: "tareas", Zh: "个任务", De: "Aufgaben", Fr: "tâches"}
 )
 
 var (
