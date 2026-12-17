@@ -46,6 +46,7 @@ templ shellPage(boardSidebar templ.Component, version string) {
 		<script type="module" src="/static/js/code.js"></script>
 		<script type="module" src="/static/js/md_view.js"></script>
 		<script type="module" src="/static/js/sidebar_active.js"></script>
+		<script type="module" src="/static/js/sidebar_groups.js"></script>
 		<script type="module" src="/static/js/group_prompt.js"></script>
 		<script type="module" src="/static/js/confirm_dialog.js"></script>
 		<script type="module" src="/static/js/group_manager.js"></script>
@@ -70,22 +71,33 @@ templ sidebar(boardSidebar templ.Component, version string) {
 		@components.SidebarToggle(components.SidebarToggleProps{Class: "hidden md:flex"})
 	</div>
 	<div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-		@components.SidebarSection(components.SidebarSectionProps{Title: msgMenu.T(ctx), Count: len(navEntries)}) {
-			<nav class="flex flex-col gap-0.5" aria-label={ msgNavigation.T(ctx) }>
-				for _, entry := range navEntries {
-					@link.Tab(link.Props{Href: entry.Href, Class: "sidebar-nav"}) {
-						<span class="sidebar-nav-icon" aria-hidden="true">{ entry.Icon }</span>
-						{ entry.Title(ctx) }
-					}
-				}
-			</nav>
+		@navLinks(navEntriesOf(navTop), msgNavigation.T(ctx))
+		for _, group := range navAccordions {
+			@components.SidebarSection(components.SidebarSectionProps{Title: navGroupTitle(ctx, group), Key: string(group), Collapsed: true, HideCount: true}) {
+				@navLinks(navEntriesOf(group), navGroupTitle(ctx, group))
+			}
 		}
+		@navLinks(navEntriesOf(navBottom), msgNavigationMore.T(ctx))
 		@boardSidebar
 	</div>
 	<div class="stack shrink-0 border-t border-border p-2.5">
 		@usagelimitscomponents.UsageBarPlaceholder()
 		@agentsettingscomponents.AgentSettingsBarPlaceholder()
 	</div>
+}
+
+// navLinks is a list of sidebar navigation links.
+templ navLinks(entries []navEntry, label string) {
+	if len(entries) > 0 {
+		<nav class="flex flex-col gap-0.5 px-1.5" aria-label={ label }>
+			for _, entry := range entries {
+				@link.Tab(link.Props{Href: entry.Href, Class: "sidebar-nav"}) {
+					<span class="sidebar-nav-icon" aria-hidden="true">{ entry.Icon }</span>
+					{ entry.Title(ctx) }
+				}
+			}
+		</nav>
+	}
 }
 
 // emptyGroupEntries is the entry list of the launcher grid of an empty group (the tab bar has no "+" menu).
