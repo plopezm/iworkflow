@@ -106,17 +106,15 @@ templ NetworkAccessCard(view state.NetworkAccessView) {
 						<select
 							class="input"
 							name="address"
-							hx-get={ networkTargetPath }
-							hx-trigger="change"
-							hx-target={ "#" + targetID }
-							hx-swap="outerHTML"
+							{ addressSelectAttrs()... }
 						>
-							for i, target := range view.Access.Targets {
-								<option value={ target.Address } selected?={ i == 0 }>{ target.Interface + " — " + target.Address }</option>
+							<option value={ allInterfacesAddress } selected?={ view.Access.ConfiguredAddress == allInterfacesAddress }>{ allInterfacesAddress + " — " + allInterfaces.T(ctx) }</option>
+							for _, target := range view.Access.Targets {
+								<option value={ target.Address } selected?={ view.Access.ConfiguredAddress == target.Address }>{ target.Interface + " — " + target.Address }</option>
 							}
 						</select>
 					</label>
-					@NetworkTarget(firstTarget(view), view.Access.RequireToken)
+					@NetworkTarget(selectedTarget(view), view.Access.RequireToken)
 				</div>
 			}
 			if view.PlainURL() != "" {

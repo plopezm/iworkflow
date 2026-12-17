@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"net/netip"
 
 	prefsmodels "iworkflow/internal/modules/preferences/domain/models"
 	prefsinbound "iworkflow/internal/modules/preferences/infrastructure/adapters/inbound"
@@ -16,6 +17,8 @@ import (
 type Preferences struct {
 	// NetworkAccess is true when the saved choice is to listen on every interface.
 	NetworkAccess bool
+	// SavedAddress is the saved bind address for network access; the zero value means every interface.
+	SavedAddress netip.Addr
 	// SavedPort is the saved listen port, nil when none was saved.
 	SavedPort *uint16
 	// RequireToken is the saved choice to demand the access token on a network address.
@@ -45,6 +48,13 @@ func LoadPreferences(ctx context.Context, db *sql.DB, logger *slog.Logger) (Pref
 	} else if port != nil {
 		value := port.Port()
 		prefs.SavedPort = &value
+	}
+
+	address, err := module.GetListenAddress.Execute(ctx)
+	if err != nil {
+		logger.Warn("cannot read the saved listen address; listening on every interface", "error", err)
+	} else {
+		prefs.SavedAddress = address.Addr()
 	}
 
 	required, err := module.GetRequireAccessToken.Execute(ctx)

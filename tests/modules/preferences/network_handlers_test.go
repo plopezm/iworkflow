@@ -305,7 +305,7 @@ func TestTheTargetEndpointRendersTheLinkAndQRForTheChosenInterface(t *testing.T)
 	require.Contains(t, body, "<svg")
 }
 
-func TestTheCardListsEveryInterfaceAndTheFirstIsPreselected(t *testing.T) {
+func TestTheCardListsAllInterfacesFirstAndEveryDetectedInterface(t *testing.T) {
 	s := newSettings(t, newTestToken(t))
 	s.setNetworkAccess(t, true)
 	s.network.interfaces = []models.NetworkInterface{
@@ -316,9 +316,38 @@ func TestTheCardListsEveryInterfaceAndTheFirstIsPreselected(t *testing.T) {
 	rec := s.send(t, http.MethodGet, "/preferences/network", nil)
 
 	body := rec.Body.String()
-	require.Contains(t, body, `value="192.168.1.5" selected`)
+	require.Contains(t, body, `value="0.0.0.0" selected`)
+	require.Contains(t, body, `value="192.168.1.5"`)
 	require.Contains(t, body, `value="100.64.0.7"`)
 	require.NotContains(t, body, `value="100.64.0.7" selected`)
+}
+
+func TestAnInterfaceAddressIsStoredShownAsSelectedAndAsksForARestart(t *testing.T) {
+	s := newSettings(t, newTestToken(t))
+	s.setNetworkAccess(t, true)
+	s.network.interfaces = []models.NetworkInterface{{Name: "eth0", Address: "192.168.1.5"}}
+
+	rec := s.send(t, http.MethodPost, "/preferences/network/address", url.Values{"address": {"192.168.1.5"}})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	stored, err := s.module.GetListenAddress.Execute(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "192.168.1.5", stored.String())
+	body := rec.Body.String()
+	require.Contains(t, body, `value="192.168.1.5" selected`)
+	require.Contains(t, body, "Reinicia el servidor")
+}
+
+func TestAnInvalidAddressIsShownInTheCardAndNotStored(t *testing.T) {
+	s := newSettings(t, newTestToken(t))
+
+	rec := s.send(t, http.MethodPost, "/preferences/network/address", url.Values{"address": {"127.0.0.1"}})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "dirección no válida")
+	stored, err := s.module.GetListenAddress.Execute(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "0.0.0.0", stored.String())
 }
 
 func TestAStorageFailureIsShownAsAnErrorCard(t *testing.T) {

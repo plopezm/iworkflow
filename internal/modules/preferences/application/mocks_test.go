@@ -16,6 +16,7 @@ type fakeRepository struct {
 	language      *models.UILanguage
 	networkAccess bool
 	listenPort    *models.ListenPort
+	listenAddress models.ListenAddress
 	requireToken  bool
 	accessToken   *models.AccessToken
 	terminalShell models.TerminalShell
@@ -53,6 +54,18 @@ func (f *fakeRepository) SaveNetworkAccess(_ context.Context, enabled bool) erro
 	f.writes++
 	if f.writeErr == nil {
 		f.networkAccess = enabled
+	}
+	return f.writeErr
+}
+
+func (f *fakeRepository) ListenAddress(context.Context) (models.ListenAddress, error) {
+	return f.listenAddress, f.readErr
+}
+
+func (f *fakeRepository) SaveListenAddress(_ context.Context, address models.ListenAddress) error {
+	f.writes++
+	if f.writeErr == nil {
+		f.listenAddress = address
 	}
 	return f.writeErr
 }

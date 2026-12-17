@@ -24,6 +24,7 @@ type UseCases struct {
 	BuildNetworkAccess       *application.BuildNetworkAccess
 	SaveNetworkAccess        *application.SaveNetworkAccess
 	SaveListenPort           *application.SaveListenPort
+	SaveListenAddress        *application.SaveListenAddress
 	SaveRequireAccessToken   *application.SaveRequireAccessToken
 	RegenerateAccessToken    *application.RegenerateAccessToken
 	RequestServerRestart     *application.RequestServerRestart
@@ -71,6 +72,7 @@ func (h *Handlers) Routes(r chi.Router) {
 		r.Get("/network/target", h.showTarget)
 		r.Post("/network", h.saveNetwork)
 		r.Post("/port", h.savePort)
+		r.Post("/network/address", h.saveAddress)
 		r.Post("/require-token", h.saveRequireToken)
 		r.Post("/token/regenerate", h.regenerateToken)
 		r.Post("/restart", h.restart)
@@ -130,6 +132,16 @@ func (h *Handlers) savePort(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, saveErr := h.useCases.SaveListenPort.Execute(r.Context(), port.Port())
+	h.renderNetwork(w, r, saveErr, false)
+}
+
+// saveAddress stores the address the server binds to. An address that is not valid is shown in the card.
+func (h *Handlers) saveAddress(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, err)
+		return
+	}
+	_, saveErr := h.useCases.SaveListenAddress.Execute(r.Context(), r.PostForm.Get("address"))
 	h.renderNetwork(w, r, saveErr, false)
 }
 

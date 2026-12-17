@@ -20,6 +20,7 @@ const (
 	languageKey      = "language"
 	networkAccessKey = "network_access"
 	listenPortKey    = "listen_port"
+	listenAddressKey = "listen_address"
 	requireTokenKey  = "require_access_token"
 	accessTokenKey   = "access_token"
 	terminalShellKey = "terminal_shell"
@@ -94,6 +95,24 @@ func (r *PreferencesRepository) ListenPort(ctx context.Context) (*models.ListenP
 // SaveListenPort stores the port number.
 func (r *PreferencesRepository) SaveListenPort(ctx context.Context, port models.ListenPort) error {
 	return r.store(ctx, listenPortKey, strconv.FormatUint(uint64(port.Port()), 10))
+}
+
+// ListenAddress returns the stored address; a missing or damaged value counts as every interface.
+func (r *PreferencesRepository) ListenAddress(ctx context.Context) (models.ListenAddress, error) {
+	value, found, err := r.lookup(ctx, listenAddressKey)
+	if err != nil || !found {
+		return models.AllInterfacesAddress(), err
+	}
+	address, parseErr := models.ParseListenAddress(value)
+	if parseErr != nil {
+		return models.AllInterfacesAddress(), nil
+	}
+	return address, nil
+}
+
+// SaveListenAddress stores the address in dotted form.
+func (r *PreferencesRepository) SaveListenAddress(ctx context.Context, address models.ListenAddress) error {
+	return r.store(ctx, listenAddressKey, address.String())
 }
 
 // TerminalShell returns the stored shell; a damaged value counts as unset so the default applies.

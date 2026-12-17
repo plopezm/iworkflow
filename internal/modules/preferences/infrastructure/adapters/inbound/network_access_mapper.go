@@ -16,6 +16,7 @@ func toNetworkAccessDTO(status models.NetworkAccessStatus) dto.NetworkAccessDTO 
 	return dto.NewNetworkAccessDTO(status.Enabled, status.Active, status.LockedByEnv, status.Port).
 		WithTokenState(status.RequireToken, status.TokenActive).
 		WithConfiguredPort(status.ConfiguredPort).
+		WithAddresses(status.BindAddress, status.ConfiguredAddress).
 		WithTargets(toAccessTargets(status)).
 		WithToken(token)
 }

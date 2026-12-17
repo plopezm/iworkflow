@@ -23,5 +23,6 @@ func (r *ServerRuntime) Status() models.ServerStatus {
 		Exposed:       r.info.IsExposed(),
 		LockedByEnv:   r.info.LockedByEnv,
 		TokenRequired: r.info.TokenRequired,
+		BindAddress:   r.info.Addr.Addr().String(),
 	}
 }

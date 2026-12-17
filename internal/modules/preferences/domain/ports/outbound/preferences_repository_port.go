@@ -19,6 +19,9 @@ type PreferencesRepository interface {
 	// ListenPort returns the port chosen by the user.
 	ListenPort(ctx context.Context) (*models.ListenPort, error)
 	SaveListenPort(ctx context.Context, port models.ListenPort) error
+	// ListenAddress returns the address the server binds to while network access is on; every interface until set.
+	ListenAddress(ctx context.Context) (models.ListenAddress, error)
+	SaveListenAddress(ctx context.Context, address models.ListenAddress) error
 	// TerminalShell returns the shell chosen for the terminals; the zero value means the platform default.
 	TerminalShell(ctx context.Context) (models.TerminalShell, error)
 	SaveTerminalShell(ctx context.Context, shell models.TerminalShell) error

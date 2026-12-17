@@ -78,3 +78,12 @@ type InvalidThemeError struct {
 func (e *InvalidThemeError) Error() string {
 	return fmt.Sprintf("tema no válido: %q (usa light, dark o system)", e.Value)
 }
+
+// InvalidAddressError reports a listen address that is not an IPv4 address other devices could reach.
+type InvalidAddressError struct {
+	Address string
+}
+
+func (e *InvalidAddressError) Error() string {
+	return fmt.Sprintf("dirección no válida: %q (usa 0.0.0.0 o la dirección IPv4 de una interfaz)", e.Address)
+}

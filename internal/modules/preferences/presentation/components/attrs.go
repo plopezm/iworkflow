@@ -17,6 +17,7 @@ const (
 	networkPath       = "/preferences/network"
 	networkTargetPath = "/preferences/network/target"
 	portPath          = "/preferences/port"
+	addressPath       = "/preferences/network/address"
 	requireTokenPath  = "/preferences/require-token"
 	regeneratePath    = "/preferences/token/regenerate"
 	restartPath       = "/preferences/restart"
@@ -61,13 +62,28 @@ func actionAttrs(path string) templ.Attributes {
 	}
 }
 
-// firstTarget returns the preferred interface, nil when none was detected.
-func firstTarget(view state.NetworkAccessView) *dto.AccessTargetDTO {
-	if len(view.Access.Targets) == 0 {
+// allInterfacesAddress is the selector value that binds every IPv4 interface.
+const allInterfacesAddress = models.AllInterfaces
+
+// addressSelectAttrs saves the bind address as soon as the select changes and swaps the whole card, so the
+// restart notice appears.
+func addressSelectAttrs() templ.Attributes {
+	return templ.Attributes{
+		"hx-post":    addressPath,
+		"hx-trigger": "change",
+		"hx-target":  "#" + cardID,
+		"hx-swap":    "outerHTML",
+	}
+}
+
+// selectedTarget returns the link shown under the selector: the saved interface, or the preferred one while
+// every interface is chosen. nil when none was detected.
+func selectedTarget(view state.NetworkAccessView) *dto.AccessTargetDTO {
+	target, ok := view.SelectedTarget(view.Access.ConfiguredAddress)
+	if !ok {
 		return nil
 	}
-	first := view.Access.Targets[0]
-	return &first
+	return &target
 }
 
 // Routes of the terminal shell card. The handlers mount these exact paths.

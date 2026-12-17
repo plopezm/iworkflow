@@ -216,7 +216,7 @@ func serve(ctx context.Context, logger *slog.Logger, options launch.Options, res
 		return fmt.Errorf("load preferences: %w", err)
 	}
 	locked := addrPinned
-	addr := listen.ResolveListenAddr(siteOptions.SiteAddr, locked, prefs.NetworkAccess, prefs.SavedPort)
+	addr := listen.ResolveListenAddr(siteOptions.SiteAddr, locked, prefs.NetworkAccess, prefs.SavedAddress, prefs.SavedPort)
 	// The server is HTTPS only: HTTP/2 needs TLS and the microphone of the voice dictation needs a secure context.
 	// Only IWF_TLS=off, meant for tests and CI, serves plain HTTP.
 	secure, err := secureListener(ctx, os.Getenv, cfg.DataDir, addr, listenOn)
