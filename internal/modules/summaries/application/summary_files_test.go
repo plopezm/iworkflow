@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -63,4 +64,19 @@ func TestConvertToPDFReportsAMissingFileAndRenderFailures(t *testing.T) {
 
 func TestPDFNameReplacesTheExtension(t *testing.T) {
 	assert.Equal(t, "summary-a.pdf", application.PDFName("summary-a.md"))
+}
+
+func TestDeleteSummaryRemovesOnlyTheNamedFile(t *testing.T) {
+	store := &fakeStore{files: map[string][]byte{"summary-a.md": []byte("a"), "summary-b.md": []byte("b")}}
+
+	require.NoError(t, application.NewDeleteSummary(store).Execute(context.Background(), "summary-a.md"))
+
+	assert.NotContains(t, store.files, "summary-a.md")
+	assert.Contains(t, store.files, "summary-b.md")
+}
+
+func TestDeleteSummaryReportsAMissingFile(t *testing.T) {
+	err := application.NewDeleteSummary(&fakeStore{}).Execute(context.Background(), "summary-x.md")
+
+	require.ErrorIs(t, err, fs.ErrNotExist)
 }

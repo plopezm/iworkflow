@@ -64,6 +64,7 @@ func NewModule(deps Deps) *Module {
 		Jobs:       jobs,
 		List:       application.NewListSummaries(store),
 		Read:       application.NewReadSummary(store),
+		Delete:     application.NewDeleteSummary(store),
 		PDF:        application.NewConvertToPDF(store, renderer),
 		GetSetting: application.NewGetAgentSetting(settings),
 		SetSetting: application.NewSetAgentSetting(settings),

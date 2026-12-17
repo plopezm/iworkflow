@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"sync"
 
 	"iworkflow/internal/modules/summaries/domain/ports/outbound"
@@ -72,6 +73,17 @@ func (f *fakeStore) Read(_ context.Context, name string) ([]byte, error) {
 		return nil, fmt.Errorf("missing %s", name)
 	}
 	return data, nil
+}
+
+func (f *fakeStore) Delete(_ context.Context, name string) error {
+	if f.err != nil {
+		return f.err
+	}
+	if _, ok := f.files[name]; !ok {
+		return fmt.Errorf("missing %s: %w", name, fs.ErrNotExist)
+	}
+	delete(f.files, name)
+	return nil
 }
 
 // fakeAgent answers the prompt of each task by its directory and records the prompts it received.

@@ -50,6 +50,10 @@ type readUseCase interface {
 	Execute(ctx context.Context, name string) (string, error)
 }
 
+type deleteUseCase interface {
+	Execute(ctx context.Context, name string) error
+}
+
 type pdfUseCase interface {
 	Execute(ctx context.Context, name string) ([]byte, error)
 }
@@ -69,6 +73,7 @@ type Deps struct {
 	Jobs       jobs
 	List       listUseCase
 	Read       readUseCase
+	Delete     deleteUseCase
 	PDF        pdfUseCase
 	GetSetting getSettingUseCase
 	SetSetting setSettingUseCase
@@ -91,6 +96,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Post(state.GeneratePath, h.generate)
 	r.Get(state.JobPath, h.job)
 	r.Get(state.FilesPath, h.files)
+	r.Delete(state.FilesPath+"/{name}", h.delete)
 	r.Get(state.FilesPath+"/{name}/viewer", h.viewer)
 	r.Get(state.FilesPath+"/{name}/pdf", h.pdf)
 	r.Get(state.FilesPath+"/{name}/md", h.markdown)
@@ -187,6 +193,15 @@ func (h *Handlers) job(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, pages.JobPanel(jobView(snap)))
 }
 
+// delete removes one summary and answers with the refreshed list, which replaces the one on the page.
+func (h *Handlers) delete(w http.ResponseWriter, r *http.Request) {
+	if err := h.deps.Delete.Execute(r.Context(), fileName(r)); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.files(w, r)
+}
+
 func (h *Handlers) files(w http.ResponseWriter, r *http.Request) {
 	list, err := h.deps.List.Execute(r.Context())
 	if err != nil {
@@ -202,6 +217,7 @@ func (h *Handlers) files(w http.ResponseWriter, r *http.Request) {
 			View:    state.FilePath(item.Name, "viewer"),
 			PDF:     state.FilePath(item.Name, "pdf"),
 			MD:      state.FilePath(item.Name, "md"),
+			Delete:  state.FilePath(item.Name, ""),
 		})
 	}
 	web.Render(w, r, http.StatusOK, pages.FilesList(state.Files{Items: items}))

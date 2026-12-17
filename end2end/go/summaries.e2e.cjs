@@ -90,5 +90,40 @@ module.exports = {
         await toggle(false);
       },
     },
+    {
+      name: 'resúmenes: eliminar pide confirmación, borra el fichero y lo quita de la lista',
+      fn: async (ctx) => {
+        await goTasks.finishedTask(ctx, 'delete');
+        await openSummaries(ctx);
+        await ctx.page.locator('[data-summaries-generate]').click();
+        const file = ctx.page.locator('[data-summaries-file]').first();
+        await file.waitFor({ timeout: 30000 });
+        const fileName = (await file.innerText()).match(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/)[0];
+        const del = () => ctx.page.locator(`#summary-${fileName.replace(/\./g, '\\.')} [data-summaries-delete]`);
+
+        // The confirmation is an in-page dialog; manual mode leaves the answer to the test. Cancelling keeps the file.
+        await ctx.setConfirmDialog('manual');
+        const dialog = ctx.page.locator('dialog[data-confirm-dialog][open]');
+        await del().click();
+        await dialog.waitFor({ timeout: 10000 });
+        ctx.assert((await dialog.innerText()).includes(fileName), 'la confirmación debe nombrar el resumen');
+        await dialog.getByRole('button', { name: 'Cancelar' }).click();
+        await dialog.waitFor({ state: 'detached', timeout: 5000 });
+        await sleep(500);
+        ctx.assert((await ctx.page.request.get(`${ctx.base}/summaries/files/${fileName}/md`)).status() === 200, 'cancelar no debe borrar el fichero');
+
+        // Accepting removes it from the list and from disk.
+        await del().click();
+        await dialog.waitFor({ timeout: 10000 });
+        await Promise.all([
+          ctx.page.waitForResponse((res) => res.request().method() === 'DELETE' && res.url().endsWith(`/summaries/files/${fileName}`)),
+          dialog.getByRole('button', { name: 'Confirmar' }).click(),
+        ]);
+        await sleep(500);
+        ctx.assert((await ctx.page.locator(`[data-summaries-file]:has-text("${fileName}")`).count()) === 0, 'el resumen eliminado no debe seguir en la lista');
+        ctx.assert((await ctx.page.request.get(`${ctx.base}/summaries/files/${fileName}/md`)).status() === 404, 'el fichero eliminado debe dar 404');
+        await shot(ctx, 'deleted');
+      },
+    },
   ],
 };

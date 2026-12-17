@@ -73,6 +73,7 @@ type File struct {
 	View    string
 	PDF     string
 	MD      string
+	Delete  string
 }
 
 // Files is the list of generated summaries.
@@ -86,9 +87,13 @@ type Viewer struct {
 	PDF  string
 }
 
-// FilePath is the address of one representation of a summary file: "pdf", "md" or "viewer".
+// FilePath is the address of one representation of a summary file: "pdf", "md" or "viewer"; an empty kind is the file itself.
 func FilePath(name string, kind string) string {
-	return FilesPath + "/" + url.PathEscape(name) + "/" + kind
+	path := FilesPath + "/" + url.PathEscape(name)
+	if kind == "" {
+		return path
+	}
+	return path + "/" + kind
 }
 
 // PollPathFor is the address the job panel polls, remembering the state the panel shows.
