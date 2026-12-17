@@ -24,6 +24,7 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/events"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/files"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/git"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/host"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/opener"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/probe"
@@ -256,8 +257,10 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	// Diffs are read through the cache; every other git call goes to the adapter underneath.
-	worktrees := git.NewCachingWorktree(gitAdapter)
+	// Diffs are read through the cache; every other git call goes to the adapter underneath. The router sends each call to
+	// the host of its task's node: this PC for a local task. The node hosts of this slice refuse every node.
+	remoteWorktrees := host.NotReadyRemoteWorktrees{}
+	worktrees := host.NewWorktreeRouter(git.NewCachingWorktree(gitAdapter), remoteWorktrees)
 	clock := application.Clock(func() time.Time { return time.Now().UTC() })
 	newUUID := application.UUIDGenerator(uuid.NewRandom)
 
@@ -302,6 +305,7 @@ func NewModule(deps Deps) (*Module, error) {
 
 	// The start use case is the one the UI and the graph trigger share, so that every start claims the task the same way.
 	start := application.NewStartTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, attachments, attachmentStorage, relatedLaunch, newUUID, clock)
+	start.SetRemoteWorktrees(remoteWorktrees)
 	successors := application.NewTriggerSuccessors(repository, graph, start, clock)
 	send := application.NewSendMessage(lifecycle, agentRuntime)
 	resumeTask := application.NewResumeTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch)

@@ -18,8 +18,10 @@ import (
 // worktree is kept. The claim moves the task out of backlog atomically, so two concurrent starts never both run it.
 // When the worktree cannot be created, the claim is reverted and the creation error is returned.
 type StartTask struct {
-	lifecycle      *TaskLifecycle
-	worktrees      outbound.Worktree
+	lifecycle *TaskLifecycle
+	worktrees outbound.Worktree
+	// remote gives the worktree hosts of the irelay nodes. Nil, the default, refuses every remote task.
+	remote         outbound.RemoteWorktrees
 	runtime        outbound.AgentRuntime
 	launchSettings outbound.LaunchSettings
 	sink           inbound.AgentEventSink
@@ -68,6 +70,12 @@ func (u *StartTask) SetLifecycleHooks(hooks outbound.LifecycleHooks) {
 	u.hooks = hooks
 }
 
+// SetRemoteWorktrees sets the worktree hosts of the irelay nodes a task may run on. Nil, the default, refuses every
+// remote task.
+func (u *StartTask) SetRemoteWorktrees(remote outbound.RemoteWorktrees) {
+	u.remote = remote
+}
+
 // SetPromptAddendum sets the text appended to the initial prompt. Nil, the default, appends none.
 func (u *StartTask) SetPromptAddendum(addendum outbound.PromptAddendum) {
 	u.addendum = addendum
@@ -98,10 +106,13 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 	if !task.Status.CanStart() {
 		return models.Task{}, invalidState("iniciar", task.Status)
 	}
-	// A task that runs on an irelay node is never run on this PC instead. Remote execution does not exist yet, so the
-	// start is refused here, before the claim, and the task stays in backlog with no worktree.
+	// A task that runs on an irelay node is never run on this PC instead. Its node host is resolved here, before the
+	// claim: a node that cannot run it refuses the start with nothing claimed, so the task stays in backlog with no
+	// worktree. The worktree calls of an accepted remote task then run on that host (see createWorktrees).
 	if task.IsRemote() {
-		return models.Task{}, werrors.ErrNodeNotReady
+		if _, err := outbound.ResolveNodeWorktree(u.remote, task.NodeID); err != nil {
+			return models.Task{}, err
+		}
 	}
 	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
 	if err != nil {
@@ -212,6 +223,8 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 // already created are removed with the branch, and so is the container of a multi-project task (its folder may exist
 // already). The creation error is returned.
 func (u *StartTask) createWorktrees(ctx context.Context, task models.Task, repos []TaskRepo, container bool) error {
+	// The worktree calls run on the node of the task: this PC for a local task, its node host otherwise (see the router).
+	ctx = outbound.WithWorktreeNode(ctx, task.NodeID)
 	if err := ensureBaseBranches(ctx, u.worktrees, repos); err != nil {
 		return err
 	}

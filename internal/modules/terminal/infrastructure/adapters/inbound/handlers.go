@@ -97,7 +97,7 @@ func (h *Handlers) openTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeFragments(w, r, pages.OpenFailed(r.Context(), err.Error(), pages.BackToBoard()))
+	writeFragments(w, r, pages.OpenFailed(r.Context(), failureText(r.Context(), err), pages.BackToBoard()))
 }
 
 // closeFromList closes a session from the sessions table. The answer is the refreshed table, with the

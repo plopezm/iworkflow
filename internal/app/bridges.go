@@ -330,14 +330,21 @@ func taskTarget(ctx context.Context, get *tasksapp.GetTask, id uuid.UUID) (*term
 	if err != nil {
 		return nil, fmt.Errorf("find task: %w", err)
 	}
-	if !task.Status.HasWorktree() || task.WorktreePath == "" {
+	// A task on an irelay node has no worktree on this PC, but it still has a terminal: the node opens it. Its target
+	// carries the node, and the terminal module routes the open there.
+	if !task.IsRemote() && (!task.Status.HasWorktree() || task.WorktreePath == "") {
 		return nil, nil //nolint:nilnil // A task without worktree has no target.
 	}
 	workspaceID, err := uuid.Parse(task.WorkspaceID)
 	if err != nil {
 		return nil, nil //nolint:nilnil // A task with an invalid workspace has no target.
 	}
-	return &terminalmodels.TaskTarget{WorkspaceID: workspaceID, Name: task.Title, Path: task.WorktreePath}, nil
+	target := &terminalmodels.TaskTarget{WorkspaceID: workspaceID, Name: task.Title, NodeID: task.NodeID}
+	if !task.IsRemote() {
+		// The worktree of a remote task is on its node, so this PC has no path for it.
+		target.Path = task.WorktreePath
+	}
+	return target, nil
 }
 
 // taskRootLookup gives the project_tree module the worktree of a task. It mirrors task_root_resolver in src/app_state.rs.

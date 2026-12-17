@@ -14,6 +14,7 @@ import (
 	outbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/pty"
+	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/remote"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/resolver"
 )
 
@@ -30,6 +31,9 @@ type Dependencies struct {
 	ShellSource pty.ShellSource
 	// Logger receives the diagnostics of the WebSocket transport. Nil means the default logger.
 	Logger *slog.Logger
+	// RemoteTerminals opens the terminals of the tasks that run on an irelay node. Nil means the unavailable adapter,
+	// which refuses every node.
+	RemoteTerminals outbound.RemoteTerminals
 }
 
 // Module exposes the use cases of the terminal module, its routes and its dock tabs.
@@ -91,6 +95,11 @@ func NewModule(deps Dependencies) *Module {
 		ListTerminals:    application.NewListTerminals(sessions),
 		sessions:         sessions,
 	}
+	remoteTerminals := deps.RemoteTerminals
+	if remoteTerminals == nil {
+		remoteTerminals = remote.UnavailableTerminals{}
+	}
+	module.OpenTaskTerminal.SetRemoteTerminals(remoteTerminals)
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
 		List:          module.ListTerminals,
 		OpenWorkspace: module.OpenTerminal,

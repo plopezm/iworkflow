@@ -11,9 +11,11 @@ type WorkspaceTarget struct {
 }
 
 // TaskTarget is a task resolved to open a terminal: the workspace it belongs to, its title
-// (snapshot) and its working directory (the worktree).
+// (snapshot) and its working directory (the worktree). NodeID is the irelay node the task runs on; empty means this
+// PC, and a task on a node has no local Path.
 type TaskTarget struct {
 	WorkspaceID uuid.UUID
 	Name        string
 	Path        string
+	NodeID      string
 }
