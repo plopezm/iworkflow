@@ -43,6 +43,17 @@ var (
 type installedEntry struct {
 	checkedAt time.Time
 	result    probeResult
+	// provisional marks a "found" carried over from an earlier definitive answer because the latest probe could
+	// not finish. It is reused only for installedUnknownCacheTTL, so the probe is taken again soon.
+	provisional bool
+}
+
+// ttl is how long the entry is reused: a definitive answer long, an indeterminate or provisional one briefly.
+func (e installedEntry) ttl() time.Duration {
+	if e.provisional {
+		return installedUnknownCacheTTL
+	}
+	return installedTTL(e.result)
 }
 
 // Installed reports whether the executable of runtime resolves in the login shell, the same
@@ -58,7 +69,7 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 	entry, found := a.installed[runtime]
 	generation := a.generation
 	a.mu.Unlock()
-	if found && a.clock().Sub(entry.checkedAt) < installedTTL(entry.result) {
+	if found && a.clock().Sub(entry.checkedAt) < entry.ttl() {
 		return entry.result == probeFound
 	}
 	// Concurrent cold misses of one runtime share a single login shell. The probe is detached from the
@@ -72,7 +83,14 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 		resolved := a.probe(context.WithoutCancel(ctx), bin)
 		a.mu.Lock()
 		if a.generation == generation {
-			a.installed[runtime] = installedEntry{checkedAt: a.clock(), result: resolved}
+			// An agent that was found must not vanish because one probe did not finish (a slow login shell under
+			// load): keep the earlier "found" for a short while and probe again soon.
+			next := installedEntry{checkedAt: a.clock(), result: resolved}
+			if previous, had := a.installed[runtime]; resolved == probeUnknown && had && previous.result == probeFound {
+				next.result, next.provisional = probeFound, true
+			}
+			a.installed[runtime] = next
+			resolved = next.result
 		}
 		a.mu.Unlock()
 		return resolved, nil
