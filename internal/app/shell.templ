@@ -70,14 +70,14 @@ templ sidebar(boardSidebar templ.Component, version string) {
 		</span>
 		@components.SidebarToggle(components.SidebarToggleProps{Class: "hidden md:flex"})
 	</div>
-	<div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-		@navLinks(navEntriesOf(navTop), msgNavigation.T(ctx))
+	<div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1.5 py-1">
+		@navLinks(navEntriesOf(navTop), msgNavigation.T(ctx), "sidebar-nav-top")
 		for _, group := range navAccordions {
 			@components.SidebarSection(components.SidebarSectionProps{Title: navGroupTitle(ctx, group), Key: string(group), Collapsed: true, HideCount: true}) {
-				@navLinks(navEntriesOf(group), navGroupTitle(ctx, group))
+				@navLinks(navEntriesOf(group), navGroupTitle(ctx, group), "")
 			}
 		}
-		@navLinks(navEntriesOf(navBottom), msgNavigationMore.T(ctx))
+		@navLinks(navEntriesOf(navBottom), msgNavigationMore.T(ctx), "sidebar-nav-bottom")
 		@boardSidebar
 	</div>
 	<div class="stack shrink-0 border-t border-border p-2.5">
@@ -87,9 +87,9 @@ templ sidebar(boardSidebar templ.Component, version string) {
 }
 
 // navLinks is a list of sidebar navigation links.
-templ navLinks(entries []navEntry, label string) {
+templ navLinks(entries []navEntry, label string, class string) {
 	if len(entries) > 0 {
-		<nav class="flex flex-col gap-0.5 px-1.5" aria-label={ label }>
+		<nav class={ "flex flex-col gap-0.5", class } aria-label={ label }>
 			for _, entry := range entries {
 				@link.Tab(link.Props{Href: entry.Href, Class: "sidebar-nav"}) {
 					<span class="sidebar-nav-icon" aria-hidden="true">{ entry.Icon }</span>

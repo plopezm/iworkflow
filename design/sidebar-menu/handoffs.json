@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "03-grupos-tarjeta.html",
+  "handoffs": {
+    "03-grupos-tarjeta.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-17T07:24:27.667Z",
+      "startedAt": "2026-12-17T07:24:30.573Z",
+      "implementedAt": "2026-12-17T07:25:41.753Z",
+      "note": "Secciones como tarjetas (CSS + clases), Tablero destacado, Configuración discontinua. Preview es HTTPS con certificado propio.",
+      "previewUrl": "http://127.0.0.1:9101/"
+    }
+  }
+}

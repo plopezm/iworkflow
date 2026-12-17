@@ -19,3 +19,13 @@ func TestEveryNavEntryBelongsToARenderedGroup(t *testing.T) {
 		assert.NotEmpty(t, navGroupTitle(t.Context(), group), "the accordion %q has no title", group)
 	}
 }
+
+// The top and bottom entries sit outside the cards: Tablero is highlighted and Configuración is a dashed button.
+func TestSidebarNavigationMarksTopAndBottomEntries(t *testing.T) {
+	t.Parallel()
+	html := renderHTML(t, navLinks(navEntriesOf(navTop), "Navigation", "sidebar-nav-top"))
+	assert.Contains(t, html, "sidebar-nav-top")
+	assert.Contains(t, html, `aria-label="Navigation"`)
+	html = renderHTML(t, navLinks(navEntriesOf(navBottom), "More", "sidebar-nav-bottom"))
+	assert.Contains(t, html, "sidebar-nav-bottom")
+}
