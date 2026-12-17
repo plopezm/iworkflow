@@ -56,6 +56,35 @@ module.exports = {
       },
     },
     {
+      name: 'resúmenes: en móvil nada se desborda y los botones de cada resumen se ven',
+      fn: async (ctx) => {
+        const desktop = ctx.page.viewportSize();
+        await ctx.page.setViewportSize({ width: 390, height: 844 });
+        try {
+          await openSummaries(ctx);
+          await ctx.page.locator('[data-summaries-file]').first().waitFor({ timeout: 15000 });
+          await sleep(300);
+          const overflow = await ctx.page.evaluate(() => {
+            const root = document.querySelector('[data-summaries]');
+            const scroller = root.querySelector('.overflow-y-auto');
+            return scroller.scrollWidth - scroller.clientWidth;
+          });
+          ctx.assert(overflow <= 1, `la pantalla se desborda ${overflow}px en móvil`);
+          const file = ctx.page.locator('[data-summaries-file]').first();
+          const width = (await ctx.page.viewportSize()).width;
+          for (const control of await file.locator('button, a').all()) {
+            const box = await control.boundingBox();
+            ctx.assert(box && box.x >= 0 && box.x + box.width <= width + 0.5, 'un botón del resumen queda fuera de la pantalla');
+          }
+          await shot(ctx, 'mobile');
+          await file.scrollIntoViewIfNeeded();
+          await shot(ctx, 'mobile_files');
+        } finally {
+          await ctx.page.setViewportSize(desktop);
+        }
+      },
+    },
+    {
       name: 'resúmenes: el interruptor del agente empieza desactivado, persiste y sin él el fichero solo lista la petición',
       fn: async (ctx) => {
         const box = () => ctx.page.locator('#summaries-capture-setting input[name="enabled"]');
