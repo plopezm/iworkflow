@@ -15,17 +15,23 @@ const sampleMarkdown = `# Work summary
 
 2026-12-01 – 2026-12-07
 
-## Done
+## Web
 
 ### Add login
+
+Finished: 2026-12-03
 
 [PROJ-1](https://jira.example/PROJ-1)
 
 Adds the login form with validation.
 
-## In progress
+### Refactor
 
-_No tasks._
+Status: In progress
+
+Request: Move code.
+
+_Solution not available._
 `
 
 func TestRendererProducesAPDF(t *testing.T) {
@@ -39,6 +45,18 @@ func TestRendererProducesAPDF(t *testing.T) {
 	assert.Contains(t, text, "Add login")
 	assert.Contains(t, text, "Adds the login form with validation.")
 	assert.Contains(t, text, "https://jira.example/PROJ-1", "the link is clickable")
+}
+
+func TestRendererShowsTheWorkspaceAndTheCompletionDate(t *testing.T) {
+	data, err := pdf.NewRenderer().Render(context.Background(), sampleMarkdown)
+
+	require.NoError(t, err)
+	text := string(data)
+	assert.Contains(t, text, "Web", "the workspace heading")
+	assert.Contains(t, text, "03 Dec", "the completion date of a finished task")
+	assert.Contains(t, text, "2026")
+	assert.Contains(t, text, "IN PROGRESS", "an unfinished task says so instead of a date")
+	assert.NotContains(t, text, "Finished: 2026-12-03", "the raw tag line is not printed")
 }
 
 func TestRendererHandlesAccentsAndLongText(t *testing.T) {
