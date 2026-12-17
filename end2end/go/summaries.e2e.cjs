@@ -151,6 +151,65 @@ module.exports = {
       },
     },
     {
+      name: 'resúmenes: al generar con el agente activado se ejecuta el agente, el modelo y el esfuerzo elegidos',
+      fn: async (ctx) => {
+        const card = ctx.page.locator('#summaries-capture-setting');
+        const post = async (action) => {
+          await Promise.all([
+            ctx.page.waitForResponse((res) => res.url().includes('/summaries/settings') && res.request().method() === 'POST'),
+            action(),
+          ]);
+          await sleep(400);
+        };
+        const optionValues = (name) => card.locator(`select[name="${name}"] option`).evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+        let previous;
+        // Generates the summary of the current week and returns the Solution line of its first task.
+        const generate = async () => {
+          await ctx.page.locator('[data-summaries-generate]').click();
+          await ctx.page.locator('#summaries-job').getByText(/Resumen generado/).first().waitFor({ timeout: 60000 });
+          const name = (await ctx.page.locator('[data-summaries-file]').first().innerText()).match(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/)[0];
+          // The status of the previous run stays on screen until the new one starts: read the file until it is rewritten.
+          let line;
+          for (let attempt = 0; attempt < 30; attempt += 1) {
+            const markdown = await (await ctx.page.request.get(`${ctx.base}/summaries/files/${name}/md`)).text();
+            line = markdown.split('\n').find((text) => text.includes('SUMMARY-AGENT'));
+            if (line !== undefined && line !== previous) break;
+            await sleep(500);
+          }
+          ctx.assert(line !== undefined, 'el agente debe escribir la solución de la tarea');
+          previous = line;
+          return line;
+        };
+        await goTasks.finishedTask(ctx, 'agentargs');
+        await openSummaries(ctx);
+        await post(() => card.locator('input[name="enabled"]').setChecked(true));
+
+        // Without a choice the workspace default runs: the launch carries neither model nor effort.
+        const byDefault = await generate();
+        ctx.assert(!byDefault.includes('--model') && !byDefault.includes('--thinking'), `sin elección no hay modelo ni esfuerzo (${byDefault})`);
+
+        // With an agent, a model and an effort chosen, the session is launched with them.
+        const runtimes = await optionValues('runtime');
+        const chosen = runtimes.includes('gentle-shell') ? 'gentle-shell' : runtimes[0];
+        await post(() => card.locator('select[name="runtime"]').selectOption(chosen));
+        await card.locator('select[name="model"]:not([disabled])').waitFor({ timeout: 10000 });
+        const models = await optionValues('model');
+        const levels = await optionValues('thinking');
+        ctx.assert(models.length > 0 && levels.length > 0, 'el agente falso ofrece modelos y niveles de esfuerzo');
+        await post(() => card.locator('select[name="model"]').selectOption(models[0]));
+        await post(() => card.locator('select[name="thinking"]').selectOption(levels[0]));
+        const modelId = models[0].split('/').slice(1).join('/');
+        const chosenLine = await generate();
+        ctx.assert(chosenLine.includes(`--model ${modelId}`), `el modelo elegido llega al agente (${chosenLine})`);
+        ctx.assert(chosenLine.includes(`--thinking ${levels[0]}`), `el esfuerzo elegido llega al agente (${chosenLine})`);
+        await shot(ctx, 'agent_generated');
+
+        // Restore the defaults for the next scenarios.
+        await post(() => card.locator('select[name="runtime"]').selectOption(''));
+        await post(() => card.locator('input[name="enabled"]').setChecked(false));
+      },
+    },
+    {
       name: 'resúmenes: eliminar pide confirmación, borra el fichero y lo quita de la lista',
       fn: async (ctx) => {
         await goTasks.finishedTask(ctx, 'delete');

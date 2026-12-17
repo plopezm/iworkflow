@@ -116,6 +116,7 @@ emit({"type": "extension_ui_request", "id": "boot", "method": "notify",
       "message": "args=" + " ".join(sys.argv[1:]) + " cwd=" + os.getcwd()
       + " host=" + os.environ.get("GENTLE_SHELL_INTERACTIVE_HOST", "")})
 
+SUMMARY_ENTRY_PROMPT = "You write one entry of a work summary."
 OVERVIEW_REPLY = ("**Qué cambió:** el agente dejó una nota en `CAMBIO.md`.\n\n"
                   "- Documentación\n  - `CAMBIO.md`: nueva nota del agente\n\n"
                   "**Por qué:** para dejar constancia del trabajo realizado.")
@@ -129,6 +130,9 @@ def explanation_reply(message):
         return OVERVIEW_REPLY
     if message.startswith("FILE."):
         return FILE_REPLY
+    if message.startswith(SUMMARY_ENTRY_PROMPT):
+        # The summary of the work: the answer carries the launch arguments, so the e2e can see which agent settings ran.
+        return "REQUEST: Petición resumida por el agente falso.\nSOLUTION: SUMMARY-AGENT args=" + " ".join(sys.argv[1:])
     return None
 
 
