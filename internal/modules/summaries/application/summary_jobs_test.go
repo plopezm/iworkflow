@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/modules/summaries/application"
+	"iworkflow/internal/modules/summaries/domain/ports/outbound"
 )
 
 // blockingAgent is an agent whose runs wait until released, so a generation stays running.
@@ -17,7 +18,7 @@ type blockingAgent struct {
 	started chan struct{}
 }
 
-func (b *blockingAgent) Run(ctx context.Context, _ string, _ string) (string, error) {
+func (b *blockingAgent) Run(ctx context.Context, _ string, _ string, _ outbound.AgentChoice) (string, error) {
 	select {
 	case b.started <- struct{}{}:
 	default:

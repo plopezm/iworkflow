@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
+	agentsettingsmodels "iworkflow/internal/modules/agent_settings/domain/models"
+	agentsettingsoutbound "iworkflow/internal/modules/agent_settings/domain/ports/outbound"
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	summariesoutbound "iworkflow/internal/modules/summaries/domain/ports/outbound"
@@ -39,6 +41,7 @@ var (
 	_ summariesoutbound.LinkResolver = (*summariesLinkResolver)(nil)
 	_ summariesoutbound.ReplySource  = (*summariesReplySource)(nil)
 	_ summariesoutbound.AgentRunner  = (*summariesAgent)(nil)
+	_ summariesoutbound.AgentCatalog = (*summariesAgentCatalog)(nil)
 )
 
 // summariesActiveTasks lists the unfinished tasks (neither merged nor discarded).
@@ -280,14 +283,14 @@ func (s *summariesReplySource) AssistantReplies(ctx context.Context, taskID stri
 }
 
 // summariesAgent runs the agent that describes a task, in an ephemeral session of the task hooks. The run uses the
-// default agent of the workspace, so it needs no model of its own.
+// agent and model chosen for the summaries; an empty choice falls back to the default agent of the workspace.
 type summariesAgent struct {
 	session hooksoutbound.AgentSession
 }
 
-// Run sends the prompt to a new session that runs in dir and returns its last answer.
-func (a *summariesAgent) Run(ctx context.Context, dir string, prompt string) (string, error) {
-	result, err := a.session.Run(ctx, hooksoutbound.AgentSessionRequest{Dir: dir, Prompt: prompt})
+// Run sends the prompt to a new session that runs in dir, with the agent of choice, and returns its last answer.
+func (a *summariesAgent) Run(ctx context.Context, dir string, prompt string, choice summariesoutbound.AgentChoice) (string, error) {
+	result, err := a.session.Run(ctx, hooksoutbound.AgentSessionRequest{Dir: dir, Prompt: prompt, Runtime: choice.Runtime, Model: choice.Model, Thinking: choice.Thinking})
 	if err != nil {
 		return "", fmt.Errorf("run the summary agent: %w", err)
 	}
@@ -304,4 +307,62 @@ func isDir(path string) bool {
 	}
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
+}
+
+// summariesRuntimeLister lists the installed agent runtimes.
+type summariesRuntimeLister interface {
+	Execute(ctx context.Context) []agentsettingsmodels.AgentRuntime
+}
+
+// summariesAgentCatalog offers the summaries the agents that can run a session of the task hooks and their models.
+type summariesAgentCatalog struct {
+	runtimes summariesRuntimeLister
+	models   agentsettingsoutbound.ModelCatalogPort
+}
+
+// Runtimes returns the installed agents the hook sessions support.
+func (c *summariesAgentCatalog) Runtimes(ctx context.Context) ([]string, error) {
+	runtimes := []string{}
+	for _, runtime := range c.runtimes.Execute(ctx) {
+		if supportsHookRuntime(runtime) {
+			runtimes = append(runtimes, string(runtime))
+		}
+	}
+	return runtimes, nil
+}
+
+// Thinking returns the effort levels the runtime supports, as their identifiers. An unknown runtime has none.
+func (c *summariesAgentCatalog) Thinking(_ context.Context, runtime string) ([]string, error) {
+	parsed, err := agentsettingsmodels.ParseAgentRuntime(runtime)
+	if err != nil {
+		return []string{}, nil //nolint:nilerr // an unknown runtime simply has no levels
+	}
+	levels := agentsettingsmodels.SupportedBy(parsed)
+	values := make([]string, 0, len(levels))
+	for _, level := range levels {
+		values = append(values, string(level))
+	}
+	return values, nil
+}
+
+// Models returns the models of the runtime as "provider/model", or just the id when it has no provider. An unknown
+// runtime has none.
+func (c *summariesAgentCatalog) Models(ctx context.Context, runtime string) ([]string, error) {
+	parsed, err := agentsettingsmodels.ParseAgentRuntime(runtime)
+	if err != nil {
+		return []string{}, nil //nolint:nilerr // an unknown runtime simply has no models
+	}
+	refs, err := c.models.List(ctx, parsed)
+	if err != nil {
+		return nil, fmt.Errorf("list the models of %s: %w", runtime, err)
+	}
+	models := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if ref.Provider == "" {
+			models = append(models, ref.Model)
+			continue
+		}
+		models = append(models, ref.Provider+"/"+ref.Model)
+	}
+	return models, nil
 }

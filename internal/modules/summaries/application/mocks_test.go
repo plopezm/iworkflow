@@ -92,11 +92,13 @@ type fakeAgent struct {
 	answers map[string]string
 	err     error
 	prompts map[string]string
+	choices []outbound.AgentChoice
 }
 
-func (f *fakeAgent) Run(_ context.Context, dir string, prompt string) (string, error) {
+func (f *fakeAgent) Run(_ context.Context, dir string, prompt string, choice outbound.AgentChoice) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.choices = append(f.choices, choice)
 	if f.prompts == nil {
 		f.prompts = map[string]string{}
 	}
@@ -106,8 +108,45 @@ func (f *fakeAgent) Run(_ context.Context, dir string, prompt string) (string, e
 
 // fakeSettings keeps the switch in memory; err makes the read fail.
 type fakeSettings struct {
-	enabled bool
-	err     error
+	enabled   bool
+	err       error
+	choice    outbound.AgentChoice
+	choiceErr error
+}
+
+func (f *fakeSettings) Choice(context.Context) (outbound.AgentChoice, error) {
+	return f.choice, f.choiceErr
+}
+
+func (f *fakeSettings) SetChoice(_ context.Context, choice outbound.AgentChoice) error {
+	if f.choiceErr != nil {
+		return f.choiceErr
+	}
+	f.choice = choice
+	return nil
+}
+
+// fakeCatalog offers fixed runtimes, models and thinking levels by runtime; err makes the listing fail.
+type fakeCatalog struct {
+	runtimes []string
+	models   map[string][]string
+	thinking map[string][]string
+	err      error
+	// thinkingErr makes only the effort lookup fail.
+	thinkingErr error
+}
+
+func (f *fakeCatalog) Runtimes(context.Context) ([]string, error) { return f.runtimes, f.err }
+
+func (f *fakeCatalog) Models(_ context.Context, runtime string) ([]string, error) {
+	return f.models[runtime], f.err
+}
+
+func (f *fakeCatalog) Thinking(_ context.Context, runtime string) ([]string, error) {
+	if f.thinkingErr != nil {
+		return nil, f.thinkingErr
+	}
+	return f.thinking[runtime], f.err
 }
 
 func (f *fakeSettings) Enabled(context.Context) (bool, error) { return f.enabled, f.err }

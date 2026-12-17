@@ -45,19 +45,42 @@ type ReplySource interface {
 	AssistantReplies(ctx context.Context, taskID string) ([]string, error)
 }
 
-// SettingStore keeps the switch that makes the summaries use an agent to describe each task.
+// AgentChoice is the agent that describes the tasks. An empty field means the default of the workspace. Model is
+// "provider/model" and Thinking is the effort level; both only have meaning together with a Runtime.
+type AgentChoice struct {
+	Runtime  string
+	Model    string
+	Thinking string
+}
+
+// AgentCatalog lists what the user can pick as the agent of the summaries.
+type AgentCatalog interface {
+	// Runtimes returns the agents that are installed and can run a summary.
+	Runtimes(ctx context.Context) ([]string, error)
+	// Models returns the models of the runtime as "provider/model"; an unknown runtime has none.
+	Models(ctx context.Context, runtime string) ([]string, error)
+	// Thinking returns the effort levels the runtime supports, which the agents call thinking levels; an unknown
+	// runtime has none.
+	Thinking(ctx context.Context, runtime string) ([]string, error)
+}
+
+// SettingStore keeps the switch that makes the summaries use an agent to describe each task, and which agent it is.
 type SettingStore interface {
 	// Enabled reports whether the switch is on. It is off until it is turned on.
 	Enabled(ctx context.Context) (bool, error)
 	// SetEnabled stores the switch.
 	SetEnabled(ctx context.Context, enabled bool) error
+	// Choice returns the stored agent; both fields are empty until one is chosen.
+	Choice(ctx context.Context) (AgentChoice, error)
+	// SetChoice stores the agent.
+	SetChoice(ctx context.Context, choice AgentChoice) error
 }
 
 // AgentRunner runs an agent once, in a folder, and gives back its last answer. It is used to write the entry of a task.
 type AgentRunner interface {
-	// Run sends the prompt to a new agent session that runs in dir and returns its final text. The session ends with
-	// the call.
-	Run(ctx context.Context, dir string, prompt string) (string, error)
+	// Run sends the prompt to a new agent session that runs in dir, with the agent of choice, and returns its final
+	// text. The session ends with the call.
+	Run(ctx context.Context, dir string, prompt string, choice AgentChoice) (string, error)
 }
 
 // StoredSummary is a generated summary kept on disk.

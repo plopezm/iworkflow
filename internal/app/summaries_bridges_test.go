@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	agentsettingsmodels "iworkflow/internal/modules/agent_settings/domain/models"
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	summariesoutbound "iworkflow/internal/modules/summaries/domain/ports/outbound"
@@ -452,7 +453,7 @@ func TestSummariesAgentRunsThePromptInTheFolder(t *testing.T) {
 	t.Parallel()
 	session := &agentSessionStub{result: hooksoutbound.AgentSessionResult{Text: "REQUEST: a\nSOLUTION: b"}}
 
-	text, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt")
+	text, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt", summariesoutbound.AgentChoice{})
 
 	require.NoError(t, err)
 	assert.Equal(t, "REQUEST: a\nSOLUTION: b", text)
@@ -469,8 +470,86 @@ func TestSummariesAgentReportsFailures(t *testing.T) {
 	for name, session := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt")
+			_, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt", summariesoutbound.AgentChoice{})
 			require.Error(t, err)
 		})
 	}
+}
+
+// The agent chosen for the summaries goes to the session; without a choice the session gets none and uses the default.
+func TestSummariesAgentPassesTheChosenAgentModelAndEffort(t *testing.T) {
+	t.Parallel()
+	session := &agentSessionStub{result: hooksoutbound.AgentSessionResult{Text: "ok"}}
+
+	_, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt", summariesoutbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"})
+
+	require.NoError(t, err)
+	assert.Equal(t, hooksoutbound.AgentSessionRequest{Dir: "/wt/a", Prompt: "prompt", Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"}, session.request)
+}
+
+type runtimeListerStub []agentsettingsmodels.AgentRuntime
+
+func (s runtimeListerStub) Execute(context.Context) []agentsettingsmodels.AgentRuntime { return s }
+
+type modelCatalogStub struct {
+	refs []agentsettingsmodels.ModelRef
+	err  error
+}
+
+func (s modelCatalogStub) List(context.Context, agentsettingsmodels.AgentRuntime) ([]agentsettingsmodels.ModelRef, error) {
+	return s.refs, s.err
+}
+
+// Only the installed runtimes that run hook sessions are offered.
+func TestSummariesAgentCatalogOffersTheRuntimesThatRunSessions(t *testing.T) {
+	t.Parallel()
+	catalog := &summariesAgentCatalog{runtimes: runtimeListerStub{agentsettingsmodels.RuntimePi, agentsettingsmodels.RuntimeClaude, agentsettingsmodels.RuntimeAgy}}
+
+	runtimes, err := catalog.Runtimes(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"pi", "claude"}, runtimes)
+}
+
+// Models are offered as "provider/model", the form the session takes; a model without provider is its bare id.
+func TestSummariesAgentCatalogListsModelsAsProviderSlashModel(t *testing.T) {
+	t.Parallel()
+	catalog := &summariesAgentCatalog{models: modelCatalogStub{refs: []agentsettingsmodels.ModelRef{{Provider: "anthropic", Model: "haiku"}, {Model: "sonnet"}}}}
+
+	models, err := catalog.Models(context.Background(), "pi")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"anthropic/haiku", "sonnet"}, models)
+}
+
+// The effort levels are those the runtime supports, as text; an unknown runtime has none, with no error.
+func TestSummariesAgentCatalogOffersTheThinkingLevelsOfTheRuntime(t *testing.T) {
+	t.Parallel()
+	catalog := &summariesAgentCatalog{}
+
+	claude, err := catalog.Thinking(context.Background(), "claude")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, claude, "claude has no off or minimal effort")
+
+	pi, err := catalog.Thinking(context.Background(), "pi")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, pi)
+
+	cursor, err := catalog.Thinking(context.Background(), "cursor")
+	require.NoError(t, err)
+	assert.Empty(t, cursor, "cursor has no effort levels")
+
+	unknown, err := catalog.Thinking(context.Background(), "ghost")
+	require.NoError(t, err)
+	assert.Empty(t, unknown, "an unknown runtime has no levels")
+}
+
+func TestSummariesAgentCatalogModelsEdgeCases(t *testing.T) {
+	t.Parallel()
+	unknown, err := (&summariesAgentCatalog{models: modelCatalogStub{}}).Models(context.Background(), "ghost")
+	require.NoError(t, err)
+	assert.Empty(t, unknown, "an unknown runtime has no models")
+
+	_, err = (&summariesAgentCatalog{models: modelCatalogStub{err: errors.New("no cli")}}).Models(context.Background(), "pi")
+	require.Error(t, err)
 }
