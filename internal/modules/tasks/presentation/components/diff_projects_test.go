@@ -105,3 +105,12 @@ func TestSingleProjectViewAddressesCarryNoProject(t *testing.T) {
 	assert.NotContains(t, html, "project=")
 	assert.NotContains(t, html, "diff-projects")
 }
+
+// Each tab shows a loading line.
+func TestDiffProjectTabsShowLoadingWhileFetching(t *testing.T) {
+	t.Parallel()
+	html := renderIn(t, i18n.En, components.DiffView(projectTabsView("ws-1", twoProjects...)))
+	assert.Contains(t, html, `id="`+state.DiffViewRegionID("sc1")+`-loading"`)
+	assert.Contains(t, html, `class="diff-project-loading"`)
+	assert.Equal(t, 2, strings.Count(html, `hx-indicator="#`+state.DiffViewRegionID("sc1")+`-loading"`))
+}

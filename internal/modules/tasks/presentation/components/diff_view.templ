@@ -73,14 +73,17 @@ templ diffToolbar(view state.DiffView) {
 }
 
 // diffProjectTabs holds one tab per repository of a multi-project task. Each tab is a link that reloads the view with
-// its project, and the repository in use is marked. Tabs are clicked, never refreshed by themselves. A single-project
+// its project, and the repository in use is marked. While the diff of another project loads, a loading line shows. Tabs are clicked, never refreshed by themselves. A single-project
 // task has none.
 templ diffProjectTabs(view state.DiffView) {
 	if tabs := state.DiffProjectTabs(view); len(tabs) > 0 {
 		<div class="diff-segmented diff-projects" role="group" aria-label={ msgProjectTabs.T(ctx) }>
 			for _, tab := range tabs {
-				<a class={ diffSegmentClass(tab.Active) } href={ tab.Path } hx-get={ tab.Path } hx-target={ "#" + state.DiffViewRegionID(view.Scope) } hx-swap="outerHTML" aria-current?={ tab.Active }>{ tab.Label }</a>
+				<a class={ diffSegmentClass(tab.Active) } href={ tab.Path } hx-get={ tab.Path } hx-target={ "#" + state.DiffViewRegionID(view.Scope) } hx-swap="outerHTML" hx-indicator={ "#" + state.DiffViewRegionID(view.Scope) + "-loading" } aria-current?={ tab.Active }>{ tab.Label }</a>
 			}
+		</div>
+		<div id={ state.DiffViewRegionID(view.Scope) + "-loading" } class="diff-project-loading" role="status" data-testid="diff-project-loading">
+			@coreui.Loading(msgDiffLoading.T(ctx))
 		</div>
 	}
 }
