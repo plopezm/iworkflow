@@ -2,6 +2,7 @@ package catalog_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -18,10 +19,14 @@ import (
 type fakeSnapshots struct {
 	snapshots map[models.AgentRuntime]models.ModelSnapshot
 	finds     int
+	findErr   error
 }
 
 func (f *fakeSnapshots) Find(_ context.Context, runtime models.AgentRuntime) (models.ModelSnapshot, bool, error) {
 	f.finds++
+	if f.findErr != nil {
+		return models.ModelSnapshot{}, false, f.findErr
+	}
 	snapshot, found := f.snapshots[runtime]
 	return snapshot, found, nil
 }
@@ -126,4 +131,41 @@ func TestStaticRuntimesAreListedWithoutTheSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, aliases, list)
 	assert.Zero(t, repository.finds)
+}
+
+// Review finding R3-empty-success-pending: a refresh that succeeded with zero models is a real, empty list. Only a
+// runtime that never listed is pending.
+func TestListAfterASuccessfulRefreshWithZeroModelsIsEmptyNotPending(t *testing.T) {
+	adapter, _ := newCatalog(map[models.AgentRuntime]models.ModelSnapshot{
+		models.RuntimePi: {Runtime: models.RuntimePi, Models: nil, Bin: "pi", FetchedAt: time.Now()},
+	})
+
+	list, err := adapter.List(context.Background(), models.RuntimePi)
+
+	require.NoError(t, err)
+	assert.NotNil(t, list)
+	assert.Empty(t, list)
+}
+
+// Review finding R3-untested-find-error: a repository failure is the answer, not an empty or pending list.
+func TestListPropagatesARepositoryFailure(t *testing.T) {
+	adapter, repository := newCatalog(nil)
+	repository.findErr = agenterrors.Repository(errors.New("database is locked"))
+
+	_, err := adapter.List(context.Background(), models.RuntimePi)
+
+	require.ErrorIs(t, err, agenterrors.ErrRepository)
+}
+
+// The stored failure of a runtime that never listed is shown even when its executable changed since: there is no list
+// to be stale, and the failure is the most useful answer.
+func TestListOfAFailureWithoutModelsKeepsTheFailureWhenTheBinaryChanged(t *testing.T) {
+	adapter, _ := newCatalog(map[models.AgentRuntime]models.ModelSnapshot{
+		models.RuntimePi: {Runtime: models.RuntimePi, Bin: "/old/pi", LastError: "error de catálogo: boom"},
+	})
+
+	_, err := adapter.List(context.Background(), models.RuntimePi)
+
+	require.ErrorIs(t, err, agenterrors.ErrCatalog)
+	require.NotErrorIs(t, err, agenterrors.ErrCatalogPending)
 }

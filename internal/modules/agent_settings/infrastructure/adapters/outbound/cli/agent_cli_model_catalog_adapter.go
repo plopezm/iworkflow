@@ -100,6 +100,10 @@ func (a *AgentCLIModelCatalogAdapter) List(ctx context.Context, runtime models.A
 
 // Fetch lists the models of runtime right now, bypassing the cache, and reports the executable that answered.
 func (a *AgentCLIModelCatalogAdapter) Fetch(ctx context.Context, runtime models.AgentRuntime) (models.ModelListing, error) {
+	// A runtime without an executable cannot be listed. An empty success would overwrite its last good list.
+	if _, registered := a.bins[runtime]; !registered {
+		return models.ModelListing{}, agenterrors.Catalog(fmt.Sprintf("el agente %s no tiene ejecutable registrado", runtime)) //nolint:wrapcheck // domain constructor returns a domain error
+	}
 	list, err := a.list(ctx, runtime)
 	if err != nil {
 		return models.ModelListing{}, err

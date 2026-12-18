@@ -99,6 +99,8 @@ func (f *fakeFetcher) Fetch(_ context.Context, runtime models.AgentRuntime) (mod
 type fakeSnapshots struct {
 	mu        sync.Mutex
 	snapshots map[models.AgentRuntime]models.ModelSnapshot
+	saveErr   error
+	failErr   error
 }
 
 func newFakeSnapshots() *fakeSnapshots {
@@ -115,6 +117,9 @@ func (f *fakeSnapshots) Find(_ context.Context, runtime models.AgentRuntime) (mo
 func (f *fakeSnapshots) SaveSuccess(_ context.Context, runtime models.AgentRuntime, bin string, list []models.ModelRef, at time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.saveErr != nil {
+		return f.saveErr
+	}
 	f.snapshots[runtime] = models.ModelSnapshot{Runtime: runtime, Models: list, Bin: bin, FetchedAt: at}
 	return nil
 }
@@ -122,6 +127,9 @@ func (f *fakeSnapshots) SaveSuccess(_ context.Context, runtime models.AgentRunti
 func (f *fakeSnapshots) SaveFailure(_ context.Context, runtime models.AgentRuntime, message string, at time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failErr != nil {
+		return f.failErr
+	}
 	snapshot := f.snapshots[runtime]
 	snapshot.Runtime = runtime
 	snapshot.LastError = message

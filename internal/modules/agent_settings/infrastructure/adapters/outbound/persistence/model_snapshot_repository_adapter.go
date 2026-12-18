@@ -14,7 +14,8 @@ import (
 	"iworkflow/internal/modules/agent_settings/infrastructure/adapters/outbound/persistence/gen"
 )
 
-// snapshotTimeLayout is how the snapshot times are stored: UTC, fixed width, sortable as text.
+// snapshotTimeLayout is how the snapshot times are stored: UTC, RFC 3339 with nanoseconds. The width of the fraction
+// varies, so the text is not meant for ordering; no query sorts on it.
 const snapshotTimeLayout = time.RFC3339Nano
 
 // ModelSnapshotRepositoryAdapter stores the model list of each runtime in agent_model_catalog.

@@ -122,7 +122,7 @@ func NewModule(deps Dependencies) *Module {
 	isAgentChosen := application.NewIsAgentChosen(repository)
 	chooseAgent := application.NewChooseAgent(repository, listRuntimes)
 	refreshModels := application.NewRefreshModelCatalog(
-		listRuntimes, cliCatalog, snapshots, func() time.Time { return time.Now().UTC() })
+		listRuntimes, cliCatalog, snapshots, func() time.Time { return time.Now().UTC() }, deps.Logger)
 	catalogStatus := application.NewGetModelCatalogStatus(snapshots)
 	return &Module{
 		GetAgentSettings:      getSettings,

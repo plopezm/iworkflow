@@ -94,7 +94,7 @@ func modelsHarness(t *testing.T, runtime models.AgentRuntime, snapshots *memSnap
 		listRuntimes,
 	).WithModelCatalog(
 		application.NewGetModelCatalogStatus(snapshots),
-		application.NewRefreshModelCatalog(listRuntimes, fetcher, snapshots, clock),
+		application.NewRefreshModelCatalog(listRuntimes, fetcher, snapshots, clock, nil),
 	)
 	router := chi.NewRouter()
 	handlers.Mount(router)
@@ -185,7 +185,7 @@ func TestRefreshModelsWithoutAChosenAgentListsNothing(t *testing.T) {
 		application.NewListModels(repository, snapshotCatalog),
 		application.NewListProfiles(&fakeProfiles{}),
 		listRuntimes,
-	).WithModelCatalog(nil, application.NewRefreshModelCatalog(listRuntimes, fetcher, newMemSnapshots(), time.Now))
+	).WithModelCatalog(nil, application.NewRefreshModelCatalog(listRuntimes, fetcher, newMemSnapshots(), time.Now, nil))
 	router := chi.NewRouter()
 	handlers.Mount(router)
 	h := harness{router: web.Locale(router), repository: repository}

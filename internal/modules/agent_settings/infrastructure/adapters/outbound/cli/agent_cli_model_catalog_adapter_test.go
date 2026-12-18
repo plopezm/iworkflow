@@ -281,3 +281,13 @@ func TestFetchOfAFailingAgentIsACatalogError(t *testing.T) {
 
 	require.ErrorIs(t, err, agenterrors.ErrCatalog)
 }
+
+// Review finding R3-empty-listing-overwrites-good-snapshot: a runtime without a registered executable cannot be
+// listed, so Fetch fails instead of reporting an empty success that would overwrite the last good list.
+func TestFetchOfARuntimeWithoutARegisteredBinaryIsACatalogError(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "/no/existe"})
+
+	_, err := adapter.Fetch(context.Background(), models.RuntimeCursor)
+
+	require.ErrorIs(t, err, agenterrors.ErrCatalog)
+}
