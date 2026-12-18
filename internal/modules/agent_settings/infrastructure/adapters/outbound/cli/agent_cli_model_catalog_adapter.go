@@ -104,8 +104,6 @@ func (a *AgentCLIModelCatalogAdapter) Fetch(ctx context.Context, runtime models.
 	if err != nil {
 		return models.ModelListing{}, err
 	}
-	// Fetch is only called for installed runtimes, so a runtime without a registered binary reports an empty one.
-	a.addToCache(runtime, list)
 	return models.ModelListing{Models: list, Bin: a.bins[runtime]}, nil
 }
 
@@ -126,13 +124,6 @@ func (a *AgentCLIModelCatalogAdapter) list(ctx context.Context, runtime models.A
 	default:
 		return a.runListModels(ctx, bin)
 	}
-}
-
-// addToCache stores a fresh listing so the cached reads that remain (until the screens read the snapshots) see it.
-func (a *AgentCLIModelCatalogAdapter) addToCache(runtime models.AgentRuntime, list []models.ModelRef) {
-	a.mu.Lock()
-	a.cache[runtime] = cacheEntry{fetchedAt: a.clock(), models: cloneModels(list)}
-	a.mu.Unlock()
 }
 
 // cached returns the models of runtime while they are fresh; otherwise it runs fetch and keeps the
