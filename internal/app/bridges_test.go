@@ -20,6 +20,9 @@ import (
 	"iworkflow/internal/core/db/dbtest"
 	"iworkflow/internal/core/listen"
 	"iworkflow/internal/core/restart"
+	agentsettingsapp "iworkflow/internal/modules/agent_settings/application"
+	agentsettingserrors "iworkflow/internal/modules/agent_settings/domain/errors"
+	agentsettingsmodels "iworkflow/internal/modules/agent_settings/domain/models"
 	codehostinginbound "iworkflow/internal/modules/code_hosting/domain/ports/inbound"
 	hooksapp "iworkflow/internal/modules/task_hooks/application"
 	hooksmodelserrors "iworkflow/internal/modules/task_hooks/domain/errors"
@@ -785,4 +788,51 @@ func TestTaskSourceLookupFindForReturnsAFailedTaskReadWrapped(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorContains(t, err, "find task: ")
 	assert.Nil(t, found)
+}
+
+// failingModelCatalog answers the models of every runtime with one error and no list.
+type failingModelCatalog struct{ err error }
+
+func (c failingModelCatalog) List(context.Context, agentsettingsmodels.AgentRuntime) ([]agentsettingsmodels.ModelRef, error) {
+	return nil, c.err
+}
+
+// catalogWithModelsError builds the catalog bridge of a saved pi agent whose model list fails with err.
+func catalogWithModelsError(err error) *agentCatalogBridge {
+	pi := agentsettingsmodels.RuntimePi
+	return &agentCatalogBridge{
+		getSettings:  agentsettingsapp.NewGetAgentSettings(&noDefaultSettingsRepository{settings: agentsettingsmodels.AgentSettings{Runtime: &pi}}),
+		modelCatalog: failingModelCatalog{err: err},
+		listProfiles: agentsettingsapp.NewListProfiles(noProfileCatalog{}),
+		listRuntimes: listRuntimesWith(agentsettingsmodels.RuntimePi),
+	}
+}
+
+// Only a list still being loaded is pending. A stored failure or any other error keeps its behavior: no models and no
+// pending flag, so the form does not poll for a list that will not come.
+func TestCatalogFlagsModelsPendingOnlyWhileTheFirstListingRuns(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		err     error
+		pending bool
+	}{
+		{name: "first listing still running", err: agentsettingserrors.ErrCatalogPending, pending: true},
+		{name: "pending error wrapped", err: errors.Join(errors.New("ctx"), agentsettingserrors.ErrCatalogPending), pending: true},
+		{name: "stored failure is not pending", err: agentsettingserrors.StoredCatalog("tiempo de espera agotado"), pending: false},
+		{name: "other catalog failure is not pending", err: agentsettingserrors.Catalog("boom"), pending: false},
+		{name: "no error", err: nil, pending: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			info, err := catalogWithModelsError(tc.err).CatalogForRuntime(context.Background(), "")
+
+			require.NoError(t, err, "a model error never fails the catalog read")
+			assert.Equal(t, tc.pending, info.ModelsPending)
+			assert.Empty(t, info.Models, "no models are offered while the list is missing")
+			assert.Equal(t, "pi", info.SelectedRuntime, "the runtime stays selected while its models load")
+		})
+	}
 }

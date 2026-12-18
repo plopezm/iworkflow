@@ -12,10 +12,13 @@ type AgentModelOption struct {
 // indicating which features (models, thinking/effort levels, profiles) the agent supports.
 type AgentCatalogInfo struct {
 	// ChosenRuntime is the agent the user chose in the agent settings; empty until one is chosen. There is no default.
-	ChosenRuntime    string
-	Runtimes         []string
-	SelectedRuntime  string
-	SupportsModels   bool
+	ChosenRuntime   string
+	Runtimes        []string
+	SelectedRuntime string
+	SupportsModels  bool
+	// ModelsPending is true while the models of SelectedRuntime are still being listed in the background: the form shows
+	// a loading slot and polls until the list arrives. It is false for every other model failure.
+	ModelsPending    bool
 	Models           []AgentModelOption
 	DefaultModel     string
 	SupportsThinking bool
