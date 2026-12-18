@@ -22,9 +22,6 @@ const (
 	// not start) is reused. It is two probe timeouts: long enough that a render does not pay a login shell for the
 	// same failure again at once, short enough that a probe that failed under load does not hide an installed agent.
 	installedUnknownCacheTTL = 2 * installedProbeTimeout
-	// installedStaleGrace bounds how long a "found" is carried over past the expiry of its definitive answer while
-	// probes keep failing to finish. After it the runtime is reported as not installed until a probe answers.
-	installedStaleGrace = 2 * time.Minute
 )
 
 // probeResult is what a probe learned. Only a definitive result is cached for installedCacheTTL: a probe that could
@@ -40,6 +37,7 @@ const (
 var (
 	_ outbound.RuntimeAvailabilityPort = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeRescanPort       = (*AgentCLIModelCatalogAdapter)(nil)
+	_ outbound.RuntimeUndeterminedPort = (*AgentCLIModelCatalogAdapter)(nil)
 )
 
 // installedEntry is the answer of a probe and when it was taken.
@@ -49,8 +47,6 @@ type installedEntry struct {
 	// provisional marks a "found" carried over from an earlier definitive answer because the latest probe could
 	// not finish. It is reused only for installedUnknownCacheTTL, so the probe is taken again soon.
 	provisional bool
-	// definitiveAt is when the last definitive answer was taken; a provisional entry keeps it, so its age is bounded.
-	definitiveAt time.Time
 }
 
 // ttl is how long the entry is reused: a definitive answer long, an indeterminate or provisional one briefly.
@@ -88,13 +84,12 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 		resolved := a.probe(context.WithoutCancel(ctx), bin)
 		a.mu.Lock()
 		if a.generation == generation {
-			// An agent that was found must not vanish because one probe did not finish (a slow login shell under
-			// load): keep the earlier "found" for a short while and probe again soon.
-			now := a.clock()
-			next := installedEntry{checkedAt: now, result: resolved, definitiveAt: now}
-			if previous, had := a.installed[runtime]; resolved == probeUnknown && had && previous.result == probeFound &&
-				now.Sub(previous.definitiveAt) < installedCacheTTL+installedStaleGrace {
-				next.result, next.provisional, next.definitiveAt = probeFound, true, previous.definitiveAt
+			// A probe that did not finish (a slow or failing login shell, common on Windows) proves nothing, so the
+			// last definitive answer stays in force, however many probes in a row fail, and the probe is taken
+			// again soon. Only a definitive answer replaces it.
+			next := installedEntry{checkedAt: a.clock(), result: resolved}
+			if previous, had := a.installed[runtime]; resolved == probeUnknown && had && previous.result != probeUnknown {
+				next.result, next.provisional = previous.result, true
 			}
 			a.installed[runtime] = next
 			resolved = next.result
@@ -109,6 +104,18 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 		resolved, ok := result.Val.(probeResult)
 		return result.Err == nil && ok && resolved == probeFound
 	}
+}
+
+// Undetermined reports whether the last probe of a registered runtime could not finish and there is no earlier
+// definitive answer to fall back on, so "not installed" is only a lack of knowledge.
+func (a *AgentCLIModelCatalogAdapter) Undetermined(_ context.Context, runtime models.AgentRuntime) bool {
+	if bin, registered := a.bins[runtime]; !registered || bin == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	entry, found := a.installed[runtime]
+	return found && entry.result == probeUnknown
 }
 
 // installedTTL is how long an answer is reused: a definitive one long, an indeterminate one briefly.
@@ -134,14 +141,18 @@ func (a *AgentCLIModelCatalogAdapter) WarmInstalled(ctx context.Context) {
 	group.Wait()
 }
 
-// Rescan forgets every cached answer and probes all runtimes again, so an agent installed (or removed) after the
-// last probe shows up without waiting for the cache to expire. It starts a new generation: a probe already in flight
+// Rescan expires every cached answer and probes all runtimes again, so an agent installed (or removed) after the
+// last probe shows up without waiting for the cache to expire. The expired answers are kept as the fallback of a
+// probe that cannot finish: a failed rescan must not empty the list. It starts a new generation: a probe already in flight
 // keeps running for the callers that were waiting on it, but it neither serves the callers after the rescan nor writes
 // its answer into the cache, so a stale result cannot survive the rescan.
 func (a *AgentCLIModelCatalogAdapter) Rescan(ctx context.Context) {
 	a.mu.Lock()
 	a.generation++
-	a.installed = make(map[models.AgentRuntime]installedEntry)
+	for runtime, entry := range a.installed {
+		entry.checkedAt = time.Time{}
+		a.installed[runtime] = entry
+	}
 	a.mu.Unlock()
 	a.WarmInstalled(ctx)
 }

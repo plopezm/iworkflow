@@ -51,3 +51,29 @@ func TestResolveRuntime(t *testing.T) {
 		})
 	}
 }
+
+// undeterminedSet is an availability whose probe of some runtimes could not finish.
+type undeterminedSet struct {
+	installedSet
+	unknown map[models.AgentRuntime]bool
+}
+
+func (s undeterminedSet) Undetermined(_ context.Context, runtime models.AgentRuntime) bool {
+	return s.unknown[runtime]
+}
+
+func TestResolveRuntimeKeepsTheConfiguredAgentWhenItsProbeCouldNotFinish(t *testing.T) {
+	availability := undeterminedSet{
+		installedSet: installedSet{models.RuntimePi: true},
+		unknown:      map[models.AgentRuntime]bool{models.RuntimeClaude: true},
+	}
+	resolve := application.NewResolveRuntime(application.NewListRuntimes(availability))
+
+	got, err := resolve.Execute(context.Background(), ptr(models.RuntimeClaude))
+	require.NoError(t, err)
+	assert.Equal(t, models.RuntimeClaude, got, "an unfinished probe does not replace the configured agent")
+
+	got, err = resolve.Execute(context.Background(), ptr(models.RuntimeCursor))
+	require.NoError(t, err)
+	assert.Equal(t, models.RuntimePi, got, "a definitive absence still falls back")
+}
