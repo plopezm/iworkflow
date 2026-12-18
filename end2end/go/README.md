@@ -97,6 +97,27 @@ the tint of the pill in light, dark and the `ocean` palette. It registers its ow
 `run_go.sh`). Run it alone with `end2end/go/run_go.sh workspace_colors` (or `make e2e FILTER=workspace_colors`). It saves
 `workspace-colors-*.png` into `SMOKE_SCREENSHOT_DIR` (the run directory) and prints their absolute paths.
 
+## Model catalog (agent_model_catalog)
+
+`end2end/go/agent_model_catalog.e2e.cjs` covers the model catalog snapshot (odd/tasks/model-catalog-snapshot.md, T6): the
+models of the runtime are stored by the background refresh and the bar and the task form read the stored list. Run it alone
+with `end2end/go/run_go.sh agent_model_catalog`. It covers the boot refresh (the list reaches the Modelo select), the loading
+state ("Cargando modelos…" without a full reload), a failed refresh that keeps the list and shows the notice, the refresh
+button that clears it, and the loading state of the task form.
+
+- The fake agents answer `--list-models` through `tests/fixtures/fake_models.sh` (`smoke_gentle_shell.sh` and `smoke_pi.sh`
+  run it for that one argument; every other call is unchanged). It reads `$HOME/fake-models/`, the server's isolated HOME:
+  `mode` (`ok` by default, `fail` exits 3 with an error on stderr, `slow` sleeps `delay` seconds first), `models` (one
+  `provider model` row per line; default `anthropic fake-alpha` and `anthropic fake-beta`) and `delay` (default 4 s; the
+  server gives a listing 10 s). The suite writes these files; no network or model is used.
+- The periodic refresh runs every 5 minutes, so the suite drives the state with the bar's refresh button and with a POST to
+  `/agent-settings/models/refresh` (the button's endpoint).
+- The bar and the task form show "Cargando modelos…" only while the runtime has no stored list. The suite removes the stored
+  row of `gentle-shell` from `agent_model_catalog` (`IWF_E2E_DB_PATH`, through python3 `sqlite3`) to get that state, then lists
+  again. The row is written back by that listing.
+- `agent_settings.e2e.cjs` `list_model_options` now expects the fake's `fake-alpha` in the Modelo select. Before this the
+  fakes printed their TUI banner on `--list-models`, which the parser read as a model, so the test passed on that row.
+
 ## Content search (content_search)
 
 `end2end/go/content_search.e2e.cjs` covers the content search of the project tree: the tree filter (matches per file,
