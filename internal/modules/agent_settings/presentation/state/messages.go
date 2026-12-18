@@ -59,6 +59,19 @@ var (
 		Fr: "L'agent qui exécute les nouvelles tâches. Seuls les agents installés sur cette machine sont listés.",
 	}
 	msgRescan = i18n.Msg{En: "Scan again", Es: "Escanear de nuevo", Zh: "重新扫描", De: "Erneut suchen", Fr: "Analyser à nouveau"}
+
+	// msgLoadingModels replaces the model selector while the first listing of the agent is still running.
+	msgLoadingModels = i18n.Msg{En: "Loading models…", Es: "Cargando modelos…", Zh: "正在加载模型…", De: "Modelle werden geladen…", Fr: "Chargement des modèles…"}
+	// msgRefreshModels is the button that lists the models of the agent again.
+	msgRefreshModels = i18n.Msg{En: "Refresh models", Es: "Actualizar modelos", Zh: "刷新模型", De: "Modelle aktualisieren", Fr: "Actualiser les modèles"}
+	// msgModelsRefreshFailed is the notice when the last refresh failed and the stored list is still offered.
+	msgModelsRefreshFailed = i18n.Msg{
+		En: "Last model refresh failed: {error}",
+		Es: "La última actualización de modelos falló: {error}",
+		Zh: "上次刷新模型失败：{error}",
+		De: "Letzte Modell-Aktualisierung fehlgeschlagen: {error}",
+		Fr: "Échec de la dernière actualisation des modèles : {error}",
+	}
 	// msgInstalledAgents prefixes the list of the detected agents.
 	msgInstalledAgents  = i18n.Msg{En: "Detected agents", Es: "Agentes detectados", Zh: "已检测到的智能体", De: "Erkannte Agents", Fr: "Agents détectés"}
 	msgNoAgentsDetected = i18n.Msg{En: "No installed agent was detected.", Es: "No se ha detectado ningún agente instalado.", Zh: "未检测到已安装的智能体。", De: "Es wurde kein installierter Agent erkannt.", Fr: "Aucun agent installé n'a été détecté."}

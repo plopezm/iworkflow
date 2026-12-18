@@ -22,16 +22,23 @@ const (
 
 // BarData is what the bar handler read. A failed read keeps its message in the matching *Err field,
 // and only that part of the bar shows the error.
+//
+// ModelsPending is set while the first listing of the agent is still running. ModelsLastError is the
+// message of the last refresh that failed while a list is stored: the list is shown with a notice.
+// ModelsRefresh tells whether the bar offers the manual refresh.
 type BarData struct {
-	Settings    dto.AgentSettingsDTO
-	Runtimes    []string // installed runtimes, in selector order
-	SettingsErr string
-	Models      []dto.ModelOptionDTO
-	ModelsErr   string
-	Levels      []string
-	LevelsErr   string
-	Profiles    dto.ProfileCatalogDTO
-	ProfilesErr string
+	Settings        dto.AgentSettingsDTO
+	Runtimes        []string // installed runtimes, in selector order
+	SettingsErr     string
+	Models          []dto.ModelOptionDTO
+	ModelsErr       string
+	ModelsPending   bool
+	ModelsLastError string
+	ModelsRefresh   bool
+	Levels          []string
+	LevelsErr       string
+	Profiles        dto.ProfileCatalogDTO
+	ProfilesErr     string
 }
 
 // Bar builds the props of the agent settings bar. A failed read of the stored settings replaces the
@@ -41,6 +48,8 @@ func Bar(ctx context.Context, data BarData) presentation.AgentSettingsBarProps {
 		return presentation.AgentSettingsBarProps{Error: data.SettingsErr, Tooltip: msgAppliesToNewTasksHint.T(ctx)}
 	}
 	showProfile := dto.RuntimeSupportsProfiles(data.Settings.Runtime) && len(data.Profiles.Names) > 0 && data.ProfilesErr == ""
+	// The refresh row is hidden while the first listing runs: the bar polls itself then.
+	refreshRow := data.ModelsRefresh && !data.ModelsPending
 	return presentation.AgentSettingsBarProps{
 		Tooltip:        msgAppliesToNewTasksHint.T(ctx),
 		StatusTitle:    msgSessionSettings.T(ctx),
@@ -53,7 +62,19 @@ func Bar(ctx context.Context, data BarData) presentation.AgentSettingsBarProps {
 		ActiveModel:    activeModelName(ctx, data),
 		ActiveThinking: activeThinkingName(ctx, data.Settings),
 		ActiveProfile:  activeProfileName(ctx, data),
+		ModelsRefresh:  refreshRow,
+		ModelsNotice:   modelsNotice(ctx, data),
+		RefreshLabel:   msgRefreshModels.T(ctx),
 	}
+}
+
+// modelsNotice is the discreet line for a failed refresh. It is only shown when a list is stored and offered: a
+// runtime with only a failure shows that failure in its selector instead.
+func modelsNotice(ctx context.Context, data BarData) string {
+	if data.ModelsPending || data.ModelsErr != "" || data.ModelsLastError == "" {
+		return ""
+	}
+	return msgModelsRefreshFailed.Fmt(ctx, map[string]string{"error": data.ModelsLastError})
 }
 
 // runtimeSlot lists the installed agents. While no agent is chosen, the empty choice reads "Choose an agent": it is not
@@ -84,8 +105,13 @@ func modelSlot(ctx context.Context, data BarData) presentation.BarSlot {
 			Group: model.Provider,
 		})
 	}
+	loading := ""
+	if data.ModelsPending {
+		loading = msgLoadingModels.T(ctx)
+	}
 	return presentation.BarSlot{
-		Err: data.ModelsErr,
+		Err:     data.ModelsErr,
+		Loading: loading,
 		Select: components.OptionSelectProps{
 			Label:        msgModel.T(ctx),
 			Value:        currentModelValue(data.Settings),
