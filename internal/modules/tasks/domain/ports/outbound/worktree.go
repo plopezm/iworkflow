@@ -41,8 +41,9 @@ type Worktree interface {
 	// A remote base (origin/develop) integrates into the local namesake (develop), created following the
 	// remote when missing. It never pushes.
 	Merge(ctx context.Context, repo string, baseBranch string, branch string, message string) (models.MergeOutcome, error)
-	// Exists reports whether the worktree folder exists on disk.
-	Exists(ctx context.Context, path string) bool
+	// Exists reports whether the worktree folder exists on its host. It fails when the host cannot tell (a node that is
+	// unreachable), which is not the same as the folder being gone.
+	Exists(ctx context.Context, path string) (bool, error)
 	// Remove deletes the worktree (when it exists) and the branch.
 	Remove(ctx context.Context, repo string, path string, branch string) error
 	// RemoveContainer deletes the container folder of a multi-project task once its repositories are removed. Only an

@@ -57,7 +57,11 @@ func (u *GetTaskDiff) ExecuteFor(ctx context.Context, id models.TaskID, project 
 		return models.TaskDiff{}, err
 	}
 	// With the agent working, the changes are not committed yet: the worktree itself is read.
-	if u.worktrees.Exists(ctx, repo.WorktreePath) {
+	exists, err := u.worktrees.Exists(ctx, repo.WorktreePath)
+	if err != nil {
+		return models.TaskDiff{}, err
+	}
+	if exists {
 		return u.worktrees.DiffLive(ctx, repo.WorktreePath, repo.BaseBranch)
 	}
 	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, task.Branch)
@@ -114,7 +118,11 @@ func (u *GetTaskCommittedDiff) ExecuteFor(ctx context.Context, id models.TaskID,
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	if u.worktrees.Exists(ctx, repo.WorktreePath) {
+	exists, err := u.worktrees.Exists(ctx, repo.WorktreePath)
+	if err != nil {
+		return models.TaskDiff{}, err
+	}
+	if exists {
 		return u.worktrees.DiffCommitted(ctx, repo.WorktreePath, repo.BaseBranch)
 	}
 	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, task.Branch)

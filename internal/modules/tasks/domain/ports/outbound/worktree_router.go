@@ -25,6 +25,10 @@ func ResolveNodeWorktree(remote RemoteWorktrees, nodeID string) (Worktree, error
 	}
 	host, err := remote.ForNode(nodeID)
 	if err == nil {
+		if host == nil {
+			// A resolution that gives no host and no error must not reach the callers as a nil Worktree.
+			return nil, werrors.ErrNodeNotReady
+		}
 		return host, nil
 	}
 	if errors.Is(err, werrors.ErrNodeNotReady) {

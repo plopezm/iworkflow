@@ -20,6 +20,7 @@ type fakeWorktree struct {
 	// missingBranches lists "repo|branch" pairs that do not exist; every other branch exists.
 	missingBranches map[string]bool
 	exists          bool
+	existsErr       error
 	pinErr          error
 	mergeOutcome    models.MergeOutcome
 	mergeErr        error
@@ -69,9 +70,9 @@ func (w *fakeWorktree) CommitAll(_ context.Context, path string, message string)
 	return true, w.commitErr
 }
 
-func (w *fakeWorktree) Exists(context.Context, string) bool {
+func (w *fakeWorktree) Exists(context.Context, string) (bool, error) {
 	w.existsCalls++
-	return w.exists
+	return w.exists, w.existsErr
 }
 
 // WorktreePath places the worktree under "/wt", the way the test fixtures expect.

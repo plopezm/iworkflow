@@ -101,3 +101,65 @@ func TestRouterMapsAHostResolutionFailureToNodeNotReady(t *testing.T) {
 	require.ErrorIs(t, err, failure)
 	assert.Empty(t, local.creates)
 }
+
+// existsWorktree is a node worktree that answers Exists and records Remove.
+type existsWorktree struct {
+	recordingWorktree
+	exists  bool
+	removed []string
+}
+
+func (w *existsWorktree) Exists(context.Context, string) (bool, error) { return w.exists, nil }
+
+func (w *existsWorktree) Remove(_ context.Context, repo string, path string, branch string) error {
+	w.removed = append(w.removed, repo+"|"+path+"|"+branch)
+	return nil
+}
+
+// A node that cannot be reached is an error for Exists, never "the folder is gone".
+func TestRouterExistsFailsWhenTheNodeCannotBeReached(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("unreachable")
+	router := host.NewWorktreeRouter(&recordingWorktree{}, &hostRemotes{err: failure})
+	ctx := outbound.WithWorktreeNode(context.Background(), "node-ana")
+
+	exists, err := router.Exists(ctx, "/wt/x")
+
+	require.ErrorIs(t, err, werrors.ErrNodeNotReady)
+	require.ErrorIs(t, err, failure)
+	assert.False(t, exists)
+}
+
+// Exists asks the host of the node, and Remove runs there too; this PC is not touched.
+func TestRouterExistsAndRemoveRunOnTheHostOfTheNode(t *testing.T) {
+	t.Parallel()
+	node := &existsWorktree{exists: true}
+	remote := &hostRemotes{hosts: map[string]outbound.Worktree{"node-ana": node}}
+	router := host.NewWorktreeRouter(&recordingWorktree{}, remote)
+	ctx := outbound.WithWorktreeNode(context.Background(), "node-ana")
+
+	exists, err := router.Exists(ctx, "/wt/x")
+	require.NoError(t, err)
+	assert.True(t, exists)
+	require.NoError(t, router.Remove(ctx, "/repo", "/wt/x", "iwf/x"))
+
+	assert.Equal(t, []string{"/repo|/wt/x|iwf/x"}, node.removed)
+}
+
+// Remove on an unreachable node fails with ErrNodeNotReady and runs nothing.
+func TestRouterRemoveFailsWhenTheNodeCannotBeReached(t *testing.T) {
+	t.Parallel()
+	router := host.NewWorktreeRouter(&recordingWorktree{}, host.NotReadyRemoteWorktrees{})
+	ctx := outbound.WithWorktreeNode(context.Background(), "node-ana")
+
+	require.ErrorIs(t, router.Remove(ctx, "/repo", "/wt/x", "iwf/x"), werrors.ErrNodeNotReady)
+}
+
+// A remote that resolves a node to no host and no error is refused, not handed on as a nil worktree.
+func TestRouterRefusesANilHostWithoutError(t *testing.T) {
+	t.Parallel()
+	router := host.NewWorktreeRouter(&recordingWorktree{}, &hostRemotes{})
+	ctx := outbound.WithWorktreeNode(context.Background(), "node-ana")
+
+	require.ErrorIs(t, router.Create(ctx, "/repo", "main", "iwf/x", "/wt/x"), werrors.ErrNodeNotReady)
+}

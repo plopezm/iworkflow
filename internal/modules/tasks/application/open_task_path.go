@@ -22,7 +22,7 @@ type OpenTaskPath struct {
 // PathExistence reports whether a path exists on the disk. It only looks: it never opens the path.
 // outbound.Worktree satisfies it.
 type PathExistence interface {
-	Exists(ctx context.Context, path string) bool
+	Exists(ctx context.Context, path string) (bool, error)
 }
 
 // NewOpenTaskPath builds the use case. home is the home folder that a leading ~ stands for. existence tells, for a
@@ -83,11 +83,22 @@ func (u *OpenTaskPath) needsRepoLookup(ctx context.Context, task models.Task, ra
 		return false
 	case !models.IsRelativeOpenPath(raw):
 		return false
-	case u.existence.Exists(ctx, containerPath):
+	case u.pathExists(ctx, containerPath):
 		return false
 	default:
 		return true
 	}
+}
+
+// pathExists reports whether the path exists. A host that cannot tell leaves the link where it was: the path is taken as
+// missing, so the open falls back to the worktree of the task instead of failing.
+func (u *OpenTaskPath) pathExists(ctx context.Context, path string) bool {
+	exists, err := u.existence.Exists(ctx, path)
+	if err != nil {
+		slog.Warn("could not check whether a link of a task exists", "path", path, "error", err)
+		return false
+	}
+	return exists
 }
 
 // firstRepoHolding returns the link resolved in the first repository that holds it, or containerPath when none does. A
@@ -99,7 +110,7 @@ func (u *OpenTaskPath) firstRepoHolding(ctx context.Context, repos []TaskRepo, r
 			slog.Warn("skipping a repository of the task that cannot resolve a link", "workspace_id", repo.WorkspaceID, "error", err)
 			continue
 		}
-		if u.existence.Exists(ctx, candidate) {
+		if u.pathExists(ctx, candidate) {
 			return candidate
 		}
 	}

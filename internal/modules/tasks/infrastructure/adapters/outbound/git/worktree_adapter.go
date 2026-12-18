@@ -61,8 +61,14 @@ func (a *WorktreeAdapter) WorktreePath(workspaceName string, dirName string) str
 	return filepath.Join(a.root, workspaceName, dirName)
 }
 
-// Exists reports whether the worktree folder exists on disk.
-func (a *WorktreeAdapter) Exists(_ context.Context, path string) bool {
+// Exists reports whether the worktree folder exists on disk. This PC always can tell, so it never fails.
+func (a *WorktreeAdapter) Exists(_ context.Context, path string) (bool, error) {
+	_, err := os.Stat(path)
+	return err == nil, nil
+}
+
+// onDisk reports whether path exists on this PC.
+func (a *WorktreeAdapter) onDisk(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
@@ -239,13 +245,13 @@ func (a *WorktreeAdapter) Remove(ctx context.Context, repo string, path string, 
 	if branch != "" && !models.IsTaskBranch(branch) {
 		return werrors.Git("la rama " + branch + " no es de una tarea; no se borra")
 	}
-	if a.Exists(ctx, path) {
+	if a.onDisk(path) {
 		// git removes any registered worktree it is given, so containment is checked before git runs.
 		if err := a.ensureInsideRoot(path); err != nil {
 			return err
 		}
 	}
-	if a.Exists(ctx, path) && !a.deferRemoval(ctx, repo, path) {
+	if a.onDisk(path) && !a.deferRemoval(ctx, repo, path) {
 		if err := a.removeNow(ctx, repo, path); err != nil {
 			return err
 		}

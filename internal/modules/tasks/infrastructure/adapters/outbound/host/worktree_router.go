@@ -148,11 +148,12 @@ func (r *WorktreeRouter) Merge(ctx context.Context, repo string, baseBranch stri
 	return host.Merge(ctx, repo, baseBranch, branch, message)
 }
 
-// Exists reports false when the host of the node carried by ctx cannot be reached: its folders are not known here.
-func (r *WorktreeRouter) Exists(ctx context.Context, path string) bool {
+// Exists runs on the host of the node carried by ctx. A node that cannot be reached is an error, never "missing": its
+// folders are not known here, and a caller must not take them for gone.
+func (r *WorktreeRouter) Exists(ctx context.Context, path string) (bool, error) {
 	host, err := r.hostOf(ctx)
 	if err != nil {
-		return false
+		return false, err
 	}
 	return host.Exists(ctx, path)
 }

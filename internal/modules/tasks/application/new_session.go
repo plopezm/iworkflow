@@ -72,7 +72,11 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		// terminal view has no message box to give one.
 		return invalidState("iniciar una sesión nueva", task.Status)
 	}
-	if !u.worktrees.Exists(ctx, task.WorktreePath) {
+	exists, err := u.worktrees.Exists(ctx, task.WorktreePath)
+	if err != nil {
+		return err
+	}
+	if !exists {
 		return werrors.WorktreeMissing(task.WorktreePath)
 	}
 	prepared, err := u.launchSettings.Prepare(ctx, task.WorktreePath, u.lifecycle.EffectiveAgent(ctx, task))
