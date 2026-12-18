@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"iworkflow/internal/core/config"
+	agentsettingsbackground "iworkflow/internal/modules/agent_settings/infrastructure/background"
 )
 
 // NewTestConfig is the configuration of a server whose folders are temporary. The runtime binaries are names only:
@@ -35,4 +36,10 @@ func (a *App) LoopSweeps() (graph int64, resume int64) {
 func (a *App) SetLoopIntervals(graph time.Duration, resume time.Duration) {
 	a.loops.graphTick = graph
 	a.loops.resumeTick = resume
+}
+
+// SetModelsRefresher replaces the model refresh of the background loop and its interval before Start.
+func (a *App) SetModelsRefresher(refresher agentsettingsbackground.ModelRefresher, interval time.Duration) {
+	a.refreshModels = refresher
+	a.loops.modelsTick = interval
 }

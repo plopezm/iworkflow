@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -56,6 +57,8 @@ type Module struct {
 	// ChooseAgent stores the agent picked in the first-run agent prompt.
 	ChooseAgent  *application.ChooseAgent
 	ModelCatalog outbound.ModelCatalogPort
+	// RefreshModelCatalog stores the models of the installed agents; the background loop runs it.
+	RefreshModelCatalog *application.RefreshModelCatalog
 	// runtimeCatalog is the same object as ModelCatalog, kept as its concrete type for WarmRuntimes, which the
 	// outbound port does not expose.
 	runtimeCatalog *cli.AgentCLIModelCatalogAdapter
@@ -109,6 +112,8 @@ func NewModule(deps Dependencies) *Module {
 	update := application.NewUpdateAgentSettings(repository, modelCatalog, profileCatalog)
 	isAgentChosen := application.NewIsAgentChosen(repository)
 	chooseAgent := application.NewChooseAgent(repository, listRuntimes)
+	refreshModels := application.NewRefreshModelCatalog(
+		listRuntimes, modelCatalog, persistence.NewModelSnapshotRepositoryAdapter(deps.DB), func() time.Time { return time.Now().UTC() })
 	return &Module{
 		GetAgentSettings:    getSettings,
 		ListModels:          listModels,
@@ -120,6 +125,7 @@ func NewModule(deps Dependencies) *Module {
 		IsAgentChosen:       isAgentChosen,
 		ChooseAgent:         chooseAgent,
 		ModelCatalog:        modelCatalog,
+		RefreshModelCatalog: refreshModels,
 		runtimeCatalog:      modelCatalog,
 		handlers: inbound.NewHandlers(getSettings, update, listModels, listProfiles, listRuntimes).
 			WithNotifier(deps.Notifier).

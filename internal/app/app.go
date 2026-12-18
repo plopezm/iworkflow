@@ -27,6 +27,7 @@ import (
 	"iworkflow/internal/core/notify"
 	"iworkflow/internal/core/restart"
 	"iworkflow/internal/core/web"
+	agentsettingsbackground "iworkflow/internal/modules/agent_settings/infrastructure/background"
 	agentsettingsdi "iworkflow/internal/modules/agent_settings/infrastructure/di"
 	agentsettingspages "iworkflow/internal/modules/agent_settings/presentation/pages"
 	agentsfilesdi "iworkflow/internal/modules/agents_files/infrastructure/di"
@@ -107,6 +108,7 @@ type App struct {
 	summaries     *summariesdi.Module
 	loops         *taskLoops
 	warmRuntimes  func(ctx context.Context)
+	refreshModels agentsettingsbackground.ModelRefresher
 	modules       []web.Module
 	dock          *dock.Handlers
 }
@@ -386,6 +388,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		summaries:     summaries,
 		loops:         newTaskLoops(),
 		warmRuntimes:  settings.WarmRuntimes,
+		refreshModels: settings.RefreshModelCatalog,
 		modules:       []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
 		dock:          dock.NewHandlers(registry, emptyGroup()),
 	}, nil

@@ -3,6 +3,8 @@ package application_test
 import (
 	"context"
 	"path/filepath"
+	"sync"
+	"time"
 
 	"iworkflow/internal/modules/agent_settings/domain/models"
 )
@@ -72,4 +74,58 @@ type fakeAvailability struct {
 
 func (f *fakeAvailability) Installed(_ context.Context, runtime models.AgentRuntime) bool {
 	return f.installed[runtime]
+}
+
+// fakeFetcher answers a fresh listing per runtime and records the runtimes it was asked for (in any order: the
+// refresh runs the runtimes concurrently).
+type fakeFetcher struct {
+	mu       sync.Mutex
+	listings map[models.AgentRuntime]models.ModelListing
+	errs     map[models.AgentRuntime]error
+	requests []models.AgentRuntime
+}
+
+func (f *fakeFetcher) Fetch(_ context.Context, runtime models.AgentRuntime) (models.ModelListing, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requests = append(f.requests, runtime)
+	if err := f.errs[runtime]; err != nil {
+		return models.ModelListing{}, err
+	}
+	return f.listings[runtime], nil
+}
+
+// fakeSnapshots is an in-memory ModelSnapshotRepositoryPort.
+type fakeSnapshots struct {
+	mu        sync.Mutex
+	snapshots map[models.AgentRuntime]models.ModelSnapshot
+}
+
+func newFakeSnapshots() *fakeSnapshots {
+	return &fakeSnapshots{snapshots: map[models.AgentRuntime]models.ModelSnapshot{}}
+}
+
+func (f *fakeSnapshots) Find(_ context.Context, runtime models.AgentRuntime) (models.ModelSnapshot, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	snapshot, found := f.snapshots[runtime]
+	return snapshot, found, nil
+}
+
+func (f *fakeSnapshots) SaveSuccess(_ context.Context, runtime models.AgentRuntime, bin string, list []models.ModelRef, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.snapshots[runtime] = models.ModelSnapshot{Runtime: runtime, Models: list, Bin: bin, FetchedAt: at}
+	return nil
+}
+
+func (f *fakeSnapshots) SaveFailure(_ context.Context, runtime models.AgentRuntime, message string, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	snapshot := f.snapshots[runtime]
+	snapshot.Runtime = runtime
+	snapshot.LastError = message
+	snapshot.LastErrorAt = at
+	f.snapshots[runtime] = snapshot
+	return nil
 }

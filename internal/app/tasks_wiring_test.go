@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -135,4 +136,27 @@ func TestShutdownWithoutStartIsClean(t *testing.T) {
 	defer cancel()
 
 	require.NoError(t, application.Shutdown(stopCtx))
+}
+
+type countingModelsRefresher struct{ runs atomic.Int64 }
+
+func (c *countingModelsRefresher) Execute(context.Context) { c.runs.Add(1) }
+
+// Spec model-catalog-snapshot S2: Start launches the model refresh loop, which keeps running until Shutdown stops it
+// and waits for it.
+func TestStartRunsTheModelsRefreshLoopUntilShutdown(t *testing.T) {
+	t.Parallel()
+	application := composeServer(t)
+	refresher := &countingModelsRefresher{}
+	application.SetModelsRefresher(refresher, time.Millisecond)
+	require.NoError(t, application.Start(context.Background()))
+
+	require.Eventually(t, func() bool { return refresher.runs.Load() >= 2 }, 10*time.Second, 5*time.Millisecond)
+
+	stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, application.Shutdown(stopCtx))
+	atStop := refresher.runs.Load()
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, atStop, refresher.runs.Load(), "the models refresh ran after shutdown")
 }

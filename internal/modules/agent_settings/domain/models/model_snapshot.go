@@ -20,3 +20,9 @@ type ModelSnapshot struct {
 func (s ModelSnapshot) HasModels() bool {
 	return !s.FetchedAt.IsZero()
 }
+
+// ModelListing is a fresh answer of an agent executable: its models and the executable that produced them.
+type ModelListing struct {
+	Models []ModelRef
+	Bin    string
+}
