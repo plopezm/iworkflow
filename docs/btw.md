@@ -25,6 +25,7 @@ A **btw** question asks about a task's context ("why did you change this file?")
 | Copy | **Copy** copies the last answer to the clipboard |
 | Send to agent… | Copies the last answer into the main message box so you can review it, then leaves btw mode (the thread is discarded). It never sends the message: you press send |
 | Agent busy | Works while the agent is running. One answer at a time: while an answer streams, a new question is refused until it ends |
+| Isolation | The fork runs with your Claude hooks and slash commands disabled, so nothing you ask is recorded by memory, telemetry or review hooks |
 | Token usage | The footer shows `Read-only · N tokens apart` when Claude reports usage. These tokens are not added to the task's conversation |
 | Phones | Thread and btw controls are at least 44 px. Use the **/btw** button: `Alt`+`B` needs a keyboard |
 

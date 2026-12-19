@@ -25,6 +25,7 @@ Una pregunta **btw** pregunta por el contexto de una tarea («¿por qué cambias
 | Copiar | **Copiar** copia la última respuesta al portapapeles |
 | Enviar al agente… | Copia la última respuesta en la caja de mensaje principal para que la revises, y luego sale del modo btw (el hilo se descarta). Nunca envía el mensaje: lo envías tú |
 | Agente ocupado | Funciona mientras el agente trabaja. Una respuesta a la vez: mientras una respuesta se está escribiendo, una pregunta nueva se rechaza hasta que termine |
+| Aislamiento | La bifurcación se ejecuta con tus hooks y comandos de Claude desactivados, así que lo que preguntas no lo registran los hooks de memoria, telemetría ni revisión |
 | Tokens | El pie muestra `Solo lectura · N tokens aparte` cuando Claude informa de su uso. Estos tokens no se suman a la conversación de la tarea |
 | Móvil | El hilo y los controles btw miden al menos 44 px. Usa el botón **/btw**: `Alt`+`B` necesita teclado |
 

@@ -282,7 +282,8 @@ func TestBtwAskWithoutAnExitProbeEndsOneWaitDelayAfterTheExitWhenADescendantHold
 		t.Fatal("the answer did not end while a descendant held the pipes of the exited fork")
 	}
 	elapsed := time.Since(started)
-	assert.Less(t, elapsed, btwTestWaitDelay*3/2, "the pipes must share one wait delay after the exit, not wait one for each")
+	// Two sequential waits would take at least twice the delay; stay just below that so a loaded host does not flake.
+	assert.Less(t, elapsed, btwTestWaitDelay*2-20*time.Millisecond, "the pipes must share one wait delay after the exit, not wait one for each")
 	assert.Equal(t, []models.BtwEvent{
 		models.NewBtwDelta("Hola"),
 		models.NewBtwDelta(" mundo"),
