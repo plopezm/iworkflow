@@ -34,7 +34,7 @@ A **btw** question asks about a task's context ("why did you change this file?")
 |---|---|
 | Tools | Read, Grep and Glob only. The fork cannot edit files or run commands that write, and it has no MCP servers |
 | Memory | Kept in the server's memory. Nothing is written to the database or to the task's events |
-| Lost when | You discard the thread, leave btw mode, or restart the server |
+| Lost when | You discard the thread, leave btw mode, the task ends (finished, merged, discarded, reset or deleted) or you restart the server. A question about an ended task is refused |
 | Not started | A task that has not started has no session to ask about: the question is refused |
 | Other runtimes | `gentle-shell`, `pi`, `cursor`, `agy` and the terminal mode hide the entry |
 
@@ -42,7 +42,7 @@ A **btw** question asks about a task's context ("why did you change this file?")
 
 - [ ] I can start a question with the **/btw** button, `Alt`+`B` or `/btw `.
 - [ ] I know `Enter` asks and `Shift`+`Enter` adds a line.
-- [ ] I know ✕, **Exit** and a server restart all lose the thread.
+- [ ] I know ✕, **Exit**, the end of the task and a server restart all lose the thread.
 - [ ] I know **Send to agent…** only fills the message box; I still press send.
 
 ## Next step
