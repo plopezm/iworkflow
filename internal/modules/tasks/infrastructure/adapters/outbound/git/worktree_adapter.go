@@ -63,8 +63,7 @@ func (a *WorktreeAdapter) WorktreePath(workspaceName string, dirName string) str
 
 // Exists reports whether the worktree folder exists on disk. This PC always can tell, so it never fails.
 func (a *WorktreeAdapter) Exists(_ context.Context, path string) (bool, error) {
-	_, err := os.Stat(path)
-	return err == nil, nil
+	return a.onDisk(path), nil
 }
 
 // onDisk reports whether path exists on this PC.
