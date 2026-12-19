@@ -51,12 +51,18 @@ func startNode(t *testing.T, node relayproto.Identity, masterFingerprint string)
 // idempotent shutdown that cancels the context and waits for the server goroutine, which is owned by this helper.
 func startNodeIn(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots) (string, func() error) {
 	t.Helper()
+	return startNodeWith(t, node, masterFingerprint, roots, DefaultLimits())
+}
+
+// startNodeWith is startNodeIn with the given limits.
+func startNodeWith(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots, limits Limits) (string, func() error) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, discardLogger())
+		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, limits, discardLogger())
 	}()
 	var once sync.Once
 	var stopErr error
@@ -75,7 +81,7 @@ func startNodeIn(t *testing.T, node relayproto.Identity, masterFingerprint strin
 
 func TestNewHandlerAnswersTheHandshakeOnlyForTheRightVersion(t *testing.T) {
 	node := newIdentity(t, "node-1")
-	handler := NewHandler(node, testRoots(t))
+	handler := NewHandler(node, testRoots(t), DefaultLimits(), discardLogger())
 
 	tests := []struct {
 		name       string
@@ -170,6 +176,7 @@ func TestServeLoadsTheIdentityAndReturnsWhenAlreadyCancelled(t *testing.T) {
 		Roots:             []string{realDir(t)},
 		MasterFingerprint: strings.Repeat("a", 64),
 		Name:              "node-1",
+		Limits:            DefaultLimits(),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

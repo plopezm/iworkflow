@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"sync"
+	"time"
 
 	"iworkflow/internal/core/relayproto"
 )
@@ -22,23 +24,40 @@ const (
 	// No worktree may be created inside it.
 	cacheDirName  string = "relay-cache"
 	incomingName  string = "incoming"
+	incomingRel   string = cacheDirName + "/" + incomingName
 	cacheSuffix   string = ".git"
 	bundleSuffix  string = ".bundle"
 	maxRequestLen int64  = 64 << 10
+
+	// spaceFactor is how many bytes of free space an upload needs per declared byte: the upload file itself and about as
+	// much again for the objects git writes when it imports the bundle.
+	spaceFactor int64 = 2
 )
 
 // GitHandler serves the code transfer routes of a node. It receives bundles into one cache repository per repo key,
 // and creates, reports and removes task worktrees from them. It never contacts origin and never pushes, and git runs
-// without credentials or prompts. Every path goes through Roots. Git work is serialized: one master drives a node, and
-// ref updates of its caches must not race.
+// without credentials or prompts. Every path goes through Roots. Git work is serialized per repo key: one cache runs
+// one request at a time, and a hung command on one repo never holds up another.
 type GitHandler struct {
-	roots Roots
-	gitMu sync.Mutex
+	roots  Roots
+	limits Limits
+	logger *slog.Logger
+	locks  repoLocks
+	// freeSpace reports the free bytes of the folder an upload is written to; tests replace it to simulate a full disk.
+	freeSpace func(dir string) (uint64, error)
+	// failpoint, when set, runs at named steps of a worktree create so tests can fail it after partial progress.
+	failpoint func(step string) error
 }
 
-// NewGitHandler returns the handler for the roots the node may work inside.
-func NewGitHandler(roots Roots) *GitHandler {
-	return &GitHandler{roots: roots}
+// NewGitHandler returns the handler for the roots the node may work inside, with the limits it enforces. Failures the
+// master is not told about are logged to logger. The upload folder is swept of stale files when the handler starts.
+func NewGitHandler(roots Roots, limits Limits, logger *slog.Logger) *GitHandler {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	h := &GitHandler{roots: roots, limits: limits, logger: logger, freeSpace: freeSpaceOf}
+	h.sweepIncoming(time.Now())
+	return h
 }
 
 // Mount registers the git routes on mux. Each route requires the protocol version the handshake requires.
@@ -50,28 +69,35 @@ func (h *GitHandler) Mount(mux *http.ServeMux) {
 }
 
 func (h *GitHandler) receiveBundle(w http.ResponseWriter, r *http.Request) {
-	result, err := h.receive(r)
-	respond(w, result, err)
+	result, err := h.receive(w, r)
+	h.answer(w, r, result, err)
 }
 
 // receive streams the bundle to a temporary file, verifies it against the cache and imports the ref it names. The
-// bundle is never held in memory: git reads it from disk.
-func (h *GitHandler) receive(r *http.Request) (relayproto.BundleResult, error) {
-	header, err := relayproto.ReadBundleFrame(r.Body)
+// bundle is never held in memory: git reads it from disk. The upload is cut when it goes silent for longer than
+// UploadIdle, refused when it passes MaxBundleBytes, and refused before any byte is written when the root lacks room.
+func (h *GitHandler) receive(w http.ResponseWriter, r *http.Request) (relayproto.BundleResult, error) {
+	ctx := r.Context()
+	body := &idleReader{r: r.Body, rc: http.NewResponseController(w), idle: h.limits.UploadIdle}
+	header, err := relayproto.ReadBundleFrame(body)
 	if err != nil {
-		return relayproto.BundleResult{}, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the bundle header is malformed: %v", err)
+		return relayproto.BundleResult{}, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the bundle header is malformed: %v", err).withCause(err)
 	}
 	if err := validateRepoKey(header.Repo); err != nil {
 		return relayproto.BundleResult{}, err
 	}
-	if err := validateSourceRef(r.Context(), header.Ref); err != nil {
+	if err := h.validateSourceRef(ctx, header.Ref); err != nil {
 		return relayproto.BundleResult{}, err
 	}
 	cacheDir, err := h.cacheDir(header.Repo)
 	if err != nil {
 		return relayproto.BundleResult{}, err
 	}
-	incoming, err := h.createIncoming()
+	if r.ContentLength > h.limits.MaxBundleBytes+frameBudget {
+		return relayproto.BundleResult{}, bundleTooLarge(h.limits.MaxBundleBytes)
+	}
+	h.sweepIncoming(time.Now())
+	incoming, dir, err := h.createIncoming()
 	if err != nil {
 		return relayproto.BundleResult{}, err
 	}
@@ -79,28 +105,40 @@ func (h *GitHandler) receive(r *http.Request) (relayproto.BundleResult, error) {
 	defer func() {
 		_ = os.Remove(name) //nolint:errcheck // best-effort removal of our own upload file
 	}()
-	if _, err := io.Copy(incoming, r.Body); err != nil {
+	if err := h.checkSpace(dir, r.ContentLength); err != nil {
+		_ = incoming.Close() //nolint:errcheck // the refusal is what the master gets; the close error adds nothing
+		return relayproto.BundleResult{}, err
+	}
+	// One byte past the cap is copied on purpose: it is what tells an oversized body from one that is exactly at the cap.
+	written, err := io.Copy(incoming, io.LimitReader(body, h.limits.MaxBundleBytes+1))
+	if err != nil {
 		_ = incoming.Close() //nolint:errcheck // the copy already failed; the close error adds nothing
-		return relayproto.BundleResult{}, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the bundle upload was interrupted: %v", err)
+		return relayproto.BundleResult{}, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the bundle upload was interrupted").withCause(err)
+	}
+	if written > h.limits.MaxBundleBytes {
+		_ = incoming.Close() //nolint:errcheck // the refusal is what the master gets; the close error adds nothing
+		return relayproto.BundleResult{}, bundleTooLarge(h.limits.MaxBundleBytes)
 	}
 	if err := incoming.Close(); err != nil {
 		return relayproto.BundleResult{}, fmt.Errorf("close the upload file: %w", err)
 	}
 
-	h.gitMu.Lock()
-	defer h.gitMu.Unlock()
-	ctx := r.Context()
-	if err := initCache(ctx, cacheDir); err != nil {
+	release, err := h.locks.acquire(ctx, header.Repo)
+	if err != nil {
 		return relayproto.BundleResult{}, err
 	}
-	if err := verifyBundle(ctx, cacheDir, name); err != nil {
+	defer release()
+	if err := h.initCache(ctx, cacheDir); err != nil {
+		return relayproto.BundleResult{}, err
+	}
+	if err := h.verifyBundle(ctx, cacheDir, name); err != nil {
 		return relayproto.BundleResult{}, err
 	}
 	dst := transferredRef(header.Repo, header.Ref)
-	if _, err := runGit(ctx, cacheDir, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", name, "+"+header.Ref+":"+dst); err != nil {
+	if _, err := runGit(ctx, h.limits.TransferTimeout, cacheDir, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", name, "+"+header.Ref+":"+dst); err != nil {
 		return relayproto.BundleResult{}, fetchFailure(header.Ref, err)
 	}
-	sha, err := runGit(ctx, cacheDir, "rev-parse", "--verify", dst+"^{commit}")
+	sha, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "rev-parse", "--verify", dst+"^{commit}")
 	if err != nil {
 		return relayproto.BundleResult{}, err
 	}
@@ -109,11 +147,14 @@ func (h *GitHandler) receive(r *http.Request) (relayproto.BundleResult, error) {
 
 func (h *GitHandler) createWorktree(w http.ResponseWriter, r *http.Request) {
 	result, err := h.create(r)
-	respond(w, result, err)
+	h.answer(w, r, result, err)
 }
 
-// create makes a task worktree and its branch from a transferred ref. Every check runs before git does.
+// create makes a task worktree and its branch from a transferred ref, and is idempotent: when the worktree of this
+// branch already sits at the path, that worktree is the answer. Every check runs before git does. When git fails after
+// it started, the call removes what it created, so a retry starts clean.
 func (h *GitHandler) create(r *http.Request) (relayproto.CreateWorktreeResult, error) {
+	ctx := r.Context()
 	var req relayproto.CreateWorktreeRequest
 	if err := decodeRequest(r, &req); err != nil {
 		return relayproto.CreateWorktreeResult{}, err
@@ -121,10 +162,10 @@ func (h *GitHandler) create(r *http.Request) (relayproto.CreateWorktreeResult, e
 	if err := validateRepoKey(req.Repo); err != nil {
 		return relayproto.CreateWorktreeResult{}, err
 	}
-	if err := validateTaskBranch(r.Context(), req.Branch); err != nil {
+	if err := h.validateTaskBranch(ctx, req.Branch); err != nil {
 		return relayproto.CreateWorktreeResult{}, err
 	}
-	if err := validateSourceRef(r.Context(), req.BaseRef); err != nil {
+	if err := h.validateSourceRef(ctx, req.BaseRef); err != nil {
 		return relayproto.CreateWorktreeResult{}, err
 	}
 	target, err := h.worktreeTarget(req.Path)
@@ -136,9 +177,32 @@ func (h *GitHandler) create(r *http.Request) (relayproto.CreateWorktreeResult, e
 		return relayproto.CreateWorktreeResult{}, err
 	}
 
-	h.gitMu.Lock()
-	defer h.gitMu.Unlock()
-	ctx := r.Context()
+	release, err := h.locks.acquire(ctx, req.Repo)
+	if err != nil {
+		return relayproto.CreateWorktreeResult{}, err
+	}
+	defer release()
+	if isDir(cacheDir) {
+		// A registration whose folder is gone is stale: pruning it first makes the path free for this call.
+		if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "prune"); err != nil {
+			return relayproto.CreateWorktreeResult{}, err
+		}
+	}
+	registered, found, err := h.registeredWorktree(ctx, cacheDir, target)
+	if err != nil {
+		return relayproto.CreateWorktreeResult{}, err
+	}
+	if found {
+		if registered.branch == req.Branch && isWorktreeFolder(target) {
+			head, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "rev-parse", "--verify", branchRef(req.Branch)+"^{commit}")
+			if err != nil {
+				return relayproto.CreateWorktreeResult{}, err
+			}
+			return relayproto.CreateWorktreeResult{Path: req.Path, Branch: req.Branch, Head: head}, nil
+		}
+		return relayproto.CreateWorktreeResult{}, newAPIError(http.StatusConflict, relayproto.CodeWorktreeExists,
+			"%s is already a worktree of another branch", req.Path)
+	}
 	if _, err := os.Lstat(target); err == nil {
 		return relayproto.CreateWorktreeResult{}, newAPIError(http.StatusConflict, relayproto.CodeWorktreeExists, "%s already exists", req.Path)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -148,59 +212,115 @@ func (h *GitHandler) create(r *http.Request) (relayproto.CreateWorktreeResult, e
 		return relayproto.CreateWorktreeResult{}, newAPIError(http.StatusConflict, relayproto.CodeBaseNotTransferred, "no bundle was received for repo %q", req.Repo)
 	}
 	base := transferredRef(req.Repo, req.BaseRef)
-	hasBase, err := refExists(ctx, cacheDir, base)
+	hasBase, err := h.refExists(ctx, cacheDir, base)
 	if err != nil {
 		return relayproto.CreateWorktreeResult{}, err
 	}
 	if !hasBase {
 		return relayproto.CreateWorktreeResult{}, newAPIError(http.StatusConflict, relayproto.CodeBaseNotTransferred, "%s was not transferred for repo %q", req.BaseRef, req.Repo)
 	}
-	hasBranch, err := refExists(ctx, cacheDir, branchRef(req.Branch))
+	hasBranch, err := h.refExists(ctx, cacheDir, branchRef(req.Branch))
 	if err != nil {
 		return relayproto.CreateWorktreeResult{}, err
 	}
 	if hasBranch {
 		return relayproto.CreateWorktreeResult{}, newAPIError(http.StatusConflict, relayproto.CodeBranchExists, "branch %s already exists", req.Branch)
 	}
+
+	created := missingFolders(filepath.Dir(target))
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return relayproto.CreateWorktreeResult{}, fmt.Errorf("create the parent of %s: %w", req.Path, err)
 	}
-	if _, err := runGit(ctx, cacheDir, "worktree", "add", "--no-track", "-b", req.Branch, target, base); err != nil {
-		return relayproto.CreateWorktreeResult{}, err
+	rollback := func(cause error) (relayproto.CreateWorktreeResult, error) {
+		h.rollbackCreate(ctx, cacheDir, target, req.Branch, created)
+		return relayproto.CreateWorktreeResult{}, cause
 	}
-	head, err := runGit(ctx, cacheDir, "rev-parse", "--verify", branchRef(req.Branch)+"^{commit}")
+	if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "add", "--no-track", "-b", req.Branch, target, base); err != nil {
+		return rollback(err)
+	}
+	if err := h.hook("added"); err != nil {
+		return rollback(err)
+	}
+	head, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "rev-parse", "--verify", branchRef(req.Branch)+"^{commit}")
 	if err != nil {
-		return relayproto.CreateWorktreeResult{}, err
+		return rollback(err)
 	}
 	return relayproto.CreateWorktreeResult{Path: req.Path, Branch: req.Branch, Head: head}, nil
 }
 
+// hook runs the failpoint of a step, when a test set one.
+func (h *GitHandler) hook(step string) error {
+	if h.failpoint == nil {
+		return nil
+	}
+	return h.failpoint(step)
+}
+
+// rollbackCreate undoes a create that failed after it started: the worktree folder, its registration, the task branch
+// and the parent folders this call created. Nothing of this list existed before the call, so each removal is ours.
+// It runs even when the request was cancelled, so it is not bound to the request's context.
+func (h *GitHandler) rollbackCreate(ctx context.Context, cacheDir string, target string, branch string, created []string) {
+	ctx = context.WithoutCancel(ctx)
+	if err := os.RemoveAll(target); err != nil {
+		h.logger.Error("roll back a worktree folder", "path", target, "err", err)
+	}
+	if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "prune"); err != nil {
+		h.logger.Error("roll back a worktree registration", "branch", branch, "err", err)
+	}
+	hasBranch, err := h.refExists(ctx, cacheDir, branchRef(branch))
+	if err != nil {
+		h.logger.Error("roll back a task branch", "branch", branch, "err", err)
+	} else if hasBranch {
+		if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "branch", "-D", branch); err != nil {
+			h.logger.Error("roll back a task branch", "branch", branch, "err", err)
+		}
+	}
+	for i := len(created) - 1; i >= 0; i-- {
+		if err := os.Remove(created[i]); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			h.logger.Error("roll back a parent folder", "path", created[i], "err", err)
+		}
+	}
+}
+
 func (h *GitHandler) worktreeExists(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	var req relayproto.WorktreeExistsRequest
 	if err := decodeRequest(r, &req); err != nil {
-		respond(w, nil, err)
+		h.answer(w, r, nil, err)
+		return
+	}
+	if err := validateRepoKey(req.Repo); err != nil {
+		h.answer(w, r, nil, err)
 		return
 	}
 	target, err := h.worktreeTarget(req.Path)
 	if err != nil {
-		respond(w, nil, err)
+		h.answer(w, r, nil, err)
 		return
 	}
-	// A worktree always has a .git entry, file or folder, so its presence is what makes a folder a worktree here.
-	_, statErr := os.Lstat(filepath.Join(target, ".git"))
-	switch {
-	case statErr == nil:
-		respond(w, relayproto.WorktreeExistsResult{Exists: true}, nil)
-	case errors.Is(statErr, fs.ErrNotExist):
-		respond(w, relayproto.WorktreeExistsResult{Exists: false}, nil)
-	default:
-		respond(w, nil, fmt.Errorf("inspect %s: %w", req.Path, statErr))
+	cacheDir, err := h.cacheDir(req.Repo)
+	if err != nil {
+		h.answer(w, r, nil, err)
+		return
 	}
+	if !isDir(cacheDir) {
+		h.answer(w, r, relayproto.WorktreeExistsResult{Exists: false}, nil)
+		return
+	}
+	release, err := h.locks.acquire(ctx, req.Repo)
+	if err != nil {
+		h.answer(w, r, nil, err)
+		return
+	}
+	defer release()
+	_, found, err := h.registeredWorktree(ctx, cacheDir, target)
+	h.answer(w, r, relayproto.WorktreeExistsResult{Exists: found && isWorktreeFolder(target)}, err)
 }
 
 func (h *GitHandler) removeWorktree(w http.ResponseWriter, r *http.Request) {
-	if err := h.remove(r); err != nil {
-		writeFailure(w, err)
+	err := h.remove(r)
+	if err != nil {
+		h.fail(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -209,6 +329,7 @@ func (h *GitHandler) removeWorktree(w http.ResponseWriter, r *http.Request) {
 // remove deletes the worktree folder through git, which refuses a folder that is not a registered worktree or that
 // holds uncommitted work, then drops the stale registrations and the task branch. Nothing already gone is an error.
 func (h *GitHandler) remove(r *http.Request) error {
+	ctx := r.Context()
 	var req relayproto.RemoveWorktreeRequest
 	if err := decodeRequest(r, &req); err != nil {
 		return err
@@ -216,7 +337,7 @@ func (h *GitHandler) remove(r *http.Request) error {
 	if err := validateRepoKey(req.Repo); err != nil {
 		return err
 	}
-	if err := validateTaskBranch(r.Context(), req.Branch); err != nil {
+	if err := h.validateTaskBranch(ctx, req.Branch); err != nil {
 		return err
 	}
 	target, err := h.worktreeTarget(req.Path)
@@ -228,9 +349,11 @@ func (h *GitHandler) remove(r *http.Request) error {
 		return err
 	}
 
-	h.gitMu.Lock()
-	defer h.gitMu.Unlock()
-	ctx := r.Context()
+	release, err := h.locks.acquire(ctx, req.Repo)
+	if err != nil {
+		return err
+	}
+	defer release()
 	cached := isDir(cacheDir)
 	_, statErr := os.Lstat(target)
 	present := statErr == nil
@@ -241,26 +364,96 @@ func (h *GitHandler) remove(r *http.Request) error {
 		if !cached {
 			return newAPIError(http.StatusConflict, relayproto.CodeWorktreeRemoveRefused, "%s is not a worktree: no cache holds it", req.Path)
 		}
-		if _, err := runGit(ctx, cacheDir, "worktree", "remove", target); err != nil {
+		if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "remove", target); err != nil {
 			return removeFailure(req.Path, err)
 		}
 	}
 	if !cached {
 		return nil
 	}
-	if _, err := runGit(ctx, cacheDir, "worktree", "prune"); err != nil {
+	if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "prune"); err != nil {
 		return err
 	}
-	hasBranch, err := refExists(ctx, cacheDir, branchRef(req.Branch))
+	hasBranch, err := h.refExists(ctx, cacheDir, branchRef(req.Branch))
 	if err != nil {
 		return err
 	}
 	if hasBranch {
-		if _, err := runGit(ctx, cacheDir, "branch", "-D", req.Branch); err != nil {
+		if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "branch", "-D", req.Branch); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// worktreeEntry is one worktree git lists for a cache: its folder and the branch it has checked out, empty when detached.
+type worktreeEntry struct {
+	path   string
+	branch string
+}
+
+// registeredWorktree looks up target among the worktrees git registers for the cache. The caller holds the repo lock.
+func (h *GitHandler) registeredWorktree(ctx context.Context, cacheDir string, target string) (worktreeEntry, bool, error) {
+	if !isDir(cacheDir) {
+		return worktreeEntry{}, false, nil
+	}
+	out, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return worktreeEntry{}, false, err
+	}
+	for _, entry := range parseWorktrees(out) {
+		if samePath(entry.path, target) {
+			return entry, true, nil
+		}
+	}
+	return worktreeEntry{}, false, nil
+}
+
+// parseWorktrees reads the porcelain listing of git worktree list: blocks of "worktree <path>" with optional
+// "branch refs/heads/<name>" lines, separated by blank lines.
+func parseWorktrees(listing string) []worktreeEntry {
+	var entries []worktreeEntry
+	var current *worktreeEntry
+	for _, line := range strings.Split(listing, "\n") {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			entries = append(entries, worktreeEntry{path: strings.TrimPrefix(line, "worktree ")})
+			current = &entries[len(entries)-1]
+		case strings.HasPrefix(line, "branch ") && current != nil:
+			current.branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), "refs/heads/")
+		}
+	}
+	return entries
+}
+
+// samePath compares two OS paths. Windows paths are compared without case, as the file system does.
+func samePath(a string, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// isWorktreeFolder reports whether dir holds the .git entry every worktree has, file or folder.
+func isWorktreeFolder(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+// missingFolders lists the folders from dir up to the first one that exists, outermost first. Creating exactly these
+// folders is what a create does, so a rollback removes exactly these.
+func missingFolders(dir string) []string {
+	var missing []string
+	for !isDir(dir) {
+		missing = append([]string{dir}, missing...)
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return missing
 }
 
 // cacheDir is the cache repository of one repo key, resolved through the roots.
@@ -292,40 +485,42 @@ func (h *GitHandler) worktreeTarget(rel string) (string, error) {
 	return target, nil
 }
 
-// createIncoming makes the temporary file that receives one upload, inside the cache folder.
-func (h *GitHandler) createIncoming() (*os.File, error) {
-	dir, err := h.roots.Resolve(path.Join(cacheDirName, incomingName))
+// createIncoming makes the temporary file that receives one upload, inside the cache folder. It returns the file and
+// the folder that holds it.
+func (h *GitHandler) createIncoming() (*os.File, string, error) {
+	dir, err := h.roots.Resolve(incomingRel)
 	if err != nil {
-		return nil, mapResolveError(err)
+		return nil, "", mapResolveError(err)
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, fmt.Errorf("create the upload folder: %w", err)
+		return nil, "", fmt.Errorf("create the upload folder: %w", err)
 	}
-	file, err := os.CreateTemp(dir, "upload-*"+bundleSuffix)
+	file, err := os.CreateTemp(dir, uploadPattern)
 	if err != nil {
-		return nil, fmt.Errorf("create the upload file: %w", err)
+		return nil, "", fmt.Errorf("create the upload file: %w", err)
 	}
-	return file, nil
+	return file, dir, nil
 }
 
 // initCache creates the bare cache repository on first use. It has no remote and no credentials.
-func initCache(ctx context.Context, dir string) error {
+func (h *GitHandler) initCache(ctx context.Context, dir string) error {
 	if isDir(dir) {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o750); err != nil {
 		return fmt.Errorf("create the cache folder: %w", err)
 	}
-	if _, err := runGit(ctx, "", "init", "--bare", "--quiet", dir); err != nil {
+	if _, err := runGit(ctx, h.limits.GitTimeout, "", "init", "--bare", "--quiet", dir); err != nil {
 		return err
 	}
 	return nil
 }
 
 // verifyBundle checks the bundle against the objects the cache already has. A bundle built on history the node lacks
-// is refused with missing_prerequisites, which is how the master learns to send the full history.
-func verifyBundle(ctx context.Context, repo string, file string) error {
-	_, err := runGit(ctx, repo, "bundle", "verify", file)
+// is refused with missing_prerequisites, which is how the master learns to send the full history. git's own message
+// stays in the node log; the master gets the code and a short sentence.
+func (h *GitHandler) verifyBundle(ctx context.Context, repo string, file string) error {
+	_, err := runGit(ctx, h.limits.TransferTimeout, repo, "bundle", "verify", file)
 	if err == nil {
 		return nil
 	}
@@ -335,16 +530,16 @@ func verifyBundle(ctx context.Context, repo string, file string) error {
 	}
 	if strings.Contains(strings.ToLower(failure.stderr), "prerequisite") {
 		return newAPIError(http.StatusConflict, relayproto.CodeMissingPrerequisites,
-			"the node lacks commits the bundle builds on; send the full history: %s", failure.stderr)
+			"the node lacks commits the bundle builds on; send the full history").withCause(failure)
 	}
-	return newAPIError(http.StatusUnprocessableEntity, relayproto.CodeBundleInvalid, "the bundle does not verify: %s", failure.stderr)
+	return newAPIError(http.StatusUnprocessableEntity, relayproto.CodeBundleInvalid, "the bundle does not verify").withCause(failure)
 }
 
 // fetchFailure maps a failed import of a ref out of a verified bundle.
 func fetchFailure(ref string, err error) error {
 	var failure *gitFailure
 	if errors.As(err, &failure) && strings.Contains(failure.stderr, "couldn't find remote ref") {
-		return newAPIError(http.StatusUnprocessableEntity, relayproto.CodeBundleInvalid, "the bundle does not carry %s", ref)
+		return newAPIError(http.StatusUnprocessableEntity, relayproto.CodeBundleInvalid, "the bundle does not carry %s", ref).withCause(failure)
 	}
 	return err
 }
@@ -353,36 +548,43 @@ func fetchFailure(ref string, err error) error {
 func removeFailure(rel string, err error) error {
 	var failure *gitFailure
 	if errors.As(err, &failure) {
-		return newAPIError(http.StatusConflict, relayproto.CodeWorktreeRemoveRefused, "git refused to remove %s: %s", rel, failure.stderr)
+		return newAPIError(http.StatusConflict, relayproto.CodeWorktreeRemoveRefused,
+			"git refused to remove %s: it is not a clean worktree of this node", rel).withCause(failure)
 	}
 	return err
 }
 
+// bundleTooLarge refuses an upload over the cap.
+func bundleTooLarge(limit int64) *apiError {
+	return newAPIError(http.StatusRequestEntityTooLarge, relayproto.CodeBundleTooLarge, "the bundle is larger than the node accepts (%d bytes)", limit)
+}
+
 // validateTaskBranch refuses every branch the node does not create for a task, before any git command runs.
-func validateTaskBranch(ctx context.Context, branch string) error {
+func (h *GitHandler) validateTaskBranch(ctx context.Context, branch string) error {
 	if !isTaskBranch(branch) {
 		return newAPIError(http.StatusBadRequest, relayproto.CodeNotTaskBranch,
 			"branch %q is not a task branch; only iwf/... and legacy pi/... branches are created or removed", branch)
 	}
-	return checkRefFormat(ctx, branchRef(branch))
+	return h.checkRefFormat(ctx, branchRef(branch))
 }
 
 func decodeRequest(r *http.Request, dst any) error {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, maxRequestLen))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {
-		return newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "malformed request: %v", err)
+		return newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "malformed request: %v", err).withCause(err)
 	}
 	return nil
 }
 
-// mapResolveError turns a path the roots refuse into the status the master expects.
+// mapResolveError turns a path the roots refuse into the status the master expects. The text the roots build holds
+// absolute node paths, so it stays in the node log.
 func mapResolveError(err error) error {
 	switch {
 	case errors.Is(err, ErrInvalidPath):
-		return newAPIError(http.StatusBadRequest, relayproto.CodeInvalidPath, "%v", err)
+		return newAPIError(http.StatusBadRequest, relayproto.CodeInvalidPath, "the path is not a valid workspace path").withCause(err)
 	case errors.Is(err, ErrOutsideRoots):
-		return newAPIError(http.StatusForbidden, relayproto.CodeOutsideRoots, "%v", err)
+		return newAPIError(http.StatusForbidden, relayproto.CodeOutsideRoots, "the path is outside the node roots").withCause(err)
 	}
 	return err
 }
@@ -392,10 +594,10 @@ func isDir(dir string) bool {
 	return err == nil && info.IsDir()
 }
 
-// respond writes body as the 200 answer, or the refusal of err.
-func respond(w http.ResponseWriter, body any, err error) {
+// answer writes body as the 200 answer, or the refusal of err.
+func (h *GitHandler) answer(w http.ResponseWriter, r *http.Request, body any, err error) {
 	if err != nil {
-		writeFailure(w, err)
+		h.fail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -403,12 +605,23 @@ func respond(w http.ResponseWriter, body any, err error) {
 	_ = json.NewEncoder(w).Encode(body) //nolint:errcheck // the peer may be gone
 }
 
-// writeFailure answers an error with its refusal, or 500 when it is not one the protocol names.
-func writeFailure(w http.ResponseWriter, err error) {
+// fail answers err with its refusal. Anything the protocol does not name is logged in full on the node and answered
+// with a generic internal error, so no git stderr and no absolute node path reaches the master.
+func (h *GitHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var refusal *apiError
 	if errors.As(err, &refusal) {
+		if refusal.cause != nil {
+			h.logger.Warn("relay git request refused", "route", r.URL.Path, "code", refusal.code, "cause", refusal.cause.Error())
+		}
 		relayproto.WriteError(w, refusal.status, refusal.code, refusal.message)
 		return
 	}
-	relayproto.WriteError(w, http.StatusInternalServerError, relayproto.CodeInternal, err.Error())
+	var timeout *gitTimeoutError
+	if errors.As(err, &timeout) {
+		h.logger.Error("relay git command timed out", "route", r.URL.Path, "err", err.Error())
+		relayproto.WriteError(w, http.StatusGatewayTimeout, relayproto.CodeGitTimeout, "a git command ran past its time limit; try again")
+		return
+	}
+	h.logger.Error("relay git request failed", "route", r.URL.Path, "err", err.Error())
+	relayproto.WriteError(w, http.StatusInternalServerError, relayproto.CodeInternal, "the node could not complete the request; see the node log")
 }

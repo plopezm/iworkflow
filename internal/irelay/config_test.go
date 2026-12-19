@@ -23,6 +23,7 @@ func validConfig(t *testing.T) Config {
 		Roots:             []string{t.TempDir()},
 		MasterFingerprint: validFingerprint,
 		Name:              "node-1",
+		Limits:            DefaultLimits(),
 	}
 }
 

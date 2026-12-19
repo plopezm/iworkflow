@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -94,11 +97,17 @@ type gitNode struct {
 
 func startGitNode(t *testing.T) gitNode {
 	t.Helper()
+	return startGitNodeWith(t, DefaultLimits())
+}
+
+// startGitNodeWith is startGitNode with the given limits.
+func startGitNodeWith(t *testing.T, limits Limits) gitNode {
+	t.Helper()
 	master, node := newIdentity(t, "master"), newIdentity(t, "node-1")
 	root := realDir(t)
 	roots, err := NewRoots([]string{root})
 	require.NoError(t, err)
-	url, _ := startNodeIn(t, node, master.Fingerprint, roots)
+	url, _ := startNodeWith(t, node, master.Fingerprint, roots, limits)
 	return gitNode{url: url, root: root, client: relayproto.NewClient(master, node.Fingerprint)}
 }
 
@@ -113,7 +122,12 @@ func (n gitNode) worktree(rel string) string {
 }
 
 func (n gitNode) upload(repo string, ref string, data []byte) (relayproto.BundleResult, error) {
-	return relayproto.UploadBundle(context.Background(), n.client, n.url, relayproto.BundleHeader{Repo: repo, Ref: ref}, bytes.NewReader(data))
+	return n.uploadFrom(context.Background(), repo, ref, bytes.NewReader(data))
+}
+
+// uploadFrom streams a bundle read from body, so a test controls the pace of the upload.
+func (n gitNode) uploadFrom(ctx context.Context, repo string, ref string, body io.Reader) (relayproto.BundleResult, error) {
+	return relayproto.UploadBundle(ctx, n.client, n.url, relayproto.BundleHeader{Repo: repo, Ref: ref}, body)
 }
 
 func (n gitNode) create(repo string, branch string, path string) (relayproto.CreateWorktreeResult, error) {
@@ -122,8 +136,8 @@ func (n gitNode) create(repo string, branch string, path string) (relayproto.Cre
 	})
 }
 
-func (n gitNode) exists(path string) (bool, error) {
-	return relayproto.WorktreeExists(context.Background(), n.client, n.url, path)
+func (n gitNode) exists(repo string, path string) (bool, error) {
+	return relayproto.WorktreeExists(context.Background(), n.client, n.url, repo, path)
 }
 
 func (n gitNode) remove(repo string, path string, branch string) error {
@@ -171,6 +185,45 @@ func frameOf(t *testing.T, header relayproto.BundleHeader) []byte {
 	return frame
 }
 
+// directPost calls one route method without a listener, so a test can reach the handler's failure points. It returns
+// the recorded answer.
+func directPost(t *testing.T, route http.HandlerFunc, path string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	route(rec, req)
+	return rec
+}
+
+// incomingFolder is the folder under root where uploads are written.
+func incomingFolder(root string) string {
+	return filepath.Join(root, cacheDirName, incomingName)
+}
+
+// requireNoUploads asserts that no upload file is left under root, whether or not the upload folder exists yet.
+func requireNoUploads(t *testing.T, root string) {
+	t.Helper()
+	entries, err := os.ReadDir(incomingFolder(root))
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	require.NoError(t, err)
+	assert.Empty(t, entries, "a refused upload leaves no file behind")
+}
+
+// registeredWorktrees lists the task worktree folders git knows in the cache. The bare cache itself is not one.
+func registeredWorktrees(t *testing.T, cache string) []string {
+	t.Helper()
+	var paths []string
+	for _, line := range strings.Split(gitRun(t, cache, "worktree", "list", "--porcelain"), "\n") {
+		rest, ok := strings.CutPrefix(line, "worktree ")
+		if ok && filepath.Clean(rest) != filepath.Clean(cache) {
+			paths = append(paths, rest)
+		}
+	}
+	return paths
+}
+
 func TestGitRoundTripCreatesAndRemovesTheTaskWorktree(t *testing.T) {
 	node := startGitNode(t)
 	master := newMasterRepo(t)
@@ -186,7 +239,7 @@ func TestGitRoundTripCreatesAndRemovesTheTaskWorktree(t *testing.T) {
 	created, err := node.create("proj", branch, path)
 	require.NoError(t, err)
 	assert.Equal(t, head, created.Head)
-	exists, err := node.exists(path)
+	exists, err := node.exists("proj", path)
 	require.NoError(t, err)
 	assert.True(t, exists)
 	content, err := os.ReadFile(filepath.Join(node.worktree(path), "app", "main.txt"))
@@ -195,7 +248,7 @@ func TestGitRoundTripCreatesAndRemovesTheTaskWorktree(t *testing.T) {
 	assert.True(t, gitOK(node.cache("proj"), "show-ref", "--verify", "--quiet", "refs/heads/"+branch), "the task branch lives in the cache")
 
 	require.NoError(t, node.remove("proj", path, branch))
-	exists, err = node.exists(path)
+	exists, err = node.exists("proj", path)
 	require.NoError(t, err)
 	assert.False(t, exists)
 	_, statErr := os.Stat(node.worktree(path))
@@ -261,7 +314,7 @@ func TestGitRoutesConfineEveryPathToTheRoots(t *testing.T) {
 			return err
 		}},
 		{name: "exists", run: func(path string) error {
-			_, err := node.exists(path)
+			_, err := node.exists("proj", path)
 			return err
 		}},
 		{name: "remove", run: func(path string) error {
@@ -304,13 +357,13 @@ func TestGitRoutesRefuseEveryBranchThatIsNotATaskBranch(t *testing.T) {
 		t.Run("create "+tt.name, func(t *testing.T) {
 			_, err := node.create("proj", tt.branch, "worktrees/demo/refused")
 			requireRefusal(t, err, http.StatusBadRequest, tt.code)
-			exists, err := node.exists("worktrees/demo/refused")
+			exists, err := node.exists("proj", "worktrees/demo/refused")
 			require.NoError(t, err)
 			assert.False(t, exists, "a refused create leaves no worktree")
 		})
 		t.Run("remove "+tt.name, func(t *testing.T) {
 			requireRefusal(t, node.remove("proj", "worktrees/demo/keep", tt.branch), http.StatusBadRequest, tt.code)
-			exists, err := node.exists("worktrees/demo/keep")
+			exists, err := node.exists("proj", "worktrees/demo/keep")
 			require.NoError(t, err)
 			assert.True(t, exists, "a refused removal keeps the worktree")
 			assert.True(t, gitOK(node.cache("proj"), "show-ref", "--verify", "--quiet", "refs/heads/iwf/keep-1"), "and the task branch")

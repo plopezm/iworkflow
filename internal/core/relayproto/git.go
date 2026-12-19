@@ -49,6 +49,9 @@ const (
 	CodeWorktreeExists        ErrorCode = "worktree_exists"
 	CodeBranchExists          ErrorCode = "branch_exists"
 	CodeWorktreeRemoveRefused ErrorCode = "worktree_remove_refused"
+	CodeBundleTooLarge        ErrorCode = "bundle_too_large"
+	CodeInsufficientSpace     ErrorCode = "insufficient_space"
+	CodeGitTimeout            ErrorCode = "git_timeout"
 	CodeInternal              ErrorCode = "internal"
 )
 
@@ -82,8 +85,9 @@ type CreateWorktreeResult struct {
 	Head   string `json:"head"`
 }
 
-// WorktreeExistsRequest asks whether a workspace-relative folder is a worktree on the node.
+// WorktreeExistsRequest asks whether a workspace-relative folder is a worktree registered in the cache of Repo.
 type WorktreeExistsRequest struct {
+	Repo string `json:"repo"`
 	Path string `json:"path"`
 }
 
@@ -190,10 +194,10 @@ func CreateWorktree(ctx context.Context, client *http.Client, baseURL string, in
 	return out, nil
 }
 
-// WorktreeExists reports whether the node has a worktree at the workspace-relative path.
-func WorktreeExists(ctx context.Context, client *http.Client, baseURL string, path string) (bool, error) {
+// WorktreeExists reports whether the node has a worktree of the repo key at the workspace-relative path.
+func WorktreeExists(ctx context.Context, client *http.Client, baseURL string, repo string, path string) (bool, error) {
 	var out WorktreeExistsResult
-	if err := postJSON(ctx, client, baseURL, GitWorktreeExistsPath, WorktreeExistsRequest{Path: path}, &out); err != nil {
+	if err := postJSON(ctx, client, baseURL, GitWorktreeExistsPath, WorktreeExistsRequest{Repo: repo, Path: path}, &out); err != nil {
 		return false, err
 	}
 	return out.Exists, nil

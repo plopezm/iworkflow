@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -21,11 +22,61 @@ const (
 	// DefaultListen is the port the node listens on unless configured otherwise.
 	DefaultListen string = ":9443"
 
+	defaultMaxBundleBytes  int64         = 2 << 30
+	defaultUploadIdle      time.Duration = 30 * time.Second
+	defaultIncomingTTL     time.Duration = time.Hour
+	defaultGitTimeout      time.Duration = 2 * time.Minute
+	defaultTransferTimeout time.Duration = 10 * time.Minute
+
 	defaultDataDirName string = ".irelay"
 	defaultName        string = "irelay"
 	fingerprintHexLen  int    = 64
 	maxPort            int    = 65535
 )
+
+// Limits bound what the node accepts and how long git may run. Every field must be positive.
+type Limits struct {
+	// MaxBundleBytes caps the bundle one upload may carry, counted while it streams.
+	MaxBundleBytes int64
+	// UploadIdle is the longest silence allowed on an upload before the node cuts it. A slow upload that keeps moving is
+	// never cut, so the cap is on inactivity, not on the total time.
+	UploadIdle time.Duration
+	// IncomingTTL is the age after which an unfinished upload file is swept. An upload in progress keeps its file fresh.
+	IncomingTTL time.Duration
+	// GitTimeout bounds each git command that does not read a bundle.
+	GitTimeout time.Duration
+	// TransferTimeout bounds each git command that reads a bundle: bundle verification and the fetch that imports it.
+	TransferTimeout time.Duration
+}
+
+// DefaultLimits returns the limits a node uses unless configured otherwise: a 2 GiB bundle cap, 30 s of upload silence,
+// unfinished uploads swept after an hour, 2 min per git command and 10 min per bundle transfer command.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxBundleBytes:  defaultMaxBundleBytes,
+		UploadIdle:      defaultUploadIdle,
+		IncomingTTL:     defaultIncomingTTL,
+		GitTimeout:      defaultGitTimeout,
+		TransferTimeout: defaultTransferTimeout,
+	}
+}
+
+// Validate reports the first limit that is not positive.
+func (l Limits) Validate() error {
+	switch {
+	case l.MaxBundleBytes <= 0:
+		return errors.New("max bundle bytes must be positive")
+	case l.UploadIdle <= 0:
+		return errors.New("upload idle timeout must be positive")
+	case l.IncomingTTL <= 0:
+		return errors.New("incoming upload age must be positive")
+	case l.GitTimeout <= 0:
+		return errors.New("git timeout must be positive")
+	case l.TransferTimeout <= 0:
+		return errors.New("transfer timeout must be positive")
+	}
+	return nil
+}
 
 // Config is everything the node needs to start. Validate checks it and normalizes the fingerprint and the roots.
 type Config struct {
@@ -34,6 +85,7 @@ type Config struct {
 	Roots             []string
 	MasterFingerprint string
 	Name              string
+	Limits            Limits
 }
 
 // DefaultConfig returns the configuration with every default filled in. Roots and the master fingerprint have no
@@ -54,6 +106,7 @@ func DefaultConfig() (Config, error) {
 		Listen:  DefaultListen,
 		DataDir: filepath.Join(home, defaultDataDirName),
 		Name:    name,
+		Limits:  DefaultLimits(),
 	}, nil
 }
 
@@ -72,6 +125,9 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Name) == "" {
 		return errors.New("node name is required")
+	}
+	if err := c.Limits.Validate(); err != nil {
+		return fmt.Errorf("invalid limits: %w", err)
 	}
 	roots, err := NewRoots(c.Roots)
 	if err != nil {

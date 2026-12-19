@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -73,7 +74,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	}
 	printStartup(stdout, cfg, ln.Addr().String(), identity)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, logger); err != nil {
+	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, logger); err != nil {
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitRuntime
 	}
@@ -114,6 +115,27 @@ func parseConfig(args []string, env func(string) string, output io.Writer) (irel
 	if list := env("IRELAY_ROOTS"); list != "" {
 		cfg.Roots = filepath.SplitList(list)
 	}
+	if value := env("IRELAY_MAX_BUNDLE_BYTES"); value != "" {
+		bytes, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return irelay.Config{}, false, fmt.Errorf("IRELAY_MAX_BUNDLE_BYTES must be a number of bytes: %w", err)
+		}
+		cfg.Limits.MaxBundleBytes = bytes
+	}
+	if value := env("IRELAY_GIT_TIMEOUT"); value != "" {
+		limit, err := time.ParseDuration(value)
+		if err != nil {
+			return irelay.Config{}, false, fmt.Errorf("IRELAY_GIT_TIMEOUT must be a duration such as 2m: %w", err)
+		}
+		cfg.Limits.GitTimeout = limit
+	}
+	if value := env("IRELAY_TRANSFER_TIMEOUT"); value != "" {
+		limit, err := time.ParseDuration(value)
+		if err != nil {
+			return irelay.Config{}, false, fmt.Errorf("IRELAY_TRANSFER_TIMEOUT must be a duration such as 10m: %w", err)
+		}
+		cfg.Limits.TransferTimeout = limit
+	}
 
 	var showVersion bool
 	var roots rootList
@@ -124,6 +146,9 @@ func parseConfig(args []string, env func(string) string, output io.Writer) (irel
 	flags.StringVar(&cfg.MasterFingerprint, "master-fingerprint", cfg.MasterFingerprint, "fingerprint of the master certificate (env IRELAY_MASTER_FINGERPRINT)")
 	flags.StringVar(&cfg.Name, "name", cfg.Name, "node name shown to the master (env IRELAY_NAME)")
 	flags.Var(&roots, "root", "absolute folder the node may work inside; repeatable (env IRELAY_ROOTS is a path list)")
+	flags.Int64Var(&cfg.Limits.MaxBundleBytes, "max-bundle-bytes", cfg.Limits.MaxBundleBytes, "largest git bundle one upload may carry, in bytes (env IRELAY_MAX_BUNDLE_BYTES)")
+	flags.DurationVar(&cfg.Limits.GitTimeout, "git-timeout", cfg.Limits.GitTimeout, "time limit of one git command (env IRELAY_GIT_TIMEOUT)")
+	flags.DurationVar(&cfg.Limits.TransferTimeout, "transfer-timeout", cfg.Limits.TransferTimeout, "time limit of one git command that reads a bundle (env IRELAY_TRANSFER_TIMEOUT)")
 	flags.BoolVar(&showVersion, "version", false, "print the relay protocol version and exit")
 	if err := flags.Parse(args); err != nil {
 		return irelay.Config{}, false, fmt.Errorf("parse flags: %w", err)

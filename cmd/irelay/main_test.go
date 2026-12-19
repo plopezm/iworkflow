@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"iworkflow/internal/core/relayproto"
 
@@ -77,6 +78,39 @@ func TestParseConfigDefaultsWithoutEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ":9443", cfg.Listen)
 	assert.Empty(t, cfg.Roots)
+}
+
+func TestParseConfigReadsTheTransferLimitsFromEnvironmentAndFlags(t *testing.T) {
+	env := fakeEnv(map[string]string{
+		"IRELAY_MAX_BUNDLE_BYTES": "4096",
+		"IRELAY_GIT_TIMEOUT":      "45s",
+		"IRELAY_TRANSFER_TIMEOUT": "3m",
+	})
+
+	cfg, _, err := parseConfig(nil, env, io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4096), cfg.Limits.MaxBundleBytes)
+	assert.Equal(t, 45*time.Second, cfg.Limits.GitTimeout)
+	assert.Equal(t, 3*time.Minute, cfg.Limits.TransferTimeout)
+
+	cfg, _, err = parseConfig([]string{"--max-bundle-bytes=512", "--git-timeout=5s"}, env, io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, int64(512), cfg.Limits.MaxBundleBytes, "the flag wins over the environment")
+	assert.Equal(t, 5*time.Second, cfg.Limits.GitTimeout)
+	assert.Equal(t, 3*time.Minute, cfg.Limits.TransferTimeout)
+}
+
+func TestParseConfigDefaultsTheBundleCapToTwoGiB(t *testing.T) {
+	cfg, _, err := parseConfig(nil, fakeEnv(nil), io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(2<<30), cfg.Limits.MaxBundleBytes)
+}
+
+func TestParseConfigRejectsALimitThatIsNotAValue(t *testing.T) {
+	_, _, err := parseConfig(nil, fakeEnv(map[string]string{"IRELAY_MAX_BUNDLE_BYTES": "two gigabytes"}), io.Discard)
+
+	require.ErrorContains(t, err, "IRELAY_MAX_BUNDLE_BYTES")
 }
 
 func TestParseConfigReportsVersionRequest(t *testing.T) {
