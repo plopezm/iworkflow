@@ -163,6 +163,12 @@ function prefersDark() {
   return globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 
+// An open menu is pinned to the viewport, so it closes when the page or a panel scrolls or the window resizes.
+window.addEventListener('resize', () => closeMenus());
+document.addEventListener('scroll', (event) => {
+  if (!event.target.closest?.('[data-menu-panel]')) closeMenus();
+}, true);
+
 function closeMenus(except = null) {
   for (const panel of document.querySelectorAll('[data-menu-panel]')) {
     if (panel === except) continue;
@@ -177,7 +183,25 @@ function toggleMenu(trigger) {
   const open = panel.style.display === 'none';
   closeMenus(panel);
   panel.style.display = open ? '' : 'none';
+  if (open) placeMenu(panel, trigger);
   trigger.setAttribute('aria-expanded', String(open));
+}
+
+// Pins an open menu to the viewport next to its trigger: a fixed panel is not clipped by the overflow of the
+// sidebar cards and stacks above every other component.
+function placeMenu(panel, trigger) {
+  const margin = 8;
+  panel.style.position = 'fixed';
+  panel.style.zIndex = '1000';
+  panel.style.right = 'auto';
+  panel.style.bottom = 'auto';
+  const anchor = trigger.getBoundingClientRect();
+  const { width, height } = panel.getBoundingClientRect();
+  const left = Math.min(Math.max(margin, anchor.right - width), Math.max(margin, window.innerWidth - width - margin));
+  const below = anchor.bottom + 4;
+  const top = below + height > window.innerHeight - margin ? Math.max(margin, anchor.top - height - 4) : below;
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
 }
 
 // Shows or hides the sidebar on desktop; the rail that replaces it when hidden follows.
