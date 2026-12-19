@@ -13,6 +13,9 @@ type AgentCapabilities struct {
 	Subagents bool
 	// Modes allows switching between agent and plan mode while the agent runs.
 	Modes bool
+	// Btw means the agent can fork its session to answer a read-only side question without touching the main one.
+	// FullAgentCapabilities leaves it off: a runtime opts in explicitly once it implements the fork.
+	Btw bool
 }
 
 // FullAgentCapabilities is an agent with every command and option available.

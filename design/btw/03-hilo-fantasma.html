@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>btw · Hilo fantasma en línea</title>
+<style>
+:root{color-scheme:light;--c-bg:#ffffff;--c-surface:#f6f6fa;--c-surface-2:#ececf3;--c-surface-3:#e0e0ea;--c-border:#dcdce6;--c-fg:#18181b;--c-muted:#6b6b76;--c-accent:#5b4bdb;--c-on-accent:#ffffff;--c-ok:#1f8f55;--c-warn:#b7791f;--c-error:#d1384f;--c-stage-review:#2b78c8;--btw:var(--c-stage-review);--btw-ink:color-mix(in srgb,var(--c-stage-review) 70%,var(--c-fg));--font-ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;--font-mono:"JetBrains Mono","SF Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;--radius:6px;--radius-md:8px;--radius-lg:12px;--radius-xl:16px}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{width:1440px;height:900px;padding:20px;display:flex;gap:28px;align-items:flex-start;background:var(--c-surface-2);color:var(--c-fg);font:13px/1.45 var(--font-ui);-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+p,h1,h2,h3,ul{margin:0}ul{padding:0;list-style:none}
+button,input{font:inherit;color:inherit}
+.muted{font-size:12px;color:var(--c-muted)}
+.mono{font-family:var(--font-mono)}
+.tag{position:absolute;top:-18px;left:2px;font-size:11px;color:var(--c-muted)}
+.frame{position:relative;background:var(--c-bg);border:1px solid var(--c-border);border-radius:var(--radius-xl);overflow:hidden;display:flex;flex-direction:column}
+.desk{width:1010px;height:860px;margin-top:0}
+.phone{width:390px;height:820px;border-radius:28px;margin-top:20px}
+/* task chrome */
+.top{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--c-border)}
+.top h2{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.eyebrow{font-size:11px;font-weight:500;color:var(--c-muted)}
+.grow{flex:1;min-width:0}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid;border-radius:999px;font-size:11px;font-weight:600;line-height:1.4;white-space:nowrap}
+.badge::before{content:"";width:6px;height:6px;border-radius:999px;background:currentColor}
+.badge-working{border-color:color-mix(in srgb,var(--c-warn) 40%,transparent);background:color-mix(in srgb,var(--c-warn) 10%,transparent);color:var(--c-fg)}
+.badge-btw{border-color:color-mix(in srgb,var(--btw) 40%,transparent);background:color-mix(in srgb,var(--btw) 10%,transparent);color:var(--btw-ink)}
+.badge-muted{border-color:color-mix(in srgb,var(--c-border) 60%,transparent);background:color-mix(in srgb,var(--c-surface-2) 80%,transparent);color:var(--c-muted)}
+.tabs{display:flex;gap:4px;padding:0 14px;border-bottom:1px solid var(--c-border);overflow:hidden}
+.tab{padding:9px 10px;font-size:12px;font-weight:500;color:var(--c-muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tab[aria-current]{color:var(--c-fg);border-bottom-color:var(--c-accent)}
+.split{flex:1;display:flex;min-height:0}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.timeline{flex:1;padding:16px 18px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.msg-user{align-self:flex-end;max-width:78%;padding:8px 12px;border-radius:var(--radius-lg);background:var(--c-surface-2)}
+.msg-agent{max-width:92%}
+.tool{display:flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--c-border);border-radius:var(--radius);background:var(--c-surface);font:12px var(--font-mono);color:var(--c-muted)}
+.tool b{font-weight:500;color:var(--c-fg)}
+.spin{display:inline-block;width:11px;height:11px;border:2px solid var(--c-warn);border-right-color:transparent;border-radius:999px}
+@media (prefers-reduced-motion:no-preference){.spin{animation:spin .7s linear infinite}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.composer{padding:10px 14px 14px;border-top:1px solid var(--c-border);background:var(--c-bg)}
+.field{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px 6px 12px;border:1px solid var(--c-border);border-radius:var(--radius-lg);background:var(--c-bg)}
+.field .ph{flex:1;color:var(--c-muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 12px;border:1px solid var(--c-border);border-radius:var(--radius);background:var(--c-surface);font-weight:500;font-size:12px;line-height:1;white-space:nowrap;cursor:pointer;transition:background-color .15s,opacity .15s}
+.btn:hover{background:var(--c-surface-2)}
+.btn-primary{border-color:var(--c-accent);background:var(--c-accent);color:var(--c-on-accent)}
+.btn-primary:hover{background:var(--c-accent);opacity:.9}
+.btn-btw{border-color:color-mix(in srgb,var(--btw) 45%,transparent);color:var(--btw-ink);background:color-mix(in srgb,var(--btw) 8%,var(--c-bg))}
+kbd{font:11px var(--font-mono);padding:1px 5px;border:1px solid var(--c-border);border-bottom-width:2px;border-radius:4px;background:var(--c-surface)}
+.hint{margin-top:6px;font-size:11px;color:var(--c-muted)}
+
+.icon-btn{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:var(--radius);background:transparent;color:var(--c-muted);cursor:pointer;font-size:16px}
+.icon-btn:hover{background:var(--c-surface-2)}
+code{font:12px var(--font-mono);padding:1px 5px;border-radius:4px;background:var(--c-surface-2)}
+.caret{display:inline-block;width:7px;height:14px;margin-left:2px;vertical-align:-2px;background:var(--btw)}
+@media (prefers-reduced-motion:no-preference){.caret{animation:blink 1s steps(1) infinite}}
+@keyframes blink{50%{opacity:0}}
+.ghost{margin:4px 0;border:1px dashed color-mix(in srgb,var(--btw) 55%,transparent);border-radius:var(--radius-lg);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--btw) 5%,var(--c-bg)) 0 10px,var(--c-bg) 10px 20px)}
+.ghost>summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 10px 6px 12px;list-style:none;cursor:pointer}
+.ghost>summary::-webkit-details-marker{display:none}
+.ghost>summary .chev{color:var(--c-muted);transition:transform .15s}
+.ghost[open]>summary .chev{transform:rotate(90deg)}
+.ghost>summary .grow{font-size:12px;color:var(--c-muted)}
+.g-body{padding:2px 12px 12px;display:flex;flex-direction:column;gap:10px;border-top:1px dashed color-mix(in srgb,var(--btw) 35%,transparent)}
+.g-q{align-self:flex-end;margin-top:10px;max-width:88%;padding:7px 12px;border-radius:var(--radius-lg) var(--radius-lg) 4px var(--radius-lg);background:var(--btw);color:var(--c-on-accent)}
+.g-a{padding:10px 12px;border:1px solid var(--c-border);border-radius:var(--radius-lg);background:var(--c-bg)}
+.g-a p+p,.g-a p+ul,.g-a ul+p{margin-top:8px}
+.g-a li{display:flex;gap:6px}.g-a li::before{content:"•";color:var(--c-muted)}
+.g-act{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--c-muted)}
+.g-act .grow{flex:1}
+.fork{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--c-muted)}
+.fork::before,.fork::after{content:"";flex:1;border-top:1px dashed color-mix(in srgb,var(--btw) 45%,transparent)}
+.composer.btwmode{border-top:2px solid var(--btw);background:color-mix(in srgb,var(--btw) 5%,var(--c-bg))}
+.mode-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px}
+.mode-bar b{color:var(--btw-ink)}
+.mode-bar .grow{flex:1;color:var(--c-muted)}
+.field.btwmode{border-color:var(--btw);box-shadow:0 0 0 3px color-mix(in srgb,var(--btw) 22%,transparent)}
+.phone .mode-bar .grow{display:none}
+.phone .mode-bar .btn{min-height:44px}
+.phone .field{min-height:48px}
+.phone .ghost>summary{min-height:44px}
+.phone .g-act .btn{min-height:44px}
+</style>
+</head>
+<body>
+<div class="frame desk" role="group" aria-label="Escritorio">
+  <span class="tag">Escritorio · el btw vive en la propia conversación como un hilo fantasma plegable</span>
+  <header class="top"><div class="grow"><p class="eyebrow">!12 · iwf/checkout-redesign-3f2a</p><h2>Rediseño del checkout</h2></div><span class="badge badge-working">Trabajando</span></header>
+  <nav class="tabs" aria-label="Vistas de la tarea"><span class="tab" aria-current="page">Agente</span><span class="tab">Cambios · 7</span><span class="tab">Subagentes · 2</span><span class="tab">Terminal</span></nav>
+  <div class="main" style="flex:1">
+    <div class="timeline">
+      <div class="msg-user">Pasa el formulario de pago a Stripe Elements y mantén los tests en verde.</div>
+      <div class="msg-agent"><p>He sustituido <code>PaymentForm</code> por el componente de Elements. Falta migrar la validación de tarjeta.</p></div>
+      <div class="tool"><b>edit</b> internal/modules/checkout/payment_form.templ <span style="margin-left:auto;color:var(--c-ok)">+41 −58</span></div>
+      <div class="fork">btw · bifurcado a las 14:32</div>
+      <details class="ghost" open>
+        <summary><span class="chev" aria-hidden="true">▸</span><span class="badge badge-btw">btw · no se guarda</span><span class="grow">2 mensajes · se descarta al salir</span><button class="icon-btn" type="button" aria-label="Descartar el hilo btw">✕</button></summary>
+        <div class="g-body" aria-live="polite">
+          <div class="g-q">¿Por qué has elegido Elements y no Checkout alojado?</div>
+          <div class="g-a"><p>Porque el diseño pide mantener el formulario dentro de tu página:</p><ul><li>Checkout alojado redirige y rompe el estado del carrito.</li><li>Elements reutiliza <code>ErrorSummary</code> sin duplicar estilos.</li></ul><p>El inconveniente: PCI queda en SAQ A-EP<span class="caret" aria-hidden="true"></span></p></div>
+          <div class="g-act"><span>Solo lectura · 1,2k tokens aparte</span><span class="grow"></span><button class="btn" type="button">Copiar</button><button class="btn" type="button">Enviar al agente…</button></div>
+        </div>
+      </details>
+      <div class="tool"><span class="spin" aria-hidden="true"></span><b>bash</b> go test -p 2 ./internal/modules/checkout/…</div>
+    </div>
+    <div class="composer btwmode">
+      <div class="mode-bar"><b>Modo btw</b><span class="grow">Solo lectura. El agente no verá estos mensajes.</span><button class="btn" type="button">Salir <kbd>Esc</kbd></button></div>
+      <div class="field btwmode"><span class="ph" style="flex:1">Pregunta algo sobre este contexto…</span><button class="btn btn-primary" type="button">Preguntar</button></div>
+    </div>
+  </div>
+</div>
+<div class="frame phone" role="group" aria-label="Móvil">
+  <span class="tag">Móvil · mismo hilo en línea; el compositor cambia de modo</span>
+  <header class="top"><div class="grow"><p class="eyebrow">!12 · checkout-redesign</p><h2>Rediseño del checkout</h2></div><span class="badge badge-working">Trabajando</span></header>
+  <nav class="tabs" aria-label="Vistas de la tarea"><span class="tab" aria-current="page">Agente</span><span class="tab">Cambios</span><span class="tab">Subagentes</span><span class="tab">Terminal</span></nav>
+  <div class="timeline">
+    <div class="msg-agent"><p>He sustituido <code>PaymentForm</code>. Falta la validación de tarjeta.</p></div>
+    <div class="fork">btw · 14:32</div>
+    <details class="ghost" open>
+      <summary><span class="chev" aria-hidden="true">▸</span><span class="badge badge-btw">btw · no se guarda</span><span class="grow"></span><button class="icon-btn" type="button" aria-label="Descartar el hilo btw" style="min-height:44px;width:44px">✕</button></summary>
+      <div class="g-body" aria-live="polite">
+        <div class="g-q">¿Por qué Elements y no Checkout alojado?</div>
+        <div class="g-a"><p>Mantiene el formulario en tu página y reutiliza <code>ErrorSummary</code>. Coste: PCI en SAQ A-EP<span class="caret" aria-hidden="true"></span></p></div>
+        <div class="g-act"><button class="btn" type="button">Copiar</button><button class="btn" type="button">Enviar al agente…</button></div>
+      </div>
+    </details>
+    <div class="tool"><span class="spin" aria-hidden="true"></span><b>bash</b> go test ./…</div>
+  </div>
+  <div class="composer btwmode">
+    <div class="mode-bar"><b>Modo btw · solo lectura</b><span class="grow"></span><button class="btn" type="button">Salir</button></div>
+    <div class="field btwmode"><span class="ph" style="flex:1">Pregunta algo…</span><button class="btn btn-primary" type="button" aria-label="Preguntar">↵</button></div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "title": "Modo /btw",
+  "brief": "Modo /btw de solo lectura: preguntar sobre el contexto existente de una tarea sin añadir nada al contexto del agente (fork de sesión). Debe ser usable y agradable en escritorio y móvil, dejar claro que es efímero y de solo lectura, funcionar con el agente ocupado y ofrecer 'Enviar al agente' como acción explícita.",
+  "artboards": [
+    {"file": "01-panel-lateral.html", "title": "Panel lateral / hoja inferior", "tradeoff": "El más claro y cómodo para conversar varias veces (hilo propio, instantánea del contexto, acciones al pie) y la conversación principal sigue visible; en escritorio ocupa 400 px y en móvil tapa la tarea con una hoja.", "width": 1440, "height": 900},
+    {"file": "02-burbuja-compositor.html", "title": "Burbuja anclada al compositor", "tradeoff": "Es el más ligero y rápido (pregunta, respuesta, cierra con Esc) y nace donde el usuario ya escribe; queda corto para respuestas largas o hilos de varias preguntas y en móvil pasa a pantalla completa.", "width": 1440, "height": 900},
+    {"file": "03-hilo-fantasma.html", "title": "Hilo fantasma en la conversación", "tradeoff": "Pone la respuesta justo donde se bifurcó el contexto y el compositor cambia de modo, sin paneles nuevos; arriesga mezclar el hilo efímero con el historial real y alarga el scroll.", "width": 1440, "height": 900}
+  ]
+}

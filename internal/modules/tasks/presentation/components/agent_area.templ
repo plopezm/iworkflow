@@ -24,7 +24,7 @@ templ AgentArea(view state.TaskDetailView, terminal templ.Component) {
 				@TranscriptPanel(view)
 				if view.CanMessage {
 					<div class="shrink-0 border-t border-border bg-surface p-2 md:p-4">
-						@Composer(state.NewComposerView(view.Scope, view.Task.ID, view.Transcript))
+						@Composer(state.NewComposerView(view.Scope, view.Task.ID, view.Transcript).WithBtw(view.CanBtw))
 					</div>
 				}
 		}

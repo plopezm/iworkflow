@@ -410,6 +410,7 @@ func (a *App) shutdownSteps() []shutdownStep {
 		{name: "stop the background loops", run: a.stopLoops},
 		{name: "wait for the related projects restarts", run: func(context.Context) error { a.tasks.CloseRestarts(); return nil }},
 		{name: "cancel the diff explanations", run: func(context.Context) error { a.tasks.CloseExplanations(); return nil }},
+		{name: "cancel the btw forks", run: func(context.Context) error { a.tasks.CloseBtw(); return nil }},
 		{name: "stop the summary generation", run: func(context.Context) error {
 			a.summaries.Shutdown()
 			return nil

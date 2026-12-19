@@ -127,14 +127,29 @@ sequenceDiagram
 
 When the agent finishes, the task moves to `awaiting_review`; merging integrates with `--no-ff` (on a conflict it aborts and sets `conflict`), discarding removes the worktree.
 
+### Side questions (btw)
+
+A btw question forks the task's session and never touches the main conversation: the fork uses `--fork-session` and `--no-session-persistence`, and it is not in the process registry, so the main agent is never signalled.
+
+| Piece | Where | Role |
+|---|---|---|
+| `BtwRuntime` port | `domain/ports/outbound` | `Ask(ctx, taskID, cwd, question, sink)` streams `BtwDelta` events and ends with exactly one terminal event: `BtwDone` (with tokens) or `BtwFailed` |
+| Claude fork | `runtime/claude/btw_runtime.go`, `btw_stream.go` | `claude -p --continue --fork-session --no-session-persistence --tools "Read,Grep,Glob" --strict-mcp-config --output-format stream-json`, run in the worktree with the question after `--`. Its process group is killed when the context ends |
+| Router | `runtime/agent_runtime_router.go` | Delegates through an optional interface. An adapter that does not implement `BtwRuntime` makes `Ask` return `ErrBtwUnsupported`; `AgentRuntime` is not widened |
+| `application.Btw` | `application/btw.go` | In-memory manager: one thread per task, one streaming turn at a time, `Snapshot` returns copies. Each fork runs in a goroutine it owns; `Discard` cancels it and waits; `Close` runs on shutdown (`CloseBtw`, before `StopAgents`). A follow-up carries the last 6 answered turns, answers cut at 2000 runes |
+| Handlers | `inbound/btw_handlers.go` | `POST /tasks/{id}/btw` (field `message`) asks and answers the thread; `GET` answers the thread, or the empty placeholder; `DELETE` discards it. Refusals are 400 (bad question), 404 (no task), 409 (no capability, task not runnable, busy) or 500 (unexpected, logged, generic text) |
+| Capability | `models.AgentCapabilities.Btw` | Only the claude adapter sets it. Without it the composer hides the entry (`CanBtw`) |
+
+The thread is drawn by `BtwSlot`, a sibling of the transcript container and not a child of it: the transcript morph-refreshes on every activity and would remove it. While a turn streams, the thread polls `GET` every 600 ms (`hx-sync="this:replace"`, `hx-swap="morph:outerHTML"`). `web/static/js/btw.js` keeps the disclosure state and the text selection through each morph and handles keys, copy and the move of an answer; questions, answers and discards are always server requests. The detail page restores the thread from `Snapshot` on reload.
+
 ## 6. Agent runtimes
 
-Every runtime implements the `AgentRuntime` port and declares its capabilities honestly (dialogs, resume, model selection, thinking levels, steer, follow-up, subagents). `runtime/agent_runtime_router.go` picks the adapter by runtime id; `runtime/agent_process.go` holds what child-process agents share (login shell with `exec`, clean environment, resource limits, supervised stop).
+Every runtime implements the `AgentRuntime` port and declares its capabilities honestly (dialogs, resume, model selection, thinking levels, steer, follow-up, subagents, btw side questions). `runtime/agent_runtime_router.go` picks the adapter by runtime id; `runtime/agent_process.go` holds what child-process agents share (login shell with `exec`, clean environment, resource limits, supervised stop).
 
 | Runtime | Binary | Protocol | Notes |
 |---|---|---|---|
 | `gentle-shell`, `pi` | `IWF_GENTLE_SHELL_BIN`, `IWF_PI_BIN` | JSONL RPC (`runtime/pi`) | Full capabilities, including steer, follow-up and subagent activity (`gentle-agents` widget). |
-| `claude` | `IWF_CLAUDE_BIN` | `claude -p` stream-json over stdio (`runtime/claude`) | Permission prompts become dialogs; launched with `acceptEdits`; reads the worktree's `AGENTS.md`. Models are static aliases. |
+| `claude` | `IWF_CLAUDE_BIN` | `claude -p` stream-json over stdio (`runtime/claude`) | Permission prompts become dialogs; launched with `acceptEdits`; reads the worktree's `AGENTS.md`. Models are static aliases. The only runtime with btw side questions (section 5). |
 | `cursor` | `IWF_CURSOR_BIN` | ACP, JSON-RPC 2.0 (`runtime/cursor`) | The session id of each task is stored in `$IWF_HOME/cursor-sessions/<task>` to resume with `session/load`; the model list comes from the agent. |
 | `agy` | `IWF_AGY_BIN` | ACP, JSON-RPC 2.0 (`runtime/agy`) | The session id of each task is stored in `$IWF_HOME/agy-sessions/<task>` to resume with `session/load`; the model list comes from the agent over ACP. Supports thinking levels. |
 

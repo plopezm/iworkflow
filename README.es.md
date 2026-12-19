@@ -21,6 +21,7 @@
 - **Grafo de tareas**: encadena tareas en un tablero; una tarea arranca sola en cuanto sus predecesoras están integradas.
 - **Límites de uso de un vistazo**: una barra de uso muestra las ventanas de cinco horas y semanal de Claude y Codex, y las tareas detenidas por un límite se reanudan cuando este se renueva.
 - **Hooks de tareas**: ejecuta scripts o prompts de agente antes o después de que una tarea arranque o termine, por proyecto.
+- **Preguntas laterales btw**: pregunta por el contexto de una tarea en un hilo de solo lectura que nunca entra en la conversación del agente (de momento, runtime Claude); [cómo funciona](docs/es/btw.md).
 - **Resúmenes de trabajo**: elige dos fechas y obtén un informe conciso en Markdown de las tareas hechas o a medias, con enlaces a Jira/MR, que puedes ver y descargar en PDF; [cómo funciona](docs/es/summaries.md).
 - **Integrado**: GitLab / GitHub (estado de MR/PR y CI), Jira Server / Data Center y memoria de Engram.
 - **Mobile-first**: consulta el progreso, responde a una pregunta del agente e integra desde el móvil (a través de Tailscale).
@@ -57,6 +58,7 @@ Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalad
 | [Espacio de trabajo, tablero y ciclo de vida](docs/es/workspace.md) | Espacio con pestañas, grafo de tareas, estados de la tarea, [límites de uso](docs/es/workspace.md#límites-de-uso), [hooks de tareas](docs/es/workspace.md#hooks-de-tareas) |
 | [Tareas multiproyecto](docs/es/multi-project.md) | Una tarea sobre varios repositorios: cuándo usarla, cómo crearla, qué ve el agente y cómo encajan revisión, merge, GitLab/GitHub y Jira |
 | [Modos del agente: Chat y Terminal](docs/es/agent-modes.md) | Cómo muestra una tarea a su agente, como chat o como el terminal del propio agente, y cómo elegir el modo |
+| [Preguntas laterales btw](docs/es/btw.md) | Pregunta por una tarea sin tocar su conversación: el hilo `/btw`, atajos, qué se descarta y los límites |
 | [Apariencia](docs/es/appearance.md) | Esquema y temas de color, transparencia de paneles y ventana, desenfoque, burbujas del chat, resplandor de acento |
 | [Resúmenes de trabajo](docs/es/summaries.md) | Genera un informe en Markdown de las tareas hechas o a medias entre dos fechas, con enlaces a Jira/MR, y velo o descárgalo en PDF |
 | [Integraciones](docs/es/integrations.md) | GitLab y GitHub, Jira, perfiles y modelos de Gentle AI, memoria de Engram |

@@ -23,11 +23,33 @@ type TaskLifecycle struct {
 	viewModes outbound.AgentViewModeDefault
 	// taskProjects gives the additional editable projects of a task. Nil means every task is single-project.
 	taskProjects outbound.TaskProjectRepository
+	// endListeners are told when a task ends (see endsTask) and when it is removed. They run before the event is
+	// published, so a client that refetches on the event already finds the ended state.
+	endListeners []func(id models.TaskID)
 }
 
 // NewTaskLifecycle builds the lifecycle on its ports.
 func NewTaskLifecycle(repository outbound.TaskRepository, publisher outbound.TaskEventPublisher, workspaces outbound.WorkspaceLookup, clock Clock) *TaskLifecycle {
 	return &TaskLifecycle{repository: repository, publisher: publisher, workspaces: workspaces, clock: clock}
+}
+
+// OnTaskEnded registers a listener of the end of tasks: it is told when a task finishes, merges, is discarded, is reset
+// to backlog, or is removed. Every listener is told, so features share the hook. Register them while the use cases are
+// wired, before any of them runs.
+func (l *TaskLifecycle) OnTaskEnded(listener func(id models.TaskID)) {
+	l.endListeners = append(l.endListeners, listener)
+}
+
+// endsTask tells whether a task in this status has ended for the features that follow it, such as the btw thread: it is
+// back in backlog, awaiting review after its finish, or merged or discarded. A task that keeps running has not ended.
+func endsTask(status models.TaskStatus) bool {
+	return status == models.StatusBacklog || status == models.StatusAwaitingReview || status.IsClosed()
+}
+
+func (l *TaskLifecycle) notifyEnded(id models.TaskID) {
+	for _, listener := range l.endListeners {
+		listener(id)
+	}
 }
 
 // WithViewModes sets where the default agent mode of the user is read from, and returns the lifecycle. Without it
@@ -146,6 +168,9 @@ func (l *TaskLifecycle) Transition(ctx context.Context, id models.TaskID, status
 	if err := l.repository.UpdateStatus(ctx, id, status, errorText); err != nil {
 		return err
 	}
+	if endsTask(status) {
+		l.notifyEnded(id)
+	}
 	if !status.HasLiveAgent() {
 		if err := l.repository.ClearPendingDialogs(ctx, id); err != nil {
 			return err
@@ -157,6 +182,9 @@ func (l *TaskLifecycle) Transition(ctx context.Context, id models.TaskID, status
 // NotifyStatus records and publishes a status change the caller already applied through a conditional
 // update (for example ClaimForStart or RevertStartClaim). Unlike Transition, it does not write the status again.
 func (l *TaskLifecycle) NotifyStatus(ctx context.Context, id models.TaskID, status models.TaskStatus, errorText *string) error {
+	if endsTask(status) {
+		l.notifyEnded(id)
+	}
 	return l.emit(ctx, id, models.StatusKind(status, errorText))
 }
 
@@ -198,6 +226,7 @@ func (l *TaskLifecycle) NotifyChanged(ctx context.Context, id models.TaskID) err
 
 // NotifyRemoved tells the board that a backlog task was deleted (ephemeral, not persisted).
 func (l *TaskLifecycle) NotifyRemoved(ctx context.Context, id models.TaskID) error {
+	l.notifyEnded(id)
 	return l.emit(ctx, id, models.RemovedEventKind{})
 }
 

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "03-hilo-fantasma.html",
+  "handoffs": {
+    "03-hilo-fantasma.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-18T20:59:56.022Z",
+      "startedAt": "2026-12-18T21:00:02.075Z",
+      "implementedAt": "2026-12-19T13:51:55.627Z",
+      "note": "Implementado en templ+htmx+Tailwind (hilo fantasma, modo btw, móvil), fork de claude de solo lectura, docs es/en y e2e 10/10. No hay app en marcha; sin previewUrl."
+    }
+  }
+}

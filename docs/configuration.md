@@ -83,8 +83,8 @@ There is no default agent. The first time the app is opened it asks, once, in th
 
 | Runtime | Binary | Capabilities |
 |---|---|---|
-| `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | all (steer, follow-up, dialogs, resume, model, thinking, subagents) |
-| `claude` | `IWF_CLAUDE_BIN` | dialogs, resume, model and thinking |
+| `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | all (steer, follow-up, dialogs, resume, model, thinking, subagents), except btw |
+| `claude` | `IWF_CLAUDE_BIN` | dialogs, resume, model, thinking and [btw](btw.md) side questions (read-only) |
 | `cursor` | `IWF_CURSOR_BIN` | dialogs, resume and model (the model list is obtained from the agent itself over ACP). File edits are accepted; everything else asks for confirmation |
 | `agy` | `IWF_AGY_BIN` | dialogs, resume, model (obtained over ACP) and thinking. File edits are accepted; everything else asks for confirmation |
 

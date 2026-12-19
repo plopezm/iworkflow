@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>btw · Panel lateral</title>
+<style>
+:root{color-scheme:light;--c-bg:#ffffff;--c-surface:#f6f6fa;--c-surface-2:#ececf3;--c-surface-3:#e0e0ea;--c-border:#dcdce6;--c-fg:#18181b;--c-muted:#6b6b76;--c-accent:#5b4bdb;--c-on-accent:#ffffff;--c-ok:#1f8f55;--c-warn:#b7791f;--c-error:#d1384f;--c-stage-review:#2b78c8;--btw:var(--c-stage-review);--btw-ink:color-mix(in srgb,var(--c-stage-review) 70%,var(--c-fg));--font-ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;--font-mono:"JetBrains Mono","SF Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;--radius:6px;--radius-md:8px;--radius-lg:12px;--radius-xl:16px}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{width:1440px;height:900px;padding:20px;display:flex;gap:28px;align-items:flex-start;background:var(--c-surface-2);color:var(--c-fg);font:13px/1.45 var(--font-ui);-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+p,h1,h2,h3,ul{margin:0}ul{padding:0;list-style:none}
+button,input{font:inherit;color:inherit}
+.muted{font-size:12px;color:var(--c-muted)}
+.mono{font-family:var(--font-mono)}
+.tag{position:absolute;top:-18px;left:2px;font-size:11px;color:var(--c-muted)}
+.frame{position:relative;background:var(--c-bg);border:1px solid var(--c-border);border-radius:var(--radius-xl);overflow:hidden;display:flex;flex-direction:column}
+.desk{width:1010px;height:860px;margin-top:0}
+.phone{width:390px;height:820px;border-radius:28px;margin-top:20px}
+/* task chrome */
+.top{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--c-border)}
+.top h2{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.eyebrow{font-size:11px;font-weight:500;color:var(--c-muted)}
+.grow{flex:1;min-width:0}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid;border-radius:999px;font-size:11px;font-weight:600;line-height:1.4;white-space:nowrap}
+.badge::before{content:"";width:6px;height:6px;border-radius:999px;background:currentColor}
+.badge-working{border-color:color-mix(in srgb,var(--c-warn) 40%,transparent);background:color-mix(in srgb,var(--c-warn) 10%,transparent);color:var(--c-fg)}
+.badge-btw{border-color:color-mix(in srgb,var(--btw) 40%,transparent);background:color-mix(in srgb,var(--btw) 10%,transparent);color:var(--btw-ink)}
+.badge-muted{border-color:color-mix(in srgb,var(--c-border) 60%,transparent);background:color-mix(in srgb,var(--c-surface-2) 80%,transparent);color:var(--c-muted)}
+.tabs{display:flex;gap:4px;padding:0 14px;border-bottom:1px solid var(--c-border);overflow:hidden}
+.tab{padding:9px 10px;font-size:12px;font-weight:500;color:var(--c-muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tab[aria-current]{color:var(--c-fg);border-bottom-color:var(--c-accent)}
+.split{flex:1;display:flex;min-height:0}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.timeline{flex:1;padding:16px 18px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.msg-user{align-self:flex-end;max-width:78%;padding:8px 12px;border-radius:var(--radius-lg);background:var(--c-surface-2)}
+.msg-agent{max-width:92%}
+.tool{display:flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--c-border);border-radius:var(--radius);background:var(--c-surface);font:12px var(--font-mono);color:var(--c-muted)}
+.tool b{font-weight:500;color:var(--c-fg)}
+.spin{display:inline-block;width:11px;height:11px;border:2px solid var(--c-warn);border-right-color:transparent;border-radius:999px}
+@media (prefers-reduced-motion:no-preference){.spin{animation:spin .7s linear infinite}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.composer{padding:10px 14px 14px;border-top:1px solid var(--c-border);background:var(--c-bg)}
+.field{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px 6px 12px;border:1px solid var(--c-border);border-radius:var(--radius-lg);background:var(--c-bg)}
+.field .ph{flex:1;color:var(--c-muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 12px;border:1px solid var(--c-border);border-radius:var(--radius);background:var(--c-surface);font-weight:500;font-size:12px;line-height:1;white-space:nowrap;cursor:pointer;transition:background-color .15s,opacity .15s}
+.btn:hover{background:var(--c-surface-2)}
+.btn-primary{border-color:var(--c-accent);background:var(--c-accent);color:var(--c-on-accent)}
+.btn-primary:hover{background:var(--c-accent);opacity:.9}
+.btn-btw{border-color:color-mix(in srgb,var(--btw) 45%,transparent);color:var(--btw-ink);background:color-mix(in srgb,var(--btw) 8%,var(--c-bg))}
+kbd{font:11px var(--font-mono);padding:1px 5px;border:1px solid var(--c-border);border-bottom-width:2px;border-radius:4px;background:var(--c-surface)}
+.hint{margin-top:6px;font-size:11px;color:var(--c-muted)}
+/* btw panel */
+.panel{width:400px;flex:none;display:flex;flex-direction:column;border-left:1px solid var(--c-border);background:var(--c-surface);min-height:0}
+.p-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--c-border);background:var(--c-bg)}
+.p-head h3{font-size:14px;font-weight:600}
+.p-icon{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--btw);color:var(--c-on-accent);font:700 11px var(--font-mono)}
+.icon-btn{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:var(--radius);background:transparent;color:var(--c-muted);cursor:pointer;font-size:16px}
+.icon-btn:hover{background:var(--c-surface-2)}
+.snap{display:flex;gap:8px;margin:12px 14px 0;padding:8px 10px;border:1px dashed color-mix(in srgb,var(--btw) 55%,transparent);border-radius:var(--radius-md);background:color-mix(in srgb,var(--btw) 6%,var(--c-bg));font-size:12px}
+.snap svg{flex:none;margin-top:1px}
+.thread{flex:1;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.q{align-self:flex-end;max-width:88%;padding:8px 12px;border-radius:var(--radius-lg) var(--radius-lg) 4px var(--radius-lg);background:var(--btw);color:var(--c-on-accent)}
+.a{padding:12px;border:1px solid var(--c-border);border-radius:var(--radius-lg);background:var(--c-bg)}
+.a p+p,.a p+ul,.a ul+p{margin-top:8px}
+.a li{display:flex;gap:6px}.a li::before{content:"•";color:var(--c-muted)}
+code{font:12px var(--font-mono);padding:1px 5px;border-radius:4px;background:var(--c-surface-2)}
+.caret{display:inline-block;width:7px;height:14px;margin-left:2px;vertical-align:-2px;background:var(--btw)}
+@media (prefers-reduced-motion:no-preference){.caret{animation:blink 1s steps(1) infinite}}
+@keyframes blink{50%{opacity:0}}
+.meta{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:11px;color:var(--c-muted)}
+.p-foot{padding:10px 14px 14px;border-top:1px solid var(--c-border);background:var(--c-bg)}
+.p-actions{display:flex;gap:8px;margin-bottom:8px}
+.p-actions .btn{flex:1}
+.field.sm{min-height:40px}
+/* phone sheet */
+.dim{position:absolute;inset:0;background:rgb(10 10 18 / .45)}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:80%;display:flex;flex-direction:column;border-radius:20px 20px 0 0;background:var(--c-surface);box-shadow:0 -8px 24px rgb(0 0 0 / .18)}
+.grab{width:40px;height:5px;margin:8px auto 2px;border-radius:99px;background:var(--c-surface-3)}
+.sheet .p-head{background:transparent;border-bottom:0;padding-top:6px}
+.sheet .btn,.sheet .icon-btn{min-height:44px}
+.sheet .icon-btn{width:44px}
+.sheet .field{min-height:48px}
+.phone .top{padding:10px 14px}
+.phone .timeline{padding:12px 14px}
+.phone .msg-user,.phone .msg-agent{max-width:94%}
+.callout{position:absolute;right:-6px;top:56px;width:0}
+</style>
+</head>
+<body>
+<div class="frame desk" role="group" aria-label="Escritorio">
+  <span class="tag">Escritorio · panel anclado a la derecha, la conversación sigue visible</span>
+  <header class="top">
+    <div class="grow"><p class="eyebrow">!12 · iwf/checkout-redesign-3f2a</p><h2>Rediseño del checkout</h2></div>
+    <span class="badge badge-working">Trabajando</span>
+    <button class="btn btn-btw" type="button" aria-pressed="true" aria-controls="btw-panel-d"><span class="mono" aria-hidden="true">/btw</span> Pregunta lateral</button>
+  </header>
+  <nav class="tabs" aria-label="Vistas de la tarea"><span class="tab" aria-current="page">Agente</span><span class="tab">Cambios · 7</span><span class="tab">Subagentes · 2</span><span class="tab">Terminal</span></nav>
+  <div class="split">
+    <div class="main">
+      <div class="timeline">
+        <div class="msg-user">Pasa el formulario de pago a Stripe Elements y mantén los tests en verde.</div>
+        <div class="msg-agent"><p>He sustituido <code>PaymentForm</code> por el componente de Elements y ajustado el estado de error. Falta migrar la validación de tarjeta y revisar los tests.</p></div>
+        <div class="tool"><b>read</b> internal/modules/checkout/payment_form.templ</div>
+        <div class="tool"><b>edit</b> internal/modules/checkout/payment_form.templ <span style="margin-left:auto;color:var(--c-ok)">+41 −58</span></div>
+        <div class="tool"><span class="spin" aria-hidden="true"></span><b>bash</b> go test -p 2 ./internal/modules/checkout/…</div>
+      </div>
+      <div class="composer">
+        <div class="field"><span class="ph">Escribe al agente…</span><button class="btn btn-primary" type="button">Enviar</button></div>
+        <p class="hint">Escribe <kbd>/btw</kbd> o pulsa <kbd>Alt</kbd>+<kbd>B</kbd> para preguntar sin añadir contexto.</p>
+      </div>
+    </div>
+    <aside class="panel" id="btw-panel-d" aria-label="btw, pregunta lateral de solo lectura">
+      <div class="p-head">
+        <span class="p-icon" aria-hidden="true">/</span><h3>btw</h3><span class="badge badge-btw">Solo lectura</span>
+        <span class="grow"></span>
+        <button class="icon-btn" type="button" aria-label="Cerrar y descartar el hilo">✕</button>
+      </div>
+      <div class="snap" role="note">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--btw-ink)" stroke-width="1.6" aria-hidden="true"><path d="M8 1.5v5M5.5 4 8 1.5 10.5 4"/><rect x="2" y="8" width="12" height="6.5" rx="2"/></svg>
+        <p><b>Copia del contexto hasta las 14:32.</b> Lo que preguntes aquí no llega al agente ni se guarda en su historial.</p>
+      </div>
+      <div class="thread" aria-live="polite">
+        <div class="q">¿Por qué has elegido Elements y no Checkout alojado?</div>
+        <div class="a">
+          <p>Porque el diseño pide mantener el formulario dentro de tu página:</p>
+          <ul><li>Checkout alojado redirige y rompe el estado del carrito.</li><li>Elements permite reutilizar <code>ErrorSummary</code> sin duplicar estilos.</li></ul>
+          <p>El inconveniente es que PCI queda en SAQ A-EP<span class="caret" aria-hidden="true"></span></p>
+          <p class="meta"><span>Streaming…</span><span>Sin herramientas de escritura</span><span>1,2k tokens · fuera del total de la tarea</span></p>
+        </div>
+      </div>
+      <div class="p-foot">
+        <div class="p-actions">
+          <button class="btn" type="button">Copiar respuesta</button>
+          <button class="btn" type="button">Enviar al agente…</button>
+        </div>
+        <div class="field sm"><span class="ph">Otra pregunta sobre este contexto…</span><button class="btn btn-primary" type="button" aria-label="Preguntar">↵</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="frame phone" role="group" aria-label="Móvil">
+  <span class="tag">Móvil · hoja inferior al 80 %, deslizar hacia abajo descarta</span>
+  <header class="top">
+    <div class="grow"><p class="eyebrow">!12 · checkout-redesign</p><h2>Rediseño del checkout</h2></div>
+    <span class="badge badge-working">Trabajando</span>
+  </header>
+  <nav class="tabs" aria-label="Vistas de la tarea"><span class="tab" aria-current="page">Agente</span><span class="tab">Cambios</span><span class="tab">Subagentes</span><span class="tab">Terminal</span></nav>
+  <div class="timeline">
+    <div class="msg-user">Pasa el formulario de pago a Stripe Elements.</div>
+    <div class="msg-agent"><p>He sustituido <code>PaymentForm</code>. Falta la validación de tarjeta.</p></div>
+    <div class="tool"><span class="spin" aria-hidden="true"></span><b>bash</b> go test ./…</div>
+  </div>
+  <div class="composer"><div class="field"><span class="ph">Escribe al agente…</span><button class="btn btn-btw" type="button">/btw</button></div></div>
+  <div class="dim" aria-hidden="true"></div>
+  <section class="sheet" role="dialog" aria-label="btw, pregunta lateral de solo lectura">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="p-head"><span class="p-icon" aria-hidden="true">/</span><h3>btw</h3><span class="badge badge-btw">Solo lectura</span><span class="grow"></span><button class="icon-btn" type="button" aria-label="Cerrar y descartar el hilo">✕</button></div>
+    <div class="snap" role="note"><p><b>Copia del contexto hasta las 14:32.</b> No llega al agente ni se guarda.</p></div>
+    <div class="thread" aria-live="polite">
+      <div class="q">¿Por qué Elements y no Checkout alojado?</div>
+      <div class="a"><p>Mantiene el formulario en tu página y reutiliza <code>ErrorSummary</code>. El coste: PCI en SAQ A-EP<span class="caret" aria-hidden="true"></span></p><p class="meta"><span>1,2k tokens · aparte</span></p></div>
+    </div>
+    <div class="p-foot">
+      <div class="p-actions"><button class="btn" type="button">Copiar</button><button class="btn" type="button">Enviar al agente…</button></div>
+      <div class="field"><span class="ph">Otra pregunta…</span><button class="btn btn-primary" type="button" aria-label="Preguntar">↵</button></div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

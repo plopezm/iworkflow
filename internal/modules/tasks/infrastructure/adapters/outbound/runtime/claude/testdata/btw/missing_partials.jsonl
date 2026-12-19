@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","session_id":"fork-3"}
+{"type":"assistant","parent_tool_use_id":null,"message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"README.md"}}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"role":"assistant","content":[{"type":"text","text":"Hay tres "},{"type":"text","text":"ficheros."}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"Hay tres ficheros.","usage":{"input_tokens":30,"output_tokens":12}}
