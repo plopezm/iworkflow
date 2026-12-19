@@ -98,8 +98,11 @@ func TestNodeRejectsAMasterThatIsNotPinned(t *testing.T) {
 
 	_, err := relayproto.Handshake(context.Background(), client, srv.URL)
 
+	// TLS 1.3 completes the client side of the handshake before the node checks the client certificate, so the
+	// rejection reaches the master either as the certificate alert or, when the request is written first, as a
+	// reset connection. Both mean the node refused the stranger; what must never happen is a successful hello.
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "certificate")
+	assert.Regexp(t, "certificate|connection reset|EOF|broken pipe", err.Error())
 }
 
 func TestNodeRejectsAClientWithoutCertificate(t *testing.T) {
