@@ -83,8 +83,8 @@ No hay agente por defecto. La primera vez que se abre la app pregunta una sola v
 
 | Runtime | Binario | Capacidades |
 |---|---|---|
-| `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | todas (steer, follow-up, diálogos, reanudar, modelo, thinking, subagentes) |
-| `claude` | `IWF_CLAUDE_BIN` | diálogos, reanudar, modelo y thinking |
+| `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | todas (steer, follow-up, diálogos, reanudar, modelo, thinking, subagentes), salvo btw |
+| `claude` | `IWF_CLAUDE_BIN` | diálogos, reanudar, modelo, thinking y preguntas laterales [btw](btw.md) (solo lectura) |
 | `cursor` | `IWF_CURSOR_BIN` | diálogos, reanudar y modelo (la lista de modelos se obtiene del propio agente por ACP). Las ediciones de ficheros se aceptan; el resto pide confirmación |
 | `agy` | `IWF_AGY_BIN` | diálogos, reanudar, modelo (obtenido por ACP) y thinking. Las ediciones de ficheros se aceptan; el resto pide confirmación |
 

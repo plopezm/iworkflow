@@ -127,14 +127,29 @@ sequenceDiagram
 
 Cuando el agente termina, la tarea pasa a `awaiting_review`; integrar hace `--no-ff` (si hay conflicto, aborta y pasa a `conflict`), y descartar elimina el worktree.
 
+### Preguntas laterales (btw)
+
+Una pregunta btw bifurca la sesión de la tarea y nunca toca la conversación principal: la bifurcación usa `--fork-session` y `--no-session-persistence`, y no está en el registro de procesos, así que al agente principal nunca se le envía una señal.
+
+| Pieza | Dónde | Función |
+|---|---|---|
+| Puerto `BtwRuntime` | `domain/ports/outbound` | `Ask(ctx, taskID, cwd, question, sink)` emite eventos `BtwDelta` y termina con exactamente un evento final: `BtwDone` (con tokens) o `BtwFailed` |
+| Bifurcación de Claude | `runtime/claude/btw_runtime.go`, `btw_stream.go` | `claude -p --continue --fork-session --no-session-persistence --tools "Read,Grep,Glob" --strict-mcp-config --output-format stream-json`, en el worktree y con la pregunta tras `--`. Su grupo de procesos se mata al terminar el contexto |
+| Router | `runtime/agent_runtime_router.go` | Delega a través de una interfaz opcional. Un adaptador que no implementa `BtwRuntime` hace que `Ask` devuelva `ErrBtwUnsupported`; `AgentRuntime` no se amplía |
+| `application.Btw` | `application/btw.go` | Gestor en memoria: un hilo por tarea, un turno en streaming a la vez, `Snapshot` devuelve copias. Cada bifurcación corre en una goroutine que posee; `Discard` la cancela y espera; `Close` se ejecuta al apagar (`CloseBtw`, antes de `StopAgents`). Un seguimiento lleva los últimos 6 turnos respondidos, con respuestas recortadas a 2000 runas |
+| Handlers | `inbound/btw_handlers.go` | `POST /tasks/{id}/btw` (campo `message`) pregunta y responde con el hilo; `GET` responde con el hilo, o con el placeholder vacío; `DELETE` lo descarta. Los rechazos son 400 (pregunta no válida), 404 (no existe la tarea), 409 (sin capacidad, tarea no ejecutable, ocupado) o 500 (inesperado, registrado, con texto genérico) |
+| Capacidad | `models.AgentCapabilities.Btw` | Solo la fija el adaptador de claude. Sin ella, el composer oculta la entrada (`CanBtw`) |
+
+El hilo lo dibuja `BtwSlot`, hermano del contenedor de la transcripción y no hijo de él: la transcripción se refresca con morph en cada actividad y lo eliminaría. Mientras un turno se escribe, el hilo consulta `GET` cada 600 ms (`hx-sync="this:replace"`, `hx-swap="morph:outerHTML"`). `web/static/js/btw.js` mantiene el estado de desplegado y la selección de texto a través de cada morph, y gestiona teclas, copia y el paso de una respuesta al composer; las preguntas, las respuestas y los descartes son siempre peticiones al servidor. La página de detalle restaura el hilo desde `Snapshot` al recargar.
+
 ## 6. Runtimes de agente
 
-Todo runtime implementa el puerto `AgentRuntime` y declara sus capacidades con honestidad (diálogos, reanudar, selección de modelo, niveles de razonamiento, steer, follow-up, subagentes). `runtime/agent_runtime_router.go` elige el adaptador por id de runtime; `runtime/agent_process.go` reúne lo que comparten los agentes que son procesos hijo (shell de login con `exec`, entorno limpio, límites de recursos, parada supervisada).
+Todo runtime implementa el puerto `AgentRuntime` y declara sus capacidades con honestidad (diálogos, reanudar, selección de modelo, niveles de razonamiento, steer, follow-up, subagentes, preguntas laterales btw). `runtime/agent_runtime_router.go` elige el adaptador por id de runtime; `runtime/agent_process.go` reúne lo que comparten los agentes que son procesos hijo (shell de login con `exec`, entorno limpio, límites de recursos, parada supervisada).
 
 | Runtime | Binario | Protocolo | Notas |
 |---|---|---|---|
 | `gentle-shell`, `pi` | `IWF_GENTLE_SHELL_BIN`, `IWF_PI_BIN` | RPC JSONL (`runtime/pi`) | Capacidades completas, incluidos steer, follow-up y la actividad de subagentes (widget `gentle-agents`). |
-| `claude` | `IWF_CLAUDE_BIN` | `claude -p` stream-json por stdio (`runtime/claude`) | Las peticiones de permiso se convierten en diálogos; se lanza con `acceptEdits`; lee el `AGENTS.md` del worktree. Modelos: alias estáticos. |
+| `claude` | `IWF_CLAUDE_BIN` | `claude -p` stream-json por stdio (`runtime/claude`) | Las peticiones de permiso se convierten en diálogos; se lanza con `acceptEdits`; lee el `AGENTS.md` del worktree. Modelos: alias estáticos. Es el único runtime con preguntas laterales btw (sección 5). |
 | `cursor` | `IWF_CURSOR_BIN` | ACP, JSON-RPC 2.0 (`runtime/cursor`) | El id de sesión de cada tarea se guarda en `$IWF_HOME/cursor-sessions/<tarea>` para reanudar con `session/load`; la lista de modelos la da el propio agente. |
 | `agy` | `IWF_AGY_BIN` | ACP, JSON-RPC 2.0 (`runtime/agy`) | El id de sesión de cada tarea se guarda en `$IWF_HOME/agy-sessions/<tarea>` para reanudar con `session/load`; la lista de modelos la da el propio agente por ACP. Admite niveles de razonamiento (*thinking*). |
 
