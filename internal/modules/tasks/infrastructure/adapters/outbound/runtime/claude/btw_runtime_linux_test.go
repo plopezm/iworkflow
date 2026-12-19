@@ -244,10 +244,18 @@ func TestBtwAskEndsWhenTheForkExitsWhileADescendantHoldsItsStdout(t *testing.T) 
 	}, btwWait, 20*time.Millisecond, "the descendant holding stdout must be killed with the fork's group")
 }
 
-// TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdout runs the path of a platform without the exit probe: the fork
-// is reaped first, and the pipe is released after the wait delay. On that path the descendant is not killed, so the test
-// kills it itself.
-func TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdout(t *testing.T) {
+// btwTestWaitDelay is the pipe bound the fallback tests inject, so they run in well under a second. A fork gets the same
+// bound once it exited, whatever pipes its descendants hold.
+const btwTestWaitDelay = 400 * time.Millisecond
+
+// noExitProbe is the probe of a platform without one: the fork is always reaped first.
+func noExitProbe(int) bool { return false }
+
+// TestBtwAskWithoutAnExitProbeEndsOneWaitDelayAfterTheExitWhenADescendantHoldsStdoutAndStderr runs the path of a platform
+// without the exit probe: the fork is reaped first. A background process that inherited both pipes of the fork holds them
+// open after the exit. The answer must end one wait delay after the exit, not two (one for stderr, one for stdout). On
+// that path the descendant is not killed, so the test kills it itself.
+func TestBtwAskWithoutAnExitProbeEndsOneWaitDelayAfterTheExitWhenADescendantHoldsStdoutAndStderr(t *testing.T) {
 	fixture, err := filepath.Abs(filepath.Join("testdata", "btw", "delta_and_result.jsonl"))
 	require.NoError(t, err)
 	childFile := filepath.Join(t.TempDir(), "child")
@@ -258,10 +266,49 @@ func TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdout(t *testing.T) {
 
 	var events []models.BtwEvent
 	askDone := make(chan error, 1)
+	started := time.Now()
 	go func() {
 		askDone <- adapter.ask(context.Background(), t.TempDir(), question, func(event models.BtwEvent) {
 			events = append(events, event)
-		}, func(int) bool { return false })
+		}, forkWait{probe: noExitProbe, ownStderr: true, delay: btwTestWaitDelay})
+	}()
+	child := waitForPID(t, childFile)
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+
+	select {
+	case err := <-askDone:
+		require.NoError(t, err)
+	case <-time.After(btwWait):
+		t.Fatal("the answer did not end while a descendant held the pipes of the exited fork")
+	}
+	elapsed := time.Since(started)
+	assert.Less(t, elapsed, btwTestWaitDelay*3/2, "the pipes must share one wait delay after the exit, not wait one for each")
+	assert.Equal(t, []models.BtwEvent{
+		models.NewBtwDelta("Hola"),
+		models.NewBtwDelta(" mundo"),
+		models.NewBtwDone(120),
+	}, events)
+	requireOneTerminalLast(t, events)
+}
+
+// TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdoutOnly runs the path of a platform without the exit probe with a
+// background process that keeps only the stdout of the fork open: the answer ends after the wait delay, and the descendant
+// is killed by the test.
+func TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdoutOnly(t *testing.T) {
+	fixture, err := filepath.Abs(filepath.Join("testdata", "btw", "delta_and_result.jsonl"))
+	require.NoError(t, err)
+	childFile := filepath.Join(t.TempDir(), "child")
+	adapter := newForkAdapter(t, writeFakeClaude(t,
+		"sleep 60 2>/dev/null &\necho $! > '"+childFile+"'\ncat '"+fixture+"'"))
+	question, err := models.NewBtwQuestion("hola")
+	require.NoError(t, err)
+
+	var events []models.BtwEvent
+	askDone := make(chan error, 1)
+	go func() {
+		askDone <- adapter.ask(context.Background(), t.TempDir(), question, func(event models.BtwEvent) {
+			events = append(events, event)
+		}, forkWait{probe: noExitProbe, ownStderr: true, delay: btwTestWaitDelay})
 	}()
 	child := waitForPID(t, childFile)
 	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
@@ -311,4 +358,39 @@ func processLive(pid int) bool {
 	}
 	state := string(raw[closing+2])
 	return state != "Z" && state != "X"
+}
+
+// TestBtwAskClosesItsPipesWhenTheForkEnds checks that an answer leaves no pipe open, on both paths: the one with the exit
+// probe and the one that reaps the fork first, which has a stderr pipe of its own. The first answer may open the
+// descriptors the runtime keeps for later, so the count is taken after it.
+func TestBtwAskClosesItsPipesWhenTheForkEnds(t *testing.T) {
+	fixture, err := filepath.Abs(filepath.Join("testdata", "btw", "delta_and_result.jsonl"))
+	require.NoError(t, err)
+	adapter := newForkAdapter(t, writeFakeClaude(t, "cat '"+fixture+"'"))
+	question, err := models.NewBtwQuestion("hola")
+	require.NoError(t, err)
+	cwd := t.TempDir()
+	sink := func(models.BtwEvent) {}
+	paths := map[string]forkWait{
+		"with the exit probe": {probe: probeForkExit, delay: btwWaitDelay},
+		"reaped first":        {probe: noExitProbe, ownStderr: true, delay: btwTestWaitDelay},
+	}
+	for name, wait := range paths {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, adapter.ask(context.Background(), cwd, question, sink, wait))
+			before := openFiles(t)
+
+			require.NoError(t, adapter.ask(context.Background(), cwd, question, sink, wait))
+
+			assert.Equal(t, before, openFiles(t), "an answer must close the pipes it opened")
+		})
+	}
+}
+
+// openFiles counts the descriptors open in this process.
+func openFiles(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	require.NoError(t, err)
+	return len(entries)
 }

@@ -18,6 +18,12 @@ func killForkGroup(cmd *exec.Cmd) error {
 	return nil
 }
 
+// platformForkWait is how a fork is waited for here: the fork is reaped first, its stderr has a pipe of its own, and its
+// pipes share one btwWaitDelay from the reap.
+func platformForkWait() forkWait {
+	return forkWait{probe: probeForkExit, ownStderr: true, delay: btwWaitDelay}
+}
+
 // probeForkExit reports false: there is no exit probe on this platform, so the fork is reaped first.
 func probeForkExit(_ int) bool {
 	return false

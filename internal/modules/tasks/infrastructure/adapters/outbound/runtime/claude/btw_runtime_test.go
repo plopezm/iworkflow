@@ -50,6 +50,7 @@ func TestBtwArgsRunAReadOnlyForkWithThePromptAfterTheSeparator(t *testing.T) {
 	require.Equal(t, []string{
 		"-p", "--continue", "--fork-session", "--no-session-persistence",
 		"--tools", "Read,Grep,Glob", "--strict-mcp-config",
+		"--settings", `{"disableAllHooks":true}`, "--disable-slash-commands",
 		"--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--", "¿qué hay en main.go?",
 	}, btwArgs("¿qué hay en main.go?"))
@@ -67,6 +68,17 @@ func TestBtwArgsNeverGrantWriteToolsOrMCPServers(t *testing.T) {
 	assert.NotContains(t, args, "--mcp-config")
 	assert.Contains(t, args, "--fork-session")
 	assert.Contains(t, args, "--no-session-persistence")
+}
+
+// The fork inherits the user's settings. Their hooks (memory capture, telemetry, review gates) would record the
+// side question outside the task and break "no new context", so the fork runs with every hook disabled.
+func TestBtwArgsDisableEveryHookAndSlashCommandOfTheUserSettings(t *testing.T) {
+	args := btwArgs("cualquier cosa")
+
+	settings := args[indexOf(t, args, "--settings")+1]
+	assert.JSONEq(t, `{"disableAllHooks":true}`, settings)
+	assert.Contains(t, args, "--disable-slash-commands")
+	assert.Less(t, indexOf(t, args, "--settings"), indexOf(t, args, "--"), "options must precede the separator")
 }
 
 func TestBtwArgsKeepAPromptThatLooksLikeAFlagAsAPositionalArgument(t *testing.T) {

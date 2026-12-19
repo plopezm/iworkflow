@@ -234,6 +234,84 @@ func TestBtwRefusesAQuestionAboutAnEndedTask(t *testing.T) {
 	}
 }
 
+// gatedRepository holds the next lookup of a task right after it read the task, and reports when the status of a task is
+// written. Every other call is the fake's.
+type gatedRepository struct {
+	*fakeRepository
+	holdNextFind bool
+	reading      chan struct{}
+	release      chan struct{}
+	written      chan struct{}
+}
+
+func (r *gatedRepository) Find(ctx context.Context, id models.TaskID) (*models.Task, error) {
+	task, err := r.fakeRepository.Find(ctx, id)
+	if r.holdNextFind {
+		r.holdNextFind = false
+		r.reading <- struct{}{}
+		<-r.release
+	}
+	return task, err
+}
+
+func (r *gatedRepository) UpdateStatus(ctx context.Context, id models.TaskID, status models.TaskStatus, errorText *string) error {
+	if err := r.fakeRepository.UpdateStatus(ctx, id, status, errorText); err != nil {
+		return err
+	}
+	close(r.written)
+	return nil
+}
+
+// TestBtwQuestionThatReadTheTaskBeforeItEndedIsDiscardedWithIt holds a question right after it read its task, while the
+// task is still running, and ends the task in that window: the store has the ended status, the question still holds the
+// stale read. The end waits for the question to start its fork (askMu), so the fork is cancelled and the thread is gone.
+// A question asked once the task ended is refused, and starts no fork.
+func TestBtwQuestionThatReadTheTaskBeforeItEndedIsDiscardedWithIt(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	repo := &gatedRepository{
+		fakeRepository: newFakeRepository(task),
+		holdNextFind:   true,
+		reading:        make(chan struct{}),
+		release:        make(chan struct{}),
+		written:        make(chan struct{}),
+	}
+	lifecycle, _ := newLifecycle(repo)
+	fork := newBlockingFork()
+	port := &btwRuntimeFake{ask: fork.ask}
+	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, clock)
+	t.Cleanup(btw.Close)
+	ctx := context.Background()
+
+	askDone := make(chan error, 1)
+	go func() {
+		_, err := btw.Ask(ctx, task.ID, "¿Qué falta?")
+		askDone <- err
+	}()
+	<-repo.reading
+
+	endDone := make(chan error, 1)
+	go func() {
+		endDone <- lifecycle.Transition(ctx, task.ID, models.StatusMerged, nil)
+	}()
+	<-repo.written
+	close(repo.release)
+
+	require.NoError(t, <-askDone, "the question read an eligible task, so it starts its fork")
+	require.NoError(t, <-endDone)
+	select {
+	case <-fork.left:
+	default:
+		t.Fatal("the end must wait for the fork it discards to leave")
+	}
+	assert.True(t, fork.cancelled.Load(), "the fork must see its context cancelled")
+	_, ok := btw.Snapshot(task.ID)
+	assert.False(t, ok, "the thread must be gone once the task ended")
+
+	_, err := btw.Ask(ctx, task.ID, "otra pregunta")
+	assert.ErrorIs(t, err, werrors.ErrBtwNotRunnable)
+	assert.Len(t, port.asked(), 1, "a question after the end must start no fork")
+}
+
 // TestDiscardTaskStillTellsTheJiraListenerWhenAThreadEnds: the discard listener is still told once the task is
 // discarded, and the thread of the task is dropped before it, with no other effect on the listener.
 func TestDiscardTaskStillTellsTheJiraListenerWhenAThreadEnds(t *testing.T) {

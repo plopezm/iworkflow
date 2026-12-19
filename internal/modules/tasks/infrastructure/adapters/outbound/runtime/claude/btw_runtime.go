@@ -21,8 +21,8 @@ import (
 const (
 	// btwMaxLineBytes bounds one stdout line of a fork. A longer line is discarded, not buffered.
 	btwMaxLineBytes = 4 << 20
-	// btwWaitDelay bounds how long the stdout of a fork may stay open after it exited, so a grandchild that keeps it
-	// cannot hold the answer. It also bounds the wait for stderr.
+	// btwWaitDelay bounds how long the pipes of a fork may stay open after it exited, so a grandchild that keeps stdout or
+	// stderr open cannot hold the answer. The pipes share this one bound.
 	btwWaitDelay = 2 * time.Second
 	// btwCancelled is the message of an answer cut short by its context.
 	btwCancelled = "cancelled"
@@ -30,6 +30,20 @@ const (
 
 // btwReadOnlyTools are the only tools a fork may use: it reads and searches the worktree, and never writes it.
 const btwReadOnlyTools = "Read,Grep,Glob"
+
+// btwSettings is merged over the user settings of the fork: no hook of theirs may run during a side question.
+const btwSettings = `{"disableAllHooks":true}`
+
+// forkWait is how a fork is waited for on a platform: its exit probe, and the bound on the pipes a fork leaves open.
+type forkWait struct {
+	// probe reports whether the fork exited without being reaped; see probeForkExit.
+	probe func(pid int) bool
+	// ownStderr reads stderr through a pipe of the adapter, not through exec's copy. exec waits for its copy with its own
+	// wait delay, so a fork reaped first with its stderr copied would get two bounds; with its own pipe it gets one.
+	ownStderr bool
+	// delay bounds how long the pipes of the fork may stay open after it exited; see btwWaitDelay.
+	delay time.Duration
+}
 
 // btwArgs returns the arguments of one read-only fork. It continues the session of the folder with --fork-session,
 // so the main conversation is never written, and nothing is persisted (--no-session-persistence). The prompt comes
@@ -42,6 +56,10 @@ func btwArgs(prompt string) []string {
 		"--no-session-persistence",
 		"--tools", btwReadOnlyTools,
 		"--strict-mcp-config",
+		// The fork inherits the user's settings; their hooks (memory capture, telemetry, gates) would record the
+		// side question outside the task, so every hook and slash command is switched off.
+		"--settings", btwSettings,
+		"--disable-slash-commands",
 		"--output-format", "stream-json",
 		"--verbose",
 		"--include-partial-messages",
@@ -55,11 +73,11 @@ func btwArgs(prompt string) []string {
 // one, and Ask returns nil. Ask returns an error only when no fork was started: the folder is empty, or the launch
 // failed. The fork is not in the process registry of the task, so the main agent is not touched.
 func (a *StreamRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
-	return a.ask(ctx, cwd, question, sink, probeForkExit)
+	return a.ask(ctx, cwd, question, sink, platformForkWait())
 }
 
-// ask is Ask with the exit probe given, so the path of a platform without the probe can be tested on any platform.
-func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question models.BtwQuestion, sink func(models.BtwEvent), probe func(pid int) bool) error {
+// ask is Ask with the wait given, so the path of a platform without the exit probe can be tested on any platform.
+func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question models.BtwQuestion, sink func(models.BtwEvent), wait forkWait) error {
 	if cwd == "" {
 		return werrors.ErrBtwNotRunnable
 	}
@@ -70,7 +88,7 @@ func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question mod
 	cmd.Dir = cwd
 	startForkGroup(cmd)
 	// The stream is an os.Pipe owned here, not an exec pipe: the reader must outlive the wait for the fork, so a
-	// descendant holding its end can be released after btwWaitDelay instead of blocking the answer.
+	// descendant holding its end can be released after the wait delay instead of blocking the answer.
 	stdout, stdoutWriter, err := os.Pipe()
 	if err != nil {
 		return werrors.Runtime(fmt.Sprintf("no se pudo lanzar %s: %v", a.program, err))
@@ -78,15 +96,32 @@ func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question mod
 	cmd.Stdout = stdoutWriter
 	stderr := &btwStderr{}
 	cmd.Stderr = stderr
-	cmd.WaitDelay = btwWaitDelay
+	var stderrPipe, stderrWriter *os.File
+	if wait.ownStderr {
+		stderrPipe, stderrWriter, err = os.Pipe()
+		if err != nil {
+			closeQuietly(stdout)
+			closeQuietly(stdoutWriter)
+			return werrors.Runtime(fmt.Sprintf("no se pudo lanzar %s: %v", a.program, err))
+		}
+		cmd.Stderr = stderrWriter
+	}
+	cmd.WaitDelay = wait.delay
 	if err := cmd.Start(); err != nil {
 		closeQuietly(stdout)
 		closeQuietly(stdoutWriter)
+		if stderrPipe != nil {
+			closeQuietly(stderrPipe)
+			closeQuietly(stderrWriter)
+		}
 		return werrors.Runtime(fmt.Sprintf("no se pudo lanzar %s: %v", a.program, err))
 	}
-	// Only the fork and what it started hold the write end now, so the end of the stream is the end of their output.
+	// Only the fork and what it started hold the write ends now, so the end of each stream is the end of their output.
 	closeQuietly(stdoutWriter)
-	runFork(ctx, cmd, stdout, stderr, sink, probe)
+	if stderrWriter != nil {
+		closeQuietly(stderrWriter)
+	}
+	runFork(ctx, cmd, stdout, stderrPipe, stderr, sink, wait)
 	return nil
 }
 
@@ -95,10 +130,11 @@ func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question mod
 // when ctx is cancelled and is stopped before the fork is reaped. The terminal event is decided after the wait, when
 // the exit status and stderr are complete.
 //
-// When probe reports that the fork exited without being reaped, its pid and group id are still reserved, so the
+// When the probe reports that the fork exited without being reaped, its pid and group id are still reserved, so the
 // leftover processes it left in the group are killed before the reap, and a pipe still held by them is released after
-// btwWaitDelay. Without the probe the fork is reaped first, and the same pipe bound applies.
-func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderr *btwStderr, sink func(models.BtwEvent), probe func(pid int) bool) {
+// the wait delay. Without the probe the fork is reaped first, and its pipes share one wait delay measured from the reap.
+// stderrPipe is the stderr of the fork when it has a pipe of its own, and nil when exec copies it.
+func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderrPipe *os.File, stderr *btwStderr, sink func(models.BtwEvent), wait forkWait) {
 	leader := newForkLeader(func() error { return killForkGroup(cmd) })
 	stop := make(chan struct{})
 	watcherDone := make(chan struct{})
@@ -133,24 +169,36 @@ func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderr *btwStd
 		})
 	}()
 
+	// drains lists the pipes the answer waits for, stdout first. stderr is only in it when the fork has a pipe of its own.
+	drains := []pipeDrain{{done: readDone, pipe: stdout}}
+	if stderrPipe != nil {
+		stderrDone := make(chan error, 1)
+		go func() {
+			_, err := io.Copy(stderr, stderrPipe)
+			stderrDone <- err
+		}()
+		drains = append(drains, pipeDrain{done: stderrDone, pipe: stderrPipe})
+	}
+
 	var readErr, waitErr error
-	if probe(cmd.Process.Pid) {
+	if wait.probe(cmd.Process.Pid) {
 		// The fork exited and is not reaped yet: its group can still be signalled, so the watcher is stopped and what it
 		// left in the group is killed, which releases a pipe they held. Then the fork is reaped.
 		stopWatcher()
 		if err := leader.signal(); err != nil {
 			slog.Warn("no se pudo matar los procesos que dejó el fork de /btw", "error", err)
 		}
-		readErr = awaitReader(readDone, stdout)
+		readErr = awaitPipes(wait.delay, drains...)
 		leader.markReaped()
 		waitErr = cmd.Wait()
 	} else {
 		// Without the probe the fork must be reaped to be waited for, so the watcher stays alive during the wait and stops
-		// after the reap. A cancel during the wait still kills the group.
+		// after the reap. A cancel during the wait still kills the group. With its own pipes the fork is copied by no exec
+		// goroutine, so the wait returns at the reap and the pipes are bounded from there.
 		waitErr = cmd.Wait()
 		leader.markReaped()
 		stopWatcher()
-		readErr = awaitReader(readDone, stdout)
+		readErr = awaitPipes(wait.delay, drains...)
 	}
 	// ErrWaitDelay means a process that left the group still holds stderr after the fork exited cleanly, so the exit
 	// status is clean and the answer is not failed for it.
@@ -160,23 +208,42 @@ func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderr *btwStd
 	sink(forkTerminal(ctx, terminal, readErr, waitErr, stderr.text()))
 }
 
-// awaitReader returns the error of the reader once it reached the end of the stream. A pipe still open btwWaitDelay
-// after the fork exited is closed here, which releases the reader: the close is not an error, since the fork said what
-// it had to say and only a process it left behind holds the pipe.
-func awaitReader(readDone <-chan error, stdout *os.File) error {
-	timer := time.NewTimer(btwWaitDelay)
+// pipeDrain is the reader of one pipe of the fork: done reports the end of its read, and pipe is closed to release it.
+type pipeDrain struct {
+	done <-chan error
+	pipe *os.File
+}
+
+// awaitPipes waits for the readers of the fork's pipes to reach the end of their streams. They share one deadline of
+// delay from the call, so the wait is bounded by delay however many pipes a process left open: a pipe still open when the
+// deadline passes is closed, which releases its reader. The close is not an error, since the fork said what it had to
+// say and only a process it left behind holds the pipe. Every pipe is closed once its reader is done, so no descriptor of
+// the fork outlives the answer. It returns the error of the first drain, the stdout.
+func awaitPipes(delay time.Duration, drains ...pipeDrain) error {
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
-	select {
-	case err := <-readDone:
-		return err
-	case <-timer.C:
+	var firstErr error
+	expired := false
+	for i, drain := range drains {
+		if !expired {
+			select {
+			case err := <-drain.done:
+				closeQuietly(drain.pipe)
+				if i == 0 {
+					firstErr = err
+				}
+				continue
+			case <-timer.C:
+				expired = true
+			}
+		}
+		closeQuietly(drain.pipe)
+		// The reader's error is the read this close interrupted, so it is only logged: the close was the intent.
+		if err := <-drain.done; err != nil {
+			slog.Debug("leer una salida del fork de /btw tras cerrarla", "error", err)
+		}
 	}
-	closeQuietly(stdout)
-	// The reader's error is the read this close interrupted, so it is only logged: the close was the intent.
-	if err := <-readDone; err != nil {
-		slog.Debug("leer la salida del fork de /btw tras cerrarla", "error", err)
-	}
-	return nil
+	return firstErr
 }
 
 // killFork kills the fork and everything it started. It also closes stdout, so a reader still blocked on a process that
