@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+type AgentModelCatalog struct {
+	Runtime     string
+	Bin         string
+	Models      string
+	FetchedAt   sql.NullString
+	LastError   string
+	LastErrorAt sql.NullString
+}
+
 type AgentSetting struct {
 	ID              int64
 	ModelProvider   interface{}
