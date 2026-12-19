@@ -211,6 +211,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	tasks, err := tasksdi.NewModule(tasksdi.Deps{ //nolint:contextcheck // the terminal port reports agent ends with no request context; the exit handler is set up here and runs detached
 		DiffExplainer:  diffExplainer,
 		NodeCatalog:    &taskNodeCatalog{list: relayNodes.Nodes()},
+		NodeEndpoints:  &taskNodeEndpoints{get: relayNodes.Lookup()},
+		RelayIdentity:  deps.RelayIdentity,
 		HookStrip:      hookStrip,
 		DB:             deps.DB,
 		Notices:        notices,

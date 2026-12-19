@@ -17,6 +17,7 @@ import (
 
 	"iworkflow/internal/core/dock"
 	"iworkflow/internal/core/notify"
+	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/modules/tasks/application"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -136,6 +137,22 @@ type Deps struct {
 	// AgentViewMode gives the view mode a new task takes when the input names none: the user's default agent mode.
 	// Optional: nil makes every new task a chat. The composition root implements it with the preferences module.
 	AgentViewMode outbound.AgentViewModeDefault
+	// NodeEndpoints looks up the address and the pinned fingerprint of the irelay nodes the master dials. Optional: nil keeps
+	// every node not ready, so a task that runs on a node fails with werrors.ErrNodeNotReady. The composition root implements
+	// it with the relay_nodes module.
+	NodeEndpoints outbound.NodeEndpoints
+	// RelayIdentity is the master certificate every node is dialed with. Used only together with NodeEndpoints.
+	RelayIdentity relayproto.Identity
+}
+
+// remoteWorktreeHosts returns the worktree hosts of the irelay nodes and the port that sends a task's base to a node. Without
+// a node lookup no node is reachable: the hosts refuse every node and there is no transfer.
+func remoteWorktreeHosts(deps Deps) (outbound.RemoteWorktrees, outbound.NodeTransfer) {
+	if deps.NodeEndpoints == nil {
+		return host.NotReadyRemoteWorktrees{}, nil
+	}
+	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir)
+	return relay, relay
 }
 
 // chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
@@ -181,7 +198,10 @@ type Module struct {
 	// Reconcile marks the tasks a restart interrupted; the composition root runs it once at start-up.
 	Reconcile *application.ReconcileTasks
 	// The git side: the worktree port (cached diffs) and the use cases over it.
-	Worktrees      outbound.Worktree
+	Worktrees outbound.Worktree
+	// NodeTransfer sends the base of a task to its irelay node, before the node creates the worktree. Nil when no node lookup
+	// is configured.
+	NodeTransfer   outbound.NodeTransfer
 	GetDiff        *application.GetTaskDiff
 	Merge          *application.MergeTask
 	SweepWorktrees *application.SweepOrphanWorktrees
@@ -258,8 +278,9 @@ func NewModule(deps Deps) (*Module, error) {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
 	// Diffs are read through the cache; every other git call goes to the adapter underneath. The router sends each call to
-	// the host of its task's node: this PC for a local task. The node hosts of this slice refuse every node.
-	remoteWorktrees := host.NotReadyRemoteWorktrees{}
+	// the host of its task's node: this PC for a local task. The hosts of the nodes are relay hosts when a node lookup is
+	// configured, and refuse every node otherwise.
+	remoteWorktrees, nodeTransfer := remoteWorktreeHosts(deps)
 	worktrees := host.NewWorktreeRouter(git.NewCachingWorktree(gitAdapter), remoteWorktrees)
 	clock := application.Clock(func() time.Time { return time.Now().UTC() })
 	newUUID := application.UUIDGenerator(uuid.NewRandom)
@@ -455,6 +476,7 @@ func NewModule(deps Deps) (*Module, error) {
 		GetFile:             getFile,
 		SaveFile:            saveFile,
 		Worktrees:           worktrees,
+		NodeTransfer:        nodeTransfer,
 		GetDiff:             application.NewGetTaskDiff(lifecycle, worktrees),
 		Merge:               mergeTask,
 		SweepWorktrees:      application.NewSweepOrphanWorktrees(repository, worktrees),

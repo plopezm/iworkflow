@@ -41,6 +41,7 @@ var _ web.Module = (*Module)(nil)
 type Module struct {
 	handlers *inbound.Handlers
 	list     *application.ListNodes
+	get      *application.GetNode
 }
 
 // NewModule wires the adapters into the use cases and the handlers.
@@ -54,8 +55,9 @@ func NewModule(deps Deps) *Module {
 	clock := system.NewClock(now)
 	ids := system.NewUUIDGenerator()
 	list := application.NewListNodes(repo)
+	get := application.NewGetNode(repo)
 
-	return &Module{list: list, handlers: inbound.NewHandlers(inbound.UseCases{
+	return &Module{list: list, get: get, handlers: inbound.NewHandlers(inbound.UseCases{
 		Add:        application.NewAddNode(repo, ids, clock),
 		List:       list,
 		Remove:     application.NewRemoveNode(repo),
@@ -68,6 +70,12 @@ func NewModule(deps Deps) *Module {
 // offer them to the tasks.
 func (m *Module) Nodes() *application.ListNodes {
 	return m.list
+}
+
+// Lookup is the use case that reads one node, with the address and the pinned fingerprint the master dials it with. The
+// composition root gives it to the tasks, which dial the nodes they run on.
+func (m *Module) Lookup() *application.GetNode {
+	return m.get
 }
 
 // Routes mounts the settings card endpoints.
