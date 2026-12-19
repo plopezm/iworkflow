@@ -11,9 +11,10 @@ const (
 	WorkspaceSelectSlot = "board-workspace-select"
 )
 
-// The names of the fields the run-on notice reads. The templ selects are named with them, the notice handler reads
-// them from its query (htmx sends the selectors by name), and the change filter below is built from them, so a rename
-// stays in one place.
+// The names of the fields the run-on notice reads. The run-on selector, the workspace select and its lazy placeholder
+// are named with them, the notice handler reads them from its query (htmx sends the selectors by name), and the change
+// filter below is built from them. Not every reader uses them yet: the workspace fields' hx-include in task_form.templ,
+// the create-workspaces handler and the form DTO spell the names as literals, so a rename must update those too.
 const (
 	NodeField      = "node_id"
 	WorkspaceField = "workspace_id"

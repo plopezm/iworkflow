@@ -2,6 +2,7 @@ package components_test
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,6 +40,17 @@ func TestCreatePageNoticeFirstLoadNamesThePreselectedWorkspace(t *testing.T) {
 	assert.Contains(t, target, `value="ws1"`, "the first-load request sends the preselected workspace")
 }
 
+// The workspace fields refresh with the workspace the form names. Their hx-include spells the workspace field by its literal
+// name, because a templ expression would HTML-escape the quotes; this pins those exact bytes and the name they carry.
+func TestWorkspaceFieldsIncludeSpellsTheWorkspaceFieldName(t *testing.T) {
+	t.Parallel()
+	form := state.CreateForm{Scope: "s1", WorkspaceID: "ws1", BaseBranch: "dev", DefaultBranch: "main"}
+	body := renderRelatedIn(t, i18n.En, components.WorkspaceFields(form))
+
+	want := `hx-include="find [name='` + state.WorkspaceField + `'], find [name='base_branch'], find [name='related_project_id'], find [name='project_id'], find [name^='project_base_branch_']"`
+	assert.Contains(t, body, want)
+}
+
 // Without a stored node the notice makes no request on load and no lazy input stands in for the select's id twice.
 func TestCreatePageThisPCAsksNothingOnLoad(t *testing.T) {
 	t.Parallel()
@@ -49,4 +61,8 @@ func TestCreatePageThisPCAsksNothingOnLoad(t *testing.T) {
 	require.NotEmpty(t, notice)
 	assert.NotContains(t, notice, `hx-trigger="load`)
 	assert.NotContains(t, body, "cannot push")
+
+	// Exactly one element carries the workspace select's id: the lazy placeholder while the workspaces load.
+	selectID := `id="` + state.Scoped(state.WorkspaceSelectSlot, "s1") + `"`
+	assert.Equal(t, 1, strings.Count(body, selectID), "one element carries the workspace select id on the create page")
 }

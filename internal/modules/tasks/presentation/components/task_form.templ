@@ -385,9 +385,13 @@ const WorkspaceFieldsSlot = "board-workspace-fields"
 
 // WorkspaceFieldsLazy stands in for the workspace fields of the create page while the workspaces load in the
 // background: a loading message, and the workspace and branch the form already has as hidden fields so a submit
-// before the load keeps them. The workspace hidden field carries the workspace select's id, so the run-on notice's first
-// load (which includes that id) sends the preselected workspace before the select exists. The loaded fields replace it once (outerHTML); it targets itself and disables nothing,
-// because the create form around it would otherwise lend its result target and its disabled submit button.
+// before the load keeps them.
+//
+// The workspace hidden field carries the workspace select's id, so the run-on notice's first load (which includes that
+// id) sends the preselected workspace before the select exists.
+//
+// The loaded fields replace it once (outerHTML); it targets itself and disables nothing, because the create form around
+// it would otherwise lend its result target and its disabled submit button.
 templ WorkspaceFieldsLazy(form state.CreateForm) {
 	<div
 		id={ state.Scoped(WorkspaceFieldsSlot, form.Scope) }
