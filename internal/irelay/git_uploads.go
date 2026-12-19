@@ -16,9 +16,6 @@ import (
 // uploadPattern names the files an upload is written to while it streams. Only files named like this are swept.
 const uploadPattern string = "upload-*" + bundleSuffix
 
-// frameBudget is the most a bundle header frame adds to an upload: a 4-byte length prefix and the bounded JSON.
-const frameBudget int64 = 4 + int64(relayproto.MaxBundleFrameBytes)
-
 // sweepStaleUploads removes the upload files under dir that were last written more than ttl before now. A missing
 // folder has nothing to sweep. Only regular files named like an upload are removed.
 func sweepStaleUploads(dir string, now time.Time, ttl time.Duration) error {
@@ -77,6 +74,32 @@ type idleReader struct {
 func (i *idleReader) Read(p []byte) (int, error) {
 	_ = i.rc.SetReadDeadline(time.Now().Add(i.idle)) //nolint:errcheck // a connection without deadlines reads without one
 	return i.r.Read(p)                               //nolint:wrapcheck // io.Copy compares the error with io.EOF, so it must reach the caller unwrapped
+}
+
+// readCounter counts the bytes read through it. Once the frame is read, read is the frame's exact size, which is what
+// the body length the transport reports is measured against.
+type readCounter struct {
+	r    io.Reader
+	read int64
+}
+
+func (c *readCounter) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.read += int64(n)
+	return n, err //nolint:wrapcheck // the reader's error reaches the caller unwrapped, as idleReader does
+}
+
+// declaredSize returns the bundle size an upload declares, or -1 when the node cannot know it. The frame's size is the
+// master's declaration and wins. Without one, a body length the transport carries is the frame plus the bundle, so the
+// frame's bytes are taken off it. A body with no length is unknown.
+func declaredSize(header relayproto.BundleHeader, contentLength int64, frameBytes int64) int64 {
+	switch {
+	case header.Size > 0:
+		return header.Size
+	case contentLength >= 0 && contentLength >= frameBytes:
+		return contentLength - frameBytes
+	}
+	return -1
 }
 
 // stop clears the idle deadline once the body is no longer read, so the phases after the upload are not cut by it.

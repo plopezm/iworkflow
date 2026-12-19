@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
@@ -56,10 +57,13 @@ const (
 )
 
 // BundleHeader starts a bundle upload. Repo is the repo key the cache repository is named after; Ref is the full ref
-// inside the bundle that the node stores, such as refs/heads/main or refs/remotes/origin/main.
+// inside the bundle that the node stores, such as refs/heads/main or refs/remotes/origin/main. Size is the byte count of
+// the bundle that follows the frame, or 0 when the master does not declare it. It is additive: a master that does not
+// send it produces the frame it always produced, and a node that does not read it ignores it.
 type BundleHeader struct {
 	Repo string `json:"repo"`
 	Ref  string `json:"ref"`
+	Size int64  `json:"size,omitempty"`
 }
 
 // BundleResult is the answer to a stored bundle: the ref the node now holds and the commit it points to.
@@ -131,6 +135,9 @@ func WriteError(w http.ResponseWriter, status int, code ErrorCode, message strin
 // EncodeBundleFrame returns the bytes that start a bundle upload: a 4-byte big-endian length and the JSON header.
 // The bundle bytes follow it in the same body.
 func EncodeBundleFrame(header BundleHeader) ([]byte, error) {
+	if header.Size < 0 {
+		return nil, fmt.Errorf("%w: bundle of %d bytes", ErrBadFrame, header.Size)
+	}
 	payload, err := json.Marshal(header)
 	if err != nil {
 		return nil, fmt.Errorf("encode the bundle header: %w", err)
@@ -163,19 +170,37 @@ func ReadBundleFrame(r io.Reader) (BundleHeader, error) {
 	if err := json.Unmarshal(payload, &header); err != nil {
 		return BundleHeader{}, fmt.Errorf("%w: %w", ErrBadFrame, err)
 	}
+	if header.Size < 0 {
+		return BundleHeader{}, fmt.Errorf("%w: bundle of %d bytes", ErrBadFrame, header.Size)
+	}
 	return header, nil
 }
 
 // UploadBundle streams a bundle to the node after its header frame and returns the tip the node stored. The bundle
-// is read as it is sent; it is never held in memory whole.
+// is read as it is sent; it is never held in memory whole. When the size of the bundle is known (an in-memory reader or
+// a file on disk) the frame declares it and the request carries its Content-Length. When it is not known the bundle
+// streams with an unknown length, and the node relies on its streamed cap and its disk-full check.
 func UploadBundle(ctx context.Context, client *http.Client, baseURL string, header BundleHeader, bundle io.Reader) (BundleResult, error) {
+	size, err := bundleSize(header.Size, bundle)
+	if err != nil {
+		return BundleResult{}, err
+	}
+	header.Size = size
 	frame, err := EncodeBundleFrame(header)
 	if err != nil {
 		return BundleResult{}, err
 	}
-	req, err := newRequest(ctx, baseURL, GitBundlePath, io.MultiReader(bytes.NewReader(frame), bundle))
+	body := io.MultiReader(bytes.NewReader(frame), bundle)
+	if size > 0 {
+		// Limited to the declared size, so the body is exactly the length the request declares.
+		body = io.MultiReader(bytes.NewReader(frame), io.LimitReader(bundle, size))
+	}
+	req, err := newRequest(ctx, baseURL, GitBundlePath, body)
 	if err != nil {
 		return BundleResult{}, err
+	}
+	if size > 0 {
+		req.ContentLength = int64(len(frame)) + size
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	var result BundleResult
@@ -183,6 +208,35 @@ func UploadBundle(ctx context.Context, client *http.Client, baseURL string, head
 		return BundleResult{}, err
 	}
 	return result, nil
+}
+
+// bundleSize returns the size an upload declares. A reader that reports its length (an in-memory reader or a regular file
+// on disk) is authoritative: a declared size that disagrees with it is refused before anything is sent. A reader that
+// reports nothing keeps the declared size, which is 0 when the caller declares none.
+func bundleSize(declared int64, bundle io.Reader) (int64, error) {
+	if declared < 0 {
+		return 0, fmt.Errorf("%w: bundle of %d bytes", ErrBadFrame, declared)
+	}
+	known := int64(-1)
+	switch b := bundle.(type) {
+	case interface{ Len() int }:
+		known = int64(b.Len())
+	case interface{ Stat() (fs.FileInfo, error) }:
+		info, err := b.Stat()
+		if err != nil {
+			return 0, fmt.Errorf("size the bundle: %w", err)
+		}
+		if info.Mode().IsRegular() {
+			known = info.Size()
+		}
+	}
+	if known < 0 {
+		return declared, nil
+	}
+	if declared != 0 && declared != known {
+		return 0, fmt.Errorf("the declared bundle size %d does not match the %d bytes to send", declared, known)
+	}
+	return known, nil
 }
 
 // CreateWorktree asks the node to create a task worktree and branch from a transferred ref.

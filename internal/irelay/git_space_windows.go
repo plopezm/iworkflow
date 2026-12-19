@@ -3,6 +3,7 @@
 package irelay
 
 import (
+	"errors"
 	"fmt"
 
 	"golang.org/x/sys/windows"
@@ -19,4 +20,9 @@ func freeSpaceOf(dir string) (uint64, error) {
 		return 0, fmt.Errorf("read the free space of the upload folder: %w", err)
 	}
 	return available, nil
+}
+
+// isDiskFull reports whether err is a write the volume refused because it is full.
+func isDiskFull(err error) bool {
+	return errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL)
 }

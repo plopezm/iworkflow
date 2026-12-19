@@ -51,6 +51,26 @@ func TestReadBundleFrameRejectsMalformedHeaders(t *testing.T) {
 	}
 }
 
+// TestBundleFrameWithoutADeclaredSizeIsTheFrameOlderMastersSend pins the wire compatibility of the additive size: a
+// header that declares no size is byte for byte the frame a master sent before the field existed.
+func TestBundleFrameWithoutADeclaredSizeIsTheFrameOlderMastersSend(t *testing.T) {
+	frame, err := relayproto.EncodeBundleFrame(relayproto.BundleHeader{Repo: "proj", Ref: "refs/heads/main"})
+	require.NoError(t, err)
+
+	assert.Equal(t, append([]byte{0, 0, 0, 39}, []byte(`{"repo":"proj","ref":"refs/heads/main"}`)...), frame)
+}
+
+// TestBundleFrameRefusesANegativeDeclaredSize pins that a negative size is refused on both sides of the wire.
+func TestBundleFrameRefusesANegativeDeclaredSize(t *testing.T) {
+	_, err := relayproto.EncodeBundleFrame(relayproto.BundleHeader{Repo: "proj", Ref: "refs/heads/main", Size: -1})
+	assert.ErrorIs(t, err, relayproto.ErrBadFrame)
+
+	frame := append([]byte{0, 0, 0, 0}, []byte(`{"repo":"proj","ref":"refs/heads/main","size":-1}`)...)
+	frame[3] = byte(len(frame) - 4)
+	_, err = relayproto.ReadBundleFrame(bytes.NewReader(frame))
+	assert.ErrorIs(t, err, relayproto.ErrBadFrame)
+}
+
 func TestEncodeBundleFrameRefusesAHeaderAboveTheLimit(t *testing.T) {
 	_, err := relayproto.EncodeBundleFrame(relayproto.BundleHeader{Repo: strings.Repeat("a", int(relayproto.MaxBundleFrameBytes)), Ref: "refs/heads/main"})
 

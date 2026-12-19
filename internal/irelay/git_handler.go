@@ -45,6 +45,8 @@ type GitHandler struct {
 	locks  repoLocks
 	// freeSpace reports the free bytes of the folder an upload is written to; tests replace it to simulate a full disk.
 	freeSpace func(dir string) (uint64, error)
+	// copyBody moves an upload's bytes into its file; tests replace it to fail a write, as a full disk does.
+	copyBody func(dst io.Writer, src io.Reader) (int64, error)
 	// failpoint, when set, runs at named steps of a worktree create so tests can fail it after partial progress.
 	failpoint func(step string) error
 }
@@ -55,7 +57,7 @@ func NewGitHandler(roots Roots, limits Limits, logger *slog.Logger) *GitHandler 
 	if logger == nil {
 		logger = slog.Default()
 	}
-	h := &GitHandler{roots: roots, limits: limits, logger: logger, freeSpace: freeSpaceOf}
+	h := &GitHandler{roots: roots, limits: limits, logger: logger, freeSpace: freeSpaceOf, copyBody: io.Copy}
 	h.sweepIncoming(time.Now())
 	return h
 }
@@ -78,7 +80,8 @@ func (h *GitHandler) receiveBundle(w http.ResponseWriter, r *http.Request) {
 // UploadIdle, refused when it passes MaxBundleBytes, and refused before any byte is written when the root lacks room.
 func (h *GitHandler) receive(w http.ResponseWriter, r *http.Request) (relayproto.BundleResult, error) {
 	ctx := r.Context()
-	body := &idleReader{r: r.Body, rc: http.NewResponseController(w), idle: h.limits.UploadIdle}
+	counted := &readCounter{r: r.Body}
+	body := &idleReader{r: counted, rc: http.NewResponseController(w), idle: h.limits.UploadIdle}
 	header, err := relayproto.ReadBundleFrame(body)
 	if err != nil {
 		return relayproto.BundleResult{}, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the bundle header is malformed: %v", err).withCause(err)
@@ -93,7 +96,8 @@ func (h *GitHandler) receive(w http.ResponseWriter, r *http.Request) (relayproto
 	if err != nil {
 		return relayproto.BundleResult{}, err
 	}
-	if r.ContentLength > h.limits.MaxBundleBytes+frameBudget {
+	declared := declaredSize(header, r.ContentLength, counted.read)
+	if declared > h.limits.MaxBundleBytes {
 		return relayproto.BundleResult{}, bundleTooLarge(h.limits.MaxBundleBytes)
 	}
 	h.sweepIncoming(time.Now())
@@ -105,15 +109,19 @@ func (h *GitHandler) receive(w http.ResponseWriter, r *http.Request) (relayproto
 	defer func() {
 		_ = os.Remove(name) //nolint:errcheck // best-effort removal of our own upload file
 	}()
-	if err := h.checkSpace(dir, r.ContentLength); err != nil {
+	if err := h.checkSpace(dir, declared); err != nil {
 		_ = incoming.Close() //nolint:errcheck // the refusal is what the master gets; the close error adds nothing
 		return relayproto.BundleResult{}, err
 	}
 	// One byte past the cap is copied on purpose: it is what tells an oversized body from one that is exactly at the cap.
-	written, err := io.Copy(incoming, io.LimitReader(body, h.limits.MaxBundleBytes+1))
+	written, err := h.copyBody(incoming, io.LimitReader(body, h.limits.MaxBundleBytes+1))
 	body.stop()
 	if err != nil {
 		_ = incoming.Close() //nolint:errcheck // the copy already failed; the close error adds nothing
+		if isDiskFull(err) {
+			// The deferred removal drops the partial file: a full disk must not leave the bytes it did take.
+			return relayproto.BundleResult{}, newAPIError(http.StatusInsufficientStorage, relayproto.CodeInsufficientSpace, "the node has too little free space for this bundle").withCause(err)
+		}
 		return relayproto.BundleResult{}, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the bundle upload was interrupted").withCause(err)
 	}
 	if written > h.limits.MaxBundleBytes {

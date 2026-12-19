@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -22,7 +23,10 @@ const (
 	// DefaultListen is the port the node listens on unless configured otherwise.
 	DefaultListen string = ":9443"
 
-	defaultMaxBundleBytes  int64         = 2 << 30
+	defaultMaxBundleBytes int64 = 2 << 30
+	// maxBundleBytesCeiling is the largest cap a node accepts. Above it the cap plus the frame, and the free-space factor
+	// applied to a declared size, would overflow int64, so the size checks could accept any upload.
+	maxBundleBytesCeiling  int64         = math.MaxInt64 / 4
 	defaultUploadIdle      time.Duration = 30 * time.Second
 	defaultIncomingTTL     time.Duration = time.Hour
 	defaultGitTimeout      time.Duration = 2 * time.Minute
@@ -66,6 +70,8 @@ func (l Limits) Validate() error {
 	switch {
 	case l.MaxBundleBytes <= 0:
 		return errors.New("max bundle bytes must be positive")
+	case l.MaxBundleBytes > maxBundleBytesCeiling:
+		return fmt.Errorf("max bundle bytes must be at most %d", maxBundleBytesCeiling)
 	case l.UploadIdle <= 0:
 		return errors.New("upload idle timeout must be positive")
 	case l.IncomingTTL <= 0:

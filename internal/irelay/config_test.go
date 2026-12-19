@@ -1,6 +1,7 @@
 package irelay
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,6 +60,7 @@ func TestConfigValidate(t *testing.T) {
 		{name: "no roots", mutate: func(c *Config) { c.Roots = nil }, wantErr: "root"},
 		{name: "root missing", mutate: func(c *Config) { c.Roots = []string{filepath.Join(t.TempDir(), "nope")} }, wantErr: "root"},
 		{name: "root relative", mutate: func(c *Config) { c.Roots = []string{"relative/dir"} }, wantErr: "absolute"},
+		{name: "bundle cap that overflows the size arithmetic", mutate: func(c *Config) { c.Limits.MaxBundleBytes = math.MaxInt64 }, wantErr: "max bundle bytes"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
