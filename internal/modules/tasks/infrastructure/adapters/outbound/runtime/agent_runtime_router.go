@@ -288,6 +288,23 @@ func (r *AgentRuntimeRouter) Subagents(ctx context.Context, taskID models.TaskID
 	return adapter.Subagents(ctx, taskID)
 }
 
+var _ outbound.BtwRuntime = (*AgentRuntimeRouter)(nil)
+
+// Ask answers a btw question with the runtime of the task, the one every other operation of the task uses. A task that
+// was never started has no session to fork (ErrBtwNotRunnable). A runtime that does not implement the btw port cannot
+// fork its session (ErrBtwUnsupported); the router does not widen AgentRuntime for it.
+func (r *AgentRuntimeRouter) Ask(ctx context.Context, taskID models.TaskID, cwd string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
+	adapter, ok := r.chosenAdapter(taskID)
+	if !ok {
+		return werrors.ErrBtwNotRunnable
+	}
+	btw, ok := adapter.(outbound.BtwRuntime)
+	if !ok {
+		return werrors.ErrBtwUnsupported
+	}
+	return btw.Ask(ctx, taskID, cwd, question, sink)
+}
+
 // Capabilities returns the capabilities of the task's adapter, or the minimal set for an unknown task.
 func (r *AgentRuntimeRouter) Capabilities(taskID models.TaskID) models.AgentCapabilities {
 	adapter, ok := r.chosenAdapter(taskID)

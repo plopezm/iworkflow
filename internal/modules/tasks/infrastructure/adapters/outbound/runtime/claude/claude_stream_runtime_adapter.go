@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"iworkflow/internal/core/env"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -40,9 +41,16 @@ func streamJSONArgs() []string {
 type StreamRuntimeAdapter struct {
 	process  *runtime.ProcessRuntime
 	baseArgs []string
+	// program is the claude binary. Btw forks run it outside the process registry, so they need it here.
+	program string
+	// hostEnv is the environment the btw fork inherits. Injected so tests control it.
+	hostEnv func() []env.Var
 }
 
-var _ outbound.AgentRuntime = (*StreamRuntimeAdapter)(nil)
+var (
+	_ outbound.AgentRuntime = (*StreamRuntimeAdapter)(nil)
+	_ outbound.BtwRuntime   = (*StreamRuntimeAdapter)(nil)
+)
 
 // NewStreamRuntimeAdapter builds the real runtime: `<program> -p --input-format stream-json ...`.
 func NewStreamRuntimeAdapter(program string) *StreamRuntimeAdapter {
@@ -54,6 +62,8 @@ func NewStreamRuntimeAdapterWithCommand(program string, baseArgs []string) *Stre
 	return &StreamRuntimeAdapter{
 		process:  runtime.NewProcessRuntime(program),
 		baseArgs: baseArgs,
+		program:  program,
+		hostEnv:  hostEnvironment,
 	}
 }
 
@@ -112,8 +122,8 @@ func effortArgs(options models.LaunchOptions) []string {
 	return []string{effortFlag, level}
 }
 
-// capabilities declares what claude supports: dialogs, model and effort selection, resume and modes.
-// Steering, follow-up and subagent activity are not declared.
+// capabilities declares what claude supports: dialogs, model and effort selection, resume, modes and btw (a read-only
+// fork of the session). Steering, follow-up and subagent activity are not declared.
 func capabilities() models.AgentCapabilities {
 	return models.AgentCapabilities{
 		Dialogs:        true,
@@ -121,6 +131,7 @@ func capabilities() models.AgentCapabilities {
 		ThinkingLevels: true,
 		Resume:         true,
 		Modes:          true,
+		Btw:            true,
 	}
 }
 
