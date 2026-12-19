@@ -35,7 +35,6 @@ A **btw** question asks about a task's context ("why did you change this file?")
 | Tools | Read, Grep and Glob only. The fork cannot edit files or run commands that write, and it has no MCP servers |
 | Memory | Kept in the server's memory. Nothing is written to the database or to the task's events |
 | Lost when | You discard the thread, leave btw mode, or restart the server |
-| Finished task | The thread stays until you discard it. A finished task does not discard it on its own |
 | Not started | A task that has not started has no session to ask about: the question is refused |
 | Other runtimes | `gentle-shell`, `pi`, `cursor`, `agy` and the terminal mode hide the entry |
 

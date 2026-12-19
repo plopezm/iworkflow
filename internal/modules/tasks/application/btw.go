@@ -43,7 +43,8 @@ type btwSession struct {
 
 // Btw answers side questions about a task by forking its session. The forks are owned by the use case: each one
 // runs in its own goroutine, Discard stops the fork of a task and forgets its thread, and Close stops every fork and
-// waits for them. Threads are never stored: they are lost when the process ends.
+// waits for them. A thread ends with its task: NewBtw registers Discard on the lifecycle, so a finished, merged,
+// discarded, reset or removed task drops its thread too. Threads are never stored: they are lost when the process ends.
 type Btw struct {
 	lifecycle *TaskLifecycle
 	runtime   outbound.AgentRuntime
@@ -52,20 +53,26 @@ type Btw struct {
 	base      context.Context
 	stop      context.CancelFunc
 	runs      sync.WaitGroup
-	mu        sync.Mutex
-	sessions  map[string]*btwSession
+	// askMu orders a question against the end of its task. Ask reads the task and starts its fork under it, and Discard
+	// detaches the thread under it, so a question that read the task before it ended is discarded with the rest, and one
+	// that reads it after is refused. It is always taken before mu, and never held while a fork is waited for.
+	askMu    sync.Mutex
+	mu       sync.Mutex
+	sessions map[string]*btwSession
 	// callTimeout bounds one fork, so a hung child cannot keep a turn streaming forever.
 	callTimeout time.Duration
 }
 
 // NewBtw builds the use case over the task lifecycle, the agent runtime that declares the capabilities, the btw
-// port that forks the session and the clock.
+// port that forks the session and the clock. It registers its discard on the lifecycle, so the thread ends with the task.
 func NewBtw(lifecycle *TaskLifecycle, runtime outbound.AgentRuntime, btw outbound.BtwRuntime, clock Clock) *Btw {
 	base, stop := context.WithCancel(context.Background())
-	return &Btw{
+	useCase := &Btw{
 		lifecycle: lifecycle, runtime: runtime, btw: btw, clock: clock,
 		base: base, stop: stop, sessions: map[string]*btwSession{}, callTimeout: defaultCallTimeout,
 	}
+	lifecycle.OnTaskEnded(useCase.Discard)
+	return useCase
 }
 
 // Ask sends a side question about the task and returns the thread with the new turn still streaming. The answer
@@ -77,11 +84,14 @@ func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.Btw
 	if err != nil {
 		return models.BtwThread{}, err
 	}
+	u.askMu.Lock()
+	defer u.askMu.Unlock()
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
 		return models.BtwThread{}, fmt.Errorf("load the task of the btw question: %w", err)
 	}
-	if task.Status == models.StatusBacklog || task.WorktreePath == "" {
+	// A backlog task has no session, and an ended task has no thread to continue.
+	if endsTask(task.Status) || task.WorktreePath == "" {
 		return models.BtwThread{}, werrors.ErrBtwNotRunnable
 	}
 	if !u.runtime.RuntimeCapabilities(task.Agent.Runtime).Btw {
@@ -133,20 +143,34 @@ func (u *Btw) Snapshot(id models.TaskID) (models.BtwThread, bool) {
 }
 
 // Discard cancels the fork of the task, waits for it to leave and removes the thread. Discarding a task without a
-// thread does nothing.
+// thread does nothing. The user's ✕ and the end of the task both come here.
 func (u *Btw) Discard(id models.TaskID) {
+	u.askMu.Lock()
+	session := u.detach(id)
+	u.askMu.Unlock()
+	session.stop()
+}
+
+// detach removes the thread of the task and returns its session, or nil when it has none.
+func (u *Btw) detach(id models.TaskID) *btwSession {
 	key := id.String()
 	u.mu.Lock()
+	defer u.mu.Unlock()
 	session, ok := u.sessions[key]
-	if ok {
-		delete(u.sessions, key)
+	if !ok {
+		return nil
 	}
-	u.mu.Unlock()
-	if !ok || session.cancel == nil {
+	delete(u.sessions, key)
+	return session
+}
+
+// stop cancels the fork of the session, if any, and waits for it to leave.
+func (s *btwSession) stop() {
+	if s == nil || s.cancel == nil {
 		return
 	}
-	session.cancel()
-	<-session.done
+	s.cancel()
+	<-s.done
 }
 
 // Close stops every fork and waits for them to leave.

@@ -35,7 +35,6 @@ Una pregunta **btw** pregunta por el contexto de una tarea («¿por qué cambias
 | Herramientas | Solo Read, Grep y Glob. La bifurcación no puede editar ficheros ni ejecutar comandos que escriban, y no tiene servidores MCP |
 | Memoria | Se guarda en la memoria del servidor. No se escribe nada en la base de datos ni en los eventos de la tarea |
 | Se pierde al | Descartar el hilo, salir del modo btw o reiniciar el servidor |
-| Tarea terminada | El hilo se mantiene hasta que lo descartes. Una tarea terminada no lo descarta por su cuenta |
 | Sin iniciar | Una tarea que no ha arrancado no tiene sesión sobre la que preguntar: la pregunta se rechaza |
 | Otros runtimes | `gentle-shell`, `pi`, `cursor`, `agy` y el modo terminal ocultan la entrada |
 
