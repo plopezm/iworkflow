@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "03-hilo-fantasma.html",
+  "handoffs": {
+    "03-hilo-fantasma.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-18T20:59:56.022Z",
+      "startedAt": "2026-12-18T21:00:02.075Z",
+      "implementedAt": null,
+      "note": "Explorando el módulo tasks para planificar la implementación (fork de sesión solo lectura + hilo fantasma)."
+    }
+  }
+}

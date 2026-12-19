@@ -1,6 +1,6 @@
 # Design system: iworkflow
 
-Source of truth: `web/tailwind.css` (Tailwind v4 `@theme` and `:root`). `web/static/app.css` is the built output of the same file (2 lines, minified); no values were taken from it. Only values found in the sources below are recorded. The dark theme overrides (`:root[data-theme="dark"]`, `web/tailwind.css` ~line 79) and the color palettes are not recorded here.
+Source of truth: `web/tailwind.css` (Tailwind v4 `@theme` and `:root`). `web/static/app.css` is the built output of the same file (2 lines, minified); no values were taken from it. Only values found in the sources below are recorded. Re-synced 2026-12-18: the extra colors, the dark theme and the palettes are now recorded below.
 
 ## Colors
 
@@ -29,6 +29,38 @@ Contrast notes (checked by hand, WCAG AA 4.5:1 for small text):
 - `--c-muted` on `--c-bg` and `--c-surface` is 4.9 to 5.3:1. Passes.
 - `--c-muted` on `--c-surface-2` is about 4.46:1. Do not put muted text there.
 - `--c-on-accent` on `--c-accent` is about 6:1. Passes.
+
+### Extra colors (light)
+
+| Token | Value | Usage | Source |
+| --- | --- | --- | --- |
+| `--c-purple` | `#6d4fc2` | Secondary highlight | `web/tailwind.css` :root |
+| `--c-pink` | `#be3f80` | Secondary highlight | `web/tailwind.css` :root |
+| `--c-stage-backlog` | `#8b8b96` | Task stage: backlog | `web/tailwind.css` :root |
+| `--c-stage-working` | `#b7791f` | Task stage: working | `web/tailwind.css` :root |
+| `--c-stage-attention` | `#d1384f` | Task stage: needs attention | `web/tailwind.css` :root |
+| `--c-stage-review` | `#2b78c8` | Task stage: review | `web/tailwind.css` :root |
+| `--c-stage-done` | `#1f8f55` | Task stage: done | `web/tailwind.css` :root |
+
+### Dark theme (`:root[data-theme="dark"]`, the primary look)
+
+| Token | Value |
+| --- | --- |
+| `--c-bg` | `#0b0b12` |
+| `--c-surface` | `#12121b` |
+| `--c-surface-2` | `#1a1a26` |
+| `--c-surface-3` | `#252534` |
+| `--c-border` | `#2a2a3a` |
+| `--c-fg` | `#e8e8ea` |
+| `--c-muted` | `#8b8b94` |
+| `--c-accent` | `#8b7dff` |
+| `--c-on-accent` | `#0b0b12` |
+| `--c-ok` | `#5fd38d` |
+| `--c-warn` | `#f0b429` |
+| `--c-error` | `#ff6b78` |
+| `--c-stage-review` | `#6cb6ff` |
+
+Source: `web/tailwind.css` `:root[data-theme="dark"]`. Four color palettes (`data-palette`: ocean, forest, sunset, rose) override the accent and tint the surfaces in both modes; artboards use the default palette.
 
 ## Typography
 
