@@ -79,6 +79,11 @@ func (i *idleReader) Read(p []byte) (int, error) {
 	return i.r.Read(p)                               //nolint:wrapcheck // io.Copy compares the error with io.EOF, so it must reach the caller unwrapped
 }
 
+// stop clears the idle deadline once the body is no longer read, so the phases after the upload are not cut by it.
+func (i *idleReader) stop() {
+	_ = i.rc.SetReadDeadline(time.Time{}) //nolint:errcheck // a connection without deadlines has none to clear
+}
+
 // checkSpace refuses an upload the root has no room for, when its size is declared. The upload needs its own file
 // and about as much again for the objects git writes when it imports it. A size or free space the node cannot read
 // is not a refusal: the streamed size cap still bounds the file.

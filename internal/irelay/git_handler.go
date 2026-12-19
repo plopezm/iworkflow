@@ -111,6 +111,7 @@ func (h *GitHandler) receive(w http.ResponseWriter, r *http.Request) (relayproto
 	}
 	// One byte past the cap is copied on purpose: it is what tells an oversized body from one that is exactly at the cap.
 	written, err := io.Copy(incoming, io.LimitReader(body, h.limits.MaxBundleBytes+1))
+	body.stop()
 	if err != nil {
 		_ = incoming.Close() //nolint:errcheck // the copy already failed; the close error adds nothing
 		return relayproto.BundleResult{}, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the bundle upload was interrupted").withCause(err)

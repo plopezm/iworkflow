@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -162,6 +166,72 @@ func TestGitUploadCutsAStalledBodyButNotASlowOne(t *testing.T) {
 		requireRefusal(t, err, http.StatusBadRequest, relayproto.CodeInvalidRequest)
 		requireNoUploads(t, node.root)
 	})
+}
+
+// TestGitUploadKeepsAPostUploadPhaseLongerThanTheIdleCap pins that UploadIdle governs the upload only: a bundle that
+// arrives in full and then takes longer than UploadIdle to verify and import still succeeds, over h2 and HTTP/1.1.
+func TestGitUploadKeepsAPostUploadPhaseLongerThanTheIdleCap(t *testing.T) {
+	master := newMasterRepo(t)
+	commitFile(t, master, "a.txt", "1")
+	data := bundleOf(t, master, "refs/heads/main")
+	limits := DefaultLimits()
+	limits.UploadIdle = 300 * time.Millisecond
+	slowGit(t)
+
+	t.Run("over h2 as production serves", func(t *testing.T) {
+		_, err := startGitNodeWith(t, limits).upload("late", "refs/heads/main", data)
+
+		require.NoError(t, err)
+	})
+	t.Run("over HTTP/1.1", func(t *testing.T) {
+		node := startHTTP1GitNode(t, limits)
+		frame := frameOf(t, relayproto.BundleHeader{Repo: "late", Ref: "refs/heads/main"})
+
+		status, answer := node.rawPost(t, relayproto.GitBundlePath, "1", append(frame, data...))
+
+		assert.Equal(t, http.StatusOK, status, answer.Message)
+		assert.True(t, gitOK(node.cache("late"), "show-ref", "--verify", "--quiet", "refs/relay/late/heads/main"))
+	})
+}
+
+// slowGit makes bundle and fetch commands sleep a second before the real git runs, so the git phase after an upload
+// outlasts a short UploadIdle. It is a shell script placed first on PATH, so it is Unix-only.
+func slowGit(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the slow git is a shell script")
+	}
+	realGit, err := exec.LookPath("git")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	script := "#!/bin/sh\nfor a in \"$@\"; do case $a in bundle|fetch) sleep 1 ;; esac; done\nexec '" + realGit + "' \"$@\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o700)) //nolint:gosec // the test's own executable script
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// startHTTP1GitNode is startGitNodeWith served and dialled over HTTP/1.1 only. ServeListener offers h2, which
+// relayproto.UploadBundle requires, so this node keeps the same pinned TLS and drops the h2 offer.
+func startHTTP1GitNode(t *testing.T, limits Limits) gitNode {
+	t.Helper()
+	master, node := newIdentity(t, "master"), newIdentity(t, "node-1")
+	root := realDir(t)
+	roots, err := NewRoots([]string{root})
+	require.NoError(t, err)
+	serverTLS := relayproto.ServerTLS(node, master.Fingerprint)
+	serverTLS.NextProtos = nil
+	clientTLS := relayproto.ClientTLS(master, node.Fingerprint)
+	clientTLS.NextProtos = nil
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srv := &http.Server{Handler: NewHandler(node, roots, limits, discardLogger()), TLSConfig: serverTLS}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(tls.NewListener(ln, serverTLS)) }()
+	t.Cleanup(func() {
+		assert.NoError(t, srv.Close())
+		assert.ErrorIs(t, <-serveErr, http.ErrServerClosed)
+	})
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: clientTLS}}
+	return gitNode{url: "https://" + ln.Addr().String(), root: root, client: client}
 }
 
 // requireAnswerCode asserts the protocol code of a recorded refusal.
