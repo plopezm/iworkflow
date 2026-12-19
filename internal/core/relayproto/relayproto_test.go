@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -93,16 +94,28 @@ func TestHandshakeRejectsANodeWithAnUnexpectedCertificate(t *testing.T) {
 
 func TestNodeRejectsAMasterThatIsNotPinned(t *testing.T) {
 	master, node, stranger := newIdentity(t, "master"), newIdentity(t, "node"), newIdentity(t, "stranger")
-	srv := startNode(t, node, master.Fingerprint)
+	var reached atomic.Int32
+	mux := http.NewServeMux()
+	hello := relayproto.HelloHandler(node)
+	mux.HandleFunc(relayproto.HelloPath, func(w http.ResponseWriter, r *http.Request) {
+		reached.Add(1)
+		hello.ServeHTTP(w, r)
+	})
+	srv := httptest.NewUnstartedServer(mux)
+	srv.TLS = relayproto.ServerTLS(node, master.Fingerprint)
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
 	client := relayproto.NewClient(stranger, node.Fingerprint)
 
 	_, err := relayproto.Handshake(context.Background(), client, srv.URL)
 
-	// TLS 1.3 completes the client side of the handshake before the node checks the client certificate, so the
-	// rejection reaches the master either as the certificate alert or, when the request is written first, as a
-	// reset connection. Both mean the node refused the stranger; what must never happen is a successful hello.
+	// TLS 1.3 lets the client finish its handshake before the node checks the client certificate, so the refusal
+	// reaches the master in several forms (the certificate alert, a reset connection, a connection that could not be
+	// established). The wording is not the contract; refusing the stranger is: the call fails and the hello handler
+	// is never reached.
 	require.Error(t, err)
-	assert.Regexp(t, "certificate|connection reset|EOF|broken pipe", err.Error())
+	assert.Zero(t, reached.Load(), "an unpinned master never reaches the hello handler")
 }
 
 func TestNodeRejectsAClientWithoutCertificate(t *testing.T) {
