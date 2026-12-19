@@ -12,4 +12,6 @@ var (
 	ErrBtwUnsupported = errors.New("this agent does not support btw")
 	// ErrBtwNotRunnable is a task with no session to fork (it never started or has no worktree).
 	ErrBtwNotRunnable = errors.New("the task has no session to ask about")
+	// ErrBtwBusy is a question sent while the answer to the previous one is still being written.
+	ErrBtwBusy = errors.New("a btw answer is still being written")
 )
