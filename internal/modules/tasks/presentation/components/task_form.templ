@@ -268,6 +268,9 @@ templ AgentSectionLazy(scope string, agent state.AgentFormState, src string) {
 // AgentOptionsFields renders the dependent agent selectors (model, thinking, profile) that the selected
 // agent supports. Any unsupported option is not shown.
 templ AgentOptionsFields(scope string, agent state.AgentFormState) {
+	if agent.Catalog.ModelsPending {
+		@pendingModelsSlot(scope, agent)
+	}
 	if agent.Catalog.SupportsModels && len(agent.Catalog.Models) > 0 {
 		@shared.SelectField(shared.SelectFieldProps{
 			Label:       msgModel.T(ctx),
@@ -295,6 +298,25 @@ templ AgentOptionsFields(scope string, agent state.AgentFormState) {
 			Options:     profileFormOptions(agent.Catalog.Profiles),
 		})
 	}
+}
+
+// pendingModelsSlot is the model selector while the first listing of the agent runs: a loading text that polls the
+// agent options of the runtime and morphs them in place until the list arrives. The stored model rides along as a
+// hidden field, so a save before the list keeps it.
+templ pendingModelsSlot(scope string, agent state.AgentFormState) {
+	<div
+		class="stack gap-3"
+		hx-get={ state.AgentOptionsPath(scope, agent.Catalog.SelectedRuntime) }
+		hx-trigger="every 3s [!document.hidden]"
+		hx-target={ "#" + state.Scoped("task-agent-options", scope) }
+		hx-swap="morph:innerHTML"
+		hx-sync="this:replace"
+		hx-disinherit="hx-swap"
+		hx-disabled-elt="unset"
+	>
+		<input type="hidden" name="agent_model" value={ agent.SelectedModel }/>
+		@shared.Loading(msgLoadingModels.T(ctx))
+	</div>
 }
 
 // LimitFields are the optional RAM and CPU caps of a task behind an "Advanced options" toggle.

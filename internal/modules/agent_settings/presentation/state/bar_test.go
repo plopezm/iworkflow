@@ -102,6 +102,52 @@ func TestBarListErrorReplacesOnlyItsSelector(t *testing.T) {
 	require.Empty(t, props.Profile.Err)
 }
 
+// While the first listing is pending the model slot shows the loading text instead of the selector, and the bar offers
+// no refresh row: the bar polls itself until the list arrives.
+func TestBarPendingModelsShowALoadingSlotAndNoRefreshRow(t *testing.T) {
+	data := healthyData()
+	data.Models = nil
+	data.ModelsPending = true
+	data.ModelsRefresh = true
+
+	english := state.Bar(context.Background(), data)
+	spanish := state.Bar(inLocale(i18n.Es), data)
+
+	require.Equal(t, "Loading models…", english.Model.Loading)
+	require.Equal(t, "Cargando modelos…", spanish.Model.Loading)
+	require.Empty(t, english.Model.Err, "pending is not an error")
+	require.False(t, english.ModelsRefresh, "the poll refreshes the bar, the button is not needed yet")
+}
+
+// A list kept after a failed refresh stays selectable; the failure is a notice under the bar, in the language of the page.
+func TestBarNoticesAFailedRefreshWhileKeepingTheStoredList(t *testing.T) {
+	data := healthyData()
+	data.ModelsRefresh = true
+	data.ModelsLastError = "tiempo de espera agotado listando modelos"
+
+	props := state.Bar(inLocale(i18n.En), data)
+
+	require.Empty(t, props.Model.Loading)
+	require.Len(t, props.Model.Select.Options, 2, "the stored list is kept")
+	require.Equal(t, "Last model refresh failed: tiempo de espera agotado listando modelos", props.ModelsNotice)
+	require.True(t, props.ModelsRefresh)
+	require.Equal(t, "Refresh models", props.RefreshLabel)
+}
+
+// A runtime with only a failure shows the failure in its selector and keeps the refresh row, which is the retry.
+func TestBarFailureOnlyShowsTheErrorAndTheRetryRow(t *testing.T) {
+	data := healthyData()
+	data.Models = nil
+	data.ModelsErr = "error de catálogo: tiempo de espera agotado"
+	data.ModelsRefresh = true
+
+	props := state.Bar(context.Background(), data)
+
+	require.Equal(t, "error de catálogo: tiempo de espera agotado", props.Model.Err)
+	require.True(t, props.ModelsRefresh)
+	require.Empty(t, props.ModelsNotice, "the error already says it")
+}
+
 func TestBarChangeAttributesPostTheValueAndSwapTheWholeBar(t *testing.T) {
 	props := state.Bar(context.Background(), healthyData())
 

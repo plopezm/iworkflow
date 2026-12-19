@@ -61,7 +61,10 @@ type AgentCLIModelCatalogAdapter struct {
 	probe func(ctx context.Context, bin string) probeResult
 }
 
-var _ outbound.ModelCatalogPort = (*AgentCLIModelCatalogAdapter)(nil)
+var (
+	_ outbound.ModelCatalogPort = (*AgentCLIModelCatalogAdapter)(nil)
+	_ outbound.ModelFetchPort   = (*AgentCLIModelCatalogAdapter)(nil)
+)
 
 // NewAgentCLIModelCatalogAdapter builds the adapter with the binary of each runtime.
 func NewAgentCLIModelCatalogAdapter(bins map[models.AgentRuntime]string) *AgentCLIModelCatalogAdapter {
@@ -87,23 +90,44 @@ func (a *AgentCLIModelCatalogAdapter) List(ctx context.Context, runtime models.A
 	if runtime == models.RuntimeClaude {
 		return claudeModels(), nil
 	}
+	if _, registered := a.bins[runtime]; !registered {
+		return make([]models.ModelRef, 0), nil
+	}
+	return a.cached(runtime, func() ([]models.ModelRef, error) {
+		return a.list(ctx, runtime)
+	})
+}
+
+// Fetch lists the models of runtime right now, bypassing the cache, and reports the executable that answered.
+func (a *AgentCLIModelCatalogAdapter) Fetch(ctx context.Context, runtime models.AgentRuntime) (models.ModelListing, error) {
+	// A runtime without an executable cannot be listed. An empty success would overwrite its last good list.
+	if _, registered := a.bins[runtime]; !registered {
+		return models.ModelListing{}, agenterrors.Catalog(fmt.Sprintf("el agente %s no tiene ejecutable registrado", runtime)) //nolint:wrapcheck // domain constructor returns a domain error
+	}
+	list, err := a.list(ctx, runtime)
+	if err != nil {
+		return models.ModelListing{}, err
+	}
+	return models.ModelListing{Models: list, Bin: a.bins[runtime]}, nil
+}
+
+// list runs the listing of runtime without touching the cache.
+func (a *AgentCLIModelCatalogAdapter) list(ctx context.Context, runtime models.AgentRuntime) ([]models.ModelRef, error) {
+	if runtime == models.RuntimeClaude {
+		return claudeModels(), nil
+	}
 	bin, registered := a.bins[runtime]
 	if !registered {
 		return make([]models.ModelRef, 0), nil
 	}
-	if runtime == models.RuntimeCursor {
-		return a.cached(runtime, func() ([]models.ModelRef, error) {
-			return listCursorModels(ctx, bin, os.Environ(), cursorCatalogTimeout)
-		})
-	}
-	if runtime == models.RuntimeAgy {
-		return a.cached(runtime, func() ([]models.ModelRef, error) {
-			return listAgyModels(ctx, bin, os.Environ(), agyCatalogTimeout)
-		})
-	}
-	return a.cached(runtime, func() ([]models.ModelRef, error) {
+	switch runtime {
+	case models.RuntimeCursor:
+		return listCursorModels(ctx, bin, os.Environ(), cursorCatalogTimeout)
+	case models.RuntimeAgy:
+		return listAgyModels(ctx, bin, os.Environ(), agyCatalogTimeout)
+	default:
 		return a.runListModels(ctx, bin)
-	})
+	}
 }
 
 // cached returns the models of runtime while they are fresh; otherwise it runs fetch and keeps the

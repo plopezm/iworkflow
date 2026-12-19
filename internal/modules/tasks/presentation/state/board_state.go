@@ -358,6 +358,15 @@ func CreateAgentSectionPath(scope string, agent AgentFormState) string {
 	return "/board/tasks/agent-section?" + query.Encode()
 }
 
+// AgentOptionsPath is the address that answers the agent options of runtime in the scope. A pending model list polls it
+// until the list arrives.
+func AgentOptionsPath(scope string, runtime string) string {
+	query := url.Values{}
+	query.Set("agent_runtime", runtime)
+	query.Set("scope", scope)
+	return "/board/tasks/agent-options?" + query.Encode()
+}
+
 // EditAgentSectionPath is the address that loads the agent section of the edit page in the background.
 func EditAgentSectionPath(taskID string, scope string) string {
 	query := url.Values{}

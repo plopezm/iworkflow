@@ -143,9 +143,18 @@ module.exports = {
         await goToSettingsBar(ctx);
         const modelo = pillSelect(ctx, 'Modelo');
         await modelo.first().waitFor({ timeout: 15000 });
-        const n = await modelo.evaluate((sel) => sel.options.length);
-        ctx.assert(n >= 1, `el select Modelo no tiene opciones (${n})`);
-        // En el entorno smoke el catálogo está vacío y sólo aparece "Por defecto".
+        // The smoke agent answers --list-models with fake-alpha and fake-beta (tests/fixtures/fake_models.sh): the
+        // stored list arrives with the boot refresh, so the select waits for it.
+        await ctx.page.waitForFunction(
+          () => Array.from(document.querySelectorAll('#agent-settings-bar select')).some(
+            (sel) => Array.from(sel.options).some((o) => o.text === 'fake-alpha')
+          ),
+          null,
+          { timeout: 15000 }
+        );
+        const names = await modelo.evaluate((sel) => Array.from(sel.options).map((o) => o.text));
+        ctx.assert(names.length >= 1, `el select Modelo no tiene opciones (${names.length})`);
+        ctx.assert(names.includes('fake-alpha'), `el select Modelo no muestra el listado del agente: ${names.join(', ')}`);
       },
     },
     {

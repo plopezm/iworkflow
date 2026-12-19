@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -16,6 +17,7 @@ import (
 	"iworkflow/internal/modules/agent_settings/domain/models"
 	outbound "iworkflow/internal/modules/agent_settings/domain/ports/outbound"
 	"iworkflow/internal/modules/agent_settings/infrastructure/adapters/inbound"
+	"iworkflow/internal/modules/agent_settings/infrastructure/adapters/outbound/catalog"
 	"iworkflow/internal/modules/agent_settings/infrastructure/adapters/outbound/cli"
 	"iworkflow/internal/modules/agent_settings/infrastructure/adapters/outbound/git"
 	"iworkflow/internal/modules/agent_settings/infrastructure/adapters/outbound/persistence"
@@ -56,6 +58,11 @@ type Module struct {
 	// ChooseAgent stores the agent picked in the first-run agent prompt.
 	ChooseAgent  *application.ChooseAgent
 	ModelCatalog outbound.ModelCatalogPort
+	// RefreshModelCatalog stores the models of the installed agents; the background loop runs it and the bar's refresh
+	// button runs it for the selected agent.
+	RefreshModelCatalog *application.RefreshModelCatalog
+	// GetModelCatalogStatus reads the stored state of the model list of a runtime (its last refresh error).
+	GetModelCatalogStatus *application.GetModelCatalogStatus
 	// runtimeCatalog is the same object as ModelCatalog, kept as its concrete type for WarmRuntimes, which the
 	// outbound port does not expose.
 	runtimeCatalog *cli.AgentCLIModelCatalogAdapter
@@ -93,37 +100,48 @@ func (m *Module) WarmRuntimes(ctx context.Context) {
 // NewModule builds the adapters and the use cases of the module.
 func NewModule(deps Dependencies) *Module {
 	repository := persistence.NewAgentSettingsRepositoryAdapter(deps.DB)
-	modelCatalog := cli.NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{
+	bins := map[models.AgentRuntime]string{
 		models.RuntimeGentleShell: deps.GentleShellBin,
 		models.RuntimePi:          deps.PiBin,
 		models.RuntimeClaude:      deps.ClaudeBin,
 		models.RuntimeCursor:      deps.CursorBin,
 		models.RuntimeAgy:         deps.AgyBin,
-	})
+	}
+	// cliCatalog runs the agents: only the availability probes and the background refresh use it. The screens and the
+	// use cases list models through snapshotCatalog, which reads what the refresh stored.
+	cliCatalog := cli.NewAgentCLIModelCatalogAdapter(bins)
+	snapshots := persistence.NewModelSnapshotRepositoryAdapter(deps.DB)
+	snapshotCatalog := catalog.NewSnapshotModelCatalog(snapshots, bins, cliCatalog, models.RuntimeClaude)
 	profileCatalog := profiles.NewProfilesFileCatalogAdapter(deps.GentlePiConfigHome)
 	pin := git.NewProfilePinAdapter()
 	getSettings := application.NewGetAgentSettings(repository)
-	listModels := application.NewListModels(repository, modelCatalog)
+	listModels := application.NewListModels(repository, snapshotCatalog)
 	listProfiles := application.NewListProfiles(profileCatalog)
-	listRuntimes := application.NewListRuntimes(modelCatalog)
-	update := application.NewUpdateAgentSettings(repository, modelCatalog, profileCatalog)
+	listRuntimes := application.NewListRuntimes(cliCatalog)
+	update := application.NewUpdateAgentSettings(repository, snapshotCatalog, profileCatalog)
 	isAgentChosen := application.NewIsAgentChosen(repository)
 	chooseAgent := application.NewChooseAgent(repository, listRuntimes)
+	refreshModels := application.NewRefreshModelCatalog(
+		listRuntimes, cliCatalog, snapshots, func() time.Time { return time.Now().UTC() }, deps.Logger)
+	catalogStatus := application.NewGetModelCatalogStatus(snapshots)
 	return &Module{
-		GetAgentSettings:    getSettings,
-		ListModels:          listModels,
-		ListProfiles:        listProfiles,
-		ListRuntimes:        listRuntimes,
-		ResolveRuntime:      application.NewResolveRuntime(listRuntimes),
-		UpdateAgentSettings: update,
-		PrepareLaunch:       application.NewPrepareLaunch(repository, pin),
-		IsAgentChosen:       isAgentChosen,
-		ChooseAgent:         chooseAgent,
-		ModelCatalog:        modelCatalog,
-		runtimeCatalog:      modelCatalog,
+		GetAgentSettings:      getSettings,
+		ListModels:            listModels,
+		ListProfiles:          listProfiles,
+		ListRuntimes:          listRuntimes,
+		ResolveRuntime:        application.NewResolveRuntime(listRuntimes),
+		UpdateAgentSettings:   update,
+		PrepareLaunch:         application.NewPrepareLaunch(repository, pin),
+		IsAgentChosen:         isAgentChosen,
+		ChooseAgent:           chooseAgent,
+		ModelCatalog:          snapshotCatalog,
+		RefreshModelCatalog:   refreshModels,
+		GetModelCatalogStatus: catalogStatus,
+		runtimeCatalog:        cliCatalog,
 		handlers: inbound.NewHandlers(getSettings, update, listModels, listProfiles, listRuntimes).
 			WithNotifier(deps.Notifier).
-			WithRuntimeRescan(application.NewRescanRuntimes(modelCatalog)).
+			WithRuntimeRescan(application.NewRescanRuntimes(cliCatalog)).
+			WithModelCatalog(catalogStatus, refreshModels).
 			WithAgentPrompt(deps.Logger, isAgentChosen, chooseAgent),
 	}
 }

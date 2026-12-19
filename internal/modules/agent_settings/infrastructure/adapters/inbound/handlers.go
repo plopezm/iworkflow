@@ -6,6 +6,7 @@ package inbound
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -18,6 +19,8 @@ import (
 
 	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/agent_settings/application"
+	agenterrors "iworkflow/internal/modules/agent_settings/domain/errors"
+	"iworkflow/internal/modules/agent_settings/domain/models"
 	"iworkflow/internal/modules/agent_settings/domain/ports/outbound"
 	"iworkflow/internal/modules/agent_settings/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/agent_settings/presentation/components"
@@ -45,6 +48,10 @@ type Handlers struct {
 	chooseAgent   *application.ChooseAgent
 	// rescan probes the installed agents again for the agent card; nil leaves the card with the cached answers.
 	rescan *application.RescanRuntimes
+	// catalogStatus reads the stored state of the model list; refreshModels lists the models of the selected agent again.
+	// Either is nil until WithModelCatalog is called: the bar then shows no notice and no refresh row.
+	catalogStatus *application.GetModelCatalogStatus
+	refreshModels *application.RefreshModelCatalog
 }
 
 // NewHandlers builds the handlers over the use cases of the module.
@@ -70,6 +77,14 @@ func (h *Handlers) WithRuntimeRescan(rescan *application.RescanRuntimes) *Handle
 	return h
 }
 
+// WithModelCatalog lets the bar show the stored state of the model list (its notice of a failed refresh) and refresh
+// the list on request. Either may be nil; the bar then does without that part. It returns the handlers.
+func (h *Handlers) WithModelCatalog(status *application.GetModelCatalogStatus, refresh *application.RefreshModelCatalog) *Handlers {
+	h.catalogStatus = status
+	h.refreshModels = refresh
+	return h
+}
+
 // Mount registers the htmx fragments and the JSON API on r.
 //
 //	GET  /agent-settings/bar             the agent bar (loaded by the shell on page load)
@@ -77,6 +92,7 @@ func (h *Handlers) WithRuntimeRescan(rescan *application.RescanRuntimes) *Handle
 //	POST /agent-settings/model           change the model (form: value)
 //	POST /agent-settings/profile         change the profile (form: value)
 //	POST /agent-settings/thinking        change the reasoning level (form: value)
+//	POST /agent-settings/models/refresh  list the models of the selected agent again and answer the bar
 //	GET  /agent-settings/runtime-card    the agent card of the settings screen
 //	POST /agent-settings/runtime-card    change the runtime from the card (form: value)
 //	POST /agent-settings/runtime-card/rescan  probe the installed agents again
@@ -92,6 +108,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Post("/agent-settings/model", h.changeBar(changeModel))
 	r.Post("/agent-settings/profile", h.changeBar(changeProfile))
 	r.Post("/agent-settings/thinking", h.changeBar(changeThinking))
+	r.Post(components.ModelsRefreshPath, h.refreshModelsBar)
 	r.Get(components.RuntimeCardPath, h.runtimeCardFragment)
 	r.Post(components.RuntimeCardPath, h.changeRuntimeCard)
 	r.Post(components.RuntimeRescanPath, h.rescanRuntimeCard)
@@ -128,13 +145,18 @@ func (h *Handlers) barData(ctx context.Context) state.BarData {
 		return state.BarData{SettingsErr: err.Error()}
 	}
 	data := state.BarData{Settings: dto.FromAgentSettings(settings), Runtimes: dto.RuntimeIDs(h.listRuntimes.Execute(ctx))}
-	models, err := h.listModels.Execute(ctx)
-	if err != nil {
+	available, err := h.listModels.Execute(ctx)
+	switch {
+	case errors.Is(err, agenterrors.ErrCatalogPending):
+		data.ModelsPending = true
+	case err != nil:
 		data.ModelsErr = err.Error()
 	}
-	for _, model := range models {
+	for _, model := range available {
 		data.Models = append(data.Models, dto.FromModelRef(model))
 	}
+	data.ModelsRefresh = h.refreshModels != nil
+	data.ModelsLastError = h.lastModelsError(ctx, settings, data)
 	levels, err := dto.ThinkingLevelIDs(data.Settings.Runtime)
 	if err != nil {
 		data.LevelsErr = err.Error()
@@ -146,6 +168,33 @@ func (h *Handlers) barData(ctx context.Context) state.BarData {
 	}
 	data.Profiles = dto.FromProfileCatalog(catalog)
 	return data
+}
+
+// lastModelsError is the message of the last refresh that failed, read only when a list is shown: a failure with no
+// list is already the model selector's error. A failed read of the status is logged and leaves no notice.
+func (h *Handlers) lastModelsError(ctx context.Context, settings models.AgentSettings, data state.BarData) string {
+	if h.catalogStatus == nil || settings.Runtime == nil || data.ModelsPending || data.ModelsErr != "" {
+		return ""
+	}
+	status, err := h.catalogStatus.Execute(ctx, *settings.Runtime)
+	if err != nil {
+		web.LogError(ctx, "could not read the model catalog status of the bar", err)
+		return ""
+	}
+	return status.LastError
+}
+
+// refreshModelsBar lists the models of the selected agent again, waiting for the answer, and returns the bar. A
+// failed listing is stored by the use case: it keeps the last good list and shows in the bar as its notice or error.
+func (h *Handlers) refreshModelsBar(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if h.refreshModels != nil {
+		// A failed read of the settings is not repeated here: the bar below shows it.
+		if settings, err := h.getSettings.Execute(ctx); err == nil && settings.Runtime != nil {
+			h.refreshModels.ExecuteRuntime(ctx, *settings.Runtime)
+		}
+	}
+	web.Render(w, r, http.StatusOK, components.AgentSettingsBar(state.Bar(ctx, h.barData(ctx))))
 }
 
 // changeBar applies one change of the bar. The response is always the bar, read again from the store,

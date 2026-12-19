@@ -18,10 +18,12 @@ const (
 )
 
 // BarSlot is one selector of the bar. Err, when set, replaces the selector with the error text
-// (only that selector failed to load its options).
+// (only that selector failed to load its options). Loading, when set, replaces the selector with the
+// loading text while its options are still being listed; the bar then polls itself until they arrive.
 type BarSlot struct {
-	Select components.OptionSelectProps
-	Err    string
+	Select  components.OptionSelectProps
+	Err     string
+	Loading string
 }
 
 // AgentSettingsBarProps configures the agent settings bar: the agent implementation, the model, the
@@ -29,6 +31,9 @@ type BarSlot struct {
 //
 // Error is set when the stored settings cannot be read; the bar then shows only that error.
 // Tooltip is the translated hover text of the bar.
+//
+// ModelsRefresh shows the row with the manual refresh button (RefreshLabel is its text). ModelsNotice, when
+// set, is the discreet line of that row: the last refresh failed and the stored list is still offered.
 type AgentSettingsBarProps struct {
 	Runtime        BarSlot
 	Model          BarSlot
@@ -42,6 +47,9 @@ type AgentSettingsBarProps struct {
 	StatusTitle    string
 	Error          string
 	Tooltip        string
+	ModelsRefresh  bool
+	ModelsNotice   string
+	RefreshLabel   string
 }
 
 // ResourceLimitsProps configures the card with the RAM and CPU caps of each task's agent.

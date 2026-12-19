@@ -5,6 +5,7 @@ package errors
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Sentinels. Their text is the prefix of the message shown to the user.
@@ -56,6 +57,27 @@ func ModelNotFound(provider, model string) error {
 // ProfileNotFound reports a profile missing from the profile catalog.
 func ProfileNotFound(name string) error {
 	return fmt.Errorf("%w: %s", ErrProfileNotFound, name)
+}
+
+// ErrCatalogPending reports that the models of a runtime have not been listed yet: the background refresh is still
+// running. It is a catalog error, so callers that do not tell it apart treat it as any other.
+var ErrCatalogPending = fmt.Errorf("%w: los modelos aún se están cargando", ErrCatalog)
+
+// storedCatalogError is a catalog failure recorded by an earlier refresh: its text is already complete.
+type storedCatalogError struct{ text string }
+
+func (e storedCatalogError) Error() string { return e.text }
+
+func (storedCatalogError) Unwrap() error { return ErrCatalog }
+
+// StoredCatalog rebuilds the catalog error whose text a refresh stored. A text that already starts with the catalog
+// prefix (the stored text is the full error) is not prefixed twice.
+func StoredCatalog(text string) error {
+	prefix := ErrCatalog.Error() + ": "
+	if strings.HasPrefix(text, prefix) {
+		return storedCatalogError{text: text}
+	}
+	return storedCatalogError{text: prefix + text}
 }
 
 // Catalog reports a failure while reading or listing a catalog. The message is the cause.

@@ -247,3 +247,47 @@ func TestSplitLinesFollowsRustLinesSemantics(t *testing.T) {
 	require.Equal(t, []string{"a"}, splitLines("a"))
 	require.Equal(t, []string{"a", "b"}, splitLines("a\r\nb\r\n"))
 }
+
+// Spec model-catalog-snapshot S2: Fetch always runs the agent (the background refresh needs a fresh answer) and says
+// which executable answered.
+func TestFetchRunsTheAgentEvenWhenTheListingIsCachedAndReportsTheBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake agents are POSIX shell scripts")
+	}
+	counter := filepath.Join(t.TempDir(), "runs")
+	bin := fakeAgent(t, "echo run >> '"+counter+"'\n"+listTableBody)
+	adapter := bothRuntimes(bin, bin)
+	_, err := adapter.List(context.Background(), models.RuntimePi)
+	require.NoError(t, err)
+
+	listing, err := adapter.Fetch(context.Background(), models.RuntimePi)
+
+	require.NoError(t, err)
+	require.Equal(t, bin, listing.Bin)
+	require.NotEmpty(t, listing.Models)
+	runs, err := os.ReadFile(counter)
+	require.NoError(t, err)
+	require.Equal(t, 2, strings.Count(string(runs), "run"))
+}
+
+func TestFetchOfAFailingAgentIsACatalogError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake agents are POSIX shell scripts")
+	}
+	bin := fakeAgent(t, "echo boom >&2; exit 2")
+	adapter := bothRuntimes(bin, bin)
+
+	_, err := adapter.Fetch(context.Background(), models.RuntimePi)
+
+	require.ErrorIs(t, err, agenterrors.ErrCatalog)
+}
+
+// Review finding R3-empty-listing-overwrites-good-snapshot: a runtime without a registered executable cannot be
+// listed, so Fetch fails instead of reporting an empty success that would overwrite the last good list.
+func TestFetchOfARuntimeWithoutARegisteredBinaryIsACatalogError(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "/no/existe"})
+
+	_, err := adapter.Fetch(context.Background(), models.RuntimeCursor)
+
+	require.ErrorIs(t, err, agenterrors.ErrCatalog)
+}
