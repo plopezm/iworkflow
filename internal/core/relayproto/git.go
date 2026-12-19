@@ -90,7 +90,8 @@ type CreateWorktreeResult struct {
 	Head   string `json:"head"`
 }
 
-// WorktreeExistsRequest asks whether a workspace-relative folder is a worktree registered in the cache of Repo.
+// WorktreeExistsRequest asks whether a workspace-relative folder is a worktree of the node cache. Repo names the cache
+// repository to check; empty, the node answers from the folder alone (a master that restarted knows no repository).
 type WorktreeExistsRequest struct {
 	Repo string `json:"repo"`
 	Path string `json:"path"`

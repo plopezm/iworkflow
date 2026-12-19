@@ -53,11 +53,16 @@ func NodeRepoKey(repoPath string) string {
 		if name.Len() >= maxRepoKeyName {
 			break
 		}
-		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) || r == '_' {
+		if isRepoKeyRune(r) {
 			name.WriteRune(r)
 			continue
 		}
 		name.WriteRune('-')
 	}
 	return "r-" + name.String() + "-" + hex.EncodeToString(sum[:repoKeyDigestBytes])
+}
+
+// isRepoKeyRune reports whether r may appear as is in a repository key: an ASCII letter or digit, or an underscore.
+func isRepoKeyRune(r rune) bool {
+	return (r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r))) || r == '_'
 }

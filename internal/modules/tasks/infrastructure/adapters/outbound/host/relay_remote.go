@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -28,6 +29,8 @@ const (
 	// controlTimeout bounds one control request (create, exists, remove). A bundle upload is bounded by its context only:
 	// its size is not known in advance.
 	controlTimeout time.Duration = 3 * time.Minute
+	// transferTimeout bounds one base upload, whatever the caller context allows: a stalled node must not hold a start forever.
+	transferTimeout time.Duration = 30 * time.Minute
 	// listHeadsTimeout bounds the read of the bundle header that names the ref to send.
 	listHeadsTimeout time.Duration = 30 * time.Second
 	// idleConnTimeout closes the connections a node is no longer using, so a removed node does not keep sockets open.
@@ -42,14 +45,15 @@ const (
 // forward-slash strings (S12). Every node is looked up at the time of the call, so a node that is disabled or
 // forgotten stops being used at once.
 //
-// What each Worktree method does on a node:
+// What each Worktree method does on a node. Tn is the task of odd/tasks/relay.md that serves the operation, and Sn the
+// spec it comes from:
 //
 //	| Method                                                  | Node behavior                                                        |
 //	| WorktreePath                                            | this PC's path convention (worktrees folder); no node call           |
 //	| Create                                                  | CreateWorktree from the base sent with TransferBase (WithNodeBase)   |
-//	| Exists                                                  | WorktreeExists; the repository is the one Create used for the path   |
+//	| Exists                                                  | WorktreeExists by path alone (no repository: it survives a restart)  |
 //	| Remove                                                  | RemoveWorktree (worktree and task branch)                            |
-//	| BranchExists                                            | ErrNodeNotReady: the node has no branch route; the base check of    |
+//	| BranchExists                                            | ErrNodeNotReady: the node has no branch route; the base check of     |
 //	|                                                         | the start runs on the master repository (T5d)                        |
 //	| ListBranches, RefreshRemotes                            | ErrNodeNotReady: the remote view is the master's (T5c, T6)           |
 //	| CommitAll                                               | ErrNodeNotReady: the WIP commit on the node is T7                    |
@@ -69,9 +73,6 @@ type RelayRemote struct {
 
 	mu      sync.Mutex
 	clients map[string]nodeClient
-	// repos remembers, for each worktree this master created on a node, the repository key of that node. The node
-	// answers Exists and Remove only per repository, and the callers of Exists pass the folder alone.
-	repos map[worktreeKey]string
 }
 
 // nodeClient is the HTTP/2 client of one node, with the endpoint it was built for: a node whose address or pinned
@@ -80,12 +81,6 @@ type nodeClient struct {
 	address     string
 	fingerprint string
 	client      *http.Client
-}
-
-// worktreeKey identifies a worktree of one node by its master path.
-type worktreeKey struct {
-	nodeID string
-	path   string
 }
 
 var (
@@ -103,7 +98,6 @@ func NewRelayRemote(endpoints outbound.NodeEndpoints, master relayproto.Identity
 		master:        master,
 		worktreesRoot: worktreesRoot,
 		clients:       map[string]nodeClient{},
-		repos:         map[worktreeKey]string{},
 	}
 }
 
@@ -140,7 +134,10 @@ func (r *RelayRemote) TransferBase(ctx context.Context, nodeID string, repoKey s
 		return "", fmt.Errorf("abrir el paquete de la base: %w", err)
 	}
 	defer file.Close() //nolint:errcheck // read-only file
-	result, err := relayproto.UploadBundle(ctx, client, baseURL(endpoint), relayproto.BundleHeader{Repo: repoKey, Ref: ref}, file)
+	uploadCtx, cancel := context.WithTimeout(ctx, transferTimeout)
+	defer cancel()
+	slog.InfoContext(ctx, "sending the base to a node", "node", nodeID, "bundle", bundlePath, "repo", repoKey)
+	result, err := relayproto.UploadBundle(uploadCtx, client, baseURL(endpoint), relayproto.BundleHeader{Repo: repoKey, Ref: ref}, file)
 	if err != nil {
 		return "", nodeCallError("enviar la base", err)
 	}
@@ -188,21 +185,6 @@ func (r *RelayRemote) clientFor(endpoint outbound.NodeEndpoint) *http.Client {
 	}
 	r.clients[endpoint.ID] = nodeClient{address: endpoint.Address, fingerprint: endpoint.Fingerprint, client: client}
 	return client
-}
-
-// remember keeps the repository key a worktree was created under, so Exists can ask the node about it.
-func (r *RelayRemote) remember(nodeID string, path string, repoKey string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.repos[worktreeKey{nodeID: nodeID, path: filepath.Clean(path)}] = repoKey
-}
-
-// repoOf returns the repository key a worktree of the node was created under, if this master created it.
-func (r *RelayRemote) repoOf(nodeID string, path string) (string, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	key, ok := r.repos[worktreeKey{nodeID: nodeID, path: filepath.Clean(path)}]
-	return key, ok
 }
 
 // wirePath returns the path of a worktree relative to the worktrees folder, with forward slashes, as the node expects.
@@ -275,32 +257,26 @@ func (w *relayWorktree) Create(ctx context.Context, repo string, _ string, branc
 	if err != nil {
 		return err
 	}
-	repoKey := outbound.NodeRepoKey(repo)
 	callCtx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
 	if _, err := relayproto.CreateWorktree(callCtx, w.client, baseURL(w.endpoint), relayproto.CreateWorktreeRequest{
-		Repo: repoKey, BaseRef: base, Branch: branch, Path: rel,
+		Repo: outbound.NodeRepoKey(repo), BaseRef: base, Branch: branch, Path: rel,
 	}); err != nil {
 		return nodeCallError("crear el worktree", err)
 	}
-	w.remote.remember(w.endpoint.ID, path, repoKey)
 	return nil
 }
 
-// Exists asks the node whether the worktree folder is there. A worktree this master did not create cannot be asked
-// about (the node needs the repository), so that is not ready, never "gone".
+// Exists asks the node whether the worktree folder is there. The node answers from the folder alone, so the answer
+// survives a restart of this master.
 func (w *relayWorktree) Exists(ctx context.Context, path string) (bool, error) {
-	repoKey, known := w.remote.repoOf(w.endpoint.ID, path)
-	if !known {
-		return false, notReady(fmt.Sprintf("no se sabe en qué repositorio del nodo está el worktree %s", path))
-	}
 	rel, err := w.remote.wirePath(path)
 	if err != nil {
 		return false, err
 	}
 	callCtx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
-	exists, err := relayproto.WorktreeExists(callCtx, w.client, baseURL(w.endpoint), repoKey, rel)
+	exists, err := relayproto.WorktreeExists(callCtx, w.client, baseURL(w.endpoint), "", rel)
 	if err != nil {
 		return false, nodeCallError("consultar el worktree", err)
 	}

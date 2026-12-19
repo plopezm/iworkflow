@@ -56,3 +56,37 @@ func TestGitExistsReportsOnlyRegisteredWorktrees(t *testing.T) {
 		assert.FileExists(t, filepath.Join(node.worktree("worktrees/demo/clone"), ".git", "HEAD"))
 	})
 }
+
+// TestGitExistsWithoutARepoKeyFindsAnyWorktreeOfTheNodeCache pins the restart case: a master that kept nothing in
+// memory asks by path alone, and the node answers from what is on disk. Only a folder whose .git entry points into the
+// node cache is a worktree; a plain clone, a plain folder and a missing path are not.
+func TestGitExistsWithoutARepoKeyFindsAnyWorktreeOfTheNodeCache(t *testing.T) {
+	node := startGitNode(t)
+	master := newMasterRepo(t)
+	commitFile(t, master, "a.txt", "1")
+	_, err := node.upload("proj", "refs/heads/main", bundleOf(t, master, "refs/heads/main"))
+	require.NoError(t, err)
+	_, err = node.create("proj", "iwf/seen-1", "worktrees/demo/seen")
+	require.NoError(t, err)
+	gitRun(t, node.root, "clone", "-q", node.cache("proj"), node.worktree("worktrees/demo/clone"))
+	require.NoError(t, os.MkdirAll(node.worktree("worktrees/demo/plain"), 0o750))
+
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "worktree of the cache", path: "worktrees/demo/seen", want: true},
+		{name: "plain clone", path: "worktrees/demo/clone", want: false},
+		{name: "plain folder", path: "worktrees/demo/plain", want: false},
+		{name: "nothing at the path", path: "worktrees/demo/none", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			exists, err := node.exists("", tt.path)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, exists)
+		})
+	}
+}

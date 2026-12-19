@@ -112,17 +112,18 @@ func TestRelayRemoteRefusesTheOperationsThatHaveNoNodeCall(t *testing.T) {
 	}
 }
 
-// A worktree of a node this master never created is unknown: Exists fails with ErrNodeNotReady instead of reporting the
-// folder gone, because the node cannot be asked which repository it belongs to.
-func TestRelayRemoteExistsOfAnUnknownWorktreeIsNotReady(t *testing.T) {
+// Exists keeps no memory of created worktrees: a fresh master asks the node by path, and an unreachable node is
+// ErrNodeNotReady instead of "the folder is gone".
+func TestRelayRemoteExistsOnAnUnreachableNodeIsNotReady(t *testing.T) {
 	t.Parallel()
+	root := t.TempDir()
 	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
 		"node-ana": unreachableEndpoint(),
-	}}, newMasterIdentity(t), t.TempDir())
+	}}, newMasterIdentity(t), root)
 	worktree, err := remote.ForNode("node-ana")
 	require.NoError(t, err)
 
-	exists, err := worktree.Exists(context.Background(), filepath.Join(t.TempDir(), "ws", "task"))
+	exists, err := worktree.Exists(context.Background(), filepath.Join(root, "ws", "task"))
 
 	require.Error(t, err)
 	assert.False(t, exists)

@@ -311,6 +311,10 @@ func (h *GitHandler) worktreeExists(w http.ResponseWriter, r *http.Request) {
 		h.answer(w, r, nil, err)
 		return
 	}
+	if req.Repo == "" {
+		h.existsByPath(w, r, req.Path)
+		return
+	}
 	if err := validateRepoKey(req.Repo); err != nil {
 		h.answer(w, r, nil, err)
 		return
@@ -337,6 +341,30 @@ func (h *GitHandler) worktreeExists(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	_, found, err := h.registeredWorktree(ctx, cacheDir, target)
 	h.answer(w, r, relayproto.WorktreeExistsResult{Exists: found && isWorktreeFolder(target)}, err)
+}
+
+// existsByPath answers an exists request that names no repository, as a master does after a restart. A folder is a
+// worktree of the node when its .git entry is a file whose gitdir points into the node cache: a plain clone has a
+// .git folder, and a worktree of another repository points elsewhere.
+func (h *GitHandler) existsByPath(w http.ResponseWriter, r *http.Request, rel string) {
+	target, err := h.worktreeTarget(rel)
+	if err != nil {
+		h.answer(w, r, nil, err)
+		return
+	}
+	cacheHome, err := h.roots.Resolve(cacheDirName)
+	if err != nil {
+		h.answer(w, r, nil, mapResolveError(err))
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(target, ".git")) //nolint:gosec // target is resolved inside an allowed root
+	if err != nil {
+		h.answer(w, r, relayproto.WorktreeExistsResult{Exists: false}, nil)
+		return
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+	exists := ok && within(cacheHome, filepath.Clean(strings.TrimSpace(gitdir)))
+	h.answer(w, r, relayproto.WorktreeExistsResult{Exists: exists}, nil)
 }
 
 func (h *GitHandler) removeWorktree(w http.ResponseWriter, r *http.Request) {
