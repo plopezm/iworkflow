@@ -94,6 +94,10 @@ type DetailUseCases struct {
 	HookStrip outbound.HookStrip
 	// Memory reads the Memory panel of a task: the recent memories of its Engram project. Optional: nil shows no panel.
 	Memory TaskMemoryLister
+	// Capabilities tells whether the runtime of a task answers btw questions, which shows the btw entry of the transcript.
+	// BtwThreads reads the btw thread the page restores on a reload. Both are optional: nil shows no btw.
+	Capabilities RuntimeCapabilityReader
+	BtwThreads   BtwThreadReader
 	// JiraPanel is the Jira panel of a task and whether the strip offers its tab. Optional: nil hides the Jira tab.
 	JiraPanel JiraPanels
 	// Terminal tells the terminal session of a task, and TerminalView renders its xterm. Both are optional: without them
@@ -196,6 +200,10 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 		task.ViewMode = h.uc.ViewModes.EffectiveViewMode(ctx, task)
 	}
 	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages()}
+	view.CanBtw = h.canBtw(task)
+	if view.CanBtw {
+		view.Btw = h.btwView(ctx, task.ID)
+	}
 	transcript, transcriptErr := h.loadTranscript(ctx, task.ID)
 	if transcriptErr != nil {
 		view.TranscriptError = transcriptErr.Error()
@@ -226,6 +234,20 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 		view.Attachments = append(view.Attachments, dto.TaskAttachmentFromDomain(task.ID.String(), attachment))
 	}
 	return view
+}
+
+// canBtw tells whether the runtime of the task answers btw questions: the same check the use case makes before it asks.
+func (h *DetailHandlers) canBtw(task models.Task) bool {
+	return h.uc.Capabilities != nil && h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
+}
+
+// btwView is the btw thread of a task as the page restores it: the empty view when there is none.
+func (h *DetailHandlers) btwView(ctx context.Context, id models.TaskID) state.BtwThreadView {
+	var thread models.BtwThread
+	if h.uc.BtwThreads != nil {
+		thread, _ = h.uc.BtwThreads.Snapshot(id) // no thread leaves the zero thread, the empty view
+	}
+	return btwThreadView(ctx, id, thread)
 }
 
 // workspaceName is the name and palette key of the workspace of a task, or empty when it cannot be read: the header then omits it.
