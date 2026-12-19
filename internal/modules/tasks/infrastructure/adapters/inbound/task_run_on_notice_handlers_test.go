@@ -123,3 +123,15 @@ func TestRunOnNoticeKeepsTheFixedWorkspaceAndMorphsItself(t *testing.T) {
 	assert.Contains(t, body, `fixed_workspace_id=w1`)
 	assert.NotContains(t, body, `hx-trigger="load`, "a refreshed notice never asks on load")
 }
+
+// When a request carries both a fixed workspace and a workspace select value, the fixed one (the task's own) is the
+// one checked: the select's workspace w2 is unknown here, so reading it would fail and leave the repository unasked.
+func TestRunOnNoticeFixedWorkspaceWinsOverTheSelectValue(t *testing.T) {
+	t.Parallel()
+	worktree := &runOnWorktree{dirty: true}
+
+	body := runOnGet(t, worktree, "/board/tasks/run-on-notice?scope=abc123&node_id=node-ana&fixed_workspace_id=w1&workspace_id=w2")
+
+	assert.Equal(t, []string{"/repos/api"}, worktree.asked, "the check reads the fixed workspace, not the select's")
+	assert.Contains(t, body, "The local repository has uncommitted changes")
+}

@@ -122,17 +122,21 @@ func (h *BoardHandlers) createWorkspaces(w http.ResponseWriter, r *http.Request)
 // runOnNotice serves the notice under the run-on selector for the node and the workspace the form names. The node is the
 // run-on choice (empty for this PC); the workspace is the edit page's fixed one, or the create page's workspace select. A
 // failed check is logged: the notice then shows without the warning, because the warning never blocks the form.
+//
+// The workspace is read from fixed_workspace_id first and workspace_id only when that is empty. The edit page sends the
+// fixed one in its path and has no workspace select, so the two never both name a workspace; if a request carries both,
+// the fixed workspace (the task's own) wins over the select's value.
 func (h *BoardHandlers) runOnNotice(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	query := r.URL.Query()
 	notice := state.RunOnNotice{
 		Scope:          state.SanitizeScope(query.Get("scope")),
 		FixedWorkspace: query.Get("fixed_workspace_id"),
-		Remote:         query.Get("node_id") != "",
+		Remote:         query.Get(state.NodeField) != "",
 	}
 	workspaceID := notice.FixedWorkspace
 	if workspaceID == "" {
-		workspaceID = query.Get("workspace_id")
+		workspaceID = query.Get(state.WorkspaceField)
 	}
 	if notice.Remote && workspaceID != "" && h.uc.DirtyWorkspace != nil {
 		dirty, err := h.uc.DirtyWorkspace.Execute(ctx, workspaceID)

@@ -3,15 +3,26 @@ package state
 import "net/url"
 
 // The ids of the run-on selector, its notice and the workspace select of the create page; the scope is added by Scoped.
+// The workspace select's id also marks the hidden workspace input that stands in for it while the select loads lazily,
+// so the notice's include target resolves on its first load too.
 const (
 	RunOnSelectSlot     = "board-run-on"
 	RunOnNoticeSlot     = "board-run-on-notice"
 	WorkspaceSelectSlot = "board-workspace-select"
 )
 
+// The names of the fields the run-on notice reads. The templ selects are named with them, the notice handler reads
+// them from its query (htmx sends the selectors by name), and the change filter below is built from them, so a rename
+// stays in one place.
+const (
+	NodeField      = "node_id"
+	WorkspaceField = "workspace_id"
+)
+
 // runOnChangeFilter is the htmx trigger of the notice: a change of the run-on selector or of the workspace select of its
 // own form. It is written without spaces inside its literals, because htmx rebuilds the filter from its tokens.
-const runOnChangeFilter = "change[event.target.form===this.closest('form')&&(event.target.name==='node_id'||event.target.name==='workspace_id')] from:body"
+const runOnChangeFilter = "change[event.target.form===this.closest('form')&&(event.target.name==='" + NodeField +
+	"'||event.target.name==='" + WorkspaceField + "')] from:body"
 
 // RunOnNotice is the state of the notice under the run-on selector: what an irelay node means for the task.
 type RunOnNotice struct {
@@ -47,7 +58,7 @@ func RunOnNoticeTrigger(load bool) string {
 }
 
 // RunOnNoticeInclude names the selectors the refresh sends: the run-on selector, and the workspace select when the page
-// has one.
+// has one (on the create page, its placeholder while the select loads).
 func RunOnNoticeInclude(scope string) string {
 	return "#" + Scoped(RunOnSelectSlot, scope) + ", #" + Scoped(WorkspaceSelectSlot, scope)
 }

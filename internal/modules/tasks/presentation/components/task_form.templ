@@ -274,7 +274,7 @@ templ RunOnField(scope string, fixedWorkspace string, node string, nodes []state
 	if len(nodes) > 0 {
 		<label class="stack gap-1.5">
 			<span class="text-sm font-medium text-fg">{ msgRunOn.T(ctx) }</span>
-			<select class="input" name="node_id" id={ state.Scoped(state.RunOnSelectSlot, scope) } aria-label={ msgRunOn.T(ctx) }>
+			<select class="input" name={ state.NodeField } id={ state.Scoped(state.RunOnSelectSlot, scope) } aria-label={ msgRunOn.T(ctx) }>
 				<option value="" selected?={ node == "" }>{ msgThisPC.T(ctx) }</option>
 				for _, choice := range nodes {
 					<option value={ choice.ID } selected?={ node == choice.ID }>{ runOnLabel(ctx, choice) }</option>
@@ -283,7 +283,7 @@ templ RunOnField(scope string, fixedWorkspace string, node string, nodes []state
 		</label>
 		@RunOnNotice(state.RunOnNotice{Scope: scope, FixedWorkspace: fixedWorkspace, Remote: node != "", Load: node != ""})
 	} else if node != "" {
-		<input type="hidden" name="node_id" value={ node }/>
+		<input type="hidden" name={ state.NodeField } value={ node }/>
 	}
 }
 
@@ -385,7 +385,8 @@ const WorkspaceFieldsSlot = "board-workspace-fields"
 
 // WorkspaceFieldsLazy stands in for the workspace fields of the create page while the workspaces load in the
 // background: a loading message, and the workspace and branch the form already has as hidden fields so a submit
-// before the load keeps them. The loaded fields replace it once (outerHTML); it targets itself and disables nothing,
+// before the load keeps them. The workspace hidden field carries the workspace select's id, so the run-on notice's first
+// load (which includes that id) sends the preselected workspace before the select exists. The loaded fields replace it once (outerHTML); it targets itself and disables nothing,
 // because the create form around it would otherwise lend its result target and its disabled submit button.
 templ WorkspaceFieldsLazy(form state.CreateForm) {
 	<div
@@ -398,7 +399,7 @@ templ WorkspaceFieldsLazy(form state.CreateForm) {
 		hx-disabled-elt="unset"
 		aria-busy="true"
 	>
-		<input type="hidden" name="workspace_id" value={ form.WorkspaceID }/>
+		<input type="hidden" name={ state.WorkspaceField } value={ form.WorkspaceID } id={ state.Scoped(state.WorkspaceSelectSlot, form.Scope) }/>
 		<input type="hidden" name="base_branch" value={ form.BaseBranch }/>
 		@shared.Loading(msgLoadingWorkspaces.T(ctx))
 	</div>
@@ -437,7 +438,7 @@ templ WorkspaceFields(form state.CreateForm) {
 				<span class="text-sm text-muted">{ msgWorkspace.T(ctx) }</span>
 				<select
 					class="input"
-					name="workspace_id"
+					name={ state.WorkspaceField }
 					id={ state.Scoped(state.WorkspaceSelectSlot, form.Scope) }
 					required
 					aria-label={ msgWorkspace.T(ctx) }
