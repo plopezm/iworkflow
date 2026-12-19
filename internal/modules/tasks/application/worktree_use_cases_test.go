@@ -37,6 +37,9 @@ type fakeWorktree struct {
 	sweepErr        error
 	branches        []models.BranchOption
 	branchesErr     error
+	dirty           bool
+	dirtyErr        error
+	dirtyAsked      []string
 	branchesAsked   []string
 	refreshAsked    []string
 	refreshErr      error
@@ -68,6 +71,12 @@ type worktreeCreate struct {
 func (w *fakeWorktree) CommitAll(_ context.Context, path string, message string) (bool, error) {
 	w.committed = append(w.committed, path+"|"+message)
 	return true, w.commitErr
+}
+
+// DirtyTree records the repository it is asked about and answers dirty, or dirtyErr when set.
+func (w *fakeWorktree) DirtyTree(_ context.Context, repo string) (bool, error) {
+	w.dirtyAsked = append(w.dirtyAsked, repo)
+	return w.dirty, w.dirtyErr
 }
 
 func (w *fakeWorktree) Exists(context.Context, string) (bool, error) {

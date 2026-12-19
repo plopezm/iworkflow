@@ -19,7 +19,7 @@ func renderRunOn(t *testing.T, node string, nodes []state.NodeChoice) string {
 	t.Helper()
 	ctx := i18n.WithState(context.Background(), i18n.State{Locale: i18n.En})
 	var buf bytes.Buffer
-	require.NoError(t, components.RunOnField(node, nodes).Render(ctx, &buf))
+	require.NoError(t, components.RunOnField("", "", node, nodes).Render(ctx, &buf))
 	return buf.String()
 }
 

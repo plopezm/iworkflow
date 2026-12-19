@@ -65,6 +65,9 @@ type BoardUseCases struct {
 	AgentCatalog    outbound.AgentCatalogPort
 	// NodeCatalog lists the irelay nodes of the run-on selector. Optional: nil shows no selector.
 	NodeCatalog outbound.NodeCatalog
+	// DirtyWorkspace tells whether the local repository of a workspace has uncommitted changes, for the run-on notice.
+	// Optional: nil shows no warning.
+	DirtyWorkspace *application.WorkspaceDirty
 	// SidebarArranger groups the workspaces of the sidebar. Optional: nil keeps the flat list.
 	SidebarArranger outbound.SidebarArranger
 }
@@ -187,6 +190,7 @@ func (h *BoardHandlers) Mount(r chi.Router) {
 	r.Get("/board/sidebar", h.sidebar)
 	r.Get("/board/tasks/branches", h.branches)
 	r.Get("/board/tasks/create-workspaces", h.createWorkspaces)
+	r.Get("/board/tasks/run-on-notice", h.runOnNotice)
 	r.Get("/board/tasks/agent-options", h.agentOptions)
 	r.Get("/board/tasks/agent-section", h.agentSection)
 	r.Post("/board/tasks", h.createTask)

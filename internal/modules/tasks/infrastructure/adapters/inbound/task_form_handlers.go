@@ -119,6 +119,32 @@ func (h *BoardHandlers) createWorkspaces(w http.ResponseWriter, r *http.Request)
 	}))
 }
 
+// runOnNotice serves the notice under the run-on selector for the node and the workspace the form names. The node is the
+// run-on choice (empty for this PC); the workspace is the edit page's fixed one, or the create page's workspace select. A
+// failed check is logged: the notice then shows without the warning, because the warning never blocks the form.
+func (h *BoardHandlers) runOnNotice(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	query := r.URL.Query()
+	notice := state.RunOnNotice{
+		Scope:          state.SanitizeScope(query.Get("scope")),
+		FixedWorkspace: query.Get("fixed_workspace_id"),
+		Remote:         query.Get("node_id") != "",
+	}
+	workspaceID := notice.FixedWorkspace
+	if workspaceID == "" {
+		workspaceID = query.Get("workspace_id")
+	}
+	if notice.Remote && workspaceID != "" && h.uc.DirtyWorkspace != nil {
+		dirty, err := h.uc.DirtyWorkspace.Execute(ctx, workspaceID)
+		if err != nil {
+			web.LogError(ctx, "could not read the local repository for the run-on notice", err)
+		} else {
+			notice.Dirty = dirty
+		}
+	}
+	web.Render(w, r, http.StatusOK, components.RunOnNotice(notice))
+}
+
 // startTask starts a backlog task from its card. The list refreshes either way, because a failed start may have
 // put the task back in backlog with its error; the failure is shown in the notice slot.
 func (h *BoardHandlers) startTask(w http.ResponseWriter, r *http.Request) {

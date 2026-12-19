@@ -343,6 +343,7 @@ func NewModule(deps Deps) (*Module, error) {
 		DetachFromGraph:     detachFromGraph,
 		AgentCatalog:        deps.AgentCatalog,
 		NodeCatalog:         deps.NodeCatalog,
+		DirtyWorkspace:      application.NewWorkspaceDirty(lifecycle, worktrees),
 		SidebarArranger:     deps.SidebarArranger,
 	}, clock)
 	abortTask := application.NewAbortTask(lifecycle, agentRuntime)

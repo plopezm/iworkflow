@@ -163,6 +163,16 @@ func (a *WorktreeAdapter) refreshRemoteBase(ctx context.Context, repo string, ba
 	return nil
 }
 
+// DirtyTree reports whether repo has uncommitted changes to its tracked files. Untracked files are left out: a node
+// receives only committed code. It only reads the repository.
+func (a *WorktreeAdapter) DirtyTree(ctx context.Context, repo string) (bool, error) {
+	changes, err := git(ctx, repo, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return false, err
+	}
+	return changes != "", nil
+}
+
 // CommitAll stages every change and commits it. The boolean is false when there was nothing to commit.
 func (a *WorktreeAdapter) CommitAll(ctx context.Context, path string, message string) (bool, error) {
 	if _, err := git(ctx, path, "add", "-A"); err != nil {
