@@ -3,6 +3,8 @@ package git
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +28,11 @@ const (
 	plumbingTimeout = 30 * time.Second
 	// bundleTimeout bounds the creation of the bundle, which packs every object that is sent.
 	bundleTimeout = 10 * time.Minute
+	// pinRefPrefix holds the temporary refs that pin the tip of a bundle while it is built. They are removed when the
+	// build ends, on every path.
+	pinRefPrefix = "refs/iwf-relay-bundle/"
+	// pinSuffixBytes is the random part of a pinned ref name, so concurrent builds never share one.
+	pinSuffixBytes = 8
 	// sha1Length and sha256Length are the lengths of a full object name.
 	sha1Length   = 40
 	sha256Length = 64
@@ -36,6 +43,19 @@ const (
 // base is refreshed first; a local base is bundled at its local tip. Only commits travel: the working tree is never read.
 // The known tips the master also has become prerequisites, so the bundle carries only what is new.
 func (a *WorktreeAdapter) BundleBase(ctx context.Context, repo string, base string, knownTips []string, dir string) (outbound.NodeBundle, error) {
+	return a.bundleBase(ctx, repo, base, knownTips, dir, bundleOptions{timeout: bundleTimeout})
+}
+
+// bundleOptions are the bounds and the test hooks of one bundle build.
+type bundleOptions struct {
+	// timeout bounds the creation of the bundle.
+	timeout time.Duration
+	// afterResolve, when set, runs once the base is resolved to its commit. Tests use it to move the ref.
+	afterResolve func()
+}
+
+// bundleBase is BundleBase with explicit options.
+func (a *WorktreeAdapter) bundleBase(ctx context.Context, repo string, base string, knownTips []string, dir string, opts bundleOptions) (outbound.NodeBundle, error) {
 	if err := checkRefArgument(base); err != nil {
 		return outbound.NodeBundle{}, err
 	}
@@ -58,11 +78,20 @@ func (a *WorktreeAdapter) BundleBase(ctx context.Context, repo string, base stri
 	if err != nil {
 		return outbound.NodeBundle{}, err
 	}
+	if opts.afterResolve != nil {
+		opts.afterResolve()
+	}
+	// The count and the bundle read the same pinned commit, so a base that moves after this point cannot change them.
+	pin, release, err := pinCommit(ctx, repo, tip)
+	if err != nil {
+		return outbound.NodeBundle{}, err
+	}
+	defer release()
 	exclusions := make([]string, 0, len(known))
 	for _, commit := range known {
 		exclusions = append(exclusions, "^"+commit)
 	}
-	count, err := countNewCommits(ctx, repo, ref, exclusions)
+	count, err := countNewCommits(ctx, repo, tip, exclusions)
 	if err != nil {
 		return outbound.NodeBundle{}, err
 	}
@@ -70,7 +99,7 @@ func (a *WorktreeAdapter) BundleBase(ctx context.Context, repo string, base stri
 		return outbound.NodeBundle{}, outbound.ErrNodeBundleEmpty
 	}
 	path := filepath.Join(folder, bundleFile)
-	if err := createBundle(ctx, repo, path, ref, exclusions); err != nil {
+	if err := createBundle(ctx, repo, path, pin, tip, exclusions, opts.timeout); err != nil {
 		return outbound.NodeBundle{}, err
 	}
 	return outbound.NodeBundle{Path: path, Tip: tip, Kind: kind}, nil
@@ -138,7 +167,8 @@ func knownCommits(ctx context.Context, repo string, tips []string) ([]string, er
 	return known, nil
 }
 
-// countNewCommits counts the commits of ref that the exclusions do not reach. Zero means the node has all of them.
+// countNewCommits counts the commits of the pinned commit that the exclusions do not reach. Zero means the node has all
+// of them.
 func countNewCommits(ctx context.Context, repo string, ref string, exclusions []string) (int, error) {
 	args := append([]string{"rev-list", "--count", ref}, exclusions...)
 	out, err := gitBounded(ctx, plumbingTimeout, repo, args...)
@@ -152,20 +182,76 @@ func countNewCommits(ctx context.Context, repo string, ref string, exclusions []
 	return count, nil
 }
 
-// createBundle writes the bundle of ref, minus the exclusions, to path. A failed attempt leaves no partial file.
-func createBundle(ctx context.Context, repo string, path string, ref string, exclusions []string) error {
+// pinCommit points a temporary ref at commit, so the bundle can name it. It returns the ref and a release func that
+// deletes the ref; the caller defers release on every path.
+func pinCommit(ctx context.Context, repo string, commit string) (string, func(), error) {
+	suffix := make([]byte, pinSuffixBytes)
+	if _, err := rand.Read(suffix); err != nil {
+		return "", nil, fmt.Errorf("random bundle ref: %w", err)
+	}
+	ref := pinRefPrefix + hex.EncodeToString(suffix)
+	out, err := runBounded(ctx, plumbingTimeout, repo, "update-ref", ref, commit)
+	if err != nil {
+		return "", nil, err
+	}
+	if !out.success {
+		return "", nil, werrors.Git("no se pudo fijar la base: " + out.stderr)
+	}
+	release := func() {
+		// Cleanup must run even when ctx was cancelled, so it gets its own bound and ignores the cancel.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), plumbingTimeout)
+		defer cancel()
+		if removed, err := runRaw(cleanup, repo, "update-ref", "-d", ref); err != nil || !removed.success {
+			slog.Warn("could not remove a temporary bundle ref", "ref", ref)
+		}
+	}
+	return ref, release, nil
+}
+
+// createBundle writes the bundle of ref, minus the exclusions, to path, and checks that it delivers tip. Every failed
+// attempt, including a timeout, a cancelled context or a bundle that does not carry tip, removes the file, so no partial
+// bundle is left behind.
+func createBundle(ctx context.Context, repo string, path string, ref string, tip string, exclusions []string, timeout time.Duration) error {
+	succeeded := false
+	defer func() {
+		if succeeded {
+			return
+		}
+		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			slog.Warn("could not remove a partial bundle", "path", path, "error", removeErr)
+		}
+	}()
 	args := append([]string{"bundle", "create", path, ref}, exclusions...)
-	out, err := runBounded(ctx, bundleTimeout, repo, args...)
+	out, err := runBounded(ctx, timeout, repo, args...)
 	if err != nil {
 		return err
 	}
-	if out.success {
-		return nil
+	if !out.success {
+		return werrors.Git("no se pudo crear el paquete: " + out.stderr)
 	}
-	if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-		slog.Warn("could not remove a partial bundle", "path", path, "error", removeErr)
+	if err := verifyBundleTip(ctx, repo, path, tip); err != nil {
+		return err
 	}
-	return werrors.Git("no se pudo crear el paquete: " + out.stderr)
+	succeeded = true
+	return nil
+}
+
+// verifyBundleTip checks that the bundle at path lists tip among its heads, so the node receives the commit that the
+// master reports as the Tip. Any other content is outbound.ErrNodeBundleTipMismatch.
+func verifyBundleTip(ctx context.Context, repo string, path string, tip string) error {
+	out, err := runBounded(ctx, plumbingTimeout, repo, "bundle", "list-heads", path)
+	if err != nil {
+		return err
+	}
+	if !out.success {
+		return werrors.Git("no se pudo leer el paquete: " + out.stderr)
+	}
+	for _, line := range strings.Split(out.stdout, "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == tip {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %s", outbound.ErrNodeBundleTipMismatch, tip)
 }
 
 // runBounded runs one git command under its own timeout. A cancelled parent context is returned as it is; any other
