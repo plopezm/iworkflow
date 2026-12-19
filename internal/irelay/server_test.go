@@ -33,16 +33,30 @@ func newIdentity(t *testing.T, name string) relayproto.Identity {
 	return id
 }
 
-// startNode runs the node on a loopback ephemeral port. It returns the base URL and an idempotent shutdown that
-// cancels the context and waits for the server goroutine, which is owned by this helper.
+// testRoots returns one allowed root in a fresh temporary folder.
+func testRoots(t *testing.T) Roots {
+	t.Helper()
+	roots, err := NewRoots([]string{realDir(t)})
+	require.NoError(t, err)
+	return roots
+}
+
+// startNode runs the node on a loopback ephemeral port with a fresh root. See startNodeIn.
 func startNode(t *testing.T, node relayproto.Identity, masterFingerprint string) (string, func() error) {
+	t.Helper()
+	return startNodeIn(t, node, masterFingerprint, testRoots(t))
+}
+
+// startNodeIn runs the node on a loopback ephemeral port that works inside roots. It returns the base URL and an
+// idempotent shutdown that cancels the context and waits for the server goroutine, which is owned by this helper.
+func startNodeIn(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots) (string, func() error) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- ServeListener(ctx, ln, node, masterFingerprint, discardLogger())
+		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, discardLogger())
 	}()
 	var once sync.Once
 	var stopErr error
@@ -61,7 +75,7 @@ func startNode(t *testing.T, node relayproto.Identity, masterFingerprint string)
 
 func TestNewHandlerAnswersTheHandshakeOnlyForTheRightVersion(t *testing.T) {
 	node := newIdentity(t, "node-1")
-	handler := NewHandler(node)
+	handler := NewHandler(node, testRoots(t))
 
 	tests := []struct {
 		name       string

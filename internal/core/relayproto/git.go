@@ -1,0 +1,264 @@
+package relayproto
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+const (
+	// GitBasePath groups the code transfer routes. Each route requires the protocol version the handshake requires and
+	// is served behind the same mutual TLS.
+	GitBasePath           string = BasePath + "/git"
+	GitBundlePath         string = GitBasePath + "/bundle"
+	GitWorktreeCreatePath string = GitBasePath + "/worktree/create"
+	GitWorktreeExistsPath string = GitBasePath + "/worktree/exists"
+	GitWorktreeRemovePath string = GitBasePath + "/worktree/remove"
+
+	// MaxBundleFrameBytes bounds the JSON header that starts a bundle upload. The bundle after it is not bounded here:
+	// it is streamed to the node, never buffered whole.
+	MaxBundleFrameBytes uint32 = 64 << 10
+
+	// maxAnswerBytes bounds every JSON answer a master reads from a node.
+	maxAnswerBytes int64 = 64 << 10
+
+	frameLengthBytes int = 4
+)
+
+// ErrBadFrame reports a bundle upload whose header frame is empty, oversized or not JSON.
+var ErrBadFrame error = errors.New("invalid bundle frame")
+
+// ErrorCode names why a node refused a git request. The text in ErrorResponse is for people; the code is for the master.
+type ErrorCode string
+
+const (
+	CodeInvalidRequest        ErrorCode = "invalid_request"
+	CodeInvalidPath           ErrorCode = "invalid_path"
+	CodeOutsideRoots          ErrorCode = "outside_roots"
+	CodeNotTaskBranch         ErrorCode = "not_task_branch"
+	CodeBundleInvalid         ErrorCode = "bundle_invalid"
+	CodeMissingPrerequisites  ErrorCode = "missing_prerequisites"
+	CodeBaseNotTransferred    ErrorCode = "base_not_transferred"
+	CodeWorktreeExists        ErrorCode = "worktree_exists"
+	CodeBranchExists          ErrorCode = "branch_exists"
+	CodeWorktreeRemoveRefused ErrorCode = "worktree_remove_refused"
+	CodeInternal              ErrorCode = "internal"
+)
+
+// BundleHeader starts a bundle upload. Repo is the repo key the cache repository is named after; Ref is the full ref
+// inside the bundle that the node stores, such as refs/heads/main or refs/remotes/origin/main.
+type BundleHeader struct {
+	Repo string `json:"repo"`
+	Ref  string `json:"ref"`
+}
+
+// BundleResult is the answer to a stored bundle: the ref the node now holds and the commit it points to.
+type BundleResult struct {
+	Repo string `json:"repo"`
+	Ref  string `json:"ref"`
+	Sha  string `json:"sha"`
+}
+
+// CreateWorktreeRequest creates a task worktree and its branch from a transferred ref. Path is workspace-relative with
+// forward slashes; BaseRef is the ref the bundle carried, not the node's internal name for it.
+type CreateWorktreeRequest struct {
+	Repo    string `json:"repo"`
+	BaseRef string `json:"baseRef"`
+	Branch  string `json:"branch"`
+	Path    string `json:"path"`
+}
+
+// CreateWorktreeResult reports the worktree that was created and the commit it checked out.
+type CreateWorktreeResult struct {
+	Path   string `json:"path"`
+	Branch string `json:"branch"`
+	Head   string `json:"head"`
+}
+
+// WorktreeExistsRequest asks whether a workspace-relative folder is a worktree on the node.
+type WorktreeExistsRequest struct {
+	Path string `json:"path"`
+}
+
+// WorktreeExistsResult is the answer to WorktreeExistsRequest.
+type WorktreeExistsResult struct {
+	Exists bool `json:"exists"`
+}
+
+// RemoveWorktreeRequest removes a task worktree and its branch. The node refuses any branch that is not a task branch.
+// A worktree or branch that is already gone is not an error, so the request can be retried.
+type RemoveWorktreeRequest struct {
+	Repo   string `json:"repo"`
+	Path   string `json:"path"`
+	Branch string `json:"branch"`
+}
+
+// ErrorResponse is the JSON body of every refused git request.
+type ErrorResponse struct {
+	Code    ErrorCode `json:"code"`
+	Message string    `json:"message"`
+}
+
+// RemoteError is a git request the node refused or failed, as the master sees it.
+type RemoteError struct {
+	Status  int
+	Code    ErrorCode
+	Message string
+}
+
+func (e *RemoteError) Error() string {
+	return fmt.Sprintf("relay node refused the request (%d, %s): %s", e.Status, e.Code, e.Message)
+}
+
+// WriteError answers a git request with a refusal of the given status and code.
+func WriteError(w http.ResponseWriter, status int, code ErrorCode, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(ErrorResponse{Code: code, Message: message}) //nolint:errcheck // nothing useful to do when the peer is gone
+}
+
+// EncodeBundleFrame returns the bytes that start a bundle upload: a 4-byte big-endian length and the JSON header.
+// The bundle bytes follow it in the same body.
+func EncodeBundleFrame(header BundleHeader) ([]byte, error) {
+	payload, err := json.Marshal(header)
+	if err != nil {
+		return nil, fmt.Errorf("encode the bundle header: %w", err)
+	}
+	if len(payload) == 0 || uint64(len(payload)) > uint64(MaxBundleFrameBytes) {
+		return nil, fmt.Errorf("%w: header of %d bytes", ErrBadFrame, len(payload))
+	}
+	frame := make([]byte, frameLengthBytes+len(payload))
+	binary.BigEndian.PutUint32(frame, uint32(len(payload))) // bounded by MaxBundleFrameBytes above
+	copy(frame[frameLengthBytes:], payload)
+	return frame, nil
+}
+
+// ReadBundleFrame reads the header frame of a bundle upload and leaves r positioned at the first bundle byte.
+// It reads exactly the frame, so the rest of the body can be streamed to disk.
+func ReadBundleFrame(r io.Reader) (BundleHeader, error) {
+	var lengthBytes [frameLengthBytes]byte
+	if _, err := io.ReadFull(r, lengthBytes[:]); err != nil {
+		return BundleHeader{}, fmt.Errorf("read the bundle header length: %w", err)
+	}
+	length := binary.BigEndian.Uint32(lengthBytes[:])
+	if length == 0 || length > MaxBundleFrameBytes {
+		return BundleHeader{}, fmt.Errorf("%w: header of %d bytes", ErrBadFrame, length)
+	}
+	payload := make([]byte, length)
+	if _, err := io.ReadFull(r, payload); err != nil {
+		return BundleHeader{}, fmt.Errorf("read the bundle header: %w", err)
+	}
+	var header BundleHeader
+	if err := json.Unmarshal(payload, &header); err != nil {
+		return BundleHeader{}, fmt.Errorf("%w: %w", ErrBadFrame, err)
+	}
+	return header, nil
+}
+
+// UploadBundle streams a bundle to the node after its header frame and returns the tip the node stored. The bundle
+// is read as it is sent; it is never held in memory whole.
+func UploadBundle(ctx context.Context, client *http.Client, baseURL string, header BundleHeader, bundle io.Reader) (BundleResult, error) {
+	frame, err := EncodeBundleFrame(header)
+	if err != nil {
+		return BundleResult{}, err
+	}
+	req, err := newRequest(ctx, baseURL, GitBundlePath, io.MultiReader(bytes.NewReader(frame), bundle))
+	if err != nil {
+		return BundleResult{}, err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	var result BundleResult
+	if err := do(client, req, &result); err != nil {
+		return BundleResult{}, err
+	}
+	return result, nil
+}
+
+// CreateWorktree asks the node to create a task worktree and branch from a transferred ref.
+func CreateWorktree(ctx context.Context, client *http.Client, baseURL string, in CreateWorktreeRequest) (CreateWorktreeResult, error) {
+	var out CreateWorktreeResult
+	if err := postJSON(ctx, client, baseURL, GitWorktreeCreatePath, in, &out); err != nil {
+		return CreateWorktreeResult{}, err
+	}
+	return out, nil
+}
+
+// WorktreeExists reports whether the node has a worktree at the workspace-relative path.
+func WorktreeExists(ctx context.Context, client *http.Client, baseURL string, path string) (bool, error) {
+	var out WorktreeExistsResult
+	if err := postJSON(ctx, client, baseURL, GitWorktreeExistsPath, WorktreeExistsRequest{Path: path}, &out); err != nil {
+		return false, err
+	}
+	return out.Exists, nil
+}
+
+// RemoveWorktree asks the node to remove a task worktree and its branch.
+func RemoveWorktree(ctx context.Context, client *http.Client, baseURL string, in RemoveWorktreeRequest) error {
+	return postJSON(ctx, client, baseURL, GitWorktreeRemovePath, in, nil)
+}
+
+func postJSON(ctx context.Context, client *http.Client, baseURL string, path string, in any, out any) error {
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return fmt.Errorf("encode the request for %s: %w", path, err)
+	}
+	req, err := newRequest(ctx, baseURL, path, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return do(client, req, out)
+}
+
+func newRequest(ctx context.Context, baseURL string, path string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+path, body)
+	if err != nil {
+		return nil, fmt.Errorf("build the request for %s: %w", path, err)
+	}
+	return req, nil
+}
+
+// do sends a git request with this side's protocol version. A 426 is a version mismatch, any other non-2xx status is
+// a RemoteError, and a 2xx answer is decoded into out when out is not nil.
+func do(client *http.Client, req *http.Request, out any) error {
+	req.Header.Set(versionHeader, strconv.Itoa(ProtocolVersion))
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("relay request %s: %w", req.URL.Path, err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // read-only body
+	if resp.ProtoMajor != 2 {
+		return ErrNotHTTP2
+	}
+	switch {
+	case resp.StatusCode == http.StatusUpgradeRequired:
+		var hello Hello
+		if err := json.NewDecoder(io.LimitReader(resp.Body, maxHelloBytes)).Decode(&hello); err != nil {
+			hello = Hello{}
+		}
+		return &VersionMismatchError{Local: ProtocolVersion, Remote: hello.Version}
+	case resp.StatusCode < http.StatusOK || resp.StatusCode > 299:
+		return remoteError(resp)
+	case out == nil || resp.StatusCode == http.StatusNoContent:
+		return nil
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(out); err != nil {
+		return fmt.Errorf("decode the answer of %s: %w", req.URL.Path, err)
+	}
+	return nil
+}
+
+func remoteError(resp *http.Response) error {
+	var body ErrorResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(&body); err != nil || body.Code == "" {
+		return &RemoteError{Status: resp.StatusCode, Code: CodeInternal, Message: http.StatusText(resp.StatusCode)}
+	}
+	return &RemoteError{Status: resp.StatusCode, Code: body.Code, Message: body.Message}
+}

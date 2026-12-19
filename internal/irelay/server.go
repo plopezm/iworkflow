@@ -29,11 +29,12 @@ func LoadIdentity(dataDir string, name string, now time.Time) (relayproto.Identi
 	return identity, nil
 }
 
-// NewHandler is the node's HTTP surface. For now it answers the handshake only; later tasks add the channels under
-// relayproto.BasePath.
-func NewHandler(identity relayproto.Identity) http.Handler {
+// NewHandler is the node's HTTP surface: the handshake, and the code transfer routes under relayproto.GitBasePath
+// that work inside roots. Later tasks add the other channels under relayproto.BasePath.
+func NewHandler(identity relayproto.Identity, roots Roots) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(relayproto.HelloPath, relayproto.HelloHandler(identity))
+	NewGitHandler(roots).Mount(mux)
 	return mux
 }
 
@@ -43,6 +44,10 @@ func Serve(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid irelay configuration: %w", err)
 	}
+	roots, err := NewRoots(cfg.Roots)
+	if err != nil {
+		return fmt.Errorf("invalid roots: %w", err)
+	}
 	identity, err := LoadIdentity(cfg.DataDir, cfg.Name, time.Now())
 	if err != nil {
 		return err
@@ -51,7 +56,7 @@ func Serve(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return ServeListener(ctx, ln, identity, cfg.MasterFingerprint, logger)
+	return ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, logger)
 }
 
 // Listen binds the address the node serves on. Binding is not a wait: a context cancelled before the call still binds,
@@ -65,15 +70,16 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 	return ln, nil
 }
 
-// ServeListener serves the node on an existing listener, accepting only the master whose fingerprint is given. It
-// owns the serve goroutine and always waits for it before returning, so nothing outlives the call.
-func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Identity, masterFingerprint string, logger *slog.Logger) error {
+// ServeListener serves the node on an existing listener, accepting only the master whose fingerprint is given. Git
+// requests may only touch the given roots. It owns the serve goroutine and always waits for it before returning, so
+// nothing outlives the call.
+func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Identity, masterFingerprint string, roots Roots, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	tlsConfig := relayproto.ServerTLS(identity, masterFingerprint)
 	srv := &http.Server{
-		Handler:           NewHandler(identity),
+		Handler:           NewHandler(identity, roots),
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,

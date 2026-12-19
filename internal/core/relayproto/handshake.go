@@ -47,12 +47,34 @@ func (e *VersionMismatchError) Error() string {
 func HelloHandler(node Identity) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hello := Hello{Version: ProtocolVersion, Name: node.Name, Fingerprint: node.Fingerprint}
-		w.Header().Set("Content-Type", "application/json")
-		if strings.TrimSpace(r.Header.Get(versionHeader)) != strconv.Itoa(ProtocolVersion) {
-			w.WriteHeader(http.StatusUpgradeRequired)
+		if !versionAccepted(r) {
+			writeHello(w, http.StatusUpgradeRequired, hello)
+			return
 		}
-		_ = json.NewEncoder(w).Encode(hello) //nolint:errcheck // nothing useful to do when the peer is gone
+		writeHello(w, http.StatusOK, hello)
 	})
+}
+
+// RequireVersion serves next only to a peer that announces this protocol version. Any other peer gets 426 with this
+// side's version, the answer the handshake gives, so every route fails the same way on a mismatch.
+func RequireVersion(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !versionAccepted(r) {
+			writeHello(w, http.StatusUpgradeRequired, Hello{Version: ProtocolVersion})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func versionAccepted(r *http.Request) bool {
+	return strings.TrimSpace(r.Header.Get(versionHeader)) == strconv.Itoa(ProtocolVersion)
+}
+
+func writeHello(w http.ResponseWriter, status int, hello Hello) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(hello) //nolint:errcheck // nothing useful to do when the peer is gone
 }
 
 // Handshake performs the handshake with the current protocol version.

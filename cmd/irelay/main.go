@@ -54,6 +54,11 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitUsage
 	}
+	roots, err := irelay.NewRoots(cfg.Roots)
+	if err != nil {
+		writeLine(stderr, "irelay: "+err.Error())
+		return exitUsage
+	}
 	identity, err := irelay.LoadIdentity(cfg.DataDir, cfg.Name, time.Now())
 	if err != nil {
 		writeLine(stderr, "irelay: "+err.Error())
@@ -68,7 +73,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	}
 	printStartup(stdout, cfg, ln.Addr().String(), identity)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, logger); err != nil {
+	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, logger); err != nil {
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitRuntime
 	}
