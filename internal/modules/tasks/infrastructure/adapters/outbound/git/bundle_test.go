@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -169,4 +170,25 @@ func TestVerifyBundleTipRejectsABundleWithAnotherHead(t *testing.T) {
 
 	err := verifyBundleTip(context.Background(), repo, bundle, first)
 	require.ErrorIs(t, err, outbound.ErrNodeBundleTipMismatch)
+}
+
+// A crash between pinning and releasing leaves a pin ref behind: the next build sweeps the stale ones and keeps a pin
+// that a build in progress may still be using.
+func TestBundleSweepsStalePinRefsButKeepsFreshOnes(t *testing.T) {
+	repo := isolatedRepo(t)
+	head := runGitIn(t, repo, "rev-parse", "HEAD")
+	stale := pinRefPrefix + "1000000000-aaaa"
+	legacy := pinRefPrefix + "deadbeefdeadbeef"
+	fresh := pinRefPrefix + strconv.FormatInt(time.Now().Unix(), 10) + "-bbbb"
+	for _, ref := range []string{stale, legacy, fresh} {
+		runGitIn(t, repo, "update-ref", ref, head)
+	}
+	adapter, err := NewWorktreeAdapter(t.TempDir())
+	require.NoError(t, err)
+
+	_, err = adapter.BundleBase(context.Background(), repo, "main", nil, t.TempDir())
+
+	require.NoError(t, err)
+	remaining := runGitIn(t, repo, "for-each-ref", "--format=%(refname)", pinRefPrefix)
+	require.Equal(t, fresh, strings.TrimSpace(remaining))
 }

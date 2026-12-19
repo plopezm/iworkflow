@@ -31,6 +31,9 @@ const (
 	// pinRefPrefix holds the temporary refs that pin the tip of a bundle while it is built. They are removed when the
 	// build ends, on every path.
 	pinRefPrefix = "refs/iwf-relay-bundle/"
+	// pinMaxAge is how old a pin ref must be to count as left by a crashed build; it exceeds bundleTimeout, so a build in
+	// progress never loses its pin.
+	pinMaxAge = time.Hour
 	// pinSuffixBytes is the random part of a pinned ref name, so concurrent builds never share one.
 	pinSuffixBytes = 8
 	// sha1Length and sha256Length are the lengths of a full object name.
@@ -82,6 +85,7 @@ func (a *WorktreeAdapter) bundleBase(ctx context.Context, repo string, base stri
 		opts.afterResolve()
 	}
 	// The count and the bundle read the same pinned commit, so a base that moves after this point cannot change them.
+	sweepStalePins(ctx, repo, time.Now())
 	pin, release, err := pinCommit(ctx, repo, tip)
 	if err != nil {
 		return outbound.NodeBundle{}, err
@@ -124,10 +128,25 @@ func (a *WorktreeAdapter) resolveBase(ctx context.Context, repo string, base str
 	if !remoteForm {
 		return "", "", missingBase(base)
 	}
-	if err := a.RefreshRemotes(ctx, repo); err != nil {
+	remote, branch, _ := splitRemoteBranch(base, remotes)
+	if err := fetchRemoteBranch(ctx, repo, remote, branch); err != nil {
 		return "", "", err
 	}
 	return outbound.BaseOrigin, remoteRefsPrefix + base, nil
+}
+
+// fetchRemoteBranch fetches only the base branch from its own remote, so a repository with other remotes (or a slow one)
+// is never contacted for a base that does not live there.
+func fetchRemoteBranch(ctx context.Context, repo string, remote string, branch string) error {
+	refspec := "+" + localRefsPrefix + branch + ":" + remoteRefsPrefix + remote + "/" + branch
+	out, err := runBounded(ctx, fetchTimeout, repo, "fetch", "--quiet", remote, refspec)
+	if err != nil {
+		return err
+	}
+	if !out.success {
+		return werrors.Git(fmt.Sprintf("no se pudo actualizar la rama remota %s/%s: %s", remote, branch, out.stderr))
+	}
+	return nil
 }
 
 // commitAt returns the commit that ref points to. A ref that does not resolve is a missing base.
@@ -189,7 +208,7 @@ func pinCommit(ctx context.Context, repo string, commit string) (string, func(),
 	if _, err := rand.Read(suffix); err != nil {
 		return "", nil, fmt.Errorf("random bundle ref: %w", err)
 	}
-	ref := pinRefPrefix + hex.EncodeToString(suffix)
+	ref := pinRefPrefix + strconv.FormatInt(time.Now().Unix(), 10) + "-" + hex.EncodeToString(suffix)
 	out, err := runBounded(ctx, plumbingTimeout, repo, "update-ref", ref, commit)
 	if err != nil {
 		return "", nil, err
@@ -206,6 +225,38 @@ func pinCommit(ctx context.Context, repo string, commit string) (string, func(),
 		}
 	}
 	return ref, release, nil
+}
+
+// sweepStalePins deletes the pin refs a crashed build left behind: those named without a time (older format) or older than
+// pinMaxAge. It is best effort; a failure is logged and never stops the build.
+func sweepStalePins(ctx context.Context, repo string, now time.Time) {
+	out, err := gitBounded(ctx, plumbingTimeout, repo, "for-each-ref", "--format=%(refname)", pinRefPrefix)
+	if err != nil {
+		slog.Warn("could not list the temporary bundle refs", "error", err)
+		return
+	}
+	for _, ref := range strings.Fields(out) {
+		if !isStalePin(ref, now) {
+			continue
+		}
+		if removed, err := runBounded(ctx, plumbingTimeout, repo, "update-ref", "-d", ref); err != nil || !removed.success {
+			slog.Warn("could not remove a stale temporary bundle ref", "ref", ref)
+		}
+	}
+}
+
+// isStalePin reports whether a pin ref was left by a crashed build: its name carries no creation time, or an old one.
+func isStalePin(ref string, now time.Time) bool {
+	name := strings.TrimPrefix(ref, pinRefPrefix)
+	stamp, _, found := strings.Cut(name, "-")
+	if !found {
+		return true
+	}
+	created, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil {
+		return true
+	}
+	return now.Sub(time.Unix(created, 0)) > pinMaxAge
 }
 
 // createBundle writes the bundle of ref, minus the exclusions, to path, and checks that it delivers tip. Every failed
