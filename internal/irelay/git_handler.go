@@ -113,9 +113,22 @@ func (h *GitHandler) receive(w http.ResponseWriter, r *http.Request) (relayproto
 		_ = incoming.Close() //nolint:errcheck // the refusal is what the master gets; the close error adds nothing
 		return relayproto.BundleResult{}, err
 	}
-	// One byte past the cap is copied on purpose: it is what tells an oversized body from one that is exactly at the cap.
-	written, err := h.copyBody(incoming, io.LimitReader(body, h.limits.MaxBundleBytes+1))
+	// A declared size is the exact length of the body, so no more than that is copied and the body is then checked for
+	// its end. Without one, a byte past the cap is copied on purpose: it is what tells an oversized body from one that is
+	// exactly at the cap.
+	source := io.LimitReader(body, h.limits.MaxBundleBytes+1)
+	if header.Size > 0 {
+		source = io.LimitReader(body, header.Size)
+	}
+	written, err := h.copyBody(incoming, source)
+	if err == nil && header.Size > 0 {
+		err = checkDeclaredBody(body, header.Size, written)
+	}
 	body.stop()
+	if errors.Is(err, errSizeMismatch) {
+		_ = incoming.Close() //nolint:errcheck // the refusal is what the master gets; the close error adds nothing
+		return relayproto.BundleResult{}, sizeMismatch(header.Size)
+	}
 	if err != nil {
 		_ = incoming.Close() //nolint:errcheck // the copy already failed; the close error adds nothing
 		if isDiskFull(err) {

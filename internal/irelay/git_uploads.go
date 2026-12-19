@@ -107,6 +107,33 @@ func (i *idleReader) stop() {
 	_ = i.rc.SetReadDeadline(time.Time{}) //nolint:errcheck // a connection without deadlines has none to clear
 }
 
+// errSizeMismatch reports a body that does not hold the bytes its frame declared.
+var errSizeMismatch error = errors.New("the bundle body does not match its declared size")
+
+// checkDeclaredBody refuses a body that does not hold exactly the declared bytes. A body that ended before the declared
+// size is short by the count the copy returned. A body that reached it is probed for one more byte: the probe is read and
+// dropped, never stored, so a longer body is told apart from an exact one. A failed read is returned as it is.
+func checkDeclaredBody(body io.Reader, declared int64, written int64) error {
+	if written < declared {
+		return errSizeMismatch
+	}
+	var probe [1]byte
+	_, err := io.ReadFull(body, probe[:])
+	switch {
+	case err == nil:
+		return errSizeMismatch
+	case errors.Is(err, io.EOF):
+		return nil
+	default:
+		return err //nolint:wrapcheck // the read error reaches the caller unwrapped, as idleReader does
+	}
+}
+
+// sizeMismatch refuses a body that does not hold the bytes its header declared.
+func sizeMismatch(declared int64) *apiError {
+	return newAPIError(http.StatusUnprocessableEntity, relayproto.CodeBundleSizeMismatch, "the bundle does not hold the %d bytes it declared", declared)
+}
+
 // checkSpace refuses an upload the root has no room for, when its size is declared. The upload needs its own file
 // and about as much again for the objects git writes when it imports it. A size or free space the node cannot read
 // is not a refusal: the streamed size cap still bounds the file.

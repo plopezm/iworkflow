@@ -51,6 +51,7 @@ const (
 	CodeBranchExists          ErrorCode = "branch_exists"
 	CodeWorktreeRemoveRefused ErrorCode = "worktree_remove_refused"
 	CodeBundleTooLarge        ErrorCode = "bundle_too_large"
+	CodeBundleSizeMismatch    ErrorCode = "bundle_size_mismatch"
 	CodeInsufficientSpace     ErrorCode = "insufficient_space"
 	CodeGitTimeout            ErrorCode = "git_timeout"
 	CodeInternal              ErrorCode = "internal"
@@ -213,6 +214,9 @@ func UploadBundle(ctx context.Context, client *http.Client, baseURL string, head
 // bundleSize returns the size an upload declares. A reader that reports its length (an in-memory reader or a regular file
 // on disk) is authoritative: a declared size that disagrees with it is refused before anything is sent. A reader that
 // reports nothing keeps the declared size, which is 0 when the caller declares none.
+//
+// The length of a reader is what it still holds from its current position: a file the caller has read from is sized by
+// the bytes after its offset, so the frame and Content-Length describe the bytes that are sent.
 func bundleSize(declared int64, bundle io.Reader) (int64, error) {
 	if declared < 0 {
 		return 0, fmt.Errorf("%w: bundle of %d bytes", ErrBadFrame, declared)
@@ -227,7 +231,7 @@ func bundleSize(declared int64, bundle io.Reader) (int64, error) {
 			return 0, fmt.Errorf("size the bundle: %w", err)
 		}
 		if info.Mode().IsRegular() {
-			known = info.Size()
+			known = remainingBytes(bundle, info.Size())
 		}
 	}
 	if known < 0 {
@@ -237,6 +241,20 @@ func bundleSize(declared int64, bundle io.Reader) (int64, error) {
 		return 0, fmt.Errorf("the declared bundle size %d does not match the %d bytes to send", declared, known)
 	}
 	return known, nil
+}
+
+// remainingBytes returns the bytes a regular file of size holds from its current offset. A reader that cannot report its
+// offset, or an offset past the end, has no known length: -1 makes the upload stream with an unknown length.
+func remainingBytes(bundle io.Reader, size int64) int64 {
+	seeker, ok := bundle.(io.Seeker)
+	if !ok {
+		return -1
+	}
+	offset, err := seeker.Seek(0, io.SeekCurrent)
+	if err != nil || offset < 0 || offset > size {
+		return -1
+	}
+	return size - offset
 }
 
 // CreateWorktree asks the node to create a task worktree and branch from a transferred ref.
