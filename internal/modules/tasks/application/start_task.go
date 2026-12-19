@@ -5,6 +5,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -21,7 +24,10 @@ type StartTask struct {
 	lifecycle *TaskLifecycle
 	worktrees outbound.Worktree
 	// remote gives the worktree hosts of the irelay nodes. Nil, the default, refuses every remote task.
-	remote         outbound.RemoteWorktrees
+	remote outbound.RemoteWorktrees
+	// bundler and transfer pack and send the base of a remote task to its node. Nil, the default, refuses the start.
+	bundler        outbound.NodeBundler
+	transfer       outbound.NodeTransfer
 	runtime        outbound.AgentRuntime
 	launchSettings outbound.LaunchSettings
 	sink           inbound.AgentEventSink
@@ -74,6 +80,13 @@ func (u *StartTask) SetLifecycleHooks(hooks outbound.LifecycleHooks) {
 // remote task.
 func (u *StartTask) SetRemoteWorktrees(remote outbound.RemoteWorktrees) {
 	u.remote = remote
+}
+
+// SetNodeTransfer sets what a remote task needs before its worktree exists on the node: the bundler that packs the
+// committed base on this PC and the transfer that sends it. Nil, the default, refuses to start any remote task.
+func (u *StartTask) SetNodeTransfer(bundler outbound.NodeBundler, transfer outbound.NodeTransfer) {
+	u.bundler = bundler
+	u.transfer = transfer
 }
 
 // SetPromptAddendum sets the text appended to the initial prompt. Nil, the default, appends none.
@@ -223,20 +236,72 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 // already created are removed with the branch, and so is the container of a multi-project task (its folder may exist
 // already). The creation error is returned.
 func (u *StartTask) createWorktrees(ctx context.Context, task models.Task, repos []TaskRepo, container bool) error {
-	// The worktree calls run on the node of the task: this PC for a local task, its node host otherwise (see the router).
-	ctx = outbound.WithWorktreeNode(ctx, task.NodeID)
+	// The base branch is checked on this PC, whichever node runs the task: the node has no branch route and the bundle is
+	// built from this repository. This context carries no node, so the call is never routed to one.
 	if err := ensureBaseBranches(ctx, u.worktrees, repos); err != nil {
 		return err
 	}
+	bases, cleanup, err := u.transferBases(ctx, task, repos)
+	defer cleanup()
+	if err != nil {
+		return err
+	}
+	// The worktree calls run on the node of the task: this PC for a local task, its node host otherwise (see the router).
+	ctx = outbound.WithWorktreeNode(ctx, task.NodeID)
 	created := make([]TaskRepo, 0, len(repos))
 	for _, repo := range repos {
-		if err := u.worktrees.Create(ctx, repo.RepoPath, repo.BaseBranch, task.Branch, repo.WorktreePath); err != nil {
+		createCtx := ctx
+		if ref := bases[repo.RepoPath]; ref != "" {
+			createCtx = outbound.WithNodeBase(ctx, ref)
+		}
+		if err := u.worktrees.Create(createCtx, repo.RepoPath, repo.BaseBranch, task.Branch, repo.WorktreePath); err != nil {
 			u.rollbackWorktrees(ctx, task, created, container)
 			return err
 		}
 		created = append(created, repo)
 	}
 	return nil
+}
+
+// transferBases packs the committed base of each repository of a remote task and sends it to the node, so the node can
+// branch from it. It returns the ref the node stored for each repository path, and the cleanup of the bundle files, which
+// the caller runs on every path. A local task has nothing to send. Only commits travel: a failure here leaves nothing
+// created on the node, so the start fails with the task still in backlog. The bundle is always full: the master does
+// not yet know which commits a node already holds.
+func (u *StartTask) transferBases(ctx context.Context, task models.Task, repos []TaskRepo) (map[string]string, func(), error) {
+	noCleanup := func() {}
+	if !task.IsRemote() {
+		return nil, noCleanup, nil
+	}
+	if u.bundler == nil || u.transfer == nil {
+		return nil, noCleanup, fmt.Errorf("%w: este PC no puede enviar la base al nodo", werrors.ErrNodeNotReady)
+	}
+	dir, err := os.MkdirTemp("", "iwf-relay-base-")
+	if err != nil {
+		return nil, noCleanup, fmt.Errorf("preparar la carpeta del paquete de la base: %w", err)
+	}
+	cleanup := func() {
+		if removeErr := os.RemoveAll(dir); removeErr != nil {
+			slog.Warn("could not remove the base bundles of a start", "task_id", task.ID.String(), "path", dir, "error", removeErr)
+		}
+	}
+	bases := make(map[string]string, len(repos))
+	for index, repo := range repos {
+		repoDir := filepath.Join(dir, strconv.Itoa(index))
+		if err := os.Mkdir(repoDir, 0o700); err != nil {
+			return nil, cleanup, fmt.Errorf("preparar la carpeta del paquete de %s: %w", repo.RepoPath, err)
+		}
+		prepared, err := PrepareNodeBase(ctx, u.bundler, repo, nil, repoDir)
+		if err != nil {
+			return nil, cleanup, fmt.Errorf("empaquetar la base %q de %s: %w", repo.BaseBranch, repo.RepoPath, err)
+		}
+		ref, err := u.transfer.TransferBase(ctx, task.NodeID, outbound.NodeRepoKey(repo.RepoPath), prepared.BundlePath, prepared.Tip)
+		if err != nil {
+			return nil, cleanup, fmt.Errorf("enviar la base de %s al nodo: %w", repo.RepoPath, err)
+		}
+		bases[repo.RepoPath] = ref
+	}
+	return bases, cleanup, nil
 }
 
 // rollbackWorktrees removes what createWorktrees made. It is best effort: the start already failed and its error is the

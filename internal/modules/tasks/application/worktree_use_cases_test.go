@@ -47,6 +47,10 @@ type fakeWorktree struct {
 	created     []worktreeCreate
 	createErr   error
 	existsCalls int
+	// createdBases, createdNodes and branchNodes record, per call, the transferred base and the node the context carried.
+	createdBases []string
+	createdNodes []string
+	branchNodes  []string
 	// committed records the CommitAll calls as path|message; commitErr fails them.
 	committed []string
 	commitErr error
@@ -89,11 +93,14 @@ func (w *fakeWorktree) WorktreePath(workspaceName string, dirName string) string
 	return "/wt/" + workspaceName + "/" + dirName
 }
 
-func (w *fakeWorktree) BranchExists(_ context.Context, repo string, branch string) (bool, error) {
+func (w *fakeWorktree) BranchExists(ctx context.Context, repo string, branch string) (bool, error) {
+	w.branchNodes = append(w.branchNodes, outbound.WorktreeNodeOf(ctx))
 	return !w.missingBranches[repo+"|"+branch], nil
 }
 
-func (w *fakeWorktree) Create(_ context.Context, repo string, base string, branch string, path string) error {
+func (w *fakeWorktree) Create(ctx context.Context, repo string, base string, branch string, path string) error {
+	w.createdBases = append(w.createdBases, outbound.NodeBaseOf(ctx))
+	w.createdNodes = append(w.createdNodes, outbound.WorktreeNodeOf(ctx))
 	w.created = append(w.created, worktreeCreate{repo: repo, base: base, branch: branch, path: path})
 	if err := w.createErrByRepo[repo]; err != nil {
 		return err

@@ -327,6 +327,7 @@ func NewModule(deps Deps) (*Module, error) {
 	// The start use case is the one the UI and the graph trigger share, so that every start claims the task the same way.
 	start := application.NewStartTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, attachments, attachmentStorage, relatedLaunch, newUUID, clock)
 	start.SetRemoteWorktrees(remoteWorktrees)
+	start.SetNodeTransfer(gitAdapter, nodeTransfer)
 	successors := application.NewTriggerSuccessors(repository, graph, start, clock)
 	send := application.NewSendMessage(lifecycle, agentRuntime)
 	resumeTask := application.NewResumeTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch)

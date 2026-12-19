@@ -2,6 +2,8 @@ package application_test
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
@@ -57,4 +59,124 @@ func TestStartTaskNeverAsksARemoteHostForALocalTask(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, remotes.resolved)
 	assert.NotEmpty(t, fx.worktrees.created)
+}
+
+// nodeBundler hands out one bundle per call and can fail; nodeTransfer records what it sends and can fail.
+type nodeBundler struct {
+	err   error
+	calls []string
+}
+
+func (b *nodeBundler) BundleBase(_ context.Context, repo string, base string, tips []string, dir string) (outbound.NodeBundle, error) {
+	b.calls = append(b.calls, repo+"|"+base)
+	if b.err != nil {
+		return outbound.NodeBundle{}, b.err
+	}
+	if len(tips) != 0 {
+		return outbound.NodeBundle{}, errors.New("the master must not assume what a node holds")
+	}
+	return outbound.NodeBundle{Path: filepath.Join(dir, "base.bundle"), Tip: "tip-" + repo, Kind: outbound.BaseLocal}, nil
+}
+
+type nodeTransfer struct {
+	err  error
+	sent []string
+}
+
+func (n *nodeTransfer) TransferBase(_ context.Context, nodeID string, repoKey string, _ string, tip string) (string, error) {
+	n.sent = append(n.sent, nodeID+"|"+repoKey+"|"+tip)
+	if n.err != nil {
+		return "", n.err
+	}
+	return "refs/iwf-relay-bundle/" + tip, nil
+}
+
+// readyRemotes accepts every node, so the start goes past its host check.
+type readyRemotes struct{}
+
+func (readyRemotes) ForNode(string) (outbound.Worktree, error) { return &fakeWorktree{}, nil }
+
+// A remote task sends the committed base to its node and creates the worktree from the ref the node stored; the base
+// branch is checked without the node in the context.
+func TestStartTaskSendsTheBaseBeforeCreatingTheRemoteWorktree(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	task.NodeID = "node-ana"
+	fx := newStartFixture(task)
+	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
+	useCase := fx.start(fixedUUID(uuid.New()))
+	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodeTransfer(bundler, transfer)
+
+	_, err := useCase.Execute(context.Background(), task.ID)
+
+	require.NoError(t, err)
+	require.Len(t, transfer.sent, 1)
+	assert.Contains(t, transfer.sent[0], "node-ana|"+outbound.NodeRepoKey(fx.worktrees.created[0].repo))
+	require.Len(t, fx.worktrees.created, 1)
+	assert.Equal(t, "refs/iwf-relay-bundle/tip-"+fx.worktrees.created[0].repo, fx.worktrees.createdBases[0])
+	assert.Equal(t, "node-ana", fx.worktrees.createdNodes[0])
+	assert.Equal(t, []string{""}, fx.worktrees.branchNodes, "the base branch is checked on the master repository")
+}
+
+// A base that cannot be packed or sent fails the start with the task back in backlog and no worktree created.
+func TestStartTaskKeepsTheTaskInBacklogWhenTheBaseCannotBeSent(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		bundler  *nodeBundler
+		transfer *nodeTransfer
+	}{
+		"bundle fails":   {bundler: &nodeBundler{err: outbound.ErrNodeBaseMissing}, transfer: &nodeTransfer{}},
+		"transfer fails": {bundler: &nodeBundler{}, transfer: &nodeTransfer{err: werrors.ErrNodeNotReady}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			task := newTask(models.StatusBacklog)
+			task.NodeID = "node-ana"
+			fx := newStartFixture(task)
+			useCase := fx.start(fixedUUID(uuid.New()))
+			useCase.SetRemoteWorktrees(readyRemotes{})
+			useCase.SetNodeTransfer(tc.bundler, tc.transfer)
+
+			_, err := useCase.Execute(context.Background(), task.ID)
+
+			require.Error(t, err)
+			assert.Empty(t, fx.worktrees.created)
+			assert.Equal(t, models.StatusBacklog, fx.repo.tasks[task.ID].Status)
+		})
+	}
+}
+
+// Without the transfer wiring a remote task is refused as not ready, never started locally.
+func TestStartTaskRefusesARemoteTaskWithoutATransfer(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	task.NodeID = "node-ana"
+	fx := newStartFixture(task)
+	useCase := fx.start(fixedUUID(uuid.New()))
+	useCase.SetRemoteWorktrees(readyRemotes{})
+
+	_, err := useCase.Execute(context.Background(), task.ID)
+
+	require.ErrorIs(t, err, werrors.ErrNodeNotReady)
+	assert.Empty(t, fx.worktrees.created)
+	assert.Equal(t, models.StatusBacklog, fx.repo.tasks[task.ID].Status)
+}
+
+// A local task never packs or sends anything, even with the transfer wired.
+func TestStartTaskNeverSendsABaseForALocalTask(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	fx := newStartFixture(task)
+	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
+	useCase := fx.start(fixedUUID(uuid.New()))
+	useCase.SetNodeTransfer(bundler, transfer)
+
+	_, err := useCase.Execute(context.Background(), task.ID)
+
+	require.NoError(t, err)
+	assert.Empty(t, bundler.calls)
+	assert.Empty(t, transfer.sent)
+	assert.Empty(t, fx.worktrees.createdBases[0])
 }

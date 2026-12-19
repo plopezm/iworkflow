@@ -143,10 +143,14 @@ func fetchRemoteBranch(ctx context.Context, repo string, remote string, branch s
 	if err != nil {
 		return err
 	}
-	if !out.success {
-		return werrors.Git(fmt.Sprintf("no se pudo actualizar la rama remota %s/%s: %s", remote, branch, out.stderr))
+	if out.success {
+		return nil
 	}
-	return nil
+	// A branch the remote does not have (and this repository never had) is a missing base, not a failed refresh.
+	if known, refErr := boundedRefExists(ctx, repo, remoteRefsPrefix+remote+"/"+branch); refErr == nil && !known {
+		return missingBase(remote + "/" + branch)
+	}
+	return werrors.Git(fmt.Sprintf("no se pudo actualizar la rama remota %s/%s: %s", remote, branch, out.stderr))
 }
 
 // commitAt returns the commit that ref points to. A ref that does not resolve is a missing base.
