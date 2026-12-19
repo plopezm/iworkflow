@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -194,6 +195,89 @@ func TestBtwAskCancelKillsTheForkAndEndsWithOneCancelledFailure(t *testing.T) {
 	assert.Eventually(t, func() bool {
 		return !processLive(parent) && !processLive(child)
 	}, btwWait, 20*time.Millisecond, "the fork and its grandchild must not survive the cancel")
+}
+
+// TestBtwAskEndsWhenTheForkExitsWhileADescendantHoldsItsStdout covers a fork that prints its answer, exits, and
+// leaves a background process holding the inherited stdout. The answer must end within the wait delay, not when that
+// process closes the pipe, and the leftover process must be killed with the fork's group.
+func TestBtwAskEndsWhenTheForkExitsWhileADescendantHoldsItsStdout(t *testing.T) {
+	fixture, err := filepath.Abs(filepath.Join("testdata", "btw", "delta_and_result.jsonl"))
+	require.NoError(t, err)
+	childFile := filepath.Join(t.TempDir(), "child")
+	adapter := newForkAdapter(t, writeFakeClaude(t,
+		"sleep 60 &\necho $! > '"+childFile+"'\ncat '"+fixture+"'"))
+	taskID, err := models.NewTaskID()
+	require.NoError(t, err)
+	question, err := models.NewBtwQuestion("hola")
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var events []models.BtwEvent
+	askDone := make(chan error, 1)
+	go func() {
+		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), question, func(event models.BtwEvent) {
+			events = append(events, event)
+		})
+	}()
+	child := waitForPID(t, childFile)
+
+	select {
+	case err := <-askDone:
+		require.NoError(t, err)
+	case <-time.After(btwWait):
+		cancel()
+		// The join only stops the goroutine before the test fails, so the error of the cancelled Ask is only logged.
+		if err := <-askDone; err != nil {
+			t.Logf("Ask after cancel: %v", err)
+		}
+		t.Fatal("the answer did not end while a descendant held the stdout of the exited fork")
+	}
+	assert.Equal(t, []models.BtwEvent{
+		models.NewBtwDelta("Hola"),
+		models.NewBtwDelta(" mundo"),
+		models.NewBtwDone(120),
+	}, events)
+	requireOneTerminalLast(t, events)
+	assert.Eventually(t, func() bool {
+		return !processLive(child)
+	}, btwWait, 20*time.Millisecond, "the descendant holding stdout must be killed with the fork's group")
+}
+
+// TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdout runs the path of a platform without the exit probe: the fork
+// is reaped first, and the pipe is released after the wait delay. On that path the descendant is not killed, so the test
+// kills it itself.
+func TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdout(t *testing.T) {
+	fixture, err := filepath.Abs(filepath.Join("testdata", "btw", "delta_and_result.jsonl"))
+	require.NoError(t, err)
+	childFile := filepath.Join(t.TempDir(), "child")
+	adapter := newForkAdapter(t, writeFakeClaude(t,
+		"sleep 60 &\necho $! > '"+childFile+"'\ncat '"+fixture+"'"))
+	question, err := models.NewBtwQuestion("hola")
+	require.NoError(t, err)
+
+	var events []models.BtwEvent
+	askDone := make(chan error, 1)
+	go func() {
+		askDone <- adapter.ask(context.Background(), t.TempDir(), question, func(event models.BtwEvent) {
+			events = append(events, event)
+		}, func(int) bool { return false })
+	}()
+	child := waitForPID(t, childFile)
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+
+	select {
+	case err := <-askDone:
+		require.NoError(t, err)
+	case <-time.After(btwWait):
+		t.Fatal("the answer did not end while a descendant held the stdout of the exited fork")
+	}
+	assert.Equal(t, []models.BtwEvent{
+		models.NewBtwDelta("Hola"),
+		models.NewBtwDelta(" mundo"),
+		models.NewBtwDone(120),
+	}, events)
+	requireOneTerminalLast(t, events)
 }
 
 // waitForPID polls a file the fake fork writes its pid into, and returns the pid once it parses.

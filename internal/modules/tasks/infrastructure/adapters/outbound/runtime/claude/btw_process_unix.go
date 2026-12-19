@@ -16,7 +16,9 @@ func startForkGroup(cmd *exec.Cmd) {
 }
 
 // killForkGroup kills the group of the fork. The fork leads the group, so its pid is the group id, and the kill
-// reaches the fork as well. The pid stays reserved until the fork is waited for.
+// reaches the fork as well. The pid and the group id stay reserved while the fork is a zombie, that is after it exited
+// and before Wait reaps it. The caller therefore signals only through forkLeader, which refuses once the fork is marked
+// reaped.
 func killForkGroup(cmd *exec.Cmd) error {
 	if err := process.KillGroup(cmd.Process.Pid); err != nil {
 		return fmt.Errorf("kill fork group %d: %w", cmd.Process.Pid, err)
