@@ -1,0 +1,43 @@
+package components
+
+import "iworkflow/internal/modules/tasks/presentation/state"
+
+// BtwModeForm is the btw mode of the composer: the read-only bar and a field of its own. It is a separate form from the
+// message form and only shows while the composer is in btw mode (the stylesheet decides, from data-btw-mode). Its
+// question goes to the thread, never to the agent; Salir discards the thread and leaves the mode.
+templ BtwModeForm(view state.ComposerView) {
+	<form
+		class="btw-mode stack gap-2"
+		data-btw-only
+		data-btw-form
+		hx-post={ state.BtwPath(view.TaskID) }
+		hx-target={ "#" + state.BtwThreadID(view.TaskID) }
+		hx-swap="outerHTML"
+		hx-disabled-elt="find button[type=submit]"
+	>
+		<div class="btw-bar">
+			<b class="btw-bar-title">{ msgBtwModeLabel.T(ctx) }</b>
+			<span class="btw-bar-text">{ msgBtwModeNotice.T(ctx) }</span>
+			<button
+				type="button"
+				class="btn-secondary btw-exit"
+				hx-delete={ state.BtwPath(view.TaskID) }
+				hx-target={ "#" + state.BtwThreadID(view.TaskID) }
+				hx-swap="outerHTML"
+				hx-disinherit="hx-swap"
+				data-btw-exit
+			>{ msgBtwExit.T(ctx) } <kbd class="btw-kbd">Esc</kbd></button>
+		</div>
+		<div class="btw-field">
+			<textarea
+				name="message"
+				rows="1"
+				class="btw-input"
+				placeholder={ msgBtwAskPlaceholder.T(ctx) }
+				aria-label={ msgBtwInputLabel.T(ctx) }
+				data-btw-input
+			></textarea>
+			<button type="submit" class="btn-primary btw-ask">{ msgBtwAsk.T(ctx) }</button>
+		</div>
+	</form>
+}

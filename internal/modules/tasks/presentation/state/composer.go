@@ -34,7 +34,8 @@ func (t Transcript) Mode() (string, bool) {
 // ComposerView is the message box of the detail page of a task. Scope is the page instance, as on the rest of the page;
 // Mode is the agent mode shown as active, empty when the runtime reports none. Notice is the answer of the last send
 // and ModeNotice the answer of the last mode change; each is empty when there is none. Draft is the text of a send
-// that was refused, so the user keeps it in the field; it is empty after a delivered message.
+// that was refused, so the user keeps it in the field; it is empty after a delivered message. CanBtw says the runtime
+// answers btw side questions: only then the composer offers the btw mode.
 type ComposerView struct {
 	Scope      string
 	TaskID     string
@@ -42,12 +43,20 @@ type ComposerView struct {
 	Notice     string
 	ModeNotice string
 	Draft      string
+	CanBtw     bool
 }
 
-// NewComposerView builds the composer of a task from the mode its transcript reports.
+// NewComposerView builds the composer of a task from the mode its transcript reports. The btw mode is off until
+// WithBtw says the runtime supports it.
 func NewComposerView(scope string, taskID string, transcript Transcript) ComposerView {
 	mode, _ := transcript.Mode()
-	return ComposerView{Scope: scope, TaskID: taskID, Mode: mode}
+	return ComposerView{Scope: scope, TaskID: taskID, Mode: mode, CanBtw: false}
+}
+
+// WithBtw sets whether the runtime answers btw side questions. A runtime without the capability gets no btw entry.
+func (v ComposerView) WithBtw(canBtw bool) ComposerView {
+	v.CanBtw = canBtw
+	return v
 }
 
 // HasMode reports whether the runtime reported a mode, which is when the mode switch is shown.

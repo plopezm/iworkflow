@@ -22,6 +22,10 @@ type TaskDetailView struct {
 	Task       dto.TaskDTO
 	Notice     string
 	CanMessage bool
+	// CanBtw says the runtime of the task answers btw side questions. False hides the btw entry and the thread. Btw is the
+	// ghost thread of the task; its zero value means there is none. The use case builds it, not this package.
+	CanBtw bool
+	Btw    BtwThreadView
 	// WorkspaceName is the name of the workspace of the task, shown under the title. It is empty when the workspace
 	// could not be read: the header then shows no workspace line.
 	WorkspaceName string

@@ -3,6 +3,8 @@
 // message means (a /plan or /agent switches the mode there); this script only edits the text and shows the menus.
 // Events are delegated from the document, so they keep working after htmx replaces the composer body.
 
+import { handleBtwClick, handleBtwInput, handleBtwKeydown, installBtw } from './btw.js';
+
 const COMMAND = 'command';
 const FILE = 'file';
 
@@ -247,9 +249,12 @@ function move(composer, step) {
 }
 
 function onKeydown(event) {
+  // The btw controls take their keys first (btw.js); the message box below does not see them.
+  if (handleBtwKeydown(event)) return;
   const textarea = event.target;
   const composer = composerOf(textarea);
-  if (!composer || event.isComposing) return;
+  // The btw field of the composer has its own keys (btw.js); only the message box takes these.
+  if (!composer || event.isComposing || !textarea.matches?.('[data-composer-input]')) return;
   const menuOpen = !menuOf(composer).hidden && itemsOf(composer).length > 0;
   if (menuOpen) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -290,9 +295,11 @@ const installed = new WeakSet();
 export function installComposer(doc) {
   if (installed.has(doc)) return;
   installed.add(doc);
+  installBtw(doc);
   refreshEvery(doc);
   doc.addEventListener('htmx:load', () => refreshEvery(doc));
   doc.addEventListener('input', (event) => {
+    handleBtwInput(event);
     const composer = composerOf(event.target);
     if (!composer || !event.target.matches('[data-composer-input]')) return;
     states.set(composer, { ...stateOf(composer), dismissed: false });
@@ -306,6 +313,7 @@ export function installComposer(doc) {
     updateMenu(composer);
   });
   doc.addEventListener('click', (event) => {
+    handleBtwClick(event);
     const target = event.target;
     const composer = composerOf(target);
     if (!composer) return;
