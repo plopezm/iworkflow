@@ -154,7 +154,7 @@ func (r *RelayRemote) Events(ctx context.Context, nodeID string) (*relayproto.Ev
 	if err != nil {
 		return nil, err
 	}
-	stream, err := relayproto.OpenEvents(ctx, client, baseURL(endpoint))
+	stream, err := relayproto.OpenEvents(ctx, client, baseURL(endpoint), relayproto.EventIdleTimeout)
 	if err != nil {
 		return nil, nodeCallError("abrir los eventos", err)
 	}

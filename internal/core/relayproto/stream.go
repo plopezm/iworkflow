@@ -34,6 +34,10 @@ const (
 
 	// FrameEvent carries one JSON Event of the event stream.
 	FrameEvent FrameKind = 6
+
+	// FrameHeartbeat carries no payload. A node sends it on an event stream that has nothing else to send, so the master
+	// can tell a quiet node from a dead one.
+	FrameHeartbeat FrameKind = 7
 )
 
 // Frame is one unit of a stream: a kind and its payload.

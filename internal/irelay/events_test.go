@@ -40,7 +40,7 @@ func TestEventStreamDeliversPublishedEventsInOrder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	stream, err := relayproto.OpenEvents(ctx, client, url)
+	stream, err := relayproto.OpenEvents(ctx, client, url, relayproto.EventIdleTimeout)
 	require.NoError(t, err)
 	defer stream.Close() //nolint:errcheck // the test ends here either way
 
@@ -65,7 +65,7 @@ func TestEventStreamReleasesItsSubscriptionWhenTheMasterCloses(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	stream, err := relayproto.OpenEvents(ctx, client, url)
+	stream, err := relayproto.OpenEvents(ctx, client, url, relayproto.EventIdleTimeout)
 	require.NoError(t, err)
 	require.Equal(t, 1, hub.Subscribers())
 	require.NoError(t, stream.Close())
@@ -129,7 +129,7 @@ func TestUnframeableEventsAreDroppedAndTheMasterSeesTheGap(t *testing.T) {
 	url, client := startEventsNode(t, hub)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	stream, err := relayproto.OpenEvents(ctx, client, url)
+	stream, err := relayproto.OpenEvents(ctx, client, url, relayproto.EventIdleTimeout)
 	require.NoError(t, err)
 	defer stream.Close() //nolint:errcheck // the test ends here either way
 	require.Equal(t, 1, hub.Subscribers())
@@ -149,6 +149,66 @@ func TestUnframeableEventsAreDroppedAndTheMasterSeesTheGap(t *testing.T) {
 	assert.Equal(t, uint64(4), second.Seq)
 	assert.Equal(t, uint64(2), second.Missed, "seq 2 and 3 were dropped")
 	assert.Equal(t, int64(2), hub.Dropped())
+}
+
+// A master that stops reading must not hold the node's writer forever: the write deadline ends the stream, and the
+// subscription with it.
+func TestStalledMasterEndsItsSubscription(t *testing.T) {
+	hub := NewEventHub(discardLogger())
+	hub.writeTimeout = 300 * time.Millisecond
+	url, client := startEventsNode(t, hub)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	stream, err := relayproto.OpenEvents(ctx, client, url, relayproto.EventIdleTimeout)
+	require.NoError(t, err)
+	defer stream.Close() //nolint:errcheck // the test ends here either way
+
+	// The master never calls Next. Events are paced so the node's writes fill the flow-control window and block.
+	payload := json.RawMessage(strconv.Quote(strings.Repeat("a", 60000)))
+	for i := 0; i < 2000 && hub.Subscribers() > 0; i++ {
+		hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t", Payload: payload})
+		time.Sleep(time.Millisecond)
+	}
+
+	assert.Eventually(t, func() bool { return hub.Subscribers() == 0 }, 5*time.Second, 10*time.Millisecond,
+		"a master that stops reading must not keep the node's writer blocked")
+}
+
+// Heartbeats keep a quiet master's stream alive: the node sends nothing for longer than the master's idle time, and the
+// master still waits for the next event instead of giving up.
+func TestHeartbeatKeepsAQuietStreamAlive(t *testing.T) {
+	hub := NewEventHub(discardLogger())
+	hub.heartbeat = 20 * time.Millisecond
+	url, client := startEventsNode(t, hub)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	stream, err := relayproto.OpenEvents(ctx, client, url, 200*time.Millisecond)
+	require.NoError(t, err)
+	defer stream.Close() //nolint:errcheck // the test ends here either way
+
+	type result struct {
+		event relayproto.Event
+		err   error
+	}
+	got := make(chan result, 1)
+	go func() {
+		event, err := stream.Next()
+		got <- result{event, err}
+	}()
+	select {
+	case r := <-got:
+		require.Failf(t, "Next returned before any event", "event %+v, err %v", r.event, r.err)
+	case <-time.After(700 * time.Millisecond):
+	}
+
+	hub.Publish(relayproto.Event{Kind: "notification", Task: "ws/t"})
+	select {
+	case r := <-got:
+		require.NoError(t, r.err)
+		assert.Equal(t, "notification", r.event.Kind)
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "the published event did not reach the master")
+	}
 }
 
 // The events route is behind the protocol version check, like every other route.
@@ -174,7 +234,7 @@ func TestEventsPublishedToTheServedHubReachTheMaster(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	stream, err := relayproto.OpenEvents(ctx, relayproto.NewClient(master, node.Fingerprint), url)
+	stream, err := relayproto.OpenEvents(ctx, relayproto.NewClient(master, node.Fingerprint), url, relayproto.EventIdleTimeout)
 	require.NoError(t, err)
 	defer stream.Close() //nolint:errcheck // the test ends here either way
 	require.Eventually(t, func() bool { return hub.Subscribers() == 1 }, 5*time.Second, 5*time.Millisecond)

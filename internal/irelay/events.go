@@ -2,6 +2,7 @@ package irelay
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -18,6 +19,9 @@ const (
 	// dropLogInterval is the least time between two log lines about dropped events. The drops in between are counted in
 	// the next line, so a stalled master cannot flood the node's log.
 	dropLogInterval time.Duration = 10 * time.Second
+
+	// eventWriteTimeout bounds one write of the event stream. A master that stops reading past it loses its stream.
+	eventWriteTimeout time.Duration = 20 * time.Second
 )
 
 // EventHub fans the events of the node out to the streams of the master, and is the one place the node's producers
@@ -25,11 +29,13 @@ const (
 // counted in Dropped and show up to the master as a gap in the sequence numbers. A stalled master must not stall the
 // agent whose hook produced the event.
 type EventHub struct {
-	logger  *slog.Logger
-	mu      sync.Mutex
-	subs    map[chan relayproto.Event]struct{}
-	seq     uint64
-	dropped atomic.Int64
+	logger       *slog.Logger
+	heartbeat    time.Duration
+	writeTimeout time.Duration
+	mu           sync.Mutex
+	subs         map[chan relayproto.Event]struct{}
+	seq          uint64
+	dropped      atomic.Int64
 
 	logMu      sync.Mutex
 	lastLog    time.Time
@@ -41,7 +47,12 @@ func NewEventHub(logger *slog.Logger) *EventHub {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &EventHub{logger: logger, subs: map[chan relayproto.Event]struct{}{}}
+	return &EventHub{
+		logger:       logger,
+		heartbeat:    relayproto.EventHeartbeat,
+		writeTimeout: eventWriteTimeout,
+		subs:         map[chan relayproto.Event]struct{}{},
+	}
 }
 
 // Subscribe registers a subscriber and returns its channel and the function that ends the subscription. The channel is
@@ -114,11 +125,22 @@ func (h *EventHub) serve(w http.ResponseWriter, r *http.Request) {
 	_ = rc.EnableFullDuplex() //nolint:errcheck // HTTP/2 is always full duplex
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
-	_ = rc.Flush() //nolint:errcheck // the peer may be gone; the stream ends on its own then
+	if err := h.armWriteDeadline(rc); err != nil {
+		return
+	}
+	if err := rc.Flush(); err != nil {
+		return
+	}
+	heartbeat := time.NewTicker(h.heartbeat)
+	defer heartbeat.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-heartbeat.C:
+			if err := h.writeFrame(rc, w, relayproto.FrameHeartbeat, nil); err != nil {
+				return
+			}
 		case event := <-events:
 			payload, err := json.Marshal(event)
 			if err != nil {
@@ -129,10 +151,32 @@ func (h *EventHub) serve(w http.ResponseWriter, r *http.Request) {
 				h.drop(event.Seq, "the event is larger than one frame")
 				continue
 			}
-			if err := relayproto.WriteFrame(w, relayproto.FrameEvent, payload); err != nil {
+			if err := h.writeFrame(rc, w, relayproto.FrameEvent, payload); err != nil {
 				return
 			}
-			_ = rc.Flush() //nolint:errcheck // the next write or the context reports a gone peer
 		}
 	}
+}
+
+// writeFrame writes one frame and flushes it, under the write deadline: a master that stopped reading ends the stream
+// with an error instead of holding the node's writer.
+func (h *EventHub) writeFrame(rc *http.ResponseController, w http.ResponseWriter, kind relayproto.FrameKind, payload []byte) error {
+	if err := h.armWriteDeadline(rc); err != nil {
+		return err
+	}
+	if err := relayproto.WriteFrame(w, kind, payload); err != nil {
+		return fmt.Errorf("write the event stream: %w", err)
+	}
+	if err := rc.Flush(); err != nil {
+		return fmt.Errorf("flush the event stream: %w", err)
+	}
+	return nil
+}
+
+// armWriteDeadline starts the write deadline of the next write of the stream.
+func (h *EventHub) armWriteDeadline(rc *http.ResponseController) error {
+	if err := rc.SetWriteDeadline(time.Now().Add(h.writeTimeout)); err != nil {
+		return fmt.Errorf("set the event write deadline: %w", err)
+	}
+	return nil
 }
