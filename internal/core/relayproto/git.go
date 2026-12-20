@@ -282,6 +282,11 @@ func RemoveWorktree(ctx context.Context, client *http.Client, baseURL string, in
 }
 
 func postJSON(ctx context.Context, client *http.Client, baseURL string, path string, in any, out any) error {
+	return postJSONLimit(ctx, client, baseURL, path, in, out, maxAnswerBytes)
+}
+
+// postJSONLimit is postJSON for an answer that may be larger than maxAnswerBytes; limit bounds the answer read.
+func postJSONLimit(ctx context.Context, client *http.Client, baseURL string, path string, in any, out any, limit int64) error {
 	payload, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("encode the request for %s: %w", path, err)
@@ -291,7 +296,7 @@ func postJSON(ctx context.Context, client *http.Client, baseURL string, path str
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	return do(client, req, out)
+	return doLimit(client, req, out, limit)
 }
 
 func newRequest(ctx context.Context, baseURL string, path string, body io.Reader) (*http.Request, error) {
@@ -305,6 +310,11 @@ func newRequest(ctx context.Context, baseURL string, path string, body io.Reader
 // do sends a git request with this side's protocol version. A 426 is a version mismatch, any other non-2xx status is
 // a RemoteError, and a 2xx answer is decoded into out when out is not nil.
 func do(client *http.Client, req *http.Request, out any) error {
+	return doLimit(client, req, out, maxAnswerBytes)
+}
+
+// doLimit is do with a bound on the answer it decodes.
+func doLimit(client *http.Client, req *http.Request, out any, limit int64) error {
 	req.Header.Set(versionHeader, strconv.Itoa(ProtocolVersion))
 	resp, err := client.Do(req)
 	if err != nil {
@@ -326,7 +336,7 @@ func do(client *http.Client, req *http.Request, out any) error {
 	case out == nil || resp.StatusCode == http.StatusNoContent:
 		return nil
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(out); err != nil {
 		return fmt.Errorf("decode the answer of %s: %w", req.URL.Path, err)
 	}
 	return nil

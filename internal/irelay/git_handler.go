@@ -68,6 +68,7 @@ func (h *GitHandler) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+relayproto.GitWorktreeCreatePath, relayproto.RequireVersion(http.HandlerFunc(h.createWorktree)))
 	mux.Handle("POST "+relayproto.GitWorktreeExistsPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeExists)))
 	mux.Handle("POST "+relayproto.GitWorktreeRemovePath, relayproto.RequireVersion(http.HandlerFunc(h.removeWorktree)))
+	mux.Handle("POST "+relayproto.GitWorktreeDiffPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeDiff)))
 }
 
 func (h *GitHandler) receiveBundle(w http.ResponseWriter, r *http.Request) {
@@ -258,6 +259,9 @@ func (h *GitHandler) create(r *http.Request) (relayproto.CreateWorktreeResult, e
 		return relayproto.CreateWorktreeResult{}, cause
 	}
 	if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "add", "--no-track", "-b", req.Branch, target, base); err != nil {
+		return rollback(err)
+	}
+	if err := h.recordBase(ctx, cacheDir, req.Branch, base); err != nil {
 		return rollback(err)
 	}
 	if err := h.hook("added"); err != nil {
