@@ -87,7 +87,8 @@ func startNodeWithHub(t *testing.T, node relayproto.Identity, masterFingerprint 
 
 func TestNewHandlerAnswersTheHandshakeOnlyForTheRightVersion(t *testing.T) {
 	node := newIdentity(t, "node-1")
-	handler := NewHandler(node, testRoots(t), DefaultLimits(), NewEventHub(discardLogger()), discardLogger())
+	handler, err := NewHandler(node, testRoots(t), DefaultLimits(), NewEventHub(discardLogger()), discardLogger())
+	require.NoError(t, err)
 
 	tests := []struct {
 		name       string
@@ -192,6 +193,46 @@ func TestServeLoadsTheIdentityAndReturnsWhenAlreadyCancelled(t *testing.T) {
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(dataDir, "relay-cert.pem"))
 	assert.FileExists(t, filepath.Join(dataDir, "relay-key.pem"))
+}
+
+// A node without an event hub would serve its event stream from nothing, so every constructor refuses a nil hub. Serve
+// refuses it before it creates the identity or binds the port.
+func TestServeRejectsANilEventHubBeforeListening(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "irelay")
+	cfg := Config{
+		Listen:            "127.0.0.1:0",
+		DataDir:           dataDir,
+		Roots:             []string{realDir(t)},
+		MasterFingerprint: strings.Repeat("a", 64),
+		Name:              "node-1",
+		Limits:            DefaultLimits(),
+	}
+
+	err := Serve(context.Background(), cfg, nil, discardLogger())
+
+	require.ErrorIs(t, err, ErrNoEventHub)
+	_, statErr := os.Stat(dataDir)
+	assert.ErrorIs(t, statErr, os.ErrNotExist, "nothing is created when the hub is missing")
+}
+
+// ServeListener refuses a nil hub and returns without serving, so the caller's listener is left for the caller to close.
+func TestServeListenerRejectsANilEventHub(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer ln.Close() //nolint:errcheck // the test owns the listener
+	node := newIdentity(t, "node-1")
+
+	err = ServeListener(context.Background(), ln, node, strings.Repeat("a", 64), testRoots(t), DefaultLimits(), nil, discardLogger())
+
+	require.ErrorIs(t, err, ErrNoEventHub)
+}
+
+// NewHandler refuses a nil hub instead of mounting an event route that cannot answer.
+func TestNewHandlerRejectsANilEventHub(t *testing.T) {
+	handler, err := NewHandler(newIdentity(t, "node-1"), testRoots(t), DefaultLimits(), nil, discardLogger())
+
+	require.ErrorIs(t, err, ErrNoEventHub)
+	assert.Nil(t, handler)
 }
 
 func TestServeRejectsInvalidConfigBeforeListening(t *testing.T) {

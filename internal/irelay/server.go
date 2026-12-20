@@ -19,6 +19,10 @@ const (
 	shutdownTimeout   time.Duration = 5 * time.Second
 )
 
+// ErrNoEventHub reports a constructor that was given no event hub. The node's producers publish into the hub and the
+// event stream reads from it, so a node without one cannot serve its events.
+var ErrNoEventHub error = errors.New("the relay node needs an event hub")
+
 // LoadIdentity returns the node certificate saved in dataDir, creating it on first use. The fingerprint stays the
 // same across restarts, so the master keeps accepting the node.
 func LoadIdentity(dataDir string, name string, now time.Time) (relayproto.Identity, error) {
@@ -31,19 +35,26 @@ func LoadIdentity(dataDir string, name string, now time.Time) (relayproto.Identi
 
 // NewHandler is the node's HTTP surface: the handshake, the code transfer routes under relayproto.GitBasePath, the
 // terminal stream and the event stream, all of which work inside roots. The event stream reads from hub, the one the
-// node's producers publish into.
-func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) http.Handler {
+// node's producers publish into. It returns ErrNoEventHub when hub is nil: there is no default hub, because a private
+// one would never see the events the node publishes.
+func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) (http.Handler, error) {
+	if hub == nil {
+		return nil, ErrNoEventHub
+	}
 	mux := http.NewServeMux()
 	mux.Handle(relayproto.HelloPath, relayproto.HelloHandler(identity))
 	NewGitHandler(roots, limits, logger).Mount(mux)
 	NewTerminalHandler(roots, logger).Mount(mux)
 	mux.Handle("POST "+relayproto.EventsPath, relayproto.RequireVersion(http.HandlerFunc(hub.serve)))
-	return mux
+	return mux, nil
 }
 
 // Serve validates cfg, loads or creates the node identity, listens on cfg.Listen and serves until ctx is cancelled.
-// A cancelled context is a clean stop and returns nil.
+// A cancelled context is a clean stop and returns nil. A nil hub is refused before anything is created or bound.
 func Serve(ctx context.Context, cfg Config, hub *EventHub, logger *slog.Logger) error {
+	if hub == nil {
+		return ErrNoEventHub
+	}
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid irelay configuration: %w", err)
 	}
@@ -75,16 +86,24 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 
 // ServeListener serves the node on an existing listener, accepting only the master whose fingerprint is given. Git
 // requests may only touch the given roots, and the event stream reads from hub. It owns the serve goroutine and always
-// waits for it before returning, so nothing outlives the call.
+// waits for it before returning, so nothing outlives the call. A nil hub returns ErrNoEventHub before serving; the
+// listener is left open for the caller.
 func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) error {
+	if hub == nil {
+		return ErrNoEventHub
+	}
 	if logger == nil {
 		logger = slog.Default()
+	}
+	handler, err := NewHandler(identity, roots, limits, hub, logger)
+	if err != nil {
+		return err
 	}
 	tlsConfig := relayproto.ServerTLS(identity, masterFingerprint)
 	// There is no ReadTimeout on purpose: it would cap the whole upload and cut a long bundle that is still moving. The
 	// body is bounded per read instead (see idleReader), and the idle timeout closes quiet keep-alive connections.
 	srv := &http.Server{
-		Handler:           NewHandler(identity, roots, limits, hub, logger),
+		Handler:           handler,
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,

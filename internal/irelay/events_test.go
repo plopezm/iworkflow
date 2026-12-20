@@ -24,7 +24,9 @@ import (
 func startEventsNode(t *testing.T, hub *EventHub) (string, *http.Client) {
 	t.Helper()
 	master, node := newIdentity(t, "master"), newIdentity(t, "node-1")
-	srv := httptest.NewUnstartedServer(NewHandler(node, testRoots(t), DefaultLimits(), hub, discardLogger()))
+	handler, err := NewHandler(node, testRoots(t), DefaultLimits(), hub, discardLogger())
+	require.NoError(t, err)
+	srv := httptest.NewUnstartedServer(handler)
 	srv.EnableHTTP2 = true
 	srv.TLS = relayproto.ServerTLS(node, master.Fingerprint)
 	srv.StartTLS()
