@@ -129,6 +129,17 @@ func TestRelayRemoteLiveDiffOnAnUnreachableNodeIsNotReady(t *testing.T) {
 	assert.ErrorIs(t, err, werrors.ErrNodeNotReady)
 }
 
+// The event stream of a node that cannot be reached is not ready, as every other node call is.
+func TestRelayRemoteEventsOnAnUnreachableNodeIsNotReady(t *testing.T) {
+	t.Parallel()
+	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
+		"node-ana": unreachableEndpoint(),
+	}}, newMasterIdentity(t), t.TempDir())
+
+	_, err := remote.Events(context.Background(), "node-ana")
+	assert.ErrorIs(t, err, werrors.ErrNodeNotReady)
+}
+
 // Exists keeps no memory of created worktrees: a fresh master asks the node by path, and an unreachable node is
 // ErrNodeNotReady instead of "the folder is gone".
 func TestRelayRemoteExistsOnAnUnreachableNodeIsNotReady(t *testing.T) {

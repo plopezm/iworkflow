@@ -29,13 +29,20 @@ func LoadIdentity(dataDir string, name string, now time.Time) (relayproto.Identi
 	return identity, nil
 }
 
-// NewHandler is the node's HTTP surface: the handshake, the code transfer routes under relayproto.GitBasePath and the
-// terminal stream, all of which work inside roots. Later tasks add the other channels under relayproto.BasePath.
+// NewHandler is the node's HTTP surface: the handshake, the code transfer routes under relayproto.GitBasePath, the
+// terminal stream and the event stream, all of which work inside roots.
 func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, logger *slog.Logger) http.Handler {
+	return NewHandlerWithEvents(identity, roots, limits, logger, NewEventHub())
+}
+
+// NewHandlerWithEvents is NewHandler with the hub the event stream reads from, so the producers of the node publish into
+// the hub the master subscribes to.
+func NewHandlerWithEvents(identity relayproto.Identity, roots Roots, limits Limits, logger *slog.Logger, hub *EventHub) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(relayproto.HelloPath, relayproto.HelloHandler(identity))
 	NewGitHandler(roots, limits, logger).Mount(mux)
 	NewTerminalHandler(roots, logger).Mount(mux)
+	mux.Handle("POST "+relayproto.EventsPath, relayproto.RequireVersion(http.HandlerFunc(hub.serve)))
 	return mux
 }
 

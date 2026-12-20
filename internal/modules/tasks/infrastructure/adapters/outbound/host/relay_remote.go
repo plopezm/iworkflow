@@ -147,6 +147,20 @@ func (r *RelayRemote) TransferBase(ctx context.Context, nodeID string, repoKey s
 	return result.Ref, nil
 }
 
+// Events opens the event stream of the node nodeID: the hooks and notifications of the agents that run there (S11). The
+// caller reads it until it ends and opens it again when it fails. A node that cannot be reached is not ready.
+func (r *RelayRemote) Events(ctx context.Context, nodeID string) (*relayproto.EventStream, error) {
+	endpoint, client, err := r.resolve(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	stream, err := relayproto.OpenEvents(ctx, client, baseURL(endpoint))
+	if err != nil {
+		return nil, nodeCallError("abrir los eventos", err)
+	}
+	return stream, nil
+}
+
 // resolve looks the node up and returns its endpoint with the client that dials it. Every refusal is not ready.
 func (r *RelayRemote) resolve(ctx context.Context, nodeID string) (outbound.NodeEndpoint, *http.Client, error) {
 	if nodeID == "" {
