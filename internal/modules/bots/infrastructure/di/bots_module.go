@@ -39,7 +39,7 @@ func NewModule(db *sql.DB) *Module {
 		DeleteBot:      application.NewDeleteBot(repository),
 		ListProviders:  application.NewListProviders(repository),
 		CreateProvider: application.NewCreateProvider(repository, ids),
-		UpdateProvider: application.NewUpdateProvider(repository),
+		UpdateProvider: application.NewUpdateProvider(repository, repository),
 		DeleteProvider: application.NewDeleteProvider(repository),
 	}
 }

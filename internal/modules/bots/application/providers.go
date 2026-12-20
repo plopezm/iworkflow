@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 
+	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
@@ -62,14 +63,18 @@ func (u *CreateProvider) Execute(ctx context.Context, input ProviderInput) (mode
 }
 
 // UpdateProvider edits a provider.
-type UpdateProvider struct{ repo outbound.ProviderRepository }
-
-// NewUpdateProvider builds the use case.
-func NewUpdateProvider(repo outbound.ProviderRepository) *UpdateProvider {
-	return &UpdateProvider{repo: repo}
+type UpdateProvider struct {
+	repo outbound.ProviderRepository
+	bots outbound.BotRepository
 }
 
-// Execute fails with ErrProviderNotFound or ErrInvalidProvider.
+// NewUpdateProvider builds the use case. The bots are read to keep a provider that serves embeddings capable of them.
+func NewUpdateProvider(repo outbound.ProviderRepository, bots outbound.BotRepository) *UpdateProvider {
+	return &UpdateProvider{repo: repo, bots: bots}
+}
+
+// Execute fails with ErrProviderNotFound or ErrInvalidProvider; the latter also when the new kind has no embeddings
+// endpoint but a bot still uses the provider for its embeddings.
 func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderInput) (models.Provider, error) {
 	current, err := u.repo.GetProvider(ctx, id)
 	if err != nil {
@@ -90,10 +95,28 @@ func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderI
 	if err != nil {
 		return models.Provider{}, fmt.Errorf("update provider: %w", err)
 	}
+	if !provider.SupportsEmbeddings() {
+		if err := u.ensureNoEmbeddingBot(ctx, provider); err != nil {
+			return models.Provider{}, fmt.Errorf("update provider: %w", err)
+		}
+	}
 	if err := u.repo.UpdateProvider(ctx, provider); err != nil {
 		return models.Provider{}, fmt.Errorf("update provider: %w", err)
 	}
 	return provider, nil
+}
+
+func (u *UpdateProvider) ensureNoEmbeddingBot(ctx context.Context, provider models.Provider) error {
+	bots, err := u.bots.ListBots(ctx)
+	if err != nil {
+		return fmt.Errorf("list bots: %w", err)
+	}
+	for _, bot := range bots {
+		if bot.Embedding().ProviderID == provider.ID() {
+			return fmt.Errorf("%w: bot %q uses it for embeddings, which %s does not offer", berrors.ErrInvalidProvider, bot.Name(), provider.Kind())
+		}
+	}
+	return nil
 }
 
 // DeleteProvider removes a provider no bot uses.

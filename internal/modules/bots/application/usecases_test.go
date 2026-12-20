@@ -35,7 +35,7 @@ func TestCreateProviderRejectsInvalidInputWithoutStoring(t *testing.T) {
 func TestUpdateProviderKeepsOrClearsTheKey(t *testing.T) {
 	repo := newFakeRepo()
 	_, claude := seededProviders(t, repo)
-	update := application.NewUpdateProvider(repo)
+	update := application.NewUpdateProvider(repo, repo)
 	ctx := context.Background()
 
 	kept, err := update.Execute(ctx, claude.ID(), application.ProviderInput{Name: "Claude 2", Kind: models.KindAnthropic})
@@ -117,4 +117,28 @@ func TestListWrapsStorageFailures(t *testing.T) {
 	assert.True(t, errors.Is(err, boom))
 	_, err = application.NewListProviders(repo).Execute(context.Background())
 	assert.True(t, errors.Is(err, boom))
+}
+
+func TestUpdateProviderCannotDropEmbeddingsSupportOfAnEmbeddingProvider(t *testing.T) {
+	repo := newFakeRepo()
+	local, claude := seededProviders(t, repo)
+	ctx := context.Background()
+	bot, err := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}).Execute(ctx, application.BotInput{
+		Name: "A", Workdir: "/work/a",
+		Chat:      models.ModelRef{ProviderID: claude.ID(), Model: "c"},
+		Embedding: models.ModelRef{ProviderID: local.ID(), Model: "e"},
+	})
+	require.NoError(t, err)
+	update := application.NewUpdateProvider(repo, repo)
+
+	_, err = update.Execute(ctx, local.ID(), application.ProviderInput{Name: "Local", Kind: models.KindAnthropic, BaseURL: "http://localhost:1"})
+	assert.ErrorIs(t, err, berrors.ErrInvalidProvider)
+	assert.Equal(t, models.KindOpenAI, repo.providers[local.ID()].Kind(), "a refused update leaves the provider as stored")
+
+	_, err = update.Execute(ctx, local.ID(), application.ProviderInput{Name: "Local 2", Kind: models.KindOpenAI, BaseURL: "http://localhost:1"})
+	assert.NoError(t, err, "a change that keeps embeddings support is allowed")
+
+	require.NoError(t, application.NewDeleteBot(repo).Execute(ctx, bot.ID()))
+	_, err = update.Execute(ctx, local.ID(), application.ProviderInput{Name: "Local 2", Kind: models.KindAnthropic, BaseURL: "http://localhost:1"})
+	assert.NoError(t, err, "with no bot using it for embeddings the kind can change")
 }
