@@ -19,14 +19,21 @@ const EventsPath string = BasePath + "/events"
 // "notification"), Task is the workspace-relative folder of the task worktree it belongs to, and Payload is the event as
 // the agent sent it, which the master decodes.
 type Event struct {
+	// Seq numbers the events of one node in the order they were published. A gap in the numbers is an event the node did
+	// not deliver, for example one dropped because the stream was slow or the event was too large.
+	Seq     uint64          `json:"seq"`
 	Kind    string          `json:"kind"`
 	Task    string          `json:"task"`
 	Payload json.RawMessage `json:"payload"`
+	// Missed is how many events the node did not deliver just before this one. The master sets it while it reads the
+	// stream; the node never sends it.
+	Missed uint64 `json:"-"`
 }
 
 // EventStream is the master side of an event stream: Next returns the events in the order the node sent them.
 type EventStream struct {
 	body io.ReadCloser
+	last uint64
 }
 
 // OpenEvents opens the event stream of a node. It returns once the node has subscribed, so every event published after
@@ -67,6 +74,10 @@ func (s *EventStream) Next() (Event, error) {
 	if err := json.Unmarshal(frame.Payload, &event); err != nil {
 		return Event{}, fmt.Errorf("decode an event: %w", err)
 	}
+	if s.last != 0 && event.Seq > s.last+1 {
+		event.Missed = event.Seq - s.last - 1
+	}
+	s.last = event.Seq
 	return event, nil
 }
 

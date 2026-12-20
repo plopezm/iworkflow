@@ -223,7 +223,7 @@ func startHTTP1GitNode(t *testing.T, limits Limits) gitNode {
 	clientTLS.NextProtos = nil
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	srv := &http.Server{Handler: NewHandler(node, roots, limits, discardLogger()), TLSConfig: serverTLS}
+	srv := &http.Server{Handler: NewHandler(node, roots, limits, NewEventHub(discardLogger()), discardLogger()), TLSConfig: serverTLS}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(tls.NewListener(ln, serverTLS)) }()
 	t.Cleanup(func() {

@@ -2,28 +2,46 @@ package irelay
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"iworkflow/internal/core/relayproto"
 )
 
-// eventBuffer is how many events a subscriber may hold before the hub drops the next ones for it.
-const eventBuffer int = 64
+const (
+	// eventBuffer is how many events a subscriber may hold before the hub drops the next ones for it.
+	eventBuffer int = 64
 
-// EventHub fans the events of the node out to the streams of the master. Publish never blocks: a subscriber that does
-// not keep up loses the events that do not fit, which are counted in Dropped. A stalled master must not stall the agent
-// whose hook produced the event.
+	// dropLogInterval is the least time between two log lines about dropped events. The drops in between are counted in
+	// the next line, so a stalled master cannot flood the node's log.
+	dropLogInterval time.Duration = 10 * time.Second
+)
+
+// EventHub fans the events of the node out to the streams of the master, and is the one place the node's producers
+// publish into. Publish never blocks: a subscriber that does not keep up loses the events that do not fit, which are
+// counted in Dropped and show up to the master as a gap in the sequence numbers. A stalled master must not stall the
+// agent whose hook produced the event.
 type EventHub struct {
+	logger  *slog.Logger
 	mu      sync.Mutex
 	subs    map[chan relayproto.Event]struct{}
+	seq     uint64
 	dropped atomic.Int64
+
+	logMu      sync.Mutex
+	lastLog    time.Time
+	suppressed int64
 }
 
-// NewEventHub returns a hub with no subscriber.
-func NewEventHub() *EventHub {
-	return &EventHub{subs: map[chan relayproto.Event]struct{}{}}
+// NewEventHub returns a hub with no subscriber. The logger reports the events the node drops.
+func NewEventHub(logger *slog.Logger) *EventHub {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &EventHub{logger: logger, subs: map[chan relayproto.Event]struct{}{}}
 }
 
 // Subscribe registers a subscriber and returns its channel and the function that ends the subscription. The channel is
@@ -44,15 +62,17 @@ func (h *EventHub) Subscribe() (<-chan relayproto.Event, func()) {
 	return ch, cancel
 }
 
-// Publish delivers the event to every subscriber that has room for it, and never waits for one.
+// Publish numbers the event and delivers it to every subscriber that has room for it, and never waits for one.
 func (h *EventHub) Publish(event relayproto.Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.seq++
+	event.Seq = h.seq
 	for ch := range h.subs {
 		select {
 		case ch <- event:
 		default:
-			h.dropped.Add(1)
+			h.drop(event.Seq, "a subscriber is not keeping up")
 		}
 	}
 }
@@ -64,10 +84,25 @@ func (h *EventHub) Subscribers() int {
 	return len(h.subs)
 }
 
-// Dropped returns how many events were not delivered because a subscriber had no room, or because they were too large
-// for one frame.
+// Dropped returns how many events were not delivered because a subscriber had no room, or because they could not be
+// framed (too large, or a payload that is not JSON).
 func (h *EventHub) Dropped() int64 {
 	return h.dropped.Load()
+}
+
+// drop counts an event the node did not deliver and logs it at most once per dropLogInterval.
+func (h *EventHub) drop(seq uint64, reason string) {
+	h.dropped.Add(1)
+	h.logMu.Lock()
+	defer h.logMu.Unlock()
+	h.suppressed++
+	if !h.lastLog.IsZero() && time.Since(h.lastLog) < dropLogInterval {
+		return
+	}
+	h.logger.Warn("relay events dropped", "seq", seq, "reason", reason,
+		"dropped_since_last_log", h.suppressed, "dropped_total", h.dropped.Load())
+	h.lastLog = time.Now()
+	h.suppressed = 0
 }
 
 // serve is the event stream of one master: it subscribes, answers 200, and then sends each event as one frame until the
@@ -86,8 +121,12 @@ func (h *EventHub) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		case event := <-events:
 			payload, err := json.Marshal(event)
-			if err != nil || len(payload) > relayproto.MaxFramePayload {
-				h.dropped.Add(1)
+			if err != nil {
+				h.drop(event.Seq, "the event does not encode as JSON")
+				continue
+			}
+			if len(payload) > relayproto.MaxFramePayload {
+				h.drop(event.Seq, "the event is larger than one frame")
 				continue
 			}
 			if err := relayproto.WriteFrame(w, relayproto.FrameEvent, payload); err != nil {

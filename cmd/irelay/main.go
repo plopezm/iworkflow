@@ -74,7 +74,9 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	}
 	printStartup(stdout, cfg, ln.Addr().String(), identity)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, logger); err != nil {
+	// The hub is the one the node's producers publish into and the master's event stream reads from.
+	hub := irelay.NewEventHub(logger)
+	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, hub, logger); err != nil {
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitRuntime
 	}

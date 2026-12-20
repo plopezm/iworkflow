@@ -50,7 +50,7 @@ func startRelayNode(t *testing.T, master relayproto.Identity, enabled bool) (out
 	done := make(chan error, 1)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	go func() {
-		done <- irelay.ServeListener(ctx, ln, node, master.Fingerprint, roots, irelay.DefaultLimits(), logger)
+		done <- irelay.ServeListener(ctx, ln, node, master.Fingerprint, roots, irelay.DefaultLimits(), irelay.NewEventHub(logger), logger)
 	}()
 	t.Cleanup(func() {
 		cancel()

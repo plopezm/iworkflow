@@ -57,12 +57,18 @@ func startNodeIn(t *testing.T, node relayproto.Identity, masterFingerprint strin
 // startNodeWith is startNodeIn with the given limits.
 func startNodeWith(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots, limits Limits) (string, func() error) {
 	t.Helper()
+	return startNodeWithHub(t, node, masterFingerprint, roots, limits, NewEventHub(discardLogger()))
+}
+
+// startNodeWithHub is startNodeWith serving the event stream of hub, the way cmd/irelay does.
+func startNodeWithHub(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub) (string, func() error) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, limits, discardLogger())
+		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, limits, hub, discardLogger())
 	}()
 	var once sync.Once
 	var stopErr error
@@ -81,7 +87,7 @@ func startNodeWith(t *testing.T, node relayproto.Identity, masterFingerprint str
 
 func TestNewHandlerAnswersTheHandshakeOnlyForTheRightVersion(t *testing.T) {
 	node := newIdentity(t, "node-1")
-	handler := NewHandler(node, testRoots(t), DefaultLimits(), discardLogger())
+	handler := NewHandler(node, testRoots(t), DefaultLimits(), NewEventHub(discardLogger()), discardLogger())
 
 	tests := []struct {
 		name       string
@@ -181,7 +187,7 @@ func TestServeLoadsTheIdentityAndReturnsWhenAlreadyCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := Serve(ctx, cfg, discardLogger())
+	err := Serve(ctx, cfg, NewEventHub(discardLogger()), discardLogger())
 
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(dataDir, "relay-cert.pem"))
@@ -189,7 +195,7 @@ func TestServeLoadsTheIdentityAndReturnsWhenAlreadyCancelled(t *testing.T) {
 }
 
 func TestServeRejectsInvalidConfigBeforeListening(t *testing.T) {
-	err := Serve(context.Background(), Config{Listen: "not-an-address"}, discardLogger())
+	err := Serve(context.Background(), Config{Listen: "not-an-address"}, NewEventHub(discardLogger()), discardLogger())
 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "host:port")

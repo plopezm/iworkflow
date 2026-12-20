@@ -30,14 +30,9 @@ func LoadIdentity(dataDir string, name string, now time.Time) (relayproto.Identi
 }
 
 // NewHandler is the node's HTTP surface: the handshake, the code transfer routes under relayproto.GitBasePath, the
-// terminal stream and the event stream, all of which work inside roots.
-func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, logger *slog.Logger) http.Handler {
-	return NewHandlerWithEvents(identity, roots, limits, logger, NewEventHub())
-}
-
-// NewHandlerWithEvents is NewHandler with the hub the event stream reads from, so the producers of the node publish into
-// the hub the master subscribes to.
-func NewHandlerWithEvents(identity relayproto.Identity, roots Roots, limits Limits, logger *slog.Logger, hub *EventHub) http.Handler {
+// terminal stream and the event stream, all of which work inside roots. The event stream reads from hub, the one the
+// node's producers publish into.
+func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(relayproto.HelloPath, relayproto.HelloHandler(identity))
 	NewGitHandler(roots, limits, logger).Mount(mux)
@@ -48,7 +43,7 @@ func NewHandlerWithEvents(identity relayproto.Identity, roots Roots, limits Limi
 
 // Serve validates cfg, loads or creates the node identity, listens on cfg.Listen and serves until ctx is cancelled.
 // A cancelled context is a clean stop and returns nil.
-func Serve(ctx context.Context, cfg Config, logger *slog.Logger) error {
+func Serve(ctx context.Context, cfg Config, hub *EventHub, logger *slog.Logger) error {
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid irelay configuration: %w", err)
 	}
@@ -64,7 +59,7 @@ func Serve(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, logger)
+	return ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, hub, logger)
 }
 
 // Listen binds the address the node serves on. Binding is not a wait: a context cancelled before the call still binds,
@@ -79,9 +74,9 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 }
 
 // ServeListener serves the node on an existing listener, accepting only the master whose fingerprint is given. Git
-// requests may only touch the given roots. It owns the serve goroutine and always waits for it before returning, so
-// nothing outlives the call.
-func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, logger *slog.Logger) error {
+// requests may only touch the given roots, and the event stream reads from hub. It owns the serve goroutine and always
+// waits for it before returning, so nothing outlives the call.
+func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -89,7 +84,7 @@ func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Ide
 	// There is no ReadTimeout on purpose: it would cap the whole upload and cut a long bundle that is still moving. The
 	// body is bounded per read instead (see idleReader), and the idle timeout closes quiet keep-alive connections.
 	srv := &http.Server{
-		Handler:           NewHandler(identity, roots, limits, logger),
+		Handler:           NewHandler(identity, roots, limits, hub, logger),
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
