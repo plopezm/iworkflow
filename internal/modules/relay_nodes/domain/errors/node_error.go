@@ -11,4 +11,6 @@ var (
 	ErrDuplicate          error = errors.New("a relay node with that name or address already exists")
 	ErrNotFound           error = errors.New("relay node not found")
 	ErrRepository         error = errors.New("relay node storage failed")
+	// ErrMasterIdentityMissing means this PC has no master certificate loaded, so it has no fingerprint to show.
+	ErrMasterIdentityMissing error = errors.New("the master relay identity is not loaded")
 )

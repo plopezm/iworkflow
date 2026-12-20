@@ -73,20 +73,33 @@ func (f *fakeCheck) Execute(context.Context) ([]models.Status, error) {
 	return f.statuses, f.err
 }
 
+// fakeMaster answers the master fingerprint the card shows, or the error of an identity that is not loaded.
+type fakeMaster struct {
+	fingerprint string
+	err         error
+}
+
+func (f *fakeMaster) Execute(context.Context) (string, error) {
+	return f.fingerprint, f.err
+}
+
 type fixture struct {
 	add    *fakeAdd
 	list   *fakeList
 	remove *fakeRemove
 	enable *fakeEnable
 	check  *fakeCheck
+	master *fakeMaster
 	router http.Handler
 }
 
+const masterFingerprint string = "aa11bb22cc33dd44ee55ff6600112233445566778899aabbccddeeff00112233"
+
 func newFixture(t *testing.T, nodes ...models.Node) *fixture {
 	t.Helper()
-	f := &fixture{add: &fakeAdd{}, list: &fakeList{nodes: nodes}, remove: &fakeRemove{}, enable: &fakeEnable{}, check: &fakeCheck{}}
+	f := &fixture{add: &fakeAdd{}, list: &fakeList{nodes: nodes}, remove: &fakeRemove{}, enable: &fakeEnable{}, check: &fakeCheck{}, master: &fakeMaster{fingerprint: masterFingerprint}}
 	router := chi.NewRouter()
-	NewHandlers(UseCases{Add: f.add, List: f.list, Remove: f.remove, SetEnabled: f.enable, Check: f.check}).Mount(router)
+	NewHandlers(UseCases{Add: f.add, List: f.list, Remove: f.remove, SetEnabled: f.enable, Check: f.check, Master: f.master}).Mount(router)
 	f.router = router
 	return f
 }
@@ -224,7 +237,7 @@ func newLoggedRouter(t *testing.T, f *fixture) (http.Handler, *bytes.Buffer) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	router := chi.NewRouter()
-	NewHandlers(UseCases{Add: f.add, List: f.list, Remove: f.remove, SetEnabled: f.enable, Check: f.check}).WithLogger(logger).Mount(router)
+	NewHandlers(UseCases{Add: f.add, List: f.list, Remove: f.remove, SetEnabled: f.enable, Check: f.check, Master: f.master}).WithLogger(logger).Mount(router)
 	return router, &logs
 }
 

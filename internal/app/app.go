@@ -215,7 +215,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	agentNodeTerminal := newDetachedNodeAgentTerminal(agentTerminal)
 	// The relay nodes card reads the registry and probes the nodes with the master identity. The tasks offer the enabled
 	// nodes as the places a task can run on, so the module is built before them; it needs nothing from the tasks.
-	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, Now: time.Now, Logger: deps.Logger})
+	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, MasterIdentity: newRelayMasterIdentity(deps.RelayIdentity), Now: time.Now, Logger: deps.Logger})
 	diffExplainer := &diffExplainerBridge{}
 	tasks, err := tasksdi.NewModule(tasksdi.Deps{ //nolint:contextcheck // the terminal port reports agent ends with no request context; the exit handler is set up here and runs detached
 		DiffExplainer:  diffExplainer,

@@ -57,11 +57,11 @@ Run a task on another PC and use it as if it ran on yours. One iworkflow is the 
 Setup in brief:
 
 1. Build with `make irelay` (or `make irelay-cross` for Linux, macOS and Windows) and copy the binary to each node.
-2. On the node, start `irelay --root <folder> --master-fingerprint <master fingerprint>`. It prints its own fingerprint.
+2. On the node, start `irelay --root <folder> --master-fingerprint <master fingerprint>`, with the master fingerprint copied from **Settings → Integrations → Relay nodes** in iworkflow. It prints its own fingerprint.
 3. In iworkflow, open **Settings → Integrations → Relay nodes → Add node** and enter the name, the `host:port` and the node's fingerprint.
 4. In the task form, under **Advanced options**, choose the node in **Run on**.
 
-The limits of this version: remote tasks run in Terminal mode only, and only Claude Code runs on a node; agent logins are configured by hand on each node; multi-project tasks and images are refused on a node; the master's fingerprint is not shown in the interface yet; mixed operating systems have only been compiled, not run. The full setup, security model and limits are in [Relay mode](docs/relay.md).
+The limits of this version: remote tasks run in Terminal mode only, and only Claude Code runs on a node; agent logins are configured by hand on each node; multi-project tasks and images are refused on a node; mixed operating systems have only been compiled, not run. The full setup, security model and limits are in [Relay mode](docs/relay.md).
 
 ## Learn more
 

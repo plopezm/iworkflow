@@ -14,13 +14,15 @@ El maestro necesita la dirección y el certificado de cada nodo. Cada nodo neces
 
 El maestro crea su certificado la primera vez que arranca, en la carpeta `relay/` de sus datos (`~/.iworkflow/relay/` por defecto, o `$IWF_HOME/relay/`). Se reutiliza en cada arranque posterior, así que la huella que un nodo tiene fijada sigue siendo válida.
 
-El maestro **todavía no muestra su huella en la interfaz**. Obtenla de su fichero de certificado. En Linux o macOS, este comando imprime el valor que irelay espera:
+El maestro muestra su huella en **Configuración → Integraciones → Nodos relay**, en el campo **Huella del maestro (SHA-256)**. Haz clic en el campo para seleccionarlo y cópialo. Ese es el valor que cada nodo recibe como `--master-fingerprint` en el paso 3.
+
+Es el SHA-256 del certificado del maestro en formato DER. irelay lo acepta en cualquier combinación de mayúsculas y minúsculas, con dos puntos o con espacios.
+
+Si no puedes abrir la interfaz, el mismo valor sale del fichero de certificado. En Linux o macOS, este comando lo imprime:
 
 ```bash
 openssl x509 -in "${IWF_HOME:-$HOME/.iworkflow}/relay/relay-cert.pem" -outform der | sha256sum
 ```
-
-Es el SHA-256 del certificado en formato DER. irelay lo acepta en cualquier combinación de mayúsculas y minúsculas, con dos puntos o con espacios.
 
 ### 2. Compila irelay
 

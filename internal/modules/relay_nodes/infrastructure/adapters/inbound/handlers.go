@@ -28,6 +28,11 @@ type UseCases struct {
 	Remove     removeNode
 	SetEnabled enableNode
 	Check      checkNodes
+	Master     readMasterFingerprint
+}
+
+type readMasterFingerprint interface {
+	Execute(ctx context.Context) (string, error)
 }
 
 type addNode interface {
@@ -136,7 +141,19 @@ func (h *Handlers) renderCard(w http.ResponseWriter, r *http.Request, view state
 		view.Error = state.ErrFailed
 	}
 	view.Rows = rows
+	view.MasterFingerprint = h.masterFingerprint(r.Context())
 	web.Render(w, r, http.StatusOK, components.NodesCard(view))
+}
+
+// masterFingerprint reads this PC's fingerprint for the card. A failure leaves it empty, so the card says it is not
+// available and the rest of the card still renders; the failure is logged.
+func (h *Handlers) masterFingerprint(ctx context.Context) string {
+	fingerprint, err := h.uc.Master.Execute(ctx)
+	if err != nil {
+		h.logger.Warn("relay master fingerprint unavailable; the card says so", "error", err)
+		return ""
+	}
+	return fingerprint
 }
 
 // rows lists the registered nodes and, when probe is set, joins each with its probe by node id. A node without a

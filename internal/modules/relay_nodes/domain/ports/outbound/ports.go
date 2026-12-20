@@ -23,6 +23,12 @@ type NodeProbe interface {
 	Probe(ctx context.Context, node models.Node) models.Status
 }
 
+// MasterIdentity gives the fingerprint of this PC's master certificate, the value each node pins. It fails when the
+// identity is not loaded.
+type MasterIdentity interface {
+	Fingerprint(ctx context.Context) (string, error)
+}
+
 // IDGenerator creates node identifiers.
 type IDGenerator interface {
 	NewID() string

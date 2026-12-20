@@ -14,6 +14,8 @@ import (
 	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/relay_nodes/application"
+	nerrors "iworkflow/internal/modules/relay_nodes/domain/errors"
+	"iworkflow/internal/modules/relay_nodes/domain/ports/outbound"
 	"iworkflow/internal/modules/relay_nodes/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/relay_nodes/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/relay_nodes/infrastructure/adapters/outbound/persistence"
@@ -33,6 +35,9 @@ type Deps struct {
 	Now func() time.Time
 	// Logger receives the probe and storage failures of the card; nil discards them.
 	Logger *slog.Logger
+	// MasterIdentity gives this PC's fingerprint, which the card shows so the user can copy it into each node. The
+	// composition root bridges it to the identity the master loaded. Nil means not loaded: the card says so.
+	MasterIdentity outbound.MasterIdentity
 }
 
 var _ web.Module = (*Module)(nil)
@@ -52,6 +57,10 @@ func NewModule(deps Deps) *Module {
 	}
 	repo := persistence.NewNodeRepository(deps.DB)
 	probe := api.NewProbe(deps.Identity)
+	master := deps.MasterIdentity
+	if master == nil {
+		master = unloadedIdentity{}
+	}
 	clock := system.NewClock(now)
 	ids := system.NewUUIDGenerator()
 	list := application.NewListNodes(repo)
@@ -63,7 +72,16 @@ func NewModule(deps Deps) *Module {
 		Remove:     application.NewRemoveNode(repo),
 		SetEnabled: application.NewSetNodeEnabled(repo),
 		Check:      application.NewCheckNodes(repo, probe, probeTimeout),
+		Master:     application.NewMasterFingerprint(master),
 	}).WithLogger(deps.Logger)}
+}
+
+// unloadedIdentity stands in for a master identity that was not bridged: it has no fingerprint to show.
+type unloadedIdentity struct{}
+
+// Fingerprint always fails: there is no certificate loaded.
+func (unloadedIdentity) Fingerprint(context.Context) (string, error) {
+	return "", nerrors.ErrMasterIdentityMissing
 }
 
 // Nodes is the use case that lists the registered nodes. The composition root reads the enabled ones through it, to

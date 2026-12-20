@@ -14,13 +14,15 @@ The master needs to know each node's address and certificate. Each node needs th
 
 The master creates its certificate the first time it starts, in `relay/` inside its data folder (`~/.iworkflow/relay/` by default, or `$IWF_HOME/relay/`). It is reused on every later start, so the fingerprint a node pinned stays valid.
 
-The master **does not show its fingerprint in the interface** yet. Get it from its certificate file. On Linux or macOS, this prints the value irelay expects:
+The master shows its fingerprint in **Settings → Integrations → Relay nodes**, in the field **Master fingerprint (SHA-256)**. Click the field to select it, then copy it. That is the value each node takes as `--master-fingerprint` in step 3.
+
+It is the SHA-256 of the DER-encoded master certificate. irelay accepts it with any case, colons or spaces.
+
+If you cannot open the interface, the same value comes from the certificate file. On Linux or macOS, this command prints it:
 
 ```bash
 openssl x509 -in "${IWF_HOME:-$HOME/.iworkflow}/relay/relay-cert.pem" -outform der | sha256sum
 ```
-
-It is the SHA-256 of the DER-encoded certificate. irelay accepts it with any case, colons or spaces.
 
 ### 2. Build irelay
 

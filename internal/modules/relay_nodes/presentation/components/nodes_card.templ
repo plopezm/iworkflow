@@ -21,6 +21,15 @@ templ NodesCard(view state.CardView) {
 	<div id={ cardID } data-relay-nodes-card>
 		@corecomponents.Card(msgCardTitle.T(ctx)) {
 			<p class="muted text-sm">{ msgCardHelp.T(ctx) }</p>
+			<div class="stack gap-1">
+				<label class="text-sm font-medium text-fg" for="relay-master-fingerprint">{ msgMasterLabel.T(ctx) }</label>
+				if view.MasterFingerprint != "" {
+					<input id="relay-master-fingerprint" class="input font-mono text-sm select-all" type="text" readonly value={ view.MasterFingerprint } onfocus="this.select()" spellcheck="false"/>
+					<p class="muted text-sm">{ msgMasterHelp.T(ctx) }</p>
+				} else {
+					<p class="muted text-sm" data-relay-master-unavailable>{ msgMasterUnavailable.T(ctx) }</p>
+				}
+			</div>
 			<form class="stack gap-2" { actionAttrs(nodesPath)... }>
 				<div class="stack gap-1">
 					<label class="text-sm font-medium text-fg" for="relay-form-name">{ msgName.T(ctx) }</label>

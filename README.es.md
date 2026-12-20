@@ -57,11 +57,11 @@ Ejecuta una tarea en otro PC y úsala como si se ejecutara en el tuyo. Un iworkf
 Configuración en resumen:
 
 1. Compila con `make irelay` (o `make irelay-cross` para Linux, macOS y Windows) y copia el binario a cada nodo.
-2. En el nodo, arranca `irelay --root <carpeta> --master-fingerprint <huella del maestro>`. Imprime su propia huella.
+2. En el nodo, arranca `irelay --root <carpeta> --master-fingerprint <huella del maestro>`, con la huella del maestro copiada de **Configuración → Integraciones → Nodos relay** en iworkflow. Imprime su propia huella.
 3. En iworkflow, abre **Configuración → Integraciones → Nodos relay → Añadir nodo** e introduce el nombre, el `host:puerto` y la huella del nodo.
 4. En el formulario de la tarea, dentro de **Opciones avanzadas**, elige el nodo en **Ejecutar en**.
 
-Los límites de esta versión: las tareas remotas se ejecutan solo en modo Terminal, y solo Claude Code se ejecuta en un nodo; los logins de los agentes se configuran a mano en cada nodo; las tareas multiproyecto y las imágenes se rechazan en un nodo; la huella del maestro todavía no se muestra en la interfaz; los sistemas operativos mezclados solo se han compilado, no ejecutado. La configuración completa, el modelo de seguridad y los límites están en [Modo relay](docs/es/relay.md).
+Los límites de esta versión: las tareas remotas se ejecutan solo en modo Terminal, y solo Claude Code se ejecuta en un nodo; los logins de los agentes se configuran a mano en cada nodo; las tareas multiproyecto y las imágenes se rechazan en un nodo; los sistemas operativos mezclados solo se han compilado, no ejecutado. La configuración completa, el modelo de seguridad y los límites están en [Modo relay](docs/es/relay.md).
 
 ## Más información
 

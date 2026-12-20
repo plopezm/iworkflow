@@ -29,9 +29,11 @@ const (
 
 // CardView is everything the card needs: the nodes, the values typed in the form and the last error.
 type CardView struct {
-	Rows        []Row
-	Name        string
-	Address     string
-	Fingerprint string
-	Error       ErrorKey
+	// MasterFingerprint is this PC's fingerprint, the value each node pins; empty when it cannot be read.
+	MasterFingerprint string
+	Rows              []Row
+	Name              string
+	Address           string
+	Fingerprint       string
+	Error             ErrorKey
 }
