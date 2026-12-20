@@ -2165,52 +2165,45 @@ form[data-md-mode="rendered"] [data-md-hide] {
   flex: 1 1 0;
   text-align: center;
 }
+/* Sub-tabs (Tasks / Graph) at every width: one pane at a time so the tasks get the full width. The
+   inactive pane stays laid out (hidden, not removed) so the canvas keeps its size for fit and
+   "Add to graph". */
 .board-tabs {
+  display: flex;
+  margin: 0.5rem 0.75rem;
+}
+.board-panes > .side-panel,
+.board-panes > .board-canvas {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  max-height: none;
+  border-right: 0;
+}
+.board-panes > .side-panel {
+  z-index: 2;
+}
+.board-panes[data-tab="graph"] > .side-panel,
+.board-panes[data-tab="loose"] > .board-canvas {
+  visibility: hidden;
+  pointer-events: none;
+}
+.dashboard-panes[data-tab="graph"] > .dashboard-pane-list,
+.dashboard-panes[data-tab="loose"] > .dashboard-pane-graph {
   display: none;
 }
-
-/* Narrow screens: sub-tabs instead of two panels. The inactive pane stays laid out (hidden,
-   not removed) so the canvas keeps its size for fit and "Add to graph".
-   767px is Tailwind's `md` (768px) minus one: keep it in sync with NARROW_BREAKPOINT_PX in
-   src/modules/tasks/presentation/state/loose_drag.rs (the only Rust copy). */
-@media (max-width: 767px) {
-  .board-tabs {
-    display: flex;
-    margin: 0.5rem 0.75rem;
-  }
-  .board-panes > .side-panel,
-  .board-panes > .board-canvas {
-    position: absolute;
-    inset: 0;
-    width: auto;
-    max-height: none;
-    border-right: 0;
-  }
-  .board-panes > .side-panel {
-    z-index: 2;
-  }
-  .board-panes[data-tab="graph"] > .side-panel,
-  .board-panes[data-tab="loose"] > .board-canvas {
-    visibility: hidden;
-    pointer-events: none;
-  }
-  .dashboard-panes[data-tab="graph"] > .dashboard-pane-list,
-  .dashboard-panes[data-tab="loose"] > .dashboard-pane-graph {
-    display: none;
-  }
-  .side-panel-toggle {
-    display: none;
-  }
-  .side-panel-collapsed .side-panel-title {
-    display: block;
-  }
-  .side-panel-body[hidden] {
-    display: block;
-  }
-  .loose-card {
-    cursor: default;
-    touch-action: pan-y;
-  }
+.side-panel-toggle {
+  display: none;
+}
+.side-panel-collapsed .side-panel-title {
+  display: block;
+}
+.side-panel-body[hidden] {
+  display: block;
+}
+.loose-card {
+  cursor: default;
+  touch-action: pan-y;
 }
 
 /* Agent bar: while a change (or a refresh from another window) is loading, show a spinner, dim the

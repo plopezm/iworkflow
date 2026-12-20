@@ -543,8 +543,7 @@ export function setupDashboardFilters(root = document) {
     const p = projectSelect?.value || '';
 
     const cards = container?.querySelectorAll('[data-dashboard-task]') || [];
-    let runningVisible = 0;
-    let pendingVisible = 0;
+    const visible = { attention: 0, running: 0, pending: 0 };
 
     cards.forEach((card) => {
       const text = card.dataset.searchText || '';
@@ -555,19 +554,14 @@ export function setupDashboardFilters(root = document) {
 
       card.style.display = isVisible ? '' : 'none';
       if (isVisible) {
-        const isRunning = card.closest('[data-section="running"]');
-        if (isRunning) runningVisible++;
-        else pendingVisible++;
+        const key = card.closest('[data-section]')?.dataset.section;
+        if (key in visible) visible[key]++;
       }
     });
 
-    const runningEmpty = container?.querySelector('[data-empty="running"]');
-    if (runningEmpty) {
-      runningEmpty.classList.toggle('hidden', runningVisible > 0);
-    }
-    const pendingEmpty = container?.querySelector('[data-empty="pending"]');
-    if (pendingEmpty) {
-      pendingEmpty.classList.toggle('hidden', pendingVisible > 0);
+    for (const key of Object.keys(visible)) {
+      const empty = container?.querySelector(`[data-empty="${key}"]`);
+      if (empty) empty.classList.toggle('hidden', visible[key] > 0);
     }
   };
 

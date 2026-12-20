@@ -813,12 +813,7 @@ export function isCanvasVisible(canvas) {
 		if (style.visibility === "hidden" || style.display === "none") return false;
 	}
 	const panes = canvas.closest ? canvas.closest(".board-panes") : null;
-	if (panes && panes.dataset && panes.dataset.tab === "loose") {
-		const isNarrow = typeof window !== "undefined" && window.matchMedia
-			? window.matchMedia("(max-width: 767px)").matches
-			: false;
-		if (isNarrow) return false;
-	}
+	if (panes && panes.dataset && panes.dataset.tab === "loose") return false;
 	return true;
 }
 
@@ -833,12 +828,9 @@ export function setupLooseTasks(root = document) {
 	let dragClone = null;
 
 	root.addEventListener("pointerdown", (e) => {
-		// In mobile/narrow views (<= 767px), board panes are mutually exclusive tabs ("graph" vs "loose").
+		// Board panes are mutually exclusive tabs ("graph" vs "loose") at every width.
 		// Inter-panel drag is disabled; adding tasks to the graph is done via the explicit button.
-		const isMobile = typeof window !== "undefined" && window.matchMedia
-			? window.matchMedia("(max-width: 767px)").matches
-			: false;
-		if (isMobile) return;
+		return;
 
 		const card = e.target.closest(".loose-list [data-loose-task], [data-loose-task]");
 		if (!card) return;
