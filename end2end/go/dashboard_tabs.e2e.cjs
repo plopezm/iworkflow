@@ -82,5 +82,44 @@ module.exports = {
         await shot(ctx, 'dashboard-tabs-03-tareas-vuelta');
       },
     },
+    {
+      name: 'columnas: escritorio = Pendientes, En ejecución, Necesitan atención; móvil = el orden inverso',
+      fn: async (ctx) => {
+        const page = ctx.page;
+        const name = `bcol-${tag}`;
+        const dir = uniqueGitRepo(name);
+        await ctx.goto('/workspaces/new');
+        await page.getByLabel('Nombre').first().fill(name);
+        await page.getByLabel(/^Ruta absoluta/).first().fill(dir);
+        await page.getByLabel(/Rama base/).first().fill('main');
+        await page.getByRole('button', { name: /Registrar|Register/ }).first().click();
+        await page.getByText(dir).first().waitFor({ timeout: 12000 });
+        await ctx.goto('/');
+        await page.locator('a.sidebar-nav[data-dock-path="/"]').first().click();
+        await page.locator('[data-section="pending"]').first().waitFor({ state: 'attached', timeout: 15000 });
+        await page.locator('.board-tabs:visible').first().getByRole('tab', { name: /^Tareas/ }).click();
+
+        const box = async (key) => page.locator(`[data-section="${key}"]:visible`).first().boundingBox();
+        const names = { attention: /Necesitan atención/, running: /En ejecución/, pending: /Pendientes/ };
+        for (const [key, re] of Object.entries(names)) {
+          ctx.assert(await page.locator(`[data-section="${key}"] h2`).first().textContent().then((t) => re.test(t)), `la columna ${key} lleva su título`);
+        }
+
+        // Desktop (1440 wide): three columns left to right.
+        let [pending, running, attention] = [await box('pending'), await box('running'), await box('attention')];
+        ctx.assert(pending.x < running.x && running.x < attention.x, 'escritorio: Pendientes, En ejecución, Necesitan atención de izquierda a derecha');
+        ctx.assert(Math.abs(pending.y - attention.y) < 2, 'escritorio: las tres columnas están en la misma fila');
+        await shot(ctx, 'dashboard-columns-01-desktop');
+
+        // Mobile (390 wide): one column, needs attention on top, pending at the bottom.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await sleepMs(300);
+        [pending, running, attention] = [await box('pending'), await box('running'), await box('attention')];
+        ctx.assert(attention.y < running.y && running.y < pending.y, 'móvil: Necesitan atención arriba, En ejecución en medio, Pendientes abajo');
+        await shot(ctx, 'dashboard-columns-02-mobile');
+        await page.setViewportSize({ width: 1440, height: 860 });
+      },
+    },
   ],
 };
+function sleepMs(ms) { return new Promise((r) => setTimeout(r, ms)); }

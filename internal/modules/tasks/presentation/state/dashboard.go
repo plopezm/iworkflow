@@ -43,7 +43,9 @@ type DashboardView struct {
 	// LoadError is the message of a failed load; empty when the data is fresh.
 	LoadError string
 
-	// RunningTasks are all running tasks across workspaces, sorted by urgency.
+	// AttentionTasks are all tasks that need the user's attention across workspaces, sorted by urgency.
+	AttentionTasks []DashboardTaskItem
+	// RunningTasks are the working tasks (and those in review) across workspaces, sorted by urgency.
 	RunningTasks []DashboardTaskItem
 	// PendingTasks are all pending backlog tasks across workspaces, sorted by urgency.
 	PendingTasks []DashboardTaskItem
@@ -61,10 +63,11 @@ type DashboardView struct {
 // A task of a workspace that is not listed is ignored.
 func BuildDashboard(workspaces []dto.WorkspaceOptionDTO, tasks []dto.TaskDTO) DashboardView {
 	view := DashboardView{
-		Projects:     make([]DashboardProject, 0, len(workspaces)),
-		Workspaces:   slices.Clone(workspaces),
-		RunningTasks: make([]DashboardTaskItem, 0),
-		PendingTasks: make([]DashboardTaskItem, 0),
+		Projects:       make([]DashboardProject, 0, len(workspaces)),
+		Workspaces:     slices.Clone(workspaces),
+		AttentionTasks: make([]DashboardTaskItem, 0),
+		RunningTasks:   make([]DashboardTaskItem, 0),
+		PendingTasks:   make([]DashboardTaskItem, 0),
 	}
 	index := make(map[string]int, len(workspaces))
 	workspaceNames := make(map[string]string, len(workspaces))
@@ -94,9 +97,13 @@ func BuildDashboard(workspaces []dto.WorkspaceOptionDTO, tasks []dto.TaskDTO) Da
 			WorkspaceColor: workspaceColors[task.WorkspaceID],
 		}
 		switch task.Stage {
-		case StageWorking, StageAttention:
+		case StageWorking:
 			project.Running = append(project.Running, task)
 			view.RunningTasks = append(view.RunningTasks, item)
+			view.Running++
+		case StageAttention:
+			project.Running = append(project.Running, task)
+			view.AttentionTasks = append(view.AttentionTasks, item)
 			view.Running++
 		case StageReview:
 			// In review tasks are active items awaiting review; shown in running/active list
@@ -111,6 +118,7 @@ func BuildDashboard(workspaces []dto.WorkspaceOptionDTO, tasks []dto.TaskDTO) Da
 		sortForBoard(view.Projects[i].Running)
 		sortForBoard(view.Projects[i].Pending)
 	}
+	sortDashboardTasks(view.AttentionTasks)
 	sortDashboardTasks(view.RunningTasks)
 	sortDashboardTasks(view.PendingTasks)
 	return view

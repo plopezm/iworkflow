@@ -38,7 +38,8 @@ func TestBuildDashboardGroupsPendingAndRunningTasksPerProject(t *testing.T) {
 	assert.Empty(t, view.Projects[2].Pending)
 	assert.Equal(t, 2, view.Running)
 	assert.Equal(t, 2, view.Pending)
-	assert.Len(t, view.RunningTasks, 3)
+	assert.Len(t, view.RunningTasks, 2) // working + in review
+	assert.Len(t, view.AttentionTasks, 1)
 	assert.Len(t, view.PendingTasks, 2)
 	assert.Len(t, view.Workspaces, 3)
 }
