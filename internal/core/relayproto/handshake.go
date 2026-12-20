@@ -17,7 +17,10 @@ const (
 	// Version 2 added FrameHeartbeat to the event stream and the master's idle timeout that depends on it: a version 1
 	// node sends no heartbeats, so a version 2 master would drop its event stream every 45 seconds. Each side refuses
 	// the other with 426 and names both versions, so the pair fails at the handshake with a clear message.
-	ProtocolVersion int = 2
+	//
+	// Version 3 added the hook field of the terminal open: a version 2 node ignores it and would start an agent without
+	// its hooks, so the master would never see the agent's events. The handshake refuses that pair instead.
+	ProtocolVersion int = 3
 
 	// HelloPath is the first request of a master to a node. Later channels live under BasePath.
 	BasePath  string = "/relay/v1"
