@@ -1,7 +1,10 @@
 // Package errors holds the business errors of the bots module.
 package errors
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Sentinel errors. Callers test them with errors.Is.
 var (
@@ -32,4 +35,30 @@ var (
 	ErrMemoryStorage = errors.New("bot memory storage failed")
 	// ErrEmbedding means the embeddings could not be computed; the memory is then kept lexical-only.
 	ErrEmbedding = errors.New("embedding failed")
+	// ErrEmbeddingsUnsupported means the provider of the model does not serve embeddings (Anthropic is chat only).
+	ErrEmbeddingsUnsupported = errors.New("provider does not serve embeddings")
+	// ErrBotPaused means the bot is paused, so it does not run.
+	ErrBotPaused = errors.New("bot is paused")
+	// ErrRunLimit means a run reached its iteration limit before the model answered without tool calls.
+	ErrRunLimit = errors.New("run reached its iteration limit")
+	// ErrProviderRequest means a call to a model provider failed: the network, or a non-2xx answer. Its message never
+	// carries the provider secret.
+	ErrProviderRequest = errors.New("model provider request failed")
+	// ErrProviderResponse means a model provider answered with something the adapter cannot read.
+	ErrProviderResponse = errors.New("unexpected model provider response")
 )
+
+// ProviderStatusError is a non-2xx answer of a model provider. Message is the provider's own text, truncated and with
+// the secret redacted. Callers read Status with errors.As; errors.Is(err, ErrProviderRequest) holds too.
+type ProviderStatusError struct {
+	Status  int
+	Message string
+}
+
+// Error reports the status and the truncated message.
+func (e *ProviderStatusError) Error() string {
+	return fmt.Sprintf("model provider answered %d: %s", e.Status, e.Message)
+}
+
+// Is makes the status error match ErrProviderRequest.
+func (e *ProviderStatusError) Is(target error) bool { return target == ErrProviderRequest }

@@ -2,10 +2,10 @@
 package di
 
 import (
-	"context"
 	"database/sql"
-	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"path/filepath"
 	"time"
 
@@ -13,12 +13,19 @@ import (
 
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
-	"iworkflow/internal/modules/bots/domain/ports/outbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 )
 
 // botsFolder is the folder, under the data folder, that holds one memory file per bot.
 const botsFolder = "bots"
+
+// Explicit timeouts of the outgoing calls to model providers. Reasoning can be slow, so the whole call allows minutes.
+const (
+	providerCallTimeout   = 3 * time.Minute
+	providerHeaderTimeout = 2 * time.Minute
+	providerDialTimeout   = 10 * time.Second
+)
 
 // Module exposes the use cases of the module. The HTTP handlers are added with the screens.
 type Module struct {
@@ -38,6 +45,7 @@ type Module struct {
 	SearchMemory   *application.SearchMemory
 	RecordMessage  *application.RecordMessage
 	SearchSessions *application.SearchSessions
+	RunBot         *application.RunBot
 }
 
 type uuidGenerator struct{}
@@ -48,29 +56,41 @@ type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now() }
 
-// errEmbeddingsNotWired is returned until the embeddings client exists. A bot with an embeddings model keeps its
-// memories lexical-only meanwhile, and the search says so.
-var errEmbeddingsNotWired = errors.New("the embeddings client is not wired yet")
-
-type unwiredEmbedders struct{}
-
-func (unwiredEmbedders) For(context.Context, models.ModelRef) (outbound.Embedder, error) {
-	return nil, errEmbeddingsNotWired
+// NewProviderClient returns the HTTP client of the model providers: explicit timeouts on the whole call, the response
+// headers and the connection. Callers that need another one pass it to NewModule.
+func NewProviderClient() *http.Client {
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: providerDialTimeout}).DialContext,
+		TLSHandshakeTimeout:   providerDialTimeout,
+		ResponseHeaderTimeout: providerHeaderTimeout,
+		IdleConnTimeout:       90 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}
+	return &http.Client{Timeout: providerCallTimeout, Transport: transport}
 }
 
-// NewModule builds the repository on the main database, the per-bot memory files under <dataDir>/bots and the use
-// cases. dataDir must be an absolute path (the IWF_HOME data folder).
-func NewModule(db *sql.DB, dataDir string) (*Module, error) {
+// NewModule builds the repository on the main database, the per-bot memory files under <dataDir>/bots, the adapters
+// of the model providers and the use cases. dataDir must be an absolute path (the IWF_HOME data folder). A nil client
+// gets NewProviderClient.
+func NewModule(db *sql.DB, dataDir string, client *http.Client) (*Module, error) {
 	stores, err := persistence.NewMemoryStores(filepath.Join(dataDir, botsFolder))
 	if err != nil {
 		return nil, fmt.Errorf("bot memory stores: %w", err)
 	}
+	if client == nil {
+		client = NewProviderClient()
+	}
 	repository := persistence.NewRepository(db)
+	transport := api.NewTransport(client, nil)
+	chat := api.NewChatModels(repository, transport)
+	embedders := api.NewEmbedders(repository, transport)
 	ids := uuidGenerator{}
 	memory := application.MemoryDeps{
-		Bots: repository, Stores: stores, Embedders: unwiredEmbedders{}, Clock: systemClock{}, IDs: ids,
+		Bots: repository, Stores: stores, Embedders: embedders, Clock: systemClock{}, IDs: ids,
 		Chunking: models.DefaultChunkOptions(),
 	}
+	tools := application.NewToolRegistry(application.NewMemoryTools(memory), application.NewSessionTools(memory))
 	return &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
@@ -88,5 +108,8 @@ func NewModule(db *sql.DB, dataDir string) (*Module, error) {
 		SearchMemory:   application.NewSearchMemory(memory),
 		RecordMessage:  application.NewRecordMessage(memory),
 		SearchSessions: application.NewSearchSessions(memory),
+		RunBot: application.NewRunBot(application.RunDeps{
+			Bots: repository, Chat: chat, Tools: tools, Memory: memory,
+		}),
 	}, nil
 }
