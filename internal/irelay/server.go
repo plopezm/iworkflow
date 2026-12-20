@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path"
 	"time"
 
 	"iworkflow/internal/core/relayproto"
@@ -109,6 +110,22 @@ func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Ide
 		IdleTimeout:       idleTimeout,
 	}
 	logger.Info("irelay listening", "addr", ln.Addr().String(), "node", identity.Name, "fingerprint", identity.Fingerprint)
+
+	// The agent events producer publishes the hook lines of the node's events files into the hub. It is owned here: it stops
+	// with the server, and this call returns only after it did.
+	eventsDir, err := roots.Resolve(path.Join(cacheDirName, agentEventsDirName))
+	if err != nil {
+		return fmt.Errorf("resolve the agent events folder: %w", err)
+	}
+	producerCtx, stopProducer := context.WithCancel(ctx)
+	producerDone := make(chan error, 1)
+	go func() {
+		producerDone <- NewAgentEventProducer(eventsDir, hub, logger).Run(producerCtx, agentEventsScanEvery)
+	}()
+	defer func() {
+		stopProducer()
+		<-producerDone //nolint:errcheck // the producer only returns an error for an invalid interval, which is a constant
+	}()
 
 	serveErr := make(chan error, 1)
 	go func() {

@@ -118,6 +118,12 @@ func decodeLine(line []byte) (models.AgentEvent, bool) {
 	}
 }
 
+// DecodeSideLine maps one line of a side-channel events file to the agent event it reports. The hook events of an irelay
+// node are the same lines, so the master decodes them the way it decodes the events of a local agent.
+func DecodeSideLine(line []byte) (models.AgentEvent, bool) {
+	return decodeLine(line)
+}
+
 // noticeLevel maps the level a program names; an unknown one is information.
 func noticeLevel(kind string) models.NoticeLevel {
 	switch kind {

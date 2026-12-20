@@ -22,8 +22,11 @@ type GitChange struct {
 	Unstaged bool
 }
 
-// WorkspaceRoot is the name and the root directory of a workspace or task worktree.
+// WorkspaceRoot is the name and the root directory of a workspace or task worktree. A task that runs on an irelay node has
+// no directory on this PC: NodeID names the node that holds it, and Path is empty. Its reads go to the node.
 type WorkspaceRoot struct {
 	Name string
 	Path string
+	// NodeID is the irelay node that holds the worktree, or empty when the root is on this PC.
+	NodeID string
 }

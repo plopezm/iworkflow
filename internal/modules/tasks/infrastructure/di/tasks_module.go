@@ -37,6 +37,7 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/pi"
 	terminalruntime "iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/terminal"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/storage"
+	"iworkflow/internal/modules/tasks/infrastructure/background"
 )
 
 // Runtime identifiers. They are the values the agent settings store, and the gentle-shell runtime is the default.
@@ -145,16 +146,25 @@ type Deps struct {
 	RelayIdentity relayproto.Identity
 }
 
-// remoteWorktreeHosts returns the worktree hosts of the irelay nodes, the port that sends a task's base to a node and the
-// port that brings a node's result back to the master. local is this PC's worktree host, which answers the synced results
-// of the node tasks. Without a node lookup no node is reachable: the hosts refuse every node, there is no transfer and no
-// result can be fetched.
-func remoteWorktreeHosts(deps Deps, local outbound.Worktree) (outbound.RemoteWorktrees, outbound.NodeTransfer, outbound.NodeResults) {
+// nodeHosts are the ports the irelay nodes serve: the worktree hosts, the transfer of a task's base, the results brought back
+// to the master, the folder listing of a remote task and the agent event streams. A nil port means no node is reachable.
+type nodeHosts struct {
+	worktrees outbound.RemoteWorktrees
+	transfer  outbound.NodeTransfer
+	results   outbound.NodeResults
+	tree      outbound.NodeTree
+	events    outbound.NodeEvents
+}
+
+// remoteWorktreeHosts returns the ports of the irelay nodes. local is this PC's worktree host, which answers the synced
+// results of the node tasks. Without a node lookup no node is reachable: the hosts refuse every node, there is no transfer
+// and no event stream.
+func remoteWorktreeHosts(deps Deps, local outbound.Worktree) nodeHosts {
 	if deps.NodeEndpoints == nil {
-		return host.NotReadyRemoteWorktrees{}, nil, host.NotReadyNodeResults{}
+		return nodeHosts{worktrees: host.NotReadyRemoteWorktrees{}, results: host.NotReadyNodeResults{}, tree: host.NotReadyNodeTree{}}
 	}
 	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir, local)
-	return relay, relay, relay
+	return nodeHosts{worktrees: relay, transfer: relay, results: relay, tree: relay, events: relay}
 }
 
 // chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
@@ -184,6 +194,9 @@ type Module struct {
 	WorkspaceUnfinished *application.WorkspaceUnfinishedTasks
 	AgentEvents         *application.HandleAgentEvent
 	Lifecycle           *application.TaskLifecycle
+	// NodeEvents follows the agent event streams of the enabled irelay nodes until the application stops. It is run by the
+	// composition root, with the other background loops of the module.
+	NodeEvents background.NodeEventsConfig
 	// The agent life cycle of a task: start, messages, mode, abort and the terminal actions. Finish, reset and
 	// discard stop the agent of the task and remove its worktree.
 	Start        *application.StartTask
@@ -203,7 +216,9 @@ type Module struct {
 	Worktrees outbound.Worktree
 	// NodeTransfer sends the base of a task to its irelay node, before the node creates the worktree. Nil when no node lookup
 	// is configured.
-	NodeTransfer   outbound.NodeTransfer
+	NodeTransfer outbound.NodeTransfer
+	// ListTree lists one folder of a remote task's worktree on its node: the file tree of the task (S5).
+	ListTree       *application.ListTaskTree
 	GetDiff        *application.GetTaskDiff
 	Merge          *application.MergeTask
 	SweepWorktrees *application.SweepOrphanWorktrees
@@ -286,7 +301,8 @@ func NewModule(deps Deps) (*Module, error) {
 	// the host of its task's node: this PC for a local task. The hosts of the nodes are relay hosts when a node lookup is
 	// configured, and refuse every node otherwise.
 	localWorktrees := git.NewCachingWorktree(gitAdapter)
-	remoteWorktrees, nodeTransfer, nodeResults := remoteWorktreeHosts(deps, localWorktrees)
+	hosts := remoteWorktreeHosts(deps, localWorktrees)
+	remoteWorktrees, nodeTransfer, nodeResults, nodeTree := hosts.worktrees, hosts.transfer, hosts.results, hosts.tree
 	worktrees := host.NewWorktreeRouter(localWorktrees, remoteWorktrees)
 	clock := application.Clock(func() time.Time { return time.Now().UTC() })
 	newUUID := application.UUIDGenerator(uuid.NewRandom)
@@ -323,6 +339,17 @@ func NewModule(deps Deps) (*Module, error) {
 	getAttachment := application.NewGetTaskAttachment(attachments, attachmentStorage)
 	cleanup := application.NewAttachmentCleanup(attachments, attachmentStorage)
 	eventSink := application.NewQueuedAgentEventSink(agentEvents, application.DefaultEventQueueCapacity)
+	// The agent events of the nodes reach the same sink as the local agents' events (S11). The task of a node event is the
+	// active task of the node whose worktree folder the event names.
+	nodeEvents := background.NodeEventsConfig{
+		Nodes:  deps.NodeCatalog,
+		Events: hosts.events,
+		Tasks: background.NewNodeWorktreeTasks(func(ctx context.Context) ([]models.Task, error) {
+			return repository.ListActive(ctx, nil)
+		}, deps.WorktreesDir, clock, background.NodeWorktreeTTL),
+		Sink: eventSink,
+		Tick: background.NodeEventsTick,
+	}
 	// A live agent is restarted when related projects are added to it. The guard keeps the exit of that restart from
 	// being recorded as a crash, and the idle hook starts the restart once the agent is idle.
 	restartGuard := application.NewRestartGuard()
@@ -491,6 +518,7 @@ func NewModule(deps Deps) (*Module, error) {
 		Worktrees:           worktrees,
 		NodeTransfer:        nodeTransfer,
 		GetDiff:             application.NewGetTaskDiff(lifecycle, worktrees),
+		ListTree:            application.NewListTaskTree(lifecycle, nodeTree),
 		Merge:               mergeTask,
 		SweepWorktrees:      application.NewSweepOrphanWorktrees(repository, worktrees),
 		PendingResultSync:   resultSync,
@@ -498,6 +526,7 @@ func NewModule(deps Deps) (*Module, error) {
 		Lifecycle:           lifecycle,
 		AgentEvents:         agentEvents,
 		EventSink:           eventSink,
+		NodeEvents:          nodeEvents,
 		Subscriber:          bus,
 		Streams:             httpinbound.NewTaskStreams(bus).WithNotices(deps.Notices),
 		Board:               board,

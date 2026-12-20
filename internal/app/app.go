@@ -278,8 +278,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	hookStrip.Bind(taskHooks.ListTaskHookState, taskHooks.SetTaskHookSkipped)
 
 	projectTree := projecttreedi.NewModule(projecttreedi.Deps{
-		Workspaces: &workspaceRoots{get: workspaces.Get},
-		Tasks:      &taskRootLookup{get: tasks.Get},
+		Workspaces:      &workspaceRoots{get: workspaces.Get},
+		Tasks:           &taskRootLookup{get: tasks.Get},
+		NodeDirectories: &taskTreeBridge{list: tasks.ListTree},
 	})
 	fileSearch.search = projectTree.SearchFiles
 	fileSearch.tasks = tasks.Get

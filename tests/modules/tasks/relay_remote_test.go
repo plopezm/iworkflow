@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/irelay"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
+	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/git"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/host"
@@ -38,6 +40,14 @@ func (e nodeEndpoints) Lookup(_ context.Context, id string) (outbound.NodeEndpoi
 // The node stops when the test ends.
 func startRelayNode(t *testing.T, master relayproto.Identity, enabled bool) (outbound.NodeEndpoint, string) {
 	t.Helper()
+	endpoint, root, _ := startRelayNodeWithHub(t, master, enabled)
+	return endpoint, root
+}
+
+// startRelayNodeWithHub is startRelayNode that also returns the event hub the node serves, so a test can watch the
+// events the node publishes.
+func startRelayNodeWithHub(t *testing.T, master relayproto.Identity, enabled bool) (outbound.NodeEndpoint, string, *irelay.EventHub) {
+	t.Helper()
 	node, err := relayproto.NewIdentity("ana", time.Now())
 	require.NoError(t, err)
 	root := realDir(t, t.TempDir())
@@ -49,8 +59,9 @@ func startRelayNode(t *testing.T, master relayproto.Identity, enabled bool) (out
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	hub := irelay.NewEventHub(logger)
 	go func() {
-		done <- irelay.ServeListener(ctx, ln, node, master.Fingerprint, roots, irelay.DefaultLimits(), irelay.NewEventHub(logger), logger)
+		done <- irelay.ServeListener(ctx, ln, node, master.Fingerprint, roots, irelay.DefaultLimits(), hub, logger)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -58,7 +69,7 @@ func startRelayNode(t *testing.T, master relayproto.Identity, enabled bool) (out
 	})
 	return outbound.NodeEndpoint{
 		ID: "node-ana", Name: "Ana", Address: ln.Addr().String(), Fingerprint: node.Fingerprint, Enabled: enabled,
-	}, root
+	}, root, hub
 }
 
 // newMaster returns the master identity and the worktrees folder of the master.
@@ -214,4 +225,43 @@ func localWorktreeFor(t *testing.T, root string) outbound.Worktree {
 	adapter, err := git.NewWorktreeAdapter(root)
 	require.NoError(t, err)
 	return git.NewCachingWorktree(adapter)
+}
+
+// The file tree of a task worktree on a node is read through the node: the root and a folder list with forward-slash
+// paths, a path that leaves the worktree is refused by the node, and the node's folder is never read from this PC.
+func TestRelayRemoteListsTheTreeOfANodeWorktree(t *testing.T) {
+	isolateGit(t)
+	master, worktrees := newMaster(t)
+	endpoint, nodeRoot := startRelayNode(t, master, true)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
+	repo := newGitRepository(t)
+	repoKey := outbound.NodeRepoKey(repo)
+	ref := bundleTransfer(t, remote, repo, repoKey, "main")
+	worktree, err := remote.ForNode(endpoint.ID)
+	require.NoError(t, err)
+	path := filepath.Join(worktrees, "ws", "task-1")
+	require.NoError(t, worktree.Create(outbound.WithNodeBase(context.Background(), ref), repo, "main", "iwf/task-1", path))
+
+	folder := filepath.Join(nodeRoot, "ws", "task-1")
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "src", "pkg"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "src", "pkg", "lib.go"), []byte("package pkg\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "README.md"), []byte("hola\n"), 0o600))
+
+	root, err := remote.ListTree(context.Background(), endpoint.ID, path, "")
+	require.NoError(t, err)
+	assert.Contains(t, root, models.NodeTreeEntry{Name: "src", Path: "src", Directory: true})
+	assert.Contains(t, root, models.NodeTreeEntry{Name: "README.md", Path: "README.md"})
+	for _, entry := range root {
+		assert.NotEqual(t, ".git", entry.Name, "the git metadata is never listed")
+	}
+
+	nested, err := remote.ListTree(context.Background(), endpoint.ID, path, "src/pkg")
+	require.NoError(t, err)
+	assert.Equal(t, []models.NodeTreeEntry{{Name: "lib.go", Path: "src/pkg/lib.go"}}, nested)
+
+	_, err = remote.ListTree(context.Background(), endpoint.ID, path, "../..")
+	require.Error(t, err)
+	var refused *relayproto.RemoteError
+	require.ErrorAs(t, err, &refused, "the node refuses a path that leaves the worktree")
+	assert.Equal(t, relayproto.CodeInvalidPath, refused.Code)
 }

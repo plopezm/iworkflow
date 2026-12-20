@@ -71,6 +71,7 @@ func (h *GitHandler) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+relayproto.GitWorktreeDiffPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeDiff)))
 	mux.Handle("POST "+relayproto.GitWorktreeCommitPath, relayproto.RequireVersion(http.HandlerFunc(h.commitWorktree)))
 	mux.Handle("POST "+relayproto.GitBranchBundlePath, relayproto.RequireVersion(http.HandlerFunc(h.branchBundle)))
+	mux.Handle("POST "+relayproto.GitWorktreeTreePath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeTree)))
 }
 
 func (h *GitHandler) receiveBundle(w http.ResponseWriter, r *http.Request) {

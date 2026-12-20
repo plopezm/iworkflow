@@ -25,6 +25,9 @@ type Deps struct {
 	Workspaces outbound.WorkspaceRootLookup
 	// Tasks resolves task worktrees; the tasks module provides it.
 	Tasks outbound.WorkspaceRootLookup
+	// NodeDirectories lists the worktrees that live on an irelay node; the composition root binds it to the tasks module.
+	// Optional: nil makes a node task's tree fail instead of being read from this PC.
+	NodeDirectories outbound.RemoteDirectoryReaderPort
 }
 
 // Module exposes the use cases of the project_tree module, its routes and its dock tabs.
@@ -53,7 +56,7 @@ func NewModule(deps Deps) *Module {
 	status := git.NewStatusAdapter()
 	search := git.NewFileSearchAdapter()
 	module := &Module{
-		ListDirectory: application.NewListProjectDirectory(roots, reader),
+		ListDirectory: application.NewListProjectDirectory(roots, reader, deps.NodeDirectories),
 		ReadFile:      application.NewReadProjectFile(roots, files),
 		ReadImage:     application.NewReadProjectImage(roots, files),
 		WriteFile:     application.NewWriteProjectFile(roots, files),

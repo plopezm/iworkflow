@@ -129,7 +129,7 @@ func TestRelayRemoteEventsOnAnUnreachableNodeIsNotReady(t *testing.T) {
 		"node-ana": unreachableEndpoint(),
 	}}, newMasterIdentity(t), t.TempDir(), localWorktreeFor(t, t.TempDir()))
 
-	_, err := remote.Events(context.Background(), "node-ana")
+	_, err := remote.OpenNodeEvents(context.Background(), "node-ana")
 	assert.ErrorIs(t, err, werrors.ErrNodeNotReady)
 }
 

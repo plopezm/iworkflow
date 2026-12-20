@@ -354,13 +354,44 @@ type taskRootLookup struct {
 
 var _ projecttreeoutbound.WorkspaceRootLookup = (*taskRootLookup)(nil)
 
-// Find returns the worktree of the task as a root, or nil when the task has none.
+// Find returns the worktree of the task as a root, or nil when the task has none. The root of a task on an irelay node
+// names the node and has no path: the tree is read from the node, never from a folder of this PC.
 func (l *taskRootLookup) Find(ctx context.Context, id uuid.UUID) (*projecttreemodels.WorkspaceRoot, error) {
 	target, err := taskTarget(ctx, l.get, id)
 	if err != nil || target == nil {
 		return nil, err
 	}
-	return &projecttreemodels.WorkspaceRoot{Name: target.Name, Path: target.Path}, nil
+	return &projecttreemodels.WorkspaceRoot{Name: target.Name, Path: target.Path, NodeID: target.NodeID}, nil
+}
+
+// taskTreeLister reads one folder of the worktree of a task that runs on an irelay node (tasks.ListTaskTree).
+type taskTreeLister interface {
+	Execute(ctx context.Context, id tasksmodels.TaskID, project string, dir string) ([]tasksmodels.NodeTreeEntry, error)
+}
+
+// taskTreeBridge gives the project_tree module the folders of a task that runs on a node. The tasks module reads them
+// from the node; project_tree only sees its own tree entries, so it never imports the tasks or the relay modules.
+type taskTreeBridge struct {
+	list taskTreeLister
+}
+
+var _ projecttreeoutbound.RemoteDirectoryReaderPort = (*taskTreeBridge)(nil)
+
+// List lists one folder of the worktree of the task that scope names, on its node. An empty relative is the root.
+func (b *taskTreeBridge) List(ctx context.Context, scope projecttreemodels.ProjectScope, relative string) (projecttreemodels.DirectoryContents, error) {
+	entries, err := b.list.Execute(ctx, tasksmodels.TaskIDFromUUID(scope.ID()), "", relative)
+	if err != nil {
+		return projecttreemodels.DirectoryContents{}, err
+	}
+	contents := projecttreemodels.DirectoryContents{Path: relative, Entries: make([]projecttreemodels.TreeEntry, 0, len(entries))}
+	for _, entry := range entries {
+		kind := projecttreemodels.TreeEntryFile
+		if entry.Directory {
+			kind = projecttreemodels.TreeEntryDirectory
+		}
+		contents.Entries = append(contents.Entries, projecttreemodels.TreeEntry{Name: entry.Name, Path: entry.Path, Kind: kind})
+	}
+	return contents, nil
 }
 
 // taskTargets gives the terminal module the working directory of a task. It mirrors the task lookup of the Rust

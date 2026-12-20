@@ -53,6 +53,7 @@ const (
 	CodeBundleTooLarge        ErrorCode = "bundle_too_large"
 	CodeBundleSizeMismatch    ErrorCode = "bundle_size_mismatch"
 	CodeInsufficientSpace     ErrorCode = "insufficient_space"
+	CodeTooManyEntries        ErrorCode = "too_many_entries"
 	CodeGitTimeout            ErrorCode = "git_timeout"
 	CodeInternal              ErrorCode = "internal"
 )

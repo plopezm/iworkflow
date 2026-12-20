@@ -93,6 +93,8 @@ type nodeClient struct {
 var (
 	_ outbound.RemoteWorktrees = (*RelayRemote)(nil)
 	_ outbound.NodeTransfer    = (*RelayRemote)(nil)
+	_ outbound.NodeTree        = (*RelayRemote)(nil)
+	_ outbound.NodeEvents      = (*RelayRemote)(nil)
 	_ outbound.Worktree        = (*relayWorktree)(nil)
 )
 
@@ -156,9 +158,9 @@ func (r *RelayRemote) TransferBase(ctx context.Context, nodeID string, repoKey s
 	return result.Ref, nil
 }
 
-// Events opens the event stream of the node nodeID: the hooks and notifications of the agents that run there (S11). The
-// caller reads it until it ends and opens it again when it fails. A node that cannot be reached is not ready.
-func (r *RelayRemote) Events(ctx context.Context, nodeID string) (*relayproto.EventStream, error) {
+// OpenNodeEvents opens the event stream of the node nodeID: the hooks and notifications of the agents that run there
+// (S11). The caller reads it until it ends and opens it again when it fails. A node that cannot be reached is not ready.
+func (r *RelayRemote) OpenNodeEvents(ctx context.Context, nodeID string) (outbound.NodeEventStream, error) {
 	endpoint, client, err := r.resolve(ctx, nodeID)
 	if err != nil {
 		return nil, err
@@ -167,7 +169,26 @@ func (r *RelayRemote) Events(ctx context.Context, nodeID string) (*relayproto.Ev
 	if err != nil {
 		return nil, nodeCallError("abrir los eventos", err)
 	}
-	return stream, nil
+	return nodeEventStream{stream: stream}, nil
+}
+
+// nodeEventStream is the master side of an event stream of a node, as the tasks module reads it.
+type nodeEventStream struct {
+	stream *relayproto.EventStream
+}
+
+// Next returns the next event of the node. The end of the stream and a failure are returned as the stream reports them.
+func (s nodeEventStream) Next() (outbound.NodeEvent, error) {
+	event, err := s.stream.Next()
+	if err != nil {
+		return outbound.NodeEvent{}, err //nolint:wrapcheck // io.EOF is the clean end of the stream, the caller checks it
+	}
+	return outbound.NodeEvent{Seq: event.Seq, Missed: event.Missed, Worktree: event.Task, Payload: event.Payload}, nil
+}
+
+// Close ends the stream.
+func (s nodeEventStream) Close() error {
+	return s.stream.Close() //nolint:wrapcheck // the stream's own close error is the one to report
 }
 
 // resolve looks the node up and returns its endpoint with the client that dials it. Every refusal is not ready.
@@ -372,6 +393,31 @@ func (w *relayWorktree) diff(ctx context.Context, worktree string, mode relaypro
 		return models.TaskDiff{}, nodeCallError(operation, err)
 	}
 	return models.TaskDiff{Stat: result.Stat, Patch: result.Patch, Truncated: result.Truncated, Commits: result.Commits}, nil
+}
+
+// ListTree lists one folder of the task worktree on the node nodeID (S5): the file tree of a remote task. The node
+// confines the folder to the worktree, so a dir that leaves it is refused with the node's own error, and the answer keeps
+// the forward-slash paths the node sends. A node that cannot be reached is not ready.
+func (r *RelayRemote) ListTree(ctx context.Context, nodeID string, worktree string, dir string) ([]models.NodeTreeEntry, error) {
+	endpoint, client, err := r.resolve(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := r.wirePath(worktree)
+	if err != nil {
+		return nil, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeTree(callCtx, client, baseURL(endpoint), relayproto.WorktreeTreeRequest{Path: rel, Dir: dir})
+	if err != nil {
+		return nil, nodeCallError("leer la carpeta", err)
+	}
+	entries := make([]models.NodeTreeEntry, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		entries = append(entries, models.NodeTreeEntry{Name: entry.Name, Path: entry.Path, Directory: entry.Directory})
+	}
+	return entries, nil
 }
 
 // DiffFingerprint is the fingerprint of a synced result on the master, the local one of the same tips.

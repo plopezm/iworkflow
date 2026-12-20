@@ -135,11 +135,12 @@ func (a *App) Start(ctx context.Context) error {
 func (a *App) startLoops(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	a.loops.cancel = cancel
-	a.loops.wg.Add(6)
+	a.loops.wg.Add(7)
 	go a.runGraphLoop(loopCtx)
 	go a.runResumeLoop(loopCtx)
 	go a.runPruneLoop(loopCtx)
 	go a.runResultSyncLoop(loopCtx)
+	go a.runNodeEventsLoop(loopCtx)
 	go a.runEngramStart(loopCtx)
 	go a.runRuntimeWarmup(loopCtx)
 }
@@ -179,6 +180,15 @@ func (a *App) runResultSyncLoop(ctx context.Context) {
 	syncer := countedResultSync{inner: a.tasks.PendingResultSync, sweeps: &a.loops.resultSyncSweeps}
 	if err := background.RunResultSyncLoop(ctx, syncer, a.loops.resultSyncTick); err != nil {
 		a.logger.Error("the node result sync loop stopped with an error", "error", err)
+	}
+}
+
+// runNodeEventsLoop follows the agent event streams of the enabled nodes until ctx ends. The error is only returned for an
+// invalid interval, and a module without node streams returns at once.
+func (a *App) runNodeEventsLoop(ctx context.Context) {
+	defer a.loops.wg.Done()
+	if err := background.RunNodeEvents(ctx, a.tasks.NodeEvents); err != nil {
+		a.logger.Error("the node agent events loop stopped with an error", "error", err)
 	}
 }
 

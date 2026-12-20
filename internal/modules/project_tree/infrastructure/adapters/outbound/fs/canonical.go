@@ -16,6 +16,11 @@ import (
 // canonicalize resolves path to an absolute path without symlinks. label names the path in the
 // PathNotFound error, as the Rust version did (the root is reported with an empty label).
 func canonicalize(path string, label string) (string, error) {
+	// An empty path is a root with no local folder (a task that runs on a node). filepath.Abs would resolve it to the
+	// working directory of the master, so it is refused instead.
+	if path == "" {
+		return "", treeerrors.PathNotFound(label)
+	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return "", ioError(err)

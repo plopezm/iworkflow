@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"iworkflow/internal/core/relayproto"
+	"iworkflow/internal/core/sidechannel"
 	"iworkflow/internal/irelay"
 )
 
@@ -30,6 +31,11 @@ const (
 )
 
 func main() {
+	// The hook command of the agents runs this binary with the side-channel subcommand, so it answers before any node
+	// configuration is read: a hook must not start a server.
+	if len(os.Args) > 1 && os.Args[1] == sidechannel.Command {
+		os.Exit(runSideChannel(os.Stdin, os.Args[2:], os.Stderr))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
@@ -178,4 +184,29 @@ func (r *rootList) String() string {
 func (r *rootList) Set(value string) error {
 	*r = append(*r, value)
 	return nil
+}
+
+// runSideChannel is the hook command of the agents on this node: `irelay side-channel claude --events <file>` reads the
+// hook input from stdin and appends the events it translates to the events file, the same translation the master's side
+// channel makes. The target must be claude, the only program whose hooks the node translates.
+func runSideChannel(stdin io.Reader, args []string, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != sidechannel.ClaudeTarget {
+		writeLine(stderr, "irelay side-channel: the target must be "+sidechannel.ClaudeTarget)
+		return exitUsage
+	}
+	flags := flag.NewFlagSet(sidechannel.Command, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	events := flags.String(strings.TrimPrefix(sidechannel.EventsFlag, "--"), "", "the events file to append to")
+	if err := flags.Parse(args[1:]); err != nil {
+		return exitUsage
+	}
+	if len(flags.Args()) != 0 || *events == "" {
+		writeLine(stderr, "irelay side-channel: usage: irelay side-channel claude --events <file>")
+		return exitUsage
+	}
+	if err := sidechannel.RunHook(stdin, *events); err != nil {
+		writeLine(stderr, "irelay side-channel: "+err.Error())
+		return exitRuntime
+	}
+	return exitOK
 }
