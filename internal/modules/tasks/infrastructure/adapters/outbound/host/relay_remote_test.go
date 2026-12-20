@@ -12,8 +12,8 @@ import (
 
 	"iworkflow/internal/core/relayproto"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
-	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/git"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/host"
 )
 
@@ -67,7 +67,7 @@ func TestRelayRemoteRefusesNodesItCannotUse(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			remote := host.NewRelayRemote(tc.endpoints, newMasterIdentity(t), t.TempDir())
+			remote := host.NewRelayRemote(tc.endpoints, newMasterIdentity(t), t.TempDir(), localWorktreeFor(t, t.TempDir()))
 
 			_, err := remote.ForNode(tc.nodeID)
 
@@ -80,27 +80,22 @@ func TestRelayRemoteRefusesNodesItCannotUse(t *testing.T) {
 	}
 }
 
-// Operations that no node call serves yet are refused with ErrNodeNotReady, without dialing the node. The list is the
-// contract of this adapter: a method moves out of it only with its own node call and test.
-func TestRelayRemoteRefusesTheOperationsThatHaveNoNodeCall(t *testing.T) {
+// The remote-tracking and branch views are not served by a node or by the master's result copies yet: they are refused
+// with ErrNodeNotReady, without dialing the node. The list is the contract of this adapter: a method moves out of it only
+// with its own call and test (the result operations on the master have theirs in the integration tests).
+func TestRelayRemoteRefusesTheOperationsThatAreNotServedYet(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
 		"node-ana": unreachableEndpoint(),
-	}}, newMasterIdentity(t), t.TempDir())
+	}}, newMasterIdentity(t), t.TempDir(), localWorktreeFor(t, t.TempDir()))
 	worktree, err := remote.ForNode("node-ana")
 	require.NoError(t, err)
 
 	calls := map[string]func() error{
-		"ListBranches":    func() error { _, e := worktree.ListBranches(ctx, "/repo"); return e },
-		"RefreshRemotes":  func() error { return worktree.RefreshRemotes(ctx, "/repo") },
-		"BranchExists":    func() error { _, e := worktree.BranchExists(ctx, "/repo", "main"); return e },
-		"Diff":            func() error { _, e := worktree.Diff(ctx, "/repo", "main", "iwf/x"); return e },
-		"DiffFingerprint": func() error { _, e := worktree.DiffFingerprint(ctx, "/repo", "main", "iwf/x"); return e },
-		"PinRange":        func() error { _, e := worktree.PinRange(ctx, "/repo", "main", "iwf/x", "pin"); return e },
-		"DiffRange":       func() error { _, e := worktree.DiffRange(ctx, "/repo", models.DiffRange{}); return e },
-		"Merge":           func() error { _, e := worktree.Merge(ctx, "/repo", "main", "iwf/x", "msg"); return e },
-		"DirtyTree":       func() error { _, e := worktree.DirtyTree(ctx, "/repo"); return e },
+		"ListBranches":   func() error { _, e := worktree.ListBranches(ctx, "/repo"); return e },
+		"RefreshRemotes": func() error { return worktree.RefreshRemotes(ctx, "/repo") },
+		"BranchExists":   func() error { _, e := worktree.BranchExists(ctx, "/repo", "main"); return e },
 	}
 	for name, call := range calls {
 		err := call()
@@ -116,7 +111,7 @@ func TestRelayRemoteLiveDiffOnAnUnreachableNodeIsNotReady(t *testing.T) {
 	root := t.TempDir()
 	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
 		"node-ana": unreachableEndpoint(),
-	}}, newMasterIdentity(t), root)
+	}}, newMasterIdentity(t), root, localWorktreeFor(t, root))
 	worktree, err := remote.ForNode("node-ana")
 	require.NoError(t, err)
 	path := filepath.Join(root, "ws", "wt")
@@ -132,7 +127,7 @@ func TestRelayRemoteEventsOnAnUnreachableNodeIsNotReady(t *testing.T) {
 	t.Parallel()
 	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
 		"node-ana": unreachableEndpoint(),
-	}}, newMasterIdentity(t), t.TempDir())
+	}}, newMasterIdentity(t), t.TempDir(), localWorktreeFor(t, t.TempDir()))
 
 	_, err := remote.Events(context.Background(), "node-ana")
 	assert.ErrorIs(t, err, werrors.ErrNodeNotReady)
@@ -145,7 +140,7 @@ func TestRelayRemoteExistsOnAnUnreachableNodeIsNotReady(t *testing.T) {
 	root := t.TempDir()
 	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
 		"node-ana": unreachableEndpoint(),
-	}}, newMasterIdentity(t), root)
+	}}, newMasterIdentity(t), root, localWorktreeFor(t, root))
 	worktree, err := remote.ForNode("node-ana")
 	require.NoError(t, err)
 
@@ -162,7 +157,7 @@ func TestRelayRemoteCreateWithoutATransferredBaseIsRefused(t *testing.T) {
 	root := t.TempDir()
 	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
 		"node-ana": unreachableEndpoint(),
-	}}, newMasterIdentity(t), root)
+	}}, newMasterIdentity(t), root, localWorktreeFor(t, root))
 	worktree, err := remote.ForNode("node-ana")
 	require.NoError(t, err)
 
@@ -177,7 +172,7 @@ func TestRelayRemoteRefusesAWorktreeOutsideTheWorktreesFolder(t *testing.T) {
 	root := t.TempDir()
 	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
 		"node-ana": unreachableEndpoint(),
-	}}, newMasterIdentity(t), root)
+	}}, newMasterIdentity(t), root, localWorktreeFor(t, root))
 	worktree, err := remote.ForNode("node-ana")
 	require.NoError(t, err)
 	ctx := outbound.WithNodeBase(context.Background(), "refs/iwf-relay-bundle/abc")
@@ -186,4 +181,12 @@ func TestRelayRemoteRefusesAWorktreeOutsideTheWorktreesFolder(t *testing.T) {
 
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, werrors.ErrNodeNotReady), "a bad path is a caller error, not a node outage")
+}
+
+// localWorktreeFor is this PC's worktree host over root, decorated as the composition root decorates it.
+func localWorktreeFor(t *testing.T, root string) outbound.Worktree {
+	t.Helper()
+	adapter, err := git.NewWorktreeAdapter(root)
+	require.NoError(t, err)
+	return git.NewCachingWorktree(adapter)
 }

@@ -38,7 +38,7 @@ func startResultFixture(t *testing.T) resultFixture {
 	isolateGit(t)
 	master, worktrees := newMaster(t)
 	endpoint, nodeRoot := startRelayNode(t, master, true)
-	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
 	repo := newGitRepository(t)
 	repoKey := outbound.NodeRepoKey(repo)
 	base := gitCmd(t, repo, "rev-parse", "main")
@@ -133,7 +133,7 @@ func TestResultSyncOnAnUnreachableNodeIsNotReadyAndWritesNothing(t *testing.T) {
 	master, worktrees := newMaster(t)
 	repo := newGitRepository(t)
 	endpoint := outbound.NodeEndpoint{ID: "node-ana", Address: "127.0.0.1:1", Fingerprint: "00", Enabled: true}
-	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
 	worktree, err := remote.ForNode(endpoint.ID)
 	require.NoError(t, err)
 	path := filepath.Join(worktrees, "ws", "task-1")

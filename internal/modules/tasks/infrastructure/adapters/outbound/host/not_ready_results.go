@@ -18,6 +18,11 @@ func (NotReadyNodeResults) FetchBranch(context.Context, string, string, string, 
 	return "", werrors.ErrNodeNotReady
 }
 
+// ReleaseResult releases nothing: without a node lookup no result ref can exist on this master.
+func (NotReadyNodeResults) ReleaseResult(context.Context, string, string) error {
+	return nil
+}
+
 // HasResult refuses the check with werrors.ErrNodeNotReady: without a node lookup the result sync cannot tell a lost
 // worktree from one it already released, so it fails closed.
 func (NotReadyNodeResults) HasResult(context.Context, string, string) (bool, error) {

@@ -146,13 +146,14 @@ type Deps struct {
 }
 
 // remoteWorktreeHosts returns the worktree hosts of the irelay nodes, the port that sends a task's base to a node and the
-// port that brings a node's result back to the master. Without a node lookup no node is reachable: the hosts refuse every
-// node, there is no transfer and no result can be fetched.
-func remoteWorktreeHosts(deps Deps) (outbound.RemoteWorktrees, outbound.NodeTransfer, outbound.NodeResults) {
+// port that brings a node's result back to the master. local is this PC's worktree host, which answers the synced results
+// of the node tasks. Without a node lookup no node is reachable: the hosts refuse every node, there is no transfer and no
+// result can be fetched.
+func remoteWorktreeHosts(deps Deps, local outbound.Worktree) (outbound.RemoteWorktrees, outbound.NodeTransfer, outbound.NodeResults) {
 	if deps.NodeEndpoints == nil {
 		return host.NotReadyRemoteWorktrees{}, nil, host.NotReadyNodeResults{}
 	}
-	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir)
+	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir, local)
 	return relay, relay, relay
 }
 
@@ -284,8 +285,9 @@ func NewModule(deps Deps) (*Module, error) {
 	// Diffs are read through the cache; every other git call goes to the adapter underneath. The router sends each call to
 	// the host of its task's node: this PC for a local task. The hosts of the nodes are relay hosts when a node lookup is
 	// configured, and refuse every node otherwise.
-	remoteWorktrees, nodeTransfer, nodeResults := remoteWorktreeHosts(deps)
-	worktrees := host.NewWorktreeRouter(git.NewCachingWorktree(gitAdapter), remoteWorktrees)
+	localWorktrees := git.NewCachingWorktree(gitAdapter)
+	remoteWorktrees, nodeTransfer, nodeResults := remoteWorktreeHosts(deps, localWorktrees)
+	worktrees := host.NewWorktreeRouter(localWorktrees, remoteWorktrees)
 	clock := application.Clock(func() time.Time { return time.Now().UTC() })
 	newUUID := application.UUIDGenerator(uuid.NewRandom)
 
@@ -305,6 +307,8 @@ func NewModule(deps Deps) (*Module, error) {
 	}
 	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock).WithViewModes(viewModes)
 	lifecycle.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
+	// The master copies of the node tasks are merged and released through the node result port (T7b).
+	lifecycle.SetNodeResults(nodeResults)
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
 	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
 	agentEvents.SetToaster(deps.Notices)

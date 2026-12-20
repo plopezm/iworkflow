@@ -16,7 +16,7 @@ func TestRelayRemoteOpensTheEventStreamOfANode(t *testing.T) {
 	isolateGit(t)
 	master, worktrees := newMaster(t)
 	endpoint, _ := startRelayNode(t, master, true)
-	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
 
 	stream, err := remote.Events(context.Background(), endpoint.ID)
 	require.NoError(t, err)

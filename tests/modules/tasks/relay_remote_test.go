@@ -88,7 +88,7 @@ func TestRelayRemoteCreatesChecksAndRemovesTheWorktreeOnTheNode(t *testing.T) {
 	isolateGit(t)
 	master, worktrees := newMaster(t)
 	endpoint, nodeRoot := startRelayNode(t, master, true)
-	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
 	repo := newGitRepository(t)
 	repoKey := outbound.NodeRepoKey(repo)
 
@@ -126,7 +126,7 @@ func TestRelayRemoteFailsWithNodeNotReadyForDisabledAndUntrustedNodes(t *testing
 
 	untrusted := endpoint
 	untrusted.Fingerprint = strings.Repeat("0", 64)
-	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: untrusted}}, master, worktrees)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: untrusted}}, master, worktrees, localWorktreeFor(t, worktrees))
 	adapter, err := git.NewWorktreeAdapter(t.TempDir())
 	require.NoError(t, err)
 	bundle, err := adapter.BundleBase(context.Background(), repo, "main", nil, t.TempDir())
@@ -138,7 +138,7 @@ func TestRelayRemoteFailsWithNodeNotReadyForDisabledAndUntrustedNodes(t *testing
 
 	revoked := endpoint
 	revoked.Enabled = false
-	remote = host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{revoked.ID: revoked}}, master, worktrees)
+	remote = host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{revoked.ID: revoked}}, master, worktrees, localWorktreeFor(t, worktrees))
 	_, err = remote.ForNode(revoked.ID)
 	assert.True(t, errors.Is(err, werrors.ErrNodeNotReady))
 }
@@ -152,7 +152,7 @@ func TestRelayRemoteUnreachableNodeIsNotReady(t *testing.T) {
 	address := closed.Addr().String()
 	require.NoError(t, closed.Close())
 	endpoint := outbound.NodeEndpoint{ID: "node-ana", Address: address, Fingerprint: strings.Repeat("a", 64), Enabled: true}
-	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
 	repo := newGitRepository(t)
 	adapter, err := git.NewWorktreeAdapter(t.TempDir())
 	require.NoError(t, err)
@@ -170,7 +170,7 @@ func TestRouterRunsNodeTasksOnTheNodeAndLocalTasksOnThisPC(t *testing.T) {
 	isolateGit(t)
 	master, worktrees := newMaster(t)
 	endpoint, nodeRoot := startRelayNode(t, master, true)
-	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
 	local, err := git.NewWorktreeAdapter(worktrees)
 	require.NoError(t, err)
 	router := host.NewWorktreeRouter(local, remote)
@@ -205,4 +205,13 @@ func TestNodeRepoKeyIsValidStableAndDistinct(t *testing.T) {
 	assert.Regexp(t, pattern, first)
 	assert.Regexp(t, pattern, outbound.NodeRepoKey("/weird name/..é"))
 	assert.False(t, strings.Contains(outbound.NodeRepoKey("/a/b"), ".."))
+}
+
+// localWorktreeFor is this PC's worktree host over root, decorated the way the composition root decorates it. The remote
+// host answers the synced results of the node tasks through it, so the tests use the same stack.
+func localWorktreeFor(t *testing.T, root string) outbound.Worktree {
+	t.Helper()
+	adapter, err := git.NewWorktreeAdapter(root)
+	require.NoError(t, err)
+	return git.NewCachingWorktree(adapter)
 }

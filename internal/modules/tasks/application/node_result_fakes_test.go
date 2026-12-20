@@ -18,6 +18,13 @@ type fakeNodeResults struct {
 	// held lists the result refs the master already holds; heldErr fails HasResult.
 	held    []string
 	heldErr error
+	// released records "repo|ref" for each ReleaseResult call.
+	released []string
+}
+
+func (f *fakeNodeResults) ReleaseResult(_ context.Context, repoPath string, ref string) error {
+	f.released = append(f.released, repoPath+"|"+ref)
+	return nil
 }
 
 func (f *fakeNodeResults) HasResult(_ context.Context, _ string, ref string) (bool, error) {

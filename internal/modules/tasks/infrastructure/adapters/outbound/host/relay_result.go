@@ -76,10 +76,81 @@ func (r *RelayRemote) FetchBranch(ctx context.Context, nodeID string, repoPath s
 // HasResult reports whether the master repository repoPath holds ref. Only a missing ref is a false answer; any other
 // failure of git is an error, so the caller keeps the result pending instead of taking it for held.
 func (r *RelayRemote) HasResult(ctx context.Context, repoPath string, ref string) (bool, error) {
-	if !strings.HasPrefix(ref, resultRefPrefix) {
-		return false, fmt.Errorf("la copia de la rama debe ir bajo %s, no %s", resultRefPrefix, ref)
+	if err := checkResultRef(ref); err != nil {
+		return false, err
 	}
-	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	held, err := revExists(ctx, repoPath, ref)
+	if err != nil {
+		return false, fmt.Errorf("leer la copia de la rama: %w", err)
+	}
+	return held, nil
+}
+
+// ReleaseResult deletes the copy of a task branch from the master repository repoPath. It runs once the task is merged or
+// discarded: the merged commits stay on the base, and a discarded task has nothing left to keep. A copy that is not there
+// is not an error, and the node is never called.
+func (r *RelayRemote) ReleaseResult(ctx context.Context, repoPath string, ref string) error {
+	if err := checkResultRef(ref); err != nil {
+		return err
+	}
+	held, err := r.HasResult(ctx, repoPath, ref)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return nil
+	}
+	if _, err := gitIn(ctx, repoPath, "update-ref", "-d", ref); err != nil {
+		return fmt.Errorf("borrar la copia de la rama: %w", err)
+	}
+	return nil
+}
+
+// requireSyncedResult is the fail-closed check of the operations that need the node's commits on the master. A branch
+// that is not a result ref is refused, and so is a result the master does not hold yet: the caller is told that the
+// result is not synced, and nothing is read or written.
+func (r *RelayRemote) requireSyncedResult(ctx context.Context, repoPath string, ref string) error {
+	if !strings.HasPrefix(ref, resultRefPrefix) {
+		return notReady("la rama " + ref + " no es la copia de un nodo")
+	}
+	held, err := r.HasResult(ctx, repoPath, ref)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return notReady(resultNotSynced)
+	}
+	return nil
+}
+
+// requireCommit is the fail-closed check of a range: its head must be a commit the master holds. A range pinned before the
+// sync names commits the master does not have yet.
+func requireCommit(ctx context.Context, repoPath string, sha string) error {
+	held, err := revExists(ctx, repoPath, sha)
+	if err != nil {
+		return fmt.Errorf("leer el rango del diff: %w", err)
+	}
+	if !held {
+		return notReady(resultNotSynced)
+	}
+	return nil
+}
+
+// resultNotSynced says, for the user, why an operation on a node task is refused before its result reached this PC.
+const resultNotSynced string = "el resultado de la tarea todavía no está sincronizado en este PC"
+
+// checkResultRef refuses a ref outside the result namespace: the result helpers never read or write any other ref.
+func checkResultRef(ref string) error {
+	if !strings.HasPrefix(ref, resultRefPrefix) {
+		return fmt.Errorf("la copia de la rama debe ir bajo %s, no %s", resultRefPrefix, ref)
+	}
+	return nil
+}
+
+// revExists reports whether rev names a commit in the repository repoPath. Only a missing commit is a false answer; any
+// other failure of git is an error.
+func revExists(ctx context.Context, repoPath string, rev string) (bool, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	err := cmd.Run()
 	var exit *exec.ExitError
@@ -87,7 +158,7 @@ func (r *RelayRemote) HasResult(ctx context.Context, repoPath string, ref string
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("leer la copia de la rama: %w", err)
+		return false, err
 	}
 	return true, nil
 }

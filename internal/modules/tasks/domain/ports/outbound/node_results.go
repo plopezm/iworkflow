@@ -16,6 +16,9 @@ type NodeResults interface {
 	// HasResult reports whether the master repository repoPath holds ref. It reads only the master repository: a node that
 	// is offline does not change the answer.
 	HasResult(ctx context.Context, repoPath string, ref string) (bool, error)
+	// ReleaseResult deletes ref from the repository repoPath once the task is merged or discarded. A ref that is not there
+	// is not an error. It never touches a node.
+	ReleaseResult(ctx context.Context, repoPath string, ref string) error
 }
 
 // confirmedHeadKey is the context key of the head the master confirmed as its copy of a node branch.

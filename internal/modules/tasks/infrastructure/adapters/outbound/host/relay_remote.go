@@ -48,21 +48,24 @@ const (
 // What each Worktree method does on a node. Tn is the task of odd/tasks/relay.md that serves the operation, and Sn the
 // spec it comes from:
 //
-//	| Method                                                  | Node behavior                                                        |
-//	| WorktreePath                                            | this PC's path convention (worktrees folder); no node call           |
-//	| Create                                                  | CreateWorktree from the base sent with TransferBase (WithNodeBase)   |
-//	| Exists                                                  | WorktreeExists by path alone (no repository: it survives a restart)  |
-//	| Remove                                                  | RemoveWorktree: worktree and branch; the branch only at a confirmed  |
-//	|                                                         | head, when the caller confirmed one (T7)                             |
-//	| BranchExists                                            | ErrNodeNotReady: the node has no branch route; the base check of     |
-//	|                                                         | the start runs on the master repository (T5d)                        |
-//	| ListBranches, RefreshRemotes                            | ErrNodeNotReady: the remote view is the master's (T5c, T6)           |
-//	| CommitAll                                               | CommitWorktree: WIP commit of the pending changes on the node (T7)  |
-//	| DiffLive, DiffCommitted                                 | LiveDiff: the node diffs against the base it recorded at Create (T6) |
-//	| Diff, DiffFingerprint, PinRange, DiffRange, Merge       | ErrNodeNotReady: needs the node commits on the master (T7)           |
-//	| DirtyTree                                               | ErrNodeNotReady: the dirty check reads the master repository (T5e)   |
-//	| RemoveContainer                                         | the master's container folder, removed as a local task's (T7)       |
-//	| SweepOrphans, WaitForCleanup                            | not routed here: the router keeps them on this PC                    |
+//	| Method                                        | Where it runs                                                       |
+//	| WorktreePath                                  | this PC's path convention (worktrees folder); no node call          |
+//	| Create                                        | node: CreateWorktree from the base sent with TransferBase (WithNodeBase) |
+//	| Exists                                        | node: WorktreeExists by path alone (no repository: survives a restart) |
+//	| Remove                                        | node: RemoveWorktree; the branch only at a confirmed head (T7)      |
+//	| BranchExists                                  | not ready: the node has no branch route; the base check of a start  |
+//	|                                               | runs on the master repository (T5d)                                 |
+//	| ListBranches, RefreshRemotes                  | not ready: the remote view is the master's (T5c, T6)                |
+//	| CommitAll                                     | node: CommitWorktree, the WIP commit of the pending changes (T7)    |
+//	| DiffLive, DiffCommitted                       | node: LiveDiff against the base the node recorded at Create (T6)    |
+//	| Diff, DiffFingerprint, PinRange, Merge        | master: the local adapter on the master repository, against the      |
+//	|                                               | result ref refs/relay/<node>/<task>; not ready until it is synced (T7b) |
+//	| DiffRange                                     | master: the local adapter, when the master holds the head commit;   |
+//	|                                               | not ready otherwise (T7b)                                           |
+//	| DirtyTree                                     | master: the dirty check of the master repository, which it owns     |
+//	| ReleaseResult                                 | master: deletes the result ref once the task is merged or discarded |
+//	| RemoveContainer                               | master: the container folder, removed as a local task's (T7)        |
+//	| SweepOrphans, WaitForCleanup                  | not routed here: the router keeps them on this PC                   |
 //
 // A node that is unknown, disabled or unreachable, or that presents another certificate or protocol version, is
 // werrors.ErrNodeNotReady with the cause in the chain. A refusal the node answers (a conflict, a path it does not
@@ -71,6 +74,9 @@ type RelayRemote struct {
 	endpoints     outbound.NodeEndpoints
 	master        relayproto.Identity
 	worktreesRoot string
+	// local is this PC's worktree host, the one the router uses for the tasks without a node. The results of the node tasks
+	// are read and merged through it, so both share one merge lock and one diff cache.
+	local outbound.Worktree
 
 	mu      sync.Mutex
 	clients map[string]nodeClient
@@ -92,12 +98,14 @@ var (
 
 // NewRelayRemote builds the remote host over the registry of the nodes. master is the identity the master presents to
 // every node, and worktreesRoot is the folder the master creates task worktrees in: a worktree path is sent to a node as
-// its path relative to that folder.
-func NewRelayRemote(endpoints outbound.NodeEndpoints, master relayproto.Identity, worktreesRoot string) *RelayRemote {
+// its path relative to that folder. local is this PC's worktree host, shared with the router: the synced results of the
+// node tasks are answered by it, on the master repository.
+func NewRelayRemote(endpoints outbound.NodeEndpoints, master relayproto.Identity, worktreesRoot string, local outbound.Worktree) *RelayRemote {
 	return &RelayRemote{
 		endpoints:     endpoints,
 		master:        master,
 		worktreesRoot: worktreesRoot,
+		local:         local,
 		clients:       map[string]nodeClient{},
 	}
 }
@@ -329,9 +337,13 @@ func (w *relayWorktree) BranchExists(context.Context, string, string) (bool, err
 	return false, unsupported("comprobar la rama")
 }
 
-// Diff is not served by a node yet.
-func (w *relayWorktree) Diff(context.Context, string, string, string) (models.TaskDiff, error) {
-	return models.TaskDiff{}, unsupported("el diff")
+// Diff is the diff of a synced result on the master: the local adapter diffs the result ref against the base, in the
+// master repository. A result the master does not hold yet is not ready (see requireSyncedResult).
+func (w *relayWorktree) Diff(ctx context.Context, repo string, baseBranch string, branch string) (models.TaskDiff, error) {
+	if err := w.remote.requireSyncedResult(ctx, repo, branch); err != nil {
+		return models.TaskDiff{}, err
+	}
+	return w.remote.local.Diff(ctx, repo, baseBranch, branch)
 }
 
 // DiffLive is the diff of the task worktree on the node: its commits, its edits and its new files, against the base the
@@ -362,29 +374,48 @@ func (w *relayWorktree) diff(ctx context.Context, worktree string, mode relaypro
 	return models.TaskDiff{Stat: result.Stat, Patch: result.Patch, Truncated: result.Truncated, Commits: result.Commits}, nil
 }
 
-// DiffFingerprint is not served by a node yet.
-func (w *relayWorktree) DiffFingerprint(context.Context, string, string, string) (string, error) {
-	return "", unsupported("la huella del diff")
+// DiffFingerprint is the fingerprint of a synced result on the master, the local one of the same tips.
+func (w *relayWorktree) DiffFingerprint(ctx context.Context, repo string, baseBranch string, branch string) (string, error) {
+	if err := w.remote.requireSyncedResult(ctx, repo, branch); err != nil {
+		return "", err
+	}
+	return w.remote.local.DiffFingerprint(ctx, repo, baseBranch, branch)
 }
 
-// PinRange is not served by a node yet.
-func (w *relayWorktree) PinRange(context.Context, string, string, string, string) (models.DiffRange, error) {
-	return models.DiffRange{}, unsupported("fijar el rango del diff")
+// PinRange fixes the range of a synced result on the master, as the local adapter fixes a local branch's range. The pin
+// ref lives in the master repository, so it keeps the commits after the result ref is released.
+func (w *relayWorktree) PinRange(ctx context.Context, repo string, baseBranch string, branch string, pinRef string) (models.DiffRange, error) {
+	if err := w.remote.requireSyncedResult(ctx, repo, branch); err != nil {
+		return models.DiffRange{}, err
+	}
+	return w.remote.local.PinRange(ctx, repo, baseBranch, branch, pinRef)
 }
 
-// DiffRange is not served by a node yet.
-func (w *relayWorktree) DiffRange(context.Context, string, models.DiffRange) (models.TaskDiff, error) {
-	return models.TaskDiff{}, unsupported("el diff del rango")
+// DiffRange is the diff of a pinned range on the master. The range names commits by their ids: it is answered when the
+// master holds its head, and it is not ready before the sync brought that head here.
+func (w *relayWorktree) DiffRange(ctx context.Context, repo string, diffRange models.DiffRange) (models.TaskDiff, error) {
+	if err := requireCommit(ctx, repo, diffRange.HeadSHA); err != nil {
+		return models.TaskDiff{}, err
+	}
+	return w.remote.local.DiffRange(ctx, repo, diffRange)
 }
 
-// Merge is not served by a node yet.
-func (w *relayWorktree) Merge(context.Context, string, string, string, string) (models.MergeOutcome, error) {
-	return models.MergeOutcome{}, unsupported("integrar la rama")
+// Merge integrates a synced result into its base on the master, as a local task branch is integrated. There is no
+// worktree of the task on the master, so the source is the result ref alone: the local adapter merges the ref into the base
+// of the master repository, in the base's own checkout when it has one (only if that checkout is clean), and otherwise in a
+// temporary worktree of the base. A conflict leaves the base as it was and keeps the result ref for the next attempt. The
+// node is never called, so the merge works while the node is offline.
+func (w *relayWorktree) Merge(ctx context.Context, repo string, baseBranch string, branch string, message string) (models.MergeOutcome, error) {
+	if err := w.remote.requireSyncedResult(ctx, repo, branch); err != nil {
+		return models.MergeOutcome{}, err
+	}
+	return w.remote.local.Merge(ctx, repo, baseBranch, branch, message)
 }
 
-// DirtyTree is not served by a node: the warning reads the master repository.
-func (w *relayWorktree) DirtyTree(context.Context, string) (bool, error) {
-	return false, unsupported("comprobar los cambios sin guardar")
+// DirtyTree reads the dirty check of the master repository. The repository is the master's, whatever node the task runs
+// on, so the node is not asked.
+func (w *relayWorktree) DirtyTree(ctx context.Context, repo string) (bool, error) {
+	return w.remote.local.DirtyTree(ctx, repo)
 }
 
 // SweepOrphans is never routed to a node: the router keeps the sweep on this PC. Reaching it here is a wiring error.

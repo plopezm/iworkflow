@@ -119,7 +119,7 @@ func TestResultSyncFinishWithAnUnreachableNodeKeepsTheResultPending(t *testing.T
 	state := newMemResultState(repo)
 	master, worktrees := newMaster(t)
 	dead := outbound.NodeEndpoint{ID: f.endpoint.ID, Address: "127.0.0.1:1", Fingerprint: "00", Enabled: true}
-	unreachable := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{dead.ID: dead}}, master, worktrees)
+	unreachable := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{dead.ID: dead}}, master, worktrees, localWorktreeFor(t, worktrees))
 	lifecycle := application.NewTaskLifecycle(repo.Tasks, silentPublisher{}, workspaceLookup{repo: repo}, repo.clock.Now)
 	sync := application.NewNodeResultSync(lifecycle, f.worktree, unreachable, state, repo.clock.Now)
 	finish := application.NewFinishTask(lifecycle, f.worktree, syncRuntime{}, application.NewAttachmentCleanup(repo.Attachments, multiProjectStorage{}))

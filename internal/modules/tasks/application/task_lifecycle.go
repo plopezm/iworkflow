@@ -23,6 +23,8 @@ type TaskLifecycle struct {
 	viewModes outbound.AgentViewModeDefault
 	// taskProjects gives the additional editable projects of a task. Nil means every task is single-project.
 	taskProjects outbound.TaskProjectRepository
+	// results holds the master copies of the node tasks. Nil means no node result is kept on this master.
+	results outbound.NodeResults
 }
 
 // NewTaskLifecycle builds the lifecycle on its ports.

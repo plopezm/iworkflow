@@ -20,7 +20,7 @@ func TestRelayRemoteLiveDiffComesFromTheNodeWorktree(t *testing.T) {
 	isolateGit(t)
 	master, worktrees := newMaster(t)
 	endpoint, nodeRoot := startRelayNode(t, master, true)
-	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
 	repo := newGitRepository(t)
 	repoKey := outbound.NodeRepoKey(repo)
 
