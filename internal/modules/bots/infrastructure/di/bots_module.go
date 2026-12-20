@@ -58,6 +58,10 @@ func (systemClock) Now() time.Time { return time.Now() }
 
 // NewProviderClient returns the HTTP client of the model providers: explicit timeouts on the whole call, the response
 // headers and the connection. Callers that need another one pass it to NewModule.
+//
+// The no-redirect guarantee of api.NewTransport holds for the client's redirect policy only. An injected Transport (any
+// http.RoundTripper) that follows redirects by itself defeats it. This default Transport is a plain *http.Transport,
+// which never follows a redirect, so the guarantee holds for it.
 func NewProviderClient() *http.Client {
 	transport := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
@@ -72,7 +76,7 @@ func NewProviderClient() *http.Client {
 
 // NewModule builds the repository on the main database, the per-bot memory files under <dataDir>/bots, the adapters
 // of the model providers and the use cases. dataDir must be an absolute path (the IWF_HOME data folder). A nil client
-// gets NewProviderClient.
+// gets NewProviderClient. A client with its own Transport must not follow redirects by itself (see NewProviderClient).
 func NewModule(db *sql.DB, dataDir string, client *http.Client) (*Module, error) {
 	stores, err := persistence.NewMemoryStores(filepath.Join(dataDir, botsFolder))
 	if err != nil {

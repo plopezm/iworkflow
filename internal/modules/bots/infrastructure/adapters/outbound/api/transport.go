@@ -5,16 +5,19 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -33,6 +36,8 @@ const (
 	maxRetryAfter = 30 * time.Second
 	// maxProviderText caps the text of a provider error that is kept in the error.
 	maxProviderText = 512
+	// maxRedirectTarget caps the target of a redirect that is named in its error.
+	maxRedirectTarget = 256
 	// defaultTimeout bounds a whole call when the caller gives no client.
 	defaultTimeout = 2 * time.Minute
 	redacted       = "[redacted]"
@@ -50,6 +55,10 @@ type Transport struct {
 // NewTransport builds the transport. A nil client gets a default one with an explicit timeout; a nil sleeper waits for
 // real. The transport never follows a redirect, whatever policy the client carries: the host the redirect names would
 // receive the credential and the request body. It works on a copy of the client, so the caller's client is not changed.
+//
+// The no-redirect guarantee holds for the client's redirect policy only. An injected Transport (any http.RoundTripper)
+// that follows redirects by itself defeats it. The default client built by di.NewProviderClient does not: its
+// *http.Transport never follows a redirect.
 func NewTransport(client *http.Client, sleep Sleeper) *Transport {
 	if client == nil {
 		client = &http.Client{Timeout: defaultTimeout}
@@ -74,8 +83,10 @@ func sleepFor(ctx context.Context, d time.Duration) error {
 }
 
 // postJSON posts the body and returns the answer of a 2xx reply. It retries 429, 5xx and connection failures, three
-// attempts at most, with exponential backoff or the provider's Retry-After (capped at 30 seconds). A timeout is not
-// retried: the provider may still be working on the call. Other statuses, redirects included, fail at once.
+// attempts at most, with exponential backoff or the provider's Retry-After (capped at 30 seconds). A timeout is retried
+// only when no connection was made, that is a dial or connect timeout: the request never reached the provider. A timeout
+// after the connection was made (the response header or body, or http.Client.Timeout while waiting) is not retried,
+// because the provider may still be working on the call. Other statuses, redirects included, fail at once.
 func (t *Transport) postJSON(ctx context.Context, provider models.Provider, endpoint string, headers map[string]string, body any) ([]byte, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -118,8 +129,44 @@ type attemptResult struct {
 	retryAfter time.Duration
 }
 
+// redirectRecorder takes the Location of a 3xx answer out of the response before http.Client reads it. The client would
+// otherwise parse the Location first, and fail on an invalid one before it asks the redirect policy, so the status would
+// be lost. The recorder keeps the Location for the error; the client then sees a redirect without a target and returns the
+// answer as it is, so nothing is followed.
+type redirectRecorder struct {
+	next     http.RoundTripper
+	location string
+}
+
+// RoundTrip runs the request on the next transport and records the Location of a 3xx answer. It is called on the goroutine
+// of the client call, so location needs no lock.
+func (r *redirectRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("round trip: %w", err)
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		r.location = resp.Header.Get("Location")
+		resp.Header.Del("Location")
+	}
+	return resp, nil
+}
+
+// base is the transport the client would use: the one it carries, or the default one.
+func (t *Transport) base() http.RoundTripper {
+	if t.client.Transport != nil {
+		return t.client.Transport
+	}
+	return http.DefaultTransport
+}
+
 func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub scrubber, endpoint string, headers map[string]string, payload []byte) ([]byte, attemptResult) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	// connected turns true once the client has a connection, so a timeout before it is a dial or connect timeout.
+	var connected atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+	})
+	req, err := http.NewRequestWithContext(traced, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err)}
 	}
@@ -132,12 +179,15 @@ func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub
 		req.Header.Set(name, value)
 	}
 
-	resp, err := t.client.Do(req)
+	recorder := &redirectRecorder{next: t.base()}
+	client := *t.client
+	client.Transport = recorder
+	resp, err := client.Do(req)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, attemptResult{err: fmt.Errorf("provider call stopped: %w", ctxErr)}
 		}
-		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err), retryable: !isTimeout(err)}
+		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err), retryable: !isTimeout(err) || !connected.Load()}
 	}
 	// A close error after the answer was read changes nothing for the caller, so it is not reported.
 	defer func() { _ = resp.Body.Close() }()
@@ -151,9 +201,13 @@ func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return raw, attemptResult{}
 	}
+	message := truncateText(scrub.text(string(raw)), maxProviderText)
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		message = redirectNote(scrub, req.URL, recorder.location, message)
+	}
 	statusErr := &berrors.ProviderStatusError{
 		Status:  resp.StatusCode,
-		Message: truncateText(scrub.text(string(raw)), maxProviderText),
+		Message: message,
 	}
 	return nil, attemptResult{
 		err:        statusErr,
@@ -162,7 +216,41 @@ func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub
 	}
 }
 
-// isTimeout reports whether err is a timeout: a deadline of the HTTP client or of a dial, or a context deadline.
+// redirectNote is the message of a 3xx answer. The redirect is refused, and the message says so and names where the base
+// URL should move: the Location target, reduced to scheme, host and path, scrubbed and truncated. A missing or invalid
+// Location says that instead. body is the provider's own text, already scrubbed and truncated.
+func redirectNote(scrub scrubber, sent *url.URL, location string, body string) string {
+	note := "the provider answered with a redirect, which is not followed: "
+	if target, ok := redirectTarget(sent, location); ok {
+		note += "update the base URL of the provider to " + truncateText(scrub.text(target), maxRedirectTarget)
+	} else {
+		note += "its Location header is missing or invalid: check the base URL of the provider"
+	}
+	if body != "" {
+		note += ": " + body
+	}
+	return note
+}
+
+// redirectTarget resolves a Location against the URL that was sent and keeps only its scheme, host and path, so no userinfo
+// and no query is ever named. It fails when the Location is missing, does not parse, or names no http or https host.
+func redirectTarget(sent *url.URL, location string) (string, bool) {
+	if strings.TrimSpace(location) == "" {
+		return "", false
+	}
+	ref, err := url.Parse(location)
+	if err != nil {
+		return "", false
+	}
+	target := sent.ResolveReference(ref)
+	if (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
+		return "", false
+	}
+	return target.Scheme + "://" + target.Host + target.EscapedPath(), true
+}
+
+// isTimeout reports whether err is a timeout: a deadline of the HTTP client or of a dial, or a context deadline. Whether
+// it is retried depends on whether a connection was made, see postJSON.
 func isTimeout(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
@@ -208,38 +296,92 @@ func replacementPairs(forms []string) []string {
 	return pairs
 }
 
-// secretForms lists the secret as it can appear in text: raw, URL-escaped, with the Bearer prefix, JSON-escaped with and
-// without HTML escaping, with its non-ASCII runes escaped as some encoders do, and with the \u escape of each rune that
-// is non-ASCII or a quote, <, > or & (lowercase and uppercase hex). The longest forms come first, so a shorter form
-// never splits a longer one.
+// secretForms lists the secret as it can appear in text, longest first, so a shorter form never splits a longer one.
+//
+// The forms are: the raw secret; the query and the path escape, with uppercase and with lowercase hex ("%2F" and "%2f");
+// the "Bearer " prefix; the upper and the lower case; the JSON string, with and without HTML escaping, with and without the
+// \/ escape of every slash, each with its non-ASCII runes escaped in both hex cases; the \u escape, in both hex cases, of
+// every quote, <, >, & and non-ASCII rune of the raw secret; the HTML entities of &, <, >, ", ' (&amp; &lt; &gt; &quot; &#39;); and base64 of the secret,
+// in the standard and URL-safe alphabets, padded and unpadded, of the secret alone, of ":secret" and of "secret:" (the
+// Basic auth credentials with an empty user, or with the secret as the user), with and without the "Basic " prefix.
+//
+// The count is fixed: at most 43 forms for any secret, whatever its length. Only the length of each form grows with the
+// secret, so the replacer grows linearly with it.
+//
+// Not covered, on purpose: Basic auth with any other user name, base32 and hex encodings, percent escapes of other bytes,
+// other JSON escapes (\b, \f, \t, \r and control characters), numeric HTML references, and an echo split or re-chunked into
+// pieces. A form is replaced only when the server echoes it whole.
 func secretForms(secret string) []string {
 	if secret == "" {
 		return nil
 	}
-	candidates := []string{secret, url.QueryEscape(secret), "Bearer " + secret}
+	candidates := []string{
+		secret,
+		url.QueryEscape(secret), lowerPercentHex(url.QueryEscape(secret)),
+		url.PathEscape(secret), lowerPercentHex(url.PathEscape(secret)),
+		"Bearer " + secret,
+		strings.ToUpper(secret), strings.ToLower(secret),
+		htmlEscape(secret),
+	}
 	for _, escapeHTML := range []bool{true, false} {
-		var buf bytes.Buffer
-		encoder := json.NewEncoder(&buf)
-		encoder.SetEscapeHTML(escapeHTML)
-		if err := encoder.Encode(secret); err == nil {
-			encoded := strings.TrimSpace(buf.String())
-			encoded = strings.TrimSuffix(strings.TrimPrefix(encoded, `"`), `"`)
-			candidates = append(candidates, encoded, escapeRunes(encoded, false, isNonASCII), escapeRunes(encoded, true, isNonASCII))
+		encoded := jsonString(secret, escapeHTML)
+		for _, form := range []string{encoded, strings.ReplaceAll(encoded, "/", `\/`)} {
+			candidates = append(candidates, form, escapeRunes(form, false, isNonASCII), escapeRunes(form, true, isNonASCII))
 		}
 	}
 	isSpecial := func(r rune) bool { return isNonASCII(r) || strings.ContainsRune(`"<>&`, r) }
 	candidates = append(candidates, escapeRunes(secret, false, isSpecial), escapeRunes(secret, true, isSpecial))
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.RawURLEncoding} {
+		candidates = append(candidates, encoding.EncodeToString([]byte(secret)))
+		for _, credential := range []string{":" + secret, secret + ":"} {
+			encoded := encoding.EncodeToString([]byte(credential))
+			candidates = append(candidates, encoded, "Basic "+encoded)
+		}
+	}
 
 	seen := map[string]bool{}
 	forms := make([]string, 0, len(candidates))
 	for _, form := range candidates {
-		if !seen[form] {
+		// An empty form would make the replacer insert the redaction at every position, so it is never kept.
+		if form != "" && !seen[form] {
 			seen[form] = true
 			forms = append(forms, form)
 		}
 	}
 	sort.SliceStable(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
 	return forms
+}
+
+// jsonString is the body of the JSON string of text, without its quotes, with or without HTML escaping.
+func jsonString(text string, escapeHTML bool) string {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(escapeHTML)
+	if err := encoder.Encode(text); err != nil {
+		return ""
+	}
+	encoded := strings.TrimSpace(buf.String())
+	return strings.TrimSuffix(strings.TrimPrefix(encoded, `"`), `"`)
+}
+
+// htmlEscape writes the HTML entities of the characters an HTML page or a template escapes.
+func htmlEscape(text string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#39;").Replace(text)
+}
+
+// lowerPercentHex lowercases the hex digits of every percent escape of an escaped text ("%2F" becomes "%2f").
+func lowerPercentHex(escaped string) string {
+	var b strings.Builder
+	for i := 0; i < len(escaped); i++ {
+		if escaped[i] == '%' && i+2 < len(escaped) {
+			b.WriteByte('%')
+			b.WriteString(strings.ToLower(escaped[i+1 : i+3]))
+			i += 2
+			continue
+		}
+		b.WriteByte(escaped[i])
+	}
+	return b.String()
 }
 
 func isNonASCII(r rune) bool { return r >= utf8.RuneSelf }

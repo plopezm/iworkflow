@@ -22,8 +22,13 @@ const (
 	truncationReserve = 48
 )
 
-// delimiterTag matches the start of a closing tag, or of a tag that opens one of the prompt's own blocks, in any case.
-var delimiterTag = regexp.MustCompile(`(?i)<(/|tool_output|memor(?:y|ies))`)
+// angleLookAlikes are the characters that can stand for "<" in a tag, as code points: the ASCII sign, the fullwidth
+// U+FF1C and U+FF1E, the single-angle U+2039 and U+203A, the angle brackets U+2329 and U+232A, and the CJK U+3008 and U+3009.
+const angleLookAlikes = `<\x{FF1C}\x{FF1E}\x{2039}\x{203A}\x{2329}\x{232A}\x{3008}\x{3009}`
+
+// delimiterTag matches an angle look-alike followed by a closing slash, or by the name of one of the prompt's own blocks,
+// in any case, with any whitespace between them. It matches the start of a closing tag, or of a tag that opens a block.
+var delimiterTag = regexp.MustCompile(`(?i)[` + angleLookAlikes + `](\s*/|\s*(?:tool_output|memor(?:y|ies)))`)
 
 // RunOptions tune a run. Zero values take the defaults applied by NewRunBot.
 type RunOptions struct {
@@ -258,9 +263,13 @@ func toolOutput(name string, status string, text string, limit int) string {
 }
 
 // neutralize breaks every tag that could close or open one of the prompt's blocks, in any letter case, so untrusted text
-// cannot end a block it sits in or start a fake one. The "<" of such a tag is escaped with a backslash.
+// cannot end a block it sits in or start a fake one. The angle of such a tag, a look-alike included, is followed by a
+// backslash, so the tag no longer matches.
 func neutralize(text string) string {
-	return delimiterTag.ReplaceAllString(text, `<\$1`)
+	return delimiterTag.ReplaceAllStringFunc(text, func(tag string) string {
+		_, size := utf8.DecodeRuneInString(tag)
+		return tag[:size] + `\` + tag[size:]
+	})
 }
 
 // attribute keeps a value safe inside a quoted attribute.
