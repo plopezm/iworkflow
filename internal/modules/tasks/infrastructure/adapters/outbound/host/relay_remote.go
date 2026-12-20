@@ -57,8 +57,8 @@ const (
 //	|                                                         | the start runs on the master repository (T5d)                        |
 //	| ListBranches, RefreshRemotes                            | ErrNodeNotReady: the remote view is the master's (T5c, T6)           |
 //	| CommitAll                                               | ErrNodeNotReady: the WIP commit on the node is T7                    |
-//	| Diff, DiffLive, DiffCommitted, DiffFingerprint,         | ErrNodeNotReady: the live diff of a node is T6                       |
-//	| PinRange, DiffRange, Merge                              |                                                                      |
+//	| DiffLive, DiffCommitted                                 | LiveDiff: the node diffs against the base it recorded at Create (T6) |
+//	| Diff, DiffFingerprint, PinRange, DiffRange, Merge       | ErrNodeNotReady: needs the node commits on the master (T7)           |
 //	| DirtyTree                                               | ErrNodeNotReady: the dirty check reads the master repository (T5e)   |
 //	| RemoveContainer                                         | ErrNodeNotReady: the container folder is the master's (T6, T7)       |
 //	| SweepOrphans, WaitForCleanup                            | not routed here: the router keeps them on this PC                    |
@@ -324,14 +324,32 @@ func (w *relayWorktree) Diff(context.Context, string, string, string) (models.Ta
 	return models.TaskDiff{}, unsupported("el diff")
 }
 
-// DiffLive is not served by a node yet.
-func (w *relayWorktree) DiffLive(context.Context, string, string) (models.TaskDiff, error) {
-	return models.TaskDiff{}, unsupported("el diff en vivo")
+// DiffLive is the diff of the task worktree on the node: its commits, its edits and its new files, against the base the
+// node recorded when it created the worktree. baseBranch is not sent, because the node's base is the one its objects
+// match (the commit the task started from), and the master may not hold the node's commits.
+func (w *relayWorktree) DiffLive(ctx context.Context, worktree string, _ string) (models.TaskDiff, error) {
+	return w.diff(ctx, worktree, relayproto.DiffLive, "leer el diff en vivo")
 }
 
-// DiffCommitted is not served by a node yet.
-func (w *relayWorktree) DiffCommitted(context.Context, string, string) (models.TaskDiff, error) {
-	return models.TaskDiff{}, unsupported("el diff de los commits")
+// DiffCommitted is the diff of the commits of the task worktree on the node, against the same recorded base as DiffLive.
+func (w *relayWorktree) DiffCommitted(ctx context.Context, worktree string, _ string) (models.TaskDiff, error) {
+	return w.diff(ctx, worktree, relayproto.DiffCommitted, "leer el diff de los commits")
+}
+
+// diff asks the node for the diff of one of its worktrees. A refusal of the node keeps its text; a node that cannot be
+// reached is not ready.
+func (w *relayWorktree) diff(ctx context.Context, worktree string, mode relayproto.DiffMode, operation string) (models.TaskDiff, error) {
+	rel, err := w.remote.wirePath(worktree)
+	if err != nil {
+		return models.TaskDiff{}, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeDiff(callCtx, w.client, baseURL(w.endpoint), relayproto.WorktreeDiffRequest{Path: rel, Mode: mode})
+	if err != nil {
+		return models.TaskDiff{}, nodeCallError(operation, err)
+	}
+	return models.TaskDiff{Stat: result.Stat, Patch: result.Patch, Truncated: result.Truncated, Commits: result.Commits}, nil
 }
 
 // DiffFingerprint is not served by a node yet.

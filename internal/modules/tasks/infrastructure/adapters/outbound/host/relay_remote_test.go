@@ -97,8 +97,6 @@ func TestRelayRemoteRefusesTheOperationsThatHaveNoNodeCall(t *testing.T) {
 		"BranchExists":    func() error { _, e := worktree.BranchExists(ctx, "/repo", "main"); return e },
 		"CommitAll":       func() error { _, e := worktree.CommitAll(ctx, "/wt", "wip"); return e },
 		"Diff":            func() error { _, e := worktree.Diff(ctx, "/repo", "main", "iwf/x"); return e },
-		"DiffLive":        func() error { _, e := worktree.DiffLive(ctx, "/wt", "main"); return e },
-		"DiffCommitted":   func() error { _, e := worktree.DiffCommitted(ctx, "/wt", "main"); return e },
 		"DiffFingerprint": func() error { _, e := worktree.DiffFingerprint(ctx, "/repo", "main", "iwf/x"); return e },
 		"PinRange":        func() error { _, e := worktree.PinRange(ctx, "/repo", "main", "iwf/x", "pin"); return e },
 		"DiffRange":       func() error { _, e := worktree.DiffRange(ctx, "/repo", models.DiffRange{}); return e },
@@ -110,6 +108,25 @@ func TestRelayRemoteRefusesTheOperationsThatHaveNoNodeCall(t *testing.T) {
 		err := call()
 		assert.True(t, errors.Is(err, werrors.ErrNodeNotReady), "%s: got %v", name, err)
 	}
+}
+
+// The live diffs are node calls: an unreachable node is not ready, and a worktree outside the worktrees folder never
+// reaches the wire.
+func TestRelayRemoteLiveDiffOnAnUnreachableNodeIsNotReady(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := t.TempDir()
+	remote := host.NewRelayRemote(&endpointsByID{nodes: map[string]outbound.NodeEndpoint{
+		"node-ana": unreachableEndpoint(),
+	}}, newMasterIdentity(t), root)
+	worktree, err := remote.ForNode("node-ana")
+	require.NoError(t, err)
+	path := filepath.Join(root, "ws", "wt")
+
+	_, err = worktree.DiffLive(ctx, path, "main")
+	assert.ErrorIs(t, err, werrors.ErrNodeNotReady)
+	_, err = worktree.DiffCommitted(ctx, path, "main")
+	assert.ErrorIs(t, err, werrors.ErrNodeNotReady)
 }
 
 // Exists keeps no memory of created worktrees: a fresh master asks the node by path, and an unreachable node is
