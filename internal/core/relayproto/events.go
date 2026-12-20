@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 )
 
@@ -45,10 +45,20 @@ type Event struct {
 
 // EventStream is the master side of an event stream: Next returns the events in the order the node sent them.
 type EventStream struct {
-	body    io.ReadCloser
-	idle    time.Duration
-	last    uint64
-	expired atomic.Bool
+	body io.ReadCloser
+	idle time.Duration
+	last uint64
+	// dead is set once an idle timer has closed the body: the stream cannot be read again.
+	dead bool
+	// arm starts the idle timer of one read and returns the function that stops it. Production uses afterFunc; tests
+	// replace it to fire the timer at a chosen moment.
+	arm func(d time.Duration, expire func()) (stop func())
+}
+
+// afterFunc is the production timer of a read: time.AfterFunc, with its stop function.
+func afterFunc(d time.Duration, expire func()) func() {
+	timer := time.AfterFunc(d, expire)
+	return func() { timer.Stop() }
 }
 
 // OpenEvents opens the event stream of a node. It returns once the node has subscribed, so every event published after
@@ -75,7 +85,7 @@ func OpenEvents(ctx context.Context, client *http.Client, baseURL string, idle t
 		_ = resp.Body.Close()
 		return nil, err
 	}
-	return &EventStream{body: resp.Body, idle: idle}, nil
+	return &EventStream{body: resp.Body, idle: idle, arm: afterFunc}, nil
 }
 
 // Next returns the next event. Heartbeats are consumed here, so they only keep the stream alive. It returns io.EOF when
@@ -105,20 +115,41 @@ func (s *EventStream) Next() (Event, error) {
 	}
 }
 
-// readFrame reads the next frame, or fails with ErrEventStreamIdle when the idle time passes first. The timer is armed
-// for each frame, so every heartbeat or event starts the wait again. When the timer fires it closes the body, which
-// unblocks the read.
+// readFrame reads the next frame, or fails with ErrEventStreamIdle when the idle time passes first. Every read has its own
+// timer, so every heartbeat or event starts the wait again. The timer closes the body only while its own read is still in
+// flight, which unblocks the read; a timer that fires after its read returned changes nothing. When the timer did close
+// the body, the stream is over: a frame that arrived before the close is still returned, and every later call reports
+// ErrEventStreamIdle without reading.
 func (s *EventStream) readFrame() (Frame, error) {
-	timer := time.AfterFunc(s.idle, func() {
-		s.expired.Store(true)
-		_ = s.body.Close()
-	})
-	defer timer.Stop()
-	frame, err := ReadFrame(s.body)
-	if err != nil && s.expired.Load() {
+	if s.dead {
 		return Frame{}, ErrEventStreamIdle
 	}
-	return frame, err
+	var mu sync.Mutex
+	inFlight := true
+	expired := false
+	stop := s.arm(s.idle, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !inFlight {
+			return
+		}
+		expired = true
+		_ = s.body.Close()
+	})
+	frame, err := ReadFrame(s.body)
+	mu.Lock()
+	inFlight = false
+	timedOut := expired
+	mu.Unlock()
+	stop()
+	if !timedOut {
+		return frame, err
+	}
+	s.dead = true
+	if err != nil {
+		return Frame{}, ErrEventStreamIdle
+	}
+	return frame, nil
 }
 
 // Close ends the stream on the master side. The node releases its subscription when it sees the end.
