@@ -122,3 +122,19 @@ func TestNewSessionDoesNotRecordTheStopAsACrash(t *testing.T) {
 	assert.NotContains(t, fx.repo.statuses, models.StatusInterrupted)
 	assert.Equal(t, models.StatusIdle, fx.repo.tasks[task.ID].Status)
 }
+
+// A node task runs in its terminal UI, which has no new session: the request is refused before the node is asked anything.
+func TestNewSessionOfANodeTaskIsRefusedBeforeTheNodeIsAsked(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	task.NodeID = "node-ana"
+	task.ViewMode = models.AgentViewModeTerminal
+	fx := newResumeFixture(task)
+	session := fx.newSession(flushRecorder{runtime: fx.runtime}, application.NewRestartGuard())
+
+	err := session.Execute(context.Background(), task.ID)
+
+	require.ErrorIs(t, err, werrors.InvalidState("iniciar una sesión nueva", models.StatusIdle.String()))
+	assert.Empty(t, fx.worktrees.existsNodes)
+	assert.Empty(t, fx.runtime.started)
+}

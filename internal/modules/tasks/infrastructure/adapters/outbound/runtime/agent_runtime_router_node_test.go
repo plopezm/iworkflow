@@ -61,3 +61,30 @@ func TestNodeTUILaunchDoesNotAskThisPCsResolver(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, tui.starts)
 }
+
+// nodeCapableRecorder is a TUI adapter whose program can run on a node.
+type nodeCapableRecorder struct {
+	startRecorder
+	capable bool
+}
+
+func (r *nodeCapableRecorder) RunsOnNode() bool { return r.capable }
+
+// The composition asks the router whether an agent runs on a node before a task is claimed: only a runtime whose terminal
+// adapter can run its program on a node says so. An unknown runtime does not.
+func TestRouterReportsWhichAgentsRunOnANode(t *testing.T) {
+	t.Parallel()
+	router := newInteractiveRouter(t,
+		map[string]outbound.AgentRuntime{"claude": &startRecorder{}, "pi": &startRecorder{}},
+		map[string]outbound.AgentRuntime{
+			"claude": &nodeCapableRecorder{capable: true},
+			"pi":     &nodeCapableRecorder{capable: false},
+		})
+	claude := mustRuntimeID(t, "claude")
+	pi := mustRuntimeID(t, "pi")
+	unknown := mustRuntimeID(t, "cursor")
+
+	assert.True(t, router.RunsOnNode(claude))
+	assert.False(t, router.RunsOnNode(pi))
+	assert.False(t, router.RunsOnNode(unknown))
+}

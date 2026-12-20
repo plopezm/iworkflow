@@ -91,6 +91,14 @@ func (n *nodeTransfer) TransferBase(_ context.Context, nodeID string, repoKey st
 	return "refs/iwf-relay-bundle/" + tip, nil
 }
 
+// claudeAgent is the agent of a remote task in the tests: Claude Code, the only one the nodes run.
+func claudeAgent(t *testing.T) models.TaskAgentOptions {
+	t.Helper()
+	claude, err := models.ParseRuntimeID("claude")
+	require.NoError(t, err)
+	return models.TaskAgentOptions{Runtime: &claude}
+}
+
 // readyRemotes accepts every node, so the start goes past its host check.
 type readyRemotes struct{}
 
@@ -102,8 +110,10 @@ func TestStartTaskSendsTheBaseBeforeCreatingTheRemoteWorktree(t *testing.T) {
 	t.Parallel()
 	task := newTask(models.StatusBacklog)
 	task.NodeID = "node-ana"
-	// A node runs its agents in their terminal UI only, so a remote task starts in terminal mode.
+	// A node runs its agents in their terminal UI only, so a remote task starts in terminal mode, with Claude Code: the only
+	// agent a node runs. A task with no agent is refused before the claim, so the fixture names one.
 	task.ViewMode = models.AgentViewModeTerminal
+	task.Agent = claudeAgent(t)
 	fx := newStartFixture(task)
 	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
 	useCase := fx.start(fixedUUID(uuid.New()))
@@ -156,6 +166,7 @@ func TestStartTaskRefusesARemoteTaskWithoutATransfer(t *testing.T) {
 	task := newTask(models.StatusBacklog)
 	task.NodeID = "node-ana"
 	task.ViewMode = models.AgentViewModeTerminal
+	task.Agent = claudeAgent(t)
 	fx := newStartFixture(task)
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})

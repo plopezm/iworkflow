@@ -72,7 +72,8 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		// terminal view has no message box to give one.
 		return invalidState("iniciar una sesión nueva", task.Status)
 	}
-	exists, err := u.worktrees.Exists(ctx, task.WorktreePath)
+	// The folder of a node task lives on its node: it is checked there (a node task is never chat, so this is refused first today).
+	exists, err := u.worktrees.Exists(onTaskNode(ctx, task), task.WorktreePath)
 	if err != nil {
 		return err
 	}

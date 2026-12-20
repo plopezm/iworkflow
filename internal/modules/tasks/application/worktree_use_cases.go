@@ -49,7 +49,7 @@ func (u *GetTaskDiff) ExecuteFor(ctx context.Context, id models.TaskID, project 
 			return models.TaskDiff{}, err
 		}
 		if rng != nil {
-			return u.worktrees.DiffRange(nodeCtx, repoPath, *rng)
+			return u.worktrees.DiffRange(ctx, repoPath, *rng)
 		}
 	}
 	if task.Status.IsClosed() {
@@ -78,7 +78,11 @@ func (u *GetTaskDiff) ExecuteFor(ctx context.Context, id models.TaskID, project 
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	return u.worktrees.Diff(nodeCtx, repo.RepoPath, repo.BaseBranch, branch)
+	// The master copy is read with no node in the context: the node is not resolved for it (see requireMasterCopy).
+	if err := requireMasterCopy(ctx, u.lifecycle, task); err != nil {
+		return models.TaskDiff{}, err
+	}
+	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, branch)
 }
 
 // Repos returns the repositories whose diffs the panel shows: the primary one first, then the extra projects of the
@@ -124,7 +128,7 @@ func (u *GetTaskCommittedDiff) ExecuteFor(ctx context.Context, id models.TaskID,
 			return models.TaskDiff{}, err
 		}
 		if rng != nil {
-			return u.worktrees.DiffRange(nodeCtx, repoPath, *rng)
+			return u.worktrees.DiffRange(ctx, repoPath, *rng)
 		}
 	}
 	if task.Status.IsClosed() {
@@ -151,7 +155,11 @@ func (u *GetTaskCommittedDiff) ExecuteFor(ctx context.Context, id models.TaskID,
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	return u.worktrees.Diff(nodeCtx, repo.RepoPath, repo.BaseBranch, branch)
+	// The master copy is read with no node in the context: the node is not resolved for it (see requireMasterCopy).
+	if err := requireMasterCopy(ctx, u.lifecycle, task); err != nil {
+		return models.TaskDiff{}, err
+	}
+	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, branch)
 }
 
 // taskBranchRef returns the branch the master-side git calls compare for a task. On this PC that is the task's own branch.
@@ -162,6 +170,16 @@ func taskBranchRef(task models.Task) (string, error) {
 		return task.Branch, nil
 	}
 	return outbound.NodeResultRef(task.NodeID, task.ID.String())
+}
+
+// requireMasterCopy is the check before the master copy of a node task's result is read or merged: the result must be on
+// this PC. The call that reads it carries no node, so the node is never resolved for it, and a node that is disabled or
+// removed does not block a review or a merge of a result the master holds. A local task has no result to check.
+func requireMasterCopy(ctx context.Context, lifecycle *TaskLifecycle, task models.Task) error {
+	if task.NodeID == "" {
+		return nil
+	}
+	return lifecycle.RequireResultSynced(ctx, task)
 }
 
 // nodeResultReady reports whether a node task is finished (awaiting review or in conflict) and its result is on this PC.
@@ -280,12 +298,11 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 	if err != nil {
 		return models.MergeOutcome{}, err
 	}
-	nodeCtx := outbound.WithWorktreeNode(ctx, task.NodeID)
 	message := "Merge tarea pi: " + task.Title
 	// Pinning the range is best effort: a failure does not stop the merge, it only leaves a note.
 	pinRef := "refs/iworkflow/tasks/" + id.String()
 	var notes []string
-	rng, pinErr := u.worktrees.PinRange(nodeCtx, workspace.Path, task.BaseBranch, branch, pinRef)
+	rng, pinErr := u.worktrees.PinRange(ctx, workspace.Path, task.BaseBranch, branch, pinRef)
 	var pinned *models.DiffRange
 	if pinErr != nil {
 		notes = append(notes, fmt.Sprintf("no se pudo fijar el rango del diff: %v", pinErr))
@@ -303,7 +320,7 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 	}
 	outcome := models.MergedOutcome()
 	if !skipLocalMerge {
-		outcome, err = u.worktrees.Merge(nodeCtx, workspace.Path, task.BaseBranch, branch, message)
+		outcome, err = u.worktrees.Merge(ctx, workspace.Path, task.BaseBranch, branch, message)
 		if err != nil {
 			return models.MergeOutcome{}, err
 		}
@@ -367,7 +384,6 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 	// Once a repository is merged the rest runs detached from the request, so a closed tab cannot leave the task half
 	// integrated.
 	detached := context.WithoutCancel(ctx)
-	nodeCtx := outbound.WithWorktreeNode(detached, task.NodeID)
 	extras, err := u.lifecycle.extraProjects(detached, id)
 	if err != nil {
 		return models.MergeOutcome{}, err
@@ -394,7 +410,7 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 		}
 		rng := known
 		if known == nil {
-			pinned, pinErr := u.worktrees.PinRange(nodeCtx, repo.RepoPath, repo.BaseBranch, branch, pinRef)
+			pinned, pinErr := u.worktrees.PinRange(detached, repo.RepoPath, repo.BaseBranch, branch, pinRef)
 			if pinErr != nil {
 				notes = append(notes, fmt.Sprintf("no se pudo fijar el rango del diff de %s: %v", label, pinErr))
 			} else {
@@ -422,7 +438,7 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 		outcome := models.MergedOutcome()
 		var err error
 		if !skipLocalMerge {
-			outcome, err = u.worktrees.Merge(nodeCtx, repo.RepoPath, repo.BaseBranch, branch, message)
+			outcome, err = u.worktrees.Merge(detached, repo.RepoPath, repo.BaseBranch, branch, message)
 		}
 		if err != nil {
 			if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "error en "+label+": "+err.Error(), repos[index+1:]); stopErr != nil {

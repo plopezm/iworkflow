@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/sidechannel"
 	"iworkflow/internal/irelay"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
@@ -106,6 +108,47 @@ func TestRelayEventsReachTheMasterThroughTheNodeProducer(t *testing.T) {
 		assert.Equal(t, models.RunStarted{}, event)
 	case <-time.After(10 * time.Second):
 		require.FailNow(t, "the agent event did not reach the master")
+	}
+	cancel()
+	require.NoError(t, <-done)
+}
+
+// The hook command an agent runs on a node (`irelay side-channel`, which runs the same translation as this PC's hook) appends
+// its lines to the events file of the task; the node streams them and the master hands them to the sink of the remote task.
+// This is the real path of a hook line: the line is written by the hook, not by the test.
+func TestRelayHookLineWrittenByTheNodeHookCommandReachesTheMasterSink(t *testing.T) {
+	master, worktrees := newMaster(t)
+	endpoint, nodeRoot, hub := startRelayNodeWithHub(t, master, true)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
+	taskID := models.TaskIDFromUUID(uuid.New())
+	sink := &channelSink{got: make(chan models.AgentEvent, 8)}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- background.RunNodeEvents(ctx, background.NodeEventsConfig{
+			Nodes:  oneNodeCatalog{id: endpoint.ID},
+			Events: remote,
+			Tasks:  worktreeIndex{endpoint.ID + "|ws/task-1": taskID},
+			Sink:   sink,
+			Sleep:  sleepOrStop,
+			Tick:   time.Hour,
+		})
+	}()
+	require.Eventually(t, func() bool { return hub.Subscribers() > 0 }, 10*time.Second, time.Millisecond)
+
+	dir := filepath.Join(nodeRoot, "relay-cache", "agent-events")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	events := filepath.Join(dir, irelay.EventsFileName("ws/task-1"))
+	// The agent's hook receives its payload on stdin and appends the translated lines to the task's events file.
+	require.NoError(t, sidechannel.RunHook(strings.NewReader(`{"hook_event_name":"UserPromptSubmit"}`), events))
+
+	select {
+	case event := <-sink.got:
+		assert.Equal(t, models.RunStarted{}, event, "the hook's line reaches the master as the agent event of the task")
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the hook line did not reach the master")
 	}
 	cancel()
 	require.NoError(t, <-done)

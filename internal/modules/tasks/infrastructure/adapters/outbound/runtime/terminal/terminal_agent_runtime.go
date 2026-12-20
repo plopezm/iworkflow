@@ -126,6 +126,11 @@ func (a *TerminalAgentRuntime) canRunOnNode() bool {
 	return a.nodes != nil && a.profile.nodeProgram != ""
 }
 
+// RunsOnNode reports whether the program of this runtime can run on an irelay node. It is asked before a task is claimed.
+func (a *TerminalAgentRuntime) RunsOnNode() bool {
+	return a.canRunOnNode()
+}
+
 // WithSideChannel makes the program load an extension that reports its lifecycle (run started, run settled,
 // waiting for the user) to a private file per task under dir, which the runtime follows and delivers to the sink.
 // It must be called before the runtime is used.

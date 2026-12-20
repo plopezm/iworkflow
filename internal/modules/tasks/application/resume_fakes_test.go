@@ -141,6 +141,11 @@ func (r *resumeRuntime) RuntimeCapabilities(*models.RuntimeID) models.AgentCapab
 	return r.capabilities
 }
 
+// RunsOnNode answers like the composition: only Claude Code runs on a node.
+func (r *resumeRuntime) RunsOnNode(runtime models.RuntimeID) bool {
+	return runtime.String() == "claude"
+}
+
 // fakeLaunchSettings answers Prepare with options, or with err, and records the folders asked for.
 type fakeLaunchSettings struct {
 	options models.LaunchOptions

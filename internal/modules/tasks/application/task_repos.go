@@ -29,6 +29,11 @@ func (r TaskRepo) Folder() string {
 	return filepath.Base(r.WorktreePath)
 }
 
+// Workspaces returns every workspace: the repositories a master copy of a node result may sit in.
+func (l *TaskLifecycle) Workspaces(ctx context.Context) ([]models.WorkspaceRef, error) {
+	return l.workspaces.List(ctx)
+}
+
 // SetNodeResults sets the port that keeps the master copies of the node tasks. Without it no result is kept.
 func (l *TaskLifecycle) SetNodeResults(results outbound.NodeResults) {
 	l.results = results
@@ -85,16 +90,24 @@ func (l *TaskLifecycle) taskRepos(ctx context.Context, task models.Task, skipMis
 
 // RemoveWorktrees removes the worktree and the branch of every repository of the task, then the container of a
 // multi-project task. An extra project whose workspace no longer exists is skipped, so it cannot block the rest. It stops
-// at the first failure: the rest is left for a retry, since Remove tolerates what is already gone. Once the worktrees are
-// gone, the master copies of a node task's result are released: the task is merged or discarded, and nothing else needs them.
+// at the first failure: the rest is left for a retry, since Remove tolerates what is already gone. A remote task's
+// worktrees live on its node, so they are removed there (see removeNodeWorktrees), never on this PC. Once the worktrees
+// are gone, the master copies of a node task's result are released: the task is merged or discarded, and nothing else
+// needs them.
 func (l *TaskLifecycle) RemoveWorktrees(ctx context.Context, worktrees WorktreeRemover, task models.Task) error {
 	repos, container, err := l.taskRepos(ctx, task, true)
 	if err != nil {
 		return err
 	}
-	for _, repo := range repos {
-		if err := worktrees.Remove(ctx, repo.RepoPath, repo.WorktreePath, task.Branch); err != nil {
+	if task.NodeID != "" {
+		if err := l.removeNodeWorktrees(ctx, worktrees, task, repos); err != nil {
 			return err
+		}
+	} else {
+		for _, repo := range repos {
+			if err := worktrees.Remove(ctx, repo.RepoPath, repo.WorktreePath, task.Branch); err != nil {
+				return err
+			}
 		}
 	}
 	if err := l.releaseResults(ctx, task, repos); err != nil {
@@ -104,6 +117,30 @@ func (l *TaskLifecycle) RemoveWorktrees(ctx context.Context, worktrees WorktreeR
 		return nil
 	}
 	return worktrees.RemoveContainer(ctx, task.WorktreePath)
+}
+
+// removeNodeWorktrees removes the worktrees of a remote task on its node. A task whose result this PC holds had its node
+// worktrees removed by the sync, so the node is not asked again. Otherwise the node worktree is removed now, best effort:
+// the node may be offline, and a discard or a reset must not fail because of it. A worktree that is not gone is named in the
+// log, so it can be removed by hand. A task that never got a worktree has none to remove.
+func (l *TaskLifecycle) removeNodeWorktrees(ctx context.Context, worktrees WorktreeRemover, task models.Task, repos []TaskRepo) error {
+	if task.WorktreePath == "" {
+		return nil
+	}
+	synced, err := l.NodeResultSynced(ctx, task)
+	if err != nil {
+		return err
+	}
+	if synced {
+		return nil
+	}
+	nodeCtx := outbound.WithWorktreeNode(ctx, task.NodeID)
+	for _, repo := range repos {
+		if err := worktrees.Remove(nodeCtx, repo.RepoPath, repo.WorktreePath, task.Branch); err != nil {
+			slog.Warn("could not remove the worktree of a task on its node; it stays there until the node removes it", "task_id", task.ID.String(), "node_id", task.NodeID, "path", repo.WorktreePath, "error", err)
+		}
+	}
+	return nil
 }
 
 // NodeResultSynced reports whether this PC holds the result of every repository of a node task: the master copy that the

@@ -47,6 +47,8 @@ type fakeWorktree struct {
 	created     []worktreeCreate
 	createErr   error
 	existsCalls int
+	// existsNodes records the node each Exists call carried, "" for this PC.
+	existsNodes []string
 	// createdBases, createdNodes and branchNodes record, per call, the transferred base and the node the context carried.
 	createdBases []string
 	createdNodes []string
@@ -61,6 +63,9 @@ type fakeWorktree struct {
 	containerErr     error
 	// events records the removals in order as "remove|<path>" and "container|<path>".
 	events []string
+	// removeNodes records the Remove calls that carried a node, as "node|<path>"; nodeRemoveErr fails them.
+	removeNodes   []string
+	nodeRemoveErr error
 }
 
 // worktreeCreate is one Create call the start tests observe.
@@ -83,8 +88,9 @@ func (w *fakeWorktree) DirtyTree(_ context.Context, repo string) (bool, error) {
 	return w.dirty, w.dirtyErr
 }
 
-func (w *fakeWorktree) Exists(context.Context, string) (bool, error) {
+func (w *fakeWorktree) Exists(ctx context.Context, _ string) (bool, error) {
 	w.existsCalls++
+	w.existsNodes = append(w.existsNodes, outbound.WorktreeNodeOf(ctx))
 	return w.exists, w.existsErr
 }
 
@@ -121,7 +127,11 @@ func (w *fakeWorktree) Merge(_ context.Context, repo string, base string, branch
 	return w.mergeOutcome, w.mergeErr
 }
 
-func (w *fakeWorktree) Remove(_ context.Context, repo string, path string, branch string) error {
+func (w *fakeWorktree) Remove(ctx context.Context, repo string, path string, branch string) error {
+	if node := outbound.WorktreeNodeOf(ctx); node != "" {
+		w.removeNodes = append(w.removeNodes, node+"|"+path)
+		return w.nodeRemoveErr
+	}
 	w.removed = append(w.removed, repo+"|"+path+"|"+branch)
 	w.events = append(w.events, "remove|"+path)
 	return w.removeErr

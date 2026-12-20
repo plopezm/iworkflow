@@ -268,6 +268,24 @@ func (r *AgentRuntimeRouter) IsRunning(ctx context.Context, taskID models.TaskID
 	return ok && adapter.IsRunning(ctx, taskID)
 }
 
+var _ outbound.NodeAgents = (*AgentRuntimeRouter)(nil)
+
+// nodeRunner is implemented by a terminal adapter that can run its agent on an irelay node.
+type nodeRunner interface {
+	RunsOnNode() bool
+}
+
+// RunsOnNode reports whether the agent of the runtime can run on an irelay node: only one that has a terminal UI with a
+// node program can. The terminal adapter of a runtime is the one a node task launches through.
+func (r *AgentRuntimeRouter) RunsOnNode(id models.RuntimeID) bool {
+	terminal, ok := r.interactive[id]
+	if !ok {
+		return false
+	}
+	runner, ok := terminal.(nodeRunner)
+	return ok && runner.RunsOnNode()
+}
+
 var _ outbound.AgentProcessLocator = (*AgentRuntimeRouter)(nil)
 
 // AgentPID returns the OS pid of the task's agent. The router does not know which adapter holds a process, and an

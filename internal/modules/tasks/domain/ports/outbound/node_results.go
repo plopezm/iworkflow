@@ -19,6 +19,9 @@ type NodeResults interface {
 	// ReleaseResult deletes ref from the repository repoPath once the task is merged or discarded. A ref that is not there
 	// is not an error. It never touches a node.
 	ReleaseResult(ctx context.Context, repoPath string, ref string) error
+	// ListResults returns the result refs the repository repoPath holds (refs/relay/...). It reads only the master
+	// repository: a node is never asked. It is how a release that failed is found again.
+	ListResults(ctx context.Context, repoPath string) ([]string, error)
 }
 
 // confirmedHeadKey is the context key of the head the master confirmed as its copy of a node branch.

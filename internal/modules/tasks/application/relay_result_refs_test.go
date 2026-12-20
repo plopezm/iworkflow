@@ -72,7 +72,8 @@ func TestMergeOfASyncedRemoteTaskIntegratesItsResultRefAndReleasesIt(t *testing.
 
 	require.NoError(t, err)
 	assert.False(t, outcome.Conflict)
-	assert.Equal(t, []string{"pin|" + syncNode + "|" + ref, "merge|" + syncNode + "|" + ref}, worktrees.calls)
+	// The master copy is merged on this PC: its calls carry no node, so a node that is disabled or removed never blocks them.
+	assert.Equal(t, []string{"pin||" + ref, "merge||" + ref}, worktrees.calls)
 	assert.Equal(t, []string{"/repos/demo|" + ref}, f.results.released, "the merged task leaves no result ref behind")
 	assert.Equal(t, models.StatusMerged, f.repo.tasks[f.task.ID].Status)
 }
@@ -114,7 +115,8 @@ func TestDiffOfASyncedRemoteTaskDiffsItsResultRefWithoutAskingTheNode(t *testing
 
 	require.NoError(t, err, "a node that cannot be reached does not block the review of a result the master holds")
 	assert.Equal(t, "committed", diff.Patch)
-	assert.Equal(t, []string{"diff|" + syncNode + "|" + ref}, worktrees.calls)
+	// The diff is read from the master copy with no node in its context: the node is never resolved for it.
+	assert.Equal(t, []string{"diff||" + ref}, worktrees.calls)
 }
 
 // A task that runs again after its result was synced (resumed in its node worktree) is read live from the node: the
@@ -159,5 +161,5 @@ func TestCommittedDiffOfASyncedRemoteTaskDiffsItsResultRefWithoutAskingTheNode(t
 	_, err := application.NewGetTaskCommittedDiff(f.lifecycle, worktrees).Execute(context.Background(), f.task.ID)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"diff|" + syncNode + "|" + ref}, worktrees.calls)
+	assert.Equal(t, []string{"diff||" + ref}, worktrees.calls)
 }

@@ -57,6 +57,16 @@ func (u *PrepareRelatedLaunch) Execute(ctx context.Context, id models.TaskID) Re
 	}
 }
 
+// HasRelated reports whether a launch of the task would describe a related project: one that can be read and has a folder.
+// A launch on a node cannot take them, so the start asks before it claims the task. An error means the list could not be read.
+func (u *PrepareRelatedLaunch) HasRelated(ctx context.Context, id models.TaskID) (bool, error) {
+	listed, err := u.listRelated.Execute(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return len(withPath(id, listed)) > 0, nil
+}
+
 // withPath keeps the projects that have a folder. A blank path would be an empty --add-dir value and a dead end in
 // the prompt, so such a project is left out with a warning.
 func withPath(id models.TaskID, refs []models.WorkspaceRef) []models.WorkspaceRef {

@@ -97,7 +97,8 @@ func (u *ResumeTask) end(id models.TaskID) {
 // worktree exists, the runtime continues sessions, and the related folders the agent may read now are included.
 // It starts nothing, so a caller can still back out before it stops a running agent.
 func prepareResume(ctx context.Context, worktrees outbound.Worktree, runtime outbound.AgentRuntime, launchSettings outbound.LaunchSettings, related *PrepareRelatedLaunch, task models.Task, viewMode models.AgentViewMode) (models.LaunchOptions, error) {
-	exists, err := worktrees.Exists(ctx, task.WorktreePath)
+	// The folder of a node task lives on its node: it is checked there, never on this PC.
+	exists, err := worktrees.Exists(onTaskNode(ctx, task), task.WorktreePath)
 	if err != nil {
 		return models.LaunchOptions{}, err
 	}

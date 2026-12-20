@@ -20,6 +20,17 @@ type fakeNodeResults struct {
 	heldErr error
 	// released records "repo|ref" for each ReleaseResult call.
 	released []string
+	// listed maps a repository to the result refs it holds, for ListResults; listErrs fails the listing of a repository.
+	listed   map[string][]string
+	listErrs map[string]error
+}
+
+// ListResults answers the refs the repository holds, or the listing error of that repository.
+func (f *fakeNodeResults) ListResults(_ context.Context, repoPath string) ([]string, error) {
+	if err := f.listErrs[repoPath]; err != nil {
+		return nil, err
+	}
+	return append([]string(nil), f.listed[repoPath]...), nil
 }
 
 func (f *fakeNodeResults) ReleaseResult(_ context.Context, repoPath string, ref string) error {

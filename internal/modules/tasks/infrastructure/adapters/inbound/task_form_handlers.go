@@ -160,7 +160,7 @@ func (h *BoardHandlers) startTask(w http.ResponseWriter, r *http.Request) {
 	}
 	_, startErr := h.uc.Start.Start(r.Context(), id)
 	web.Trigger(w, boardRefreshEvent)
-	web.Render(w, r, http.StatusOK, components.BoardNotice(scope, errorText(startErr)))
+	web.Render(w, r, http.StatusOK, components.BoardNotice(scope, actionText(r.Context(), startErr)))
 }
 
 // deleteTask deletes a backlog task from its card. The confirmation is asked by the card before the request.
@@ -466,6 +466,15 @@ func errorText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// actionText is the message of a failed action in the language of the request. A refused start on an irelay node has its
+// translations (dto.NodeLaunchRefusal); any other error shows its own text, as errorText does.
+func actionText(ctx context.Context, err error) string {
+	if refusal := dto.NodeLaunchRefusal(err); refusal != nil {
+		return refusal.Text(ctx)
+	}
+	return errorText(err)
 }
 
 func (h *BoardHandlers) agentCatalog(ctx context.Context, runtime *models.RuntimeID) (outbound.AgentCatalogInfo, error) {

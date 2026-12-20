@@ -182,3 +182,16 @@ func TestLocalLaunchIgnoresTheNodeTerminal(t *testing.T) {
 	assert.Len(t, term.spawned(), 1, "the local launch spawns on this PC")
 	assert.Empty(t, nodes.calls())
 }
+
+// The runtime says before any start whether its program runs on a node: Claude Code does, an agent without a node program
+// does not, and a runtime without a node terminal never does.
+func TestRuntimeReportsWhetherItsProgramRunsOnANode(t *testing.T) {
+	t.Parallel()
+	claude := NewClaudeTerminalRuntime(newFakeTerminal(), "/usr/local/bin/claude", "/master/iworkflow").WithNodeTerminal(&fakeNodeAgents{})
+	pi := NewTerminalAgentRuntime(newFakeTerminal(), "pi").WithNodeTerminal(&fakeNodeAgents{})
+	withoutNodes := NewClaudeTerminalRuntime(newFakeTerminal(), "/usr/local/bin/claude", "/master/iworkflow")
+
+	assert.True(t, claude.RunsOnNode())
+	assert.False(t, pi.RunsOnNode())
+	assert.False(t, withoutNodes.RunsOnNode())
+}

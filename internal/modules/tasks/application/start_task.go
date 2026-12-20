@@ -236,8 +236,9 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 }
 
 // checkNodeLaunch refuses, before anything is claimed, a remote task the node cannot run: an agent in chat (the nodes run
-// their agents in their terminal UI only), images (files of this PC) and a multi-project task (its folders are on this PC).
-// Each refusal leaves the task in backlog, with no worktree created on the node.
+// their agents in their terminal UI only), images (files of this PC), a multi-project task and related projects (their
+// folders are on this PC), and an agent the nodes cannot run. Each refusal leaves the task in backlog, with no worktree
+// created on the node, and nothing is sent to it.
 func (u *StartTask) checkNodeLaunch(ctx context.Context, task models.Task) error {
 	if u.lifecycle.EffectiveViewMode(ctx, task) != models.AgentViewModeTerminal {
 		return werrors.NodeChatUnsupported()
@@ -255,6 +256,26 @@ func (u *StartTask) checkNodeLaunch(ctx context.Context, task models.Task) error
 	}
 	if container {
 		return werrors.NodeProjectsUnsupported()
+	}
+	related, err := u.related.HasRelated(ctx, task.ID)
+	if err != nil {
+		return err
+	}
+	if related {
+		return werrors.NodeRelatedUnsupported()
+	}
+	return u.checkNodeAgent(ctx, task)
+}
+
+// checkNodeAgent refuses an agent the nodes cannot run. A task with no agent chosen has none to run on a node either.
+func (u *StartTask) checkNodeAgent(ctx context.Context, task models.Task) error {
+	runtime := u.lifecycle.EffectiveAgent(ctx, task).Runtime
+	if runtime == nil {
+		return werrors.NoAgentChosen()
+	}
+	agents, ok := u.runtime.(outbound.NodeAgents)
+	if !ok || !agents.RunsOnNode(*runtime) {
+		return werrors.NodeAgentUnsupported()
 	}
 	return nil
 }

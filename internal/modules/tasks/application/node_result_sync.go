@@ -6,11 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
+
+// resultRefNamespace is the prefix of the master copies of the node results (outbound.NodeResultRef).
+const resultRefNamespace string = "refs/relay/"
 
 // errResultNotHeld means a node worktree is gone and the master holds no copy of its result.
 var errResultNotHeld = errors.New("el resultado no está en este PC")
@@ -86,16 +90,17 @@ func (u *NodeResultSync) Sync(ctx context.Context, task models.Task) error {
 	return u.state.ClearResultPending(ctx, task.ID)
 }
 
-// Execute retries every pending result and returns how many were synced. A task is synced only while it awaits review:
-// a task that moved on may be running again in its node worktree, and that worktree must not be removed under it. The
-// sweep goes on past a failure and reports every failure it met, joined.
+// Execute retries every pending result and returns how many were synced, then releases the master copies that a release
+// left behind (ReleaseStale). A task is synced only while it awaits review: a task that moved on may be running again in its
+// node worktree, and that worktree must not be removed under it. The sweep goes on past a failure and reports every failure
+// it met, joined.
 func (u *NodeResultSync) Execute(ctx context.Context) (int, error) {
-	pending, err := u.state.ListResultPending(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("listar los resultados pendientes: %w", err)
-	}
 	synced := 0
 	var failures []error
+	pending, err := u.state.ListResultPending(ctx)
+	if err != nil {
+		failures = append(failures, fmt.Errorf("listar los resultados pendientes: %w", err))
+	}
 	for _, task := range pending {
 		if task.Status != models.StatusAwaitingReview {
 			slog.Debug("pending node result skipped: the task left review", "task_id", task.ID.String(), "status", task.Status)
@@ -108,5 +113,76 @@ func (u *NodeResultSync) Execute(ctx context.Context) (int, error) {
 		}
 		synced++
 	}
+	if _, err := u.ReleaseStale(ctx); err != nil {
+		failures = append(failures, err)
+	}
 	return synced, errors.Join(failures...)
+}
+
+// ReleaseStale deletes the master copies of the results of the merged or discarded tasks that a release did not reach: a
+// release that failed after the merge or the discard left its ref behind, and nothing else asks for it again. A copy whose
+// task is still open is kept, and so is a ref outside this sweep's namespace (another branch, a malformed name, or the copy of
+// a task of another node). A copy whose task no longer exists is released. Each repository is listed on its own, so a
+// repository that cannot be listed does not stop the others; its failure is returned with the others, joined. Every step is
+// idempotent: a copy that is already gone is simply not listed. It returns how many copies it released.
+func (u *NodeResultSync) ReleaseStale(ctx context.Context) (int, error) {
+	workspaces, err := u.lifecycle.Workspaces(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("listar los espacios de trabajo: %w", err)
+	}
+	released := 0
+	var failures []error
+	for _, workspace := range workspaces {
+		refs, err := u.results.ListResults(ctx, workspace.Path)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("listar las copias de %s: %w", workspace.Path, err))
+			continue
+		}
+		for _, ref := range refs {
+			stale, err := u.isStaleResult(ctx, ref)
+			if err != nil {
+				failures = append(failures, fmt.Errorf("revisar la copia %s: %w", ref, err))
+				continue
+			}
+			if !stale {
+				continue
+			}
+			if err := u.results.ReleaseResult(ctx, workspace.Path, ref); err != nil {
+				failures = append(failures, fmt.Errorf("liberar la copia %s de %s: %w", ref, workspace.Path, err))
+				continue
+			}
+			slog.Info("released a node result left behind by a finished task", "ref", ref, "repo", workspace.Path)
+			released++
+		}
+	}
+	return released, errors.Join(failures...)
+}
+
+// isStaleResult reports whether ref is the master copy of a task of this node that no longer needs it: the task is merged or
+// discarded, or it no longer exists. A ref this sweep does not own is never stale, so it is never released.
+func (u *NodeResultSync) isStaleResult(ctx context.Context, ref string) (bool, error) {
+	inside, ok := strings.CutPrefix(ref, resultRefNamespace)
+	if !ok {
+		return false, nil
+	}
+	node, rest, ok := strings.Cut(inside, "/")
+	if !ok {
+		return false, nil
+	}
+	owned, err := outbound.NodeResultRef(node, rest)
+	if err != nil || owned != ref {
+		return false, nil
+	}
+	id, err := models.ParseTaskID(rest)
+	if err != nil {
+		return false, nil
+	}
+	found, err := u.lifecycle.Repository().Find(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if found == nil {
+		return true, nil
+	}
+	return found.NodeID == node && found.Status.IsClosed(), nil
 }

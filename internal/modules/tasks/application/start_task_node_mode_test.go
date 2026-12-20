@@ -57,6 +57,7 @@ func TestStartTaskStartsARemoteTUIAgentOnItsNode(t *testing.T) {
 	task := newTask(models.StatusBacklog)
 	task.NodeID = "node-ana"
 	task.ViewMode = models.AgentViewModeTerminal
+	task.Agent = claudeAgent(t)
 	fx := newStartFixture(task)
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})
@@ -85,4 +86,59 @@ func TestStartTaskLocalTUILaunchCarriesNoNode(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, fx.runtime.started, 1)
 	assert.Empty(t, fx.runtime.started[0].node)
+}
+
+// A remote task with related projects is refused before the claim. Their folders are on this PC, which the node does not
+// hold, so a start on the node would drop them without a word.
+func TestStartTaskRefusesARemoteTaskWithRelatedProjectsBeforeClaiming(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	task.NodeID = "node-ana"
+	task.ViewMode = models.AgentViewModeTerminal
+	claude, err := models.ParseRuntimeID("claude")
+	require.NoError(t, err)
+	task.Agent = models.TaskAgentOptions{Runtime: &claude}
+	fx := newStartFixture(task)
+	fx.related.stored[task.ID.String()] = []string{"ws-api"}
+	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
+	useCase := fx.start(fixedUUID(uuid.New()))
+	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodeTransfer(bundler, transfer)
+
+	_, err = useCase.Execute(context.Background(), task.ID)
+
+	require.ErrorContains(t, err, "proyectos relacionados solo se ejecutan en este PC")
+	assert.Zero(t, fx.repo.claims, "a refused remote task is never claimed")
+	assert.Empty(t, bundler.calls, "no base is packed for it")
+	assert.Empty(t, transfer.sent, "nothing is sent to the node")
+	assert.Empty(t, fx.worktrees.created, "no worktree is created, on the node or here")
+	assert.Empty(t, fx.runtime.started, "no agent starts for it")
+	assert.Equal(t, models.StatusBacklog, fx.repo.tasks[task.ID].Status)
+}
+
+// The nodes run Claude Code only. An agent they cannot run is refused before the claim, so no worktree is created on the
+// node for a task that then fails.
+func TestStartTaskRefusesAnAgentTheNodesCannotRunBeforeClaiming(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	task.NodeID = "node-ana"
+	task.ViewMode = models.AgentViewModeTerminal
+	pi, err := models.ParseRuntimeID("pi")
+	require.NoError(t, err)
+	task.Agent = models.TaskAgentOptions{Runtime: &pi}
+	fx := newStartFixture(task)
+	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
+	useCase := fx.start(fixedUUID(uuid.New()))
+	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodeTransfer(bundler, transfer)
+
+	_, err = useCase.Execute(context.Background(), task.ID)
+
+	require.ErrorContains(t, err, "solo ejecutan Claude Code")
+	assert.Zero(t, fx.repo.claims, "a refused remote task is never claimed")
+	assert.Empty(t, bundler.calls, "no base is packed for it")
+	assert.Empty(t, transfer.sent, "nothing is sent to the node")
+	assert.Empty(t, fx.worktrees.created, "no worktree is created for it")
+	assert.Empty(t, fx.runtime.started, "no agent starts for it")
+	assert.Equal(t, models.StatusBacklog, fx.repo.tasks[task.ID].Status)
 }

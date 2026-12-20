@@ -6,8 +6,13 @@ package terminal_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -128,4 +133,50 @@ func TestAgentProgramRefusedByItsNameLeavesNoHookSettings(t *testing.T) {
 
 	require.Error(t, err)
 	assert.False(t, settingsFileUnder(t, root), "a refused launch writes no settings on the node")
+}
+
+// Closing the session of a remote agent program ends the program on the node. The program is the agent of the task: a
+// session closed on this PC must not leave it running on the node with nobody attached to it.
+func TestClosingAnAgentProgramSessionKillsItOnTheNode(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	master, err := relayproto.NewIdentity("master", time.Now())
+	require.NoError(t, err)
+	endpoint, root := startTerminalNode(t, master)
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "ws", "stop-me"), 0o750))
+	adapter := pty.NewAdapter("", nil)
+	t.Cleanup(func() { _ = adapter.Shutdown(context.Background()) })
+	terminals := remote.NewTerminals(adapter, nodeLookup{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master)
+	pidFile := filepath.Join(t.TempDir(), "agent.pid")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	target := models.TaskTarget{WorkspaceID: uuid.New(), Name: "stop me", NodeID: endpoint.ID, NodePath: "ws/stop-me"}
+	// The program records its pid and then runs on, as a long agent does; exec keeps the recorded pid the program's own.
+	script := "echo $$ > '" + pidFile + "'; exec sleep 300"
+	session, err := terminals.OpenProgram(ctx, target, models.TerminalSize{Cols: 80, Rows: 24}, models.NodeProgram{Name: "sh", Args: []string{"-c", script}})
+	require.NoError(t, err)
+	require.Equal(t, models.TerminalStatusRunning, session.Status)
+
+	var pid int
+	require.Eventually(t, func() bool {
+		data, readErr := os.ReadFile(pidFile)
+		if readErr != nil {
+			return false
+		}
+		parsed, parseErr := strconv.Atoi(strings.TrimSpace(string(data)))
+		pid = parsed
+		return parseErr == nil && pid > 0
+	}, 20*time.Second, 20*time.Millisecond, "the program started on the node")
+	require.True(t, processAlive(pid), "the program runs before the session closes")
+
+	require.NoError(t, adapter.Close(ctx, session.ID))
+
+	assert.Eventually(t, func() bool { return !processAlive(pid) }, 15*time.Second, 50*time.Millisecond,
+		"closing the session kills the agent program on the node")
+}
+
+// processAlive reports whether a process with pid still runs. A process that has ended, or was reaped, is not alive.
+func processAlive(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
 }

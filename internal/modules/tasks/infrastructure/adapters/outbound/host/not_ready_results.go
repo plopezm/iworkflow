@@ -28,3 +28,8 @@ func (NotReadyNodeResults) ReleaseResult(context.Context, string, string) error 
 func (NotReadyNodeResults) HasResult(context.Context, string, string) (bool, error) {
 	return false, werrors.ErrNodeNotReady
 }
+
+// ListResults answers no refs: a composition without irelay nodes keeps no node result, so there is nothing to release.
+func (NotReadyNodeResults) ListResults(context.Context, string) ([]string, error) {
+	return nil, nil
+}

@@ -40,3 +40,16 @@ func TestResumeTaskOfALocalTaskCarriesNoNode(t *testing.T) {
 	require.Len(t, fx.runtime.started, 1)
 	assert.Empty(t, fx.runtime.started[0].node)
 }
+
+// The folder of a node task lives on its node, so resuming it checks the worktree there and never on this PC.
+func TestResumeTaskChecksTheWorktreeOnItsNode(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusInterrupted)
+	task.NodeID = "node-ana"
+	task.ViewMode = models.AgentViewModeTerminal
+	fx := newResumeFixture(task)
+
+	require.NoError(t, fx.resumeTask().Execute(context.Background(), task.ID))
+
+	assert.Equal(t, []string{"node-ana"}, fx.worktrees.existsNodes, "the worktree is checked on the node")
+}

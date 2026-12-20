@@ -208,3 +208,57 @@ func TestDirtyTreeOfARemoteTaskReadsTheMasterRepository(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, dirty, "a tracked change in the master repository is dirty")
 }
+
+// The master lists the result refs it holds, and a released copy is gone from that listing: the stale sweep reads them here.
+func TestListResultsReportsTheMasterCopiesUntilTheyAreReleased(t *testing.T) {
+	f, ref, _ := syncedResultFixture(t)
+
+	refs, err := f.remote.ListResults(f.ctx, f.repo)
+	require.NoError(t, err)
+	assert.Equal(t, []string{ref}, refs)
+
+	require.NoError(t, f.remote.ReleaseResult(f.ctx, f.repo, ref))
+	refs, err = f.remote.ListResults(f.ctx, f.repo)
+	require.NoError(t, err)
+	assert.Empty(t, refs, "a released copy is not listed any more")
+}
+
+// A node that is disabled after its result was synced does not block the master copy: the diff, the range pin and the merge
+// of that result run on the master through the router, with no node in the call. The node itself stays fail-closed: a call
+// that needs it is refused as not ready.
+func TestSyncedResultOperationsWorkWhileItsNodeIsDisabled(t *testing.T) {
+	isolateGit(t)
+	master, worktrees := newMaster(t)
+	endpoint, nodeRoot := startRelayNode(t, master, true)
+	remote := host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master, worktrees, localWorktreeFor(t, worktrees))
+	repo := newGitRepository(t)
+	ref := bundleTransfer(t, remote, repo, outbound.NodeRepoKey(repo), "main")
+	worktree, err := remote.ForNode(endpoint.ID)
+	require.NoError(t, err)
+	path := filepath.Join(worktrees, "ws", "task-1")
+	require.NoError(t, worktree.Create(outbound.WithNodeBase(context.Background(), ref), repo, "main", resultBranch, path))
+	require.NoError(t, os.WriteFile(filepath.Join(nodeRoot, "ws", "task-1", "edit.txt"), []byte("work\n"), 0o600))
+	_, err = worktree.CommitAll(context.Background(), path, "pi: wip")
+	require.NoError(t, err)
+	syncedRef, err := outbound.NodeResultRef(endpoint.ID, "task-1")
+	require.NoError(t, err)
+	_, err = remote.FetchBranch(context.Background(), endpoint.ID, repo, path, resultBranch, syncedRef)
+	require.NoError(t, err)
+
+	disabled := endpoint
+	disabled.Enabled = false
+	local := localWorktreeFor(t, worktrees)
+	withoutNode := host.NewWorktreeRouter(local, host.NewRelayRemote(nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: disabled}}, master, worktrees, local))
+
+	_, err = withoutNode.Diff(context.Background(), repo, "main", syncedRef)
+	require.NoError(t, err, "the diff of the master copy does not ask the node")
+	_, err = withoutNode.PinRange(context.Background(), repo, "main", syncedRef, "refs/iworkflow/tasks/disabled")
+	require.NoError(t, err, "the range of the master copy is pinned without the node")
+	outcome, err := withoutNode.Merge(context.Background(), repo, "main", syncedRef, "Merge tarea pi: task-1")
+	require.NoError(t, err)
+	assert.False(t, outcome.Conflict)
+	assert.Equal(t, "work", gitCmd(t, repo, "show", "main:edit.txt"))
+
+	err = withoutNode.Create(outbound.WithWorktreeNode(context.Background(), endpoint.ID), repo, "main", "iwf/task-2", filepath.Join(worktrees, "ws", "task-2"))
+	assert.ErrorIs(t, err, werrors.ErrNodeNotReady, "a call that needs the node stays fail-closed")
+}

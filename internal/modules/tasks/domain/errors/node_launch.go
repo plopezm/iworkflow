@@ -17,6 +17,12 @@ func NodeAgentUnsupported() Error {
 	return Unsupported("los nodos irelay solo ejecutan Claude Code en modo terminal: elige Claude Code para esta tarea o ejecútala en este PC")
 }
 
+// NodeRelatedUnsupported refuses a task with related projects on a node: their folders are on this PC, which the node does
+// not hold. A start on the node would drop them, so the task is refused before it is claimed.
+func NodeRelatedUnsupported() Error {
+	return Unsupported("las tareas con proyectos relacionados solo se ejecutan en este PC: sus carpetas no están en el nodo")
+}
+
 // NodeProjectsUnsupported refuses a multi-project task on a node: its repositories are folders of this PC, which the node
 // does not hold, and the prompt names them.
 func NodeProjectsUnsupported() Error {

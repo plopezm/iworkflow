@@ -371,7 +371,7 @@ func (h *DetailHandlers) answerAction(w http.ResponseWriter, r *http.Request, ru
 	}
 	runErr := run(r.Context(), id)
 	web.Trigger(w, boardRefreshEvent)
-	h.renderPage(w, r, scope, id, errorText(runErr))
+	h.renderPage(w, r, scope, id, actionText(r.Context(), runErr))
 }
 
 // leaveAction runs an action that ends the page of the task. A success closes the tab and opens nothing; a

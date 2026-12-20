@@ -106,6 +106,19 @@ func (r *RelayRemote) ReleaseResult(ctx context.Context, repoPath string, ref st
 	return nil
 }
 
+// ListResults returns the result refs the master repository repoPath holds under refs/relay/. It reads only the master
+// repository, so a node that is offline does not change the answer.
+func (r *RelayRemote) ListResults(ctx context.Context, repoPath string) ([]string, error) {
+	out, err := gitIn(ctx, repoPath, "for-each-ref", "--format=%(refname)", resultRefPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("listar las copias de las ramas: %w", err)
+	}
+	if out == "" {
+		return nil, nil
+	}
+	return strings.Split(out, "\n"), nil
+}
+
 // requireSyncedResult is the fail-closed check of the operations that need the node's commits on the master. A branch
 // that is not a result ref is refused, and so is a result the master does not hold yet: the caller is told that the
 // result is not synced, and nothing is read or written.
