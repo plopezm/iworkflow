@@ -185,8 +185,8 @@ var (
 	}
 
 	msgTabLoose = i18n.Msg{
-		En: "Loose ({n})",
-		Es: "Sueltas ({n})",
+		En: "Tasks ({n})",
+		Es: "Tareas ({n})",
 		Zh: "零散 ({n})",
 		De: "Lose ({n})",
 		Fr: "Libres ({n})",

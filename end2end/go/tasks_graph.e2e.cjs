@@ -47,7 +47,16 @@ async function getWsId(ctx, name) {
 async function openDashboard(ctx) {
   await ctx.goto('/');
   await ctx.page.locator('a.sidebar-nav[data-dock-path="/"]').first().click();
-  await ctx.page.locator('[data-graph-canvas]').first().waitFor({ timeout: 10000 });
+  await ctx.page.locator('[data-graph-canvas]').first().waitFor({ state: 'attached', timeout: 10000 });
+}
+
+// The board and the dashboard show "Tareas" and "Grafo" as sub-tabs at every width (one pane at a time).
+// Selects one of them; a no-op when it is already the active one.
+async function showTab(ctx, tab) {
+  const label = tab === 'graph' ? /^Grafo/ : /^Tareas/;
+  const button = ctx.page.locator('.board-tabs:visible').first().getByRole('tab', { name: label });
+  await button.waitFor({ timeout: 10000 });
+  if ((await button.getAttribute('aria-selected')) !== 'true') await button.click();
 }
 
 module.exports = {
@@ -64,6 +73,7 @@ module.exports = {
         await openDashboard(ctx);
         
         // Assert canvas structure
+        await showTab(ctx, 'graph');
         const canvas = ctx.page.locator('[data-graph-canvas]');
         await canvas.first().waitFor({ timeout: 10000 });
         
@@ -100,6 +110,7 @@ module.exports = {
         await card.locator('button', { hasText: 'Añadir al grafo' }).click();
 
         // Adding it saves its position: the node appears on the canvas
+        await showTab(ctx, 'graph');
         await ctx.page.locator('.graph-node', { hasText: 'Tarea para Grafo' }).first().waitFor({ timeout: 10000 });
       },
     },
@@ -112,7 +123,6 @@ module.exports = {
 
         // Open home board
         await openDashboard(ctx);
-        await ctx.page.locator('[data-graph-canvas]').first().waitFor({ timeout: 10000 });
 
         // Create a task
         await ctx.page.getByRole('button', { name: 'Nueva tarea' }).first().click();
@@ -124,11 +134,13 @@ module.exports = {
 
         // Creating a task opens its own tab: return to the dashboard before adding it to the graph
         await openDashboard(ctx);
+        await showTab(ctx, 'loose');
         const addBtn = ctx.page.locator('[data-dashboard-task]', { hasText: 'Tarea Origen' }).locator('button', { hasText: 'Añadir al grafo' }).first();
         await addBtn.waitFor({ timeout: 5000 });
         await addBtn.click();
 
         // Node appears on canvas
+        await showTab(ctx, 'graph');
         const node = ctx.page.locator('.graph-node', { hasText: 'Tarea Origen' }).first();
         await node.waitFor({ timeout: 10000 });
 
@@ -151,7 +163,6 @@ module.exports = {
 
         // Open board
         await openDashboard(ctx);
-        await ctx.page.locator('[data-graph-canvas]').first().waitFor({ timeout: 10000 });
 
         // Create Task A
         await ctx.page.getByRole('button', { name: 'Nueva tarea' }).first().click();
@@ -182,11 +193,13 @@ module.exports = {
 
         // Add them to graph using the "+ Añadir al grafo" buttons
         for (const title of ['Tarea Pred', 'Tarea Succ']) {
+          await showTab(ctx, 'loose');
           const addBtn = ctx.page.locator('[data-dashboard-task]', { hasText: title }).locator('button', { hasText: 'Añadir al grafo' }).first();
           await addBtn.waitFor({ timeout: 5000 });
           await addBtn.click();
           await sleep(300);
         }
+        await showTab(ctx, 'graph');
 
         // Now both nodes are on canvas. Retrieve their IDs:
         const nodeEls = ctx.page.locator('.graph-node');

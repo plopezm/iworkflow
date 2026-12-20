@@ -302,7 +302,7 @@ module.exports = {
         await createTask(ctx, name, `grafo-${tag}`);
         const page = ctx.page;
         await page.getByRole('button', { name: /Añadir al grafo/ }).first().click();
-        // La tarea sale de "Sueltas" y pasa a ser un nodo del grafo, con acción de quitarla.
+        // La tarea sale de "Tareas" y pasa a ser un nodo del grafo, con acción de quitarla.
         const remove = page.getByRole('button', { name: /^Quitar del grafo/ }).first();
         await remove.waitFor({ timeout: 15000 });
         await page.reload({ waitUntil: 'domcontentloaded' });
