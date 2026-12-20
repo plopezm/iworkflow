@@ -6,14 +6,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -45,15 +48,18 @@ type Transport struct {
 }
 
 // NewTransport builds the transport. A nil client gets a default one with an explicit timeout; a nil sleeper waits for
-// real.
+// real. The transport never follows a redirect, whatever policy the client carries: the host the redirect names would
+// receive the credential and the request body. It works on a copy of the client, so the caller's client is not changed.
 func NewTransport(client *http.Client, sleep Sleeper) *Transport {
 	if client == nil {
 		client = &http.Client{Timeout: defaultTimeout}
 	}
+	pinned := *client
+	pinned.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	if sleep == nil {
 		sleep = sleepFor
 	}
-	return &Transport{client: client, sleep: sleep}
+	return &Transport{client: &pinned, sleep: sleep}
 }
 
 func sleepFor(ctx context.Context, d time.Duration) error {
@@ -67,9 +73,9 @@ func sleepFor(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// postJSON posts the body and returns the answer of a 2xx reply. It retries 429, 5xx and network failures, three
-// attempts at most, with exponential backoff or the provider's Retry-After (capped at 30 seconds). Other statuses fail
-// at once.
+// postJSON posts the body and returns the answer of a 2xx reply. It retries 429, 5xx and connection failures, three
+// attempts at most, with exponential backoff or the provider's Retry-After (capped at 30 seconds). A timeout is not
+// retried: the provider may still be working on the call. Other statuses, redirects included, fail at once.
 func (t *Transport) postJSON(ctx context.Context, provider models.Provider, endpoint string, headers map[string]string, body any) ([]byte, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -131,13 +137,13 @@ func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, attemptResult{err: fmt.Errorf("provider call stopped: %w", ctxErr)}
 		}
-		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err), retryable: true}
+		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err), retryable: !isTimeout(err)}
 	}
 	// A close error after the answer was read changes nothing for the caller, so it is not reported.
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err), retryable: ctx.Err() == nil}
+		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err), retryable: ctx.Err() == nil && !isTimeout(err)}
 	}
 	if len(raw) > maxResponseBytes {
 		return nil, attemptResult{err: fmt.Errorf("%w: the answer is larger than %d bytes", berrors.ErrProviderResponse, maxResponseBytes)}
@@ -156,26 +162,36 @@ func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub
 	}
 }
 
-// scrubber removes the credential, in every form a server might echo it, and the query of the endpoint.
+// isTimeout reports whether err is a timeout: a deadline of the HTTP client or of a dial, or a context deadline.
+func isTimeout(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// scrubber removes the credential, in every form a server might echo it, and reduces the endpoint to scheme, host and
+// path. It is one replacer, so every occurrence is replaced in a single pass and replaced text is never scanned again.
 type scrubber struct {
-	forms        []string
-	endpoint     string
-	safeEndpoint string
+	replacer *strings.Replacer
 }
 
 func newScrubber(provider models.Provider, endpoint string) scrubber {
-	return scrubber{forms: secretForms(provider.Secret()), endpoint: endpoint, safeEndpoint: safeEndpoint(endpoint)}
+	formPairs := replacementPairs(secretForms(provider.Secret()))
+	var pairs []string
+	if endpoint != "" {
+		// The reduced endpoint is scrubbed too, because its path may carry the credential.
+		safe := strings.NewReplacer(formPairs...).Replace(safeEndpoint(endpoint))
+		pairs = append(pairs, endpoint, safe)
+	}
+	pairs = append(pairs, formPairs...)
+	return scrubber{replacer: strings.NewReplacer(pairs...)}
 }
 
 // text returns msg without the credential and with the endpoint reduced to scheme, host and path.
 func (s scrubber) text(msg string) string {
-	if s.endpoint != "" {
-		msg = strings.ReplaceAll(msg, s.endpoint, s.safeEndpoint)
-	}
-	for _, form := range s.forms {
-		msg = strings.ReplaceAll(msg, form, redacted)
-	}
-	return msg
+	return s.replacer.Replace(msg)
 }
 
 // wrap keeps the sentinel and the scrubbed text of err. The chain of err is dropped on purpose: net/http errors print
@@ -184,24 +200,68 @@ func (s scrubber) wrap(sentinel error, err error) error {
 	return fmt.Errorf("%w: %s", sentinel, s.text(err.Error()))
 }
 
-// secretForms lists the secret as it can appear in text: raw, URL-escaped, and JSON-escaped with and without HTML
-// escaping. The longest forms come first, so a shorter one never splits a longer one.
+func replacementPairs(forms []string) []string {
+	pairs := make([]string, 0, 2*len(forms))
+	for _, form := range forms {
+		pairs = append(pairs, form, redacted)
+	}
+	return pairs
+}
+
+// secretForms lists the secret as it can appear in text: raw, URL-escaped, with the Bearer prefix, JSON-escaped with and
+// without HTML escaping, with its non-ASCII runes escaped as some encoders do, and with the \u escape of each rune that
+// is non-ASCII or a quote, <, > or & (lowercase and uppercase hex). The longest forms come first, so a shorter form
+// never splits a longer one.
 func secretForms(secret string) []string {
 	if secret == "" {
 		return nil
 	}
-	forms := []string{secret, url.QueryEscape(secret), "Bearer " + secret}
+	candidates := []string{secret, url.QueryEscape(secret), "Bearer " + secret}
 	for _, escapeHTML := range []bool{true, false} {
 		var buf bytes.Buffer
 		encoder := json.NewEncoder(&buf)
 		encoder.SetEscapeHTML(escapeHTML)
 		if err := encoder.Encode(secret); err == nil {
 			encoded := strings.TrimSpace(buf.String())
-			forms = append(forms, strings.TrimSuffix(strings.TrimPrefix(encoded, `"`), `"`))
+			encoded = strings.TrimSuffix(strings.TrimPrefix(encoded, `"`), `"`)
+			candidates = append(candidates, encoded, escapeRunes(encoded, false, isNonASCII), escapeRunes(encoded, true, isNonASCII))
 		}
 	}
-	sort.Slice(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
+	isSpecial := func(r rune) bool { return isNonASCII(r) || strings.ContainsRune(`"<>&`, r) }
+	candidates = append(candidates, escapeRunes(secret, false, isSpecial), escapeRunes(secret, true, isSpecial))
+
+	seen := map[string]bool{}
+	forms := make([]string, 0, len(candidates))
+	for _, form := range candidates {
+		if !seen[form] {
+			seen[form] = true
+			forms = append(forms, form)
+		}
+	}
+	sort.SliceStable(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
 	return forms
+}
+
+func isNonASCII(r rune) bool { return r >= utf8.RuneSelf }
+
+// escapeRunes writes every rune that match accepts as its JSON \u escape (a surrogate pair above U+FFFF), with lowercase
+// or uppercase hex, and every other rune as it is.
+func escapeRunes(text string, upper bool, match func(rune) bool) string {
+	format := `\u%04x`
+	if upper {
+		format = `\u%04X`
+	}
+	var b strings.Builder
+	for _, r := range text {
+		if !match(r) {
+			b.WriteRune(r)
+			continue
+		}
+		for _, unit := range utf16.Encode([]rune{r}) {
+			fmt.Fprintf(&b, format, unit)
+		}
+	}
+	return b.String()
 }
 
 // safeEndpoint keeps the scheme, host and path of an endpoint, without userinfo or query.

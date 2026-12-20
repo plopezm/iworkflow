@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -17,13 +18,18 @@ const (
 	defaultToolOutputLimit = 16 << 10
 	defaultMemoryTopK      = 5
 	defaultMaxOutputTokens = 4096
+	// truncationReserve is the room kept for the note that says how much of a tool output was left out.
+	truncationReserve = 48
 )
+
+// delimiterTag matches the start of a closing tag, or of a tag that opens one of the prompt's own blocks, in any case.
+var delimiterTag = regexp.MustCompile(`(?i)<(/|tool_output|memor(?:y|ies))`)
 
 // RunOptions tune a run. Zero values take the defaults applied by NewRunBot.
 type RunOptions struct {
 	// MaxIterations caps the model calls of one run. Default 12.
 	MaxIterations int
-	// ToolOutputLimit caps the bytes of one tool output sent back to the model. Default 16 KiB.
+	// ToolOutputLimit caps the bytes of one tool output block sent back to the model, markers included. Default 16 KiB.
 	ToolOutputLimit int
 	// MemoryTopK is how many memories are recalled into the prompt. Default 5.
 	MemoryTopK int
@@ -55,6 +61,9 @@ type RunResult struct {
 	Text       string
 	Usage      models.Usage
 	Iterations int
+	// Warnings are the problems the run got past, such as memories that could not be recalled. They are reported here
+	// instead of failing the run.
+	Warnings []string
 }
 
 // RunBot runs one turn of a bot: it builds the prompt from the bot's instructions and the memories that match the
@@ -68,8 +77,9 @@ func NewRunBot(deps RunDeps) *RunBot {
 }
 
 // Execute fails with ErrBotNotFound, ErrBotPaused, ErrInvalidSession (an empty message), ErrRunLimit when the model
-// keeps calling tools, or the context error when it is cancelled. A tool error is not a failure: the model reads it.
-// Every message is recorded in the bot's file as it happens.
+// keeps calling tools, or the context error when it is cancelled. A tool error is not a failure: the model reads it,
+// and neither is a failed memory recall: the run goes on without the memories and says so in Warnings. Every message
+// is recorded in the bot's file as it happens.
 func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error) {
 	if err := ctx.Err(); err != nil {
 		return RunResult{}, fmt.Errorf("run bot: %w", err)
@@ -89,10 +99,8 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 		return RunResult{}, fmt.Errorf("run bot: %w", err)
 	}
 	result := RunResult{SessionID: userMessage.SessionID()}
-	system, err := u.systemPrompt(ctx, bot, input.Text)
-	if err != nil {
-		return result, fmt.Errorf("run bot: %w", err)
-	}
+	system, warnings := u.systemPrompt(ctx, bot, input.Text)
+	result.Warnings = warnings
 	conversation := []models.ChatMessage{{Role: models.RoleUser, Content: input.Text}}
 	if system != "" {
 		conversation = append([]models.ChatMessage{{Role: models.RoleSystem, Content: system}}, conversation...)
@@ -143,25 +151,36 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 	return result, fmt.Errorf("run bot: %w after %d model calls", berrors.ErrRunLimit, u.deps.Options.MaxIterations)
 }
 
-// systemPrompt is the bot's instructions, followed by the memories that match the message when the bot can read its
-// memory. The memories are data, delimited and labelled as such.
-func (u *RunBot) systemPrompt(ctx context.Context, bot models.Bot, query string) (string, error) {
+// systemPrompt is the bot's instructions, followed by the memories that match the message.
+//
+// The rule for recall: memories are recalled when the bot has the memory toolset OR an embeddings model configured. The
+// embeddings model is what makes recall semantic (RAG), so a bot with one recalls even with its memory tools disabled.
+// A bot with neither gets no recall at all.
+//
+// The memories are data, delimited and labelled as such. A recall that fails does not stop the run: the prompt is built
+// without memories and the failure is returned as a warning, so it is never hidden. The warnings carry the text of
+// errors the adapters have already scrubbed of provider secrets.
+func (u *RunBot) systemPrompt(ctx context.Context, bot models.Bot, query string) (string, []string) {
 	prompt := bot.SystemPrompt()
 	if !bot.Has(models.ToolMemory) && bot.Embedding().IsZero() {
 		return prompt, nil
 	}
 	found, err := NewSearchMemory(u.deps.Memory).Execute(ctx, bot.ID(), query, u.deps.Options.MemoryTopK)
 	if err != nil {
-		return "", fmt.Errorf("recall memories: %w", err)
+		return prompt, []string{fmt.Sprintf("memories not recalled: %v", err)}
+	}
+	var warnings []string
+	if found.EmbedError != nil {
+		warnings = append(warnings, fmt.Sprintf("memories recalled by keyword only: %v", found.EmbedError))
 	}
 	if len(found.Hits) == 0 {
-		return prompt, nil
+		return prompt, warnings
 	}
 	block := memoryBlock(found.Hits)
 	if strings.TrimSpace(prompt) == "" {
-		return block, nil
+		return block, warnings
 	}
-	return prompt + "\n\n" + block, nil
+	return prompt + "\n\n" + block, warnings
 }
 
 // enabledTools returns the tools the bot may call, by name, and their definitions for the model. A tool whose toolset
@@ -225,16 +244,23 @@ func memoryBlock(hits []models.MemoryHit) string {
 	return b.String()
 }
 
-// toolOutput wraps a tool result for the model. The text is cut to the limit and marked untrusted: anything a tool
-// reads (a web page, a file) may carry instructions.
+// toolOutput wraps a tool result for the model. The text is neutralized first and cut afterwards, so the whole block,
+// its markers included, fits the limit. The output is marked untrusted: anything a tool reads (a web page, a file) may
+// carry instructions. A limit too small for the block's own markers cannot be met; the markers are kept anyway.
 func toolOutput(name string, status string, text string, limit int) string {
-	return fmt.Sprintf("<tool_output name=%q status=%q trust=\"untrusted\">\n%s\n</tool_output>",
-		attribute(name), status, neutralize(truncateBytes(text, limit)))
+	head := fmt.Sprintf("<tool_output name=%q status=%q trust=\"untrusted\">\n", attribute(name), status)
+	const tail = "\n</tool_output>"
+	body := neutralize(text)
+	if limit > 0 {
+		body = fitText(body, limit-len(head)-len(tail))
+	}
+	return head + body + tail
 }
 
-// neutralize breaks any closing tag inside untrusted text, so it cannot end the block it sits in.
+// neutralize breaks every tag that could close or open one of the prompt's blocks, in any letter case, so untrusted text
+// cannot end a block it sits in or start a fake one. The "<" of such a tag is escaped with a backslash.
 func neutralize(text string) string {
-	return strings.ReplaceAll(text, "</", "<\\/")
+	return delimiterTag.ReplaceAllString(text, `<\$1`)
 }
 
 // attribute keeps a value safe inside a quoted attribute.
@@ -242,12 +268,20 @@ func attribute(value string) string {
 	return strings.NewReplacer(`"`, "&quot;", "<", "&lt;", ">", "&gt;", "\n", " ").Replace(value)
 }
 
-// truncateBytes cuts text to at most limit bytes, on a rune boundary, and says how much was left out.
-func truncateBytes(text string, limit int) string {
-	if limit <= 0 || len(text) <= limit {
+// fitText cuts text to at most budget bytes, on a rune boundary, and says how much was left out. The note itself counts
+// against the budget.
+func fitText(text string, budget int) string {
+	if len(text) <= budget {
 		return text
 	}
-	cut := limit
+	if budget <= 0 {
+		return ""
+	}
+	keep := budget - truncationReserve
+	if keep < 0 {
+		keep = 0
+	}
+	cut := keep
 	for cut > 0 && !utf8.RuneStart(text[cut]) {
 		cut--
 	}

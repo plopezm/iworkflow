@@ -125,6 +125,9 @@ func (p Provider) LogValue() slog.Value {
 // String never includes the secret.
 func (p Provider) String() string { return fmt.Sprintf("provider %s (%s)", p.name, p.kind) }
 
+// GoString is the %#v form. It is the same redacted text as String, so a dump of a struct never shows the secret.
+func (p Provider) GoString() string { return p.String() }
+
 func isHTTPURL(raw string) bool {
 	parsed, err := url.Parse(raw)
 	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""

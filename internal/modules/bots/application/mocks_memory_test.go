@@ -63,6 +63,11 @@ type fakeMemoryStores struct {
 	failDelete error
 	// onDelete runs before a file removal, so tests can observe the state of the bot repository at that moment.
 	onDelete func(botID string)
+
+	// failOpenCall, when set with failOpen, makes only that call of Open (1-based) fail.
+	failOpenCall int
+	// failSearch is set on every store the fake opens: its full-text search fails with it.
+	failSearch error
 }
 
 func newFakeMemoryStores() *fakeMemoryStores {
@@ -71,7 +76,7 @@ func newFakeMemoryStores() *fakeMemoryStores {
 
 func (f *fakeMemoryStores) Open(_ context.Context, botID string) (outbound.MemoryStore, error) {
 	f.opened = append(f.opened, botID)
-	if f.failOpen != nil {
+	if f.failOpen != nil && (f.failOpenCall == 0 || f.failOpenCall == len(f.opened)) {
 		return nil, f.failOpen
 	}
 	store, ok := f.stores[botID]
@@ -79,6 +84,7 @@ func (f *fakeMemoryStores) Open(_ context.Context, botID string) (outbound.Memor
 		store = newFakeMemoryStore()
 		f.stores[botID] = store
 	}
+	store.failSearch = f.failSearch
 	return store, nil
 }
 
@@ -102,6 +108,9 @@ type fakeMemoryStore struct {
 	sessions  map[string]models.Session
 	messages  []models.MessageHit
 	failWrite error
+
+	// failSearch makes the full-text search fail.
+	failSearch error
 }
 
 func newFakeMemoryStore() *fakeMemoryStore {
@@ -192,6 +201,9 @@ func (s *fakeMemoryStore) CountStaleChunks(_ context.Context, model string) (int
 }
 
 func (s *fakeMemoryStore) MatchChunks(_ context.Context, query string, limit int) ([]models.ChunkRef, error) {
+	if s.failSearch != nil {
+		return nil, s.failSearch
+	}
 	type scored struct {
 		ref   models.ChunkRef
 		score int
