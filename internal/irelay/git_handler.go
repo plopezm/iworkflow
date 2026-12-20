@@ -69,6 +69,8 @@ func (h *GitHandler) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+relayproto.GitWorktreeExistsPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeExists)))
 	mux.Handle("POST "+relayproto.GitWorktreeRemovePath, relayproto.RequireVersion(http.HandlerFunc(h.removeWorktree)))
 	mux.Handle("POST "+relayproto.GitWorktreeDiffPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeDiff)))
+	mux.Handle("POST "+relayproto.GitWorktreeCommitPath, relayproto.RequireVersion(http.HandlerFunc(h.commitWorktree)))
+	mux.Handle("POST "+relayproto.GitBranchBundlePath, relayproto.RequireVersion(http.HandlerFunc(h.branchBundle)))
 }
 
 func (h *GitHandler) receiveBundle(w http.ResponseWriter, r *http.Request) {
@@ -394,6 +396,9 @@ func (h *GitHandler) remove(r *http.Request) error {
 	if err := h.validateTaskBranch(ctx, req.Branch); err != nil {
 		return err
 	}
+	if req.ConfirmedHead != "" && !relayproto.IsCommitID(req.ConfirmedHead) {
+		return newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the confirmed head is not a commit id")
+	}
 	target, err := h.worktreeTarget(req.Path)
 	if err != nil {
 		return err
@@ -413,6 +418,11 @@ func (h *GitHandler) remove(r *http.Request) error {
 	present := statErr == nil
 	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
 		return fmt.Errorf("inspect %s: %w", req.Path, statErr)
+	}
+	if cached && req.ConfirmedHead != "" {
+		if err := h.confirmHead(ctx, cacheDir, req.Branch, req.ConfirmedHead); err != nil {
+			return err
+		}
 	}
 	if present {
 		if !cached {

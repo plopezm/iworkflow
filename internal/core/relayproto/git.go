@@ -104,10 +104,14 @@ type WorktreeExistsResult struct {
 
 // RemoveWorktreeRequest removes a task worktree and its branch. The node refuses any branch that is not a task branch.
 // A worktree or branch that is already gone is not an error, so the request can be retried.
+//
+// ConfirmedHead, when set, is the commit the master confirmed as its copy of the branch: the node removes the branch only
+// while it is still at that commit, so a branch that moved since the copy keeps its worktree. Empty means no confirmation.
 type RemoveWorktreeRequest struct {
-	Repo   string `json:"repo"`
-	Path   string `json:"path"`
-	Branch string `json:"branch"`
+	Repo          string `json:"repo"`
+	Path          string `json:"path"`
+	Branch        string `json:"branch"`
+	ConfirmedHead string `json:"confirmed_head,omitempty"`
 }
 
 // ErrorResponse is the JSON body of every refused git request.
@@ -325,14 +329,8 @@ func doLimit(client *http.Client, req *http.Request, out any, limit int64) error
 		return ErrNotHTTP2
 	}
 	switch {
-	case resp.StatusCode == http.StatusUpgradeRequired:
-		var hello Hello
-		if err := json.NewDecoder(io.LimitReader(resp.Body, maxHelloBytes)).Decode(&hello); err != nil {
-			hello = Hello{}
-		}
-		return &VersionMismatchError{Local: ProtocolVersion, Remote: hello.Version}
 	case resp.StatusCode < http.StatusOK || resp.StatusCode > 299:
-		return remoteError(resp)
+		return statusError(resp)
 	case out == nil || resp.StatusCode == http.StatusNoContent:
 		return nil
 	}
@@ -340,6 +338,18 @@ func doLimit(client *http.Client, req *http.Request, out any, limit int64) error
 		return fmt.Errorf("decode the answer of %s: %w", req.URL.Path, err)
 	}
 	return nil
+}
+
+// statusError is the error of a refused request: a 426 is a version mismatch, any other status a RemoteError.
+func statusError(resp *http.Response) error {
+	if resp.StatusCode == http.StatusUpgradeRequired {
+		var hello Hello
+		if err := json.NewDecoder(io.LimitReader(resp.Body, maxHelloBytes)).Decode(&hello); err != nil {
+			hello = Hello{}
+		}
+		return &VersionMismatchError{Local: ProtocolVersion, Remote: hello.Version}
+	}
+	return remoteError(resp)
 }
 
 func remoteError(resp *http.Response) error {
