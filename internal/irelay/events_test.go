@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,6 +97,47 @@ func TestEventHubNeverBlocksOnASlowSubscriber(t *testing.T) {
 	assert.Positive(t, hub.Dropped(), "the events that did not fit are counted")
 }
 
+// blockingWriter is a log sink that does not return until release is closed. It announces each write on entered, when
+// the test asks for it, so the test knows the sink holds a line.
+type blockingWriter struct {
+	release <-chan struct{}
+	entered chan<- struct{}
+}
+
+func (w blockingWriter) Write(p []byte) (int, error) {
+	select {
+	case w.entered <- struct{}{}:
+	default:
+	}
+	<-w.release
+	return len(p), nil
+}
+
+// A log sink that blocks must not hold up Publish: the agent whose hook produced the event is not stalled by the node's
+// log. Cleanups run last in first out, so the sink is released before the subscription is cancelled, which needs the
+// hub's lock that a blocked Publish would hold.
+func TestPublishReturnsWhileTheLogSinkBlocks(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	hub := NewEventHub(slog.New(slog.NewTextHandler(blockingWriter{release: release}, nil)))
+	_, cancel := hub.Subscribe()
+	t.Cleanup(cancel)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range eventBuffer + 5 {
+			hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t"})
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "Publish waited on a log sink that blocks")
+	}
+	assert.Equal(t, int64(5), hub.Dropped())
+}
+
 // Every published event gets the next sequence number of the node, whether or not a subscriber takes it.
 func TestPublishNumbersEveryEventInOrder(t *testing.T) {
 	hub := NewEventHub(discardLogger())
@@ -110,6 +152,7 @@ func TestPublishNumbersEveryEventInOrder(t *testing.T) {
 }
 
 // Drops are logged once while they keep coming: a subscriber that does not read produces one line, not one per event.
+// Publish only records the drops; the stream that observes them flushes the line.
 func TestDroppedEventsAreLoggedOncePerInterval(t *testing.T) {
 	var logs bytes.Buffer
 	hub := NewEventHub(slog.New(slog.NewTextHandler(&logs, nil)))
@@ -119,9 +162,99 @@ func TestDroppedEventsAreLoggedOncePerInterval(t *testing.T) {
 	for range 300 {
 		hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t"})
 	}
+	hub.flushDropLog()
+	hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t"})
+	hub.flushDropLog()
 
-	assert.Equal(t, int64(300-eventBuffer), hub.Dropped())
+	assert.Equal(t, int64(300-eventBuffer+1), hub.Dropped())
 	assert.Equal(t, 1, strings.Count(logs.String(), "relay events dropped"), "logs:\n%s", logs.String())
+}
+
+// lockedBuffer is a log sink the test can read while a stream writes to it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// A drop on a live stream is logged by that stream before the master receives the next event, so the log shows the gap
+// as it happens.
+func TestDropsOnALiveStreamAreLogged(t *testing.T) {
+	logs := &lockedBuffer{}
+	hub := NewEventHub(slog.New(slog.NewTextHandler(logs, nil)))
+	url, client := startEventsNode(t, hub)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	stream, err := relayproto.OpenEvents(ctx, client, url, relayproto.EventIdleTimeout)
+	require.NoError(t, err)
+	defer stream.Close() //nolint:errcheck // the test ends here either way
+	require.Equal(t, 1, hub.Subscribers())
+
+	tooLarge := json.RawMessage(strconv.Quote(strings.Repeat("a", relayproto.MaxFramePayload)))
+	hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t", Payload: []byte(`{"n":1}`)})
+	hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t", Payload: tooLarge})
+	hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t", Payload: []byte(`{"n":3}`)})
+
+	_, err = stream.Next()
+	require.NoError(t, err)
+	third, err := stream.Next()
+	require.NoError(t, err)
+	assert.Equal(t, uint64(1), third.Missed)
+	assert.Contains(t, logs.String(), "relay events dropped")
+	assert.Contains(t, logs.String(), "seq=2")
+}
+
+// While a log line is blocked in the sink, Publish and Subscribers still answer: neither the subscription lock nor the
+// drop lock is held while the line is written.
+func TestPublishAndSubscribersAnswerWhileTheLogSinkBlocks(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	flushing := make(chan struct{})
+	t.Cleanup(func() {
+		close(release)
+		<-flushing
+	})
+	hub := NewEventHub(slog.New(slog.NewTextHandler(blockingWriter{release: release, entered: entered}, nil)))
+	_, cancel := hub.Subscribe()
+	t.Cleanup(cancel)
+	for range eventBuffer + 1 {
+		hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t"})
+	}
+	go func() {
+		defer close(flushing)
+		hub.flushDropLog()
+	}()
+	require.Eventually(t, func() bool {
+		select {
+		case <-entered:
+			return true
+		default:
+			return false
+		}
+	}, 5*time.Second, time.Millisecond, "the flush never reached the sink")
+
+	answered := make(chan int, 1)
+	go func() {
+		hub.Publish(relayproto.Event{Kind: "hook", Task: "ws/t"})
+		answered <- hub.Subscribers()
+	}()
+	select {
+	case n := <-answered:
+		assert.Equal(t, 1, n)
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "Publish or Subscribers waited on a log line that blocks")
+	}
 }
 
 // An event that cannot be framed (too large, or a payload that is not JSON) is dropped and counted, and the stream goes

@@ -27,7 +27,8 @@ const (
 // EventHub fans the events of the node out to the streams of the master, and is the one place the node's producers
 // publish into. Publish never blocks: a subscriber that does not keep up loses the events that do not fit, which are
 // counted in Dropped and show up to the master as a gap in the sequence numbers. A stalled master must not stall the
-// agent whose hook produced the event.
+// agent whose hook produced the event. Publish never logs either: the stream that observes a drop writes the line, so a
+// slow log sink cannot hold up a producer.
 type EventHub struct {
 	logger       *slog.Logger
 	heartbeat    time.Duration
@@ -37,9 +38,12 @@ type EventHub struct {
 	seq          uint64
 	dropped      atomic.Int64
 
-	logMu      sync.Mutex
-	lastLog    time.Time
-	suppressed int64
+	// logMu guards the drop state below. It is never held while the logger runs.
+	logMu         sync.Mutex
+	lastLog       time.Time
+	pending       int64
+	pendingSeq    uint64
+	pendingReason string
 }
 
 // NewEventHub returns a hub with no subscriber. The logger reports the events the node drops.
@@ -73,18 +77,23 @@ func (h *EventHub) Subscribe() (<-chan relayproto.Event, func()) {
 	return ch, cancel
 }
 
-// Publish numbers the event and delivers it to every subscriber that has room for it, and never waits for one.
+// Publish numbers the event and delivers it to every subscriber that has room for it, and never waits for one. The
+// drops are recorded after the lock is released.
 func (h *EventHub) Publish(event relayproto.Event) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.seq++
 	event.Seq = h.seq
+	var missed int64
 	for ch := range h.subs {
 		select {
 		case ch <- event:
 		default:
-			h.drop(event.Seq, "a subscriber is not keeping up")
+			missed++
 		}
+	}
+	h.mu.Unlock()
+	if missed > 0 {
+		h.noteDrop(event.Seq, "a subscriber is not keeping up", missed)
 	}
 }
 
@@ -101,19 +110,31 @@ func (h *EventHub) Dropped() int64 {
 	return h.dropped.Load()
 }
 
-// drop counts an event the node did not deliver and logs it at most once per dropLogInterval.
-func (h *EventHub) drop(seq uint64, reason string) {
-	h.dropped.Add(1)
+// noteDrop counts n events the node did not deliver. It only records them; flushDropLog writes the line.
+func (h *EventHub) noteDrop(seq uint64, reason string, n int64) {
+	h.dropped.Add(n)
 	h.logMu.Lock()
 	defer h.logMu.Unlock()
-	h.suppressed++
-	if !h.lastLog.IsZero() && time.Since(h.lastLog) < dropLogInterval {
+	h.pending += n
+	h.pendingSeq = seq
+	h.pendingReason = reason
+}
+
+// flushDropLog logs the drops recorded since the last line, at most once per dropLogInterval; the drops in between are
+// counted in the next line. The line is written after the lock is released, so a slow sink stalls only the stream that
+// flushes.
+func (h *EventHub) flushDropLog() {
+	h.logMu.Lock()
+	if h.pending == 0 || (!h.lastLog.IsZero() && time.Since(h.lastLog) < dropLogInterval) {
+		h.logMu.Unlock()
 		return
 	}
-	h.logger.Warn("relay events dropped", "seq", seq, "reason", reason,
-		"dropped_since_last_log", h.suppressed, "dropped_total", h.dropped.Load())
+	pending, seq, reason := h.pending, h.pendingSeq, h.pendingReason
+	h.pending = 0
 	h.lastLog = time.Now()
-	h.suppressed = 0
+	h.logMu.Unlock()
+	h.logger.Warn("relay events dropped", "seq", seq, "reason", reason,
+		"dropped_since_last_log", pending, "dropped_total", h.dropped.Load())
 }
 
 // serve is the event stream of one master: it subscribes, answers 200, and then sends each event as one frame until the
@@ -121,6 +142,7 @@ func (h *EventHub) drop(seq uint64, reason string) {
 func (h *EventHub) serve(w http.ResponseWriter, r *http.Request) {
 	events, cancel := h.Subscribe()
 	defer cancel()
+	defer h.flushDropLog()
 	rc := http.NewResponseController(w)
 	_ = rc.EnableFullDuplex() //nolint:errcheck // HTTP/2 is always full duplex
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -134,6 +156,7 @@ func (h *EventHub) serve(w http.ResponseWriter, r *http.Request) {
 	heartbeat := time.NewTicker(h.heartbeat)
 	defer heartbeat.Stop()
 	for {
+		h.flushDropLog()
 		select {
 		case <-r.Context().Done():
 			return
@@ -142,20 +165,26 @@ func (h *EventHub) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case event := <-events:
-			payload, err := json.Marshal(event)
-			if err != nil {
-				h.drop(event.Seq, "the event does not encode as JSON")
-				continue
-			}
-			if len(payload) > relayproto.MaxFramePayload {
-				h.drop(event.Seq, "the event is larger than one frame")
-				continue
-			}
-			if err := h.writeFrame(rc, w, relayproto.FrameEvent, payload); err != nil {
+			if err := h.forward(rc, w, event); err != nil {
 				return
 			}
 		}
 	}
+}
+
+// forward sends one event as a frame. An event that cannot be framed is counted as dropped and skipped, so the stream
+// goes on; a failed write ends the stream.
+func (h *EventHub) forward(rc *http.ResponseController, w http.ResponseWriter, event relayproto.Event) error {
+	payload, err := json.Marshal(event)
+	if err != nil {
+		h.noteDrop(event.Seq, "the event does not encode as JSON", 1)
+		return nil
+	}
+	if len(payload) > relayproto.MaxFramePayload {
+		h.noteDrop(event.Seq, "the event is larger than one frame", 1)
+		return nil
+	}
+	return h.writeFrame(rc, w, relayproto.FrameEvent, payload)
 }
 
 // writeFrame writes one frame and flushes it, under the write deadline: a master that stopped reading ends the stream
