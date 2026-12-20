@@ -14,6 +14,8 @@ type fakeRepo struct {
 	bots      map[string]models.Bot
 	providers map[string]models.Provider
 	failWith  error
+	// failDeleteBot makes only DeleteBot fail, after the lookups succeeded.
+	failDeleteBot error
 }
 
 func newFakeRepo() *fakeRepo {
@@ -65,6 +67,9 @@ func (f *fakeRepo) UpdateBot(_ context.Context, bot models.Bot) error {
 func (f *fakeRepo) DeleteBot(_ context.Context, id string) error {
 	if f.failWith != nil {
 		return f.failWith
+	}
+	if f.failDeleteBot != nil {
+		return f.failDeleteBot
 	}
 	if _, ok := f.bots[id]; !ok {
 		return berrors.ErrBotNotFound

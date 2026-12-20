@@ -114,14 +114,31 @@ func (u *UpdateBot) Execute(ctx context.Context, id string, input BotInput) (mod
 	return bot, nil
 }
 
-// DeleteBot removes a bot.
-type DeleteBot struct{ repo outbound.BotRepository }
+// DeleteBot removes a bot together with its memory file.
+//
+// The order is fixed: the bot must exist, then its memory file is removed, then its row. A failed file removal keeps
+// the bot, which can be deleted again once the cause is gone. A failed row removal after the file is gone leaves the
+// bot without its memory, and the error says so; deleting it again completes the job. The reverse order would delete
+// the row and then fail to remove the file, orphaning the memory with no bot left to reach it.
+type DeleteBot struct {
+	repo   outbound.BotRepository
+	stores outbound.MemoryStores
+}
 
 // NewDeleteBot builds the use case.
-func NewDeleteBot(repo outbound.BotRepository) *DeleteBot { return &DeleteBot{repo: repo} }
+func NewDeleteBot(repo outbound.BotRepository, stores outbound.MemoryStores) *DeleteBot {
+	return &DeleteBot{repo: repo, stores: stores}
+}
 
-// Execute fails with ErrBotNotFound.
+// Execute fails with ErrBotNotFound, ErrInvalidID (an id that is not a safe file name), ErrMemoryStorage when the
+// memory file cannot be removed (the bot is kept) or ErrRepository when the row cannot be removed.
 func (u *DeleteBot) Execute(ctx context.Context, id string) error {
+	if _, err := u.repo.GetBot(ctx, id); err != nil {
+		return fmt.Errorf("delete bot: %w", err)
+	}
+	if err := u.stores.Delete(ctx, id); err != nil {
+		return fmt.Errorf("delete bot: %w: %w", berrors.ErrMemoryStorage, err)
+	}
 	if err := u.repo.DeleteBot(ctx, id); err != nil {
 		return fmt.Errorf("delete bot: %w", err)
 	}

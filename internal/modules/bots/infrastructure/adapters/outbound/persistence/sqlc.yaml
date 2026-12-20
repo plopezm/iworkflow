@@ -8,3 +8,20 @@ sql:
       go:
         package: "gen"
         out: "gen"
+  # The per-bot memory file has its own schema: its goose migrations, embedded by memory_schema.go.
+  - engine: "sqlite"
+    schema: "memory_migrations"
+    queries: "memory_queries"
+    gen:
+      go:
+        package: "memorygen"
+        out: "memorygen"
+  # Full-text queries. sqlc does not parse FTS5 virtual tables, so this block reads memory_sqlc_schema, a view of the
+  # same tables with the columns the queries use.
+  - engine: "sqlite"
+    schema: "memory_sqlc_schema"
+    queries: "memory_fts_queries"
+    gen:
+      go:
+        package: "memoryfts"
+        out: "memoryfts"

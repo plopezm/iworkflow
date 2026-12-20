@@ -1,0 +1,276 @@
+package application_test
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"strings"
+	"time"
+
+	berrors "iworkflow/internal/modules/bots/domain/errors"
+	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
+)
+
+var errDisk = errors.New("disk on fire")
+
+// fixedClock always answers the same instant.
+type fixedClock struct{ at time.Time }
+
+func (c fixedClock) Now() time.Time { return c.at }
+
+// fakeEmbedder returns a 3-dimensional vector: how often the words alpha, beta and gamma appear in the text.
+// With fail set, every call fails.
+type fakeEmbedder struct {
+	fail  error
+	calls int
+}
+
+func (e *fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	e.calls++
+	if e.fail != nil {
+		return nil, e.fail
+	}
+	out := make([][]float32, 0, len(texts))
+	for _, text := range texts {
+		lower := strings.ToLower(text)
+		out = append(out, []float32{
+			float32(strings.Count(lower, "alpha")),
+			float32(strings.Count(lower, "beta")),
+			float32(strings.Count(lower, "gamma")),
+		})
+	}
+	return out, nil
+}
+
+// fakeEmbedders hands out one embedder for any model; it records the models asked for.
+type fakeEmbedders struct {
+	embedder *fakeEmbedder
+	asked    []models.ModelRef
+}
+
+func (f *fakeEmbedders) For(_ context.Context, model models.ModelRef) (outbound.Embedder, error) {
+	f.asked = append(f.asked, model)
+	return f.embedder, nil
+}
+
+// fakeMemoryStores keeps one fakeMemoryStore per bot in memory and counts every file operation.
+type fakeMemoryStores struct {
+	stores     map[string]*fakeMemoryStore
+	opened     []string
+	deleted    []string
+	failOpen   error
+	failDelete error
+	// onDelete runs before a file removal, so tests can observe the state of the bot repository at that moment.
+	onDelete func(botID string)
+}
+
+func newFakeMemoryStores() *fakeMemoryStores {
+	return &fakeMemoryStores{stores: map[string]*fakeMemoryStore{}}
+}
+
+func (f *fakeMemoryStores) Open(_ context.Context, botID string) (outbound.MemoryStore, error) {
+	f.opened = append(f.opened, botID)
+	if f.failOpen != nil {
+		return nil, f.failOpen
+	}
+	store, ok := f.stores[botID]
+	if !ok {
+		store = newFakeMemoryStore()
+		f.stores[botID] = store
+	}
+	return store, nil
+}
+
+func (f *fakeMemoryStores) Delete(_ context.Context, botID string) error {
+	f.deleted = append(f.deleted, botID)
+	if f.onDelete != nil {
+		f.onDelete(botID)
+	}
+	if f.failDelete != nil {
+		return f.failDelete
+	}
+	delete(f.stores, botID)
+	return nil
+}
+
+// fakeMemoryStore is an in-memory stand-in for the per-bot file. Its text matching counts shared words, which is
+// enough for the use case tests; the real FTS5 ranking is covered by the integration tests.
+type fakeMemoryStore struct {
+	memories  map[string]models.Memory
+	chunks    map[string][]models.IndexedChunk
+	sessions  map[string]models.Session
+	messages  []models.MessageHit
+	failWrite error
+}
+
+func newFakeMemoryStore() *fakeMemoryStore {
+	return &fakeMemoryStore{
+		memories: map[string]models.Memory{},
+		chunks:   map[string][]models.IndexedChunk{},
+		sessions: map[string]models.Session{},
+	}
+}
+
+func (s *fakeMemoryStore) Close() error { return nil }
+
+func (s *fakeMemoryStore) CreateMemory(_ context.Context, memory models.Memory, chunks []models.Chunk) error {
+	if s.failWrite != nil {
+		return s.failWrite
+	}
+	if _, ok := s.memories[memory.ID()]; ok {
+		return berrors.ErrMemoryStorage
+	}
+	s.memories[memory.ID()] = memory
+	s.chunks[memory.ID()] = indexed(memory.ID(), chunks)
+	return nil
+}
+
+func (s *fakeMemoryStore) ReplaceMemory(_ context.Context, memory models.Memory, chunks []models.Chunk) error {
+	if s.failWrite != nil {
+		return s.failWrite
+	}
+	if _, ok := s.memories[memory.ID()]; !ok {
+		return berrors.ErrMemoryNotFound
+	}
+	s.memories[memory.ID()] = memory
+	s.chunks[memory.ID()] = indexed(memory.ID(), chunks)
+	return nil
+}
+
+func (s *fakeMemoryStore) GetMemory(_ context.Context, id string) (models.Memory, error) {
+	memory, ok := s.memories[id]
+	if !ok {
+		return models.Memory{}, berrors.ErrMemoryNotFound
+	}
+	return memory, nil
+}
+
+func (s *fakeMemoryStore) ListMemories(context.Context) ([]models.Memory, error) {
+	out := make([]models.Memory, 0, len(s.memories))
+	for _, memory := range s.memories {
+		out = append(out, memory)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID() < out[j].ID() })
+	return out, nil
+}
+
+func (s *fakeMemoryStore) DeleteMemory(_ context.Context, id string) error {
+	if s.failWrite != nil {
+		return s.failWrite
+	}
+	if _, ok := s.memories[id]; !ok {
+		return berrors.ErrMemoryNotFound
+	}
+	delete(s.memories, id)
+	delete(s.chunks, id)
+	return nil
+}
+
+func (s *fakeMemoryStore) IndexedChunks(context.Context) ([]models.IndexedChunk, error) {
+	var out []models.IndexedChunk
+	for _, chunks := range s.chunks {
+		for _, chunk := range chunks {
+			if len(chunk.Embedding) > 0 {
+				out = append(out, chunk)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeMemoryStore) MatchChunks(_ context.Context, query string, limit int) ([]models.ChunkRef, error) {
+	type scored struct {
+		ref   models.ChunkRef
+		score int
+	}
+	var hits []scored
+	for _, chunks := range s.chunks {
+		for _, chunk := range chunks {
+			if score := sharedWords(query, chunk.Text); score > 0 {
+				hits = append(hits, scored{ref: models.ChunkRef{MemoryID: chunk.MemoryID, Index: chunk.Index, Text: chunk.Text}, score: score})
+			}
+		}
+	}
+	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].score != hits[j].score {
+			return hits[i].score > hits[j].score
+		}
+		if hits[i].ref.MemoryID != hits[j].ref.MemoryID {
+			return hits[i].ref.MemoryID < hits[j].ref.MemoryID
+		}
+		return hits[i].ref.Index < hits[j].ref.Index
+	})
+	out := make([]models.ChunkRef, 0, len(hits))
+	for _, hit := range hits {
+		if len(out) == limit {
+			break
+		}
+		out = append(out, hit.ref)
+	}
+	return out, nil
+}
+
+func (s *fakeMemoryStore) CreateSession(_ context.Context, session models.Session) error {
+	if s.failWrite != nil {
+		return s.failWrite
+	}
+	s.sessions[session.ID()] = session
+	return nil
+}
+
+func (s *fakeMemoryStore) GetSession(_ context.Context, id string) (models.Session, error) {
+	session, ok := s.sessions[id]
+	if !ok {
+		return models.Session{}, berrors.ErrSessionNotFound
+	}
+	return session, nil
+}
+
+func (s *fakeMemoryStore) AppendMessage(_ context.Context, message models.Message) error {
+	if s.failWrite != nil {
+		return s.failWrite
+	}
+	s.messages = append(s.messages, models.MessageHit{
+		SessionID: message.SessionID(), Kind: message.Kind(), Role: message.Role(), Content: message.Content(), CreatedAt: message.CreatedAt(),
+	})
+	return nil
+}
+
+func (s *fakeMemoryStore) MatchMessages(_ context.Context, query string, limit int) ([]models.MessageHit, error) {
+	var out []models.MessageHit
+	for _, message := range s.messages {
+		if sharedWords(query, message.Content) > 0 && (limit <= 0 || len(out) < limit) {
+			out = append(out, message)
+		}
+	}
+	return out, nil
+}
+
+func indexed(memoryID string, chunks []models.Chunk) []models.IndexedChunk {
+	out := make([]models.IndexedChunk, 0, len(chunks))
+	for _, chunk := range chunks {
+		out = append(out, models.IndexedChunk{
+			ChunkRef:  models.ChunkRef{MemoryID: memoryID, Index: chunk.Index, Text: chunk.Text},
+			Model:     chunk.Model,
+			Embedding: chunk.Embedding,
+		})
+	}
+	return out
+}
+
+func sharedWords(query string, text string) int {
+	words := map[string]bool{}
+	for _, word := range strings.Fields(strings.ToLower(text)) {
+		words[word] = true
+	}
+	count := 0
+	seen := map[string]bool{}
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if words[word] && !seen[word] {
+			seen[word] = true
+			count++
+		}
+	}
+	return count
+}

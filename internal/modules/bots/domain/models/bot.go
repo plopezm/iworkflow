@@ -86,10 +86,14 @@ type Bot struct {
 	paused       bool
 }
 
-// NewBot validates the spec and builds the bot. The chat model and the workdir are required; the embeddings model
-// is optional but must carry both provider and model. The workdir must be an absolute path and is stored cleaned.
-// Toolsets are deduplicated and sorted.
+// NewBot validates the spec and builds the bot. The id must be a safe file name (see ValidateID), because the bot's
+// memory file is named after it. The chat model and the workdir are required; the embeddings model is optional but
+// must carry both provider and model. The workdir must be an absolute path and is stored cleaned. Toolsets are
+// deduplicated and sorted.
 func NewBot(id string, spec BotSpec) (Bot, error) {
+	if err := ValidateID(id); err != nil {
+		return Bot{}, fmt.Errorf("%w: %w", berrors.ErrInvalidBot, err)
+	}
 	name := strings.TrimSpace(spec.Name)
 	systemPrompt := spec.SystemPrompt
 	chat := ModelRef{ProviderID: strings.TrimSpace(spec.Chat.ProviderID), Model: strings.TrimSpace(spec.Chat.Model)}
@@ -99,8 +103,6 @@ func NewBot(id string, spec BotSpec) (Bot, error) {
 		workdir = filepath.Clean(workdir)
 	}
 	switch {
-	case strings.TrimSpace(id) == "":
-		return Bot{}, invalidBot("the id is required")
 	case name == "":
 		return Bot{}, invalidBot("the name is required")
 	case utf8.RuneCountInString(name) > maxNameLength:

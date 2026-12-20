@@ -104,8 +104,8 @@ func TestUpdateAndDeleteBot(t *testing.T) {
 	assert.ErrorIs(t, err, berrors.ErrBotNotFound)
 
 	assert.ErrorIs(t, application.NewDeleteProvider(repo).Execute(ctx, claude.ID()), berrors.ErrProviderInUse)
-	require.NoError(t, application.NewDeleteBot(repo).Execute(ctx, bot.ID()))
-	assert.ErrorIs(t, application.NewDeleteBot(repo).Execute(ctx, bot.ID()), berrors.ErrBotNotFound)
+	require.NoError(t, application.NewDeleteBot(repo, newFakeMemoryStores()).Execute(ctx, bot.ID()))
+	assert.ErrorIs(t, application.NewDeleteBot(repo, newFakeMemoryStores()).Execute(ctx, bot.ID()), berrors.ErrBotNotFound)
 	assert.NoError(t, application.NewDeleteProvider(repo).Execute(ctx, claude.ID()))
 }
 
@@ -138,7 +138,7 @@ func TestUpdateProviderCannotDropEmbeddingsSupportOfAnEmbeddingProvider(t *testi
 	_, err = update.Execute(ctx, local.ID(), application.ProviderInput{Name: "Local 2", Kind: models.KindOpenAI, BaseURL: "http://localhost:1"})
 	assert.NoError(t, err, "a change that keeps embeddings support is allowed")
 
-	require.NoError(t, application.NewDeleteBot(repo).Execute(ctx, bot.ID()))
+	require.NoError(t, application.NewDeleteBot(repo, newFakeMemoryStores()).Execute(ctx, bot.ID()))
 	_, err = update.Execute(ctx, local.ID(), application.ProviderInput{Name: "Local 2", Kind: models.KindAnthropic, BaseURL: "http://localhost:1"})
 	assert.NoError(t, err, "with no bot using it for embeddings the kind can change")
 }

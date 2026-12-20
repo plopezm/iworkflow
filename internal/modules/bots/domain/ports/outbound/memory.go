@@ -1,0 +1,70 @@
+package outbound
+
+import (
+	"context"
+	"time"
+
+	"iworkflow/internal/modules/bots/domain/models"
+)
+
+// Clock gives the current time, so tests can fix it.
+type Clock interface {
+	Now() time.Time
+}
+
+// Embedder turns texts into vectors with one embeddings model. Every vector has the same dimension.
+type Embedder interface {
+	Embed(ctx context.Context, texts []string) ([][]float32, error)
+}
+
+// Embedders gives the embedder of an embeddings model. The adapter resolves the provider of the model.
+type Embedders interface {
+	For(ctx context.Context, model models.ModelRef) (Embedder, error)
+}
+
+// MemoryStores opens the per-bot memory files. A bot id that is not a safe file name is refused before any path is
+// built.
+type MemoryStores interface {
+	// Open returns the store of the bot, creating its file if needed. The caller closes it.
+	Open(ctx context.Context, botID string) (MemoryStore, error)
+	// Delete removes the file of the bot and its SQLite side files. A missing file is not an error.
+	Delete(ctx context.Context, botID string) error
+}
+
+// MemoryIndex is the memory of a bot: what it remembered, and the chunks searched to recall it.
+type MemoryIndex interface {
+	// CreateMemory stores a new memory with its chunks in one transaction.
+	CreateMemory(ctx context.Context, memory models.Memory, chunks []models.Chunk) error
+	// ReplaceMemory stores the new content of a memory and replaces its chunks. It fails with ErrMemoryNotFound.
+	ReplaceMemory(ctx context.Context, memory models.Memory, chunks []models.Chunk) error
+	// GetMemory fails with ErrMemoryNotFound.
+	GetMemory(ctx context.Context, id string) (models.Memory, error)
+	// ListMemories returns the memories, most recently changed first.
+	ListMemories(ctx context.Context) ([]models.Memory, error)
+	// DeleteMemory removes a memory and its chunks. It fails with ErrMemoryNotFound.
+	DeleteMemory(ctx context.Context, id string) error
+	// IndexedChunks returns every chunk that has a vector.
+	IndexedChunks(ctx context.Context) ([]models.IndexedChunk, error)
+	// MatchChunks returns up to limit chunks whose text matches the query, best match first.
+	MatchChunks(ctx context.Context, query string, limit int) ([]models.ChunkRef, error)
+}
+
+// SessionLog is the conversation history of a bot.
+type SessionLog interface {
+	// CreateSession stores a new session. Its id must not exist yet.
+	CreateSession(ctx context.Context, session models.Session) error
+	// GetSession fails with ErrSessionNotFound.
+	GetSession(ctx context.Context, id string) (models.Session, error)
+	// AppendMessage stores a message of an existing session.
+	AppendMessage(ctx context.Context, message models.Message) error
+	// MatchMessages returns up to limit messages whose content matches the query, best match first.
+	MatchMessages(ctx context.Context, query string, limit int) ([]models.MessageHit, error)
+}
+
+// MemoryStore is the open file of one bot: its memory and its sessions.
+type MemoryStore interface {
+	MemoryIndex
+	SessionLog
+	// Close releases the file.
+	Close() error
+}
