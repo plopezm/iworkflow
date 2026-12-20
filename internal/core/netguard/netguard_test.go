@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,6 +48,16 @@ func TestIsBlockedClassifiesAddresses(t *testing.T) {
 		{"::ffff:169.254.169.254", true},
 		{"64:ff9b::7f00:1", true},
 		{"2002:7f00:1::1", true},
+		{"::7f00:1", true},
+		{"::a00:1", true},
+		{"::ffff:0:7f00:1", true},
+		{"::ffff:0:a00:1", true},
+		{"::2", true},
+		{"5f00::1", true},
+		{"2001:10::1", true},
+		{"3fff::1", true},
+		{"192.88.99.1", true},
+		{"fe80::1%eth0", true},
 		{"8.8.8.8", false},
 		{"1.1.1.1", false},
 		{"172.32.0.1", false},
@@ -148,13 +159,75 @@ func TestClientRevalidatesRedirects(t *testing.T) {
 
 func TestClientStopsAfterTooManyRedirects(t *testing.T) {
 	t.Parallel()
+	var hits atomic.Int32
 	host, port := serverPort(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
 		http.Redirect(w, r, r.URL.Path+"x", http.StatusFound)
 	}))
 	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host, Port: port}}})
 
 	_, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(port))+"/")
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "redirects")
+	assert.EqualValues(t, 5, hits.Load(), "the sixth hop is never requested")
+}
+
+func TestAllowRuleWithoutPortCoversAnyPortOfThatHost(t *testing.T) {
+	t.Parallel()
+	host, port := serverPort(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host}}})
+
+	status, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(port)))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, status)
+}
+
+func TestAllowedNameMayResolveToPrivateAddressButOnlyThatName(t *testing.T) {
+	t.Parallel()
+	lookup := func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+	}
+	var dialed []string
+	dial := func(_ context.Context, _, addr string) (net.Conn, error) {
+		dialed = append(dialed, addr)
+		return nil, errors.New("stop here")
+	}
+	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: " Intranet.Example. ", Port: 8080}}},
+		netguard.WithLookup(lookup), netguard.WithDialer(dial))
+
+	_, _ = get(t, client, "http://INTRANET.example:8080/")
+	assert.Equal(t, []string{"10.0.0.5:8080"}, dialed, "the rule is case and trailing-dot insensitive")
+
+	_, err := get(t, client, "http://other.example:8080/")
+	assert.True(t, errors.Is(err, netguard.ErrBlockedDestination))
+	assert.Len(t, dialed, 1)
+}
+
+func TestLookupFailureAndEmptyAnswerAreRefused(t *testing.T) {
+	t.Parallel()
+	dial := func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("must not dial") }
+	failing := netguard.NewClient(netguard.Policy{}, netguard.WithDialer(dial),
+		netguard.WithLookup(func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }))
+	_, err := get(t, failing, "http://gone.example/")
+	require.Error(t, err)
+
+	empty := netguard.NewClient(netguard.Policy{}, netguard.WithDialer(dial),
+		netguard.WithLookup(func(context.Context, string) ([]netip.Addr, error) { return nil, nil }))
+	_, err = get(t, empty, "http://empty.example/")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no addresses")
+}
+
+func TestRedirectToOtherSchemeIsRefused(t *testing.T) {
+	t.Parallel()
+	host, port := serverPort(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "file:///etc/passwd", http.StatusFound)
+	}))
+	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host, Port: port}}})
+
+	_, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(port)))
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, netguard.ErrScheme), "got %v", err)
 }
 
 func TestClientRejectsOtherSchemes(t *testing.T) {

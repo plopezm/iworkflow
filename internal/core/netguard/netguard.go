@@ -65,7 +65,9 @@ func WithDialer(dial DialFunc) Option { return func(s *settings) { s.dial = dial
 
 var blockedPrefixes []netip.Prefix = mustPrefixes(
 	"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-	"64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32", "2001:db8::/32", "fec0::/10", "100::/64",
+	"192.88.99.0/24",
+	"::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32", "2001:10::/28", "2001:db8::/32",
+	"3fff::/20", "5f00::/16", "fec0::/10", "100::/64",
 )
 
 func mustPrefixes(values ...string) []netip.Prefix {
@@ -131,6 +133,13 @@ func NewClient(policy Policy, opts ...Option) *http.Client {
 }
 
 type schemeGuard struct{ next http.RoundTripper }
+
+// CloseIdleConnections lets http.Client.CloseIdleConnections reach the transport underneath.
+func (g schemeGuard) CloseIdleConnections() {
+	if closer, ok := g.next.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
 
 func (g schemeGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if scheme := strings.ToLower(req.URL.Scheme); scheme != "http" && scheme != "https" {
