@@ -1,0 +1,113 @@
+// Package application holds the use cases of the bots module.
+package application
+
+import (
+	"context"
+	"fmt"
+
+	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
+)
+
+// ProviderInput is the editable data of a model provider.
+type ProviderInput struct {
+	Name       string
+	Kind       models.ProviderKind
+	Credential models.CredentialKind
+	BaseURL    string
+	// Secret is the API key or subscription token. On update an empty value keeps the stored secret, because
+	// screens never show it; ClearSecret removes it explicitly. An empty Credential also keeps the stored kind.
+	Secret      string
+	ClearSecret bool
+}
+
+// ListProviders returns the configured providers.
+type ListProviders struct{ repo outbound.ProviderRepository }
+
+// NewListProviders builds the use case.
+func NewListProviders(repo outbound.ProviderRepository) *ListProviders {
+	return &ListProviders{repo: repo}
+}
+
+// Execute returns the providers ordered by name.
+func (u *ListProviders) Execute(ctx context.Context) ([]models.Provider, error) {
+	providers, err := u.repo.ListProviders(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list providers: %w", err)
+	}
+	return providers, nil
+}
+
+// CreateProvider adds a provider.
+type CreateProvider struct {
+	repo outbound.ProviderRepository
+	ids  outbound.IDGenerator
+}
+
+// NewCreateProvider builds the use case.
+func NewCreateProvider(repo outbound.ProviderRepository, ids outbound.IDGenerator) *CreateProvider {
+	return &CreateProvider{repo: repo, ids: ids}
+}
+
+// Execute fails with ErrInvalidProvider.
+func (u *CreateProvider) Execute(ctx context.Context, input ProviderInput) (models.Provider, error) {
+	provider, err := models.NewProvider(u.ids.NewID(), input.Name, input.Kind, input.Credential, input.BaseURL, input.Secret)
+	if err != nil {
+		return models.Provider{}, fmt.Errorf("create provider: %w", err)
+	}
+	if err := u.repo.SaveProvider(ctx, provider); err != nil {
+		return models.Provider{}, fmt.Errorf("create provider: %w", err)
+	}
+	return provider, nil
+}
+
+// UpdateProvider edits a provider.
+type UpdateProvider struct{ repo outbound.ProviderRepository }
+
+// NewUpdateProvider builds the use case.
+func NewUpdateProvider(repo outbound.ProviderRepository) *UpdateProvider {
+	return &UpdateProvider{repo: repo}
+}
+
+// Execute fails with ErrProviderNotFound or ErrInvalidProvider.
+func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderInput) (models.Provider, error) {
+	current, err := u.repo.GetProvider(ctx, id)
+	if err != nil {
+		return models.Provider{}, fmt.Errorf("update provider: %w", err)
+	}
+	secret := input.Secret
+	switch {
+	case input.ClearSecret:
+		secret = ""
+	case secret == "":
+		secret = current.Secret()
+	}
+	credential := input.Credential
+	if credential == "" {
+		credential = current.Credential()
+	}
+	provider, err := models.NewProvider(id, input.Name, input.Kind, credential, input.BaseURL, secret)
+	if err != nil {
+		return models.Provider{}, fmt.Errorf("update provider: %w", err)
+	}
+	if err := u.repo.UpdateProvider(ctx, provider); err != nil {
+		return models.Provider{}, fmt.Errorf("update provider: %w", err)
+	}
+	return provider, nil
+}
+
+// DeleteProvider removes a provider no bot uses.
+type DeleteProvider struct{ repo outbound.ProviderRepository }
+
+// NewDeleteProvider builds the use case.
+func NewDeleteProvider(repo outbound.ProviderRepository) *DeleteProvider {
+	return &DeleteProvider{repo: repo}
+}
+
+// Execute fails with ErrProviderNotFound or ErrProviderInUse.
+func (u *DeleteProvider) Execute(ctx context.Context, id string) error {
+	if err := u.repo.DeleteProvider(ctx, id); err != nil {
+		return fmt.Errorf("delete provider: %w", err)
+	}
+	return nil
+}
