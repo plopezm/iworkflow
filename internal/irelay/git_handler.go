@@ -662,20 +662,26 @@ func (h *GitHandler) answer(w http.ResponseWriter, r *http.Request, body any, er
 // fail answers err with its refusal. Anything the protocol does not name is logged in full on the node and answered
 // with a generic internal error, so no git stderr and no absolute node path reaches the master.
 func (h *GitHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	writeFailure(h.logger, w, r, err)
+}
+
+// writeFailure is fail for any relay route: a refusal keeps its status and message, and anything else is logged in full
+// and answered generically.
+func writeFailure(logger *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
 	var refusal *apiError
 	if errors.As(err, &refusal) {
 		if refusal.cause != nil {
-			h.logger.Warn("relay git request refused", "route", r.URL.Path, "code", refusal.code, "cause", refusal.cause.Error())
+			logger.Warn("relay request refused", "route", r.URL.Path, "code", refusal.code, "cause", refusal.cause.Error())
 		}
 		relayproto.WriteError(w, refusal.status, refusal.code, refusal.message)
 		return
 	}
 	var timeout *gitTimeoutError
 	if errors.As(err, &timeout) {
-		h.logger.Error("relay git command timed out", "route", r.URL.Path, "err", err.Error())
+		logger.Error("relay git command timed out", "route", r.URL.Path, "err", err.Error())
 		relayproto.WriteError(w, http.StatusGatewayTimeout, relayproto.CodeGitTimeout, "a git command ran past its time limit; try again")
 		return
 	}
-	h.logger.Error("relay git request failed", "route", r.URL.Path, "err", err.Error())
+	logger.Error("relay request failed", "route", r.URL.Path, "err", err.Error())
 	relayproto.WriteError(w, http.StatusInternalServerError, relayproto.CodeInternal, "the node could not complete the request; see the node log")
 }
