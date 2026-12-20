@@ -99,15 +99,33 @@ func (a *Adapter) spawnWith(cmd *exec.Cmd, meta models.TerminalSession, size mod
 	if err != nil {
 		return models.TerminalSession{}, terminalerrors.Pty(err) //nolint:wrapcheck // domain error constructor; the text is the user-facing message
 	}
+	return a.register(meta, master)
+}
+
+// AdoptRemote registers a program that runs on another PC, as a local session: its output is read from stream until it
+// ends, its input and window size go to it, and its exit is reported to the observer like a local shell's. The registry
+// owns the stream from then on; it is closed when the session is closed or refused.
+func (a *Adapter) AdoptRemote(meta models.TerminalSession, stream RemoteStream) (models.TerminalSession, error) {
+	if a.isClosed() {
+		_ = stream.Close()
+		return models.TerminalSession{}, terminalerrors.Pty(errShutdown) //nolint:wrapcheck // domain error constructor; the text is the user-facing message
+	}
+	return a.register(meta, newRemoteBackend(stream))
+}
+
+// register gives the started shell an id and a session, starts its output pump and its reaper, and adds it to the
+// registry. It is the one path every session takes after its program started, so the local and the remote sessions share
+// the output, the input, the resize, the close and the exit report.
+func (a *Adapter) register(meta models.TerminalSession, shell backend) (models.TerminalSession, error) {
 	meta.ID = models.NewTerminalSessionID()
 	meta.CreatedAt = time.Now().UTC()
 	meta.Status = models.TerminalStatusRunning
 	output := newSharedOutput()
-	current := newSession(meta, master, output)
+	current := newSession(meta, shell, output)
 	// Each goroutine below ends on its own: the pump at the reader's EOF, the reaper once the shell is waited for.
 	go func() {
 		defer close(current.pumped)
-		pump(master, output)
+		pump(shell, output)
 	}()
 	go current.reap(func(exitCode *int32) { a.notifyExit(meta.ID, exitCode) })
 

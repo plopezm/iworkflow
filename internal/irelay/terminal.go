@@ -7,8 +7,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
+	"iworkflow/internal/core/env"
 	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/irelay/pty"
 )
@@ -112,7 +114,10 @@ func (h *TerminalHandler) open(r *http.Request) (relayproto.TerminalOpen, string
 		return relayproto.TerminalOpen{}, "", newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the terminal request is malformed").withCause(err)
 	}
 	if open.Name == "" {
-		return relayproto.TerminalOpen{}, "", newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the terminal program has no name")
+		// No program named: the node's own login shell, as a local terminal starts it. The master never names a shell of
+		// its own PC, because that path does not exist here.
+		flavor := env.NativeFlavor()
+		open.Name, open.Args = flavor.SelectShell(os.Getenv("SHELL")), flavor.InteractiveArgs()
 	}
 	if !validSize(open.Rows) || !validSize(open.Cols) {
 		return relayproto.TerminalOpen{}, "", newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the window size %dx%d is out of range", open.Cols, open.Rows)

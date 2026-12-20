@@ -3,9 +3,11 @@ package resolver_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	terminalerrors "iworkflow/internal/modules/terminal/domain/errors"
@@ -76,4 +78,20 @@ func TestTaskPathAdapterMapsALookupFailureToAPtyError(t *testing.T) {
 	_, err := adapter.Resolve(context.Background(), uuid.New())
 
 	require.EqualError(t, err, "error del pseudo-terminal: boom")
+}
+
+// NodeFolder is the worktree folder on a node: the worktree relative to the folder this PC keeps worktrees in, with forward
+// slashes. A worktree outside that folder, or the folder itself, has no node folder.
+func TestNodeFolderIsTheWorktreeRelativeWithForwardSlashes(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(string(filepath.Separator), "home", "ana", "worktrees")
+
+	folder, err := resolver.NodeFolder(root, filepath.Join(root, "ws", "fix-bug"))
+	require.NoError(t, err)
+	assert.Equal(t, "ws/fix-bug", folder)
+
+	for _, outside := range []string{root, filepath.Join(root, "..", "elsewhere"), filepath.Join(string(filepath.Separator), "tmp", "wt")} {
+		_, err := resolver.NodeFolder(root, outside)
+		assert.Error(t, err, "%s is not a worktree of the folder", outside)
+	}
 }

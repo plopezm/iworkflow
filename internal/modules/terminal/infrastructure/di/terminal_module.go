@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"iworkflow/internal/core/dock"
+	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/modules/terminal/application"
 	outbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/inbound"
@@ -31,9 +32,10 @@ type Dependencies struct {
 	ShellSource pty.ShellSource
 	// Logger receives the diagnostics of the WebSocket transport. Nil means the default logger.
 	Logger *slog.Logger
-	// RemoteTerminals opens the terminals of the tasks that run on an irelay node. Nil means the unavailable adapter,
-	// which refuses every node.
-	RemoteTerminals outbound.RemoteTerminals
+	// RemoteNodes finds the irelay nodes the terminals of the tasks run on, and RemoteIdentity is the identity this PC
+	// presents to them. Nil RemoteNodes means no node is known: the remote adapter refuses every node.
+	RemoteNodes    outbound.NodeEndpoints
+	RemoteIdentity relayproto.Identity
 }
 
 // Module exposes the use cases of the terminal module, its routes and its dock tabs.
@@ -95,9 +97,9 @@ func NewModule(deps Dependencies) *Module {
 		ListTerminals:    application.NewListTerminals(sessions),
 		sessions:         sessions,
 	}
-	remoteTerminals := deps.RemoteTerminals
-	if remoteTerminals == nil {
-		remoteTerminals = remote.UnavailableTerminals{}
+	var remoteTerminals outbound.RemoteTerminals = remote.UnavailableTerminals{}
+	if deps.RemoteNodes != nil {
+		remoteTerminals = remote.NewTerminals(sessions, deps.RemoteNodes, deps.RemoteIdentity)
 	}
 	module.OpenTaskTerminal.SetRemoteTerminals(remoteTerminals)
 	module.handlers = inbound.NewHandlers(inbound.UseCases{

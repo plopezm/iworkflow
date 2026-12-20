@@ -23,7 +23,9 @@ const (
 )
 
 // TerminalOpen is the first frame of a terminal stream. Path is the workspace-relative folder the program starts in,
-// Name and Args are the program. The program's environment is the node's own: no secret is sent by the master (S14).
+// Name and Args are the program. An empty Name runs the node's own login shell, which is how a task terminal opens: the
+// master cannot name a shell that exists on its own PC. The program's environment is the node's own: no secret is sent by
+// the master (S14).
 type TerminalOpen struct {
 	Path string   `json:"path"`
 	Name string   `json:"name"`

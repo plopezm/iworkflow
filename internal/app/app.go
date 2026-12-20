@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 
 	"iworkflow/internal/core/components"
 	"iworkflow/internal/core/config"
@@ -50,6 +52,8 @@ import (
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
 	prefsstate "iworkflow/internal/modules/preferences/presentation/state"
 	projecttreedi "iworkflow/internal/modules/project_tree/infrastructure/di"
+	relayapp "iworkflow/internal/modules/relay_nodes/application"
+	relayerrors "iworkflow/internal/modules/relay_nodes/domain/errors"
 	relaydi "iworkflow/internal/modules/relay_nodes/infrastructure/di"
 	summariesdi "iworkflow/internal/modules/summaries/infrastructure/di"
 	summariespages "iworkflow/internal/modules/summaries/presentation/pages"
@@ -61,6 +65,9 @@ import (
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
 	tasksdi "iworkflow/internal/modules/tasks/infrastructure/di"
 	taskscomponents "iworkflow/internal/modules/tasks/presentation/components"
+	terminalmodels "iworkflow/internal/modules/terminal/domain/models"
+	terminaloutbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
+	terminalresolver "iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/resolver"
 	terminaldi "iworkflow/internal/modules/terminal/infrastructure/di"
 	terminalcomponents "iworkflow/internal/modules/terminal/presentation/components"
 	terminalpages "iworkflow/internal/modules/terminal/presentation/pages"
@@ -289,10 +296,13 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	})
 	terminal := terminaldi.NewModule(terminaldi.Dependencies{
 		WorkspaceResolver: workspaceTargets(workspaces.Get),
-		TaskResolver:      taskTargets(tasks.Get),
+		TaskResolver:      terminalTaskTargets(taskTargets(tasks.Get), tasks.Get.Execute, deps.Config.WorktreesDir),
 		HomeDir:           deps.Config.HomeDir,
 		ShellSource:       terminalShellSource(prefs.GetTerminalShell, deps.Logger),
 		Logger:            deps.Logger,
+		// The terminals of the tasks on an irelay node are opened on that node with the identity of this PC.
+		RemoteNodes:    &terminalNodeEndpoints{get: relayNodes.Lookup()},
+		RemoteIdentity: deps.RelayIdentity,
 	})
 	agentTerminal.attach(terminal.Pty(), taskTargets(tasks.Get))
 	jiraModule := jiradi.NewModule(jiradi.Deps{
@@ -704,4 +714,55 @@ func (a *dataHomeActiveTasks) HasActive(ctx context.Context) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// terminalTaskTargets resolves a task for its terminal, as taskTargets does, and adds the folder of a task that runs on an
+// irelay node: its worktree relative to the worktrees folder of this PC, which is the folder the node holds it in.
+func terminalTaskTargets(resolve terminalresolver.TaskResolver, read func(context.Context, tasksmodels.TaskID) (tasksmodels.Task, error), worktreesDir string) terminalresolver.TaskResolver {
+	return func(ctx context.Context, id uuid.UUID) (*terminalmodels.TaskTarget, error) {
+		target, err := resolve(ctx, id)
+		if err != nil || target == nil || target.NodeID == "" {
+			return target, err
+		}
+		task, err := read(ctx, tasksmodels.TaskIDFromUUID(id))
+		if err != nil {
+			return nil, fmt.Errorf("find the worktree of the task: %w", err)
+		}
+		folder, err := terminalresolver.NodeFolder(worktreesDir, task.WorktreePath)
+		if err != nil {
+			return nil, fmt.Errorf("find the folder of the task on its node: %w", err)
+		}
+		target.NodePath = folder
+		return target, nil
+	}
+}
+
+// terminalNodeEndpoints gives the terminal module the address and the pinned fingerprint of an irelay node, through the
+// relay_nodes use case. A node that does not exist is not found; a disabled node is found with Enabled false, and the
+// terminal module refuses it. A nil use case finds no node. The terminal module never imports the relay module.
+type terminalNodeEndpoints struct {
+	get *relayapp.GetNode
+}
+
+var _ terminaloutbound.NodeEndpoints = (*terminalNodeEndpoints)(nil)
+
+// Lookup reads the node with the identifier.
+func (e *terminalNodeEndpoints) Lookup(ctx context.Context, id string) (terminaloutbound.NodeEndpoint, bool, error) {
+	if e.get == nil {
+		return terminaloutbound.NodeEndpoint{}, false, nil
+	}
+	node, err := e.get.Execute(ctx, id)
+	if errors.Is(err, relayerrors.ErrNotFound) {
+		return terminaloutbound.NodeEndpoint{}, false, nil
+	}
+	if err != nil {
+		return terminaloutbound.NodeEndpoint{}, false, fmt.Errorf("read the relay node: %w", err)
+	}
+	return terminaloutbound.NodeEndpoint{
+		ID:          node.ID(),
+		Name:        node.Name(),
+		Address:     node.Address(),
+		Fingerprint: node.Fingerprint(),
+		Enabled:     node.Enabled(),
+	}, true, nil
 }

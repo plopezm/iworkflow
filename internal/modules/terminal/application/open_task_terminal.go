@@ -40,7 +40,7 @@ func (u *OpenTaskTerminal) Execute(ctx context.Context, taskID uuid.UUID, size m
 		if u.remote == nil {
 			return models.TerminalSession{}, terminalerrors.ErrNodeNotReady
 		}
-		session, err := u.remote.Open(ctx, target.NodeID, taskID, size)
+		session, err := u.remote.Open(ctx, target, size)
 		return session, err //nolint:wrapcheck // the remote adapter reports domain errors; passed unchanged
 	}
 	// Task sessions carry no color: the task title is not a workspace, so it is never marked.

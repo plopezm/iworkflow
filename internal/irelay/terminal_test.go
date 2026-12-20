@@ -139,3 +139,23 @@ func TestTerminalCloseStopsTheProgram(t *testing.T) {
 	require.NoError(t, term.Close())
 	assert.Less(t, time.Since(started), 10*time.Second, "closing does not wait for the program to finish")
 }
+
+// A terminal request without a program starts the login shell of the node, the way a local terminal does, so the master
+// never names a program that only exists on its own PC.
+func TestTerminalWithoutAProgramStartsTheNodeLoginShell(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	node, folder := terminalNode(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	term, err := relayproto.OpenTerminal(ctx, node.client, node.url, relayproto.TerminalOpen{Path: folder, Rows: 24, Cols: 80})
+	require.NoError(t, err)
+	defer term.Close() //nolint:errcheck // the test ends here either way
+
+	_, err = term.Write([]byte("printf ready; exit 4\n"))
+	require.NoError(t, err)
+	assert.Contains(t, readAll(t, term), "ready")
+	code, exited := term.ExitCode()
+	require.True(t, exited)
+	assert.Equal(t, 4, code)
+}
