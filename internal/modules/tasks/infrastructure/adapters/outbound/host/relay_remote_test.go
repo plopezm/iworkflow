@@ -95,14 +95,12 @@ func TestRelayRemoteRefusesTheOperationsThatHaveNoNodeCall(t *testing.T) {
 		"ListBranches":    func() error { _, e := worktree.ListBranches(ctx, "/repo"); return e },
 		"RefreshRemotes":  func() error { return worktree.RefreshRemotes(ctx, "/repo") },
 		"BranchExists":    func() error { _, e := worktree.BranchExists(ctx, "/repo", "main"); return e },
-		"CommitAll":       func() error { _, e := worktree.CommitAll(ctx, "/wt", "wip"); return e },
 		"Diff":            func() error { _, e := worktree.Diff(ctx, "/repo", "main", "iwf/x"); return e },
 		"DiffFingerprint": func() error { _, e := worktree.DiffFingerprint(ctx, "/repo", "main", "iwf/x"); return e },
 		"PinRange":        func() error { _, e := worktree.PinRange(ctx, "/repo", "main", "iwf/x", "pin"); return e },
 		"DiffRange":       func() error { _, e := worktree.DiffRange(ctx, "/repo", models.DiffRange{}); return e },
 		"Merge":           func() error { _, e := worktree.Merge(ctx, "/repo", "main", "iwf/x", "msg"); return e },
 		"DirtyTree":       func() error { _, e := worktree.DirtyTree(ctx, "/repo"); return e },
-		"RemoveContainer": func() error { return worktree.RemoveContainer(ctx, "/wt/container") },
 	}
 	for name, call := range calls {
 		err := call()

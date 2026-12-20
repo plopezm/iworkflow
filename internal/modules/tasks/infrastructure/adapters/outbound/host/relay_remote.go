@@ -52,15 +52,16 @@ const (
 //	| WorktreePath                                            | this PC's path convention (worktrees folder); no node call           |
 //	| Create                                                  | CreateWorktree from the base sent with TransferBase (WithNodeBase)   |
 //	| Exists                                                  | WorktreeExists by path alone (no repository: it survives a restart)  |
-//	| Remove                                                  | RemoveWorktree (worktree and task branch)                            |
+//	| Remove                                                  | RemoveWorktree: worktree and branch; the branch only at a confirmed  |
+//	|                                                         | head, when the caller confirmed one (T7)                             |
 //	| BranchExists                                            | ErrNodeNotReady: the node has no branch route; the base check of     |
 //	|                                                         | the start runs on the master repository (T5d)                        |
 //	| ListBranches, RefreshRemotes                            | ErrNodeNotReady: the remote view is the master's (T5c, T6)           |
-//	| CommitAll                                               | ErrNodeNotReady: the WIP commit on the node is T7                    |
+//	| CommitAll                                               | CommitWorktree: WIP commit of the pending changes on the node (T7)  |
 //	| DiffLive, DiffCommitted                                 | LiveDiff: the node diffs against the base it recorded at Create (T6) |
 //	| Diff, DiffFingerprint, PinRange, DiffRange, Merge       | ErrNodeNotReady: needs the node commits on the master (T7)           |
 //	| DirtyTree                                               | ErrNodeNotReady: the dirty check reads the master repository (T5e)   |
-//	| RemoveContainer                                         | ErrNodeNotReady: the container folder is the master's (T6, T7)       |
+//	| RemoveContainer                                         | the master's container folder, removed as a local task's (T7)       |
 //	| SweepOrphans, WaitForCleanup                            | not routed here: the router keeps them on this PC                    |
 //
 // A node that is unknown, disabled or unreachable, or that presents another certificate or protocol version, is
@@ -306,7 +307,7 @@ func (w *relayWorktree) Remove(ctx context.Context, repo string, path string, br
 	callCtx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
 	if err := relayproto.RemoveWorktree(callCtx, w.client, baseURL(w.endpoint), relayproto.RemoveWorktreeRequest{
-		Repo: outbound.NodeRepoKey(repo), Path: rel, Branch: branch,
+		Repo: outbound.NodeRepoKey(repo), Path: rel, Branch: branch, ConfirmedHead: outbound.ConfirmedHeadOf(ctx),
 	}); err != nil {
 		return nodeCallError("borrar el worktree", err)
 	}
@@ -326,11 +327,6 @@ func (w *relayWorktree) RefreshRemotes(context.Context, string) error {
 // BranchExists is not served by a node: the node has no branch route, and the base of a start is checked on the master.
 func (w *relayWorktree) BranchExists(context.Context, string, string) (bool, error) {
 	return false, unsupported("comprobar la rama")
-}
-
-// CommitAll is not served by a node yet.
-func (w *relayWorktree) CommitAll(context.Context, string, string) (bool, error) {
-	return false, unsupported("guardar los cambios")
 }
 
 // Diff is not served by a node yet.
@@ -389,11 +385,6 @@ func (w *relayWorktree) Merge(context.Context, string, string, string, string) (
 // DirtyTree is not served by a node: the warning reads the master repository.
 func (w *relayWorktree) DirtyTree(context.Context, string) (bool, error) {
 	return false, unsupported("comprobar los cambios sin guardar")
-}
-
-// RemoveContainer is not served by a node: the container folder of a multi-project task lives on the master.
-func (w *relayWorktree) RemoveContainer(context.Context, string) error {
-	return unsupported("borrar la carpeta del contenedor")
 }
 
 // SweepOrphans is never routed to a node: the router keeps the sweep on this PC. Reaching it here is a wiring error.

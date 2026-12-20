@@ -1,0 +1,116 @@
+// relay_result.go is the master side of the result sync of a task (S10): the node commits the pending work of its
+// worktree, the master downloads the task branch and keeps it under refs/relay/<node>/<task>, and only then does the
+// node remove its worktree (Remove with WithConfirmedHead). The node never pushes and never gets credentials.
+//
+//nolint:wrapcheck // The container removal passes the local adapter's errors on unchanged: their text is user-visible, as in a local task.
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"iworkflow/internal/core/relayproto"
+	"iworkflow/internal/modules/tasks/domain/ports/outbound"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/git"
+)
+
+var _ outbound.NodeResults = (*RelayRemote)(nil)
+
+// resultRefPrefix is where the master keeps the copies of the node branches: a ref outside refs/heads, so no checkout
+// or branch listing shows them.
+const resultRefPrefix string = "refs/relay/"
+
+// FetchBranch downloads the task branch of the node worktree at worktreePath into a scratch bundle, fetches it into the
+// master repository repoPath as ref, and returns the head the node named. The fetched tip must be that head: a copy
+// that differs from what the node holds is an error, and the node keeps its worktree.
+func (r *RelayRemote) FetchBranch(ctx context.Context, nodeID string, repoPath string, worktreePath string, branch string, ref string) (string, error) {
+	if !strings.HasPrefix(ref, resultRefPrefix) {
+		return "", fmt.Errorf("la copia de la rama debe ir bajo %s, no %s", resultRefPrefix, ref)
+	}
+	endpoint, client, err := r.resolve(ctx, nodeID)
+	if err != nil {
+		return "", err
+	}
+	rel, err := r.wirePath(worktreePath)
+	if err != nil {
+		return "", err
+	}
+	scratch, err := os.MkdirTemp("", "iwf-relay-result-")
+	if err != nil {
+		return "", fmt.Errorf("crear la carpeta de la copia: %w", err)
+	}
+	defer os.RemoveAll(scratch) //nolint:errcheck // the master's own scratch folder, removed whatever the outcome
+	bundlePath := filepath.Join(scratch, "branch.bundle")
+	file, err := os.Create(bundlePath) //nolint:gosec // a file in the scratch folder created just above
+	if err != nil {
+		return "", fmt.Errorf("crear el paquete de la rama: %w", err)
+	}
+	downloadCtx, cancel := context.WithTimeout(ctx, transferTimeout)
+	defer cancel()
+	result, err := relayproto.DownloadBranch(downloadCtx, client, baseURL(endpoint), relayproto.BranchBundleRequest{Path: rel}, file)
+	closeErr := file.Close()
+	if err != nil {
+		return "", nodeCallError("enviar la rama", err)
+	}
+	if closeErr != nil {
+		return "", fmt.Errorf("guardar el paquete de la rama: %w", closeErr)
+	}
+	if _, err := gitIn(ctx, repoPath, "fetch", "--quiet", "--no-tags", bundlePath, "+refs/heads/"+branch+":"+ref); err != nil {
+		return "", fmt.Errorf("copiar la rama del nodo: %w", err)
+	}
+	fetched, err := gitIn(ctx, repoPath, "rev-parse", "--verify", ref+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("leer la copia de la rama: %w", err)
+	}
+	if fetched != result.Head {
+		return "", fmt.Errorf("la copia %s no es el commit %s del nodo", fetched, result.Head)
+	}
+	return result.Head, nil
+}
+
+// gitIn runs git in dir for the master and returns its trimmed output. A failure carries git's own message.
+func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return "", fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// CommitAll makes the WIP commit of the pending changes on the node: one commit of the worktree at path, as the local
+// adapter does. It returns false when nothing was pending.
+func (w *relayWorktree) CommitAll(ctx context.Context, path string, message string) (bool, error) {
+	rel, err := w.remote.wirePath(path)
+	if err != nil {
+		return false, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
+	result, err := relayproto.CommitWorktree(callCtx, w.client, baseURL(w.endpoint), relayproto.CommitWorktreeRequest{Path: rel, Message: message})
+	if err != nil {
+		return false, nodeCallError("guardar los cambios", err)
+	}
+	return result.Committed, nil
+}
+
+// RemoveContainer deletes the container folder of a multi-project task. The folder is this PC's, so it is removed with
+// the rules of a local task: the same adapter, never a folder outside the worktrees folder, and a missing one is not an
+// error.
+func (w *relayWorktree) RemoveContainer(ctx context.Context, path string) error {
+	local, err := git.NewWorktreeAdapter(w.remote.worktreesRoot)
+	if err != nil {
+		return err
+	}
+	return local.RemoveContainer(ctx, path)
+}
