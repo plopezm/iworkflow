@@ -27,12 +27,16 @@ type startCall struct {
 	resume  bool
 	options models.LaunchOptions
 	sink    inbound.AgentEventSink
+	// node is the irelay node the launch carried in its context, empty for this PC.
+	node string
 }
 
 // sentCommand is one Send the resume tests observe.
 type sentCommand struct {
 	id      models.TaskID
 	command models.AgentCommand
+	// node is the irelay node the command carried in its context, empty for this PC.
+	node string
 }
 
 // resumeRuntime is the agent runtime fake of the resume tests. It is safe for concurrent use: the
@@ -102,10 +106,10 @@ func (r *resumeRuntime) Stop(ctx context.Context, id models.TaskID) error {
 	return nil
 }
 
-func (r *resumeRuntime) Start(_ context.Context, id models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
+func (r *resumeRuntime) Start(ctx context.Context, id models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
 	r.mu.Lock()
 	r.calls = append(r.calls, "start")
-	r.started = append(r.started, startCall{id: id, cwd: cwd, resume: resume, options: options, sink: sink})
+	r.started = append(r.started, startCall{id: id, cwd: cwd, resume: resume, options: options, sink: sink, node: outbound.WorktreeNodeOf(ctx)})
 	entered := r.startEntered
 	gate := r.startGate
 	startErr := r.startErrs[id]
@@ -125,10 +129,10 @@ func (r *resumeRuntime) Start(_ context.Context, id models.TaskID, cwd string, r
 	return nil
 }
 
-func (r *resumeRuntime) Send(_ context.Context, id models.TaskID, command models.AgentCommand) error {
+func (r *resumeRuntime) Send(ctx context.Context, id models.TaskID, command models.AgentCommand) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.sent = append(r.sent, sentCommand{id: id, command: command})
+	r.sent = append(r.sent, sentCommand{id: id, command: command, node: outbound.WorktreeNodeOf(ctx)})
 	r.calls = append(r.calls, "send")
 	return r.sendErr
 }

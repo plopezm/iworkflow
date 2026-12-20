@@ -12,6 +12,7 @@ import (
 	prefserrors "iworkflow/internal/modules/preferences/domain/errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/a-h/templ"
@@ -41,7 +42,9 @@ import (
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
 	tasksoutbound "iworkflow/internal/modules/tasks/domain/ports/outbound"
 	tasksinbound "iworkflow/internal/modules/tasks/infrastructure/adapters/inbound"
+	terminalerrors "iworkflow/internal/modules/terminal/domain/errors"
 	terminalmodels "iworkflow/internal/modules/terminal/domain/models"
+	terminaloutbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
 	terminalresolver "iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/resolver"
 	workspacesapp "iworkflow/internal/modules/workspaces/application"
 	workspaceserrors "iworkflow/internal/modules/workspaces/domain/errors"
@@ -1435,4 +1438,93 @@ func installedRuntimeResolver(resolve *agentsettingsapp.ResolveRuntime) func(con
 		}
 		return string(resolved), nil
 	}
+}
+
+// nodeAgentTerminal runs the TUI agents of the tasks that run on an irelay node. The agent runs in a terminal session of the
+// node, which the bridge registers for the task, so the task shows it as a local agent's session and its exit reaches the
+// task the same way. It implements the tasks port NodeAgentTerminal, so the tasks module never imports the terminal module.
+// Like the bridge, it is built before the terminal module and attached to the remote terminal adapter once that exists.
+type nodeAgentTerminal struct {
+	bridge *terminalAgentBridge
+
+	// mu guards remote, which is set by attach.
+	mu     sync.Mutex
+	remote terminaloutbound.RemoteTerminals
+}
+
+var _ tasksoutbound.NodeAgentTerminal = (*nodeAgentTerminal)(nil)
+
+// newDetachedNodeAgentTerminal builds the node agent terminal over the bridge, before the terminal module exists.
+func newDetachedNodeAgentTerminal(bridge *terminalAgentBridge) *nodeAgentTerminal {
+	return &nodeAgentTerminal{bridge: bridge}
+}
+
+// attach connects the node agent terminal to the remote terminal adapter of the terminal module.
+func (n *nodeAgentTerminal) attach(remote terminaloutbound.RemoteTerminals) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.remote = remote
+}
+
+// SpawnOnNode opens the agent program on the node of the task, in the task folder there, and registers its session for the
+// task. The folder comes from the terminal target of the task, which is the node folder of its worktree. A task without a
+// node or a folder on it is refused, and so is a node that refuses the program, with the node's reason.
+func (n *nodeAgentTerminal) SpawnOnNode(ctx context.Context, taskID tasksmodels.TaskID, program tasksoutbound.NodeProgram) (string, error) {
+	n.mu.Lock()
+	remote := n.remote
+	n.mu.Unlock()
+	if remote == nil {
+		return "", errTerminalNotReady
+	}
+	pty, resolve, err := n.bridge.ready()
+	if err != nil {
+		return "", err
+	}
+	target, err := resolve(ctx, taskID.UUID())
+	if err != nil {
+		return "", err //nolint:wrapcheck // the resolver returns the domain errors of the terminal module, shown as they are
+	}
+	if target == nil || target.NodeID == "" || target.NodePath == "" {
+		return "", errors.New("la tarea no tiene carpeta en su nodo")
+	}
+	bridge := n.bridge
+	bridge.mu.Lock()
+	bridge.spawning++
+	bridge.mu.Unlock()
+	session, err := remote.OpenProgram(ctx, *target, terminalAgentSize, terminalmodels.NodeProgram{
+		Name: program.Name,
+		Args: append([]string(nil), program.Args...),
+		Hook: program.Hook,
+	})
+
+	bridge.mu.Lock()
+	bridge.spawning--
+	if err != nil {
+		bridge.releaseEarlyLocked()
+		bridge.mu.Unlock()
+		return "", fmt.Errorf("el agente no arrancó en su nodo: %w", err)
+	}
+	// The registration mirrors the one of a local spawn: the session of the task is the new one, and an exit that came
+	// before the open returned is delivered now.
+	previous, hadPrevious := bridge.sessions[taskID]
+	if hadPrevious {
+		delete(bridge.tasks, previous)
+	}
+	bridge.sessions[taskID] = session.ID
+	bridge.tasks[session.ID] = taskID
+	exitCode, exited := bridge.early[session.ID]
+	delete(bridge.early, session.ID)
+	bridge.releaseEarlyLocked()
+	handler := bridge.handler
+	bridge.mu.Unlock()
+
+	if hadPrevious {
+		if closeErr := pty.Close(context.WithoutCancel(ctx), previous); closeErr != nil && !errors.Is(closeErr, terminalerrors.ErrSessionNotFound) {
+			slog.Warn("could not close the replaced terminal session", "task", taskID.String(), "error", closeErr)
+		}
+	}
+	if exited && handler != nil {
+		handler(taskID, exitCode)
+	}
+	return session.ID.String(), nil
 }

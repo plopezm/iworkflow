@@ -27,6 +27,11 @@ func (f *fakeRemoteTerminals) Open(_ context.Context, target models.TaskTarget, 
 	return f.session, f.err
 }
 
+// OpenProgram is not used by the task terminal, which opens the login shell; it refuses so a test that reaches it fails.
+func (f *fakeRemoteTerminals) OpenProgram(context.Context, models.TaskTarget, models.TerminalSize, models.NodeProgram) (models.TerminalSession, error) {
+	return models.TerminalSession{}, terminalerrors.ErrNodeNotReady
+}
+
 // remoteTaskPaths resolves a task whose terminal runs on the node node-ana, in the node folder ws/fix-bug.
 func remoteTaskPaths(workspaceID uuid.UUID) *fakeTaskPaths {
 	return &fakeTaskPaths{found: true, target: models.TaskTarget{WorkspaceID: workspaceID, Name: "fix bug", NodeID: "node-ana", NodePath: "ws/fix-bug"}}

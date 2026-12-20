@@ -18,3 +18,8 @@ var _ outbound.RemoteTerminals = UnavailableTerminals{}
 func (UnavailableTerminals) Open(context.Context, models.TaskTarget, models.TerminalSize) (models.TerminalSession, error) {
 	return models.TerminalSession{}, terminalerrors.ErrNodeNotReady
 }
+
+// OpenProgram refuses the program without starting anything.
+func (UnavailableTerminals) OpenProgram(context.Context, models.TaskTarget, models.TerminalSize, models.NodeProgram) (models.TerminalSession, error) {
+	return models.TerminalSession{}, terminalerrors.ErrNodeNotReady
+}

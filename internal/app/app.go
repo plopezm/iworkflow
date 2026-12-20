@@ -211,6 +211,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The agents of the terminal view mode run in sessions of the terminal module, which is built after tasks: the bridge
 	// is attached to its port below.
 	agentTerminal := newDetachedTerminalAgentBridge()
+	// The TUI agents of the tasks on an irelay node run in sessions of the nodes, through the same bridge.
+	agentNodeTerminal := newDetachedNodeAgentTerminal(agentTerminal)
 	// The relay nodes card reads the registry and probes the nodes with the master identity. The tasks offer the enabled
 	// nodes as the places a task can run on, so the module is built before them; it needs nothing from the tasks.
 	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, Now: time.Now, Logger: deps.Logger})
@@ -256,6 +258,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		AgentViewMode:       newTaskViewModeBridge(prefs.GetDefaultAgentMode),
 		// The xterm of a terminal task is the terminal module's component; tasks only receives the renderer.
 		Terminal:     agentTerminal,
+		NodeTerminal: agentNodeTerminal,
 		TerminalView: terminalcomponents.TerminalView,
 	})
 	if err != nil {
@@ -305,7 +308,10 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		RemoteNodes:    &terminalNodeEndpoints{get: relayNodes.Lookup()},
 		RemoteIdentity: deps.RelayIdentity,
 	})
-	agentTerminal.attach(terminal.Pty(), taskTargets(tasks.Get))
+	// The agent of a task on a node needs the folder of the task on that node, so the bridge resolves targets as the
+	// terminal module does for the task terminals.
+	agentTerminal.attach(terminal.Pty(), terminalTaskTargets(taskTargets(tasks.Get), tasks.Get.Execute, deps.Config.WorktreesDir))
+	agentNodeTerminal.attach(terminal.RemoteTerminals())
 	jiraModule := jiradi.NewModule(jiradi.Deps{
 		DB:         deps.DB,
 		Tasks:      &jiraTaskCreation{create: tasks.Create},

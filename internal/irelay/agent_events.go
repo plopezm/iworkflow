@@ -62,10 +62,8 @@ func decodeEventsFileName(name string) (string, bool) {
 // the order it was written. A line that is not a JSON object is skipped, and so is a file that is not a regular file of
 // the folder.
 //
-// Limit: no agent runs on a node yet. The start of a remote task launches its agent on this PC (the agent runtime has no
-// node route), and nothing installs the hook of the agent on a node, so nothing writes these files there today. The
-// producer, the hook command (irelay side-channel, cmd/irelay) and the master's consumer are wired and tested end to end
-// with a line written as the hook writes it; the agent launch on the node and the hook installation are the missing parts.
+// The Claude Code agents run on the node in their terminal UI, and their hooks append to these files: the node installs
+// the hook settings of a launch (agent_hooks.go), and the hook command is this binary's side-channel subcommand (cmd/irelay).
 type AgentEventProducer struct {
 	dir    string
 	hub    *EventHub

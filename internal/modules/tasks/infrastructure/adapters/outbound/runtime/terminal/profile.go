@@ -34,6 +34,10 @@ type profile struct {
 	// misread reports whether the program would take the first prompt for something else than a message (a command
 	// of its own). Nil means no prompt is. A leading `@` is always guarded: see guardPrompt.
 	misread func(message string) bool
+	// nodeProgram is the name the program has on an irelay node, where the node resolves it with its own search, and
+	// nodeHook the side channel the node installs for it. Empty means the program cannot run on a node.
+	nodeProgram string
+	nodeHook    string
 }
 
 // piProfile launches pi, or gentle-shell, which shares its CLI.

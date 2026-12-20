@@ -50,6 +50,7 @@ type Module struct {
 	ListTerminals    *application.ListTerminals
 
 	sessions *pty.Adapter
+	remote   outbound.RemoteTerminals
 	handlers *inbound.Handlers
 	socket   *inbound.TerminalWebSocket
 }
@@ -57,6 +58,12 @@ type Module struct {
 // Pty returns the session port, so the composition root can run the programs of other modules in sessions.
 func (m *Module) Pty() outbound.PtyPort {
 	return m.sessions
+}
+
+// RemoteTerminals returns the adapter that opens the terminals and the agent programs of the tasks on an irelay node. The
+// composition root gives it to the tasks module, which runs the agents of the node tasks through it.
+func (m *Module) RemoteTerminals() outbound.RemoteTerminals {
+	return m.remote
 }
 
 // Routes mounts the htmx endpoints and the WebSocket of the module.
@@ -102,6 +109,7 @@ func NewModule(deps Dependencies) *Module {
 		remoteTerminals = remote.NewTerminals(sessions, deps.RemoteNodes, deps.RemoteIdentity)
 	}
 	module.OpenTaskTerminal.SetRemoteTerminals(remoteTerminals)
+	module.remote = remoteTerminals
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
 		List:          module.ListTerminals,
 		OpenWorkspace: module.OpenTerminal,

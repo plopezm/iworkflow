@@ -1,0 +1,131 @@
+//go:build unix
+
+// Tests of an agent program that runs on an irelay node in a terminal session of this PC. The node starts the program
+// the master names, in the task folder, and the session is registered like a local one.
+package terminal_test
+
+import (
+	"context"
+	"io/fs"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"iworkflow/internal/core/relayproto"
+	"iworkflow/internal/modules/terminal/domain/models"
+	outbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
+	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/pty"
+	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/remote"
+)
+
+// An agent program named by the master runs on the node in the task folder, and its output reaches the session.
+func TestAgentProgramOnANodeRunsInTheTaskFolder(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	master, err := relayproto.NewIdentity("master", time.Now())
+	require.NoError(t, err)
+	endpoint, _ := startTerminalNode(t, master)
+	adapter := pty.NewAdapter("", nil)
+	t.Cleanup(func() { _ = adapter.Shutdown(context.Background()) })
+	terminals := remote.NewTerminals(adapter, nodeLookup{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	target := models.TaskTarget{WorkspaceID: uuid.New(), Name: "fix bug", NodeID: endpoint.ID, NodePath: "ws/fix-bug"}
+	session, err := terminals.OpenProgram(ctx, target, models.TerminalSize{Cols: 80, Rows: 24}, models.NodeProgram{Name: "sh", Args: []string{"-c", "pwd"}})
+	require.NoError(t, err)
+	assert.Equal(t, models.TerminalStatusRunning, session.Status)
+	assert.Equal(t, "fix bug", session.WorkspaceName)
+
+	attachment, err := adapter.Attach(ctx, session.ID)
+	require.NoError(t, err)
+	defer attachment.Detach()
+	output := string(attachment.Scrollback) + collectOutput(t, attachment.Output)
+	assert.Contains(t, output, "fix-bug", "the program starts in the task folder on the node")
+	require.NoError(t, adapter.Close(ctx, session.ID))
+}
+
+// A program the node does not have is refused by its name, as the node answers it; it is not a node that is not ready.
+func TestAgentProgramThatTheNodeLacksIsRefusedByItsName(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	master, err := relayproto.NewIdentity("master", time.Now())
+	require.NoError(t, err)
+	endpoint, _ := startTerminalNode(t, master)
+	adapter := pty.NewAdapter("", nil)
+	t.Cleanup(func() { _ = adapter.Shutdown(context.Background()) })
+	terminals := remote.NewTerminals(adapter, nodeLookup{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master)
+
+	target := models.TaskTarget{WorkspaceID: uuid.New(), Name: "fix bug", NodeID: endpoint.ID, NodePath: "ws/fix-bug"}
+	_, err = terminals.OpenProgram(context.Background(), target, models.TerminalSize{Cols: 80, Rows: 24}, models.NodeProgram{Name: "irelay-no-such-agent"})
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "irelay-no-such-agent")
+	assert.ErrorContains(t, err, "no está instalado en este nodo")
+	assert.NotContains(t, err.Error(), "node is not ready")
+}
+
+// The hook of a Claude launch is installed on the node: the settings file is written under the node cache, and the node
+// passes it to the program with its own path, which the master never sees.
+func TestAgentProgramWithItsHookInstallsTheSettingsOnTheNode(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	master, err := relayproto.NewIdentity("master", time.Now())
+	require.NoError(t, err)
+	endpoint, root := startTerminalNode(t, master)
+	adapter := pty.NewAdapter("", nil)
+	t.Cleanup(func() { _ = adapter.Shutdown(context.Background()) })
+	terminals := remote.NewTerminals(adapter, nodeLookup{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	target := models.TaskTarget{WorkspaceID: uuid.New(), Name: "fix bug", NodeID: endpoint.ID, NodePath: "ws/fix-bug"}
+	// echo prints its arguments: the first one the node adds is --settings, followed by the path of the settings file.
+	session, err := terminals.OpenProgram(ctx, target, models.TerminalSize{Cols: 80, Rows: 24}, models.NodeProgram{Name: "echo", Args: []string{"done"}, Hook: "claude"})
+	require.NoError(t, err)
+	attachment, err := adapter.Attach(ctx, session.ID)
+	require.NoError(t, err)
+	defer attachment.Detach()
+	output := string(attachment.Scrollback) + collectOutput(t, attachment.Output)
+
+	assert.Contains(t, output, "--settings", "the node passes the settings to the program")
+	assert.Contains(t, output, "claude-settings.json")
+	assert.Contains(t, output, "done")
+	assert.True(t, settingsFileUnder(t, root), "the settings file is written on the node")
+	require.NoError(t, adapter.Close(ctx, session.ID))
+}
+
+// settingsFileUnder reports whether a Claude settings file was written under root.
+func settingsFileUnder(t *testing.T, root string) bool {
+	t.Helper()
+	found := false
+	require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && entry.Name() == "claude-settings.json" {
+			found = true
+		}
+		return nil
+	}))
+	return found
+}
+
+// A program the node does not have is refused before the node writes anything for it: no hook settings are left under the
+// node cache for a launch that never starts.
+func TestAgentProgramRefusedByItsNameLeavesNoHookSettings(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	master, err := relayproto.NewIdentity("master", time.Now())
+	require.NoError(t, err)
+	endpoint, root := startTerminalNode(t, master)
+	adapter := pty.NewAdapter("", nil)
+	t.Cleanup(func() { _ = adapter.Shutdown(context.Background()) })
+	terminals := remote.NewTerminals(adapter, nodeLookup{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}}, master)
+
+	target := models.TaskTarget{WorkspaceID: uuid.New(), Name: "fix bug", NodeID: endpoint.ID, NodePath: "ws/fix-bug"}
+	_, err = terminals.OpenProgram(context.Background(), target, models.TerminalSize{Cols: 80, Rows: 24}, models.NodeProgram{Name: "irelay-no-such-agent", Hook: "claude"})
+
+	require.Error(t, err)
+	assert.False(t, settingsFileUnder(t, root), "a refused launch writes no settings on the node")
+}

@@ -95,6 +95,9 @@ type Deps struct {
 	// Terminal runs the agents of the terminal view mode in their own terminal sessions. Optional: nil keeps every
 	// task in chat. The composition root implements it over the terminal module, so tasks never imports it.
 	Terminal outbound.InteractiveTerminal
+	// NodeTerminal runs the TUI agents of the tasks that run on an irelay node, in a terminal session of the node. Optional:
+	// nil refuses those launches. The composition root implements it over the terminal module and the node registry.
+	NodeTerminal outbound.NodeAgentTerminal
 	// TerminalView renders the xterm of a terminal session on the task page. Optional: nil keeps every task page in chat.
 	// The composition root injects the component of the terminal module.
 	TerminalView httpinbound.TerminalViewRenderer
@@ -293,7 +296,7 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.ResolveRuntime, deps.Terminal, deps.SideChannelDir, resolveHookExecutable(deps.HookExecutable))
+	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.ResolveRuntime, deps.Terminal, deps.NodeTerminal, deps.SideChannelDir, resolveHookExecutable(deps.HookExecutable))
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
@@ -568,7 +571,7 @@ func resolveHookExecutable(configured string) string {
 
 // newAgentRuntime builds the router over the five runtime adapters. There is no default runtime: a launch that names
 // none is rejected, and an unknown identifier is reported as unknown. hookExecutable is what the Claude hooks run.
-func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Context, string) (string, error), terminal outbound.InteractiveTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
+func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Context, string) (string, error), terminal outbound.InteractiveTerminal, nodes outbound.NodeAgentTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
 	gentleShellID, err := parseRuntimeID(runtimeGentleShell)
 	if err != nil {
 		return nil, err
@@ -610,6 +613,10 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell)
 	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi)
 	claudeTUI := terminalruntime.NewClaudeTerminalRuntime(terminal, binaries.Claude, hookExecutable)
+	if nodes != nil {
+		// Only Claude Code runs on a node: the TUI of the other programs refuses a node launch.
+		claudeTUI.WithNodeTerminal(nodes)
+	}
 	// gentle-shell and pi share one CLI (both are driven through the same RPC adapter above), so both load the
 	// same extension with -e. Claude gets its hooks from a per-task settings file instead.
 	if sideChannelDir != "" {

@@ -99,10 +99,16 @@ func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchO
 	if options.Runtime != nil {
 		id = *options.Runtime
 	}
-	if r.resolver == nil && id.String() == "" {
+	// A launch of a task on an irelay node runs on the node: the node has its own agents, so this PC's resolver does not
+	// decide for it, and a chat launch has no node to run on, so it is refused before any adapter is asked.
+	onNode := outbound.WorktreeNodeOf(ctx) != ""
+	if onNode && !options.Interactive {
+		return nil, options, nil, werrors.NodeChatUnsupported()
+	}
+	if (r.resolver == nil || onNode) && id.String() == "" {
 		return nil, options, nil, werrors.NoAgentChosen()
 	}
-	if r.resolver != nil {
+	if r.resolver != nil && !onNode {
 		resolved, resolveErr := r.resolver(ctx, id)
 		if resolveErr != nil {
 			return nil, options, nil, resolveErr

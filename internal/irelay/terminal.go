@@ -52,9 +52,19 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 		writeFailure(h.logger, w, r, err)
 		return
 	}
+	if open.Name != "" && !programAvailable(open.Name) {
+		writeFailure(h.logger, w, r, newAPIError(http.StatusUnprocessableEntity, relayproto.CodeProgramNotFound, "el programa %s no está instalado en este nodo: instálalo o configúralo en el nodo", open.Name))
+		return
+	}
+	hookArgs, err := h.hookArgs(open)
+	if err != nil {
+		writeFailure(h.logger, w, r, err)
+		return
+	}
 	session := h.newSession()
 	defer session.Close() //nolint:errcheck // a program that is gone has nothing left to stop
-	if err := session.Start(pty.StartOptions{Name: open.Name, Args: open.Args, Dir: folder, Rows: open.Rows, Cols: open.Cols}); err != nil {
+	args := append(append([]string(nil), hookArgs...), open.Args...)
+	if err := session.Start(pty.StartOptions{Name: open.Name, Args: args, Dir: folder, Rows: open.Rows, Cols: open.Cols}); err != nil {
 		writeFailure(h.logger, w, r, fmt.Errorf("start the terminal program %s: %w", open.Name, err))
 		return
 	}

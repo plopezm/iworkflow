@@ -66,6 +66,21 @@ func NewTerminals(sessions Sessions, nodes outbound.NodeEndpoints, identity rela
 // unknown, disabled or unreachable is terminalerrors.ErrNodeNotReady; a refusal the node answers (a folder outside its
 // roots, for example) keeps the node's own text.
 func (t *Terminals) Open(ctx context.Context, target models.TaskTarget, size models.TerminalSize) (models.TerminalSession, error) {
+	return t.open(ctx, target, size, relayproto.TerminalOpen{})
+}
+
+// OpenProgram starts program in target.NodePath on the node and registers its stream as a session, as Open does for the
+// login shell. The node runs the program with its own environment and its own search for the name: this PC sends no path
+// and no secret. A program without a name is refused here, since there is nothing to start.
+func (t *Terminals) OpenProgram(ctx context.Context, target models.TaskTarget, size models.TerminalSize, program models.NodeProgram) (models.TerminalSession, error) {
+	if program.Name == "" {
+		return models.TerminalSession{}, fmt.Errorf("el programa del nodo no tiene nombre")
+	}
+	return t.open(ctx, target, size, relayproto.TerminalOpen{Name: program.Name, Args: program.Args, Hook: program.Hook})
+}
+
+// open dials the node of target and opens request on it in the folder of the target, then registers the stream.
+func (t *Terminals) open(ctx context.Context, target models.TaskTarget, size models.TerminalSize, request relayproto.TerminalOpen) (models.TerminalSession, error) {
 	client, address, err := t.dial(ctx, target.NodeID)
 	if err != nil {
 		return models.TerminalSession{}, err
@@ -73,11 +88,10 @@ func (t *Terminals) Open(ctx context.Context, target models.TaskTarget, size mod
 	// The stream outlives the request that opened it: it is detached from that context and only the open is bounded.
 	streamCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	bound := time.AfterFunc(openTimeout, cancel)
-	term, err := relayproto.OpenTerminal(streamCtx, client, "https://"+address, relayproto.TerminalOpen{
-		Path: target.NodePath,
-		Rows: int(size.Rows),
-		Cols: int(size.Cols),
-	})
+	request.Path = target.NodePath
+	request.Rows = int(size.Rows)
+	request.Cols = int(size.Cols)
+	term, err := relayproto.OpenTerminal(streamCtx, client, "https://"+address, request)
 	if err != nil {
 		bound.Stop()
 		cancel()

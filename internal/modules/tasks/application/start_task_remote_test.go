@@ -102,6 +102,8 @@ func TestStartTaskSendsTheBaseBeforeCreatingTheRemoteWorktree(t *testing.T) {
 	t.Parallel()
 	task := newTask(models.StatusBacklog)
 	task.NodeID = "node-ana"
+	// A node runs its agents in their terminal UI only, so a remote task starts in terminal mode.
+	task.ViewMode = models.AgentViewModeTerminal
 	fx := newStartFixture(task)
 	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
 	useCase := fx.start(fixedUUID(uuid.New()))
@@ -153,6 +155,7 @@ func TestStartTaskRefusesARemoteTaskWithoutATransfer(t *testing.T) {
 	t.Parallel()
 	task := newTask(models.StatusBacklog)
 	task.NodeID = "node-ana"
+	task.ViewMode = models.AgentViewModeTerminal
 	fx := newStartFixture(task)
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})

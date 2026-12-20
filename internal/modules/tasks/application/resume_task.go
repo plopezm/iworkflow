@@ -69,7 +69,7 @@ func (u *ResumeTask) Execute(ctx context.Context, id models.TaskID) error {
 	if err != nil {
 		return err
 	}
-	if err := u.runtime.Start(ctx, id, task.WorktreePath, true, options, u.sink); err != nil {
+	if err := u.runtime.Start(onTaskNode(ctx, task), id, task.WorktreePath, true, options, u.sink); err != nil {
 		return err
 	}
 	return u.lifecycle.Transition(ctx, id, models.StatusIdle, nil)

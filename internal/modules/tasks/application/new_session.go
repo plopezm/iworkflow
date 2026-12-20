@@ -91,7 +91,7 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 			return err
 		}
 	}
-	if err := u.runtime.Start(ctx, id, task.WorktreePath, false, options, u.sink); err != nil {
+	if err := u.runtime.Start(onTaskNode(ctx, task), id, task.WorktreePath, false, options, u.sink); err != nil {
 		u.fail(ctx, id, err)
 		return err
 	}

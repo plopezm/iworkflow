@@ -297,7 +297,7 @@ func (r *RelatedProjectsRestarter) restart(ctx context.Context, id models.TaskID
 			return r.fail(ctx, id, err)
 		}
 	}
-	if err := r.runtime.Start(ctx, id, task.WorktreePath, true, options, r.sink); err != nil {
+	if err := r.runtime.Start(onTaskNode(ctx, task), id, task.WorktreePath, true, options, r.sink); err != nil {
 		return r.fail(ctx, id, err)
 	}
 	if err := r.lifecycle.Transition(ctx, id, models.StatusIdle, nil); err != nil {

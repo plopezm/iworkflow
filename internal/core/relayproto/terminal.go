@@ -22,16 +22,26 @@ const (
 	MaxTerminalSize int = 1000
 )
 
+// TerminalHookClaude names the Claude Code hooks of a launch: the node writes the settings that report the agent's
+// lifecycle under its own cache and passes them to the program, so the events reach the master on the event stream (S11).
+const TerminalHookClaude string = "claude"
+
+// CodeProgramNotFound refuses a launch whose program the node does not have. The node resolves the program by its name,
+// so the message names the program to install or configure on that node (S14).
+const CodeProgramNotFound ErrorCode = "program_not_found"
+
 // TerminalOpen is the first frame of a terminal stream. Path is the workspace-relative folder the program starts in,
 // Name and Args are the program. An empty Name runs the node's own login shell, which is how a task terminal opens: the
 // master cannot name a shell that exists on its own PC. The program's environment is the node's own: no secret is sent by
-// the master (S14).
+// the master (S14). Hook names the side channel the node installs for the program (TerminalHookClaude), or is empty for
+// none; a hook needs a Name. The node adds the arguments of its own hook before Args, and no path of the master is sent.
 type TerminalOpen struct {
 	Path string   `json:"path"`
 	Name string   `json:"name"`
 	Args []string `json:"args"`
 	Rows int      `json:"rows"`
 	Cols int      `json:"cols"`
+	Hook string   `json:"hook,omitempty"`
 }
 
 // TerminalResize is the window size the master sets on a running program.

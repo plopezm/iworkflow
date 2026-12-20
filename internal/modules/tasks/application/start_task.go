@@ -126,6 +126,9 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 		if _, err := outbound.ResolveNodeWorktree(u.remote, task.NodeID); err != nil {
 			return models.Task{}, err
 		}
+		if err := u.checkNodeLaunch(ctx, task); err != nil {
+			return models.Task{}, err
+		}
 	}
 	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
 	if err != nil {
@@ -230,6 +233,39 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 	// The post hooks run only after a successful launch; the agent is running and the prompt was sent.
 	runPostLifecycleHooks(ctx, u.hooks, models.HookEventStart, task, workspace.Path)
 	return task, nil
+}
+
+// checkNodeLaunch refuses, before anything is claimed, a remote task the node cannot run: an agent in chat (the nodes run
+// their agents in their terminal UI only), images (files of this PC) and a multi-project task (its folders are on this PC).
+// Each refusal leaves the task in backlog, with no worktree created on the node.
+func (u *StartTask) checkNodeLaunch(ctx context.Context, task models.Task) error {
+	if u.lifecycle.EffectiveViewMode(ctx, task) != models.AgentViewModeTerminal {
+		return werrors.NodeChatUnsupported()
+	}
+	stored, err := u.attachments.ListByTask(ctx, task.ID)
+	if err != nil {
+		return err
+	}
+	if len(stored) > 0 {
+		return werrors.NodeImagesUnsupported()
+	}
+	_, container, err := u.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return err
+	}
+	if container {
+		return werrors.NodeProjectsUnsupported()
+	}
+	return nil
+}
+
+// onTaskNode returns ctx carrying the node the task runs on, so the runtime launches its agent there. A local task keeps
+// ctx as it is.
+func onTaskNode(ctx context.Context, task models.Task) context.Context {
+	if task.IsRemote() {
+		return outbound.WithWorktreeNode(ctx, task.NodeID)
+	}
+	return ctx
 }
 
 // createWorktrees creates the worktree of each repository on the task branch, in order. When one fails, the worktrees
@@ -346,6 +382,7 @@ func (u *StartTask) abandonClaim(ctx context.Context, id models.TaskID, createEr
 // a multi-project task (projectsSection, empty otherwise) follow the prompt, then the related projects of the task are
 // described and allowed as folders of the agent.
 func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSection string) error {
+	ctx = onTaskNode(ctx, task)
 	agent := u.lifecycle.EffectiveAgent(ctx, task)
 	prepared, err := u.launchSettings.Prepare(ctx, task.WorktreePath, agent)
 	if err != nil {
@@ -358,7 +395,11 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	if err != nil {
 		return err
 	}
-	related := u.related.Execute(ctx, task.ID)
+	// The related projects of a remote task are folders of this PC, which its node does not hold: they are not sent.
+	var related RelatedLaunch
+	if !task.IsRemote() {
+		related = u.related.Execute(ctx, task.ID)
+	}
 	options.AddDirs = related.AddDirs
 	if err = u.runtime.Start(ctx, task.ID, task.WorktreePath, false, options, u.sink); err != nil {
 		return err
