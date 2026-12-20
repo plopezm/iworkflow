@@ -38,6 +38,12 @@ func (u *NodeResultSync) MarkPending(ctx context.Context, id models.TaskID) erro
 	return u.state.MarkResultPending(ctx, id, u.now())
 }
 
+// Unmark clears the pending mark of a task whose finish did not reach review, so no pending state outlives the finish that
+// wrote it.
+func (u *NodeResultSync) Unmark(ctx context.Context, id models.TaskID) error {
+	return u.state.ClearResultPending(ctx, id)
+}
+
 // Sync copies the branch of each repository of the task from its node into the master, then removes the node worktree
 // of that repository at the head the master confirmed. A repository whose node worktree is already gone was removed by
 // an earlier sync, so it is skipped. On success the task is cleared from the pending state; on any failure it stays

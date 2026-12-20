@@ -195,7 +195,7 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	if h.uc.ViewModes != nil {
 		task.ViewMode = h.uc.ViewModes.EffectiveViewMode(ctx, task)
 	}
-	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages()}
+	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages(), ResultPending: task.AwaitsResultSync()}
 	transcript, transcriptErr := h.loadTranscript(ctx, task.ID)
 	if transcriptErr != nil {
 		view.TranscriptError = transcriptErr.Error()

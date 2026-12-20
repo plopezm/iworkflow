@@ -21,7 +21,7 @@ const (
 	shutdownSlack = 5 * time.Second
 )
 
-// taskLoops are the background loops of the tasks module: the dependency graph, the usage-limit resume and the prune of old merged tasks. They run
+// taskLoops are the background loops of the tasks module: the dependency graph, the usage-limit resume, the prune of old merged tasks and the retry of the pending node results. They run
 // in goroutines the application owns, on a context that outlives the HTTP server's drain, and Shutdown cancels them
 // and waits for every one.
 type taskLoops struct {
@@ -30,10 +30,13 @@ type taskLoops struct {
 	resumeTick time.Duration
 	// pruneTick is the interval of the prune of the old merged tasks.
 	pruneTick time.Duration
+	// resultSyncTick is the interval of the retry of the pending node results.
+	resultSyncTick time.Duration
 	// graphSweeps and resumeSweeps count the sweeps the loops started. The tests read them to see that the loops run.
-	graphSweeps  atomic.Int64
-	resumeSweeps atomic.Int64
-	pruneSweeps  atomic.Int64
+	graphSweeps      atomic.Int64
+	resumeSweeps     atomic.Int64
+	pruneSweeps      atomic.Int64
+	resultSyncSweeps atomic.Int64
 	// cancel stops both loops; nil until Start runs.
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -41,7 +44,7 @@ type taskLoops struct {
 
 // newTaskLoops returns the loops with the intervals of the Rust version.
 func newTaskLoops() *taskLoops {
-	return &taskLoops{graphTick: background.GraphTick, resumeTick: background.ResumeTick, pruneTick: background.PruneTick}
+	return &taskLoops{graphTick: background.GraphTick, resumeTick: background.ResumeTick, pruneTick: background.PruneTick, resultSyncTick: background.ResultSyncTick}
 }
 
 // countedSuccessors counts the sweeps of the graph loop before it runs the trigger.
@@ -66,6 +69,18 @@ type countedResumer struct {
 func (c countedResumer) Execute(ctx context.Context, now time.Time) (int, error) {
 	c.sweeps.Add(1)
 	return c.inner.Execute(ctx, now) //nolint:wrapcheck // The loop classifies the error by its kind; wrapping is not needed.
+}
+
+// countedResultSync counts the sweeps of the result sync loop before it runs the syncer.
+type countedResultSync struct {
+	inner  inbound.PendingResultSyncer
+	sweeps *atomic.Int64
+}
+
+// Execute counts the sweep and retries the pending results. Errors pass through unchanged: the loop logs them.
+func (c countedResultSync) Execute(ctx context.Context) (int, error) {
+	c.sweeps.Add(1)
+	return c.inner.Execute(ctx) //nolint:wrapcheck // The loop logs the error as it is; the node's refusal text is the one the user sees.
 }
 
 // countedPruner counts the sweeps of the prune loop before it runs the pruner.
@@ -120,10 +135,11 @@ func (a *App) Start(ctx context.Context) error {
 func (a *App) startLoops(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	a.loops.cancel = cancel
-	a.loops.wg.Add(5)
+	a.loops.wg.Add(6)
 	go a.runGraphLoop(loopCtx)
 	go a.runResumeLoop(loopCtx)
 	go a.runPruneLoop(loopCtx)
+	go a.runResultSyncLoop(loopCtx)
 	go a.runEngramStart(loopCtx)
 	go a.runRuntimeWarmup(loopCtx)
 }
@@ -154,6 +170,15 @@ func (a *App) runPruneLoop(ctx context.Context) {
 	clock := func() time.Time { return time.Now().UTC() }
 	if err := background.RunPruneLoop(ctx, pruner, clock, a.loops.pruneTick); err != nil {
 		a.logger.Error("the merged tasks prune loop stopped with an error", "error", err)
+	}
+}
+
+// runResultSyncLoop retries the pending node results until ctx ends. The error is only returned for an invalid interval.
+func (a *App) runResultSyncLoop(ctx context.Context) {
+	defer a.loops.wg.Done()
+	syncer := countedResultSync{inner: a.tasks.PendingResultSync, sweeps: &a.loops.resultSyncSweeps}
+	if err := background.RunResultSyncLoop(ctx, syncer, a.loops.resultSyncTick); err != nil {
+		a.logger.Error("the node result sync loop stopped with an error", "error", err)
 	}
 }
 

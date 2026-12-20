@@ -172,10 +172,14 @@ func (u *FinishTask) run(ctx context.Context, id models.TaskID, selected []model
 	syncResult := u.resultSync != nil && task.IsRemote()
 	if syncResult {
 		if err := u.resultSync.MarkPending(detached, id); err != nil {
+			u.unmarkResult(detached, id)
 			return u.rollback(detached, id, previous, agent, err)
 		}
 	}
 	if err := u.lifecycle.Transition(detached, id, models.StatusAwaitingReview, nil); err != nil {
+		if syncResult {
+			u.unmarkResult(detached, id)
+		}
 		return u.rollback(detached, id, previous, agent, err)
 	}
 	task.Status = models.StatusAwaitingReview
@@ -234,6 +238,14 @@ const (
 	// agentStopped: the finish stopped the live agent.
 	agentStopped
 )
+
+// unmarkResult clears the pending mark a finish wrote before a step that failed. The task is rolled back anyway, so a
+// failed clear is only logged: the rollback is what the user sees, and the mark is cleared by the status write too.
+func (u *FinishTask) unmarkResult(ctx context.Context, id models.TaskID) {
+	if err := u.resultSync.Unmark(ctx, id); err != nil {
+		slog.Warn("cannot clear the pending result of a finish that did not reach review", "task_id", id.String(), "error", err)
+	}
+}
 
 // rollback returns a task that left finishing with a failure to the status it should have. The target is failed when
 // the previous status was finishing (a finish that died halfway). It is interrupted when the finish stopped a live agent,

@@ -211,6 +211,41 @@ func (r *TaskRepository) UpdateStatus(ctx context.Context, id models.TaskID, sta
 	})
 }
 
+// MarkResultPending records that the result of the task awaits its copy on the master since the instant given. A task that
+// is already pending keeps its first instant. A missing task is NotFound.
+func (r *TaskRepository) MarkResultPending(ctx context.Context, id models.TaskID, since time.Time) error {
+	return r.withImmediateTx(ctx, func(queries *gen.Queries) error {
+		stored := formatTimestamp(since)
+		updated, err := queries.SetTaskResultPending(ctx, gen.SetTaskResultPendingParams{Since: &stored, ID: id.String()})
+		if err != nil {
+			return dbError(err)
+		}
+		if updated == 0 {
+			return werrors.NotFound(id.String())
+		}
+		return nil
+	})
+}
+
+// ClearResultPending removes the pending mark of the task. Clearing a task that is not pending changes nothing.
+func (r *TaskRepository) ClearResultPending(ctx context.Context, id models.TaskID) error {
+	return r.withImmediateTx(ctx, func(queries *gen.Queries) error {
+		if err := queries.ClearTaskResultPending(ctx, id.String()); err != nil {
+			return dbError(err)
+		}
+		return nil
+	})
+}
+
+// ListResultPending returns the tasks whose result awaits its copy on the master, oldest pending first.
+func (r *TaskRepository) ListResultPending(ctx context.Context) ([]models.Task, error) {
+	rows, err := r.queries.ListTasksResultPending(ctx)
+	if err != nil {
+		return nil, dbError(err)
+	}
+	return rowsToTasks(rows)
+}
+
 // SetSubagentActivity sets the subagent counters while the task has a live agent.
 func (r *TaskRepository) SetSubagentActivity(ctx context.Context, id models.TaskID, activity models.SubagentActivity) error {
 	_, err := r.queries.SetTaskSubagentActivity(ctx, gen.SetTaskSubagentActivityParams{

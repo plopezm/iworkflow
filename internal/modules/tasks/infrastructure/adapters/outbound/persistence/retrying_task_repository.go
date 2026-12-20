@@ -149,6 +149,18 @@ func (r *RetryingTaskRepository) UpdateStatus(ctx context.Context, id models.Tas
 	return retryVoid(r, ctx, "update_status", func() error { return r.inner.UpdateStatus(ctx, id, status, errorText) })
 }
 
+func (r *RetryingTaskRepository) MarkResultPending(ctx context.Context, id models.TaskID, since time.Time) error {
+	return retryVoid(r, ctx, "mark_result_pending", func() error { return r.inner.MarkResultPending(ctx, id, since) })
+}
+
+func (r *RetryingTaskRepository) ClearResultPending(ctx context.Context, id models.TaskID) error {
+	return retryVoid(r, ctx, "clear_result_pending", func() error { return r.inner.ClearResultPending(ctx, id) })
+}
+
+func (r *RetryingTaskRepository) ListResultPending(ctx context.Context) ([]models.Task, error) {
+	return retry(r, ctx, "list_result_pending", func() ([]models.Task, error) { return r.inner.ListResultPending(ctx) })
+}
+
 func (r *RetryingTaskRepository) UpdateDetailsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode) (bool, error) {
 	return retry(r, ctx, "update_details_if_backlog", func() (bool, error) {
 		return r.inner.UpdateDetailsIfBacklog(ctx, id, title, prompt, priority, limits, baseBranch, agent, viewMode)

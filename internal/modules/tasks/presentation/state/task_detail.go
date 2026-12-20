@@ -22,6 +22,8 @@ type TaskDetailView struct {
 	Task       dto.TaskDTO
 	Notice     string
 	CanMessage bool
+	// ResultPending reports that the result of the task awaits its copy on the master (S10). The status shows the label.
+	ResultPending bool
 	// WorkspaceName is the name of the workspace of the task, shown under the title. It is empty when the workspace
 	// could not be read: the header then shows no workspace line.
 	WorkspaceName string

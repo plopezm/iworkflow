@@ -11,6 +11,9 @@ import (
 
 // TaskRepository persists tasks and their events. Every method is atomic: a retry of one call is safe.
 type TaskRepository interface {
+	// The durable pending state of the node results (S10) is part of the task storage: the repository implements it.
+	ResultSyncState
+
 	// Insert stores a new task.
 	Insert(ctx context.Context, task models.Task) error
 	// Find returns nil and no error when the task does not exist.

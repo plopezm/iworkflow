@@ -36,3 +36,13 @@ func (a *App) SetLoopIntervals(graph time.Duration, resume time.Duration) {
 	a.loops.graphTick = graph
 	a.loops.resumeTick = resume
 }
+
+// ResultSyncSweeps reports how many sweeps the node result sync loop has started.
+func (a *App) ResultSyncSweeps() int64 {
+	return a.loops.resultSyncSweeps.Load()
+}
+
+// SetResultSyncInterval replaces the interval of the node result sync loop before Start.
+func (a *App) SetResultSyncInterval(interval time.Duration) {
+	a.loops.resultSyncTick = interval
+}

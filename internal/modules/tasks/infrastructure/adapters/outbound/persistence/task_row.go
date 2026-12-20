@@ -144,6 +144,14 @@ func rowToTask(row gen.Task) (models.Task, error) {
 	if err != nil {
 		return models.Task{}, werrors.Repository(fmt.Sprintf("fecha de actualización inválida %s: %v", row.UpdatedAt, err))
 	}
+	var resultPendingSince *time.Time
+	if row.ResultPendingSince != nil {
+		since, err := parseTimestamp(*row.ResultPendingSince)
+		if err != nil {
+			return models.Task{}, werrors.Repository(fmt.Sprintf("result_pending_since inválido %s: %v", *row.ResultPendingSince, err))
+		}
+		resultPendingSince = &since
+	}
 	usage := models.UsageLimitState{Attempts: clampAttempts(row.ResumeAttempts)}
 	if row.ResumeAt != nil {
 		resumeAt, err := parseTimestamp(*row.ResumeAt)
@@ -180,9 +188,10 @@ func rowToTask(row gen.Task) (models.Task, error) {
 			clampActivity(row.SubagentsActive),
 			clampActivity(row.SubagentsWaiting),
 		),
-		DiffRange: diffRange,
-		CreatedAt: createdAt,
-		UpdatedAt: updatedAt,
+		DiffRange:          diffRange,
+		ResultPendingSince: resultPendingSince,
+		CreatedAt:          createdAt,
+		UpdatedAt:          updatedAt,
 	}, nil
 }
 

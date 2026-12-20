@@ -145,14 +145,15 @@ type Deps struct {
 	RelayIdentity relayproto.Identity
 }
 
-// remoteWorktreeHosts returns the worktree hosts of the irelay nodes and the port that sends a task's base to a node. Without
-// a node lookup no node is reachable: the hosts refuse every node and there is no transfer.
-func remoteWorktreeHosts(deps Deps) (outbound.RemoteWorktrees, outbound.NodeTransfer) {
+// remoteWorktreeHosts returns the worktree hosts of the irelay nodes, the port that sends a task's base to a node and the
+// port that brings a node's result back to the master. Without a node lookup no node is reachable: the hosts refuse every
+// node, there is no transfer and no result can be fetched.
+func remoteWorktreeHosts(deps Deps) (outbound.RemoteWorktrees, outbound.NodeTransfer, outbound.NodeResults) {
 	if deps.NodeEndpoints == nil {
-		return host.NotReadyRemoteWorktrees{}, nil
+		return host.NotReadyRemoteWorktrees{}, nil, host.NotReadyNodeResults{}
 	}
 	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir)
-	return relay, relay
+	return relay, relay, relay
 }
 
 // chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
@@ -205,7 +206,10 @@ type Module struct {
 	GetDiff        *application.GetTaskDiff
 	Merge          *application.MergeTask
 	SweepWorktrees *application.SweepOrphanWorktrees
-	ListBranches   *application.ListWorkspaceBranches
+	// PendingResultSync retries the results of the remote tasks that are still pending on the master: the copy is fetched
+	// and the node cleans up. The composition root runs background.RunResultSyncLoop with it.
+	PendingResultSync *application.NodeResultSync
+	ListBranches      *application.ListWorkspaceBranches
 	// The attachments of a task: create, update, delete and the download of the stored images.
 	ListAttachments *application.ListTaskAttachments
 	GetAttachment   *application.GetTaskAttachment
@@ -280,7 +284,7 @@ func NewModule(deps Deps) (*Module, error) {
 	// Diffs are read through the cache; every other git call goes to the adapter underneath. The router sends each call to
 	// the host of its task's node: this PC for a local task. The hosts of the nodes are relay hosts when a node lookup is
 	// configured, and refuse every node otherwise.
-	remoteWorktrees, nodeTransfer := remoteWorktreeHosts(deps)
+	remoteWorktrees, nodeTransfer, nodeResults := remoteWorktreeHosts(deps)
 	worktrees := host.NewWorktreeRouter(git.NewCachingWorktree(gitAdapter), remoteWorktrees)
 	clock := application.Clock(func() time.Time { return time.Now().UTC() })
 	newUUID := application.UUIDGenerator(uuid.NewRandom)
@@ -370,6 +374,10 @@ func NewModule(deps Deps) (*Module, error) {
 	}, clock)
 	abortTask := application.NewAbortTask(lifecycle, agentRuntime)
 	finishTask := application.NewFinishTask(lifecycle, worktrees, agentRuntime, cleanup)
+	// A remote task's result is brought back to the master once it is committed on the node (S10). Its pending state is in
+	// the task storage, so the retry loop finds it again after a restart of the master.
+	resultSync := application.NewNodeResultSync(lifecycle, worktrees, nodeResults, repository, clock)
+	finishTask.SetResultSync(resultSync)
 	// The router also answers the OS pid of the live agent, which the popup leaves out of the process list.
 	agentLocator, _ := agentRuntime.(outbound.AgentProcessLocator) // a runtime without pids lists the agent too
 	finishTask.SetProcessCloser(processes.NewWorktreeCloser(agentLocator))
@@ -481,6 +489,7 @@ func NewModule(deps Deps) (*Module, error) {
 		GetDiff:             application.NewGetTaskDiff(lifecycle, worktrees),
 		Merge:               mergeTask,
 		SweepWorktrees:      application.NewSweepOrphanWorktrees(repository, worktrees),
+		PendingResultSync:   resultSync,
 		ListBranches:        application.NewListWorkspaceBranches(lifecycle, worktrees),
 		Lifecycle:           lifecycle,
 		AgentEvents:         agentEvents,

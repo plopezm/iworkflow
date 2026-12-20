@@ -19,7 +19,7 @@ INSERT INTO tasks (
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE id = sqlc.arg(id);
 
@@ -27,7 +27,7 @@ WHERE id = sqlc.arg(id);
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE (sqlc.narg(workspace_id) IS NULL OR workspace_id = sqlc.narg(workspace_id))
 ORDER BY created_at DESC;
@@ -36,7 +36,7 @@ ORDER BY created_at DESC;
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE status NOT IN (SELECT value FROM json_each(sqlc.arg(closed_statuses)))
   AND (sqlc.narg(workspace_id) IS NULL OR workspace_id = sqlc.narg(workspace_id))
@@ -46,7 +46,7 @@ ORDER BY created_at DESC, id DESC;
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE status IN (SELECT value FROM json_each(sqlc.arg(closed_statuses)))
   AND (sqlc.narg(workspace_id) IS NULL OR workspace_id = sqlc.narg(workspace_id))
@@ -57,13 +57,17 @@ LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE status IN (SELECT value FROM json_each(sqlc.arg(statuses)));
 
 -- name: UpdateTaskStatus :execrows
+-- The pending result mark survives only the review status: a task that leaves review drops it in the same write.
 UPDATE tasks
-SET status = sqlc.arg(status), error = sqlc.narg(error), updated_at = sqlc.arg(updated_at)
+SET status = sqlc.arg(status),
+    error = sqlc.narg(error),
+    updated_at = sqlc.arg(updated_at),
+    result_pending_since = CASE WHEN sqlc.arg(status) = 'awaiting_review' THEN result_pending_since ELSE NULL END
 WHERE id = sqlc.arg(id);
 
 -- name: ClearTaskResumeAt :exec
@@ -137,6 +141,7 @@ SET branch = '',
     worktree_path = '',
     status = 'backlog',
     error = NULL,
+    result_pending_since = NULL,
     pending_dialogs = '[]',
     subagents_active = 0,
     subagents_waiting = 0,
@@ -166,3 +171,21 @@ SELECT value FROM app_preferences WHERE key = sqlc.arg(key);
 INSERT INTO app_preferences (key, value)
 VALUES (sqlc.arg(key), sqlc.arg(value))
 ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+
+-- name: SetTaskResultPending :execrows
+-- The first instant of a pending result is kept: a repeated mark does not move it.
+UPDATE tasks
+SET result_pending_since = COALESCE(result_pending_since, sqlc.arg(since))
+WHERE id = sqlc.arg(id);
+
+-- name: ClearTaskResultPending :exec
+UPDATE tasks SET result_pending_since = NULL WHERE id = sqlc.arg(id);
+
+-- name: ListTasksResultPending :many
+SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
+       created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
+       base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
+FROM tasks
+WHERE result_pending_since IS NOT NULL
+ORDER BY result_pending_since, id;

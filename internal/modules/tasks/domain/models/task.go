@@ -94,8 +94,11 @@ type Task struct {
 	Subagents SubagentActivity
 	// DiffRange is the final commit range, recorded when the task is integrated (nil if not captured).
 	DiffRange *DiffRange
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// ResultPendingSince is when the result of a remote task started to await its copy on the master (S10); nil when
+	// nothing is pending. AwaitsResultSync is the reading that counts: a mark on a task that left review does not.
+	ResultPendingSince *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // CreatedTask is a task just created. When the start was requested and failed, StartError holds the
@@ -202,6 +205,12 @@ type TaskProject struct {
 // IsRemote reports whether the task runs on an irelay node instead of this PC.
 func (t Task) IsRemote() bool {
 	return t.NodeID != ""
+}
+
+// AwaitsResultSync reports whether the result of the task is still pending its copy on the master: the mark is set and
+// the task awaits review. A mark left on a task that moved on is not a pending sync, so nothing shows or retries it.
+func (t Task) AwaitsResultSync() bool {
+	return t.ResultPendingSince != nil && t.Status == StatusAwaitingReview
 }
 
 // Validated normalizes the input (trimmed texts, derived title) and checks its invariants.
