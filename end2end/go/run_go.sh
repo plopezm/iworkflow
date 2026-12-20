@@ -82,6 +82,8 @@ fi
 
 # The sherpa tag enables the cgo speech recognizer used by the transcription e2e.
 go build -tags sherpa -o "$WORK/iworkflow" ./cmd/iworkflow
+# The irelay node binary: the relay nodes suite starts real node processes with it (relay_nodes.e2e.cjs).
+go build -p 2 -o "$WORK/irelay" ./cmd/irelay
 
 # The Qwen3-ASR model lives in the real home (`make model`); the server runs with an isolated HOME, so it is passed by path.
 ASR_MODEL_DIR="${IWF_ASR_MODEL_DIR:-${IWF_HOME:-$HOME/.iworkflow}/models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25}"
@@ -227,6 +229,9 @@ export REPO_GIT_CHANGES REPO_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_S
 export IWF_E2E_TARGET=go IWF_ASR_MODEL_DIR="$ASR_MODEL_DIR"
 # The SQLite file of the server (IWF_HOME/workspaces.db): suites that reset a stored preference read it from here.
 export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"
+# The relay suite reads the master certificate of the server from IWF_HOME/relay and starts the irelay binary.
+export IWF_E2E_IWF_HOME="$IWF_HOME_DIR"
+export IWF_E2E_IRELAY_BIN="$WORK/irelay"
 # Screenshots of the suites that take them (usage_limits): kept with the run logs.
 export SMOKE_SCREENSHOT_DIR="$RUN_DIR/screenshots"
 mkdir -p "$SMOKE_SCREENSHOT_DIR"
