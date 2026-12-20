@@ -12,18 +12,25 @@ import (
 type SearchProjectContent struct {
 	roots    outbound.WorkspaceRootPort
 	searcher outbound.ContentSearchPort
+	remote   outbound.RemoteContentSearchPort
 }
 
-// NewSearchProjectContent builds the use case.
-func NewSearchProjectContent(roots outbound.WorkspaceRootPort, searcher outbound.ContentSearchPort) *SearchProjectContent {
-	return &SearchProjectContent{roots: roots, searcher: searcher}
+// NewSearchProjectContent builds the use case. remote searches a task on an irelay node; it may be nil.
+func NewSearchProjectContent(roots outbound.WorkspaceRootPort, searcher outbound.ContentSearchPort, remote outbound.RemoteContentSearchPort) *SearchProjectContent {
+	return &SearchProjectContent{roots: roots, searcher: searcher, remote: remote}
 }
 
-// Execute resolves the project root and searches it.
+// Execute resolves the project root and searches it. A root on a node is searched on the node.
 func (u *SearchProjectContent) Execute(ctx context.Context, scope models.ProjectScope, query models.ContentQuery) (models.ContentResult, error) {
 	root, err := u.roots.Resolve(ctx, scope)
 	if err != nil {
 		return models.ContentResult{}, err
+	}
+	if root.NodeID != "" {
+		if u.remote == nil {
+			return models.ContentResult{}, noNodeAccess()
+		}
+		return u.remote.Search(ctx, scope, query)
 	}
 	return u.searcher.Search(ctx, root.Path, query)
 }

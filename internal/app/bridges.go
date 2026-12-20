@@ -11,6 +11,8 @@ import (
 	prefsapp "iworkflow/internal/modules/preferences/application"
 	prefserrors "iworkflow/internal/modules/preferences/domain/errors"
 	"log/slog"
+	"net/http"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"iworkflow/internal/core/notify"
 
+	"iworkflow/internal/core/relayproto"
 	agentsettingsapp "iworkflow/internal/modules/agent_settings/application"
 	agentsettingsmodels "iworkflow/internal/modules/agent_settings/domain/models"
 	agentsettingsoutbound "iworkflow/internal/modules/agent_settings/domain/ports/outbound"
@@ -35,6 +38,7 @@ import (
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	jiraoutbound "iworkflow/internal/modules/jira/domain/ports/outbound"
 	projecttreeapp "iworkflow/internal/modules/project_tree/application"
+	projecttreeerrors "iworkflow/internal/modules/project_tree/domain/errors"
 	projecttreemodels "iworkflow/internal/modules/project_tree/domain/models"
 	projecttreeoutbound "iworkflow/internal/modules/project_tree/domain/ports/outbound"
 	tasksapp "iworkflow/internal/modules/tasks/application"
@@ -1527,4 +1531,264 @@ func (n *nodeAgentTerminal) SpawnOnNode(ctx context.Context, taskID tasksmodels.
 		handler(taskID, exitCode)
 	}
 	return session.ID.String(), nil
+}
+
+// nodeWorktreeTasks loads a task: the node that holds its worktree and the worktree on this PC, which names the folder on
+// the node.
+type nodeWorktreeTasks interface {
+	Execute(ctx context.Context, id tasksmodels.TaskID) (tasksmodels.Task, error)
+}
+
+// nodeReadTimeout bounds one read of a node worktree, so a stalled node never holds a file view.
+const nodeReadTimeout time.Duration = 60 * time.Second
+
+// nodeWorktreeBridge gives the project_tree module the files, the changes and the search of a task worktree that lives on
+// an irelay node. It dials the node over the pinned mutual TLS channel with the identity of this PC and sends the worktree
+// as its workspace-relative folder. The project_tree module never imports the tasks, terminal or relay modules: this
+// bridge is the only place they meet.
+type nodeWorktreeBridge struct {
+	tasks        nodeWorktreeTasks
+	endpoints    terminaloutbound.NodeEndpoints
+	master       relayproto.Identity
+	worktreesDir string
+
+	mu      sync.Mutex
+	clients map[string]pinnedNodeClient
+}
+
+// pinnedNodeClient is the HTTP/2 client of one node, built for the endpoint it was dialled with.
+type pinnedNodeClient struct {
+	address     string
+	fingerprint string
+	client      *http.Client
+}
+
+var _ projecttreeoutbound.RemoteWorktreePort = (*nodeWorktreeBridge)(nil)
+
+// newNodeWorktreeBridge builds the bridge. master is the identity this PC presents to every node, and worktreesDir is the
+// folder the task worktrees are created in: a worktree is sent to its node relative to it.
+func newNodeWorktreeBridge(tasks nodeWorktreeTasks, endpoints terminaloutbound.NodeEndpoints, master relayproto.Identity, worktreesDir string) *nodeWorktreeBridge {
+	return &nodeWorktreeBridge{tasks: tasks, endpoints: endpoints, master: master, worktreesDir: worktreesDir, clients: map[string]pinnedNodeClient{}}
+}
+
+// nodeCall is one read of a node worktree: the folder on the node and the client that reaches it.
+type nodeCall struct {
+	folder string
+	client *http.Client
+	base   string
+}
+
+// call resolves the node of the task that scope names. A local task, an unknown or disabled node, and a worktree outside
+// the worktrees folder are refused before any node is asked.
+func (b *nodeWorktreeBridge) call(ctx context.Context, scope projecttreemodels.ProjectScope) (nodeCall, error) {
+	task, err := b.tasks.Execute(ctx, tasksmodels.TaskIDFromUUID(scope.ID()))
+	if err != nil {
+		return nodeCall{}, fmt.Errorf("find the task: %w", err)
+	}
+	if !task.IsRemote() {
+		return nodeCall{}, fmt.Errorf("la tarea %s no corre en un nodo", scope.ID().String())
+	}
+	folder, err := terminalresolver.NodeFolder(b.worktreesDir, task.WorktreePath)
+	if err != nil {
+		return nodeCall{}, fmt.Errorf("find the folder of the task on its node: %w", err)
+	}
+	endpoint, found, err := b.endpoints.Lookup(ctx, task.NodeID)
+	if err != nil {
+		return nodeCall{}, fmt.Errorf("read the relay node: %w", err)
+	}
+	if !found || !endpoint.Enabled {
+		return nodeCall{}, fmt.Errorf("el nodo %s no está disponible", task.NodeID)
+	}
+	return nodeCall{folder: folder, client: b.clientFor(endpoint), base: "https://" + endpoint.Address}, nil
+}
+
+// clientFor returns the client of a node. A node whose address or pinned fingerprint changed gets a new one.
+func (b *nodeWorktreeBridge) clientFor(endpoint terminaloutbound.NodeEndpoint) *http.Client {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	known, ok := b.clients[endpoint.ID]
+	if ok && known.address == endpoint.Address && known.fingerprint == endpoint.Fingerprint {
+		return known.client
+	}
+	if ok {
+		known.client.CloseIdleConnections()
+	}
+	client := relayproto.NewClient(b.master, endpoint.Fingerprint)
+	b.clients[endpoint.ID] = pinnedNodeClient{address: endpoint.Address, fingerprint: endpoint.Fingerprint, client: client}
+	return client
+}
+
+// ReadFile reads one text file of the task worktree on its node.
+func (b *nodeWorktreeBridge) ReadFile(ctx context.Context, scope projecttreemodels.ProjectScope, relative string) (projecttreemodels.ProjectFile, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return projecttreemodels.ProjectFile{}, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeRead(callCtx, c.client, c.base, relayproto.WorktreeFileRequest{Path: c.folder, File: relative})
+	if err != nil {
+		return projecttreemodels.ProjectFile{}, nodeReadError(relative, err)
+	}
+	return projecttreemodels.ProjectFile{Name: path.Base(relative), Path: relative, Content: result.Content}, nil
+}
+
+// BaseContent returns the HEAD content of a file of the task worktree, or nil when git does not know it.
+func (b *nodeWorktreeBridge) BaseContent(ctx context.Context, scope projecttreemodels.ProjectScope, relative string) (*string, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeBase(callCtx, c.client, c.base, relayproto.WorktreeFileRequest{Path: c.folder, File: relative})
+	if err != nil {
+		return nil, nodeReadError(relative, err)
+	}
+	if !result.Found {
+		return nil, nil //nolint:nilnil // git does not know the file: the answer is no baseline, not an error
+	}
+	content := result.Content
+	return &content, nil
+}
+
+// CheckImage asks the node to validate an image of the task worktree, without its bytes.
+func (b *nodeWorktreeBridge) CheckImage(ctx context.Context, scope projecttreemodels.ProjectScope, relative string) error {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	if _, err := relayproto.WorktreeImage(callCtx, c.client, c.base, relayproto.WorktreeImageRequest{Path: c.folder, File: relative, CheckOnly: true}); err != nil {
+		return nodeReadError(relative, err)
+	}
+	return nil
+}
+
+// ReadImage returns the bytes of an image of the task worktree; the caller sets its content type.
+func (b *nodeWorktreeBridge) ReadImage(ctx context.Context, scope projecttreemodels.ProjectScope, relative string) (projecttreemodels.ProjectImage, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return projecttreemodels.ProjectImage{}, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeImage(callCtx, c.client, c.base, relayproto.WorktreeImageRequest{Path: c.folder, File: relative})
+	if err != nil {
+		return projecttreemodels.ProjectImage{}, nodeReadError(relative, err)
+	}
+	return projecttreemodels.ProjectImage{Content: result.Content}, nil
+}
+
+// Changes lists the changes of the task worktree, as the node's git status reports them.
+func (b *nodeWorktreeBridge) Changes(ctx context.Context, scope projecttreemodels.ProjectScope) ([]projecttreemodels.GitChange, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeChanges(callCtx, c.client, c.base, relayproto.WorktreePathRequest{Path: c.folder})
+	if err != nil {
+		return nil, nodeReadError("", err)
+	}
+	changes := make([]projecttreemodels.GitChange, 0, len(result.Changes))
+	for _, change := range result.Changes {
+		kind, ok := gitChangeKind(change.Kind)
+		if !ok {
+			return nil, fmt.Errorf("el nodo informó un cambio de tipo desconocido: %s", change.Kind)
+		}
+		changes = append(changes, projecttreemodels.GitChange{Path: change.Path, Kind: kind, Staged: change.Staged, Unstaged: change.Unstaged})
+	}
+	return changes, nil
+}
+
+// Files lists the files of the task worktree that git does not ignore.
+func (b *nodeWorktreeBridge) Files(ctx context.Context, scope projecttreemodels.ProjectScope) ([]string, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeFiles(callCtx, c.client, c.base, relayproto.WorktreePathRequest{Path: c.folder})
+	if err != nil {
+		return nil, nodeReadError("", err)
+	}
+	return result.Files, nil
+}
+
+// Search searches the text of the task worktree on its node, under the node's limits.
+func (b *nodeWorktreeBridge) Search(ctx context.Context, scope projecttreemodels.ProjectScope, query projecttreemodels.ContentQuery) (projecttreemodels.ContentResult, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return projecttreemodels.ContentResult{}, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeSearch(callCtx, c.client, c.base, relayproto.WorktreeSearchRequest{
+		Path:          c.folder,
+		Text:          query.Text(),
+		Regex:         query.Regex(),
+		CaseSensitive: query.CaseSensitive(),
+		WholeWord:     query.WholeWord(),
+	})
+	if err != nil {
+		return projecttreemodels.ContentResult{}, nodeReadError("", err)
+	}
+	contents := projecttreemodels.ContentResult{Files: make([]projecttreemodels.ContentFile, 0, len(result.Files)), Truncated: result.Truncated}
+	for _, file := range result.Files {
+		matches := make([]projecttreemodels.ContentMatch, 0, len(file.Matches))
+		for _, match := range file.Matches {
+			matches = append(matches, projecttreemodels.ContentMatch{Line: match.Line, Col: match.Col, Len: match.Len, Snippet: match.Snippet})
+		}
+		contents.Files = append(contents.Files, projecttreemodels.ContentFile{Path: file.Path, Total: file.Total, Matches: matches})
+	}
+	return contents, nil
+}
+
+// gitChangeKind maps the wire name of a change to its kind; it reports false for a name this PC does not know.
+func gitChangeKind(wire string) (projecttreemodels.GitChangeKind, bool) {
+	switch wire {
+	case relayproto.ChangeModified:
+		return projecttreemodels.GitChangeModified, true
+	case relayproto.ChangeAdded:
+		return projecttreemodels.GitChangeAdded, true
+	case relayproto.ChangeUntracked:
+		return projecttreemodels.GitChangeUntracked, true
+	case relayproto.ChangeDeleted:
+		return projecttreemodels.GitChangeDeleted, true
+	case relayproto.ChangeRenamed:
+		return projecttreemodels.GitChangeRenamed, true
+	case relayproto.ChangeConflicted:
+		return projecttreemodels.GitChangeConflicted, true
+	}
+	return 0, false
+}
+
+// nodeReadError maps a node refusal to the error the module gives for the same case on this PC, so the viewer shows the
+// same message. A node that cannot be reached is reported as such.
+func nodeReadError(relative string, err error) error {
+	var refusal *relayproto.RemoteError
+	if !errors.As(err, &refusal) {
+		return fmt.Errorf("el nodo no respondió: %w", err)
+	}
+	switch refusal.Code {
+	case relayproto.CodeInvalidPath:
+		return projecttreeerrors.InvalidPath(relative)
+	case relayproto.CodeOutsideRoots:
+		return projecttreeerrors.PathOutsideRoot(relative)
+	case relayproto.CodeNotFound:
+		return projecttreeerrors.PathNotFound(relative)
+	case relayproto.CodeNotAFile:
+		return projecttreeerrors.NotAFile(relative)
+	case relayproto.CodeFileTooLarge:
+		return projecttreeerrors.FileTooLarge(relative)
+	case relayproto.CodeNotText:
+		return projecttreeerrors.NotText(relative)
+	case relayproto.CodeInvalidRequest:
+		return projecttreeerrors.InvalidSearch(refusal.Message)
+	}
+	return fmt.Errorf("el nodo rechazó la lectura: %w", err)
 }

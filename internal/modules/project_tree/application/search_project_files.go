@@ -18,24 +18,37 @@ const maxSearchResults int = 20
 type SearchProjectFiles struct {
 	roots  outbound.WorkspaceRootPort
 	search outbound.FileSearchPort
+	remote outbound.RemoteFileSearchPort
 }
 
-// NewSearchProjectFiles builds the use case.
-func NewSearchProjectFiles(roots outbound.WorkspaceRootPort, search outbound.FileSearchPort) *SearchProjectFiles {
-	return &SearchProjectFiles{roots: roots, search: search}
+// NewSearchProjectFiles builds the use case. remote lists the files of a task on an irelay node; it may be nil.
+func NewSearchProjectFiles(roots outbound.WorkspaceRootPort, search outbound.FileSearchPort, remote outbound.RemoteFileSearchPort) *SearchProjectFiles {
+	return &SearchProjectFiles{roots: roots, search: search, remote: remote}
 }
 
-// Execute resolves the project root, lists its files and returns the best matches for query.
+// Execute resolves the project root, lists its files and returns the best matches for query. A root on a node is listed
+// by the node.
 func (u *SearchProjectFiles) Execute(ctx context.Context, scope models.ProjectScope, query string) ([]string, error) {
 	root, err := u.roots.Resolve(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
-	files, err := u.search.Files(ctx, root.Path)
+	files, err := u.listFiles(ctx, scope, root)
 	if err != nil {
 		return nil, err
 	}
 	return rankFiles(files, query, maxSearchResults), nil
+}
+
+// listFiles lists the files of a root: a root on a node is listed by the node, any other by the local search.
+func (u *SearchProjectFiles) listFiles(ctx context.Context, scope models.ProjectScope, root models.WorkspaceRoot) ([]string, error) {
+	if root.NodeID == "" {
+		return u.search.Files(ctx, root.Path)
+	}
+	if u.remote == nil {
+		return nil, noNodeAccess()
+	}
+	return u.remote.Files(ctx, scope)
 }
 
 // rankKey orders matches: lower is better. The fields are compared in declaration order.

@@ -31,5 +31,8 @@ func (u *CommitProjectChanges) Execute(ctx context.Context, scope models.Project
 	if err != nil {
 		return err
 	}
+	if root.NodeID != "" {
+		return treeerrors.RemoteReadOnly()
+	}
 	return u.git.Commit(ctx, root.Path, message)
 }

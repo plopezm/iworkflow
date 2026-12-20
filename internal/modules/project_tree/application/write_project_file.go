@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 
+	treeerrors "iworkflow/internal/modules/project_tree/domain/errors"
 	"iworkflow/internal/modules/project_tree/domain/models"
 	"iworkflow/internal/modules/project_tree/domain/ports/outbound"
 )
@@ -24,6 +25,9 @@ func (u *WriteProjectFile) Execute(ctx context.Context, scope models.ProjectScop
 	root, err := u.roots.Resolve(ctx, scope)
 	if err != nil {
 		return err
+	}
+	if root.NodeID != "" {
+		return treeerrors.RemoteReadOnly()
 	}
 	return u.files.Write(ctx, root.Path, relative, content)
 }

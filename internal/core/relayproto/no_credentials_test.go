@@ -26,6 +26,19 @@ var credentialWords = []string{"token", "password", "passwd", "secret", "credent
 // wireTypes are the exported structs the master and a node exchange: JSON bodies, the handshake answer, the events and
 // the terminal frames, and the branch bundle answer.
 var wireTypes = []reflect.Type{
+	reflect.TypeOf(relayproto.WorktreePathRequest{}),
+	reflect.TypeOf(relayproto.WorktreeFileRequest{}),
+	reflect.TypeOf(relayproto.WorktreeFileResult{}),
+	reflect.TypeOf(relayproto.WorktreeBaseResult{}),
+	reflect.TypeOf(relayproto.WorktreeImageRequest{}),
+	reflect.TypeOf(relayproto.WorktreeImageResult{}),
+	reflect.TypeOf(relayproto.WorktreeFilesResult{}),
+	reflect.TypeOf(relayproto.WorktreeChange{}),
+	reflect.TypeOf(relayproto.WorktreeChangesResult{}),
+	reflect.TypeOf(relayproto.WorktreeSearchRequest{}),
+	reflect.TypeOf(relayproto.SearchMatch{}),
+	reflect.TypeOf(relayproto.SearchFile{}),
+	reflect.TypeOf(relayproto.WorktreeSearchResult{}),
 	reflect.TypeOf(relayproto.Hello{}),
 	reflect.TypeOf(relayproto.Event{}),
 	reflect.TypeOf(relayproto.Frame{}),

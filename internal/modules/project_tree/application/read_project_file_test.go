@@ -16,7 +16,7 @@ func TestReadProjectFileResolvesRootThenReads(t *testing.T) {
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	files := &fakeFileStore{file: file}
 
-	result, err := application.NewReadProjectFile(roots, files).Execute(context.Background(), anyScope(), "src/main.rs")
+	result, err := application.NewReadProjectFile(roots, files, nil).Execute(context.Background(), anyScope(), "src/main.rs")
 
 	require.NoError(t, err)
 	require.Equal(t, file, result)
@@ -27,7 +27,7 @@ func TestReadProjectFileUnknownWorkspaceNeverReads(t *testing.T) {
 	roots := &fakeWorkspaceRoots{err: unknownScopeErr()}
 	files := &fakeFileStore{}
 
-	_, err := application.NewReadProjectFile(roots, files).Execute(context.Background(), anyScope(), "a.txt")
+	_, err := application.NewReadProjectFile(roots, files, nil).Execute(context.Background(), anyScope(), "a.txt")
 
 	require.Equal(t, treeerrors.WorkspaceNotFound(), err)
 	require.Zero(t, files.reads)
