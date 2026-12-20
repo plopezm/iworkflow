@@ -12,8 +12,12 @@ import (
 
 const (
 	// ProtocolVersion is bumped on every incompatible change of the master-node protocol; peers with another
-	// version are rejected at the handshake instead of failing later in odd ways.
-	ProtocolVersion int = 1
+	// version are refused at the handshake instead of failing later in odd ways.
+	//
+	// Version 2 added FrameHeartbeat to the event stream and the master's idle timeout that depends on it: a version 1
+	// node sends no heartbeats, so a version 2 master would drop its event stream every 45 seconds. Each side refuses
+	// the other with 426 and names both versions, so the pair fails at the handshake with a clear message.
+	ProtocolVersion int = 2
 
 	// HelloPath is the first request of a master to a node. Later channels live under BasePath.
 	BasePath  string = "/relay/v1"
@@ -75,6 +79,19 @@ func writeHello(w http.ResponseWriter, status int, hello Hello) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(hello) //nolint:errcheck // nothing useful to do when the peer is gone
+}
+
+// answerError is the error of a non-2xx answer of a stream route: a 426 is a version mismatch that names both versions,
+// any other status is a RemoteError.
+func answerError(resp *http.Response) error {
+	if resp.StatusCode != http.StatusUpgradeRequired {
+		return remoteError(resp)
+	}
+	var hello Hello
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxHelloBytes)).Decode(&hello); err != nil {
+		hello = Hello{}
+	}
+	return &VersionMismatchError{Local: ProtocolVersion, Remote: hello.Version}
 }
 
 // Handshake performs the handshake with the current protocol version.

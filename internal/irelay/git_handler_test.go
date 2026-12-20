@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -142,6 +143,11 @@ func (n gitNode) exists(repo string, path string) (bool, error) {
 
 func (n gitNode) remove(repo string, path string, branch string) error {
 	return relayproto.RemoveWorktree(context.Background(), n.client, n.url, relayproto.RemoveWorktreeRequest{Repo: repo, Path: path, Branch: branch})
+}
+
+// currentVersion is the protocol version header of this build, for the requests that must pass the version check.
+func currentVersion() string {
+	return strconv.Itoa(relayproto.ProtocolVersion)
 }
 
 // rawPost sends body to path with the given protocol version header ("" sends none) and returns the status and the
@@ -415,7 +421,7 @@ func TestGitBundleUploadRefusesMalformedInput(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, answer := node.rawPost(t, relayproto.GitBundlePath, "1", tt.body)
+			status, answer := node.rawPost(t, relayproto.GitBundlePath, currentVersion(), tt.body)
 
 			assert.Equal(t, tt.status, status)
 			assert.Equal(t, tt.code, answer.Code, answer.Message)

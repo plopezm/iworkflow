@@ -81,7 +81,7 @@ func OpenEvents(ctx context.Context, client *http.Client, baseURL string, idle t
 		return nil, ErrNotHTTP2
 	}
 	if resp.StatusCode != http.StatusOK {
-		err := remoteError(resp)
+		err := answerError(resp)
 		_ = resp.Body.Close()
 		return nil, err
 	}

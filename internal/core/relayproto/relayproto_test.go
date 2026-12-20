@@ -192,3 +192,82 @@ func TestHandshakeReportsTheStatusOfAnUnexpectedAnswer(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unexpected status 404")
 }
+
+// previousProtocolVersion is the version before the heartbeat contract of the event stream. A peer of that version and
+// a peer of this one must not talk to each other: each side refuses the other at the handshake or at the first route.
+const previousProtocolVersion int = 1
+
+// startPreviousVersionNode serves an answer of a node of the previous version: every request gets 426 with that version.
+func startPreviousVersionNode(t *testing.T, master relayproto.Identity, node relayproto.Identity) string {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUpgradeRequired)
+		_, _ = w.Write([]byte(`{"version":1,"name":"node","fingerprint":"` + node.Fingerprint + `"}`))
+	}))
+	srv.TLS = relayproto.ServerTLS(node, master.Fingerprint)
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// A master of the previous version is refused by a node of this one at the handshake, with both versions in the error.
+func TestHandshakeRefusesThePreviousVersionClearly(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node")
+	srv := startNode(t, node, master.Fingerprint)
+	client := relayproto.NewClient(master, node.Fingerprint)
+
+	_, err := relayproto.HandshakeVersion(context.Background(), client, srv.URL, previousProtocolVersion)
+
+	var mismatch *relayproto.VersionMismatchError
+	require.True(t, errors.As(err, &mismatch), "the node must refuse the previous version, got %v", err)
+	assert.Equal(t, previousProtocolVersion, mismatch.Local)
+	assert.Equal(t, relayproto.ProtocolVersion, mismatch.Remote)
+	assert.ErrorContains(t, err, "update the older one")
+}
+
+// A master of this version that meets a node of the previous one reports the mismatch with both versions.
+func TestHandshakeReportsAPreviousVersionNodeClearly(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node")
+	srv := startPreviousVersionNode(t, master, node)
+
+	_, err := relayproto.Handshake(context.Background(), relayproto.NewClient(master, node.Fingerprint), srv)
+
+	var mismatch *relayproto.VersionMismatchError
+	require.True(t, errors.As(err, &mismatch))
+	assert.Equal(t, relayproto.ProtocolVersion, mismatch.Local)
+	assert.Equal(t, previousProtocolVersion, mismatch.Remote)
+	assert.ErrorContains(t, err, "update the older one")
+}
+
+// The event stream opened against a node of the previous version reports the version mismatch, not a generic 426.
+func TestOpenEventsReportsAVersionMismatchClearly(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node")
+	url := startPreviousVersionNode(t, master, node)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	stream, err := relayproto.OpenEvents(ctx, relayproto.NewClient(master, node.Fingerprint), url, relayproto.EventIdleTimeout)
+
+	assert.Nil(t, stream)
+	var mismatch *relayproto.VersionMismatchError
+	require.True(t, errors.As(err, &mismatch), "got %v", err)
+	assert.Equal(t, relayproto.ProtocolVersion, mismatch.Local)
+	assert.Equal(t, previousProtocolVersion, mismatch.Remote)
+}
+
+// The terminal opened against a node of the previous version reports the version mismatch, like the event stream.
+func TestOpenTerminalReportsAVersionMismatchClearly(t *testing.T) {
+	master, node := newIdentity(t, "master"), newIdentity(t, "node")
+	url := startPreviousVersionNode(t, master, node)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	terminal, err := relayproto.OpenTerminal(ctx, relayproto.NewClient(master, node.Fingerprint), url, relayproto.TerminalOpen{Path: "ws", Rows: 24, Cols: 80})
+
+	assert.Nil(t, terminal)
+	var mismatch *relayproto.VersionMismatchError
+	require.True(t, errors.As(err, &mismatch), "got %v", err)
+	assert.Equal(t, previousProtocolVersion, mismatch.Remote)
+}

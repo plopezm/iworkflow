@@ -39,7 +39,7 @@ func TestGitUploadRefusesBundlesOverTheCap(t *testing.T) {
 	frame := frameOf(t, relayproto.BundleHeader{Repo: "proj", Ref: "refs/heads/main"})
 
 	t.Run("declared length above the cap", func(t *testing.T) {
-		status, answer := node.rawPost(t, relayproto.GitBundlePath, "1", append(frame, data...))
+		status, answer := node.rawPost(t, relayproto.GitBundlePath, currentVersion(), append(frame, data...))
 
 		assert.Equal(t, http.StatusRequestEntityTooLarge, status)
 		assert.Equal(t, relayproto.CodeBundleTooLarge, answer.Code, answer.Message)
@@ -187,7 +187,7 @@ func TestGitUploadKeepsAPostUploadPhaseLongerThanTheIdleCap(t *testing.T) {
 		node := startHTTP1GitNode(t, limits)
 		frame := frameOf(t, relayproto.BundleHeader{Repo: "late", Ref: "refs/heads/main"})
 
-		status, answer := node.rawPost(t, relayproto.GitBundlePath, "1", append(frame, data...))
+		status, answer := node.rawPost(t, relayproto.GitBundlePath, currentVersion(), append(frame, data...))
 
 		assert.Equal(t, http.StatusOK, status, answer.Message)
 		assert.True(t, gitOK(node.cache("late"), "show-ref", "--verify", "--quiet", "refs/relay/late/heads/main"))

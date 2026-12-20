@@ -65,7 +65,7 @@ func TestGitUploadRefusesABodyThatDisagreesWithItsDeclaredSize(t *testing.T) {
 
 		for _, declared := range []int64{size - 10, size + 10} {
 			frame := frameOf(t, relayproto.BundleHeader{Repo: "proj", Ref: "refs/heads/main", Size: declared})
-			status, answer := node.rawPost(t, relayproto.GitBundlePath, "1", append(frame, data...))
+			status, answer := node.rawPost(t, relayproto.GitBundlePath, currentVersion(), append(frame, data...))
 
 			assert.Equal(t, http.StatusUnprocessableEntity, status, answer.Message)
 			assert.Equal(t, codeBundleSizeMismatch, answer.Code, answer.Message)

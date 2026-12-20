@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -96,7 +97,8 @@ func TestNewHandlerAnswersTheHandshakeOnlyForTheRightVersion(t *testing.T) {
 		version    string
 		wantStatus int
 	}{
-		{name: "matching version", path: relayproto.HelloPath, version: "1", wantStatus: http.StatusOK},
+		{name: "matching version", path: relayproto.HelloPath, version: strconv.Itoa(relayproto.ProtocolVersion), wantStatus: http.StatusOK},
+		{name: "previous version", path: relayproto.HelloPath, version: "1", wantStatus: http.StatusUpgradeRequired},
 		{name: "other version", path: relayproto.HelloPath, version: "99", wantStatus: http.StatusUpgradeRequired},
 		{name: "missing version", path: relayproto.HelloPath, version: "", wantStatus: http.StatusUpgradeRequired},
 		{name: "unknown route", path: "/nope", version: "1", wantStatus: http.StatusNotFound},
