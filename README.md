@@ -24,6 +24,7 @@
 - **Work summaries**: pick two dates and get a concise Markdown report of the tasks finished or in progress, with Jira/MR links, viewable and downloadable as PDF; [how it works](docs/summaries.md).
 - **Integrated**: GitLab / GitHub (MR/PR and CI status), Jira Server / Data Center and Engram memory.
 - **Mobile-first**: check progress, answer an agent's question and merge from your phone (through Tailscale).
+- **Relay mode**: run a task on another PC through a small headless node (`irelay`) and use it as if it ran on yours; [how it works](docs/relay.md).
 - **Tabbed IDE-like workspace**: board, task, diff, terminal and file editor as draggable, splittable tabs, plus voice dictation for prompts.
 - **Content search**: type in the project tree to keep only the files with matches (literal by default, with case, regex and whole-word toggles, ripgrep with a Go fallback); open a hit and the file jumps to it with `Ctrl+F`, `F3` / `Shift+F3` or the arrows to move between matches.
 - **Your look**: color scheme, color themes, glass panels with adjustable transparency and blur, rounded chat bubbles and a translucent desktop window, all saved on the server; [how to change it](docs/appearance.md).
@@ -49,6 +50,19 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
   <sub>One task end to end: launch, follow the agent live, review the diff, merge.</sub>
 </p>
 
+## Relay mode
+
+Run a task on another PC and use it as if it ran on yours. One iworkflow is the **master**; every other PC runs **irelay**, a small headless **node** with no interface. The master dials each node over HTTP/2 with **mutual TLS**: each side pins the other's certificate fingerprint. It sends the node the committed code as a git bundle, the agent runs in the node's terminal, and when the task finishes the node commits its work and the master keeps a copy under `refs/relay/<node>/<task>`. Credentials never leave the master, and a node never talks to origin.
+
+Setup in brief:
+
+1. Build with `make irelay` (or `make irelay-cross` for Linux, macOS and Windows) and copy the binary to each node.
+2. On the node, start `irelay --root <folder> --master-fingerprint <master fingerprint>`. It prints its own fingerprint.
+3. In iworkflow, open **Settings → Integrations → Relay nodes → Add node** and enter the name, the `host:port` and the node's fingerprint.
+4. In the task form, under **Advanced options**, choose the node in **Run on**.
+
+The limits of this version: remote tasks run in Terminal mode only, and only Claude Code runs on a node; agent logins are configured by hand on each node; multi-project tasks and images are refused on a node; the master's fingerprint is not shown in the interface yet; mixed operating systems have only been compiled, not run. The full setup, security model and limits are in [Relay mode](docs/relay.md).
+
 ## Learn more
 
 | Topic | What you will find |
@@ -64,6 +78,7 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
 | [Production](docs/production.md) | Release build, running and deploying the server |
 | [Desktop app](docs/desktop.md) | Electron installer, updates and release workflow |
 | [Mobile and Tailscale](docs/mobile.md) | Using it from your phone, safely |
+| [Relay mode](docs/relay.md) | Running a task on another PC: building and starting the `irelay` nodes, adding them in Settings, the security model and the limits |
 | [Development](docs/development.md) | Make targets, tests and recording the GIFs |
 | [Architecture](ARCHITECTURE.md) | Code map: modules, runtimes, persistence, frontend |
 | [Project rules](AGENTS.md) | Coding and process rules for contributors and agents |

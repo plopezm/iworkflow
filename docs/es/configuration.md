@@ -8,7 +8,7 @@ Variables de entorno (se admite `.env`, ver `.env.example`):
 
 | Variable | Por defecto |
 |---|---|
-| `IWF_HOME` | `~/.iworkflow`. Carpeta de datos; todo lo siguiente se deriva de ella y no se puede cambiar por separado: `workspaces.db` (SQLite, migraciones automáticas), `worktrees/`, `attachments/` (imágenes adjuntas a las tareas; se borran cuando la tarea termina), `agents-files/` (biblioteca de `AGENTS.md`), `cursor-sessions/` y `agy-sessions/` (id de sesión ACP de cada tarea, para reanudarla), `models/` (modelo de voz del dictado; `make model` lo descarga), `tls/` y `logs/` |
+| `IWF_HOME` | `~/.iworkflow`. Carpeta de datos; todo lo siguiente se deriva de ella y no se puede cambiar por separado: `workspaces.db` (SQLite, migraciones automáticas), `worktrees/`, `attachments/` (imágenes adjuntas a las tareas; se borran cuando la tarea termina), `agents-files/` (biblioteca de `AGENTS.md`), `cursor-sessions/` y `agy-sessions/` (id de sesión ACP de cada tarea, para reanudarla), `models/` (modelo de voz del dictado; `make model` lo descarga), `tls/`, `relay/` (el certificado del maestro que fijan los nodos relay, ver [Modo relay](relay.md)) y `logs/` |
 | `IWF_GENTLE_SHELL_BIN` | `gentle-shell` (se lanza como `--mode rpc` con `GENTLE_SHELL_INTERACTIVE_HOST=1`) |
 | `IWF_PI_BIN` | `pi` (runtime `pi`, se lanza como `--mode rpc`) |
 | `IWF_CLAUDE_BIN` | `claude` (runtime `claude`: Claude Code con `-p` y el protocolo stream-json; se elige en el selector de runtime del menú lateral; acepta ediciones de ficheros, pide confirmación para el resto y lee el `AGENTS.md` del proyecto) |
