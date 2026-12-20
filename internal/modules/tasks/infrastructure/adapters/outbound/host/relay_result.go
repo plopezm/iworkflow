@@ -73,6 +73,25 @@ func (r *RelayRemote) FetchBranch(ctx context.Context, nodeID string, repoPath s
 	return result.Head, nil
 }
 
+// HasResult reports whether the master repository repoPath holds ref. Only a missing ref is a false answer; any other
+// failure of git is an error, so the caller keeps the result pending instead of taking it for held.
+func (r *RelayRemote) HasResult(ctx context.Context, repoPath string, ref string) (bool, error) {
+	if !strings.HasPrefix(ref, resultRefPrefix) {
+		return false, fmt.Errorf("la copia de la rama debe ir bajo %s, no %s", resultRefPrefix, ref)
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("leer la copia de la rama: %w", err)
+	}
+	return true, nil
+}
+
 // gitIn runs git in dir for the master and returns its trimmed output. A failure carries git's own message.
 func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)

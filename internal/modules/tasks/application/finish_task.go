@@ -25,6 +25,9 @@ type FinishTask struct {
 	hooks outbound.LifecycleHooks
 	// closer lists and closes the processes that use the worktree files. Nil lists and closes none.
 	closer outbound.WorktreeProcessCloser
+	// resultSync brings the work of a remote task back to the master once it is committed on the node. Nil brings nothing
+	// back, as before the relay mode.
+	resultSync *NodeResultSync
 
 	// mu guards inFlight. It is never held while the hooks run or the agent is stopped.
 	mu       sync.Mutex
@@ -45,6 +48,11 @@ func NewFinishTask(lifecycle *TaskLifecycle, worktrees outbound.Worktree, runtim
 // SetLifecycleHooks sets the hooks run before and after the finish. Nil, the default, runs none.
 func (u *FinishTask) SetLifecycleHooks(hooks outbound.LifecycleHooks) {
 	u.hooks = hooks
+}
+
+// SetResultSync sets the sync that brings the result of a remote task back to the master. Nil, the default, syncs none.
+func (u *FinishTask) SetResultSync(sync *NodeResultSync) {
+	u.resultSync = sync
 }
 
 // SetProcessCloser sets the port that lists and closes the processes using the worktree files.
@@ -159,11 +167,26 @@ func (u *FinishTask) run(ctx context.Context, id models.TaskID, selected []model
 	if err != nil {
 		return u.rollback(detached, id, previous, agent, err)
 	}
+	// A remote task's result is pending from its commit on the node until the master holds the copy and the node has
+	// cleaned up. The mark is written first, so a crash before the sync leaves the task pending for the retry.
+	syncResult := u.resultSync != nil && task.IsRemote()
+	if syncResult {
+		if err := u.resultSync.MarkPending(detached, id); err != nil {
+			return u.rollback(detached, id, previous, agent, err)
+		}
+	}
 	if err := u.lifecycle.Transition(detached, id, models.StatusAwaitingReview, nil); err != nil {
 		return u.rollback(detached, id, previous, agent, err)
 	}
-	// The post hooks run once the task awaits review; their failure does not fail the finish.
 	task.Status = models.StatusAwaitingReview
+	// A sync that cannot complete (the node is offline, for example) does not fail the finish: the work is committed on
+	// the node, the task stays pending and the retry completes the sync.
+	if syncResult {
+		if err := u.resultSync.Sync(detached, task); err != nil {
+			slog.Warn("the node result stays pending until the node can be synced", "task_id", id.String(), "error", err)
+		}
+	}
+	// The post hooks run once the task awaits review; their failure does not fail the finish.
 	runPostLifecycleHooks(ctx, u.hooks, models.HookEventFinish, task, workspacePath)
 	u.cleanup.CleanupTask(detached, id)
 	// The finish is done; a process that stayed running is reported so the user is not left believing it was closed.
@@ -252,8 +275,10 @@ func (u *FinishTask) consolidate(ctx context.Context, task models.Task, selected
 		return agent, FinishOutcome{}, err
 	}
 	message := "pi: " + task.Title
+	// The commits run on the node of the task: this PC for a local task (no node in the context), its node otherwise.
+	commitCtx := outbound.WithWorktreeNode(ctx, task.NodeID)
 	for _, repo := range repos {
-		if _, err := u.worktrees.CommitAll(ctx, repo.WorktreePath, message); err != nil {
+		if _, err := u.worktrees.CommitAll(commitCtx, repo.WorktreePath, message); err != nil {
 			return agent, FinishOutcome{}, err
 		}
 	}

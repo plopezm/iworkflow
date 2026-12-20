@@ -13,6 +13,9 @@ type NodeResults interface {
 	// repository repoPath. It returns the head the node named, which the caller compares with the node before it lets
 	// the node remove the worktree (WithConfirmedHead).
 	FetchBranch(ctx context.Context, nodeID string, repoPath string, worktreePath string, branch string, ref string) (string, error)
+	// HasResult reports whether the master repository repoPath holds ref. It reads only the master repository: a node that
+	// is offline does not change the answer.
+	HasResult(ctx context.Context, repoPath string, ref string) (bool, error)
 }
 
 // confirmedHeadKey is the context key of the head the master confirmed as its copy of a node branch.
