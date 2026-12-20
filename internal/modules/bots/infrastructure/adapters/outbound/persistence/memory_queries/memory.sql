@@ -19,5 +19,8 @@ DELETE FROM chunks WHERE memory_id = ?;
 -- name: InsertChunk :exec
 INSERT INTO chunks (memory_id, idx, text, embedding, model, dim) VALUES (?, ?, ?, ?, ?, ?);
 
--- name: ListEmbeddedChunks :many
-SELECT memory_id, idx, text, model, embedding FROM chunks WHERE embedding IS NOT NULL;
+-- name: ListChunkVectorsOfModel :many
+SELECT memory_id, idx, text, model, embedding FROM chunks WHERE embedding IS NOT NULL AND model = sqlc.arg(model);
+
+-- name: CountChunksWithoutVectorOfModel :one
+SELECT COUNT(*) FROM chunks WHERE embedding IS NULL OR model <> sqlc.arg(model);

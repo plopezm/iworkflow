@@ -9,6 +9,17 @@ import (
 	"context"
 )
 
+const countChunksWithoutVectorOfModel = `-- name: CountChunksWithoutVectorOfModel :one
+SELECT COUNT(*) FROM chunks WHERE embedding IS NULL OR model <> ?1
+`
+
+func (q *Queries) CountChunksWithoutVectorOfModel(ctx context.Context, model string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countChunksWithoutVectorOfModel, model)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteChunksOfMemory = `-- name: DeleteChunksOfMemory :exec
 DELETE FROM chunks WHERE memory_id = ?
 `
@@ -92,11 +103,11 @@ func (q *Queries) InsertMemory(ctx context.Context, arg InsertMemoryParams) erro
 	return err
 }
 
-const listEmbeddedChunks = `-- name: ListEmbeddedChunks :many
-SELECT memory_id, idx, text, model, embedding FROM chunks WHERE embedding IS NOT NULL
+const listChunkVectorsOfModel = `-- name: ListChunkVectorsOfModel :many
+SELECT memory_id, idx, text, model, embedding FROM chunks WHERE embedding IS NOT NULL AND model = ?1
 `
 
-type ListEmbeddedChunksRow struct {
+type ListChunkVectorsOfModelRow struct {
 	MemoryID  string
 	Idx       int64
 	Text      string
@@ -104,15 +115,15 @@ type ListEmbeddedChunksRow struct {
 	Embedding []byte
 }
 
-func (q *Queries) ListEmbeddedChunks(ctx context.Context) ([]ListEmbeddedChunksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listEmbeddedChunks)
+func (q *Queries) ListChunkVectorsOfModel(ctx context.Context, model string) ([]ListChunkVectorsOfModelRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChunkVectorsOfModel, model)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListEmbeddedChunksRow
+	var items []ListChunkVectorsOfModelRow
 	for rows.Next() {
-		var i ListEmbeddedChunksRow
+		var i ListChunkVectorsOfModelRow
 		if err := rows.Scan(
 			&i.MemoryID,
 			&i.Idx,

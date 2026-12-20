@@ -167,16 +167,28 @@ func (s *fakeMemoryStore) DeleteMemory(_ context.Context, id string) error {
 	return nil
 }
 
-func (s *fakeMemoryStore) IndexedChunks(context.Context) ([]models.IndexedChunk, error) {
+func (s *fakeMemoryStore) IndexedChunks(_ context.Context, model string) ([]models.IndexedChunk, error) {
 	var out []models.IndexedChunk
 	for _, chunks := range s.chunks {
 		for _, chunk := range chunks {
-			if len(chunk.Embedding) > 0 {
+			if len(chunk.Embedding) > 0 && chunk.Model == model {
 				out = append(out, chunk)
 			}
 		}
 	}
 	return out, nil
+}
+
+func (s *fakeMemoryStore) CountStaleChunks(_ context.Context, model string) (int, error) {
+	stale := 0
+	for _, chunks := range s.chunks {
+		for _, chunk := range chunks {
+			if len(chunk.Embedding) == 0 || chunk.Model != model {
+				stale++
+			}
+		}
+	}
+	return stale, nil
 }
 
 func (s *fakeMemoryStore) MatchChunks(_ context.Context, query string, limit int) ([]models.ChunkRef, error) {

@@ -320,3 +320,46 @@ func TestSearchSessionsRejectsUnknownBot(t *testing.T) {
 	assert.ErrorIs(t, err, berrors.ErrBotNotFound)
 	assert.Empty(t, f.stores.opened)
 }
+
+// After the bot switches embeddings models, its old chunks are not ranked by vector, are counted as stale, and the search
+// falls back to the lexical ranking, which still answers.
+func TestSearchMemoryCountsChunksOfAnotherModelAsStale(t *testing.T) {
+	f := newMemFixture(t, 200)
+	ctx := context.Background()
+	_, err := application.NewSaveMemory(f.deps).Execute(ctx, "vec", "alpha note about invoices")
+	require.NoError(t, err)
+
+	next := models.ModelRef{ProviderID: "p", Model: "emb-2"}
+	bot, err := models.NewBot("vec", models.BotSpec{Name: "Vec", Chat: models.ModelRef{ProviderID: "p", Model: "chat"}, Embedding: next, Workdir: "/work/vec"})
+	require.NoError(t, err)
+	f.repo.bots["vec"] = bot
+
+	calls := f.embedder.calls
+	search, err := application.NewSearchMemory(f.deps).Execute(ctx, "vec", "alpha", 5)
+	require.NoError(t, err)
+	assert.Equal(t, 1, search.StaleChunks, "the chunk was made with the previous model")
+	assert.Equal(t, application.SearchLexical, search.Mode, "no chunk has a vector for the current model")
+	assert.Equal(t, calls, f.embedder.calls, "the query is not embedded when no chunk can be ranked by vector")
+	require.Len(t, search.Hits, 1, "the lexical ranking still answers")
+	assert.Equal(t, "alpha note about invoices", search.Hits[0].Text)
+
+	_, err = application.NewSaveMemory(f.deps).Execute(ctx, "vec", "beta note")
+	require.NoError(t, err)
+	search, err = application.NewSearchMemory(f.deps).Execute(ctx, "vec", "beta", 5)
+	require.NoError(t, err)
+	assert.Equal(t, application.SearchHybrid, search.Mode, "a chunk with a vector for the current model ranks")
+	assert.Equal(t, 1, search.StaleChunks, "the older chunk stays stale")
+	require.NotEmpty(t, search.Hits)
+	assert.Equal(t, "beta note", search.Hits[0].Text)
+}
+
+func TestSearchMemoryOfBotWithoutEmbeddingsHasNoStaleChunks(t *testing.T) {
+	f := newMemFixture(t, 40)
+	ctx := context.Background()
+	_, err := application.NewSaveMemory(f.deps).Execute(ctx, "lex", "alpha note")
+	require.NoError(t, err)
+
+	search, err := application.NewSearchMemory(f.deps).Execute(ctx, "lex", "alpha", 3)
+	require.NoError(t, err)
+	assert.Equal(t, 0, search.StaleChunks, "a bot without an embeddings model has no current model to be stale against")
+}

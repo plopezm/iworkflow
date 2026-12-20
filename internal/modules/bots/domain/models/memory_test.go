@@ -30,6 +30,42 @@ func TestValidateIDAcceptsOnlySafeFileNames(t *testing.T) {
 	}
 }
 
+// Windows reserves these names, in any case, as file names: a bot id must not be one of them, since its file is <id>.db.
+func TestValidateIDRefusesWindowsDeviceNames(t *testing.T) {
+	tests := []struct {
+		name    string
+		id      string
+		wantErr bool
+	}{
+		{"CON in upper case", "CON", true},
+		{"con in lower case", "con", true},
+		{"Prn in mixed case", "Prn", true},
+		{"AUX", "AUX", true},
+		{"nul", "nul", true},
+		{"COM1", "COM1", true},
+		{"com9 in lower case", "com9", true},
+		{"LPT1", "LPT1", true},
+		{"Lpt9 in mixed case", "Lpt9", true},
+		{"COM0 is not reserved", "COM0", false},
+		{"COM10 is not reserved", "COM10", false},
+		{"LPT0 is not reserved", "LPT0", false},
+		{"CON1 is not reserved", "CON1", false},
+		{"console is not reserved", "console", false},
+		{"nul-1 is not reserved", "nul-1", false},
+		{"a uuid, the shape of real ids", "0b6f5a1e-7c3d-4f2a-9e8b-1d2c3b4a5f60", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := models.ValidateID(tc.id)
+			if tc.wantErr {
+				assert.ErrorIs(t, err, berrors.ErrInvalidID)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
 func TestNewBotRejectsUnsafeIDs(t *testing.T) {
 	spec := models.BotSpec{
 		Name: "Bot", Chat: models.ModelRef{ProviderID: "p", Model: "m"}, Workdir: "/work",

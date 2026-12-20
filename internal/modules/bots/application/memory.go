@@ -50,11 +50,15 @@ type MemoryWrite struct {
 	EmbedError error
 }
 
-// MemorySearch is the result of a memory search. EmbedError is set when the vector ranking could not run.
+// MemorySearch is the result of a memory search. Mode is hybrid only when at least one chunk with a vector made with the
+// bot's current embeddings model ranked. EmbedError is set when the vector ranking could not run. StaleChunks counts the
+// chunks of the bot without a vector for its current model: they were made with another model or never embedded, and
+// are not ranked by vector. It is zero for a bot without an embeddings model.
 type MemorySearch struct {
-	Hits       []models.MemoryHit
-	Mode       SearchMode
-	EmbedError error
+	Hits        []models.MemoryHit
+	Mode        SearchMode
+	EmbedError  error
+	StaleChunks int
 }
 
 // SaveMemory stores a new memory of a bot.
@@ -162,8 +166,8 @@ type SearchMemory struct{ deps MemoryDeps }
 func NewSearchMemory(deps MemoryDeps) *SearchMemory { return &SearchMemory{deps: deps} }
 
 // Execute fuses the full-text ranking with the vector ranking (cosine over the chunks made with the bot's current
-// embeddings model) by reciprocal rank fusion. Without embeddings, or when the embedder fails, the answer is lexical
-// and EmbedError says why. topK defaults to 5 and is capped at 50.
+// embeddings model) by reciprocal rank fusion. Without embeddings, without a chunk made with the current model, or when
+// the embedder fails, the answer is lexical and EmbedError says why. topK defaults to 5 and is capped at 50.
 func (u *SearchMemory) Execute(ctx context.Context, botID string, query string, topK int) (result MemorySearch, err error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -180,25 +184,32 @@ func (u *SearchMemory) Execute(ctx context.Context, botID string, query string, 
 	if err != nil {
 		return MemorySearch{}, fmt.Errorf("search memory: %w", err)
 	}
-	// The vector ranking comes first so that it wins ties in the fusion.
+	// The vector ranking comes first so that it wins ties in the fusion. Only chunks made with the current model are
+	// loaded; the others are counted, and the query is embedded only when there is something to rank it against.
 	var rankings [][]models.ChunkKey
 	refs := map[models.ChunkKey]models.ChunkRef{}
 	result.Mode = SearchLexical
 	if !bot.Embedding().IsZero() {
-		vectors, embedErr := embedTexts(ctx, u.deps, bot, []string{query})
-		if embedErr != nil {
-			result.EmbedError = embedErr
-		} else {
-			indexed, indexErr := store.IndexedChunks(ctx)
-			if indexErr != nil {
-				return MemorySearch{}, fmt.Errorf("search memory: %w", indexErr)
+		modelKey := bot.Embedding().Key()
+		result.StaleChunks, err = store.CountStaleChunks(ctx, modelKey)
+		if err != nil {
+			return MemorySearch{}, fmt.Errorf("search memory: %w", err)
+		}
+		indexed, indexErr := store.IndexedChunks(ctx, modelKey)
+		if indexErr != nil {
+			return MemorySearch{}, fmt.Errorf("search memory: %w", indexErr)
+		}
+		if len(indexed) > 0 {
+			vectors, embedErr := embedTexts(ctx, u.deps, bot, []string{query})
+			if embedErr != nil {
+				result.EmbedError = embedErr
+			} else if ranked := rankBySimilarity(indexed, vectors[0], modelKey); len(ranked) > 0 {
+				rankings = append(rankings, keysOfIndexed(ranked))
+				for _, chunk := range ranked {
+					refs[chunk.Key()] = chunk.ChunkRef
+				}
+				result.Mode = SearchHybrid
 			}
-			ranked := rankBySimilarity(indexed, vectors[0], bot.Embedding().Key())
-			rankings = append(rankings, keysOfIndexed(ranked))
-			for _, chunk := range ranked {
-				refs[chunk.Key()] = chunk.ChunkRef
-			}
-			result.Mode = SearchHybrid
 		}
 	}
 	rankings = append(rankings, keysOfRefs(lexical))

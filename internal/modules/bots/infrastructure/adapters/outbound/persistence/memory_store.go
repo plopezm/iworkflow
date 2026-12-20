@@ -114,9 +114,9 @@ func (s *memoryStore) DeleteMemory(ctx context.Context, id string) error {
 	return nil
 }
 
-// IndexedChunks returns every chunk that has a vector.
-func (s *memoryStore) IndexedChunks(ctx context.Context) ([]models.IndexedChunk, error) {
-	rows, err := s.queries.ListEmbeddedChunks(ctx)
+// IndexedChunks returns the chunks that have a vector made with the given model.
+func (s *memoryStore) IndexedChunks(ctx context.Context, model string) ([]models.IndexedChunk, error) {
+	rows, err := s.queries.ListChunkVectorsOfModel(ctx, model)
 	if err != nil {
 		return nil, storageError(err)
 	}
@@ -133,6 +133,15 @@ func (s *memoryStore) IndexedChunks(ctx context.Context) ([]models.IndexedChunk,
 		})
 	}
 	return chunks, nil
+}
+
+// CountStaleChunks counts the chunks without a vector made with the given model.
+func (s *memoryStore) CountStaleChunks(ctx context.Context, model string) (int, error) {
+	count, err := s.queries.CountChunksWithoutVectorOfModel(ctx, model)
+	if err != nil {
+		return 0, storageError(err)
+	}
+	return int(count), nil
 }
 
 // MatchChunks returns up to limit chunks matching the words of the query, best match first (FTS5 BM25).

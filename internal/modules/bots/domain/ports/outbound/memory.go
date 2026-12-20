@@ -43,8 +43,10 @@ type MemoryIndex interface {
 	ListMemories(ctx context.Context) ([]models.Memory, error)
 	// DeleteMemory removes a memory and its chunks. It fails with ErrMemoryNotFound.
 	DeleteMemory(ctx context.Context, id string) error
-	// IndexedChunks returns every chunk that has a vector.
-	IndexedChunks(ctx context.Context) ([]models.IndexedChunk, error)
+	// IndexedChunks returns the chunks that have a vector made with the given embeddings model.
+	IndexedChunks(ctx context.Context, model string) ([]models.IndexedChunk, error)
+	// CountStaleChunks returns how many chunks have no vector made with the given embeddings model.
+	CountStaleChunks(ctx context.Context, model string) (int, error)
 	// MatchChunks returns up to limit chunks whose text matches the query, best match first.
 	MatchChunks(ctx context.Context, query string, limit int) ([]models.ChunkRef, error)
 }

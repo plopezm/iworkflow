@@ -3,15 +3,18 @@ package bots_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 
 	"iworkflow/internal/core/db"
 	"iworkflow/internal/core/db/dbtest"
@@ -350,4 +353,225 @@ func TestMemoryDoesNotTouchTheMainDatabase(t *testing.T) {
 		require.NoError(t, env.main.QueryRow("SELECT count(*) FROM sqlite_master WHERE name = ?", name).Scan(&count))
 		assert.Zero(t, count, "table %s belongs to the per-bot file, not to the main database", name)
 	}
+}
+
+// A deleted memory must stop matching on the real store: its chunks leave FTS5 and the vector ranking, which relies on
+// ON DELETE CASCADE with foreign_keys enabled by db.Open. The survivor keeps the test from passing on an empty index.
+func TestDeletedMemoryStopsMatchingInFTSAndVectorSearch(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	save := application.NewSaveMemory(env.deps)
+	doomed, err := save.Execute(ctx, "a1", "alpha invoice")
+	require.NoError(t, err)
+	_, err = save.Execute(ctx, "a1", "alpha survivor")
+	require.NoError(t, err)
+
+	search := application.NewSearchMemory(env.deps)
+	before, err := search.Execute(ctx, "a1", "alpha", 5)
+	require.NoError(t, err)
+	require.Len(t, before.Hits, 2)
+
+	require.NoError(t, application.NewDeleteMemory(env.deps).Execute(ctx, "a1", doomed.Memory.ID()))
+
+	after, err := search.Execute(ctx, "a1", "alpha", 5)
+	require.NoError(t, err)
+	require.Len(t, after.Hits, 1, "the deleted chunk leaves both the FTS5 and the vector ranking")
+	assert.Equal(t, "alpha survivor", after.Hits[0].Text)
+
+	lexical, err := search.Execute(ctx, "a1", "invoice", 5)
+	require.NoError(t, err)
+	assert.Empty(t, lexical.Hits, "the words of the deleted memory match nothing")
+}
+
+// After an update, the old wording matches nothing and the new wording matches the replaced chunks.
+func TestUpdatedMemoryMatchesOnlyItsNewText(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	saved, err := application.NewSaveMemory(env.deps).Execute(ctx, "a1", "alpha old wording")
+	require.NoError(t, err)
+	updated, err := application.NewUpdateMemory(env.deps).Execute(ctx, "a1", saved.Memory.ID(), "beta new wording")
+	require.NoError(t, err)
+
+	search := application.NewSearchMemory(env.deps)
+	for _, word := range []string{"alpha", "old"} {
+		stale, err := search.Execute(ctx, "a1", word, 5)
+		require.NoError(t, err)
+		assert.Empty(t, stale.Hits, "the replaced wording %q no longer matches", word)
+	}
+	fresh, err := search.Execute(ctx, "a1", "beta", 5)
+	require.NoError(t, err)
+	require.Len(t, fresh.Hits, 1)
+	assert.Equal(t, updated.Memory.Content(), fresh.Hits[0].Text)
+}
+
+// Several callers opening the same new bot at once must all succeed and leave one fully migrated file.
+func TestConcurrentFirstOpensOfANewBotAllSucceed(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	const callers = 16
+	errs := make([]error, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			store, err := env.stores.Open(ctx, "a1")
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			errs[i] = store.Close()
+		}()
+	}
+	wg.Wait()
+	require.NoError(t, errors.Join(errs...), "every first open of the same bot succeeds")
+
+	_, err := application.NewSaveMemory(env.deps).Execute(ctx, "a1", "alpha after the race")
+	require.NoError(t, err, "the schema is complete after the race")
+	info, err := os.Stat(filepath.Join(env.base, "a1.db"))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+// Later opens of the same bot in one process skip the folder setup, so a change made since the first open is kept.
+func TestLaterOpensOfABotSkipTheFolderSetup(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	store, err := env.stores.Open(ctx, "a1")
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+
+	require.NoError(t, os.Chmod(env.base, 0o755))
+	store, err = env.stores.Open(ctx, "a1")
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+
+	info, err := os.Stat(env.base)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm(), "the folder is protected on the first open only")
+}
+
+// A file that was deleted, or removed outside the store, is created again and migrated, never left without a schema.
+func TestOpenMigratesAgainAfterTheFileWasDeletedOrRemoved(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	file := filepath.Join(env.base, "a1.db")
+
+	_, err := application.NewSaveMemory(env.deps).Execute(ctx, "a1", "alpha note")
+	require.NoError(t, err)
+	require.NoError(t, env.stores.Delete(ctx, "a1"))
+	_, err = application.NewSaveMemory(env.deps).Execute(ctx, "a1", "beta note")
+	require.NoError(t, err, "a re-created file gets its schema again")
+
+	require.NoError(t, os.Remove(file))
+	_, err = application.NewSaveMemory(env.deps).Execute(ctx, "a1", "gamma note")
+	require.NoError(t, err, "a file removed outside the store is created again")
+	info, err := os.Stat(file)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	list, err := application.NewListMemories(env.deps).Execute(ctx, "a1")
+	require.NoError(t, err)
+	require.Len(t, list, 1, "the new file holds only what was saved after it")
+	assert.Equal(t, "gamma note", list[0].Content())
+}
+
+// The per-bot handle waits for a writer holding the file instead of failing at once: db.Open sets busy_timeout(5000)
+// and the per-bot file is opened with it.
+func TestBotFileWaitsForALockedWriterInsteadOfFailing(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	_, err := application.NewSaveMemory(env.deps).Execute(ctx, "a1", "alpha note")
+	require.NoError(t, err)
+
+	other, err := db.Open(ctx, filepath.Join(env.base, "a1.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = other.Close() })
+	conn, err := other.Conn(ctx)
+	require.NoError(t, err)
+	_, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE")
+	require.NoError(t, err)
+
+	var release errgroup.Group
+	release.Go(func() error {
+		time.Sleep(300 * time.Millisecond)
+		_, err := conn.ExecContext(ctx, "COMMIT")
+		return err
+	})
+	_, saveErr := application.NewSaveMemory(env.deps).Execute(ctx, "a1", "beta note")
+	releaseErr := release.Wait()
+	require.NoError(t, conn.Close())
+	require.NoError(t, releaseErr)
+	require.NoError(t, saveErr, "the write waits for the lock instead of failing with database is locked")
+
+	list, err := application.NewListMemories(env.deps).Execute(ctx, "a1")
+	require.NoError(t, err)
+	assert.Len(t, list, 2)
+}
+
+// Delete refuses a symbolic link in place of a side file, and the file it points to outside the folder survives.
+func TestDeleteRefusesASymlinkedWALFileAndLeavesItsTarget(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	require.NoError(t, os.MkdirAll(env.base, 0o700))
+	target := filepath.Join(env.dir, "outside.wal")
+	require.NoError(t, os.WriteFile(target, []byte("outside"), 0o600))
+	link := filepath.Join(env.base, "a1.db-wal")
+	require.NoError(t, os.Symlink(target, link))
+
+	err := env.stores.Delete(ctx, "a1")
+	assert.ErrorIs(t, err, berrors.ErrMemoryStorage, "a symbolic link side file is refused")
+	content, readErr := os.ReadFile(target)
+	require.NoError(t, readErr)
+	assert.Equal(t, "outside", string(content), "the target outside the bots folder survives")
+	_, lstatErr := os.Lstat(link)
+	assert.NoError(t, lstatErr, "the link is not removed either")
+}
+
+// Delete refuses a directory named like the memory file and leaves it, and what it holds, intact.
+func TestDeleteRefusesADirectoryNamedAsTheBotFile(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	dir := filepath.Join(env.base, "a1.db")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	marker := filepath.Join(dir, "keep.txt")
+	require.NoError(t, os.WriteFile(marker, []byte("keep"), 0o600))
+
+	err := env.stores.Delete(ctx, "a1")
+	assert.ErrorIs(t, err, berrors.ErrMemoryStorage, "a directory is not removed")
+	info, statErr := os.Lstat(dir)
+	require.NoError(t, statErr)
+	assert.True(t, info.IsDir(), "the directory is still there")
+	content, readErr := os.ReadFile(marker)
+	require.NoError(t, readErr)
+	assert.Equal(t, "keep", string(content))
+}
+
+// On the real store: after the bot switches embeddings models, its chunks of the old model are counted as stale and
+// are not ranked by vector; a chunk of the new model ranks.
+func TestSearchCountsChunksOfAnotherEmbeddingsModelOnTheRealStore(t *testing.T) {
+	env := newMemoryEnv(t)
+	ctx := context.Background()
+	_, err := application.NewSaveMemory(env.deps).Execute(ctx, "a1", "alpha first")
+	require.NoError(t, err)
+
+	chat := models.ModelRef{ProviderID: "p", Model: "chat"}
+	next := models.ModelRef{ProviderID: "p", Model: "emb-2"}
+	_, err = application.NewUpdateBot(env.repo, env.repo).Execute(ctx, "a1", models.BotSpec{Name: "Bot a1", Chat: chat, Embedding: next, Workdir: "/work/a1"})
+	require.NoError(t, err)
+
+	search, err := application.NewSearchMemory(env.deps).Execute(ctx, "a1", "alpha", 5)
+	require.NoError(t, err)
+	assert.Equal(t, 1, search.StaleChunks)
+	assert.Equal(t, application.SearchLexical, search.Mode)
+	require.Len(t, search.Hits, 1)
+	assert.Equal(t, "alpha first", search.Hits[0].Text)
+
+	_, err = application.NewSaveMemory(env.deps).Execute(ctx, "a1", "beta second")
+	require.NoError(t, err)
+	search, err = application.NewSearchMemory(env.deps).Execute(ctx, "a1", "beta", 5)
+	require.NoError(t, err)
+	assert.Equal(t, 1, search.StaleChunks)
+	assert.Equal(t, application.SearchHybrid, search.Mode)
+	require.NotEmpty(t, search.Hits)
+	assert.Equal(t, "beta second", search.Hits[0].Text)
 }
