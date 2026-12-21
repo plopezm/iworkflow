@@ -37,13 +37,14 @@ func claudeArgv(args claudeArgs) []string {
 		"--no-session-persistence",
 		"--permission-mode", "dontAsk",
 		"--permission-prompts", "none",
-		"--system-prompt", args.System,
+		// The value is joined to its flag, so a value that starts with a dash cannot be read as another option.
+		"--system-prompt=" + args.System,
 	}
 	if args.Model != "" {
-		argv = append(argv, "--model", args.Model)
+		argv = append(argv, "--model="+args.Model)
 	}
 	if args.Effort != "" {
-		argv = append(argv, "--effort", args.Effort)
+		argv = append(argv, "--effort="+args.Effort)
 	}
 	return argv
 }
@@ -66,7 +67,10 @@ func claudeEnv(environ []string) []string {
 func keepsClaudeEnv(name string) bool {
 	switch name {
 	case "HOME", "PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "CLAUDE_CONFIG_DIR",
-		"USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "TEMP", "TMP":
+		"USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "TEMP", "TMP",
+		// A machine that reaches the network through a proxy or a company CA needs these for the CLI to connect.
+		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+		"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS":
 		return true
 	}
 	return strings.HasPrefix(name, "XDG_")

@@ -22,9 +22,9 @@ func TestClaudeArgvIsLockedDownAndNeverCarriesThePrompt(t *testing.T) {
 		"--tools", "",
 		"--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
 		"--permission-mode", "dontAsk", "--permission-prompts", "none",
-		"--system-prompt", "be brief",
-		"--model", "sonnet",
-		"--effort", "low",
+		"--system-prompt=be brief",
+		"--model=sonnet",
+		"--effort=low",
 	}, got)
 	for _, forbidden := range []string{"--bare", "--allowedTools", "--dangerously-skip-permissions", "--mcp-config", "--add-dir", "--continue", "--resume", "--settings"} {
 		assert.NotContains(t, got, forbidden)
@@ -34,9 +34,22 @@ func TestClaudeArgvIsLockedDownAndNeverCarriesThePrompt(t *testing.T) {
 func TestClaudeArgvOmitsModelAndEffortWhenUnset(t *testing.T) {
 	got := claudeArgv(claudeArgs{System: "s"})
 
-	assert.NotContains(t, got, "--model")
-	assert.NotContains(t, got, "--effort")
-	assert.Contains(t, got, "--system-prompt")
+	for _, arg := range got {
+		assert.False(t, strings.HasPrefix(arg, "--model"), arg)
+		assert.False(t, strings.HasPrefix(arg, "--effort"), arg)
+	}
+	assert.Contains(t, got, "--system-prompt=s")
+}
+
+// A value that starts with a dash stays the value of its own flag: it cannot become a flag of its own.
+func TestClaudeArgvKeepsDashLeadingValuesInsideTheirFlag(t *testing.T) {
+	got := claudeArgv(claudeArgs{Model: "--dangerously-skip-permissions", Effort: "--tools=bash", System: "--allowedTools Bash"})
+
+	assert.Contains(t, got, "--model=--dangerously-skip-permissions")
+	assert.Contains(t, got, "--effort=--tools=bash")
+	assert.Contains(t, got, "--system-prompt=--allowedTools Bash")
+	assert.NotContains(t, got, "--dangerously-skip-permissions")
+	assert.NotContains(t, got, "--allowedTools Bash")
 }
 
 // The environment keeps what the CLI needs to find the user's own login, and nothing that carries a key or a token.
@@ -46,6 +59,8 @@ func TestClaudeEnvKeepsTheLoginLocationAndNoSecret(t *testing.T) {
 		"XDG_CONFIG_HOME=/home/u/.config", "CLAUDE_CONFIG_DIR=/home/u/.claude-alt", "TMPDIR=/tmp",
 		"ANTHROPIC_API_KEY=sk-ant-secret", "ANTHROPIC_AUTH_TOKEN=tok", "ANTHROPIC_BASE_URL=https://proxy.example",
 		"CLAUDE_CODE_OAUTH_TOKEN=oauth", "OPENAI_API_KEY=sk-openai", "AWS_SECRET_ACCESS_KEY=aws", "FOO=bar",
+		"HTTPS_PROXY=http://proxy:3128", "NO_PROXY=localhost", "NODE_EXTRA_CA_CERTS=/etc/corp-ca.pem",
+		"NODE_OPTIONS=--require=/tmp/x.js", "LD_PRELOAD=/tmp/x.so",
 	}
 
 	got := claudeEnv(environ)
@@ -53,6 +68,7 @@ func TestClaudeEnvKeepsTheLoginLocationAndNoSecret(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		"HOME=/home/u", "PATH=/usr/bin", "USER=u", "LOGNAME=u", "LANG=C.UTF-8", "LC_ALL=C.UTF-8",
 		"XDG_CONFIG_HOME=/home/u/.config", "CLAUDE_CONFIG_DIR=/home/u/.claude-alt", "TMPDIR=/tmp",
+		"HTTPS_PROXY=http://proxy:3128", "NO_PROXY=localhost", "NODE_EXTRA_CA_CERTS=/etc/corp-ca.pem",
 	}, got)
 }
 

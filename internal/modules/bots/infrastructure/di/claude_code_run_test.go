@@ -97,7 +97,7 @@ func TestBotWithAClaudeCodeProviderRunsEndToEnd(t *testing.T) {
 		calls = append(calls, call)
 	}
 	require.Len(t, calls, 2)
-	assert.Contains(t, calls[0].Argv, "sonnet")
+	assert.Contains(t, calls[0].Argv, "--model=sonnet")
 	assert.Contains(t, calls[1].Stdin, `"tool":"session_search"`, "the tool result goes back to the model as a tool_result turn")
 	assert.Contains(t, calls[1].Stdin, `"role":"tool_result"`)
 }
