@@ -45,6 +45,7 @@ type skillFixture struct {
 	creator  *application.CreateSkill
 	updater  *application.UpdateSkill
 	root     string
+	dataDir  string
 	owner    models.Bot
 	other    models.Bot
 	runner   *recordingRunner
@@ -74,7 +75,8 @@ func newSkillFixture(t *testing.T, runner tools.ScriptRunner) skillFixture {
 	owner := newSkillBot(t, repo, "owner", root, models.ToolSkills, models.ToolSkillScripts)
 	other := newSkillBot(t, repo, "other", resolvedDir(t), models.ToolSkills, models.ToolSkillScripts)
 
-	stores, err := persistence.NewMemoryStores(t.TempDir())
+	dataDir := t.TempDir()
+	stores, err := persistence.NewMemoryStores(dataDir)
 	require.NoError(t, err)
 	deps := application.SkillDeps{
 		Memory: application.MemoryDeps{Bots: repo, Stores: stores, Clock: toolClock{}, IDs: &toolIDs{}},
@@ -93,7 +95,7 @@ func newSkillFixture(t *testing.T, runner tools.ScriptRunner) skillFixture {
 	require.NoError(t, err)
 	return skillFixture{
 		t: t, repo: repo, creator: application.NewCreateSkill(deps), updater: application.NewUpdateSkill(deps),
-		root: root, owner: owner, other: other, runner: recorder, registry: application.NewToolRegistry(provide),
+		root: root, dataDir: dataDir, owner: owner, other: other, runner: recorder, registry: application.NewToolRegistry(provide),
 	}
 }
 

@@ -122,6 +122,10 @@ func NewSkillTools(deps SkillToolDeps) (application.ToolProviderFunc, error) {
 					return viewMarkdownSkill(ctx, deps, actor, args)
 				},
 			},
+			// Known limits of skill_run, for the registry documentation; the model-facing description below does not repeat
+			// them. A grant covers the exact command line, not the content of the script file it names. An interpreter (sh,
+			// bash, python3, node) can run arbitrary code given arguments; only the OS sandbox, or the user's grant on the
+			// visible argv, contains that. See ScriptPolicy.
 			&botTool{
 				name:        nameSkillRun,
 				description: "Run a script skill of this bot with an input object that matches its schema. The script gets the input as JSON on stdin. Returns exit code, stdout and stderr (capped). Runs under the same permission rules as bash.",
@@ -135,22 +139,36 @@ func NewSkillTools(deps SkillToolDeps) (application.ToolProviderFunc, error) {
 	}, nil
 }
 
-// listMarkdownSkills renders the markdown skills of the bot, one per line.
+// listMarkdownSkills renders the markdown skills of the bot, one per line. When stored rows are unavailable, the last line
+// says how many and which, so the model knows they exist but cannot be used.
 func listMarkdownSkills(ctx context.Context, deps SkillToolDeps, actor string) (string, error) {
-	skills, err := deps.List.Execute(ctx, actor)
+	skills, unavailable, err := deps.List.Execute(ctx, actor)
 	if err != nil {
 		return "", fmt.Errorf("list skills: %w", err)
 	}
-	var b strings.Builder
+	var lines []string
 	for _, skill := range skills {
 		if skill.Kind() == models.SkillMarkdown {
-			fmt.Fprintf(&b, "- %s: %s\n", skill.Name(), skill.Description())
+			lines = append(lines, fmt.Sprintf("- %s: %s", skill.Name(), renderStoredText(skill.Description())))
 		}
 	}
-	if b.Len() == 0 {
-		return "no markdown skills", nil
+	if len(lines) == 0 {
+		lines = append(lines, "no markdown skills")
 	}
-	return strings.TrimRight(b.String(), "\n"), nil
+	if len(unavailable) > 0 {
+		lines = append(lines, unavailableNotice(unavailable))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// unavailableNotice names the stored skills that cannot be used. The names are printed flattened: a row written by hand
+// can hold any text.
+func unavailableNotice(names []string) string {
+	printed := make([]string, 0, len(names))
+	for _, name := range names {
+		printed = append(printed, renderStoredText(name))
+	}
+	return fmt.Sprintf("%d skill(s) unavailable: %s", len(names), strings.Join(printed, ", "))
 }
 
 // viewMarkdownSkill returns the instructions of a markdown skill inside a delimiter.
@@ -172,7 +190,7 @@ func viewMarkdownSkill(ctx context.Context, deps SkillToolDeps, actor string, ar
 		return "", fmt.Errorf("skill %q is a script skill: run it with skill_run", in.Name)
 	}
 	return fmt.Sprintf("Skill %s: %s\n%s\n<%s name=\"%s\">\n%s\n</%s>",
-		skill.Name(), skill.Description(), skillInstructionsNotice, skillInstructionsTag, skill.Name(),
+		skill.Name(), renderStoredText(skill.Description()), skillInstructionsNotice, skillInstructionsTag, skill.Name(),
 		neutralizeTag(skill.Instructions(), skillInstructionsTag), skillInstructionsTag), nil
 }
 
@@ -228,7 +246,7 @@ func runScriptSkill(ctx context.Context, deps SkillToolDeps, actor string, args 
 
 // scriptSkillNames lists the names of the bot's script skills, for the model to choose from.
 func scriptSkillNames(ctx context.Context, deps SkillToolDeps, actor string) (string, error) {
-	skills, err := deps.List.Execute(ctx, actor)
+	skills, _, err := deps.List.Execute(ctx, actor)
 	if err != nil {
 		return "", fmt.Errorf("list skills: %w", err)
 	}
@@ -246,8 +264,11 @@ func scriptSkillNames(ctx context.Context, deps SkillToolDeps, actor string) (st
 
 // skillLookupError is the model-facing error for a skill that could not be read.
 func skillLookupError(name string, err error) error {
-	if errors.Is(err, berrors.ErrSkillNotFound) {
+	switch {
+	case errors.Is(err, berrors.ErrSkillNotFound):
 		return fmt.Errorf("no skill named %q", name)
+	case errors.Is(err, berrors.ErrInvalidSkill):
+		return fmt.Errorf("skill %q is unavailable: its stored form no longer validates", name)
 	}
 	return fmt.Errorf("read skill %q: %w", name, err)
 }
@@ -263,4 +284,11 @@ func wrapSkillOutput(tag string, notice string, source string, content string) s
 func neutralizeTag(content string, tag string) string {
 	pattern := regexp.MustCompile(`(?i)<(\s*/?\s*` + regexp.QuoteMeta(tag) + `)`)
 	return pattern.ReplaceAllString(content, "&lt;$1")
+}
+
+// renderStoredText makes a stored text, a description or a name, safe to print where the model reads it: every control
+// character and line separator becomes a space, and the closing or opening tags of both wrappers are escaped. The domain
+// refuses such a description at creation; a row written by hand can still hold one, so every render applies this too.
+func renderStoredText(text string) string {
+	return neutralizeTag(neutralizeTag(models.FlattenControlCharacters(text), skillInstructionsTag), skillOutputTag)
 }

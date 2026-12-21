@@ -66,21 +66,24 @@ func (s *memoryStore) GetSkill(ctx context.Context, name string) (models.Skill, 
 	return toSkill(row)
 }
 
-// ListSkills returns the skills ordered by name.
-func (s *memoryStore) ListSkills(ctx context.Context) ([]models.Skill, error) {
+// ListSkills returns the skills ordered by name. A row that no longer validates is left out and its name is returned in
+// unavailable, also ordered by name, so one broken row never fails the whole list.
+func (s *memoryStore) ListSkills(ctx context.Context) ([]models.Skill, []string, error) {
 	rows, err := s.queries.ListSkills(ctx)
 	if err != nil {
-		return nil, storageError(err)
+		return nil, nil, storageError(err)
 	}
 	skills := make([]models.Skill, 0, len(rows))
+	var unavailable []string
 	for _, row := range rows {
-		skill, err := toSkill(row)
-		if err != nil {
-			return nil, err
+		skill, convertErr := toSkill(row)
+		if convertErr != nil {
+			unavailable = append(unavailable, row.Name)
+			continue
 		}
 		skills = append(skills, skill)
 	}
-	return skills, nil
+	return skills, unavailable, nil
 }
 
 // DeleteSkill removes a skill. It fails with ErrSkillNotFound.
@@ -130,7 +133,8 @@ func toSkill(row memorygen.Skill) (models.Skill, error) {
 		Timeout: time.Duration(row.TimeoutSeconds) * time.Second,
 	}, updatedAt)
 	if err != nil {
-		return models.Skill{}, fmt.Errorf("%w: stored skill %s: %w", berrors.ErrMemoryStorage, row.Name, err)
+		// The domain error already matches ErrInvalidSkill: the row is corrupt, not the storage that failed to read it.
+		return models.Skill{}, fmt.Errorf("stored skill %s: %w", row.Name, err)
 	}
 	return skill, nil
 }

@@ -9,6 +9,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -104,15 +105,21 @@ func checkProperty(name string, spec map[string]any) error {
 		if kind != typeInteger && kind != typeNumber {
 			return invalidSkill(fmt.Sprintf("input schema: %s: %s applies to numbers only", where, bound))
 		}
-		if _, err := numberKeyword(spec, bound); err != nil {
+		if _, err := exactKeyword(spec, bound); err != nil {
 			return schemaError(where, err)
 		}
 	}
 	if _, set := spec["minimum"]; set {
 		if _, has := spec["maximum"]; has {
-			low, _ := numberKeyword(spec, "minimum")
-			high, _ := numberKeyword(spec, "maximum")
-			if low > high {
+			low, err := exactKeyword(spec, "minimum")
+			if err != nil {
+				return schemaError(where, err)
+			}
+			high, err := exactKeyword(spec, "maximum")
+			if err != nil {
+				return schemaError(where, err)
+			}
+			if low.compare(high) > 0 {
 				return invalidSkill(fmt.Sprintf("input schema: %s: minimum is above maximum", where))
 			}
 		}
@@ -205,17 +212,107 @@ func optionalArray(node map[string]any, key string) ([]any, error) {
 	return array, nil
 }
 
-// numberKeyword reads a numeric bound of a property schema.
-func numberKeyword(spec map[string]any, key string) (float64, error) {
+// exactNumber is a JSON number as an exact decimal: a sign, its significant digits and a power of ten. It never rounds,
+// so 9007199254740993 and 9007199254740992 stay different numbers, which a float64 would merge.
+type exactNumber struct {
+	negative bool
+	// digits are the significant digits, with no leading or trailing zero. They are empty for zero.
+	digits string
+	// scale is the power of ten of the last digit: the value is digits * 10^scale.
+	scale int64
+}
+
+// maxExponent bounds the exponent of a number the validator reads, so a huge exponent cannot make a comparison costly.
+const maxExponent int64 = 1_000_000_000
+
+// parseExactNumber reads the text of a JSON number as an exact decimal. It fails when the text is not a number or its
+// exponent is beyond maxExponent.
+func parseExactNumber(text string) (exactNumber, error) {
+	var exponent int64
+	if i := strings.IndexAny(text, "eE"); i >= 0 {
+		parsed, err := strconv.ParseInt(text[i+1:], 10, 64)
+		if err != nil || parsed > maxExponent || parsed < -maxExponent {
+			return exactNumber{}, errors.New("the exponent is out of range")
+		}
+		exponent = parsed
+		text = text[:i]
+	}
+	negative := strings.HasPrefix(text, "-")
+	whole, fraction, hasFraction := strings.Cut(strings.TrimPrefix(text, "-"), ".")
+	if !isDigits(whole) || (hasFraction && !isDigits(fraction)) {
+		return exactNumber{}, errors.New("not a number")
+	}
+	trimmed := strings.TrimLeft(whole+fraction, "0")
+	if trimmed == "" {
+		return exactNumber{}, nil
+	}
+	significant := strings.TrimRight(trimmed, "0")
+	return exactNumber{
+		negative: negative,
+		digits:   significant,
+		scale:    exponent - int64(len(fraction)) + int64(len(trimmed)-len(significant)),
+	}, nil
+}
+
+// exactKeyword reads a numeric keyword (minimum or maximum) of a property schema as an exact number.
+func exactKeyword(spec map[string]any, key string) (exactNumber, error) {
 	number, ok := spec[key].(json.Number)
 	if !ok {
-		return 0, fmt.Errorf("%s must be a number", key)
+		return exactNumber{}, fmt.Errorf("%s must be a number", key)
 	}
-	value, err := number.Float64()
-	if err != nil || math.IsInf(value, 0) {
-		return 0, fmt.Errorf("%s is out of range", key)
+	value, err := parseExactNumber(number.String())
+	if err != nil {
+		return exactNumber{}, fmt.Errorf("%s is out of range: %w", key, err)
 	}
 	return value, nil
+}
+
+// sign is -1, 0 or +1 for a negative, zero or positive number.
+func (n exactNumber) sign() int {
+	switch {
+	case n.digits == "":
+		return 0
+	case n.negative:
+		return -1
+	}
+	return 1
+}
+
+// compare returns -1, 0 or +1 as n is below, equal to or above m.
+func (n exactNumber) compare(m exactNumber) int {
+	if n.sign() != m.sign() {
+		if n.sign() < m.sign() {
+			return -1
+		}
+		return 1
+	}
+	if n.sign() == 0 {
+		return 0
+	}
+	magnitude := compareMagnitude(n, m)
+	if n.negative {
+		return -magnitude
+	}
+	return magnitude
+}
+
+// compareMagnitude compares |n| and |m|, both non-zero. The position of the leading digit decides first. At the same
+// position the digits decide: neither ends in a zero, so a digit run that is a prefix of the other is the smaller.
+func compareMagnitude(n exactNumber, m exactNumber) int {
+	nTop := int64(len(n.digits)) + n.scale
+	mTop := int64(len(m.digits)) + m.scale
+	switch {
+	case nTop < mTop:
+		return -1
+	case nTop > mTop:
+		return 1
+	}
+	return strings.Compare(n.digits, m.digits)
+}
+
+// whole reports whether the number is an integer: no non-zero digit after the decimal point.
+func (n exactNumber) whole() bool {
+	return n.digits == "" || n.scale >= 0
 }
 
 // lengthKeyword reads maxLength: a non-negative whole number.
@@ -243,6 +340,15 @@ func ValidateSkillInput(schema string, input []byte) error {
 	root, err := decodeObject([]byte(schema))
 	if err != nil {
 		return fmt.Errorf("%w: the skill's input schema is unreadable: %w", berrors.ErrInvalidSkill, err)
+	}
+	// A repeated key is refused before anything else: the script receives the raw bytes, and a decoder that keeps the last
+	// value would judge a different input from the one the script reads.
+	repeated, found, err := firstRepeatedKey(input)
+	if err != nil {
+		return fmt.Errorf("%w: input is not valid JSON", berrors.ErrInvalidSkillInput)
+	}
+	if found {
+		return inputError("the key %q appears more than once", repeated)
 	}
 	object, err := decodeValue(input)
 	if err != nil {
@@ -327,26 +433,26 @@ func checkBounds(name string, spec map[string]any, value any) error {
 	if !ok {
 		return nil
 	}
-	actual, err := number.Float64()
+	actual, err := parseExactNumber(number.String())
 	if err != nil {
 		return inputError("%q is out of range", name)
 	}
 	if _, set := spec["minimum"]; set {
-		low, err := numberKeyword(spec, "minimum")
+		low, err := exactKeyword(spec, "minimum")
 		if err != nil {
 			return fmt.Errorf("%w: %w", berrors.ErrInvalidSkill, err)
 		}
-		if actual < low {
-			return inputError("%q must be at least %s", name, formatBound(low))
+		if actual.compare(low) < 0 {
+			return inputError("%q must be at least %s", name, spec["minimum"])
 		}
 	}
 	if _, set := spec["maximum"]; set {
-		high, err := numberKeyword(spec, "maximum")
+		high, err := exactKeyword(spec, "maximum")
 		if err != nil {
 			return fmt.Errorf("%w: %w", berrors.ErrInvalidSkill, err)
 		}
-		if actual > high {
-			return inputError("%q must be at most %s", name, formatBound(high))
+		if actual.compare(high) > 0 {
+			return inputError("%q must be at most %s", name, spec["maximum"])
 		}
 	}
 	return nil
@@ -378,12 +484,7 @@ func equalJSON(a any, b any) bool {
 		return ok && left == right
 	case json.Number:
 		right, ok := b.(json.Number)
-		if !ok {
-			return false
-		}
-		lf, lerr := left.Float64()
-		rf, rerr := right.Float64()
-		return lerr == nil && rerr == nil && lf == rf
+		return ok && sameNumber(left, right)
 	}
 	return false
 }
@@ -407,15 +508,82 @@ func matchesType(kind string, value any) bool {
 	return false
 }
 
-// isWholeNumber reports whether the JSON number has no fraction, so 3 and 3.0 are integers and 3.5 is not.
+// isWholeNumber reports whether the JSON number has no fraction, so 3 and 3.0 are integers and 3.5 is not. It compares
+// the exact decimal, so 9007199254740993 is a whole number whatever a float64 would round it to.
 func isWholeNumber(number json.Number) bool {
-	value, err := number.Float64()
-	return err == nil && value == math.Trunc(value) && !math.IsInf(value, 0)
+	value, err := parseExactNumber(number.String())
+	return err == nil && value.whole()
 }
 
-// formatBound renders a numeric bound the way the schema wrote it.
-func formatBound(value float64) string {
-	return strconv.FormatFloat(value, 'f', -1, 64)
+// sameNumber reports whether two JSON numbers are the same exact value: 1 and 1.0 are, 9007199254740993 and
+// 9007199254740992 are not.
+func sameNumber(left json.Number, right json.Number) bool {
+	l, lerr := parseExactNumber(left.String())
+	r, rerr := parseExactNumber(right.String())
+	return lerr == nil && rerr == nil && l.compare(r) == 0
+}
+
+// isDigits reports whether text is one or more ASCII digits.
+func isDigits(text string) bool {
+	if text == "" {
+		return false
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] < '0' || text[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// firstRepeatedKey returns the first key that appears twice in one object of data, at any depth, and whether there is
+// one. Keys are compared after JSON unescaping, the way a JSON reader merges them. It fails when data is not JSON.
+func firstRepeatedKey(data []byte) (string, bool, error) {
+	return scanKeys(json.NewDecoder(bytes.NewReader(data)))
+}
+
+// scanKeys reads one JSON value token by token and reports its first repeated object key.
+func scanKeys(decoder *json.Decoder) (string, bool, error) {
+	token, err := decoder.Token()
+	if err != nil {
+		return "", false, fmt.Errorf("read JSON: %w", err)
+	}
+	delim, isDelim := token.(json.Delim)
+	if !isDelim {
+		return "", false, nil
+	}
+	switch delim {
+	case '{':
+		seen := map[string]bool{}
+		for decoder.More() {
+			keyToken, keyErr := decoder.Token()
+			if keyErr != nil {
+				return "", false, fmt.Errorf("read JSON key: %w", keyErr)
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return "", false, errors.New("object key is not a string")
+			}
+			if seen[key] {
+				return key, true, nil
+			}
+			seen[key] = true
+			if repeated, found, valueErr := scanKeys(decoder); valueErr != nil || found {
+				return repeated, found, valueErr
+			}
+		}
+	case '[':
+		for decoder.More() {
+			if repeated, found, itemErr := scanKeys(decoder); itemErr != nil || found {
+				return repeated, found, itemErr
+			}
+		}
+	}
+	// The closing delimiter of the object or array.
+	if _, err := decoder.Token(); err != nil {
+		return "", false, fmt.Errorf("read JSON: %w", err)
+	}
+	return "", false, nil
 }
 
 // schemaError is a schema keyword this package cannot read, reported against the property that holds it.

@@ -14,6 +14,8 @@ type fakeSkillStore struct {
 	skills map[string]models.Skill
 	// failSkillWrite makes every skill write fail with it.
 	failSkillWrite error
+	// unavailable is what ListSkills reports as stored rows that no longer validate.
+	unavailable []string
 }
 
 func newFakeSkillStore() *fakeSkillStore {
@@ -50,13 +52,13 @@ func (s *fakeSkillStore) GetSkill(_ context.Context, name string) (models.Skill,
 	return skill, nil
 }
 
-func (s *fakeSkillStore) ListSkills(context.Context) ([]models.Skill, error) {
+func (s *fakeSkillStore) ListSkills(context.Context) ([]models.Skill, []string, error) {
 	out := make([]models.Skill, 0, len(s.skills))
 	for _, skill := range s.skills {
 		out = append(out, skill)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name() < out[j].Name() })
-	return out, nil
+	return out, s.unavailable, nil
 }
 
 func (s *fakeSkillStore) DeleteSkill(_ context.Context, name string) error {

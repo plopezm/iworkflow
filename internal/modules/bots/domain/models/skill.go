@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -88,7 +89,7 @@ type Skill struct {
 
 // NewSkill validates the spec and builds the skill, stamped with updatedAt. The name is 1 to 48 characters of a-z,
 // 0-9, '_' and '-', and must not be the name of a built-in tool. The description is trimmed and must be 1 to 200
-// characters. A markdown skill has instructions of at most 32 KiB and nothing else. A script skill has a command of 1 to
+// characters on one line: no control character and no line or paragraph separator. A markdown skill has instructions of at most 32 KiB and nothing else. A script skill has a command of 1 to
 // 32 arguments, an input schema the validator understands (at most 16 KiB) and a timeout: zero means 60 seconds, and
 // the timeout must be a whole number of seconds up to 10 minutes.
 func NewSkill(spec SkillSpec, updatedAt time.Time) (Skill, error) {
@@ -104,6 +105,8 @@ func NewSkill(spec SkillSpec, updatedAt time.Time) (Skill, error) {
 		return Skill{}, invalidSkill("the description is required")
 	case utf8.RuneCountInString(description) > maxSkillDescriptionLength:
 		return Skill{}, invalidSkill("the description is too long")
+	case hasControlCharacter(description):
+		return Skill{}, invalidSkill("the description must be one line: no control character or line break")
 	}
 	skill := Skill{name: spec.Name, description: description, kind: spec.Kind, updatedAt: updatedAt}
 	var err error
@@ -226,5 +229,26 @@ func (s Skill) Timeout() time.Duration { return s.timeout }
 
 // UpdatedAt is when the skill was last created or changed.
 func (s Skill) UpdatedAt() time.Time { return s.updatedAt }
+
+// isControlCharacter reports whether r is a C0 or C1 control character, DEL, or a Unicode line or paragraph separator.
+func isControlCharacter(r rune) bool {
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+}
+
+// hasControlCharacter reports whether text holds a control character or a line or paragraph separator.
+func hasControlCharacter(text string) bool {
+	return strings.IndexFunc(text, isControlCharacter) >= 0
+}
+
+// FlattenControlCharacters returns text with every control character and line or paragraph separator replaced by a
+// space, so that it can be printed on one line whatever it holds.
+func FlattenControlCharacters(text string) string {
+	return strings.Map(func(r rune) rune {
+		if isControlCharacter(r) {
+			return ' '
+		}
+		return r
+	}, text)
+}
 
 func invalidSkill(reason string) error { return fmt.Errorf("%w: %s", berrors.ErrInvalidSkill, reason) }

@@ -62,7 +62,7 @@ func TestSkillsRoundTripThroughTheBotFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, markdown, gotMarkdown)
 
-	list, err := store.ListSkills(ctx)
+	list, _, err := store.ListSkills(ctx)
 	require.NoError(t, err)
 	require.Len(t, list, 2)
 	assert.Equal(t, "greet", list[0].Name(), "the list is ordered by name")
@@ -102,7 +102,7 @@ func TestSkillDeleteAndMissingLookups(t *testing.T) {
 	_, err = store.GetSkill(ctx, "weather")
 	assert.ErrorIs(t, err, berrors.ErrSkillNotFound)
 	assert.ErrorIs(t, store.DeleteSkill(ctx, "weather"), berrors.ErrSkillNotFound)
-	list, err := store.ListSkills(ctx)
+	list, _, err := store.ListSkills(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, list)
 }
@@ -117,7 +117,7 @@ func TestSkillsOfOneBotAreInvisibleToAnotherBot(t *testing.T) {
 
 	_, err = other.GetSkill(ctx, "private")
 	assert.ErrorIs(t, err, berrors.ErrSkillNotFound)
-	list, err := other.ListSkills(ctx)
+	list, _, err := other.ListSkills(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, list)
 	assert.ErrorIs(t, other.DeleteSkill(ctx, "private"), berrors.ErrSkillNotFound)

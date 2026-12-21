@@ -18,6 +18,13 @@ import (
 // The policy covers what the command names. It does not confine what the program does with a file it opens by a name
 // the policy never saw; the OS sandbox, or the user's grant for the exact command, covers that.
 //
+// Known limits. They are documented and pinned by tests; they are not changed by this code:
+//   - A grant covers the exact command line, not the content of the script file it names. Changing that file keeps the
+//     grant, because the grant is for the argv.
+//   - An interpreter (sh, bash, python3, node) can run arbitrary code given arguments. The code text of an argument, such
+//     as "sh -c <text>", is not judged as a path: it is accepted. Only the OS sandbox, or the user's grant on the visible
+//     argv, contains it.
+//
 // ScriptPolicy implements outbound.ScriptPaths. It holds no state.
 type ScriptPolicy struct{}
 

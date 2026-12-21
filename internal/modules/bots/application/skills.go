@@ -105,24 +105,25 @@ func (u *DeleteSkill) Execute(ctx context.Context, botID string, name string) (e
 	return nil
 }
 
-// ListSkills returns the skills of a bot ordered by name.
+// ListSkills returns the skills of a bot ordered by name, and the names of its stored rows that no longer validate.
 type ListSkills struct{ deps SkillDeps }
 
 // NewListSkills builds the use case.
 func NewListSkills(deps SkillDeps) *ListSkills { return &ListSkills{deps: deps} }
 
-// Execute fails with ErrBotNotFound or ErrMemoryStorage.
-func (u *ListSkills) Execute(ctx context.Context, botID string) (skills []models.Skill, err error) {
+// Execute fails with ErrBotNotFound or ErrMemoryStorage. A stored row that no longer validates is not an error: it is left
+// out of the skills and its name is returned in unavailable.
+func (u *ListSkills) Execute(ctx context.Context, botID string) (skills []models.Skill, unavailable []string, err error) {
 	_, store, err := openBotMemory(ctx, u.deps.Memory, botID)
 	if err != nil {
-		return nil, fmt.Errorf("list skills: %w", err)
+		return nil, nil, fmt.Errorf("list skills: %w", err)
 	}
 	defer closeStore(store, &err)
-	skills, err = store.ListSkills(ctx)
+	skills, unavailable, err = store.ListSkills(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list skills: %w", err)
+		return nil, nil, fmt.Errorf("list skills: %w", err)
 	}
-	return skills, nil
+	return skills, unavailable, nil
 }
 
 // GetSkill returns one skill of a bot.

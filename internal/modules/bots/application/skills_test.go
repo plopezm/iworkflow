@@ -159,7 +159,7 @@ func TestListSkillsReturnsTheBotsSkillsByName(t *testing.T) {
 		_, err := create.Execute(ctx, "lex", markdownInput(name))
 		require.NoError(t, err)
 	}
-	list, err := application.NewListSkills(f.deps).Execute(ctx, "lex")
+	list, _, err := application.NewListSkills(f.deps).Execute(ctx, "lex")
 	require.NoError(t, err)
 	require.Len(t, list, 2)
 	assert.Equal(t, "alpha", list[0].Name())
@@ -174,7 +174,7 @@ func TestSkillsOfOneBotAreNeverVisibleToAnother(t *testing.T) {
 
 	_, err = application.NewGetSkill(f.deps).Execute(ctx, "vec", "secret")
 	assert.ErrorIs(t, err, berrors.ErrSkillNotFound)
-	list, err := application.NewListSkills(f.deps).Execute(ctx, "vec")
+	list, _, err := application.NewListSkills(f.deps).Execute(ctx, "vec")
 	require.NoError(t, err)
 	assert.Empty(t, list)
 	assert.ErrorIs(t, application.NewDeleteSkill(f.deps).Execute(ctx, "vec", "secret"), berrors.ErrSkillNotFound)
@@ -206,4 +206,17 @@ func TestSkillUseCasesReportAnUnknownBotAndStorageFailures(t *testing.T) {
 	f.mem.stores.stores["lex"].failSkillWrite = berrors.ErrMemoryStorage
 	_, err = application.NewCreateSkill(f.deps).Execute(ctx, "lex", markdownInput("greet"))
 	assert.ErrorIs(t, err, berrors.ErrMemoryStorage)
+}
+
+func TestListSkillsReportsTheStoredRowsThatAreUnavailable(t *testing.T) {
+	f := newSkillFixture(t)
+	ctx := context.Background()
+	_, err := application.NewCreateSkill(f.deps).Execute(ctx, "lex", markdownInput("greet"))
+	require.NoError(t, err)
+	f.mem.stores.stores["lex"].unavailable = []string{"broken"}
+
+	list, unavailable, err := application.NewListSkills(f.deps).Execute(ctx, "lex")
+	require.NoError(t, err)
+	require.Len(t, list, 1, "the valid skill is still listed")
+	assert.Equal(t, []string{"broken"}, unavailable)
 }
