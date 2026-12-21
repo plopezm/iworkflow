@@ -144,9 +144,10 @@ func TestFileShellAndWebToolsetsAreKnownAndStoredBotsKeepWorking(t *testing.T) {
 	assert.Equal(t, models.Toolset("fs"), models.ToolFS)
 	assert.Equal(t, models.Toolset("bash"), models.ToolBash)
 	assert.Equal(t, models.Toolset("web"), models.ToolWeb)
+	assert.Equal(t, models.Toolset("skills"), models.ToolSkills)
 
 	legacy := []models.Toolset{models.ToolMemory, models.ToolSessionSearch, models.ToolSkillManage, models.ToolCronJobs, models.ToolNotify, models.ToolHTTP, models.ToolSkillScripts}
-	assert.ElementsMatch(t, append(append([]models.Toolset(nil), legacy...), models.ToolFS, models.ToolBash, models.ToolWeb), models.Toolsets())
+	assert.ElementsMatch(t, append(append([]models.Toolset(nil), legacy...), models.ToolSkills, models.ToolFS, models.ToolBash, models.ToolWeb), models.Toolsets())
 
 	bot, err := models.NewBot("b", models.BotSpec{Name: "n", Chat: chat, Workdir: "/work/bot",
 		Toolsets: []models.Toolset{models.ToolWeb, models.ToolFS, models.ToolBash, models.ToolFS}})

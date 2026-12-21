@@ -66,10 +66,11 @@ type SessionLog interface {
 	MatchMessages(ctx context.Context, query string, limit int) ([]models.MessageHit, error)
 }
 
-// MemoryStore is the open file of one bot: its memory and its sessions.
+// MemoryStore is the open file of one bot: its memory, its sessions and its skills.
 type MemoryStore interface {
 	MemoryIndex
 	SessionLog
+	SkillStore
 	// Close releases the file.
 	Close() error
 }

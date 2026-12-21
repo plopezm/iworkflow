@@ -103,6 +103,7 @@ func (f *fakeMemoryStores) Delete(_ context.Context, botID string) error {
 // fakeMemoryStore is an in-memory stand-in for the per-bot file. Its text matching counts shared words, which is
 // enough for the use case tests; the real FTS5 ranking is covered by the integration tests.
 type fakeMemoryStore struct {
+	*fakeSkillStore
 	memories  map[string]models.Memory
 	chunks    map[string][]models.IndexedChunk
 	sessions  map[string]models.Session
@@ -116,9 +117,10 @@ type fakeMemoryStore struct {
 
 func newFakeMemoryStore() *fakeMemoryStore {
 	return &fakeMemoryStore{
-		memories: map[string]models.Memory{},
-		chunks:   map[string][]models.IndexedChunk{},
-		sessions: map[string]models.Session{},
+		fakeSkillStore: newFakeSkillStore(),
+		memories:       map[string]models.Memory{},
+		chunks:         map[string][]models.IndexedChunk{},
+		sessions:       map[string]models.Session{},
 	}
 }
 

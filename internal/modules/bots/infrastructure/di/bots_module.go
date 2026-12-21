@@ -46,6 +46,11 @@ type Module struct {
 	SearchMemory   *application.SearchMemory
 	RecordMessage  *application.RecordMessage
 	SearchSessions *application.SearchSessions
+	ListSkills     *application.ListSkills
+	GetSkill       *application.GetSkill
+	CreateSkill    *application.CreateSkill
+	UpdateSkill    *application.UpdateSkill
+	DeleteSkill    *application.DeleteSkill
 	RunBot         *application.RunBot
 }
 
@@ -116,7 +121,19 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		return nil, fmt.Errorf("bot web search: %w", err)
 	}
 	web := tools.NewWebTools(tools.WebConfig{Exceptions: settings.fetchExceptions, Search: search})
-	registry := application.NewToolRegistry(application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web)
+	skills := application.SkillDeps{Memory: memory, Paths: tools.ScriptPolicy{}}
+	scriptRunner, err := tools.NewScriptRunner(executor)
+	if err != nil {
+		return nil, fmt.Errorf("bot script runner: %w", err)
+	}
+	skillTools, err := tools.NewSkillTools(tools.SkillToolDeps{
+		List: application.NewListSkills(skills), Get: application.NewGetSkill(skills), Roots: roots,
+		Runner: scriptRunner,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bot skill tools: %w", err)
+	}
+	registry := application.NewToolRegistry(application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools)
 	return &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
@@ -134,6 +151,11 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		SearchMemory:   application.NewSearchMemory(memory),
 		RecordMessage:  application.NewRecordMessage(memory),
 		SearchSessions: application.NewSearchSessions(memory),
+		ListSkills:     application.NewListSkills(skills),
+		GetSkill:       application.NewGetSkill(skills),
+		CreateSkill:    application.NewCreateSkill(skills),
+		UpdateSkill:    application.NewUpdateSkill(skills),
+		DeleteSkill:    application.NewDeleteSkill(skills),
 		RunBot: application.NewRunBot(application.RunDeps{
 			Bots: repository, Chat: chat, Tools: registry, Memory: memory,
 		}),

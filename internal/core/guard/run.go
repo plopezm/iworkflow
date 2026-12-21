@@ -43,42 +43,73 @@ func ignoreClosed(err error) error {
 	return err
 }
 
-// closeQuietly closes files the caller has finished with. A second close of the same file is harmless.
+// closeQuietly closes files the caller has finished with. A second close of the same file is harmless, and a nil file
+// is ignored.
 func closeQuietly(files ...*os.File) {
 	for _, f := range files {
 		_ = f.Close()
 	}
 }
 
-// runProcess starts argv in root with the scrubbed environment and stdin on /dev/null, in its own process group. It
-// returns when the process has exited, or when timeout or ctx ends it; in both cases the whole tree is killed, so no
-// background child survives: the group, every descendant of the command, and every process that still holds its output
-// pipes. A timeout is a result (TimedOut); a cancelled ctx is an error.
-func runProcess(ctx context.Context, argv []string, root string, timeout time.Duration, maxOutput int) (Result, error) {
-	devNull, err := os.Open(os.DevNull)
+// openStdin returns the file the command reads on its standard input and, when there is input, the write end that
+// feeds it. Without input the command reads /dev/null, as it always has. With input the read end is a pipe: the input
+// is written into the write end, which is then closed, so the command reads the input and then end of file.
+func openStdin(input []byte) (read *os.File, write *os.File, err error) {
+	if len(input) == 0 {
+		devNull, err := os.Open(os.DevNull)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open %s: %w", os.DevNull, err)
+		}
+		return devNull, nil, nil
+	}
+	read, write, err = os.Pipe()
 	if err != nil {
-		return Result{}, fmt.Errorf("open %s: %w", os.DevNull, err)
+		return nil, nil, fmt.Errorf("create stdin pipe: %w", err)
+	}
+	return read, write, nil
+}
+
+// feedStdin writes input into the write end and closes it. A command that stops reading early, or never reads, ends the
+// write with an error; that is the command's own choice and not a failed run, so the error is not reported.
+func feedStdin(write *os.File, input []byte) {
+	_, _ = write.Write(input)
+	_ = write.Close()
+}
+
+// runProcess starts argv in root with the scrubbed environment, its standard input set to stdin (or /dev/null when stdin
+// is empty), in its own process group. It returns when the process has exited, or when timeout or ctx ends it; in both
+// cases the whole tree is killed, so no background child survives: the group, every descendant of the command, and every
+// process that still holds its output pipes. A timeout is a result (TimedOut); a cancelled ctx is an error.
+//
+// The input never reaches argv or the environment. It is written by a goroutine that this function owns and awaits, so a
+// command that never reads its input cannot hold the run open.
+func runProcess(ctx context.Context, argv []string, root string, timeout time.Duration, maxOutput int, stdin []byte) (Result, error) {
+	stdinR, stdinW, err := openStdin(stdin)
+	if err != nil {
+		return Result{}, err
 	}
 	outR, outW, err := os.Pipe()
 	if err != nil {
-		closeQuietly(devNull)
+		closeQuietly(stdinR, stdinW)
 		return Result{}, fmt.Errorf("create stdout pipe: %w", err)
 	}
 	errR, errW, err := os.Pipe()
 	if err != nil {
-		closeQuietly(devNull, outR, outW)
+		closeQuietly(stdinR, stdinW, outR, outW)
 		return Result{}, fmt.Errorf("create stderr pipe: %w", err)
 	}
 	// The parent keeps its write ends only until the child has them; readers see end of file when the child and any
-	// child it left behind have closed them.
-	defer closeQuietly(devNull, outW, errW)
+	// child it left behind have closed them. The same holds for the input: the parent's copy of its read end is closed
+	// once the child has it, so the feeder gets an error when the child is gone.
+	defer closeQuietly(stdinR, stdinW, outW, errW)
 
 	// The command context never cancels: killing the tree on timeout or cancellation is done below, because exec would
 	// kill only the leader.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), argv[0], argv[1:]...)
 	cmd.Dir = root
 	cmd.Env = scrubbedEnv(root)
-	cmd.Stdin = devNull
+	// An *os.File is passed to the child as it is, so exec starts no copy goroutine for the input.
+	cmd.Stdin = stdinR
 	cmd.Stdout = outW
 	cmd.Stderr = errW
 	if err := setProcessGroup(cmd); err != nil {
@@ -90,9 +121,19 @@ func runProcess(ctx context.Context, argv []string, root string, timeout time.Du
 		closeQuietly(outR, errR)
 		return Result{}, fmt.Errorf("start %s: %w", argv[0], err)
 	}
-	closeQuietly(devNull, outW, errW)
+	closeQuietly(stdinR, outW, errW)
 	// Recording starts at once: a child that leaves the group is only findable while its parent lives.
 	tree := watchTree(ctx, cmd.Process.Pid)
+
+	// fed is closed when the feeder has ended. It is nil when there is no input, and then nothing waits for it.
+	var fed chan struct{}
+	if stdinW != nil {
+		fed = make(chan struct{})
+		go func() {
+			defer close(fed)
+			feedStdin(stdinW, stdin)
+		}()
+	}
 
 	var stdout, stderr capture
 	var readers sync.WaitGroup
@@ -148,6 +189,13 @@ func runProcess(ctx context.Context, argv []string, root string, timeout time.Du
 		<-readersDone
 	}
 	grace.Stop()
+
+	if fed != nil {
+		// No process of the run is left, so nothing reads the input any more. Closing the write end releases a feeder that
+		// is still blocked on a full pipe; the feeder is awaited here, so it ends with the run.
+		closeQuietly(stdinW)
+		<-fed
+	}
 
 	var exitErr *exec.ExitError
 	if waitErr != nil && !errors.As(waitErr, &exitErr) {

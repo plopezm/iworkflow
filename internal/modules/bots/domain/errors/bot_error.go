@@ -46,6 +46,17 @@ var (
 	ErrProviderRequest = errors.New("model provider request failed")
 	// ErrProviderResponse means a model provider answered with something the adapter cannot read.
 	ErrProviderResponse = errors.New("unexpected model provider response")
+	// ErrInvalidSkill means a skill breaks an invariant: its name, description, kind, instructions, command, input
+	// schema or timeout, or a name reserved for a built-in tool.
+	ErrInvalidSkill = errors.New("invalid skill")
+	// ErrSkillNotFound means the bot has no skill with the requested name.
+	ErrSkillNotFound = errors.New("skill not found")
+	// ErrSkillExists means the bot already has a skill with that name.
+	ErrSkillExists = errors.New("skill already exists")
+	// ErrInvalidSkillInput means the input a model sent does not satisfy the input schema of a script skill.
+	ErrInvalidSkillInput = errors.New("invalid skill input")
+	// ErrSkillPath means a script skill names a path outside the bot's directory, directly or through a symbolic link.
+	ErrSkillPath = errors.New("script path is outside the bot's directory")
 )
 
 // ProviderStatusError is a non-2xx answer of a model provider. Message is the provider's own text, truncated and with

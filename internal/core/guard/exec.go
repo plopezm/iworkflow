@@ -18,6 +18,9 @@ const DefaultTimeout time.Duration = 60 * time.Second
 // MaxTimeout is the longest Timeout a run may request.
 const MaxTimeout time.Duration = 10 * time.Minute
 
+// MaxStdinBytes is the largest Stdin a run may deliver. A larger input is refused before anything runs.
+const MaxStdinBytes int = 64 << 10
+
 // DefaultMaxOutputBytes caps stdout and, separately, stderr when a run does not set MaxOutputBytes.
 const DefaultMaxOutputBytes int = 64 << 10
 
@@ -38,6 +41,10 @@ type Spec struct {
 	Timeout time.Duration
 	// MaxOutputBytes caps stdout and stderr, each. Zero means DefaultMaxOutputBytes.
 	MaxOutputBytes int
+	// Stdin is the input the command reads on its standard input, at most MaxStdinBytes. It is delivered on the pipe
+	// only: never in argv, never in the environment, never in an audit event, and never part of the authorized target,
+	// so a grant covers the command line whatever input it is given. Empty means the command reads /dev/null.
+	Stdin []byte
 	// AllowNetwork keeps the network reachable inside a sandbox. Without a sandbox the process has the host's network
 	// and only the grant decides whether it runs at all.
 	AllowNetwork bool
@@ -108,6 +115,7 @@ type plan struct {
 	target    string
 	timeout   time.Duration
 	maxOutput int
+	stdin     []byte
 }
 
 // Run executes spec and returns what it produced. When an operating-system sandbox is available, the command runs
@@ -162,7 +170,7 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (Result, error) {
 		return Result{}, fmt.Errorf("record run start, command not run: %w", err)
 	}
 
-	res, runErr := runProcess(ctx, argv, p.root, p.timeout, p.maxOutput)
+	res, runErr := runProcess(ctx, argv, p.root, p.timeout, p.maxOutput, p.stdin)
 	res.Sandboxed = sandboxed
 
 	finished := e.clock.Now()
@@ -215,7 +223,10 @@ func (e *Executor) plan(ctx context.Context, spec Spec) (plan, error) {
 	if err != nil {
 		return plan{}, err
 	}
-	return plan{root: root, argv: argv, target: target, timeout: timeout, maxOutput: maxOutput}, nil
+	if len(spec.Stdin) > MaxStdinBytes {
+		return plan{}, fmt.Errorf("%w: stdin is %d bytes, more than the %d allowed", ErrInvalidRequest, len(spec.Stdin), MaxStdinBytes)
+	}
+	return plan{root: root, argv: argv, target: target, timeout: timeout, maxOutput: maxOutput, stdin: spec.Stdin}, nil
 }
 
 // commandLine returns the argv to execute and the exact target the guard authorizes. A Command is matched as typed.

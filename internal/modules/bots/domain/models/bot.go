@@ -29,7 +29,9 @@ const (
 	ToolNotify Toolset = "notify"
 	// ToolHTTP makes outgoing HTTP requests.
 	ToolHTTP Toolset = "http_request"
-	// ToolSkillScripts runs the executable skills of the bot.
+	// ToolSkills lists and views the markdown skills of the bot (skills_list, skill_view).
+	ToolSkills Toolset = "skills"
+	// ToolSkillScripts runs the executable skills of the bot (skill_run).
 	ToolSkillScripts Toolset = "skill_scripts"
 	// ToolFS reads, writes and edits files inside the bot's directory (read, write, edit).
 	ToolFS Toolset = "fs"
@@ -39,7 +41,7 @@ const (
 	ToolWeb Toolset = "web"
 )
 
-var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkillScripts, ToolFS, ToolBash, ToolWeb}
+var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb}
 
 // Toolsets returns every known toolset, in display order.
 func Toolsets() []Toolset { return append([]Toolset(nil), allToolsets[:]...) }

@@ -43,3 +43,14 @@ type Session struct {
 	Kind      string
 	CreatedAt string
 }
+
+type Skill struct {
+	Name           string
+	Description    string
+	Kind           string
+	Instructions   string
+	Command        string
+	InputSchema    string
+	TimeoutSeconds int64
+	UpdatedAt      string
+}
