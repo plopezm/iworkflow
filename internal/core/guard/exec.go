@@ -24,6 +24,10 @@ const MaxStdinBytes int = 64 << 10
 // DefaultMaxOutputBytes caps stdout and, separately, stderr when a run does not set MaxOutputBytes.
 const DefaultMaxOutputBytes int = 64 << 10
 
+// sandboxProbeTTL is how long a probe result holds. A sandbox that stops working, or one that appears, is noticed
+// after this long instead of at the next restart.
+const sandboxProbeTTL time.Duration = 10 * time.Minute
+
 // MaxOutputCeiling is the largest MaxOutputBytes a run may ask for, so one command cannot make the host buffer without bound.
 const MaxOutputCeiling int = 16 << 20
 
@@ -89,6 +93,7 @@ type Executor struct {
 
 	mu      sync.Mutex
 	probed  bool
+	probeAt time.Time
 	sandbox Sandbox
 }
 
@@ -283,13 +288,13 @@ func resolveMaxOutput(n int) (int, error) {
 	return n, nil
 }
 
-// sandboxFor returns the sandbox that confines runs, or None. The candidates are probed once; the outcome is cached and
+// sandboxFor returns the sandbox that confines runs, or None. The candidates are probed again after sandboxProbeTTL; the outcome is cached and
 // recorded in the audit log. If that record fails, the outcome is not cached, so the next run probes again. A probe
 // failure is not an error: it means no sandbox, so commands need grants.
 func (e *Executor) sandboxFor(ctx context.Context, actor string) (Sandbox, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.probed {
+	if e.probed && e.clock.Now().Sub(e.probeAt) < sandboxProbeTTL {
 		return e.sandbox, nil
 	}
 	probeCtx := context.WithoutCancel(ctx)
@@ -307,6 +312,11 @@ func (e *Executor) sandboxFor(ctx context.Context, actor string) (Sandbox, error
 	if !isolating(chosen) {
 		outcome = OutcomeSandboxUnavailable
 	}
+	if e.probed && e.sandbox.Name() == chosen.Name() {
+		// Nothing changed since the last probe: refresh the clock without another audit record.
+		e.probeAt = e.clock.Now()
+		return chosen, nil
+	}
 	event := Event{
 		Time:    e.clock.Now(),
 		Actor:   actor,
@@ -320,6 +330,7 @@ func (e *Executor) sandboxFor(ctx context.Context, actor string) (Sandbox, error
 	}
 	e.sandbox = chosen
 	e.probed = true
+	e.probeAt = e.clock.Now()
 	return chosen, nil
 }
 

@@ -32,4 +32,4 @@ func killTree(_ context.Context, _ runTree, _ ...*os.File) error {
 }
 
 // sealInheritedFDs does nothing here: no command starts on this platform.
-func sealInheritedFDs() {}
+func sealInheritedFDs() error { return nil }

@@ -110,8 +110,36 @@ func (s *MemoryStore) RequestPermission(_ context.Context, req Request) (Pending
 			return "", fmt.Errorf("%w: pending id %s already exists", ErrInvalidRequest, id)
 		}
 	}
+	s.pruneDecided(req)
 	s.pending = append(s.pending, PendingRequest{ID: id, Request: req, CreatedAt: s.clock.Now()})
 	return id, nil
+}
+
+// maxDecidedPending is how many decided requests the store keeps; open ones are never dropped.
+const maxDecidedPending int = 1024
+
+// pruneDecided drops the decided requests that req supersedes, and the oldest decided ones past the cap. The caller
+// holds the lock.
+func (s *MemoryStore) pruneDecided(req Request) {
+	decided := 0
+	for _, pending := range s.pending {
+		if !pending.Open() {
+			decided++
+		}
+	}
+	s.pending = slices.DeleteFunc(s.pending, func(pending PendingRequest) bool {
+		if pending.Open() {
+			return false
+		}
+		if sameRequest(pending.Request, req) {
+			return true
+		}
+		if decided > maxDecidedPending {
+			decided--
+			return true
+		}
+		return false
+	})
 }
 
 // Resolve implements PermissionStore. An allow decision also creates the grant, under the same lock.

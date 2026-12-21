@@ -30,6 +30,8 @@ type fileAccess struct {
 	actor string
 	guard *guard.Guard
 	roots guard.RootLookup
+	// edits serializes the read-modify-write of edit per file; it is shared by every bot.
+	edits *pathLocks
 }
 
 // target is a path the guard allowed, with its real location. inside is true when the location lies in the bot's
@@ -330,6 +332,7 @@ func newEditTool(access fileAccess) *botTool {
 			if err != nil {
 				return "", err
 			}
+			defer access.edits.lock(tgt.real)()
 			text, err := readForEdit(tgt, in.Path)
 			if err != nil {
 				return "", err

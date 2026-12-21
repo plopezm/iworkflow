@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -323,4 +324,43 @@ func TestRegistryOffersToolsOnlyWhenTheirToolsetIsEnabled(t *testing.T) {
 	assert.Empty(t, names(none))
 	assert.ElementsMatch(t, []string{"read", "write", "edit"}, names(fsOnly))
 	assert.ElementsMatch(t, []string{"bash"}, names(bashOnly))
+}
+
+func TestConcurrentEditsOfOneFileDoNotLoseUpdates(t *testing.T) {
+	f := newToolFixture(t)
+	const edits = 16
+	var original, want strings.Builder
+	for i := range edits {
+		fmt.Fprintf(&original, "x%02d\n", i)
+		fmt.Fprintf(&want, "y%02d\n", i)
+	}
+	path := filepath.Join(f.root, "shared.txt")
+	writeTestFile(t, path, original.String())
+
+	var wg sync.WaitGroup
+	for i := range edits {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := f.call("edit", map[string]any{
+				"path": path, "old": fmt.Sprintf("x%02d", i), "new": fmt.Sprintf("y%02d", i),
+			})
+			assert.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, want.String(), string(data), "every edit lands")
+}
+
+func TestPathDenialDoesNotRevealTheBotDirectory(t *testing.T) {
+	f := newToolFixture(t)
+	secret := secretOutside(t, f)
+
+	_, err := f.call("read", map[string]any{"path": secret})
+
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), f.root)
 }

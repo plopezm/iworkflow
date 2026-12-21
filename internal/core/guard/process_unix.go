@@ -4,6 +4,7 @@ package guard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -42,7 +43,7 @@ var fdDirs []string = []string{"/proc/self/fd", "/dev/fd"}
 // sealInheritedFDs marks every descriptor above 2 close-on-exec. Go opens its own files that way, but a launcher or
 // a plugin may have left others inheritable, and the child would otherwise start with them: an open file outside the
 // bot's directory is a way around the confinement. The descriptors the child needs are set up by os/exec after this.
-func sealInheritedFDs() {
+func sealInheritedFDs() error {
 	for _, dir := range fdDirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -56,6 +57,7 @@ func sealInheritedFDs() {
 			// A descriptor that closed meanwhile, such as the one ReadDir itself used, makes this a no-op.
 			syscall.CloseOnExec(fd)
 		}
-		return
+		return nil
 	}
+	return errors.New("no directory of open descriptors could be read")
 }

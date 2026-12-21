@@ -74,8 +74,9 @@ func NewBotTools(g *guard.Guard, executor *guard.Executor, roots guard.RootLooku
 	if g == nil || executor == nil || roots == nil {
 		return nil, fmt.Errorf("%w: bot tools need a guard, an executor and a root lookup", guard.ErrInvalidConfig)
 	}
+	edits := &pathLocks{}
 	return func(bot models.Bot) []outbound.Tool {
-		access := fileAccess{actor: bot.ID(), guard: g, roots: roots}
+		access := fileAccess{actor: bot.ID(), guard: g, roots: roots, edits: edits}
 		return []outbound.Tool{
 			newReadTool(access),
 			newWriteTool(access),

@@ -62,7 +62,8 @@ func Open(root, path string, flag int, perm fs.FileMode) (*os.File, error) {
 	defer func() { _ = dir.Close() }()
 	// O_NONBLOCK keeps a FIFO inside the root from hanging the caller until someone opens the other end; it has no
 	// effect on regular files and directories.
-	file, err := dir.OpenFile(rel, flag|syscall.O_NONBLOCK, perm)
+	// O_TRUNC waits until the link count is known: truncating a file that another name shares would reach past the root.
+	file, err := dir.OpenFile(rel, flag&^os.O_TRUNC|syscall.O_NONBLOCK, perm)
 	if err != nil {
 		return nil, fmt.Errorf("open %s under root: %w", rel, err)
 	}
@@ -74,6 +75,16 @@ func Open(root, path string, flag int, perm fs.FileMode) (*os.File, error) {
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		_ = file.Close()
 		return nil, fmt.Errorf("%w: %s is not a regular file or directory", ErrInvalidPath, rel)
+	}
+	if info.Mode().IsRegular() && hasOtherLinks(info) {
+		_ = file.Close()
+		return nil, fmt.Errorf("%w: %s has more than one hard link", ErrInvalidPath, rel)
+	}
+	if flag&os.O_TRUNC != 0 && info.Mode().IsRegular() {
+		if err := file.Truncate(0); err != nil {
+			_ = file.Close()
+			return nil, fmt.Errorf("truncate %s under root: %w", rel, err)
+		}
 	}
 	return file, nil
 }
