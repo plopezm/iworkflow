@@ -168,7 +168,7 @@ func unavailableNotice(names []string) string {
 	for _, name := range names {
 		printed = append(printed, renderStoredText(name))
 	}
-	return fmt.Sprintf("%d skill(s) unavailable: %s", len(names), strings.Join(printed, ", "))
+	return fmt.Sprintf("%d skills are unavailable: %s", len(names), strings.Join(printed, ", "))
 }
 
 // viewMarkdownSkill returns the instructions of a markdown skill inside a delimiter.
