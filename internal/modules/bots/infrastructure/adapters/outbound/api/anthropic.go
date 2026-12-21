@@ -85,6 +85,9 @@ type anthropicResponse struct {
 // Complete sends the conversation. The system prompts go top-level, tool results go back as tool_result blocks, and
 // the effort becomes a thinking budget. Without an effort no thinking block is sent.
 func (c *anthropicChat) Complete(ctx context.Context, request models.ChatRequest) (models.ChatResponse, error) {
+	if c.provider.Retired() {
+		return models.ChatResponse{}, retiredProviderError(c.provider)
+	}
 	budget := 0
 	if request.Effort != "" {
 		value, ok := thinkingBudgets[request.Effort]

@@ -54,23 +54,6 @@ func TestAnthropicRequestShapeWithApiKeyHeader(t *testing.T) {
 	assert.NotContains(t, body, "thinking", "no thinking block without an effort")
 }
 
-func TestAnthropicTokenUsesBearerHeader(t *testing.T) {
-	var gotHeaders http.Header
-	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		gotHeaders = r.Header.Clone()
-		writeJSON(w, http.StatusOK, anthropicAnswer)
-	})
-	provider := newProvider(t, models.KindAnthropic, models.CredentialToken, server.URL, testSecret)
-
-	_, err := chatModel(t, provider, (&recordingSleeper{}).Sleep, "claude-test").Complete(context.Background(), models.ChatRequest{
-		Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "hi"}},
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, "Bearer "+testSecret, gotHeaders.Get("Authorization"))
-	assert.Empty(t, gotHeaders.Get("x-api-key"))
-}
-
 func TestAnthropicEffortMapsToThinkingBudget(t *testing.T) {
 	cases := []struct {
 		name       string

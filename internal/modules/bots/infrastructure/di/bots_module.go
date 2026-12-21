@@ -90,7 +90,8 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	}
 	repository := persistence.NewRepository(db)
 	transport := api.NewTransport(client, nil)
-	chat := api.NewChatModels(repository, transport)
+	settings := newModuleSettings(opts)
+	chat := api.NewChatModels(repository, transport, api.WithClaudeCode(settings.claude))
 	embedders := api.NewEmbedders(repository, transport)
 	ids := uuidGenerator{}
 	memory := application.MemoryDeps{
@@ -110,7 +111,6 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot file and shell tools: %w", err)
 	}
-	settings := newModuleSettings(opts)
 	search, err := tools.NewSearchProvider(settings.search)
 	if err != nil {
 		return nil, fmt.Errorf("bot web search: %w", err)

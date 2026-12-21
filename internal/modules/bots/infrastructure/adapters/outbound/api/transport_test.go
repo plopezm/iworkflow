@@ -188,7 +188,7 @@ func TestSecretNeverAppearsInAnyError(t *testing.T) {
 		{
 			name: "anthropic token echoed in a 500 after retries",
 			provider: func(t *testing.T, u string) models.Provider {
-				return newProvider(t, models.KindAnthropic, models.CredentialToken, u, testSecret)
+				return newProvider(t, models.KindOpenAI, models.CredentialToken, u+"/v1", testSecret)
 			},
 			reply: func(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, fmt.Sprintf(`{"error":"%s"}`, r.Header.Get("Authorization")))

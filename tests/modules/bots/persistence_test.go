@@ -15,7 +15,11 @@ import (
 
 func newProvider(t *testing.T, id string, kind models.ProviderKind, key string) models.Provider {
 	t.Helper()
-	provider, err := models.NewProvider(id, "Prov "+id, kind, models.CredentialToken, "https://api.example.com/v1", key)
+	credential := models.CredentialToken
+	if kind == models.KindAnthropic {
+		credential = models.CredentialAPIKey // an Anthropic subscription token is retired
+	}
+	provider, err := models.NewProvider(id, "Prov "+id, kind, credential, "https://api.example.com/v1", key)
 	require.NoError(t, err)
 	return provider
 }

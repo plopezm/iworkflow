@@ -20,7 +20,7 @@ func seededProviders(t *testing.T, repo *fakeRepo) (openai models.Provider, anth
 	var err error
 	openai, err = create.Execute(context.Background(), application.ProviderInput{Name: "Local", Kind: models.KindOpenAI, BaseURL: "http://localhost:11434/v1"})
 	require.NoError(t, err)
-	anthropic, err = create.Execute(context.Background(), application.ProviderInput{Name: "Claude", Kind: models.KindAnthropic, Credential: models.CredentialToken, Secret: "k"})
+	anthropic, err = create.Execute(context.Background(), application.ProviderInput{Name: "Claude", Kind: models.KindAnthropic, Credential: models.CredentialAPIKey, Secret: "k"})
 	require.NoError(t, err)
 	return openai, anthropic
 }
@@ -41,7 +41,7 @@ func TestUpdateProviderKeepsOrClearsTheKey(t *testing.T) {
 	kept, err := update.Execute(ctx, claude.ID(), application.ProviderInput{Name: "Claude 2", Kind: models.KindAnthropic})
 	require.NoError(t, err)
 	assert.Equal(t, "k", kept.Secret(), "an empty secret keeps the stored one")
-	assert.Equal(t, models.CredentialToken, kept.Credential())
+	assert.Equal(t, models.CredentialAPIKey, kept.Credential())
 	assert.Equal(t, "Claude 2", repo.providers[claude.ID()].Name())
 
 	replaced, err := update.Execute(ctx, claude.ID(), application.ProviderInput{Name: "Claude 2", Kind: models.KindAnthropic, Secret: "new"})

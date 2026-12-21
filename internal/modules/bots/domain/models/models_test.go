@@ -111,7 +111,6 @@ func TestProviderCredentialKindAndAuthHeader(t *testing.T) {
 		wantValue  string
 	}{
 		{"anthropic api key", models.KindAnthropic, models.CredentialAPIKey, "k", "x-api-key", "k"},
-		{"anthropic subscription token", models.KindAnthropic, models.CredentialToken, "t", "Authorization", "Bearer t"},
 		{"openai api key", models.KindOpenAI, models.CredentialAPIKey, "k", "Authorization", "Bearer k"},
 		{"openai token", models.KindOpenAI, models.CredentialToken, "t", "Authorization", "Bearer t"},
 		{"local server without secret", models.KindOpenAI, "", "", "", ""},
@@ -132,7 +131,7 @@ func TestProviderCredentialDefaultsAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, models.CredentialAPIKey, provider.Credential(), "an empty credential kind means an API key")
 
-	token, err := models.NewProvider("p", "n", models.KindAnthropic, models.CredentialToken, "", "sub-secret-123")
+	token, err := models.NewProvider("p", "n", models.KindOpenAI, models.CredentialToken, "https://h", "sub-secret-123")
 	require.NoError(t, err)
 	assert.NotContains(t, token.LogValue().String(), "sub-secret-123", "a subscription token is redacted like a key")
 

@@ -112,7 +112,7 @@ func TestRedirectsToAnotherHostAreNeverFollowed(t *testing.T) {
 			return newProvider(t, models.KindAnthropic, models.CredentialAPIKey, u, testSecret)
 		}},
 		{name: "anthropic token", build: func(t *testing.T, u string) models.Provider {
-			return newProvider(t, models.KindAnthropic, models.CredentialToken, u, testSecret)
+			return newProvider(t, models.KindOpenAI, models.CredentialToken, u+"/v1", testSecret)
 		}},
 	}
 	for _, p := range providers {

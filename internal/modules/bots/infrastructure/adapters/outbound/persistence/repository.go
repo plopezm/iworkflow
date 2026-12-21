@@ -170,7 +170,7 @@ func (r *Repository) DeleteBot(ctx context.Context, id string) error {
 }
 
 func toProvider(row gen.BotProvider) (models.Provider, error) {
-	provider, err := models.NewProvider(row.ID, row.Name, models.ProviderKind(row.Kind), models.CredentialKind(row.CredentialKind), row.BaseUrl, row.Secret)
+	provider, err := models.RestoreProvider(row.ID, row.Name, models.ProviderKind(row.Kind), models.CredentialKind(row.CredentialKind), row.BaseUrl, row.Secret)
 	if err != nil {
 		return models.Provider{}, fmt.Errorf("%w: stored provider %s: %w", berrors.ErrRepository, row.ID, err)
 	}

@@ -16,8 +16,9 @@ type ProviderInput struct {
 	Kind       models.ProviderKind
 	Credential models.CredentialKind
 	BaseURL    string
-	// Secret is the API key or subscription token. On update an empty value keeps the stored secret, because
-	// screens never show it; ClearSecret removes it explicitly. An empty Credential also keeps the stored kind.
+	// Secret is the API key of an API provider. On update an empty value keeps the stored secret, because screens never
+	// show it; ClearSecret removes it explicitly. An empty Credential also keeps the stored kind. A claude-code provider
+	// stores neither: switching a provider to that kind drops its secret and credential.
 	Secret      string
 	ClearSecret bool
 }
@@ -80,16 +81,20 @@ func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderI
 	if err != nil {
 		return models.Provider{}, fmt.Errorf("update provider: %w", err)
 	}
-	secret := input.Secret
+	secret, credential := input.Secret, input.Credential
 	switch {
+	case input.Kind == models.KindClaudeCode:
+		secret, credential = "", ""
 	case input.ClearSecret:
 		secret = ""
 	case secret == "":
 		secret = current.Secret()
 	}
-	credential := input.Credential
-	if credential == "" {
+	if credential == "" && input.Kind != models.KindClaudeCode {
 		credential = current.Credential()
+		if credential == models.CredentialNone {
+			credential = models.CredentialAPIKey // leaving claude-code: the provider needs a credential kind again
+		}
 	}
 	provider, err := models.NewProvider(id, input.Name, input.Kind, credential, input.BaseURL, secret)
 	if err != nil {
