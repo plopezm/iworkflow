@@ -35,7 +35,7 @@ const (
 	ToolFS Toolset = "fs"
 	// ToolBash runs shell commands in the bot's directory, through the guard's executor.
 	ToolBash Toolset = "bash"
-	// ToolWeb reaches the internet (web_search, web_fetch). Reserved: no tool is offered for it yet.
+	// ToolWeb reaches the internet (web_search, web_fetch).
 	ToolWeb Toolset = "web"
 )
 

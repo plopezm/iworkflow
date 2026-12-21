@@ -78,7 +78,9 @@ func NewProviderClient() *http.Client {
 // NewModule builds the repository on the main database, the per-bot memory files under <dataDir>/bots, the adapters
 // of the model providers and the use cases. dataDir must be an absolute path (the IWF_HOME data folder). A nil client
 // gets NewProviderClient. A client with its own Transport must not follow redirects by itself (see NewProviderClient).
-func NewModule(db *sql.DB, dataDir string, client *http.Client) (*Module, error) {
+// The options configure web search and the web_fetch exceptions; without them the web tools run with no search and no
+// exception (see ModuleOption).
+func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOption) (*Module, error) {
 	stores, err := persistence.NewMemoryStores(filepath.Join(dataDir, botsFolder))
 	if err != nil {
 		return nil, fmt.Errorf("bot memory stores: %w", err)
@@ -108,7 +110,13 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client) (*Module, error)
 	if err != nil {
 		return nil, fmt.Errorf("bot file and shell tools: %w", err)
 	}
-	registry := application.NewToolRegistry(application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools)
+	settings := newModuleSettings(opts)
+	search, err := tools.NewSearchProvider(settings.search)
+	if err != nil {
+		return nil, fmt.Errorf("bot web search: %w", err)
+	}
+	web := tools.NewWebTools(tools.WebConfig{Exceptions: settings.fetchExceptions, Search: search})
+	registry := application.NewToolRegistry(application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web)
 	return &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
