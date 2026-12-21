@@ -83,6 +83,7 @@ func runProcess(ctx context.Context, argv []string, root string, timeout time.Du
 		closeQuietly(outR, errR)
 		return Result{}, err
 	}
+	sealInheritedFDs()
 	if err := cmd.Start(); err != nil {
 		closeQuietly(outR, errR)
 		return Result{}, fmt.Errorf("start %s: %w", argv[0], err)

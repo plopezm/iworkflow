@@ -20,3 +20,6 @@ func setProcessGroup(_ *exec.Cmd) error {
 func killGroup(_ int) error {
 	return nil
 }
+
+// sealInheritedFDs does nothing here: no command starts on this platform.
+func sealInheritedFDs() {}

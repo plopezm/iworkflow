@@ -369,7 +369,7 @@ func TestArgvIsAuthorizedAsQuotedArguments(t *testing.T) {
 	_, err := fx.exec.Run(context.Background(), spec)
 	require.ErrorIs(t, err, guard.ErrPermissionRequired)
 
-	_, found, err := fx.store.Pending(context.Background(), "bot1", guard.ActionExec, `"/bin/echo" "a b"`)
+	_, found, err := fx.store.Pending(context.Background(), "bot1", guard.ActionExec, `argv:"/bin/echo" "a b"`)
 	require.NoError(t, err)
 	require.True(t, found, "argv is matched as each argument quoted and joined by spaces")
 }
@@ -482,7 +482,7 @@ func TestSandboxedRunNeedsNoGrantAndIsAudited(t *testing.T) {
 	sb := identitySandbox()
 	fx := newExecFixture(t, sb)
 	marker := filepath.Join(fx.root, "marker")
-	spec := guard.Spec{Actor: "bot1", Root: fx.root, Command: "touch " + marker, AllowNetwork: true}
+	spec := guard.Spec{Actor: "bot1", Root: fx.root, Command: "touch " + marker}
 
 	res, err := fx.exec.Run(context.Background(), spec)
 	require.NoError(t, err)
@@ -498,7 +498,7 @@ func TestSandboxedRunNeedsNoGrantAndIsAudited(t *testing.T) {
 	confs := sb.confinements()
 	last := confs[len(confs)-1]
 	require.Equal(t, fx.root, last.Root, "the sandbox confines the run to the actor's root")
-	require.True(t, last.AllowNetwork, "the network choice reaches the sandbox")
+	require.False(t, last.AllowNetwork, "the network stays cut off unless it was granted")
 }
 
 func TestSandboxWrapFailureAfterProbeFailsClosed(t *testing.T) {

@@ -95,6 +95,7 @@ func TestBubblewrapNetworkIsCutOffUnlessAllowed(t *testing.T) {
 
 	spec := command(fx.fixture, connect)
 	spec.AllowNetwork = true
+	allowNetworkOnce(t, fx, spec)
 	allowed := requireSandboxed(t, fx, spec)
 	require.Equal(t, 0, allowed.ExitCode, "positive control: with AllowNetwork the same connection works")
 	require.Equal(t, "connected\n", allowed.Stdout)

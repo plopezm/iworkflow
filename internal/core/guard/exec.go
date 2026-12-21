@@ -114,6 +114,9 @@ type plan struct {
 // confined without asking. Otherwise it runs only when guard authorizes the exact command line (action exec), and an
 // authorization failure is returned unchanged: *PermissionRequiredError, ErrDenied, or another guard error.
 //
+// A command that was granted without a sandbox is not confined at all: it has the user's files and network, and a
+// process it detaches into a new session with setsid outlives the timeout kill. Only the sandbox contains that.
+//
 // Every run is audited twice: run_started before the process exists (if that record fails, the command does not run)
 // and run_finished afterwards. Run returns an error when the command cannot start or the spec is invalid. A non-zero
 // exit, a timeout or truncated output are reported in Result with a nil error.
@@ -134,6 +137,12 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (Result, error) {
 	}
 	argv := p.argv
 	if sandboxed {
+		if spec.AllowNetwork {
+			// A sandbox cuts the network off; opening it is a decision of the user, asked per command.
+			if err := e.guard.Authorize(ctx, Request{Actor: spec.Actor, Action: ActionNet, Target: p.target}); err != nil {
+				return Result{}, err
+			}
+		}
 		argv, err = sb.Wrap(Confinement{Root: p.root, AllowNetwork: spec.AllowNetwork}, p.argv)
 		if err != nil {
 			return Result{}, fmt.Errorf("wrap command in sandbox %s: %w", sb.Name(), err)
@@ -210,7 +219,7 @@ func (e *Executor) plan(ctx context.Context, spec Spec) (plan, error) {
 }
 
 // commandLine returns the argv to execute and the exact target the guard authorizes. A Command is matched as typed.
-// An Argv is matched as each argument quoted with strconv.Quote, joined by single spaces.
+// An Argv is matched as "argv:" followed by each argument quoted with strconv.Quote, joined by single spaces.
 func commandLine(spec Spec) ([]string, string, error) {
 	hasCommand := spec.Command != ""
 	hasArgv := len(spec.Argv) > 0
@@ -233,7 +242,9 @@ func commandLine(spec Spec) ([]string, string, error) {
 		}
 		quoted = append(quoted, strconv.Quote(arg))
 	}
-	return slices.Clone(spec.Argv), strings.Join(quoted, " "), nil
+	// The prefix keeps a grant for an argv from covering the same text typed as a shell command, where the shell
+	// would expand it.
+	return slices.Clone(spec.Argv), "argv:" + strings.Join(quoted, " "), nil
 }
 
 func resolveTimeout(d time.Duration) (time.Duration, error) {
