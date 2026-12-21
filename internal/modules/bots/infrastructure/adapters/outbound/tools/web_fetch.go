@@ -45,6 +45,10 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 	if target.Host == "" {
 		return "", errors.New("the URL has no host")
 	}
+	if target.User != nil {
+		// Go would turn userinfo into a Basic Authorization header, and the page would never be asked for it.
+		return "", errors.New("URLs with embedded credentials are not allowed")
+	}
 
 	client := netguard.NewClient(netguard.Policy{Allow: f.allowFor(ctx, botID)}, f.opts...)
 	defer client.CloseIdleConnections()

@@ -95,12 +95,19 @@ func NewSearchProvider(cfg SearchConfig, opts ...netguard.Option) (outbound.Sear
 	if err != nil {
 		return nil, err
 	}
+	if endpoint.Port() == "0" {
+		// Port 0 in an exception means every port of the host; the search endpoint is one exact address.
+		return nil, errors.New("the search base URL must not use port 0")
+	}
 	allow := netguard.Allow{Host: endpoint.Hostname(), Port: portOf(endpoint)}
+	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{allow}}, opts...)
+	// A search endpoint does not redirect. Following one would forward the API key header or body to the new host.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &searchClient{
 		provider: cfg.Provider,
 		endpoint: endpoint,
 		apiKey:   strings.TrimSpace(cfg.APIKey),
-		client:   netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{allow}}, opts...),
+		client:   client,
 	}, nil
 }
 
@@ -152,7 +159,8 @@ func (s *searchClient) Search(ctx context.Context, query string, limit int) ([]o
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, s.fail(fmt.Errorf("%s request failed: %w", s.provider, err))
+		// The transport error carries the URL and the resolved address; the model is told only what it can act on.
+		return nil, s.fail(fmt.Errorf("%s search failed: %w", s.provider, fetchFailure(err, false)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, webSearchMaxBody+1))
@@ -164,7 +172,12 @@ func (s *searchClient) Search(ctx context.Context, query string, limit int) ([]o
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		snippet := clipRunes(strings.ToValidUTF8(string(raw), "?"), webSearchErrorBody)
-		return nil, s.fail(fmt.Errorf("%s returned HTTP %d %s: %s", s.provider, resp.StatusCode, http.StatusText(resp.StatusCode), snippet))
+		message := fmt.Sprintf("%s returned HTTP %d %s", s.provider, resp.StatusCode, http.StatusText(resp.StatusCode))
+		if snippet != "" {
+			// The body of an error page is as untrusted as any page.
+			message += "\n" + wrapUntrusted(s.provider, snippet)
+		}
+		return nil, s.fail(errors.New(message))
 	}
 	hits, err := s.parse(raw)
 	if err != nil {
