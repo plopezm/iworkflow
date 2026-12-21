@@ -59,6 +59,9 @@ type SessionLog interface {
 	GetSession(ctx context.Context, id string) (models.Session, error)
 	// AppendMessage stores a message of an existing session.
 	AppendMessage(ctx context.Context, message models.Message) error
+	// ListMessages returns up to limit messages of the session, oldest first: the last ones recorded, of any role. A
+	// session without messages, or an unknown one, gives none.
+	ListMessages(ctx context.Context, sessionID string, limit int) ([]models.Message, error)
 	// MatchMessages returns up to limit messages whose content matches the query, best match first.
 	MatchMessages(ctx context.Context, query string, limit int) ([]models.MessageHit, error)
 }

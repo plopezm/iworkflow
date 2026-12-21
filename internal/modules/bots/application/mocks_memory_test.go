@@ -107,6 +107,7 @@ type fakeMemoryStore struct {
 	chunks    map[string][]models.IndexedChunk
 	sessions  map[string]models.Session
 	messages  []models.MessageHit
+	stored    []models.Message
 	failWrite error
 
 	// failSearch makes the full-text search fail.
@@ -255,10 +256,25 @@ func (s *fakeMemoryStore) AppendMessage(_ context.Context, message models.Messag
 	if s.failWrite != nil {
 		return s.failWrite
 	}
+	s.stored = append(s.stored, message)
 	s.messages = append(s.messages, models.MessageHit{
 		SessionID: message.SessionID(), Kind: message.Kind(), Role: message.Role(), Content: message.Content(), CreatedAt: message.CreatedAt(),
 	})
 	return nil
+}
+
+// ListMessages returns the last limit messages of the session, oldest first, like the SQLite store.
+func (s *fakeMemoryStore) ListMessages(_ context.Context, sessionID string, limit int) ([]models.Message, error) {
+	var out []models.Message
+	for _, message := range s.stored {
+		if message.SessionID() == sessionID {
+			out = append(out, message)
+		}
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
 }
 
 func (s *fakeMemoryStore) MatchMessages(_ context.Context, query string, limit int) ([]models.MessageHit, error) {

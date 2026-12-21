@@ -57,3 +57,42 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 	_, err := q.db.ExecContext(ctx, insertSession, arg.ID, arg.Kind, arg.CreatedAt)
 	return err
 }
+
+const listMessagesOfSession = `-- name: ListMessagesOfSession :many
+SELECT id, session_id, kind, role, content, created_at FROM messages WHERE session_id = ?1 ORDER BY id DESC LIMIT ?2
+`
+
+type ListMessagesOfSessionParams struct {
+	SessionID string
+	MaxRows   int64
+}
+
+func (q *Queries) ListMessagesOfSession(ctx context.Context, arg ListMessagesOfSessionParams) ([]Message, error) {
+	rows, err := q.db.QueryContext(ctx, listMessagesOfSession, arg.SessionID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Message
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.Kind,
+			&i.Role,
+			&i.Content,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

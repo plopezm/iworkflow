@@ -103,6 +103,11 @@ func NewMessage(sessionID string, kind SessionKind, role Role, content string, n
 	return Message{sessionID: sessionID, kind: kind, role: role, content: content, createdAt: now}, nil
 }
 
+// RestoreMessage rebuilds a stored message, validating it again.
+func RestoreMessage(sessionID string, kind SessionKind, role Role, content string, createdAt time.Time) (Message, error) {
+	return NewMessage(sessionID, kind, role, content, createdAt)
+}
+
 // SessionID is the session the message belongs to.
 func (m Message) SessionID() string { return m.sessionID }
 

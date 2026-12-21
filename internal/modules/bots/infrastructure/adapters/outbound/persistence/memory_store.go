@@ -204,6 +204,31 @@ func (s *memoryStore) AppendMessage(ctx context.Context, message models.Message)
 	return nil
 }
 
+// ListMessages returns up to limit messages of the session, oldest first: the newest rows are read first, then reversed.
+func (s *memoryStore) ListMessages(ctx context.Context, sessionID string, limit int) ([]models.Message, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.queries.ListMessagesOfSession(ctx, memorygen.ListMessagesOfSessionParams{SessionID: sessionID, MaxRows: int64(limit)})
+	if err != nil {
+		return nil, storageError(err)
+	}
+	messages := make([]models.Message, 0, len(rows))
+	for i := len(rows) - 1; i >= 0; i-- {
+		row := rows[i]
+		createdAt, err := parseTime(row.CreatedAt)
+		if err != nil {
+			return nil, storageError(fmt.Errorf("stored message %d of session %s: %w", row.ID, row.SessionID, err))
+		}
+		message, err := models.RestoreMessage(row.SessionID, models.SessionKind(row.Kind), models.Role(row.Role), row.Content, createdAt)
+		if err != nil {
+			return nil, fmt.Errorf("%w: stored message %d of session %s: %w", berrors.ErrMemoryStorage, row.ID, row.SessionID, err)
+		}
+		messages = append(messages, message)
+	}
+	return messages, nil
+}
+
 // MatchMessages returns up to limit messages matching the words of the query, best match first (FTS5 BM25).
 func (s *memoryStore) MatchMessages(ctx context.Context, query string, limit int) ([]models.MessageHit, error) {
 	expression := ftsExpression(query)

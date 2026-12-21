@@ -18,6 +18,7 @@ const (
 	defaultToolOutputLimit = 16 << 10
 	defaultMemoryTopK      = 5
 	defaultMaxOutputTokens = 4096
+	defaultHistoryMessages = 20
 	// truncationReserve is the room kept for the note that says how much of a tool output was left out.
 	truncationReserve = 48
 )
@@ -40,6 +41,8 @@ type RunOptions struct {
 	MemoryTopK int
 	// MaxOutputTokens caps each answer of the model, not its reasoning. Default 4096.
 	MaxOutputTokens int
+	// HistoryMessages is how many of the last messages of the session are read before a turn. Default 20.
+	HistoryMessages int
 }
 
 // RunDeps are the collaborators of RunBot.
@@ -96,6 +99,11 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 	if bot.Paused() {
 		return RunResult{}, fmt.Errorf("run bot: %w", berrors.ErrBotPaused)
 	}
+	// The earlier turns are read before the new message is recorded, so the new message is never replayed twice.
+	history, err := u.history(ctx, bot.ID(), input.SessionID)
+	if err != nil {
+		return RunResult{}, fmt.Errorf("run bot: %w", err)
+	}
 	// Recording the message validates it first, so an empty message fails before any model call.
 	userMessage, err := NewRecordMessage(u.deps.Memory).Execute(ctx, bot.ID(), MessageInput{
 		SessionID: input.SessionID, Kind: input.Kind, Role: models.RoleUser, Content: input.Text,
@@ -106,10 +114,12 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 	result := RunResult{SessionID: userMessage.SessionID()}
 	system, warnings := u.systemPrompt(ctx, bot, input.Text)
 	result.Warnings = warnings
-	conversation := []models.ChatMessage{{Role: models.RoleUser, Content: input.Text}}
+	var conversation []models.ChatMessage
 	if system != "" {
-		conversation = append([]models.ChatMessage{{Role: models.RoleSystem, Content: system}}, conversation...)
+		conversation = append(conversation, models.ChatMessage{Role: models.RoleSystem, Content: system})
 	}
+	conversation = append(conversation, history...)
+	conversation = append(conversation, models.ChatMessage{Role: models.RoleUser, Content: input.Text})
 	chat, err := u.deps.Chat.For(ctx, bot.Chat())
 	if err != nil {
 		return result, fmt.Errorf("run bot: chat model: %w", err)
@@ -154,6 +164,30 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 		}
 	}
 	return result, fmt.Errorf("run bot: %w after %d model calls", berrors.ErrRunLimit, u.deps.Options.MaxIterations)
+}
+
+// history reads the last messages of the session and keeps the text turns the model replays: the user's and the
+// bot's. Tool outputs and notes are left out. A new session, or no session id, has no history.
+func (u *RunBot) history(ctx context.Context, botID string, sessionID string) (turns []models.ChatMessage, err error) {
+	if sessionID == "" {
+		return nil, nil
+	}
+	_, store, err := openBotMemory(ctx, u.deps.Memory, botID)
+	if err != nil {
+		return nil, fmt.Errorf("read history: %w", err)
+	}
+	defer closeStore(store, &err)
+	messages, err := store.ListMessages(ctx, sessionID, u.deps.Options.HistoryMessages)
+	if err != nil {
+		return nil, fmt.Errorf("read history: %w", err)
+	}
+	for _, message := range messages {
+		if message.Role() != models.RoleUser && message.Role() != models.RoleAssistant {
+			continue
+		}
+		turns = append(turns, models.ChatMessage{Role: message.Role(), Content: message.Content()})
+	}
+	return turns, nil
 }
 
 // systemPrompt is the bot's instructions, followed by the memories that match the message.
@@ -309,6 +343,9 @@ func withRunDefaults(options RunOptions) RunOptions {
 	}
 	if options.MaxOutputTokens <= 0 {
 		options.MaxOutputTokens = defaultMaxOutputTokens
+	}
+	if options.HistoryMessages <= 0 {
+		options.HistoryMessages = defaultHistoryMessages
 	}
 	return options
 }
