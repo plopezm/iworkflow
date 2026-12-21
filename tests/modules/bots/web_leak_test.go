@@ -89,7 +89,7 @@ func TestSearchNeverForwardsItsKeyToAnotherHostOnRedirect(t *testing.T) {
 
 func TestSearchRefusesAnExceptionForAnyPortOfItsHost(t *testing.T) {
 	_, err := tools.NewSearchProvider(tools.SearchConfig{Provider: tools.SearchSearXNG, BaseURL: "http://127.0.0.1:0"})
-	require.Error(t, err, "port 0 would open every port of the host")
+	require.ErrorContains(t, err, "port 0", "port 0 would open every port of the host")
 }
 
 func TestSearchErrorBodyIsWrappedAsUntrustedAndTransportErrorsHideTheAddress(t *testing.T) {
