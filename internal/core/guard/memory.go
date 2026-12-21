@@ -136,11 +136,11 @@ func (s *MemoryStore) Resolve(_ context.Context, id PendingID, decision Decision
 		return PendingRequest{}, ErrAlreadyDecided
 	}
 	now := s.clock.Now()
-	pending.Decision = decision
-	pending.DecidedBy = decidedBy
-	pending.DecidedAt = now
+	// The grant is built and validated before the request is marked decided, so a failure here leaves the request
+	// open and the user's answer can be given again.
+	var grant Grant
 	if decision.allows() {
-		grant := Grant{
+		grant = Grant{
 			ID:        s.ids.NewID(),
 			Actor:     pending.Request.Actor,
 			Action:    pending.Request.Action,
@@ -154,6 +154,9 @@ func (s *MemoryStore) Resolve(_ context.Context, id PendingID, decision Decision
 		}
 		s.grants = append(s.grants, grant)
 	}
+	pending.Decision = decision
+	pending.DecidedBy = decidedBy
+	pending.DecidedAt = now
 	return *pending, nil
 }
 

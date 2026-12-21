@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // maxSymlinkHops bounds the symbolic links one resolution follows, so a loop fails instead of hanging.
@@ -59,9 +60,20 @@ func Open(root, path string, flag int, perm fs.FileMode) (*os.File, error) {
 	}
 	// The root handle is only used to reach the file; closing it cannot lose data already written.
 	defer func() { _ = dir.Close() }()
-	file, err := dir.OpenFile(rel, flag, perm)
+	// O_NONBLOCK keeps a FIFO inside the root from hanging the caller until someone opens the other end; it has no
+	// effect on regular files and directories.
+	file, err := dir.OpenFile(rel, flag|syscall.O_NONBLOCK, perm)
 	if err != nil {
 		return nil, fmt.Errorf("open %s under root: %w", rel, err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("stat %s under root: %w", rel, err)
+	}
+	if !info.Mode().IsRegular() && !info.IsDir() {
+		_ = file.Close()
+		return nil, fmt.Errorf("%w: %s is not a regular file or directory", ErrInvalidPath, rel)
 	}
 	return file, nil
 }
