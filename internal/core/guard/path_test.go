@@ -306,6 +306,13 @@ func TestConfine(t *testing.T) {
 			wantErr: guard.ErrInvalidRoot,
 		},
 		{
+			name: "filesystem root",
+			setup: func(t *testing.T, base string) (string, string) {
+				return "/", "etc"
+			},
+			wantErr: guard.ErrInvalidRoot,
+		},
+		{
 			name: "relative root",
 			setup: func(t *testing.T, base string) (string, string) {
 				return "data", "a.txt"

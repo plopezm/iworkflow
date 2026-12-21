@@ -24,6 +24,9 @@ const MaxStdinBytes int = 64 << 10
 // DefaultMaxOutputBytes caps stdout and, separately, stderr when a run does not set MaxOutputBytes.
 const DefaultMaxOutputBytes int = 64 << 10
 
+// MaxOutputCeiling is the largest MaxOutputBytes a run may ask for, so one command cannot make the host buffer without bound.
+const MaxOutputCeiling int = 16 << 20
+
 // shellPath runs Command. It is fixed, so the host's SHELL never decides how a command is read.
 const shellPath string = "/bin/sh"
 
@@ -274,6 +277,8 @@ func resolveMaxOutput(n int) (int, error) {
 		return DefaultMaxOutputBytes, nil
 	case n < 0:
 		return 0, fmt.Errorf("%w: max output bytes must not be negative", ErrInvalidRequest)
+	case n > MaxOutputCeiling:
+		return 0, fmt.Errorf("%w: max output bytes must be at most %d", ErrInvalidRequest, MaxOutputCeiling)
 	}
 	return n, nil
 }

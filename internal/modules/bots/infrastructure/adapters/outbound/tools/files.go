@@ -55,7 +55,7 @@ func (a fileAccess) allow(ctx context.Context, action guard.Action, path string)
 		return target{}, fmt.Errorf("resolve %s: %w", path, err)
 	}
 	if err := a.guard.Authorize(ctx, guard.Request{Actor: a.actor, Action: action, Target: real}); err != nil {
-		return target{}, pathDenial(err, path, root)
+		return target{}, pathDenial(err, path)
 	}
 	inside := true
 	if _, err := guard.Confine(root, real); err != nil {
@@ -68,13 +68,13 @@ func (a fileAccess) allow(ctx context.Context, action guard.Action, path string)
 }
 
 // pathDenial is the model-facing error for a path the guard did not allow.
-func pathDenial(err error, path string, root string) error {
+func pathDenial(err error, path string) error {
 	var required *guard.PermissionRequiredError
 	if errors.As(err, &required) {
-		return fmt.Errorf("%s is outside this bot's directory %s: the user was asked for permission (pending request %s); do not retry this path in a loop", path, root, required.PendingID)
+		return fmt.Errorf("%s is outside this bot's directory: the user was asked for permission (pending request %s); do not retry this path in a loop", path, required.PendingID)
 	}
 	if errors.Is(err, guard.ErrDenied) {
-		return fmt.Errorf("access to %s was denied: it is outside this bot's directory %s and the user refused it, or it cannot be reached; do not retry it", path, root)
+		return fmt.Errorf("access to %s was denied: it is outside this bot's directory and the user refused it, or it cannot be reached; do not retry it", path)
 	}
 	return fmt.Errorf("check permission for %s: %w", path, err)
 }

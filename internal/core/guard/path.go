@@ -84,6 +84,9 @@ func resolvePath(root, path string) (string, string, error) {
 	if root == "" || !filepath.IsAbs(root) || strings.ContainsRune(root, 0) {
 		return "", "", fmt.Errorf("%w: root must be a non-empty absolute path without NUL bytes", ErrInvalidRoot)
 	}
+	if filepath.Clean(root) == string(filepath.Separator) {
+		return "", "", fmt.Errorf("%w: root must not be the filesystem root", ErrInvalidRoot)
+	}
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return "", "", fmt.Errorf("%w: resolve root: %w", ErrInvalidRoot, err)

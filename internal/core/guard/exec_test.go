@@ -342,6 +342,11 @@ func TestRunRejectsInvalidSpecsBeforeAnything(t *testing.T) {
 			s.MaxOutputBytes = -1
 			return s
 		}, guard.ErrInvalidRequest},
+		{"output cap above the ceiling", func() guard.Spec {
+			s := command(fx.fixture, "true")
+			s.MaxOutputBytes = guard.MaxOutputCeiling + 1
+			return s
+		}, guard.ErrInvalidRequest},
 		{"empty actor", func() guard.Spec {
 			s := command(fx.fixture, "true")
 			s.Actor = " "

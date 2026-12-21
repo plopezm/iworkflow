@@ -348,3 +348,28 @@ func mustGetwd(t *testing.T) string {
 	require.NoError(t, err)
 	return dir
 }
+
+func TestEmptyResultIsAResponseError(t *testing.T) {
+	fake := newFakeClaude(t, fakeConfig{Replies: []string{envelope(t, "  ", false)}})
+	model := claudeCodeModel(t, api.ClaudeCodeConfig{Binary: fake.path}, "sonnet")
+
+	_, err := model.Complete(context.Background(), models.ChatRequest{
+		Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "hola"}},
+	})
+
+	require.ErrorIs(t, err, berrors.ErrProviderResponse)
+}
+
+func TestTooManyEmulatedToolCallsIsAResponseError(t *testing.T) {
+	call := `{"name":"lookup","arguments":{}}`
+	raw := `{"tool_calls":[` + strings.Repeat(call+",", 8) + call + `]}`
+	fake := newFakeClaude(t, fakeConfig{Replies: []string{envelope(t, raw, false)}})
+	model := claudeCodeModel(t, api.ClaudeCodeConfig{Binary: fake.path}, "sonnet")
+
+	_, err := model.Complete(context.Background(), models.ChatRequest{
+		Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "busca"}},
+		Tools:    []models.ToolDefinition{{Name: "lookup", Schema: json.RawMessage(`{"type":"object"}`)}},
+	})
+
+	require.ErrorIs(t, err, berrors.ErrProviderResponse)
+}

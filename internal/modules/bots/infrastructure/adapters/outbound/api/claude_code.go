@@ -98,6 +98,9 @@ type ClaudeCodeChat struct {
 	model  string
 }
 
+// maxEmulatedToolCalls caps the tool calls one emulated reply may carry.
+const maxEmulatedToolCalls int = 8
+
 // Complete runs one call. The effort must be a known level and the system prompt must fit an argument; both are checked
 // before any process starts.
 func (c *ClaudeCodeChat) Complete(ctx context.Context, request models.ChatRequest) (models.ChatResponse, error) {
@@ -120,9 +123,15 @@ func (c *ClaudeCodeChat) Complete(ctx context.Context, request models.ChatReques
 		Stop:  models.StopEnd,
 	}
 	if calls := toolCallsFrom(result.Result, request.Tools, newToolCallID); len(calls) > 0 {
+		if len(calls) > maxEmulatedToolCalls {
+			return models.ChatResponse{}, fmt.Errorf("%w: the claude CLI asked for %d tool calls, more than the %d allowed in one reply", berrors.ErrProviderResponse, len(calls), maxEmulatedToolCalls)
+		}
 		response.ToolCalls = calls
 		response.Stop = models.StopToolUse
 		return response, nil
+	}
+	if strings.TrimSpace(result.Result) == "" {
+		return models.ChatResponse{}, fmt.Errorf("%w: the claude CLI answered with an empty result", berrors.ErrProviderResponse)
 	}
 	response.Text = result.Result
 	return response, nil
