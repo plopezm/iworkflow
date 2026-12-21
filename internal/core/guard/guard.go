@@ -1,0 +1,269 @@
+package guard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// ErrOutsideRoot reports that a path resolves outside the actor's root.
+var ErrOutsideRoot error = errors.New("path is outside the actor's root")
+
+// ErrInvalidPath reports an empty, NUL-containing or looping path.
+var ErrInvalidPath error = errors.New("invalid path")
+
+// ErrInvalidRoot reports an empty, relative, NUL-containing, missing or non-directory root.
+var ErrInvalidRoot error = errors.New("invalid root directory")
+
+// ErrInvalidRequest reports a malformed request, grant, decision or identifier.
+var ErrInvalidRequest error = errors.New("invalid request")
+
+// ErrInvalidConfig reports a missing dependency in a constructor.
+var ErrInvalidConfig error = errors.New("invalid guard configuration")
+
+// ErrPermissionRequired reports that the user must decide before the action may run. Errors carrying it are
+// *PermissionRequiredError and expose the pending request id.
+var ErrPermissionRequired error = errors.New("permission required from the user")
+
+// ErrDenied reports that the user refused the request, or that the request was refused without asking the user.
+var ErrDenied error = errors.New("permission denied")
+
+// ErrPendingNotFound reports that no pending request has the given id.
+var ErrPendingNotFound error = errors.New("pending permission request not found")
+
+// ErrAlreadyDecided reports an attempt to decide a request that already has a decision.
+var ErrAlreadyDecided error = errors.New("permission request already decided")
+
+// PermissionRequiredError reports the pending request that must be decided. It unwraps to ErrPermissionRequired.
+type PermissionRequiredError struct {
+	PendingID PendingID
+}
+
+// Error describes the required permission and its pending id.
+func (e *PermissionRequiredError) Error() string {
+	return fmt.Sprintf("%s: pending request %s", ErrPermissionRequired.Error(), e.PendingID)
+}
+
+// Unwrap returns ErrPermissionRequired so errors.Is matches it.
+func (e *PermissionRequiredError) Unwrap() error {
+	return ErrPermissionRequired
+}
+
+// Clock supplies the current time, so decisions and audit events can be tested.
+type Clock interface {
+	Now() time.Time
+}
+
+// IDGenerator supplies unique identifiers for grants and pending requests.
+type IDGenerator interface {
+	NewID() string
+}
+
+// Auditor records guard events. An error from Record is never ignored: Authorize and Resolve return it.
+type Auditor interface {
+	Record(ctx context.Context, event Event) error
+}
+
+// RootLookup returns the absolute directory assigned to an actor.
+type RootLookup func(ctx context.Context, actor string) (string, error)
+
+// Outcome is what happened to one authorization or resolution.
+type Outcome string
+
+const (
+	// OutcomeAllowedInside means the path was inside the actor's root.
+	OutcomeAllowedInside Outcome = "allowed_inside_root"
+	// OutcomeRequested means a pending request was created or already awaited the user.
+	OutcomeRequested Outcome = "permission_requested"
+	// OutcomeGrantedUse means an existing grant allowed the action.
+	OutcomeGrantedUse Outcome = "granted_use"
+	// OutcomeDenied means the action was refused.
+	OutcomeDenied Outcome = "denied"
+	// OutcomeError means the decision could not be made; the action is not allowed.
+	OutcomeError Outcome = "error"
+	// OutcomeResolved means the user decided a pending request.
+	OutcomeResolved Outcome = "resolved"
+)
+
+// Event is one audit record.
+type Event struct {
+	Time      time.Time
+	Actor     string
+	Action    Action
+	Target    string
+	Outcome   Outcome
+	Decision  Decision
+	DecidedBy string
+	PendingID PendingID
+	Err       error
+}
+
+// Config holds the dependencies of a Guard. All fields are required.
+type Config struct {
+	Roots   RootLookup
+	Store   PermissionStore
+	Auditor Auditor
+	Clock   Clock
+}
+
+// Guard decides whether an actor may perform an action. It holds no mutable state; concurrent use is safe when its
+// store is.
+type Guard struct {
+	roots   RootLookup
+	store   PermissionStore
+	auditor Auditor
+	clock   Clock
+}
+
+// NewGuard builds a Guard. It fails with ErrInvalidConfig when a dependency is nil.
+func NewGuard(cfg Config) (*Guard, error) {
+	if cfg.Roots == nil || cfg.Store == nil || cfg.Auditor == nil || cfg.Clock == nil {
+		return nil, fmt.Errorf("%w: roots, store, auditor and clock are required", ErrInvalidConfig)
+	}
+	return &Guard{roots: cfg.Roots, store: cfg.Store, auditor: cfg.Auditor, clock: cfg.Clock}, nil
+}
+
+// authResult carries what the audit event needs out of the decision.
+type authResult struct {
+	target  string
+	outcome Outcome
+	pending PendingID
+}
+
+// Authorize decides one request and records the outcome. It returns nil only when the action is allowed:
+//   - a path inside the actor's root for read, write or edit;
+//   - a grant that covers the request (a one-time grant is consumed by this call).
+//
+// Otherwise it returns ErrDenied (the user refused, or the path climbs out of a missing tail),
+// a *PermissionRequiredError (a pending request now awaits the user; without an answer the action stays denied), or
+// another error when the decision could not be made. Every failure is a denial. If recording the audit event fails,
+// the decision is still returned, joined with the audit error, so an audit failure never turns a denial into an allow.
+func (g *Guard) Authorize(ctx context.Context, req Request) error {
+	res, err := g.authorize(ctx, req)
+	event := Event{
+		Time:      g.clock.Now(),
+		Actor:     req.Actor,
+		Action:    req.Action,
+		Target:    res.target,
+		Outcome:   res.outcome,
+		PendingID: res.pending,
+		Err:       err,
+	}
+	if auditErr := g.auditor.Record(ctx, event); auditErr != nil {
+		return errors.Join(err, fmt.Errorf("record audit event: %w", auditErr))
+	}
+	return err
+}
+
+func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) {
+	res := authResult{target: req.Target, outcome: OutcomeError}
+	if err := req.validate(); err != nil {
+		return res, err
+	}
+	if err := ctx.Err(); err != nil {
+		return res, fmt.Errorf("authorize: %w", err)
+	}
+	if !req.Action.confined() {
+		return g.authorizeGrant(ctx, req, res)
+	}
+	root, err := g.roots(ctx, req.Actor)
+	if err != nil {
+		return res, fmt.Errorf("look up root of %s: %w", req.Actor, err)
+	}
+	realRoot, resolved, err := resolvePath(root, req.Target)
+	if err != nil {
+		if errors.Is(err, ErrOutsideRoot) {
+			res.outcome = OutcomeDenied
+			return res, fmt.Errorf("%w: %w", ErrDenied, err)
+		}
+		return res, err
+	}
+	res.target = resolved
+	if within(realRoot, resolved) {
+		res.outcome = OutcomeAllowedInside
+		return res, nil
+	}
+	return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)
+}
+
+// authorizeGrant handles a request outside the root (or any exec or net request): it looks for a grant, then for the
+// user's earlier decision, and otherwise asks the user. req.Target is already the real path for path actions.
+func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult) (authResult, error) {
+	grant, found, err := g.store.Find(ctx, req.Actor, req.Action, req.Target)
+	if err != nil {
+		return res, fmt.Errorf("find grant: %w", err)
+	}
+	if found {
+		if !grant.Once {
+			res.outcome = OutcomeGrantedUse
+			return res, nil
+		}
+		consumed, err := g.store.Consume(ctx, grant.ID)
+		if err != nil {
+			return res, fmt.Errorf("consume one-time grant: %w", err)
+		}
+		if consumed {
+			res.outcome = OutcomeGrantedUse
+			return res, nil
+		}
+		// Another call consumed this one-time grant first; treat the request as having no grant.
+	}
+	latest, decided, err := g.store.Pending(ctx, req.Actor, req.Action, req.Target)
+	if err != nil {
+		return res, fmt.Errorf("look up pending request: %w", err)
+	}
+	if decided && latest.Decision == DecisionDeny {
+		res.outcome = OutcomeDenied
+		return res, ErrDenied
+	}
+	id, err := g.store.RequestPermission(ctx, req)
+	if err != nil {
+		return res, fmt.Errorf("request permission: %w", err)
+	}
+	res.outcome = OutcomeRequested
+	res.pending = id
+	return res, &PermissionRequiredError{PendingID: id}
+}
+
+// Resolve records the user's decision on a pending request and audits it. An allow decision creates the grant in the
+// store. The caller must pass the id of a request that is still open.
+func (g *Guard) Resolve(ctx context.Context, id PendingID, decision Decision, decidedBy string) error {
+	pending, err := g.resolve(ctx, id, decision, decidedBy)
+	event := Event{
+		Time:      g.clock.Now(),
+		Actor:     pending.Request.Actor,
+		Action:    pending.Request.Action,
+		Target:    pending.Request.Target,
+		Outcome:   OutcomeResolved,
+		Decision:  decision,
+		DecidedBy: decidedBy,
+		PendingID: id,
+		Err:       err,
+	}
+	if err != nil {
+		event.Outcome = OutcomeError
+	}
+	if auditErr := g.auditor.Record(ctx, event); auditErr != nil {
+		return errors.Join(err, fmt.Errorf("record audit event: %w", auditErr))
+	}
+	return err
+}
+
+func (g *Guard) resolve(ctx context.Context, id PendingID, decision Decision, decidedBy string) (PendingRequest, error) {
+	if !decision.valid() {
+		return PendingRequest{}, fmt.Errorf("%w: unknown decision %q", ErrInvalidRequest, decision)
+	}
+	if strings.TrimSpace(decidedBy) == "" {
+		return PendingRequest{}, fmt.Errorf("%w: decided by is empty", ErrInvalidRequest)
+	}
+	if id == "" {
+		return PendingRequest{}, fmt.Errorf("%w: pending id is empty", ErrInvalidRequest)
+	}
+	pending, err := g.store.Resolve(ctx, id, decision, decidedBy)
+	if err != nil {
+		return PendingRequest{}, fmt.Errorf("resolve %s: %w", id, err)
+	}
+	return pending, nil
+}
