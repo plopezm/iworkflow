@@ -1,0 +1,81 @@
+package guard
+
+import (
+	"fmt"
+	"path/filepath"
+)
+
+// Bubblewrap confines commands with bwrap, the unprivileged namespace sandbox used on Linux. The argv is built by a
+// pure function, so its flags can be checked without running bwrap.
+type Bubblewrap struct {
+	bin string
+}
+
+// NewBubblewrap builds the sandbox for the bwrap program at bin, which must be an absolute path.
+func NewBubblewrap(bin string) (Bubblewrap, error) {
+	if !filepath.IsAbs(bin) {
+		return Bubblewrap{}, fmt.Errorf("%w: bwrap path must be absolute", ErrInvalidConfig)
+	}
+	return Bubblewrap{bin: bin}, nil
+}
+
+// Name implements Sandbox.
+func (Bubblewrap) Name() string {
+	return "bubblewrap"
+}
+
+// Wrap implements Sandbox.
+func (b Bubblewrap) Wrap(conf Confinement, argv []string) ([]string, error) {
+	if err := conf.validate(); err != nil {
+		return nil, err
+	}
+	if len(argv) == 0 {
+		return nil, fmt.Errorf("%w: empty command", ErrInvalidRequest)
+	}
+	return bwrapArgv(b.bin, conf, argv), nil
+}
+
+// bwrapArgv returns the bwrap command line that runs argv confined as conf says. Each flag has one purpose:
+//
+//   - --unshare-all: new user, pid, ipc, uts, mount, cgroup and network namespaces. The network is the only one a
+//     command may get back, and only through --share-net.
+//   - --share-net: added only when conf.AllowNetwork is set.
+//   - --die-with-parent: the sandbox dies with the executor if the executor is killed, so nothing outlives a run.
+//   - --new-session: the command gets its own terminal session, so it cannot inject input into a controlling terminal.
+//   - --cap-drop ALL: no capabilities inside the namespace.
+//   - --clearenv and --setenv: the command sees only PATH, HOME and LANG, whatever the parent passed.
+//   - --ro-bind-try on /usr, /bin, /lib, /lib64, /etc: the system is readable and never writable. "try" skips a
+//     directory the host does not have (for example /lib64 on some distributions).
+//   - --proc, --dev: a fresh procfs and minimal devices, so the host's processes and devices stay hidden.
+//   - --tmpfs /tmp: a private scratch directory that is not the host's /tmp.
+//   - --bind Root Root: the only writable path. It is bound after the tmpfs so it still wins when Root lies under /tmp.
+//   - --chdir Root: the working directory is Root.
+//
+// Anything else on the host is absent from the new root, so reading or writing it fails.
+func bwrapArgv(bin string, conf Confinement, argv []string) []string {
+	args := []string{bin, "--unshare-all"}
+	if conf.AllowNetwork {
+		args = append(args, "--share-net")
+	}
+	args = append(args,
+		"--die-with-parent",
+		"--new-session",
+		"--cap-drop", "ALL",
+		"--clearenv",
+		"--setenv", "PATH", safePath,
+		"--setenv", "HOME", conf.Root,
+		"--setenv", "LANG", "C",
+		"--ro-bind-try", "/usr", "/usr",
+		"--ro-bind-try", "/bin", "/bin",
+		"--ro-bind-try", "/lib", "/lib",
+		"--ro-bind-try", "/lib64", "/lib64",
+		"--ro-bind-try", "/etc", "/etc",
+		"--proc", "/proc",
+		"--dev", "/dev",
+		"--tmpfs", "/tmp",
+		"--bind", conf.Root, conf.Root,
+		"--chdir", conf.Root,
+		"--",
+	)
+	return append(args, argv...)
+}

@@ -85,9 +85,18 @@ const (
 	OutcomeError Outcome = "error"
 	// OutcomeResolved means the user decided a pending request.
 	OutcomeResolved Outcome = "resolved"
+	// OutcomeRunStarted means a command was about to start; it is recorded before the process exists.
+	OutcomeRunStarted Outcome = "run_started"
+	// OutcomeRunFinished means a command process ended, by itself or killed by the executor.
+	OutcomeRunFinished Outcome = "run_finished"
+	// OutcomeSandboxReady means an operating-system sandbox passed its self-test and confines commands.
+	OutcomeSandboxReady Outcome = "sandbox_ready"
+	// OutcomeSandboxUnavailable means no operating-system sandbox passed its self-test; commands need grants.
+	OutcomeSandboxUnavailable Outcome = "sandbox_unavailable"
 )
 
-// Event is one audit record.
+// Event is one audit record. The run fields (RunID, Sandboxed, ExitCode, Duration, TimedOut) are set only on command
+// events; ExitCode and Duration are meaningful on run_finished.
 type Event struct {
 	Time      time.Time
 	Actor     string
@@ -98,6 +107,11 @@ type Event struct {
 	DecidedBy string
 	PendingID PendingID
 	Err       error
+	RunID     string
+	Sandboxed bool
+	ExitCode  int
+	Duration  time.Duration
+	TimedOut  bool
 }
 
 // Config holds the dependencies of a Guard. All fields are required.
