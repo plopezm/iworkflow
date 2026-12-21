@@ -15,6 +15,7 @@ import (
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
 // botsFolder is the folder, under the data folder, that holds one memory file per bot.
@@ -94,7 +95,20 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client) (*Module, error)
 		Bots: repository, Stores: stores, Embedders: embedders, Clock: systemClock{}, IDs: ids,
 		Chunking: models.DefaultChunkOptions(),
 	}
-	tools := application.NewToolRegistry(application.NewMemoryTools(memory), application.NewSessionTools(memory))
+	roots := tools.NewBotRoots(repository)
+	guardian, auditor, err := newInMemoryGuard(roots)
+	if err != nil {
+		return nil, fmt.Errorf("bot guard: %w", err)
+	}
+	executor, err := newCommandExecutor(guardian, auditor)
+	if err != nil {
+		return nil, fmt.Errorf("bot executor: %w", err)
+	}
+	fileAndShellTools, err := tools.NewBotTools(guardian, executor, roots)
+	if err != nil {
+		return nil, fmt.Errorf("bot file and shell tools: %w", err)
+	}
+	registry := application.NewToolRegistry(application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools)
 	return &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
@@ -113,7 +127,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client) (*Module, error)
 		RecordMessage:  application.NewRecordMessage(memory),
 		SearchSessions: application.NewSearchSessions(memory),
 		RunBot: application.NewRunBot(application.RunDeps{
-			Bots: repository, Chat: chat, Tools: tools, Memory: memory,
+			Bots: repository, Chat: chat, Tools: registry, Memory: memory,
 		}),
 	}, nil
 }

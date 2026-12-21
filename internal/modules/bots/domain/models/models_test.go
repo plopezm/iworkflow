@@ -140,6 +140,33 @@ func TestProviderCredentialDefaultsAndValidation(t *testing.T) {
 	assert.ErrorIs(t, err, berrors.ErrInvalidProvider)
 }
 
+func TestFileShellAndWebToolsetsAreKnownAndStoredBotsKeepWorking(t *testing.T) {
+	chat := models.ModelRef{ProviderID: "p", Model: "m"}
+	assert.Equal(t, models.Toolset("fs"), models.ToolFS)
+	assert.Equal(t, models.Toolset("bash"), models.ToolBash)
+	assert.Equal(t, models.Toolset("web"), models.ToolWeb)
+
+	legacy := []models.Toolset{models.ToolMemory, models.ToolSessionSearch, models.ToolSkillManage, models.ToolCronJobs, models.ToolNotify, models.ToolHTTP, models.ToolSkillScripts}
+	assert.ElementsMatch(t, append(append([]models.Toolset(nil), legacy...), models.ToolFS, models.ToolBash, models.ToolWeb), models.Toolsets())
+
+	bot, err := models.NewBot("b", models.BotSpec{Name: "n", Chat: chat, Workdir: "/work/bot",
+		Toolsets: []models.Toolset{models.ToolWeb, models.ToolFS, models.ToolBash, models.ToolFS}})
+	require.NoError(t, err)
+	assert.Equal(t, []models.Toolset{models.ToolBash, models.ToolFS, models.ToolWeb}, bot.Toolsets())
+
+	// A bot stored before the new toolsets existed keeps its toolsets and still loads.
+	bot, err = models.NewBot("b", models.BotSpec{Name: "n", Chat: chat, Workdir: "/work/bot", Toolsets: legacy})
+	require.NoError(t, err)
+	assert.Len(t, bot.Toolsets(), len(legacy))
+	for _, toolset := range legacy {
+		assert.True(t, bot.Has(toolset), toolset)
+	}
+	assert.False(t, bot.Has(models.ToolFS))
+
+	_, err = models.NewBot("b", models.BotSpec{Name: "n", Chat: chat, Workdir: "/work/bot", Toolsets: []models.Toolset{"shell"}})
+	assert.ErrorIs(t, err, berrors.ErrInvalidBot)
+}
+
 func TestBotEffortAndWorkdir(t *testing.T) {
 	chat := models.ModelRef{ProviderID: "p", Model: "m"}
 	tests := []struct {
