@@ -86,3 +86,23 @@ func TestResolveFailureLeavesTheRequestOpenForARetry(t *testing.T) {
 	_, err = store.Resolve(context.Background(), id, guard.DecisionAllowOnce, "user")
 	require.NoError(t, err)
 }
+
+func TestOpenGrantedRefusesAPathThatIsNotAlreadyReal(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	real, err := filepath.EvalSymlinks(dir)
+	require.NoError(t, err)
+	target := filepath.Join(real, "a.txt")
+	require.NoError(t, os.WriteFile(target, []byte("x"), 0o600))
+	link := filepath.Join(real, "link")
+	require.NoError(t, os.Symlink(target, link))
+
+	file, err := guard.OpenGranted(target, os.O_RDONLY, 0)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+
+	_, err = guard.OpenGranted(link, os.O_RDONLY, 0)
+	require.ErrorIs(t, err, guard.ErrInvalidPath, "a grant names the real path; a link in its place is a swap")
+	err = guard.WriteGranted(link, []byte("y"), 0o600)
+	require.ErrorIs(t, err, guard.ErrInvalidPath)
+}

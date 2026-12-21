@@ -37,6 +37,15 @@ func OpenGranted(path string, flag int, perm fs.FileMode) (*os.File, error) {
 		_ = file.Close()
 		return nil, fmt.Errorf("%w: granted %s is not a regular file", ErrInvalidPath, resolved)
 	}
+	// The path must still lead to the file that was opened: a swap between the check and the open is refused.
+	if again, err := grantedPath(path); err != nil || again != resolved {
+		_ = file.Close()
+		return nil, fmt.Errorf("%w: granted %s changed while it was opened", ErrInvalidPath, resolved)
+	}
+	if now, err := os.Stat(resolved); err != nil || !os.SameFile(info, now) {
+		_ = file.Close()
+		return nil, fmt.Errorf("%w: granted %s changed while it was opened", ErrInvalidPath, resolved)
+	}
 	return file, nil
 }
 
@@ -76,6 +85,11 @@ func grantedPath(path string) (string, error) {
 	resolved, err := walk(path)
 	if err != nil {
 		return "", fmt.Errorf("resolve granted path: %w", err)
+	}
+	// A grant names a real location. A path that is not already real changed after it was authorized (a link was
+	// swapped in), so it is refused instead of followed.
+	if resolved != filepath.Clean(path) {
+		return "", fmt.Errorf("%w: granted %s is no longer the real path %s", ErrInvalidPath, path, resolved)
 	}
 	return resolved, nil
 }

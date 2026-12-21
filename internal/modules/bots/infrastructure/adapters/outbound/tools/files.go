@@ -48,12 +48,14 @@ func (a fileAccess) allow(ctx context.Context, action guard.Action, path string)
 	if err != nil {
 		return target{}, fmt.Errorf("find the bot's directory: %w", err)
 	}
-	if err := a.guard.Authorize(ctx, guard.Request{Actor: a.actor, Action: action, Target: path}); err != nil {
-		return target{}, pathDenial(err, path, root)
-	}
+	// The path is resolved once. The guard judges that real path and every later step acts on that same real path, so
+	// a link swapped in between cannot make the guard authorize one location and the tool touch another.
 	real, err := guard.RealPath(root, path)
 	if err != nil {
 		return target{}, fmt.Errorf("resolve %s: %w", path, err)
+	}
+	if err := a.guard.Authorize(ctx, guard.Request{Actor: a.actor, Action: action, Target: real}); err != nil {
+		return target{}, pathDenial(err, path, root)
 	}
 	inside := true
 	if _, err := guard.Confine(root, real); err != nil {
