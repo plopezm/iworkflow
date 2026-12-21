@@ -12,8 +12,9 @@ import (
 	"time"
 )
 
-// outputGrace is how long a finished run waits for its output pipes after its process group was killed. A process
-// that escaped the group keeps the pipes open; once the grace ends the pipes are closed so the run returns.
+// outputGrace is the last-resort wait for the output pipes after the command's tree was killed. Killing the tree closes
+// the pipes of every process that held them, so the wait ends at once; the grace only bounds a pipe that stays open
+// anyway (a holder that could not be seen or signalled), and then the pipes are closed by force.
 const outputGrace time.Duration = 2 * time.Second
 
 // capture is one output stream after it was read with its cap.
@@ -50,8 +51,9 @@ func closeQuietly(files ...*os.File) {
 }
 
 // runProcess starts argv in root with the scrubbed environment and stdin on /dev/null, in its own process group. It
-// returns when the process has exited, or when timeout or ctx ends it; in both cases the whole group is killed, so no
-// background child survives. A timeout is a result (TimedOut); a cancelled ctx is an error.
+// returns when the process has exited, or when timeout or ctx ends it; in both cases the whole tree is killed, so no
+// background child survives: the group, every descendant of the command, and every process that still holds its output
+// pipes. A timeout is a result (TimedOut); a cancelled ctx is an error.
 func runProcess(ctx context.Context, argv []string, root string, timeout time.Duration, maxOutput int) (Result, error) {
 	devNull, err := os.Open(os.DevNull)
 	if err != nil {
@@ -71,8 +73,8 @@ func runProcess(ctx context.Context, argv []string, root string, timeout time.Du
 	// child it left behind have closed them.
 	defer closeQuietly(devNull, outW, errW)
 
-	// The command context never cancels: killing the whole group on timeout or cancellation is done below, because
-	// exec would kill only the leader.
+	// The command context never cancels: killing the tree on timeout or cancellation is done below, because exec would
+	// kill only the leader.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), argv[0], argv[1:]...)
 	cmd.Dir = root
 	cmd.Env = scrubbedEnv(root)
@@ -89,7 +91,8 @@ func runProcess(ctx context.Context, argv []string, root string, timeout time.Du
 		return Result{}, fmt.Errorf("start %s: %w", argv[0], err)
 	}
 	closeQuietly(devNull, outW, errW)
-	pid := cmd.Process.Pid
+	// Recording starts at once: a child that leaves the group is only findable while its parent lives.
+	tree := watchTree(ctx, cmd.Process.Pid)
 
 	var stdout, stderr capture
 	var readers sync.WaitGroup
@@ -120,14 +123,17 @@ func runProcess(ctx context.Context, argv []string, root string, timeout time.Du
 	)
 	select {
 	case waitErr = <-waitCh:
+		// The leader exited. Whatever it left running, in the group or outside it, is killed now, while the pipes may
+		// still be open: that is what would otherwise keep the run waiting.
+		killErr = killTree(ctx, tree, outR, errR)
 	case <-runCtx.Done():
 		cancelled = ctx.Err() != nil
 		timedOut = !cancelled
-		killErr = errors.Join(killGroup(pid), killLeader(cmd))
+		// The tree is killed while the leader still lives: its children are found through it. Only then is the leader
+		// killed on its own, for a process that moved out of the group (bwrap does).
+		killErr = errors.Join(killTree(ctx, tree, outR, errR), killLeader(cmd))
 		waitErr = <-waitCh
 	}
-	// The leader is gone, but a background child may still run in the group: kill it too.
-	killErr = errors.Join(killErr, killGroup(pid))
 
 	readersDone := make(chan struct{})
 	go func() {

@@ -3,13 +3,18 @@
 package guard
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
 	"syscall"
+
+	"iworkflow/internal/core/process"
 )
+
+// runTree is the process tree of one command: its group, everything it started, and what escaped them.
+type runTree = *process.Tree
 
 // setProcessGroup makes the command the leader of a new process group, so the whole tree can be killed at once.
 func setProcessGroup(cmd *exec.Cmd) error {
@@ -17,14 +22,16 @@ func setProcessGroup(cmd *exec.Cmd) error {
 	return nil
 }
 
-// killGroup sends SIGKILL to every process in the group led by pid. A group that no longer exists is not an error.
-func killGroup(pid int) error {
-	if pid <= 1 {
-		// kill(-0) and kill(-1) address far more than one group; refuse them.
-		return fmt.Errorf("refuse to kill process group %d", pid)
-	}
-	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return fmt.Errorf("kill process group %d: %w", pid, err)
+// watchTree starts recording the tree of the command led by pid. Call it right after the command starts.
+func watchTree(ctx context.Context, pid int) runTree {
+	return process.Watch(ctx, pid)
+}
+
+// killTree ends the tree of a command. pipes are the command's output pipes: a process that escaped the group but still
+// holds one of them is killed too.
+func killTree(ctx context.Context, tree runTree, pipes ...*os.File) error {
+	if err := tree.Kill(ctx, pipes...); err != nil {
+		return fmt.Errorf("kill the command's processes: %w", err)
 	}
 	return nil
 }

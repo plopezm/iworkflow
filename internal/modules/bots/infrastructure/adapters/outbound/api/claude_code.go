@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -138,7 +140,7 @@ type claudeResult struct {
 }
 
 // run executes one call: it takes a slot, runs the CLI in a fresh empty folder with a clean environment, feeds the prompt
-// on stdin and kills the whole process group at the timeout or when ctx is done. Errors never carry stderr or the prompt.
+// on stdin and kills the whole process tree at the timeout or when ctx is done. Errors never carry stderr or the prompt.
 func (r *claudeRunner) run(ctx context.Context, args []string, prompt string) (claudeResult, error) {
 	binary, err := r.lookPath(r.binary)
 	if err != nil {
@@ -162,16 +164,82 @@ func (r *claudeRunner) run(ctx context.Context, args []string, prompt string) (c
 
 	stdout := newCappedBuffer(r.maxOut)
 	stderr := newCappedBuffer(maxClaudeStderr)
-	cmd := exec.CommandContext(runCtx, binary, args...)
+	// The output goes to our own pipes, not to exec's copy goroutines: the write ends are handed to the CLI, and the read
+	// ends let the kill find whatever still holds them open.
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		return claudeResult{}, fmt.Errorf("%w: create the stdout pipe of the claude CLI: %w", berrors.ErrProviderRequest, err)
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		closeFiles(outR, outW)
+		return claudeResult{}, fmt.Errorf("%w: create the stderr pipe of the claude CLI: %w", berrors.ErrProviderRequest, err)
+	}
+	// The command context never cancels: the tree is killed below, while the CLI still lives, because exec would kill
+	// only the CLI and its children would be lost.
+	cmd := exec.CommandContext(context.WithoutCancel(runCtx), binary, args...)
 	cmd.Dir = dir
 	cmd.Env = claudeEnv(os.Environ())
 	cmd.Stdin = strings.NewReader(prompt)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	startInGroup(cmd)
-	cmd.Cancel = func() error { return killGroup(cmd) }
+	cmd.Stdout = outW
+	cmd.Stderr = errW
 	cmd.WaitDelay = claudeKillGrace
-	runErr := cmd.Run()
+	startInGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		closeFiles(outR, outW, errR, errW)
+		return claudeResult{}, fmt.Errorf("%w: start the claude CLI: %w", berrors.ErrProviderRequest, err)
+	}
+	// The parent keeps its write ends only until the CLI has them: readers see end of file once the CLI and anything it
+	// left behind have closed them.
+	closeFiles(outW, errW)
+	// Recording starts at once: a process that leaves the group is only findable while its parent lives.
+	tree := watchCall(ctx, cmd)
+
+	var readers sync.WaitGroup
+	var copyErrs [2]error
+	readers.Add(2)
+	go func() {
+		defer readers.Done()
+		defer closeFiles(outR)
+		// The buffer never fails a write, so the copy only fails when the pipe itself does.
+		_, copyErrs[0] = io.Copy(stdout, outR)
+	}()
+	go func() {
+		defer readers.Done()
+		defer closeFiles(errR)
+		_, copyErrs[1] = io.Copy(stderr, errR)
+	}()
+
+	// cmd.Wait only reaps the CLI: the pipes are plain files, so no copy goroutine holds Wait back (stdin is a reader
+	// whose write ends at the pipe buffer or at WaitDelay). The goroutine is owned here and its result is always received.
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
+
+	var runErr, killErr error
+	select {
+	case runErr = <-waitCh:
+		// The CLI exited: whatever it left running is killed now, while the pipes may still be open.
+		killErr = killCall(ctx, tree, outR, errR)
+	case <-runCtx.Done():
+		// The tree is killed while the CLI still lives, so its children are found through it.
+		killErr = killCall(ctx, tree, outR, errR)
+		runErr = <-waitCh
+	}
+
+	readersDone := make(chan struct{})
+	go func() {
+		readers.Wait()
+		close(readersDone)
+	}()
+	grace := time.NewTimer(claudeKillGrace)
+	select {
+	case <-readersDone:
+	case <-grace.C:
+		// Last resort: a pipe that stays open after the kill is closed by force, so the call still returns.
+		closeFiles(outR, errR)
+		<-readersDone
+	}
+	grace.Stop()
 
 	if runErr != nil {
 		if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -185,6 +253,9 @@ func (r *claudeRunner) run(ctx context.Context, args []string, prompt string) (c
 			return claudeResult{}, classifyFailure(stdout.String()+"\n"+stderr.String(), exitErr.ExitCode())
 		}
 		return claudeResult{}, fmt.Errorf("%w: start the claude CLI: %w", berrors.ErrProviderRequest, runErr)
+	}
+	if err := errors.Join(killErr, copyErrs[0], copyErrs[1]); err != nil {
+		return claudeResult{}, fmt.Errorf("%w: read the claude CLI output: %w", berrors.ErrProviderRequest, err)
 	}
 	if stdout.truncated {
 		return claudeResult{}, fmt.Errorf("%w: the claude CLI output exceeds %d bytes", berrors.ErrProviderResponse, r.maxOut)
@@ -235,6 +306,13 @@ func decodeClaudeResult(raw []byte) (claudeResult, error) {
 		return claudeResult{}, fmt.Errorf("%w: the claude CLI output is not a result", berrors.ErrProviderResponse)
 	}
 	return result, nil
+}
+
+// closeFiles closes files the caller has finished with. A second close of the same file is harmless.
+func closeFiles(files ...*os.File) {
+	for _, f := range files {
+		_ = f.Close()
+	}
 }
 
 // cappedBuffer keeps at most limit bytes and records that the rest was dropped. It never fails a write, so a long output
