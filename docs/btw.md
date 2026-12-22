@@ -30,6 +30,8 @@ Every question and its answer are kept with their task, so you can read them aga
 | Questions list | **Actions → btw questions** opens the list of the task as a tab of the panel, newest first. The entry shows how many answers are still being written |
 | Ask from the list | The box above the list asks the same way as the composer: `Enter` asks, and an accepted question clears the box. A refused question keeps its text and says why |
 | Questions from the composer | A question asked from the composer shows in the list and in the entry's count at once, without reloading |
+| Questions from another tab | A question asked from another browser tab of the same task shows in an open list and in the entry's count, without reloading |
+| Reset to backlog | A task reset to backlog keeps its questions: **Preguntas btw** is offered in its backlog body while it has some. It asks nothing new until it starts again |
 | Agent busy | Works while the agent is running. One answer at a time: while an answer streams, a new question is refused until it ends |
 | Isolation | The fork runs with your Claude hooks and slash commands disabled, so nothing you ask is recorded by memory, telemetry or review hooks. **Your guard hooks do not apply to the fork either**: a hook that gates or blocks tools does not run there. The read-only guarantee is the tool list (Read, Grep, Glob), not your hooks |
 | Token usage | The footer shows `Read-only · N tokens apart` when Claude reports usage. These tokens are not added to the task's conversation |

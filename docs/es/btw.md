@@ -30,6 +30,8 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Lista de preguntas | **Acciones → Preguntas btw** abre la lista de la tarea como pestaña del panel, de la más reciente a la más antigua. La entrada muestra cuántas respuestas se están escribiendo |
 | Preguntar desde la lista | La caja sobre la lista pregunta igual que el composer: `Enter` pregunta, y una pregunta aceptada vacía la caja. Una pregunta rechazada conserva su texto y dice por qué |
 | Preguntas desde el composer | Una pregunta hecha desde el composer aparece en la lista y en el contador de la entrada en el acto, sin recargar |
+| Preguntas desde otra pestaña | Una pregunta hecha desde otra pestaña del navegador de la misma tarea aparece en una lista abierta y en el contador de la entrada, sin recargar |
+| Tarea reiniciada a pendiente | Una tarea reiniciada a pendientes conserva sus preguntas: **Preguntas btw** se ofrece en su cuerpo de pendiente mientras tenga alguna. No pregunta nada nuevo hasta que vuelva a empezar |
 | Agente ocupado | Funciona mientras el agente trabaja. Una respuesta a la vez: mientras una respuesta se está escribiendo, una pregunta nueva se rechaza hasta que termine |
 | Aislamiento | La bifurcación se ejecuta con tus hooks y comandos de Claude desactivados, así que lo que preguntas no lo registran los hooks de memoria, telemetría ni revisión. **Tus hooks de guarda tampoco se aplican a la bifurcación**: un hook que bloquea o filtra herramientas no se ejecuta allí. La garantía de solo lectura es la lista de herramientas (Read, Grep, Glob), no tus hooks |
 | Tokens | El pie muestra `Solo lectura · N tokens aparte` cuando Claude informa de su uso. Estos tokens no se suman a la conversación de la tarea |
