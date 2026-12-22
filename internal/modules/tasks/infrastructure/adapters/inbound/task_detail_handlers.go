@@ -98,6 +98,9 @@ type DetailUseCases struct {
 	// BtwThreads reads the btw thread the page restores on a reload. Both are optional: nil shows no btw.
 	Capabilities RuntimeCapabilityReader
 	BtwThreads   BtwThreadReader
+	// BtwQuestions reads the stored btw questions of the task: the list, the btw entry of the actions and the answer tabs.
+	// Optional: nil shows no list and the entry only when the runtime answers btw.
+	BtwQuestions BtwQuestionsReader
 	// JiraPanel is the Jira panel of a task and whether the strip offers its tab. Optional: nil hides the Jira tab.
 	JiraPanel JiraPanels
 	// Terminal tells the terminal session of a task, and TerminalView renders its xterm. Both are optional: without them
@@ -132,7 +135,7 @@ func (h *DetailHandlers) Tabs() []dock.Route {
 				return h.detailTab(ctx, params["id"])
 			},
 		},
-	}, append(h.fileRoutes(), h.subagentRoutes()...)...)
+	}, append(append(h.fileRoutes(), h.subagentRoutes()...), h.btwQuestionRoutes()...)...)
 }
 
 // Mount registers the htmx endpoints of the detail page. Start, abort, resume, finish and discard answer the page;
@@ -157,6 +160,8 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Get("/tasks/{id}/actions", h.taskActions)
 	r.Get("/tasks/{id}/subagents-body", h.subagents)
 	r.Get("/tasks/{id}/subagent-log/{sid}", h.subagentLog)
+	r.Get("/tasks/{id}/questions-body", h.btwQuestionsBody)
+	r.Get("/tasks/{id}/btw-entry", h.btwEntry)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
 }
@@ -204,6 +209,7 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	if view.CanBtw {
 		view.Btw = h.btwView(ctx, task.ID)
 	}
+	view.BtwList = h.btwListSummary(ctx, task.ID, view.CanBtw)
 	transcript, transcriptErr := h.loadTranscript(ctx, task.ID)
 	if transcriptErr != nil {
 		view.TranscriptError = transcriptErr.Error()
