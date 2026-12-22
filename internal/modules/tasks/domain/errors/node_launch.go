@@ -23,6 +23,14 @@ func NodeRelatedUnsupported() Error {
 	return Unsupported("las tareas con proyectos relacionados solo se ejecutan en este PC: sus carpetas no están en el nodo")
 }
 
+// NodeBaseRefreshFailed means the base of a task that runs on an irelay node could not be refreshed from its remote: the
+// remote did not answer, timed out or refused access. The base may well exist, so this is not a missing base. Nothing is
+// used in its place: a stale remote-tracking copy is never sent. detail is the remote and the branch ("origin/main"); the
+// git output stays out of the error, because it can carry a URL, and goes to the log instead.
+func NodeBaseRefreshFailed(detail string) Error {
+	return Error{kind: kindNodeBaseRefresh, detail: detail}
+}
+
 // NodeProjectsUnsupported refuses a multi-project task on a node: its repositories are folders of this PC, which the node
 // does not hold, and the prompt names them.
 func NodeProjectsUnsupported() Error {

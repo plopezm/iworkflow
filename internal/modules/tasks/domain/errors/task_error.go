@@ -57,6 +57,7 @@ const (
 	kindAnswerNotRecorded
 	kindInvalidRelatedProject
 	kindInvalidTaskProject
+	kindNodeBaseRefresh
 )
 
 // ErrHookBlocked means a lifecycle hook blocked the task action before it changed anything. The hooks adapter
@@ -146,6 +147,8 @@ func (e Error) Error() string {
 		return "proyecto relacionado inválido: " + e.detail
 	case kindInvalidTaskProject:
 		return "proyecto de la tarea inválido: " + e.detail
+	case kindNodeBaseRefresh:
+		return "no se pudo actualizar la base desde su remoto: " + e.detail
 	default:
 		return "error desconocido: " + e.detail
 	}

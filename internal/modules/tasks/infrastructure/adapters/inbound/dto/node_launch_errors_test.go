@@ -10,6 +10,7 @@ import (
 
 	"iworkflow/internal/core/i18n"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
+	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
 // launchTextIn is the text of a node launch refusal in one language.
@@ -76,6 +77,26 @@ func TestNodeLaunchRefusalsAreTranslatedIntoEveryLanguage(t *testing.T) {
 				i18n.Zh: "带有关联项目的任务只能在本机运行：这些文件夹不在节点上",
 				i18n.De: "Aufgaben mit verwandten Projekten laufen nur auf diesem PC: deren Ordner liegen nicht auf dem Knoten",
 				i18n.Fr: "les tâches avec des projets liés ne s’exécutent que sur ce PC : leurs dossiers ne sont pas sur le nœud",
+			},
+		},
+		"base missing": {
+			err: fmt.Errorf("empaquetar la base %q de /repo: %w", "origin/gone", outbound.ErrNodeBaseMissing),
+			want: map[i18n.Locale]string{
+				i18n.En: "the base branch does not exist on this PC or on its remote: check its name, or create it before starting the task",
+				i18n.Es: "la rama base no existe en este PC ni en su remoto: revisa su nombre o créala antes de iniciar la tarea",
+				i18n.Zh: "基础分支在本机和其远程上都不存在：请检查名称，或在启动任务前创建它",
+				i18n.De: "Die Basis-Branch existiert weder auf diesem PC noch auf ihrem Remote: prüfe den Namen oder lege sie an, bevor du die Aufgabe startest",
+				i18n.Fr: "la branche de base n’existe ni sur ce PC ni sur son distant : vérifiez son nom ou créez-la avant de démarrer la tâche",
+			},
+		},
+		"base refresh failed": {
+			err: fmt.Errorf("empaquetar la base %q de /repo: %w", "origin/main", werrors.NodeBaseRefreshFailed("origin/main")),
+			want: map[i18n.Locale]string{
+				i18n.En: "could not refresh the base from its remote: it did not answer, timed out or refused access. Try again",
+				i18n.Es: "no se pudo actualizar la base desde su remoto: no respondió, agotó el tiempo o rechazó el acceso. Vuelve a intentarlo",
+				i18n.Zh: "无法从其远程更新基础分支：远程没有响应、超时或拒绝访问。请稍后重试",
+				i18n.De: "Die Basis konnte nicht von ihrem Remote aktualisiert werden: Er hat nicht geantwortet, das Zeitlimit wurde überschritten oder der Zugriff verweigert. Versuche es erneut",
+				i18n.Fr: "impossible de mettre à jour la base depuis son distant : il n’a pas répondu, a dépassé le délai ou refusé l’accès. Réessayez",
 			},
 		},
 	}

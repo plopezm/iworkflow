@@ -5,6 +5,7 @@ import (
 
 	"iworkflow/internal/core/i18n"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
+	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
 // Refusals of a start on an irelay node (domain/errors/node_launch.go). The domain keeps their Spanish texts; the page shows
@@ -45,6 +46,20 @@ var (
 		De: "Aufgaben mit verwandten Projekten laufen nur auf diesem PC: deren Ordner liegen nicht auf dem Knoten",
 		Fr: "les tâches avec des projets liés ne s’exécutent que sur ce PC : leurs dossiers ne sont pas sur le nœud",
 	}
+	msgNodeBaseMissing = i18n.Msg{
+		En: "the base branch does not exist on this PC or on its remote: check its name, or create it before starting the task",
+		Es: "la rama base no existe en este PC ni en su remoto: revisa su nombre o créala antes de iniciar la tarea",
+		Zh: "基础分支在本机和其远程上都不存在：请检查名称，或在启动任务前创建它",
+		De: "Die Basis-Branch existiert weder auf diesem PC noch auf ihrem Remote: prüfe den Namen oder lege sie an, bevor du die Aufgabe startest",
+		Fr: "la branche de base n’existe ni sur ce PC ni sur son distant : vérifiez son nom ou créez-la avant de démarrer la tâche",
+	}
+	msgNodeBaseRefreshFailed = i18n.Msg{
+		En: "could not refresh the base from its remote: it did not answer, timed out or refused access. Try again",
+		Es: "no se pudo actualizar la base desde su remoto: no respondió, agotó el tiempo o rechazó el acceso. Vuelve a intentarlo",
+		Zh: "无法从其远程更新基础分支：远程没有响应、超时或拒绝访问。请稍后重试",
+		De: "Die Basis konnte nicht von ihrem Remote aktualisiert werden: Er hat nicht geantwortet, das Zeitlimit wurde überschritten oder der Zugriff verweigert. Versuche es erneut",
+		Fr: "impossible de mettre à jour la base depuis son distant : il n’a pas répondu, a dépassé le délai ou refusé l’accès. Réessayez",
+	}
 )
 
 // NodeLaunchRefusal is the translated refusal of a start on an irelay node, or nil when err is not one of those
@@ -63,6 +78,10 @@ func NodeLaunchRefusal(err error) *FormError {
 		return formErr(msgNodeProjectsUnsupported, nil)
 	case errors.Is(err, werrors.NodeRelatedUnsupported()):
 		return formErr(msgNodeRelatedUnsupported, nil)
+	case errors.Is(err, werrors.NodeBaseRefreshFailed("")):
+		return formErr(msgNodeBaseRefreshFailed, nil)
+	case errors.Is(err, outbound.ErrNodeBaseMissing):
+		return formErr(msgNodeBaseMissing, nil)
 	}
 	return nil
 }

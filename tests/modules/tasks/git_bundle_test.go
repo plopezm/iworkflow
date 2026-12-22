@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/git"
 )
@@ -207,6 +208,24 @@ func TestBundleOriginBaseMissingAfterRefreshIsTypedError(t *testing.T) {
 	_, err := adapter.BundleBase(bg(), master, "origin/gone", nil, realDir(t, t.TempDir()))
 
 	require.ErrorIs(t, err, outbound.ErrNodeBaseMissing)
+}
+
+// An origin that cannot be reached is a refresh failure of the base, not a base that does not exist: the operator is told
+// to try again, and nothing is written.
+func TestBundleOriginUnreachableIsARefreshFailureNotAMissingBase(t *testing.T) {
+	origin := newGitRepository(t)
+	master := cloneRepo(t, origin)
+	gitCmd(t, master, "remote", "set-url", "origin", filepath.Join(realDir(t, t.TempDir()), "gone.git"))
+	adapter, _ := newAdapter(t)
+	dir := realDir(t, t.TempDir())
+
+	_, err := adapter.BundleBase(bg(), master, "origin/main", nil, dir)
+
+	require.ErrorIs(t, err, werrors.NodeBaseRefreshFailed("origin/main"))
+	require.NotErrorIs(t, err, outbound.ErrNodeBaseMissing)
+	entries, readErr := os.ReadDir(dir)
+	require.NoError(t, readErr)
+	require.Empty(t, entries)
 }
 
 func TestBundleEmptyWhenTheNodeHasTheTipReturnsTypedError(t *testing.T) {

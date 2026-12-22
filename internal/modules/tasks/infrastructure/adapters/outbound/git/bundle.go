@@ -53,6 +53,8 @@ func (a *WorktreeAdapter) BundleBase(ctx context.Context, repo string, base stri
 type bundleOptions struct {
 	// timeout bounds the creation of the bundle.
 	timeout time.Duration
+	// fetchTimeout bounds each remote call of a refresh of a remote-tracking base. Zero means fetchTimeout.
+	fetchTimeout time.Duration
 	// afterResolve, when set, runs once the base is resolved to its commit. Tests use it to move the ref.
 	afterResolve func()
 }
@@ -73,7 +75,11 @@ func (a *WorktreeAdapter) bundleBase(ctx context.Context, repo string, base stri
 	if err != nil {
 		return outbound.NodeBundle{}, err
 	}
-	kind, ref, err := a.resolveBase(ctx, repo, base)
+	fetchBound := opts.fetchTimeout
+	if fetchBound <= 0 {
+		fetchBound = fetchTimeout
+	}
+	kind, ref, err := a.resolveBase(ctx, repo, base, fetchBound)
 	if err != nil {
 		return outbound.NodeBundle{}, err
 	}
@@ -112,7 +118,7 @@ func (a *WorktreeAdapter) bundleBase(ctx context.Context, repo string, base stri
 // resolveBase says where base comes from and returns the explicit full ref to bundle. A local branch wins, as git
 // resolves the name; otherwise a name that starts with a configured remote is a remote-tracking base, refreshed from
 // its remote before it is read, so a base pushed after the last fetch is found.
-func (a *WorktreeAdapter) resolveBase(ctx context.Context, repo string, base string) (outbound.BaseKind, string, error) {
+func (a *WorktreeAdapter) resolveBase(ctx context.Context, repo string, base string, fetchBound time.Duration) (outbound.BaseKind, string, error) {
 	remotes, err := gitBounded(ctx, plumbingTimeout, repo, "remote")
 	if err != nil {
 		return "", "", err
@@ -129,7 +135,7 @@ func (a *WorktreeAdapter) resolveBase(ctx context.Context, repo string, base str
 		return "", "", missingBase(base)
 	}
 	remote, branch, _ := splitRemoteBranch(base, remotes)
-	if err := fetchRemoteBranch(ctx, repo, remote, branch); err != nil {
+	if err := fetchRemoteBranch(ctx, repo, remote, branch, fetchBound); err != nil {
 		return "", "", err
 	}
 	return outbound.BaseOrigin, remoteRefsPrefix + base, nil
@@ -137,20 +143,63 @@ func (a *WorktreeAdapter) resolveBase(ctx context.Context, repo string, base str
 
 // fetchRemoteBranch fetches only the base branch from its own remote, so a repository with other remotes (or a slow one)
 // is never contacted for a base that does not live there.
-func fetchRemoteBranch(ctx context.Context, repo string, remote string, branch string) error {
+//
+// A failed fetch is classified by asking the remote itself: only a remote that answers that it has no such branch
+// makes the base missing. Anything else (unreachable, timed out, access refused) is a refresh failure. A remote-tracking
+// copy that is already here is never used in place of a refresh that failed: the stale copy would be sent as if it were
+// current.
+func fetchRemoteBranch(ctx context.Context, repo string, remote string, branch string, bound time.Duration) error {
 	refspec := "+" + localRefsPrefix + branch + ":" + remoteRefsPrefix + remote + "/" + branch
-	out, err := runBounded(ctx, fetchTimeout, repo, "fetch", "--quiet", remote, refspec)
+	out, err := runBounded(ctx, bound, repo, "fetch", "--quiet", remote, refspec)
 	if err != nil {
-		return err
+		return refreshCause(ctx, err, remote, branch)
 	}
 	if out.success {
 		return nil
 	}
-	// A branch the remote does not have (and this repository never had) is a missing base, not a failed refresh.
-	if known, refErr := boundedRefExists(ctx, repo, remoteRefsPrefix+remote+"/"+branch); refErr == nil && !known {
+	lacks, err := remoteLacksBranch(ctx, repo, remote, branch, bound)
+	if err != nil {
+		return refreshCause(ctx, err, remote, branch)
+	}
+	if lacks {
 		return missingBase(remote + "/" + branch)
 	}
-	return werrors.Git(fmt.Sprintf("no se pudo actualizar la rama remota %s/%s: %s", remote, branch, out.stderr))
+	return refreshFailed(remote, branch, out.stderr)
+}
+
+// lsRemoteNoMatch is the exit status of `git ls-remote --exit-code` when the remote lists no ref that matches.
+const lsRemoteNoMatch = 2
+
+// remoteLacksBranch asks the remote whether it has branch. It is true only when the remote answers that it has no such
+// branch. A remote that cannot be asked (unreachable, timed out, access refused) is an error, never a missing branch.
+func remoteLacksBranch(ctx context.Context, repo string, remote string, branch string, bound time.Duration) (bool, error) {
+	out, err := runBounded(ctx, bound, repo, "ls-remote", "--exit-code", remote, localRefsPrefix+branch)
+	if err != nil {
+		return false, err
+	}
+	switch out.exitCode {
+	case 0:
+		return false, nil
+	case lsRemoteNoMatch:
+		return true, nil
+	default:
+		return false, fmt.Errorf("ls-remote %s: %s", remote, out.stderr)
+	}
+}
+
+// refreshCause returns the cause of a remote call that failed without an answer. A cancelled parent context is returned as
+// it is; a timeout or any other failure to reach the remote is a refresh failure.
+func refreshCause(ctx context.Context, err error, remote string, branch string) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	return refreshFailed(remote, branch, err.Error())
+}
+
+// refreshFailed is the refresh failure of remote/branch. The cause goes to the log only: git output can carry a URL.
+func refreshFailed(remote string, branch string, cause string) error {
+	slog.Warn("could not refresh the base from its remote", "remote", remote, "branch", branch, "cause", cause)
+	return werrors.NodeBaseRefreshFailed(remote + "/" + branch)
 }
 
 // commitAt returns the commit that ref points to. A ref that does not resolve is a missing base.

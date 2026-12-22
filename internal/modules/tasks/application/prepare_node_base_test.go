@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/modules/tasks/application"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
@@ -83,6 +84,7 @@ func TestPrepareNodeBaseReturnsPortErrorsUnchanged(t *testing.T) {
 		err  error
 	}{
 		{name: "missing base", err: outbound.ErrNodeBaseMissing},
+		{name: "refresh failed", err: werrors.NodeBaseRefreshFailed("origin/develop")},
 		{name: "empty bundle", err: outbound.ErrNodeBundleEmpty},
 		{name: "other failure", err: errors.New("fetch refused")},
 	}

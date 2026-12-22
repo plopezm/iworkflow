@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
@@ -191,4 +192,155 @@ func TestBundleSweepsStalePinRefsButKeepsFreshOnes(t *testing.T) {
 	require.NoError(t, err)
 	remaining := runGitIn(t, repo, "for-each-ref", "--format=%(refname)", pinRefPrefix)
 	require.Equal(t, fresh, strings.TrimSpace(remaining))
+}
+
+// originFixture returns a master repository on main whose remote origin is a bare repository holding the same main. The
+// master's origin/main is up to date when it returns.
+func originFixture(t *testing.T) (string, string) {
+	t.Helper()
+	master := isolatedRepo(t)
+	origin, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	runGitIn(t, origin, "init", "--bare", "-q", "-b", "main")
+	runGitIn(t, master, "remote", "add", "origin", origin)
+	runGitIn(t, master, "push", "-q", "origin", "main")
+	return master, origin
+}
+
+// remoteClone clones origin into a new folder with an identity, so a test can move the remote without touching the master
+// repository under test.
+func remoteClone(t *testing.T, origin string) string {
+	t.Helper()
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	runGitIn(t, parent, "clone", "-q", origin, "remote")
+	clone := filepath.Join(parent, "remote")
+	runGitIn(t, clone, "config", "user.email", "test@example.com")
+	runGitIn(t, clone, "config", "user.name", "Test")
+	runGitIn(t, clone, "config", "commit.gpgsign", "false")
+	return clone
+}
+
+// installFetchShim puts a git wrapper first on PATH that stops at `fetch`: it marks that it started and sleeps, so a test
+// can let the fetch run out of its time. Every other command runs the real git. It returns the marker path.
+func installFetchShim(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the git wrapper is a shell script")
+	}
+	realGit, err := exec.LookPath("git")
+	require.NoError(t, err)
+	shimDir := t.TempDir()
+	started := filepath.Join(t.TempDir(), "started")
+	script := "#!/bin/sh\n" +
+		"if [ \"$3\" = fetch ]; then\n" +
+		"  : > '" + started + "'\n" +
+		"  sleep 30\n" +
+		"fi\n" +
+		"exec '" + realGit + "' \"$@\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(shimDir, "git"), []byte(script), 0o755))
+	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return started
+}
+
+// The refresh of a remote-tracking base fetches only that branch and moves its remote-tracking ref; the other branches of
+// the remote stay where they were.
+func TestBundleRefreshFetchesOnlyTheBaseBranchIntoItsRemoteTrackingRef(t *testing.T) {
+	master, origin := originFixture(t)
+	remote := remoteClone(t, origin)
+	runGitIn(t, remote, "push", "-q", "origin", "main:refs/heads/side")
+	newTip := commitIn(t, remote, "next.txt", "remote work\n")
+	runGitIn(t, remote, "push", "-q", "origin", "main")
+	adapter, err := NewWorktreeAdapter(t.TempDir())
+	require.NoError(t, err)
+
+	got, err := adapter.BundleBase(context.Background(), master, "origin/main", nil, t.TempDir())
+
+	require.NoError(t, err)
+	require.Equal(t, newTip, got.Tip)
+	require.Equal(t, newTip, runGitIn(t, master, "rev-parse", "refs/remotes/origin/main"))
+	require.Empty(t, runGitIn(t, master, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/side"),
+		"a base refresh must not fetch the other branches of the remote")
+}
+
+// A branch the remote really lacks is a missing base, whether or not a stale remote-tracking copy of it is left here.
+// A stale copy is never used in its place: the base is missing, not found through the copy.
+func TestBundleRefreshMapsABranchTheRemoteLacksToMissingBase(t *testing.T) {
+	master, origin := originFixture(t)
+	adapter, err := NewWorktreeAdapter(t.TempDir())
+	require.NoError(t, err)
+
+	t.Run("never existed", func(t *testing.T) {
+		_, err := adapter.bundleBase(context.Background(), master, "origin/feature", nil, t.TempDir(), bundleOptions{timeout: bundleTimeout})
+
+		require.ErrorIs(t, err, outbound.ErrNodeBaseMissing)
+		require.NotErrorIs(t, err, werrors.NodeBaseRefreshFailed("origin/feature"))
+	})
+
+	t.Run("deleted on the remote, stale copy kept here", func(t *testing.T) {
+		remote := remoteClone(t, origin)
+		runGitIn(t, remote, "push", "-q", "origin", "main:refs/heads/feature")
+		runGitIn(t, master, "fetch", "-q", "origin", "feature")
+		runGitIn(t, master, "rev-parse", "--verify", "-q", "refs/remotes/origin/feature")
+		runGitIn(t, origin, "update-ref", "-d", "refs/heads/feature")
+
+		_, err := adapter.bundleBase(context.Background(), master, "origin/feature", nil, t.TempDir(), bundleOptions{timeout: bundleTimeout})
+
+		require.ErrorIs(t, err, outbound.ErrNodeBaseMissing)
+		require.NotErrorIs(t, err, werrors.NodeBaseRefreshFailed("origin/feature"))
+	})
+}
+
+// An origin that cannot be reached (gone, or a folder that is not a repository) is a refresh failure, not a missing base.
+// With the remote-tracking copy kept, the refresh still fails and the stale copy is not bundled in its place: a failed
+// refresh never falls back to the copy here. Nothing is written when the refresh fails.
+func TestBundleUnreachableRemoteIsARefreshFailureNotAMissingBase(t *testing.T) {
+	remotes := map[string]func(t *testing.T) string{
+		"remote path gone": func(t *testing.T) string {
+			return filepath.Join(t.TempDir(), "gone.git")
+		},
+		"remote folder is not a repository": func(t *testing.T) string {
+			return t.TempDir()
+		},
+	}
+	for name, remoteURL := range remotes {
+		for _, keepStaleCopy := range []bool{true, false} {
+			t.Run(name, func(t *testing.T) {
+				master, _ := originFixture(t)
+				runGitIn(t, master, "remote", "set-url", "origin", remoteURL(t))
+				if !keepStaleCopy {
+					runGitIn(t, master, "update-ref", "-d", "refs/remotes/origin/main")
+				}
+				adapter, err := NewWorktreeAdapter(t.TempDir())
+				require.NoError(t, err)
+				dir := t.TempDir()
+
+				_, err = adapter.BundleBase(context.Background(), master, "origin/main", nil, dir)
+
+				require.ErrorIs(t, err, werrors.NodeBaseRefreshFailed("origin/main"))
+				require.NotErrorIs(t, err, outbound.ErrNodeBaseMissing)
+				require.NoFileExists(t, filepath.Join(dir, bundleFile))
+			})
+		}
+	}
+}
+
+// A fetch that runs out of its time is a refresh failure: the timeout is a transient failure of the remote, not a missing
+// base, and the bundle is not written.
+func TestBundleRefreshTimeoutIsARefreshFailure(t *testing.T) {
+	master, _ := originFixture(t)
+	started := installFetchShim(t)
+	adapter, err := NewWorktreeAdapter(t.TempDir())
+	require.NoError(t, err)
+	dir := t.TempDir()
+
+	_, err = adapter.bundleBase(context.Background(), master, "origin/main", nil, dir, bundleOptions{
+		timeout:      bundleTimeout,
+		fetchTimeout: 300 * time.Millisecond,
+	})
+
+	require.FileExists(t, started, "the fetch must have started before it ran out of time")
+	require.ErrorIs(t, err, werrors.NodeBaseRefreshFailed("origin/main"))
+	require.NotErrorIs(t, err, outbound.ErrNodeBaseMissing)
+	require.NoFileExists(t, filepath.Join(dir, bundleFile))
 }
