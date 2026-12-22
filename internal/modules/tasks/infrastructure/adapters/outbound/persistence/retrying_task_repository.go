@@ -179,9 +179,9 @@ func (r *RetryingTaskRepository) UpdateDetailsRelatedAndProjectsIfBacklog(ctx co
 	})
 }
 
-func (r *RetryingTaskRepository) ClaimForStart(ctx context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error) {
+func (r *RetryingTaskRepository) ClaimForStart(ctx context.Context, id models.TaskID, node string, branch string, worktreePath string, baseBranch string) (bool, error) {
 	return retry(r, ctx, "claim_for_start", func() (bool, error) {
-		return r.inner.ClaimForStart(ctx, id, branch, worktreePath, baseBranch)
+		return r.inner.ClaimForStart(ctx, id, node, branch, worktreePath, baseBranch)
 	})
 }
 

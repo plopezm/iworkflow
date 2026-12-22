@@ -300,6 +300,12 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
+	// The node capability of the runtime is wired explicitly: a runtime without it fails the composition here, not every
+	// remote start later.
+	nodeAgents, err := requireNodeAgents(agentRuntime)
+	if err != nil {
+		return nil, fmt.Errorf("tasks module: %w", err)
+	}
 	// Diffs are read through the cache; every other git call goes to the adapter underneath. The router sends each call to
 	// the host of its task's node: this PC for a local task. The hosts of the nodes are relay hosts when a node lookup is
 	// configured, and refuse every node otherwise.
@@ -366,6 +372,7 @@ func NewModule(deps Deps) (*Module, error) {
 	start := application.NewStartTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, attachments, attachmentStorage, relatedLaunch, newUUID, clock)
 	start.SetRemoteWorktrees(remoteWorktrees)
 	start.SetNodeTransfer(gitAdapter, nodeTransfer)
+	start.SetNodeAgents(nodeAgents)
 	successors := application.NewTriggerSuccessors(repository, graph, start, clock)
 	send := application.NewSendMessage(lifecycle, agentRuntime)
 	resumeTask := application.NewResumeTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch)
@@ -567,6 +574,16 @@ func resolveHookExecutable(configured string) string {
 		return ""
 	}
 	return executable
+}
+
+// requireNodeAgents returns the node capability of the agent runtime. It fails when the runtime does not implement it, so a
+// composition that hides the capability cannot start.
+func requireNodeAgents(runtime outbound.AgentRuntime) (outbound.NodeAgents, error) {
+	agents, ok := runtime.(outbound.NodeAgents)
+	if !ok {
+		return nil, errors.New("the agent runtime does not say which agents run on an irelay node (outbound.NodeAgents)")
+	}
+	return agents, nil
 }
 
 // newAgentRuntime builds the router over the five runtime adapters. There is no default runtime: a launch that names

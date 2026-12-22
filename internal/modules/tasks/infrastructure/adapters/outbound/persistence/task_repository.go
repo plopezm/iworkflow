@@ -380,10 +380,12 @@ func (r *TaskRepository) SetNodeIfBacklog(ctx context.Context, id models.TaskID,
 	return updated > 0, nil
 }
 
-// ClaimForStart moves a backlog task to starting and fixes its plan in one conditional update. Two
-// concurrent claims of the same task cannot both succeed: the second one finds the status already changed.
-func (r *TaskRepository) ClaimForStart(ctx context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error) {
+// ClaimForStart moves a backlog task to starting and fixes its plan in one conditional update. The node is the one the
+// task was loaded with: the SQL compares it with IS, so an empty node matches a NULL column (this PC) and a node matches
+// only itself. Two concurrent claims of the same task cannot both succeed: the second one finds the status already changed.
+func (r *TaskRepository) ClaimForStart(ctx context.Context, id models.TaskID, node string, branch string, worktreePath string, baseBranch string) (bool, error) {
 	updated, err := r.queries.ClaimTaskForStart(ctx, gen.ClaimTaskForStartParams{
+		NodeID:       nodeToColumn(node),
 		Branch:       branch,
 		WorktreePath: worktreePath,
 		BaseBranch:   baseBranch,

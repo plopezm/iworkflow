@@ -9,14 +9,6 @@ import (
 
 // AgentRuntime controls the coding agents, one per task. The port does not assume how each
 // implementation talks to its agent. Declared for slice F.
-// NodeAgents is an optional capability of an agent runtime: it tells, before any start, whether the agent of a runtime can
-// run on an irelay node. A runtime that does not implement it runs no agent on a node, so a remote task is refused before
-// it is claimed.
-type NodeAgents interface {
-	// RunsOnNode reports whether the agent of the runtime can run on an irelay node.
-	RunsOnNode(runtime models.RuntimeID) bool
-}
-
 type AgentRuntime interface {
 	// Start launches the agent in cwd and delivers its events to sink. resume means "continue the
 	// previous session of that folder, when the agent supports it"; otherwise a new session starts.
@@ -41,4 +33,12 @@ type AgentRuntime interface {
 	// means the default). An unknown runtime yields the minimal set. Launch and resume use them to
 	// strip what the runtime does not support before calling Start.
 	RuntimeCapabilities(runtime *models.RuntimeID) models.AgentCapabilities
+}
+
+// NodeAgents is the capability that tells, before any start, whether the agent of a runtime can run on an irelay node. The
+// composition wires it explicitly (StartTask.SetNodeAgents) and fails when the runtime does not implement it; a remote task
+// is refused before it is claimed when its agent cannot run on a node.
+type NodeAgents interface {
+	// RunsOnNode reports whether the agent of the runtime can run on an irelay node.
+	RunsOnNode(runtime models.RuntimeID) bool
 }

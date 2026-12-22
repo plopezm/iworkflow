@@ -18,7 +18,7 @@ SET branch = ?1,
     updated_at = ?4
 WHERE id = ?5
   AND status = 'backlog'
-  AND node_id IS NULL
+  AND node_id IS ?6
 `
 
 type ClaimTaskForStartParams struct {
@@ -27,6 +27,7 @@ type ClaimTaskForStartParams struct {
 	BaseBranch   string
 	UpdatedAt    string
 	ID           string
+	NodeID       *string
 }
 
 func (q *Queries) ClaimTaskForStart(ctx context.Context, arg ClaimTaskForStartParams) (int64, error) {
@@ -36,6 +37,7 @@ func (q *Queries) ClaimTaskForStart(ctx context.Context, arg ClaimTaskForStartPa
 		arg.BaseBranch,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.NodeID,
 	)
 	if err != nil {
 		return 0, err

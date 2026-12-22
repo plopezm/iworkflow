@@ -171,7 +171,8 @@ func (u *NodeResultSync) awaitsSync(ctx context.Context, id models.TaskID) (bool
 // Execute retries every pending result and returns how many were synced, then releases the master copies that a release
 // left behind (ReleaseStale). A task is synced only while it awaits its sync (models.Task.AwaitsResultSync): a task that moved
 // on may be running again in its node worktree, and that worktree must not be removed under it. The sweep goes on past a
-// failure and reports every failure it met, joined.
+// failure and reports every failure it met, joined. It does not log them: the caller logs each distinct cause once, so a
+// failure that persists is not repeated on every pass.
 func (u *NodeResultSync) Execute(ctx context.Context) (int, error) {
 	synced := 0
 	var failures []error
@@ -186,7 +187,6 @@ func (u *NodeResultSync) Execute(ctx context.Context) (int, error) {
 		}
 		done, err := u.sync(ctx, task)
 		if err != nil {
-			slog.Warn("the node result is still pending", "task_id", task.ID.String(), "error", err)
 			failures = append(failures, fmt.Errorf("tarea %s: %w", task.ID.String(), err))
 			continue
 		}
@@ -204,8 +204,10 @@ func (u *NodeResultSync) Execute(ctx context.Context) (int, error) {
 // release that failed after the merge or the discard left its ref behind, and nothing else asks for it again. A copy whose
 // task is still open is kept, and so is a ref outside this sweep's namespace (another branch, a malformed name, or the copy of
 // a task of another node). A copy whose task no longer exists is released. Each repository is listed on its own, so a
-// repository that cannot be listed does not stop the others; its failure is returned with the others, joined. Every step is
-// idempotent: a copy that is already gone is simply not listed. It returns how many copies it released.
+// repository that cannot be listed does not stop the others; its failure is returned with the others, joined. A failed task
+// lookup ends the pass: a store that fails one lookup fails the next ones too, so the pass stops at the first one and the
+// next pass retries. Every task is looked up once per pass. Every step is idempotent: a copy that is already gone is simply
+// not listed. It returns how many copies it released.
 func (u *NodeResultSync) ReleaseStale(ctx context.Context) (int, error) {
 	workspaces, err := u.lifecycle.Workspaces(ctx)
 	if err != nil {
@@ -213,6 +215,7 @@ func (u *NodeResultSync) ReleaseStale(ctx context.Context) (int, error) {
 	}
 	released := 0
 	var failures []error
+	lookup := newStaleLookup(u.lifecycle.Repository())
 	for _, workspace := range workspaces {
 		refs, err := u.results.ListResults(ctx, workspace.Path)
 		if err != nil {
@@ -220,10 +223,10 @@ func (u *NodeResultSync) ReleaseStale(ctx context.Context) (int, error) {
 			continue
 		}
 		for _, ref := range refs {
-			stale, err := u.isStaleResult(ctx, ref)
+			stale, err := u.isStaleResult(ctx, ref, lookup)
 			if err != nil {
 				failures = append(failures, fmt.Errorf("revisar la copia %s: %w", ref, err))
-				continue
+				return released, errors.Join(failures...)
 			}
 			if !stale {
 				continue
@@ -239,9 +242,32 @@ func (u *NodeResultSync) ReleaseStale(ctx context.Context) (int, error) {
 	return released, errors.Join(failures...)
 }
 
+// staleLookup reads each task of one sweep pass once: the copies of a task can sit in several repositories.
+type staleLookup struct {
+	repo  outbound.TaskRepository
+	tasks map[models.TaskID]*models.Task
+}
+
+func newStaleLookup(repo outbound.TaskRepository) *staleLookup {
+	return &staleLookup{repo: repo, tasks: map[models.TaskID]*models.Task{}}
+}
+
+// find returns the task, nil when it does not exist, and remembers the answer for the rest of the pass.
+func (l *staleLookup) find(ctx context.Context, id models.TaskID) (*models.Task, error) {
+	if found, ok := l.tasks[id]; ok {
+		return found, nil
+	}
+	found, err := l.repo.Find(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	l.tasks[id] = found
+	return found, nil
+}
+
 // isStaleResult reports whether ref is the master copy of a task of this node that no longer needs it: the task is merged or
 // discarded, or it no longer exists. A ref this sweep does not own is never stale, so it is never released.
-func (u *NodeResultSync) isStaleResult(ctx context.Context, ref string) (bool, error) {
+func (u *NodeResultSync) isStaleResult(ctx context.Context, ref string, lookup *staleLookup) (bool, error) {
 	inside, ok := strings.CutPrefix(ref, resultRefNamespace)
 	if !ok {
 		return false, nil
@@ -258,7 +284,7 @@ func (u *NodeResultSync) isStaleResult(ctx context.Context, ref string) (bool, e
 	if err != nil {
 		return false, nil
 	}
-	found, err := u.lifecycle.Repository().Find(ctx, id)
+	found, err := lookup.find(ctx, id)
 	if err != nil {
 		return false, err
 	}

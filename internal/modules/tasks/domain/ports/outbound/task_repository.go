@@ -44,9 +44,11 @@ type TaskRepository interface {
 	// returns false, changing nothing, when the task is missing or left backlog.
 	SetNodeIfBacklog(ctx context.Context, id models.TaskID, node string) (bool, error)
 	// ClaimForStart atomically moves a backlog task to starting and fixes its plan (branch, worktree
-	// path and base branch) in one conditional update. It returns false, changing nothing, when the
-	// task is missing or left backlog, so two concurrent starts cannot claim the same task.
-	ClaimForStart(ctx context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error)
+	// path and base branch) in one conditional update. node is the node the caller loaded the task with
+	// (empty means this PC): the claim applies only while the task still has that node, so a task whose
+	// node changed between the load and the claim is refused. It returns false, changing nothing, when the
+	// task is missing, left backlog or changed its node, so two concurrent starts cannot claim the same task.
+	ClaimForStart(ctx context.Context, id models.TaskID, node string, branch string, worktreePath string, baseBranch string) (bool, error)
 	// RevertStartClaim moves a starting task back to backlog. It returns false when the task is not starting.
 	RevertStartClaim(ctx context.Context, id models.TaskID) (bool, error)
 	// ResetToBacklog clears branch, worktree, base branch, error, dialogs and subagents and deletes the

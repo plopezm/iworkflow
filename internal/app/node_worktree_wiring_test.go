@@ -89,13 +89,14 @@ func resolvedDir(t *testing.T, dir string) string {
 }
 
 // claimWorktree creates a task through the composed module and claims its worktree at path, as a started task has it.
-// The claim only takes a task with no node (ClaimForStart refuses a remote row), so a node is set after the claim, with
-// the same statement the persistence tests use to make a task remote. An empty node leaves the task local.
+// The claim here is made with no node, as the task was created, and the node is set afterwards with the same statement the
+// persistence tests use to make a task remote: the test only needs a claimed row that lives on a node. An empty node
+// leaves the task local.
 func claimWorktree(t *testing.T, db *sql.DB, application *App, workspace workspacesmodels.Workspace, node string, path string) tasksmodels.Task {
 	t.Helper()
 	ctx := context.Background()
 	task := createTask(t, application, workspace)
-	claimed, err := application.tasks.Lifecycle.Repository().ClaimForStart(ctx, task.ID, "iwf/arregla-login", path, "main")
+	claimed, err := application.tasks.Lifecycle.Repository().ClaimForStart(ctx, task.ID, "", "iwf/arregla-login", path, "main")
 	require.NoError(t, err)
 	require.True(t, claimed)
 	if node != "" {

@@ -3,6 +3,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -26,8 +27,11 @@ type StartTask struct {
 	// remote gives the worktree hosts of the irelay nodes. Nil, the default, refuses every remote task.
 	remote outbound.RemoteWorktrees
 	// bundler and transfer pack and send the base of a remote task to its node. Nil, the default, refuses the start.
-	bundler        outbound.NodeBundler
-	transfer       outbound.NodeTransfer
+	bundler  outbound.NodeBundler
+	transfer outbound.NodeTransfer
+	// nodeAgents says which agents run on a node. It is an explicit port, not a capability of the runtime, so a runtime
+	// that hides it does not refuse every node task. Nil refuses every remote task.
+	nodeAgents     outbound.NodeAgents
 	runtime        outbound.AgentRuntime
 	launchSettings outbound.LaunchSettings
 	sink           inbound.AgentEventSink
@@ -87,6 +91,12 @@ func (u *StartTask) SetRemoteWorktrees(remote outbound.RemoteWorktrees) {
 func (u *StartTask) SetNodeTransfer(bundler outbound.NodeBundler, transfer outbound.NodeTransfer) {
 	u.bundler = bundler
 	u.transfer = transfer
+}
+
+// SetNodeAgents sets the port that tells, before any claim, whether the agent of a runtime can run on an irelay node. Nil, the
+// default, refuses every remote task: the composition must wire it.
+func (u *StartTask) SetNodeAgents(agents outbound.NodeAgents) {
+	u.nodeAgents = agents
 }
 
 // SetPromptAddendum sets the text appended to the initial prompt. Nil, the default, appends none.
@@ -150,7 +160,8 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 		baseBranch = workspace.BaseBranch
 	}
 
-	claimed, err := u.lifecycle.Repository().ClaimForStart(ctx, id, branch, worktreePath, baseBranch)
+	// The claim applies only while the task has the node it was loaded with: a node changed since the load refuses it.
+	claimed, err := u.lifecycle.Repository().ClaimForStart(ctx, id, task.NodeID, branch, worktreePath, baseBranch)
 	if err != nil {
 		return models.Task{}, err
 	}
@@ -267,14 +278,20 @@ func (u *StartTask) checkNodeLaunch(ctx context.Context, task models.Task) error
 	return u.checkNodeAgent(ctx, task)
 }
 
+// errNodeAgentsNotWired means the composition did not wire the node agents port, so no remote task can be checked. It is
+// returned before any claim: a missing wiring fails the start loudly instead of refusing every node task as unsupported.
+var errNodeAgentsNotWired = errors.New("este PC no tiene conectado el puerto NodeAgents: no puede saber qué agentes corren en un nodo")
+
 // checkNodeAgent refuses an agent the nodes cannot run. A task with no agent chosen has none to run on a node either.
 func (u *StartTask) checkNodeAgent(ctx context.Context, task models.Task) error {
 	runtime := u.lifecycle.EffectiveAgent(ctx, task).Runtime
 	if runtime == nil {
 		return werrors.NoAgentChosen()
 	}
-	agents, ok := u.runtime.(outbound.NodeAgents)
-	if !ok || !agents.RunsOnNode(*runtime) {
+	if u.nodeAgents == nil {
+		return errNodeAgentsNotWired
+	}
+	if !u.nodeAgents.RunsOnNode(*runtime) {
 		return werrors.NodeAgentUnsupported()
 	}
 	return nil

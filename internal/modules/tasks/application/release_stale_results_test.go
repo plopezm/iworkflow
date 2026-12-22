@@ -139,3 +139,56 @@ func TestNodeResultSyncExecuteRetriesStaleReleases(t *testing.T) {
 	assert.Zero(t, synced, "no node result is pending")
 	assert.Equal(t, []string{"/repos/demo|" + f.ref}, f.results.released)
 }
+
+// failingFinds is a task store whose lookups all fail, the way a store that went down does. It counts the lookups.
+type failingFinds struct {
+	*fakeRepository
+	lookups int
+}
+
+func (f *failingFinds) Find(context.Context, models.TaskID) (*models.Task, error) {
+	f.lookups++
+	return nil, errors.New("database is locked")
+}
+
+// A store that fails every lookup stops the sweep at its first failure: the copies it did not reach stay where they are, and
+// the pass does not ask the store once per copy. The next pass retries them.
+func TestReleaseStaleStopsAtAFailingLookupAndDoesNotAskPerCopy(t *testing.T) {
+	t.Parallel()
+	f := newStaleFixture(t, models.StatusMerged)
+	other := newTaskIDValue(t)
+	otherRef, err := outbound.NodeResultRef(syncNode, other.String())
+	require.NoError(t, err)
+	f.results.listed["/repos/demo"] = []string{f.ref, otherRef}
+	store := &failingFinds{fakeRepository: f.repo}
+	lifecycle := application.NewTaskLifecycle(store, &fakePublisher{}, listedWorkspaces{list: []models.WorkspaceRef{
+		{ID: "ws-1", Name: "demo", Path: "/repos/demo", BaseBranch: "main"},
+		{ID: "ws-2", Name: "api", Path: "/repos/api", BaseBranch: "main"},
+	}}, clock)
+	sweep := application.NewNodeResultSync(lifecycle, &fakeNodeWorktree{}, f.results, newFakeResultState(), clock)
+
+	released, err := sweep.ReleaseStale(context.Background())
+
+	require.ErrorContains(t, err, "database is locked")
+	assert.Zero(t, released)
+	assert.Equal(t, 1, store.lookups, "one failing lookup ends the pass; the copies behind it are not asked for one by one")
+	assert.Empty(t, f.results.released)
+}
+
+// The copy of a task of this node that is not closed is kept whatever its status: only a merged or discarded task, or one that
+// no longer exists, releases it. A running task, a failed one and a conflicted one still need their copy.
+func TestReleaseStaleKeepsTheResultOfANotClosedTaskOfThisNode(t *testing.T) {
+	t.Parallel()
+	for _, status := range []models.TaskStatus{models.StatusStarting, models.StatusRunning, models.StatusFailed, models.StatusConflict} {
+		t.Run(string(status), func(t *testing.T) {
+			t.Parallel()
+			f := newStaleFixture(t, status)
+
+			released, err := f.sweep.ReleaseStale(context.Background())
+
+			require.NoError(t, err)
+			assert.Zero(t, released)
+			assert.Empty(t, f.results.released)
+		})
+	}
+}

@@ -159,8 +159,9 @@ func (r *fakeRepository) UpdateStatus(_ context.Context, id models.TaskID, statu
 	return nil
 }
 
-// ClaimForStart moves a backlog task to starting and fixes its plan, like the conditional update does.
-func (r *fakeRepository) ClaimForStart(_ context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error) {
+// ClaimForStart moves a backlog task to starting and fixes its plan, like the conditional update does: it applies only while
+// the task is in backlog and still has the node the caller loaded it with.
+func (r *fakeRepository) ClaimForStart(_ context.Context, id models.TaskID, node string, branch string, worktreePath string, baseBranch string) (bool, error) {
 	r.claims++
 	if r.claimErr != nil {
 		return false, r.claimErr
@@ -169,7 +170,7 @@ func (r *fakeRepository) ClaimForStart(_ context.Context, id models.TaskID, bran
 		return *r.claimResult, nil
 	}
 	task, ok := r.tasks[id]
-	if !ok || task.Status != models.StatusBacklog {
+	if !ok || task.Status != models.StatusBacklog || task.NodeID != node {
 		return false, nil
 	}
 	task.Status, task.Branch, task.WorktreePath, task.BaseBranch = models.StatusStarting, branch, worktreePath, baseBranch
