@@ -84,6 +84,9 @@ func TestMigrationDownRefusesWhileClaudeCodeRowsExistAndRedoKeepsBots(t *testing
 	require.NoError(t, err)
 	provider, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
 	require.NoError(t, err)
+	// Migrations newer than claude-code (the bot schedules) are stepped back first, so the step under test is claude-code's.
+	_, err = provider.DownTo(ctx, 20261221100000)
+	require.NoError(t, err)
 
 	_, err = provider.Down(ctx)
 	require.Error(t, err, "down must refuse while a claude-code provider is stored")

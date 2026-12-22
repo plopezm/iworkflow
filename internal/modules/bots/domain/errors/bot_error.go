@@ -57,6 +57,30 @@ var (
 	ErrInvalidSkillInput = errors.New("invalid skill input")
 	// ErrSkillPath means a script skill names a path outside the bot's directory, directly or through a symbolic link.
 	ErrSkillPath = errors.New("script path is outside the bot's directory")
+	// ErrInvalidSchedule means a schedule breaks an invariant: its name, prompt, skills, when or time zone, or a when
+	// that cannot be read or lies in the past. The message says which.
+	ErrInvalidSchedule = errors.New("invalid schedule")
+	// ErrScheduleNotFound means the bot has no schedule with the requested id. Another bot's schedule is reported the same
+	// way, so an id reveals nothing about other bots.
+	ErrScheduleNotFound = errors.New("schedule not found")
+	// ErrScheduleCompleted means a one-shot schedule already ran, so it cannot be resumed; run it now instead.
+	ErrScheduleCompleted = errors.New("schedule already completed")
+	// ErrScheduleLimit means the bot already has the most schedules it may keep.
+	ErrScheduleLimit = errors.New("too many schedules for this bot")
+	// ErrScheduleRunning means the schedule already has a run in progress, so a second one is refused.
+	ErrScheduleRunning = errors.New("schedule is already running")
+	// ErrTooManyRuns means the scheduler already runs the most executions it allows at once.
+	ErrTooManyRuns = errors.New("too many runs in progress")
+	// ErrSchedulerStopped means the scheduler is not running, so it cannot start or stop a run.
+	ErrSchedulerStopped = errors.New("scheduler is not running")
+	// ErrSchedulerRunning means Run was called on a scheduler that already runs.
+	ErrSchedulerRunning = errors.New("scheduler is already running")
+	// ErrExecutionNotFound means the bot has no execution with the requested id.
+	ErrExecutionNotFound = errors.New("execution not found")
+	// ErrExecutionNotRunning means the execution is not in progress (it finished, or it never existed for this bot).
+	ErrExecutionNotRunning = errors.New("execution is not running")
+	// ErrInvalidNotification means a notification's title or body breaks an invariant.
+	ErrInvalidNotification = errors.New("invalid notification")
 )
 
 // ProviderStatusError is a non-2xx answer of a model provider. Message is the provider's own text, truncated and with

@@ -56,6 +56,14 @@ type Bot struct {
 	Paused              int64
 }
 
+type BotNotification struct {
+	ID        string
+	BotID     string
+	Title     string
+	Body      string
+	CreatedAt string
+}
+
 type BotProvider struct {
 	ID             string
 	Name           string
@@ -63,6 +71,35 @@ type BotProvider struct {
 	BaseUrl        string
 	CredentialKind string
 	Secret         string
+}
+
+type BotSchedule struct {
+	ID        string
+	BotID     string
+	Name      string
+	Prompt    string
+	Kind      string
+	CronExpr  string
+	RunAt     string
+	Timezone  string
+	Skills    string
+	Paused    int64
+	Completed int64
+	CreatedAt string
+	UpdatedAt string
+}
+
+type BotScheduleRun struct {
+	ID         string
+	ScheduleID string
+	BotID      string
+	Origin     string
+	Status     string
+	StartedAt  string
+	FinishedAt string
+	SessionID  string
+	Output     string
+	Error      string
 }
 
 type CodeHostSetting struct {

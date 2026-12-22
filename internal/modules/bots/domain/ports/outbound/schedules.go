@@ -1,0 +1,67 @@
+package outbound
+
+import (
+	"context"
+	"time"
+
+	"iworkflow/internal/modules/bots/domain/models"
+)
+
+// ScheduleRepository persists schedules and their run history. Every read and write that names a bot checks the bot, so
+// a schedule of one bot is never reached through another.
+type ScheduleRepository interface {
+	// ListSchedules returns the schedules of the bot ordered by creation; an empty botID lists every bot's.
+	ListSchedules(ctx context.Context, botID string) ([]models.Schedule, error)
+	// GetSchedule fails with ErrScheduleNotFound when the bot has no schedule with that id.
+	GetSchedule(ctx context.Context, botID string, id string) (models.Schedule, error)
+	// CountSchedules returns how many schedules the bot has.
+	CountSchedules(ctx context.Context, botID string) (int, error)
+	// SaveSchedule inserts a schedule. It fails with ErrBotNotFound when the bot does not exist.
+	SaveSchedule(ctx context.Context, schedule models.Schedule) error
+	// UpdateSchedule replaces the editable fields. It fails with ErrScheduleNotFound.
+	UpdateSchedule(ctx context.Context, schedule models.Schedule) error
+	// DeleteSchedule removes a schedule and its history. It fails with ErrScheduleNotFound.
+	DeleteSchedule(ctx context.Context, botID string, id string) error
+
+	// SaveExecution records a run.
+	SaveExecution(ctx context.Context, execution models.Execution) error
+	// UpdateExecution stores how a run ended. It fails with ErrExecutionNotFound.
+	UpdateExecution(ctx context.Context, execution models.Execution) error
+	// GetExecution fails with ErrExecutionNotFound when the bot has no run with that id.
+	GetExecution(ctx context.Context, botID string, id string) (models.Execution, error)
+	// ListExecutions returns the newest runs of the bot first, at most limit of them. An empty scheduleID lists every
+	// schedule of the bot.
+	ListExecutions(ctx context.Context, botID string, scheduleID string, limit int) ([]models.Execution, error)
+	// FailInterruptedExecutions marks every run still running as failed with the reason, and returns how many.
+	FailInterruptedExecutions(ctx context.Context, now time.Time, reason string) (int, error)
+}
+
+// NotificationRepository persists the in-app notifications of the bots.
+type NotificationRepository interface {
+	// SaveNotification stores a notification. It fails with ErrBotNotFound when the bot does not exist.
+	SaveNotification(ctx context.Context, notification models.Notification) error
+	// ListNotifications returns the newest notifications of the bot first, at most limit of them.
+	ListNotifications(ctx context.Context, botID string, limit int) ([]models.Notification, error)
+}
+
+// CronParser is the port in front of the cron library. The scheduler depends on this interface only.
+type CronParser interface {
+	// Parse reads a five-field expression evaluated in loc. It fails for anything else, descriptors included.
+	Parse(expression string, loc *time.Location) (CronSchedule, error)
+	// LoadLocation resolves an IANA zone name; "Local" is the machine's zone.
+	LoadLocation(name string) (*time.Location, error)
+}
+
+// CronSchedule tells when an expression fires next.
+type CronSchedule interface {
+	// Next returns the first firing strictly after the instant.
+	Next(after time.Time) time.Time
+}
+
+// ScheduleClock gives the time and waits for it, so tests can move the scheduler through time by hand.
+type ScheduleClock interface {
+	// Now returns the current instant.
+	Now() time.Time
+	// After returns a channel that receives once the duration has passed.
+	After(d time.Duration) <-chan time.Time
+}
