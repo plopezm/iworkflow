@@ -602,6 +602,7 @@ var navEntries = []navEntry{
 	{Href: jiraPath, Icon: "◈", Title: func(context.Context) string { return "Jira" }, Group: navDocumentation},
 	{Href: summariesstate.PagePath, Icon: "≡", Title: summariespages.Title, Group: navDocumentation},
 	{Href: botsstate.BotsPath, Icon: "✦", Title: botscomponents.BotsTabTitle, Group: navSystem},
+	{Href: botsstate.PermissionsPath, Icon: "⚑", Title: botscomponents.PermissionsTabTitle, Group: navSystem},
 	{Href: taskhooksstate.ScreenPath, Icon: "⚓", Title: taskhookscomponents.TabTitle, Group: navSystem},
 	{Href: terminalsPath, Icon: "❯", Title: terminalpages.TerminalsTitle, Group: navSystem},
 	{Href: agentsettingspages.SettingsPath, Icon: "⚙", Title: agentsettingspages.SettingsTitle, Group: navBottom},

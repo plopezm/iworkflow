@@ -1,0 +1,61 @@
+package state
+
+import "net/url"
+
+// PermissionsHostID is the element of the permissions screen. It is the one that polls: it keeps its place on the page, and
+// only its contents are morphed by the answers of the poll and of each action.
+const PermissionsHostID = "bots-permissions"
+
+// PermissionsPanelPath is the body of the permissions screen, polled by the screen and returned by each action.
+const PermissionsPanelPath = "/bots/permissions/panel"
+
+// PermissionDecisionPath is the endpoint that records the user's answer to one open request.
+func PermissionDecisionPath(id string) string {
+	return "/bots/permissions/requests/" + url.PathEscape(id) + "/decision"
+}
+
+// PermissionRevokePath is the endpoint that removes one grant.
+func PermissionRevokePath(id string) string {
+	return "/bots/permissions/grants/" + url.PathEscape(id) + "/revoke"
+}
+
+// Notices of the permissions screen.
+const (
+	// NoticePermissionDecided confirms a recorded decision.
+	NoticePermissionDecided Notice = "permission_decided"
+	// NoticePermissionRevoked confirms a removed grant.
+	NoticePermissionRevoked Notice = "permission_revoked"
+)
+
+// PermissionRow is one request: open, or decided with its decision. Times are already formatted for the screen.
+type PermissionRow struct {
+	ID        string
+	BotName   string
+	Action    string
+	Target    string
+	Decision  string
+	DecidedBy string
+	CreatedAt string
+	DecidedAt string
+}
+
+// GrantRow is one allowance the user gave.
+type GrantRow struct {
+	ID        string
+	BotName   string
+	Action    string
+	Target    string
+	Once      bool
+	DecidedBy string
+	CreatedAt string
+}
+
+// PermissionsScreen is the permissions screen: the open requests, the decided ones and the grants, with the outcome of the
+// last action.
+type PermissionsScreen struct {
+	Open    []PermissionRow
+	Decided []PermissionRow
+	Grants  []GrantRow
+	Notice  Notice
+	Failure string
+}

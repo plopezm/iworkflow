@@ -94,6 +94,10 @@ type PermissionStore interface {
 	// Resolve records the user's decision on an open request. An allow decision creates the grant in the same step.
 	// It fails with ErrPendingNotFound or ErrAlreadyDecided.
 	Resolve(ctx context.Context, id PendingID, decision Decision, decidedBy string) (PendingRequest, error)
+	// LookupGrant returns the grant with id. It fails with ErrGrantNotFound when the store has no such grant.
+	LookupGrant(ctx context.Context, id string) (Grant, error)
+	// RevokeGrant removes the grant with id, whatever its kind, and reports true only when it was there.
+	RevokeGrant(ctx context.Context, id string) (bool, error)
 }
 
 func (a Action) valid() bool {

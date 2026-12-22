@@ -39,3 +39,6 @@ SELECT id, actor, action, target, once, decided_by, created_at FROM bot_permissi
 
 -- name: DeleteGrant :execrows
 DELETE FROM bot_permission_grants WHERE id = ?;
+
+-- name: GetGrant :one
+SELECT id, actor, action, target, once, decided_by, created_at FROM bot_permission_grants WHERE id = ?;

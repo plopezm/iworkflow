@@ -12,17 +12,19 @@ import (
 // live in the main database (persistence.PermissionStore), so a grant survives a restart and a request stays listed
 // until the user decides it. Its audit trail lives there too (persistence.GuardAudit) and is never pruned, so every
 // decision stays recorded after its request is pruned.
-func newGuard(db *sql.DB, roots guard.RootLookup) (*guard.Guard, guard.Auditor, error) {
+//
+// The store is returned too: the permissions screen reads it, and the decisions it records go through g.
+func newGuard(db *sql.DB, roots guard.RootLookup) (*guard.Guard, guard.Auditor, *persistence.PermissionStore, error) {
 	store, err := persistence.NewPermissionStore(db, systemClock{}, uuidGenerator{})
 	if err != nil {
-		return nil, nil, fmt.Errorf("permission store: %w", err)
+		return nil, nil, nil, fmt.Errorf("permission store: %w", err)
 	}
 	auditor := persistence.NewGuardAudit(db)
 	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: auditor, Clock: systemClock{}})
 	if err != nil {
-		return nil, nil, fmt.Errorf("guard: %w", err)
+		return nil, nil, nil, fmt.Errorf("guard: %w", err)
 	}
-	return g, auditor, nil
+	return g, auditor, store, nil
 }
 
 // newCommandExecutor builds the executor that runs the bots' commands on top of g. It uses the operating-system sandboxes

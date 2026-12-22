@@ -63,7 +63,18 @@ type Module struct {
 	ListChanges  *application.ListChanges
 	RevertChange *application.RevertChange
 	RunBot       *application.RunBot
-	handlers     *inbound.Handlers
+	// The permissions screen: the requests and grants, the user's decisions and revocations.
+	ListPermissions  *application.ListPermissions
+	DecidePermission *application.DecidePermission
+	RevokePermission *application.RevokePermission
+	// The web search configuration and the network exceptions of each bot.
+	GetWebSearch         *application.GetWebSearch
+	SaveWebSearch        *application.SaveWebSearch
+	DeleteWebSearch      *application.DeleteWebSearch
+	ListFetchExceptions  *application.ListFetchExceptions
+	AddFetchException    *application.AddFetchException
+	DeleteFetchException *application.DeleteFetchException
+	handlers             *inbound.Handlers
 }
 
 // Run drives the module's schedules until ctx ends. It owns the scheduler and every run it starts: when ctx ends it cancels
@@ -141,7 +152,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Chunking: models.DefaultChunkOptions(),
 	}
 	roots := tools.NewBotRoots(repository)
-	guardian, auditor, err := newGuard(db, roots)
+	guardian, auditor, permissionStore, err := newGuard(db, roots)
 	if err != nil {
 		return nil, fmt.Errorf("bot guard: %w", err)
 	}
@@ -155,7 +166,8 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	}
 	// The saved web settings are read on every call, so the screens apply a change without a restart. A static search
 	// option (WithSearch) replaces them; the exceptions source defaults to the saved list.
-	search, exceptions, err := newWebSources(settings, persistence.NewWebSettings(db))
+	webSettings := persistence.NewWebSettings(db)
+	search, exceptions, err := newWebSources(settings, webSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -196,6 +208,11 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Bots: repository, Chat: chat, Tools: registry, Memory: memory,
 	})
 	runner.target = runBot
+	permissions, err := persistence.NewPermissionBook(permissionStore, guardian)
+	if err != nil {
+		return nil, fmt.Errorf("bot permissions: %w", err)
+	}
+	exceptionVetter := tools.NewExceptionVetter()
 	m := &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
@@ -225,6 +242,16 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListChanges:    application.NewListChanges(memory),
 		RevertChange:   application.NewRevertChange(memory),
 		RunBot:         runBot,
+
+		ListPermissions:      application.NewListPermissions(permissions, repository),
+		DecidePermission:     application.NewDecidePermission(permissions),
+		RevokePermission:     application.NewRevokePermission(permissions),
+		GetWebSearch:         application.NewGetWebSearch(webSettings),
+		SaveWebSearch:        application.NewSaveWebSearch(webSettings),
+		DeleteWebSearch:      application.NewDeleteWebSearch(webSettings),
+		ListFetchExceptions:  application.NewListFetchExceptions(webSettings),
+		AddFetchException:    application.NewAddFetchException(webSettings, repository, exceptionVetter),
+		DeleteFetchException: application.NewDeleteFetchException(webSettings, repository),
 	}
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:       m.ListBots,
@@ -245,6 +272,16 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		CreateSkill:    m.CreateSkill,
 		UpdateSkill:    m.UpdateSkill,
 		DeleteSkill:    m.DeleteSkill,
+
+		ListPermissions:      m.ListPermissions,
+		DecidePermission:     m.DecidePermission,
+		RevokePermission:     m.RevokePermission,
+		GetWebSearch:         m.GetWebSearch,
+		SaveWebSearch:        m.SaveWebSearch,
+		DeleteWebSearch:      m.DeleteWebSearch,
+		ListFetchExceptions:  m.ListFetchExceptions,
+		AddFetchException:    m.AddFetchException,
+		DeleteFetchException: m.DeleteFetchException,
 	})
 	return m, nil
 }

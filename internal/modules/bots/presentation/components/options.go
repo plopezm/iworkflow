@@ -10,6 +10,9 @@ import (
 // hostTarget is the selector of the screen that every action replaces.
 const hostTarget = "#" + state.HostID
 
+// permissionsTarget is the selector of the container that the actions of the permissions screen refresh.
+const permissionsTarget = "#" + state.PermissionsHostID
+
 // kindOptions are the protocols a provider can speak, in display order.
 func kindOptions(ctx context.Context) []ui.FormOption {
 	return []ui.FormOption{
@@ -34,6 +37,10 @@ func noticeText(ctx context.Context, notice state.Notice) string {
 		return msgProviderSaved.T(ctx)
 	case state.NoticeProviderDeleted:
 		return msgProviderDeleted.T(ctx)
+	case state.NoticePermissionDecided, state.NoticePermissionRevoked:
+		return permissionNotice(ctx, notice)
+	case state.NoticeWebSaved, state.NoticeWebDeleted, state.NoticeExceptionAdded, state.NoticeExceptionDeleted:
+		return webNotice(ctx, notice)
 	case state.NoticeBotCreated:
 		return msgBotCreated.T(ctx)
 	case state.NoticeBotSaved:

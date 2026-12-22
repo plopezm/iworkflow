@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -232,6 +233,18 @@ func (s *PermissionStore) ListGrants(ctx context.Context, limit int) ([]guard.Gr
 	return grants, nil
 }
 
+// LookupGrant implements guard.PermissionStore. It fails with guard.ErrGrantNotFound when no grant has the id.
+func (s *PermissionStore) LookupGrant(ctx context.Context, id string) (guard.Grant, error) {
+	row, err := s.queries.GetGrant(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return guard.Grant{}, guard.ErrGrantNotFound
+	}
+	if err != nil {
+		return guard.Grant{}, fmt.Errorf("get grant: %w", err)
+	}
+	return grantFromRow(row), nil
+}
+
 // RevokeGrant removes a grant. It reports false when the grant does not exist.
 func (s *PermissionStore) RevokeGrant(ctx context.Context, grantID string) (bool, error) {
 	n, err := s.queries.DeleteGrant(ctx, grantID)
@@ -241,24 +254,41 @@ func (s *PermissionStore) RevokeGrant(ctx context.Context, grantID string) (bool
 	return n == 1, nil
 }
 
-// inTx runs fn in one transaction. A failure rolls it back, so a request and its grant are stored together or not at all.
+// inTx runs fn in one transaction, so a request and its grant are stored together or not at all. The transaction takes
+// the database's write lock when it begins (BEGIN IMMEDIATE): writers queue on the lock. A deferred transaction reads
+// first and writes later, and when another writer committed in between, the upgrade fails at once with SQLITE_BUSY,
+// which the busy timeout does not retry. fn does database calls only: nothing waits on the network while the lock is held.
 func (s *PermissionStore) inTx(ctx context.Context, fn func(q *gen.Queries) error) (err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return fmt.Errorf("begin permission transaction: %w", err)
+		return fmt.Errorf("open permission connection: %w", err)
 	}
 	defer func() {
-		if err != nil {
-			_ = tx.Rollback() //nolint:errcheck // the transaction failed already; the rollback error adds nothing to report
+		if closeErr := conn.Close(); closeErr != nil && err == nil {
+			err = fmt.Errorf("close permission connection: %w", closeErr)
 		}
 	}()
-	if err = fn(s.queries.WithTx(tx)); err != nil {
+	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return fmt.Errorf("begin permission transaction: %w", err)
+	}
+	if err = fn(gen.New(conn)); err != nil {
+		rollbackPermission(ctx, conn)
 		return err
 	}
-	if err = tx.Commit(); err != nil {
+	if _, err = conn.ExecContext(ctx, "COMMIT"); err != nil {
+		rollbackPermission(ctx, conn)
 		return fmt.Errorf("commit permission transaction: %w", err)
 	}
 	return nil
+}
+
+// rollbackPermission ends the open transaction after fn failed; that failure is the one reported. The context is detached
+// from cancellation, so a cancelled call still rolls back. When the rollback fails too, the connection is discarded, so the
+// pool never hands out one still inside a transaction.
+func rollbackPermission(ctx context.Context, conn *sql.Conn) {
+	if _, err := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK"); err != nil {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn }) // discards the connection; its error is the rollback's
+	}
 }
 
 func clampLimit(limit int) int {

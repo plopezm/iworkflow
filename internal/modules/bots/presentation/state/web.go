@@ -1,0 +1,50 @@
+package state
+
+// WebPath is the web search tab. WebHostID is the element of its screen, which every action replaces.
+const (
+	WebPath       = "/bots/web"
+	WebSavePath   = "/bots/web/save"
+	WebDeletePath = "/bots/web/delete"
+)
+
+// Notices of the web search screen and of the network exceptions.
+const (
+	// NoticeWebSaved confirms a saved web search configuration.
+	NoticeWebSaved Notice = "web_saved"
+	// NoticeWebDeleted confirms that web search is off.
+	NoticeWebDeleted Notice = "web_deleted"
+	// NoticeExceptionAdded confirms an added network exception.
+	NoticeExceptionAdded Notice = "exception_added"
+	// NoticeExceptionDeleted confirms a removed network exception.
+	NoticeExceptionDeleted Notice = "exception_deleted"
+)
+
+// WebSearchForm is the web search form. The key is never part of it: the field starts empty and HasKey says whether one
+// is stored. ClearKey keeps the "remove the stored key" choice of a refused save.
+type WebSearchForm struct {
+	Configured bool
+	Provider   string
+	BaseURL    string
+	HasKey     bool
+	ClearKey   bool
+}
+
+// WebScreen is the web search screen with the outcome of the last action.
+type WebScreen struct {
+	Settings WebSearchForm
+	Notice   Notice
+	Failure  string
+}
+
+// ExceptionRow is one network exception of a bot. Port is 0 for any port; PortText is the port as the screen shows it.
+type ExceptionRow struct {
+	Host     string
+	Port     int
+	PortText string
+}
+
+// BotExceptionAddURL is the endpoint that adds an exception to one bot.
+func BotExceptionAddURL(id string) string { return botURL(id, "/exceptions/add") }
+
+// BotExceptionDeleteURL is the endpoint that removes an exception of one bot.
+func BotExceptionDeleteURL(id string) string { return botURL(id, "/exceptions/delete") }

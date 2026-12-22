@@ -33,6 +33,25 @@ func (q *Queries) DeleteOnceGrant(ctx context.Context, id string) (int64, error)
 	return result.RowsAffected()
 }
 
+const getGrant = `-- name: GetGrant :one
+SELECT id, actor, action, target, once, decided_by, created_at FROM bot_permission_grants WHERE id = ?
+`
+
+func (q *Queries) GetGrant(ctx context.Context, id string) (BotPermissionGrant, error) {
+	row := q.db.QueryRowContext(ctx, getGrant, id)
+	var i BotPermissionGrant
+	err := row.Scan(
+		&i.ID,
+		&i.Actor,
+		&i.Action,
+		&i.Target,
+		&i.Once,
+		&i.DecidedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getRequest = `-- name: GetRequest :one
 SELECT id, actor, action, target, decision, decided_by, created_at, decided_at FROM bot_permission_requests WHERE id = ?
 `

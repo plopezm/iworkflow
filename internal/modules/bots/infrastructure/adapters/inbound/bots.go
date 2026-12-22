@@ -80,6 +80,7 @@ func (h *Handlers) botDetail(ctx context.Context, id string, view state.BotDetai
 	if view.Deleted {
 		return view
 	}
+	view.Exceptions = h.exceptionRows(ctx, id)
 	providers, err := h.uc.ListProviders.Execute(ctx)
 	if err != nil {
 		view.Failure = firstFailure(view.Failure, err)

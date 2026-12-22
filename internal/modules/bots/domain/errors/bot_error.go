@@ -96,6 +96,22 @@ var (
 	// ErrScriptSkillForbidden means the bot tried to create, edit or delete a script skill. Script skills run commands, so
 	// only the user, who grants them, may create or change one.
 	ErrScriptSkillForbidden = errors.New("the bot cannot create or change a script skill")
+
+	// ErrInvalidWebSearch means the web search settings are refused: an unknown provider, a missing address or key, or a
+	// stored key that would be sent to another endpoint.
+	ErrInvalidWebSearch = errors.New("invalid web search settings")
+
+	// ErrPermissionNotFound means no permission request has the id.
+	ErrPermissionNotFound = errors.New("permission request not found")
+
+	// ErrPermissionDecided means the permission request already has the user's decision.
+	ErrPermissionDecided = errors.New("permission request already decided")
+
+	// ErrGrantNotFound means no permission grant has the id.
+	ErrGrantNotFound = errors.New("permission grant not found")
+
+	// ErrInvalidPermissionDecision means the decision is not allow once, allow always or deny.
+	ErrInvalidPermissionDecision = errors.New("invalid permission decision")
 )
 
 // ProviderStatusError is a non-2xx answer of a model provider. Message is the provider's own text, truncated and with

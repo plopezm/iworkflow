@@ -12,6 +12,17 @@ templ Bots(view state.BotsScreen) {
 	<section id={ state.BotsListHostID } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bots-list>
 		<h2 class="text-base font-semibold text-fg">{ msgBotsTitle.T(ctx) }</h2>
 		<p class="muted text-sm">{ msgBotsIntro.T(ctx) }</p>
+		<div class="row gap-2 flex-wrap" data-bots-links>
+			@link.Tab(link.Props{Href: state.ProvidersPath, Class: "btn-ghost", Role: "button"}) {
+				{ msgTabProviders.T(ctx) }
+			}
+			@link.Tab(link.Props{Href: state.PermissionsPath, Class: "btn-ghost", Role: "button"}) {
+				{ msgTabPermissions.T(ctx) }
+			}
+			@link.Tab(link.Props{Href: state.WebPath, Class: "btn-ghost", Role: "button"}) {
+				{ msgTabWebSearch.T(ctx) }
+			}
+		</div>
 		if view.Notice != state.NoticeNone {
 			@ui.Badge(noticeText(ctx, view.Notice), "ok")
 		}
@@ -96,6 +107,7 @@ templ BotDetail(view state.BotDetail) {
 						{ msgLinkSkills.T(ctx) }
 					}
 				</div>
+				@BotExceptions(view)
 			}
 		}
 	</section>

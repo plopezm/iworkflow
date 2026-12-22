@@ -33,6 +33,9 @@ var ErrDenied error = errors.New("permission denied")
 // ErrPendingNotFound reports that no pending request has the given id.
 var ErrPendingNotFound error = errors.New("pending permission request not found")
 
+// ErrGrantNotFound reports that no grant has the given id.
+var ErrGrantNotFound error = errors.New("grant not found")
+
 // ErrAlreadyDecided reports an attempt to decide a request that already has a decision.
 var ErrAlreadyDecided error = errors.New("permission request already decided")
 
@@ -85,6 +88,8 @@ const (
 	OutcomeError Outcome = "error"
 	// OutcomeResolved means the user decided a pending request.
 	OutcomeResolved Outcome = "resolved"
+	// OutcomeRevoked means the user removed a grant.
+	OutcomeRevoked Outcome = "revoked"
 	// OutcomeRunStarted means a command was about to start; it is recorded before the process exists.
 	OutcomeRunStarted Outcome = "run_started"
 	// OutcomeRunFinished means a command process ended, by itself or killed by the executor.
@@ -249,7 +254,7 @@ func (g *Guard) Resolve(ctx context.Context, id PendingID, decision Decision, de
 	event := Event{Outcome: OutcomeResolved, Decision: decision, DecidedBy: decidedBy, PendingID: id}
 	pending, err := g.openRequest(ctx, id, decision, decidedBy)
 	if err != nil {
-		return g.recordFailedResolve(ctx, event, err)
+		return g.recordFailedDecision(ctx, event, err)
 	}
 	event.Time = g.clock.Now()
 	event.Actor, event.Action, event.Target = pending.Request.Actor, pending.Request.Action, pending.Request.Target
@@ -257,7 +262,7 @@ func (g *Guard) Resolve(ctx context.Context, id PendingID, decision Decision, de
 		return fmt.Errorf("record audit event, decision not taken: %w", auditErr)
 	}
 	if _, err := g.store.Resolve(ctx, id, decision, decidedBy); err != nil {
-		return g.recordFailedResolve(ctx, event, fmt.Errorf("resolve %s: %w", id, err))
+		return g.recordFailedDecision(ctx, event, fmt.Errorf("resolve %s: %w", id, err))
 	}
 	return nil
 }
@@ -283,8 +288,39 @@ func (g *Guard) openRequest(ctx context.Context, id PendingID, decision Decision
 	return pending, nil
 }
 
-// recordFailedResolve records a decision that did not take effect and returns its error, joined with a failure to record it.
-func (g *Guard) recordFailedResolve(ctx context.Context, event Event, err error) error {
+// Revoke removes a grant the user gave. Like Resolve, it writes its audit record first and takes effect only after
+// the record is written: when the record cannot be written, the grant stays. A removal that fails after its record is
+// recorded again as an error.
+func (g *Guard) Revoke(ctx context.Context, grantID string, decidedBy string) error {
+	if strings.TrimSpace(decidedBy) == "" {
+		return fmt.Errorf("%w: decided by is empty", ErrInvalidRequest)
+	}
+	if grantID == "" {
+		return fmt.Errorf("%w: grant id is empty", ErrInvalidRequest)
+	}
+	event := Event{Outcome: OutcomeRevoked, DecidedBy: decidedBy}
+	grant, err := g.store.LookupGrant(ctx, grantID)
+	if err != nil {
+		return g.recordFailedDecision(ctx, event, fmt.Errorf("revoke %s: %w", grantID, err))
+	}
+	event.Time = g.clock.Now()
+	event.Actor, event.Action, event.Target = grant.Actor, grant.Action, grant.Target
+	if auditErr := g.auditor.Record(ctx, event); auditErr != nil {
+		return fmt.Errorf("record audit event, revoke not taken: %w", auditErr)
+	}
+	removed, err := g.store.RevokeGrant(ctx, grantID)
+	if err != nil {
+		return g.recordFailedDecision(ctx, event, fmt.Errorf("revoke %s: %w", grantID, err))
+	}
+	if !removed {
+		return g.recordFailedDecision(ctx, event, fmt.Errorf("revoke %s: %w", grantID, ErrGrantNotFound))
+	}
+	return nil
+}
+
+// recordFailedDecision records a decision or a removal that did not take effect and returns its error, joined with a
+// failure to record it.
+func (g *Guard) recordFailedDecision(ctx context.Context, event Event, err error) error {
 	event.Outcome = OutcomeError
 	event.Err = err
 	event.Time = g.clock.Now()

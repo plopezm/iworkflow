@@ -35,6 +35,28 @@ func (m *Module) Tabs() []dock.Route {
 			},
 		},
 		{
+			Name:    "bots-permissions",
+			Pattern: state.PermissionsPath,
+			Icon:    "⚑",
+			Title: func(ctx context.Context, _ dock.Params) string {
+				return components.PermissionsTabTitle(ctx)
+			},
+			Render: func(ctx context.Context, _ dock.Params) templ.Component {
+				return m.handlers.PermissionsPage(ctx)
+			},
+		},
+		{
+			Name:    "bots-web",
+			Pattern: state.WebPath,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, _ dock.Params) string {
+				return components.WebSearchTabTitle(ctx)
+			},
+			Render: func(ctx context.Context, _ dock.Params) templ.Component {
+				return m.handlers.WebPage(ctx)
+			},
+		},
+		{
 			Name:    "bots",
 			Pattern: state.BotsPath,
 			Icon:    botTabIcon,

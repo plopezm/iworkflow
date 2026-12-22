@@ -100,7 +100,7 @@ func NewSearchProvider(cfg SearchConfig, opts ...netguard.Option) (outbound.Sear
 		return nil, errors.New("the search base URL must not use port 0")
 	}
 	allow := netguard.Allow{Host: endpoint.Hostname(), Port: portOf(endpoint)}
-	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{allow}}, opts...)
+	client := netguard.NewClient(netguard.Policy{Pinned: []netguard.Allow{allow}}, opts...)
 	// A search endpoint does not redirect. Following one would forward the API key header or body to the new host.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &searchClient{

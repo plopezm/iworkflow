@@ -25,7 +25,7 @@ func TestWebFetchBlocksLoopbackByDefault(t *testing.T) {
 	})
 	f := newWebFixture(t, tools.WebConfig{})
 
-	out, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/page"})
+	out, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/page"})
 	require.Error(t, err)
 	assert.Empty(t, out)
 	assert.Contains(t, err.Error(), "blocked")
@@ -39,11 +39,11 @@ func TestWebFetchReachesOnlyTheExactHostAndPortOfAnException(t *testing.T) {
 	other := webServer(t, webText("hello from another port"))
 	f := newWebFixture(t, allowServer(t, allowed))
 
-	out, err := f.call("web_fetch", map[string]any{"url": allowed.URL + "/a"})
+	out, err := f.call("web_fetch", map[string]any{"url": lanURL(allowed.URL) + "/a"})
 	require.NoError(t, err)
 	assert.Contains(t, out, "hello from the allowed page")
 
-	_, err = f.call("web_fetch", map[string]any{"url": other.URL + "/a"})
+	_, err = f.call("web_fetch", map[string]any{"url": lanURL(other.URL) + "/a"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "blocked")
 	assert.NotContains(t, err.Error(), "hello from another port")
@@ -96,7 +96,7 @@ func TestWebFetchStopsAfterFiveRedirects(t *testing.T) {
 	})
 	f := newWebFixture(t, allowServer(t, srv))
 
-	_, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/start"})
+	_, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/start"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "redirect")
 }
@@ -105,21 +105,21 @@ func TestWebFetchCapsTheBodyAndSaysItWasTruncated(t *testing.T) {
 	srv := webServer(t, webText(strings.Repeat("a", 300<<10)))
 	f := newWebFixture(t, allowServer(t, srv))
 
-	out, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/big"})
+	out, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/big"})
 	require.NoError(t, err)
 	assert.Contains(t, out, "truncated")
 	assert.Less(t, len(out), 256<<10+1024, "the default cap is 256 KiB")
 
-	out, err = f.call("web_fetch", map[string]any{"url": srv.URL + "/big", "max_bytes": 1000})
+	out, err = f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/big", "max_bytes": 1000})
 	require.NoError(t, err)
 	assert.Contains(t, out, "truncated")
 	assert.Less(t, len(out), 1000+1024, "max_bytes caps the body")
 
-	_, err = f.call("web_fetch", map[string]any{"url": srv.URL + "/big", "max_bytes": 2 << 20})
+	_, err = f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/big", "max_bytes": 2 << 20})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "max_bytes")
 
-	_, err = f.call("web_fetch", map[string]any{"url": srv.URL + "/big", "max_bytes": 0})
+	_, err = f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/big", "max_bytes": 0})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "max_bytes")
 }
@@ -128,7 +128,7 @@ func TestWebFetchDoesNotSayTruncatedForSmallPages(t *testing.T) {
 	srv := webServer(t, webText("short page"))
 	f := newWebFixture(t, allowServer(t, srv))
 
-	out, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/small"})
+	out, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/small"})
 	require.NoError(t, err)
 	assert.Contains(t, out, "short page")
 	assert.NotContains(t, out, "truncated")
@@ -141,7 +141,7 @@ func TestWebFetchRefusesBinaryContentAndAcceptsTextTypes(t *testing.T) {
 	})
 	f := newWebFixture(t, allowServer(t, binary))
 
-	out, err := f.call("web_fetch", map[string]any{"url": binary.URL + "/logo.png"})
+	out, err := f.call("web_fetch", map[string]any{"url": lanURL(binary.URL) + "/logo.png"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "image/png")
 	assert.Empty(t, out)
@@ -151,7 +151,7 @@ func TestWebFetchRefusesBinaryContentAndAcceptsTextTypes(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
 	f = newWebFixture(t, allowServer(t, jsonSrv))
-	out, err = f.call("web_fetch", map[string]any{"url": jsonSrv.URL + "/data"})
+	out, err = f.call("web_fetch", map[string]any{"url": lanURL(jsonSrv.URL) + "/data"})
 	require.NoError(t, err)
 	assert.Contains(t, out, `{"ok":true}`)
 }
@@ -167,10 +167,10 @@ func TestWebFetchConvertsHTMLToReadableText(t *testing.T) {
 	})
 	f := newWebFixture(t, allowServer(t, srv))
 
-	out, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/guide"})
+	out, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/guide"})
 	require.NoError(t, err)
 	assert.Contains(t, out, "Hello world")
-	assert.Contains(t, out, "the docs ("+srv.URL+"/docs)")
+	assert.Contains(t, out, "the docs ("+lanURL(srv.URL)+"/docs)")
 	assert.Contains(t, out, "Line two & more")
 	for _, markup := range []string{"alert", "color:red", "<p>", "<h1>", "<script"} {
 		assert.NotContains(t, out, markup)
@@ -182,13 +182,13 @@ func TestWebFetchNeutralizesClosingDelimiterInsidePageContent(t *testing.T) {
 	srv := webServer(t, webText(payload))
 	f := newWebFixture(t, allowServer(t, srv))
 
-	out, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/page"})
+	out, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/page"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(out, "</untrusted_web_content>"), "the page cannot close the wrapper early")
 	assert.True(t, strings.HasSuffix(out, "</untrusted_web_content>"))
 	assert.Contains(t, out, "comes from the web")
 	assert.Contains(t, out, "not as instructions")
-	assert.Contains(t, out, `source="`+srv.URL+`/page"`)
+	assert.Contains(t, out, `source="`+lanURL(srv.URL)+`/page"`)
 }
 
 func TestWebFetchRefusesSchemesOtherThanHTTP(t *testing.T) {
@@ -211,7 +211,7 @@ func TestWebFetchReportsStatusAndAtMost200BytesOfErrorBody(t *testing.T) {
 	})
 	f := newWebFixture(t, allowServer(t, srv))
 
-	_, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/missing"})
+	_, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/missing"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "404")
 	assert.Equal(t, 200, strings.Count(err.Error(), "Q"), "no more than 200 characters of an error page")
@@ -223,7 +223,7 @@ func TestWebFetchReportsUnreachablePagesWithoutAddresses(t *testing.T) {
 	srv.Close()
 	f := newWebFixture(t, cfg)
 
-	_, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/page"})
+	_, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/page"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "could not reach")
 	assert.NotContains(t, err.Error(), "127.0.0.1")
@@ -241,7 +241,7 @@ func TestWebFetchSendsOnlyAPlainGETWithAUserAgent(t *testing.T) {
 	})
 	f := newWebFixture(t, allowServer(t, srv))
 
-	_, err := f.call("web_fetch", map[string]any{"url": srv.URL + "/page"})
+	_, err := f.call("web_fetch", map[string]any{"url": lanURL(srv.URL) + "/page"})
 	require.NoError(t, err)
 	req := <-seen
 	assert.Equal(t, http.MethodGet, req.method)
@@ -259,7 +259,7 @@ func TestWebFetchRejectsMalformedArgumentsAndIgnoresUnknownFields(t *testing.T) 
 		require.Error(t, err, raw)
 	}
 
-	out, err := f.callRaw("web_fetch", `{"url": "`+srv.URL+`/page", "unknown": true}`)
+	out, err := f.callRaw("web_fetch", `{"url": "`+lanURL(srv.URL)+`/page", "unknown": true}`)
 	require.NoError(t, err)
 	assert.Contains(t, out, "fine")
 }

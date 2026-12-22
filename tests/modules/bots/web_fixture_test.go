@@ -3,10 +3,13 @@ package bots_test
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -48,14 +51,51 @@ func newWebBot(t *testing.T, toolsets ...models.Toolset) models.Bot {
 	return bot
 }
 
-// newWebFixture builds the web tools with cfg and netguard options, for a bot with the web toolset.
+// newWebFixture builds the web tools with cfg and netguard options, for a bot with the web toolset. The test network
+// (lanNetwork) comes first, so the options given here replace any of it.
 func newWebFixture(t *testing.T, cfg tools.WebConfig, opts ...netguard.Option) webFixture {
 	t.Helper()
 	return webFixture{
 		t:        t,
 		bot:      newWebBot(t, models.ToolWeb),
-		registry: application.NewToolRegistry(tools.NewWebTools(cfg, opts...)),
+		registry: application.NewToolRegistry(tools.NewWebTools(cfg, append(lanNetwork(), opts...)...)),
 	}
+}
+
+// lanHost is the name the exceptions of these tests name. It resolves to lanAddress, a private address: the guard checks
+// that address, and the dialer sends a connection the guard allows to the loopback test server on the same port. The
+// test servers stay on loopback, where the real network would refuse an exception, while every check sees a private
+// address, as it would for a host of the local network.
+const lanHost = "fixture.lan"
+
+// lanAddress is the private address lanHost resolves to.
+var lanAddress = netip.MustParseAddr("10.77.0.1")
+
+// lanURL returns rawURL with the loopback address replaced by lanHost, so an exception on lanHost covers it.
+func lanURL(rawURL string) string { return strings.Replace(rawURL, "127.0.0.1", lanHost, 1) }
+
+// lanNetwork resolves lanHost to lanAddress and dials lanAddress on the loopback test server. Other names resolve as
+// usual, and other addresses are dialed as they are.
+func lanNetwork() []netguard.Option {
+	lookup := func(ctx context.Context, host string) ([]netip.Addr, error) {
+		if host == lanHost {
+			return []netip.Addr{lanAddress}, nil
+		}
+		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	}
+	dial := func(ctx context.Context, network string, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		target := address
+		if host == lanAddress.String() {
+			target = net.JoinHostPort("127.0.0.1", port)
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, target)
+	}
+	return []netguard.Option{netguard.WithLookup(lookup), netguard.WithDialer(dial)}
 }
 
 // tool returns the offered tool with the given name.
@@ -100,14 +140,15 @@ func webText(body string) http.HandlerFunc {
 	}
 }
 
-// webHostPort returns the exception for the host and port of rawURL: the form an operator writes.
+// webHostPort returns the exception for the port of rawURL, on lanHost: the form an operator writes for a host of the
+// local network. The loopback address itself is never an exception (see netguard).
 func webHostPort(t *testing.T, rawURL string) outbound.FetchException {
 	t.Helper()
 	u, err := url.Parse(rawURL)
 	require.NoError(t, err)
 	port, err := strconv.Atoi(u.Port())
 	require.NoError(t, err)
-	return outbound.FetchException{Host: u.Hostname(), Port: port}
+	return outbound.FetchException{Host: lanHost, Port: port}
 }
 
 // allowServer returns the web configuration that lets the bot fetch srv through its exact host and port.

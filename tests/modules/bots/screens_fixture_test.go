@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -17,11 +18,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/db/dbtest"
+	"iworkflow/internal/core/guard"
+	"iworkflow/internal/core/netguard"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 	prefsinbound "iworkflow/internal/modules/preferences/infrastructure/adapters/inbound"
 )
 
@@ -57,12 +61,32 @@ type screenEnv struct {
 	skills   application.SkillDeps
 	handlers *inbound.Handlers
 	router   chi.Router
+	// guard is the guard of the bots, over the same database; it raises the requests the screens decide.
+	guard     *guard.Guard
+	permStore *persistence.PermissionStore
+	audit     *persistence.GuardAudit
+	web       *persistence.WebSettings
+}
+
+// screenResolver answers the names of the exception tests: fileserver.lan is a private host, and any other name does not
+// resolve. Nothing here reaches the real network.
+func screenResolver(_ context.Context, host string) ([]netip.Addr, error) {
+	if host == "fileserver.lan" {
+		return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+	}
+	return nil, fmt.Errorf("no such host %q", host)
+}
+
+// screenLocalAddrs is the machine's own address in the exception tests.
+func screenLocalAddrs() ([]netip.Addr, error) {
+	return []netip.Addr{netip.MustParseAddr("192.168.7.7")}, nil
 }
 
 // newScreenEnv builds the screens. A nil embedders leaves the bots without vectors.
 func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	t.Helper()
-	repo := persistence.NewRepository(dbtest.New(t))
+	db := dbtest.New(t)
+	repo := persistence.NewRepository(db)
 	dir := t.TempDir()
 	stores, err := persistence.NewMemoryStores(dir)
 	require.NoError(t, err)
@@ -71,31 +95,53 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		Bots: repo, Stores: stores, Embedders: embedders, Clock: screenClock{at: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)}, IDs: ids,
 	}
 	skills := application.SkillDeps{Memory: memory, Paths: allowAllPaths{}}
+	clock := screenClock{at: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)}
+	permStore, err := persistence.NewPermissionStore(db, clock, ids)
+	require.NoError(t, err)
+	audit := persistence.NewGuardAudit(db)
+	botGuard, err := guard.NewGuard(guard.Config{Roots: tools.NewBotRoots(repo), Store: permStore, Auditor: audit, Clock: clock})
+	require.NoError(t, err)
+	permissions, err := persistence.NewPermissionBook(permStore, botGuard)
+	require.NoError(t, err)
+	web := persistence.NewWebSettings(db)
+	vetter := tools.NewExceptionVetter(netguard.WithLookup(screenResolver), netguard.WithLocalAddrs(screenLocalAddrs))
 	handlers := inbound.NewHandlers(inbound.UseCases{
-		ListBots:       application.NewListBots(repo),
-		GetBot:         application.NewGetBot(repo),
-		CreateBot:      application.NewCreateBot(repo, repo, ids),
-		UpdateBot:      application.NewUpdateBot(repo, repo),
-		DeleteBot:      application.NewDeleteBot(repo, stores, nil),
-		ListProviders:  application.NewListProviders(repo),
-		CreateProvider: application.NewCreateProvider(repo, ids),
-		UpdateProvider: application.NewUpdateProvider(repo, repo),
-		DeleteProvider: application.NewDeleteProvider(repo),
-		SaveMemory:     application.NewSaveMemory(memory),
-		UpdateMemory:   application.NewUpdateMemory(memory),
-		DeleteMemory:   application.NewDeleteMemory(memory),
-		ListMemories:   application.NewListMemories(memory),
-		ListSkills:     application.NewListSkills(skills),
-		GetSkill:       application.NewGetSkill(skills),
-		CreateSkill:    application.NewCreateSkill(skills),
-		UpdateSkill:    application.NewUpdateSkill(skills),
-		DeleteSkill:    application.NewDeleteSkill(skills),
+		ListPermissions:      application.NewListPermissions(permissions, repo),
+		DecidePermission:     application.NewDecidePermission(permissions),
+		RevokePermission:     application.NewRevokePermission(permissions),
+		GetWebSearch:         application.NewGetWebSearch(web),
+		SaveWebSearch:        application.NewSaveWebSearch(web),
+		DeleteWebSearch:      application.NewDeleteWebSearch(web),
+		ListFetchExceptions:  application.NewListFetchExceptions(web),
+		AddFetchException:    application.NewAddFetchException(web, repo, vetter),
+		DeleteFetchException: application.NewDeleteFetchException(web, repo),
+		ListBots:             application.NewListBots(repo),
+		GetBot:               application.NewGetBot(repo),
+		CreateBot:            application.NewCreateBot(repo, repo, ids),
+		UpdateBot:            application.NewUpdateBot(repo, repo),
+		DeleteBot:            application.NewDeleteBot(repo, stores, nil),
+		ListProviders:        application.NewListProviders(repo),
+		CreateProvider:       application.NewCreateProvider(repo, ids),
+		UpdateProvider:       application.NewUpdateProvider(repo, repo),
+		DeleteProvider:       application.NewDeleteProvider(repo),
+		SaveMemory:           application.NewSaveMemory(memory),
+		UpdateMemory:         application.NewUpdateMemory(memory),
+		DeleteMemory:         application.NewDeleteMemory(memory),
+		ListMemories:         application.NewListMemories(memory),
+		ListSkills:           application.NewListSkills(skills),
+		GetSkill:             application.NewGetSkill(skills),
+		CreateSkill:          application.NewCreateSkill(skills),
+		UpdateSkill:          application.NewUpdateSkill(skills),
+		DeleteSkill:          application.NewDeleteSkill(skills),
 	})
 	r := chi.NewRouter()
 	// The same guard the app puts in front of every route: a cross-site write never reaches the handlers.
 	r.Use(prefsinbound.RejectCrossSiteWrites)
 	handlers.Mount(r)
-	return screenEnv{repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r}
+	return screenEnv{
+		repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r,
+		guard: botGuard, permStore: permStore, audit: audit, web: web,
+	}
 }
 
 // do sends a form to the router. The Host is the test server's, so a request without an Origin is same-site.

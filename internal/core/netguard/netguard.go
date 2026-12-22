@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,9 +39,16 @@ type Allow struct {
 	Port int
 }
 
-// Policy lists the exceptions to the default block.
+// Policy lists the destinations a client may reach beyond the default block.
+//
+//   - Allow lists exceptions: a host (and optionally one port) on a private network. An exception never reaches the
+//     machine itself: loopback, unspecified, link-local and the machine's own addresses stay blocked, and so does a name
+//     that resolves to one of them, at dial time too.
+//   - Pinned lists endpoints the caller configured itself, such as the address of a search service. They may be any
+//     address, loopback included, and nothing else is reachable through them.
 type Policy struct {
-	Allow []Allow
+	Allow  []Allow
+	Pinned []Allow
 }
 
 // LookupFunc resolves a host name to addresses.
@@ -49,12 +57,38 @@ type LookupFunc func(ctx context.Context, host string) ([]netip.Addr, error)
 // DialFunc opens a connection to a literal address.
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
-// Option customizes a client; used by tests to replace DNS and the network.
+// LocalAddrsFunc returns the addresses of this machine (its interfaces).
+type LocalAddrsFunc func() ([]netip.Addr, error)
+
+// Option customizes a client; used by tests to replace DNS, the network and the machine's own addresses.
 type Option func(*settings)
 
 type settings struct {
-	lookup LookupFunc
-	dial   DialFunc
+	lookup     LookupFunc
+	dial       DialFunc
+	localAddrs LocalAddrsFunc
+}
+
+// WithLocalAddrs replaces the reader of this machine's addresses.
+func WithLocalAddrs(fn LocalAddrsFunc) Option { return func(s *settings) { s.localAddrs = fn } }
+
+// CheckException reports whether host may be stored as an exception: it resolves like a dial would, and it names no
+// destination an exception never reaches (see Policy). It runs when the exception is saved, so a bad one is refused
+// before it exists; the dial checks the same rules again. A name that does not resolve is refused too.
+func CheckException(ctx context.Context, host string, opts ...Option) error {
+	cfg := settings{lookup: defaultLookup, localAddrs: interfaceAddrs}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	host = normalizeHost(host)
+	if host == "" {
+		return errors.New("the host is empty")
+	}
+	guard := &dialGuard{settings: cfg}
+	if _, err := guard.resolve(ctx, host, false, true); err != nil {
+		return fmt.Errorf("check host %q: %w", host, err)
+	}
+	return nil
 }
 
 // WithLookup replaces the resolver.
@@ -97,7 +131,7 @@ func IsBlocked(addr netip.Addr) bool {
 // NewTransport returns a transport that checks every connection it opens. It ignores proxy settings from the
 // environment: a proxy would connect on the client's behalf and skip the check.
 func NewTransport(policy Policy, opts ...Option) *http.Transport {
-	cfg := settings{lookup: defaultLookup}
+	cfg := settings{lookup: defaultLookup, localAddrs: interfaceAddrs}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
@@ -105,7 +139,7 @@ func NewTransport(policy Policy, opts ...Option) *http.Transport {
 		dialer := &net.Dialer{Timeout: dialTimeout}
 		cfg.dial = dialer.DialContext
 	}
-	guard := &dialGuard{allow: normalizeAllow(policy.Allow), settings: cfg}
+	guard := &dialGuard{allow: normalizeAllow(policy.Allow), pinned: normalizeAllow(policy.Pinned), settings: cfg}
 	return &http.Transport{
 		Proxy:                 nil,
 		DialContext:           guard.dialContext,
@@ -161,7 +195,8 @@ func defaultLookup(ctx context.Context, host string) ([]netip.Addr, error) {
 }
 
 type dialGuard struct {
-	allow []Allow
+	allow  []Allow
+	pinned []Allow
 	settings
 }
 
@@ -177,8 +212,9 @@ func normalizeHost(host string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 }
 
-func (g *dialGuard) allowed(host string, port int) bool {
-	for _, rule := range g.allow {
+// matchesAny reports whether one rule names the host (and the port, when the rule has one).
+func matchesAny(rules []Allow, host string, port int) bool {
+	for _, rule := range rules {
 		if rule.Host == host && (rule.Port == 0 || rule.Port == port) {
 			return true
 		}
@@ -196,9 +232,10 @@ func (g *dialGuard) dialContext(ctx context.Context, network, address string) (n
 		return nil, fmt.Errorf("parse port %q: %w", rawPort, err)
 	}
 	host := normalizeHost(rawHost)
-	exempt := g.allowed(host, port)
+	pinned := matchesAny(g.pinned, host, port)
+	excepted := matchesAny(g.allow, host, port)
 
-	addrs, err := g.resolve(ctx, host, exempt)
+	addrs, err := g.resolve(ctx, host, pinned, excepted)
 	if err != nil {
 		return nil, err
 	}
@@ -213,16 +250,14 @@ func (g *dialGuard) dialContext(ctx context.Context, network, address string) (n
 	return nil, fmt.Errorf("connect to %s: %w", address, lastErr)
 }
 
-// resolve returns the addresses to dial. Without an exception, every address of the name must be allowed: a name
-// with one private address is refused whole, so the dial can never land on it.
-func (g *dialGuard) resolve(ctx context.Context, host string, exempt bool) ([]netip.Addr, error) {
+// resolve returns the addresses to dial. Every address of the name must pass, so a name with one refused address is
+// refused whole and the dial can never land on it. A pinned endpoint passes as the caller configured it. Otherwise an
+// exception (excepted) lifts only the private-network block: the machine itself stays blocked (see check).
+func (g *dialGuard) resolve(ctx context.Context, host string, pinned bool, excepted bool) ([]netip.Addr, error) {
 	if literal, err := netip.ParseAddr(host); err == nil {
-		if !exempt && IsBlocked(literal) {
-			return nil, fmt.Errorf("%w: %s", ErrBlockedDestination, host)
-		}
-		return []netip.Addr{literal.Unmap()}, nil
+		return g.checkAll(pinned, excepted, host, []netip.Addr{literal})
 	}
-	if !exempt && (looksNumeric(host) || isLocalName(host)) {
+	if !pinned && (looksNumeric(host) || isLocalName(host)) {
 		return nil, fmt.Errorf("%w: %s", ErrBlockedDestination, host)
 	}
 	addrs, err := g.lookup(ctx, host)
@@ -232,12 +267,90 @@ func (g *dialGuard) resolve(ctx context.Context, host string, exempt bool) ([]ne
 	if len(addrs) == 0 {
 		return nil, fmt.Errorf("resolve %q: no addresses", host)
 	}
+	return g.checkAll(pinned, excepted, host, addrs)
+}
+
+// checkAll applies check to every address of a host, so the first refused address refuses the whole host.
+func (g *dialGuard) checkAll(pinned bool, excepted bool, host string, addrs []netip.Addr) ([]netip.Addr, error) {
+	out := make([]netip.Addr, 0, len(addrs))
+	var local []netip.Addr
+	if !pinned {
+		var err error
+		if local, err = g.ownAddrs(); err != nil {
+			return nil, err
+		}
+	}
+	for _, addr := range addrs {
+		addr = addr.Unmap().WithZone("")
+		if !pinned {
+			if err := check(addr, excepted, local); err != nil {
+				return nil, fmt.Errorf("%w: %s resolves to %s", ErrBlockedDestination, host, addr)
+			}
+		}
+		out = append(out, addr)
+	}
+	return out, nil
+}
+
+// check decides one address for a connection that is not pinned. Loopback, unspecified, link-local, multicast and the
+// machine's own addresses are refused whatever the exception says. Other private and reserved addresses are refused
+// unless an exception covers the host.
+func check(addr netip.Addr, excepted bool, local []netip.Addr) error {
+	if hardBlocked(addr, local) {
+		return ErrBlockedDestination
+	}
+	if !excepted && IsBlocked(addr) {
+		return ErrBlockedDestination
+	}
+	return nil
+}
+
+// hardBlocked reports the destinations no exception reaches: the machine itself and the addresses that stand for it or
+// for the link (loopback, unspecified, link-local, multicast, and its own interface addresses).
+func hardBlocked(addr netip.Addr, local []netip.Addr) bool {
+	if addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() || addr.IsInterfaceLocalMulticast() {
+		return true
+	}
+	return slices.Contains(local, addr)
+}
+
+// ownAddrs returns the machine's addresses. A failure to read them fails closed: no exception can be checked.
+func (g *dialGuard) ownAddrs() ([]netip.Addr, error) {
+	if g.localAddrs == nil {
+		return nil, fmt.Errorf("%w: the machine's addresses are unknown", ErrBlockedDestination)
+	}
+	addrs, err := g.localAddrs()
+	if err != nil {
+		return nil, fmt.Errorf("read the machine's addresses: %w", err)
+	}
 	out := make([]netip.Addr, 0, len(addrs))
 	for _, addr := range addrs {
-		if !exempt && IsBlocked(addr) {
-			return nil, fmt.Errorf("%w: %s resolves to %s", ErrBlockedDestination, host, addr)
+		out = append(out, addr.Unmap().WithZone(""))
+	}
+	return out, nil
+}
+
+// interfaceAddrs reads the addresses of this machine from its interfaces.
+func interfaceAddrs() ([]netip.Addr, error) {
+	ifaces, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, fmt.Errorf("list interface addresses: %w", err)
+	}
+	out := make([]netip.Addr, 0, len(ifaces))
+	for _, iface := range ifaces {
+		var ip net.IP
+		switch v := iface.(type) {
+		case *net.IPNet:
+			ip = v.IP
+		case *net.IPAddr:
+			ip = v.IP
+		default:
+			continue
 		}
-		out = append(out, addr.Unmap())
+		if addr, ok := netip.AddrFromSlice(ip); ok {
+			out = append(out, addr.Unmap().WithZone(""))
+		}
 	}
 	return out, nil
 }

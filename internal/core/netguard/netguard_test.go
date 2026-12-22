@@ -121,7 +121,7 @@ func TestClientBlocksLocalhostNameAndTrailingDot(t *testing.T) {
 func TestClientAllowsExactHostAndPort(t *testing.T) {
 	t.Parallel()
 	host, port := serverPort(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
-	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host, Port: port}}})
+	client := netguard.NewClient(netguard.Policy{Pinned: []netguard.Allow{{Host: host, Port: port}}})
 
 	status, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(port)))
 	require.NoError(t, err)
@@ -132,7 +132,7 @@ func TestClientAllowRuleDoesNotCoverOtherPortOrHost(t *testing.T) {
 	t.Parallel()
 	host, port := serverPort(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	_, otherPort := serverPort(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host, Port: port}}})
+	client := netguard.NewClient(netguard.Policy{Pinned: []netguard.Allow{{Host: host, Port: port}}})
 
 	_, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(otherPort)))
 	require.Error(t, err)
@@ -150,7 +150,7 @@ func TestClientRevalidatesRedirects(t *testing.T) {
 		h, _, _ := net.SplitHostPort(r.Host)
 		http.Redirect(w, r, "http://"+net.JoinHostPort(h, strconv.Itoa(forbiddenPort)), http.StatusFound)
 	}))
-	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host, Port: port}}})
+	client := netguard.NewClient(netguard.Policy{Pinned: []netguard.Allow{{Host: host, Port: port}}})
 
 	_, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(port)))
 	require.Error(t, err)
@@ -164,7 +164,7 @@ func TestClientStopsAfterTooManyRedirects(t *testing.T) {
 		hits.Add(1)
 		http.Redirect(w, r, r.URL.Path+"x", http.StatusFound)
 	}))
-	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host, Port: port}}})
+	client := netguard.NewClient(netguard.Policy{Pinned: []netguard.Allow{{Host: host, Port: port}}})
 
 	_, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(port))+"/")
 	require.Error(t, err)
@@ -175,7 +175,7 @@ func TestClientStopsAfterTooManyRedirects(t *testing.T) {
 func TestAllowRuleWithoutPortCoversAnyPortOfThatHost(t *testing.T) {
 	t.Parallel()
 	host, port := serverPort(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host}}})
+	client := netguard.NewClient(netguard.Policy{Pinned: []netguard.Allow{{Host: host}}})
 
 	status, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(port)))
 	require.NoError(t, err)
@@ -223,7 +223,7 @@ func TestRedirectToOtherSchemeIsRefused(t *testing.T) {
 	host, port := serverPort(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "file:///etc/passwd", http.StatusFound)
 	}))
-	client := netguard.NewClient(netguard.Policy{Allow: []netguard.Allow{{Host: host, Port: port}}})
+	client := netguard.NewClient(netguard.Policy{Pinned: []netguard.Allow{{Host: host, Port: port}}})
 
 	_, err := get(t, client, "http://"+net.JoinHostPort(host, strconv.Itoa(port)))
 	require.Error(t, err)

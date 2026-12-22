@@ -29,20 +29,24 @@ func TestModuleTabsRegisterTheBotScreens(t *testing.T) {
 		patterns[tab.Name] = tab.Pattern
 	}
 	assert.Equal(t, map[string]string{
-		"bots-providers": state.ProvidersPath,
-		"bots":           state.BotsPath,
-		"bot":            state.BotPattern,
-		"bot-memory":     state.BotMemoryPattern,
-		"bot-skills":     state.BotSkillsPattern,
+		"bots-providers":   state.ProvidersPath,
+		"bots-permissions": state.PermissionsPath,
+		"bots-web":         state.WebPath,
+		"bots":             state.BotsPath,
+		"bot":              state.BotPattern,
+		"bot-memory":       state.BotMemoryPattern,
+		"bot-skills":       state.BotSkillsPattern,
 	}, patterns)
 
 	ctx := context.Background()
 	markers := map[string]string{
-		"bots-providers": "data-bots-providers",
-		"bots":           "data-bots-list",
-		"bot":            "data-bot-detail",
-		"bot-memory":     "data-bot-memory",
-		"bot-skills":     "data-bot-skills",
+		"bots-providers":   "data-bots-providers",
+		"bots-permissions": "data-bots-permissions",
+		"bots-web":         "data-bots-web",
+		"bots":             "data-bots-list",
+		"bot":              "data-bot-detail",
+		"bot-memory":       "data-bot-memory",
+		"bot-skills":       "data-bot-skills",
 	}
 	for _, tab := range module.Tabs() {
 		assert.NotEmpty(t, tab.Title(ctx, dock.Params{"id": "b1"}), "the tab %s has a title", tab.Name)

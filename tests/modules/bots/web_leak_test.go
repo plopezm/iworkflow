@@ -28,7 +28,7 @@ func TestWebFetchRefusesURLsWithEmbeddedCredentials(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	})
 	f := newWebFixture(t, allowServer(t, srv))
-	withUserinfo := strings.Replace(srv.URL, "http://", "http://user:pw@", 1)
+	withUserinfo := strings.Replace(lanURL(srv.URL), "http://", "http://user:pw@", 1)
 
 	out, err := f.call("web_fetch", map[string]any{"url": withUserinfo})
 	require.Error(t, err)

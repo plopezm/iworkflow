@@ -1,0 +1,82 @@
+package components
+
+import (
+	ui "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// WebSearch is the web search tab: the provider, its address and its key. Every action replaces the host with the screen
+// again. The key is never rendered: the field starts empty and the screen only says whether a key is stored.
+templ WebSearch(view state.WebScreen) {
+	<section id={ state.HostID } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bots-web>
+		<h2 class="text-base font-semibold text-fg">{ msgWebTitle.T(ctx) }</h2>
+		<p class="muted text-sm">{ msgWebIntro.T(ctx) }</p>
+		if view.Notice != state.NoticeNone {
+			@ui.Badge(webNotice(ctx, view.Notice), "ok")
+		}
+		if view.Failure != "" {
+			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
+		}
+		if view.Settings.Configured {
+			<p class="text-sm">{ msgWebStatusOn.T(ctx) } · { providerLabel(ctx, view.Settings.Provider) }</p>
+		} else {
+			<p class="muted text-sm">{ msgWebStatusOff.T(ctx) }</p>
+		}
+		<form class="stack gap-3" hx-post={ state.WebSavePath } hx-target={ hostTarget } hx-swap="outerHTML" data-web-form>
+			@ui.SelectField(ui.SelectFieldProps{Label: msgWebProvider.T(ctx), Name: "provider", Value: view.Settings.Provider, Options: webProviderOptions(ctx)})
+			@ui.TextField(ui.FieldProps{Label: msgWebAddress.T(ctx), Name: "base_url", Value: view.Settings.BaseURL, Placeholder: "https://search.example.com"})
+			<p class="muted text-xs">{ msgWebAddressHint.T(ctx) }</p>
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgWebKey.T(ctx) }</span>
+				<input type="password" name="api_key" class="input" autocomplete="new-password" value=""/>
+			</label>
+			if view.Settings.HasKey {
+				<p class="muted text-xs">{ msgWebKeyStored.T(ctx) }</p>
+				<label class="row gap-2 text-sm">
+					<input type="checkbox" name="clear_key" value="1" checked?={ view.Settings.ClearKey }/>
+					<span>{ msgWebClearKey.T(ctx) }</span>
+				</label>
+			} else {
+				<p class="muted text-xs">{ msgWebNoKey.T(ctx) }</p>
+			}
+			<div class="row gap-2">
+				<button type="submit" class="btn-primary">{ msgWebSave.T(ctx) }</button>
+			</div>
+		</form>
+		if view.Settings.Configured {
+			<div class="row">
+				<button type="button" class="btn-ghost" hx-post={ state.WebDeletePath } hx-confirm={ msgWebConfirmOff.T(ctx) } hx-target={ hostTarget } hx-swap="outerHTML">{ msgWebTurnOff.T(ctx) }</button>
+			</div>
+		}
+	</section>
+}
+
+// BotExceptions is the network exceptions section of a bot. An exception lets web_fetch and http_request reach one host of
+// the local network; the machine itself is refused whatever is typed here.
+templ BotExceptions(view state.BotDetail) {
+	<section class="stack gap-2 rounded-xl border border-border/60 p-3" data-bot-exceptions>
+		<h3 class="text-sm font-semibold text-fg">{ msgExceptionsTitle.T(ctx) }</h3>
+		<p class="muted text-xs">{ msgExceptionsIntro.T(ctx) }</p>
+		if len(view.Exceptions) == 0 {
+			<p class="muted text-sm">{ msgNoExceptions.T(ctx) }</p>
+		}
+		for _, ex := range view.Exceptions {
+			<div class="row justify-between gap-2" data-bot-exception>
+				<span class="text-sm break-all">{ exceptionLabel(ctx, ex) }</span>
+				<form hx-post={ state.BotExceptionDeleteURL(view.ID) } hx-confirm={ msgConfirmDeleteExcept.T(ctx) } hx-target={ detailHost(view.ID) } hx-swap="outerHTML">
+					<input type="hidden" name="host" value={ ex.Host }/>
+					<input type="hidden" name="port" value={ ex.PortText }/>
+					<button type="submit" class="btn-ghost">{ msgDelete.T(ctx) }</button>
+				</form>
+			</div>
+		}
+		<form class="row gap-2 flex-wrap items-end" hx-post={ state.BotExceptionAddURL(view.ID) } hx-target={ detailHost(view.ID) } hx-swap="outerHTML" data-bot-exception-form>
+			@ui.TextField(ui.FieldProps{Label: msgExceptionHost.T(ctx), Name: "host", Value: view.ExceptionDraft.Host, Placeholder: "fileserver.lan"})
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgExceptionPort.T(ctx) }</span>
+				<input type="number" name="port" class="input" min="0" max="65535" value={ view.ExceptionDraft.PortText }/>
+			</label>
+			<button type="submit" class="btn-primary">{ msgExceptionAdd.T(ctx) }</button>
+		</form>
+	</section>
+}

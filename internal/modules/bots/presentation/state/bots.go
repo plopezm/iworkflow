@@ -162,6 +162,9 @@ type BotDetail struct {
 	Deleted   bool
 	Providers []ProviderOption
 	Editor    *BotForm
-	Notice    Notice
-	Failure   string
+	// Exceptions are the network exceptions of the bot, and the draft of the form that adds one.
+	Exceptions     []ExceptionRow
+	ExceptionDraft ExceptionRow
+	Notice         Notice
+	Failure        string
 }

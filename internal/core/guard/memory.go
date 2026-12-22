@@ -145,6 +145,31 @@ func (s *MemoryStore) pruneDecided(req Request) {
 	})
 }
 
+// LookupGrant implements PermissionStore.
+func (s *MemoryStore) LookupGrant(_ context.Context, id string) (Grant, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, grant := range s.grants {
+		if grant.ID == id {
+			return grant, nil
+		}
+	}
+	return Grant{}, ErrGrantNotFound
+}
+
+// RevokeGrant implements PermissionStore.
+func (s *MemoryStore) RevokeGrant(_ context.Context, id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, grant := range s.grants {
+		if grant.ID == id {
+			s.grants = slices.Delete(s.grants, i, i+1)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Lookup implements PermissionStore.
 func (s *MemoryStore) Lookup(_ context.Context, id PendingID) (PendingRequest, error) {
 	s.mu.Lock()

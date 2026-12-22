@@ -44,7 +44,7 @@ func newHTTPFixture(t *testing.T, exceptions []outbound.FetchException, opts ...
 	})
 	require.NoError(t, err)
 	cfg := tools.HTTPConfig{Exceptions: fakeFetchExceptions{allowed: exceptions}}
-	registry := application.NewToolRegistry(tools.NewHTTPTools(cfg, opts...))
+	registry := application.NewToolRegistry(tools.NewHTTPTools(cfg, append(lanNetwork(), opts...)...))
 	offered := registry.For(context.Background(), bot)
 	require.Len(t, offered, 1)
 	require.Equal(t, "http_request", offered[0].Name())
@@ -105,7 +105,7 @@ func TestHTTPRequestBlocksLocalAndPrivateDestinationsByDefault(t *testing.T) {
 	srv := newRecordingServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("secret")) })
 	f := newHTTPFixture(t, nil)
 
-	out, err := f.call(map[string]any{"method": "POST", "url": srv.srv.URL + "/hook", "body": "{}"})
+	out, err := f.call(map[string]any{"method": "POST", "url": lanURL(srv.srv.URL) + "/hook", "body": "{}"})
 	require.Error(t, err)
 	assert.Empty(t, out)
 	assert.Contains(t, err.Error(), "blocked")
@@ -118,11 +118,11 @@ func TestHTTPRequestReachesOnlyTheExactHostAndPortOfAnException(t *testing.T) {
 	other := newRecordingServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("hello from another port")) })
 	f := newHTTPFixture(t, []outbound.FetchException{allowed.exceptionFor(t)})
 
-	out, err := f.call(map[string]any{"url": allowed.srv.URL + "/status"})
+	out, err := f.call(map[string]any{"url": lanURL(allowed.srv.URL) + "/status"})
 	require.NoError(t, err)
 	assert.Contains(t, out, "hello from the allowed host")
 
-	_, err = f.call(map[string]any{"url": other.srv.URL + "/status"})
+	_, err = f.call(map[string]any{"url": lanURL(other.srv.URL) + "/status"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "blocked")
 	assert.Zero(t, other.hits.Load())
@@ -133,7 +133,7 @@ func TestHTTPRequestSendsOnlyTheAllowedHeadersAndTheBody(t *testing.T) {
 	f := newHTTPFixture(t, []outbound.FetchException{srv.exceptionFor(t)})
 
 	out, err := f.call(map[string]any{
-		"method": "POST", "url": srv.srv.URL + "/items", "body": `{"name":"x"}`,
+		"method": "POST", "url": lanURL(srv.srv.URL) + "/items", "body": `{"name":"x"}`,
 		"headers": map[string]string{"Content-Type": "application/json", "Accept": "application/json"},
 	})
 	require.NoError(t, err)
@@ -150,7 +150,7 @@ func TestHTTPRequestSendsOnlyTheAllowedHeadersAndTheBody(t *testing.T) {
 		{"X-Api-Key": "k"},
 		{"Proxy-Authorization": "x"},
 	} {
-		_, err := f.call(map[string]any{"url": srv.srv.URL + "/items", "headers": header})
+		_, err := f.call(map[string]any{"url": lanURL(srv.srv.URL) + "/items", "headers": header})
 		require.Error(t, err, "%v is never sent", header)
 		assert.Contains(t, err.Error(), "not allowed")
 	}
@@ -160,7 +160,7 @@ func TestHTTPRequestSendsOnlyTheAllowedHeadersAndTheBody(t *testing.T) {
 func TestHTTPRequestRefusesUnsafeURLsAndMethods(t *testing.T) {
 	srv := newRecordingServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	f := newHTTPFixture(t, []outbound.FetchException{srv.exceptionFor(t)})
-	base := srv.srv.URL
+	base := lanURL(srv.srv.URL)
 	cases := []map[string]any{
 		{"url": "file:///etc/passwd"},
 		{"url": "ftp://" + strings.TrimPrefix(base, "http://") + "/x"},
@@ -198,7 +198,7 @@ func newRedirectPair(t *testing.T, startHandler func(w http.ResponseWriter, r *h
 	pair.landingPort = portOfServer(t, pair.landing.srv.URL)
 	lookup := func(_ context.Context, host string) ([]netip.Addr, error) {
 		if host == "start.example" || host == "landing.example" {
-			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			return []netip.Addr{lanAddress}, nil
 		}
 		return nil, fmt.Errorf("unexpected lookup of %s", host)
 	}
@@ -311,7 +311,7 @@ func TestHTTPRequestDoesNotFollowARedirectThatWouldChangeTheMethod(t *testing.T)
 func TestHTTPRequestNeverResendsABodyOnAnHTTPSToHTTPDowngrade(t *testing.T) {
 	landing := newRecordingServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("landed")) })
 	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "http://127.0.0.1/done", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, "http://plain.example.com/done", http.StatusTemporaryRedirect)
 	}))
 	t.Cleanup(secure.Close)
 	// The client trusts the test certificate of the secure server, so the first hop completes its TLS handshake.
@@ -326,10 +326,16 @@ func TestHTTPRequestNeverResendsABodyOnAnHTTPSToHTTPDowngrade(t *testing.T) {
 		var d net.Dialer
 		return d.DialContext(ctx, network, target)
 	}
-	exceptions := []outbound.FetchException{{Host: "127.0.0.1", Port: 443}, {Host: "127.0.0.1", Port: 80}}
-	f := newHTTPFixture(t, exceptions, netguard.WithDialer(dial))
+	exceptions := []outbound.FetchException{{Host: "example.com", Port: 443}, {Host: "plain.example.com", Port: 80}}
+	lookup := func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "example.com" || host == "plain.example.com" {
+			return []netip.Addr{lanAddress}, nil
+		}
+		return nil, fmt.Errorf("unexpected lookup of %s", host)
+	}
+	f := newHTTPFixture(t, exceptions, netguard.WithLookup(lookup), netguard.WithDialer(dial))
 
-	_, err := f.call(map[string]any{"method": "POST", "url": "https://127.0.0.1/start", "body": "payload"})
+	_, err := f.call(map[string]any{"method": "POST", "url": "https://example.com/start", "body": "payload"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "redirect")
 	assert.Zero(t, landing.hits.Load(), "the http address never receives the body")
@@ -356,24 +362,24 @@ func TestHTTPRequestTreatsTheResponseAsUntrustedAndCapsIt(t *testing.T) {
 	})
 	f := newHTTPFixture(t, []outbound.FetchException{srv.exceptionFor(t)})
 
-	out, err := f.call(map[string]any{"url": srv.srv.URL + "/ok"})
+	out, err := f.call(map[string]any{"url": lanURL(srv.srv.URL) + "/ok"})
 	require.NoError(t, err)
 	assert.Contains(t, out, `{"ok":true}`)
 	assert.Contains(t, out, "untrusted", "the body is marked as untrusted data")
 	assert.Contains(t, out, "200")
 	assert.NotContains(t, out, "session=secret", "response cookies are not shown to the model")
 
-	out, err = f.call(map[string]any{"url": srv.srv.URL + "/missing"})
+	out, err = f.call(map[string]any{"url": lanURL(srv.srv.URL) + "/missing"})
 	require.NoError(t, err, "a non-2xx answer is an answer, not a failure")
 	assert.Contains(t, out, "404")
 	assert.Contains(t, out, "nothing here")
 
-	out, err = f.call(map[string]any{"url": srv.srv.URL + "/big"})
+	out, err = f.call(map[string]any{"url": lanURL(srv.srv.URL) + "/big"})
 	require.NoError(t, err)
 	assert.Contains(t, out, "truncated")
 	assert.Less(t, len(out), 64<<10+1024, "the default cap is 64 KiB")
 
-	out, err = f.call(map[string]any{"url": srv.srv.URL + "/image"})
+	out, err = f.call(map[string]any{"url": lanURL(srv.srv.URL) + "/image"})
 	require.NoError(t, err, "a non-text answer keeps its status line instead of failing the call")
 	assert.Contains(t, out, "HTTP 200")
 	assert.Contains(t, out, "omitted")
@@ -403,7 +409,7 @@ func TestHTTPRequestKeepsTheStatusWhenTheAnswerIsNotText(t *testing.T) {
 	})
 	f := newHTTPFixture(t, []outbound.FetchException{srv.exceptionFor(t)})
 
-	out, err := f.call(map[string]any{"method": "POST", "url": srv.srv.URL + "/upload", "body": "payload"})
+	out, err := f.call(map[string]any{"method": "POST", "url": lanURL(srv.srv.URL) + "/upload", "body": "payload"})
 	require.NoError(t, err, "a POST that succeeded does not look failed because its answer is not text")
 	assert.Contains(t, out, "HTTP 201", "the status line is still the answer")
 	assert.Contains(t, out, "omitted", "the model is told that the body was left out")
@@ -421,7 +427,7 @@ func TestHTTPRequestKeepsTheStatusWhenTheBodyCannotBeRead(t *testing.T) {
 	})
 	f := newHTTPFixture(t, []outbound.FetchException{srv.exceptionFor(t)})
 
-	out, err := f.call(map[string]any{"method": "POST", "url": srv.srv.URL + "/upload", "body": "payload"})
+	out, err := f.call(map[string]any{"method": "POST", "url": lanURL(srv.srv.URL) + "/upload", "body": "payload"})
 	require.NoError(t, err, "a body that breaks mid-read keeps the status of the answer")
 	assert.Contains(t, out, "HTTP 200")
 	assert.Contains(t, out, "omitted")
