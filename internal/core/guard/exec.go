@@ -315,7 +315,17 @@ func (e *Executor) sandboxFor(ctx context.Context, actor string) (Sandbox, error
 	e.refreshing = true
 	e.mu.Unlock()
 
+	// A panic in a sandbox must not leave refreshing set, or no later run would ever probe again.
+	probed := false
+	defer func() {
+		if !probed {
+			e.mu.Lock()
+			e.refreshing = false
+			e.mu.Unlock()
+		}
+	}()
 	chosen, failures := e.probe(ctx)
+	probed = true
 
 	e.mu.Lock()
 	defer e.mu.Unlock()

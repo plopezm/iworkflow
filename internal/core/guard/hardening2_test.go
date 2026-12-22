@@ -116,17 +116,20 @@ func TestMemoryStoreDropsADecidedRequestWhenTheSameKeyIsAskedAgain(t *testing.T)
 	assert.Equal(t, second, latest.ID)
 }
 
-func TestOpenReadsAFileWithAnotherHardLinkInsideTheRoot(t *testing.T) {
+func TestOpenRefusesToReadAFileWithAnotherHardLink(t *testing.T) {
 	fx := newFixture(t)
-	link := filepath.Join(fx.root, "alias.txt")
-	require.NoError(t, os.Link(fx.inside, link))
+	outsideLink := filepath.Join(fx.root, "outside-alias.txt")
+	require.NoError(t, os.Link(fx.outside, outsideLink))
+	insideLink := filepath.Join(fx.root, "inside-alias.txt")
+	require.NoError(t, os.Link(fx.inside, insideLink))
 
-	file, err := guard.Open(fx.root, link, os.O_RDONLY, 0)
-
-	require.NoError(t, err)
-	require.NoError(t, file.Close())
-	_, err = guard.Open(fx.root, link, os.O_WRONLY, 0)
-	require.ErrorIs(t, err, guard.ErrInvalidPath, "a write to a shared inode is still refused")
+	for _, link := range []string{outsideLink, insideLink} {
+		_, err := guard.Open(fx.root, link, os.O_RDONLY, 0)
+		require.ErrorIs(t, err, guard.ErrHardLinked, "a read cannot tell where the other names are: %s", link)
+		require.ErrorIs(t, err, guard.ErrInvalidPath)
+		require.ErrorContains(t, err, "hard link", "the message tells the user why")
+		require.ErrorContains(t, err, "Copy the file or remove the extra link")
+	}
 }
 
 // flakySandbox passes its self-test until broken is set.
@@ -238,4 +241,90 @@ func TestMemoryStoreKeepsOpenRequestsAndDropsTheOldestDecidedOnes(t *testing.T) 
 	assert.False(t, oldestKept, "the oldest decided request is dropped past the cap")
 	assert.True(t, newestKept, "recent decisions stay")
 	require.NoError(t, err, "an open request is never dropped")
+}
+
+// hookedSandbox runs a command through unchanged, and lets the test act on the first call after it arms a hook.
+type hookedSandbox struct {
+	*fakeSandbox
+	hook atomic.Pointer[func()]
+}
+
+func newHookedSandbox() *hookedSandbox {
+	h := &hookedSandbox{}
+	h.fakeSandbox = &fakeSandbox{name: "hooked", wrap: func(_ int32, _ guard.Confinement, argv []string) ([]string, error) {
+		if hook := h.hook.Swap(nil); hook != nil {
+			(*hook)()
+		}
+		return argv, nil
+	}}
+	return h
+}
+
+func (h *hookedSandbox) onNextWrap(f func()) { h.hook.Store(&f) }
+
+func TestARefreshThatHangsDoesNotBlockOtherRuns(t *testing.T) {
+	fx := newFixture(t)
+	sb := newHookedSandbox()
+	clock := &movableClock{now: fixedNow}
+	ex := newClockedExecutor(t, fx, fx.audit, clock, sb)
+	_, err := ex.Run(context.Background(), command(fx, "true"))
+	require.NoError(t, err)
+	clock.advance(11 * time.Minute)
+	entered, release := make(chan struct{}), make(chan struct{})
+	sb.onNextWrap(func() {
+		close(entered)
+		<-release
+	})
+	refreshed := make(chan error, 1)
+	go func() {
+		_, runErr := ex.Run(context.Background(), command(fx, "true"))
+		refreshed <- runErr
+	}()
+	<-entered
+
+	other := make(chan error, 1)
+	go func() {
+		_, runErr := ex.Run(context.Background(), command(fx, "true"))
+		other <- runErr
+	}()
+
+	select {
+	case runErr := <-other:
+		require.NoError(t, runErr)
+	case <-time.After(3 * time.Second):
+		t.Fatal("a run waited for the refresh that hangs")
+	}
+	close(release)
+	require.NoError(t, <-refreshed)
+}
+
+func TestAPanicDuringARefreshDoesNotStopLaterRefreshes(t *testing.T) {
+	fx := newFixture(t)
+	var broken atomic.Bool
+	flaky := flakySandbox(&broken)
+	panicking := &hookedSandbox{fakeSandbox: flaky}
+	var panicNext atomic.Bool
+	inner := flaky.wrap
+	flaky.wrap = func(n int32, conf guard.Confinement, argv []string) ([]string, error) {
+		if panicNext.CompareAndSwap(true, false) {
+			panic("sandbox bug")
+		}
+		return inner(n, conf, argv)
+	}
+	clock := &movableClock{now: fixedNow}
+	ex := newClockedExecutor(t, fx, fx.audit, clock, panicking)
+	ctx := context.Background()
+	_, err := ex.Run(ctx, command(fx, "true"))
+	require.NoError(t, err)
+
+	clock.advance(11 * time.Minute)
+	panicNext.Store(true)
+	require.Panics(t, func() { _, _ = ex.Run(ctx, command(fx, "true")) })
+
+	// If the panic had left the refresh flag set, this run would keep the old sandbox and succeed.
+	broken.Store(true)
+	clock.advance(11 * time.Minute)
+	_, err = ex.Run(ctx, command(fx, "true"))
+	var required *guard.PermissionRequiredError
+	require.ErrorAs(t, err, &required, "the refresh ran again and found the sandbox broken")
 }

@@ -38,10 +38,17 @@ func Confine(root, path string) (string, error) {
 	return resolved, nil
 }
 
+// ErrHardLinked reports a regular file that has more than one name. Open refuses it for reads and writes alike: the link
+// count does not say where the other names are, so a link to a file outside the root cannot be told from one inside.
+// It is the price of failing closed. The way out is to copy the file or remove the extra link. It matches
+// ErrInvalidPath too.
+var ErrHardLinked error = fmt.Errorf("%w: hard-linked file", ErrInvalidPath)
+
 // Open opens path under root with the given flag and permission, as os.OpenFile does. The path is judged by the same
 // rules as Confine, then the open runs through os.Root, which refuses any traversal that would leave root, including
 // a link created after the check. Open only opens paths inside root; a path outside root that a grant allows is not
-// opened here. The caller closes the returned file.
+// opened here. A regular file with more than one hard link is refused with ErrHardLinked. The caller closes the returned
+// file.
 func Open(root, path string, flag int, perm fs.FileMode) (*os.File, error) {
 	realRoot, resolved, err := resolvePath(root, path)
 	if err != nil {
@@ -76,12 +83,12 @@ func Open(root, path string, flag int, perm fs.FileMode) (*os.File, error) {
 		_ = file.Close()
 		return nil, fmt.Errorf("%w: %s is not a regular file or directory", ErrInvalidPath, rel)
 	}
-	// Reading a hard-linked file is as safe as it was before: the bytes are the same under any name. A write would
-	// change an inode that another name, possibly outside the root, also reaches, so it is refused. The check and the
-	// truncation are not one atomic step: a link made between them is not caught.
-	if writes(flag) && info.Mode().IsRegular() && hasOtherLinks(info) {
+	// A regular file with more than one name is refused for reads as well as writes: Nlink does not say where the other
+	// names are, so a link to a file outside the root cannot be told from one inside. Failing closed costs reads of
+	// legitimately hard-linked files. The check precedes any truncation, which is done here and not by the open.
+	if info.Mode().IsRegular() && hasOtherLinks(info) {
 		_ = file.Close()
-		return nil, fmt.Errorf("%w: %s has more than one hard link", ErrInvalidPath, rel)
+		return nil, fmt.Errorf("%w: %s has more than one name (hard link). The guard refuses to open such a file, even to read it, because it cannot tell whether another name leads outside this directory. Copy the file or remove the extra link", ErrHardLinked, rel)
 	}
 	if flag&os.O_TRUNC != 0 && info.Mode().IsRegular() {
 		if err := file.Truncate(0); err != nil {
@@ -192,9 +199,4 @@ func within(root, target string) bool {
 
 func splitPath(p string) []string {
 	return strings.Split(p, string(filepath.Separator))
-}
-
-// writes reports whether flag asks for anything but a plain read.
-func writes(flag int) bool {
-	return flag&(os.O_WRONLY|os.O_RDWR|os.O_APPEND|os.O_CREATE|os.O_TRUNC) != 0
 }
