@@ -17,6 +17,21 @@ type SkillDeps struct {
 	Paths outbound.ScriptPaths
 }
 
+// By returns the deps for the changes of an actor (see MemoryDeps.By).
+func (d SkillDeps) By(actor models.ChangeActor) SkillDeps {
+	d.Memory = d.Memory.By(actor)
+	return d
+}
+
+// refuseScriptChange refuses a change of a script skill made by the bot. A script runs commands, so the user, who grants
+// it, creates and changes the scripts; the bot may only work on markdown skills.
+func refuseScriptChange(deps MemoryDeps, kind models.SkillKind) error {
+	if deps.actor() == models.ActorBot && kind == models.SkillScript {
+		return fmt.Errorf("%w: script skills are created and changed by the user", berrors.ErrScriptSkillForbidden)
+	}
+	return nil
+}
+
 // checkSkillPaths judges the command of a script skill against the directory of the bot. A markdown skill names no path.
 // A missing policy refuses the script: nothing is stored on a guess.
 func checkSkillPaths(paths outbound.ScriptPaths, bot models.Bot, skill models.Skill) error {
@@ -39,10 +54,14 @@ type CreateSkill struct{ deps SkillDeps }
 // NewCreateSkill builds the use case.
 func NewCreateSkill(deps SkillDeps) *CreateSkill { return &CreateSkill{deps: deps} }
 
-// Execute fails with ErrInvalidSkill, ErrBotNotFound, ErrSkillPath, ErrSkillExists or ErrMemoryStorage.
+// Execute fails with ErrInvalidSkill, ErrBotNotFound, ErrSkillPath, ErrSkillExists, ErrScriptSkillForbidden (the bot
+// creating a script) or ErrMemoryStorage. The skill and its change in the history are stored in one transaction.
 func (u *CreateSkill) Execute(ctx context.Context, botID string, spec models.SkillSpec) (skill models.Skill, err error) {
 	skill, err = models.NewSkill(spec, u.deps.Memory.Clock.Now())
 	if err != nil {
+		return models.Skill{}, fmt.Errorf("create skill: %w", err)
+	}
+	if err = refuseScriptChange(u.deps.Memory, skill.Kind()); err != nil {
 		return models.Skill{}, fmt.Errorf("create skill: %w", err)
 	}
 	bot, store, err := openBotMemory(ctx, u.deps.Memory, botID)
@@ -53,7 +72,16 @@ func (u *CreateSkill) Execute(ctx context.Context, botID string, spec models.Ski
 	if err = checkSkillPaths(u.deps.Paths, bot, skill); err != nil {
 		return models.Skill{}, fmt.Errorf("create skill: %w", err)
 	}
-	if err = store.CreateSkill(ctx, skill); err != nil {
+	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
+		if err := tx.CreateSkill(ctx, skill); err != nil {
+			return fmt.Errorf("create skill: %w", err)
+		}
+		_, err := recordChange(ctx, tx, u.deps.Memory, models.ChangeSpec{
+			Entity: models.EntitySkill, Key: skill.Name(), Action: models.ActionCreate, After: snapshotSkill(skill),
+		})
+		return err
+	})
+	if err != nil {
 		return models.Skill{}, fmt.Errorf("create skill: %w", err)
 	}
 	return skill, nil
@@ -66,10 +94,14 @@ type UpdateSkill struct{ deps SkillDeps }
 // NewUpdateSkill builds the use case.
 func NewUpdateSkill(deps SkillDeps) *UpdateSkill { return &UpdateSkill{deps: deps} }
 
-// Execute fails with ErrInvalidSkill, ErrBotNotFound, ErrSkillPath, ErrSkillNotFound or ErrMemoryStorage.
+// Execute fails with ErrInvalidSkill, ErrBotNotFound, ErrSkillPath, ErrSkillNotFound, ErrScriptSkillForbidden (the bot
+// touching a script) or ErrMemoryStorage. The new content and its change in the history are stored in one transaction.
 func (u *UpdateSkill) Execute(ctx context.Context, botID string, spec models.SkillSpec) (skill models.Skill, err error) {
 	skill, err = models.NewSkill(spec, u.deps.Memory.Clock.Now())
 	if err != nil {
+		return models.Skill{}, fmt.Errorf("update skill: %w", err)
+	}
+	if err = refuseScriptChange(u.deps.Memory, skill.Kind()); err != nil {
 		return models.Skill{}, fmt.Errorf("update skill: %w", err)
 	}
 	bot, store, err := openBotMemory(ctx, u.deps.Memory, botID)
@@ -80,7 +112,24 @@ func (u *UpdateSkill) Execute(ctx context.Context, botID string, spec models.Ski
 	if err = checkSkillPaths(u.deps.Paths, bot, skill); err != nil {
 		return models.Skill{}, fmt.Errorf("update skill: %w", err)
 	}
-	if err = store.ReplaceSkill(ctx, skill); err != nil {
+	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
+		before, err := tx.GetSkill(ctx, skill.Name())
+		if err != nil {
+			return fmt.Errorf("read skill: %w", err)
+		}
+		if err := refuseScriptChange(u.deps.Memory, before.Kind()); err != nil {
+			return err
+		}
+		if err := tx.ReplaceSkill(ctx, skill); err != nil {
+			return fmt.Errorf("replace skill: %w", err)
+		}
+		_, err = recordChange(ctx, tx, u.deps.Memory, models.ChangeSpec{
+			Entity: models.EntitySkill, Key: skill.Name(), Action: models.ActionUpdate,
+			Before: snapshotSkill(before), After: snapshotSkill(skill),
+		})
+		return err
+	})
+	if err != nil {
 		return models.Skill{}, fmt.Errorf("update skill: %w", err)
 	}
 	return skill, nil
@@ -92,14 +141,31 @@ type DeleteSkill struct{ deps SkillDeps }
 // NewDeleteSkill builds the use case.
 func NewDeleteSkill(deps SkillDeps) *DeleteSkill { return &DeleteSkill{deps: deps} }
 
-// Execute fails with ErrBotNotFound, ErrSkillNotFound or ErrMemoryStorage.
+// Execute fails with ErrBotNotFound, ErrSkillNotFound, ErrScriptSkillForbidden (the bot deleting a script) or
+// ErrMemoryStorage. The deletion and its change in the history are stored in one transaction.
 func (u *DeleteSkill) Execute(ctx context.Context, botID string, name string) (err error) {
 	_, store, err := openBotMemory(ctx, u.deps.Memory, botID)
 	if err != nil {
 		return fmt.Errorf("delete skill: %w", err)
 	}
 	defer closeStore(store, &err)
-	if err = store.DeleteSkill(ctx, name); err != nil {
+	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
+		before, err := tx.GetSkill(ctx, name)
+		if err != nil {
+			return fmt.Errorf("read skill: %w", err)
+		}
+		if err := refuseScriptChange(u.deps.Memory, before.Kind()); err != nil {
+			return err
+		}
+		if err := tx.DeleteSkill(ctx, name); err != nil {
+			return fmt.Errorf("delete skill: %w", err)
+		}
+		_, err = recordChange(ctx, tx, u.deps.Memory, models.ChangeSpec{
+			Entity: models.EntitySkill, Key: name, Action: models.ActionDelete, Before: snapshotSkill(before),
+		})
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("delete skill: %w", err)
 	}
 	return nil

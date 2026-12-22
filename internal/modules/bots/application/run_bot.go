@@ -19,6 +19,7 @@ const (
 	defaultMemoryTopK      = 5
 	defaultMaxOutputTokens = 4096
 	defaultHistoryMessages = 20
+	defaultNudgeEvery      = 10
 	// truncationReserve is the room kept for the note that says how much of a tool output was left out.
 	truncationReserve = 48
 )
@@ -43,6 +44,9 @@ type RunOptions struct {
 	MaxOutputTokens int
 	// HistoryMessages is how many of the last messages of the session are read before a turn. Default 20.
 	HistoryMessages int
+	// NudgeEvery is how many turns a bot with the memory or skill_manage toolset may take without changing its memory or
+	// skills before it is reminded to persist what it learned. Default 10.
+	NudgeEvery int
 }
 
 // RunDeps are the collaborators of RunBot.
@@ -112,8 +116,9 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 		return RunResult{}, fmt.Errorf("run bot: %w", err)
 	}
 	result := RunResult{SessionID: userMessage.SessionID()}
-	system, warnings := u.systemPrompt(ctx, bot, input.Text)
-	result.Warnings = warnings
+	remind, nudgeWarnings := u.nudge(ctx, bot)
+	system, warnings := u.systemPrompt(ctx, bot, input.Text, remind)
+	result.Warnings = append(warnings, nudgeWarnings...)
 	var conversation []models.ChatMessage
 	if system != "" {
 		conversation = append(conversation, models.ChatMessage{Role: models.RoleSystem, Content: system})
@@ -190,7 +195,65 @@ func (u *RunBot) history(ctx context.Context, botID string, sessionID string) (t
 	return turns, nil
 }
 
-// systemPrompt is the bot's instructions, followed by the memories that match the message.
+// systemPrompt is the bot's instructions, followed by the memories that match the message and, when remind is set, the
+// reminder to persist what it learned.
+func (u *RunBot) systemPrompt(ctx context.Context, bot models.Bot, query string, remind bool) (string, []string) {
+	prompt, warnings := u.recalledPrompt(ctx, bot, query)
+	if !remind {
+		return prompt, warnings
+	}
+	reminder := learningReminder(bot)
+	if strings.TrimSpace(prompt) == "" {
+		return reminder, warnings
+	}
+	return prompt + "\n\n" + reminder, warnings
+}
+
+// nudge counts this turn for a bot that can persist what it learns (the memory or skill_manage toolset), and reports
+// whether it is due a reminder: the turns since its last change reached NudgeEvery. Being due restarts the count. A
+// failing store only costs the reminder: the warning says so, and the run goes on.
+func (u *RunBot) nudge(ctx context.Context, bot models.Bot) (remind bool, warnings []string) {
+	if !bot.Has(models.ToolMemory) && !bot.Has(models.ToolSkillManage) {
+		return false, nil
+	}
+	_, store, err := openBotMemory(ctx, u.deps.Memory, bot.ID())
+	if err != nil {
+		return false, []string{fmt.Sprintf("learning reminder not checked: %v", err)}
+	}
+	turns, err := store.TurnsSinceChange(ctx)
+	if err == nil {
+		turns++
+		remind = turns >= u.deps.Options.NudgeEvery
+		if remind {
+			turns = 0
+		}
+		err = store.SetTurnsSinceChange(ctx, turns)
+	}
+	if closeErr := store.Close(); closeErr != nil && err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return false, []string{fmt.Sprintf("learning reminder not checked: %v", err)}
+	}
+	return remind, nil
+}
+
+// learningReminder asks the bot to persist what the conversation taught it. It names only the tools the bot has, and the
+// changes are its own to make: they need no permission, and they are recorded.
+func learningReminder(bot models.Bot) string {
+	var tools []string
+	if bot.Has(models.ToolMemory) {
+		tools = append(tools, "the memory tool for facts about the user and their work")
+	}
+	if bot.Has(models.ToolSkillManage) {
+		tools = append(tools, "skill_manage for a reusable procedure, as a markdown skill")
+	}
+	return "<reminder>\nBefore you answer, decide whether this conversation taught you something worth keeping. " +
+		"Save it yourself, without asking, with " + strings.Join(tools, " or ") + ". " +
+		"Every change is recorded, and the user can revert it.\n</reminder>"
+}
+
+// recalledPrompt is the bot's instructions, followed by the memories that match the message.
 //
 // The rule for recall: memories are recalled when the bot has the memory toolset OR an embeddings model configured. The
 // embeddings model is what makes recall semantic (RAG), so a bot with one recalls even with its memory tools disabled.
@@ -199,7 +262,7 @@ func (u *RunBot) history(ctx context.Context, botID string, sessionID string) (t
 // The memories are data, delimited and labelled as such. A recall that fails does not stop the run: the prompt is built
 // without memories and the failure is returned as a warning, so it is never hidden. The warnings carry the text of
 // errors the adapters have already scrubbed of provider secrets.
-func (u *RunBot) systemPrompt(ctx context.Context, bot models.Bot, query string) (string, []string) {
+func (u *RunBot) recalledPrompt(ctx context.Context, bot models.Bot, query string) (string, []string) {
 	prompt := bot.SystemPrompt()
 	if !bot.Has(models.ToolMemory) && bot.Embedding().IsZero() {
 		return prompt, nil
@@ -346,6 +409,9 @@ func withRunDefaults(options RunOptions) RunOptions {
 	}
 	if options.HistoryMessages <= 0 {
 		options.HistoryMessages = defaultHistoryMessages
+	}
+	if options.NudgeEvery <= 0 {
+		options.NudgeEvery = defaultNudgeEvery
 	}
 	return options
 }

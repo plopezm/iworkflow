@@ -39,6 +39,22 @@ type MemoryDeps struct {
 	IDs       outbound.IDGenerator
 	// Chunking sizes the chunks; the zero value means models.DefaultChunkOptions.
 	Chunking models.ChunkOptions
+	// Actor says who makes the changes these deps record. The zero value records the user.
+	Actor models.ChangeActor
+}
+
+// By returns the deps for the changes of an actor: the bot's own tools use the bot, the screens the user.
+func (d MemoryDeps) By(actor models.ChangeActor) MemoryDeps {
+	d.Actor = actor
+	return d
+}
+
+// actor is the actor the deps record; the zero value is the user.
+func (d MemoryDeps) actor() models.ChangeActor {
+	if d.Actor == "" {
+		return models.ActorUser
+	}
+	return d.Actor
 }
 
 // MemoryWrite is the result of saving or updating a memory. A failing embeddings model does not fail the write: the
@@ -67,7 +83,8 @@ type SaveMemory struct{ deps MemoryDeps }
 // NewSaveMemory builds the use case.
 func NewSaveMemory(deps MemoryDeps) *SaveMemory { return &SaveMemory{deps: deps} }
 
-// Execute fails with ErrBotNotFound, ErrInvalidMemory or ErrMemoryStorage. An embeddings failure does not fail it.
+// Execute fails with ErrBotNotFound, ErrInvalidMemory or ErrMemoryStorage. An embeddings failure does not fail it. The
+// memory and its change in the history are stored in one transaction.
 func (u *SaveMemory) Execute(ctx context.Context, botID string, content string) (write MemoryWrite, err error) {
 	memory, err := models.NewMemory(u.deps.IDs.NewID(), content, u.deps.Clock.Now())
 	if err != nil {
@@ -82,7 +99,16 @@ func (u *SaveMemory) Execute(ctx context.Context, botID string, content string) 
 	if err != nil {
 		return MemoryWrite{}, fmt.Errorf("save memory: %w", err)
 	}
-	if err := store.CreateMemory(ctx, memory, chunks); err != nil {
+	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
+		if err := tx.CreateMemory(ctx, memory, chunks); err != nil {
+			return fmt.Errorf("create memory: %w", err)
+		}
+		_, err := recordChange(ctx, tx, u.deps, models.ChangeSpec{
+			Entity: models.EntityMemory, Key: memory.ID(), Action: models.ActionCreate, After: snapshotMemory(memory),
+		})
+		return err
+	})
+	if err != nil {
 		return MemoryWrite{}, fmt.Errorf("save memory: %w", err)
 	}
 	return MemoryWrite{Memory: memory, Chunks: len(chunks), Embedded: embedded(bot, embedErr), EmbedError: embedErr}, nil
@@ -95,7 +121,7 @@ type UpdateMemory struct{ deps MemoryDeps }
 func NewUpdateMemory(deps MemoryDeps) *UpdateMemory { return &UpdateMemory{deps: deps} }
 
 // Execute fails with ErrBotNotFound, ErrMemoryNotFound, ErrInvalidMemory or ErrMemoryStorage. Invalid input changes
-// nothing.
+// nothing. The new content and its change in the history are stored in one transaction.
 func (u *UpdateMemory) Execute(ctx context.Context, botID string, memoryID string, content string) (write MemoryWrite, err error) {
 	bot, store, err := openBotMemory(ctx, u.deps, botID)
 	if err != nil {
@@ -106,15 +132,36 @@ func (u *UpdateMemory) Execute(ctx context.Context, botID string, memoryID strin
 	if err != nil {
 		return MemoryWrite{}, fmt.Errorf("update memory: %w", err)
 	}
-	revised, err := current.Revise(content, u.deps.Clock.Now())
+	// The content is validated, and trimmed, before any embedding is computed.
+	probe, err := current.Revise(content, u.deps.Clock.Now())
 	if err != nil {
 		return MemoryWrite{}, fmt.Errorf("update memory: %w", err)
 	}
-	chunks, embedErr, err := indexMemory(ctx, u.deps, bot, revised.Content())
+	chunks, embedErr, err := indexMemory(ctx, u.deps, bot, probe.Content())
 	if err != nil {
 		return MemoryWrite{}, fmt.Errorf("update memory: %w", err)
 	}
-	if err := store.ReplaceMemory(ctx, revised, chunks); err != nil {
+	var revised models.Memory
+	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
+		before, err := tx.GetMemory(ctx, memoryID)
+		if err != nil {
+			return fmt.Errorf("read memory: %w", err)
+		}
+		next, err := before.Revise(content, u.deps.Clock.Now())
+		if err != nil {
+			return fmt.Errorf("revise memory: %w", err)
+		}
+		if err := tx.ReplaceMemory(ctx, next, chunks); err != nil {
+			return fmt.Errorf("replace memory: %w", err)
+		}
+		revised = next
+		_, err = recordChange(ctx, tx, u.deps, models.ChangeSpec{
+			Entity: models.EntityMemory, Key: memoryID, Action: models.ActionUpdate,
+			Before: snapshotMemory(before), After: snapshotMemory(next),
+		})
+		return err
+	})
+	if err != nil {
 		return MemoryWrite{}, fmt.Errorf("update memory: %w", err)
 	}
 	return MemoryWrite{Memory: revised, Chunks: len(chunks), Embedded: embedded(bot, embedErr), EmbedError: embedErr}, nil
@@ -126,14 +173,28 @@ type DeleteMemory struct{ deps MemoryDeps }
 // NewDeleteMemory builds the use case.
 func NewDeleteMemory(deps MemoryDeps) *DeleteMemory { return &DeleteMemory{deps: deps} }
 
-// Execute fails with ErrBotNotFound or ErrMemoryNotFound.
+// Execute fails with ErrBotNotFound or ErrMemoryNotFound. The deletion and its change in the history are stored in one
+// transaction; the change keeps the last state of the memory.
 func (u *DeleteMemory) Execute(ctx context.Context, botID string, memoryID string) (err error) {
 	_, store, err := openBotMemory(ctx, u.deps, botID)
 	if err != nil {
 		return fmt.Errorf("delete memory: %w", err)
 	}
 	defer closeStore(store, &err)
-	if err := store.DeleteMemory(ctx, memoryID); err != nil {
+	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
+		current, err := tx.GetMemory(ctx, memoryID)
+		if err != nil {
+			return fmt.Errorf("read memory: %w", err)
+		}
+		if err := tx.DeleteMemory(ctx, memoryID); err != nil {
+			return fmt.Errorf("delete memory: %w", err)
+		}
+		_, err = recordChange(ctx, tx, u.deps, models.ChangeSpec{
+			Entity: models.EntityMemory, Key: memoryID, Action: models.ActionDelete, Before: snapshotMemory(current),
+		})
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("delete memory: %w", err)
 	}
 	return nil
