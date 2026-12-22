@@ -25,7 +25,7 @@ func TestRouterAskDelegatesToTheRuntimeOfTheTask(t *testing.T) {
 	require.NoError(t, startWith(t, router, taskID, ""))
 
 	var got []models.BtwEvent
-	err := router.Ask(context.Background(), taskID, "/work", mustQuestion(t, "¿qué cambió?"), func(event models.BtwEvent) {
+	err := router.Ask(context.Background(), taskID, "/work", "3f2c9d1e-aa", mustQuestion(t, "¿qué cambió?"), func(event models.BtwEvent) {
 		got = append(got, event)
 	})
 
@@ -33,6 +33,7 @@ func TestRouterAskDelegatesToTheRuntimeOfTheTask(t *testing.T) {
 	assert.Equal(t, []models.BtwEvent{models.NewBtwDelta("respuesta"), models.NewBtwDone(7)}, got)
 	assert.Equal(t, taskID, btw.askTask)
 	assert.Equal(t, "/work", btw.askCwd)
+	assert.Equal(t, "3f2c9d1e-aa", btw.askSession, "the session of the task reaches the runtime that forks it")
 	assert.Equal(t, "¿qué cambió?", btw.askQuestion)
 }
 
@@ -43,7 +44,7 @@ func TestRouterAskIsUnsupportedForARuntimeWithoutBtw(t *testing.T) {
 	require.NoError(t, startWith(t, router, taskID, "pi"))
 
 	called := false
-	err := router.Ask(context.Background(), taskID, "/work", mustQuestion(t, "hola"), func(models.BtwEvent) {
+	err := router.Ask(context.Background(), taskID, "/work", "", mustQuestion(t, "hola"), func(models.BtwEvent) {
 		called = true
 	})
 
@@ -55,7 +56,7 @@ func TestRouterAskNeedsATaskThatWasStarted(t *testing.T) {
 	btw := &fakeBtwAgentRuntime{}
 	router := newRouter(t, btw, &fakeAgentRuntime{})
 
-	err := router.Ask(context.Background(), newTaskID(t), "/work", mustQuestion(t, "hola"), func(models.BtwEvent) {
+	err := router.Ask(context.Background(), newTaskID(t), "/work", "", mustQuestion(t, "hola"), func(models.BtwEvent) {
 		t.Fatal("a task that never started must not emit events")
 	})
 

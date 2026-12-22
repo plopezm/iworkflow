@@ -42,7 +42,7 @@ Every question and its answer are kept with their task, so you can read them aga
 | Limit | Behaviour |
 |---|---|
 | Tools | Read, Grep and Glob only. The fork cannot edit files or run commands that write, and it has no MCP servers |
-| Session | The fork continues the most recent Claude session of the task's folder. That is the task's own session unless another Claude session ran in the same folder after it; the task's session id is not recorded yet, so it cannot be picked |
+| Session | The fork resumes the Claude session that the task's main agent reported (its session id, kept with the task), so another Claude session run in the same folder does not change the answer. **New session** forgets the old id until the new agent reports its own; a change of session (for example after a compaction) is followed as soon as the agent reports it. A task whose agent has not reported a session yet forks the latest Claude session of its folder, as before. A question whose stored session cannot be read is refused |
 | Thread | The thread (the follow-up context of the composer) is kept in the server's memory. Nothing of it is written to the task's events |
 | Thread lost when | You discard the thread, leave btw mode, the task ends (finished, merged, discarded, reset or deleted) or you restart the server. A question about an ended task is refused |
 | Questions and answers | Kept in the database with their task. They survive the thread, a restart and the end of the task (finished, merged, discarded or reset). **Deleting the task deletes them too**, as does deleting the tasks of a workspace or pruning merged tasks |

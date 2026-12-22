@@ -272,6 +272,9 @@ module.exports = {
         await waitAnswerDone(ctx);
         // The fork answered the question, and the main agent was not sent it.
         ctx.assert(forkCalls(question).length >= 1, 'el fork no recibió la pregunta');
+        // The fork resumes the session the main agent reported (the fake reports "s1"), not the latest one of the folder.
+        const argvs = forkCalls(question).map((c) => c.argv);
+        ctx.assert(argvs.some((argv) => argv.includes('--resume=s1') && argv.includes('--fork-session')), `el fork no reanudó la sesión de la tarea: ${JSON.stringify(argvs)}`);
         ctx.assert(mainCalls(question).length === 0, 'el agente principal recibió la pregunta btw');
         ctx.assert(!(await transcript.innerText()).includes(question), 'la pregunta btw aparece en la conversación principal');
         ctx.assert(!(await transcript.innerText()).includes(ANSWER), 'la respuesta btw aparece en la conversación principal');

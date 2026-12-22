@@ -59,7 +59,7 @@ func askCollect(t *testing.T, adapter *StreamRuntimeAdapter, cwd, prompt string)
 	question, err := models.NewBtwQuestion(prompt)
 	require.NoError(t, err)
 	var events []models.BtwEvent
-	err = adapter.Ask(context.Background(), taskID, cwd, question, func(event models.BtwEvent) {
+	err = adapter.Ask(context.Background(), taskID, cwd, "", question, func(event models.BtwEvent) {
 		events = append(events, event)
 	})
 	return events, err
@@ -93,7 +93,7 @@ func TestBtwAskPassesTheReadOnlyArgumentsAndRunsInTheWorkingDirectory(t *testing
 	require.NoError(t, err)
 	gotArgs, err := os.ReadFile(argsFile)
 	require.NoError(t, err)
-	assert.Equal(t, btwArgs(), strings.Split(strings.TrimSuffix(string(gotArgs), "\n"), "\n"))
+	assert.Equal(t, btwArgs(""), strings.Split(strings.TrimSuffix(string(gotArgs), "\n"), "\n"))
 	gotCwd, err := os.ReadFile(cwdFile)
 	require.NoError(t, err)
 	wantCwd, err := filepath.EvalSymlinks(dir)
@@ -174,7 +174,7 @@ func TestBtwAskCancelKillsTheForkAndEndsWithOneCancelledFailure(t *testing.T) {
 	var events []models.BtwEvent
 	askDone := make(chan error, 1)
 	go func() {
-		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), question, func(event models.BtwEvent) {
+		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), "", question, func(event models.BtwEvent) {
 			events = append(events, event)
 		})
 	}()
@@ -214,7 +214,7 @@ func TestBtwAskEndsWhenTheForkExitsWhileADescendantHoldsItsStdout(t *testing.T) 
 	var events []models.BtwEvent
 	askDone := make(chan error, 1)
 	go func() {
-		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), question, func(event models.BtwEvent) {
+		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), "", question, func(event models.BtwEvent) {
 			events = append(events, event)
 		})
 	}()
@@ -266,7 +266,7 @@ func TestBtwAskWithoutAnExitProbeEndsOneWaitDelayAfterTheExitWhenADescendantHold
 	askDone := make(chan error, 1)
 	started := time.Now()
 	go func() {
-		askDone <- adapter.ask(context.Background(), t.TempDir(), question, func(event models.BtwEvent) {
+		askDone <- adapter.ask(context.Background(), t.TempDir(), "", question, func(event models.BtwEvent) {
 			events = append(events, event)
 		}, forkWait{probe: noExitProbe, ownStderr: true, delay: btwTestWaitDelay})
 	}()
@@ -305,7 +305,7 @@ func TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdoutOnly(t *testing.T
 	var events []models.BtwEvent
 	askDone := make(chan error, 1)
 	go func() {
-		askDone <- adapter.ask(context.Background(), t.TempDir(), question, func(event models.BtwEvent) {
+		askDone <- adapter.ask(context.Background(), t.TempDir(), "", question, func(event models.BtwEvent) {
 			events = append(events, event)
 		}, forkWait{probe: noExitProbe, ownStderr: true, delay: btwTestWaitDelay})
 	}()
@@ -361,7 +361,7 @@ func TestBtwAskKeepsADoneAnswerWhenADescendantEscapesTheGroupAndHoldsStderr(t *t
 	var events []models.BtwEvent
 	askDone := make(chan error, 1)
 	go func() {
-		askDone <- adapter.ask(context.Background(), t.TempDir(), mustQuestion(t, "hola"), func(event models.BtwEvent) {
+		askDone <- adapter.ask(context.Background(), t.TempDir(), "", mustQuestion(t, "hola"), func(event models.BtwEvent) {
 			events = append(events, event)
 		}, platformForkWait())
 	}()
@@ -439,10 +439,10 @@ func TestBtwAskClosesItsPipesWhenTheForkEnds(t *testing.T) {
 	}
 	for name, wait := range paths {
 		t.Run(name, func(t *testing.T) {
-			require.NoError(t, adapter.ask(context.Background(), cwd, question, sink, wait))
+			require.NoError(t, adapter.ask(context.Background(), cwd, "", question, sink, wait))
 			before := openFiles(t)
 
-			require.NoError(t, adapter.ask(context.Background(), cwd, question, sink, wait))
+			require.NoError(t, adapter.ask(context.Background(), cwd, "", question, sink, wait))
 
 			assert.Equal(t, before, openFiles(t), "an answer must close the pipes it opened")
 		})

@@ -33,7 +33,7 @@ type btwForkDouble struct {
 	err     error
 }
 
-func (f *btwForkDouble) Ask(ctx context.Context, _ models.TaskID, _ string, _ models.BtwQuestion, sink func(models.BtwEvent)) error {
+func (f *btwForkDouble) Ask(ctx context.Context, _ models.TaskID, _ string, _ string, _ models.BtwQuestion, sink func(models.BtwEvent)) error {
 	if f.answer != "" {
 		sink(models.NewBtwDelta(f.answer))
 	}

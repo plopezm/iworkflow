@@ -73,5 +73,7 @@ sql:
             go_type:
               type: "string"
               pointer: true
+          - column: "task_agent_sessions.updated_at"
+            go_type: "string"
           - column: "task_dependencies.created_at"
             go_type: "string"

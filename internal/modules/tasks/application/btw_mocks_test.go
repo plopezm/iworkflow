@@ -117,9 +117,10 @@ func (s *btwStoreFake) all() []models.StoredBtwQuestion {
 
 // btwCall is one question the fake fork received.
 type btwCall struct {
-	taskID models.TaskID
-	cwd    string
-	prompt string
+	taskID    models.TaskID
+	cwd       string
+	sessionID string
+	prompt    string
 }
 
 // btwRuntimeFake is the BtwRuntime port. ask decides what the fork does: it receives the context the use case
@@ -132,9 +133,9 @@ type btwRuntimeFake struct {
 	ask   func(ctx context.Context, sink func(models.BtwEvent)) error
 }
 
-func (f *btwRuntimeFake) Ask(ctx context.Context, taskID models.TaskID, cwd string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
+func (f *btwRuntimeFake) Ask(ctx context.Context, taskID models.TaskID, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
 	f.mu.Lock()
-	f.calls = append(f.calls, btwCall{taskID: taskID, cwd: cwd, prompt: question.String()})
+	f.calls = append(f.calls, btwCall{taskID: taskID, cwd: cwd, sessionID: sessionID, prompt: question.String()})
 	f.mu.Unlock()
 	if f.ask == nil {
 		return nil

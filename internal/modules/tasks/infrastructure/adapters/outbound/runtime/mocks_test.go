@@ -46,12 +46,14 @@ type fakeBtwAgentRuntime struct {
 	fakeAgentRuntime
 	askTask     models.TaskID
 	askCwd      string
+	askSession  string
 	askQuestion string
 }
 
-func (f *fakeBtwAgentRuntime) Ask(_ context.Context, taskID models.TaskID, cwd string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
+func (f *fakeBtwAgentRuntime) Ask(_ context.Context, taskID models.TaskID, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
 	f.askTask = taskID
 	f.askCwd = cwd
+	f.askSession = sessionID
 	f.askQuestion = question.String()
 	sink(models.NewBtwDelta("respuesta"))
 	sink(models.NewBtwDone(7))

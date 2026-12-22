@@ -66,11 +66,14 @@ type Btw struct {
 	runtime   outbound.AgentRuntime
 	btw       outbound.BtwRuntime
 	questions outbound.BtwQuestionRepository
-	clock     Clock
-	newUUID   UUIDGenerator
-	base      context.Context
-	stop      context.CancelFunc
-	runs      sync.WaitGroup
+	// sessions gives the claude session the task's main agent reports, which the fork resumes. Optional: nil forks the
+	// latest session of the folder, as before.
+	agentSessions outbound.TaskAgentSessions
+	clock         Clock
+	newUUID       UUIDGenerator
+	base          context.Context
+	stop          context.CancelFunc
+	runs          sync.WaitGroup
 	// askMu orders a question against the end of its task. Ask reads the task and starts its fork under it, and Discard
 	// detaches the thread under it, so a question that read the task before it ended is discarded with the rest, and one
 	// that reads it after is refused. It is always taken before mu, and never held while a fork is waited for.
@@ -122,6 +125,10 @@ func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.Btw
 	if u.busy(key) {
 		return models.BtwThread{}, werrors.ErrBtwBusy
 	}
+	sessionID, err := u.forkSession(ctx, id)
+	if err != nil {
+		return models.BtwThread{}, err
+	}
 	questionID, err := u.newUUID()
 	if err != nil {
 		return models.BtwThread{}, fmt.Errorf("new id of the btw question: %w", err)
@@ -161,9 +168,31 @@ func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.Btw
 		defer u.runs.Done()
 		defer close(done)
 		defer cancel()
-		u.run(forkCtx, session, turn, id, task.WorktreePath, models.BtwQuestionFromPrompt(prompt))
+		u.run(forkCtx, session, turn, id, task.WorktreePath, sessionID, models.BtwQuestionFromPrompt(prompt))
 	}()
 	return snapshot, nil
+}
+
+// SetAgentSessions makes the forks resume the session the task's main agent reports, instead of the latest one of the folder.
+func (u *Btw) SetAgentSessions(sessions outbound.TaskAgentSessions) {
+	u.agentSessions = sessions
+}
+
+// forkSession returns the session the task's main agent reported, which the fork resumes, or "" when none is stored: the
+// fork then continues the latest session of the folder. A store that cannot be read refuses the question, since a fork of
+// another session would answer from the wrong context.
+func (u *Btw) forkSession(ctx context.Context, id models.TaskID) (string, error) {
+	if u.agentSessions == nil {
+		return "", nil
+	}
+	sessionID, found, err := u.agentSessions.Find(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("load the session of the btw question: %w", err)
+	}
+	if !found {
+		return "", nil
+	}
+	return sessionID, nil
 }
 
 // busy reports whether the thread of the task is still writing an answer.
@@ -257,10 +286,10 @@ func (u *Btw) Close() {
 
 // run asks the fork and ends the turn exactly once: the port's terminal event wins; without one, an error fails the
 // turn with its first line, and a clean return without any answer fails it as an empty answer.
-func (u *Btw) run(ctx context.Context, session *btwSession, turn int, id models.TaskID, cwd string, question models.BtwQuestion) {
+func (u *Btw) run(ctx context.Context, session *btwSession, turn int, id models.TaskID, cwd string, sessionID string, question models.BtwQuestion) {
 	callCtx, cancel := context.WithTimeout(ctx, u.callTimeout)
 	defer cancel()
-	err := u.btw.Ask(callCtx, id, cwd, question, func(event models.BtwEvent) {
+	err := u.btw.Ask(callCtx, id, cwd, sessionID, question, func(event models.BtwEvent) {
 		u.apply(ctx, id, session, turn, event)
 	})
 	if err != nil {

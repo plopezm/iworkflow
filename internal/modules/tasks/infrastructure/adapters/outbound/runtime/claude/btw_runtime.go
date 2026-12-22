@@ -28,6 +28,29 @@ const (
 	btwCancelled = "cancelled"
 )
 
+// forkSessionArg is the flag that picks the session a fork continues: the task's own session by its id, or the latest
+// session of the folder when no valid id is stored. A value that is not a session id never reaches the command line.
+func forkSessionArg(sessionID string) string {
+	if validSessionID(sessionID) {
+		return "--resume=" + sessionID
+	}
+	return "--continue"
+}
+
+// validSessionID reports whether id has the shape of a claude session id: a UUID, which is letters, digits and dashes,
+// and never starts with a dash, so it cannot be read as a flag.
+func validSessionID(id string) bool {
+	if id == "" || len(id) > 128 || id[0] == '-' {
+		return false
+	}
+	for _, char := range id {
+		if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') && char != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 // btwReadOnlyTools are the only tools a fork may use: it reads and searches the worktree, and never writes it.
 const btwReadOnlyTools = "Read,Grep,Glob"
 
@@ -45,14 +68,15 @@ type forkWait struct {
 	delay time.Duration
 }
 
-// btwArgs returns the arguments of one read-only fork. It continues the session of the folder with --fork-session,
-// so the main conversation is never written, and nothing is persisted (--no-session-persistence). The question is not
-// an argument: ask sends it on stdin, so it never shows in the process list and no text of it can be read as a flag.
-// It returns a fresh slice on every call.
-func btwArgs() []string {
+// btwArgs returns the arguments of one read-only fork. It forks the session the task's main agent reported (sessionID,
+// resumed by its id), or the latest session of the folder when there is none, with --fork-session, so the main
+// conversation is never written, and nothing is persisted (--no-session-persistence). The question is not an argument:
+// ask sends it on stdin, so it never shows in the process list and no text of it can be read as a flag. It returns a
+// fresh slice on every call.
+func btwArgs(sessionID string) []string {
 	return []string{
 		"-p",
-		"--continue",
+		forkSessionArg(sessionID),
 		"--fork-session",
 		"--no-session-persistence",
 		"--tools", btwReadOnlyTools,
@@ -67,20 +91,21 @@ func btwArgs() []string {
 	}
 }
 
-// Ask forks the session of the folder cwd, sends it question and streams the answer to sink. Once the fork has
+// Ask forks the session of the task (sessionID, or the latest session of the folder when it is empty) in cwd, sends it
+// question and streams the answer to sink. Once the fork has
 // started, every outcome (answer, failure or cancellation) ends with exactly one terminal event, which is the last
 // one, and Ask returns nil. Ask returns an error only when no fork was started: the folder is empty, or the launch
 // failed. The fork is not in the process registry of the task, so the main agent is not touched.
-func (a *StreamRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
-	return a.ask(ctx, cwd, question, sink, platformForkWait())
+func (a *StreamRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
+	return a.ask(ctx, cwd, sessionID, question, sink, platformForkWait())
 }
 
 // ask is Ask with the wait given, so the path of a platform without the exit probe can be tested on any platform.
-func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question models.BtwQuestion, sink func(models.BtwEvent), wait forkWait) error {
+func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent), wait forkWait) error {
 	if cwd == "" {
 		return werrors.ErrBtwNotRunnable
 	}
-	invocation := env.LoginShellInvocation(a.program, btwArgs(), a.hostEnv())
+	invocation := env.LoginShellInvocation(a.program, btwArgs(sessionID), a.hostEnv())
 	// The lifetime of the fork is bound to ctx by runFork, which kills its group when ctx is cancelled.
 	cmd := exec.Command(invocation.Shell, invocation.Args...) //nolint:noctx // ctx is honoured by runFork, which kills the group
 	cmd.Env = env.Strings(invocation.Env)

@@ -53,11 +53,11 @@ func TestBtwArgsRunAReadOnlyForkWithoutAPromptArgument(t *testing.T) {
 		"--tools", "Read,Grep,Glob", "--strict-mcp-config",
 		"--settings", `{"disableAllHooks":true}`, "--disable-slash-commands",
 		"--output-format", "stream-json", "--verbose", "--include-partial-messages",
-	}, btwArgs())
+	}, btwArgs(""))
 }
 
 func TestBtwArgsNeverGrantWriteToolsOrMCPServers(t *testing.T) {
-	args := btwArgs()
+	args := btwArgs("")
 
 	tools := args[indexOf(t, args, "--tools")+1]
 	assert.Equal(t, "Read,Grep,Glob", tools)
@@ -73,7 +73,7 @@ func TestBtwArgsNeverGrantWriteToolsOrMCPServers(t *testing.T) {
 // The fork inherits the user's settings. Their hooks (memory capture, telemetry, review gates) would record the
 // side question outside the task and break "no new context", so the fork runs with every hook disabled.
 func TestBtwArgsDisableEveryHookAndSlashCommandOfTheUserSettings(t *testing.T) {
-	args := btwArgs()
+	args := btwArgs("")
 
 	settings := args[indexOf(t, args, "--settings")+1]
 	assert.JSONEq(t, `{"disableAllHooks":true}`, settings)

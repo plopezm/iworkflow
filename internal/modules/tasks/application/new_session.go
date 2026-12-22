@@ -28,6 +28,8 @@ type NewSession struct {
 	related        *PrepareRelatedLaunch
 	flusher        EventFlusher
 	guard          *RestartGuard
+	// sessions keeps the claude session of each task. Optional: nil keeps none.
+	sessions outbound.TaskAgentSessions
 
 	// mu guards inFlight. It is never held while the agent is stopped or started.
 	mu       sync.Mutex
@@ -48,6 +50,11 @@ func NewNewSession(lifecycle *TaskLifecycle, worktrees outbound.Worktree, runtim
 		guard:          guard,
 		inFlight:       make(map[models.TaskID]struct{}),
 	}
+}
+
+// SetAgentSessions makes the restart forget the session its task had, so the btw questions never fork the old one.
+func (u *NewSession) SetAgentSessions(sessions outbound.TaskAgentSessions) {
+	u.sessions = sessions
 }
 
 // Execute restarts the agent with a clean context and leaves the task idle. It fails, changing nothing, when the task is
@@ -87,6 +94,7 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 			return err
 		}
 	}
+	u.forgetSession(ctx, id)
 	if err := u.runtime.Start(ctx, id, task.WorktreePath, false, options, u.sink); err != nil {
 		u.fail(ctx, id, err)
 		return err
@@ -110,6 +118,17 @@ func (u *NewSession) clearHistory(ctx context.Context, id models.TaskID) error {
 		return err
 	}
 	return repository.SetSubagentActivity(ctx, id, models.NewSubagentActivity(0, 0))
+}
+
+// forgetSession drops the session of the old agent before the new one starts, so a btw question never forks the session
+// the user restarted from. A failure is logged, not fatal: the new agent reports its own session when it starts.
+func (u *NewSession) forgetSession(ctx context.Context, id models.TaskID) {
+	if u.sessions == nil {
+		return
+	}
+	if err := u.sessions.Clear(ctx, id); err != nil {
+		slog.Warn("could not forget the agent session before a new session", "task_id", id.String(), "error", err)
+	}
 }
 
 // stop stops the agent and waits until the events of the stop were processed, holding the guard so its exit is dropped.

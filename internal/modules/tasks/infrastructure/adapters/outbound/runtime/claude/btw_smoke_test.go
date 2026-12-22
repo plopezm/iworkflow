@@ -76,7 +76,7 @@ func ask(ctx context.Context, t *testing.T, adapter *claude.StreamRuntimeAdapter
 		mu  sync.Mutex
 		got smokeAnswer
 	)
-	require.NoError(t, adapter.Ask(ctx, id, dir, question, func(event models.BtwEvent) {
+	require.NoError(t, adapter.Ask(ctx, id, dir, "", question, func(event models.BtwEvent) {
 		mu.Lock()
 		defer mu.Unlock()
 		if event.Kind == models.BtwDelta {

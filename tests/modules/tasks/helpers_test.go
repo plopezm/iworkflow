@@ -50,6 +50,7 @@ type Repo struct {
 	RelatedProjects *persistence.TaskRelatedProjectRepository
 	Projects        *persistence.TaskProjectRepository
 	BtwQuestions    *persistence.TaskBtwQuestionRepository
+	AgentSessions   *persistence.TaskAgentSessionRepository
 	clock           *testClock
 }
 
@@ -70,6 +71,7 @@ func newRepo(t *testing.T) *Repo {
 		RelatedProjects: persistence.NewTaskRelatedProjectRepository(db),
 		Projects:        persistence.NewTaskProjectRepository(db),
 		BtwQuestions:    persistence.NewTaskBtwQuestionRepository(db),
+		AgentSessions:   persistence.NewTaskAgentSessionRepository(db),
 		clock:           clock,
 	}
 }

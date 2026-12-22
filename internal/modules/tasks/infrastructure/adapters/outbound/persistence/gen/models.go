@@ -171,6 +171,12 @@ type Task struct {
 	ViewMode           string
 }
 
+type TaskAgentSession struct {
+	TaskID    string
+	SessionID string
+	UpdatedAt string
+}
+
 type TaskAttachment struct {
 	ID        string
 	TaskID    string
