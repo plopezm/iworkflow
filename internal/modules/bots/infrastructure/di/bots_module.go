@@ -228,10 +228,23 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	}
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:       m.ListBots,
+		GetBot:         m.GetBot,
+		CreateBot:      m.CreateBot,
+		UpdateBot:      m.UpdateBot,
+		DeleteBot:      m.DeleteBot,
 		ListProviders:  m.ListProviders,
 		CreateProvider: m.CreateProvider,
 		UpdateProvider: m.UpdateProvider,
 		DeleteProvider: m.DeleteProvider,
+		ListMemories:   m.ListMemories,
+		SaveMemory:     m.SaveMemory,
+		UpdateMemory:   m.UpdateMemory,
+		DeleteMemory:   m.DeleteMemory,
+		ListSkills:     m.ListSkills,
+		GetSkill:       m.GetSkill,
+		CreateSkill:    m.CreateSkill,
+		UpdateSkill:    m.UpdateSkill,
+		DeleteSkill:    m.DeleteSkill,
 	})
 	return m, nil
 }

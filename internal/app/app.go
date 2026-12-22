@@ -33,6 +33,8 @@ import (
 	agentsfilesdi "iworkflow/internal/modules/agents_files/infrastructure/di"
 	agentsfilespages "iworkflow/internal/modules/agents_files/presentation/pages"
 	botsdi "iworkflow/internal/modules/bots/infrastructure/di"
+	botscomponents "iworkflow/internal/modules/bots/presentation/components"
+	botsstate "iworkflow/internal/modules/bots/presentation/state"
 	codehostingapp "iworkflow/internal/modules/code_hosting/application"
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	codehostingdi "iworkflow/internal/modules/code_hosting/infrastructure/di"
@@ -599,6 +601,7 @@ var navEntries = []navEntry{
 	{Href: agentsFilesPath, Icon: "§", Title: agentsfilespages.TabTitle.T, Group: navProjects},
 	{Href: jiraPath, Icon: "◈", Title: func(context.Context) string { return "Jira" }, Group: navDocumentation},
 	{Href: summariesstate.PagePath, Icon: "≡", Title: summariespages.Title, Group: navDocumentation},
+	{Href: botsstate.BotsPath, Icon: "✦", Title: botscomponents.BotsTabTitle, Group: navSystem},
 	{Href: taskhooksstate.ScreenPath, Icon: "⚓", Title: taskhookscomponents.TabTitle, Group: navSystem},
 	{Href: terminalsPath, Icon: "❯", Title: terminalpages.TerminalsTitle, Group: navSystem},
 	{Href: agentsettingspages.SettingsPath, Icon: "⚙", Title: agentsettingspages.SettingsTitle, Group: navBottom},

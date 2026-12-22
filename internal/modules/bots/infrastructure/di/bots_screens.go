@@ -17,6 +17,9 @@ func (m *Module) Routes(r chi.Router) {
 	m.handlers.Mount(r)
 }
 
+// botTabIcon is the glyph of the bots tabs.
+const botTabIcon = "✦"
+
 // Tabs returns the dock routes of the bots screens. The parent registers them in the dock registry.
 func (m *Module) Tabs() []dock.Route {
 	return []dock.Route{
@@ -29,6 +32,50 @@ func (m *Module) Tabs() []dock.Route {
 			},
 			Render: func(ctx context.Context, _ dock.Params) templ.Component {
 				return m.handlers.ProvidersPage(ctx)
+			},
+		},
+		{
+			Name:    "bots",
+			Pattern: state.BotsPath,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, _ dock.Params) string {
+				return components.BotsTabTitle(ctx)
+			},
+			Render: func(ctx context.Context, _ dock.Params) templ.Component {
+				return m.handlers.BotsPage(ctx)
+			},
+		},
+		{
+			Name:    "bot",
+			Pattern: state.BotPattern,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, params dock.Params) string {
+				return m.handlers.BotTabTitle(ctx, params["id"])
+			},
+			Render: func(ctx context.Context, params dock.Params) templ.Component {
+				return m.handlers.BotPage(ctx, params["id"])
+			},
+		},
+		{
+			Name:    "bot-memory",
+			Pattern: state.BotMemoryPattern,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, params dock.Params) string {
+				return m.handlers.MemoryTabTitle(ctx, params["id"])
+			},
+			Render: func(ctx context.Context, params dock.Params) templ.Component {
+				return m.handlers.MemoryPage(ctx, params["id"])
+			},
+		},
+		{
+			Name:    "bot-skills",
+			Pattern: state.BotSkillsPattern,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, params dock.Params) string {
+				return m.handlers.SkillsTabTitle(ctx, params["id"])
+			},
+			Render: func(ctx context.Context, params dock.Params) templ.Component {
+				return m.handlers.SkillsPage(ctx, params["id"])
 			},
 		},
 	}

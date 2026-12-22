@@ -1,0 +1,145 @@
+package components
+
+import (
+	"context"
+
+	"iworkflow/internal/core/i18n"
+)
+
+// The bot, memory and skill screens are written in English and Spanish. The other languages repeat the English text, as
+// the providers screen does, so the gap is visible instead of blank.
+
+var (
+	msgTabBots              = i18n.Msg{En: "Bots", Es: "Bots", Zh: "Bots", De: "Bots", Fr: "Bots"}
+	msgBotsTitle            = i18n.Msg{En: "Bots", Es: "Bots", Zh: "Bots", De: "Bots", Fr: "Bots"}
+	msgBotsIntro            = i18n.Msg{En: "Each bot has its own memory and skills and works only inside its assigned directory. It answers with the model of its chat provider.", Es: "Cada bot tiene su propia memoria y sus skills, y solo trabaja dentro de su directorio asignado. Responde con el modelo de su proveedor de chat.", Zh: "Each bot has its own memory and skills and works only inside its assigned directory. It answers with the model of its chat provider.", De: "Each bot has its own memory and skills and works only inside its assigned directory. It answers with the model of its chat provider.", Fr: "Each bot has its own memory and skills and works only inside its assigned directory. It answers with the model of its chat provider."}
+	msgNewBot               = i18n.Msg{En: "New bot", Es: "Nuevo bot", Zh: "New bot", De: "New bot", Fr: "New bot"}
+	msgNoBots               = i18n.Msg{En: "No bots yet.", Es: "Aún no hay bots.", Zh: "No bots yet.", De: "No bots yet.", Fr: "No bots yet."}
+	msgBotNotFound          = i18n.Msg{En: "This bot does not exist.", Es: "Este bot no existe.", Zh: "This bot does not exist.", De: "This bot does not exist.", Fr: "This bot does not exist."}
+	msgBackToBots           = i18n.Msg{En: "Back to bots", Es: "Volver a los bots", Zh: "Back to bots", De: "Back to bots", Fr: "Back to bots"}
+	msgNewBotTitle          = i18n.Msg{En: "New bot", Es: "Nuevo bot", Zh: "New bot", De: "New bot", Fr: "New bot"}
+	msgEditBotTitle         = i18n.Msg{En: "Edit bot", Es: "Editar bot", Zh: "Edit bot", De: "Edit bot", Fr: "Edit bot"}
+	msgConfirmDeleteBot     = i18n.Msg{En: "Delete this bot? Its memory and skills are deleted too.", Es: "¿Eliminar este bot? Su memoria y sus skills también se eliminan.", Zh: "Delete this bot? Its memory and skills are deleted too.", De: "Delete this bot? Its memory and skills are deleted too.", Fr: "Delete this bot? Its memory and skills are deleted too."}
+	msgBotCreated           = i18n.Msg{En: "Bot created.", Es: "Bot creado.", Zh: "Bot created.", De: "Bot created.", Fr: "Bot created."}
+	msgBotSaved             = i18n.Msg{En: "Bot saved.", Es: "Bot guardado.", Zh: "Bot saved.", De: "Bot saved.", Fr: "Bot saved."}
+	msgBotDeleted           = i18n.Msg{En: "Bot deleted.", Es: "Bot eliminado.", Zh: "Bot deleted.", De: "Bot deleted.", Fr: "Bot deleted."}
+	msgBotName              = i18n.Msg{En: "Name", Es: "Nombre", Zh: "Name", De: "Name", Fr: "Name"}
+	msgBotPrompt            = i18n.Msg{En: "System prompt", Es: "Prompt de sistema", Zh: "System prompt", De: "System prompt", Fr: "System prompt"}
+	msgBotNoPrompt          = i18n.Msg{En: "No system prompt.", Es: "Sin prompt de sistema.", Zh: "No system prompt.", De: "No system prompt.", Fr: "No system prompt."}
+	msgBotChatProvider      = i18n.Msg{En: "Chat provider", Es: "Proveedor de chat", Zh: "Chat provider", De: "Chat provider", Fr: "Chat provider"}
+	msgBotChatModel         = i18n.Msg{En: "Chat model", Es: "Modelo de chat", Zh: "Chat model", De: "Chat model", Fr: "Chat model"}
+	msgBotEffort            = i18n.Msg{En: "Effort", Es: "Esfuerzo", Zh: "Effort", De: "Effort", Fr: "Effort"}
+	msgEffortDefault        = i18n.Msg{En: "Provider default", Es: "Por defecto del proveedor", Zh: "Provider default", De: "Provider default", Fr: "Provider default"}
+	msgEffortLow            = i18n.Msg{En: "Low", Es: "Bajo", Zh: "Low", De: "Low", Fr: "Low"}
+	msgEffortMedium         = i18n.Msg{En: "Medium", Es: "Medio", Zh: "Medium", De: "Medium", Fr: "Medium"}
+	msgEffortHigh           = i18n.Msg{En: "High", Es: "Alto", Zh: "High", De: "High", Fr: "High"}
+	msgBotEmbeddingProvider = i18n.Msg{En: "Embeddings provider", Es: "Proveedor de embeddings", Zh: "Embeddings provider", De: "Embeddings provider", Fr: "Embeddings provider"}
+	msgBotEmbeddingModel    = i18n.Msg{En: "Embeddings model", Es: "Modelo de embeddings", Zh: "Embeddings model", De: "Embeddings model", Fr: "Embeddings model"}
+	msgNoEmbeddings         = i18n.Msg{En: "None (keyword search only)", Es: "Ninguno (solo búsqueda por palabras)", Zh: "None (keyword search only)", De: "None (keyword search only)", Fr: "None (keyword search only)"}
+	msgChooseProvider       = i18n.Msg{En: "Choose a provider", Es: "Elige un proveedor", Zh: "Choose a provider", De: "Choose a provider", Fr: "Choose a provider"}
+	msgBotWorkdir           = i18n.Msg{En: "Assigned directory", Es: "Directorio asignado", Zh: "Assigned directory", De: "Assigned directory", Fr: "Assigned directory"}
+	msgBotWorkdirHint       = i18n.Msg{En: "An absolute path. The bot does not leave it without your permission.", Es: "Una ruta absoluta. El bot no sale de ella sin tu permiso.", Zh: "An absolute path. The bot does not leave it without your permission.", De: "An absolute path. The bot does not leave it without your permission.", Fr: "An absolute path. The bot does not leave it without your permission."}
+	msgBotToolsets          = i18n.Msg{En: "Toolsets", Es: "Toolsets", Zh: "Toolsets", De: "Toolsets", Fr: "Toolsets"}
+	msgBotStatus            = i18n.Msg{En: "Status", Es: "Estado", Zh: "Status", De: "Status", Fr: "Status"}
+	msgStatusActive         = i18n.Msg{En: "Active", Es: "Activo", Zh: "Active", De: "Active", Fr: "Active"}
+	msgStatusPaused         = i18n.Msg{En: "Paused", Es: "Pausado", Zh: "Paused", De: "Paused", Fr: "Paused"}
+	msgNoToolsets           = i18n.Msg{En: "No toolsets enabled.", Es: "Ningún toolset activo.", Zh: "No toolsets enabled.", De: "No toolsets enabled.", Fr: "No toolsets enabled."}
+	msgLinkMemory           = i18n.Msg{En: "Memory", Es: "Memoria", Zh: "Memory", De: "Memory", Fr: "Memory"}
+	msgLinkSkills           = i18n.Msg{En: "Skills", Es: "Skills", Zh: "Skills", De: "Skills", Fr: "Skills"}
+	msgToolsetMemory        = i18n.Msg{En: "Memory: save and edit its own memories", Es: "Memoria: guardar y editar sus recuerdos", Zh: "Memory: save and edit its own memories", De: "Memory: save and edit its own memories", Fr: "Memory: save and edit its own memories"}
+	msgToolsetSessionSearch = i18n.Msg{En: "Past conversations", Es: "Conversaciones pasadas", Zh: "Past conversations", De: "Past conversations", Fr: "Past conversations"}
+	msgToolsetSkillManage   = i18n.Msg{En: "Skill editing (its own skills)", Es: "Editar skills (las suyas)", Zh: "Skill editing (its own skills)", De: "Skill editing (its own skills)", Fr: "Skill editing (its own skills)"}
+	msgToolsetCronJobs      = i18n.Msg{En: "Schedules", Es: "Programaciones", Zh: "Schedules", De: "Schedules", Fr: "Schedules"}
+	msgToolsetNotify        = i18n.Msg{En: "Notifications in the app", Es: "Notificaciones en la app", Zh: "Notifications in the app", De: "Notifications in the app", Fr: "Notifications in the app"}
+	msgToolsetHTTP          = i18n.Msg{En: "HTTP requests", Es: "Peticiones HTTP", Zh: "HTTP requests", De: "HTTP requests", Fr: "HTTP requests"}
+	msgToolsetSkills        = i18n.Msg{En: "Markdown skills (read)", Es: "Skills markdown (leer)", Zh: "Markdown skills (read)", De: "Markdown skills (read)", Fr: "Markdown skills (read)"}
+	msgToolsetSkillScripts  = i18n.Msg{En: "Script skills (run)", Es: "Skills de script (ejecutar)", Zh: "Script skills (run)", De: "Script skills (run)", Fr: "Script skills (run)"}
+	msgToolsetFS            = i18n.Msg{En: "Files: read, write and edit in its directory", Es: "Ficheros: leer, escribir y editar en su directorio", Zh: "Files: read, write and edit in its directory", De: "Files: read, write and edit in its directory", Fr: "Files: read, write and edit in its directory"}
+	msgToolsetBash          = i18n.Msg{En: "Shell (bash) in its directory", Es: "Shell (bash) en su directorio", Zh: "Shell (bash) in its directory", De: "Shell (bash) in its directory", Fr: "Shell (bash) in its directory"}
+	msgToolsetWeb           = i18n.Msg{En: "Internet: search and fetch", Es: "Internet: buscar y leer", Zh: "Internet: search and fetch", De: "Internet: search and fetch", Fr: "Internet: search and fetch"}
+	msgMemoryTitle          = i18n.Msg{En: "Memory", Es: "Memoria", Zh: "Memory", De: "Memory", Fr: "Memory"}
+	msgMemoryIntro          = i18n.Msg{En: "What the bot remembers. When it answers, it recalls the memories closest to the question.", Es: "Lo que recuerda el bot. Al responder, recupera los recuerdos más parecidos a la pregunta.", Zh: "What the bot remembers. When it answers, it recalls the memories closest to the question.", De: "What the bot remembers. When it answers, it recalls the memories closest to the question.", Fr: "What the bot remembers. When it answers, it recalls the memories closest to the question."}
+	msgNewMemory            = i18n.Msg{En: "New memory", Es: "Nuevo recuerdo", Zh: "New memory", De: "New memory", Fr: "New memory"}
+	msgEditMemory           = i18n.Msg{En: "Edit memory", Es: "Editar recuerdo", Zh: "Edit memory", De: "Edit memory", Fr: "Edit memory"}
+	msgNoMemories           = i18n.Msg{En: "No memories yet.", Es: "Aún no hay recuerdos.", Zh: "No memories yet.", De: "No memories yet.", Fr: "No memories yet."}
+	msgMemoryContent        = i18n.Msg{En: "Content", Es: "Contenido", Zh: "Content", De: "Content", Fr: "Content"}
+	msgMemoryUpdated        = i18n.Msg{En: "Updated", Es: "Actualizado", Zh: "Updated", De: "Updated", Fr: "Updated"}
+	msgMemorySaved          = i18n.Msg{En: "Memory saved.", Es: "Recuerdo guardado.", Zh: "Memory saved.", De: "Memory saved.", Fr: "Memory saved."}
+	msgMemorySavedLexical   = i18n.Msg{En: "Memory saved without a vector: the embeddings failed, so it is found by keywords only.", Es: "Recuerdo guardado sin vector: los embeddings fallaron, así que solo se encuentra por palabras clave.", Zh: "Memory saved without a vector: the embeddings failed, so it is found by keywords only.", De: "Memory saved without a vector: the embeddings failed, so it is found by keywords only.", Fr: "Memory saved without a vector: the embeddings failed, so it is found by keywords only."}
+	msgMemoryDeleted        = i18n.Msg{En: "Memory deleted.", Es: "Recuerdo eliminado.", Zh: "Memory deleted.", De: "Memory deleted.", Fr: "Memory deleted."}
+	msgConfirmDeleteMemory  = i18n.Msg{En: "Delete this memory?", Es: "¿Eliminar este recuerdo?", Zh: "Delete this memory?", De: "Delete this memory?", Fr: "Delete this memory?"}
+	msgSkillsTitle          = i18n.Msg{En: "Skills", Es: "Skills", Zh: "Skills", De: "Skills", Fr: "Skills"}
+	msgSkillsIntro          = i18n.Msg{En: "Markdown skills the bot loads when it needs them. Script skills run commands: you create them outside this screen, and here you can only delete them.", Es: "Skills markdown que el bot carga cuando las necesita. Las skills de script ejecutan comandos: se crean fuera de esta pantalla y aquí solo se pueden eliminar.", Zh: "Markdown skills the bot loads when it needs them. Script skills run commands: you create them outside this screen, and here you can only delete them.", De: "Markdown skills the bot loads when it needs them. Script skills run commands: you create them outside this screen, and here you can only delete them.", Fr: "Markdown skills the bot loads when it needs them. Script skills run commands: you create them outside this screen, and here you can only delete them."}
+	msgNewSkill             = i18n.Msg{En: "New skill", Es: "Nueva skill", Zh: "New skill", De: "New skill", Fr: "New skill"}
+	msgEditSkill            = i18n.Msg{En: "Edit skill", Es: "Editar skill", Zh: "Edit skill", De: "Edit skill", Fr: "Edit skill"}
+	msgNoSkills             = i18n.Msg{En: "No skills yet.", Es: "Aún no hay skills.", Zh: "No skills yet.", De: "No skills yet.", Fr: "No skills yet."}
+	msgSkillName            = i18n.Msg{En: "Name", Es: "Nombre", Zh: "Name", De: "Name", Fr: "Name"}
+	msgSkillNameHint        = i18n.Msg{En: "The name cannot change. To rename a skill, delete it and create another.", Es: "El nombre no cambia. Para renombrar una skill, elimínala y crea otra.", Zh: "The name cannot change. To rename a skill, delete it and create another.", De: "The name cannot change. To rename a skill, delete it and create another.", Fr: "The name cannot change. To rename a skill, delete it and create another."}
+	msgSkillDescription     = i18n.Msg{En: "Description", Es: "Descripción", Zh: "Description", De: "Description", Fr: "Description"}
+	msgSkillInstructions    = i18n.Msg{En: "Instructions", Es: "Instrucciones", Zh: "Instructions", De: "Instructions", Fr: "Instructions"}
+	msgSkillKindMarkdown    = i18n.Msg{En: "Markdown", Es: "Markdown", Zh: "Markdown", De: "Markdown", Fr: "Markdown"}
+	msgSkillKindScript      = i18n.Msg{En: "Script", Es: "Script", Zh: "Script", De: "Script", Fr: "Script"}
+	msgSkillCommand         = i18n.Msg{En: "Command", Es: "Comando", Zh: "Command", De: "Command", Fr: "Command"}
+	msgSkillScriptNoEdit    = i18n.Msg{En: "Script skills cannot be edited here.", Es: "Las skills de script no se editan desde aquí.", Zh: "Script skills cannot be edited here.", De: "Script skills cannot be edited here.", Fr: "Script skills cannot be edited here."}
+	msgSkillSaved           = i18n.Msg{En: "Skill saved.", Es: "Skill guardada.", Zh: "Skill saved.", De: "Skill saved.", Fr: "Skill saved."}
+	msgSkillDeleted         = i18n.Msg{En: "Skill deleted.", Es: "Skill eliminada.", Zh: "Skill deleted.", De: "Skill deleted.", Fr: "Skill deleted."}
+	msgSkillsUnavailable    = i18n.Msg{En: "Stored but unreadable, so not shown:", Es: "Guardadas pero ilegibles, no se muestran:", Zh: "Stored but unreadable, so not shown:", De: "Stored but unreadable, so not shown:", Fr: "Stored but unreadable, so not shown:"}
+	msgConfirmDeleteSkill   = i18n.Msg{En: "Delete this skill?", Es: "¿Eliminar esta skill?", Zh: "Delete this skill?", De: "Delete this skill?", Fr: "Delete this skill?"}
+)
+
+// toolsetText is the label of a toolset in the editor and the detail.
+func toolsetText(ctx context.Context, value string) string {
+	switch value {
+	case "memory":
+		return msgToolsetMemory.T(ctx)
+	case "session_search":
+		return msgToolsetSessionSearch.T(ctx)
+	case "skill_manage":
+		return msgToolsetSkillManage.T(ctx)
+	case "cronjob_manage":
+		return msgToolsetCronJobs.T(ctx)
+	case "notify":
+		return msgToolsetNotify.T(ctx)
+	case "http_request":
+		return msgToolsetHTTP.T(ctx)
+	case "skills":
+		return msgToolsetSkills.T(ctx)
+	case "skill_scripts":
+		return msgToolsetSkillScripts.T(ctx)
+	case "fs":
+		return msgToolsetFS.T(ctx)
+	case "bash":
+		return msgToolsetBash.T(ctx)
+	case "web":
+		return msgToolsetWeb.T(ctx)
+	default:
+		return value
+	}
+}
+
+// effortText is the label of a reasoning effort.
+func effortText(ctx context.Context, effort string) string {
+	switch effort {
+	case "low":
+		return msgEffortLow.T(ctx)
+	case "medium":
+		return msgEffortMedium.T(ctx)
+	case "high":
+		return msgEffortHigh.T(ctx)
+	default:
+		return msgEffortDefault.T(ctx)
+	}
+}
+
+// BotsTabTitle is the title of the bots tab.
+func BotsTabTitle(ctx context.Context) string { return msgTabBots.T(ctx) }
+
+// BotMemoryTabTitle is the title of the memory tab of one bot.
+func BotMemoryTabTitle(ctx context.Context, botName string) string {
+	return msgMemoryTitle.T(ctx) + " · " + botName
+}
+
+// BotSkillsTabTitle is the title of the skills tab of one bot.
+func BotSkillsTabTitle(ctx context.Context, botName string) string {
+	return msgSkillsTitle.T(ctx) + " · " + botName
+}

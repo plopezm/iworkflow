@@ -18,22 +18,38 @@ import (
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
-// The module registers the providers tab at its path, and its title and page render.
-func TestModuleTabsRegisterTheProvidersPage(t *testing.T) {
+// The module registers the bots tabs at their paths: the list, one bot's detail, its memory and its skills, and the
+// providers. Each has a title and renders its screen.
+func TestModuleTabsRegisterTheBotScreens(t *testing.T) {
 	module, err := NewModule(dbtest.New(t), t.TempDir(), nil)
 	require.NoError(t, err)
 
-	tabs := module.Tabs()
-	require.Len(t, tabs, 1)
-	tab := tabs[0]
-	assert.Equal(t, "bots-providers", tab.Name)
-	assert.Equal(t, state.ProvidersPath, tab.Pattern)
+	patterns := map[string]string{}
+	for _, tab := range module.Tabs() {
+		patterns[tab.Name] = tab.Pattern
+	}
+	assert.Equal(t, map[string]string{
+		"bots-providers": state.ProvidersPath,
+		"bots":           state.BotsPath,
+		"bot":            state.BotPattern,
+		"bot-memory":     state.BotMemoryPattern,
+		"bot-skills":     state.BotSkillsPattern,
+	}, patterns)
 
 	ctx := context.Background()
-	assert.NotEmpty(t, tab.Title(ctx, dock.Params{}), "the tab has a title")
-	var page bytes.Buffer
-	require.NoError(t, tab.Render(ctx, dock.Params{}).Render(ctx, &page))
-	assert.Contains(t, page.String(), "data-bots-providers", "the tab renders the providers screen")
+	markers := map[string]string{
+		"bots-providers": "data-bots-providers",
+		"bots":           "data-bots-list",
+		"bot":            "data-bot-detail",
+		"bot-memory":     "data-bot-memory",
+		"bot-skills":     "data-bot-skills",
+	}
+	for _, tab := range module.Tabs() {
+		assert.NotEmpty(t, tab.Title(ctx, dock.Params{"id": "b1"}), "the tab %s has a title", tab.Name)
+		var page bytes.Buffer
+		require.NoError(t, tab.Render(ctx, dock.Params{"id": "b1"}).Render(ctx, &page))
+		assert.Contains(t, page.String(), markers[tab.Name], "the tab %s renders its screen", tab.Name)
+	}
 }
 
 // Routes mounts the provider endpoints on the router the app passes in: the editor answers, a save answers with the screen,

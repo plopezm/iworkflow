@@ -1,0 +1,189 @@
+package components
+
+import (
+	ui "iworkflow/internal/core/components"
+	"iworkflow/internal/core/dock/link"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// Bots is the bots list, or the editor of a new bot when the view carries one. Every action replaces the list host with
+// the screen again, so the outcome shows where the user is looking.
+templ Bots(view state.BotsScreen) {
+	<section id={ state.BotsListHostID } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bots-list>
+		<h2 class="text-base font-semibold text-fg">{ msgBotsTitle.T(ctx) }</h2>
+		<p class="muted text-sm">{ msgBotsIntro.T(ctx) }</p>
+		if view.Notice != state.NoticeNone {
+			@ui.Badge(noticeText(ctx, view.Notice), "ok")
+		}
+		if view.Failure != "" {
+			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
+		}
+		if view.Editor != nil {
+			@BotEditor(*view.Editor, view.Providers, state.BotSavePath, botsListTarget, state.BotsScreenPath)
+		} else {
+			<div class="row justify-between gap-2">
+				<span class="text-sm font-medium text-fg">{ msgTabBots.T(ctx) }</span>
+				<button type="button" class="btn-primary" hx-get={ state.BotEditorPath } hx-target={ botsListTarget } hx-swap="outerHTML">{ msgNewBot.T(ctx) }</button>
+			</div>
+			if len(view.Rows) == 0 {
+				<p class="muted text-sm">{ msgNoBots.T(ctx) }</p>
+			}
+			<div class="stack gap-3" data-bots-rows>
+				for _, bot := range view.Rows {
+					@botRow(bot)
+				}
+			</div>
+		}
+	</section>
+}
+
+// botRow is one bot of the list: its state, its model and its directory, and a link to its page.
+templ botRow(bot state.BotView) {
+	<div class="stack gap-1.5 rounded-xl border border-border/60 p-3" data-bot={ bot.ID }>
+		<div class="row justify-between gap-2 flex-wrap">
+			<span class="row gap-1.5 flex-wrap">
+				@link.Tab(link.Props{Href: state.BotURL(bot.ID), Class: "text-sm font-semibold"}) {
+					{ bot.Name }
+				}
+				if bot.Paused {
+					<span class="badge badge-muted">{ msgStatusPaused.T(ctx) }</span>
+				}
+			</span>
+			<span class="text-xs text-muted">{ modelLabel(bot.ChatProvider, bot.ChatModel) }</span>
+		</div>
+		<span class="text-xs text-muted break-all">{ bot.Workdir }</span>
+	</div>
+}
+
+// BotDetail is the page of one bot: its settings, or its editor, with the outcome of the last action. Its actions replace
+// the detail host, so the page is the one that answers.
+templ BotDetail(view state.BotDetail) {
+	<section id={ state.BotDetailHostID(view.ID) } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bot-detail>
+		if view.Notice != state.NoticeNone {
+			@ui.Badge(noticeText(ctx, view.Notice), "ok")
+		}
+		if view.Failure != "" {
+			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
+		}
+		if view.Deleted {
+			@link.Tab(link.Props{Href: state.BotsPath, Class: "btn-secondary", Role: "button"}) {
+				{ msgBackToBots.T(ctx) }
+			}
+		} else if view.Missing {
+			@ui.ErrorText(msgBotNotFound.T(ctx))
+			@link.Tab(link.Props{Href: state.BotsPath, Class: "btn-secondary", Role: "button"}) {
+				{ msgBackToBots.T(ctx) }
+			}
+		} else {
+			<div class="row justify-between gap-2 flex-wrap">
+				<h2 class="text-base font-semibold text-fg">{ view.Bot.Name }</h2>
+				if view.Editor == nil {
+					<div class="row gap-2">
+						<button type="button" class="btn-ghost" hx-get={ state.BotEditorURL(view.ID) } hx-target={ detailHost(view.ID) } hx-swap="outerHTML">{ msgEdit.T(ctx) }</button>
+						<button type="button" class="btn-ghost" hx-post={ state.BotDeleteURL(view.ID) } hx-confirm={ msgConfirmDeleteBot.T(ctx) } hx-target={ detailHost(view.ID) } hx-swap="outerHTML">{ msgDelete.T(ctx) }</button>
+					</div>
+				}
+			</div>
+			if view.Editor != nil {
+				@BotEditor(*view.Editor, view.Providers, state.BotSaveURL(view.ID), detailHost(view.ID), state.BotScreenURL(view.ID))
+			} else {
+				@botSummary(view.Bot)
+				<div class="row gap-2 flex-wrap">
+					@link.Tab(link.Props{Href: state.BotMemoryURL(view.ID), Class: "btn-secondary", Role: "button"}) {
+						{ msgLinkMemory.T(ctx) }
+					}
+					@link.Tab(link.Props{Href: state.BotSkillsURL(view.ID), Class: "btn-secondary", Role: "button"}) {
+						{ msgLinkSkills.T(ctx) }
+					}
+				</div>
+			}
+		}
+	</section>
+}
+
+// botSummary shows what a bot is configured with. It never shows a key: the provider holds it.
+templ botSummary(bot state.BotView) {
+	<div class="stack gap-3 rounded-xl border border-border/60 p-3" data-bot-summary>
+		<div class="row gap-2 flex-wrap">
+			if bot.Paused {
+				<span class="badge badge-muted">{ msgStatusPaused.T(ctx) }</span>
+			} else {
+				<span class="badge badge-muted">{ msgStatusActive.T(ctx) }</span>
+			}
+		</div>
+		<dl class="stack gap-2 text-sm">
+			<div class="stack gap-0.5">
+				<dt class="text-xs text-muted">{ msgBotChatProvider.T(ctx) }</dt>
+				<dd class="break-all">{ modelLabel(bot.ChatProvider, bot.ChatModel) }</dd>
+			</div>
+			<div class="stack gap-0.5">
+				<dt class="text-xs text-muted">{ msgBotEffort.T(ctx) }</dt>
+				<dd>{ effortText(ctx, bot.Effort) }</dd>
+			</div>
+			<div class="stack gap-0.5">
+				<dt class="text-xs text-muted">{ msgBotEmbeddingProvider.T(ctx) }</dt>
+				if bot.EmbeddingProvider == "" {
+					<dd>{ msgNoEmbeddings.T(ctx) }</dd>
+				} else {
+					<dd class="break-all">{ modelLabel(bot.EmbeddingProvider, bot.EmbeddingModel) }</dd>
+				}
+			</div>
+			<div class="stack gap-0.5">
+				<dt class="text-xs text-muted">{ msgBotWorkdir.T(ctx) }</dt>
+				<dd class="break-all">{ bot.Workdir }</dd>
+			</div>
+			<div class="stack gap-0.5">
+				<dt class="text-xs text-muted">{ msgBotToolsets.T(ctx) }</dt>
+				if len(bot.Toolsets) == 0 {
+					<dd class="muted">{ msgNoToolsets.T(ctx) }</dd>
+				}
+				for _, toolset := range bot.Toolsets {
+					<dd>{ toolsetText(ctx, toolset) }</dd>
+				}
+			</div>
+			<div class="stack gap-0.5">
+				<dt class="text-xs text-muted">{ msgBotPrompt.T(ctx) }</dt>
+				if bot.SystemPrompt == "" {
+					<dd class="muted">{ msgBotNoPrompt.T(ctx) }</dd>
+				} else {
+					<dd class="whitespace-pre-wrap break-words">{ bot.SystemPrompt }</dd>
+				}
+			</div>
+		</dl>
+	</div>
+}
+
+// BotEditor is the form of a bot, for a new one or a stored one. The action sends it, target is the screen it replaces and
+// cancel is the screen it returns to. A refused save keeps every value that was typed, the toolsets included.
+templ BotEditor(form state.BotForm, providers []state.ProviderOption, action string, target string, cancel string) {
+	<form class="stack gap-3 rounded-xl border border-border/60 p-3" hx-post={ action } hx-target={ target } hx-swap="outerHTML" data-bot-editor>
+		if form.Existing {
+			<h3 class="text-sm font-semibold text-fg">{ msgEditBotTitle.T(ctx) }</h3>
+		} else {
+			<h3 class="text-sm font-semibold text-fg">{ msgNewBotTitle.T(ctx) }</h3>
+		}
+		@ui.TextField(ui.FieldProps{Label: msgBotName.T(ctx), Name: "name", Value: form.Name, Required: true})
+		@ui.TextArea(ui.FieldProps{Label: msgBotPrompt.T(ctx), Name: "system_prompt", Value: form.SystemPrompt, Large: true})
+		@ui.SelectField(ui.SelectFieldProps{Label: msgBotChatProvider.T(ctx), Name: "chat_provider", Value: form.ChatProviderID, Placeholder: msgChooseProvider.T(ctx), Required: true, Options: providerChoices(providers)})
+		@ui.TextField(ui.FieldProps{Label: msgBotChatModel.T(ctx), Name: "chat_model", Value: form.ChatModel, Required: true})
+		@ui.SelectField(ui.SelectFieldProps{Label: msgBotEffort.T(ctx), Name: "effort", Value: form.Effort, Placeholder: msgEffortDefault.T(ctx), Options: effortChoices(ctx)})
+		@ui.SelectField(ui.SelectFieldProps{Label: msgBotEmbeddingProvider.T(ctx), Name: "embedding_provider", Value: form.EmbeddingProviderID, Placeholder: msgNoEmbeddings.T(ctx), Options: providerChoices(providers)})
+		@ui.TextField(ui.FieldProps{Label: msgBotEmbeddingModel.T(ctx), Name: "embedding_model", Value: form.EmbeddingModel})
+		@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true})
+		<p class="muted text-xs">{ msgBotWorkdirHint.T(ctx) }</p>
+		<fieldset class="stack gap-1.5">
+			<legend class="text-sm font-medium text-fg">{ msgBotToolsets.T(ctx) }</legend>
+			for _, toolset := range form.Toolsets {
+				<label class="row gap-2 text-sm">
+					<input type="checkbox" name="toolsets" value={ toolset.Value } checked?={ toolset.Checked }/>
+					<span>{ toolsetText(ctx, toolset.Value) }</span>
+				</label>
+			}
+		</fieldset>
+		@ui.SelectField(ui.SelectFieldProps{Label: msgBotStatus.T(ctx), Name: "status", Value: statusValue(form.Paused), Options: statusChoices(ctx)})
+		<div class="row gap-2">
+			<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
+			<button type="button" class="btn-ghost" hx-get={ cancel } hx-target={ target } hx-swap="outerHTML">{ msgCancel.T(ctx) }</button>
+		</div>
+	</form>
+}

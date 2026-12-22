@@ -25,10 +25,23 @@ import (
 // UseCases are the use cases the handlers call.
 type UseCases struct {
 	ListBots       *application.ListBots
+	GetBot         *application.GetBot
+	CreateBot      *application.CreateBot
+	UpdateBot      *application.UpdateBot
+	DeleteBot      *application.DeleteBot
 	ListProviders  *application.ListProviders
 	CreateProvider *application.CreateProvider
 	UpdateProvider *application.UpdateProvider
 	DeleteProvider *application.DeleteProvider
+	ListMemories   *application.ListMemories
+	SaveMemory     *application.SaveMemory
+	UpdateMemory   *application.UpdateMemory
+	DeleteMemory   *application.DeleteMemory
+	ListSkills     *application.ListSkills
+	GetSkill       *application.GetSkill
+	CreateSkill    *application.CreateSkill
+	UpdateSkill    *application.UpdateSkill
+	DeleteSkill    *application.DeleteSkill
 }
 
 // Handlers serves the bots screens and their actions.
@@ -44,10 +57,15 @@ func NewHandlers(uc UseCases) *Handlers { return &Handlers{uc: uc} }
 //	GET  /bots/providers/editor            the provider editor: a new one, or a stored one (?id=)
 //	POST /bots/providers/save              create the provider, or update it when the form carries an id
 //	POST /bots/providers/{id}/delete       delete the provider (refused while a bot uses it)
+//
+// The bot, memory and skill endpoints are mounted by mountBots, mountMemory and mountSkills (see their files).
 func (h *Handlers) Mount(r chi.Router) {
 	r.Get(state.ProviderEditorPath, h.providerEditor)
 	r.Post(state.ProviderSavePath, h.saveProvider)
 	r.Post("/bots/providers/{id}/delete", h.deleteProvider)
+	h.mountBots(r)
+	h.mountMemory(r)
+	h.mountSkills(r)
 }
 
 // ProvidersPage is the providers tab: the list and the editor of a new provider.

@@ -34,6 +34,22 @@ func noticeText(ctx context.Context, notice state.Notice) string {
 		return msgProviderSaved.T(ctx)
 	case state.NoticeProviderDeleted:
 		return msgProviderDeleted.T(ctx)
+	case state.NoticeBotCreated:
+		return msgBotCreated.T(ctx)
+	case state.NoticeBotSaved:
+		return msgBotSaved.T(ctx)
+	case state.NoticeBotDeleted:
+		return msgBotDeleted.T(ctx)
+	case state.NoticeMemorySaved:
+		return msgMemorySaved.T(ctx)
+	case state.NoticeMemorySavedLexical:
+		return msgMemorySavedLexical.T(ctx)
+	case state.NoticeMemoryDeleted:
+		return msgMemoryDeleted.T(ctx)
+	case state.NoticeSkillSaved:
+		return msgSkillSaved.T(ctx)
+	case state.NoticeSkillDeleted:
+		return msgSkillDeleted.T(ctx)
 	default:
 		return ""
 	}

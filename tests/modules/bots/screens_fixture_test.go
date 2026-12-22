@@ -1,0 +1,140 @@
+package bots_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/a-h/templ"
+	"github.com/go-chi/chi/v5"
+	"github.com/stretchr/testify/require"
+
+	"iworkflow/internal/core/db/dbtest"
+	"iworkflow/internal/modules/bots/application"
+	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+	prefsinbound "iworkflow/internal/modules/preferences/infrastructure/adapters/inbound"
+)
+
+// screenIDs hands out readable identifiers, so a test can name the bot or the memory it creates.
+type screenIDs struct{ n atomic.Int64 }
+
+func (s *screenIDs) NewID() string { return fmt.Sprintf("id%d", s.n.Add(1)) }
+
+// screenClock is a clock that stands still, so the stamps of the screens are predictable.
+type screenClock struct{ at time.Time }
+
+func (c screenClock) Now() time.Time { return c.at }
+
+// allowAllPaths judges every script command as inside the bot's directory: the paths are not what these tests check.
+type allowAllPaths struct{}
+
+func (allowAllPaths) Check(string, []string) error { return nil }
+
+// failingEmbedders stands for an embeddings endpoint that is down.
+type failingEmbedders struct{}
+
+func (failingEmbedders) For(context.Context, models.ModelRef) (outbound.Embedder, error) {
+	return nil, errors.New("embeddings endpoint down")
+}
+
+// screenEnv is the bots screens over a migrated database, with the real use cases and the per-bot memory files in a
+// temporary folder.
+type screenEnv struct {
+	repo     *persistence.Repository
+	stores   *persistence.MemoryStores
+	dir      string
+	memory   application.MemoryDeps
+	skills   application.SkillDeps
+	handlers *inbound.Handlers
+	router   chi.Router
+}
+
+// newScreenEnv builds the screens. A nil embedders leaves the bots without vectors.
+func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
+	t.Helper()
+	repo := persistence.NewRepository(dbtest.New(t))
+	dir := t.TempDir()
+	stores, err := persistence.NewMemoryStores(dir)
+	require.NoError(t, err)
+	ids := &screenIDs{}
+	memory := application.MemoryDeps{
+		Bots: repo, Stores: stores, Embedders: embedders, Clock: screenClock{at: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)}, IDs: ids,
+	}
+	skills := application.SkillDeps{Memory: memory, Paths: allowAllPaths{}}
+	handlers := inbound.NewHandlers(inbound.UseCases{
+		ListBots:       application.NewListBots(repo),
+		GetBot:         application.NewGetBot(repo),
+		CreateBot:      application.NewCreateBot(repo, repo, ids),
+		UpdateBot:      application.NewUpdateBot(repo, repo),
+		DeleteBot:      application.NewDeleteBot(repo, stores, nil),
+		ListProviders:  application.NewListProviders(repo),
+		CreateProvider: application.NewCreateProvider(repo, ids),
+		UpdateProvider: application.NewUpdateProvider(repo, repo),
+		DeleteProvider: application.NewDeleteProvider(repo),
+		SaveMemory:     application.NewSaveMemory(memory),
+		UpdateMemory:   application.NewUpdateMemory(memory),
+		DeleteMemory:   application.NewDeleteMemory(memory),
+		ListMemories:   application.NewListMemories(memory),
+		ListSkills:     application.NewListSkills(skills),
+		GetSkill:       application.NewGetSkill(skills),
+		CreateSkill:    application.NewCreateSkill(skills),
+		UpdateSkill:    application.NewUpdateSkill(skills),
+		DeleteSkill:    application.NewDeleteSkill(skills),
+	})
+	r := chi.NewRouter()
+	// The same guard the app puts in front of every route: a cross-site write never reaches the handlers.
+	r.Use(prefsinbound.RejectCrossSiteWrites)
+	handlers.Mount(r)
+	return screenEnv{repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r}
+}
+
+// do sends a form to the router. The Host is the test server's, so a request without an Origin is same-site.
+func (e screenEnv) do(t *testing.T, method string, path string, form url.Values, headers ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.Host = "localhost:8080"
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	rec := httptest.NewRecorder()
+	e.router.ServeHTTP(rec, req)
+	return rec
+}
+
+// render renders a component the way the dock and the handlers do.
+func (e screenEnv) render(t *testing.T, component templ.Component) string {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, component.Render(context.Background(), &buf))
+	return buf.String()
+}
+
+// addProvider stores an OpenAI-compatible provider with no key, which serves chat and embeddings.
+func (e screenEnv) addProvider(t *testing.T, id string, name string) {
+	t.Helper()
+	provider, err := models.NewProvider(id, name, models.KindOpenAI, models.CredentialAPIKey, "http://127.0.0.1:11434/v1", "")
+	require.NoError(t, err)
+	require.NoError(t, e.repo.SaveProvider(context.Background(), provider))
+}
+
+// addBot stores a bot on provider p1 with the given name, working directory and paused state.
+func (e screenEnv) addBot(t *testing.T, id string, name string, workdir string, paused bool) {
+	t.Helper()
+	bot, err := models.NewBot(id, models.BotSpec{
+		Name: name, SystemPrompt: "Be brief.", Chat: models.ModelRef{ProviderID: "p1", Model: "llama3"},
+		Workdir: workdir, Toolsets: []models.Toolset{models.ToolMemory}, Paused: paused,
+	})
+	require.NoError(t, err)
+	require.NoError(t, e.repo.SaveBot(context.Background(), bot))
+}
