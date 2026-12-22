@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -261,39 +262,53 @@ func (s *memoryStore) Transact(ctx context.Context, work func(tx outbound.Memory
 	if s.inside {
 		return fmt.Errorf("%w: transactions do not nest", berrors.ErrMemoryStorage)
 	}
-	tx, err := s.handle.BeginTx(ctx, nil)
+	return s.immediate(ctx, func(scoped *memoryStore) error { return work(scoped) })
+}
+
+// inTx runs work on the queries of one transaction: a new one, or the one this store is bound to.
+func (s *memoryStore) inTx(ctx context.Context, work func(q *memorygen.Queries) error) error {
+	if s.inside {
+		return work(s.queries)
+	}
+	return s.immediate(ctx, func(scoped *memoryStore) error { return work(scoped.queries) })
+}
+
+// immediate runs work in a transaction that takes the file's write lock when it begins (BEGIN IMMEDIATE). A deferred
+// transaction reads first and writes later: when another writer committed in between, the upgrade fails at once with
+// SQLITE_BUSY_SNAPSHOT, which the busy timeout does not retry. Taking the lock first makes the writers queue instead.
+// The lock is held while work runs, so work does database calls only: no embedding and no network call.
+func (s *memoryStore) immediate(ctx context.Context, work func(scoped *memoryStore) error) (err error) {
+	conn, err := s.handle.Conn(ctx)
 	if err != nil {
 		return storageError(err)
 	}
-	scoped := &memoryStore{handle: s.handle, queries: s.queries.WithTx(tx), search: s.search.WithTx(tx), inside: true}
+	defer func() {
+		if closeErr := conn.Close(); closeErr != nil && err == nil {
+			err = storageError(closeErr)
+		}
+	}()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return storageError(err)
+	}
+	scoped := &memoryStore{handle: s.handle, queries: memorygen.New(conn), search: memoryfts.New(conn), inside: true}
 	if err := work(scoped); err != nil {
-		_ = tx.Rollback() // the work already failed: report that error
+		rollback(ctx, conn)
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		rollback(ctx, conn)
 		return storageError(err)
 	}
 	return nil
 }
 
-// inTx runs work on the queries of one transaction: a new one, or the one this store is bound to. It rolls back a new
-// transaction when work fails.
-func (s *memoryStore) inTx(ctx context.Context, work func(q *memorygen.Queries) error) error {
-	if s.inside {
-		return work(s.queries)
+// rollback ends the open transaction of the connection and reports nothing: it runs when the work already failed, and that
+// error is the one the caller reports. The context is detached from cancellation, so a cancelled work still rolls back.
+// When the rollback fails too, the connection is discarded, so the pool never hands out one still inside a transaction.
+func rollback(ctx context.Context, conn *sql.Conn) {
+	if _, err := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK"); err != nil {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn }) // discards the connection; its error is the rollback's
 	}
-	tx, err := s.handle.BeginTx(ctx, nil)
-	if err != nil {
-		return storageError(err)
-	}
-	if err := work(s.queries.WithTx(tx)); err != nil {
-		_ = tx.Rollback() // the work already failed: report that error
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return storageError(err)
-	}
-	return nil
 }
 
 func insertChunks(ctx context.Context, q *memorygen.Queries, memoryID string, chunks []models.Chunk) error {
@@ -375,3 +390,4 @@ func parseTime(value string) (time.Time, error) {
 }
 
 func storageError(err error) error { return fmt.Errorf("%w: %w", berrors.ErrMemoryStorage, err) }
+
