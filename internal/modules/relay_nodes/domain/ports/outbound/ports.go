@@ -23,8 +23,11 @@ type NodeProbe interface {
 	Probe(ctx context.Context, node models.Node) models.Status
 }
 
-// MasterIdentity gives the fingerprint of this PC's master certificate, the value each node pins. It fails when the
-// identity is not loaded.
+// MasterIdentity gives the fingerprint of this PC's master certificate, the value each node pins.
+//
+// Single meaning of "not loaded": an identity that is not loaded answers an empty fingerprint with a nil error. The
+// use case application.MasterFingerprint turns that into nerrors.ErrMasterIdentityMissing. A non-nil error is a read
+// failure of an identity that is loaded (or could not be read), never the not-loaded state.
 type MasterIdentity interface {
 	Fingerprint(ctx context.Context) (string, error)
 }

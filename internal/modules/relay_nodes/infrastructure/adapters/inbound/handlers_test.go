@@ -73,7 +73,8 @@ func (f *fakeCheck) Execute(context.Context) ([]models.Status, error) {
 	return f.statuses, f.err
 }
 
-// fakeMaster answers the master fingerprint the card shows, or the error of an identity that is not loaded.
+// fakeMaster answers the master fingerprint the card shows, or the error of the identity read (ErrMasterIdentityMissing
+// when the identity is not loaded).
 type fakeMaster struct {
 	fingerprint string
 	err         error
@@ -235,7 +236,7 @@ func TestActionsAndTheCardNeverWaitForAProbe(t *testing.T) {
 func newLoggedRouter(t *testing.T, f *fixture) (http.Handler, *bytes.Buffer) {
 	t.Helper()
 	var logs bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	router := chi.NewRouter()
 	NewHandlers(UseCases{Add: f.add, List: f.list, Remove: f.remove, SetEnabled: f.enable, Check: f.check, Master: f.master}).WithLogger(logger).Mount(router)
 	return router, &logs
@@ -297,4 +298,49 @@ func TestValidationErrorsAreNotLoggedAsStorageFailures(t *testing.T) {
 	post(router, "/relay/nodes", url.Values{"name": {""}, "address": {"h:9"}, "fingerprint": {fingerprint}})
 
 	assert.NotContains(t, logs.String(), "level=ERROR")
+}
+
+// A card built without the master identity use case still renders its rows, and says the fingerprint is unavailable.
+func TestCardRendersWithoutAMasterIdentityUseCase(t *testing.T) {
+	f := newFixture(t, node(t, "n1", "box", "h:1", true))
+	router := chi.NewRouter()
+	NewHandlers(UseCases{List: f.list, Check: f.check}).Mount(router)
+
+	rec := get(router, "/relay/nodes")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "box")
+	assert.Contains(t, rec.Body.String(), `data-relay-master-unavailable`)
+}
+
+// An identity that is not loaded is the expected state of this PC, not a fault: the card renders its rows and logs the
+// state at Debug, not as a Warn on every render.
+func TestNotLoadedMasterIdentityLogsAtDebugAndTheRowsStillRender(t *testing.T) {
+	f := newFixture(t, node(t, "n1", "box", "h:1", true))
+	f.master.err = nerrors.ErrMasterIdentityMissing
+	router, logs := newLoggedRouter(t, f)
+
+	rec := get(router, "/relay/nodes")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "box")
+	assert.Contains(t, rec.Body.String(), `data-relay-master-unavailable`)
+	assert.Contains(t, logs.String(), "level=DEBUG")
+	assert.Contains(t, logs.String(), "relay master identity not loaded")
+	assert.NotContains(t, logs.String(), "level=WARN")
+}
+
+// A failed read of the identity is a real fault: it is logged at Warn and the card still renders its rows.
+func TestMasterIdentityReadFailureLogsAWarningAndTheRowsStillRender(t *testing.T) {
+	f := newFixture(t, node(t, "n1", "box", "h:1", true))
+	f.master.err = errors.New("identity read broke")
+	router, logs := newLoggedRouter(t, f)
+
+	rec := get(router, "/relay/nodes")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "box")
+	assert.Contains(t, rec.Body.String(), `data-relay-master-unavailable`)
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "identity read broke")
 }

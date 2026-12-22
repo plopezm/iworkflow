@@ -66,8 +66,9 @@ func NewHandlers(uc UseCases) *Handlers {
 	return &Handlers{uc: uc, logger: slog.New(slog.DiscardHandler)}
 }
 
-// WithLogger sets where the card logs the failures it answers without an error: a failed probe pass at Warn and a
-// failed action at Error. A nil logger keeps the discarding default.
+// WithLogger sets where the card logs the failures it answers without an error: a failed probe pass at Warn, a failed
+// read of the master identity at Warn, an identity that is not loaded at Debug (an expected state) and a failed action
+// at Error. A nil logger keeps the discarding default.
 func (h *Handlers) WithLogger(logger *slog.Logger) *Handlers {
 	if logger != nil {
 		h.logger = logger
@@ -145,15 +146,24 @@ func (h *Handlers) renderCard(w http.ResponseWriter, r *http.Request, view state
 	web.Render(w, r, http.StatusOK, components.NodesCard(view))
 }
 
-// masterFingerprint reads this PC's fingerprint for the card. A failure leaves it empty, so the card says it is not
-// available and the rest of the card still renders; the failure is logged.
+// masterFingerprint reads this PC's fingerprint for the card. Any failure leaves it empty, so the card says it is not
+// available and the rest of the card still renders. An identity that is not loaded is the expected state of this PC and
+// is logged at Debug; any other failure is logged at Warn. A card built without the use case is treated as not loaded.
 func (h *Handlers) masterFingerprint(ctx context.Context) string {
-	fingerprint, err := h.uc.Master.Execute(ctx)
-	if err != nil {
-		h.logger.Warn("relay master fingerprint unavailable; the card says so", "error", err)
+	if h.uc.Master == nil {
+		h.logger.Debug("relay master identity not loaded; the card says so", "error", nerrors.ErrMasterIdentityMissing)
 		return ""
 	}
-	return fingerprint
+	fingerprint, err := h.uc.Master.Execute(ctx)
+	switch {
+	case err == nil:
+		return fingerprint
+	case errors.Is(err, nerrors.ErrMasterIdentityMissing):
+		h.logger.Debug("relay master identity not loaded; the card says so", "error", err)
+	default:
+		h.logger.Warn("relay master fingerprint unavailable; the card says so", "error", err)
+	}
+	return ""
 }
 
 // rows lists the registered nodes and, when probe is set, joins each with its probe by node id. A node without a

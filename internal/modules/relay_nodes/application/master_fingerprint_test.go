@@ -40,6 +40,16 @@ func TestMasterFingerprintFailsWhenTheIdentityCannotBeRead(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+// Without an identity port the use case reports the identity as not loaded instead of dereferencing nil.
+func TestMasterFingerprintReportsNotLoadedWithoutAnIdentityPort(t *testing.T) {
+	uc := NewMasterFingerprint(nil)
+
+	got, err := uc.Execute(context.Background())
+
+	require.ErrorIs(t, err, nerrors.ErrMasterIdentityMissing)
+	assert.Empty(t, got)
+}
+
 func TestMasterFingerprintRejectsAnEmptyFingerprint(t *testing.T) {
 	uc := NewMasterFingerprint(&fakeMasterIdentity{fingerprint: ""})
 

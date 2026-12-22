@@ -57,6 +57,18 @@ func TestCardSaysTheFingerprintIsUnavailableWhenTheBridgedIdentityFails(t *testi
 	assert.NotContains(t, rec.Body.String(), `id="relay-master-fingerprint"`)
 }
 
+// A bridged identity that is not loaded answers an empty fingerprint with no error: the card says so, exactly as it does
+// without a bridge.
+func TestCardSaysTheFingerprintIsUnavailableWhenTheBridgedIdentityIsNotLoaded(t *testing.T) {
+	module := di.NewModule(di.Deps{DB: dbtest.New(t), MasterIdentity: bridgedIdentity{}})
+
+	rec := cardOf(t, module)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `data-relay-master-unavailable`)
+	assert.NotContains(t, rec.Body.String(), `id="relay-master-fingerprint"`)
+}
+
 // Without a bridged identity the module reports the fingerprint as unavailable rather than panicking.
 func TestCardSaysTheFingerprintIsUnavailableWithoutABridgedIdentity(t *testing.T) {
 	module := di.NewModule(di.Deps{DB: dbtest.New(t)})
