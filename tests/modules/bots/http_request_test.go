@@ -373,9 +373,11 @@ func TestHTTPRequestTreatsTheResponseAsUntrustedAndCapsIt(t *testing.T) {
 	assert.Contains(t, out, "truncated")
 	assert.Less(t, len(out), 64<<10+1024, "the default cap is 64 KiB")
 
-	_, err = f.call(map[string]any{"url": srv.srv.URL + "/image"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not text")
+	out, err = f.call(map[string]any{"url": srv.srv.URL + "/image"})
+	require.NoError(t, err, "a non-text answer keeps its status line instead of failing the call")
+	assert.Contains(t, out, "HTTP 200")
+	assert.Contains(t, out, "omitted")
+	assert.Contains(t, out, "not text")
 }
 
 // portOfServer returns the port of an address or host:port text.

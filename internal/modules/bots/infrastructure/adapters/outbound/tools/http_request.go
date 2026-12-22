@@ -223,7 +223,8 @@ func (r httpRequester) send(ctx context.Context, botID string, method string, ta
 }
 
 // httpAnswer reads the response: the status, the content type and the location, then the body as text. Any status is an
-// answer, not a failure. A body that is not text is refused, because the model cannot read it.
+// answer, not a failure. A body that is not text, or that cannot be read, is left out and the answer says so: the status
+// line is still returned, so a request that succeeded does not look failed.
 func httpAnswer(resp *http.Response, method string, limit int) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "HTTP %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
@@ -238,11 +239,13 @@ func httpAnswer(resp *http.Response, method string, limit int) (string, error) {
 		return wrapUntrusted(resp.Request.URL.String(), strings.TrimRight(b.String(), "\n")), nil
 	}
 	if _, err := textMediaType(resp.Header.Get("Content-Type")); err != nil {
-		return "", err
+		fmt.Fprintf(&b, "[body omitted: %s]", err.Error())
+		return wrapUntrusted(resp.Request.URL.String(), b.String()), nil
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
-		return "", errors.New("the response body could not be read")
+		b.WriteString("[body omitted: the response body could not be read; the connection ended before its end]")
+		return wrapUntrusted(resp.Request.URL.String(), b.String()), nil
 	}
 	truncated := len(data) > limit
 	if truncated {
