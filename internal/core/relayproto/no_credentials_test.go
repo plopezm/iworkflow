@@ -13,15 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/relayproto"
+	"iworkflow/internal/core/relayproto/relayprototest"
 )
 
 // The master never sends a credential to a node (S9, S14): git credentials stay on the master, and the agent logins are
 // configured by hand on each node. These tests check the wire types themselves, so a field that would carry a credential
 // fails here before any request is built.
-
-// credentialWords are the fragments that mark a name as one that could carry a credential. A field matches when its Go
-// name or its JSON name contains one of them, in any case.
-var credentialWords = []string{"token", "password", "passwd", "secret", "credential", "key", "auth", "cookie", "bearer", "private"}
 
 // wireTypes are the exported structs the master and a node exchange: JSON bodies, the handshake answer, the events and
 // the terminal frames, and the branch bundle answer.
@@ -74,17 +71,6 @@ var nonWireTypes = map[string]string{
 	"VersionMismatchError": "the error a master builds from a 426 answer; it is never encoded",
 }
 
-// credentialName reports whether a name contains a credential word.
-func credentialName(name string) bool {
-	lower := strings.ToLower(name)
-	for _, word := range credentialWords {
-		if strings.Contains(lower, word) {
-			return true
-		}
-	}
-	return false
-}
-
 // credentialFields walks a type by reflection, through pointers, slices, arrays, maps and nested structs, and returns the
 // path of every field whose Go or JSON name is credential-like.
 func credentialFields(t reflect.Type, path string, seen map[reflect.Type]bool) []string {
@@ -103,7 +89,7 @@ func credentialFields(t reflect.Type, path string, seen map[reflect.Type]bool) [
 		}
 		where := path + "." + field.Name
 		jsonName := strings.Split(field.Tag.Get("json"), ",")[0]
-		if credentialName(field.Name) || credentialName(jsonName) {
+		if relayprototest.IsCredentialName(field.Name) || relayprototest.IsCredentialName(jsonName) {
 			found = append(found, where)
 		}
 		found = append(found, credentialFields(field.Type, where, seen)...)

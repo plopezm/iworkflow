@@ -14,15 +14,17 @@ The master needs to know each node's address and certificate. Each node needs th
 
 The master creates its certificate the first time it starts, in `relay/` inside its data folder (`~/.iworkflow/relay/` by default, or `$IWF_HOME/relay/`). It is reused on every later start, so the fingerprint a node pinned stays valid.
 
-The master shows its fingerprint in **Settings → Integrations → Relay nodes**, in the field **Master fingerprint (SHA-256)**. Click the field to select it, then copy it. That is the value each node takes as `--master-fingerprint` in step 3.
+The master shows its fingerprint in **Settings → Integrations → Relay nodes**, in the read-only field **Master fingerprint (SHA-256)**. This is the way to get it: click the field to select it, then copy it. That is the value each node takes as `--master-fingerprint` in step 3.
 
-It is the SHA-256 of the DER-encoded master certificate. irelay accepts it with any case, colons or spaces.
+It is the SHA-256 of the DER-encoded master certificate: 64 hex digits. irelay removes colons and spaces and lowercases the value before it compares, so a copy in any case, with colons or with spaces, is accepted. Anything that is not 64 hex digits after that stops the node with exit code 2.
 
-If you cannot open the interface, the same value comes from the certificate file. On Linux or macOS, this command prints it:
+If you cannot open the interface, the same value comes from the certificate file. This command works on Linux and macOS. Paste just the 64 hex characters it prints:
 
 ```bash
-openssl x509 -in "${IWF_HOME:-$HOME/.iworkflow}/relay/relay-cert.pem" -outform der | sha256sum
+openssl x509 -in "${IWF_HOME:-$HOME/.iworkflow}/relay/relay-cert.pem" -outform DER | openssl dgst -sha256 | awk '{print $NF}'
 ```
+
+`openssl dgst` puts a label before the digits (for example `SHA2-256(stdin)=`); the last field is the digits whatever the label. If you moved the data folder from the settings screen, use that folder instead of `~/.iworkflow`.
 
 ### 2. Build irelay
 
@@ -127,12 +129,19 @@ If the node is offline when the task finishes, the task shows a **Pending sync**
 - **Mutual TLS over HTTP/2.** Each side presents its own certificate. The node accepts only the master whose fingerprint it was started with. The master accepts only the node whose fingerprint was pinned when the node was added. A certificate that does not match is refused.
 - **Allowed roots.** The node resolves every path it receives and works only inside its configured roots. A path that leaves them, or a symbolic link that does, is refused with `outside_roots`.
 - **Protocol version check.** Both sides announce a protocol version in every request. A mismatch is refused at the handshake (HTTP 426), and the message names both versions. The current version is **3**.
-- **No credentials on the wire.** Git credentials, tokens and passwords stay on the master. The master's TLS client certificate identifies the master; its private key is used only to sign the handshake and never leaves the master. The test suite checks that the requests the master sends contain no canary secret, and no credential-like field exists in the wire types.
+- **No credentials on the wire.** Git credentials, tokens and passwords stay on the master. The master's TLS client certificate identifies the master; its private key is used only to sign the handshake and never leaves the master. The test suite checks the open requests and the frames the master sent during its round trip (bundle upload, worktree create, terminal open, input and resize, event stream) for a canary secret and for credential-like header names. It also checks the wire types for credential-like fields. Frames the master sends after that round trip are not covered.
 - **Agent logins are local to each node** (S14). Configure them by hand on every node: the node runs the agent with its own environment.
 - **A terminal of a node runs the node's login shell** when no program is named (the node's `$SHELL`). Any other program the master names must exist on the node's `PATH`.
 - **The node keeps no master state.** Its cache repositories and task worktrees are filled by the master's transfers.
 
-Anyone who can reach a node's port and holds a certificate the node pinned can run programs in its roots. Pin only the master, and keep the node's port on a network you trust.
+> **Security:** Anyone who can reach a node's port **and** holds the master's certificate and its private key (the files `relay-cert.pem` and `relay-key.pem` in the master's `relay/` folder) can run programs inside that node's allowed roots. The node pins the master's fingerprint and does not check anything else about who connects.
+>
+> - Keep each node's port on a network you trust, or behind a firewall that admits only the master's address. Do not expose it to the internet.
+> - Run one master per node. A node is started with one `--master-fingerprint`, so it accepts one master.
+> - Protect the master's `relay/` folder like a private key: `relay-key.pem` is the credential.
+> - **Revoked** in iworkflow only stops the master from dialing that node. It changes nothing on the node, and it does not stop a client that holds the master's certificate.
+> - Regenerating a node's identity (delete `relay-cert.pem` and `relay-key.pem` in its `--data-dir` and restart it) gives the node a new fingerprint, so the master shows it as **Untrusted certificate** until you copy the new value into the master. It does not stop a client that holds the master's certificate, because the node still accepts the master's fingerprint.
+> - To cut off a leaked master certificate: delete `relay-cert.pem` and `relay-key.pem` in the master's `relay/` folder and start the master, which creates a new identity and shows its new fingerprint. Then restart every node with that new `--master-fingerprint`. A node started with the old fingerprint refuses the master.
 
 ## Mixed operating systems
 

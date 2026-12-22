@@ -150,25 +150,41 @@ function dirtyRepo(dir) {
   fs.appendFileSync(path.join(dir, 'README.md'), `cambio sin commitear ${Date.now()}\n`);
 }
 
+// The SQL of the pending-sync seed. Every table and column name is the schema's: the tasks table of
+// internal/core/db/migrations. Its columns are status and updated_at (20260928165016_create_tasks.sql), node_id
+// (20261217100000_add_task_node_id.sql), view_mode (20261128100000_add_task_view_mode.sql) and result_pending_since
+// (20261220100000_task_result_pending.sql, in the format of updated_at). The values are the schema's too: status
+// 'awaiting_review' (StatusAwaitingReview), view_mode 'terminal' (AgentViewModeTerminal). result_pending_since is what the
+// master reads as "awaiting its copy" (models.Task.AwaitsResultSync), so the seed sets it from the row's own updated_at.
+// If one of those names changes in the schema, the seed or the check below no longer matches and the seed fails.
+const SQL_SEED_PENDING = "UPDATE tasks SET status = 'awaiting_review', node_id = ?, view_mode = 'terminal', result_pending_since = (SELECT updated_at FROM tasks WHERE id = ?) WHERE id = ?";
+const SQL_CLEAR_PENDING = 'UPDATE tasks SET result_pending_since = NULL WHERE id = ?';
+// Counts the row when its result_pending_since is set (1) or NULL (0), the state the seed asked for.
+const SQL_CHECK_PENDING = 'SELECT COUNT(*) FROM tasks WHERE id = ? AND ((? = 1) = (result_pending_since IS NOT NULL))';
+
+// The Python that applies the seed with the sqlite3 module, run with -I. Its arguments are the database file, the task, the
+// node and '1' or '0' for pending. It prints how many rows match the check: 1 when the seed took effect. The SQL is
+// embedded as JSON string literals; those are valid Python literals because the statements have no double quotes and no
+// backslashes (their single quotes are fine inside a double-quoted Python string).
+const SEED_PENDING_PY = [
+  'import sqlite3, sys',
+  'db = sqlite3.connect(sys.argv[1], timeout=10)',
+  'task, node, pending = sys.argv[2], sys.argv[3], sys.argv[4] == "1"',
+  'if pending:',
+  `    db.execute(${JSON.stringify(SQL_SEED_PENDING)}, (node, task, task))`,
+  'else:',
+  `    db.execute(${JSON.stringify(SQL_CLEAR_PENDING)}, (task,))`,
+  'db.commit()',
+  `n = db.execute(${JSON.stringify(SQL_CHECK_PENDING)}, (task, 1 if pending else 0)).fetchone()[0]`,
+  'print(n)',
+].join('\n');
+
 // Seeds a task that awaits its copy on the master (S10): it awaits review, names a node and is in terminal mode, so its
-// status badge carries the live attributes. The timestamp copies the format of the other columns (updated_at).
+// status badge carries the live attributes. Runs SEED_PENDING_PY against the database of the server under test.
 function markPendingSync(taskId, nodeId, pending) {
   const file = process.env.IWF_E2E_DB_PATH;
   if (!file) throw new Error('IWF_E2E_DB_PATH is not set: run this suite through end2end/go/run_go.sh');
-  const SQL = [
-    'import sqlite3, sys',
-    'db = sqlite3.connect(sys.argv[1], timeout=10)',
-    'task, node, pending = sys.argv[2], sys.argv[3], sys.argv[4] == "1"',
-    'if pending:',
-    '    db.execute("UPDATE tasks SET status = \'awaiting_review\', node_id = ?, view_mode = \'terminal\', '
-      + 'result_pending_since = (SELECT updated_at FROM tasks WHERE id = ?) WHERE id = ?", (node, task, task))',
-    'else:',
-    '    db.execute("UPDATE tasks SET result_pending_since = NULL WHERE id = ?", (task,))',
-    'db.commit()',
-    'n = db.execute("SELECT COUNT(*) FROM tasks WHERE id = ? AND ((? = 1) = (result_pending_since IS NOT NULL))", (task, 1 if pending else 0)).fetchone()[0]',
-    'print(n)',
-  ].join('\n');
-  const out = execFileSync('python3', ['-I', '-c', SQL, file, taskId, nodeId, pending ? '1' : '0'], { encoding: 'utf8' });
+  const out = execFileSync('python3', ['-I', '-c', SEED_PENDING_PY, file, taskId, nodeId, pending ? '1' : '0'], { encoding: 'utf8' });
   if (out.trim() !== '1') throw new Error(`la semilla de la tarea ${taskId} no quedó como se esperaba: ${out}`);
 }
 

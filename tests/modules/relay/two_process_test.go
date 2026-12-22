@@ -78,8 +78,10 @@ func newMaster(t *testing.T) *master {
 	}
 }
 
-// pin registers the node as the master's endpoint, with the fingerprint the node printed.
-func (m *master) pin(node *nodeProcess) outbound.NodeEndpoint {
+// registerEndpoint registers the node as the master's lookup endpoint (the record the remote host resolves a node id to),
+// with the fingerprint the node printed. It is the test's stand-in for adding the node in the settings: it does not probe
+// or verify the node, so a wrong fingerprint is only refused later, by the handshake.
+func (m *master) registerEndpoint(node *nodeProcess) outbound.NodeEndpoint {
 	endpoint := outbound.NodeEndpoint{ID: nodeID, Name: "ana", Address: node.Address, Fingerprint: node.Fingerprint, Enabled: true}
 	m.endpoints.mu.Lock()
 	defer m.endpoints.mu.Unlock()
@@ -186,7 +188,7 @@ func TestTwoProcessWorktreeDiffTerminalAndResultSync(t *testing.T) {
 	m := newMaster(t)
 	root := realDir(t, t.TempDir())
 	node := startTestNode(t, bin, m, realDir(t, t.TempDir()), root, "127.0.0.1:0")
-	m.pin(node)
+	m.registerEndpoint(node)
 	repo := newGitRepo(t)
 	ctx := contextWithin(t, 60*time.Second)
 
@@ -247,7 +249,7 @@ func TestTwoProcessPendingSyncRetriesAfterTheNodeComesBack(t *testing.T) {
 	dataDir := realDir(t, t.TempDir())
 	listen := freeAddress(t)
 	node := startTestNode(t, bin, m, dataDir, root, listen)
-	m.pin(node)
+	m.registerEndpoint(node)
 	repo := newGitRepo(t)
 	ctx := contextWithin(t, 60*time.Second)
 
@@ -269,9 +271,12 @@ func TestTwoProcessPendingSyncRetriesAfterTheNodeComesBack(t *testing.T) {
 	assert.False(t, held, "nothing was copied while the node was down")
 	assert.FileExists(t, filepath.Join(nodeFolderOf(root), "work.txt"), "the node keeps its worktree while the copy is pending")
 
+	// The restart keeps the identity the master pinned (asserted below), so the endpoint registered before the stop still
+	// holds. It is registered again from the restarted process; the values are the same, so this only makes the retry use the
+	// restarted node's endpoint explicitly.
 	back := startTestNode(t, bin, m, dataDir, root, listen)
 	require.Equal(t, fingerprint, back.Fingerprint, "a restart keeps the identity the master pinned")
-	m.pin(back)
+	m.registerEndpoint(back)
 
 	_, err = m.remote.FetchBranch(ctx, nodeID, repo, path, taskBranch, resultRef)
 	require.NoError(t, err, "the retry completes once the node answers")

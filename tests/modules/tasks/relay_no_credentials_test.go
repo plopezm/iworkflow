@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -18,13 +19,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/relayproto"
+	"iworkflow/internal/core/relayproto/relayprototest"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/git"
 )
 
 // The master never sends a credential to a node (S9, S14). This test runs a real round trip against an in-process node
-// (bundle upload, worktree create, terminal open and event stream), with a canary secret in the master's environment and
-// in its git configuration, and checks every byte the master sent: the target, the headers and the body of each request.
+// (bundle upload, worktree create, terminal open with input and a resize, event stream read), with a canary secret in the
+// master's environment and in its git configuration. It then checks every byte the master had sent by the time of the scan:
+// the target, the headers and the body of each request, including the terminal frames written after the open request. The
+// node's output and events are not checked: they travel node to master, and the master sends nothing else on them.
 
 // credRequest is what the master sent for one request.
 type credRequest struct {
@@ -92,20 +96,13 @@ func (r *credRecorder) requests() []*credRequest {
 	return append([]*credRequest(nil), r.reqs...)
 }
 
-// credWords are the fragments that mark a header name or a value as credential-like, in any case.
-var credWords = []string{"token", "password", "passwd", "secret", "credential", "key", "auth", "cookie", "bearer", "private"}
-
-// credHeaderNames returns the header names that look like a credential.
+// credHeaderNames returns the header names that look like a credential (relayprototest.IsCredentialName).
 func credHeaderNames(reqs []*credRequest) []string {
 	var found []string
 	for _, req := range reqs {
 		for name := range req.header {
-			lower := strings.ToLower(name)
-			for _, word := range credWords {
-				if strings.Contains(lower, word) {
-					found = append(found, name)
-					break
-				}
+			if relayprototest.IsCredentialName(name) {
+				found = append(found, name)
 			}
 		}
 	}
@@ -146,6 +143,18 @@ func credSentTo(reqs []*credRequest, path string) bool {
 	return false
 }
 
+// credBodyOf returns the recorded body of the first request to the path. The request must have been sent.
+func credBodyOf(t *testing.T, reqs []*credRequest, path string) *credBuffer {
+	t.Helper()
+	for _, req := range reqs {
+		if strings.HasSuffix(req.target, path) {
+			return req.body
+		}
+	}
+	require.Failf(t, "no request was recorded for the path", "%s", path)
+	return nil
+}
+
 // credBundleRef returns the ref that the bundle at bundlePath carries for the commit tip.
 func credBundleRef(t *testing.T, bundlePath string, tip string) string {
 	t.Helper()
@@ -177,7 +186,7 @@ func TestMasterRequestsToANodeCarryNoCredentials(t *testing.T) {
 	t.Setenv("IWF_RELAY_CANARY", canary)
 
 	master, _ := newMaster(t)
-	endpoint, nodeRoot := startRelayNode(t, master, true)
+	endpoint, nodeRoot, hub := startRelayNodeWithHub(t, master, true)
 	repo := newGitRepository(t)
 	repoKey := outbound.NodeRepoKey(repo)
 	// The credentials a user has on the master: an authorization header and a remote URL with a password. The canary is
@@ -216,15 +225,32 @@ func TestMasterRequestsToANodeCarryNoCredentials(t *testing.T) {
 	require.NoError(t, err)
 	require.FileExists(t, filepath.Join(nodeRoot, "ws", "task-1", ".git"))
 
-	// A terminal in that worktree, and the event stream of the node.
+	// A terminal in that worktree, driven the way a task drives it: input, then a window resize. The frames are written after
+	// the open request, so the scan must see them too. Each wait is for the bytes to appear in the recorded request, because
+	// the transport reads the pipe before the recorder does.
 	term, err := relayproto.OpenTerminal(ctx, client, base, relayproto.TerminalOpen{
 		Path: "ws/task-1", Name: "sh", Args: []string{"-c", "sleep 5"}, Rows: 24, Cols: 80,
 	})
 	require.NoError(t, err)
 	defer term.Close() //nolint:errcheck // the test ends here either way
+	terminal := credBodyOf(t, recorder.requests(), relayproto.TerminalPath)
+	_, err = term.Write([]byte("echo ready\n"))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return bytes.Contains(terminal.Bytes(), []byte("echo ready")) },
+		10*time.Second, 10*time.Millisecond, "the input frame was recorded")
+	require.NoError(t, term.Resize(30, 100))
+	require.Eventually(t, func() bool { return bytes.Contains(terminal.Bytes(), []byte(`"rows":30`)) },
+		10*time.Second, 10*time.Millisecond, "the resize frame was recorded")
+
+	// The event stream of the node. The master sends nothing on it after the open request (an empty body), so reading one
+	// event from the node only proves the stream is live.
 	stream, err := relayproto.OpenEvents(ctx, client, base, relayproto.EventIdleTimeout)
 	require.NoError(t, err)
 	defer stream.Close() //nolint:errcheck // the test ends here either way
+	hub.Publish(relayproto.Event{Kind: "hook", Task: "task-1", Payload: json.RawMessage(`{"ok":true}`)})
+	event, err := stream.Next()
+	require.NoError(t, err)
+	assert.Equal(t, "hook", event.Kind, "the node streamed the event it published")
 
 	reqs := recorder.requests()
 	for _, path := range []string{relayproto.GitBundlePath, relayproto.GitWorktreeCreatePath, relayproto.TerminalPath, relayproto.EventsPath} {

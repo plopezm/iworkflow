@@ -14,15 +14,17 @@ El maestro necesita la dirección y el certificado de cada nodo. Cada nodo neces
 
 El maestro crea su certificado la primera vez que arranca, en la carpeta `relay/` de sus datos (`~/.iworkflow/relay/` por defecto, o `$IWF_HOME/relay/`). Se reutiliza en cada arranque posterior, así que la huella que un nodo tiene fijada sigue siendo válida.
 
-El maestro muestra su huella en **Configuración → Integraciones → Nodos relay**, en el campo **Huella del maestro (SHA-256)**. Haz clic en el campo para seleccionarlo y cópialo. Ese es el valor que cada nodo recibe como `--master-fingerprint` en el paso 3.
+El maestro muestra su huella en **Configuración → Integraciones → Nodos relay**, en el campo de solo lectura **Huella del maestro (SHA-256)**. Esta es la forma de obtenerla: haz clic en el campo para seleccionarlo y cópialo. Ese es el valor que cada nodo recibe como `--master-fingerprint` en el paso 3.
 
-Es el SHA-256 del certificado del maestro en formato DER. irelay lo acepta en cualquier combinación de mayúsculas y minúsculas, con dos puntos o con espacios.
+Es el SHA-256 del certificado del maestro en formato DER: 64 dígitos hex. irelay quita los dos puntos y los espacios y pasa el valor a minúsculas antes de compararlo, así que una copia en cualquier combinación de mayúsculas y minúsculas, con dos puntos o con espacios, se acepta. Lo que no sean 64 dígitos hex después de eso detiene el nodo con código de salida 2.
 
-Si no puedes abrir la interfaz, el mismo valor sale del fichero de certificado. En Linux o macOS, este comando lo imprime:
+Si no puedes abrir la interfaz, el mismo valor sale del fichero de certificado. Este comando funciona en Linux y macOS. Pega solo los 64 caracteres hex que imprime:
 
 ```bash
-openssl x509 -in "${IWF_HOME:-$HOME/.iworkflow}/relay/relay-cert.pem" -outform der | sha256sum
+openssl x509 -in "${IWF_HOME:-$HOME/.iworkflow}/relay/relay-cert.pem" -outform DER | openssl dgst -sha256 | awk '{print $NF}'
 ```
+
+`openssl dgst` pone una etiqueta delante de los dígitos (por ejemplo `SHA2-256(stdin)=`); el último campo son los dígitos, sea cual sea la etiqueta. Si moviste la carpeta de datos desde la pantalla de configuración, usa esa carpeta en lugar de `~/.iworkflow`.
 
 ### 2. Compila irelay
 
@@ -127,12 +129,19 @@ Si el nodo está sin conexión cuando la tarea termina, la tarea muestra la insi
 - **TLS mutuo sobre HTTP/2.** Cada lado presenta su propio certificado. El nodo solo acepta el maestro cuya huella recibió al arrancar. El maestro solo acepta el nodo cuya huella fijó al añadirlo. Un certificado que no coincide se rechaza.
 - **Raíces permitidas.** El nodo resuelve cada ruta que recibe y solo trabaja dentro de sus raíces configuradas. Una ruta que sale de ellas, o un enlace simbólico que sale, se rechaza con `outside_roots`.
 - **Comprobación de versión del protocolo.** Ambos lados anuncian una versión del protocolo en cada petición. Una discrepancia se rechaza en el handshake (HTTP 426) y el mensaje nombra las dos versiones. La versión actual es la **3**.
-- **Ninguna credencial viaja.** Las credenciales de git, los tokens y las contraseñas se quedan en el maestro. El certificado de cliente TLS del maestro lo identifica; su clave privada solo se usa para firmar el handshake y nunca sale del maestro. La suite de tests comprueba que las peticiones del maestro no contienen ningún secreto canario y que ningún tipo de cable tiene un campo con aspecto de credencial.
+- **Ninguna credencial viaja.** Las credenciales de git, los tokens y las contraseñas se quedan en el maestro. El certificado de cliente TLS del maestro lo identifica; su clave privada solo se usa para firmar el handshake y nunca sale del maestro. La suite de tests comprueba las peticiones abiertas y los frames que el maestro envió durante su recorrido completo (subida del bundle, creación del worktree, apertura de la terminal, entrada y cambio de tamaño, flujo de eventos) buscando un secreto canario y nombres de cabecera con aspecto de credencial. También comprueba que ningún tipo de cable tiene un campo con aspecto de credencial. Los frames que el maestro envía después de ese recorrido no están cubiertos.
 - **Los logins de los agentes son locales a cada nodo** (S14). Configúralos a mano en cada nodo: el nodo ejecuta el agente con su propio entorno.
 - **La terminal de un nodo ejecuta el shell de login del nodo** cuando no se nombra ningún programa (el `$SHELL` del nodo). Cualquier otro programa que nombre el maestro debe existir en el `PATH` del nodo.
 - **El nodo no guarda estado del maestro.** Sus repositorios de caché y sus worktrees se llenan con las transferencias del maestro.
 
-Quien pueda alcanzar el puerto de un nodo y tenga un certificado que el nodo tiene fijado puede ejecutar programas dentro de sus raíces. Fija solo al maestro y mantén el puerto del nodo en una red de confianza.
+> **Seguridad:** Quien pueda alcanzar el puerto de un nodo **y** tenga el certificado del maestro y su clave privada (los ficheros `relay-cert.pem` y `relay-key.pem` de la carpeta `relay/` del maestro) puede ejecutar programas dentro de las raíces permitidas de ese nodo. El nodo solo fija la huella del maestro y no comprueba nada más sobre quien se conecta.
+>
+> - Mantén el puerto de cada nodo en una red de confianza, o detrás de un cortafuegos que solo admita la dirección del maestro. No lo expongas a internet.
+> - Usa un solo maestro por nodo. Un nodo se arranca con un único `--master-fingerprint`, así que acepta un solo maestro.
+> - Protege la carpeta `relay/` del maestro como si fuera una clave privada: `relay-key.pem` es la credencial.
+> - **Revocar** en iworkflow solo impide que el maestro llame a ese nodo. No cambia nada en el nodo, y no impide que un cliente que tenga el certificado del maestro se conecte.
+> - Regenerar la identidad de un nodo (borra `relay-cert.pem` y `relay-key.pem` en su `--data-dir` y rearráncalo) le da una huella nueva, así que el maestro lo muestra como **Certificado no fiable** hasta que copies el valor nuevo en el maestro. No impide que un cliente que tenga el certificado del maestro se conecte, porque el nodo sigue aceptando la huella del maestro.
+> - Para cortar el acceso a un certificado de maestro filtrado: borra `relay-cert.pem` y `relay-key.pem` en la carpeta `relay/` del maestro y arranca el maestro, que crea una identidad nueva y muestra su huella nueva. Después rearranca cada nodo con ese `--master-fingerprint` nuevo. Un nodo arrancado con la huella antigua rechaza al maestro.
 
 ## Sistemas operativos mezclados
 
