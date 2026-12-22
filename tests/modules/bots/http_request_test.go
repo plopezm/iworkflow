@@ -392,3 +392,35 @@ func portOfServer(t *testing.T, address string) int {
 	require.NoError(t, err)
 	return port
 }
+
+func TestHTTPRequestKeepsTheStatusWhenTheAnswerIsNotText(t *testing.T) {
+	srv := newRecordingServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("BINARYBODY"))
+	})
+	f := newHTTPFixture(t, []outbound.FetchException{srv.exceptionFor(t)})
+
+	out, err := f.call(map[string]any{"method": "POST", "url": srv.srv.URL + "/upload", "body": "payload"})
+	require.NoError(t, err, "a POST that succeeded does not look failed because its answer is not text")
+	assert.Contains(t, out, "HTTP 201", "the status line is still the answer")
+	assert.Contains(t, out, "omitted", "the model is told that the body was left out")
+	assert.NotContains(t, out, "BINARYBODY")
+}
+
+func TestHTTPRequestKeepsTheStatusWhenTheBodyCannotBeRead(t *testing.T) {
+	srv := newRecordingServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Content-Length", "100000")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()    // the status and the first bytes reach the client
+		panic(http.ErrAbortHandler) // the connection breaks before the promised body ends
+	})
+	f := newHTTPFixture(t, []outbound.FetchException{srv.exceptionFor(t)})
+
+	out, err := f.call(map[string]any{"method": "POST", "url": srv.srv.URL + "/upload", "body": "payload"})
+	require.NoError(t, err, "a body that breaks mid-read keeps the status of the answer")
+	assert.Contains(t, out, "HTTP 200")
+	assert.Contains(t, out, "omitted")
+}
