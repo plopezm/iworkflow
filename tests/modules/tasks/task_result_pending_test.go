@@ -159,3 +159,18 @@ func TestReviewStatusWriteKeepsThePendingMark(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1, "moving into review keeps the mark written before the transition")
 }
+
+// The pending list is the review's: a stale mark on a task in another status (a write that moved the task on without
+// clearing the mark) is not listed, so the retry never touches a task that is not awaiting review.
+func TestListingPendingResultsSkipsAStaleMarkOnATaskThatLeftReview(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	task := insertRemoteAwaitingReview(t, repo.DB, repo.Tasks)
+	require.NoError(t, repo.Tasks.MarkResultPending(bg(), task.ID, time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)))
+	_, err := repo.DB.ExecContext(bg(), "UPDATE tasks SET status = 'running' WHERE id = ?", task.ID.String())
+	require.NoError(t, err)
+
+	pending, err := repo.Tasks.ListResultPending(bg())
+	require.NoError(t, err)
+	assert.Empty(t, pending, "a stale mark on a task that is not awaiting review is not a pending result")
+}

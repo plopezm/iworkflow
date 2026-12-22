@@ -568,9 +568,11 @@ SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, stat
        agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE result_pending_since IS NOT NULL
+  AND status = 'awaiting_review'
 ORDER BY result_pending_since, id
 `
 
+// Only a task awaiting review has a pending result (models.Task.AwaitsResultSync); a stale mark on any other status is not listed.
 func (q *Queries) ListTasksResultPending(ctx context.Context) ([]Task, error) {
 	rows, err := q.db.QueryContext(ctx, listTasksResultPending)
 	if err != nil {
@@ -878,7 +880,7 @@ type UpdateTaskStatusParams struct {
 	ID        string
 }
 
-// The pending result mark survives only the review status: a task that leaves review drops it in the same write.
+// The pending result mark is governed by models.Task.AwaitsResultSync: the write that leaves review drops the mark.
 func (q *Queries) UpdateTaskStatus(ctx context.Context, arg UpdateTaskStatusParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateTaskStatus,
 		arg.Status,

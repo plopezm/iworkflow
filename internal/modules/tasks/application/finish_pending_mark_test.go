@@ -26,3 +26,19 @@ func TestFinishRemoteTaskReviewTransitionFailureClearsThePendingMark(t *testing.
 	assert.Empty(t, f.node.removals, "the node keeps its worktree")
 	assert.Empty(t, f.results.fetched, "nothing was handed over")
 }
+
+// A mark write whose reply fails may still have landed (the commit reports the error after the write), so the finish
+// clears the mark even though the write reported a failure, and the task is rolled back out of review.
+func TestFinishRemoteTaskFailedMarkWriteClearsTheMarkThatMayHaveLanded(t *testing.T) {
+	f := newSyncFixture(models.StatusIdle)
+	markErr := werrors.ErrNodeNotReady
+	f.state.markErr = markErr
+
+	err := finishWithResultSync(f, &fakeRuntime{}).Execute(context.Background(), f.task.ID)
+
+	require.ErrorIs(t, err, markErr)
+	assert.Equal(t, []models.TaskID{f.task.ID}, f.state.cleared, "the mark that may have landed is cleared")
+	assert.NotEqual(t, models.StatusAwaitingReview, f.repo.tasks[f.task.ID].Status, "the failed finish does not leave the task in review")
+	assert.Empty(t, f.node.removals, "the node keeps its worktree")
+	assert.Empty(t, f.results.fetched, "nothing was handed over")
+}

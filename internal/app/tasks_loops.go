@@ -37,7 +37,7 @@ type taskLoops struct {
 	resumeSweeps     atomic.Int64
 	pruneSweeps      atomic.Int64
 	resultSyncSweeps atomic.Int64
-	// cancel stops both loops; nil until Start runs.
+	// cancel stops the loops; nil until Start runs.
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
@@ -130,19 +130,25 @@ func (a *App) Start(ctx context.Context) error {
 	return nil
 }
 
-// startLoops runs the three loops in goroutines the application owns. Their context is detached from the start-up
+// startLoops runs every background loop in a goroutine the application owns. The loops are listed once, and the wait group
+// is sized from that list, so adding a loop cannot leave the wait short. Their context is detached from the start-up
 // context, so the loops keep running while the HTTP server drains; Shutdown cancels them afterwards.
 func (a *App) startLoops(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	a.loops.cancel = cancel
-	a.loops.wg.Add(7)
-	go a.runGraphLoop(loopCtx)
-	go a.runResumeLoop(loopCtx)
-	go a.runPruneLoop(loopCtx)
-	go a.runResultSyncLoop(loopCtx)
-	go a.runNodeEventsLoop(loopCtx)
-	go a.runEngramStart(loopCtx)
-	go a.runRuntimeWarmup(loopCtx)
+	loops := []func(context.Context){
+		a.runGraphLoop,
+		a.runResumeLoop,
+		a.runPruneLoop,
+		a.runResultSyncLoop,
+		a.runNodeEventsLoop,
+		a.runEngramStart,
+		a.runRuntimeWarmup,
+	}
+	a.loops.wg.Add(len(loops))
+	for _, loop := range loops {
+		go loop(loopCtx)
+	}
 }
 
 // runRuntimeWarmup fills the installed-runtime cache once, so the first registration or edit screen does not wait
@@ -202,7 +208,7 @@ func (a *App) runResumeLoop(ctx context.Context) {
 	}
 }
 
-// stopLoops cancels both loops and waits for them to return. Before Start it does nothing. The wait is bounded by the
+// stopLoops cancels the background loops and waits for every one of them to return. Before Start it does nothing. The wait is bounded by the
 // shutdown step that runs it.
 func (a *App) stopLoops(context.Context) error {
 	if a.loops.cancel == nil {

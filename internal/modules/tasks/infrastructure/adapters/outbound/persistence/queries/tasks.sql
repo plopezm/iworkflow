@@ -62,7 +62,7 @@ FROM tasks
 WHERE status IN (SELECT value FROM json_each(sqlc.arg(statuses)));
 
 -- name: UpdateTaskStatus :execrows
--- The pending result mark survives only the review status: a task that leaves review drops it in the same write.
+-- The pending result mark is governed by models.Task.AwaitsResultSync: the write that leaves review drops the mark.
 UPDATE tasks
 SET status = sqlc.arg(status),
     error = sqlc.narg(error),
@@ -182,10 +182,12 @@ WHERE id = sqlc.arg(id);
 UPDATE tasks SET result_pending_since = NULL WHERE id = sqlc.arg(id);
 
 -- name: ListTasksResultPending :many
+-- Only a task awaiting review has a pending result (models.Task.AwaitsResultSync); a stale mark on any other status is not listed.
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
        agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE result_pending_since IS NOT NULL
+  AND status = 'awaiting_review'
 ORDER BY result_pending_since, id;

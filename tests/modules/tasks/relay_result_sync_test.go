@@ -16,8 +16,9 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/host"
 )
 
-// memResultState keeps the pending result ids in memory, so the sync is tested without the storage of the state. The
-// tasks it lists are loaded from the repository, as the storage would return them.
+// memResultState keeps the pending result ids in memory, for the assertions. The mark is also written to the task row, as
+// the storage of the state does: the sync reads the mark from the row before it removes a node worktree. The tasks it lists
+// are loaded from the repository, as the storage would return them.
 type memResultState struct {
 	mu      sync.Mutex
 	repo    *Repo
@@ -28,16 +29,22 @@ func newMemResultState(repo *Repo) *memResultState {
 	return &memResultState{repo: repo, pending: make(map[models.TaskID]struct{})}
 }
 
-func (s *memResultState) MarkResultPending(_ context.Context, id models.TaskID, _ time.Time) error {
+func (s *memResultState) MarkResultPending(ctx context.Context, id models.TaskID, since time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.repo.Tasks.MarkResultPending(ctx, id, since); err != nil {
+		return err
+	}
 	s.pending[id] = struct{}{}
 	return nil
 }
 
-func (s *memResultState) ClearResultPending(_ context.Context, id models.TaskID) error {
+func (s *memResultState) ClearResultPending(ctx context.Context, id models.TaskID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.repo.Tasks.ClearResultPending(ctx, id); err != nil {
+		return err
+	}
 	delete(s.pending, id)
 	return nil
 }

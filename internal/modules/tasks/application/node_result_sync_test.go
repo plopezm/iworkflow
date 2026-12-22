@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,19 +37,28 @@ type syncFixture struct {
 func newSyncFixture(status models.TaskStatus) *syncFixture {
 	task := remoteTask(status)
 	repo := newFakeRepository(task)
-	lifecycle, _ := newLifecycle(repo)
+	state := newFakeResultState(task)
+	lifecycle, _ := newLifecycle(syncRepo{fakeRepository: repo, state: state})
 	return &syncFixture{
 		task:      task,
 		repo:      repo,
 		node:      &fakeNodeWorktree{exists: true},
 		results:   &fakeNodeResults{head: "abc123"},
-		state:     newFakeResultState(task),
+		state:     state,
 		lifecycle: lifecycle,
 	}
 }
 
 func (f *syncFixture) useCase() *application.NodeResultSync {
 	return application.NewNodeResultSync(f.lifecycle, f.node, f.results, f.state, clock)
+}
+
+// resume moves the task to running in the repository, as a resume does. The pending mark is left stale on purpose: the
+// status alone must keep the sync away from the node worktree.
+func (f *syncFixture) resume() {
+	task := f.repo.tasks[f.task.ID]
+	task.Status = models.StatusRunning
+	f.repo.tasks[f.task.ID] = task
 }
 
 // The master copies the node branch under its result ref first, then the node removes the worktree confirmed at the
@@ -124,7 +134,7 @@ func TestNodeResultSyncSweepSkipsTasksThatLeftReview(t *testing.T) {
 	f := newSyncFixture(models.StatusAwaitingReview)
 	running := remoteTask(models.StatusRunning)
 	running.Branch = "iwf/other"
-	f.state.pending[running.ID] = running
+	f.state.track(running)
 
 	synced, err := f.useCase().Execute(context.Background())
 
@@ -140,7 +150,7 @@ func TestNodeResultSyncSweepContinuesAfterAFailure(t *testing.T) {
 	second := remoteTask(models.StatusAwaitingReview)
 	second.Branch = "iwf/second"
 	second.WorktreePath = "/nodes/second"
-	f.state.pending[second.ID] = second
+	f.state.track(second)
 	f.results.fetchErr = werrors.ErrNodeNotReady
 
 	synced, err := f.useCase().Execute(context.Background())
@@ -160,4 +170,50 @@ func TestNodeResultSyncSweepReportsAListingFailure(t *testing.T) {
 	assert.Equal(t, 0, synced)
 	assert.ErrorIs(t, err, werrors.ErrNodeNotReady)
 	assert.Empty(t, f.results.fetched)
+}
+
+// The task is listed while it awaits review, and the user resumes it between the listing and the removal of its node
+// worktree. The sweep must not remove the worktree the resumed task works in: the removal is skipped, nothing is
+// cleared, and the task is not counted as synced.
+func TestNodeResultSyncSweepDoesNotRemoveTheWorktreeOfATaskResumedAfterListing(t *testing.T) {
+	f := newSyncFixture(models.StatusAwaitingReview)
+	f.results.onFetch = f.resume
+
+	synced, err := f.useCase().Execute(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, 0, synced, "a task the user resumed is not synced")
+	assert.Empty(t, f.node.removals, "the node keeps the worktree the resumed task works in")
+	assert.Empty(t, f.state.cleared, "the pending state of the resumed task is left alone")
+}
+
+// Two syncs of one task at once (the finish and a sweep) run the fetch and the removal once: the second waits for the
+// first, and then finds the worktree gone and the copy held. The second fetch must not start while the first is in
+// flight; the window is what the test waits for before it lets the first finish.
+func TestNodeResultSyncConcurrentSyncsOfOneTaskRunTheFetchAndRemoveOnce(t *testing.T) {
+	f := newSyncFixture(models.StatusAwaitingReview)
+	entered := make(chan struct{}, 2)
+	gate := make(chan struct{})
+	f.results.onFetch = func() {
+		entered <- struct{}{}
+		<-gate
+	}
+	useCase := f.useCase()
+
+	first := make(chan error, 1)
+	go func() { first <- useCase.Sync(context.Background(), f.task) }()
+	<-entered
+	second := make(chan error, 1)
+	go func() { second <- useCase.Sync(context.Background(), f.task) }()
+	select {
+	case <-entered:
+		t.Error("the second sync started its fetch while the first one was in flight")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(gate)
+
+	require.NoError(t, <-first)
+	require.NoError(t, <-second)
+	assert.Len(t, f.results.fetched, 1, "the branch is fetched once")
+	assert.Len(t, f.node.removals, 1, "the node worktree is removed once")
 }

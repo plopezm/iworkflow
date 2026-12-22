@@ -95,7 +95,7 @@ type Task struct {
 	// DiffRange is the final commit range, recorded when the task is integrated (nil if not captured).
 	DiffRange *DiffRange
 	// ResultPendingSince is when the result of a remote task started to await its copy on the master (S10); nil when
-	// nothing is pending. AwaitsResultSync is the reading that counts: a mark on a task that left review does not.
+	// nothing is pending. Read it through AwaitsResultSync, never on its own.
 	ResultPendingSince *time.Time
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
@@ -208,7 +208,10 @@ func (t Task) IsRemote() bool {
 }
 
 // AwaitsResultSync reports whether the result of the task is still pending its copy on the master: the mark is set and
-// the task awaits review. A mark left on a task that moved on is not a pending sync, so nothing shows or retries it.
+// the task awaits review. This is the one authoritative statement of the pending state; the SQL, the migration and the
+// application refer to it. The writes that leave review (the status update and the reset to backlog) clear the mark, and
+// this check makes a mark left on any other status harmless: such a task is not shown, listed or synced, and its node
+// worktree is never removed under it.
 func (t Task) AwaitsResultSync() bool {
 	return t.ResultPendingSince != nil && t.Status == StatusAwaitingReview
 }

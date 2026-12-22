@@ -172,6 +172,7 @@ func (u *FinishTask) run(ctx context.Context, id models.TaskID, selected []model
 	syncResult := u.resultSync != nil && task.IsRemote()
 	if syncResult {
 		if err := u.resultSync.MarkPending(detached, id); err != nil {
+			// The mark write can fail after it landed, so the mark is cleared even though the write reported an error.
 			u.unmarkResult(detached, id)
 			return u.rollback(detached, id, previous, agent, err)
 		}
@@ -239,8 +240,10 @@ const (
 	agentStopped
 )
 
-// unmarkResult clears the pending mark a finish wrote before a step that failed. The task is rolled back anyway, so a
-// failed clear is only logged: the rollback is what the user sees, and the mark is cleared by the status write too.
+// unmarkResult clears the pending mark a finish may have written before a step that failed. A failed mark write can
+// still have landed, which is why the clear runs for it too. The task is rolled back out of review anyway, so a failed
+// clear is only logged: the rollback is what the user sees. The rule that a task outside review awaits no sync is stated on
+// models.Task.AwaitsResultSync.
 func (u *FinishTask) unmarkResult(ctx context.Context, id models.TaskID) {
 	if err := u.resultSync.Unmark(ctx, id); err != nil {
 		slog.Warn("cannot clear the pending result of a finish that did not reach review", "task_id", id.String(), "error", err)
