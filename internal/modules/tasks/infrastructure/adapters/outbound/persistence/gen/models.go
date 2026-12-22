@@ -182,6 +182,18 @@ type TaskAttachment struct {
 	CreatedAt string
 }
 
+type TaskBtwQuestion struct {
+	Seq      int64
+	ID       string
+	TaskID   string
+	Question string
+	Answer   string
+	Status   string
+	Error    *string
+	AskedAt  string
+	EndedAt  *string
+}
+
 type TaskDependency struct {
 	PredecessorID string
 	SuccessorID   string

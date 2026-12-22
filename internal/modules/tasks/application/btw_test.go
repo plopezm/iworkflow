@@ -35,7 +35,7 @@ func newBtwFixture(t *testing.T, task models.Task, capable bool, ask btwAsk) btw
 	t.Helper()
 	lifecycle, _ := newLifecycle(newFakeRepository(task))
 	port := &btwRuntimeFake{ask: ask}
-	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: capable}, port, clock)
+	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: capable}, port, newBtwStoreFake(), clock, btwUUIDs)
 	t.Cleanup(btw.Close)
 	return btwFixture{btw: btw, port: port, task: task}
 }
@@ -404,7 +404,7 @@ func TestBtwWritesNothingToStorage(t *testing.T) {
 		sink(models.NewBtwDone(7))
 		return nil
 	}}
-	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, clock)
+	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, newBtwStoreFake(), clock, btwUUIDs)
 	t.Cleanup(btw.Close)
 
 	_, err := btw.Ask(context.Background(), task.ID, "¿Qué?")

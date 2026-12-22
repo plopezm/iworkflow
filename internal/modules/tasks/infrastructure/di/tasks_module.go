@@ -357,7 +357,8 @@ func NewModule(deps Deps) (*Module, error) {
 	if !ok {
 		return nil, fmt.Errorf("tasks module: %w", errBtwRuntime)
 	}
-	btw := application.NewBtw(lifecycle, agentRuntime, btwRuntime, clock)
+	btwQuestions := persistence.NewTaskBtwQuestionRepository(deps.DB)
+	btw := application.NewBtw(lifecycle, agentRuntime, btwRuntime, btwQuestions, clock, newUUID)
 	btwHandlers := httpinbound.NewBtwHandlers(btw)
 	// The Memory panel is built only when its port is wired, so a missing port leaves the panel out instead of failing.
 	var memory httpinbound.TaskMemoryLister

@@ -14,4 +14,6 @@ var (
 	ErrBtwNotRunnable = errors.New("the task has no session to ask about")
 	// ErrBtwBusy is a question sent while the answer to the previous one is still being written.
 	ErrBtwBusy = errors.New("a btw answer is still being written")
+	// ErrBtwQuestionNotFound is a stored question that does not exist, or that belongs to another task.
+	ErrBtwQuestionNotFound = errors.New("the btw question does not exist")
 )

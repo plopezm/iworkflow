@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -109,11 +111,72 @@ func runningBtwTask(t *testing.T) *models.Task {
 	}
 }
 
+// btwStoreDouble is the question store of the btw use case in these tests: it keeps the rows in memory.
+type btwStoreDouble struct {
+	mu   sync.Mutex
+	rows []models.StoredBtwQuestion
+}
+
+func (s *btwStoreDouble) Add(_ context.Context, question models.StoredBtwQuestion) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rows = append(s.rows, question)
+	return nil
+}
+
+func (s *btwStoreDouble) Finish(_ context.Context, id string, status models.BtwTurnStatus, answer string, errText string, endedAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rows {
+		if s.rows[i].ID == id && s.rows[i].Status == models.BtwTurnStreaming {
+			s.rows[i].Status, s.rows[i].Answer, s.rows[i].Error, s.rows[i].EndedAt = status, answer, errText, &endedAt
+		}
+	}
+	return nil
+}
+
+func (s *btwStoreDouble) ListByTask(_ context.Context, taskID models.TaskID) ([]models.StoredBtwQuestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var listed []models.StoredBtwQuestion
+	for _, row := range s.rows {
+		if row.TaskID == taskID {
+			listed = append([]models.StoredBtwQuestion{row}, listed...)
+		}
+	}
+	return listed, nil
+}
+
+func (s *btwStoreDouble) Find(_ context.Context, id string) (*models.StoredBtwQuestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rows {
+		if s.rows[i].ID == id {
+			found := s.rows[i]
+			return &found, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *btwStoreDouble) FailStreaming(_ context.Context, message string, endedAt time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	failed := 0
+	for i := range s.rows {
+		if s.rows[i].Status == models.BtwTurnStreaming {
+			s.rows[i].Status, s.rows[i].Error, s.rows[i].EndedAt = models.BtwTurnFailed, message, &endedAt
+			failed++
+		}
+	}
+	return failed, nil
+}
+
 func newBtwHarness(t *testing.T, fork *btwForkDouble, btwCapable bool, task *models.Task) *btwHarness {
 	t.Helper()
 	agent := &btwAgentDouble{btw: btwCapable}
 	lifecycle := application.NewTaskLifecycle(&btwTaskRepoDouble{task: task}, nil, nil, application.Clock(time.Now))
-	btw := application.NewBtw(lifecycle, agent, fork, application.Clock(time.Now))
+	btw := application.NewBtw(lifecycle, agent, fork, &btwStoreDouble{}, application.Clock(time.Now), application.UUIDGenerator(uuid.NewRandom))
 	t.Cleanup(btw.Close)
 	handlers := NewBtwHandlers(btw)
 	router := chi.NewRouter()

@@ -51,7 +51,7 @@ func newEndFixture(t *testing.T, task models.Task) *endFixture {
 	lifecycle, _ := newLifecycle(repo)
 	fork := newBlockingFork()
 	port := &btwRuntimeFake{ask: fork.ask}
-	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, clock)
+	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, newBtwStoreFake(), clock, btwUUIDs)
 	t.Cleanup(btw.Close)
 	return &endFixture{
 		task:      task,
@@ -278,7 +278,7 @@ func TestBtwQuestionThatReadTheTaskBeforeItEndedIsDiscardedWithIt(t *testing.T) 
 	lifecycle, _ := newLifecycle(repo)
 	fork := newBlockingFork()
 	port := &btwRuntimeFake{ask: fork.ask}
-	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, clock)
+	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, newBtwStoreFake(), clock, btwUUIDs)
 	t.Cleanup(btw.Close)
 	ctx := context.Background()
 
