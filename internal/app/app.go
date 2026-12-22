@@ -24,7 +24,6 @@ import (
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/core/listen"
 	"iworkflow/internal/core/logfile"
-	"iworkflow/internal/core/netguard"
 	"iworkflow/internal/core/notify"
 	"iworkflow/internal/core/restart"
 	"iworkflow/internal/core/web"
@@ -376,7 +375,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 
 	// The bot schedules run in the background loops, which Start opens and Shutdown waits for. The data folder comes from
 	// the config; the module keeps its files under <data folder>/bots.
-	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, netguard.NewClient(netguard.Policy{}))
+	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil)
 	if err != nil {
 		return nil, fmt.Errorf("compose bots: %w", err)
 	}
