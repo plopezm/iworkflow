@@ -41,6 +41,8 @@ const (
 	// agentEventsHeadBytes is how many leading bytes identify the content of an events file. A file whose head changed was
 	// rewritten, even when its size and its identity did not change.
 	agentEventsHeadBytes int64 = 64
+	// folderWarnKey is the warning key of the events folder itself, as opposed to the key of one events file.
+	folderWarnKey string = "folder"
 )
 
 // EventsFileName is the name of the events file of the task worktree at worktree, a workspace-relative forward-slash path.
@@ -159,7 +161,7 @@ func (p *AgentEventProducer) Run(ctx context.Context, every time.Duration) error
 	defer ticker.Stop()
 	for {
 		if err := p.Scan(); err != nil {
-			p.warn("folder", "cannot read the agent events", "error", err)
+			p.warn(folderWarnKey, "cannot read the agent events", "error", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -171,20 +173,24 @@ func (p *AgentEventProducer) Run(ctx context.Context, every time.Duration) error
 
 // Scan reads the new lines of every events file once and publishes them. A folder that does not exist yet has no events.
 // An events file no write has touched for agentEventsRetention is removed instead of read.
+//
+// The state of a file that is gone is forgotten at the end of the scan: its read offset, and its warning key, which is kept
+// only while the file is listed. A file that was pruned or never opened has no state to keep either way.
 func (p *AgentEventProducer) Scan() error {
 	entries, err := os.ReadDir(p.dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+		entries = nil
+	} else if err != nil {
 		return fmt.Errorf("list the agent events folder: %w", err)
 	}
+	listed := make(map[string]bool, len(entries))
 	seen := make(map[string]bool, len(entries))
 	for _, entry := range entries {
 		worktree, ok := decodeEventsFileName(entry.Name())
 		if !ok || !entry.Type().IsRegular() {
 			continue
 		}
+		listed[entry.Name()] = true
 		info, err := entry.Info()
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -205,7 +211,11 @@ func (p *AgentEventProducer) Scan() error {
 	for name := range p.files {
 		if !seen[name] {
 			delete(p.files, name)
-			delete(p.warned, name)
+		}
+	}
+	for key := range p.warned {
+		if key != folderWarnKey && !listed[key] {
+			delete(p.warned, key)
 		}
 	}
 	return nil
@@ -215,6 +225,7 @@ func (p *AgentEventProducer) Scan() error {
 // then reads that new file from its first line.
 func (p *AgentEventProducer) prune(name string, worktree string) {
 	delete(p.files, name)
+	delete(p.warned, name)
 	if err := os.Remove(filepath.Join(p.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		p.warn(name, "cannot remove an old agent events file", "worktree", worktree, "error", err)
 	}

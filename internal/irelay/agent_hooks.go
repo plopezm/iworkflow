@@ -1,6 +1,7 @@
 package irelay
 
 import (
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,9 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
 	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/core/sidechannel"
@@ -19,8 +23,16 @@ const (
 	// agentHooksDirName is the folder under the cache where the node writes the settings of the agent hooks, one folder per
 	// task worktree.
 	agentHooksDirName string = "agent-hooks"
-	// claudeSettingsName is the settings file Claude Code loads with --settings.
-	claudeSettingsName string = "claude-settings.json"
+	// claudeSettingsPrefix and claudeSettingsSuffix name the settings file of one launch, which Claude Code loads with --settings.
+	// Each launch gets a name of its own, so a launch never overwrites or removes the settings another launch of the same task
+	// still uses.
+	claudeSettingsPrefix string = "claude-settings-"
+	claudeSettingsSuffix string = ".json"
+	// claudeSettingsLegacyName is the single settings file a node wrote before each launch had its own. The sweep removes it too.
+	claudeSettingsLegacyName string = "claude-settings.json"
+	// hookSettingsRetention is how long the settings of a launch that is not running are kept before the sweep removes them.
+	// A launch removes its own settings when it ends, so only a node that stopped during a launch leaves some behind.
+	hookSettingsRetention time.Duration = 24 * time.Hour
 	// claudeSettingsFlag is the flag that loads the settings file.
 	claudeSettingsFlag string      = "--settings"
 	agentDirMode       os.FileMode = 0o700
@@ -53,51 +65,132 @@ type claudeSettingsFile struct {
 	Hooks map[string][]claudeHookGroup `json:"hooks"`
 }
 
-// hookArgs installs the hook a launch names and returns the arguments that load it, to be put before the program's own.
-// A launch with no hook gets none. The settings file is written under the node cache with the node's own binary, before
-// the program starts, because the program reads it at its start; the master sends neither path. The events file is not
-// touched here: confirmHook creates it once the program has started, and abandonHook removes the settings when it has not.
-// A hook the node does not translate, or one without a program, is refused.
-func (h *TerminalHandler) hookArgs(open relayproto.TerminalOpen) ([]string, error) {
+// hookFiles are the settings files of the launches running on this node. The sweep never removes one of them, whatever its
+// age, and the lock guards the set and the sweep together with the writes.
+type hookFiles struct {
+	mu    sync.Mutex
+	paths map[string]struct{}
+}
+
+// hookArgs installs the hook a launch names and returns the arguments that load it, to be put before the program's own, and
+// the settings file those arguments load. A launch with no hook gets none. The settings file is written under the node cache
+// with the node's own binary, before the program starts, because the program reads it at its start; it has a name of its own
+// (see writeSettings). The master sends neither path. The events file is not touched here: confirmHook creates it once the
+// program has started. A hook the node does not translate, or one without a program, is refused.
+func (h *TerminalHandler) hookArgs(open relayproto.TerminalOpen) ([]string, string, error) {
 	switch open.Hook {
 	case "":
-		return nil, nil
+		return nil, "", nil
 	case relayproto.TerminalHookClaude:
 		if open.Name == "" {
-			return nil, newAPIError(400, relayproto.CodeInvalidRequest, "a hook needs the program it belongs to")
+			return nil, "", newAPIError(400, relayproto.CodeInvalidRequest, "a hook needs the program it belongs to")
 		}
 	default:
-		return nil, newAPIError(400, relayproto.CodeInvalidRequest, "this node does not install the hook %q", open.Hook)
+		return nil, "", newAPIError(400, relayproto.CodeInvalidRequest, "this node does not install the hook %q", open.Hook)
 	}
 	rel := path.Clean(open.Path)
 	eventsDir, err := h.roots.Resolve(path.Join(cacheDirName, agentEventsDirName))
 	if err != nil {
-		return nil, mapResolveError(err)
+		return nil, "", mapResolveError(err)
 	}
 	if err := os.MkdirAll(eventsDir, agentDirMode); err != nil {
-		return nil, fmt.Errorf("create the agent events folder: %w", err)
+		return nil, "", fmt.Errorf("create the agent events folder: %w", err)
 	}
 	events := filepath.Join(eventsDir, EventsFileName(rel))
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, fmt.Errorf("find the node binary for the hooks: %w", err)
+		return nil, "", fmt.Errorf("find the node binary for the hooks: %w", err)
 	}
 	body, err := claudeSettings(exe, events)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	hooksDir, err := h.roots.Resolve(path.Join(cacheDirName, agentHooksDirName, hex.EncodeToString([]byte(rel))))
 	if err != nil {
-		return nil, mapResolveError(err)
+		return nil, "", mapResolveError(err)
 	}
 	if err := os.MkdirAll(hooksDir, agentDirMode); err != nil {
-		return nil, fmt.Errorf("create the agent hooks folder: %w", err)
+		return nil, "", fmt.Errorf("create the agent hooks folder: %w", err)
 	}
-	settings := filepath.Join(hooksDir, claudeSettingsName)
-	if err := os.WriteFile(settings, body, agentFileMode); err != nil {
-		return nil, fmt.Errorf("write the agent hook settings: %w", err)
+	settings, err := h.writeSettings(hooksDir, body)
+	if err != nil {
+		return nil, "", err
 	}
-	return []string{claudeSettingsFlag, settings}, nil
+	return []string{claudeSettingsFlag, settings}, settings, nil
+}
+
+// writeSettings writes the settings of one launch into dir, under a name no other launch has, and registers the file as the
+// settings of a running launch. Before it writes, it sweeps the node's stray settings (see sweepHookSettings). The file is
+// created exclusively, so a name is never reused over another launch's settings.
+func (h *TerminalHandler) writeSettings(dir string, body []byte) (string, error) {
+	h.hooks.mu.Lock()
+	defer h.hooks.mu.Unlock()
+	h.sweepHookSettings(filepath.Dir(dir))
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", fmt.Errorf("name the agent hook settings: %w", err)
+	}
+	settings := filepath.Join(dir, claudeSettingsPrefix+hex.EncodeToString(nonce[:])+claudeSettingsSuffix)
+	file, err := os.OpenFile(settings, os.O_WRONLY|os.O_CREATE|os.O_EXCL, agentFileMode)
+	if err != nil {
+		return "", fmt.Errorf("create the agent hook settings: %w", err)
+	}
+	_, writeErr := file.Write(body)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		_ = os.Remove(settings) //nolint:errcheck // the launch is refused with the write failure; this file is its own
+		return "", fmt.Errorf("write the agent hook settings: %w", err)
+	}
+	if h.hooks.paths == nil {
+		h.hooks.paths = map[string]struct{}{}
+	}
+	h.hooks.paths[settings] = struct{}{}
+	return settings, nil
+}
+
+// sweepHookSettings removes the settings files of the node's launches that are not running and were written more than
+// hookSettingsRetention ago, in every task folder under root. A running launch's file is never removed. The caller holds
+// h.hooks.mu.
+func (h *TerminalHandler) sweepHookSettings(root string) {
+	tasks, err := os.ReadDir(root)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			h.logger.Warn("cannot list the agent hook settings", "err", err.Error())
+		}
+		return
+	}
+	cutoff := time.Now().Add(-hookSettingsRetention)
+	for _, task := range tasks {
+		if !task.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, task.Name())
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			h.logger.Warn("cannot list the agent hook settings of a task", "err", err.Error())
+			continue
+		}
+		for _, file := range files {
+			if !isHookSettingsName(file.Name()) || !file.Type().IsRegular() {
+				continue
+			}
+			settings := filepath.Join(dir, file.Name())
+			if _, running := h.hooks.paths[settings]; running {
+				continue
+			}
+			info, err := file.Info()
+			if err != nil || info.ModTime().After(cutoff) {
+				continue
+			}
+			if err := os.Remove(settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				h.logger.Warn("cannot remove a stray agent hook settings file", "err", err.Error())
+			}
+		}
+	}
+}
+
+// isHookSettingsName reports whether name is the name of a launch's settings file, or the legacy single one.
+func isHookSettingsName(name string) bool {
+	return name == claudeSettingsLegacyName || (strings.HasPrefix(name, claudeSettingsPrefix) && strings.HasSuffix(name, claudeSettingsSuffix))
 }
 
 // confirmHook creates the events file of a launch whose program started, when the task has none yet. The file is opened for
@@ -122,20 +215,18 @@ func (h *TerminalHandler) confirmHook(open relayproto.TerminalOpen) error {
 	return nil
 }
 
-// abandonHook undoes the hook of a launch whose program did not start: the settings file that hookArgs wrote is removed, so
-// the node keeps no settings that nothing uses. A removal that fails is logged, not returned, because the launch is refused
-// with the start failure either way.
-func (h *TerminalHandler) abandonHook(open relayproto.TerminalOpen) {
-	if open.Hook == "" {
+// releaseHook removes the settings of a launch that has ended and stops counting them as live. The program of the launch has
+// exited by then, so nothing reads the file again. The launch removes only its own file, never another launch's. A removal
+// that fails is logged, not returned, because the launch has already answered.
+func (h *TerminalHandler) releaseHook(name string, settings string) {
+	if settings == "" {
 		return
 	}
-	hooksDir, err := h.roots.Resolve(path.Join(cacheDirName, agentHooksDirName, hex.EncodeToString([]byte(path.Clean(open.Path)))))
-	if err != nil {
-		h.logger.Warn("cannot find the settings of a launch that did not start", "name", open.Name, "err", err.Error())
-		return
-	}
-	if err := os.Remove(filepath.Join(hooksDir, claudeSettingsName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		h.logger.Warn("cannot remove the settings of a launch that did not start", "name", open.Name, "err", err.Error())
+	h.hooks.mu.Lock()
+	delete(h.hooks.paths, settings)
+	h.hooks.mu.Unlock()
+	if err := os.Remove(settings); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.logger.Warn("cannot remove the settings of a launch that ended", "name", name, "err", err.Error())
 	}
 }
 

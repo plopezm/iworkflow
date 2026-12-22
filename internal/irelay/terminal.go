@@ -38,6 +38,8 @@ type TerminalHandler struct {
 	newSession func() pty.Session
 	// exitGrace is how long a failed write or resize waits for the program's exit; see terminalExitGrace.
 	exitGrace time.Duration
+	// hooks are the hook settings files of the launches running on this node.
+	hooks hookFiles
 }
 
 // NewTerminalHandler returns the terminal routes of a node that serves roots.
@@ -63,23 +65,23 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 		writeFailure(h.logger, routeTerminal, w, r, newAPIError(http.StatusUnprocessableEntity, relayproto.CodeProgramNotFound, "el programa %s no está instalado en este nodo: instálalo o configúralo en el nodo", open.Name))
 		return
 	}
-	hookArgs, err := h.hookArgs(open)
+	hookArgs, settings, err := h.hookArgs(open)
 	if err != nil {
 		writeFailure(h.logger, routeTerminal, w, r, err)
 		return
 	}
+	// The settings of this launch are its own: they are removed when the launch ends, whatever the way it ends, and only then.
+	defer h.releaseHook(open.Name, settings)
 	session := h.newSession()
 	defer session.Close() //nolint:errcheck // a program that is gone has nothing left to stop
 	args := append(append([]string(nil), hookArgs...), open.Args...)
 	if err := session.Start(pty.StartOptions{Name: open.Name, Args: args, Dir: folder, Rows: open.Rows, Cols: open.Cols}); err != nil {
-		h.abandonHook(open)
 		writeFailure(h.logger, routeTerminal, w, r, fmt.Errorf("start the terminal program %s: %w", open.Name, err))
 		return
 	}
 	// The program runs: only now the events file of the task is created, and never truncated (see confirmHook).
 	if err := h.confirmHook(open); err != nil {
 		_ = session.Close() //nolint:errcheck // the launch is refused; the close error is not the answer
-		h.abandonHook(open)
 		writeFailure(h.logger, routeTerminal, w, r, err)
 		return
 	}

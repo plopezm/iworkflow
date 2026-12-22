@@ -414,19 +414,27 @@ func (h *GitHandler) cacheRegistration(target string, gitdir string) (bool, erro
 // itself (see remove). Every other request goes to commitWorktree unchanged.
 func (h *GitHandler) commitWorktreeRoute(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxRequestLen))
-	// The body is read once here and given back to commitWorktree, which decodes it as it always did.
+	// One byte past the cap tells a body over the cap apart from one that is exactly at it. A body that fails while it is read
+	// is refused as unreadable, and one over the cap as too large: neither reaches commitWorktree as a truncated body.
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxRequestLen+1))
+	if err != nil {
+		h.fail(w, r, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the request body could not be read").withCause(err))
+		return
+	}
+	if int64(len(raw)) > maxRequestLen {
+		h.fail(w, r, newAPIError(http.StatusRequestEntityTooLarge, relayproto.CodeInvalidRequest, "the request is larger than the node accepts (%d bytes)", maxRequestLen))
+		return
+	}
+	// The body is given back to commitWorktree, which decodes it as it always did.
 	r.Body = io.NopCloser(bytes.NewReader(raw))
-	if err == nil {
-		var req relayproto.CommitWorktreeRequest
-		if json.Unmarshal(raw, &req) == nil {
-			folder, branch, taskErr := h.taskWorktree(ctx, req.Path)
-			if taskErr == nil {
-				found, refErr := h.refExists(ctx, folder, branchRef(branch))
-				if refErr == nil && !found {
-					h.answer(w, r, relayproto.CommitWorktreeResult{Committed: false}, nil)
-					return
-				}
+	var req relayproto.CommitWorktreeRequest
+	if json.Unmarshal(raw, &req) == nil {
+		folder, branch, taskErr := h.taskWorktree(ctx, req.Path)
+		if taskErr == nil {
+			found, refErr := h.refExists(ctx, folder, branchRef(branch))
+			if refErr == nil && !found {
+				h.answer(w, r, relayproto.CommitWorktreeResult{Committed: false}, nil)
+				return
 			}
 		}
 	}
