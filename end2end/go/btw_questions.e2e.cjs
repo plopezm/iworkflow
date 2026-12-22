@@ -219,7 +219,16 @@ module.exports = {
       name: 'btw questions: la caja de la lista pregunta, limpia la caja y la respuesta aparece en la lista',
       fn: async (ctx) => {
         await claudeTaskPage(ctx, `btw-ask-box-${tag}`);
+        // htmx binds the ask box when the swap that brings it settles, a moment after the list shows. A key pressed before
+        // that submits the form natively (no action: a GET that reloads the page), so wait for htmx's own settle event.
+        await ctx.page.evaluate((selector) => {
+          window.__askBoxSettled = false;
+          document.body.addEventListener('htmx:afterSettle', (event) => {
+            if (event.target.querySelector?.(selector) || event.target.matches?.(selector)) window.__askBoxSettled = true;
+          });
+        }, ASK_FORM);
         await openList(ctx);
+        await ctx.page.waitForFunction(() => window.__askBoxSettled === true, null, { timeout: 10000 });
         await ctx.page.locator(LIST).filter({ visible: true }).getByText('Esta tarea aún no tiene preguntas btw.').first().waitFor({ timeout: 10000 });
         const question = `¿Desde la lista ${tag}?`;
         const input = ctx.page.locator(ASK_INPUT).filter({ visible: true }).first();
