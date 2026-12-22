@@ -1,0 +1,270 @@
+// end2end/go/btw_questions.e2e.cjs
+// The btw questions of a task as an Acciones entry, "Preguntas btw" (odd/tasks/btw-actions-list.md T2): the entry opens the
+// list of the questions as a tab of the central dock, one card per question with its status; a card opens the answer in a
+// tab of its own; the box of the list asks a new question; a question asked from the composer shows in the entry and in an
+// open list; a task without btw offers no entry; a discarded (finished) task keeps its questions and asks nothing new.
+// The fake claude (tests/fixtures/fake_claude.py) answers a fork with a fixed text, slowly (about 2.4 s), so an answer is
+// seen while it streams. Each test creates its own workspace and task. Spanish UI.
+
+const fs = require('fs');
+const path = require('path');
+const { execSync } = require('child_process');
+
+const tag = Date.now().toString();
+const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
+const SHOTS = process.env.SMOKE_SCREENSHOT_DIR || path.join(TMP, `btw-questions-shots-${tag}`);
+
+// Fixed by tests/fixtures/fake_claude.py (FORK_CHUNKS).
+const ANSWER = 'Respuesta btw de prueba del fork.';
+
+const CREATE = 'form:has(select[name=workspace_id]):visible';
+const COMPOSER = '[data-composer]';
+const BTW_ENTRY = '[data-btw-entry]';
+const BTW_INPUT = '[data-composer] [data-btw-input]';
+const BTW_EXIT = '[data-btw-exit]';
+const ENTRY = 'a[data-dock-path$="/questions"]';
+const ENTRY_BADGE = `${ENTRY} .badge`;
+const LIST = '[id^="btw-questions-list"]';
+const ASK_INPUT = '[hx-post*="/questions-ask"] [data-btw-input]';
+const ASK_FORM = '[hx-post*="/questions-ask"]';
+const DOCK_TAB = '[data-dock-tab-button]';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A real git repo with README.md on main, for a workspace of its own.
+function uniqueGitRepo(prefix) {
+  const dir = path.join(TMP, `btw-questions-repo-${prefix}-${tag}`);
+  fs.mkdirSync(dir, { recursive: true });
+  execSync(`git -C '${dir}' init -q -b main`, { stdio: 'ignore' });
+  fs.writeFileSync(path.join(dir, 'README.md'), `btw questions ${prefix}\n`);
+  execSync(`git -C '${dir}' -c user.name=t -c user.email=t@l add .`, { stdio: 'ignore' });
+  execSync(`git -C '${dir}' -c user.name=t -c user.email=t@l commit -qm init`, { stdio: 'ignore' });
+  return dir;
+}
+
+async function registerWorkspace(ctx, name) {
+  const dir = uniqueGitRepo(name);
+  await ctx.goto('/workspaces/new');
+  await ctx.page.getByLabel('Nombre').first().fill(name);
+  await ctx.page.getByLabel(/^Ruta absoluta/).first().fill(dir);
+  await ctx.page.getByLabel(/Rama base/).first().fill('main');
+  await ctx.page.getByRole('button', { name: /Registrar|Register/ }).first().click();
+  await ctx.page.getByText(dir).first().waitFor({ timeout: 12000 });
+}
+
+// Creates a task that starts at once, with the runtime of the create dialog when given (the default one when absent),
+// and opens its page. The task is found by its prompt, as the other suites do. Returns the task id and the prompt.
+async function createTask(ctx, name, { runtime } = {}) {
+  await registerWorkspace(ctx, name);
+  const prompt = `btw-questions-${name}-${tag}`;
+  await ctx.goto('/');
+  await ctx.page.locator('#board-sidebar').getByRole('link', { name }).first().click();
+  await ctx.page.locator('[id^="board-list-"]:visible').waitFor({ timeout: 10000 });
+  await ctx.page.getByRole('button', { name: 'Nueva tarea' }).first().click();
+  await ctx.page.locator(`${CREATE} select[name=workspace_id]`).selectOption({ label: `${name} (main)` });
+  if (runtime) {
+    await ctx.page.locator(`${CREATE} input[name=show_advanced]`).check();
+    const agentSelect = ctx.page.locator(`${CREATE} select[name=agent_runtime]`);
+    await agentSelect.waitFor({ state: 'visible', timeout: 10000 });
+    await Promise.all([
+      ctx.page.waitForResponse((r) => r.url().includes('/board/tasks/agent-options')),
+      agentSelect.selectOption(runtime),
+    ]);
+  }
+  await ctx.page.locator(`${CREATE} textarea[name=prompt]`).fill(prompt);
+  await ctx.page.getByLabel('Iniciar ahora').check();
+  await ctx.page.getByRole('button', { name: 'Crear tarea' }).click();
+  await ctx.page.getByRole('button', { name: 'Crear tarea' }).waitFor({ state: 'detached', timeout: 15000 });
+  const handle = await ctx.page.waitForFunction((text) => {
+    const hrefOf = (element) => {
+      for (let node = element; node; node = node.parentElement) {
+        const link = node.matches('a[href*="/tasks/"]') ? node : node.querySelector('a[href*="/tasks/"]');
+        if (link) return link.getAttribute('href');
+      }
+      return null;
+    };
+    for (const element of document.querySelectorAll('body *')) {
+      if (element.children.length === 0 && element.textContent.includes(text)) {
+        const href = hrefOf(element);
+        if (href) return href;
+      }
+    }
+    return null;
+  }, prompt, { timeout: 20000 });
+  const id = String(await handle.jsonValue()).match(/\/tasks\/([0-9a-f-]{36})/)?.[1];
+  ctx.assert(id, `no se obtuvo el id de la tarea ${name}`);
+  await ctx.goto(`/tasks/${id}`);
+  return { id, prompt };
+}
+
+// A claude task whose first answer is in the transcript: the main agent is up and the btw entry of the composer shows.
+async function claudeTaskPage(ctx, name) {
+  const task = await createTask(ctx, name, { runtime: 'claude' });
+  await ctx.page.locator('.transcript').getByText(`eco: ${task.prompt}`).waitFor({ timeout: 20000 });
+  await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
+  return task;
+}
+
+async function openBtw(ctx) {
+  await ctx.page.locator(BTW_ENTRY).first().click();
+  await ctx.page.locator(`${COMPOSER} [data-btw-form]`).first().waitFor({ state: 'visible', timeout: 5000 });
+}
+
+// Sends a question from the btw field of the composer with Enter, and waits for the answer of the POST.
+async function askFromComposer(ctx, question) {
+  await ctx.page.locator(BTW_INPUT).fill(question);
+  const [response] = await Promise.all([
+    ctx.page.waitForResponse((r) => r.request().method() === 'POST' && /\/tasks\/[^/]+\/btw$/.test(new URL(r.url()).pathname)),
+    ctx.page.locator(BTW_INPUT).press('Enter'),
+  ]);
+  ctx.assert(response.status() === 200, `POST /btw respondió ${response.status()}`);
+}
+
+// Waits until the composer's answer is complete: its text is there and the caret is gone.
+async function waitComposerAnswerDone(ctx) {
+  const region = ctx.page.locator('[data-btw-region]');
+  await region.locator('[data-btw-answer]', { hasText: ANSWER }).waitFor({ timeout: 20000 });
+  await region.locator('.btw-caret').waitFor({ state: 'detached', timeout: 10000 });
+}
+
+// Opens the list of the questions from the entry of the actions, and waits until it shows.
+async function openList(ctx) {
+  await ctx.page.locator(ENTRY).first().click();
+  await ctx.page.locator(LIST).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 15000 });
+}
+
+// The card of a question in the list: a dock link to its answer.
+const cardOf = (ctx, question) => ctx.page.locator('a[data-dock-path*="/questions/"]').filter({ hasText: question }).first();
+
+async function dockTabs(ctx) {
+  return ctx.page.locator(DOCK_TAB).count();
+}
+
+async function shot(ctx, name) {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const file = path.join(SHOTS, `${name}.png`);
+  await ctx.page.screenshot({ path: file, fullPage: false });
+  console.log(`  📸 ${file}`);
+  return file;
+}
+
+module.exports = {
+  name: 'btw_questions',
+  tests: [
+    {
+      name: 'btw questions: la entrada Preguntas btw abre la lista con cada pregunta y su estado',
+      fn: async (ctx) => {
+        await claudeTaskPage(ctx, `btw-list-${tag}`);
+        const question = `¿Qué cambió en el listado ${tag}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, question);
+        await waitComposerAnswerDone(ctx);
+
+        await openList(ctx);
+        const card = cardOf(ctx, question);
+        await card.waitFor({ timeout: 10000 });
+        await card.getByText('Respondida').first().waitFor({ timeout: 10000 });
+        ctx.assert(await ctx.page.locator(DOCK_TAB).filter({ hasText: 'Preguntas btw' }).count() === 1,
+          'la lista es una pestaña normal del panel central');
+        await shot(ctx, 'btw-questions-1-list');
+      },
+    },
+    {
+      name: 'btw questions: pulsar una pregunta abre su respuesta en una pestaña propia y no la duplica',
+      fn: async (ctx) => {
+        await claudeTaskPage(ctx, `btw-answer-${tag}`);
+        const question = `¿Respuesta propia ${tag}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, question);
+        await waitComposerAnswerDone(ctx);
+
+        await openList(ctx);
+        await cardOf(ctx, question).getByText('Respondida').first().waitFor({ timeout: 10000 });
+        const before = await dockTabs(ctx);
+        await cardOf(ctx, question).click();
+        const body = ctx.page.locator('[id^="btw-question-body"]').filter({ visible: true }).first();
+        await body.waitFor({ state: 'visible', timeout: 10000 });
+        await body.getByText(ANSWER).first().waitFor({ timeout: 10000 });
+        ctx.assert(await dockTabs(ctx) === before + 1, 'debe abrirse exactamente una pestaña nueva');
+        await shot(ctx, 'btw-questions-2-answer-tab');
+
+        // Back to the list and press the same card again: its tab comes forward, no second tab.
+        await ctx.page.locator(DOCK_TAB).filter({ hasText: 'Preguntas btw' }).first().click();
+        await cardOf(ctx, question).click();
+        await body.waitFor({ state: 'visible', timeout: 10000 });
+        await sleep(300);
+        ctx.assert(await dockTabs(ctx) === before + 1, 'no debe duplicarse la pestaña de la misma pregunta');
+      },
+    },
+    {
+      name: 'btw questions: la entrada cuenta las respuestas que se escriben y se actualiza sin recargar',
+      fn: async (ctx) => {
+        await claudeTaskPage(ctx, `btw-count-${tag}`);
+        ctx.assert(await ctx.page.locator(ENTRY_BADGE).count() === 0, 'sin preguntas no hay contador');
+        await openBtw(ctx);
+        const question = `¿Contador ${tag}?`;
+        await ctx.page.locator(BTW_INPUT).fill(question);
+        await ctx.page.locator(BTW_INPUT).press('Enter');
+        // The answer streams for about 2.4 s: the entry learns of the question and counts it while it is written.
+        await ctx.page.locator(ENTRY_BADGE, { hasText: '1' }).waitFor({ state: 'visible', timeout: 5000 });
+        await waitComposerAnswerDone(ctx);
+        await ctx.page.locator(ENTRY_BADGE).waitFor({ state: 'detached', timeout: 8000 });
+        await shot(ctx, 'btw-questions-3-entry-count');
+      },
+    },
+    {
+      name: 'btw questions: la caja de la lista pregunta, limpia la caja y la respuesta aparece en la lista',
+      fn: async (ctx) => {
+        await claudeTaskPage(ctx, `btw-ask-box-${tag}`);
+        await openList(ctx);
+        await ctx.page.locator(LIST).filter({ visible: true }).getByText('Esta tarea aún no tiene preguntas btw.').first().waitFor({ timeout: 10000 });
+        const question = `¿Desde la lista ${tag}?`;
+        const input = ctx.page.locator(ASK_INPUT).filter({ visible: true }).first();
+        await input.fill(question);
+        const [response] = await Promise.all([
+          ctx.page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/questions-ask')),
+          input.press('Enter'),
+        ]);
+        ctx.assert(response.status() === 200, `POST questions-ask respondió ${response.status()}`);
+        await cardOf(ctx, question).waitFor({ timeout: 10000 });
+        ctx.assert(await input.inputValue() === '', 'la caja se limpia cuando la pregunta se acepta');
+        await cardOf(ctx, question).getByText('Respondida').first().waitFor({ timeout: 10000 });
+        await shot(ctx, 'btw-questions-4-ask-box');
+      },
+    },
+    {
+      name: 'btw questions: un runtime sin btw no ofrece la entrada de preguntas',
+      fn: async (ctx) => {
+        const task = await createTask(ctx, `btw-no-btw-${tag}`);
+        await ctx.page.locator('[id^="task-actions"]').first().waitFor({ state: 'attached', timeout: 15000 });
+        ctx.assert(await ctx.page.locator(ENTRY).count() === 0, 'sin btw y sin preguntas la entrada no se ofrece');
+        ctx.assert(task.id, 'la tarea existe');
+      },
+    },
+    {
+      name: 'btw questions: al descartar la tarea sus preguntas siguen consultables y no se pueden hacer nuevas',
+      fn: async (ctx) => {
+        const task = await claudeTaskPage(ctx, `btw-discard-${tag}`);
+        const question = `¿Antes de descartar ${tag}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, question);
+        await waitComposerAnswerDone(ctx);
+
+        // Discard ends the task (it is no longer live) but keeps its Actions tab, so its questions stay consultable.
+        await ctx.page.locator('details.actions-danger > summary').first().click();
+        ctx.acceptAll();
+        await ctx.page.getByRole('button', { name: 'Descartar', exact: true }).first().click();
+        await sleep(800);
+        await ctx.goto(`/tasks/${task.id}`);
+        await ctx.page.locator('[id^="task-actions"]').first().waitFor({ state: 'attached', timeout: 15000 });
+
+        await openList(ctx);
+        await cardOf(ctx, question).waitFor({ timeout: 10000 });
+        ctx.assert(await ctx.page.locator(ASK_FORM).count() === 0, 'una tarea que no acepta preguntas no ofrece la caja');
+        // The note sits in the tab body, beside the list: a task that takes no question says so there.
+        await ctx.page.locator('p.muted', { hasText: 'Las preguntas nuevas se hacen desde una tarea en curso cuyo agente admite btw.' }).filter({ visible: true }).first().waitFor({ timeout: 10000 });
+        await shot(ctx, 'btw-questions-5-discarded-list');
+      },
+    },
+  ],
+};
