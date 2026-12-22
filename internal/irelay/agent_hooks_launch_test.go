@@ -164,6 +164,7 @@ func TestSweepRemovesOldStraySettingsAndKeepsARunningLaunchsSettings(t *testing.
 	require.NoError(t, os.Chtimes(oldStray, old, old))
 
 	h.newSession = func() pty.Session { return &fakeSession{startErr: errors.New("no pty")} }
+	h.hooks.resetSweepThrottle()
 	require.Equal(t, http.StatusInternalServerError, launchOf(t, h, hookLaunch()))
 
 	_, err := os.Stat(oldStray)
@@ -174,4 +175,27 @@ func TestSweepRemovesOldStraySettingsAndKeepsARunningLaunchsSettings(t *testing.
 	assert.NoError(t, err, "the running launch's settings are kept, whatever their age")
 	running.end()
 	assert.Equal(t, http.StatusOK, running.wait(t))
+}
+
+// The sweep reads every task folder of the node under the lock every launch takes, so it runs at most once per interval: a
+// launch right after another does not pay for a second scan, and a stray left in between waits for the next one.
+func TestSweepRunsAtMostOncePerInterval(t *testing.T) {
+	h, root := nodeHandlerFor(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "ws", "fix"), 0o750))
+	h.newSession = func() pty.Session { return &fakeSession{startErr: errors.New("no pty")} }
+	require.Equal(t, http.StatusInternalServerError, launchOf(t, h, hookLaunch()), "the first launch sweeps")
+
+	old := time.Now().Add(-(hookSettingsRetention + time.Hour))
+	oldStray := filepath.Join(taskSettingsDir(root), claudeSettingsPrefix+"0000000000000009"+claudeSettingsSuffix)
+	require.NoError(t, os.WriteFile(oldStray, []byte("{}"), 0o600))
+	require.NoError(t, os.Chtimes(oldStray, old, old))
+
+	require.Equal(t, http.StatusInternalServerError, launchOf(t, h, hookLaunch()))
+	_, err := os.Stat(oldStray)
+	assert.NoError(t, err, "a launch right after a sweep does not scan again")
+
+	h.hooks.resetSweepThrottle()
+	require.Equal(t, http.StatusInternalServerError, launchOf(t, h, hookLaunch()))
+	_, err = os.Stat(oldStray)
+	assert.ErrorIs(t, err, os.ErrNotExist, "the next interval sweeps the stray")
 }

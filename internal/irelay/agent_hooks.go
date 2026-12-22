@@ -33,6 +33,9 @@ const (
 	// hookSettingsRetention is how long the settings of a launch that is not running are kept before the sweep removes them.
 	// A launch removes its own settings when it ends, so only a node that stopped during a launch leaves some behind.
 	hookSettingsRetention time.Duration = 24 * time.Hour
+	// hookSweepInterval is the least time between two sweeps. The sweep reads every task folder under the lock every launch
+	// takes, so it must not run on each launch.
+	hookSweepInterval time.Duration = time.Hour
 	// claudeSettingsFlag is the flag that loads the settings file.
 	claudeSettingsFlag string      = "--settings"
 	agentDirMode       os.FileMode = 0o700
@@ -70,6 +73,15 @@ type claudeSettingsFile struct {
 type hookFiles struct {
 	mu    sync.Mutex
 	paths map[string]struct{}
+	// lastSweep is when the sweep last ran, so it runs at most once per hookSweepInterval.
+	lastSweep time.Time
+}
+
+// resetSweepThrottle makes the next launch sweep. The caller does not hold mu.
+func (f *hookFiles) resetSweepThrottle() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastSweep = time.Time{}
 }
 
 // hookArgs installs the hook a launch names and returns the arguments that load it, to be put before the program's own, and
@@ -120,12 +132,15 @@ func (h *TerminalHandler) hookArgs(open relayproto.TerminalOpen) ([]string, stri
 }
 
 // writeSettings writes the settings of one launch into dir, under a name no other launch has, and registers the file as the
-// settings of a running launch. Before it writes, it sweeps the node's stray settings (see sweepHookSettings). The file is
+// settings of a running launch. Before it writes, it sweeps the node's stray settings (see sweepHookSettings), at most once per hookSweepInterval. The file is
 // created exclusively, so a name is never reused over another launch's settings.
 func (h *TerminalHandler) writeSettings(dir string, body []byte) (string, error) {
 	h.hooks.mu.Lock()
 	defer h.hooks.mu.Unlock()
-	h.sweepHookSettings(filepath.Dir(dir))
+	if now := time.Now(); now.Sub(h.hooks.lastSweep) >= hookSweepInterval {
+		h.hooks.lastSweep = now
+		h.sweepHookSettings(filepath.Dir(dir))
+	}
 	var nonce [8]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return "", fmt.Errorf("name the agent hook settings: %w", err)
