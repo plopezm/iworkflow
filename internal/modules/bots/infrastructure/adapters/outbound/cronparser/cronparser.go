@@ -32,6 +32,10 @@ func (Parser) Parse(expression string, loc *time.Location) (outbound.CronSchedul
 	if len(fields) != 5 {
 		return nil, fmt.Errorf("cron: %q is not a five-field expression", expression)
 	}
+	// The library reads a TZ= prefix up to the first space and panics without one; the zone is the caller's anyway.
+	if strings.Contains(expression, "=") {
+		return nil, fmt.Errorf("cron: %q must not set a time zone", expression)
+	}
 	schedule, err := robfig.ParseStandard(expression)
 	if err != nil {
 		return nil, fmt.Errorf("cron: %w", err)
