@@ -19,7 +19,8 @@ var (
 	_ outbound.NotificationRepository = (*Repository)(nil)
 )
 
-// ListSchedules returns the schedules of the bot, or of every bot when botID is empty, in creation order.
+// ListSchedules returns the schedules of the bot, or of every bot when botID is empty, in creation order. A row that cannot
+// be read is left out and named in the error, so the readable schedules are still returned with it.
 func (r *Repository) ListSchedules(ctx context.Context, botID string) ([]models.Schedule, error) {
 	var rows []gen.BotSchedule
 	var err error
@@ -32,14 +33,16 @@ func (r *Repository) ListSchedules(ctx context.Context, botID string) ([]models.
 		return nil, repositoryError(err)
 	}
 	schedules := make([]models.Schedule, 0, len(rows))
+	var unreadable []error
 	for _, row := range rows {
 		schedule, err := toSchedule(row)
 		if err != nil {
-			return nil, err
+			unreadable = append(unreadable, err)
+			continue
 		}
 		schedules = append(schedules, schedule)
 	}
-	return schedules, nil
+	return schedules, errors.Join(unreadable...)
 }
 
 // GetSchedule fails with ErrScheduleNotFound when the bot has no schedule with that id.

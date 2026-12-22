@@ -18,6 +18,10 @@ import (
 const (
 	// defaultMaxRunning is how many runs may be in progress at once, across all bots.
 	defaultMaxRunning = 4
+	// retryEvery is how long the loop waits before it tries again after a failure it can retry.
+	retryEvery = 30 * time.Second
+	// maxNotes bounds the failures kept until Run returns; the oldest are dropped first.
+	maxNotes = 64
 	// interruptedReason is the error of a run the process was in the middle of when it stopped.
 	interruptedReason = "interrupted: iworkflow stopped while the run was in progress"
 	// shutdownReason is the error of a run ended because the scheduler shut down.
@@ -74,6 +78,8 @@ type Scheduler struct {
 	wake chan struct{}
 	// entries is the loop's view of the active schedules; only the loop reads and writes it.
 	entries map[string]*entry
+	// refreshRetry is when the loop tries to read the schedules again after a failed read; zero when none is due.
+	refreshRetry time.Time
 }
 
 // liveRun is a run in progress. stopped is set when someone asked for the run to stop; it is read under the lock.
@@ -117,7 +123,9 @@ func NewScheduler(deps SchedulerDeps) *Scheduler {
 
 // Run drives the schedules until ctx ends. Runs left in progress by an earlier process are marked failed first. When ctx
 // ends, every run in progress is cancelled and Run waits for each of them to return before it returns. It fails with
-// ErrSchedulerRunning if the scheduler already runs, and with the first storage error that stops the loop.
+// ErrSchedulerRunning if the scheduler already runs, and with the error that stops it at start. A failure while it runs
+// (a schedule that cannot be read or run, a storage error) does not stop the scheduler: the schedule is retried or left
+// out, and the failure is returned when Run ends.
 func (s *Scheduler) Run(ctx context.Context) error {
 	s.mu.Lock()
 	if s.running {
@@ -220,33 +228,26 @@ func (s *Scheduler) StopSchedule(botID string, scheduleID string) int {
 }
 
 // loop is the scheduler's clock. It starts the due runs, answers manual requests, and sleeps on the clock until the next
-// firing or until something changes. It returns nil when ctx ends, and the first storage error otherwise.
+// firing or until something changes. It returns nil when ctx ends; the only error it returns is the failure to mark the
+// runs of an earlier process, which stops the scheduler before it starts.
 func (s *Scheduler) loop(ctx context.Context) error {
 	if _, err := s.deps.Schedules.FailInterruptedExecutions(ctx, s.deps.Clock.Now(), interruptedReason); err != nil {
 		return fmt.Errorf("scheduler: mark interrupted runs: %w", err)
 	}
-	if err := s.refresh(ctx); err != nil {
-		return err
-	}
+	s.refresh(ctx)
 	for {
-		if err := s.fireDue(ctx); err != nil {
-			return err
-		}
+		s.fireDue(ctx)
 		var timeout <-chan time.Time
-		if next, ok := s.nextFiring(); ok {
+		if next, ok := s.nextWake(); ok {
 			timeout = s.deps.Clock.After(next.Sub(s.deps.Clock.Now()))
 		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-s.wake:
-			if err := s.refresh(ctx); err != nil {
-				return err
-			}
+			s.refresh(ctx)
 		case <-timeout:
-			if err := s.refresh(ctx); err != nil {
-				return err
-			}
+			s.refresh(ctx)
 		case request := <-s.requests:
 			execution, err := s.triggerNow(ctx, request)
 			request.reply <- triggerReply{execution: execution, err: err}
@@ -255,13 +256,18 @@ func (s *Scheduler) loop(ctx context.Context) error {
 }
 
 // refresh reloads the active schedules. A schedule whose stored form is unchanged keeps its place in the clock; a new or
-// edited one is computed again. A schedule that cannot be read is noted and left out, so one bad row does not stop the
-// others.
-func (s *Scheduler) refresh(ctx context.Context) error {
+// edited one is computed again. A schedule that cannot be read or computed is noted and left out, so one bad row does not
+// stop the others. When the list cannot be read at all, the clock keeps what it has and the read is tried again later.
+func (s *Scheduler) refresh(ctx context.Context) {
 	schedules, err := s.deps.Schedules.ListSchedules(ctx, "")
 	if err != nil {
-		return fmt.Errorf("scheduler: list schedules: %w", err)
+		s.note(fmt.Errorf("scheduler: list schedules: %w", err))
+		if schedules == nil {
+			s.refreshRetry = s.deps.Clock.Now().Add(retryEvery)
+			return
+		}
 	}
+	s.refreshRetry = time.Time{}
 	now := s.deps.Clock.Now()
 	active := map[string]bool{}
 	for _, schedule := range schedules {
@@ -285,7 +291,6 @@ func (s *Scheduler) refresh(ctx context.Context) error {
 			delete(s.entries, id)
 		}
 	}
-	return nil
 }
 
 func (s *Scheduler) newEntry(schedule models.Schedule, now time.Time) (*entry, error) {
@@ -308,8 +313,9 @@ func (s *Scheduler) newEntry(schedule models.Schedule, now time.Time) (*entry, e
 }
 
 // fireDue starts every schedule whose firing has come. Firings are processed in time order, then by id, so the order is
-// the same on every run. A one-shot schedule is completed before it starts, so a crash never runs it twice.
-func (s *Scheduler) fireDue(ctx context.Context) error {
+// the same on every run. A one-shot schedule is completed before it starts, so a crash never runs it twice. A failure
+// for one schedule is noted and that schedule is tried again later; the others still run.
+func (s *Scheduler) fireDue(ctx context.Context) {
 	now := s.deps.Clock.Now()
 	var due []*entry
 	for _, e := range s.entries {
@@ -329,7 +335,9 @@ func (s *Scheduler) fireDue(ctx context.Context) error {
 		if e.cron == nil {
 			completed := schedule.Complete(now)
 			if err := s.deps.Schedules.UpdateSchedule(ctx, completed); err != nil {
-				return fmt.Errorf("scheduler: complete one-shot schedule %s: %w", schedule.ID(), err)
+				s.note(fmt.Errorf("scheduler: complete one-shot schedule %s: %w", schedule.ID(), err))
+				e.next = now.Add(retryEvery)
+				continue
 			}
 			delete(s.entries, schedule.ID())
 		} else {
@@ -340,10 +348,9 @@ func (s *Scheduler) fireDue(ctx context.Context) error {
 			}
 		}
 		if _, err := s.launch(ctx, schedule, models.OriginScheduled); err != nil {
-			return err
+			s.note(err)
 		}
 	}
-	return nil
 }
 
 // nextFiring returns the earliest firing among the active schedules.
@@ -358,6 +365,15 @@ func (s *Scheduler) nextFiring() (time.Time, bool) {
 			next = e.next
 			found = true
 		}
+	}
+	return next, found
+}
+
+// nextWake returns when the loop must wake next: the earliest firing, or the retry of a failed read if that is sooner.
+func (s *Scheduler) nextWake() (time.Time, bool) {
+	next, found := s.nextFiring()
+	if !s.refreshRetry.IsZero() && (!found || s.refreshRetry.Before(next)) {
+		next, found = s.refreshRetry, true
 	}
 	return next, found
 }
@@ -499,9 +515,13 @@ func (s *Scheduler) prompt(ctx context.Context, schedule models.Schedule) (strin
 	return b.String(), nil
 }
 
-// note keeps an error the loop or a run cannot return on the spot; Run returns them when it ends.
+// note keeps an error the loop or a run cannot return on the spot; Run returns them when it ends. Only the latest
+// maxNotes are kept, so a schedule that keeps failing cannot grow the list without bound.
 func (s *Scheduler) note(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.failures) >= maxNotes {
+		s.failures = s.failures[1:]
+	}
 	s.failures = append(s.failures, err)
 }

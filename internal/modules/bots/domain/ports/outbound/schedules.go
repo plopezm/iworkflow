@@ -10,7 +10,8 @@ import (
 // ScheduleRepository persists schedules and their run history. Every read and write that names a bot checks the bot, so
 // a schedule of one bot is never reached through another.
 type ScheduleRepository interface {
-	// ListSchedules returns the schedules of the bot ordered by creation; an empty botID lists every bot's.
+	// ListSchedules returns the schedules of the bot ordered by creation; an empty botID lists every bot's. A stored row
+	// that cannot be read is left out and named in the error; the readable schedules are returned with it.
 	ListSchedules(ctx context.Context, botID string) ([]models.Schedule, error)
 	// GetSchedule fails with ErrScheduleNotFound when the bot has no schedule with that id.
 	GetSchedule(ctx context.Context, botID string, id string) (models.Schedule, error)
