@@ -42,6 +42,100 @@ type AppPreference struct {
 	Value string
 }
 
+type Bot struct {
+	ID                  string
+	Name                string
+	SystemPrompt        string
+	ChatProviderID      string
+	ChatModel           string
+	Effort              string
+	EmbeddingProviderID sql.NullString
+	EmbeddingModel      string
+	Workdir             string
+	Toolsets            string
+	Paused              int64
+}
+
+type BotFetchException struct {
+	BotID string
+	Host  string
+	Port  int64
+}
+
+type BotNotification struct {
+	ID        string
+	BotID     string
+	Title     string
+	Body      string
+	CreatedAt string
+}
+
+type BotPermissionGrant struct {
+	ID        string
+	Actor     string
+	Action    string
+	Target    string
+	Once      int64
+	DecidedBy string
+	CreatedAt int64
+}
+
+type BotPermissionRequest struct {
+	ID        string
+	Actor     string
+	Action    string
+	Target    string
+	Decision  string
+	DecidedBy string
+	CreatedAt int64
+	DecidedAt int64
+}
+
+type BotProvider struct {
+	ID             string
+	Name           string
+	Kind           string
+	BaseUrl        string
+	CredentialKind string
+	Secret         string
+}
+
+type BotSchedule struct {
+	ID        string
+	BotID     string
+	Name      string
+	Prompt    string
+	Kind      string
+	CronExpr  string
+	RunAt     string
+	Timezone  string
+	Skills    string
+	Paused    int64
+	Completed int64
+	CreatedAt string
+	UpdatedAt string
+}
+
+type BotScheduleRun struct {
+	ID         string
+	ScheduleID string
+	BotID      string
+	Origin     string
+	Status     string
+	StartedAt  string
+	FinishedAt string
+	SessionID  string
+	Output     string
+	Error      string
+}
+
+type BotWebSearch struct {
+	ID       int64
+	Provider string
+	BaseUrl  string
+	ApiKey   string
+}
+
 type CodeHostSetting struct {
 	Provider    string
 	BaseUrl     string
