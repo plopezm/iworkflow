@@ -377,8 +377,9 @@ func (s *Scheduler) newEntry(schedule models.Schedule, now time.Time) (*entry, e
 }
 
 // fireDue starts every schedule whose firing has come. Firings are processed in time order, then by id, so the order is
-// the same on every run. A one-shot schedule is completed before it starts, so a crash never runs it twice. A failure
-// for one schedule is noted and that schedule is tried again later; the others still run.
+// the same on every run. A one-shot schedule is completed before it starts, so a crash never runs it twice. A firing
+// is consumed only once its run is recorded: a failure for one schedule is noted and that schedule is tried again later;
+// the others still run.
 func (s *Scheduler) fireDue(ctx context.Context) {
 	now := s.deps.Clock.Now()
 	var due []*entry
@@ -413,16 +414,24 @@ func (s *Scheduler) fireDue(ctx context.Context) {
 				e.next = now.Add(retryEvery)
 				continue
 			}
-			delete(s.entries, schedule.ID())
-		} else {
-			e.next = e.cron.Next(now)
-			if e.next.IsZero() {
-				// No firing is left, so the schedule is no longer on the clock.
-				delete(s.entries, schedule.ID())
-			}
 		}
 		if _, err := s.launch(ctx, schedule, models.OriginScheduled); err != nil {
 			s.note(err)
+			if e.cron == nil {
+				// Nothing was recorded, so the one-shot is pending again, even when the run is being shut down.
+				if err := s.deps.Schedules.UpdateSchedule(context.WithoutCancel(ctx), schedule); err != nil {
+					s.note(fmt.Errorf("scheduler: restore one-shot schedule %s: %w", schedule.ID(), err))
+				}
+			}
+			e.next = now.Add(retryEvery)
+			continue
+		}
+		if e.cron != nil {
+			e.next = e.cron.Next(now)
+		}
+		// A one-shot has run, and a schedule with no firing left is no longer on the clock.
+		if e.cron == nil || e.next.IsZero() {
+			delete(s.entries, schedule.ID())
 		}
 	}
 }
