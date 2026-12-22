@@ -76,8 +76,12 @@ func (u *CreateSkill) Execute(ctx context.Context, botID string, spec models.Ski
 		if err := tx.CreateSkill(ctx, skill); err != nil {
 			return fmt.Errorf("create skill: %w", err)
 		}
-		_, err := recordChange(ctx, tx, u.deps.Memory, models.ChangeSpec{
-			Entity: models.EntitySkill, Key: skill.Name(), Action: models.ActionCreate, After: snapshotSkill(skill),
+		row, err := tx.GetStoredSkill(ctx, skill.Name())
+		if err != nil {
+			return fmt.Errorf("read skill: %w", err)
+		}
+		_, err = recordChange(ctx, tx, u.deps.Memory, models.ChangeSpec{
+			Entity: models.EntitySkill, Key: skill.Name(), Action: models.ActionCreate, After: snapshotSkill(row),
 		})
 		return err
 	})
@@ -97,7 +101,7 @@ func NewUpdateSkill(deps SkillDeps) *UpdateSkill { return &UpdateSkill{deps: dep
 // Execute fails with ErrInvalidSkill, ErrBotNotFound, ErrSkillPath, ErrSkillNotFound, ErrScriptSkillForbidden (the bot
 // touching a script) or ErrMemoryStorage. The new content and its change in the history are stored in one transaction.
 func (u *UpdateSkill) Execute(ctx context.Context, botID string, spec models.SkillSpec) (skill models.Skill, err error) {
-	skill, err = models.NewSkill(spec, u.deps.Memory.Clock.Now())
+	skill, err = models.ReviseSkill(spec, u.deps.Memory.Clock.Now())
 	if err != nil {
 		return models.Skill{}, fmt.Errorf("update skill: %w", err)
 	}
@@ -113,19 +117,23 @@ func (u *UpdateSkill) Execute(ctx context.Context, botID string, spec models.Ski
 		return models.Skill{}, fmt.Errorf("update skill: %w", err)
 	}
 	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
-		before, err := tx.GetSkill(ctx, skill.Name())
+		before, err := tx.GetStoredSkill(ctx, skill.Name())
 		if err != nil {
 			return fmt.Errorf("read skill: %w", err)
 		}
-		if err := refuseScriptChange(u.deps.Memory, before.Kind()); err != nil {
+		if err := refuseScriptChange(u.deps.Memory, models.SkillKind(before.Kind)); err != nil {
 			return err
 		}
 		if err := tx.ReplaceSkill(ctx, skill); err != nil {
 			return fmt.Errorf("replace skill: %w", err)
 		}
+		after, err := tx.GetStoredSkill(ctx, skill.Name())
+		if err != nil {
+			return fmt.Errorf("read skill: %w", err)
+		}
 		_, err = recordChange(ctx, tx, u.deps.Memory, models.ChangeSpec{
 			Entity: models.EntitySkill, Key: skill.Name(), Action: models.ActionUpdate,
-			Before: snapshotSkill(before), After: snapshotSkill(skill),
+			Before: snapshotSkill(before), After: snapshotSkill(after),
 		})
 		return err
 	})
@@ -150,11 +158,11 @@ func (u *DeleteSkill) Execute(ctx context.Context, botID string, name string) (e
 	}
 	defer closeStore(store, &err)
 	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
-		before, err := tx.GetSkill(ctx, name)
+		before, err := tx.GetStoredSkill(ctx, name)
 		if err != nil {
 			return fmt.Errorf("read skill: %w", err)
 		}
-		if err := refuseScriptChange(u.deps.Memory, before.Kind()); err != nil {
+		if err := refuseScriptChange(u.deps.Memory, models.SkillKind(before.Kind)); err != nil {
 			return err
 		}
 		if err := tx.DeleteSkill(ctx, name); err != nil {
@@ -210,4 +218,25 @@ func (u *GetSkill) Execute(ctx context.Context, botID string, name string) (skil
 		return models.Skill{}, fmt.Errorf("get skill: %w", err)
 	}
 	return skill, nil
+}
+
+// ReadStoredSkill returns the row of a skill as the file holds it, without the domain checks: the values a repair starts
+// from, which may not validate. ListSkills and GetSkill keep answering only for valid rows.
+type ReadStoredSkill struct{ deps SkillDeps }
+
+// NewReadStoredSkill builds the use case.
+func NewReadStoredSkill(deps SkillDeps) *ReadStoredSkill { return &ReadStoredSkill{deps: deps} }
+
+// Execute fails with ErrBotNotFound, ErrSkillNotFound or ErrMemoryStorage.
+func (u *ReadStoredSkill) Execute(ctx context.Context, botID string, name string) (row outbound.StoredSkill, err error) {
+	_, store, err := openBotMemory(ctx, u.deps.Memory, botID)
+	if err != nil {
+		return outbound.StoredSkill{}, fmt.Errorf("read skill: %w", err)
+	}
+	defer closeStore(store, &err)
+	row, err = store.GetStoredSkill(ctx, name)
+	if err != nil {
+		return outbound.StoredSkill{}, fmt.Errorf("read skill: %w", err)
+	}
+	return row, nil
 }

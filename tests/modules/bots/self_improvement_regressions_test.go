@@ -3,6 +3,8 @@ package bots_test
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -10,8 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/db"
 	"iworkflow/internal/core/db/dbtest"
 	"iworkflow/internal/modules/bots/application"
+	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
@@ -21,9 +25,11 @@ import (
 // regressionBotID is the bot of the regression fixtures; its file is <dir>/<id>.db.
 const regressionBotID = "self"
 
-// regressionFixture is one bot with its own memory folder, saved in a real SQLite database.
+// regressionFixture is one bot with its own memory folder, saved in a real SQLite database. The bot file is migrated, so
+// tests can insert rows the current code would never write (legacy rows).
 type regressionFixture struct {
 	t      *testing.T
+	dir    string
 	deps   application.MemoryDeps
 	skills application.SkillDeps
 	bot    models.Bot
@@ -41,12 +47,44 @@ func newRegressionFixture(t *testing.T, embedding models.ModelRef) regressionFix
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.SaveBot(ctx, bot))
-	stores, err := persistence.NewMemoryStores(t.TempDir())
+	dir := t.TempDir()
+	stores, err := persistence.NewMemoryStores(dir)
 	require.NoError(t, err)
 	deps := application.MemoryDeps{
 		Bots: repo, Stores: stores, Embedders: gatedEmbedders{embedder: instantEmbedder{}}, Clock: toolClock{}, IDs: &toolIDs{},
 	}
-	return regressionFixture{t: t, deps: deps, skills: application.SkillDeps{Memory: deps, Paths: tools.ScriptPolicy{}}, bot: bot}
+	f := regressionFixture{
+		t: t, dir: dir, deps: deps, skills: application.SkillDeps{Memory: deps, Paths: tools.ScriptPolicy{}}, bot: bot,
+	}
+	store, err := stores.Open(ctx, regressionBotID)
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	return f
+}
+
+// insertRaw runs a statement on the bot's file directly, bypassing every domain check.
+func (f regressionFixture) insertRaw(statement string, args ...any) {
+	f.t.Helper()
+	ctx := context.Background()
+	handle, err := db.Open(ctx, filepath.Join(f.dir, regressionBotID+".db"))
+	require.NoError(f.t, err)
+	defer func() { require.NoError(f.t, handle.Close()) }()
+	_, err = handle.ExecContext(ctx, statement, args...)
+	require.NoError(f.t, err)
+}
+
+// legacyMemory inserts a memory row whose content is longer than the domain allows: a row the current code cannot write.
+func (f regressionFixture) legacyMemory(id string, content string) {
+	f.t.Helper()
+	f.insertRaw(`INSERT INTO memories (id, content, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+		id, content, "2026-01-01T00:00:00.000000000Z", "2026-01-01T00:00:00.000000000Z")
+}
+
+// legacySkill inserts a skill row with the given description, bypassing the domain checks.
+func (f regressionFixture) legacySkill(name string, description string) {
+	f.t.Helper()
+	f.insertRaw(`INSERT INTO skills (name, description, kind, instructions, command, input_schema, timeout_seconds, updated_at) VALUES (?, ?, 'markdown', 'i', '[]', '', 0, '2026-01-01T00:00:00.000000000Z')`,
+		name, description)
 }
 
 // history returns the bot's changes, newest first.
@@ -108,10 +146,10 @@ func (g *gatedEmbedder) Embed(_ context.Context, texts []string) ([][]float32, e
 	return out, nil
 }
 
-// gatedEmbedders hands out one embedder for any model.
+// gatedEmbedders hands out one gated embedder for any model.
 type gatedEmbedders struct{ embedder outbound.Embedder }
 
-// For returns the embedder.
+// For returns the gated embedder.
 func (g gatedEmbedders) For(context.Context, models.ModelRef) (outbound.Embedder, error) {
 	return g.embedder, nil
 }
@@ -162,4 +200,177 @@ func TestEmbeddingDoesNotHoldTheWriteLockOfTheBot(t *testing.T) {
 	}
 	close(gate.release)
 	require.NoError(t, <-saved)
+}
+
+// TestLegacySkillNamedMemoryCanBeDeleted: a skill created before "memory" became a reserved name stays deletable.
+func TestLegacySkillNamedMemoryCanBeDeleted(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.insertRaw(`INSERT INTO skills VALUES('memory','d','markdown','i','[]','',0,'2026-01-01T00:00:00.000000000Z')`)
+
+	require.NoError(t, application.NewDeleteSkill(f.skills).Execute(ctx, regressionBotID, "memory"))
+	_, err := application.NewGetSkill(f.skills).Execute(ctx, regressionBotID, "memory")
+	assert.ErrorIs(t, err, berrors.ErrSkillNotFound)
+	changes := f.history()
+	require.Len(t, changes, 1)
+	assert.Contains(t, changes[0].Before(), `"name":"memory"`, "the deleted row is kept in the history")
+}
+
+// TestLegacySkillNamedMemoryCanBeUpdatedAndListed: the legacy skill stays manageable: it is listed, and it can be edited.
+func TestLegacySkillNamedMemoryCanBeUpdatedAndListed(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.insertRaw(`INSERT INTO skills VALUES('memory','d','markdown','i','[]','',0,'2026-01-01T00:00:00.000000000Z')`)
+
+	_, err := application.NewUpdateSkill(f.skills).Execute(ctx, regressionBotID, models.SkillSpec{
+		Name: "memory", Description: "d2", Kind: models.SkillMarkdown, Instructions: "i2",
+	})
+	require.NoError(t, err)
+	skills, unavailable, err := application.NewListSkills(f.skills).Execute(ctx, regressionBotID)
+	require.NoError(t, err)
+	assert.Empty(t, unavailable)
+	require.Len(t, skills, 1)
+	assert.Equal(t, "i2", skills[0].Instructions())
+}
+
+// TestLegacySkillNamedMemoryRevertOfDeleteRestoresIt: the reverted delete of a legacy skill brings it back.
+func TestLegacySkillNamedMemoryRevertOfDeleteRestoresIt(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.insertRaw(`INSERT INTO skills VALUES('memory','d','markdown','i','[]','',0,'2026-01-01T00:00:00.000000000Z')`)
+	require.NoError(t, application.NewDeleteSkill(f.skills).Execute(ctx, regressionBotID, "memory"))
+	deleted := f.history()[0]
+
+	_, err := application.NewRevertChange(f.deps).Execute(ctx, regressionBotID, deleted.ID())
+	require.NoError(t, err)
+	skill, err := application.NewGetSkill(f.skills).Execute(ctx, regressionBotID, "memory")
+	require.NoError(t, err)
+	assert.Equal(t, "i", skill.Instructions())
+}
+
+// TestLegacySkillWithANewlineInItsDescriptionCanBeDeleted: a description the rules now refuse does not block the delete.
+func TestLegacySkillWithANewlineInItsDescriptionCanBeDeleted(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.legacySkill("greet", "line one\nline two")
+
+	require.NoError(t, application.NewDeleteSkill(f.skills).Execute(ctx, regressionBotID, "greet"))
+	changes := f.history()
+	require.Len(t, changes, 1)
+	assert.Contains(t, changes[0].Before(), "line one", "the raw description is kept in the history")
+}
+
+// TestLegacySkillWithANewlineInItsDescriptionCanBeReplacedWithAValidOne: a valid new value replaces the legacy row.
+func TestLegacySkillWithANewlineInItsDescriptionCanBeReplacedWithAValidOne(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.legacySkill("greet", "line one\nline two")
+
+	_, err := application.NewUpdateSkill(f.skills).Execute(ctx, regressionBotID, models.SkillSpec{
+		Name: "greet", Description: "Greets people", Kind: models.SkillMarkdown, Instructions: "Say hi.",
+	})
+	require.NoError(t, err)
+	skill, err := application.NewGetSkill(f.skills).Execute(ctx, regressionBotID, "greet")
+	require.NoError(t, err)
+	assert.Equal(t, "Greets people", skill.Description())
+	changes := f.history()
+	require.Len(t, changes, 1)
+	assert.Contains(t, changes[0].Before(), "line one", "the raw description before the change is kept")
+}
+
+// TestSkillManageEditFixesALegacyDescriptionWithAValidOne: the tool can repair the row by naming the new description.
+func TestSkillManageEditFixesALegacyDescriptionWithAValidOne(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.legacySkill("greet", "line one\nline two")
+	provider := application.NewToolRegistry(application.NewSkillManageTools(f.skills))
+	var edit outbound.Tool
+	for _, tool := range provider.For(ctx, f.bot) {
+		edit = tool
+	}
+	require.NotNil(t, edit)
+
+	_, err := edit.Execute(ctx, []byte(`{"action":"edit","name":"greet","description":"Greets people"}`))
+	require.NoError(t, err)
+	skill, err := application.NewGetSkill(f.skills).Execute(ctx, regressionBotID, "greet")
+	require.NoError(t, err)
+	assert.Equal(t, "Greets people", skill.Description())
+	assert.Equal(t, "i", skill.Instructions(), "the fields not named are kept")
+}
+
+// TestLegacyLongMemoryCanBeDeleted: a memory row over the length limit stays deletable, and its content is kept in the history.
+func TestLegacyLongMemoryCanBeDeleted(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.legacyMemory("old1", strings.Repeat("x", 20001))
+
+	require.NoError(t, application.NewDeleteMemory(f.deps).Execute(ctx, regressionBotID, "old1"))
+	changes := f.history()
+	require.Len(t, changes, 1)
+	assert.Contains(t, changes[0].Before(), `"id":"old1"`)
+	assert.Contains(t, changes[0].Before(), strings.Repeat("x", 20001), "the whole raw content is kept in the history")
+}
+
+// TestLegacyLongMemoryCanBeReplacedWithAValidOne: a valid new content replaces a legacy row over the length limit.
+func TestLegacyLongMemoryCanBeReplacedWithAValidOne(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.legacyMemory("old1", strings.Repeat("x", 20001))
+
+	_, err := application.NewUpdateMemory(f.deps).Execute(ctx, regressionBotID, "old1", "short fact")
+	require.NoError(t, err)
+	memories, err := application.NewListMemories(f.deps).Execute(ctx, regressionBotID)
+	require.NoError(t, err)
+	require.Len(t, memories, 1)
+	assert.Equal(t, "short fact", memories[0].Content())
+}
+
+// TestRevertOfDeletingALegacyLongMemoryRefusesAndDestroysNothing: a state that no longer validates is not restored; the
+// revert says so and changes nothing.
+func TestRevertOfDeletingALegacyLongMemoryRefusesAndDestroysNothing(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.legacyMemory("old1", strings.Repeat("x", 20001))
+	require.NoError(t, application.NewDeleteMemory(f.deps).Execute(ctx, regressionBotID, "old1"))
+	deleted := f.history()[0]
+
+	_, err := application.NewRevertChange(f.deps).Execute(ctx, regressionBotID, deleted.ID())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, berrors.ErrInvalidMemory, "the refusal says the state no longer validates")
+	memories, err := application.NewListMemories(f.deps).Execute(ctx, regressionBotID)
+	require.NoError(t, err)
+	assert.Empty(t, memories)
+	assert.False(t, f.history()[0].Reverted(), "a refused revert is not recorded")
+}
+
+// TestRevertOfAnUpdateOverALegacyLongMemoryRefusesAndKeepsTheNewContent: undoing a replacement that would bring back an
+// invalid row is refused, and the newer content stays.
+func TestRevertOfAnUpdateOverALegacyLongMemoryRefusesAndKeepsTheNewContent(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.legacyMemory("old1", strings.Repeat("x", 20001))
+	_, err := application.NewUpdateMemory(f.deps).Execute(ctx, regressionBotID, "old1", "short fact")
+	require.NoError(t, err)
+	update := f.history()[0]
+
+	_, err = application.NewRevertChange(f.deps).Execute(ctx, regressionBotID, update.ID())
+	assert.ErrorIs(t, err, berrors.ErrInvalidMemory)
+	memories, err := application.NewListMemories(f.deps).Execute(ctx, regressionBotID)
+	require.NoError(t, err)
+	require.Len(t, memories, 1)
+	assert.Equal(t, "short fact", memories[0].Content())
+}
+
+// TestRevertOfDeletingALegacyNewlineSkillRefusesExplicitly: a skill row that no longer validates is not restored.
+func TestRevertOfDeletingALegacyNewlineSkillRefusesExplicitly(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	f.legacySkill("greet", "line one\nline two")
+	require.NoError(t, application.NewDeleteSkill(f.skills).Execute(ctx, regressionBotID, "greet"))
+	deleted := f.history()[0]
+
+	_, err := application.NewRevertChange(f.deps).Execute(ctx, regressionBotID, deleted.ID())
+	assert.ErrorIs(t, err, berrors.ErrInvalidSkill)
+	_, err = application.NewGetSkill(f.skills).Execute(ctx, regressionBotID, "greet")
+	assert.ErrorIs(t, err, berrors.ErrSkillNotFound, "nothing is restored")
 }

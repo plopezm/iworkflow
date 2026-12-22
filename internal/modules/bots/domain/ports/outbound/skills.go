@@ -14,6 +14,8 @@ type SkillStore interface {
 	ReplaceSkill(ctx context.Context, skill models.Skill) error
 	// GetSkill fails with ErrSkillNotFound.
 	GetSkill(ctx context.Context, name string) (models.Skill, error)
+	// GetStoredSkill returns the row as stored, without the domain checks. It fails with ErrSkillNotFound.
+	GetStoredSkill(ctx context.Context, name string) (StoredSkill, error)
 	// ListSkills returns the valid skills ordered by name, and the names of the stored rows that no longer validate, also
 	// ordered by name. A broken row is left out of the skills, so it never hides the others.
 	ListSkills(ctx context.Context) (skills []models.Skill, unavailable []string, err error)

@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"sort"
+	"time"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
@@ -88,4 +89,17 @@ func (f *fakeScriptPaths) Check(root string, command []string) error {
 		return berrors.ErrSkillPath
 	}
 	return nil
+}
+
+// GetStoredSkill returns the skill as the fake holds it, its time in the file's text form.
+func (s *fakeSkillStore) GetStoredSkill(_ context.Context, name string) (outbound.StoredSkill, error) {
+	skill, ok := s.skills[name]
+	if !ok {
+		return outbound.StoredSkill{}, berrors.ErrSkillNotFound
+	}
+	return outbound.StoredSkill{
+		Name: skill.Name(), Description: skill.Description(), Kind: string(skill.Kind()), Instructions: skill.Instructions(),
+		Command: skill.Command(), InputSchema: skill.InputSchema(), TimeoutSeconds: int64(skill.Timeout() / time.Second),
+		UpdatedAt: skill.UpdatedAt().UTC().Format(time.RFC3339Nano),
+	}, nil
 }

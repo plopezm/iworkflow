@@ -391,3 +391,14 @@ func parseTime(value string) (time.Time, error) {
 
 func storageError(err error) error { return fmt.Errorf("%w: %w", berrors.ErrMemoryStorage, err) }
 
+// GetStoredMemory returns the row as stored, without the domain checks. It fails with ErrMemoryNotFound.
+func (s *memoryStore) GetStoredMemory(ctx context.Context, id string) (outbound.StoredMemory, error) {
+	row, err := s.queries.GetMemory(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return outbound.StoredMemory{}, berrors.ErrMemoryNotFound
+	}
+	if err != nil {
+		return outbound.StoredMemory{}, storageError(err)
+	}
+	return outbound.StoredMemory{ID: row.ID, Content: row.Content, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}, nil
+}

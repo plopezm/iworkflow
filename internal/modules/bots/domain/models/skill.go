@@ -93,11 +93,18 @@ type Skill struct {
 // 32 arguments, an input schema the validator understands (at most 16 KiB) and a timeout: zero means 60 seconds, and
 // the timeout must be a whole number of seconds up to 10 minutes.
 func NewSkill(spec SkillSpec, updatedAt time.Time) (Skill, error) {
+	if skillNamePattern.MatchString(spec.Name) && isReservedSkillName(spec.Name) {
+		return Skill{}, invalidSkill(fmt.Sprintf("the name %q is reserved for a built-in tool", spec.Name))
+	}
+	return ReviseSkill(spec, updatedAt)
+}
+
+// ReviseSkill validates a skill the way NewSkill does, except for the reserved names. It builds the new content of a skill
+// that exists already, and the rows the file stores: a skill created before a name was reserved keeps that name, so the
+// user can still read, edit and delete it. A new skill never goes through here.
+func ReviseSkill(spec SkillSpec, updatedAt time.Time) (Skill, error) {
 	if !skillNamePattern.MatchString(spec.Name) {
 		return Skill{}, invalidSkill("the name must be 1 to 48 characters: a-z, 0-9, '_' or '-', starting with a letter or a digit")
-	}
-	if isReservedSkillName(spec.Name) {
-		return Skill{}, invalidSkill(fmt.Sprintf("the name %q is reserved for a built-in tool", spec.Name))
 	}
 	description := strings.TrimSpace(spec.Description)
 	switch {
@@ -203,7 +210,7 @@ func resolveSkillTimeout(timeout time.Duration) (time.Duration, error) {
 
 // RestoreSkill rebuilds a stored skill, validating it again.
 func RestoreSkill(spec SkillSpec, updatedAt time.Time) (Skill, error) {
-	return NewSkill(spec, updatedAt)
+	return ReviseSkill(spec, updatedAt)
 }
 
 // Name is the identifier of the skill within its bot.

@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"maps"
+	"time"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
@@ -113,4 +114,16 @@ func (s *fakeMemoryStore) TurnsSinceChange(context.Context) (int, error) { retur
 func (s *fakeMemoryStore) SetTurnsSinceChange(_ context.Context, turns int) error {
 	s.turns = turns
 	return nil
+}
+
+// GetStoredMemory returns the memory as the fake holds it, its times in the file's text form.
+func (s *fakeMemoryStore) GetStoredMemory(ctx context.Context, id string) (outbound.StoredMemory, error) {
+	memory, err := s.GetMemory(ctx, id)
+	if err != nil {
+		return outbound.StoredMemory{}, err
+	}
+	return outbound.StoredMemory{
+		ID: memory.ID(), Content: memory.Content(),
+		CreatedAt: memory.CreatedAt().UTC().Format(time.RFC3339Nano), UpdatedAt: memory.UpdatedAt().UTC().Format(time.RFC3339Nano),
+	}, nil
 }

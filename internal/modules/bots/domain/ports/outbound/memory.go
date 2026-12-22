@@ -39,6 +39,8 @@ type MemoryIndex interface {
 	ReplaceMemory(ctx context.Context, memory models.Memory, chunks []models.Chunk) error
 	// GetMemory fails with ErrMemoryNotFound.
 	GetMemory(ctx context.Context, id string) (models.Memory, error)
+	// GetStoredMemory returns the row as stored, without the domain checks. It fails with ErrMemoryNotFound.
+	GetStoredMemory(ctx context.Context, id string) (StoredMemory, error)
 	// ListMemories returns the memories, most recently changed first.
 	ListMemories(ctx context.Context) ([]models.Memory, error)
 	// DeleteMemory removes a memory and its chunks. It fails with ErrMemoryNotFound.

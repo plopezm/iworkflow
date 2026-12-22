@@ -20,7 +20,7 @@ const skillManageSchema = `{"type":"object","properties":{` +
 
 // skillManageUses are the use cases behind skill_manage, already bound to the bot as their actor.
 type skillManageUses struct {
-	get    *GetSkill
+	read   *ReadStoredSkill
 	create *CreateSkill
 	update *UpdateSkill
 	remove *DeleteSkill
@@ -33,7 +33,7 @@ type skillManageUses struct {
 func NewSkillManageTools(deps SkillDeps) ToolProviderFunc {
 	botDeps := deps.By(models.ActorBot)
 	uses := skillManageUses{
-		get: NewGetSkill(botDeps), create: NewCreateSkill(botDeps), update: NewUpdateSkill(botDeps),
+		read: NewReadStoredSkill(botDeps), create: NewCreateSkill(botDeps), update: NewUpdateSkill(botDeps),
 		remove: NewDeleteSkill(botDeps), deps: botDeps.Memory,
 	}
 	return func(bot models.Bot) []outbound.Tool {
@@ -75,15 +75,16 @@ func (u skillManageUses) run(ctx context.Context, botID string, args json.RawMes
 		}
 		return "created skill " + skill.Name(), nil
 	case "edit":
-		current, err := u.get.Execute(ctx, botID, in.Name)
+		// The row is read as stored, so a legacy row that no longer validates can be repaired by naming valid values.
+		current, err := u.read.Execute(ctx, botID, in.Name)
 		if err != nil {
 			return "", err
 		}
-		if err := refuseScriptChange(u.deps, current.Kind()); err != nil {
+		if err := refuseScriptChange(u.deps, models.SkillKind(current.Kind)); err != nil {
 			return "", err
 		}
 		spec := models.SkillSpec{
-			Name: current.Name(), Description: current.Description(), Kind: current.Kind(), Instructions: current.Instructions(),
+			Name: current.Name, Description: current.Description, Kind: models.SkillKind(current.Kind), Instructions: current.Instructions,
 		}
 		if strings.TrimSpace(in.Description) != "" {
 			spec.Description = in.Description
@@ -94,7 +95,7 @@ func (u skillManageUses) run(ctx context.Context, botID string, args json.RawMes
 		if _, err := u.update.Execute(ctx, botID, spec); err != nil {
 			return "", err
 		}
-		return "updated skill " + current.Name(), nil
+		return "updated skill " + current.Name, nil
 	case "delete":
 		if err := u.remove.Execute(ctx, botID, in.Name); err != nil {
 			return "", err

@@ -39,15 +39,14 @@ type skillSnapshot struct {
 	UpdatedAt      string   `json:"updated_at"`
 }
 
-// snapshotMemory encodes a memory as the history stores it.
-func snapshotMemory(memory models.Memory) string {
-	return encodeSnapshot(memorySnapshot{
-		ID: memory.ID(), Content: memory.Content(),
-		CreatedAt: formatInstant(memory.CreatedAt()), UpdatedAt: formatInstant(memory.UpdatedAt()),
-	})
+// snapshotMemory encodes a memory row as the history keeps it: the text of its columns, as the file holds it. The rows are
+// read from the file, not rebuilt from the domain, so a snapshot compares equal to the row it describes.
+func snapshotMemory(row outbound.StoredMemory) string {
+	return encodeSnapshot(memorySnapshot{ID: row.ID, Content: row.Content, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt})
 }
 
-// restoreMemory decodes a memory snapshot through the domain constructor, so a snapshot that breaks an invariant is refused.
+// restoreMemory decodes a memory snapshot through the domain constructor. A snapshot that breaks a rule the domain
+// enforces now (a content too long, say) is refused with ErrInvalidMemory: it is not written, so nothing is lost.
 func restoreMemory(state string) (models.Memory, error) {
 	var snapshot memorySnapshot
 	if err := json.Unmarshal([]byte(state), &snapshot); err != nil {
@@ -68,16 +67,16 @@ func restoreMemory(state string) (models.Memory, error) {
 	return memory, nil
 }
 
-// snapshotSkill encodes a skill as the history stores it.
-func snapshotSkill(skill models.Skill) string {
+// snapshotSkill encodes a skill row as the history keeps it (see snapshotMemory).
+func snapshotSkill(row outbound.StoredSkill) string {
 	return encodeSnapshot(skillSnapshot{
-		Name: skill.Name(), Description: skill.Description(), Kind: string(skill.Kind()),
-		Instructions: skill.Instructions(), Command: skill.Command(), InputSchema: skill.InputSchema(),
-		TimeoutSeconds: int64(skill.Timeout() / time.Second), UpdatedAt: formatInstant(skill.UpdatedAt()),
+		Name: row.Name, Description: row.Description, Kind: row.Kind, Instructions: row.Instructions,
+		Command: row.Command, InputSchema: row.InputSchema, TimeoutSeconds: row.TimeoutSeconds, UpdatedAt: row.UpdatedAt,
 	})
 }
 
-// restoreSkill decodes a skill snapshot through the domain constructor.
+// restoreSkill decodes a skill snapshot through the domain constructor for stored rows. A snapshot that no longer validates
+// is refused with ErrInvalidSkill, as restoreMemory does.
 func restoreSkill(state string) (models.Skill, error) {
 	var snapshot skillSnapshot
 	if err := json.Unmarshal([]byte(state), &snapshot); err != nil {
@@ -105,8 +104,7 @@ func encodeSnapshot(value any) string {
 	return string(encoded)
 }
 
-func formatInstant(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }
-
+// parseInstant reads a time of a snapshot, as the file writes it (RFC 3339 with nanoseconds, UTC).
 func parseInstant(value string) (time.Time, error) {
 	parsed, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
@@ -269,23 +267,23 @@ func planRevert(target models.Change) (revertPlan, error) {
 func currentState(ctx context.Context, tx outbound.MemoryChangeStore, entity models.ChangeEntity, key string) (string, error) {
 	switch entity {
 	case models.EntityMemory:
-		memory, err := tx.GetMemory(ctx, key)
+		row, err := tx.GetStoredMemory(ctx, key)
 		if errors.Is(err, berrors.ErrMemoryNotFound) {
 			return "", nil
 		}
 		if err != nil {
 			return "", fmt.Errorf("read memory: %w", err)
 		}
-		return snapshotMemory(memory), nil
+		return snapshotMemory(row), nil
 	case models.EntitySkill:
-		skill, err := tx.GetSkill(ctx, key)
+		row, err := tx.GetStoredSkill(ctx, key)
 		if errors.Is(err, berrors.ErrSkillNotFound) {
 			return "", nil
 		}
 		if err != nil {
 			return "", fmt.Errorf("read skill: %w", err)
 		}
-		return snapshotSkill(skill), nil
+		return snapshotSkill(row), nil
 	}
 	return "", fmt.Errorf("%w: the entity %q is unknown", berrors.ErrInvalidChange, entity)
 }

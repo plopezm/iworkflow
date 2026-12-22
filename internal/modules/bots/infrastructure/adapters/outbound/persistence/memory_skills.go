@@ -10,6 +10,7 @@ import (
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence/memorygen"
 )
 
@@ -137,4 +138,24 @@ func toSkill(row memorygen.Skill) (models.Skill, error) {
 		return models.Skill{}, fmt.Errorf("stored skill %s: %w", row.Name, err)
 	}
 	return skill, nil
+}
+
+// GetStoredSkill returns the row as stored, without the domain checks. It fails with ErrSkillNotFound. Only a command that
+// is not JSON is reported as a storage error: every other stored value is kept as it is.
+func (s *memoryStore) GetStoredSkill(ctx context.Context, name string) (outbound.StoredSkill, error) {
+	row, err := s.queries.GetSkill(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return outbound.StoredSkill{}, berrors.ErrSkillNotFound
+	}
+	if err != nil {
+		return outbound.StoredSkill{}, storageError(err)
+	}
+	var command []string
+	if err := json.Unmarshal([]byte(row.Command), &command); err != nil {
+		return outbound.StoredSkill{}, storageError(fmt.Errorf("stored skill %s command: %w", row.Name, err))
+	}
+	return outbound.StoredSkill{
+		Name: row.Name, Description: row.Description, Kind: row.Kind, Instructions: row.Instructions,
+		Command: command, InputSchema: row.InputSchema, TimeoutSeconds: row.TimeoutSeconds, UpdatedAt: row.UpdatedAt,
+	}, nil
 }

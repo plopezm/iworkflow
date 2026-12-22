@@ -103,8 +103,12 @@ func (u *SaveMemory) Execute(ctx context.Context, botID string, content string) 
 		if err := tx.CreateMemory(ctx, memory, chunks); err != nil {
 			return fmt.Errorf("create memory: %w", err)
 		}
-		_, err := recordChange(ctx, tx, u.deps, models.ChangeSpec{
-			Entity: models.EntityMemory, Key: memory.ID(), Action: models.ActionCreate, After: snapshotMemory(memory),
+		row, err := tx.GetStoredMemory(ctx, memory.ID())
+		if err != nil {
+			return fmt.Errorf("read memory: %w", err)
+		}
+		_, err = recordChange(ctx, tx, u.deps, models.ChangeSpec{
+			Entity: models.EntityMemory, Key: memory.ID(), Action: models.ActionCreate, After: snapshotMemory(row),
 		})
 		return err
 	})
@@ -128,12 +132,17 @@ func (u *UpdateMemory) Execute(ctx context.Context, botID string, memoryID strin
 		return MemoryWrite{}, fmt.Errorf("update memory: %w", err)
 	}
 	defer closeStore(store, &err)
-	current, err := store.GetMemory(ctx, memoryID)
+	// The row is read as stored: a row that no longer validates can still be replaced, and its content is kept in the history.
+	current, err := store.GetStoredMemory(ctx, memoryID)
 	if err != nil {
 		return MemoryWrite{}, fmt.Errorf("update memory: %w", err)
 	}
-	// The content is validated, and trimmed, before any embedding is computed.
-	probe, err := current.Revise(content, u.deps.Clock.Now())
+	createdAt, err := parseInstant(current.CreatedAt)
+	if err != nil {
+		return MemoryWrite{}, fmt.Errorf("update memory: %w", err)
+	}
+	// The new content is validated, and trimmed, before any embedding is computed.
+	probe, err := models.NewMemory(memoryID, content, u.deps.Clock.Now())
 	if err != nil {
 		return MemoryWrite{}, fmt.Errorf("update memory: %w", err)
 	}
@@ -143,21 +152,25 @@ func (u *UpdateMemory) Execute(ctx context.Context, botID string, memoryID strin
 	}
 	var revised models.Memory
 	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
-		before, err := tx.GetMemory(ctx, memoryID)
+		before, err := tx.GetStoredMemory(ctx, memoryID)
 		if err != nil {
 			return fmt.Errorf("read memory: %w", err)
 		}
-		next, err := before.Revise(content, u.deps.Clock.Now())
+		next, err := models.RestoreMemory(memoryID, probe.Content(), createdAt, u.deps.Clock.Now())
 		if err != nil {
 			return fmt.Errorf("revise memory: %w", err)
 		}
 		if err := tx.ReplaceMemory(ctx, next, chunks); err != nil {
 			return fmt.Errorf("replace memory: %w", err)
 		}
+		after, err := tx.GetStoredMemory(ctx, memoryID)
+		if err != nil {
+			return fmt.Errorf("read memory: %w", err)
+		}
 		revised = next
 		_, err = recordChange(ctx, tx, u.deps, models.ChangeSpec{
 			Entity: models.EntityMemory, Key: memoryID, Action: models.ActionUpdate,
-			Before: snapshotMemory(before), After: snapshotMemory(next),
+			Before: snapshotMemory(before), After: snapshotMemory(after),
 		})
 		return err
 	})
@@ -182,7 +195,7 @@ func (u *DeleteMemory) Execute(ctx context.Context, botID string, memoryID strin
 	}
 	defer closeStore(store, &err)
 	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
-		current, err := tx.GetMemory(ctx, memoryID)
+		current, err := tx.GetStoredMemory(ctx, memoryID)
 		if err != nil {
 			return fmt.Errorf("read memory: %w", err)
 		}
