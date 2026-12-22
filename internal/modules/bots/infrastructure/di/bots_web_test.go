@@ -9,7 +9,7 @@ import (
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
-func TestNewModuleWithoutWebOptionsKeepsWebSearchOff(t *testing.T) {
+func TestNewModuleWithoutWebOptionsReadsTheSavedSettings(t *testing.T) {
 	module, err := NewModule(nil, t.TempDir(), nil)
 	require.NoError(t, err)
 	assert.NotNil(t, module)

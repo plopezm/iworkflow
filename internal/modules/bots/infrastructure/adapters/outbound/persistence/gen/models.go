@@ -56,12 +56,39 @@ type Bot struct {
 	Paused              int64
 }
 
+type BotFetchException struct {
+	BotID string
+	Host  string
+	Port  int64
+}
+
 type BotNotification struct {
 	ID        string
 	BotID     string
 	Title     string
 	Body      string
 	CreatedAt string
+}
+
+type BotPermissionGrant struct {
+	ID        string
+	Actor     string
+	Action    string
+	Target    string
+	Once      int64
+	DecidedBy string
+	CreatedAt int64
+}
+
+type BotPermissionRequest struct {
+	ID        string
+	Actor     string
+	Action    string
+	Target    string
+	Decision  string
+	DecidedBy string
+	CreatedAt int64
+	DecidedAt int64
 }
 
 type BotProvider struct {
@@ -100,6 +127,13 @@ type BotScheduleRun struct {
 	SessionID  string
 	Output     string
 	Error      string
+}
+
+type BotWebSearch struct {
+	ID       int64
+	Provider string
+	BaseUrl  string
+	ApiKey   string
 }
 
 type CodeHostSetting struct {

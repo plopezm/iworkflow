@@ -1,0 +1,18 @@
+-- name: ListFetchExceptions :many
+SELECT host, port FROM bot_fetch_exceptions WHERE bot_id = ? ORDER BY host, port;
+
+-- name: InsertFetchException :exec
+INSERT OR IGNORE INTO bot_fetch_exceptions (bot_id, host, port) VALUES (?, ?, ?);
+
+-- name: DeleteFetchException :execrows
+DELETE FROM bot_fetch_exceptions WHERE bot_id = ? AND host = ? AND port = ?;
+
+-- name: GetWebSearch :one
+SELECT provider, base_url, api_key FROM bot_web_search WHERE id = 1;
+
+-- name: UpsertWebSearch :exec
+INSERT INTO bot_web_search (id, provider, base_url, api_key) VALUES (1, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, base_url = excluded.base_url, api_key = excluded.api_key;
+
+-- name: DeleteWebSearch :execrows
+DELETE FROM bot_web_search WHERE id = 1;

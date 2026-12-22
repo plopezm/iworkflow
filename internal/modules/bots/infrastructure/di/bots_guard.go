@@ -1,19 +1,21 @@
 package di
 
 import (
+	"database/sql"
 	"fmt"
 
 	"iworkflow/internal/core/guard"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 )
 
-// newInMemoryGuard builds the guard that authorizes the file and command actions of the bots, with the in-memory
-// permission store and auditor from core/guard. This is the first implementation: grants, pending requests and audit
-// records last only while the process runs. A persistent store or auditor replaces them here, behind this constructor,
-// without changing the tools.
-func newInMemoryGuard(roots guard.RootLookup) (*guard.Guard, guard.Auditor, error) {
-	store, err := guard.NewMemoryStore(systemClock{}, uuidGenerator{})
+// newGuard builds the guard that authorizes the file and command actions of the bots. Its grants and pending requests
+// live in the main database (persistence.PermissionStore), so a grant survives a restart and a request stays listed
+// until the user decides it. The audit trail stays in memory for now: the decisions themselves are stored with who made
+// them and when.
+func newGuard(db *sql.DB, roots guard.RootLookup) (*guard.Guard, guard.Auditor, error) {
+	store, err := persistence.NewPermissionStore(db, systemClock{}, uuidGenerator{})
 	if err != nil {
-		return nil, nil, fmt.Errorf("in-memory permission store: %w", err)
+		return nil, nil, fmt.Errorf("permission store: %w", err)
 	}
 	auditor := guard.NewMemoryAuditor()
 	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: auditor, Clock: systemClock{}})
