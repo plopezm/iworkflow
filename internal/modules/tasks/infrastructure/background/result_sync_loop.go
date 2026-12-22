@@ -76,11 +76,21 @@ func (r *resultSyncReporter) causesToLog(err error) []string {
 	return due
 }
 
+// recovered forgets every logged cause. A pass that completes without error ended the failures, so a cause that comes back is
+// logged again at once, not after the interval.
+func (r *resultSyncReporter) recovered() {
+	clear(r.logged)
+}
+
 func logResultSyncOutcome(reporter *resultSyncReporter, synced int, err error) {
 	for _, cause := range reporter.causesToLog(err) {
 		slog.Warn("some node results are still pending", "error", cause)
 	}
-	if err == nil && synced > 0 {
+	if err != nil {
+		return
+	}
+	reporter.recovered()
+	if synced > 0 {
 		slog.Info("node results synced to the master", "count", synced)
 	}
 }

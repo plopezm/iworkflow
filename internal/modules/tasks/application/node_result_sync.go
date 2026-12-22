@@ -16,6 +16,10 @@ import (
 // resultRefNamespace is the prefix of the master copies of the node results (outbound.NodeResultRef).
 const resultRefNamespace string = "refs/relay/"
 
+// staleLookupStopAfter is how many task lookups in a row must fail before a release sweep stops. One failing row is skipped;
+// that many in a row is a store that is down, and the sweep stops so it does not ask the store once per copy.
+const staleLookupStopAfter = 3
+
 // errResultNotHeld means a node worktree is gone and the master holds no copy of its result.
 var errResultNotHeld = errors.New("el resultado no está en este PC")
 
@@ -205,8 +209,9 @@ func (u *NodeResultSync) Execute(ctx context.Context) (int, error) {
 // task is still open is kept, and so is a ref outside this sweep's namespace (another branch, a malformed name, or the copy of
 // a task of another node). A copy whose task no longer exists is released. Each repository is listed on its own, so a
 // repository that cannot be listed does not stop the others; its failure is returned with the others, joined. A failed task
-// lookup ends the pass: a store that fails one lookup fails the next ones too, so the pass stops at the first one and the
-// next pass retries. Every task is looked up once per pass. Every step is idempotent: a copy that is already gone is simply
+// lookup skips that copy and the pass goes on, so one bad row never blocks the copies after it. Only staleLookupStopAfter
+// failed lookups in a row end the pass (a store-wide outage), and the next pass retries. Every task is looked up once per
+// pass. Every step is idempotent: a copy that is already gone is simply
 // not listed. It returns how many copies it released.
 func (u *NodeResultSync) ReleaseStale(ctx context.Context) (int, error) {
 	workspaces, err := u.lifecycle.Workspaces(ctx)
@@ -215,6 +220,8 @@ func (u *NodeResultSync) ReleaseStale(ctx context.Context) (int, error) {
 	}
 	released := 0
 	var failures []error
+	// failedInARow counts the failed lookups since the last good one, across the repositories: a store-wide outage crosses them.
+	failedInARow := 0
 	lookup := newStaleLookup(u.lifecycle.Repository())
 	for _, workspace := range workspaces {
 		refs, err := u.results.ListResults(ctx, workspace.Path)
@@ -226,8 +233,13 @@ func (u *NodeResultSync) ReleaseStale(ctx context.Context) (int, error) {
 			stale, err := u.isStaleResult(ctx, ref, lookup)
 			if err != nil {
 				failures = append(failures, fmt.Errorf("revisar la copia %s: %w", ref, err))
-				return released, errors.Join(failures...)
+				failedInARow++
+				if failedInARow == staleLookupStopAfter {
+					return released, errors.Join(failures...)
+				}
+				continue
 			}
+			failedInARow = 0
 			if !stale {
 				continue
 			}

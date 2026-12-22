@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -140,39 +141,112 @@ func TestNodeResultSyncExecuteRetriesStaleReleases(t *testing.T) {
 	assert.Equal(t, []string{"/repos/demo|" + f.ref}, f.results.released)
 }
 
-// failingFinds is a task store whose lookups all fail, the way a store that went down does. It counts the lookups.
-type failingFinds struct {
+// lookupStore is a task store whose lookups fail for the tasks it is told to fail, and answer the rest from the fake. It counts
+// every lookup.
+type lookupStore struct {
 	*fakeRepository
+	failing map[models.TaskID]bool
+	failAll bool
 	lookups int
 }
 
-func (f *failingFinds) Find(context.Context, models.TaskID) (*models.Task, error) {
-	f.lookups++
-	return nil, errors.New("database is locked")
+func (s *lookupStore) Find(ctx context.Context, id models.TaskID) (*models.Task, error) {
+	s.lookups++
+	if s.failAll || s.failing[id] {
+		return nil, errors.New("database is locked")
+	}
+	return s.fakeRepository.Find(ctx, id)
 }
 
-// A store that fails every lookup stops the sweep at its first failure: the copies it did not reach stay where they are, and
-// the pass does not ask the store once per copy. The next pass retries them.
-func TestReleaseStaleStopsAtAFailingLookupAndDoesNotAskPerCopy(t *testing.T) {
-	t.Parallel()
-	f := newStaleFixture(t, models.StatusMerged)
-	other := newTaskIDValue(t)
-	otherRef, err := outbound.NodeResultRef(syncNode, other.String())
-	require.NoError(t, err)
-	f.results.listed["/repos/demo"] = []string{f.ref, otherRef}
-	store := &failingFinds{fakeRepository: f.repo}
+// sweepWith is the sweep of the fixture over another task store.
+func (f *staleFixture) sweepWith(store outbound.TaskRepository) *application.NodeResultSync {
 	lifecycle := application.NewTaskLifecycle(store, &fakePublisher{}, listedWorkspaces{list: []models.WorkspaceRef{
 		{ID: "ws-1", Name: "demo", Path: "/repos/demo", BaseBranch: "main"},
 		{ID: "ws-2", Name: "api", Path: "/repos/api", BaseBranch: "main"},
 	}}, clock)
-	sweep := application.NewNodeResultSync(lifecycle, &fakeNodeWorktree{}, f.results, newFakeResultState(), clock)
+	return application.NewNodeResultSync(lifecycle, &fakeNodeWorktree{}, f.results, newFakeResultState(), clock)
+}
 
-	released, err := sweep.ReleaseStale(context.Background())
+// mergedCopy adds a merged task of this node to the store and returns its result ref.
+func (f *staleFixture) mergedCopy(t *testing.T) string {
+	t.Helper()
+	task := remoteTask(models.StatusMerged)
+	f.repo.tasks[task.ID] = task
+	ref, err := outbound.NodeResultRef(syncNode, task.ID.String())
+	require.NoError(t, err)
+	return ref
+}
+
+// A row whose lookup fails is skipped: the copies of the other tasks are still released, and the failure is returned.
+func TestReleaseStaleSkipsARowWhoseLookupFailsAndReleasesTheRest(t *testing.T) {
+	t.Parallel()
+	f := newStaleFixture(t, models.StatusMerged)
+	okRef := f.mergedCopy(t)
+	f.results.listed["/repos/demo"] = []string{f.ref, okRef}
+	store := &lookupStore{fakeRepository: f.repo, failing: map[models.TaskID]bool{f.task.ID: true}}
+
+	released, err := f.sweepWith(store).ReleaseStale(context.Background())
 
 	require.ErrorContains(t, err, "database is locked")
+	assert.Equal(t, 2, store.lookups, "the failing row is looked up, and so is the copy after it")
+	assert.Equal(t, 1, released)
+	assert.Equal(t, []string{"/repos/demo|" + okRef}, f.results.released, "the later copy is released; the failing row is kept for the next pass")
+}
+
+// A store that fails every lookup is a store-wide outage: the sweep stops after three failed lookups in a row, so it does not ask
+// the store once per copy. The three failures are returned, joined, and the next pass retries.
+func TestReleaseStaleStopsAfterThreeConsecutiveFailedLookups(t *testing.T) {
+	t.Parallel()
+	f := newStaleFixture(t, models.StatusMerged)
+	refs := []string{f.ref}
+	for range 4 {
+		refs = append(refs, newStaleRefFor(t, newTaskIDValue(t)))
+	}
+	f.results.listed["/repos/demo"] = refs
+	store := &lookupStore{fakeRepository: f.repo, failAll: true}
+
+	released, err := f.sweepWith(store).ReleaseStale(context.Background())
+
+	require.ErrorContains(t, err, "database is locked")
+	assert.Equal(t, 3, strings.Count(err.Error(), "database is locked"), "one error per failed lookup before the stop")
+	assert.Equal(t, 3, store.lookups, "the sweep stops at the third consecutive failure")
 	assert.Zero(t, released)
-	assert.Equal(t, 1, store.lookups, "one failing lookup ends the pass; the copies behind it are not asked for one by one")
 	assert.Empty(t, f.results.released)
+}
+
+// Only consecutive failures stop the sweep: a successful lookup resets the count, so failures spread over the pass do not.
+func TestReleaseStaleFailuresSpreadOverThePassDoNotStopIt(t *testing.T) {
+	t.Parallel()
+	f := newStaleFixture(t, models.StatusMerged)
+	failing := map[models.TaskID]bool{}
+	var refs []string
+	for i := range 6 {
+		var ref string
+		if i%3 == 2 {
+			ref = f.mergedCopy(t)
+		} else {
+			id := newTaskIDValue(t)
+			failing[id] = true
+			ref = newStaleRefFor(t, id)
+		}
+		refs = append(refs, ref)
+	}
+	f.results.listed["/repos/demo"] = refs
+	store := &lookupStore{fakeRepository: f.repo, failing: failing}
+
+	released, err := f.sweepWith(store).ReleaseStale(context.Background())
+
+	require.ErrorContains(t, err, "database is locked")
+	assert.Equal(t, 6, store.lookups, "no run of three failures in a row, so every copy is looked up")
+	assert.Equal(t, 2, released)
+}
+
+// newStaleRefFor is the result ref of a task of this node.
+func newStaleRefFor(t *testing.T, id models.TaskID) string {
+	t.Helper()
+	ref, err := outbound.NodeResultRef(syncNode, id.String())
+	require.NoError(t, err)
+	return ref
 }
 
 // The copy of a task of this node that is not closed is kept whatever its status: only a merged or discarded task, or one that

@@ -1,7 +1,9 @@
 package git
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -343,4 +345,101 @@ func TestBundleRefreshTimeoutIsARefreshFailure(t *testing.T) {
 	require.ErrorIs(t, err, werrors.NodeBaseRefreshFailed("origin/main"))
 	require.NotErrorIs(t, err, outbound.ErrNodeBaseMissing)
 	require.NoFileExists(t, filepath.Join(dir, bundleFile))
+}
+
+// installRemoteErrorShim puts a git wrapper first on PATH that makes `fetch` and `ls-remote` fail the way a remote does: they
+// print the text in IWF_TEST_REMOTE_STDERR and exit 128. Every other command runs the real git.
+func installRemoteErrorShim(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the git wrapper is a shell script")
+	}
+	realGit, err := exec.LookPath("git")
+	require.NoError(t, err)
+	shimDir := t.TempDir()
+	script := "#!/bin/sh\n" +
+		"if [ \"$3\" = fetch ] || [ \"$3\" = ls-remote ]; then\n" +
+		"  printf '%s\\n' \"$IWF_TEST_REMOTE_STDERR\" >&2\n" +
+		"  exit 128\n" +
+		"fi\n" +
+		"exec '" + realGit + "' \"$@\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(shimDir, "git"), []byte(script), 0o755))
+	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// installSlowRemoteShim puts a git wrapper first on PATH whose `fetch` fails after 1.2 seconds, and whose `ls-remote` never
+// answers. Every other command runs the real git.
+func installSlowRemoteShim(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the git wrapper is a shell script")
+	}
+	realGit, err := exec.LookPath("git")
+	require.NoError(t, err)
+	shimDir := t.TempDir()
+	script := "#!/bin/sh\n" +
+		"if [ \"$3\" = fetch ]; then\n" +
+		"  sleep 1.2\n" +
+		"  exit 1\n" +
+		"fi\n" +
+		"if [ \"$3\" = ls-remote ]; then\n" +
+		"  exec sleep 60\n" +
+		"fi\n" +
+		"exec '" + realGit + "' \"$@\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(shimDir, "git"), []byte(script), 0o755))
+	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// captureLogs makes the default logger write every record, of every level, into the returned buffer until the test ends.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &buf
+}
+
+// A remote that fails with a credentialed URL in its message (git prints the URL it could not reach) must not leak the
+// credentials into the log or into the error of the refresh, and a refresh failure is still logged.
+func TestBundleRefreshFailureNeverLogsOrReturnsRemoteCredentials(t *testing.T) {
+	master, _ := originFixture(t)
+	const secret = "S3cretDeployToken"
+	const querySecret = "QueryTokenValue42"
+	remoteURL := "https://deploy:" + secret + "@git.example.test/team/repo.git?access_token=" + querySecret
+	runGitIn(t, master, "remote", "set-url", "origin", remoteURL)
+	t.Setenv("IWF_TEST_REMOTE_STDERR", "fatal: unable to access '"+remoteURL+"': Could not resolve host: git.example.test")
+	installRemoteErrorShim(t)
+	logs := captureLogs(t)
+	adapter, err := NewWorktreeAdapter(t.TempDir())
+	require.NoError(t, err)
+
+	_, err = adapter.BundleBase(context.Background(), master, "origin/main", nil, t.TempDir())
+
+	require.ErrorIs(t, err, werrors.NodeBaseRefreshFailed("origin/main"))
+	require.Contains(t, logs.String(), "could not refresh the base from its remote", "the refresh failure is still logged")
+	for _, leaked := range []string{secret, querySecret} {
+		require.NotContains(t, logs.String(), leaked, "the log must not carry the remote credentials")
+		require.NotContains(t, err.Error(), leaked, "the error must not carry the remote credentials")
+	}
+}
+
+// A failed fetch is classified by an ls-remote that runs in the time the fetch left: the refresh as a whole stays within one
+// fetch bound, not two.
+func TestBundleRefreshSharesOneDeadlineAcrossFetchAndClassification(t *testing.T) {
+	master, _ := originFixture(t)
+	installSlowRemoteShim(t)
+	adapter, err := NewWorktreeAdapter(t.TempDir())
+	require.NoError(t, err)
+	const bound = 1500 * time.Millisecond
+
+	start := time.Now()
+	_, err = adapter.bundleBase(context.Background(), master, "origin/main", nil, t.TempDir(), bundleOptions{
+		timeout:      bundleTimeout,
+		fetchTimeout: bound,
+	})
+	elapsed := time.Since(start)
+
+	require.ErrorIs(t, err, werrors.NodeBaseRefreshFailed("origin/main"))
+	require.Less(t, elapsed, bound+700*time.Millisecond, "the fetch and the ls-remote share one bound of %s, but the refresh took %s", bound, elapsed)
 }

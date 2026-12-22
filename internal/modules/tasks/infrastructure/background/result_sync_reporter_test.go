@@ -29,3 +29,21 @@ func TestResultSyncReporterLogsEachCauseOncePerInterval(t *testing.T) {
 	assert.Equal(t, []string{"tarea 1: store down", "listar: store down"}, reporter.causesToLog(stuck), "a cause is logged again once the interval has passed")
 	assert.Nil(t, reporter.causesToLog(nil), "no failure, nothing to log")
 }
+
+// A pass that completes without error is a recovery: the causes it forgets are logged again if they recur, even inside the
+// interval. Otherwise a recurrence right after a recovery would be silent.
+func TestResultSyncReporterLogsARecurrenceAfterARecovery(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	now := start
+	reporter := newResultSyncReporter(10*time.Minute, func() time.Time { return now })
+	stuck := errors.New("tarea 1: store down")
+
+	assert.Equal(t, []string{"tarea 1: store down"}, reporter.causesToLog(stuck), "the first failure is logged")
+
+	now = start.Add(time.Minute)
+	logResultSyncOutcome(reporter, 0, nil)
+
+	now = start.Add(2 * time.Minute)
+	assert.Equal(t, []string{"tarea 1: store down"}, reporter.causesToLog(stuck), "the same cause after a recovery is logged again, inside the interval")
+}

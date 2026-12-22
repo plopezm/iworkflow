@@ -1,0 +1,51 @@
+package git
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// Git output can carry a remote URL with its credentials: the userinfo and the token-like query values never reach a log
+// line or an error text, and the rest of the text is kept.
+func TestRedactRemoteTextHidesURLUserinfoAndTokenQueries(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"userinfo with password":    "fatal: unable to access 'https://deploy:S3cret@git.example.test/r.git/': Could not resolve host",
+		"userinfo name only":        "https://octocat@host/x",
+		"token query value":         "https://h/x.git?access_token=QTOK&ref=main",
+		"api key before a fragment": "https://h/x?ref=main&api_key=K1#frag",
+		"no credentials":            "remote: Password authentication not supported; see https://h/docs",
+		"plain repository":          "fatal: repository 'https://h/x.git/' not found",
+	}
+	want := map[string]string{
+		"userinfo with password":    "fatal: unable to access 'https://***@git.example.test/r.git/': Could not resolve host",
+		"userinfo name only":        "https://***@host/x",
+		"token query value":         "https://h/x.git?access_token=***&ref=main",
+		"api key before a fragment": "https://h/x?ref=main&api_key=***#frag",
+		"no credentials":            "remote: Password authentication not supported; see https://h/docs",
+		"plain repository":          "fatal: repository 'https://h/x.git/' not found",
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, want[name], redactRemoteText(text))
+		})
+	}
+}
+
+// A remote call cancelled by its parent is returned as it was cancelled, so callers still see the cancel, and its text is
+// redacted like every other error of the refresh.
+func TestRefreshCauseKeepsTheCancelAndRedactsTheText(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cause := fmt.Errorf("ls-remote origin: https://deploy:S3cret@h/x.git: %w", context.Canceled)
+
+	err := refreshCause(ctx, cause, "origin", "main")
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotContains(t, err.Error(), "S3cret")
+}

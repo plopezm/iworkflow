@@ -150,6 +150,8 @@ func (a *WorktreeAdapter) resolveBase(ctx context.Context, repo string, base str
 // current.
 func fetchRemoteBranch(ctx context.Context, repo string, remote string, branch string, bound time.Duration) error {
 	refspec := "+" + localRefsPrefix + branch + ":" + remoteRefsPrefix + remote + "/" + branch
+	// The fetch and the classification that follows a failed fetch share this deadline: a refresh never takes more than bound.
+	deadline := time.Now().Add(bound)
 	out, err := runBounded(ctx, bound, repo, "fetch", "--quiet", remote, refspec)
 	if err != nil {
 		return refreshCause(ctx, err, remote, branch)
@@ -157,7 +159,7 @@ func fetchRemoteBranch(ctx context.Context, repo string, remote string, branch s
 	if out.success {
 		return nil
 	}
-	lacks, err := remoteLacksBranch(ctx, repo, remote, branch, bound)
+	lacks, err := remoteLacksBranch(ctx, repo, remote, branch, deadline)
 	if err != nil {
 		return refreshCause(ctx, err, remote, branch)
 	}
@@ -172,8 +174,9 @@ const lsRemoteNoMatch = 2
 
 // remoteLacksBranch asks the remote whether it has branch. It is true only when the remote answers that it has no such
 // branch. A remote that cannot be asked (unreachable, timed out, access refused) is an error, never a missing branch.
-func remoteLacksBranch(ctx context.Context, repo string, remote string, branch string, bound time.Duration) (bool, error) {
-	out, err := runBounded(ctx, bound, repo, "ls-remote", "--exit-code", remote, localRefsPrefix+branch)
+func remoteLacksBranch(ctx context.Context, repo string, remote string, branch string, deadline time.Time) (bool, error) {
+	// The question gets only the time the fetch left before deadline, never a full bound of its own.
+	out, err := runBounded(ctx, time.Until(deadline), repo, "ls-remote", "--exit-code", remote, localRefsPrefix+branch)
 	if err != nil {
 		return false, err
 	}
@@ -191,14 +194,16 @@ func remoteLacksBranch(ctx context.Context, repo string, remote string, branch s
 // it is; a timeout or any other failure to reach the remote is a refresh failure.
 func refreshCause(ctx context.Context, err error, remote string, branch string) error {
 	if ctx.Err() != nil {
-		return err
+		// The cancel is kept for the caller; its text is redacted like any other text of a remote call.
+		return redactedError{text: redactRemoteText(err.Error()), cause: err}
 	}
 	return refreshFailed(remote, branch, err.Error())
 }
 
 // refreshFailed is the refresh failure of remote/branch. The cause goes to the log only: git output can carry a URL.
 func refreshFailed(remote string, branch string, cause string) error {
-	slog.Warn("could not refresh the base from its remote", "remote", remote, "branch", branch, "cause", cause)
+	// git output can carry the URL of the remote with its credentials: the log gets the redacted text only.
+	slog.Warn("could not refresh the base from its remote", "remote", remote, "branch", branch, "cause", redactRemoteText(cause))
 	return werrors.NodeBaseRefreshFailed(remote + "/" + branch)
 }
 
