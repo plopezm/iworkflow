@@ -182,6 +182,18 @@ type TaskAttachment struct {
 	CreatedAt time.Time
 }
 
+type TaskBtwQuestion struct {
+	Seq      int64
+	ID       string
+	TaskID   string
+	Question string
+	Answer   string
+	Status   string
+	Error    sql.NullString
+	AskedAt  time.Time
+	EndedAt  sql.NullTime
+}
+
 type TaskDependency struct {
 	PredecessorID string
 	SuccessorID   string
