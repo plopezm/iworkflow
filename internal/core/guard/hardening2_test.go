@@ -328,3 +328,32 @@ func TestAPanicDuringARefreshDoesNotStopLaterRefreshes(t *testing.T) {
 	var required *guard.PermissionRequiredError
 	require.ErrorAs(t, err, &required, "the refresh ran again and found the sandbox broken")
 }
+
+func TestOpenRefusesEveryWriteFlagOnAHardLinkedFileAndLeavesItIntact(t *testing.T) {
+	flags := map[string]int{
+		"O_WRONLY":          os.O_WRONLY,
+		"O_RDWR":            os.O_RDWR,
+		"O_APPEND":          os.O_WRONLY | os.O_APPEND,
+		"O_CREATE":          os.O_WRONLY | os.O_CREATE,
+		"O_TRUNC":           os.O_WRONLY | os.O_TRUNC,
+		"O_RDWR|O_TRUNC":    os.O_RDWR | os.O_TRUNC,
+		"O_RDONLY|O_CREATE": os.O_RDONLY | os.O_CREATE,
+		"O_RDONLY|O_TRUNC":  os.O_RDONLY | os.O_TRUNC,
+	}
+	for name, flag := range flags {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t)
+			require.NoError(t, os.WriteFile(fx.outside, []byte("keep"), 0o600))
+			link := filepath.Join(fx.root, "alias.txt")
+			require.NoError(t, os.Link(fx.outside, link))
+
+			file, err := guard.Open(fx.root, link, flag, 0o600)
+
+			require.ErrorIs(t, err, guard.ErrHardLinked)
+			assert.Nil(t, file)
+			data, readErr := os.ReadFile(fx.outside)
+			require.NoError(t, readErr)
+			assert.Equal(t, "keep", string(data), "the shared file is not truncated or written")
+		})
+	}
+}
