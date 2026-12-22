@@ -95,13 +95,15 @@ func TestAgentProgramWithItsHookInstallsTheSettingsOnTheNode(t *testing.T) {
 	output := string(attachment.Scrollback) + collectOutput(t, attachment.Output)
 
 	assert.Contains(t, output, "--settings", "the node passes the settings to the program")
-	assert.Contains(t, output, "claude-settings.json")
+	assert.Regexp(t, `relay-cache/agent-hooks/[0-9a-f]+/claude-settings-[0-9a-f]{16}\.json`, output, "each launch has its own settings file under the node cache")
 	assert.Contains(t, output, "done")
-	assert.True(t, settingsFileUnder(t, root), "the settings file is written on the node")
 	require.NoError(t, adapter.Close(ctx, session.ID))
+	// The launch removes its own settings when it ends, so a finished launch leaves none behind.
+	assert.Eventually(t, func() bool { return !settingsFileUnder(t, root) }, 10*time.Second, 50*time.Millisecond, "the settings of an ended launch are removed from the node")
 }
 
-// settingsFileUnder reports whether a Claude settings file was written under root.
+// settingsFileUnder reports whether a Claude settings file is under root. Each launch writes its own file, named with a
+// random suffix, so the name is matched by its prefix and suffix; the single file older nodes wrote is matched too.
 func settingsFileUnder(t *testing.T, root string) bool {
 	t.Helper()
 	found := false
@@ -109,7 +111,8 @@ func settingsFileUnder(t *testing.T, root string) bool {
 		if err != nil {
 			return err
 		}
-		if !entry.IsDir() && entry.Name() == "claude-settings.json" {
+		name := entry.Name()
+		if !entry.IsDir() && (name == "claude-settings.json" || (strings.HasPrefix(name, "claude-settings-") && strings.HasSuffix(name, ".json"))) {
 			found = true
 		}
 		return nil
