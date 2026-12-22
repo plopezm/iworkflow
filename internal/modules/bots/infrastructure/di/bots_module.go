@@ -2,6 +2,7 @@
 package di
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/cronparser"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
@@ -46,12 +48,39 @@ type Module struct {
 	SearchMemory   *application.SearchMemory
 	RecordMessage  *application.RecordMessage
 	SearchSessions *application.SearchSessions
-	ListSkills     *application.ListSkills
-	GetSkill       *application.GetSkill
-	CreateSkill    *application.CreateSkill
-	UpdateSkill    *application.UpdateSkill
-	DeleteSkill    *application.DeleteSkill
-	RunBot         *application.RunBot
+	Schedules      application.ScheduleUseCases
+	Notify         *application.Notify
+	ListNotifies   *application.ListNotifications
+	// Scheduler runs the schedules; Run starts it. It is not started by NewModule.
+	Scheduler   *application.Scheduler
+	ListSkills  *application.ListSkills
+	GetSkill    *application.GetSkill
+	CreateSkill *application.CreateSkill
+	UpdateSkill *application.UpdateSkill
+	DeleteSkill *application.DeleteSkill
+	RunBot      *application.RunBot
+}
+
+// Run drives the module's schedules until ctx ends. It owns the scheduler and every run it starts: when ctx ends it cancels
+// the runs in progress and returns only after they have all returned. Call it once, from the application's lifecycle.
+func (m *Module) Run(ctx context.Context) error {
+	if err := m.Scheduler.Run(ctx); err != nil {
+		return fmt.Errorf("run schedules: %w", err)
+	}
+	return nil
+}
+
+// lateRunner hands runs to the run use case. The scheduler and the tools that manage schedules are built before the run use
+// case, which needs the tools; NewModule sets the target once everything exists, before any run can start.
+type lateRunner struct{ target *application.RunBot }
+
+// Execute runs the turn on the run use case.
+func (r *lateRunner) Execute(ctx context.Context, input application.RunInput) (application.RunResult, error) {
+	result, err := r.target.Execute(ctx, input)
+	if err != nil {
+		return result, fmt.Errorf("run turn: %w", err)
+	}
+	return result, nil
 }
 
 type uuidGenerator struct{}
@@ -61,6 +90,9 @@ func (uuidGenerator) NewID() string { return uuid.NewString() }
 type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now() }
+
+// After waits for the duration on the system clock.
+func (systemClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
 
 // NewProviderClient returns the HTTP client of the model providers: explicit timeouts on the whole call, the response
 // headers and the connection. Callers that need another one pass it to NewModule.
@@ -133,7 +165,29 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot skill tools: %w", err)
 	}
-	registry := application.NewToolRegistry(application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools)
+	// The scheduler runs a bot's schedules through the run use case, which needs the tools; the tools that manage schedules
+	// need the scheduler. The run use case is therefore set on the late runner once it exists.
+	runner := &lateRunner{}
+	getSkill := application.NewGetSkill(skills)
+	scheduler := application.NewScheduler(application.SchedulerDeps{
+		Schedules: repository, Bots: repository, Skills: getSkill, Runner: runner, Cron: cronparser.New(),
+		Clock: systemClock{}, IDs: ids,
+	})
+	scheduleUses := application.NewScheduleUseCases(application.ScheduleDeps{
+		Schedules: repository, Bots: repository, Skills: getSkill, Cron: cronparser.New(), Clock: systemClock{}, IDs: ids,
+		Scheduler: scheduler,
+	})
+	notifyDeps := application.NotifyDeps{Notifications: repository, Bots: repository, Clock: systemClock{}, IDs: ids}
+	notify := application.NewNotify(notifyDeps)
+	httpTools := tools.NewHTTPTools(tools.HTTPConfig{Exceptions: settings.fetchExceptions})
+	registry := application.NewToolRegistry(
+		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
+		tools.NewCronJobTools(scheduleUses), tools.NewNotifyTools(notify), httpTools,
+	)
+	runBot := application.NewRunBot(application.RunDeps{
+		Bots: repository, Chat: chat, Tools: registry, Memory: memory,
+	})
+	runner.target = runBot
 	return &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
@@ -151,13 +205,15 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		SearchMemory:   application.NewSearchMemory(memory),
 		RecordMessage:  application.NewRecordMessage(memory),
 		SearchSessions: application.NewSearchSessions(memory),
+		Schedules:      scheduleUses,
+		Notify:         notify,
+		ListNotifies:   application.NewListNotifications(notifyDeps),
+		Scheduler:      scheduler,
 		ListSkills:     application.NewListSkills(skills),
 		GetSkill:       application.NewGetSkill(skills),
 		CreateSkill:    application.NewCreateSkill(skills),
 		UpdateSkill:    application.NewUpdateSkill(skills),
 		DeleteSkill:    application.NewDeleteSkill(skills),
-		RunBot: application.NewRunBot(application.RunDeps{
-			Bots: repository, Chat: chat, Tools: registry, Memory: memory,
-		}),
+		RunBot:         runBot,
 	}, nil
 }
