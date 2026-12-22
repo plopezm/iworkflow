@@ -85,10 +85,11 @@ templ BtwQuestionCard(view state.BtwQuestionsView, question state.BtwQuestionVie
 			<span class="truncate text-sm font-semibold">{ question.Turn.Question }</span>
 			@shared.Badge(btwQuestionStatusLabel(ctx, question.Turn.Status), btwQuestionStatusVariant(question.Turn.Status))
 		</div>
-		if question.Turn.Answer != "" {
+		// A failed question shows its reason even when a stopped answer left a partial text: the reason is what the reader needs.
+		if question.Turn.Status == state.BtwFailed {
+			<span class="truncate text-xs text-error">{ btwFailureText(ctx, question.Turn.Error) }</span>
+		} else if question.Turn.Answer != "" {
 			<span class="truncate text-xs text-muted">{ question.Turn.Answer }</span>
-		} else if question.Turn.Error != "" {
-			<span class="truncate text-xs text-error">{ question.Turn.Error }</span>
 		}
 		<span class="text-[11px] text-muted">{ question.AskedAt }</span>
 	}

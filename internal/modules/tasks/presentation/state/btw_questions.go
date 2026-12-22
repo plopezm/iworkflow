@@ -75,6 +75,15 @@ const BtwQuestionsChangedEvent = "btw-questions-changed"
 // BtwQuestionsChangedTrigger is the htmx trigger of an element that refreshes when a btw question is asked.
 const BtwQuestionsChangedTrigger = BtwQuestionsChangedEvent + " from:body"
 
+// BtwQuestionsStreamEvent is the page stream event that tells the open lists of a task that one of its btw questions was
+// stored or answered, from any browser tab. Its data is the task id.
+const BtwQuestionsStreamEvent = "btw-questions"
+
+// BtwQuestionsStreamTrigger is the htmx trigger of the lists of a task that refresh on that stream event for the task.
+func BtwQuestionsStreamTrigger(taskID string) string {
+	return "sse:" + BtwQuestionsStreamEvent + "[event.detail.data=='" + taskID + "'] from:body delay:300ms"
+}
+
 // BtwQuestionsTabPattern is the dock pattern of the list of the btw questions of a task.
 const BtwQuestionsTabPattern = "/tasks/{id}/questions"
 

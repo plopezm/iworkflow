@@ -213,7 +213,7 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	if view.CanBtw {
 		view.Btw = h.btwView(ctx, task.ID)
 	}
-	view.BtwList = h.btwListSummary(ctx, task.ID, view.CanBtw)
+	view.BtwList = h.btwListSummary(ctx, task.ID, h.btwListCanOffer(task))
 	transcript, transcriptErr := h.loadTranscript(ctx, task.ID)
 	if transcriptErr != nil {
 		view.TranscriptError = transcriptErr.Error()
@@ -249,6 +249,12 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 // canBtw tells whether the runtime of the task answers btw questions: the same check the use case makes before it asks.
 func (h *DetailHandlers) canBtw(task models.Task) bool {
 	return h.uc.Capabilities != nil && h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
+}
+
+// btwListCanOffer tells whether the btw entry is offered for the runtime alone. A task reset to backlog has no session, so
+// it keeps only the entry of its stored questions: the list is reachable from its backlog body.
+func (h *DetailHandlers) btwListCanOffer(task models.Task) bool {
+	return h.canBtw(task) && task.Status != models.StatusBacklog
 }
 
 // btwView is the btw thread of a task as the page restores it: the empty view when there is none.

@@ -8,10 +8,10 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// btwQuestionsTrigger is what refreshes the list: the task stream, a question asked, and every 600 ms while an answer is
-// written.
+// btwQuestionsTrigger is what refreshes the list: the task stream, a question asked here or in another tab, and every
+// 600 ms while an answer is written.
 func btwQuestionsTrigger(view state.BtwQuestionsView) string {
-	trigger := state.BodyActivityTrigger(view.TaskID) + ", " + state.BtwQuestionsChangedTrigger
+	trigger := state.BodyActivityTrigger(view.TaskID) + ", " + state.BtwQuestionsChangedTrigger + ", " + state.BtwQuestionsStreamTrigger(view.TaskID)
 	if view.Answering > 0 {
 		trigger += ", every 600ms"
 	}
@@ -46,7 +46,7 @@ func btwQuestionAttrs(page state.BtwQuestionPage) templ.Attributes {
 // btwEntryAttrs makes the entry ask for itself when a btw question is asked, and every 600 ms while an answer is written.
 // An idle entry does not poll: the question announces itself.
 func btwEntryAttrs(scope string, taskID string, summary state.BtwListSummary) templ.Attributes {
-	trigger := state.BtwQuestionsChangedTrigger
+	trigger := state.BtwQuestionsChangedTrigger + ", " + state.BtwQuestionsStreamTrigger(taskID)
 	if summary.Answering > 0 {
 		trigger += ", every 600ms"
 	}
@@ -57,6 +57,14 @@ func btwEntryAttrs(scope string, taskID string, summary state.BtwListSummary) te
 		"hx-target":  "this",
 		"hx-swap":    "morph:outerHTML",
 	}
+}
+
+// btwFailureText is the line a failed question shows: its reason, or the plain failure when the reason is missing.
+func btwFailureText(ctx context.Context, reason string) string {
+	if reason != "" {
+		return reason
+	}
+	return msgBtwFailed.T(ctx)
 }
 
 // btwQuestionStatusLabel is the readable status of a question: answering, answered or failed.

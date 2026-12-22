@@ -241,7 +241,7 @@ func (h *DetailHandlers) btwEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	summary := state.BtwListSummary{}
 	if task, err := h.uc.Get.Execute(ctx, id); err == nil {
-		summary = h.btwListSummary(ctx, id, h.canBtw(task))
+		summary = h.btwListSummary(ctx, id, h.btwListCanOffer(task))
 	}
 	web.Render(w, r, http.StatusOK, components.BtwEntry(scope, id.String(), summary)) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }

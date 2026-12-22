@@ -28,10 +28,15 @@ type ChangedEventKind struct{}
 // RemovedEventKind tells the board that a backlog task was deleted. It is not persisted.
 type RemovedEventKind struct{}
 
-func (AgentEventKind) isTaskEventKind()   {}
-func (StatusEventKind) isTaskEventKind()  {}
-func (ChangedEventKind) isTaskEventKind() {}
-func (RemovedEventKind) isTaskEventKind() {}
+// BtwQuestionsChangedEventKind tells the open lists of the btw questions of a task that one was stored or answered. It is
+// not persisted: the questions are read from their store, and the main conversation hears nothing of it.
+type BtwQuestionsChangedEventKind struct{}
+
+func (AgentEventKind) isTaskEventKind()               {}
+func (StatusEventKind) isTaskEventKind()              {}
+func (ChangedEventKind) isTaskEventKind()             {}
+func (RemovedEventKind) isTaskEventKind()             {}
+func (BtwQuestionsChangedEventKind) isTaskEventKind() {}
 
 // IsPersistent follows the agent event for agent events; status changes are always stored.
 func (k AgentEventKind) IsPersistent() bool { return k.Event.IsPersistent() }
@@ -44,6 +49,9 @@ func (ChangedEventKind) IsPersistent() bool { return false }
 
 // IsPersistent is false: removals of backlog tasks are live notifications only.
 func (RemovedEventKind) IsPersistent() bool { return false }
+
+// IsPersistent is false: the btw questions are read from their store, the notice is live only.
+func (BtwQuestionsChangedEventKind) IsPersistent() bool { return false }
 
 // StatusKind is a shortcut to build a status event.
 func StatusKind(status TaskStatus, errorText *string) TaskEventKind {

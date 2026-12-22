@@ -92,7 +92,7 @@ func TestBtwEntryRefreshesWhenAQuestionIsAskedAndDoesNotPollWhenIdle(t *testing.
 	idle := renderIn(t, i18n.En, components.BtwEntry("s1", editTaskID, state.BtwListSummary{Offered: true}))
 
 	assert.Contains(t, idle, `hx-get="/tasks/`+editTaskID+`/btw-entry?scope=s1"`)
-	assert.Contains(t, idle, `hx-trigger="btw-questions-changed from:body"`)
+	assert.Contains(t, idle, `hx-trigger="btw-questions-changed from:body, sse:btw-questions`, "a question from another tab refreshes the entry too")
 	assert.Contains(t, idle, `hx-swap="morph:outerHTML"`)
 	assert.NotContains(t, idle, "every 600ms", "an idle entry does not poll")
 }
@@ -102,7 +102,8 @@ func TestBtwEntryPollsWhileAnAnswerIsWritten(t *testing.T) {
 
 	writing := renderIn(t, i18n.En, components.BtwEntry("s1", editTaskID, state.BtwListSummary{Offered: true, Answering: 1}))
 
-	assert.Contains(t, writing, `hx-trigger="btw-questions-changed from:body, every 600ms"`)
+	assert.Contains(t, writing, `hx-trigger="btw-questions-changed from:body, sse:btw-questions`)
+	assert.Contains(t, writing, "every 600ms", "the count follows the answer being written")
 	assert.Contains(t, writing, `hx-swap="morph:outerHTML"`)
 }
 

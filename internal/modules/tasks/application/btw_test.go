@@ -415,7 +415,9 @@ func TestBtwWritesNothingToStorage(t *testing.T) {
 	assert.Empty(t, repo.events, "no task event may be appended")
 	assert.Empty(t, repo.statuses, "the status must not change")
 	assert.Zero(t, repo.insertCalls, "no task may be inserted")
-	assert.Empty(t, publisher.published, "nothing may be published to the task stream")
+	for _, event := range publisher.published {
+		assert.IsType(t, models.BtwQuestionsChangedEventKind{}, event.Kind, "the only notice the thread sends to the task stream is the btw one")
+	}
 }
 
 func TestBtwCloseCancelsAndWaitsForTheForks(t *testing.T) {

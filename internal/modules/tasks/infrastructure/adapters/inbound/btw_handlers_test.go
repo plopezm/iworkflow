@@ -175,7 +175,7 @@ func (s *btwStoreDouble) FailStreaming(_ context.Context, message string, endedA
 func newBtwHarness(t *testing.T, fork *btwForkDouble, btwCapable bool, task *models.Task) *btwHarness {
 	t.Helper()
 	agent := &btwAgentDouble{btw: btwCapable}
-	lifecycle := application.NewTaskLifecycle(&btwTaskRepoDouble{task: task}, nil, nil, application.Clock(time.Now))
+	lifecycle := application.NewTaskLifecycle(&btwTaskRepoDouble{task: task}, btwPublisherDouble{}, nil, application.Clock(time.Now))
 	btw := application.NewBtw(lifecycle, agent, fork, &btwStoreDouble{}, application.Clock(time.Now), application.UUIDGenerator(uuid.NewRandom))
 	t.Cleanup(btw.Close)
 	handlers := NewBtwHandlers(btw)

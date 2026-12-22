@@ -139,6 +139,28 @@ async function openList(ctx) {
 // The card of a question in the list: a dock link to its answer.
 const cardOf = (ctx, question) => ctx.page.locator('a[data-dock-path*="/questions/"]').filter({ hasText: question }).first();
 
+// Asks a question from another tab of the same browser, the way a reader does: the composer's btw mode of the task page.
+// The tab is closed once the question is accepted; the answer goes on in the server.
+async function askFromOtherTab(ctx, taskId, question) {
+  const other = await ctx.page.context().newPage();
+  try {
+    await other.goto(`${new URL(ctx.page.url()).origin}/tasks/${taskId}`, { waitUntil: 'domcontentloaded' });
+    await other.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
+    const input = other.locator(MAIN_INPUT).first();
+    await input.fill('');
+    await input.pressSequentially('/btw ');
+    await other.locator(`${COMPOSER} [data-btw-form]`).first().waitFor({ state: 'visible', timeout: 5000 });
+    await other.locator(BTW_INPUT).fill(question);
+    const [response] = await Promise.all([
+      other.waitForResponse((r) => r.request().method() === 'POST' && /\/tasks\/[^/]+\/btw$/.test(new URL(r.url()).pathname)),
+      other.locator(BTW_INPUT).press('Enter'),
+    ]);
+    ctx.assert(response.status() === 200, `POST /btw respondió ${response.status()} desde la otra pestaña`);
+  } finally {
+    await other.close();
+  }
+}
+
 async function dockTabs(ctx) {
   return ctx.page.locator(DOCK_TAB).count();
 }
@@ -242,6 +264,20 @@ module.exports = {
         ctx.assert(await input.inputValue() === '', 'la caja se limpia cuando la pregunta se acepta');
         await cardOf(ctx, question).getByText('Respondida').first().waitFor({ timeout: 10000 });
         await shot(ctx, 'btw-questions-4-ask-box');
+      },
+    },
+    {
+      name: 'btw questions: una pregunta hecha desde otra pestaña llega a la lista abierta sin recargarla',
+      fn: async (ctx) => {
+        const task = await claudeTaskPage(ctx, `btw-tabs-${tag}`);
+        await ctx.page.evaluate(() => { window.__sameDocument = 'lista abierta'; });
+        await openList(ctx);
+        const question = `¿Desde otra pestaña ${tag}?`;
+        await askFromOtherTab(ctx, task.id, question);
+        // The question is announced on the task stream: the open list refreshes itself and shows it.
+        await cardOf(ctx, question).waitFor({ timeout: 10000 });
+        await cardOf(ctx, question).getByText('Respondida').first().waitFor({ timeout: 15000 });
+        ctx.assert(await ctx.page.evaluate(() => window.__sameDocument === 'lista abierta'), 'la pestaña de la lista no debe recargarse');
       },
     },
     {

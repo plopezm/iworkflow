@@ -224,6 +224,12 @@ func (l *TaskLifecycle) NotifyChanged(ctx context.Context, id models.TaskID) err
 	return l.emit(ctx, id, models.ChangedEventKind{})
 }
 
+// NotifyBtwQuestionsChanged tells the open lists of the btw questions of a task that one was stored or answered (ephemeral,
+// not persisted).
+func (l *TaskLifecycle) NotifyBtwQuestionsChanged(ctx context.Context, id models.TaskID) error {
+	return l.emit(ctx, id, models.BtwQuestionsChangedEventKind{})
+}
+
 // NotifyRemoved tells the board that a backlog task was deleted (ephemeral, not persisted).
 func (l *TaskLifecycle) NotifyRemoved(ctx context.Context, id models.TaskID) error {
 	l.notifyEnded(id)

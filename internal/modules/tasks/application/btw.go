@@ -136,6 +136,7 @@ func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.Btw
 	if err := u.questions.Add(ctx, stored); err != nil {
 		return models.BtwThread{}, fmt.Errorf("store the btw question: %w", err)
 	}
+	u.announce(ctx, id)
 
 	u.mu.Lock()
 	session, existing := u.sessions[key]
@@ -260,19 +261,27 @@ func (u *Btw) run(ctx context.Context, session *btwSession, turn int, id models.
 	callCtx, cancel := context.WithTimeout(ctx, u.callTimeout)
 	defer cancel()
 	err := u.btw.Ask(callCtx, id, cwd, question, func(event models.BtwEvent) {
-		u.apply(ctx, session, turn, event)
+		u.apply(ctx, id, session, turn, event)
 	})
 	if err != nil {
-		u.apply(ctx, session, turn, models.NewBtwFailed(failureOf(err)))
+		u.apply(ctx, id, session, turn, models.NewBtwFailed(failureOf(err)))
 		return
 	}
-	u.apply(ctx, session, turn, models.NewBtwFailed(btwEmptyAnswer))
+	u.apply(ctx, id, session, turn, models.NewBtwFailed(btwEmptyAnswer))
+}
+
+// announce tells the open lists of the task that its btw questions changed. The notice is live only: when it cannot be sent
+// the lists catch up on their next refresh, so the failure is logged and nothing else follows from it.
+func (u *Btw) announce(ctx context.Context, id models.TaskID) {
+	if err := u.lifecycle.NotifyBtwQuestionsChanged(ctx, id); err != nil {
+		slog.Warn("cannot announce the btw questions", "task_id", id.String(), "error", err)
+	}
 }
 
 // apply folds one event into the turn. Events for a turn that already ended are ignored. The end of the turn is
 // stored once it is in the thread; a write that keeps failing is only logged, and the question then stays streaming
 // until the next start marks it failed.
-func (u *Btw) apply(ctx context.Context, session *btwSession, turn int, event models.BtwEvent) {
+func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, turn int, event models.BtwEvent) {
 	u.mu.Lock()
 	current := &session.thread.Turns[turn]
 	if current.Status != models.BtwTurnStreaming {
@@ -301,19 +310,20 @@ func (u *Btw) apply(ctx context.Context, session *btwSession, turn int, event mo
 	}
 	ended := *current
 	u.mu.Unlock()
-	u.save(ctx, ended)
+	u.save(ctx, id, ended)
 }
 
 // save stores the end of a turn. The fork may have been cancelled, and the end must still be stored, so the write keeps
 // the values of ctx but not its cancellation, and has its own bound. A failed write is retried after a pause that doubles,
-// up to btwFinishAttempts writes; the pauses stop when the bound ends.
-func (u *Btw) save(ctx context.Context, turn models.BtwTurn) {
+// up to btwFinishAttempts writes; the pauses stop when the bound ends. A stored end is announced to the open lists.
+func (u *Btw) save(ctx context.Context, id models.TaskID, turn models.BtwTurn) {
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), btwStoreTimeout)
 	defer cancel()
 	backoff := btwFinishBackoff
 	for attempt := 1; ; attempt++ {
 		err := u.questions.Finish(storeCtx, turn.ID, turn.Status, turn.Answer, turn.Error, u.clock())
 		if err == nil {
+			u.announce(storeCtx, id)
 			return
 		}
 		if attempt >= btwFinishAttempts {
