@@ -63,6 +63,28 @@ templ BtwQuestionCard(view state.BtwQuestionsView, question state.BtwQuestionVie
 	}
 }
 
+// BtwQuestionBody is the answer tab of a question: the question and its answer in the look of the btw thread, with the
+// status of the question. While the answer is written the tab asks for itself and morphs, so the text grows in place.
+templ BtwQuestionBody(page state.BtwQuestionPage) {
+	<div
+		id={ state.BtwQuestionBodyID(page.Scope) }
+		class="stack h-full min-h-0 gap-3 overflow-y-auto p-3"
+		{ btwQuestionAttrs(page)... }
+	>
+		if !page.Found {
+			<p class="muted">{ msgBtwQuestionGone.T(ctx) }</p>
+		} else {
+			<section class="card stack gap-2" aria-label={ msgBtwQuestions.T(ctx) }>
+				<div class="row justify-between gap-2">
+					<span class="text-[11px] text-muted">{ page.Question.AskedAt }</span>
+					@shared.Badge(btwQuestionStatusLabel(ctx, page.Question.Turn.Status), btwQuestionStatusVariant(page.Question.Turn.Status))
+				</div>
+				@btwTurn(page.Question.Turn)
+			</section>
+		}
+	</div>
+}
+
 // BtwEntry is the btw entry of the actions: a tab link to the list of the questions, the same as the Subagentes entry,
 // with the number of answers being written. While one is written the entry asks for itself and morphs, so its count
 // follows the answer.

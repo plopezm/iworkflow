@@ -113,3 +113,52 @@ func TestTaskActionsHidesTheBtwQuestionsEntryWhenItIsNotOffered(t *testing.T) {
 
 	assert.NotContains(t, body, "/questions")
 }
+
+// The answer tab shows the question and its answer in the look of the thread, and names the status of the question.
+func TestBtwQuestionTabShowsTheQuestionAndItsAnswer(t *testing.T) {
+	t.Parallel()
+	page := state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Question: listQuestion("q1", "¿Qué hace?", state.BtwDone, "Hace X"), Found: true}
+
+	html := renderIn(t, i18n.Es, components.BtwQuestionBody(page))
+
+	assert.Contains(t, html, `id="btw-question-body-s1"`)
+	assert.Contains(t, html, "¿Qué hace?")
+	assert.Contains(t, html, "Hace X")
+	assert.Contains(t, html, "Respondida")
+	assert.Contains(t, html, `class="btw-q"`, "the question reads as the thread reads it")
+	assert.NotContains(t, html, "hx-get", "an answer that ended does not refresh")
+	assert.NotContains(t, html, "every 600ms")
+}
+
+// While the answer streams the tab refreshes with a morph, so the text grows in place and the scroll survives.
+func TestBtwQuestionTabRefreshesWithAMorphWhileItsAnswerStreams(t *testing.T) {
+	t.Parallel()
+	page := state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Question: listQuestion("q1", "¿Qué hace?", state.BtwStreaming, "Hace"), Found: true}
+
+	html := renderIn(t, i18n.Es, components.BtwQuestionBody(page))
+
+	assert.Contains(t, html, `hx-get="/tasks/`+editTaskID+`/question-body/q1?scope=s1"`)
+	assert.Contains(t, html, "every 600ms")
+	assert.Contains(t, html, `hx-swap="morph:outerHTML"`)
+	assert.Contains(t, html, `hx-sync="this:replace"`)
+	assert.Contains(t, html, `class="btw-caret"`, "the answer carries the caret while it is written")
+}
+
+func TestBtwQuestionTabShowsTheReasonOfAFailedAnswer(t *testing.T) {
+	t.Parallel()
+	question := listQuestion("q1", "¿Qué hace?", state.BtwFailed, "")
+	question.Turn.Error = "la respuesta se detuvo"
+
+	html := renderIn(t, i18n.Es, components.BtwQuestionBody(state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Question: question, Found: true}))
+
+	assert.Contains(t, html, "la respuesta se detuvo")
+	assert.Contains(t, html, "Fallida")
+}
+
+func TestBtwQuestionTabSaysWhenTheQuestionIsNoLongerInTheTask(t *testing.T) {
+	t.Parallel()
+
+	html := renderIn(t, i18n.Es, components.BtwQuestionBody(state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Found: false}))
+
+	assert.Contains(t, html, "Esta pregunta ya no está en la lista de la tarea.")
+}

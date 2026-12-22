@@ -3,6 +3,7 @@ package inbound
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -11,6 +12,7 @@ import (
 	shared "iworkflow/internal/core/components"
 	"iworkflow/internal/core/dock"
 	"iworkflow/internal/core/web"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/presentation/components"
 	"iworkflow/internal/modules/tasks/presentation/state"
@@ -25,10 +27,14 @@ type BtwQuestionsReader interface {
 // TaskBtwQuestionsRouteName is the dock route name of the list of the btw questions of a task.
 const TaskBtwQuestionsRouteName = "task_btw_questions"
 
+// TaskBtwQuestionRouteName is the dock route name of the answer tab of one btw question.
+const TaskBtwQuestionRouteName = "task_btw_question"
+
 // btwTimeLayout is how a question shows the time it was asked: local, to the minute.
 const btwTimeLayout = "2006-01-02 15:04"
 
-// btwQuestionRoutes are the dock routes of the btw questions of a task: the list tab.
+// btwQuestionRoutes are the dock routes of the btw questions of a task: the list tab, and one tab per question with its
+// answer. A question tab takes the text of its question.
 func (h *DetailHandlers) btwQuestionRoutes() []dock.Route {
 	return []dock.Route{{
 		Name:    TaskBtwQuestionsRouteName,
@@ -40,7 +46,99 @@ func (h *DetailHandlers) btwQuestionRoutes() []dock.Route {
 		Render: func(ctx context.Context, params dock.Params) templ.Component {
 			return h.btwQuestionsTab(ctx, params["id"])
 		},
+	}, {
+		Name:    TaskBtwQuestionRouteName,
+		Pattern: state.BtwQuestionTabPattern,
+		Icon:    "◇",
+		Title: func(ctx context.Context, params dock.Params) string {
+			return h.btwQuestionTitle(ctx, params["id"], params["question"])
+		},
+		Render: func(ctx context.Context, params dock.Params) templ.Component {
+			return h.btwQuestionTab(ctx, params["id"], params["question"])
+		},
 	}}
+}
+
+// btwQuestionTab is the answer tab of one question of a task. An address that is not a task identifier shows the error.
+func (h *DetailHandlers) btwQuestionTab(ctx context.Context, rawID string, questionID string) templ.Component {
+	id, err := models.ParseTaskID(rawID)
+	if err != nil {
+		return shared.ErrorText(err.Error())
+	}
+	page, err := h.btwQuestionPage(ctx, id, questionID, newScope())
+	if err != nil {
+		return shared.ErrorText(err.Error())
+	}
+	return components.BtwQuestionBody(page)
+}
+
+// btwQuestionTitle is the title of the answer tab: its question on one line, or the plain name when it cannot be read.
+func (h *DetailHandlers) btwQuestionTitle(ctx context.Context, rawID string, questionID string) string {
+	id, err := models.ParseTaskID(rawID)
+	if err != nil {
+		return components.BtwQuestionFallbackTitle(ctx)
+	}
+	page, err := h.btwQuestionPage(ctx, id, questionID, "")
+	if err != nil || !page.Found {
+		return components.BtwQuestionFallbackTitle(ctx)
+	}
+	return state.BtwQuestionTitle(page.Question.Turn.Question)
+}
+
+// btwQuestionBody answers the answer tab of a question again while its answer is written. A failed read is shown in its
+// place.
+func (h *DetailHandlers) btwQuestionBody(w http.ResponseWriter, r *http.Request) {
+	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
+	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
+	if err != nil {
+		web.Render(w, r, http.StatusOK, shared.ErrorText(err.Error()))
+		return
+	}
+	page, err := h.btwQuestionPage(r.Context(), id, chi.URLParam(r, "qid"), scope)
+	if err != nil {
+		web.Render(w, r, http.StatusOK, shared.ErrorText(err.Error()))
+		return
+	}
+	web.Render(w, r, http.StatusOK, components.BtwQuestionBody(page))
+}
+
+// btwQuestionPage reads the answer of one question of a task. A question that is not one of the task is not found. The
+// answer of a question still streaming is the live text of its thread: the store keeps the answer only when it ends.
+func (h *DetailHandlers) btwQuestionPage(ctx context.Context, id models.TaskID, questionID string, scope string) (state.BtwQuestionPage, error) {
+	page := state.BtwQuestionPage{Scope: scope, TaskID: id.String()}
+	if h.uc.BtwQuestions == nil {
+		return page, nil
+	}
+	stored, err := h.uc.BtwQuestions.Question(ctx, id, questionID)
+	if errors.Is(err, werrors.ErrBtwQuestionNotFound) {
+		return page, nil
+	}
+	if err != nil {
+		return page, err //nolint:wrapcheck // the read error is the text shown in place
+	}
+	page.Found = true
+	page.Question = btwQuestionView(ctx, stored)
+	page.Question.Turn = h.liveTurn(ctx, id, questionID, page.Question.Turn)
+	return page, nil
+}
+
+// liveTurn is the turn of a question as its thread holds it, when the thread still does; otherwise the stored turn.
+func (h *DetailHandlers) liveTurn(ctx context.Context, id models.TaskID, questionID string, stored state.BtwTurnView) state.BtwTurnView {
+	if h.uc.BtwThreads == nil {
+		return stored
+	}
+	thread, _ := h.uc.BtwThreads.Snapshot(id) // no thread leaves the zero thread, which holds no turn
+	for _, turn := range thread.Turns {
+		if turn.ID == questionID {
+			return state.BtwTurnView{
+				Question: turn.Question,
+				Answer:   turn.Answer,
+				Status:   btwStatus(turn.Status),
+				Error:    btwTurnError(ctx, turn.Error),
+			}
+		}
+	}
+	return stored
 }
 
 // btwQuestionsTab is the list tab of a task. An address that is not a task identifier shows the error.

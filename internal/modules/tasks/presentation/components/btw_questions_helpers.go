@@ -22,6 +22,26 @@ func BtwQuestionsTabTitle(ctx context.Context) string {
 	return msgBtwQuestions.T(ctx)
 }
 
+// BtwQuestionFallbackTitle is the title of the tab of a question that cannot be read.
+func BtwQuestionFallbackTitle(ctx context.Context) string {
+	return msgBtwQuestionFallback.T(ctx)
+}
+
+// btwQuestionAttrs makes the answer tab ask for itself while its answer is written. A question that ended, or that is
+// no longer in the task, carries no refresh.
+func btwQuestionAttrs(page state.BtwQuestionPage) templ.Attributes {
+	if !page.Found || page.Question.Turn.Status != state.BtwStreaming {
+		return templ.Attributes{}
+	}
+	return templ.Attributes{
+		"hx-get":     state.BtwQuestionBodyPath(page.TaskID, page.Question.ID, page.Scope),
+		"hx-trigger": "every 600ms",
+		"hx-sync":    "this:replace",
+		"hx-target":  "this",
+		"hx-swap":    "morph:outerHTML",
+	}
+}
+
 // btwEntryAttrs makes the entry ask for itself while an answer is written. An idle entry carries no refresh.
 func btwEntryAttrs(scope string, taskID string, summary state.BtwListSummary) templ.Attributes {
 	if summary.Answering == 0 {

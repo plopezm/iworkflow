@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/dock"
 	"iworkflow/internal/core/i18n"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -26,8 +29,14 @@ func (f btwQuestionsFake) Questions(context.Context, models.TaskID) ([]models.St
 	return f.questions, f.err
 }
 
-func (f btwQuestionsFake) Question(context.Context, models.TaskID, string) (models.StoredBtwQuestion, error) {
-	return models.StoredBtwQuestion{}, errors.New("not used by the list")
+// Question answers the stored question with the id; any other id is not found, as the use case answers it.
+func (f btwQuestionsFake) Question(_ context.Context, _ models.TaskID, questionID string) (models.StoredBtwQuestion, error) {
+	for _, question := range f.questions {
+		if question.ID == questionID {
+			return question, nil
+		}
+	}
+	return models.StoredBtwQuestion{}, werrors.ErrBtwQuestionNotFound
 }
 
 // storedBtwQuestion is a question of the task asked at a fixed time, with the given status.
@@ -142,4 +151,70 @@ func TestActionsHideTheBtwQuestionsEntryWhenNoRuntimeAnswersAndNoQuestionExists(
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "/questions")
+}
+
+// btwQuestionRoute is the dock route of the answer tab of a question, as the detail tabs register it.
+func btwQuestionRoute(t *testing.T, h *DetailHandlers) dock.Route {
+	t.Helper()
+	for _, candidate := range h.Tabs() {
+		if candidate.Name == TaskBtwQuestionRouteName {
+			return candidate
+		}
+	}
+	require.FailNow(t, "the answer tab route is registered")
+	return dock.Route{}
+}
+
+// The answer tab is named after its question, and shows the answer the store kept.
+func TestBtwQuestionTabIsNamedAfterItsQuestionAndShowsItsStoredAnswer(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	store := btwQuestionsFake{questions: []models.StoredBtwQuestion{
+		storedBtwQuestion("q-1", "¿Qué hace el hook de carga?", models.BtwTurnDone, "Lanza la sesión"),
+	}}
+	h := NewDetailHandlers(DetailUseCases{BtwQuestions: store}, time.Now)
+	route := btwQuestionRoute(t, h)
+	ctx := inLanguage(i18n.En)
+	params := dock.Params{"id": id, "question": "q-1"}
+
+	assert.Equal(t, "¿Qué hace el hook de carga?", route.Title(ctx, params))
+	var out strings.Builder
+	require.NoError(t, route.Render(ctx, params).Render(ctx, &out))
+	assert.Contains(t, out.String(), "Lanza la sesión")
+	assert.Contains(t, out.String(), "Answered")
+}
+
+// While the answer streams, the tab shows the text the fork has so far: the store only keeps it when the answer ends.
+func TestBtwQuestionBodyShowsTheLiveTextOfAStreamingAnswer(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	store := btwQuestionsFake{questions: []models.StoredBtwQuestion{
+		storedBtwQuestion("q-1", "¿Uno?", models.BtwTurnStreaming, ""),
+	}}
+	threads := btwThreadsFake{ok: true, thread: models.BtwThread{Turns: []models.BtwTurn{
+		{ID: "q-1", Question: "¿Uno?", Answer: "parcial", Status: models.BtwTurnStreaming},
+	}}}
+	h := NewDetailHandlers(DetailUseCases{BtwQuestions: store, BtwThreads: threads}, time.Now)
+
+	rec := serveDetailRoute(t, h, i18n.En, "/tasks/"+id+"/question-body/q-1?scope=abc")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, "parcial")
+	assert.Contains(t, body, `hx-get="/tasks/`+id+`/question-body/q-1?scope=abc"`)
+	assert.Contains(t, body, `hx-swap="morph:outerHTML"`)
+	assert.Contains(t, body, "every 600ms")
+}
+
+// A question that is not one of the task, or that does not exist, is no longer in the list.
+func TestBtwQuestionBodyOfAMissingQuestionSaysItIsGone(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	h := NewDetailHandlers(DetailUseCases{BtwQuestions: btwQuestionsFake{}}, time.Now)
+
+	rec := serveDetailRoute(t, h, i18n.En, "/tasks/"+id+"/question-body/nope?scope=abc")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "This question is no longer in the list of the task.")
+	assert.NotContains(t, rec.Body.String(), "every 600ms")
 }

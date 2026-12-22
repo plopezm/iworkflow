@@ -162,6 +162,7 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Get("/tasks/{id}/subagent-log/{sid}", h.subagentLog)
 	r.Get("/tasks/{id}/questions-body", h.btwQuestionsBody)
 	r.Get("/tasks/{id}/btw-entry", h.btwEntry)
+	r.Get("/tasks/{id}/question-body/{qid}", h.btwQuestionBody)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
 }
