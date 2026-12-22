@@ -2,12 +2,15 @@ package bots_test
 
 import (
 	"context"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -266,6 +269,70 @@ func TestHTTPRequestRedirectsCarryNoRequestHeaders(t *testing.T) {
 	assert.Empty(t, landed.header.Get("Referer"), "the referring address is not sent")
 	assert.Empty(t, landed.header.Get("Authorization"))
 	assert.Empty(t, landed.header.Get("Cookie"))
+}
+
+func TestHTTPRequestKeepsItsTypeAndAcceptOnASameHostRedirect(t *testing.T) {
+	var pair redirectPair
+	pair = newRedirectPair(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, pair.startURL("/done"), http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte("landed"))
+	}, func(w http.ResponseWriter, _ *http.Request) {})
+	f := newHTTPFixture(t, pair.exceptions(), pair.opts...)
+
+	out, err := f.call(map[string]any{
+		"url":     pair.startURL("/start"),
+		"headers": map[string]string{"Accept": "text/plain", "Content-Type": "text/plain"},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, out, "landed")
+	require.Len(t, pair.start.requests(), 2)
+	landed := pair.start.requests()[1]
+	assert.Equal(t, "text/plain", landed.header.Get("Accept"), "Accept is kept on a same-host redirect")
+	assert.Equal(t, "text/plain", landed.header.Get("Content-Type"), "Content-Type is kept on a same-host redirect")
+}
+
+func TestHTTPRequestDoesNotFollowARedirectThatWouldChangeTheMethod(t *testing.T) {
+	var pair redirectPair
+	pair = newRedirectPair(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, pair.landingURL("/done"), http.StatusSeeOther)
+	}, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("landed")) })
+	f := newHTTPFixture(t, pair.exceptions(), pair.opts...)
+
+	out, err := f.call(map[string]any{"method": "PUT", "url": pair.startURL("/start"), "body": "payload"})
+	require.NoError(t, err)
+	assert.Contains(t, out, "HTTP 303", "the 3xx is reported instead of a bodyless GET")
+	assert.NotContains(t, out, "landed")
+	assert.Zero(t, pair.landing.hits.Load(), "the redirect is not followed")
+}
+
+func TestHTTPRequestNeverResendsABodyOnAnHTTPSToHTTPDowngrade(t *testing.T) {
+	landing := newRecordingServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("landed")) })
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://127.0.0.1/done", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(secure.Close)
+	// The client trusts the test certificate of the secure server, so the first hop completes its TLS handshake.
+	certFile := filepath.Join(t.TempDir(), "cert.pem")
+	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: secure.Certificate().Raw}), 0o600))
+	t.Setenv("SSL_CERT_FILE", certFile)
+	dial := func(ctx context.Context, network string, address string) (net.Conn, error) {
+		target := secure.Listener.Addr().String()
+		if strings.HasSuffix(address, ":80") {
+			target = landing.srv.Listener.Addr().String()
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, target)
+	}
+	exceptions := []outbound.FetchException{{Host: "127.0.0.1", Port: 443}, {Host: "127.0.0.1", Port: 80}}
+	f := newHTTPFixture(t, exceptions, netguard.WithDialer(dial))
+
+	_, err := f.call(map[string]any{"method": "POST", "url": "https://127.0.0.1/start", "body": "payload"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "redirect")
+	assert.Zero(t, landing.hits.Load(), "the http address never receives the body")
 }
 
 func TestHTTPRequestTreatsTheResponseAsUntrustedAndCapsIt(t *testing.T) {

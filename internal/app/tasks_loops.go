@@ -123,13 +123,23 @@ func (a *App) Start(ctx context.Context) error {
 func (a *App) startLoops(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	a.loops.cancel = cancel
-	a.loops.wg.Add(6)
+	a.loops.wg.Add(7)
 	go a.runGraphLoop(loopCtx)
 	go a.runResumeLoop(loopCtx)
 	go a.runPruneLoop(loopCtx)
 	go a.runEngramStart(loopCtx)
 	go a.runRuntimeWarmup(loopCtx)
 	go a.runModelsRefreshLoop(loopCtx)
+	go a.runBots(loopCtx)
+}
+
+// runBots drives the bot schedules until ctx ends. The module cancels the runs it started and returns once they have all
+// returned, so Shutdown, which cancels ctx and waits for the loops, also waits for them.
+func (a *App) runBots(ctx context.Context) {
+	defer a.loops.wg.Done()
+	if err := a.bots.Run(ctx); err != nil {
+		a.logger.Error("the bot schedules stopped with an error", "error", err)
+	}
 }
 
 // runModelsRefreshLoop keeps the stored model lists current until ctx ends. It is the only code that lists the

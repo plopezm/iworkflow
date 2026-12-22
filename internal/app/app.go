@@ -24,6 +24,7 @@ import (
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/core/listen"
 	"iworkflow/internal/core/logfile"
+	"iworkflow/internal/core/netguard"
 	"iworkflow/internal/core/notify"
 	"iworkflow/internal/core/restart"
 	"iworkflow/internal/core/web"
@@ -32,6 +33,7 @@ import (
 	agentsettingspages "iworkflow/internal/modules/agent_settings/presentation/pages"
 	agentsfilesdi "iworkflow/internal/modules/agents_files/infrastructure/di"
 	agentsfilespages "iworkflow/internal/modules/agents_files/presentation/pages"
+	botsdi "iworkflow/internal/modules/bots/infrastructure/di"
 	codehostingapp "iworkflow/internal/modules/code_hosting/application"
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	codehostingdi "iworkflow/internal/modules/code_hosting/infrastructure/di"
@@ -106,6 +108,7 @@ type App struct {
 	taskHooks     *taskhooksdi.Module
 	codeHosting   *codehostingdi.Module
 	summaries     *summariesdi.Module
+	bots          *botsdi.Module
 	loops         *taskLoops
 	warmRuntimes  func(ctx context.Context)
 	refreshModels agentsettingsbackground.ModelRefresher
@@ -371,6 +374,13 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		return nil, fmt.Errorf("register dock tabs: %w", err)
 	}
 
+	// The bot schedules run in the background loops, which Start opens and Shutdown waits for. The data folder comes from
+	// the config; the module keeps its files under <data folder>/bots.
+	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, netguard.NewClient(netguard.Policy{}))
+	if err != nil {
+		return nil, fmt.Errorf("compose bots: %w", err)
+	}
+
 	return &App{
 		version:       deps.Version,
 		logger:        deps.Logger,
@@ -386,6 +396,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		taskHooks:     taskHooks,
 		codeHosting:   codeHosting,
 		summaries:     summaries,
+		bots:          bots,
 		loops:         newTaskLoops(),
 		warmRuntimes:  settings.WarmRuntimes,
 		refreshModels: settings.RefreshModelCatalog,

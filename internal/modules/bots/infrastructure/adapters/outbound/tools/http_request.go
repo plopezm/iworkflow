@@ -162,8 +162,9 @@ func checkHTTPURL(raw string) (*url.URL, error) {
 	return target, nil
 }
 
-// send makes the request. Redirects are followed through the guard, but nothing the model set travels with them: every
-// request header except the identity is dropped, and a body is never resent to another host.
+// send makes the request. Redirects are followed through the guard. A redirect that would change the method is not
+// followed: the 3xx is the answer. Otherwise the headers the model set are kept only on a redirect to the same scheme and
+// host, and a body is never resent to another scheme or host.
 func (r httpRequester) send(ctx context.Context, botID string, method string, target *url.URL, body *string, headers map[string]string, limit int) (string, error) {
 	client := netguard.NewClient(netguard.Policy{Allow: r.fetcher.allowFor(ctx, botID)}, r.fetcher.opts...)
 	defer client.CloseIdleConnections()
@@ -174,12 +175,24 @@ func (r httpRequester) send(ctx context.Context, botID string, method string, ta
 			limitedRedirects = true
 			return err
 		}
-		if req.Body != nil && req.URL.Host != via[0].URL.Host {
+		if req.Method != via[0].Method {
+			return http.ErrUseLastResponse
+		}
+		sameOrigin := req.URL.Scheme == via[0].URL.Scheme && req.URL.Host == via[0].URL.Host
+		if req.Body != nil && !sameOrigin {
 			return errRedirectBody
 		}
 		for name := range req.Header {
 			if !strings.EqualFold(name, "User-Agent") {
 				delete(req.Header, name)
+			}
+		}
+		// Go drops Content-Type on a redirect without a body, so the caller's values are restored from the first request.
+		if sameOrigin {
+			for _, name := range []string{"Accept", "Content-Type"} {
+				if value := via[0].Header.Get(name); value != "" {
+					req.Header.Set(name, value)
+				}
 			}
 		}
 		return nil
