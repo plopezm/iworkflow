@@ -3,7 +3,9 @@ package irelay
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -52,9 +54,10 @@ type claudeSettingsFile struct {
 }
 
 // hookArgs installs the hook a launch names and returns the arguments that load it, to be put before the program's own.
-// A launch with no hook gets none. The events file of the task is created empty, so a launch starts from nothing, and the
-// settings file is written under the node cache with the node's own binary: the master sends neither path. A hook the node
-// does not translate, or one without a program, is refused.
+// A launch with no hook gets none. The settings file is written under the node cache with the node's own binary, before
+// the program starts, because the program reads it at its start; the master sends neither path. The events file is not
+// touched here: confirmHook creates it once the program has started, and abandonHook removes the settings when it has not.
+// A hook the node does not translate, or one without a program, is refused.
 func (h *TerminalHandler) hookArgs(open relayproto.TerminalOpen) ([]string, error) {
 	switch open.Hook {
 	case "":
@@ -75,9 +78,6 @@ func (h *TerminalHandler) hookArgs(open relayproto.TerminalOpen) ([]string, erro
 		return nil, fmt.Errorf("create the agent events folder: %w", err)
 	}
 	events := filepath.Join(eventsDir, EventsFileName(rel))
-	if err := os.WriteFile(events, nil, agentFileMode); err != nil {
-		return nil, fmt.Errorf("create the agent events file: %w", err)
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("find the node binary for the hooks: %w", err)
@@ -98,6 +98,45 @@ func (h *TerminalHandler) hookArgs(open relayproto.TerminalOpen) ([]string, erro
 		return nil, fmt.Errorf("write the agent hook settings: %w", err)
 	}
 	return []string{claudeSettingsFlag, settings}, nil
+}
+
+// confirmHook creates the events file of a launch whose program started, when the task has none yet. The file is opened for
+// append and never truncated: the events the hooks wrote before this launch are still unread by the master's stream, and a
+// truncation would cut them. A launch without a hook has no events file.
+func (h *TerminalHandler) confirmHook(open relayproto.TerminalOpen) error {
+	if open.Hook == "" {
+		return nil
+	}
+	eventsDir, err := h.roots.Resolve(path.Join(cacheDirName, agentEventsDirName))
+	if err != nil {
+		return mapResolveError(err)
+	}
+	events := filepath.Join(eventsDir, EventsFileName(path.Clean(open.Path)))
+	file, err := os.OpenFile(events, os.O_CREATE|os.O_WRONLY|os.O_APPEND, agentFileMode)
+	if err != nil {
+		return fmt.Errorf("create the agent events file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close the agent events file: %w", err)
+	}
+	return nil
+}
+
+// abandonHook undoes the hook of a launch whose program did not start: the settings file that hookArgs wrote is removed, so
+// the node keeps no settings that nothing uses. A removal that fails is logged, not returned, because the launch is refused
+// with the start failure either way.
+func (h *TerminalHandler) abandonHook(open relayproto.TerminalOpen) {
+	if open.Hook == "" {
+		return
+	}
+	hooksDir, err := h.roots.Resolve(path.Join(cacheDirName, agentHooksDirName, hex.EncodeToString([]byte(path.Clean(open.Path)))))
+	if err != nil {
+		h.logger.Warn("cannot find the settings of a launch that did not start", "name", open.Name, "err", err.Error())
+		return
+	}
+	if err := os.Remove(filepath.Join(hooksDir, claudeSettingsName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.logger.Warn("cannot remove the settings of a launch that did not start", "name", open.Name, "err", err.Error())
+	}
 }
 
 // claudeSettings returns the settings that run the hook command, with the node's binary, for every event.

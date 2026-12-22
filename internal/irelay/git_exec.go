@@ -80,6 +80,15 @@ func (e *gitTimeoutError) Error() string {
 // the environment are dropped, GIT_TERMINAL_PROMPT=0 is set and the credential helper list is emptied. The node cache
 // has no remotes, so no command here reaches origin.
 func runGit(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
+	out, err := runGitRaw(ctx, timeout, dir, args...)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// runGitRaw is runGit without the trimming: the stdout is what git wrote, so the content of a file keeps its last newline.
+func runGitRaw(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	full := append([]string{"-c", "credential.helper="}, args...)
@@ -104,7 +113,7 @@ func runGit(ctx context.Context, timeout time.Duration, dir string, args ...stri
 		}
 		return "", fmt.Errorf("run git %s: %w", joined, err)
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return stdout.String(), nil
 }
 
 // gitEnv is the environment git runs with: the caller's variables without any GIT_* one, plus the no-prompt flag and

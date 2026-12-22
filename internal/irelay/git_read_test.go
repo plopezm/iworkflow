@@ -2,6 +2,7 @@ package irelay
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -247,4 +248,144 @@ func TestImageRefusesAFileOverTheCap(t *testing.T) {
 	_, err := relayproto.WorktreeImage(t.Context(), node.client, node.url, relayproto.WorktreeImageRequest{Path: livePath, File: "huge.png", CheckOnly: true})
 
 	refusedWith(t, err, http.StatusRequestEntityTooLarge, relayproto.CodeFileTooLarge)
+}
+
+// writeBulkFiles writes n small files of content into a new folder under folder, so a test can reach a cap.
+func writeBulkFiles(t *testing.T, folder string, sub string, n int, content string) {
+	t.Helper()
+	dir := filepath.Join(folder, sub)
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for i := range n {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%06d.txt", i)), []byte(content), 0o600))
+	}
+}
+
+// commitInWorktree stages and commits everything in the worktree folder, with an identity given on the command line.
+func commitInWorktree(t *testing.T, folder string, message string) {
+	t.Helper()
+	gitRun(t, folder, "add", "-A")
+	gitRun(t, folder, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", message)
+}
+
+// A search does not read through a folder of the worktree that a link replaced: the file git lists under the folder is
+// reached only through the link, and it is not searched.
+func TestSearchDoesNotReadThroughALinkedFolder(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	outside := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "main.txt"), []byte("needle outside\n"), 0o600))
+	require.NoError(t, os.RemoveAll(filepath.Join(folder, "app")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(folder, "app")))
+
+	result, err := searchOf(t, node, relayproto.WorktreeSearchRequest{Path: livePath, Text: "needle"})
+
+	require.NoError(t, err)
+	assert.Empty(t, result.Files, "a file reached through a link out of the worktree is not searched")
+}
+
+// The changes route refuses a worktree with more changed paths than the file listing allows, so one answer never grows
+// without a bound.
+func TestChangesRefusesAWorktreeOverTheCap(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	writeBulkFiles(t, folder, "bulk", relayproto.MaxWorktreeFiles+1, "x")
+
+	_, err := relayproto.WorktreeChanges(t.Context(), node.client, node.url, relayproto.WorktreePathRequest{Path: livePath})
+
+	refusedWith(t, err, http.StatusRequestEntityTooLarge, relayproto.CodeTooManyEntries)
+}
+
+// The file listing refuses a worktree over its cap, and so does the search that lists the same files.
+func TestFilesRefusesAWorktreeOverTheCap(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	writeBulkFiles(t, folder, "bulk", relayproto.MaxWorktreeFiles+1, "x")
+
+	_, err := relayproto.WorktreeFiles(t.Context(), node.client, node.url, relayproto.WorktreePathRequest{Path: livePath})
+
+	refusedWith(t, err, http.StatusRequestEntityTooLarge, relayproto.CodeTooManyEntries)
+}
+
+// A search that hits more files than it reports keeps the first ones and says it was truncated.
+func TestSearchStopsAtTheFileCapAndSaysSo(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	writeBulkFiles(t, folder, "hits", relayproto.MaxSearchFiles+1, "needle\n")
+
+	result, err := searchOf(t, node, relayproto.WorktreeSearchRequest{Path: livePath, Text: "needle"})
+
+	require.NoError(t, err)
+	assert.Len(t, result.Files, relayproto.MaxSearchFiles)
+	assert.True(t, result.Truncated)
+}
+
+// Only a path that HEAD does not hold means there is no baseline. Any other failure of git is an error, so a broken
+// repository is never shown as a file without a committed version.
+func TestBaseFailsWhenGitCannotReadHEAD(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	gitRun(t, folder, "symbolic-ref", "HEAD", "refs/heads/does-not-exist")
+
+	base, err := relayproto.WorktreeBase(t.Context(), node.client, node.url, relayproto.WorktreeFileRequest{Path: livePath, File: "app/main.txt"})
+
+	refusedWith(t, err, http.StatusInternalServerError, relayproto.CodeInternal)
+	assert.False(t, base.Found, "an unreadable HEAD is not a file without a baseline")
+}
+
+// A committed file over the cap is refused, as the read route refuses one, and not sent cut.
+func TestBaseRefusesACommittedFileOverTheCap(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "big.txt"), bytes.Repeat([]byte("a"), int(relayproto.MaxReadFileBytes)+1), 0o600))
+	commitInWorktree(t, folder, "big")
+
+	_, err := relayproto.WorktreeBase(t.Context(), node.client, node.url, relayproto.WorktreeFileRequest{Path: livePath, File: "big.txt"})
+
+	refusedWith(t, err, http.StatusRequestEntityTooLarge, relayproto.CodeFileTooLarge)
+}
+
+// A committed file that is not UTF-8 text is refused as not text, as the read route refuses it.
+func TestBaseRefusesACommittedFileThatIsNotText(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "data.bin"), []byte{0xff, 0xfe, 0x00, 0x81}, 0o600))
+	commitInWorktree(t, folder, "binary")
+
+	_, err := relayproto.WorktreeBase(t.Context(), node.client, node.url, relayproto.WorktreeFileRequest{Path: livePath, File: "data.bin"})
+
+	refusedWith(t, err, http.StatusUnprocessableEntity, relayproto.CodeNotText)
+}
+
+// The status parser reads the new path of a rename or a copy and skips the original path that follows it, so the original
+// is never listed as a change of its own.
+func TestParseWorktreeStatusReadsTheNewPathOfARenameOrCopy(t *testing.T) {
+	output := "R  new.txt\x00old.txt\x00RM moved.txt\x00was.txt\x00C  copy.txt\x00source.txt\x00 M kept.txt\x00"
+
+	assert.Equal(t, []relayproto.WorktreeChange{
+		{Path: "new.txt", Kind: relayproto.ChangeRenamed, Staged: true},
+		{Path: "moved.txt", Kind: relayproto.ChangeRenamed, Staged: true, Unstaged: true},
+		{Path: "copy.txt", Kind: relayproto.ChangeRenamed, Staged: true},
+		{Path: "kept.txt", Kind: relayproto.ChangeModified, Unstaged: true},
+	}, parseWorktreeStatus(output))
+}
+
+// The status parser reports conflicted, added-and-conflicted, deleted in the worktree and deleted in the index, with the
+// staged and unstaged flags git gives them.
+func TestParseWorktreeStatusKindsOfConflictedAndDeletedPaths(t *testing.T) {
+	output := "UU both.txt\x00AA added-both.txt\x00DD gone-both.txt\x00AU added-us.txt\x00 D removed.txt\x00D  staged-removed.txt\x00"
+
+	assert.Equal(t, []relayproto.WorktreeChange{
+		{Path: "both.txt", Kind: relayproto.ChangeConflicted, Staged: true, Unstaged: true},
+		{Path: "added-both.txt", Kind: relayproto.ChangeConflicted, Staged: true, Unstaged: true},
+		{Path: "gone-both.txt", Kind: relayproto.ChangeConflicted, Staged: true, Unstaged: true},
+		{Path: "added-us.txt", Kind: relayproto.ChangeConflicted, Staged: true, Unstaged: true},
+		{Path: "removed.txt", Kind: relayproto.ChangeDeleted, Unstaged: true},
+		{Path: "staged-removed.txt", Kind: relayproto.ChangeDeleted, Staged: true},
+	}, parseWorktreeStatus(output))
+}
+
+// The base content is the committed bytes as git wrote them: the last newline of the file is kept, not trimmed away.
+func TestBaseKeepsTheTrailingNewlineOfTheCommittedContent(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.txt"), []byte("v1\n"), 0o600))
+	commitInWorktree(t, folder, "newline")
+
+	head, err := relayproto.WorktreeBase(t.Context(), node.client, node.url, relayproto.WorktreeFileRequest{Path: livePath, File: "app/main.txt"})
+
+	require.NoError(t, err)
+	assert.True(t, head.Found)
+	assert.Equal(t, "v1\n", head.Content)
 }

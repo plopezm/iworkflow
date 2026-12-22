@@ -1,11 +1,14 @@
 package irelay
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,4 +157,130 @@ func appendTo(t *testing.T, file string, text string) {
 	_, err = handle.WriteString(text)
 	require.NoError(t, err)
 	require.NoError(t, handle.Close())
+}
+
+// A producer that starts over files that already hold events publishes only the lines written after it started: the
+// lines of an earlier run are not replayed as new events.
+func TestAgentEventsRestartDoesNotReplayTheLinesOfAnEarlierRun(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, EventsFileName("ws/task-1"))
+	require.NoError(t, os.WriteFile(file, []byte(`{"type":"agent_start"}`+"\n"), 0o600))
+	hub := NewEventHub(silentLogger())
+	events, cancel := hub.Subscribe()
+	defer cancel()
+
+	restarted := NewAgentEventProducer(dir, hub, silentLogger())
+	require.NoError(t, restarted.Scan())
+	noHubEvent(t, events)
+
+	appendTo(t, file, `{"type":"agent_settled"}`+"\n")
+	require.NoError(t, restarted.Scan())
+	assert.JSONEq(t, `{"type":"agent_settled"}`, string(nextHubEvent(t, events).Payload))
+	noHubEvent(t, events)
+}
+
+// A file created after the producer started is read from its first line, as a launch that begins later writes it.
+func TestAgentEventsReadsAFileThatAppearsAfterTheStart(t *testing.T) {
+	dir := t.TempDir()
+	hub := NewEventHub(silentLogger())
+	events, cancel := hub.Subscribe()
+	defer cancel()
+	producer := NewAgentEventProducer(dir, hub, silentLogger())
+	require.NoError(t, os.WriteFile(filepath.Join(dir, EventsFileName("ws/task-2")), []byte(`{"type":"agent_start"}`+"\n"), 0o600))
+
+	require.NoError(t, producer.Scan())
+
+	assert.JSONEq(t, `{"type":"agent_start"}`, string(nextHubEvent(t, events).Payload))
+}
+
+// A file replaced by another one of the same size, or a larger one, is read from its start: a size check alone misses it.
+func TestAgentEventsDetectsAReplacedFileOfEqualOrLargerSize(t *testing.T) {
+	cases := map[string]string{
+		"equal size":  "agent_begin",
+		"larger size": "agent_started_now",
+	}
+	for name, typ := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, EventsFileName("ws/task-1"))
+			require.NoError(t, os.WriteFile(file, []byte(`{"type":"agent_start"}`+"\n"), 0o600))
+			hub := NewEventHub(silentLogger())
+			events, cancel := hub.Subscribe()
+			defer cancel()
+			producer := NewAgentEventProducer(dir, hub, silentLogger())
+			require.NoError(t, producer.Scan())
+			noHubEvent(t, events)
+
+			replacement := filepath.Join(dir, "replacement.tmp")
+			require.NoError(t, os.WriteFile(replacement, []byte(`{"type":"`+typ+`"}`+"\n"), 0o600))
+			require.NoError(t, os.Rename(replacement, file))
+			require.NoError(t, producer.Scan())
+
+			assert.JSONEq(t, `{"type":"`+typ+`"}`, string(nextHubEvent(t, events).Payload))
+		})
+	}
+}
+
+// A file rewritten in place with the same size, as a truncate and a write do, is read from its start too.
+func TestAgentEventsDetectsAnInPlaceRewriteOfTheSameSize(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, EventsFileName("ws/task-1"))
+	require.NoError(t, os.WriteFile(file, []byte(`{"type":"agent_start"}`+"\n"), 0o600))
+	hub := NewEventHub(silentLogger())
+	events, cancel := hub.Subscribe()
+	defer cancel()
+	producer := NewAgentEventProducer(dir, hub, silentLogger())
+	require.NoError(t, producer.Scan())
+	noHubEvent(t, events)
+
+	require.NoError(t, os.WriteFile(file, []byte(`{"type":"agent_begin"}`+"\n"), 0o600))
+	require.NoError(t, producer.Scan())
+
+	assert.JSONEq(t, `{"type":"agent_begin"}`, string(nextHubEvent(t, events).Payload))
+}
+
+// A file that stays unreadable is reported once per interval, not on every scan: the scan runs every 250 ms.
+func TestAgentEventsWarnsOncePerFileWhileItStaysUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file whatever its mode, so the file cannot stay unreadable")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, EventsFileName("ws/task-1"))
+	require.NoError(t, os.WriteFile(file, []byte(`{"type":"agent_start"}`+"\n"), 0o600))
+	require.NoError(t, os.Chmod(file, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(file, 0o600) }) //nolint:errcheck // restores the mode so the folder can be removed
+	var logs bytes.Buffer
+	producer := NewAgentEventProducer(dir, NewEventHub(silentLogger()), slog.New(slog.NewTextHandler(&logs, nil)))
+
+	for range 40 {
+		require.NoError(t, producer.Scan())
+	}
+
+	assert.Equal(t, 1, strings.Count(logs.String(), "cannot read an agent events file"), logs.String())
+}
+
+// An events file that has not changed for longer than the retention is removed, so the folder does not grow with every
+// task ever run, and it is not read.
+func TestAgentEventsPrunesTheFilesOfTasksThatEndedLongAgo(t *testing.T) {
+	dir := t.TempDir()
+	hub := NewEventHub(silentLogger())
+	events, cancel := hub.Subscribe()
+	defer cancel()
+	producer := NewAgentEventProducer(dir, hub, silentLogger())
+	old := filepath.Join(dir, EventsFileName("ws/old"))
+	recent := filepath.Join(dir, EventsFileName("ws/recent"))
+	require.NoError(t, os.WriteFile(old, []byte(`{"type":"agent_start"}`+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(recent, []byte(`{"type":"agent_start"}`+"\n"), 0o600))
+	longAgo := time.Now().Add(-(8 * 24 * time.Hour))
+	require.NoError(t, os.Chtimes(old, longAgo, longAgo))
+
+	require.NoError(t, producer.Scan())
+
+	_, err := os.Stat(old)
+	assert.ErrorIs(t, err, fs.ErrNotExist, "the events file of a task that ended long ago is pruned")
+	_, err = os.Stat(recent)
+	assert.NoError(t, err, "a recent events file is kept")
+	event := nextHubEvent(t, events)
+	assert.Equal(t, "ws/recent", event.Task)
+	noHubEvent(t, events)
 }

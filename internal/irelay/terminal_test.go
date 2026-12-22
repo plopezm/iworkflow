@@ -513,6 +513,7 @@ func TestPumpInputAppliesAValidResize(t *testing.T) {
 
 // fakeSession is a pty.Session that records what it is asked and fails the calls the test chooses.
 type fakeSession struct {
+	startErr  error
 	resizeErr error
 	writeErr  error
 	resizes   [][2]int
@@ -520,7 +521,7 @@ type fakeSession struct {
 
 var _ pty.Session = (*fakeSession)(nil)
 
-func (s *fakeSession) Start(pty.StartOptions) error { return nil }
+func (s *fakeSession) Start(pty.StartOptions) error { return s.startErr }
 
 func (s *fakeSession) Read([]byte) (int, error) { return 0, io.EOF }
 

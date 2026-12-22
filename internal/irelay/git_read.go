@@ -124,7 +124,8 @@ func (h *GitHandler) worktreeBase(w http.ResponseWriter, r *http.Request) {
 	h.answer(w, r, result, err)
 }
 
-// base returns the committed version of one file. A file git does not know is not found, not an error.
+// base returns the committed version of one file. A path HEAD does not hold has no baseline, which is not an error; any
+// other failure of git is one.
 func (h *GitHandler) base(r *http.Request) (relayproto.WorktreeBaseResult, error) {
 	var req relayproto.WorktreeFileRequest
 	if err := decodeRequest(r, &req); err != nil {
@@ -140,12 +141,12 @@ func (h *GitHandler) base(r *http.Request) (relayproto.WorktreeBaseResult, error
 	if err != nil {
 		return relayproto.WorktreeBaseResult{}, err
 	}
-	shown, code, err := gitExit(r.Context(), h.limits.GitTimeout, folder, "show", "HEAD:./"+req.File)
+	shown, err := runGitRaw(r.Context(), h.limits.GitTimeout, folder, "show", "HEAD:./"+req.File)
+	if isMissingInHead(err) {
+		return relayproto.WorktreeBaseResult{Found: false}, nil
+	}
 	if err != nil {
 		return relayproto.WorktreeBaseResult{}, err
-	}
-	if code != 0 {
-		return relayproto.WorktreeBaseResult{Found: false}, nil
 	}
 	if int64(len(shown)) > relayproto.MaxReadFileBytes {
 		return relayproto.WorktreeBaseResult{}, newAPIError(http.StatusRequestEntityTooLarge, relayproto.CodeFileTooLarge, "the file is over %d bytes", relayproto.MaxReadFileBytes)
@@ -154,6 +155,14 @@ func (h *GitHandler) base(r *http.Request) (relayproto.WorktreeBaseResult, error
 		return relayproto.WorktreeBaseResult{}, newAPIError(http.StatusUnprocessableEntity, relayproto.CodeNotText, "%s is not UTF-8 text", req.File)
 	}
 	return relayproto.WorktreeBaseResult{Found: true, Content: shown}, nil
+}
+
+// isMissingInHead reports whether err is git saying that HEAD does not hold the path. That is the one failure that means there
+// is no baseline: every other failure of git, such as an unreadable HEAD, is an error. The node runs git with the C locale,
+// so the message is the English one.
+func isMissingInHead(err error) bool {
+	var failure *gitFailure
+	return errors.As(err, &failure) && strings.Contains(failure.stderr, "does not exist in 'HEAD'")
 }
 
 // worktreeChanges answers the changed paths of a task worktree.
@@ -179,7 +188,12 @@ func (h *GitHandler) changes(r *http.Request) (relayproto.WorktreeChangesResult,
 	if code != 0 {
 		return relayproto.WorktreeChangesResult{}, fmt.Errorf("git status of %s exited with %d", folder, code)
 	}
-	return relayproto.WorktreeChangesResult{Changes: parseWorktreeStatus(status)}, nil
+	changes := parseWorktreeStatus(status)
+	if len(changes) > relayproto.MaxWorktreeFiles {
+		// The same cap as the file listing: a worktree over it is refused, never answered with a cut list.
+		return relayproto.WorktreeChangesResult{}, newAPIError(http.StatusRequestEntityTooLarge, relayproto.CodeTooManyEntries, "the worktree has more than %d changed paths", relayproto.MaxWorktreeFiles)
+	}
+	return relayproto.WorktreeChangesResult{Changes: changes}, nil
 }
 
 // parseWorktreeStatus reads the NUL-separated porcelain v1 output of git status. Each entry is two status columns, a
@@ -355,9 +369,13 @@ func searchPattern(req relayproto.WorktreeSearchRequest) (*regexp.Regexp, error)
 }
 
 // scanWorktreeFile searches one listed file. It returns the file when it has hits, and the bytes it read. A symlink, a
-// file over the search cap and a binary file are skipped without reading their content.
+// file over the search cap and a binary file are skipped without reading their content, and so is a file whose folder
+// leaves the worktree through a link.
 func scanWorktreeFile(folder string, rel string, pattern *regexp.Regexp) (relayproto.SearchFile, int64, bool) {
-	target := filepath.Join(folder, filepath.FromSlash(rel))
+	target, confined := confinedPath(folder, rel)
+	if !confined {
+		return relayproto.SearchFile{}, 0, false
+	}
 	info, err := os.Lstat(target)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > relayproto.MaxSearchFileBytes {
 		return relayproto.SearchFile{}, 0, false
@@ -385,6 +403,18 @@ func scanWorktreeFile(folder string, rel string, pattern *regexp.Regexp) (relayp
 		}
 	}
 	return file, int64(len(content)), file.Total > 0
+}
+
+// confinedPath returns the path of rel under folder with the folder of the file resolved after symlinks. Lstat checks only the
+// last element of a path, so a folder replaced by a link out of the worktree would otherwise be followed: the resolved
+// folder must still lie inside the worktree. ok is false when it does not, or when it cannot be resolved.
+func confinedPath(folder string, rel string) (string, bool) {
+	target := filepath.Join(folder, filepath.FromSlash(rel))
+	parent, err := filepath.EvalSymlinks(filepath.Dir(target))
+	if err != nil || !within(folder, parent) {
+		return "", false
+	}
+	return filepath.Join(parent, filepath.Base(target)), true
 }
 
 // snippetOf returns line without its terminator, cut at a rune boundary below the snippet cap.

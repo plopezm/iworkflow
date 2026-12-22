@@ -1,10 +1,15 @@
 package irelay
 
 import (
+	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +19,7 @@ import (
 
 	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/core/sidechannel"
+	"iworkflow/internal/irelay/pty"
 )
 
 // nodeHandlerFor returns a terminal handler over one root of the node, and the root itself (symlinks resolved).
@@ -41,9 +47,8 @@ func TestAgentHookInstallsTheClaudeHooksOfTheTaskUnderTheNodeCache(t *testing.T)
 	assert.True(t, within(filepath.Join(root, cacheDirName), settings), "the settings live in the node cache: %s", settings)
 
 	events := filepath.Join(root, cacheDirName, agentEventsDirName, EventsFileName("ws/fix"))
-	info, err := os.Stat(events)
-	require.NoError(t, err, "the events file of the task exists before the agent starts")
-	assert.Zero(t, info.Size(), "a launch starts with an empty events file")
+	_, err = os.Stat(events)
+	assert.ErrorIs(t, err, fs.ErrNotExist, "the events file is created once the program has started, not while the settings are written")
 
 	exe, err := os.Executable()
 	require.NoError(t, err)
@@ -105,4 +110,76 @@ func TestAgentLaunchWithoutAHookAddsNoArguments(t *testing.T) {
 func TestClaudeHookEventNamesAreTheOnesTheNodeInstalls(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, []string{"UserPromptSubmit", "Stop", "Notification", "PostToolUse", "PermissionDenied"}, ClaudeHookEventNames())
+}
+
+// launchOf runs one launch of the task on h the way the master opens a terminal, and returns the status it answers.
+func launchOf(t *testing.T, h *TerminalHandler, open relayproto.TerminalOpen) int {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, relayproto.TerminalPath, bytes.NewReader(openFrame(t, open)))
+	rec := httptest.NewRecorder()
+	h.serve(rec, req)
+	return rec.Code
+}
+
+// hookLaunch is a Claude launch of the task ws/fix on a node, the launch the hook tests repeat.
+func hookLaunch() relayproto.TerminalOpen {
+	return relayproto.TerminalOpen{Name: "sh", Path: "ws/fix", Hook: relayproto.TerminalHookClaude, Rows: 24, Cols: 80}
+}
+
+// A second launch of a task, as a resume or a new session does, must not cut the events the hooks wrote before it: the
+// producer that follows the file still reads them, and then the lines written after the launch, once each.
+func TestSecondLaunchKeepsTheEventsTheHooksWroteBeforeIt(t *testing.T) {
+	h, root := nodeHandlerFor(t)
+	h.newSession = func() pty.Session { return &fakeSession{} }
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "ws", "fix"), 0o750))
+	eventsDir := filepath.Join(root, cacheDirName, agentEventsDirName)
+	events := filepath.Join(eventsDir, EventsFileName("ws/fix"))
+	hub := NewEventHub(silentLogger())
+	subscription, cancel := hub.Subscribe()
+	defer cancel()
+	follower := NewAgentEventProducer(eventsDir, hub, silentLogger())
+
+	require.Equal(t, http.StatusOK, launchOf(t, h, hookLaunch()))
+	appendTo(t, events, `{"type":"agent_start"}`+"\n")
+	require.Equal(t, http.StatusOK, launchOf(t, h, hookLaunch()))
+
+	require.NoError(t, follower.Scan())
+	assert.JSONEq(t, `{"type":"agent_start"}`, string(nextHubEvent(t, subscription).Payload), "the event written before the second launch is still read")
+
+	appendTo(t, events, `{"type":"agent_settled"}`+"\n")
+	require.NoError(t, follower.Scan())
+	assert.JSONEq(t, `{"type":"agent_settled"}`, string(nextHubEvent(t, subscription).Payload))
+	noHubEvent(t, subscription)
+}
+
+// A launch whose program does not start leaves neither its settings file nor an events file behind.
+func TestFailedLaunchLeavesNoSettingsOrEventsFile(t *testing.T) {
+	h, root := nodeHandlerFor(t)
+	h.newSession = func() pty.Session { return &fakeSession{startErr: errors.New("no pty")} }
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "ws", "fix"), 0o750))
+
+	require.Equal(t, http.StatusInternalServerError, launchOf(t, h, hookLaunch()))
+
+	settings := filepath.Join(root, cacheDirName, agentHooksDirName, hex.EncodeToString([]byte("ws/fix")), claudeSettingsName)
+	_, err := os.Stat(settings)
+	assert.ErrorIs(t, err, fs.ErrNotExist, "the settings of a launch that never started are removed")
+	_, err = os.Stat(filepath.Join(root, cacheDirName, agentEventsDirName, EventsFileName("ws/fix")))
+	assert.ErrorIs(t, err, fs.ErrNotExist, "the events file of a launch that never started is not created")
+}
+
+// A failed relaunch never truncates the events file of the task: what the hooks wrote stays in it.
+func TestFailedRelaunchKeepsTheEventsOfTheTask(t *testing.T) {
+	h, root := nodeHandlerFor(t)
+	h.newSession = func() pty.Session { return &fakeSession{} }
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "ws", "fix"), 0o750))
+	events := filepath.Join(root, cacheDirName, agentEventsDirName, EventsFileName("ws/fix"))
+	require.Equal(t, http.StatusOK, launchOf(t, h, hookLaunch()))
+	appendTo(t, events, `{"type":"agent_start"}`+"\n")
+
+	h.newSession = func() pty.Session { return &fakeSession{startErr: errors.New("no pty")} }
+	require.Equal(t, http.StatusInternalServerError, launchOf(t, h, hookLaunch()))
+
+	content, err := os.ReadFile(events)
+	require.NoError(t, err)
+	assert.Equal(t, `{"type":"agent_start"}`+"\n", string(content))
 }

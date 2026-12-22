@@ -72,7 +72,15 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 	defer session.Close() //nolint:errcheck // a program that is gone has nothing left to stop
 	args := append(append([]string(nil), hookArgs...), open.Args...)
 	if err := session.Start(pty.StartOptions{Name: open.Name, Args: args, Dir: folder, Rows: open.Rows, Cols: open.Cols}); err != nil {
+		h.abandonHook(open)
 		writeFailure(h.logger, routeTerminal, w, r, fmt.Errorf("start the terminal program %s: %w", open.Name, err))
+		return
+	}
+	// The program runs: only now the events file of the task is created, and never truncated (see confirmHook).
+	if err := h.confirmHook(open); err != nil {
+		_ = session.Close() //nolint:errcheck // the launch is refused; the close error is not the answer
+		h.abandonHook(open)
+		writeFailure(h.logger, routeTerminal, w, r, err)
 		return
 	}
 
