@@ -31,7 +31,7 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Preguntar desde la lista | La caja sobre la lista pregunta igual que el composer: `Enter` pregunta, y una pregunta aceptada vacía la caja. Una pregunta rechazada conserva su texto y dice por qué |
 | Preguntas desde el composer | Una pregunta hecha desde el composer aparece en la lista y en el contador de la entrada en el acto, sin recargar |
 | Agente ocupado | Funciona mientras el agente trabaja. Una respuesta a la vez: mientras una respuesta se está escribiendo, una pregunta nueva se rechaza hasta que termine |
-| Aislamiento | La bifurcación se ejecuta con tus hooks y comandos de Claude desactivados, así que lo que preguntas no lo registran los hooks de memoria, telemetría ni revisión |
+| Aislamiento | La bifurcación se ejecuta con tus hooks y comandos de Claude desactivados, así que lo que preguntas no lo registran los hooks de memoria, telemetría ni revisión. **Tus hooks de guarda tampoco se aplican a la bifurcación**: un hook que bloquea o filtra herramientas no se ejecuta allí. La garantía de solo lectura es la lista de herramientas (Read, Grep, Glob), no tus hooks |
 | Tokens | El pie muestra `Solo lectura · N tokens aparte` cuando Claude informa de su uso. Estos tokens no se suman a la conversación de la tarea |
 | Móvil | El hilo y los controles btw miden al menos 44 px. Escribe `/btw ` en la caja de mensaje: es la única entrada del composer allí, y `Alt`+`B` necesita teclado. La caja de preguntas de **Acciones → Preguntas btw** también sirve |
 
@@ -40,6 +40,7 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Límite | Comportamiento |
 |---|---|
 | Herramientas | Solo Read, Grep y Glob. La bifurcación no puede editar ficheros ni ejecutar comandos que escriban, y no tiene servidores MCP |
+| Sesión | La bifurcación continúa la sesión de Claude más reciente de la carpeta de la tarea. Es la propia sesión de la tarea salvo que otra sesión de Claude se ejecutara después en la misma carpeta; el id de la sesión de la tarea aún no se guarda, así que no puede elegirse |
 | Hilo | El hilo (el contexto de los seguimientos del composer) se guarda en la memoria del servidor. Nada de él se escribe en los eventos de la tarea |
 | El hilo se pierde al | Descartar el hilo, salir del modo btw, terminar la tarea (finalizada, mezclada, descartada, reiniciada o borrada) o reiniciar el servidor. Una pregunta sobre una tarea terminada se rechaza |
 | Preguntas y respuestas | Se guardan en la base de datos con su tarea. Sobreviven al hilo, a un reinicio y al final de la tarea (finalizada, mezclada, descartada o reiniciada). **Borrar la tarea también las borra**, igual que borrar las tareas de un workspace o depurar las tareas mezcladas |
