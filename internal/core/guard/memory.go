@@ -145,6 +145,18 @@ func (s *MemoryStore) pruneDecided(req Request) {
 	})
 }
 
+// Lookup implements PermissionStore.
+func (s *MemoryStore) Lookup(_ context.Context, id PendingID) (PendingRequest, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, pending := range s.pending {
+		if pending.ID == id {
+			return pending, nil
+		}
+	}
+	return PendingRequest{}, ErrPendingNotFound
+}
+
 // Resolve implements PermissionStore. An allow decision also creates the grant, under the same lock.
 func (s *MemoryStore) Resolve(_ context.Context, id PendingID, decision Decision, decidedBy string) (PendingRequest, error) {
 	if !decision.valid() {

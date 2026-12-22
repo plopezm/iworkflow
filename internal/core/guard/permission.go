@@ -89,6 +89,8 @@ type PermissionStore interface {
 	// RequestPermission records a request awaiting the user. If an open request already exists for the same actor,
 	// action and target, it returns that request's id instead of creating another.
 	RequestPermission(ctx context.Context, req Request) (PendingID, error)
+	// Lookup returns the request with id, open or decided. It fails with ErrPendingNotFound when the store has no such request.
+	Lookup(ctx context.Context, id PendingID) (PendingRequest, error)
 	// Resolve records the user's decision on an open request. An allow decision creates the grant in the same step.
 	// It fails with ErrPendingNotFound or ErrAlreadyDecided.
 	Resolve(ctx context.Context, id PendingID, decision Decision, decidedBy string) (PendingRequest, error)

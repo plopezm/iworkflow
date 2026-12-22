@@ -198,7 +198,9 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (Result, error) {
 		endEvent.Err = runErr
 	}
 	// The end record is written even when ctx was cancelled, so the audit log shows how the run ended.
-	if auditErr := e.auditor.Record(context.WithoutCancel(ctx), endEvent); auditErr != nil {
+	auditCtx, cancelAudit := afterTheFact(ctx)
+	defer cancelAudit()
+	if auditErr := e.auditor.Record(auditCtx, endEvent); auditErr != nil {
 		return res, errors.Join(runErr, fmt.Errorf("record run end: %w", auditErr))
 	}
 	return res, runErr

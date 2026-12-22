@@ -180,7 +180,7 @@ func endpointOf(raw string) (string, bool) {
 	if err != nil || parsed.Hostname() == "" {
 		return "", false
 	}
-	scheme := strings.ToLower(parsed.Scheme)
+	scheme := asciiLower(parsed.Scheme)
 	port := parsed.Port()
 	if port == "" {
 		switch scheme {
@@ -192,7 +192,20 @@ func endpointOf(raw string) (string, bool) {
 			return "", false
 		}
 	}
-	return scheme + "://" + strings.ToLower(parsed.Hostname()) + ":" + port, true
+	return scheme + "://" + asciiLower(parsed.Hostname()) + ":" + port, true
+}
+
+// asciiLower folds the ASCII letters only. strings.ToLower also folds non-ASCII letters, and U+0130 (İ) folds to "i":
+// "openİ.com" would then equal "openi.com", although the HTTP client dials it as another host. Non-ASCII bytes stay as they
+// are, so two hosts the client reaches differently never compare equal.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 func isHTTPURL(raw string) bool {

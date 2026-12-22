@@ -135,6 +135,18 @@ func (s *PermissionStore) RequestPermission(ctx context.Context, req guard.Reque
 	return id, nil
 }
 
+// Lookup implements guard.PermissionStore. It returns the request with id, open or decided.
+func (s *PermissionStore) Lookup(ctx context.Context, id guard.PendingID) (guard.PendingRequest, error) {
+	row, err := s.queries.GetRequest(ctx, string(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return guard.PendingRequest{}, guard.ErrPendingNotFound
+	}
+	if err != nil {
+		return guard.PendingRequest{}, fmt.Errorf("get request: %w", err)
+	}
+	return pendingFromRow(row), nil
+}
+
 // Resolve implements guard.PermissionStore. An allow decision creates its grant in the same transaction. A request that
 // is not open is refused; a request that was pruned is ErrPendingNotFound.
 func (s *PermissionStore) Resolve(ctx context.Context, id guard.PendingID, decision guard.Decision, decidedBy string) (guard.PendingRequest, error) {

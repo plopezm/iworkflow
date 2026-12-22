@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
@@ -77,6 +78,8 @@ func NewUpdateProvider(repo outbound.ProviderRepository, bots outbound.BotReposi
 // Execute fails with ErrProviderNotFound or ErrInvalidProvider; the latter also when the new kind has no embeddings
 // endpoint but a bot still uses the provider for its embeddings.
 func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderInput) (models.Provider, error) {
+	// A key field of only spaces is blank: it keeps the stored key, as an empty one does.
+	input.Secret = strings.TrimSpace(input.Secret)
 	current, err := u.repo.GetProvider(ctx, id)
 	if err != nil {
 		return models.Provider{}, fmt.Errorf("update provider: %w", err)

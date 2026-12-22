@@ -241,31 +241,29 @@ func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult)
 	return res, &PermissionRequiredError{PendingID: id}
 }
 
-// Resolve records the user's decision on a pending request and audits it. An allow decision creates the grant in the
-// store. The caller must pass the id of a request that is still open.
+// Resolve records the user's decision on a pending request. The decision takes effect only after its audit record is
+// written: when the record cannot be written, nothing changes, the request stays open and the decision can be given
+// again. An allow decision creates the grant in the store. A decision that fails after its record was written is recorded
+// again as an error, so the trail shows that it did not take effect.
 func (g *Guard) Resolve(ctx context.Context, id PendingID, decision Decision, decidedBy string) error {
-	pending, err := g.resolve(ctx, id, decision, decidedBy)
-	event := Event{
-		Time:      g.clock.Now(),
-		Actor:     pending.Request.Actor,
-		Action:    pending.Request.Action,
-		Target:    pending.Request.Target,
-		Outcome:   OutcomeResolved,
-		Decision:  decision,
-		DecidedBy: decidedBy,
-		PendingID: id,
-		Err:       err,
-	}
+	event := Event{Outcome: OutcomeResolved, Decision: decision, DecidedBy: decidedBy, PendingID: id}
+	pending, err := g.openRequest(ctx, id, decision, decidedBy)
 	if err != nil {
-		event.Outcome = OutcomeError
+		return g.recordFailedResolve(ctx, event, err)
 	}
+	event.Time = g.clock.Now()
+	event.Actor, event.Action, event.Target = pending.Request.Actor, pending.Request.Action, pending.Request.Target
 	if auditErr := g.auditor.Record(ctx, event); auditErr != nil {
-		return errors.Join(err, fmt.Errorf("record audit event: %w", auditErr))
+		return fmt.Errorf("record audit event, decision not taken: %w", auditErr)
 	}
-	return err
+	if _, err := g.store.Resolve(ctx, id, decision, decidedBy); err != nil {
+		return g.recordFailedResolve(ctx, event, fmt.Errorf("resolve %s: %w", id, err))
+	}
+	return nil
 }
 
-func (g *Guard) resolve(ctx context.Context, id PendingID, decision Decision, decidedBy string) (PendingRequest, error) {
+// openRequest validates the decision and returns the request it decides, which must be open.
+func (g *Guard) openRequest(ctx context.Context, id PendingID, decision Decision, decidedBy string) (PendingRequest, error) {
 	if !decision.valid() {
 		return PendingRequest{}, fmt.Errorf("%w: unknown decision %q", ErrInvalidRequest, decision)
 	}
@@ -275,9 +273,34 @@ func (g *Guard) resolve(ctx context.Context, id PendingID, decision Decision, de
 	if id == "" {
 		return PendingRequest{}, fmt.Errorf("%w: pending id is empty", ErrInvalidRequest)
 	}
-	pending, err := g.store.Resolve(ctx, id, decision, decidedBy)
+	pending, err := g.store.Lookup(ctx, id)
 	if err != nil {
 		return PendingRequest{}, fmt.Errorf("resolve %s: %w", id, err)
 	}
+	if !pending.Open() {
+		return PendingRequest{}, fmt.Errorf("resolve %s: %w", id, ErrAlreadyDecided)
+	}
 	return pending, nil
+}
+
+// recordFailedResolve records a decision that did not take effect and returns its error, joined with a failure to record it.
+func (g *Guard) recordFailedResolve(ctx context.Context, event Event, err error) error {
+	event.Outcome = OutcomeError
+	event.Err = err
+	event.Time = g.clock.Now()
+	auditCtx, cancel := afterTheFact(ctx)
+	defer cancel()
+	if auditErr := g.auditor.Record(auditCtx, event); auditErr != nil {
+		return errors.Join(err, fmt.Errorf("record audit event: %w", auditErr))
+	}
+	return err
+}
+
+// afterTheFactTimeout bounds the write of a record that follows an action which already happened or failed.
+const afterTheFactTimeout = 5 * time.Second
+
+// afterTheFact is the context of such a record: it is not cancelled with the action's context, so the record is still
+// written after a cancellation, but a stuck audit sink cannot hold the caller forever.
+func afterTheFact(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), afterTheFactTimeout)
 }
