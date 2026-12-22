@@ -33,3 +33,8 @@ func (NotReadyNodeResults) HasResult(context.Context, string, string) (bool, err
 func (NotReadyNodeResults) ListResults(context.Context, string) ([]string, error) {
 	return nil, nil
 }
+
+// ResultHead refuses the read with werrors.ErrNodeNotReady: without a node lookup no result ref can be read.
+func (NotReadyNodeResults) ResultHead(context.Context, string, string) (string, error) {
+	return "", werrors.ErrNodeNotReady
+}

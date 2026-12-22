@@ -274,6 +274,12 @@ func (r *RelatedProjectsRestarter) drain(ctx context.Context, id models.TaskID) 
 // restart stops the agent of the task, resumes it with the folders it may read now, and tells it the notices. The
 // task must be idle: a busy agent keeps the notices, and a task without a live agent drops them.
 func (r *RelatedProjectsRestarter) restart(ctx context.Context, id models.TaskID, notices []string) restartResult {
+	// The restart stops and starts the agent in the worktree, so it holds the turn of the task as a resume does.
+	release, err := r.lifecycle.turns.acquire(ctx, id)
+	if err != nil {
+		return restartAbandoned
+	}
+	defer release()
 	task, err := r.lifecycle.Load(ctx, id)
 	if err != nil {
 		slog.Warn("could not reload the task to restart its agent; the related projects notice is dropped", "task_id", id.String(), "error", err)
@@ -290,6 +296,11 @@ func (r *RelatedProjectsRestarter) restart(ctx context.Context, id models.TaskID
 	options, err := prepareResume(ctx, r.worktrees, r.runtime, r.launchSettings, r.related, task, r.lifecycle.EffectiveViewMode(ctx, task))
 	if err != nil {
 		slog.Warn("the agent cannot resume with the related projects; it is left as it is", "task_id", id.String(), "error", err)
+		return restartAbandoned
+	}
+	// The worktree is live again from the start, so the copy of its result from the last sync is released first.
+	if err := r.lifecycle.ReleaseNodeResults(ctx, task); err != nil {
+		slog.Warn("could not release the result copy of the task; the related projects notice is dropped", "task_id", id.String(), "error", err)
 		return restartAbandoned
 	}
 	if r.runtime.IsRunning(ctx, id) {

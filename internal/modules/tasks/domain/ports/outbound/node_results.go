@@ -22,7 +22,13 @@ type NodeResults interface {
 	// ListResults returns the result refs the repository repoPath holds (refs/relay/...). It reads only the master
 	// repository: a node is never asked. It is how a release that failed is found again.
 	ListResults(ctx context.Context, repoPath string) ([]string, error)
+	// ResultHead returns the commit that ref names in the repository repoPath. It reads only the master repository.
+	ResultHead(ctx context.Context, repoPath string, ref string) (string, error)
 }
+
+// ErrNodeBranchGone means the node no longer has the task branch: its worktree is still there, but the branch it was
+// created on is gone. FetchBranch returns it wrapped, so the sync can tell it from an unreachable node.
+var ErrNodeBranchGone = errors.New("el nodo ya no tiene la rama de la tarea")
 
 // confirmedHeadKey is the context key of the head the master confirmed as its copy of a node branch.
 type confirmedHeadKey struct{}

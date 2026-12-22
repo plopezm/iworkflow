@@ -260,6 +260,21 @@ func TestTerminalRefusesFoldersItDoesNotStartAProgramIn(t *testing.T) {
 	}
 }
 
+// A request that names no program but still carries arguments is refused: the arguments belong to a program that is not
+// named, and dropping them would open a login shell in their place. Without a program and without arguments the request
+// asks for the login shell, as before.
+func TestTerminalRefusesArgumentsWithoutAProgram(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	node, folder := terminalNode(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	_, err := relayproto.OpenTerminal(ctx, node.client, node.url, relayproto.TerminalOpen{
+		Path: folder, Args: []string{"-c", "printf ran-without-a-program"}, Rows: 24, Cols: 80,
+	})
+	requireRefusal(t, err, http.StatusBadRequest, relayproto.CodeInvalidRequest)
+}
+
 // A stream whose first frame is not the terminal request, or whose request is not JSON, is refused before anything runs.
 func TestTerminalRefusesAMalformedOpeningRequest(t *testing.T) {
 	node, _ := terminalNode(t)

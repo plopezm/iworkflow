@@ -188,7 +188,9 @@ func (l *TaskLifecycle) RequireResultSynced(ctx context.Context, task models.Tas
 }
 
 // releaseResults deletes the master copy of the result of a node task in each of its repositories. It runs once the task is
-// merged or discarded. A local task has no result, and a composition without a result port holds none to release.
+// merged or discarded. A local task has no result, and a composition without a result port holds none to release. Each
+// repository is released on its own: a repository whose release fails does not stop the others, and the failures are
+// returned together. A copy that is already gone is not an error, so a retry releases only what is left.
 func (l *TaskLifecycle) releaseResults(ctx context.Context, task models.Task, repos []TaskRepo) error {
 	if task.NodeID == "" || l.results == nil {
 		return nil
@@ -197,12 +199,28 @@ func (l *TaskLifecycle) releaseResults(ctx context.Context, task models.Task, re
 	if err != nil {
 		return err
 	}
+	var failures []error
 	for _, repo := range repos {
 		if err := l.results.ReleaseResult(ctx, repo.RepoPath, ref); err != nil {
-			return err
+			failures = append(failures, fmt.Errorf("liberar la copia de %s: %w", repo.RepoPath, err))
 		}
 	}
-	return nil
+	return errors.Join(failures...)
+}
+
+// ReleaseNodeResults deletes the master copies of the result of a node task, in each of its repositories, before the node
+// worktree is made live again (a resume or a new session). The copy describes the head the node had at its last sync, and
+// the agent is about to change that head, so until the task finishes and syncs again it is not synced: the merge and the
+// diff of its result are refused. A local task has nothing to release.
+func (l *TaskLifecycle) ReleaseNodeResults(ctx context.Context, task models.Task) error {
+	if task.NodeID == "" || l.results == nil {
+		return nil
+	}
+	repos, _, err := l.TaskRepos(ctx, task)
+	if err != nil {
+		return err
+	}
+	return l.releaseResults(ctx, task, repos)
 }
 
 // extraProjects returns the stored additional projects of a task. Without a store there are none.

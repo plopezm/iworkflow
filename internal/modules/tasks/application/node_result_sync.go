@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"iworkflow/internal/modules/tasks/domain/models"
@@ -23,28 +22,25 @@ var errResultNotHeld = errors.New("el resultado no está en este PC")
 // NodeResultSync brings the work of a finished node task back to the master (S10). The master takes the task branch
 // into refs/relay/<node>/<task> of its own repository, and only then the node removes its worktree, confirmed at the
 // head the master holds. A task whose sync does not complete stays pending, and the sweep retries it. Every step is
-// idempotent, so a retry after any failure is safe.
+// idempotent, so a retry after any failure is safe. The turn of a task is the lifecycle's (taskTurns), shared with the
+// resume, so a sync never interleaves with the steps that make the worktree live again.
 type NodeResultSync struct {
 	lifecycle *TaskLifecycle
 	worktrees outbound.Worktree
 	results   outbound.NodeResults
 	state     outbound.ResultSyncState
 	now       func() time.Time
-	// mu guards slots. The finish of a task and the sweep may sync it at the same time.
-	mu    sync.Mutex
-	slots map[models.TaskID]*syncSlot
-}
-
-// syncSlot is the turn of one task: the channel holds a token while a sync of the task runs. users counts the syncs that
-// hold or wait for the token, and the slot is dropped when the last of them leaves.
-type syncSlot struct {
-	turn  chan struct{}
-	users int
 }
 
 // NewNodeResultSync builds the sync on its ports. now is the injected clock that stamps the pending state.
 func NewNodeResultSync(lifecycle *TaskLifecycle, worktrees outbound.Worktree, results outbound.NodeResults, state outbound.ResultSyncState, now func() time.Time) *NodeResultSync {
-	return &NodeResultSync{lifecycle: lifecycle, worktrees: worktrees, results: results, state: state, now: now, slots: make(map[models.TaskID]*syncSlot)}
+	return &NodeResultSync{lifecycle: lifecycle, worktrees: worktrees, results: results, state: state, now: now}
+}
+
+// resultCommitMessage is the message of the commit that puts the pending work of a task on its node branch. The finish and
+// the sync write the same one, so the commit is the same whichever runs it.
+func resultCommitMessage(task models.Task) string {
+	return "pi: " + task.Title
 }
 
 // MarkPending records that the result of the task awaits its sync. The finish calls it once the work is committed on
@@ -72,15 +68,16 @@ func (u *NodeResultSync) Sync(ctx context.Context, task models.Task) error {
 // sync is Sync, and it also reports whether the task was synced. It is false when the task was left alone because it no
 // longer awaits its sync, which is not a failure.
 //
-// The syncs of one task run one at a time: a sync that starts while another one of the task runs waits for it, and then
-// finds the worktree gone and the copy held, so the fetch and the removal run once. The task is read again right before each
-// removal, because the user may have resumed it since the listing: a task that no longer awaits its sync keeps its worktree.
+// The steps of one task run one at a time (the lifecycle's turn). Per repository, a live worktree is first committed on the
+// node, so the branch holds the work the node has, then copied to the master, and then removed at the head the master holds.
+// The task is read before each step that touches the node, because the user may have resumed it since the listing: a task
+// that no longer awaits its sync keeps its worktree.
 func (u *NodeResultSync) sync(ctx context.Context, task models.Task) (bool, error) {
 	ref, err := outbound.NodeResultRef(task.NodeID, task.ID.String())
 	if err != nil {
 		return false, err
 	}
-	release, err := u.acquire(ctx, task.ID)
+	release, err := u.lifecycle.turns.acquire(ctx, task.ID)
 	if err != nil {
 		return false, err
 	}
@@ -107,11 +104,24 @@ func (u *NodeResultSync) sync(ctx context.Context, task models.Task) (bool, erro
 			}
 			continue
 		}
-		head, err := u.results.FetchBranch(ctx, task.NodeID, repo.RepoPath, repo.WorktreePath, task.Branch, ref)
+		awaiting, err := u.awaitsSync(ctx, task.ID)
 		if err != nil {
 			return false, err
 		}
-		awaiting, err := u.awaitsSync(ctx, task.ID)
+		if !awaiting {
+			slog.Info("the node worktree is kept: the task left review", "task_id", task.ID.String(), "worktree", repo.WorktreePath)
+			return false, nil
+		}
+		// The pending work of the node is committed first, as the finish does. A commit with nothing pending is empty and
+		// not an error; a failed commit keeps the task pending, and nothing below runs.
+		if _, err := u.worktrees.CommitAll(nodeCtx, repo.WorktreePath, resultCommitMessage(task)); err != nil {
+			return false, err
+		}
+		head, err := u.fetchHead(ctx, task, repo, ref)
+		if err != nil {
+			return false, err
+		}
+		awaiting, err = u.awaitsSync(ctx, task.ID)
 		if err != nil {
 			return false, err
 		}
@@ -126,6 +136,29 @@ func (u *NodeResultSync) sync(ctx context.Context, task models.Task) (bool, erro
 	return true, u.state.ClearResultPending(ctx, task.ID)
 }
 
+// fetchHead copies the branch of the repository from its node into the master as ref, and returns the head it copied. When the
+// node no longer has the branch, the master's own copy is the head: the node then confirms its worktree against that commit
+// before it removes it, so the copy is used only when the worktree still is that commit. Without a copy the branch cannot be
+// confirmed, and the error stays.
+func (u *NodeResultSync) fetchHead(ctx context.Context, task models.Task, repo TaskRepo, ref string) (string, error) {
+	head, err := u.results.FetchBranch(ctx, task.NodeID, repo.RepoPath, repo.WorktreePath, task.Branch, ref)
+	if err == nil {
+		return head, nil
+	}
+	if !errors.Is(err, outbound.ErrNodeBranchGone) {
+		return "", err
+	}
+	held, herr := u.results.HasResult(ctx, repo.RepoPath, ref)
+	if herr != nil {
+		return "", herr
+	}
+	if !held {
+		return "", err
+	}
+	slog.Info("the node no longer has the task branch: its worktree is confirmed at the master copy", "task_id", task.ID.String(), "worktree", repo.WorktreePath)
+	return u.results.ResultHead(ctx, repo.RepoPath, ref)
+}
+
 // awaitsSync reads the task as it is now, so a status the user set since the listing is seen before a removal.
 func (u *NodeResultSync) awaitsSync(ctx context.Context, id models.TaskID) (bool, error) {
 	current, err := u.lifecycle.Load(ctx, id)
@@ -133,38 +166,6 @@ func (u *NodeResultSync) awaitsSync(ctx context.Context, id models.TaskID) (bool
 		return false, err
 	}
 	return current.AwaitsResultSync(), nil
-}
-
-// acquire takes the turn of the task, waiting for the syncs of it that run. It gives up when ctx ends first.
-func (u *NodeResultSync) acquire(ctx context.Context, id models.TaskID) (func(), error) {
-	u.mu.Lock()
-	slot := u.slots[id]
-	if slot == nil {
-		slot = &syncSlot{turn: make(chan struct{}, 1)}
-		u.slots[id] = slot
-	}
-	slot.users++
-	u.mu.Unlock()
-	select {
-	case slot.turn <- struct{}{}:
-		return func() {
-			<-slot.turn
-			u.leave(id, slot)
-		}, nil
-	case <-ctx.Done():
-		u.leave(id, slot)
-		return nil, ctx.Err()
-	}
-}
-
-// leave records that one sync of the task is done with its slot, and drops the slot when no sync of the task is left.
-func (u *NodeResultSync) leave(id models.TaskID, slot *syncSlot) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	slot.users--
-	if slot.users == 0 {
-		delete(u.slots, id)
-	}
 }
 
 // Execute retries every pending result and returns how many were synced, then releases the master copies that a release

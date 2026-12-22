@@ -1,6 +1,7 @@
 package irelay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,7 +70,7 @@ func (h *GitHandler) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+relayproto.GitWorktreeExistsPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeExists)))
 	mux.Handle("POST "+relayproto.GitWorktreeRemovePath, relayproto.RequireVersion(http.HandlerFunc(h.removeWorktree)))
 	mux.Handle("POST "+relayproto.GitWorktreeDiffPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeDiff)))
-	mux.Handle("POST "+relayproto.GitWorktreeCommitPath, relayproto.RequireVersion(http.HandlerFunc(h.commitWorktree)))
+	mux.Handle("POST "+relayproto.GitWorktreeCommitPath, relayproto.RequireVersion(http.HandlerFunc(h.commitWorktreeRoute)))
 	mux.Handle("POST "+relayproto.GitBranchBundlePath, relayproto.RequireVersion(http.HandlerFunc(h.branchBundle)))
 	mux.Handle("POST "+relayproto.GitWorktreeTreePath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeTree)))
 	mux.Handle("POST "+relayproto.GitWorktreeReadPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeRead)))
@@ -407,6 +408,31 @@ func (h *GitHandler) cacheRegistration(target string, gitdir string) (bool, erro
 	return len(parts) == 3 && strings.HasSuffix(parts[0], cacheSuffix) && parts[1] == "worktrees" && parts[2] != "" && parts[2] != "..", nil
 }
 
+// commitWorktreeRoute is the commit route. A branch the node no longer has is not committed to: a commit on the unborn HEAD of
+// its worktree would start a new root commit and name it after the branch, and the master would copy history that does not
+// come from the base. Such a worktree commits nothing and answers committed: false; the removal then decides on the worktree
+// itself (see remove). Every other request goes to commitWorktree unchanged.
+func (h *GitHandler) commitWorktreeRoute(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxRequestLen))
+	// The body is read once here and given back to commitWorktree, which decodes it as it always did.
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	if err == nil {
+		var req relayproto.CommitWorktreeRequest
+		if json.Unmarshal(raw, &req) == nil {
+			folder, branch, taskErr := h.taskWorktree(ctx, req.Path)
+			if taskErr == nil {
+				found, refErr := h.refExists(ctx, folder, branchRef(branch))
+				if refErr == nil && !found {
+					h.answer(w, r, relayproto.CommitWorktreeResult{Committed: false}, nil)
+					return
+				}
+			}
+		}
+	}
+	h.commitWorktree(w, r)
+}
+
 func (h *GitHandler) removeWorktree(w http.ResponseWriter, r *http.Request) {
 	err := h.remove(r)
 	if err != nil {
@@ -453,9 +479,23 @@ func (h *GitHandler) remove(r *http.Request) error {
 	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
 		return fmt.Errorf("inspect %s: %w", req.Path, statErr)
 	}
+	// With the branch gone there is no branch head to confirm. The confirmed commit must then still be in this cache, and the
+	// worktree is checked against it instead of against git status (see worktreeChanged).
+	branchGone := false
 	if cached && req.ConfirmedHead != "" {
-		if err := h.confirmHead(ctx, cacheDir, req.Branch, req.ConfirmedHead); err != nil {
+		found, err := h.refExists(ctx, cacheDir, branchRef(req.Branch))
+		if err != nil {
 			return err
+		}
+		if found {
+			if err := h.confirmHead(ctx, cacheDir, req.Branch, req.ConfirmedHead); err != nil {
+				return err
+			}
+		} else {
+			branchGone = true
+			if err := h.requireCommit(ctx, cacheDir, req.Branch, req.ConfirmedHead); err != nil {
+				return err
+			}
 		}
 	}
 	if present {
@@ -469,16 +509,24 @@ func (h *GitHandler) remove(r *http.Request) error {
 		if err != nil {
 			return err
 		}
+		// git refuses a worktree whose branch is gone: its unborn HEAD reads every file as new. The check above has compared the
+		// worktree with the confirmed commit, so a removal forced after it loses nothing that the commit does not hold.
+		forced := false
 		if found && isWorktreeFolder(target) {
-			dirty, err := h.worktreeDirty(ctx, target)
+			dirty, err := h.worktreeChanged(ctx, target, branchGone, req.ConfirmedHead)
 			if err != nil {
 				return err
 			}
 			if dirty {
 				return newAPIError(http.StatusConflict, relayproto.CodeWorktreeDirty, "%s has uncommitted changes; the node keeps it until they are committed", req.Path)
 			}
+			forced = branchGone
 		}
-		if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "remove", target); err != nil {
+		removeArgs := []string{"worktree", "remove", target}
+		if forced {
+			removeArgs = []string{"worktree", "remove", "--force", target}
+		}
+		if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, removeArgs...); err != nil {
 			return removeFailure(req.Path, err)
 		}
 	}
@@ -752,4 +800,44 @@ func writeFailure(logger *slog.Logger, family string, w http.ResponseWriter, r *
 	}
 	logger.Error("relay "+family+" request failed", "route", r.URL.Path, "err", err.Error())
 	relayproto.WriteError(w, http.StatusInternalServerError, relayproto.CodeInternal, "the node could not complete the request; see the node log")
+}
+
+// requireCommit refuses a removal of a worktree whose branch is gone unless the confirmed commit is in this cache: the
+// worktree can only be checked against a commit the node holds.
+func (h *GitHandler) requireCommit(ctx context.Context, cacheDir string, branch string, confirmed string) error {
+	_, code, err := gitExit(ctx, h.limits.GitTimeout, cacheDir, "cat-file", "-e", confirmed+"^{commit}")
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return newAPIError(http.StatusConflict, relayproto.CodeHeadNotConfirmed, "the branch %s is gone and the confirmed commit is not in this node; the worktree is kept", branch)
+	}
+	return nil
+}
+
+// worktreeChanged reports whether the worktree holds work a removal would lose. With its branch gone the worktree is checked
+// against the confirmed commit: git status reads every file of an unborn HEAD as new, so it cannot tell a clean worktree from
+// a dirty one there.
+func (h *GitHandler) worktreeChanged(ctx context.Context, folder string, branchGone bool, confirmed string) (bool, error) {
+	if !branchGone {
+		return h.worktreeDirty(ctx, folder)
+	}
+	for _, args := range [][]string{{"diff", "--quiet", confirmed}, {"diff", "--cached", "--quiet", confirmed}} {
+		_, code, err := gitExit(ctx, h.limits.GitTimeout, folder, args...)
+		if err != nil {
+			return false, err
+		}
+		switch code {
+		case 0:
+		case 1:
+			return true, nil
+		default:
+			return false, fmt.Errorf("compare the worktree with %s: git exited %d", confirmed, code)
+		}
+	}
+	untracked, err := runGit(ctx, h.limits.GitTimeout, folder, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return false, err
+	}
+	return untracked != "", nil
 }

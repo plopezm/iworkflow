@@ -39,11 +39,12 @@ func newSyncFixture(status models.TaskStatus) *syncFixture {
 	repo := newFakeRepository(task)
 	state := newFakeResultState(task)
 	lifecycle, _ := newLifecycle(syncRepo{fakeRepository: repo, state: state})
+	trace := &syncTrace{}
 	return &syncFixture{
 		task:      task,
 		repo:      repo,
-		node:      &fakeNodeWorktree{exists: true},
-		results:   &fakeNodeResults{head: "abc123"},
+		node:      &fakeNodeWorktree{exists: true, trace: trace},
+		results:   &fakeNodeResults{head: "abc123", resultHead: "abc123", trace: trace},
 		state:     state,
 		lifecycle: lifecycle,
 	}
@@ -150,6 +151,7 @@ func TestNodeResultSyncSweepContinuesAfterAFailure(t *testing.T) {
 	second := remoteTask(models.StatusAwaitingReview)
 	second.Branch = "iwf/second"
 	second.WorktreePath = "/nodes/second"
+	f.repo.tasks[second.ID] = second
 	f.state.track(second)
 	f.results.fetchErr = werrors.ErrNodeNotReady
 

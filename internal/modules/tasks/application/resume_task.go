@@ -56,6 +56,12 @@ func (u *ResumeTask) Execute(ctx context.Context, id models.TaskID) error {
 		return invalidState("reanudar", task.Status)
 	}
 	defer u.end(id)
+	// The turn of the task is held from the first read to the end, so a result sync of the task never runs between them.
+	release, err := u.lifecycle.turns.acquire(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
@@ -67,6 +73,11 @@ func (u *ResumeTask) Execute(ctx context.Context, id models.TaskID) error {
 	task.Agent = u.lifecycle.EffectiveAgent(ctx, task)
 	options, err := prepareResume(ctx, u.worktrees, u.runtime, u.launchSettings, u.related, task, u.lifecycle.EffectiveViewMode(ctx, task))
 	if err != nil {
+		return err
+	}
+	// The node worktree is live again from here, so the copy of its result from the last sync is released first: it no
+	// longer describes the task once the agent changes the branch.
+	if err := u.lifecycle.ReleaseNodeResults(ctx, task); err != nil {
 		return err
 	}
 	if err := u.runtime.Start(onTaskNode(ctx, task), id, task.WorktreePath, true, options, u.sink); err != nil {

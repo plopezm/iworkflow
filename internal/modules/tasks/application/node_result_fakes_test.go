@@ -2,12 +2,30 @@ package application_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
+
+// syncTrace records the order of the steps of a sync across the node and the master: "commit", "fetch" and "remove".
+type syncTrace struct {
+	mu    sync.Mutex
+	steps []string
+}
+
+// add records one step; a nil trace records nothing, so the fakes work without one.
+func (t *syncTrace) add(step string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.steps = append(t.steps, step)
+}
 
 // fakeNodeResults is the master side of the node result sync: FetchBranch returns head, or fetchErr when set, and
 // records each call as "node|repo|path|branch|ref". A successful fetch leaves the copy held, as the master does. The
@@ -29,6 +47,25 @@ type fakeNodeResults struct {
 	// listed maps a repository to the result refs it holds, for ListResults; listErrs fails the listing of a repository.
 	listed   map[string][]string
 	listErrs map[string]error
+	// resultHead is the commit ResultHead answers for a held ref; trace records the steps of a sync.
+	resultHead string
+	trace      *syncTrace
+	// releaseErrs fails the first ReleaseResult of a repository, and is then cleared, so a retry succeeds. absent lists the
+	// repositories that do not hold the result, whatever ref is asked.
+	releaseErrs map[string]error
+	absent      map[string]bool
+}
+
+// ResultHead answers the head of a held ref, and an error for a ref the master does not hold.
+func (f *fakeNodeResults) ResultHead(_ context.Context, _ string, ref string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, held := range f.held {
+		if held == ref {
+			return f.resultHead, nil
+		}
+	}
+	return "", fmt.Errorf("la copia %s no existe", ref)
 }
 
 // ListResults answers the refs the repository holds, or the listing error of that repository.
@@ -42,15 +79,29 @@ func (f *fakeNodeResults) ListResults(_ context.Context, repoPath string) ([]str
 func (f *fakeNodeResults) ReleaseResult(_ context.Context, repoPath string, ref string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.releaseErrs[repoPath]; err != nil {
+		delete(f.releaseErrs, repoPath)
+		return err
+	}
 	f.released = append(f.released, repoPath+"|"+ref)
+	// A released copy is no longer held, as the master repository does after the delete.
+	for i, held := range f.held {
+		if held == ref {
+			f.held = append(f.held[:i], f.held[i+1:]...)
+			break
+		}
+	}
 	return nil
 }
 
-func (f *fakeNodeResults) HasResult(_ context.Context, _ string, ref string) (bool, error) {
+func (f *fakeNodeResults) HasResult(_ context.Context, repoPath string, ref string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.heldErr != nil {
 		return false, f.heldErr
+	}
+	if f.absent[repoPath] {
+		return false, nil
 	}
 	for _, held := range f.held {
 		if held == ref {
@@ -65,6 +116,7 @@ func (f *fakeNodeResults) FetchBranch(_ context.Context, nodeID string, repoPath
 	f.fetched = append(f.fetched, nodeID+"|"+repoPath+"|"+worktreePath+"|"+branch+"|"+ref)
 	hook := f.onFetch
 	f.mu.Unlock()
+	f.trace.add("fetch")
 	if hook != nil {
 		hook()
 	}
@@ -86,16 +138,31 @@ type fakeNodeWorktree struct {
 	exists    bool
 	existsErr error
 	removeErr error
+	// pending is the uncommitted work of the node worktree. CommitAll commits it and returns true, and nothing is
+	// committed (false) when nothing is pending; Remove refuses a worktree that holds pending work, as the node does
+	// (worktree_dirty, not ready). commitErr fails CommitAll.
+	pending   bool
+	commitErr error
+	trace     *syncTrace
 	commits   []string
-	checked   []string
-	removals  []string
+	// commitMsgs records the message of each CommitAll call.
+	commitMsgs []string
+	checked    []string
+	removals   []string
 }
 
-func (w *fakeNodeWorktree) CommitAll(ctx context.Context, path string, _ string) (bool, error) {
+func (w *fakeNodeWorktree) CommitAll(ctx context.Context, path string, message string) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.commits = append(w.commits, outbound.WorktreeNodeOf(ctx)+"|"+path)
-	return true, nil
+	w.commitMsgs = append(w.commitMsgs, message)
+	w.trace.add("commit")
+	if w.commitErr != nil {
+		return false, w.commitErr
+	}
+	committed := w.pending
+	w.pending = false
+	return committed, nil
 }
 
 func (w *fakeNodeWorktree) Exists(ctx context.Context, path string) (bool, error) {
@@ -111,6 +178,10 @@ func (w *fakeNodeWorktree) Remove(ctx context.Context, _ string, path string, br
 	if w.removeErr != nil {
 		return w.removeErr
 	}
+	if w.pending {
+		return fmt.Errorf("%w: el nodo tiene cambios sin confirmar (worktree_dirty)", werrors.ErrNodeNotReady)
+	}
+	w.trace.add("remove")
 	w.removals = append(w.removals, outbound.WorktreeNodeOf(ctx)+"|"+path+"|"+branch+"|"+outbound.ConfirmedHeadOf(ctx))
 	w.exists = false
 	return nil

@@ -27,7 +27,8 @@ const resultRefPrefix string = "refs/relay/"
 
 // FetchBranch downloads the task branch of the node worktree at worktreePath into a scratch bundle, fetches it into the
 // master repository repoPath as ref, and returns the head the node named. The fetched tip must be that head: a copy
-// that differs from what the node holds is an error, and the node keeps its worktree.
+// that differs from what the node holds is an error, and the node keeps its worktree. A node that no longer has the
+// branch answers outbound.ErrNodeBranchGone.
 func (r *RelayRemote) FetchBranch(ctx context.Context, nodeID string, repoPath string, worktreePath string, branch string, ref string) (string, error) {
 	if !strings.HasPrefix(ref, resultRefPrefix) {
 		return "", fmt.Errorf("la copia de la rama debe ir bajo %s, no %s", resultRefPrefix, ref)
@@ -55,6 +56,11 @@ func (r *RelayRemote) FetchBranch(ctx context.Context, nodeID string, repoPath s
 	result, err := relayproto.DownloadBranch(downloadCtx, client, baseURL(endpoint), relayproto.BranchBundleRequest{Path: rel}, file)
 	closeErr := file.Close()
 	if err != nil {
+		// The node answers branch_not_found when its worktree has lost the branch: the caller decides from the master copy.
+		var refused *relayproto.RemoteError
+		if errors.As(err, &refused) && refused.Code == relayproto.CodeBranchNotFound {
+			return "", fmt.Errorf("%w: %w", outbound.ErrNodeBranchGone, err)
+		}
 		return "", nodeCallError("enviar la rama", err)
 	}
 	if closeErr != nil {
@@ -104,6 +110,18 @@ func (r *RelayRemote) ReleaseResult(ctx context.Context, repoPath string, ref st
 		return fmt.Errorf("borrar la copia de la rama: %w", err)
 	}
 	return nil
+}
+
+// ResultHead returns the commit the result ref names in the master repository repoPath. A missing ref is an error.
+func (r *RelayRemote) ResultHead(ctx context.Context, repoPath string, ref string) (string, error) {
+	if err := checkResultRef(ref); err != nil {
+		return "", err
+	}
+	head, err := gitIn(ctx, repoPath, "rev-parse", "--verify", ref+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("leer la copia de la rama: %w", err)
+	}
+	return head, nil
 }
 
 // ListResults returns the result refs the master repository repoPath holds under refs/relay/. It reads only the master

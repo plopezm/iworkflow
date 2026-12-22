@@ -146,6 +146,11 @@ func (h *TerminalHandler) open(r *http.Request) (relayproto.TerminalOpen, string
 	if err := json.Unmarshal(frame.Payload, &open); err != nil {
 		return relayproto.TerminalOpen{}, "", newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the terminal request is malformed").withCause(err)
 	}
+	if open.Name == "" && len(open.Args) > 0 {
+		// Arguments name a program: without one they cannot be given to any shell, so the request is refused rather than
+		// opening a shell that silently drops them.
+		return relayproto.TerminalOpen{}, "", newAPIError(http.StatusBadRequest, relayproto.CodeInvalidRequest, "the terminal arguments need a program to run")
+	}
 	if open.Name == "" {
 		// No program named: the node's own login shell, as a local terminal starts it. The master never names a shell of
 		// its own PC, because that path does not exist here.

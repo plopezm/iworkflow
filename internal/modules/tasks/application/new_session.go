@@ -62,6 +62,12 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		return invalidState("iniciar una sesión nueva", task.Status)
 	}
 	defer u.end(id)
+	// The turn of the task is held from the first read to the end, so a result sync of the task never runs between them.
+	release, err := u.lifecycle.turns.acquire(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
@@ -91,6 +97,10 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		if err := u.stop(ctx, id); err != nil {
 			return err
 		}
+	}
+	// The node worktree is live again from here, so the copy of its result from the last sync is released first.
+	if err := u.lifecycle.ReleaseNodeResults(ctx, task); err != nil {
+		return err
 	}
 	if err := u.runtime.Start(onTaskNode(ctx, task), id, task.WorktreePath, false, options, u.sink); err != nil {
 		u.fail(ctx, id, err)

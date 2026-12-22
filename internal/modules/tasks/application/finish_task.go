@@ -289,7 +289,7 @@ func (u *FinishTask) consolidate(ctx context.Context, task models.Task, selected
 	if err != nil {
 		return agent, FinishOutcome{}, err
 	}
-	message := "pi: " + task.Title
+	message := resultCommitMessage(task)
 	// The commits run on the node of the task: this PC for a local task (no node in the context), its node otherwise.
 	commitCtx := outbound.WithWorktreeNode(ctx, task.NodeID)
 	for _, repo := range repos {

@@ -28,7 +28,9 @@ func TestFinishRemoteTaskCommitsOnTheNodeThenSyncs(t *testing.T) {
 
 	require.NoError(t, finishWithResultSync(f, runtime).Execute(context.Background(), f.task.ID))
 
-	assert.Equal(t, []string{syncNode + "|" + f.task.WorktreePath}, f.node.commits, "the WIP commit runs on the node")
+	// The finish commits on the node, and the sync asks the node to commit again before it copies: nothing is pending the
+	// second time, so that commit is empty and not an error.
+	assert.Equal(t, []string{syncNode + "|" + f.task.WorktreePath, syncNode + "|" + f.task.WorktreePath}, f.node.commits, "the WIP commit runs on the node, and the sync commits again")
 	assert.Len(t, f.results.fetched, 1, "the master takes the branch copy")
 	assert.Equal(t, []string{syncNode + "|" + f.task.WorktreePath + "|" + f.task.Branch + "|abc123"}, f.node.removals)
 	assert.Equal(t, []models.TaskStatus{models.StatusFinishing, models.StatusAwaitingReview}, f.repo.statuses)
