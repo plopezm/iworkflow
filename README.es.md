@@ -24,7 +24,7 @@
 - **Resúmenes de trabajo**: elige dos fechas y obtén un informe conciso en Markdown de las tareas hechas o a medias, con enlaces a Jira/MR, que puedes ver y descargar en PDF; [cómo funciona](docs/es/summaries.md).
 - **Integrado**: GitLab / GitHub (estado de MR/PR y CI), Jira Server / Data Center y memoria de Engram.
 - **Mobile-first**: consulta el progreso, responde a una pregunta del agente e integra desde el móvil (a través de Tailscale).
-- **Modo relay**: ejecuta una tarea en otro PC a través de un nodo pequeño sin interfaz (`irelay`) y úsala como si se ejecutara en el tuyo; [cómo funciona](docs/es/relay.md).
+- **Modo relay**: ejecuta una tarea en otro PC a través de un nodo pequeño sin interfaz (`irelay`) y úsala como si se ejecutara en el tuyo; [cómo funciona](docs/es/relay-how-it-works.md).
 - **Espacio de trabajo con pestañas, estilo IDE**: tablero, tarea, diff, terminal y editor de ficheros como pestañas arrastrables y divisibles, además de dictado por voz para los prompts.
 - **Búsqueda por contenido**: escribe en el árbol del proyecto para dejar solo los ficheros con coincidencias (literal por defecto, con interruptores de mayúsculas, regex y palabra completa; ripgrep con respaldo en Go); al abrir una coincidencia, el fichero salta a ella, y `Ctrl+F`, `F3` / `Shift+F3` o las flechas recorren las coincidencias.
 - **Tu aspecto**: esquema de color, temas de color, paneles de cristal con transparencia y desenfoque ajustables, burbujas de chat redondeadas y ventana de escritorio translúcida, todo guardado en el servidor; [cómo cambiarlo](docs/es/appearance.md).
@@ -54,6 +54,17 @@ Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalad
 
 Ejecuta una tarea en otro PC y úsala como si se ejecutara en el tuyo. Un iworkflow es el **maestro**; cada uno de los otros PCs ejecuta **irelay**, un **nodo** pequeño sin interfaz. El maestro se conecta a cada nodo por HTTP/2 con **TLS mutuo**: cada lado fija la huella del certificado del otro. Le envía al nodo el código commiteado como paquete git, el agente se ejecuta en la terminal del nodo y, cuando la tarea termina, el nodo commitea su trabajo y el maestro guarda una copia en `refs/relay/<nodo>/<tarea>`. Las credenciales nunca salen del maestro, y un nodo nunca habla con origin.
 
+Cómo funciona, en resumen (el recorrido paso a paso está en [Cómo funciona el modo relay](docs/es/relay-how-it-works.md)):
+
+1. Creas la tarea y eliges un nodo en **Ejecutar en**. Algunas tareas se rechazan antes de crear nada en el nodo: modo chat, imágenes, multiproyecto, proyectos relacionados u otro agente que no sea Claude Code.
+2. Al arrancarla, el maestro prepara la rama base (trayendo antes `origin` si la base es `origin/...`) y envía el código commiteado al nodo como paquete git. El nodo crea el worktree de la tarea.
+3. El agente se ejecuta en la terminal del nodo. La terminal que ves es esa sesión, retransmitida por la conexión.
+4. Mientras corre, el árbol de ficheros, los ficheros, los cambios y el diff se leen del nodo. Solo el agente del nodo puede cambiar sus ficheros. Los eventos de hooks y notificaciones vuelven al maestro.
+5. Cuando la tarea termina, el nodo commitea su trabajo pendiente y el maestro guarda una copia en `refs/relay/<nodo>/<tarea>`.
+6. Solo cuando el maestro tiene esa copia, el nodo elimina el worktree y la rama de la tarea, y solo si la rama no ha cambiado y el worktree está limpio.
+7. Si el nodo está sin conexión, la tarea muestra **Pendiente de sincronizar** y el maestro reintenta cada 30 segundos, incluso tras reinicios.
+8. Revisas e integras en el maestro, desde su copia. Ya no hace falta el nodo para eso.
+
 Configuración en resumen:
 
 1. Compila con `make irelay` (o `make irelay-cross` para Linux, macOS y Windows) y copia el binario a cada nodo.
@@ -61,7 +72,7 @@ Configuración en resumen:
 3. En iworkflow, abre **Configuración → Integraciones → Nodos relay → Añadir nodo** e introduce el nombre, el `host:puerto` y la huella del nodo.
 4. En el formulario de la tarea, dentro de **Opciones avanzadas**, elige el nodo en **Ejecutar en**.
 
-Los límites de esta versión: las tareas remotas se ejecutan solo en modo Terminal, y solo Claude Code se ejecuta en un nodo; los logins de los agentes se configuran a mano en cada nodo; las tareas multiproyecto y las imágenes se rechazan en un nodo; los sistemas operativos mezclados solo se han compilado, no ejecutado. La configuración completa, el modelo de seguridad y los límites están en [Modo relay](docs/es/relay.md).
+Los límites de esta versión: las tareas remotas se ejecutan solo en modo Terminal, y solo Claude Code se ejecuta en un nodo; los logins de los agentes se configuran a mano en cada nodo; las tareas multiproyecto, las imágenes y los proyectos relacionados se rechazan en un nodo; los sistemas operativos mezclados solo se han compilado, no ejecutado. La configuración completa, el modelo de seguridad y los límites están en [Modo relay](docs/es/relay.md).
 
 ## Más información
 
@@ -79,6 +90,7 @@ Los límites de esta versión: las tareas remotas se ejecutan solo en modo Termi
 | [Aplicación de escritorio](docs/es/desktop.md) | Instalador de Electron, actualizaciones y workflow de release |
 | [Móvil y Tailscale](docs/es/mobile.md) | Usarlo desde el teléfono, de forma segura |
 | [Modo relay](docs/es/relay.md) | Ejecutar una tarea en otro PC: compilar y arrancar los nodos `irelay`, añadirlos en Configuración, el modelo de seguridad y los límites |
+| [Cómo funciona el modo relay](docs/es/relay-how-it-works.md) | La vida de una tarea en un nodo, paso a paso: qué viaja, qué se guarda dónde y qué pasa cuando algo falla |
 | [Desarrollo](docs/es/development.md) | Objetivos de make, tests y grabación de los GIFs |
 | [Arquitectura](ARCHITECTURE.es.md) | Mapa del código: módulos, runtimes, persistencia, frontend |
 | [Reglas del proyecto](AGENTS.md) | Reglas de código y de proceso para contribuidores y agentes |

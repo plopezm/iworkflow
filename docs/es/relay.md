@@ -6,6 +6,8 @@ El modo relay ejecuta una tarea en **otro PC** mientras la usas como si se ejecu
 
 Desde la tarea no cambia nada: la terminal, el árbol de ficheros, el diff, las ramas y el estado funcionan como en local. La diferencia es dónde se ejecuta el código, y que el trabajo vuelve al maestro cuando la tarea termina.
 
+Para un recorrido paso a paso de la vida de una tarea (quién hace qué, qué viaja y dónde se guarda), lee [Cómo funciona el modo relay](relay-how-it-works.md).
+
 ## Configuración, paso a paso
 
 El maestro necesita la dirección y el certificado de cada nodo. Cada nodo necesita la huella del certificado del maestro. Sigue los pasos en este orden.
@@ -118,7 +120,9 @@ Cuando una tarea remota termina, el trabajo vuelve al maestro:
 
 1. El nodo commitea todo lo pendiente del worktree de la tarea en un **commit WIP** (`git add -A`: ficheros trackeados y ficheros sin trackear que git no ignora).
 2. El maestro trae la rama de la tarea a su propio repositorio, en **`refs/relay/<nodo>/<tarea>`**.
-3. Solo cuando el maestro tiene esa copia, el nodo elimina el worktree y la rama de la tarea, y solo si la rama sigue apuntando al commit que el maestro confirmó. Una rama que se movió después conserva su worktree.
+3. Solo cuando el maestro tiene esa copia, el nodo elimina el worktree y la rama de la tarea, y solo si la rama sigue apuntando al commit que el maestro confirmó y el worktree no tiene trabajo sin commitear. Una rama que se movió después conserva su worktree.
+
+Un worktree con trabajo sin commitear se rechaza (`worktree_dirty`) y se conserva. El maestro reintenta después de que el nodo vuelva a commitear los cambios pendientes, así que se limpia cuando el trabajo queda commiteado. Cuando la rama ya no existe, el nodo elimina el worktree con `git worktree remove --force`, que también borra los **ficheros ignorados** del worktree (por ejemplo, la salida de la compilación). Ese comportamiento está pendiente de una decisión; ver [Lagunas conocidas](#lagunas-conocidas).
 
 El maestro guarda la copia, así que a partir de ahí el diff y la integración se hacen en el maestro. Mientras la tarea sigue en marcha, su diff se lee del nodo.
 
@@ -154,23 +158,26 @@ El maestro y los nodos pueden ser Linux, macOS o Windows, en cualquier combinaci
 Estos son los límites del modo relay en esta versión:
 
 - **Las tareas remotas se ejecutan solo en modo Terminal.** Una tarea en un nodo configurada en **Chat** (stream-json) se rechaza al arrancar con un mensaje que indica que los nodos solo ejecutan sus agentes en modo terminal. La tarea se queda en backlog, sin worktree creado en el nodo.
-- **Solo Claude Code se ejecuta en un nodo.** Los demás agentes (`pi`, `gentle-shell`, `cursor`, `agy`) se rechazan al arrancar el agente, que ocurre después de crear el worktree en el nodo. La tarea termina en **fallida** con ese mensaje, y su worktree se queda en el nodo. Elige Claude Code, o ejecuta la tarea en este PC.
+- **Solo Claude Code se ejecuta en un nodo.** Cualquier otro agente se rechaza antes de reclamar la tarea. La tarea se queda en backlog y no se crea nada en el nodo. Elige Claude Code, o ejecuta la tarea en este PC.
 - **Los logins y los binarios de los agentes se configuran a mano en cada nodo.** Las variables del maestro, como `IWF_CLAUDE_BIN`, no se aplican a un nodo, que usa `claude` de su propio `PATH`.
 - **La configuración de shell del maestro no se aplica a las terminales de los nodos.** La terminal de una tarea remota arranca el shell de login del nodo.
-- **Las tareas multiproyecto y las imágenes se rechazan en un nodo.** Ambas se rechazan al arrancar, con la tarea en backlog.
-- **Los proyectos relacionados no se envían a un nodo.** Una tarea remota arranca sin los proyectos relacionados: su agente no ve sus carpetas. A diferencia de las tareas multiproyecto, esto no se rechaza.
-- **El visor de ficheros y la escritura de ficheros de una tarea remota no se enrutan al nodo.** El árbol de ficheros se lista desde el nodo; abrir y guardar un fichero usa la copia de este PC.
+- **Las tareas multiproyecto, las imágenes y los proyectos relacionados se rechazan en un nodo.** Se rechazan antes de reclamar la tarea, así que la tarea se queda en backlog y no se crea nada en el nodo.
+- **Las tareas remotas son de solo lectura en el visor de ficheros.** El árbol de ficheros, el visor, los cambios de git y la búsqueda de contenido se leen a través del nodo. Guardar, preparar, quitar de preparación, descartar y commitear se rechazan con un mensaje: solo el agente del nodo cambia sus ficheros.
 - **Cada arranque envía toda la historia de la base.** Todavía no se usan los commits que ya conoce el nodo, así que cada paquete es completo, no incremental.
 - **Solo viaja código commiteado.** Los cambios sin commitear del repositorio local no se envían; el formulario avisa cuando el árbol está sucio.
 - **Los nodos deben recompilarse junto con el maestro.** La versión del protocolo se comprueba en el handshake: un nodo compilado con una versión anterior se rechaza, y también un maestro con una anterior. Recompila todos a la vez.
 - **Una renovación del certificado cambia la huella del nodo.** Copia la huella nueva en el maestro.
 
+**Mensajes.** Los avisos y los mensajes de estado del modo relay se muestran en inglés, español, chino, alemán y francés. Las excepciones están en [Lagunas conocidas](#lagunas-conocidas).
+
 ### Lagunas conocidas
 
 Son problemas abiertos de esta versión, no decisiones de diseño:
 
-- Un nodo desactivado o eliminado bloquea el diff y la integración de una tarea que ya está sincronizada, porque el nodo se busca primero.
-- Si eliminar la rama del nodo falla después de una integración, nada lo reintenta.
-- Descartar una tarea remota que nunca se sincronizó deja su worktree en el nodo.
-- Los hooks y las notificaciones del agente están conectados por el flujo de eventos del nodo, pero no se han comprobado de extremo a extremo con un Claude Code real.
+- Los hooks y las notificaciones del agente no se han comprobado de extremo a extremo con un Claude Code real.
 - No se ha ejecutado nada en macOS ni en Windows (ver [Sistemas operativos mezclados](#sistemas-operativos-mezclados)).
+- La vista de cambios lee todo el `git status` del worktree antes de rechazar una lista demasiado grande.
+- La redacción de URLs remotas en los logs y los errores se hace con una expresión regular. No cubre una contraseña que contiene un `/` sin escapar, ni las URL estilo scp sin esquema (`usuario:token@host:ruta`).
+- Algunos mensajes sobre la disponibilidad y la sincronización de los nodos, por ejemplo «todavía no está sincronizado», siguen solo en español.
+- Las traducciones al chino, alemán y francés no han sido revisadas por una persona nativa.
+- Los ficheros ignorados de un worktree del nodo se borran cuando su rama ya no existe. Está pendiente de una decisión (ver [Sincronización del resultado](#sincronización-del-resultado)).

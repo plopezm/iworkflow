@@ -24,7 +24,7 @@
 - **Work summaries**: pick two dates and get a concise Markdown report of the tasks finished or in progress, with Jira/MR links, viewable and downloadable as PDF; [how it works](docs/summaries.md).
 - **Integrated**: GitLab / GitHub (MR/PR and CI status), Jira Server / Data Center and Engram memory.
 - **Mobile-first**: check progress, answer an agent's question and merge from your phone (through Tailscale).
-- **Relay mode**: run a task on another PC through a small headless node (`irelay`) and use it as if it ran on yours; [how it works](docs/relay.md).
+- **Relay mode**: run a task on another PC through a small headless node (`irelay`) and use it as if it ran on yours; [how it works](docs/relay-how-it-works.md).
 - **Tabbed IDE-like workspace**: board, task, diff, terminal and file editor as draggable, splittable tabs, plus voice dictation for prompts.
 - **Content search**: type in the project tree to keep only the files with matches (literal by default, with case, regex and whole-word toggles, ripgrep with a Go fallback); open a hit and the file jumps to it with `Ctrl+F`, `F3` / `Shift+F3` or the arrows to move between matches.
 - **Your look**: color scheme, color themes, glass panels with adjustable transparency and blur, rounded chat bubbles and a translucent desktop window, all saved on the server; [how to change it](docs/appearance.md).
@@ -54,6 +54,17 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
 
 Run a task on another PC and use it as if it ran on yours. One iworkflow is the **master**; every other PC runs **irelay**, a small headless **node** with no interface. The master dials each node over HTTP/2 with **mutual TLS**: each side pins the other's certificate fingerprint. It sends the node the committed code as a git bundle, the agent runs in the node's terminal, and when the task finishes the node commits its work and the master keeps a copy under `refs/relay/<node>/<task>`. Credentials never leave the master, and a node never talks to origin.
 
+How it works, in short (the step-by-step walkthrough is in [How relay mode works](docs/relay-how-it-works.md)):
+
+1. You create the task and choose a node in **Run on**. Some tasks are refused before anything is created on the node: chat mode, images, multi-project, related projects, or an agent other than Claude Code.
+2. When you start it, the master prepares the base branch (fetching `origin` first when the base is `origin/...`) and sends the committed code to the node as a git bundle. The node creates the task's worktree.
+3. The agent runs in the node's terminal. The terminal you see is that session, streamed over the connection.
+4. While it runs, the file tree, the files, the changes and the diff are read from the node. Only the agent on the node can change its files. Hook and notification events come back to the master.
+5. When the task finishes, the node commits its pending work and the master keeps a copy under `refs/relay/<node>/<task>`.
+6. Only after the master holds that copy does the node remove the task's worktree and branch, and only if the branch is unchanged and the worktree is clean.
+7. If the node is offline, the task shows **Pending sync** and the master retries every 30 seconds, even across restarts.
+8. You review and merge on the master, from its copy. The node is no longer needed for that.
+
 Setup in brief:
 
 1. Build with `make irelay` (or `make irelay-cross` for Linux, macOS and Windows) and copy the binary to each node.
@@ -61,7 +72,7 @@ Setup in brief:
 3. In iworkflow, open **Settings → Integrations → Relay nodes → Add node** and enter the name, the `host:port` and the node's fingerprint.
 4. In the task form, under **Advanced options**, choose the node in **Run on**.
 
-The limits of this version: remote tasks run in Terminal mode only, and only Claude Code runs on a node; agent logins are configured by hand on each node; multi-project tasks and images are refused on a node; mixed operating systems have only been compiled, not run. The full setup, security model and limits are in [Relay mode](docs/relay.md).
+The limits of this version: remote tasks run in Terminal mode only, and only Claude Code runs on a node; agent logins are configured by hand on each node; multi-project tasks, images and related projects are refused on a node; mixed operating systems have only been compiled, not run. The full setup, security model and limits are in [Relay mode](docs/relay.md).
 
 ## Learn more
 
@@ -79,6 +90,7 @@ The limits of this version: remote tasks run in Terminal mode only, and only Cla
 | [Desktop app](docs/desktop.md) | Electron installer, updates and release workflow |
 | [Mobile and Tailscale](docs/mobile.md) | Using it from your phone, safely |
 | [Relay mode](docs/relay.md) | Running a task on another PC: building and starting the `irelay` nodes, adding them in Settings, the security model and the limits |
+| [How relay mode works](docs/relay-how-it-works.md) | The life of a task on a node, step by step: what travels, what is stored where, and what happens when something fails |
 | [Development](docs/development.md) | Make targets, tests and recording the GIFs |
 | [Architecture](ARCHITECTURE.md) | Code map: modules, runtimes, persistence, frontend |
 | [Project rules](AGENTS.md) | Coding and process rules for contributors and agents |

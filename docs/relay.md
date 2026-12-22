@@ -6,6 +6,8 @@ Relay mode runs a task on **another PC** while you use it as if it ran on yours.
 
 From the task's point of view nothing changes: the terminal, the file tree, the diff, the branches and the status work as they do locally. The difference is where the code runs, and that the work comes back to the master when the task finishes.
 
+For a step-by-step walkthrough of a task's life (who does what, what travels and where it is stored), read [How relay mode works](relay-how-it-works.md).
+
 ## Setup, step by step
 
 The master needs to know each node's address and certificate. Each node needs the master's certificate fingerprint. Do the steps in this order.
@@ -118,7 +120,9 @@ When a remote task finishes, the work comes back to the master:
 
 1. The node commits everything pending in the task's worktree in one **WIP commit** (`git add -A`: tracked files and untracked files that git does not ignore).
 2. The master fetches the task branch into its own repository, under **`refs/relay/<node>/<task>`**.
-3. Only when the master holds that copy, the node removes the task's worktree and branch, and only if the branch still points at the commit the master confirmed. A branch that moved since keeps its worktree.
+3. Only when the master holds that copy, the node removes the task's worktree and branch, and only if the branch still points at the commit the master confirmed and the worktree has no uncommitted work. A branch that moved since keeps its worktree.
+
+A worktree with uncommitted work is refused (`worktree_dirty`) and kept. The master retries after the node has committed the pending changes again, so it clears once the work is committed. When the branch is already gone, the node removes the worktree with `git worktree remove --force`, which also deletes the worktree's **ignored files** (for example build output). That behavior is pending a decision; see [Known gaps](#known-gaps).
 
 The master keeps the copy, so diff and merge run on the master from then on. While a task still runs, its diff is read from the node.
 
@@ -154,23 +158,26 @@ The master and the nodes can run Linux, macOS or Windows, in any mix. The wire p
 These are the limits of relay mode in this version:
 
 - **Remote tasks run in Terminal mode only.** A task on a node that is set to **Chat** (stream-json) is refused at the start with a message that says nodes run their agents in terminal mode. The task stays in backlog, with no worktree created on the node.
-- **Only Claude Code runs on a node.** Other agents (`pi`, `gentle-shell`, `cursor`, `agy`) are refused when the agent starts, which is after the node's worktree is created. The task ends in **failed** with that message, and its worktree stays on the node. Pick Claude Code, or run the task on this PC.
+- **Only Claude Code runs on a node.** Any other agent is refused before the task is claimed. The task stays in backlog and nothing is created on the node. Pick Claude Code, or run the task on this PC.
 - **Agent logins and binaries are configured by hand on each node.** The master's `IWF_CLAUDE_BIN` and similar settings do not apply to a node, which uses `claude` from its own `PATH`.
 - **The master's shell setting does not apply to node terminals.** A terminal of a remote task starts the node's login shell.
-- **Multi-project tasks and images are refused on a node.** Both are refused at the start, with the task left in backlog.
-- **Related projects are not sent to a node.** A remote task starts without the related projects: its agent does not see their folders. Unlike multi-project tasks, this is not refused.
-- **The file viewer and file writes of a remote task are not routed to the node.** The file tree is listed from the node; opening and saving a file uses this PC's copy.
+- **Multi-project tasks, images and related projects are refused on a node.** They are refused before the task is claimed, so the task stays in backlog and nothing is created on the node.
+- **Remote tasks are read-only in the file viewer.** The file tree, the file viewer, the git changes and the content search are read through the node. Saving, staging, unstaging, discarding and committing are refused with a message: only the agent on the node changes its files.
 - **Every start sends the whole history of the base.** The node's known commits are not used yet, so each bundle is complete, not incremental.
 - **Only committed code travels.** Uncommitted changes in the local repository are not sent; the form warns when the tree is dirty.
 - **Nodes must be rebuilt with the master.** The protocol version is checked at the handshake, so a node built from an older version is refused, and so is a master with an older one. Rebuild all of them together.
 - **Certificate renewal changes the node's fingerprint.** Copy the new value into the master.
 
+**Messages.** Refusals and status messages of relay mode are shown in English, Spanish, Chinese, German and French. The exceptions are listed under [Known gaps](#known-gaps).
+
 ### Known gaps
 
 These are open issues of this version, not design choices:
 
-- A node that is disabled or removed blocks diff and merge of a task that is already synced, because the node is looked up first.
-- If removing the node's branch fails after a merge, nothing retries it.
-- Discarding a remote task that never synced leaves its worktree on the node.
-- Agent hooks and notifications are wired through the node's event stream, but they have not been checked end to end with a real Claude Code.
+- Agent hooks and notifications have not been checked end to end with a real Claude Code.
 - Nothing has been run on macOS or Windows (see [Mixed operating systems](#mixed-operating-systems)).
+- The changes view reads the whole `git status` of the worktree before it refuses a list that is too large.
+- Redaction of remote URLs in logs and errors uses a regular expression. It misses a password that contains an unescaped `/`, and scp-style URLs without a scheme (`user:token@host:path`).
+- Some messages about node availability and sync, for example "not synced yet", are still Spanish only.
+- The Chinese, German and French translations have not been reviewed by a native speaker.
+- Ignored files in a node worktree are deleted when its branch is gone. This is pending a decision (see [Result sync](#result-sync)).
