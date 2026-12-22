@@ -30,7 +30,8 @@ type fileAccess struct {
 	actor string
 	guard *guard.Guard
 	roots guard.RootLookup
-	// edits serializes the read-modify-write of edit per file; it is shared by every bot.
+	// edits serializes edit and write per file, so a write cannot land between the read and the write of an edit; it is
+	// shared by every bot.
 	edits *pathLocks
 }
 
@@ -293,6 +294,7 @@ func newWriteTool(access fileAccess) *botTool {
 				return "", err
 			}
 			data := []byte(*in.Content)
+			defer access.edits.lock(tgt.real)()
 			if err := tgt.write(data); err != nil {
 				return "", err
 			}

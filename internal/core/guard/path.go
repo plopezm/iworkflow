@@ -76,7 +76,10 @@ func Open(root, path string, flag int, perm fs.FileMode) (*os.File, error) {
 		_ = file.Close()
 		return nil, fmt.Errorf("%w: %s is not a regular file or directory", ErrInvalidPath, rel)
 	}
-	if info.Mode().IsRegular() && hasOtherLinks(info) {
+	// Reading a hard-linked file is as safe as it was before: the bytes are the same under any name. A write would
+	// change an inode that another name, possibly outside the root, also reaches, so it is refused. The check and the
+	// truncation are not one atomic step: a link made between them is not caught.
+	if writes(flag) && info.Mode().IsRegular() && hasOtherLinks(info) {
 		_ = file.Close()
 		return nil, fmt.Errorf("%w: %s has more than one hard link", ErrInvalidPath, rel)
 	}
@@ -189,4 +192,9 @@ func within(root, target string) bool {
 
 func splitPath(p string) []string {
 	return strings.Split(p, string(filepath.Separator))
+}
+
+// writes reports whether flag asks for anything but a plain read.
+func writes(flag int) bool {
+	return flag&(os.O_WRONLY|os.O_RDWR|os.O_APPEND|os.O_CREATE|os.O_TRUNC) != 0
 }

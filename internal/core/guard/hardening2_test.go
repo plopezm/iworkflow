@@ -2,9 +2,12 @@ package guard_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,12 +17,12 @@ import (
 	"iworkflow/internal/core/guard"
 )
 
-func TestOpenRefusesAFileWithAnotherHardLink(t *testing.T) {
+func TestOpenRefusesToWriteAFileWithAnotherHardLink(t *testing.T) {
 	fx := newFixture(t)
 	link := filepath.Join(fx.root, "alias.txt")
 	require.NoError(t, os.Link(fx.outside, link))
 
-	_, err := guard.Open(fx.root, link, os.O_RDONLY, 0)
+	_, err := guard.Open(fx.root, link, os.O_WRONLY, 0)
 
 	require.ErrorIs(t, err, guard.ErrInvalidPath)
 }
@@ -111,4 +114,128 @@ func TestMemoryStoreDropsADecidedRequestWhenTheSameKeyIsAskedAgain(t *testing.T)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, second, latest.ID)
+}
+
+func TestOpenReadsAFileWithAnotherHardLinkInsideTheRoot(t *testing.T) {
+	fx := newFixture(t)
+	link := filepath.Join(fx.root, "alias.txt")
+	require.NoError(t, os.Link(fx.inside, link))
+
+	file, err := guard.Open(fx.root, link, os.O_RDONLY, 0)
+
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	_, err = guard.Open(fx.root, link, os.O_WRONLY, 0)
+	require.ErrorIs(t, err, guard.ErrInvalidPath, "a write to a shared inode is still refused")
+}
+
+// flakySandbox passes its self-test until broken is set.
+func flakySandbox(broken *atomic.Bool) *fakeSandbox {
+	return &fakeSandbox{name: "flaky", wrap: func(_ int32, _ guard.Confinement, argv []string) ([]string, error) {
+		if broken.Load() {
+			return nil, errors.New("sandbox broke")
+		}
+		return argv, nil
+	}}
+}
+
+func newClockedExecutor(t *testing.T, fx fixture, auditor guard.Auditor, clock guard.Clock, sb guard.Sandbox) *guard.Executor {
+	t.Helper()
+	ex, err := guard.NewExecutor(guard.ExecConfig{
+		Guard: fx.g, Auditor: auditor, Clock: clock, IDs: &seqIDs{}, Sandboxes: []guard.Sandbox{sb},
+	})
+	require.NoError(t, err)
+	return ex
+}
+
+func TestSandboxThatBreaksIsDowngradedAuditedAndRecovers(t *testing.T) {
+	fx := newFixture(t)
+	var broken atomic.Bool
+	clock := &movableClock{now: fixedNow}
+	ex := newClockedExecutor(t, fx, fx.audit, clock, flakySandbox(&broken))
+	ctx := context.Background()
+
+	_, err := ex.Run(ctx, command(fx, "true"))
+	require.NoError(t, err)
+	broken.Store(true)
+	clock.advance(11 * time.Minute)
+	_, err = ex.Run(ctx, command(fx, "true"))
+	var required *guard.PermissionRequiredError
+	require.ErrorAs(t, err, &required, "without a sandbox the command needs a grant")
+	_, err = ex.Run(ctx, command(fx, "true"))
+	require.ErrorAs(t, err, &required)
+	assert.Len(t, runEvents(fx.audit, guard.OutcomeSandboxUnavailable), 1, "the downgrade is recorded once")
+
+	broken.Store(false)
+	clock.advance(2 * time.Minute) // past the shorter retry time for "no sandbox"
+	_, err = ex.Run(ctx, command(fx, "true"))
+	require.NoError(t, err)
+	assert.Len(t, runEvents(fx.audit, guard.OutcomeSandboxReady), 2, "the recovery is recorded")
+}
+
+func TestFailedAuditOfAChangedProbeIsRetriedOnTheNextRun(t *testing.T) {
+	fx := newFixture(t)
+	var broken atomic.Bool
+	clock := &movableClock{now: fixedNow}
+	ex := newClockedExecutor(t, fx, auditFailsOn{inner: fx.audit, outcome: guard.OutcomeSandboxUnavailable}, clock, flakySandbox(&broken))
+	ctx := context.Background()
+	_, err := ex.Run(ctx, command(fx, "true"))
+	require.NoError(t, err)
+	broken.Store(true)
+	clock.advance(11 * time.Minute)
+	_, err = ex.Run(ctx, command(fx, "true"))
+	require.ErrorContains(t, err, "disk full", "the changed result cannot be recorded")
+	broken.Store(false)
+
+	_, err = ex.Run(ctx, command(fx, "true"))
+
+	require.NoError(t, err, "the unrecorded result was not cached, so the next run probes again and finds the sandbox")
+}
+
+func TestConcurrentRunsAcrossTheTTLRecordOneProbe(t *testing.T) {
+	fx := newFixture(t)
+	var broken atomic.Bool
+	clock := &movableClock{now: fixedNow}
+	ex := newClockedExecutor(t, fx, fx.audit, clock, flakySandbox(&broken))
+	_, err := ex.Run(context.Background(), command(fx, "true"))
+	require.NoError(t, err)
+	clock.advance(11 * time.Minute)
+
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, runErr := ex.Run(context.Background(), command(fx, "true"))
+			assert.NoError(t, runErr)
+		}()
+	}
+	wg.Wait()
+
+	assert.Len(t, runEvents(fx.audit, guard.OutcomeSandboxReady), 1)
+}
+
+func TestMemoryStoreKeepsOpenRequestsAndDropsTheOldestDecidedOnes(t *testing.T) {
+	store, err := guard.NewMemoryStore(fixedClock{}, &seqIDs{})
+	require.NoError(t, err)
+	ctx := context.Background()
+	target := func(i int) string { return fmt.Sprintf("/data/%04d", i) }
+	for i := range 1100 {
+		id, reqErr := store.RequestPermission(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: target(i)})
+		require.NoError(t, reqErr)
+		_, reqErr = store.Resolve(ctx, id, guard.DecisionDeny, "pablo")
+		require.NoError(t, reqErr)
+	}
+	open, err := store.RequestPermission(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: "/data/open"})
+	require.NoError(t, err)
+
+	_, oldestKept, err := store.Pending(ctx, "bot1", guard.ActionRead, target(0))
+	require.NoError(t, err)
+	_, newestKept, err := store.Pending(ctx, "bot1", guard.ActionRead, target(1099))
+	require.NoError(t, err)
+	_, err = store.Resolve(ctx, open, guard.DecisionDeny, "pablo")
+
+	assert.False(t, oldestKept, "the oldest decided request is dropped past the cap")
+	assert.True(t, newestKept, "recent decisions stay")
+	require.NoError(t, err, "an open request is never dropped")
 }

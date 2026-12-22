@@ -28,6 +28,9 @@ const DefaultMaxOutputBytes int = 64 << 10
 // after this long instead of at the next restart.
 const sandboxProbeTTL time.Duration = 10 * time.Minute
 
+// sandboxRetryTTL is how long a result of "no sandbox" holds, shorter so a transient probe failure heals soon.
+const sandboxRetryTTL time.Duration = time.Minute
+
 // MaxOutputCeiling is the largest MaxOutputBytes a run may ask for, so one command cannot make the host buffer without bound.
 const MaxOutputCeiling int = 16 << 20
 
@@ -94,7 +97,9 @@ type Executor struct {
 	mu      sync.Mutex
 	probed  bool
 	probeAt time.Time
-	sandbox Sandbox
+	// refreshing is true while one caller re-probes; the others keep the cached sandbox.
+	refreshing bool
+	sandbox    Sandbox
 }
 
 // NewExecutor builds an Executor. It fails with ErrInvalidConfig when a required dependency or a sandbox is nil.
@@ -288,34 +293,74 @@ func resolveMaxOutput(n int) (int, error) {
 	return n, nil
 }
 
-// sandboxFor returns the sandbox that confines runs, or None. The candidates are probed again after sandboxProbeTTL; the outcome is cached and
-// recorded in the audit log. If that record fails, the outcome is not cached, so the next run probes again. A probe
-// failure is not an error: it means no sandbox, so commands need grants.
+// sandboxFor returns the sandbox that confines runs, or None. The candidates are probed again once the cached result
+// is older than its TTL; the outcome is recorded in the audit log only when it changes. If that record fails, the
+// outcome is not cached, so the next run probes again. A probe failure is not an error: it means no sandbox, so
+// commands need grants.
+//
+// The first probe runs under the lock, so no command starts before a sandbox is known. A refresh does not: while one
+// caller re-probes, the others keep the cached sandbox, so a hung sandbox binary cannot block every run. A result of
+// None is trusted for a shorter time, so a transient probe failure does not strip confinement for the whole TTL.
 func (e *Executor) sandboxFor(ctx context.Context, actor string) (Sandbox, error) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.probed && e.clock.Now().Sub(e.probeAt) < sandboxProbeTTL {
-		return e.sandbox, nil
+	if !e.probed {
+		defer e.mu.Unlock()
+		return e.detect(ctx, actor)
 	}
+	if e.clock.Now().Sub(e.probeAt) < e.cacheTTL() || e.refreshing {
+		cached := e.sandbox
+		e.mu.Unlock()
+		return cached, nil
+	}
+	e.refreshing = true
+	e.mu.Unlock()
+
+	chosen, failures := e.probe(ctx)
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.refreshing = false
+	return e.commit(ctx, actor, chosen, failures)
+}
+
+// cacheTTL is how long the cached result holds. The caller holds the lock.
+func (e *Executor) cacheTTL() time.Duration {
+	if isolating(e.sandbox) {
+		return sandboxProbeTTL
+	}
+	return sandboxRetryTTL
+}
+
+// detect probes and caches the result. The caller holds the lock.
+func (e *Executor) detect(ctx context.Context, actor string) (Sandbox, error) {
+	chosen, failures := e.probe(ctx)
+	return e.commit(ctx, actor, chosen, failures)
+}
+
+// probe self-tests the candidates in order and returns the first that passes, or None with every failure.
+func (e *Executor) probe(ctx context.Context) (Sandbox, []error) {
 	probeCtx := context.WithoutCancel(ctx)
 	var failures []error
-	var chosen Sandbox = None{}
 	for _, candidate := range e.candidates {
 		if err := selfTest(probeCtx, candidate); err != nil {
 			failures = append(failures, err)
 			continue
 		}
-		chosen = candidate
-		break
+		return candidate, failures
 	}
-	outcome := OutcomeSandboxReady
-	if !isolating(chosen) {
-		outcome = OutcomeSandboxUnavailable
-	}
+	return None{}, failures
+}
+
+// commit records a changed outcome and caches chosen. The caller holds the lock.
+func (e *Executor) commit(ctx context.Context, actor string, chosen Sandbox, failures []error) (Sandbox, error) {
 	if e.probed && e.sandbox.Name() == chosen.Name() {
 		// Nothing changed since the last probe: refresh the clock without another audit record.
 		e.probeAt = e.clock.Now()
 		return chosen, nil
+	}
+	outcome := OutcomeSandboxReady
+	if !isolating(chosen) {
+		outcome = OutcomeSandboxUnavailable
 	}
 	event := Event{
 		Time:    e.clock.Now(),

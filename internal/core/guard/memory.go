@@ -118,6 +118,9 @@ func (s *MemoryStore) RequestPermission(_ context.Context, req Request) (Pending
 // maxDecidedPending is how many decided requests the store keeps; open ones are never dropped.
 const maxDecidedPending int = 1024
 
+// A decided request that was dropped can no longer be looked up: its id then fails with ErrPendingNotFound instead of
+// ErrAlreadyDecided. The user is asked again if the same access is attempted, so dropping never grants anything.
+//
 // pruneDecided drops the decided requests that req supersedes, and the oldest decided ones past the cap. The caller
 // holds the lock.
 func (s *MemoryStore) pruneDecided(req Request) {
