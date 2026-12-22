@@ -50,7 +50,7 @@ func isInterpreter(name string) bool {
 // isReservedSkillName reports whether a name belongs to a built-in tool, so a skill can never shadow one.
 func isReservedSkillName(name string) bool {
 	switch name {
-	case "memory_save", "memory_search", "session_search", "skill_manage", "cronjob_manage", "notify", "http_request",
+	case "memory", "memory_save", "memory_search", "session_search", "skill_manage", "cronjob_manage", "notify", "http_request",
 		"read", "write", "edit", "bash", "web_search", "web_fetch", "skills_list", "skill_view", "skill_run":
 		return true
 	}

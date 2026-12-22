@@ -143,7 +143,7 @@ func TestNewSkillRejectsInvalidSkills(t *testing.T) {
 }
 
 func TestNewSkillRefusesNamesOfBuiltInTools(t *testing.T) {
-	for _, name := range []string{"bash", "read", "write", "edit", "memory_save", "memory_search", "session_search",
+	for _, name := range []string{"bash", "read", "write", "edit", "memory", "memory_save", "memory_search", "session_search",
 		"web_search", "web_fetch", "skills_list", "skill_view", "skill_run", "skill_manage", "cronjob_manage",
 		"notify", "http_request"} {
 		spec := markdownSpec()

@@ -58,7 +58,10 @@ type Module struct {
 	CreateSkill *application.CreateSkill
 	UpdateSkill *application.UpdateSkill
 	DeleteSkill *application.DeleteSkill
-	RunBot      *application.RunBot
+	// ListChanges and RevertChange expose the bot's history of changes to its memory and skills, and the undo of one.
+	ListChanges  *application.ListChanges
+	RevertChange *application.RevertChange
+	RunBot       *application.RunBot
 }
 
 // Run drives the module's schedules until ctx ends. It owns the scheduler and every run it starts: when ctx ends it cancels
@@ -182,6 +185,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	httpTools := tools.NewHTTPTools(tools.HTTPConfig{Exceptions: settings.fetchExceptions})
 	registry := application.NewToolRegistry(
 		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
+		application.NewSkillManageTools(skills),
 		tools.NewCronJobTools(scheduleUses), tools.NewNotifyTools(notify), httpTools,
 	)
 	runBot := application.NewRunBot(application.RunDeps{
@@ -214,6 +218,8 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		CreateSkill:    application.NewCreateSkill(skills),
 		UpdateSkill:    application.NewUpdateSkill(skills),
 		DeleteSkill:    application.NewDeleteSkill(skills),
+		ListChanges:    application.NewListChanges(memory),
+		RevertChange:   application.NewRevertChange(memory),
 		RunBot:         runBot,
 	}, nil
 }
