@@ -197,6 +197,7 @@ func (h *DetailHandlers) askBtwQuestion(w http.ResponseWriter, r *http.Request) 
 		h.answerListWithNotice(w, r, id, scope, status, text)
 		return
 	}
+	w.Header().Set("HX-Trigger", state.BtwQuestionsChangedEvent)
 	h.answerListWithNotice(w, r, id, scope, http.StatusOK, "")
 }
 

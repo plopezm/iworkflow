@@ -68,6 +68,13 @@ func countAnswering(questions []BtwQuestionView) int {
 	return count
 }
 
+// BtwQuestionsChangedEvent is the event an answer to a new btw question announces (HX-Trigger). The list and the btw entry
+// listen to it on the body, so a question asked from the composer or from the ask box shows in both without a reload.
+const BtwQuestionsChangedEvent = "btw-questions-changed"
+
+// BtwQuestionsChangedTrigger is the htmx trigger of an element that refreshes when a btw question is asked.
+const BtwQuestionsChangedTrigger = BtwQuestionsChangedEvent + " from:body"
+
 // BtwQuestionsTabPattern is the dock pattern of the list of the btw questions of a task.
 const BtwQuestionsTabPattern = "/tasks/{id}/questions"
 

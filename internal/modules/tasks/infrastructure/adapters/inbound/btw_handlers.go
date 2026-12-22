@@ -160,6 +160,8 @@ func (h *BtwHandlers) ask(w http.ResponseWriter, r *http.Request) {
 		h.answerWithError(w, r, id, status, text)
 		return
 	}
+	// The list of the questions and the btw entry of the actions learn of the new question from the event.
+	w.Header().Set("HX-Trigger", state.BtwQuestionsChangedEvent)
 	web.Render(w, r, http.StatusOK, components.BtwSlot(id.String(), btwThreadView(ctx, id, thread)))
 }
 

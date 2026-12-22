@@ -8,9 +8,10 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// btwQuestionsTrigger is what refreshes the list: the task stream, and every 600 ms while an answer is written.
+// btwQuestionsTrigger is what refreshes the list: the task stream, a question asked, and every 600 ms while an answer is
+// written.
 func btwQuestionsTrigger(view state.BtwQuestionsView) string {
-	trigger := state.BodyActivityTrigger(view.TaskID)
+	trigger := state.BodyActivityTrigger(view.TaskID) + ", " + state.BtwQuestionsChangedTrigger
 	if view.Answering > 0 {
 		trigger += ", every 600ms"
 	}
@@ -42,14 +43,16 @@ func btwQuestionAttrs(page state.BtwQuestionPage) templ.Attributes {
 	}
 }
 
-// btwEntryAttrs makes the entry ask for itself while an answer is written. An idle entry carries no refresh.
+// btwEntryAttrs makes the entry ask for itself when a btw question is asked, and every 600 ms while an answer is written.
+// An idle entry does not poll: the question announces itself.
 func btwEntryAttrs(scope string, taskID string, summary state.BtwListSummary) templ.Attributes {
-	if summary.Answering == 0 {
-		return templ.Attributes{}
+	trigger := state.BtwQuestionsChangedTrigger
+	if summary.Answering > 0 {
+		trigger += ", every 600ms"
 	}
 	return templ.Attributes{
 		"hx-get":     state.BtwEntryPath(taskID, scope),
-		"hx-trigger": "every 600ms",
+		"hx-trigger": trigger,
 		"hx-sync":    "this:replace",
 		"hx-target":  "this",
 		"hx-swap":    "morph:outerHTML",

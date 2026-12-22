@@ -84,16 +84,36 @@ func TestBtwEntryLinksToTheListAndCountsTheAnswersBeingWritten(t *testing.T) {
 	assert.Contains(t, html, `badge-info">2<`)
 }
 
-func TestBtwEntryPollsOnlyWhileAnAnswerIsWritten(t *testing.T) {
+// A question asked anywhere in the task (the composer or the ask box) tells the entry and the list through the event
+// the ask answers with, so an entry rendered before the question shows it without a poll.
+func TestBtwEntryRefreshesWhenAQuestionIsAskedAndDoesNotPollWhenIdle(t *testing.T) {
+	t.Parallel()
+
+	idle := renderIn(t, i18n.En, components.BtwEntry("s1", editTaskID, state.BtwListSummary{Offered: true}))
+
+	assert.Contains(t, idle, `hx-get="/tasks/`+editTaskID+`/btw-entry?scope=s1"`)
+	assert.Contains(t, idle, `hx-trigger="btw-questions-changed from:body"`)
+	assert.Contains(t, idle, `hx-swap="morph:outerHTML"`)
+	assert.NotContains(t, idle, "every 600ms", "an idle entry does not poll")
+}
+
+func TestBtwEntryPollsWhileAnAnswerIsWritten(t *testing.T) {
 	t.Parallel()
 
 	writing := renderIn(t, i18n.En, components.BtwEntry("s1", editTaskID, state.BtwListSummary{Offered: true, Answering: 1}))
-	idle := renderIn(t, i18n.En, components.BtwEntry("s1", editTaskID, state.BtwListSummary{Offered: true}))
 
-	assert.Contains(t, writing, `hx-get="/tasks/`+editTaskID+`/btw-entry?scope=s1"`)
-	assert.Contains(t, writing, `every 600ms`)
+	assert.Contains(t, writing, `hx-trigger="btw-questions-changed from:body, every 600ms"`)
 	assert.Contains(t, writing, `hx-swap="morph:outerHTML"`)
-	assert.NotContains(t, idle, "hx-get", "an idle entry asks for nothing")
+}
+
+// The list refreshes too when a question is asked, so a question from the composer shows while the list is open.
+func TestBtwQuestionsListRefreshesWhenAQuestionIsAsked(t *testing.T) {
+	t.Parallel()
+	view := state.NewBtwQuestionsView("s1", editTaskID, nil, true)
+
+	html := renderIn(t, i18n.Es, components.BtwQuestionsList(view, ""))
+
+	assert.Contains(t, html, "btw-questions-changed from:body")
 }
 
 func TestTaskActionsOffersTheBtwQuestionsEntryWhenItIsOffered(t *testing.T) {

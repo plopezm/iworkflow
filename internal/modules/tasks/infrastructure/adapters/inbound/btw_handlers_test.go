@@ -460,3 +460,27 @@ func TestBtwThreadViewMapsTheThreadForTheTemplates(t *testing.T) {
 		})
 	}
 }
+
+// A question asked from the composer tells the list and the entry of the actions, which show it without a reload.
+func TestBtwPostAnnouncesTheAskedQuestionToTheListAndTheEntry(t *testing.T) {
+	t.Parallel()
+	fork := &btwForkDouble{answer: "respuesta", release: make(chan struct{})}
+	h := newBtwHarness(t, fork, true, runningBtwTask(t))
+	t.Cleanup(func() { close(fork.release) })
+
+	rec := h.serve(http.MethodPost, btwTarget(t), btwQuestion("¿Qué cambió?"))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "btw-questions-changed", rec.Header().Get("HX-Trigger"))
+}
+
+// A refused question changes no list, so it announces nothing.
+func TestBtwPostAnnouncesNothingWhenTheQuestionIsRefused(t *testing.T) {
+	t.Parallel()
+	h := newBtwHarness(t, &btwForkDouble{}, true, runningBtwTask(t))
+
+	rec := h.serve(http.MethodPost, btwTarget(t), btwQuestion("   "))
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Empty(t, rec.Header().Get("HX-Trigger"))
+}

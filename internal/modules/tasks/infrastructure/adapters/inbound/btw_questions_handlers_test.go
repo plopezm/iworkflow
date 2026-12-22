@@ -262,6 +262,7 @@ func TestAskBoxAsksTheQuestionAndAnswersTheListWithIt(t *testing.T) {
 	assert.Contains(t, body, `id="btw-questions-list-abc"`)
 	assert.Contains(t, body, "¿Nueva?")
 	assert.Contains(t, body, "every 600ms", "the new answer is written, so the list follows it")
+	assert.Equal(t, "btw-questions-changed", rec.Header().Get("HX-Trigger"), "the entry of the actions learns of the question")
 }
 
 // A refused question keeps its status and its text, and answers the list with the notice, so the reader keeps the list.
