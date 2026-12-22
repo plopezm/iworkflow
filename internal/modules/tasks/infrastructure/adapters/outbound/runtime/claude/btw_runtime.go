@@ -46,9 +46,10 @@ type forkWait struct {
 }
 
 // btwArgs returns the arguments of one read-only fork. It continues the session of the folder with --fork-session,
-// so the main conversation is never written, and nothing is persisted (--no-session-persistence). The prompt comes
-// after "--", so no prompt can be read as a flag. It returns a fresh slice on every call.
-func btwArgs(prompt string) []string {
+// so the main conversation is never written, and nothing is persisted (--no-session-persistence). The question is not
+// an argument: ask sends it on stdin, so it never shows in the process list and no text of it can be read as a flag.
+// It returns a fresh slice on every call.
+func btwArgs() []string {
 	return []string{
 		"-p",
 		"--continue",
@@ -63,8 +64,6 @@ func btwArgs(prompt string) []string {
 		"--output-format", "stream-json",
 		"--verbose",
 		"--include-partial-messages",
-		"--",
-		prompt,
 	}
 }
 
@@ -81,11 +80,13 @@ func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question mod
 	if cwd == "" {
 		return werrors.ErrBtwNotRunnable
 	}
-	invocation := env.LoginShellInvocation(a.program, btwArgs(question.String()), a.hostEnv())
+	invocation := env.LoginShellInvocation(a.program, btwArgs(), a.hostEnv())
 	// The lifetime of the fork is bound to ctx by runFork, which kills its group when ctx is cancelled.
 	cmd := exec.Command(invocation.Shell, invocation.Args...) //nolint:noctx // ctx is honoured by runFork, which kills the group
 	cmd.Env = env.Strings(invocation.Env)
 	cmd.Dir = cwd
+	// The question is the whole of stdin: exec closes it after the copy, so the fork reads it to its end and starts.
+	cmd.Stdin = strings.NewReader(question.String())
 	startForkGroup(cmd)
 	// The stream is an os.Pipe owned here, not an exec pipe: the reader must outlive the wait for the fork, so a
 	// descendant holding its end can be released after the wait delay instead of blocking the answer.
@@ -231,6 +232,9 @@ func awaitPipes(delay time.Duration, drains ...pipeDrain) error {
 				closeQuietly(drain.pipe)
 				if i == 0 {
 					firstErr = err
+				} else if err != nil {
+					// stderr does not decide the answer, but a broken read of it must not vanish.
+					slog.Warn("leer la salida de error del fork de /btw", "error", err)
 				}
 				continue
 			case <-timer.C:

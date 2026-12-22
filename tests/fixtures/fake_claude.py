@@ -14,8 +14,8 @@ def settle(**extra):
     emit({"type": "result", "subtype": "success", "is_error": False, **extra})
 
 
-# The btw fork (`claude -p --continue --fork-session ... -- <prompt>`): one fixed answer, streamed in slow chunks, then the
-# result with its usage. It reads no stdin and writes no file, so the main agent cannot see it.
+# The btw fork (`claude -p --continue --fork-session ...`, question on stdin): one fixed answer, streamed in slow chunks, then the
+# result with its usage. It writes no file, so the main agent cannot see it.
 FORK_FLAG = "--fork-session"
 FORK_CHUNKS = ["Respuesta ", "btw ", "de ", "prueba ", "del ", "fork."]
 FORK_PAUSE_SECONDS = 0.4
@@ -38,7 +38,7 @@ def log_call(role, argv, message):
 
 
 def run_fork(args):
-    prompt = args[-1] if args else ""
+    prompt = sys.stdin.read()
     log_call("fork", args, prompt)
     emit({"type": "system", "subtype": "init", "session_id": "fork-e2e"})
     for chunk in FORK_CHUNKS:
