@@ -20,11 +20,13 @@ import (
 // timeLayout is fixed-width UTC, so the stored timestamps sort as text.
 const timeLayout = "2006-01-02T15:04:05.000000000Z"
 
-// memoryStore is the open file of one bot. It implements outbound.MemoryStore on sqlc queries.
+// memoryStore is the open file of one bot. It implements outbound.MemoryStore on sqlc queries. A store handed to a
+// transaction (see Transact) has inside set: its queries are bound to that transaction, and it never begins another.
 type memoryStore struct {
 	handle  *sql.DB
 	queries *memorygen.Queries
 	search  *memoryfts.Queries
+	inside  bool
 }
 
 var _ outbound.MemoryStore = (*memoryStore)(nil)
@@ -253,8 +255,33 @@ func (s *memoryStore) MatchMessages(ctx context.Context, query string, limit int
 	return hits, nil
 }
 
-// inTx runs work in one transaction, rolling back when it fails.
+// Transact runs work in one transaction on the file. Every write made through the store handed to work is part of it:
+// they all commit when work returns nil, and all roll back when it fails. Transactions do not nest.
+func (s *memoryStore) Transact(ctx context.Context, work func(tx outbound.MemoryChangeStore) error) error {
+	if s.inside {
+		return fmt.Errorf("%w: transactions do not nest", berrors.ErrMemoryStorage)
+	}
+	tx, err := s.handle.BeginTx(ctx, nil)
+	if err != nil {
+		return storageError(err)
+	}
+	scoped := &memoryStore{handle: s.handle, queries: s.queries.WithTx(tx), search: s.search.WithTx(tx), inside: true}
+	if err := work(scoped); err != nil {
+		_ = tx.Rollback() // the work already failed: report that error
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return storageError(err)
+	}
+	return nil
+}
+
+// inTx runs work on the queries of one transaction: a new one, or the one this store is bound to. It rolls back a new
+// transaction when work fails.
 func (s *memoryStore) inTx(ctx context.Context, work func(q *memorygen.Queries) error) error {
+	if s.inside {
+		return work(s.queries)
+	}
 	tx, err := s.handle.BeginTx(ctx, nil)
 	if err != nil {
 		return storageError(err)

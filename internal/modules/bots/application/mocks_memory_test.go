@@ -110,6 +110,11 @@ type fakeMemoryStore struct {
 	messages  []models.MessageHit
 	stored    []models.Message
 	failWrite error
+	// changes is the history, oldest first; turns is the learning counter.
+	changes []models.Change
+	turns   int
+	// failRecord makes every change record fail with it.
+	failRecord error
 
 	// failSearch makes the full-text search fail.
 	failSearch error

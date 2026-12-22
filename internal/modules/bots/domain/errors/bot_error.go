@@ -81,6 +81,18 @@ var (
 	ErrExecutionNotRunning = errors.New("execution is not running")
 	// ErrInvalidNotification means a notification's title or body breaks an invariant.
 	ErrInvalidNotification = errors.New("invalid notification")
+	// ErrInvalidChange means a change of the history breaks an invariant: its entity, action, actor, states or id.
+	ErrInvalidChange = errors.New("invalid change")
+	// ErrChangeNotFound means the bot has no change in its history with the requested id.
+	ErrChangeNotFound = errors.New("change not found")
+	// ErrChangeReverted means the change was already reverted, so it cannot be reverted again.
+	ErrChangeReverted = errors.New("change already reverted")
+	// ErrRevertConflict means the memory or skill a change touched changed after that change, so reverting it would
+	// overwrite the later work. Nothing is changed; the later change must be reverted first.
+	ErrRevertConflict = errors.New("revert conflicts with a later change")
+	// ErrScriptSkillForbidden means the bot tried to create, edit or delete a script skill. Script skills run commands, so
+	// only the user, who grants them, may create or change one.
+	ErrScriptSkillForbidden = errors.New("the bot cannot create or change a script skill")
 )
 
 // ProviderStatusError is a non-2xx answer of a model provider. Message is the provider's own text, truncated and with

@@ -66,11 +66,17 @@ type SessionLog interface {
 	MatchMessages(ctx context.Context, query string, limit int) ([]models.MessageHit, error)
 }
 
-// MemoryStore is the open file of one bot: its memory, its sessions and its skills.
+// MemoryStore is the open file of one bot: its memory, its sessions, its skills and its history of changes.
 type MemoryStore interface {
 	MemoryIndex
 	SessionLog
 	SkillStore
+	ChangeLog
+	LearningState
+	// Transact runs work in one transaction on the file. Its changes commit together when work returns nil and are all
+	// undone when it fails. The store passed to work is valid only inside work, and must not be closed. Transactions do
+	// not nest.
+	Transact(ctx context.Context, work func(tx MemoryChangeStore) error) error
 	// Close releases the file.
 	Close() error
 }
