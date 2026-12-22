@@ -59,6 +59,12 @@ type DashboardView struct {
 	Loose     []dto.TaskDTO
 }
 
+// ListCount is the number of tasks the Tareas tab lists: the ones that need attention, the working ones (and those in
+// review) and the pending ones. The tab shows it, and the board opens on the list when the graph has no task.
+func (v DashboardView) ListCount() int {
+	return len(v.AttentionTasks) + len(v.RunningTasks) + len(v.PendingTasks)
+}
+
 // BuildDashboard groups the running and pending tasks by project and into global sorted lists.
 // A task of a workspace that is not listed is ignored.
 func BuildDashboard(workspaces []dto.WorkspaceOptionDTO, tasks []dto.TaskDTO) DashboardView {
