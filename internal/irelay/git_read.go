@@ -157,12 +157,24 @@ func (h *GitHandler) base(r *http.Request) (relayproto.WorktreeBaseResult, error
 	return relayproto.WorktreeBaseResult{Found: true, Content: shown}, nil
 }
 
+// missingInHeadMessages are the two ways git says that HEAD does not hold a path: the path exists nowhere, or it exists in the
+// working tree (an untracked or only staged file, the usual state of a file just created). Both mean there is no baseline.
+var missingInHeadMessages = []string{"does not exist in 'HEAD'", "exists on disk, but not in 'HEAD'"}
+
 // isMissingInHead reports whether err is git saying that HEAD does not hold the path. That is the one failure that means there
 // is no baseline: every other failure of git, such as an unreadable HEAD, is an error. The node runs git with the C locale,
 // so the message is the English one.
 func isMissingInHead(err error) bool {
 	var failure *gitFailure
-	return errors.As(err, &failure) && strings.Contains(failure.stderr, "does not exist in 'HEAD'")
+	if !errors.As(err, &failure) {
+		return false
+	}
+	for _, message := range missingInHeadMessages {
+		if strings.Contains(failure.stderr, message) {
+			return true
+		}
+	}
+	return false
 }
 
 // worktreeChanges answers the changed paths of a task worktree.

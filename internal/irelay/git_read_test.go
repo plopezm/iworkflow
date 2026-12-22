@@ -389,3 +389,23 @@ func TestBaseKeepsTheTrailingNewlineOfTheCommittedContent(t *testing.T) {
 	assert.True(t, head.Found)
 	assert.Equal(t, "v1\n", head.Content)
 }
+
+// A file an agent just created exists on disk and not in HEAD, whether git knows it yet (staged) or not (untracked). git words
+// that differently from a path that exists nowhere ("exists on disk, but not in 'HEAD'"), and both mean there is no baseline:
+// the viewer shows the file as new, it must not fail.
+func TestBaseOfAFileThatExistsOnDiskButNotInHEADHasNoBaseline(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "created.txt"), []byte("new"), 0o600))
+
+	untracked, err := relayproto.WorktreeBase(t.Context(), node.client, node.url, relayproto.WorktreeFileRequest{Path: livePath, File: "created.txt"})
+	require.NoError(t, err, "an untracked file has no baseline, it is not an error")
+	assert.False(t, untracked.Found)
+	assert.Empty(t, untracked.Content)
+
+	gitRun(t, folder, "add", "created.txt")
+
+	staged, err := relayproto.WorktreeBase(t.Context(), node.client, node.url, relayproto.WorktreeFileRequest{Path: livePath, File: "created.txt"})
+	require.NoError(t, err, "a staged new file has no committed version yet")
+	assert.False(t, staged.Found)
+	assert.Empty(t, staged.Content)
+}
