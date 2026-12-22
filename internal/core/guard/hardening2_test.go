@@ -271,6 +271,10 @@ func TestARefreshThatHangsDoesNotBlockOtherRuns(t *testing.T) {
 	require.NoError(t, err)
 	clock.advance(11 * time.Minute)
 	entered, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseRefresh := func() { releaseOnce.Do(func() { close(release) }) }
+	// A failing assertion must not leave the refreshing goroutine blocked on the hook.
+	t.Cleanup(releaseRefresh)
 	sb.onNextWrap(func() {
 		close(entered)
 		<-release
@@ -294,7 +298,7 @@ func TestARefreshThatHangsDoesNotBlockOtherRuns(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("a run waited for the refresh that hangs")
 	}
-	close(release)
+	releaseRefresh()
 	require.NoError(t, <-refreshed)
 }
 

@@ -364,3 +364,35 @@ func TestPathDenialDoesNotRevealTheBotDirectory(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), f.root)
 }
+
+func TestToolErrorsShowPathsRelativeToTheBotDirectory(t *testing.T) {
+	f := newToolFixture(t)
+	writeTestFile(t, filepath.Join(f.root, "blocker"), "a file, not a directory")
+	cases := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{"read of a missing file", "read", map[string]any{"path": "notes/missing.txt"}},
+		{"read by absolute path", "read", map[string]any{"path": filepath.Join(f.root, "notes", "missing.txt")}},
+		{"write under a file", "write", map[string]any{"path": filepath.Join(f.root, "blocker", "x.txt"), "content": "x"}},
+		{"edit of a missing file", "edit", map[string]any{"path": filepath.Join(f.root, "missing.txt"), "old": "a", "new": "b"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := f.call(tc.tool, tc.args)
+
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), f.root, "the model does not need the host path of the bot directory")
+		})
+	}
+}
+
+func TestToolErrorKeepsTheRelativeFileName(t *testing.T) {
+	f := newToolFixture(t)
+
+	_, err := f.call("read", map[string]any{"path": filepath.Join(f.root, "notes", "missing.txt")})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "notes/missing.txt")
+}

@@ -55,7 +55,7 @@ func (a fileAccess) allow(ctx context.Context, action guard.Action, path string)
 	// a link swapped in between cannot make the guard authorize one location and the tool touch another.
 	real, err := guard.RealPath(root, path)
 	if err != nil {
-		return target{}, fmt.Errorf("resolve %s: %w", path, err)
+		return target{}, relativeTo(root, fmt.Errorf("resolve %s: %w", path, err))
 	}
 	if err := a.guard.Authorize(ctx, guard.Request{Actor: a.actor, Action: action, Target: real}); err != nil {
 		return target{}, pathDenial(err, path)
@@ -63,7 +63,7 @@ func (a fileAccess) allow(ctx context.Context, action guard.Action, path string)
 	inside := true
 	if _, err := guard.Confine(root, real); err != nil {
 		if !errors.Is(err, guard.ErrOutsideRoot) {
-			return target{}, fmt.Errorf("judge %s: %w", path, err)
+			return target{}, relativeTo(root, fmt.Errorf("judge %s: %w", path, err))
 		}
 		inside = false
 	}
@@ -94,7 +94,7 @@ func (t target) open(flag int) (*os.File, error) {
 		file, err = guard.OpenGranted(t.real, flag, 0)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", t.real, err)
+		return nil, relativeTo(t.root, fmt.Errorf("open %s: %w", t.real, err))
 	}
 	return file, nil
 }
@@ -108,7 +108,7 @@ func (t target) write(data []byte) error {
 		err = guard.WriteGranted(t.real, data, defaultFileMode)
 	}
 	if err != nil {
-		return fmt.Errorf("write %s: %w", t.real, err)
+		return relativeTo(t.root, fmt.Errorf("write %s: %w", t.real, err))
 	}
 	return nil
 }
