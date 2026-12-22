@@ -13,13 +13,13 @@ import (
 )
 
 // bashSchema is the JSON Schema of the bash arguments.
-const bashSchema string = `{"type":"object","properties":{"command":{"type":"string","description":"Shell command, run with /bin/sh -c in the bot's directory with a clean environment."},"timeout_seconds":{"type":"integer","minimum":1,"maximum":600,"description":"Kill the command after this many seconds. Default 60."},"allow_network":{"type":"boolean","description":"Allow network access. Needs the user's permission."}},"required":["command"]}`
+const bashSchema string = `{"type":"object","properties":{"command":{"type":"string","description":"Shell command, run with /bin/sh -c in the bot's directory (at /bot in a sandbox) with a clean environment."},"timeout_seconds":{"type":"integer","minimum":1,"maximum":600,"description":"Kill the command after this many seconds. Default 60."},"allow_network":{"type":"boolean","description":"Allow network access. Needs the user's permission."}},"required":["command"]}`
 
 // newBashTool offers bash: one command through the guard's executor, in the bot's directory.
 func newBashTool(actor string, executor *guard.Executor, roots guard.RootLookup) *botTool {
 	return &botTool{
 		name:        nameBash,
-		description: "Run a shell command in the bot's directory. Returns exit code, stdout and stderr (capped). Commands run in an OS sandbox when one is available; otherwise each command needs the user's permission.",
+		description: "Run a shell command in the bot's directory. Returns exit code, stdout and stderr (capped). Commands run in an OS sandbox when one is available, with the bot's directory at /bot; otherwise each command needs the user's permission. Use relative paths.",
 		toolset:     models.ToolBash,
 		schema:      json.RawMessage(bashSchema),
 		run: func(ctx context.Context, args json.RawMessage) (string, error) {

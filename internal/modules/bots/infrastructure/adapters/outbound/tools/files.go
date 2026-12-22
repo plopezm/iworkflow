@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -51,6 +52,7 @@ func (a fileAccess) allow(ctx context.Context, action guard.Action, path string)
 	if err != nil {
 		return target{}, fmt.Errorf("find the bot's directory: %w", err)
 	}
+	path = fromSandboxPath(root, path)
 	// The path is resolved once. The guard judges that real path and every later step acts on that same real path, so
 	// a link swapped in between cannot make the guard authorize one location and the tool touch another.
 	real, err := guard.RealPath(root, path)
@@ -391,4 +393,18 @@ func readForEdit(tgt target, path string) (string, error) {
 		return "", fmt.Errorf("%s is a binary file; edit only changes text files", path)
 	}
 	return string(data), nil
+}
+
+// fromSandboxPath maps a path under the directory's fixed sandbox mount to the same place in the bot's directory. A
+// command in the sandbox sees the directory there, so the model may give that spelling to a file tool. The path is
+// still judged by the guard like any other. A host directory that really is called like the mount point is hidden by
+// this alias.
+func fromSandboxPath(root, path string) string {
+	switch {
+	case path == guard.SandboxRoot:
+		return root
+	case strings.HasPrefix(path, guard.SandboxRoot+"/"):
+		return filepath.Join(root, path[len(guard.SandboxRoot):])
+	}
+	return path
 }

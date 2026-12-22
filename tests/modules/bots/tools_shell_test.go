@@ -108,3 +108,16 @@ func TestBashInsideBubblewrapRunsWithoutPermissionInItsDirectory(t *testing.T) {
 	require.NoError(t, readErr)
 	assert.Equal(t, "sandboxed\n", string(got))
 }
+
+func TestBashInsideBubblewrapNeverShowsTheHostDirectory(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bwrap is not installed; sandboxed bash test skipped")
+	}
+	f := newToolFixture(t, guard.DefaultSandboxes()...)
+
+	out, err := f.call("bash", map[string]any{"command": "pwd; echo $HOME; cat missing.txt"})
+
+	require.NoError(t, err)
+	assert.Contains(t, out, guard.SandboxRoot)
+	assert.NotContains(t, out, f.root, "pwd, HOME and the command's own errors name the fixed path only")
+}

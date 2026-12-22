@@ -110,13 +110,14 @@ func TestBubblewrapEnvironmentIsScrubbed(t *testing.T) {
 	require.NotContains(t, res.Stdout, "bwrap-secret-value-9913")
 	require.NotContains(t, res.Stdout, secretName)
 	require.Contains(t, res.Stdout, "PATH=/usr/bin:/bin")
-	require.Contains(t, res.Stdout, "HOME="+fx.root)
+	require.Contains(t, res.Stdout, "HOME="+guard.SandboxRoot)
 }
 
 func TestBubblewrapKillsItsWholeProcessTree(t *testing.T) {
 	fx := sandboxedFixture(t)
 	hb := filepath.Join(fx.root, "hb")
-	spec := command(fx.fixture, heartbeatCommand(hb, "sleep 30"))
+	// The command sees the directory at the fixed path; the test reads the same file at its host path.
+	spec := command(fx.fixture, heartbeatCommand(filepath.Join(guard.SandboxRoot, "hb"), "sleep 30"))
 	spec.Timeout = 400 * time.Millisecond
 
 	res := requireSandboxed(t, fx, spec)
@@ -145,4 +146,34 @@ func TestBubblewrapConcurrentRunsStayConfined(t *testing.T) {
 		require.True(t, results[i].Sandboxed)
 		require.True(t, strings.HasPrefix(results[i].Stdout, "confined"))
 	}
+}
+
+func TestBubblewrapShowsTheBotDirectoryAtAFixedPath(t *testing.T) {
+	fx := sandboxedFixture(t)
+
+	res := requireSandboxed(t, fx, command(fx.fixture, "pwd; echo $HOME; ls "+fx.root+" >/dev/null 2>&1; echo host-path-status=$?"))
+
+	require.Contains(t, res.Stdout, guard.SandboxRoot+"\n"+guard.SandboxRoot+"\n", "pwd and HOME are the fixed path")
+	require.NotContains(t, res.Stdout, fx.root, "the output never names the host directory")
+	require.NotContains(t, res.Stdout, "host-path-status=0", "the host path of the directory does not exist inside the sandbox")
+}
+
+func TestBubblewrapStillWritesToTheRealDirectoryThroughTheFixedPath(t *testing.T) {
+	fx := sandboxedFixture(t)
+
+	requireSandboxed(t, fx, command(fx.fixture, "echo hi > "+guard.SandboxRoot+"/via-fixed.txt"))
+
+	require.FileExists(t, filepath.Join(fx.root, "via-fixed.txt"))
+}
+
+func TestBubblewrapRunsAnArgvAddressedByTheHostPath(t *testing.T) {
+	fx := sandboxedFixture(t)
+	script := filepath.Join(fx.root, "hello.sh")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho hello from $(pwd)\n"), 0o755))
+	spec := guard.Spec{Actor: "bot1", Root: fx.root, Argv: []string{script}}
+
+	res := requireSandboxed(t, fx, guard.Spec{Actor: spec.Actor, Root: spec.Root, Argv: spec.Argv})
+
+	require.Equal(t, 0, res.ExitCode, "stderr: %s", res.Stderr)
+	require.Equal(t, "hello from "+guard.SandboxRoot+"\n", res.Stdout)
 }

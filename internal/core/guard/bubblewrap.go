@@ -3,6 +3,7 @@ package guard
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // Bubblewrap confines commands with bwrap, the unprivileged namespace sandbox used on Linux. The argv is built by a
@@ -63,7 +64,7 @@ func bwrapArgv(bin string, conf Confinement, argv []string) []string {
 		"--cap-drop", "ALL",
 		"--clearenv",
 		"--setenv", "PATH", safePath,
-		"--setenv", "HOME", conf.Root,
+		"--setenv", "HOME", SandboxRoot,
 		"--setenv", "LANG", "C",
 		"--ro-bind-try", "/usr", "/usr",
 		"--ro-bind-try", "/bin", "/bin",
@@ -73,9 +74,31 @@ func bwrapArgv(bin string, conf Confinement, argv []string) []string {
 		"--proc", "/proc",
 		"--dev", "/dev",
 		"--tmpfs", "/tmp",
-		"--bind", conf.Root, conf.Root,
-		"--chdir", conf.Root,
+		"--bind", conf.Root, SandboxRoot,
+		"--chdir", SandboxRoot,
 		"--",
 	)
-	return append(args, argv...)
+	// An argument that names the root by its host path, such as a script the policy resolved, is moved to where the
+	// root is mounted: the host path does not exist inside the sandbox.
+	return append(args, remapRoot(argv, conf.Root, SandboxRoot)...)
+}
+
+// SandboxRoot is where a bot's directory is mounted inside a bubblewrap sandbox, whatever its path on the host. A
+// command sees only this path: pwd, HOME and the errors of its own tools never name the host's directory.
+const SandboxRoot string = "/bot"
+
+// remapRoot returns argv with every argument that is root, or starts with root and a separator, moved under to.
+func remapRoot(argv []string, root, to string) []string {
+	out := make([]string, len(argv))
+	for i, arg := range argv {
+		switch {
+		case arg == root:
+			out[i] = to
+		case strings.HasPrefix(arg, root+string(filepath.Separator)):
+			out[i] = to + arg[len(root):]
+		default:
+			out[i] = arg
+		}
+	}
+	return out
 }

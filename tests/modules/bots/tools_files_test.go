@@ -396,3 +396,28 @@ func TestToolErrorKeepsTheRelativeFileName(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "notes/missing.txt")
 }
+
+func TestFileToolsAcceptTheSandboxPathOfTheBotDirectory(t *testing.T) {
+	f := newToolFixture(t)
+	writeTestFile(t, filepath.Join(f.root, "notes.txt"), "from the bot directory")
+
+	out, err := f.call("read", map[string]any{"path": guard.SandboxRoot + "/notes.txt"})
+
+	require.NoError(t, err, "the sandbox spelling is not a path outside the directory")
+	assert.Contains(t, out, "from the bot directory")
+	assert.Zero(t, f.requestCount(), "no permission was asked for a path inside the directory")
+
+	_, err = f.call("write", map[string]any{"path": guard.SandboxRoot + "/new.txt", "content": "x"})
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(f.root, "new.txt"))
+}
+
+func TestSandboxPathAliasStillGoesThroughTheGuard(t *testing.T) {
+	f := newToolFixture(t)
+	secret := secretOutside(t, f)
+
+	_, err := f.call("read", map[string]any{"path": guard.SandboxRoot + "/" + relativeToOutside(t, f, secret)})
+
+	require.Error(t, err, "a path that climbs out of the directory is still outside it")
+	assert.NotContains(t, err.Error(), secretText)
+}
