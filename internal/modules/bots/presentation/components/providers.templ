@@ -93,7 +93,7 @@ templ ProviderEditor(form state.ProviderForm) {
 			if form.HasSecret {
 				<p class="muted text-xs">{ msgSecretStored.T(ctx) }</p>
 				<label class="row gap-2 text-sm">
-					<input type="checkbox" name="clear_secret" value="1"/>
+					<input type="checkbox" name="clear_secret" value="1" checked?={ form.ClearSecret }/>
 					<span>{ msgClearSecret.T(ctx) }</span>
 				</label>
 			} else {

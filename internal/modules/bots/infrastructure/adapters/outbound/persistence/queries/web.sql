@@ -2,7 +2,9 @@
 SELECT host, port FROM bot_fetch_exceptions WHERE bot_id = ? ORDER BY host, port;
 
 -- name: InsertFetchException :exec
-INSERT OR IGNORE INTO bot_fetch_exceptions (bot_id, host, port) VALUES (?, ?, ?);
+-- ON CONFLICT rather than OR IGNORE: OR IGNORE would also drop a row that breaks the port CHECK without any error.
+INSERT INTO bot_fetch_exceptions (bot_id, host, port) VALUES (?, ?, ?)
+ON CONFLICT (bot_id, host, port) DO NOTHING;
 
 -- name: DeleteFetchException :execrows
 DELETE FROM bot_fetch_exceptions WHERE bot_id = ? AND host = ? AND port = ?;

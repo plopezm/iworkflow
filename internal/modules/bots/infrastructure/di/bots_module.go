@@ -14,7 +14,6 @@ import (
 
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
-	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/cronparser"
@@ -156,18 +155,9 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	}
 	// The saved web settings are read on every call, so the screens apply a change without a restart. A static search
 	// option (WithSearch) replaces them; the exceptions source defaults to the saved list.
-	webSettings := persistence.NewWebSettings(db)
-	var search outbound.SearchProvider = tools.NewStoredSearch(webSettings)
-	if settings.search.Provider != "" {
-		static, err := tools.NewSearchProvider(settings.search)
-		if err != nil {
-			return nil, fmt.Errorf("bot web search: %w", err)
-		}
-		search = static
-	}
-	exceptions := settings.fetchExceptions
-	if exceptions == nil {
-		exceptions = webSettings
+	search, exceptions, err := newWebSources(settings, persistence.NewWebSettings(db))
+	if err != nil {
+		return nil, err
 	}
 	web := tools.NewWebTools(tools.WebConfig{Exceptions: exceptions, Search: search})
 	skills := application.SkillDeps{Memory: memory, Paths: tools.ScriptPolicy{}}

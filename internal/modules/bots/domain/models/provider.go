@@ -166,6 +166,35 @@ func (p Provider) String() string { return fmt.Sprintf("provider %s (%s)", p.nam
 // GoString is the %#v form. It is the same redacted text as String, so a dump of a struct never shows the secret.
 func (p Provider) GoString() string { return p.String() }
 
+// SameEndpoint reports whether two base URLs reach the same scheme, host and port. The scheme and the host compare without
+// case, and a missing port is the default of the scheme (80 for http, 443 for https). Paths do not count. A URL that does
+// not parse, or has no scheme, is never the same endpoint.
+func SameEndpoint(a string, b string) bool {
+	endpointA, okA := endpointOf(a)
+	endpointB, okB := endpointOf(b)
+	return okA && okB && endpointA == endpointB
+}
+
+func endpointOf(raw string) (string, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" {
+		return "", false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	port := parsed.Port()
+	if port == "" {
+		switch scheme {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		default:
+			return "", false
+		}
+	}
+	return scheme + "://" + strings.ToLower(parsed.Hostname()) + ":" + port, true
+}
+
 func isHTTPURL(raw string) bool {
 	parsed, err := url.Parse(raw)
 	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""

@@ -100,6 +100,9 @@ func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderI
 	if err != nil {
 		return models.Provider{}, fmt.Errorf("update provider: %w", err)
 	}
+	if keepsStoredSecret(input, current) && !models.SameEndpoint(current.BaseURL(), provider.BaseURL()) {
+		return models.Provider{}, fmt.Errorf("update provider: %w: the base URL changed, so the stored key would be sent to another endpoint; type the key again, or check \"clear stored key\"", berrors.ErrInvalidProvider)
+	}
 	if !provider.SupportsEmbeddings() {
 		if err := u.ensureNoEmbeddingBot(ctx, provider); err != nil {
 			return models.Provider{}, fmt.Errorf("update provider: %w", err)
@@ -109,6 +112,12 @@ func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderI
 		return models.Provider{}, fmt.Errorf("update provider: %w", err)
 	}
 	return provider, nil
+}
+
+// keepsStoredSecret reports whether the update keeps the stored key: no new key is typed, the key is not cleared, and the
+// provider does not become a claude-code one (which stores none).
+func keepsStoredSecret(input ProviderInput, current models.Provider) bool {
+	return current.HasSecret() && input.Kind != models.KindClaudeCode && !input.ClearSecret && input.Secret == ""
 }
 
 func (u *UpdateProvider) ensureNoEmbeddingBot(ctx context.Context, provider models.Provider) error {

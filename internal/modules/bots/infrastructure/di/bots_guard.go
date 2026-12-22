@@ -10,14 +10,14 @@ import (
 
 // newGuard builds the guard that authorizes the file and command actions of the bots. Its grants and pending requests
 // live in the main database (persistence.PermissionStore), so a grant survives a restart and a request stays listed
-// until the user decides it. The audit trail stays in memory for now: the decisions themselves are stored with who made
-// them and when.
+// until the user decides it. Its audit trail lives there too (persistence.GuardAudit) and is never pruned, so every
+// decision stays recorded after its request is pruned.
 func newGuard(db *sql.DB, roots guard.RootLookup) (*guard.Guard, guard.Auditor, error) {
 	store, err := persistence.NewPermissionStore(db, systemClock{}, uuidGenerator{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("permission store: %w", err)
 	}
-	auditor := guard.NewMemoryAuditor()
+	auditor := persistence.NewGuardAudit(db)
 	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: auditor, Clock: systemClock{}})
 	if err != nil {
 		return nil, nil, fmt.Errorf("guard: %w", err)

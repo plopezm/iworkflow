@@ -130,7 +130,9 @@ func (h *Handlers) deleteProvider(w http.ResponseWriter, r *http.Request) {
 // editorAfterFailure keeps the form the user sent. For an existing provider the stored key is still reported, so the
 // editor says what is stored without showing it.
 func (h *Handlers) editorAfterFailure(ctx context.Context, form dto.ProviderForm) state.ProviderForm {
-	editor := state.ProviderForm{ID: form.ID, Name: form.Name, Kind: form.Kind, Credential: form.Credential, BaseURL: form.BaseURL}
+	editor := state.ProviderForm{
+		ID: form.ID, Name: form.Name, Kind: form.Kind, Credential: form.Credential, BaseURL: form.BaseURL, ClearSecret: form.ClearSecret,
+	}
 	if form.ID != "" {
 		if provider, found, err := h.findProvider(ctx, form.ID); err == nil && found {
 			editor.HasSecret = provider.HasSecret()

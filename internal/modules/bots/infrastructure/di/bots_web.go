@@ -1,10 +1,11 @@
 package di
 
 import (
-	"context"
+	"fmt"
 
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
@@ -37,18 +38,28 @@ func WithFetchExceptions(exceptions outbound.FetchExceptions) ModuleOption {
 	return func(s *moduleSettings) { s.fetchExceptions = exceptions }
 }
 
-// emptyFetchExceptions is the default source: no bot has an exception, so every local and private destination stays
-// blocked. A later screen stores the exceptions and replaces it.
-type emptyFetchExceptions struct{}
-
-// AllowedFor returns no exception.
-func (emptyFetchExceptions) AllowedFor(_ context.Context, _ string) []outbound.FetchException {
-	return nil
+// newWebSources returns what the web tools read: the search provider and the fetch exceptions. A static search option
+// replaces the saved search settings; a nil exceptions source keeps the saved per-bot exceptions. The saved reads happen
+// on every call, so a change made in the screens applies without a restart.
+func newWebSources(settings moduleSettings, saved *persistence.WebSettings) (outbound.SearchProvider, outbound.FetchExceptions, error) {
+	var search outbound.SearchProvider = tools.NewStoredSearch(saved)
+	if settings.search.Provider != "" {
+		static, err := tools.NewSearchProvider(settings.search)
+		if err != nil {
+			return nil, nil, fmt.Errorf("bot web search: %w", err)
+		}
+		search = static
+	}
+	exceptions := settings.fetchExceptions
+	if exceptions == nil {
+		exceptions = saved
+	}
+	return search, exceptions, nil
 }
 
 // newModuleSettings applies the options over the defaults.
 func newModuleSettings(opts []ModuleOption) moduleSettings {
-	settings := moduleSettings{fetchExceptions: emptyFetchExceptions{}}
+	settings := moduleSettings{}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&settings)

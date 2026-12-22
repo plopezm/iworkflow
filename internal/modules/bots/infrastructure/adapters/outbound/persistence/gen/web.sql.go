@@ -57,7 +57,8 @@ func (q *Queries) GetWebSearch(ctx context.Context) (GetWebSearchRow, error) {
 }
 
 const insertFetchException = `-- name: InsertFetchException :exec
-INSERT OR IGNORE INTO bot_fetch_exceptions (bot_id, host, port) VALUES (?, ?, ?)
+INSERT INTO bot_fetch_exceptions (bot_id, host, port) VALUES (?, ?, ?)
+ON CONFLICT (bot_id, host, port) DO NOTHING
 `
 
 type InsertFetchExceptionParams struct {
@@ -66,6 +67,7 @@ type InsertFetchExceptionParams struct {
 	Port  int64
 }
 
+// ON CONFLICT rather than OR IGNORE: OR IGNORE would also drop a row that breaks the port CHECK without any error.
 func (q *Queries) InsertFetchException(ctx context.Context, arg InsertFetchExceptionParams) error {
 	_, err := q.db.ExecContext(ctx, insertFetchException, arg.BotID, arg.Host, arg.Port)
 	return err

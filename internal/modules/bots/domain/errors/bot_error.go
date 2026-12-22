@@ -16,6 +16,9 @@ var (
 	ErrInvalidProvider = errors.New("invalid provider")
 	// ErrProviderNotFound means no provider has the requested id.
 	ErrProviderNotFound = errors.New("provider not found")
+	// ErrInvalidFetchException means a web_fetch or http_request exception breaks an invariant: its port is outside 0-65535
+	// (0 is any port of the host). Nothing is stored.
+	ErrInvalidFetchException = errors.New("invalid fetch exception")
 	// ErrProviderInUse means a bot still uses the provider, so it cannot be deleted.
 	ErrProviderInUse = errors.New("provider in use")
 	// ErrRepository means the storage failed.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence/gen"
 )
@@ -76,8 +77,12 @@ func (w *WebSettings) AllowedFor(ctx context.Context, botID string) []outbound.F
 	return exceptions
 }
 
-// AddFetchException grants one exception to a bot.
+// AddFetchException grants one exception to a bot. A port outside 0-65535 is refused with ErrInvalidFetchException before
+// anything is written; 0 is any port of the host. Adding an existing exception is a no-op.
 func (w *WebSettings) AddFetchException(ctx context.Context, botID string, exception outbound.FetchException) error {
+	if exception.Port < 0 || exception.Port > 65535 {
+		return fmt.Errorf("%w: port %d is outside 0-65535", berrors.ErrInvalidFetchException, exception.Port)
+	}
 	err := w.queries.InsertFetchException(ctx, gen.InsertFetchExceptionParams{BotID: botID, Host: exception.Host, Port: int64(exception.Port)})
 	if err != nil {
 		return fmt.Errorf("add fetch exception: %w", err)

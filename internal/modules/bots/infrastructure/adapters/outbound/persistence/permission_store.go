@@ -72,7 +72,7 @@ func (s *PermissionStore) insertGrant(ctx context.Context, q *gen.Queries, grant
 		Once: boolInt(grant.Once), DecidedBy: grant.DecidedBy, CreatedAt: grant.CreatedAt.UnixNano(),
 	})
 	if err != nil {
-		return fmt.Errorf("%w: store grant %s: %w", guard.ErrInvalidRequest, grant.ID, err)
+		return fmt.Errorf("store grant %s: %w", grant.ID, err)
 	}
 	return nil
 }

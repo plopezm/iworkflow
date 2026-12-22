@@ -67,6 +67,8 @@ type ProviderForm struct {
 	Credential string
 	BaseURL    string
 	HasSecret  bool
+	// ClearSecret keeps the "remove the stored key" choice of a refused save, so it is not lost on the retry.
+	ClearSecret bool
 	// Failure is the reason the last save was refused, shown in the editor it keeps open.
 	Failure string
 }
