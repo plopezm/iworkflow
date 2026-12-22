@@ -28,14 +28,17 @@ func (Parser) Parse(expression string, loc *time.Location) (outbound.CronSchedul
 	if loc == nil {
 		return nil, fmt.Errorf("cron: no time zone")
 	}
-	if fields := strings.Fields(expression); len(fields) != 5 {
+	fields := strings.Fields(expression)
+	if len(fields) != 5 {
 		return nil, fmt.Errorf("cron: %q is not a five-field expression", expression)
 	}
 	schedule, err := robfig.ParseStandard(expression)
 	if err != nil {
 		return nil, fmt.Errorf("cron: %w", err)
 	}
-	return firing{schedule: schedule, loc: loc}, nil
+	// A wildcard or step in the minute or hour asks for a pace, not an appointment (the rule of Vixie cron).
+	interval := strings.ContainsAny(fields[0], "*/") || strings.ContainsAny(fields[1], "*/")
+	return firing{schedule: schedule, loc: loc, interval: interval}, nil
 }
 
 // LoadLocation resolves an IANA zone name. "Local" is the machine's zone.
@@ -58,15 +61,16 @@ const maxRepeats = 5000
 type firing struct {
 	schedule robfig.Schedule
 	loc      *time.Location
+	interval bool
 }
 
-// Next returns the first firing strictly after the instant, in the instant's own zone. When the clocks go back, a wall-
-// clock time that happens twice (02:30 on the autumn change in Europe/Madrid) fires once: the second pass is skipped,
-// because its wall-clock reading is not after the reading of the instant. Times that did not happen are never candidates.
+// Next returns the first firing strictly after the instant, in the instant's own zone. When the clocks go back, an
+// appointment that happens twice (02:30 on the autumn change in Europe/Madrid) fires once: the second pass is skipped,
+// while interval expressions keep firing through it. It is skipped because its wall-clock reading is not after the reading of the instant. Times that did not happen are never candidates.
 func (f firing) Next(after time.Time) time.Time {
 	local := after.In(f.loc)
 	candidate := f.schedule.Next(local)
-	for i := 0; !candidate.IsZero() && i < maxRepeats; i++ {
+	for i := 0; !f.interval && !candidate.IsZero() && i < maxRepeats; i++ {
 		if candidate.After(local) && naiveAfter(candidate, local) {
 			break
 		}
