@@ -21,7 +21,10 @@ const CREATE = 'form:has(select[name=workspace_id]):visible';
 const COMPOSER = '[data-composer]';
 const MAIN_INPUT = '[data-composer-input]';
 const MAIN_SEND = '[data-composer-send]';
+// The composer has no /btw button (odd/tasks/btw-actions-list.md L6): these match nothing, and a test checks it.
 const ENTRY = '[data-btw-entry]';
+const ENTRY_ROW = '.btw-entry-row';
+const MAIN_INPUT_FOCUSED = () => document.activeElement?.matches('[data-composer-input]') === true;
 const BTW_FORM = '[data-btw-form]';
 const BTW_INPUT = '[data-btw-input]';
 const BTW_ASK = '[data-btw-form] button[type=submit]';
@@ -126,8 +129,11 @@ async function waitMode(ctx, value) {
   );
 }
 
+// Enters the btw mode the way the composer offers it now: a "/btw " typed alone at the start of the message box.
 async function openBtw(ctx) {
-  await ctx.page.locator(ENTRY).first().click();
+  const input = ctx.page.locator(MAIN_INPUT).first();
+  await input.fill('');
+  await input.pressSequentially('/btw ');
   await ctx.page.locator(BTW_FORM).waitFor({ state: 'visible', timeout: 5000 });
 }
 
@@ -183,14 +189,15 @@ async function shot(ctx, name) {
 module.exports = {
   tests: [
     {
-      name: 'btw entry: the /btw button, typing "/btw " in the message box and Alt+B switch the composer to Modo btw',
+      name: 'btw entry: the composer has no /btw button; typing "/btw " and Alt+B switch it to Modo btw, Esc returns the focus to the message box',
       fn: async (ctx) => {
         await claudeTaskPage(ctx, `btw-entry-${tag}`);
         await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible' });
         ctx.assert((await modeOf(ctx)) === 'off', 'el composer empieza fuera del modo btw');
-        ctx.assert(await ctx.page.locator(ENTRY).first().isVisible(), 'el botón /btw no se ve en un runtime con btw');
+        ctx.assert(await ctx.page.locator(ENTRY).count() === 0, 'el composer muestra un botón /btw');
+        ctx.assert(await ctx.page.locator(ENTRY_ROW).count() === 0, 'queda la fila vacía del botón /btw');
 
-        // 1. The button.
+        // 1. "/btw " typed alone at the start of the message box.
         await openBtw(ctx);
         await waitMode(ctx, 'on');
         await ctx.page.getByText('Modo btw', { exact: true }).waitFor({ state: 'visible' });
@@ -206,6 +213,7 @@ module.exports = {
         ctx.assert((await ctx.page.locator(MAIN_INPUT).inputValue()) === '', 'el mensaje principal conserva el /btw');
         await ctx.page.keyboard.press('Escape');
         await waitMode(ctx, 'off');
+        ctx.assert(await ctx.page.evaluate(MAIN_INPUT_FOCUSED), 'Esc no devuelve el foco a la caja del mensaje');
 
         // 3. Alt+B from the message box.
         await ctx.page.locator(MAIN_INPUT).focus();
@@ -386,8 +394,11 @@ module.exports = {
         await ctx.goto(`/tasks/${task.id}`);
         await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
 
-        await assertTouch(ctx, ctx.page.locator(ENTRY).first(), 'el botón /btw');
+        // The composer has no /btw button: on a phone the only composer entry is a "/btw " typed in the message box.
+        ctx.assert(await ctx.page.locator(ENTRY).count() === 0, 'en móvil el composer muestra un botón /btw');
+        await ctx.page.locator(MAIN_INPUT).first().waitFor({ state: 'visible', timeout: 5000 });
         await openBtw(ctx);
+        await waitMode(ctx, 'on');
         await assertTouch(ctx, ctx.page.locator(BTW_EXIT), 'el botón Salir');
         await assertTouch(ctx, ctx.page.locator(BTW_ASK), 'el botón Preguntar');
         await ask(ctx, `pregunta movil ${tag}`);

@@ -19,7 +19,7 @@ const ANSWER = 'Respuesta btw de prueba del fork.';
 
 const CREATE = 'form:has(select[name=workspace_id]):visible';
 const COMPOSER = '[data-composer]';
-const BTW_ENTRY = '[data-btw-entry]';
+const MAIN_INPUT = '[data-composer] [data-composer-input]';
 const BTW_INPUT = '[data-composer] [data-btw-input]';
 const BTW_EXIT = '[data-btw-exit]';
 const ENTRY = 'a[data-dock-path$="/questions"]';
@@ -97,7 +97,7 @@ async function createTask(ctx, name, { runtime } = {}) {
   return { id, prompt };
 }
 
-// A claude task whose first answer is in the transcript: the main agent is up and the btw entry of the composer shows.
+// A claude task whose first answer is in the transcript: the main agent is up and the composer takes a btw question.
 async function claudeTaskPage(ctx, name) {
   const task = await createTask(ctx, name, { runtime: 'claude' });
   await ctx.page.locator('.transcript').getByText(`eco: ${task.prompt}`).waitFor({ timeout: 20000 });
@@ -105,8 +105,11 @@ async function claudeTaskPage(ctx, name) {
   return task;
 }
 
+// Enters the btw mode by typing "/btw " alone in the message box: the composer has no /btw button (L6).
 async function openBtw(ctx) {
-  await ctx.page.locator(BTW_ENTRY).first().click();
+  const input = ctx.page.locator(MAIN_INPUT).first();
+  await input.fill('');
+  await input.pressSequentially('/btw ');
   await ctx.page.locator(`${COMPOSER} [data-btw-form]`).first().waitFor({ state: 'visible', timeout: 5000 });
 }
 

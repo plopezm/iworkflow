@@ -28,18 +28,14 @@ templ Composer(view state.ComposerView) {
 // ComposerBody is the content of the composer: the mode switch, when the runtime reports a mode, and the message form.
 // The send form answers it, so the field clears; a mode change answers only the switch, so the text typed meanwhile
 // stays. The browser script (composer.js) adds the menus and the references; the server decides what a message means.
-// When the runtime answers btw questions, the entry to the btw mode sits with the normal controls and the btw form (see
-// BtwModeForm) follows them; the normal controls are wrapped only so the btw mode can hide them.
+// When the runtime answers btw questions, the btw form (see BtwModeForm) follows the normal controls. There is no btw
+// button: Alt+B and a leading `/btw ` in the message box enter the btw mode. The normal controls are wrapped only so the
+// btw mode can hide them.
 templ ComposerBody(view state.ComposerView) {
 	<div class="contents" data-btw-normal>
 		<div id={ view.ModeID() }>
 			@ComposerModeContents(view)
 		</div>
-		if view.CanBtw {
-			<div class="btw-entry-row">
-				<button type="button" class="btn-secondary btw-entry" aria-keyshortcuts="Alt+B" aria-label={ msgBtwEnter.T(ctx) } title={ msgBtwEnter.T(ctx) } data-btw-entry>/btw</button>
-			</div>
-		}
 		<form
 			class="stack gap-2"
 			hx-post={ view.MessagesPath() }

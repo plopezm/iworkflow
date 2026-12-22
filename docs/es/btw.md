@@ -6,12 +6,12 @@ Una pregunta **btw** pregunta por el contexto de una tarea («¿por qué cambias
 
 Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a leerlas en **Acciones → Preguntas btw**.
 
-> **Por ahora solo el runtime `claude` admite btw.** Los demás runtimes no muestran la entrada del composer. Una tarea que ejecutó `claude` conserva sus preguntas listadas al terminar.
+> **Por ahora solo el runtime `claude` admite btw.** Los demás runtimes no ofrecen btw en el composer. Una tarea que ejecutó `claude` conserva sus preguntas listadas al terminar.
 
 ## Ruta rápida
 
 1. Abre una tarea que ejecute `claude`, en modo **Chat**.
-2. Empieza una pregunta btw con **/btw** en el composer, con `Alt`+`B`, o escribiendo `/btw ` al principio de la caja de mensaje.
+2. Empieza una pregunta btw escribiendo `/btw ` solo al principio de la caja de mensaje, o con `Alt`+`B`. El composer no tiene botón para ello.
 3. Escribe la pregunta y pulsa `Enter`. La respuesta aparece en un hilo discontinuo debajo de la transcripción.
 4. Pulsa `Esc` (o **Salir**) para salir del modo btw. El hilo se descarta; la pregunta se queda en la lista.
 5. Para volver a leer tus preguntas, abre **Acciones → Preguntas btw**. Cada pregunta es una tarjeta con su estado (*Respondiendo*, *Respondida* o *Fallida*). Pulsa una tarjeta para abrir su respuesta en una pestaña propia.
@@ -20,10 +20,10 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 
 | Tema | Qué pasa |
 |---|---|
-| Entrada | El botón **/btw**, `Alt`+`B`, o `/btw ` seguido de texto en la caja de mensaje (lo que sigue a `/btw ` pasa al campo btw) |
+| Entrada | `/btw ` escrito al principio de la caja de mensaje (lo que sigue pasa al campo btw), o `Alt`+`B`. El composer no tiene botón **/btw** |
 | Preguntar | `Enter` envía. `Shift`+`Enter` añade una línea. Las preguntas vacías se rechazan; el límite es de 4000 caracteres |
 | Seguimientos | Cada pregunta vuelve a bifurcar la sesión con las preguntas ya respondidas del hilo como contexto: las últimas 6, con las respuestas recortadas a 2000 caracteres. Las respuestas fallidas no se envían como contexto |
-| Salir | `Esc` o **Salir** sale del modo btw y descarta el hilo. Si el menú `/` o `@` del composer está abierto, el primer `Esc` cierra el menú |
+| Salir | `Esc` o **Salir** sale del modo btw y descarta el hilo; el foco vuelve a la caja de mensaje. Si el menú `/` o `@` del composer está abierto, el primer `Esc` cierra el menú |
 | Descartar | **✕** en la cabecera del hilo descarta el hilo y detiene la respuesta que siga escribiéndose. La pregunta se queda en la lista; una respuesta detenida figura como fallida |
 | Copiar | **Copiar** copia la última respuesta al portapapeles |
 | Enviar al agente… | Copia la última respuesta en la caja de mensaje principal para que la revises, y luego sale del modo btw (el hilo se descarta). Nunca envía el mensaje: lo envías tú |
@@ -33,7 +33,7 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Agente ocupado | Funciona mientras el agente trabaja. Una respuesta a la vez: mientras una respuesta se está escribiendo, una pregunta nueva se rechaza hasta que termine |
 | Aislamiento | La bifurcación se ejecuta con tus hooks y comandos de Claude desactivados, así que lo que preguntas no lo registran los hooks de memoria, telemetría ni revisión |
 | Tokens | El pie muestra `Solo lectura · N tokens aparte` cuando Claude informa de su uso. Estos tokens no se suman a la conversación de la tarea |
-| Móvil | El hilo y los controles btw miden al menos 44 px. Usa el botón **/btw**: `Alt`+`B` necesita teclado |
+| Móvil | El hilo y los controles btw miden al menos 44 px. Escribe `/btw ` en la caja de mensaje: es la única entrada del composer allí, y `Alt`+`B` necesita teclado. La caja de preguntas de **Acciones → Preguntas btw** también sirve |
 
 ## Límites
 
@@ -45,11 +45,11 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Preguntas y respuestas | Se guardan en la base de datos con su tarea. Sobreviven al hilo, a un reinicio y al final de la tarea (finalizada, mezclada, descartada o reiniciada). **Borrar la tarea también las borra**, igual que borrar las tareas de un workspace o depurar las tareas mezcladas |
 | Interrumpida por un reinicio | Una pregunta cuya respuesta seguía escribiéndose al reiniciar el servidor figura como fallida: *la respuesta fue interrumpida por un reinicio* |
 | Sin iniciar | Una tarea que no ha arrancado no tiene sesión sobre la que preguntar: la pregunta se rechaza |
-| Otros runtimes | `gentle-shell`, `pi`, `cursor`, `agy` y el modo terminal ocultan la entrada del composer. La lista de una tarea que ejecutó `claude` sigue consultable |
+| Otros runtimes | `gentle-shell`, `pi`, `cursor`, `agy` y el modo terminal no ofrecen btw en el composer. La lista de una tarea que ejecutó `claude` sigue consultable |
 
 ## Checklist
 
-- [ ] Sé empezar una pregunta con el botón **/btw**, con `Alt`+`B` o con `/btw `.
+- [ ] Sé empezar una pregunta escribiendo `/btw ` en la caja de mensaje, o con `Alt`+`B`.
 - [ ] Sé que `Enter` pregunta y que `Shift`+`Enter` añade una línea.
 - [ ] Sé que ✕, **Salir** y el fin de la tarea pierden el hilo, pero no las preguntas de **Acciones → Preguntas btw**.
 - [ ] Sé que borrar la tarea borra también sus preguntas.

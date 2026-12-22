@@ -19,5 +19,4 @@ var (
 	msgBtwAskPlaceholder = i18n.Msg{En: "Ask something about this context…", Es: "Pregunta algo sobre este contexto…", Zh: "询问关于此上下文的问题…", De: "Frag etwas zu diesem Kontext…", Fr: "Pose une question sur ce contexte…"}
 	msgBtwAsk            = i18n.Msg{En: "Ask", Es: "Preguntar", Zh: "提问", De: "Fragen", Fr: "Demander"}
 	msgBtwInputLabel     = i18n.Msg{En: "btw question", Es: "Pregunta btw", Zh: "btw 问题", De: "btw-Frage", Fr: "Question btw"}
-	msgBtwEnter          = i18n.Msg{En: "Enter btw mode", Es: "Entrar en modo btw", Zh: "进入 btw 模式", De: "btw-Modus starten", Fr: "Passer en mode btw"}
 )

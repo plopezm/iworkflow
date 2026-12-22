@@ -6,12 +6,12 @@ A **btw** question asks about a task's context ("why did you change this file?")
 
 Every question and its answer are kept with their task, so you can read them again in **Actions → btw questions**.
 
-> **Only the `claude` runtime supports btw for now.** Other runtimes do not show the composer entry. A task that ran `claude` keeps its questions listed after it ends.
+> **Only the `claude` runtime supports btw for now.** Other runtimes do not offer btw in the composer. A task that ran `claude` keeps its questions listed after it ends.
 
 ## Quick path
 
 1. Open a task that runs `claude`, in **Chat** mode.
-2. Start a btw question with **/btw** in the composer, `Alt`+`B`, or by typing `/btw ` at the start of the message box.
+2. Start a btw question by typing `/btw ` alone at the start of the message box, or with `Alt`+`B`. The composer has no button for it.
 3. Type the question and press `Enter`. The answer streams into a dashed thread below the transcript.
 4. Press `Esc` (or **Exit**) to leave btw mode. The thread is discarded; the question stays in the list.
 5. To read your questions again, open **Actions → btw questions**. Each question is a card with its status (*Answering*, *Answered* or *Failed*). Press a card to open its answer in a tab of its own.
@@ -20,10 +20,10 @@ Every question and its answer are kept with their task, so you can read them aga
 
 | Topic | What happens |
 |---|---|
-| Entry | The **/btw** button, `Alt`+`B`, or `/btw ` followed by text in the message box (the text after `/btw ` moves to the btw field) |
+| Entry | `/btw ` typed at the start of the message box (the text after it moves to the btw field), or `Alt`+`B`. The composer has no **/btw** button |
 | Ask | `Enter` sends. `Shift`+`Enter` starts a new line. Empty questions are refused; the limit is 4000 characters |
 | Follow-ups | Each question forks the session again with the earlier answered questions of the thread as context: the last 6, answers cut at 2000 characters. Failed answers are not sent as context |
-| Leave | `Esc` or **Exit** leaves btw mode and discards the thread. If the composer's `/` or `@` menu is open, the first `Esc` closes the menu |
+| Leave | `Esc` or **Exit** leaves btw mode and discards the thread; the focus returns to the message box. If the composer's `/` or `@` menu is open, the first `Esc` closes the menu |
 | Discard | **✕** in the thread header discards the thread and stops any answer still streaming. The question stays in the list; a stopped answer is listed as failed |
 | Copy | **Copy** copies the last answer to the clipboard |
 | Send to agent… | Copies the last answer into the main message box so you can review it, then leaves btw mode (the thread is discarded). It never sends the message: you press send |
@@ -33,7 +33,7 @@ Every question and its answer are kept with their task, so you can read them aga
 | Agent busy | Works while the agent is running. One answer at a time: while an answer streams, a new question is refused until it ends |
 | Isolation | The fork runs with your Claude hooks and slash commands disabled, so nothing you ask is recorded by memory, telemetry or review hooks |
 | Token usage | The footer shows `Read-only · N tokens apart` when Claude reports usage. These tokens are not added to the task's conversation |
-| Phones | Thread and btw controls are at least 44 px. Use the **/btw** button: `Alt`+`B` needs a keyboard |
+| Phones | Thread and btw controls are at least 44 px. Type `/btw ` in the message box: it is the only composer entry there, and `Alt`+`B` needs a keyboard. The ask box of **Actions → btw questions** works too |
 
 ## Limits
 
@@ -45,11 +45,11 @@ Every question and its answer are kept with their task, so you can read them aga
 | Questions and answers | Kept in the database with their task. They survive the thread, a restart and the end of the task (finished, merged, discarded or reset). **Deleting the task deletes them too**, as does deleting the tasks of a workspace or pruning merged tasks |
 | Interrupted by a restart | A question whose answer was still streaming when the server restarted is listed as failed: *the answer was interrupted by a restart* |
 | Not started | A task that has not started has no session to ask about: the question is refused |
-| Other runtimes | `gentle-shell`, `pi`, `cursor`, `agy` and the terminal mode hide the composer entry. The list of a task that ran `claude` stays consultable |
+| Other runtimes | `gentle-shell`, `pi`, `cursor`, `agy` and the terminal mode offer no btw in the composer. The list of a task that ran `claude` stays consultable |
 
 ## Checklist
 
-- [ ] I can start a question with the **/btw** button, `Alt`+`B` or `/btw `.
+- [ ] I can start a question by typing `/btw ` in the message box, or with `Alt`+`B`.
 - [ ] I know `Enter` asks and `Shift`+`Enter` adds a line.
 - [ ] I know ✕, **Exit** and the end of the task lose the thread, but not the questions in **Actions → btw questions**.
 - [ ] I know deleting the task deletes its questions too.

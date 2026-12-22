@@ -91,13 +91,15 @@ func TestComposerWithoutBtwCapabilityRendersNoEntry(t *testing.T) {
 	assert.Contains(t, body, `hx-post="/tasks/t1/messages"`, "the normal form is still there")
 }
 
-func TestComposerWithBtwCapabilityRendersTheReadOnlyFormAndEntry(t *testing.T) {
+func TestComposerWithBtwCapabilityRendersTheReadOnlyFormWithoutAButton(t *testing.T) {
 	t.Parallel()
 	view := state.NewComposerView("", "t1", state.Transcript{}).WithBtw(true)
 	body := renderComposerIn(t, i18n.Es, components.Composer(view))
 
 	assert.Contains(t, body, `data-btw-mode="off"`, "the mode starts off")
-	assert.Contains(t, body, "data-btw-entry")
+	assert.NotContains(t, body, "data-btw-entry", "the composer has no /btw button: Alt+B and /btw in the message box enter the mode")
+	assert.NotContains(t, body, "btw-entry-row", "no empty row is left where the button was")
+	assert.NotContains(t, body, `aria-keyshortcuts="Alt+B"`, "the button is gone with its shortcut label")
 	assert.Contains(t, body, `hx-post="/tasks/t1/btw"`)
 	assert.Contains(t, body, `hx-target="#btw-thread-t1"`)
 	assert.Contains(t, body, `hx-delete="/tasks/t1/btw"`, "Salir discards the thread")

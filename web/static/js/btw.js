@@ -106,16 +106,11 @@ export function handleBtwKeydown(event) {
   return false;
 }
 
-/** The clicks of the btw controls: entry, exit, the discard, copy, and the move of the answer. */
+/** The clicks of the btw controls: exit, the discard, copy, and the move of the answer. The mode is entered from the keys. */
 export function handleBtwClick(event) {
   const target = event.target;
   if (!target.closest) return;
 
-  if (target.closest('[data-btw-entry]')) {
-    const composer = composerOf(target);
-    if (composer) setMode(composer, true);
-    return;
-  }
   if (target.closest('[data-btw-exit]')) {
     const composer = composerOf(target);
     if (composer) setMode(composer, false);
