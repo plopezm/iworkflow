@@ -233,7 +233,7 @@ module.exports = {
         await ask(ctx, question);
 
         const region = ctx.page.locator(REGION);
-        await region.locator('.btw-badge', { hasText: 'btw · no se guarda' }).waitFor({ state: 'visible', timeout: 5000 });
+        await region.locator('.btw-badge', { hasText: 'btw · fuera del chat' }).waitFor({ state: 'visible', timeout: 5000 });
         await ctx.page.getByText(/^btw · bifurcado a las \d{2}:\d{2}$/).waitFor({ state: 'visible', timeout: 5000 });
         // The thread is a dashed block with a striped background.
         const look = await region.locator('.btw-thread').evaluate((el) => ({

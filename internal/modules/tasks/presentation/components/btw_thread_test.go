@@ -39,8 +39,8 @@ func TestBtwThreadRendersOneDoneTurnAsAGhostThread(t *testing.T) {
 
 	assert.Contains(t, body, `id="btw-thread-t1"`)
 	assert.Contains(t, body, `<details class="btw-thread" open`, "the thread opens by default")
-	assert.Contains(t, body, "btw · no se guarda")
-	assert.Contains(t, body, "2 mensajes · se descarta al salir")
+	assert.Contains(t, body, "btw · fuera del chat")
+	assert.Contains(t, body, "2 mensajes · quedan en Preguntas btw")
 	assert.Contains(t, body, "btw · bifurcado a las 14:32")
 	assert.Contains(t, body, `aria-label="Descartar el hilo btw"`)
 	assert.Contains(t, body, `hx-delete="/tasks/t1/btw"`)

@@ -332,7 +332,7 @@ func TestBtwGetWithoutThreadRendersTheEmptyPlaceholder(t *testing.T) {
 	body := recorder.Body.String()
 	assert.Contains(t, body, `id="btw-thread-`+taskID(t).String()+`"`)
 	assert.NotContains(t, body, btwStreamingPoll)
-	assert.NotContains(t, body, "btw · not saved", "the placeholder carries no thread")
+	assert.NotContains(t, body, "btw · outside the chat", "the placeholder carries no thread")
 }
 
 func TestBtwGetPollsWhileStreamingAndStopsPollingWhenDone(t *testing.T) {
