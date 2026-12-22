@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,4 +49,31 @@ func TestRefreshCauseKeepsTheCancelAndRedactsTheText(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotContains(t, err.Error(), "S3cret")
+}
+
+// The start path and the branch listing refresh remotes with git directly. A git that echoes the URL it failed on (older
+// versions, or a message that is not anonymized) must not leak the credentials of the remote into the error the caller logs
+// or shows. The wrapper makes fetch fail with such a message, as installRemoteErrorShim documents.
+func TestRefreshOfARemoteWithCredentialsNeverReturnsThem(t *testing.T) {
+	repo := isolatedRepo(t)
+	const secret = "S3cretOriginToken"
+	const querySecret = "QueryOriginToken99"
+	remoteURL := "https://deploy:" + secret + "@git.example.test/org/repo.git?access_token=" + querySecret
+	runGitIn(t, repo, "remote", "add", "origin", remoteURL)
+	runGitIn(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	t.Setenv("IWF_TEST_REMOTE_STDERR", "fatal: unable to access '"+remoteURL+"': Could not resolve host: git.example.test")
+	installRemoteErrorShim(t)
+	adapter, err := NewWorktreeAdapter(t.TempDir())
+	require.NoError(t, err)
+
+	all := adapter.RefreshRemotes(t.Context(), repo)
+	require.Error(t, all)
+	base := adapter.refreshRemoteBase(t.Context(), repo, "origin/main")
+	require.Error(t, base)
+
+	for name, refreshErr := range map[string]error{"RefreshRemotes": all, "refreshRemoteBase": base} {
+		for _, leaked := range []string{secret, querySecret} {
+			assert.NotContains(t, refreshErr.Error(), leaked, "%s must not return the credentials of the remote", name)
+		}
+	}
 }

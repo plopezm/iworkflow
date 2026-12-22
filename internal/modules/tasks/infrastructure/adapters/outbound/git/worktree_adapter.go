@@ -132,7 +132,8 @@ func (a *WorktreeAdapter) RefreshRemotes(ctx context.Context, repo string) error
 	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	if _, err := git(fetchCtx, repo, "fetch", "--quiet", "--all", "--prune"); err != nil {
-		return fmt.Errorf("refresh remotes of %s: %w", repo, err)
+		// Git echoes the URL of the remote it failed on, and a URL can carry credentials: nothing of it leaves unredacted.
+		return redactedError{text: redactRemoteText(fmt.Sprintf("refresh remotes of %s: %v", repo, err)), cause: err}
 	}
 	return nil
 }
@@ -158,7 +159,7 @@ func (a *WorktreeAdapter) refreshRemoteBase(ctx context.Context, repo string, ba
 	defer cancel()
 	refspec := "+" + localRefsPrefix + branch + ":" + remoteRefsPrefix + baseBranch
 	if _, err := git(fetchCtx, repo, "fetch", "--quiet", remote, refspec); err != nil {
-		return werrors.Git(fmt.Sprintf("no se pudo actualizar la rama remota %s: %v", baseBranch, err))
+		return werrors.Git(redactRemoteText(fmt.Sprintf("no se pudo actualizar la rama remota %s: %v", baseBranch, err)))
 	}
 	return nil
 }
