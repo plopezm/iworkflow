@@ -27,6 +27,9 @@ type fakeNodeStream struct {
 	once   sync.Once
 	mu     sync.Mutex
 	closes int
+	// before runs when the script is empty, just before the end is returned: a test moves the clock here, so a stream
+	// stays open for a chosen time without waiting.
+	before func()
 }
 
 func newFakeStream(end error, block bool, script ...outbound.NodeEvent) *fakeNodeStream {
@@ -45,6 +48,9 @@ func (s *fakeNodeStream) Next() (outbound.NodeEvent, error) {
 	if s.block {
 		<-s.closed
 		return outbound.NodeEvent{}, errors.New("stream closed")
+	}
+	if s.before != nil {
+		s.before()
 	}
 	return outbound.NodeEvent{}, s.end
 }
@@ -379,4 +385,183 @@ func TestNodeWorktreeTasksFindsTheActiveTaskOfANodeWorktree(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 	assert.Equal(t, 2, reads, "an unknown worktree reads the tasks again")
+}
+
+// fakeClock is the injected clock of the tests: it moves only when a test advances it.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) current() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// An unknown worktree is remembered as unknown for the time to live: the events of a worktree no active task holds do not
+// read the active tasks again for each one. Once the time to live has passed, it is looked up again.
+func TestNodeWorktreeTasksRemembersAnUnknownWorktreeForItsTimeToLive(t *testing.T) {
+	root := filepath.Join("/", "work", "worktrees")
+	reads := 0
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	index := NewNodeWorktreeTasks(func(context.Context) ([]models.Task, error) {
+		reads++
+		return nil, nil
+	}, root, clock.current, 2*time.Second)
+
+	for range 5 {
+		_, ok, err := index.TaskAt(context.Background(), "node-a", "ws/ghost")
+		require.NoError(t, err)
+		assert.False(t, ok)
+	}
+	assert.Equal(t, 1, reads, "the repeated events of an unknown worktree read the active tasks once within the time to live")
+
+	clock.advance(2 * time.Second)
+	_, ok, err := index.TaskAt(context.Background(), "node-a", "ws/ghost")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.Equal(t, 2, reads, "after the time to live the unknown worktree is looked up again")
+}
+
+// A task that starts after its worktree was looked up as unknown is found once that answer expires: the remembered miss
+// lasts at most the time to live.
+func TestNodeWorktreeTasksFindsATaskStartedAfterItsWorktreeWasUnknown(t *testing.T) {
+	root := filepath.Join("/", "work", "worktrees")
+	started := models.Task{ID: models.TaskIDFromUUID(uuid.New()), NodeID: "node-a", WorktreePath: filepath.Join(root, "ws", "late")}
+	var active []models.Task
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	index := NewNodeWorktreeTasks(func(context.Context) ([]models.Task, error) { return active, nil }, root, clock.current, 2*time.Second)
+
+	_, ok, err := index.TaskAt(context.Background(), "node-a", "ws/late")
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	active = []models.Task{started}
+	clock.advance(time.Second)
+	_, ok, err = index.TaskAt(context.Background(), "node-a", "ws/late")
+	require.NoError(t, err)
+	assert.False(t, ok, "within the time to live the remembered miss answers")
+
+	clock.advance(time.Second)
+	id, ok, err := index.TaskAt(context.Background(), "node-a", "ws/late")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, started.ID, id)
+}
+
+// Reading the active tasks does not hold the index: while one worktree is being looked up in the tasks, a worktree that is
+// already known, and still fresh, is answered at once.
+func TestNodeWorktreeTasksAnswersAKnownWorktreeWhileTheTasksAreRead(t *testing.T) {
+	root := filepath.Join("/", "work", "worktrees")
+	onA := models.Task{ID: models.TaskIDFromUUID(uuid.New()), NodeID: "node-a", WorktreePath: filepath.Join(root, "ws", "task-1")}
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	var mu sync.Mutex
+	blocking := false
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseReads := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseReads()
+	index := NewNodeWorktreeTasks(func(context.Context) ([]models.Task, error) {
+		mu.Lock()
+		hold := blocking
+		mu.Unlock()
+		if hold {
+			entered <- struct{}{}
+			<-release
+		}
+		return []models.Task{onA}, nil
+	}, root, clock.current, 2*time.Second)
+	_, ok, err := index.TaskAt(context.Background(), "node-a", "ws/task-1")
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	mu.Lock()
+	blocking = true
+	mu.Unlock()
+	lookup := make(chan error, 1)
+	go func() {
+		_, _, lookupErr := index.TaskAt(context.Background(), "node-a", "ws/unknown")
+		lookup <- lookupErr
+	}()
+	<-entered
+
+	answered := make(chan models.TaskID, 1)
+	go func() {
+		id, _, _ := index.TaskAt(context.Background(), "node-a", "ws/task-1")
+		answered <- id
+	}()
+	select {
+	case id := <-answered:
+		assert.Equal(t, onA.ID, id)
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "a known worktree waited for the active tasks to be read")
+	}
+	releaseReads()
+	require.NoError(t, <-lookup)
+}
+
+// A stream that stays open past the stable window restarts the backoff even though it delivered no event: a quiet stream
+// that stays up is healthy, so the next wait is the first one again.
+func TestNodeEventsResetTheBackoffWhenAStreamStaysOpenLong(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	quiet := newFakeStream(io.EOF, false)
+	quiet.before = func() { clock.advance(NodeEventsStableStream + time.Second) }
+	events := &fakeNodeEvents{answers: map[string][]openResult{"node-ana": {
+		{err: errors.New("unreachable")},
+		{err: errors.New("unreachable")},
+		{stream: quiet},
+	}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	backoff := &recordingSleep{count: 3, cancel: cancel}
+
+	done := runLoop(ctx, NodeEventsConfig{
+		Nodes:  &fakeCatalog{script: [][]outbound.NodeOption{{{ID: "node-ana"}}}},
+		Events: events,
+		Tasks:  fakeWorktreeTasks{},
+		Sink:   &recordingSink{},
+		Sleep:  backoff.sleep,
+		Tick:   time.Hour,
+		Logger: silent(),
+		Now:    clock.current,
+	})
+	awaitLoop(t, done)
+
+	assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, time.Second}, backoff.recorded())
+}
+
+// A stream that closes quickly, with no event, does not restart the backoff: the wait keeps growing.
+func TestNodeEventsKeepTheBackoffGrowingForAQuietStreamThatClosesQuickly(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(0, 0)}
+	quiet := newFakeStream(io.EOF, false)
+	quiet.before = func() { clock.advance(5 * time.Second) }
+	events := &fakeNodeEvents{answers: map[string][]openResult{"node-ana": {
+		{stream: quiet},
+		{err: errors.New("unreachable")},
+	}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	backoff := &recordingSleep{count: 2, cancel: cancel}
+
+	done := runLoop(ctx, NodeEventsConfig{
+		Nodes:  &fakeCatalog{script: [][]outbound.NodeOption{{{ID: "node-ana"}}}},
+		Events: events,
+		Tasks:  fakeWorktreeTasks{},
+		Sink:   &recordingSink{},
+		Sleep:  backoff.sleep,
+		Tick:   time.Hour,
+		Logger: silent(),
+		Now:    clock.current,
+	})
+	awaitLoop(t, done)
+
+	assert.Equal(t, []time.Duration{time.Second, 2 * time.Second}, backoff.recorded())
 }

@@ -27,6 +27,9 @@ const (
 	NodeEventsBackoffMax time.Duration = time.Minute
 	// NodeWorktreeTTL is how long the active tasks of the nodes are kept before they are read again.
 	NodeWorktreeTTL time.Duration = 2 * time.Second
+	// NodeEventsStableStream is how long a stream must stay open before its backoff restarts, even when it delivered no
+	// event: a quiet stream that stays up is healthy.
+	NodeEventsStableStream time.Duration = 30 * time.Second
 )
 
 // NodeWorktreeTasks finds the active task that runs on a node in a worktree folder. The node names the worktree by its
@@ -51,14 +54,17 @@ type NodeEventsConfig struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Tick is how often the enabled nodes are read again. It must be positive.
 	Tick time.Duration
+	// Now is the clock the open time of a stream is measured with. Nil uses the wall clock; the tests inject it.
+	Now func() time.Time
 	// Logger reports the streams that fail. Nil uses the default logger.
 	Logger *slog.Logger
 }
 
 // RunNodeEvents follows the event streams of the enabled nodes until ctx ends, then returns nil. Each enabled node has one
 // follower: it keeps a stream open, hands each event to the sink, and opens the stream again after a backoff that doubles
-// from NodeEventsBackoffMin up to NodeEventsBackoffMax. The backoff restarts only after a stream delivered an event, so a
-// node that opens and says nothing does not get a fresh start each time. The enabled nodes are read every Tick: a node
+// from NodeEventsBackoffMin up to NodeEventsBackoffMax. The backoff restarts once a stream delivered an event or stayed open
+// for NodeEventsStableStream, so a node that opens and closes at once does not get a fresh start each time, while a quiet
+// stream that stays up is healthy and does not keep the wait growing. The enabled nodes are read every Tick: a node
 // that is disabled or removed has its follower stopped, and a node that is enabled gets one. Stopping closes every open
 // stream and waits for every follower.
 func RunNodeEvents(ctx context.Context, cfg NodeEventsConfig) error {
@@ -70,6 +76,9 @@ func RunNodeEvents(ctx context.Context, cfg NodeEventsConfig) error {
 	}
 	if cfg.Sleep == nil {
 		cfg.Sleep = sleepFor
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -148,7 +157,7 @@ func follow(ctx context.Context, cfg NodeEventsConfig, nodeID string) {
 				return
 			}
 			cfg.Logger.Warn("cannot open the event stream of a node", "node", nodeID, "error", err)
-		} else if delivered := readNodeStream(ctx, cfg, nodeID, stream); delivered {
+		} else if stable := readNodeStream(ctx, cfg, nodeID, stream); stable {
 			backoff = NodeEventsBackoffMin
 		}
 		if ctx.Err() != nil {
@@ -162,13 +171,15 @@ func follow(ctx context.Context, cfg NodeEventsConfig, nodeID string) {
 }
 
 // readNodeStream hands the events of one stream to the sink until the stream fails or ctx ends. The stream is closed when
-// it returns. It reports whether the stream delivered at least one event.
+// it returns. It reports whether the stream is stable: it delivered at least one event, or it stayed open for
+// NodeEventsStableStream.
 func readNodeStream(ctx context.Context, cfg NodeEventsConfig, nodeID string, stream outbound.NodeEventStream) bool {
 	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
 	defer func() {
 		stop()
 		_ = stream.Close()
 	}()
+	started := cfg.Now()
 	delivered := false
 	for {
 		event, err := stream.Next()
@@ -176,7 +187,7 @@ func readNodeStream(ctx context.Context, cfg NodeEventsConfig, nodeID string, st
 			if ctx.Err() == nil && !errors.Is(err, io.EOF) {
 				cfg.Logger.Warn("the event stream of a node failed", "node", nodeID, "error", err)
 			}
-			return delivered
+			return delivered || cfg.Now().Sub(started) >= NodeEventsStableStream
 		}
 		delivered = true
 		handleNodeEvent(ctx, cfg, nodeID, event)
@@ -216,16 +227,27 @@ func sleepFor(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// NodeWorktreeTaskIndex finds the active tasks of the nodes by their worktree folder. It reads the active tasks once per
-// time to live, and again for a worktree it does not know, so a task that started a moment ago is not missed.
+// NodeWorktreeTaskIndex finds the active tasks of the nodes by their worktree folder. The active tasks are read once per
+// time to live. A worktree that is not in them is remembered as unknown for the same time to live, so the events of a
+// worktree no active task holds do not read the tasks again for each event. A task that starts after its worktree was
+// looked up as unknown is found once that answer expires, so it can be missed for at most the time to live.
+//
+// The tasks are read outside the lock that guards the index, so a lookup of a worktree that is known and fresh is answered
+// while another read is in flight. Reads are serialized: a lookup that waited for one reuses it when it is newer than the
+// lookup.
 type NodeWorktreeTaskIndex struct {
-	list   func(context.Context) ([]models.Task, error)
-	root   string
-	now    func() time.Time
-	ttl    time.Duration
+	list func(context.Context) ([]models.Task, error)
+	root string
+	now  func() time.Time
+	ttl  time.Duration
+	// loadMu serializes the reads of the active tasks. It is never taken while mu is held.
+	loadMu sync.Mutex
+	// mu guards the fields below. It is never held while the active tasks are read.
 	mu     sync.Mutex
 	loaded time.Time
 	byKey  map[string]models.TaskID
+	// missed holds the worktrees the last reads did not find, with the time of the lookup that found them missing.
+	missed map[string]time.Time
 }
 
 var _ NodeWorktreeTasks = (*NodeWorktreeTaskIndex)(nil)
@@ -233,26 +255,51 @@ var _ NodeWorktreeTasks = (*NodeWorktreeTaskIndex)(nil)
 // NewNodeWorktreeTasks builds the index over list, which returns the active tasks. root is the worktrees folder the
 // worktree folders of the nodes are relative to, and now is the injected clock.
 func NewNodeWorktreeTasks(list func(context.Context) ([]models.Task, error), root string, now func() time.Time, ttl time.Duration) *NodeWorktreeTaskIndex {
-	return &NodeWorktreeTaskIndex{list: list, root: root, now: now, ttl: ttl}
+	return &NodeWorktreeTaskIndex{list: list, root: root, now: now, ttl: ttl, missed: map[string]time.Time{}}
 }
 
 // TaskAt returns the active task that runs on nodeID in the worktree folder worktree, if there is one.
 func (x *NodeWorktreeTaskIndex) TaskAt(ctx context.Context, nodeID string, worktree string) (models.TaskID, bool, error) {
+	key := nodeWorktreeKey(nodeID, worktree)
+	asked := x.now()
 	x.mu.Lock()
-	defer x.mu.Unlock()
-	id, found := x.byKey[nodeWorktreeKey(nodeID, worktree)]
-	if found && x.now().Sub(x.loaded) < x.ttl {
+	id, found := x.byKey[key]
+	if found && asked.Sub(x.loaded) < x.ttl {
+		x.mu.Unlock()
 		return id, true, nil
 	}
-	if err := x.load(ctx); err != nil {
+	if at, known := x.missed[key]; known && asked.Sub(at) < x.ttl {
+		x.mu.Unlock()
+		return models.TaskID{}, false, nil
+	}
+	x.mu.Unlock()
+
+	if err := x.reload(ctx, asked); err != nil {
 		return models.TaskID{}, false, err
 	}
-	id, found = x.byKey[nodeWorktreeKey(nodeID, worktree)]
-	return id, found, nil
+
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	id, found = x.byKey[key]
+	if found {
+		delete(x.missed, key)
+		return id, true, nil
+	}
+	x.missed[key] = x.loaded
+	return models.TaskID{}, false, nil
 }
 
-// load reads the active tasks and indexes the ones that run on a node in a worktree of the worktrees folder.
-func (x *NodeWorktreeTaskIndex) load(ctx context.Context) error {
+// reload reads the active tasks, unless a read that finished after asked already did: the index then holds an answer at
+// least as recent as the lookup. The read runs without mu, so the lookups of the known worktrees are not held by it.
+func (x *NodeWorktreeTaskIndex) reload(ctx context.Context, asked time.Time) error {
+	x.loadMu.Lock()
+	defer x.loadMu.Unlock()
+	x.mu.Lock()
+	fresh := x.loaded.After(asked)
+	x.mu.Unlock()
+	if fresh {
+		return nil
+	}
 	tasks, err := x.list(ctx)
 	if err != nil {
 		return fmt.Errorf("list the active tasks: %w", err)
@@ -268,8 +315,16 @@ func (x *NodeWorktreeTaskIndex) load(ctx context.Context) error {
 		}
 		byKey[nodeWorktreeKey(task.NodeID, filepath.ToSlash(rel))] = task.ID
 	}
+	loaded := x.now()
+	x.mu.Lock()
+	defer x.mu.Unlock()
 	x.byKey = byKey
-	x.loaded = x.now()
+	x.loaded = loaded
+	for key, at := range x.missed {
+		if loaded.Sub(at) >= x.ttl {
+			delete(x.missed, key)
+		}
+	}
 	return nil
 }
 

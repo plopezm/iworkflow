@@ -117,6 +117,7 @@ type App struct {
 	taskHooks     *taskhooksdi.Module
 	codeHosting   *codehostingdi.Module
 	summaries     *summariesdi.Module
+	projectTree   *projecttreedi.Module
 	// summariesCapture runs the key points captures of the finished tasks; shutdown stops it with the generation.
 	summariesCapture *summariesCaptureRunner
 	loops            *taskLoops
@@ -280,10 +281,14 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	})
 	hookStrip.Bind(taskHooks.ListTaskHookState, taskHooks.SetTaskHookSkipped)
 
+	// The files, changes and searches of a task on an irelay node are read through the node, with the identity of this PC.
+	// The bridge finds the node and the folder of the worktree on it: the project_tree module never sees either.
+	nodeWorktrees := newNodeWorktreeBridge(tasks.Get, &terminalNodeEndpoints{get: relayNodes.Lookup()}, deps.RelayIdentity, deps.Config.WorktreesDir)
 	projectTree := projecttreedi.NewModule(projecttreedi.Deps{
 		Workspaces:      &workspaceRoots{get: workspaces.Get},
 		Tasks:           &taskRootLookup{get: tasks.Get},
 		NodeDirectories: &taskTreeBridge{list: tasks.ListTree},
+		NodeWorktrees:   nodeWorktrees,
 	})
 	fileSearch.search = projectTree.SearchFiles
 	fileSearch.tasks = tasks.Get
@@ -418,6 +423,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		taskHooks:        taskHooks,
 		codeHosting:      codeHosting,
 		summaries:        summaries,
+		projectTree:      projectTree,
 		summariesCapture: summariesCapture,
 		loops:            newTaskLoops(),
 		warmRuntimes:     settings.WarmRuntimes,

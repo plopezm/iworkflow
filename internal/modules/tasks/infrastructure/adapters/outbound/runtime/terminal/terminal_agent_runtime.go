@@ -71,6 +71,10 @@ type taskAgent struct {
 	options models.LaunchOptions
 	sink    inbound.AgentEventSink
 	phase   phase
+	// node is the irelay node the program runs on, fixed when the launch is recorded; empty for this PC. Every later spawn
+	// and command routes by it, never by the context of the call: a context without the node must not move the agent to
+	// this PC.
+	node string
 	// tail follows the side channel of the running program; nil when the runtime has none.
 	tail *tailer
 }
@@ -153,7 +157,8 @@ func DispatchExits(terminal outbound.InteractiveTerminal, runtimes ...*TerminalA
 // Start records the launch of the task. A fresh launch only records it: the first prompt spawns the program. A
 // resumed launch spawns the program at once with `--continue`, and a failed spawn leaves no record behind.
 func (a *TerminalAgentRuntime) Start(ctx context.Context, taskID models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
-	if outbound.WorktreeNodeOf(ctx) != "" && !a.canRunOnNode() {
+	node := outbound.WorktreeNodeOf(ctx)
+	if node != "" && !a.canRunOnNode() {
 		return werrors.NodeAgentUnsupported()
 	}
 	a.mu.Lock()
@@ -161,7 +166,7 @@ func (a *TerminalAgentRuntime) Start(ctx context.Context, taskID models.TaskID, 
 		a.mu.Unlock()
 		return werrors.Runtime(errAlreadyRunning)
 	}
-	record := &taskAgent{cwd: cwd, resume: resume, options: options, sink: sink, phase: phasePending}
+	record := &taskAgent{cwd: cwd, resume: resume, options: options, sink: sink, phase: phasePending, node: node}
 	if !resume {
 		a.tasks[taskID] = record
 		a.mu.Unlock()
@@ -185,7 +190,7 @@ func (a *TerminalAgentRuntime) Start(ctx context.Context, taskID models.TaskID, 
 // spawn starts the program of the task in its session. The caller has set the record to phaseSpawning. On success
 // the record is running, unless the program already ended while the spawn returned.
 func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, record *taskAgent, prompt *string) error {
-	if outbound.WorktreeNodeOf(ctx) != "" {
+	if record.node != "" {
 		return a.spawnOnNode(ctx, taskID, record, prompt)
 	}
 	var launch channelLaunch
@@ -254,7 +259,7 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 		a.mu.Unlock()
 		return werrors.Unsupported(errCommandNotInTUI)
 	}
-	if outbound.WorktreeNodeOf(ctx) != "" && len(prompt.Images) > 0 {
+	if record.node != "" && len(prompt.Images) > 0 {
 		a.mu.Unlock()
 		return werrors.NodeImagesUnsupported()
 	}
@@ -293,7 +298,9 @@ func (a *TerminalAgentRuntime) spawnOnNode(ctx context.Context, taskID models.Ta
 	options := record.options
 	options.AddDirs = nil
 	args := a.profile.flags(record.resume, channelLaunch{}, options, message)
-	_, err := a.nodes.SpawnOnNode(ctx, taskID, outbound.NodeProgram{Name: a.profile.nodeProgram, Args: args, Hook: a.profile.nodeHook})
+	// The call carries the node of the launch, as the launch that recorded it did.
+	nodeCtx := outbound.WithWorktreeNode(ctx, record.node)
+	_, err := a.nodes.SpawnOnNode(nodeCtx, taskID, outbound.NodeProgram{Name: a.profile.nodeProgram, Args: args, Hook: a.profile.nodeHook})
 
 	a.mu.Lock()
 	defer a.mu.Unlock()

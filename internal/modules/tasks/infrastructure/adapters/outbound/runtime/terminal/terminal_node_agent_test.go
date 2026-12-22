@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
@@ -194,4 +195,67 @@ func TestRuntimeReportsWhetherItsProgramRunsOnANode(t *testing.T) {
 	assert.True(t, claude.RunsOnNode())
 	assert.False(t, pi.RunsOnNode())
 	assert.False(t, withoutNodes.RunsOnNode())
+}
+
+// A remote task keeps its node from its launch: a command whose context carries no node still starts the agent on that
+// node, and never on this PC. This is the case after a failed node spawn, when the retry comes from a context without it.
+func TestRemoteRecordSendWithoutNodeContextStillStartsTheAgentOnTheNode(t *testing.T) {
+	t.Parallel()
+	term, nodes := newFakeTerminal(), &fakeNodeAgents{}
+	runtime := newNodeRuntime(term, nodes)
+	id := newTask(t)
+	require.NoError(t, runtime.Start(nodeCtx(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+
+	require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{Message: "fix the login"}))
+
+	require.Len(t, nodes.calls(), 1, "the node of the launch runs the agent, whatever the context of the command")
+	assert.Equal(t, id, nodes.calls()[0].taskID)
+	assert.Empty(t, term.spawned(), "a remote task never starts on this PC")
+}
+
+// After a node refuses the first spawn, the retry without the node in its context goes to the same node: the pending
+// launch is still a remote one.
+func TestRemoteSpawnFailureRetriedWithoutNodeContextStaysOnTheNode(t *testing.T) {
+	t.Parallel()
+	term, nodes := newFakeTerminal(), &fakeNodeAgents{err: errors.New("the node is unreachable")}
+	runtime := newNodeRuntime(term, nodes)
+	id := newTask(t)
+	require.NoError(t, runtime.Start(nodeCtx(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+	require.Error(t, runtime.Send(nodeCtx(), id, models.PromptCommand{Message: "fix"}))
+	nodes.err = nil
+
+	require.NoError(t, runtime.Send(context.Background(), id, models.PromptCommand{Message: "fix"}))
+
+	require.Len(t, nodes.calls(), 1)
+	assert.Empty(t, term.spawned(), "the retry never spawns the agent on this PC")
+}
+
+// The images of a remote task are refused by its record too: a command without the node in its context gets the node
+// refusal, not the local one, and nothing is spawned.
+func TestRemoteRecordRefusesImagesWithoutNodeContext(t *testing.T) {
+	t.Parallel()
+	term, nodes := newFakeTerminal(), &fakeNodeAgents{}
+	runtime := newNodeRuntime(term, nodes)
+	id := newTask(t)
+	require.NoError(t, runtime.Start(nodeCtx(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+
+	err := runtime.Send(context.Background(), id, models.PromptCommand{Message: "look", Images: []models.ImageAttachment{{Name: "a.png", MimeType: "image/png", Data: "AAAA"}}})
+
+	require.EqualError(t, err, werrors.NodeImagesUnsupported().Error())
+	assert.Empty(t, nodes.calls())
+	assert.Empty(t, term.spawned())
+}
+
+// A local launch stays on this PC: a command whose context names a node does not move it to that node.
+func TestLocalRecordIgnoresANodeContextOnSend(t *testing.T) {
+	t.Parallel()
+	term, nodes := newFakeTerminal(), &fakeNodeAgents{}
+	runtime := newNodeRuntime(term, nodes)
+	id := newTask(t)
+	require.NoError(t, runtime.Start(context.Background(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+
+	require.NoError(t, runtime.Send(nodeCtx(), id, models.PromptCommand{Message: "fix"}))
+
+	assert.Len(t, term.spawned(), 1, "the local task spawns on this PC")
+	assert.Empty(t, nodes.calls())
 }
