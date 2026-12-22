@@ -397,14 +397,20 @@ func readForEdit(tgt target, path string) (string, error) {
 
 // fromSandboxPath maps a path under the directory's fixed sandbox mount to the same place in the bot's directory. A
 // command in the sandbox sees the directory there, so the model may give that spelling to a file tool. The path is
-// still judged by the guard like any other. A host directory that really is called like the mount point is hidden by
-// this alias.
+// still judged by the guard like any other.
 func fromSandboxPath(root, path string) string {
-	switch {
-	case path == guard.SandboxRoot:
-		return root
-	case strings.HasPrefix(path, guard.SandboxRoot+"/"):
-		return filepath.Join(root, path[len(guard.SandboxRoot):])
+	return aliasMount(root, guard.SandboxRoot, path)
+}
+
+// aliasMount rewrites a path under mount into root, unless the host has something at mount: a real path is never
+// hidden by the alias. Any failure to prove it is absent leaves the path as given.
+func aliasMount(root, mount, path string) string {
+	rest, under := strings.CutPrefix(path, mount)
+	if !under || (rest != "" && !strings.HasPrefix(rest, "/")) {
+		return path
 	}
-	return path
+	if _, err := os.Lstat(mount); !errors.Is(err, os.ErrNotExist) {
+		return path
+	}
+	return filepath.Join(root, rest)
 }
