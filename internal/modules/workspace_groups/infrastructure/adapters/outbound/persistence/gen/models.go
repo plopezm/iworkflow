@@ -62,6 +62,24 @@ type BotFetchException struct {
 	Port  int64
 }
 
+type BotGuardAudit struct {
+	ID            int64
+	OccurredAt    int64
+	Actor         string
+	Action        string
+	Target        string
+	Outcome       string
+	Decision      string
+	DecidedBy     string
+	PendingID     string
+	Error         string
+	RunID         string
+	Sandboxed     int64
+	ExitCode      int64
+	DurationNanos int64
+	TimedOut      int64
+}
+
 type BotNotification struct {
 	ID        string
 	BotID     string
