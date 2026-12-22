@@ -323,3 +323,58 @@ func TestBtwReconcileInterruptedFailsTheStreamingQuestions(t *testing.T) {
 	assert.Equal(t, models.BtwTurnFailed, listed[1].Status)
 	assert.Equal(t, "the answer was interrupted by a restart", listed[1].Error)
 }
+
+// A failed write of the end of an answer is retried: the completed answer is stored once the write goes through.
+func TestBtwRetriesAFailedFinishSoACompletedAnswerIsStored(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	store := newBtwStoreFake()
+	store.finishFailures = 1
+	fx := newBtwStoredFixture(t, task, store, answerOK("Completa"))
+
+	thread, err := fx.btw.Ask(context.Background(), task.ID, "¿Se guarda?")
+	require.NoError(t, err)
+	stored := awaitStored(t, store, thread.Turns[0].ID)
+
+	assert.Equal(t, models.BtwTurnDone, stored.Status)
+	assert.Equal(t, "Completa", stored.Answer)
+	assert.Equal(t, 2, store.finishCalls(), "one failed write and one retry")
+}
+
+// A question refused because the previous answer still streams is not stored, and its fork never starts.
+func TestBtwBusyRefusalIsNotStored(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	store := newBtwStoreFake()
+	fork := newBlockingFork()
+	fx := newBtwStoredFixture(t, task, store, fork.ask)
+
+	_, err := fx.btw.Ask(context.Background(), task.ID, "¿Primera?")
+	require.NoError(t, err)
+	awaitAsks(t, fx.port, 1)
+
+	_, err = fx.btw.Ask(context.Background(), task.ID, "¿Segunda?")
+
+	require.ErrorIs(t, err, werrors.ErrBtwBusy)
+	assert.Len(t, store.all(), 1, "the refused question leaves no row")
+	assert.Len(t, fx.port.asked(), 1, "the refused question forks nothing")
+	fx.btw.Discard(task.ID)
+}
+
+// When every write of the end of an answer fails, the writes stop after their attempts and the question stays
+// streaming: the next start marks it failed (see ReconcileInterrupted).
+func TestBtwGivesUpStoringTheEndAfterItsAttemptsAndLeavesTheQuestionStreaming(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	store := newBtwStoreFake()
+	store.finishFailures = 100
+	fx := newBtwStoredFixture(t, task, store, answerOK("Perdida"))
+
+	_, err := fx.btw.Ask(context.Background(), task.ID, "¿Y si falla?")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return store.finishCalls() == 3 }, 5*time.Second, time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+
+	assert.Equal(t, 3, store.finishCalls(), "the writes stop after the last attempt")
+	listed, err := fx.btw.Questions(context.Background(), task.ID)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, models.BtwTurnStreaming, listed[0].Status)
+}

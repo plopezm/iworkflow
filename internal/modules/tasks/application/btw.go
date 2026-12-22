@@ -38,6 +38,11 @@ const (
 	btwInterruptedError = "the answer was interrupted by a restart"
 	// btwStoreTimeout bounds the write of the end of an answer. It is not tied to the fork, which may be cancelled.
 	btwStoreTimeout = 10 * time.Second
+	// btwFinishAttempts is how many times the end of an answer is written: a write that fails is retried, so a finished
+	// answer is not lost to a transient store error.
+	btwFinishAttempts = 3
+	// btwFinishBackoff is the pause before the first retry of the end of an answer; each later pause doubles.
+	btwFinishBackoff = 100 * time.Millisecond
 )
 
 // btwSession is the thread of one task, held in memory only. cancel and done belong to the fork that runs (or ran)
@@ -265,7 +270,8 @@ func (u *Btw) run(ctx context.Context, session *btwSession, turn int, id models.
 }
 
 // apply folds one event into the turn. Events for a turn that already ended are ignored. The end of the turn is
-// stored once it is in the thread; a failed write is only logged, and the question stays streaming until the next start.
+// stored once it is in the thread; a write that keeps failing is only logged, and the question then stays streaming
+// until the next start marks it failed.
 func (u *Btw) apply(ctx context.Context, session *btwSession, turn int, event models.BtwEvent) {
 	u.mu.Lock()
 	current := &session.thread.Turns[turn]
@@ -299,12 +305,30 @@ func (u *Btw) apply(ctx context.Context, session *btwSession, turn int, event mo
 }
 
 // save stores the end of a turn. The fork may have been cancelled, and the end must still be stored, so the write keeps
-// the values of ctx but not its cancellation, and has its own bound.
+// the values of ctx but not its cancellation, and has its own bound. A failed write is retried after a pause that doubles,
+// up to btwFinishAttempts writes; the pauses stop when the bound ends.
 func (u *Btw) save(ctx context.Context, turn models.BtwTurn) {
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), btwStoreTimeout)
 	defer cancel()
-	if err := u.questions.Finish(storeCtx, turn.ID, turn.Status, turn.Answer, turn.Error, u.clock()); err != nil {
-		slog.Warn("cannot store the end of a btw answer", "question_id", turn.ID, "error", err)
+	backoff := btwFinishBackoff
+	for attempt := 1; ; attempt++ {
+		err := u.questions.Finish(storeCtx, turn.ID, turn.Status, turn.Answer, turn.Error, u.clock())
+		if err == nil {
+			return
+		}
+		if attempt >= btwFinishAttempts {
+			slog.Warn("cannot store the end of a btw answer", "question_id", turn.ID, "attempts", attempt, "error", err)
+			return
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-storeCtx.Done():
+			timer.Stop()
+			slog.Warn("cannot store the end of a btw answer", "question_id", turn.ID, "attempts", attempt, "error", err)
+			return
+		case <-timer.C:
+		}
+		backoff *= 2
 	}
 }
 

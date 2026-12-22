@@ -19,11 +19,14 @@ var btwUUIDs = application.UUIDGenerator(uuid.NewRandom)
 // errBtwStoreDown is the error the store fake returns when it is told to refuse a write.
 var errBtwStoreDown = errors.New("the btw store is down")
 
-// btwStoreFake is the BtwQuestionRepository port. Rows keep their insertion order; addErr makes Add fail.
+// btwStoreFake is the BtwQuestionRepository port. Rows keep their insertion order; addErr makes Add fail, and
+// finishFailures makes the first Finish calls fail before one writes. finishCalls counts every Finish call.
 type btwStoreFake struct {
-	mu     sync.Mutex
-	rows   []models.StoredBtwQuestion
-	addErr error
+	mu             sync.Mutex
+	rows           []models.StoredBtwQuestion
+	addErr         error
+	finishFailures int
+	finishTotal    int
 }
 
 func newBtwStoreFake() *btwStoreFake {
@@ -43,6 +46,11 @@ func (s *btwStoreFake) Add(_ context.Context, question models.StoredBtwQuestion)
 func (s *btwStoreFake) Finish(_ context.Context, id string, status models.BtwTurnStatus, answer string, errText string, endedAt time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.finishTotal++
+	if s.finishFailures > 0 {
+		s.finishFailures--
+		return errBtwStoreDown
+	}
 	for i := range s.rows {
 		if s.rows[i].ID == id && s.rows[i].Status == models.BtwTurnStreaming {
 			s.rows[i].Status = status
@@ -91,6 +99,13 @@ func (s *btwStoreFake) FailStreaming(_ context.Context, message string, endedAt 
 		}
 	}
 	return failed, nil
+}
+
+// finishCalls returns how many times Finish was called, failed or not.
+func (s *btwStoreFake) finishCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.finishTotal
 }
 
 // all returns every stored row in insertion order.
