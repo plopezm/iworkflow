@@ -1,0 +1,188 @@
+// Package inbound holds the HTTP adapter of the bots module: the screens of bots, providers, memory, skills and the
+// permission requests, and the htmx endpoints that change them. Every answer is a screen or a fragment with status 200;
+// a malformed form is the only 400. The screens are dock tabs (the Page functions) and each action replaces its host.
+//
+//nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
+package inbound
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/a-h/templ"
+	"github.com/go-chi/chi/v5"
+
+	"iworkflow/internal/core/web"
+	"iworkflow/internal/modules/bots/application"
+	berrors "iworkflow/internal/modules/bots/domain/errors"
+	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound/dto"
+	"iworkflow/internal/modules/bots/presentation/components"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// UseCases are the use cases the handlers call.
+type UseCases struct {
+	ListBots       *application.ListBots
+	ListProviders  *application.ListProviders
+	CreateProvider *application.CreateProvider
+	UpdateProvider *application.UpdateProvider
+	DeleteProvider *application.DeleteProvider
+}
+
+// Handlers serves the bots screens and their actions.
+type Handlers struct {
+	uc UseCases
+}
+
+// NewHandlers builds the handlers over the use cases.
+func NewHandlers(uc UseCases) *Handlers { return &Handlers{uc: uc} }
+
+// Mount registers the htmx endpoints of the screens. The screens themselves are dock tabs (see the Page functions).
+//
+//	GET  /bots/providers/editor            the provider editor: a new one, or a stored one (?id=)
+//	POST /bots/providers/save              create the provider, or update it when the form carries an id
+//	POST /bots/providers/{id}/delete       delete the provider (refused while a bot uses it)
+func (h *Handlers) Mount(r chi.Router) {
+	r.Get(state.ProviderEditorPath, h.providerEditor)
+	r.Post(state.ProviderSavePath, h.saveProvider)
+	r.Post("/bots/providers/{id}/delete", h.deleteProvider)
+}
+
+// ProvidersPage is the providers tab: the list and the editor of a new provider.
+func (h *Handlers) ProvidersPage(ctx context.Context) templ.Component {
+	return components.Providers(h.providersScreen(ctx, state.ProvidersScreen{}))
+}
+
+// providersScreen loads the list. A failure to read a list is shown in the screen, which keeps the other parts.
+func (h *Handlers) providersScreen(ctx context.Context, screen state.ProvidersScreen) state.ProvidersScreen {
+	providers, err := h.uc.ListProviders.Execute(ctx)
+	if err != nil {
+		screen.Failure = firstFailure(screen.Failure, err)
+	}
+	inUse := map[string]bool{}
+	bots, err := h.uc.ListBots.Execute(ctx)
+	if err != nil {
+		screen.Failure = firstFailure(screen.Failure, err)
+	}
+	for _, bot := range bots {
+		inUse[bot.Chat().ProviderID] = true
+		inUse[bot.Embedding().ProviderID] = true
+	}
+	screen.Rows = make([]state.ProviderRow, 0, len(providers))
+	for _, provider := range providers {
+		screen.Rows = append(screen.Rows, providerRow(provider, inUse[provider.ID()]))
+	}
+	return screen
+}
+
+// providerEditor renders the editor fragment: a blank one, or the stored provider without its secret.
+func (h *Handlers) providerEditor(w http.ResponseWriter, r *http.Request) {
+	form := state.ProviderForm{}
+	if id := r.URL.Query().Get("id"); id != "" {
+		provider, found, err := h.findProvider(r.Context(), id)
+		switch {
+		case err != nil:
+			form.Failure = err.Error()
+		case !found:
+			form.Failure = berrors.ErrProviderNotFound.Error()
+		default:
+			form = providerForm(provider)
+		}
+	}
+	web.Render(w, r, http.StatusOK, components.ProviderEditor(form))
+}
+
+// saveProvider creates or updates a provider and answers with the whole screen. A refused save keeps the editor open with
+// what was typed; the secret field is never refilled.
+func (h *Handlers) saveProvider(w http.ResponseWriter, r *http.Request) {
+	form, err := dto.DecodeProviderForm(r)
+	if err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	var screen state.ProvidersScreen
+	if form.ID == "" {
+		_, err = h.uc.CreateProvider.Execute(r.Context(), form.Input())
+	} else {
+		_, err = h.uc.UpdateProvider.Execute(r.Context(), form.ID, form.Input())
+	}
+	if err != nil {
+		screen = state.ProvidersScreen{Editor: h.editorAfterFailure(r.Context(), form), Failure: err.Error()}
+	} else {
+		screen = state.ProvidersScreen{Notice: state.NoticeProviderSaved}
+	}
+	web.Render(w, r, http.StatusOK, components.Providers(h.providersScreen(r.Context(), screen)))
+}
+
+// deleteProvider removes a provider no bot uses and answers with the whole screen.
+func (h *Handlers) deleteProvider(w http.ResponseWriter, r *http.Request) {
+	var screen state.ProvidersScreen
+	if err := h.uc.DeleteProvider.Execute(r.Context(), chi.URLParam(r, "id")); err != nil {
+		screen.Failure = err.Error()
+	} else {
+		screen.Notice = state.NoticeProviderDeleted
+	}
+	web.Render(w, r, http.StatusOK, components.Providers(h.providersScreen(r.Context(), screen)))
+}
+
+// editorAfterFailure keeps the form the user sent. For an existing provider the stored key is still reported, so the
+// editor says what is stored without showing it.
+func (h *Handlers) editorAfterFailure(ctx context.Context, form dto.ProviderForm) state.ProviderForm {
+	editor := state.ProviderForm{ID: form.ID, Name: form.Name, Kind: form.Kind, Credential: form.Credential, BaseURL: form.BaseURL}
+	if form.ID != "" {
+		if provider, found, err := h.findProvider(ctx, form.ID); err == nil && found {
+			editor.HasSecret = provider.HasSecret()
+		}
+	}
+	return editor
+}
+
+// findProvider looks the provider up in the list. A missing one is not an error.
+func (h *Handlers) findProvider(ctx context.Context, id string) (models.Provider, bool, error) {
+	providers, err := h.uc.ListProviders.Execute(ctx)
+	if err != nil {
+		return models.Provider{}, false, fmt.Errorf("find provider: %w", err)
+	}
+	for _, provider := range providers {
+		if provider.ID() == id {
+			return provider, true, nil
+		}
+	}
+	return models.Provider{}, false, nil
+}
+
+// providerRow is the list view of a provider. It reads only whether a secret is stored.
+func providerRow(provider models.Provider, inUse bool) state.ProviderRow {
+	return state.ProviderRow{
+		ID:         provider.ID(),
+		Name:       provider.Name(),
+		Kind:       string(provider.Kind()),
+		Credential: string(provider.Credential()),
+		BaseURL:    provider.BaseURL(),
+		HasSecret:  provider.HasSecret(),
+		Retired:    provider.Retired(),
+		InUse:      inUse,
+	}
+}
+
+// providerForm is the editor of a stored provider. The secret is never copied into it.
+func providerForm(provider models.Provider) state.ProviderForm {
+	return state.ProviderForm{
+		ID:         provider.ID(),
+		Name:       provider.Name(),
+		Kind:       string(provider.Kind()),
+		Credential: string(provider.Credential()),
+		BaseURL:    provider.BaseURL(),
+		HasSecret:  provider.HasSecret(),
+	}
+}
+
+// firstFailure keeps the first failure of a screen; the later ones are the same problem seen again.
+func firstFailure(current string, err error) string {
+	if current != "" {
+		return current
+	}
+	return err.Error()
+}

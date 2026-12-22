@@ -352,6 +352,13 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Tasks:      &branchTaskBranches{list: tasks.List},
 	})
 
+	// The bot schedules run in the background loops, which Start opens and Shutdown waits for. The data folder comes from
+	// the config; the module keeps its files under <data folder>/bots. Its screens are built before the dock registry.
+	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil)
+	if err != nil {
+		return nil, fmt.Errorf("compose bots: %w", err)
+	}
+
 	routes := make([]dock.Route, 0, 24)
 	// The board owns the home address, so it precedes the not-migrated catch-alls below.
 	routes = append(routes, tasks.Tabs()...)
@@ -367,17 +374,11 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	routes = append(routes, terminal.Tabs()...)
 	routes = append(routes, jiraModule.Tabs()...)
 	routes = append(routes, summaries.Tabs()...)
+	routes = append(routes, bots.Tabs()...)
 	routes = append(routes, notMigratedRoutes()...)
 	registry, err := dock.NewRegistry(routes...)
 	if err != nil {
 		return nil, fmt.Errorf("register dock tabs: %w", err)
-	}
-
-	// The bot schedules run in the background loops, which Start opens and Shutdown waits for. The data folder comes from
-	// the config; the module keeps its files under <data folder>/bots.
-	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil)
-	if err != nil {
-		return nil, fmt.Errorf("compose bots: %w", err)
 	}
 
 	return &App{
@@ -399,7 +400,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		loops:         newTaskLoops(),
 		warmRuntimes:  settings.WarmRuntimes,
 		refreshModels: settings.RefreshModelCatalog,
-		modules:       []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
+		modules:       []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries, bots},
 		dock:          dock.NewHandlers(registry, emptyGroup()),
 	}, nil
 }

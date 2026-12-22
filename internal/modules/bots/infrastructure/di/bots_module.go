@@ -15,6 +15,7 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/cronparser"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
@@ -63,6 +64,7 @@ type Module struct {
 	ListChanges  *application.ListChanges
 	RevertChange *application.RevertChange
 	RunBot       *application.RunBot
+	handlers     *inbound.Handlers
 }
 
 // Run drives the module's schedules until ctx ends. It owns the scheduler and every run it starts: when ctx ends it cancels
@@ -204,7 +206,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Bots: repository, Chat: chat, Tools: registry, Memory: memory,
 	})
 	runner.target = runBot
-	return &Module{
+	m := &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
 		CreateBot:      application.NewCreateBot(repository, repository, ids),
@@ -233,5 +235,13 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListChanges:    application.NewListChanges(memory),
 		RevertChange:   application.NewRevertChange(memory),
 		RunBot:         runBot,
-	}, nil
+	}
+	m.handlers = inbound.NewHandlers(inbound.UseCases{
+		ListBots:       m.ListBots,
+		ListProviders:  m.ListProviders,
+		CreateProvider: m.CreateProvider,
+		UpdateProvider: m.UpdateProvider,
+		DeleteProvider: m.DeleteProvider,
+	})
+	return m, nil
 }

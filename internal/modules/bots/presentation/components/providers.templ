@@ -1,0 +1,110 @@
+package components
+
+import (
+	ui "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// Providers is the providers screen: the list of providers and the editor of one. Every action replaces the host with
+// the screen again, so the outcome shows where the user is looking. The secret is never rendered: the editor's field
+// starts empty and the screen only says whether a key is stored.
+templ Providers(view state.ProvidersScreen) {
+	<section id={ state.HostID } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bots-providers>
+		<h2 class="text-base font-semibold text-fg">{ msgProvidersTitle.T(ctx) }</h2>
+		<p class="muted text-sm">{ msgProvidersIntro.T(ctx) }</p>
+		if view.Notice != state.NoticeNone {
+			@ui.Badge(noticeText(ctx, view.Notice), "ok")
+		}
+		if view.Failure != "" {
+			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
+		}
+		<div class="stack gap-3" data-providers-list>
+			<div class="row justify-between gap-2">
+				<span class="text-sm font-medium text-fg">{ msgTabProviders.T(ctx) }</span>
+				<button type="button" class="btn-primary" hx-get={ state.ProviderEditorURL("") } hx-target="#bots-provider-editor" hx-swap="outerHTML">{ msgNewProvider.T(ctx) }</button>
+			</div>
+			if len(view.Rows) == 0 {
+				<p class="muted text-sm">{ msgNoProviders.T(ctx) }</p>
+			}
+			for _, row := range view.Rows {
+				@providerRow(row)
+			}
+		</div>
+		@ProviderEditor(view.Editor)
+	</section>
+}
+
+// providerRow is one provider: its protocol, whether a key is stored (never the key), and its actions. A provider in
+// use by a bot cannot be deleted, so its delete is disabled.
+templ providerRow(row state.ProviderRow) {
+	<div class="stack gap-1.5 rounded-xl border border-border/60 p-3" data-provider={ row.ID }>
+		<div class="row justify-between gap-2 flex-wrap">
+			<div class="stack gap-1 min-w-0">
+				<span class="row gap-1.5 flex-wrap">
+					<span class="text-sm font-semibold">{ row.Name }</span>
+					<span class="badge badge-muted">{ kindText(ctx, row.Kind) }</span>
+					if row.Kind != "claude-code" {
+						if row.HasSecret {
+							<span class="badge badge-muted">{ msgKeySet.T(ctx) }</span>
+						} else {
+							<span class="badge badge-muted">{ msgNoKey.T(ctx) }</span>
+						}
+					}
+					if row.InUse {
+						<span class="text-[11px] text-muted">{ msgProviderInUse.T(ctx) }</span>
+					}
+				</span>
+				if row.BaseURL != "" {
+					<span class="text-xs text-muted break-all">{ row.BaseURL }</span>
+				}
+				if row.Retired {
+					<span class="text-xs text-muted">{ msgRetired.T(ctx) }</span>
+				}
+			</div>
+			<div class="row gap-2 shrink-0">
+				<button type="button" class="btn-ghost" hx-get={ state.ProviderEditorURL(row.ID) } hx-target="#bots-provider-editor" hx-swap="outerHTML">{ msgEdit.T(ctx) }</button>
+				<button type="button" class="btn-ghost" hx-post={ state.ProviderDeletePath(row.ID) } hx-confirm={ msgConfirmDeleteProvider.T(ctx) } hx-target={ hostTarget } hx-swap="outerHTML" disabled?={ row.InUse }>{ msgDelete.T(ctx) }</button>
+			</div>
+		</div>
+	</div>
+}
+
+// ProviderEditor is the form of one provider. It is also the answer of the editor endpoint, so it carries its own id.
+templ ProviderEditor(form state.ProviderForm) {
+	<div id="bots-provider-editor" class="stack gap-3 rounded-xl border border-border/60 p-3" data-provider-editor>
+		if form.ID == "" {
+			<h3 class="text-sm font-semibold text-fg">{ msgNewProvider.T(ctx) }</h3>
+		} else {
+			<h3 class="text-sm font-semibold text-fg">{ msgEditProvider.T(ctx) }</h3>
+		}
+		if form.Failure != "" {
+			@ui.ErrorText(msgActionFailed.T(ctx) + " " + form.Failure)
+		}
+		<form class="stack gap-3" hx-post={ state.ProviderSavePath } hx-target={ hostTarget } hx-swap="outerHTML">
+			<input type="hidden" name="id" value={ form.ID }/>
+			@ui.TextField(ui.FieldProps{Label: msgProviderName.T(ctx), Name: "name", Value: form.Name, Required: true})
+			@ui.SelectField(ui.SelectFieldProps{Label: msgProviderKind.T(ctx), Name: "kind", Value: form.Kind, Options: kindOptions(ctx)})
+			@ui.SelectField(ui.SelectFieldProps{Label: msgProviderCredential.T(ctx), Name: "credential", Value: form.Credential, Options: credentialOptions(ctx)})
+			@ui.TextField(ui.FieldProps{Label: msgProviderBaseURL.T(ctx), Name: "base_url", Value: form.BaseURL, Placeholder: "https://api.example.com/v1"})
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgProviderSecret.T(ctx) }</span>
+				<input type="password" name="secret" class="input" autocomplete="new-password" value=""/>
+			</label>
+			if form.HasSecret {
+				<p class="muted text-xs">{ msgSecretStored.T(ctx) }</p>
+				<label class="row gap-2 text-sm">
+					<input type="checkbox" name="clear_secret" value="1"/>
+					<span>{ msgClearSecret.T(ctx) }</span>
+				</label>
+			} else {
+				<p class="muted text-xs">{ msgSecretNone.T(ctx) }</p>
+			}
+			<div class="row gap-2">
+				<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
+				if form.ID != "" {
+					<button type="button" class="btn-ghost" hx-get={ state.ProviderEditorURL("") } hx-target="#bots-provider-editor" hx-swap="outerHTML">{ msgCancel.T(ctx) }</button>
+				}
+			</div>
+		</form>
+	</div>
+}
