@@ -114,6 +114,34 @@ func TestResultSyncRemovesTheNodeWorktreeOnlyAtTheConfirmedHead(t *testing.T) {
 	assert.NoDirExists(t, f.nodeFolder, "the confirmed worktree is removed on the node")
 }
 
+// A node that holds uncommitted work of the task refuses the removal with worktree_dirty. The master takes that as a removal
+// not done yet, not as a removed copy: the error is retryable (not ready), the node keeps the work, and the removal goes
+// through once the work is committed and its new head is confirmed.
+func TestResultSyncKeepsAWorktreeWithUncommittedWorkUntilItIsCommitted(t *testing.T) {
+	f := startResultFixture(t)
+	f.editOnNode(t, "edit.txt", "work\n")
+	_, err := f.worktree.CommitAll(f.ctx, f.path, "pi: wip")
+	require.NoError(t, err)
+	head := gitCmd(t, f.nodeFolder, "rev-parse", "HEAD")
+	f.editOnNode(t, "late.txt", "edited after the commit\n")
+
+	err = f.worktree.Remove(outbound.WithConfirmedHead(f.ctx, head), f.repo, f.path, resultBranch)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, werrors.ErrNodeNotReady, "the removal is retried later; it is not reported as an error of the node")
+	var refused *relayproto.RemoteError
+	require.True(t, errors.As(err, &refused), "the node's own refusal stays in the chain: %v", err)
+	assert.Equal(t, relayproto.ErrorCode("worktree_dirty"), refused.Code)
+	assert.DirExists(t, f.nodeFolder, "the node keeps the worktree")
+	assert.FileExists(t, filepath.Join(f.nodeFolder, "late.txt"), "the late edit is kept")
+
+	committed, err := f.worktree.CommitAll(f.ctx, f.path, "pi: wip again")
+	require.NoError(t, err)
+	assert.True(t, committed)
+	newHead := gitCmd(t, f.nodeFolder, "rev-parse", "HEAD")
+	require.NoError(t, f.worktree.Remove(outbound.WithConfirmedHead(f.ctx, newHead), f.repo, f.path, resultBranch))
+	assert.NoDirExists(t, f.nodeFolder, "the committed worktree is removed once its new head is confirmed")
+}
+
 // The container folder of a multi-project task is the master's: it is removed on this PC, as a local task's is, and a
 // missing one is not an error.
 func TestResultSyncRemovesTheMasterContainerFolder(t *testing.T) {

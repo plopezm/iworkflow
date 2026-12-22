@@ -462,6 +462,22 @@ func (h *GitHandler) remove(r *http.Request) error {
 		if !cached {
 			return newAPIError(http.StatusConflict, relayproto.CodeWorktreeRemoveRefused, "%s is not a worktree: no cache holds it", req.Path)
 		}
+		// The confirmed head covers only the commits. Work the node holds outside them (an edit after the commit, a new file)
+		// is kept: the removal waits for the next commit and the master retries. Only a registered worktree of this cache is
+		// checked; any other folder is left to git, which refuses it as it always has.
+		_, found, err := h.registeredWorktree(ctx, cacheDir, target)
+		if err != nil {
+			return err
+		}
+		if found && isWorktreeFolder(target) {
+			dirty, err := h.worktreeDirty(ctx, target)
+			if err != nil {
+				return err
+			}
+			if dirty {
+				return newAPIError(http.StatusConflict, relayproto.CodeWorktreeDirty, "%s has uncommitted changes; the node keeps it until they are committed", req.Path)
+			}
+		}
 		if _, err := runGit(ctx, h.limits.GitTimeout, cacheDir, "worktree", "remove", target); err != nil {
 			return removeFailure(req.Path, err)
 		}

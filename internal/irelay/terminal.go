@@ -22,6 +22,11 @@ const (
 
 	// inputStopTimeout bounds how long the handler waits for the input reader once the stream is over.
 	inputStopTimeout time.Duration = 2 * time.Second
+
+	// terminalExitGrace bounds how long a failed write or resize waits for the program's exit before it counts as a refusal.
+	// The exit is reported when the program is reaped, which can lag the exit, so a write that fails because the program
+	// just exited is not refused.
+	terminalExitGrace time.Duration = 2 * time.Second
 )
 
 // TerminalHandler serves the terminal streams of the node. Each stream runs one program on a pseudo terminal, in a folder
@@ -31,11 +36,13 @@ type TerminalHandler struct {
 	roots      Roots
 	logger     *slog.Logger
 	newSession func() pty.Session
+	// exitGrace is how long a failed write or resize waits for the program's exit; see terminalExitGrace.
+	exitGrace time.Duration
 }
 
 // NewTerminalHandler returns the terminal routes of a node that serves roots.
 func NewTerminalHandler(roots Roots, logger *slog.Logger) *TerminalHandler {
-	return &TerminalHandler{roots: roots, logger: logger, newSession: pty.NewSession}
+	return &TerminalHandler{roots: roots, logger: logger, newSession: pty.NewSession, exitGrace: terminalExitGrace}
 }
 
 // Mount registers the terminal route on mux, behind the protocol version check.
@@ -213,7 +220,7 @@ func (h *TerminalHandler) pumpInput(body io.Reader, session pty.Session, program
 		switch frame.Kind {
 		case relayproto.FrameInput:
 			if _, err := session.Write(frame.Payload); err != nil {
-				return refusedWhileRunning(programDone, fmt.Errorf("write the input to the program: %w", err))
+				return refusedWhileRunning(programDone, h.exitGrace, fmt.Errorf("write the input to the program: %w", err))
 			}
 		case relayproto.FrameResize:
 			var size relayproto.TerminalResize
@@ -221,7 +228,7 @@ func (h *TerminalHandler) pumpInput(body io.Reader, session pty.Session, program
 				return errMalformedResize
 			}
 			if err := session.Resize(size.Rows, size.Cols); err != nil {
-				return refusedWhileRunning(programDone, fmt.Errorf("resize the program: %w", err))
+				return refusedWhileRunning(programDone, h.exitGrace, fmt.Errorf("resize the program: %w", err))
 			}
 		default:
 			return fmt.Errorf("frame kind %d is not an input of a terminal", frame.Kind)
@@ -230,12 +237,23 @@ func (h *TerminalHandler) pumpInput(body io.Reader, session pty.Session, program
 }
 
 // refusedWhileRunning returns err while the program still runs. Once it has exited, a write or a resize that fails is the
-// normal end of the session, not a refusal, so it returns nil.
-func refusedWhileRunning(programDone <-chan struct{}, err error) error {
+// normal end of the session, not a refusal, so it returns nil. The exit is reported when the program is reaped, which can
+// come after the failed write: the failure therefore waits up to grace for the exit before it is taken as a refusal.
+func refusedWhileRunning(programDone <-chan struct{}, grace time.Duration, err error) error {
 	select {
 	case <-programDone:
 		return nil
 	default:
+	}
+	if grace <= 0 {
+		return err
+	}
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-programDone:
+		return nil
+	case <-timer.C:
 		return err
 	}
 }

@@ -27,11 +27,13 @@ const (
 
 // Refusals of the result sync. CodeHeadNotConfirmed: the branch is not at the commit the master confirmed, so the node
 // keeps the worktree. CodeHeadMoved: the branch moved while the bundle was written, so the master retries.
-// CodeBranchNotFound: the worktree has no branch to send.
+// CodeBranchNotFound: the worktree has no branch to send. CodeWorktreeDirty: the worktree holds uncommitted work, so the node
+// keeps it and the removal is retried after the work is committed.
 const (
 	CodeHeadNotConfirmed ErrorCode = "head_not_confirmed"
 	CodeHeadMoved        ErrorCode = "head_moved"
 	CodeBranchNotFound   ErrorCode = "branch_not_found"
+	CodeWorktreeDirty    ErrorCode = "worktree_dirty"
 )
 
 var commitIDPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)

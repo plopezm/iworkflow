@@ -327,7 +327,9 @@ func (w *relayWorktree) Exists(ctx context.Context, path string) (bool, error) {
 	return exists, nil
 }
 
-// Remove asks the node to remove the worktree and its task branch. A worktree or branch already gone is not an error.
+// Remove asks the node to remove the worktree and its task branch. A worktree or branch already gone is not an error. A node
+// that holds uncommitted work of the worktree keeps it and refuses with worktree_dirty: that is a removal not done yet, so
+// it is reported as not ready and the caller retries it once the work is committed, never as removed.
 func (w *relayWorktree) Remove(ctx context.Context, repo string, path string, branch string) error {
 	rel, err := w.remote.wirePath(path)
 	if err != nil {
@@ -338,6 +340,10 @@ func (w *relayWorktree) Remove(ctx context.Context, repo string, path string, br
 	if err := relayproto.RemoveWorktree(callCtx, w.client, baseURL(w.endpoint), relayproto.RemoveWorktreeRequest{
 		Repo: outbound.NodeRepoKey(repo), Path: rel, Branch: branch, ConfirmedHead: outbound.ConfirmedHeadOf(ctx),
 	}); err != nil {
+		var refused *relayproto.RemoteError
+		if errors.As(err, &refused) && refused.Code == relayproto.CodeWorktreeDirty {
+			return fmt.Errorf("%w: el nodo conserva los cambios sin guardar del worktree; se reintenta cuando estén guardados: %w", werrors.ErrNodeNotReady, err)
+		}
 		return nodeCallError("borrar el worktree", err)
 	}
 	return nil

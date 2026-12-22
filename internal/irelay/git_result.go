@@ -2,6 +2,7 @@ package irelay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,9 @@ import (
 
 	"iworkflow/internal/core/relayproto"
 )
+
+// stepBundleWritten is the failpoint step that runs once a branch bundle is written and before the branch is checked again.
+const stepBundleWritten string = "bundle written"
 
 // The result sync of a task (S10) on the node: the node commits the pending work of a task worktree, sends the task
 // branch as a bundle the master fetches, and removes the worktree only after the master confirms the head it fetched.
@@ -46,11 +50,11 @@ func (h *GitHandler) commit(r *http.Request) (relayproto.CommitWorktreeResult, e
 	if _, err := runGit(ctx, h.limits.GitTimeout, folder, "add", "-A"); err != nil {
 		return relayproto.CommitWorktreeResult{}, err
 	}
-	_, code, err := gitExit(ctx, h.limits.GitTimeout, folder, "diff", "--cached", "--quiet")
+	pending, err := h.hasStagedChanges(ctx, folder)
 	if err != nil {
 		return relayproto.CommitWorktreeResult{}, err
 	}
-	if code == 0 {
+	if !pending {
 		return relayproto.CommitWorktreeResult{Committed: false}, nil
 	}
 	identity, err := h.commitIdentity(ctx, folder)
@@ -61,6 +65,30 @@ func (h *GitHandler) commit(r *http.Request) (relayproto.CommitWorktreeResult, e
 		return relayproto.CommitWorktreeResult{}, err
 	}
 	return relayproto.CommitWorktreeResult{Committed: true}, nil
+}
+
+// hasStagedChanges reports whether the index differs from HEAD. git diff --quiet exits 1 when it differs and 0 when it does
+// not; any other failure is an error, so the caller never commits after a check that did not answer.
+func (h *GitHandler) hasStagedChanges(ctx context.Context, folder string) (bool, error) {
+	_, err := runGit(ctx, h.limits.GitTimeout, folder, "diff", "--cached", "--quiet")
+	if err == nil {
+		return false, nil
+	}
+	var failure *gitFailure
+	if errors.As(err, &failure) && failure.code == 1 {
+		return true, nil
+	}
+	return false, err
+}
+
+// worktreeDirty reports whether the worktree folder holds work that a removal would lose: a change to a tracked file, or a
+// file that is neither tracked nor ignored. Ignored files are left out, as git leaves them out of its own status.
+func (h *GitHandler) worktreeDirty(ctx context.Context, folder string) (bool, error) {
+	out, err := runGit(ctx, h.limits.GitTimeout, folder, "status", "--porcelain")
+	if err != nil {
+		return false, err
+	}
+	return out != "", nil
 }
 
 // commitIdentity returns the git options that give a commit an author. A name or an e-mail the node has configured is
@@ -176,6 +204,10 @@ func (h *GitHandler) exportBranch(ctx context.Context, folder string, branch str
 		args = append(args, "^"+strings.TrimSpace(base))
 	}
 	if _, err := runGit(ctx, h.limits.GitTimeout, folder, args...); err != nil {
+		_ = os.Remove(path)
+		return "", "", err
+	}
+	if err := h.hook(stepBundleWritten); err != nil {
 		_ = os.Remove(path)
 		return "", "", err
 	}

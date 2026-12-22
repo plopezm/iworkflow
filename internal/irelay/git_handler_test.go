@@ -499,7 +499,7 @@ func TestGitWorktreeRefusalsLeaveTheStateUnchanged(t *testing.T) {
 
 		err = node.remove("proj", "worktrees/demo/dirty", "iwf/dirty-1")
 
-		requireRefusal(t, err, http.StatusConflict, relayproto.CodeWorktreeRemoveRefused)
+		requireRefusal(t, err, http.StatusConflict, relayproto.CodeWorktreeDirty)
 		assert.FileExists(t, filepath.Join(node.worktree("worktrees/demo/dirty"), "notes.txt"), "the work is kept: the node never forces a removal")
 	})
 }
