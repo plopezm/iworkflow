@@ -106,6 +106,17 @@ type entry struct {
 	// cron computes the next firing of a recurring schedule; nil for a one-shot one.
 	cron outbound.CronSchedule
 	next time.Time
+	// deferred is set on a one-shot schedule whose firing was refused (the bot is paused, the schedule is still running,
+	// or the cap is reached). It stays pending and is tried again when a run ends or the schedules change.
+	deferred bool
+}
+
+// refusal says why a run may not start now. The zero value means it may start.
+type refusal struct {
+	// reason is the text a skipped run records.
+	reason string
+	// err is what a manual request is refused with.
+	err error
 }
 
 type triggerRequest struct {
@@ -298,6 +309,7 @@ func (s *Scheduler) loop(ctx context.Context) error {
 			return nil
 		case <-s.wake:
 			s.refresh(ctx)
+			s.retryDeferred()
 		case <-timeout:
 			s.refresh(ctx)
 		case request := <-s.requests:
@@ -385,6 +397,16 @@ func (s *Scheduler) fireDue(ctx context.Context) {
 	for _, e := range due {
 		schedule := e.schedule
 		if e.cron == nil {
+			refused, err := s.refusalFor(ctx, schedule)
+			if err != nil || refused.reason != "" {
+				// A one-shot is not completed while it cannot run: it stays pending and is tried again later.
+				if err != nil {
+					s.note(err)
+				}
+				e.next = now.Add(retryEvery)
+				e.deferred = true
+				continue
+			}
 			completed := schedule.Complete(now)
 			if err := s.deps.Schedules.UpdateSchedule(ctx, completed); err != nil {
 				s.note(fmt.Errorf("scheduler: complete one-shot schedule %s: %w", schedule.ID(), err))
@@ -421,6 +443,17 @@ func (s *Scheduler) nextFiring() (time.Time, bool) {
 	return next, found
 }
 
+// retryDeferred makes every deferred one-shot due at once, so it is tried as soon as the loop is woken: a run ended or
+// the schedules changed, which may have made room.
+func (s *Scheduler) retryDeferred() {
+	now := s.deps.Clock.Now()
+	for _, e := range s.entries {
+		if e.deferred {
+			e.next = now
+		}
+	}
+}
+
 // nextWake returns when the loop must wake next: the earliest firing, or the retry of a failed read if that is sooner.
 func (s *Scheduler) nextWake() (time.Time, bool) {
 	next, found := s.nextFiring()
@@ -439,14 +472,13 @@ func (s *Scheduler) triggerNow(ctx context.Context, request triggerRequest) (mod
 	return s.launch(ctx, schedule, models.OriginManual)
 }
 
-// launch starts a run of the schedule, or records it as skipped when it may not start. It runs on the loop only. A
-// manual request that may not start is refused with the reason instead of being recorded.
-func (s *Scheduler) launch(ctx context.Context, schedule models.Schedule, origin models.Origin) (models.Execution, error) {
+// refusalFor says why a run of the schedule may not start now: the bot is paused, the schedule is still running, or the
+// cap of runs is reached. It reads the bot and writes nothing. It runs on the loop only.
+func (s *Scheduler) refusalFor(ctx context.Context, schedule models.Schedule) (refusal, error) {
 	bot, err := s.deps.Bots.GetBot(ctx, schedule.BotID())
 	if err != nil {
-		return models.Execution{}, fmt.Errorf("scheduler: read bot: %w", err)
+		return refusal{}, fmt.Errorf("scheduler: read bot: %w", err)
 	}
-	now := s.deps.Clock.Now()
 	s.mu.Lock()
 	busy := false
 	for _, run := range s.live {
@@ -457,22 +489,31 @@ func (s *Scheduler) launch(ctx context.Context, schedule models.Schedule, origin
 	inFlight := len(s.live)
 	s.mu.Unlock()
 
-	var reason string
-	var refused error
 	switch {
 	case bot.Paused():
-		reason, refused = skippedBotPaused, berrors.ErrBotPaused
+		return refusal{reason: skippedBotPaused, err: berrors.ErrBotPaused}, nil
 	case busy:
-		reason, refused = skippedStillRunning, berrors.ErrScheduleRunning
+		return refusal{reason: skippedStillRunning, err: berrors.ErrScheduleRunning}, nil
 	case inFlight >= s.deps.MaxRunning:
-		reason, refused = skippedTooMany, berrors.ErrTooManyRuns
+		return refusal{reason: skippedTooMany, err: berrors.ErrTooManyRuns}, nil
 	}
-	if refused != nil && origin == models.OriginManual {
-		return models.Execution{}, refused
+	return refusal{}, nil
+}
+
+// launch starts a run of the schedule, or records it as skipped when it may not start. It runs on the loop only. A
+// manual request that may not start is refused with the reason instead of being recorded.
+func (s *Scheduler) launch(ctx context.Context, schedule models.Schedule, origin models.Origin) (models.Execution, error) {
+	refused, err := s.refusalFor(ctx, schedule)
+	if err != nil {
+		return models.Execution{}, err
 	}
+	if refused.err != nil && origin == models.OriginManual {
+		return models.Execution{}, refused.err
+	}
+	now := s.deps.Clock.Now()
 	id := s.deps.IDs.NewID()
-	if reason != "" {
-		skipped, err := models.SkippedExecution(id, schedule.ID(), schedule.BotID(), origin, now, reason)
+	if refused.reason != "" {
+		skipped, err := models.SkippedExecution(id, schedule.ID(), schedule.BotID(), origin, now, refused.reason)
 		if err != nil {
 			return models.Execution{}, fmt.Errorf("scheduler: %w", err)
 		}
@@ -527,6 +568,8 @@ func (s *Scheduler) execute(ctx context.Context, run *liveRun, execution models.
 	s.mu.Lock()
 	delete(s.live, execution.ID())
 	s.mu.Unlock()
+	// The room this run took may let a deferred one-shot start.
+	s.Wake()
 	close(run.finished)
 }
 
