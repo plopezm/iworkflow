@@ -90,9 +90,21 @@ func (s *session) Start(opts StartOptions) error {
 	if err := cmd.Start(); err != nil {
 		return releaseAfterFailure(console, fmt.Errorf("start %s: %w", opts.Name, err))
 	}
+	dropSlave(console)
 	s.console = console
 	s.cmd = cmd
 	return nil
+}
+
+// dropSlave closes this process's copy of the terminal's slave end once the program holds its own. The output reader sees
+// the end of the output only when no slave end is open, so a copy kept here would make every read wait for a close that
+// never comes. Only Unix pseudo terminals have a slave file in this process; elsewhere there is nothing to drop.
+func dropSlave(console gopty.Pty) {
+	unixConsole, ok := console.(gopty.UnixPty)
+	if !ok {
+		return
+	}
+	_ = unixConsole.Slave().Close() //nolint:errcheck // the program holds its own copy; a failure to close ours changes nothing
 }
 
 // releaseAfterFailure closes a terminal whose start failed. The start error is the one reported; a close error is
@@ -170,7 +182,8 @@ func (s *session) Close() error {
 	}
 	// The exit of a program this session stopped is not a failure to report, so the reap result is not used here.
 	s.reap(cmd)
-	if err := console.Close(); err != nil {
+	// Closing the console also closes the slave end that dropSlave already closed; that error is expected and not reported.
+	if err := console.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 		errs = append(errs, fmt.Errorf("close the pseudo terminal: %w", err))
 	}
 	return errors.Join(errs...)

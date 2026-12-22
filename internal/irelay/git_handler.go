@@ -357,17 +357,12 @@ func (h *GitHandler) worktreeExists(w http.ResponseWriter, r *http.Request) {
 }
 
 // existsByPath answers an exists request that names no repository, as a master does after a restart. A folder is a
-// worktree of the node when its .git entry is a file whose gitdir points into the node cache: a plain clone has a
-// .git folder, and a worktree of another repository points elsewhere.
+// worktree of the node when its .git entry is a file whose gitdir is a registration of the node cache: a plain clone has
+// a .git folder, and a worktree of another repository is registered under that repository, not under the cache.
 func (h *GitHandler) existsByPath(w http.ResponseWriter, r *http.Request, rel string) {
 	target, err := h.worktreeTarget(rel)
 	if err != nil {
 		h.answer(w, r, nil, err)
-		return
-	}
-	cacheHome, err := h.roots.Resolve(cacheDirName)
-	if err != nil {
-		h.answer(w, r, nil, mapResolveError(err))
 		return
 	}
 	data, err := os.ReadFile(filepath.Join(target, ".git")) //nolint:gosec // target is resolved inside an allowed root
@@ -376,8 +371,40 @@ func (h *GitHandler) existsByPath(w http.ResponseWriter, r *http.Request, rel st
 		return
 	}
 	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
-	exists := ok && within(cacheHome, filepath.Clean(strings.TrimSpace(gitdir)))
-	h.answer(w, r, relayproto.WorktreeExistsResult{Exists: exists}, nil)
+	if !ok {
+		h.answer(w, r, relayproto.WorktreeExistsResult{Exists: false}, nil)
+		return
+	}
+	exists, err := h.cacheRegistration(target, strings.TrimSpace(gitdir))
+	h.answer(w, r, relayproto.WorktreeExistsResult{Exists: exists}, err)
+}
+
+// cacheRegistration reports whether gitdir, the gitdir a worktree's .git file names, is a worktree registration inside the
+// node cache: <cache>/<key>.git/worktrees/<name>. A relative gitdir is relative to the worktree folder, as git reads it.
+// Both sides are compared with their symbolic links evaluated, so a cache reached through a link still matches. A
+// registration whose cache or folder is missing does not exist.
+func (h *GitHandler) cacheRegistration(target string, gitdir string) (bool, error) {
+	cacheHome, err := h.roots.Resolve(cacheDirName)
+	if err != nil {
+		return false, mapResolveError(err)
+	}
+	realCache, err := filepath.EvalSymlinks(cacheHome)
+	if err != nil {
+		return false, nil
+	}
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(target, filepath.FromSlash(gitdir))
+	}
+	realGitdir, err := filepath.EvalSymlinks(gitdir)
+	if err != nil {
+		return false, nil
+	}
+	rel, err := filepath.Rel(realCache, realGitdir)
+	if err != nil || filepath.IsAbs(rel) {
+		return false, nil
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	return len(parts) == 3 && strings.HasSuffix(parts[0], cacheSuffix) && parts[1] == "worktrees" && parts[2] != "" && parts[2] != "..", nil
 }
 
 func (h *GitHandler) removeWorktree(w http.ResponseWriter, r *http.Request) {
@@ -676,29 +703,37 @@ func (h *GitHandler) answer(w http.ResponseWriter, r *http.Request, body any, er
 	_ = json.NewEncoder(w).Encode(body) //nolint:errcheck // the peer may be gone
 }
 
+// Route families name their log lines and their timeout text, so a log filter on "relay git" still finds the git routes and
+// a terminal failure is not filed under them.
+const (
+	routeGit      string = "git"
+	routeTerminal string = "terminal"
+)
+
 // fail answers err with its refusal. Anything the protocol does not name is logged in full on the node and answered
 // with a generic internal error, so no git stderr and no absolute node path reaches the master.
 func (h *GitHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
-	writeFailure(h.logger, w, r, err)
+	writeFailure(h.logger, routeGit, w, r, err)
 }
 
-// writeFailure is fail for any relay route: a refusal keeps its status and message, and anything else is logged in full
-// and answered generically.
-func writeFailure(logger *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
+// writeFailure answers err on a route of the given family: a refusal keeps its status and message, and anything else is
+// logged in full and answered generically. The log lines read "relay <family> request refused", "relay <family> request
+// failed" and "relay <family> command timed out".
+func writeFailure(logger *slog.Logger, family string, w http.ResponseWriter, r *http.Request, err error) {
 	var refusal *apiError
 	if errors.As(err, &refusal) {
 		if refusal.cause != nil {
-			logger.Warn("relay request refused", "route", r.URL.Path, "code", refusal.code, "cause", refusal.cause.Error())
+			logger.Warn("relay "+family+" request refused", "route", r.URL.Path, "code", refusal.code, "cause", refusal.cause.Error())
 		}
 		relayproto.WriteError(w, refusal.status, refusal.code, refusal.message)
 		return
 	}
 	var timeout *gitTimeoutError
 	if errors.As(err, &timeout) {
-		logger.Error("relay git command timed out", "route", r.URL.Path, "err", err.Error())
-		relayproto.WriteError(w, http.StatusGatewayTimeout, relayproto.CodeGitTimeout, "a git command ran past its time limit; try again")
+		logger.Error("relay "+family+" command timed out", "route", r.URL.Path, "err", err.Error())
+		relayproto.WriteError(w, http.StatusGatewayTimeout, relayproto.CodeGitTimeout, "a "+family+" command ran past its time limit; try again")
 		return
 	}
-	logger.Error("relay request failed", "route", r.URL.Path, "err", err.Error())
+	logger.Error("relay "+family+" request failed", "route", r.URL.Path, "err", err.Error())
 	relayproto.WriteError(w, http.StatusInternalServerError, relayproto.CodeInternal, "the node could not complete the request; see the node log")
 }

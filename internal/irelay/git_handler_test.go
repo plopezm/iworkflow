@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"iworkflow/internal/core/relayproto"
 
@@ -104,11 +106,17 @@ func startGitNode(t *testing.T) gitNode {
 // startGitNodeWith is startGitNode with the given limits.
 func startGitNodeWith(t *testing.T, limits Limits) gitNode {
 	t.Helper()
+	return startGitNodeLogged(t, limits, discardLogger())
+}
+
+// startGitNodeLogged is startGitNodeWith logging to logger, so a test can read what the node logged.
+func startGitNodeLogged(t *testing.T, limits Limits, logger *slog.Logger) gitNode {
+	t.Helper()
 	master, node := newIdentity(t, "master"), newIdentity(t, "node-1")
 	root := realDir(t)
 	roots, err := NewRoots([]string{root})
 	require.NoError(t, err)
-	url, _ := startNodeWith(t, node, master.Fingerprint, roots, limits)
+	url, _ := startNodeWithLogger(t, node, master.Fingerprint, roots, limits, NewEventHub(discardLogger()), logger)
 	return gitNode{url: url, root: root, client: relayproto.NewClient(master, node.Fingerprint)}
 }
 
@@ -494,4 +502,43 @@ func TestGitWorktreeRefusalsLeaveTheStateUnchanged(t *testing.T) {
 		requireRefusal(t, err, http.StatusConflict, relayproto.CodeWorktreeRemoveRefused)
 		assert.FileExists(t, filepath.Join(node.worktree("worktrees/demo/dirty"), "notes.txt"), "the work is kept: the node never forces a removal")
 	})
+}
+
+// (h) Each route logs its failures under its own name. The git routes keep the "relay git" wording their log filters match,
+// and a git timeout keeps the git text the master sees.
+func TestGitRoutesKeepTheGitLogWording(t *testing.T) {
+	var logs lockedBuffer
+	roots := testRoots(t)
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	handler := NewGitHandler(roots, DefaultLimits(), logger)
+
+	rec := directPost(t, handler.worktreeDiff, relayproto.GitWorktreeDiffPath, []byte("{"))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, logs.String(), "relay git request refused")
+
+	limits := DefaultLimits()
+	limits.GitTimeout = time.Nanosecond
+	slow := NewGitHandler(roots, limits, logger)
+	folder := filepath.Join(roots.Dirs()[0], "wt")
+	require.NoError(t, os.MkdirAll(folder, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, ".git"), []byte("gitdir: nowhere\n"), 0o600))
+	body, err := json.Marshal(relayproto.WorktreeDiffRequest{Path: "wt", Mode: relayproto.DiffLive})
+	require.NoError(t, err)
+	rec = directPost(t, slow.worktreeDiff, relayproto.GitWorktreeDiffPath, body)
+	assert.Equal(t, http.StatusGatewayTimeout, rec.Code)
+	assert.Contains(t, rec.Body.String(), "a git command ran past its time limit")
+	assert.Contains(t, logs.String(), "relay git command timed out")
+
+	master := newMasterRepo(t)
+	commitFile(t, master, "a.txt", "1")
+	frame := frameOf(t, relayproto.BundleHeader{Repo: "proj", Ref: "refs/heads/main"})
+	rec = directPost(t, handler.receiveBundle, relayproto.GitBundlePath, append(frame, bundleOf(t, master, "refs/heads/main")...))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	handler.failpoint = func(string) error { return errors.New("simulated failure") }
+	createBody, err := json.Marshal(relayproto.CreateWorktreeRequest{Repo: "proj", BaseRef: "refs/heads/main", Branch: "iwf/boom-1", Path: "worktrees/demo/boom"})
+	require.NoError(t, err)
+	rec = directPost(t, handler.createWorktree, relayproto.GitWorktreeCreatePath, createBody)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Contains(t, logs.String(), "relay git request failed")
+	assert.NotContains(t, logs.String(), "relay request", "no route logs under the unnamed message")
 }

@@ -44,28 +44,28 @@ func (h *TerminalHandler) Mount(mux *http.ServeMux) {
 }
 
 // serve runs one terminal stream. Everything that can be refused is checked and the program is started before the 200
-// is written, so a refusal keeps its status. After that the stream runs in both directions until the program exits or
-// the master goes away.
+// is written, so a refusal keeps its status. After that the stream runs in both directions until the program exits, the
+// master goes away, or the node refuses a frame of the master.
 func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 	open, folder, err := h.open(r)
 	if err != nil {
-		writeFailure(h.logger, w, r, err)
+		writeFailure(h.logger, routeTerminal, w, r, err)
 		return
 	}
 	if open.Name != "" && !programAvailable(open.Name) {
-		writeFailure(h.logger, w, r, newAPIError(http.StatusUnprocessableEntity, relayproto.CodeProgramNotFound, "el programa %s no está instalado en este nodo: instálalo o configúralo en el nodo", open.Name))
+		writeFailure(h.logger, routeTerminal, w, r, newAPIError(http.StatusUnprocessableEntity, relayproto.CodeProgramNotFound, "el programa %s no está instalado en este nodo: instálalo o configúralo en el nodo", open.Name))
 		return
 	}
 	hookArgs, err := h.hookArgs(open)
 	if err != nil {
-		writeFailure(h.logger, w, r, err)
+		writeFailure(h.logger, routeTerminal, w, r, err)
 		return
 	}
 	session := h.newSession()
 	defer session.Close() //nolint:errcheck // a program that is gone has nothing left to stop
 	args := append(append([]string(nil), hookArgs...), open.Args...)
 	if err := session.Start(pty.StartOptions{Name: open.Name, Args: args, Dir: folder, Rows: open.Rows, Cols: open.Cols}); err != nil {
-		writeFailure(h.logger, w, r, fmt.Errorf("start the terminal program %s: %w", open.Name, err))
+		writeFailure(h.logger, routeTerminal, w, r, fmt.Errorf("start the terminal program %s: %w", open.Name, err))
 		return
 	}
 
@@ -82,10 +82,16 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 		_ = session.Close() //nolint:errcheck // stopping is best effort; the program is reaped either way
 	}()
 
+	programDone := make(chan struct{})
+	refused := make(chan error, 1)
 	inputDone := make(chan struct{})
 	go func() {
 		defer close(inputDone)
-		h.pumpInput(r.Body, session)
+		if err := h.pumpInput(r.Body, session, programDone); err != nil {
+			h.logger.Warn("terminal input refused, the session ends", "name", open.Name, "err", err.Error())
+			refused <- err
+			_ = session.Close() //nolint:errcheck // the session ends with the refusal; the close error is not the answer
+		}
 	}()
 
 	outputDone := make(chan struct{})
@@ -95,13 +101,23 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	code, _ := session.Wait() // -1 when the program was killed or could not be reaped
+	close(programDone)
 	select {
 	case <-outputDone:
 	case <-time.After(outputDrainTimeout):
 		_ = session.Close() //nolint:errcheck // unblocks the output reader; the close error is not the answer
 		<-outputDone
 	}
-	h.finish(w, rc, code)
+	select {
+	case reason := <-refused:
+		h.refuse(w, rc, reason)
+	default:
+		h.finish(w, rc, code)
+	}
+	// After a normal exit the master may keep its input open, and the read waits on that body. The read deadline of the
+	// request ends the read now, so the handler does not wait for the master; the bounded wait below only guards a read
+	// that the deadline did not reach.
+	_ = rc.SetReadDeadline(time.Now()) //nolint:errcheck // the bounded wait below still applies when the deadline is not supported
 	select {
 	case <-inputDone:
 	case <-time.After(inputStopTimeout):
@@ -178,30 +194,62 @@ func (h *TerminalHandler) pumpOutput(w io.Writer, rc *http.ResponseController, s
 	}
 }
 
-// pumpInput applies the input and the resizes of the master until the stream ends or a frame is not one it accepts.
-func (h *TerminalHandler) pumpInput(body io.Reader, session pty.Session) {
+// errMalformedResize refuses a resize frame that is not JSON or names a window size out of range.
+var errMalformedResize error = errors.New("the window size is malformed or out of range")
+
+// pumpInput applies the input and the resizes of the master until the stream ends. It returns nil when the stream ends
+// on its own: the master closed it, the handler ended the read, or the program has already exited. It returns an error
+// for a frame the node does not accept, and for input or a resize the program refuses while it still runs; the caller
+// ends the session with that error.
+func (h *TerminalHandler) pumpInput(body io.Reader, session pty.Session, programDone <-chan struct{}) error {
 	for {
 		frame, err := relayproto.ReadFrame(body)
 		if err != nil {
-			return
+			if errors.Is(err, relayproto.ErrBadStreamFrame) {
+				return fmt.Errorf("read the input: %w", err)
+			}
+			return nil
 		}
 		switch frame.Kind {
 		case relayproto.FrameInput:
 			if _, err := session.Write(frame.Payload); err != nil {
-				return
+				return refusedWhileRunning(programDone, fmt.Errorf("write the input to the program: %w", err))
 			}
 		case relayproto.FrameResize:
 			var size relayproto.TerminalResize
 			if err := json.Unmarshal(frame.Payload, &size); err != nil || !validSize(size.Rows) || !validSize(size.Cols) {
-				return
+				return errMalformedResize
 			}
 			if err := session.Resize(size.Rows, size.Cols); err != nil {
-				return
+				return refusedWhileRunning(programDone, fmt.Errorf("resize the program: %w", err))
 			}
 		default:
-			return
+			return fmt.Errorf("frame kind %d is not an input of a terminal", frame.Kind)
 		}
 	}
+}
+
+// refusedWhileRunning returns err while the program still runs. Once it has exited, a write or a resize that fails is the
+// normal end of the session, not a refusal, so it returns nil.
+func refusedWhileRunning(programDone <-chan struct{}, err error) error {
+	select {
+	case <-programDone:
+		return nil
+	default:
+		return err
+	}
+}
+
+// refuse ends a session the node stopped because the master sent a frame it does not accept. The reason is written to the
+// terminal first. The stream then ends without the exit frame, which is how the master tells a refused session from a
+// finished one: an end without an exit code is an error to it.
+func (h *TerminalHandler) refuse(w io.Writer, rc *http.ResponseController, reason error) {
+	message := fmt.Sprintf("\r\nirelay: the node refused the input and ends the session: %s\r\n", reason)
+	if err := relayproto.WriteFrame(w, relayproto.FrameOutput, []byte(message)); err != nil {
+		h.logger.Debug("terminal refusal not delivered", "err", err.Error())
+		return
+	}
+	_ = rc.Flush() //nolint:errcheck // the stream ends with the handler either way
 }
 
 // finish sends the exit code, the last frame of the stream.

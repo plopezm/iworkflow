@@ -64,12 +64,18 @@ func startNodeWith(t *testing.T, node relayproto.Identity, masterFingerprint str
 // startNodeWithHub is startNodeWith serving the event stream of hub, the way cmd/irelay does.
 func startNodeWithHub(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub) (string, func() error) {
 	t.Helper()
+	return startNodeWithLogger(t, node, masterFingerprint, roots, limits, hub, discardLogger())
+}
+
+// startNodeWithLogger is startNodeWithHub logging to logger, so a test can read what the node logged.
+func startNodeWithLogger(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) (string, func() error) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, limits, hub, discardLogger())
+		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, limits, hub, logger)
 	}()
 	var once sync.Once
 	var stopErr error
