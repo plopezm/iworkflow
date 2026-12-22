@@ -96,6 +96,13 @@ func normalizeWhen(text string) string {
 	return strings.Join(strings.Fields(folded), " ")
 }
 
+// evenMinutes are the intervals that repeat evenly inside an hour: cron's */n restarts at every hour, so only a divisor of
+// 60 keeps the gaps equal. Any other interval would drift (45 minutes gives gaps of 45 and 15), so it is refused.
+const evenMinutes = "1, 2, 3, 4, 5, 6, 10, 12, 15, 20 or 30"
+
+// evenHours are the intervals that repeat evenly inside a day, for the same reason as evenMinutes.
+const evenHours = "1, 2, 3, 4, 6, 8 or 12"
+
 func buildEveryMinutes(groups []string, _ time.Time) (When, error) {
 	n, err := atoiIn(groups[0], 1, 59, "minutes")
 	if err != nil {
@@ -103,6 +110,9 @@ func buildEveryMinutes(groups []string, _ time.Time) (When, error) {
 	}
 	if n == 1 {
 		return recurring("* * * * *", "every minute"), nil
+	}
+	if 60%n != 0 {
+		return When{}, invalidWhen(fmt.Sprintf("every %d minutes cannot run at even gaps; use %s minutes", n, evenMinutes))
 	}
 	return recurring(fmt.Sprintf("*/%d * * * *", n), fmt.Sprintf("every %d minutes", n)), nil
 }
@@ -114,6 +124,9 @@ func buildEveryHours(groups []string, _ time.Time) (When, error) {
 	}
 	if n == 1 {
 		return recurring("0 * * * *", "every hour"), nil
+	}
+	if 24%n != 0 {
+		return When{}, invalidWhen(fmt.Sprintf("every %d hours cannot run at even gaps; use %s hours", n, evenHours))
 	}
 	return recurring(fmt.Sprintf("0 */%d * * *", n), fmt.Sprintf("every %d hours", n)), nil
 }

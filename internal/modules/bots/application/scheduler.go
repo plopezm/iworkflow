@@ -300,7 +300,11 @@ func (s *Scheduler) newEntry(schedule models.Schedule, now time.Time) (*entry, e
 	if err != nil {
 		return nil, fmt.Errorf("cron expression: %w", err)
 	}
-	return &entry{schedule: schedule, cron: cronSchedule, next: cronSchedule.Next(now)}, nil
+	next := cronSchedule.Next(now)
+	if next.IsZero() {
+		return nil, fmt.Errorf("cron expression %q never fires", schedule.Cron())
+	}
+	return &entry{schedule: schedule, cron: cronSchedule, next: next}, nil
 }
 
 // fireDue starts every schedule whose firing has come. Firings are processed in time order, then by id, so the order is
@@ -309,7 +313,8 @@ func (s *Scheduler) fireDue(ctx context.Context) error {
 	now := s.deps.Clock.Now()
 	var due []*entry
 	for _, e := range s.entries {
-		if !e.next.After(now) {
+		// A zero firing means there is none; it is never due.
+		if !e.next.IsZero() && !e.next.After(now) {
 			due = append(due, e)
 		}
 	}
@@ -329,6 +334,10 @@ func (s *Scheduler) fireDue(ctx context.Context) error {
 			delete(s.entries, schedule.ID())
 		} else {
 			e.next = e.cron.Next(now)
+			if e.next.IsZero() {
+				// No firing is left, so the schedule is no longer on the clock.
+				delete(s.entries, schedule.ID())
+			}
 		}
 		if _, err := s.launch(ctx, schedule, models.OriginScheduled); err != nil {
 			return err
@@ -342,6 +351,9 @@ func (s *Scheduler) nextFiring() (time.Time, bool) {
 	var next time.Time
 	found := false
 	for _, e := range s.entries {
+		if e.next.IsZero() {
+			continue
+		}
 		if !found || e.next.Before(next) {
 			next = e.next
 			found = true

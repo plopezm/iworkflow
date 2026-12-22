@@ -293,7 +293,7 @@ func setPaused(ctx context.Context, deps ScheduleDeps, botID string, id string, 
 }
 
 // readWhen turns the text of a schedule into its timing, in the zone of the clock. A cron expression is checked by the
-// cron port here, so a refused one is never stored.
+// cron port here, and must have a firing ahead, so a refused one is never stored.
 func readWhen(deps ScheduleDeps, now time.Time, text string) (models.When, *time.Location, error) {
 	loc := now.Location()
 	timing, err := models.ParseWhen(text, now.In(loc))
@@ -301,8 +301,12 @@ func readWhen(deps ScheduleDeps, now time.Time, text string) (models.When, *time
 		return models.When{}, nil, fmt.Errorf("when: %w", err)
 	}
 	if timing.Kind == models.ScheduleRecurring {
-		if _, err := deps.Cron.Parse(timing.Cron, loc); err != nil {
+		cronSchedule, err := deps.Cron.Parse(timing.Cron, loc)
+		if err != nil {
 			return models.When{}, nil, fmt.Errorf("%w: %w", berrors.ErrInvalidSchedule, err)
+		}
+		if cronSchedule.Next(now).IsZero() {
+			return models.When{}, nil, fmt.Errorf("%w: cron %q never fires (no such day, such as 31 February)", berrors.ErrInvalidSchedule, timing.Cron)
 		}
 	}
 	return timing, loc, nil
