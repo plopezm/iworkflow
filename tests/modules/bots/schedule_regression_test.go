@@ -223,6 +223,7 @@ func TestTheRepeatedHourOfTheAutumnChangeFiresOnce(t *testing.T) {
 	f.awaitTimer()
 	f.clock.Advance(14*time.Hour + 45*time.Minute) // 02:45 CEST, after the first 02:30
 	f.awaitStatus("alpha", schedule.ID(), models.ExecutionSucceeded)
+	<-f.runner.started // the first run is the one expected
 	f.awaitTimer()
 	f.clock.Advance(time.Hour) // 02:45 CET, after the second 02:30 that the clock also reaches
 	expectNoRun(t, f)

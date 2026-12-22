@@ -50,13 +50,37 @@ func (Parser) LoadLocation(name string) (*time.Location, error) {
 	return loc, nil
 }
 
+// maxRepeats bounds how many candidates Next skips looking for a firing after a repeated wall-clock hour. A repeat is at
+// most one hour of wall-clock time, so a few thousand candidates of a per-minute expression is far more than enough.
+const maxRepeats = 5000
+
 // firing adapts a library schedule to the port: the expression is read in its zone, whatever zone the instant has.
 type firing struct {
 	schedule robfig.Schedule
 	loc      *time.Location
 }
 
-// Next returns the first firing strictly after the instant, in the instant's own zone.
+// Next returns the first firing strictly after the instant, in the instant's own zone. When the clocks go back, a wall-
+// clock time that happens twice (02:30 on the autumn change in Europe/Madrid) fires once: the second pass is skipped,
+// because its wall-clock reading is not after the reading of the instant. Times that did not happen are never candidates.
 func (f firing) Next(after time.Time) time.Time {
-	return f.schedule.Next(after.In(f.loc)).In(after.Location())
+	local := after.In(f.loc)
+	candidate := f.schedule.Next(local)
+	for i := 0; !candidate.IsZero() && i < maxRepeats; i++ {
+		if candidate.After(local) && naiveAfter(candidate, local) {
+			break
+		}
+		candidate = f.schedule.Next(candidate)
+	}
+	return candidate.In(after.Location())
+}
+
+// naiveAfter compares two instants by their wall-clock readings in their zone, ignoring the offset.
+func naiveAfter(a time.Time, b time.Time) bool {
+	return naive(a).After(naive(b))
+}
+
+// naive is the wall-clock reading of the instant as a UTC time.
+func naive(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
 }
