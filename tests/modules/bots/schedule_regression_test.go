@@ -164,7 +164,7 @@ func TestAOneShotRefusedByTheCapStaysPendingAndRunsLater(t *testing.T) {
 	assert.Empty(t, history, "a refused one-shot leaves no skipped record behind")
 
 	close(f.runner.block)
-	f.awaitStatus("alpha", later.ID(), models.ExecutionSucceeded)
+	assert.Equal(t, later.ID(), f.awaitStatus("alpha", later.ID(), models.ExecutionSucceeded).ScheduleID())
 	assert.True(t, promptsRun(f, "later"), "the one-shot runs once there is room")
 }
 
@@ -191,7 +191,7 @@ func TestAOneShotOfAPausedBotStaysPendingUntilTheBotResumes(t *testing.T) {
 
 	f.awaitTimer()
 	f.clock.Advance(time.Minute)
-	f.awaitStatus("alpha", later.ID(), models.ExecutionSucceeded)
+	assert.Equal(t, later.ID(), f.awaitStatus("alpha", later.ID(), models.ExecutionSucceeded).ScheduleID())
 	assert.True(t, promptsRun(f, "later"))
 }
 
@@ -222,7 +222,7 @@ func TestTheRepeatedHourOfTheAutumnChangeFiresOnce(t *testing.T) {
 
 	f.awaitTimer()
 	f.clock.Advance(14*time.Hour + 45*time.Minute) // 02:45 CEST, after the first 02:30
-	f.awaitStatus("alpha", schedule.ID(), models.ExecutionSucceeded)
+	assert.Equal(t, schedule.ID(), f.awaitStatus("alpha", schedule.ID(), models.ExecutionSucceeded).ScheduleID())
 	<-f.runner.started // the first run is the one expected
 	f.awaitTimer()
 	f.clock.Advance(time.Hour) // 02:45 CET, after the second 02:30 that the clock also reaches
@@ -263,7 +263,7 @@ func TestCronJobListShowsTheRunsInProgressSoTheyCanBeStopped(t *testing.T) {
 	assert.Contains(t, list, execution.ID(), "the run in progress is listed with the id stop needs")
 
 	close(f.runner.block)
-	f.awaitStatus("alpha", schedule.ID(), models.ExecutionSucceeded)
+	assert.Equal(t, execution.ID(), f.awaitStatus("alpha", schedule.ID(), models.ExecutionSucceeded).ID())
 	list, err = callTool(t, tool, map[string]any{"action": "list"})
 	require.NoError(t, err)
 	assert.NotContains(t, list, execution.ID(), "a run that ended is no longer listed as in progress")
