@@ -4,6 +4,20 @@
 
 package memorygen
 
+type Change struct {
+	Seq         int64
+	ID          string
+	Entity      string
+	EntityKey   string
+	Action      string
+	Actor       string
+	BeforeState string
+	AfterState  string
+	Reverts     string
+	RevertedBy  string
+	CreatedAt   string
+}
+
 type Chunk struct {
 	ID        int64
 	MemoryID  string
@@ -16,6 +30,11 @@ type Chunk struct {
 
 type ChunksFt struct {
 	Text string
+}
+
+type LearningState struct {
+	ID               int64
+	TurnsSinceChange int64
 }
 
 type Memory struct {
