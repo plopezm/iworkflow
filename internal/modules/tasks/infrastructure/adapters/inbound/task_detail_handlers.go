@@ -101,6 +101,8 @@ type DetailUseCases struct {
 	// BtwQuestions reads the stored btw questions of the task: the list, the btw entry of the actions and the answer tabs.
 	// Optional: nil shows no list and the entry only when the runtime answers btw.
 	BtwQuestions BtwQuestionsReader
+	// BtwAsk asks the btw questions of the ask box of the list. Optional: nil shows the list without the box.
+	BtwAsk BtwAsker
 	// JiraPanel is the Jira panel of a task and whether the strip offers its tab. Optional: nil hides the Jira tab.
 	JiraPanel JiraPanels
 	// Terminal tells the terminal session of a task, and TerminalView renders its xterm. Both are optional: without them
@@ -163,6 +165,7 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Get("/tasks/{id}/questions-body", h.btwQuestionsBody)
 	r.Get("/tasks/{id}/btw-entry", h.btwEntry)
 	r.Get("/tasks/{id}/question-body/{qid}", h.btwQuestionBody)
+	r.Post("/tasks/{id}/questions-ask", h.askBtwQuestion)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
 }

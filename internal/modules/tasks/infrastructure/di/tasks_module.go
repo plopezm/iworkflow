@@ -395,6 +395,7 @@ func NewModule(deps Deps) (*Module, error) {
 		Capabilities:        agentRuntime,
 		BtwThreads:          btw,
 		BtwQuestions:        btw,
+		BtwAsk:              btw,
 	}, clock)
 	explainDiff := application.NewExplainDiff(deps.DiffExplainer)
 	diff := httpinbound.NewDiffHandlers(httpinbound.DiffUseCases{

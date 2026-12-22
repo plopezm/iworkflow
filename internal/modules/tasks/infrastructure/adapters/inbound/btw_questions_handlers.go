@@ -4,6 +4,7 @@ package inbound
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -14,6 +15,7 @@ import (
 	"iworkflow/internal/core/web"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/tasks/presentation/components"
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
@@ -22,6 +24,11 @@ import (
 type BtwQuestionsReader interface {
 	Questions(ctx context.Context, id models.TaskID) ([]models.StoredBtwQuestion, error)
 	Question(ctx context.Context, id models.TaskID, questionID string) (models.StoredBtwQuestion, error)
+}
+
+// BtwAsker asks a btw question about a task. *application.Btw satisfies it.
+type BtwAsker interface {
+	Ask(ctx context.Context, id models.TaskID, raw string) (models.BtwThread, error)
 }
 
 // TaskBtwQuestionsRouteName is the dock route name of the list of the btw questions of a task.
@@ -151,7 +158,57 @@ func (h *DetailHandlers) btwQuestionsTab(ctx context.Context, rawID string) temp
 	if err != nil {
 		return shared.ErrorText(err.Error())
 	}
+	view.CanAsk = h.btwAskable(ctx, id)
 	return components.BtwQuestionsBody(view)
+}
+
+// btwAskable tells whether the task takes a btw question now: the ask use case is wired, the runtime answers btw and the
+// task has a live agent. A finished task keeps its list, but asks nothing.
+func (h *DetailHandlers) btwAskable(ctx context.Context, id models.TaskID) bool {
+	if h.uc.BtwAsk == nil || h.uc.Get == nil {
+		return false
+	}
+	task, err := h.uc.Get.Execute(ctx, id)
+	return err == nil && h.canBtw(task) && task.Status.AcceptsMessages()
+}
+
+// askBtwQuestion asks the question of the ask box of the list, and answers the list again with the new question in it.
+// A refused question answers the list with its notice, so the reader keeps the list and sees why it was refused.
+func (h *DetailHandlers) askBtwQuestion(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
+	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
+	if err != nil {
+		web.Render(w, r, http.StatusBadRequest, shared.ErrorText(msgInvalidTask.T(ctx)))
+		return
+	}
+	question, err := dto.ParseBtwQuestion(w, r)
+	if err != nil {
+		slog.Warn("could not read the btw question of the list", "task_id", id.String(), "error", err)
+		h.answerListWithNotice(w, r, id, scope, http.StatusBadRequest, msgBtwForm.T(ctx))
+		return
+	}
+	if h.uc.BtwAsk == nil {
+		h.answerListWithNotice(w, r, id, scope, http.StatusConflict, msgBtwUnsupported.T(ctx))
+		return
+	}
+	if _, err := h.uc.BtwAsk.Ask(ctx, id, question); err != nil {
+		status, text := btwRefusal(ctx, id, err)
+		h.answerListWithNotice(w, r, id, scope, status, text)
+		return
+	}
+	h.answerListWithNotice(w, r, id, scope, http.StatusOK, "")
+}
+
+// answerListWithNotice answers the list of the questions with the status and the notice. A list that cannot be read is
+// replaced by the notice alone.
+func (h *DetailHandlers) answerListWithNotice(w http.ResponseWriter, r *http.Request, id models.TaskID, scope string, status int, notice string) {
+	view, err := h.btwQuestionsView(r.Context(), id, scope)
+	if err != nil {
+		web.Render(w, r, status, shared.ErrorText(err.Error()))
+		return
+	}
+	web.Render(w, r, status, components.BtwQuestionsList(view, notice))
 }
 
 // btwQuestionsBody answers the list of the questions again, each time the task stream reports an event or an answer is

@@ -162,3 +162,42 @@ func TestBtwQuestionTabSaysWhenTheQuestionIsNoLongerInTheTask(t *testing.T) {
 
 	assert.Contains(t, html, "Esta pregunta ya no está en la lista de la tarea.")
 }
+
+// The list tab asks new questions through a box above the list, as the composer's btw mode does: the question goes to
+// the fork, the answer is the list again, and the box is cleared when the question is accepted.
+func TestBtwQuestionsBodyOffersTheAskBoxWhenTheTaskTakesQuestions(t *testing.T) {
+	t.Parallel()
+	view := state.NewBtwQuestionsView("s1", editTaskID, nil, true)
+
+	html := renderIn(t, i18n.Es, components.BtwQuestionsBody(view))
+
+	assert.Contains(t, html, `data-btw-form`, "accepted questions clear the box, as in the composer")
+	assert.Contains(t, html, `data-btw-input`, "Enter asks from the box, as in the composer")
+	assert.Contains(t, html, `name="message"`)
+	assert.Contains(t, html, `hx-post="/tasks/`+editTaskID+`/questions-ask?scope=s1"`)
+	assert.Contains(t, html, `hx-target="#btw-questions-list-s1"`, "the answer replaces the list, not the box")
+	assert.Contains(t, html, `hx-swap="morph:outerHTML"`)
+	assert.Contains(t, html, ">Preguntar<")
+}
+
+// A task that takes no new questions keeps its list, and says why it asks nothing.
+func TestBtwQuestionsBodyExplainsThatATaskWithoutBtwAsksNothing(t *testing.T) {
+	t.Parallel()
+	view := state.NewBtwQuestionsView("s1", editTaskID, nil, false)
+
+	html := renderIn(t, i18n.Es, components.BtwQuestionsBody(view))
+
+	assert.NotContains(t, html, "data-btw-form")
+	assert.Contains(t, html, "Las preguntas nuevas se hacen desde una tarea en curso cuyo agente admite btw.")
+}
+
+// A refused question is shown inside the list, where the ask answered, so the reader sees why.
+func TestBtwQuestionsListShowsTheNoticeOfARefusedQuestion(t *testing.T) {
+	t.Parallel()
+	view := state.NewBtwQuestionsView("s1", editTaskID, nil, true)
+
+	html := renderIn(t, i18n.En, components.BtwQuestionsList(view, "The question is empty."))
+
+	assert.Contains(t, html, "The question is empty.")
+	assert.Contains(t, html, `id="btw-questions-list-s1"`)
+}

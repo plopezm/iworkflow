@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -217,4 +218,124 @@ func TestBtwQuestionBodyOfAMissingQuestionSaysItIsGone(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "This question is no longer in the list of the task.")
 	assert.NotContains(t, rec.Body.String(), "every 600ms")
+}
+
+// btwAskFake asks the questions of the ask box and remembers them. err refuses every question.
+type btwAskFake struct {
+	err   error
+	asked []string
+}
+
+func (f *btwAskFake) Ask(_ context.Context, _ models.TaskID, raw string) (models.BtwThread, error) {
+	f.asked = append(f.asked, raw)
+	return models.BtwThread{}, f.err
+}
+
+// postAskBox posts the ask box of the list to the handlers, in the locale.
+func postAskBox(t *testing.T, h *DetailHandlers, locale i18n.Locale, target string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	router := chi.NewRouter()
+	h.Mount(router)
+	req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = req.WithContext(inLanguage(locale))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+// A question of the ask box is asked of the task, and the answer is the list again, with the new question in it.
+func TestAskBoxAsksTheQuestionAndAnswersTheListWithIt(t *testing.T) {
+	t.Parallel()
+	id := newDiffTaskForTest(t).ID.String()
+	ask := &btwAskFake{}
+	store := btwQuestionsFake{questions: []models.StoredBtwQuestion{
+		storedBtwQuestion("q-1", "¿Nueva?", models.BtwTurnStreaming, ""),
+	}}
+	h := NewDetailHandlers(DetailUseCases{BtwQuestions: store, BtwAsk: ask}, time.Now)
+
+	rec := postAskBox(t, h, i18n.En, "/tasks/"+id+"/questions-ask?scope=abc", url.Values{"message": {"¿Nueva?"}})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, []string{"¿Nueva?"}, ask.asked)
+	body := rec.Body.String()
+	assert.Contains(t, body, `id="btw-questions-list-abc"`)
+	assert.Contains(t, body, "¿Nueva?")
+	assert.Contains(t, body, "every 600ms", "the new answer is written, so the list follows it")
+}
+
+// A refused question keeps its status and its text, and answers the list with the notice, so the reader keeps the list.
+func TestAskBoxRefusalsKeepTheirStatusAndTheirTextAndTheList(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		err    error
+		status int
+		text   string
+	}{
+		{"empty", werrors.ErrBtwQuestionEmpty, http.StatusBadRequest, "The question is empty."},
+		{"too long", werrors.ErrBtwQuestionTooLong, http.StatusBadRequest, "The question is too long."},
+		{"not runnable", werrors.ErrBtwNotRunnable, http.StatusConflict, "The task has no session to ask about."},
+		{"unsupported", werrors.ErrBtwUnsupported, http.StatusConflict, "This agent does not support btw."},
+		{"busy", werrors.ErrBtwBusy, http.StatusConflict, "A btw answer is still being written."},
+		{"unexpected", errors.New("disk on fire"), http.StatusInternalServerError, "The btw question could not be answered."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			id := newDiffTaskForTest(t).ID.String()
+			ask := &btwAskFake{err: tc.err}
+			store := btwQuestionsFake{questions: []models.StoredBtwQuestion{storedBtwQuestion("q-1", "¿Hecha?", models.BtwTurnDone, "Sí")}}
+			h := NewDetailHandlers(DetailUseCases{BtwQuestions: store, BtwAsk: ask}, time.Now)
+
+			rec := postAskBox(t, h, i18n.En, "/tasks/"+id+"/questions-ask?scope=abc", url.Values{"message": {"x"}})
+
+			assert.Equal(t, tc.status, rec.Code)
+			assert.Contains(t, rec.Body.String(), tc.text)
+			assert.Contains(t, rec.Body.String(), `id="btw-questions-list-abc"`, "the list stays, with the notice")
+			assert.Contains(t, rec.Body.String(), "¿Hecha?")
+			assert.NotContains(t, rec.Body.String(), "disk on fire", "an unexpected error keeps its text to the log")
+		})
+	}
+}
+
+// The list tab offers the ask box only to a task whose runtime answers btw and whose agent takes messages. A finished task
+// keeps its list and asks nothing.
+func TestBtwQuestionsTabOffersTheAskBoxOnlyToATaskThatTakesQuestions(t *testing.T) {
+	t.Parallel()
+	running := btwDetailTask(t)
+	finished := btwDetailTask(t)
+	finished.Status = models.StatusMerged
+	store := btwQuestionsFake{}
+	ask := &btwAskFake{}
+	render := func(task models.Task) string {
+		h := NewDetailHandlers(DetailUseCases{
+			Get:          &tabsTaskFake{task: task},
+			Capabilities: &capabilitiesFake{btw: true},
+			BtwQuestions: store,
+			BtwAsk:       ask,
+		}, time.Now)
+		route := dockRouteNamed(t, h, TaskBtwQuestionsRouteName)
+		ctx := inLanguage(i18n.En)
+		params := dock.Params{"id": task.ID.String()}
+		var out strings.Builder
+		require.NoError(t, route.Render(ctx, params).Render(ctx, &out))
+		return out.String()
+	}
+
+	assert.Contains(t, render(running), `data-btw-form`)
+	assert.NotContains(t, render(finished), `data-btw-form`)
+	assert.Contains(t, render(finished), "New questions are asked from a running task whose agent answers btw.")
+}
+
+// dockRouteNamed is the dock route of the detail tabs with the given name.
+func dockRouteNamed(t *testing.T, h *DetailHandlers, name string) dock.Route {
+	t.Helper()
+	for _, candidate := range h.Tabs() {
+		if candidate.Name == name {
+			return candidate
+		}
+	}
+	require.FailNow(t, "the route is registered", name)
+	return dock.Route{}
 }

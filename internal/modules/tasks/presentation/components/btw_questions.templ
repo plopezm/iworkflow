@@ -7,12 +7,43 @@ import (
 	"strconv"
 )
 
-// BtwQuestionsBody is the content of the btw questions tab: the list of the questions of the task. The list refreshes
-// itself, so the tab keeps the reader's place and focus.
+// BtwQuestionsBody is the content of the btw questions tab: the ask box when the task takes new questions, then the list
+// of the questions. A task that takes none keeps its list and says why it asks nothing. The list refreshes itself, and
+// the box is outside it, so what the reader typed stays.
 templ BtwQuestionsBody(view state.BtwQuestionsView) {
 	<div class="stack h-full min-h-0 gap-3 overflow-y-auto p-3">
+		if view.CanAsk {
+			@BtwQuestionsAsk(view)
+		} else {
+			<p class="muted">{ msgBtwAskClosed.T(ctx) }</p>
+		}
 		@BtwQuestionsList(view, "")
 	</div>
+}
+
+// BtwQuestionsAsk is the box that asks a new question from the list. The question goes to the fork of the task, as the
+// composer's btw mode sends it: the answer is the list again, and the box is cleared when the question is accepted.
+templ BtwQuestionsAsk(view state.BtwQuestionsView) {
+	<form
+		class="stack gap-2"
+		data-btw-form
+		hx-post={ state.BtwQuestionsAskPath(view.TaskID, view.Scope) }
+		hx-target={ "#" + state.BtwQuestionsListID(view.Scope) }
+		hx-swap="morph:outerHTML"
+		hx-disabled-elt="find button[type=submit]"
+	>
+		<div class="btw-field">
+			<textarea
+				name="message"
+				rows="1"
+				class="btw-input"
+				placeholder={ msgBtwAskPlaceholder.T(ctx) }
+				aria-label={ msgBtwInputLabel.T(ctx) }
+				data-btw-input
+			></textarea>
+			<button type="submit" class="btn-primary btw-ask">{ msgBtwAsk.T(ctx) }</button>
+		</div>
+	</form>
 }
 
 // BtwQuestionsList is the list of the questions: one card each, or the note that there is none, with a notice on top
