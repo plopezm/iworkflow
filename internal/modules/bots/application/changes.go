@@ -113,6 +113,65 @@ func parseInstant(value string) (time.Time, error) {
 	return parsed, nil
 }
 
+// storedTimeLayout is the text the file keeps times in: fixed width, nine fractional digits, UTC.
+const storedTimeLayout = "2006-01-02T15:04:05.000000000Z"
+
+// sameState reports whether two snapshots of an entity describe the same state. The history has kept snapshots in two
+// formats: the earlier one trims trailing zeros from the times and writes an empty command as null, the current one keeps
+// the file's text. Both are compared in one canonical form, so an entry of the earlier format matches the row it describes,
+// while a difference in content still does not match.
+func sameState(entity models.ChangeEntity, a string, b string) (bool, error) {
+	if a == "" || b == "" {
+		return a == b, nil
+	}
+	canonicalA, err := canonicalState(entity, a)
+	if err != nil {
+		return false, err
+	}
+	canonicalB, err := canonicalState(entity, b)
+	if err != nil {
+		return false, err
+	}
+	return canonicalA == canonicalB, nil
+}
+
+// canonicalState rewrites a snapshot in the canonical form: times in the file's fixed-width text, and an absent command
+// as an empty list.
+func canonicalState(entity models.ChangeEntity, state string) (string, error) {
+	switch entity {
+	case models.EntityMemory:
+		var snapshot memorySnapshot
+		if err := json.Unmarshal([]byte(state), &snapshot); err != nil {
+			return "", fmt.Errorf("%w: memory snapshot: %w", berrors.ErrMemoryStorage, err)
+		}
+		createdAt, err := parseInstant(snapshot.CreatedAt)
+		if err != nil {
+			return "", err
+		}
+		updatedAt, err := parseInstant(snapshot.UpdatedAt)
+		if err != nil {
+			return "", err
+		}
+		snapshot.CreatedAt, snapshot.UpdatedAt = createdAt.UTC().Format(storedTimeLayout), updatedAt.UTC().Format(storedTimeLayout)
+		return encodeSnapshot(snapshot), nil
+	case models.EntitySkill:
+		var snapshot skillSnapshot
+		if err := json.Unmarshal([]byte(state), &snapshot); err != nil {
+			return "", fmt.Errorf("%w: skill snapshot: %w", berrors.ErrMemoryStorage, err)
+		}
+		updatedAt, err := parseInstant(snapshot.UpdatedAt)
+		if err != nil {
+			return "", err
+		}
+		snapshot.UpdatedAt = updatedAt.UTC().Format(storedTimeLayout)
+		if snapshot.Command == nil {
+			snapshot.Command = []string{}
+		}
+		return encodeSnapshot(snapshot), nil
+	}
+	return "", fmt.Errorf("%w: the entity %q is unknown", berrors.ErrInvalidChange, entity)
+}
+
 // recordChange appends a change made now by the deps' actor, and restarts the count of turns since the bot last changed
 // something: the reminder to persist what it learned is not due again yet. It runs inside the transaction of the change.
 func recordChange(ctx context.Context, tx outbound.MemoryChangeStore, deps MemoryDeps, spec models.ChangeSpec) (models.Change, error) {
@@ -212,7 +271,11 @@ func (u *RevertChange) Execute(ctx context.Context, botID string, changeID strin
 		if err != nil {
 			return fmt.Errorf("read entity state: %w", err)
 		}
-		if current != plan.expected {
+		same, err := sameState(target.Entity(), current, plan.expected)
+		if err != nil {
+			return err
+		}
+		if !same {
 			later, err := tx.LatestChangeOf(ctx, target.Entity(), target.Key())
 			if err != nil {
 				return fmt.Errorf("read latest change: %w", err)

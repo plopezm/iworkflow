@@ -374,3 +374,37 @@ func TestRevertOfDeletingALegacyNewlineSkillRefusesExplicitly(t *testing.T) {
 	_, err = application.NewGetSkill(f.skills).Execute(ctx, regressionBotID, "greet")
 	assert.ErrorIs(t, err, berrors.ErrSkillNotFound, "nothing is restored")
 }
+
+// TestRevertOfChangesRecordedInThePreviousSnapshotFormat: the history written before the raw reads encodes the times with
+// trailing zeros trimmed and an empty command as null. Those entries revert like the others, and a real later change to the
+// row is still refused.
+func TestRevertOfChangesRecordedInThePreviousSnapshotFormat(t *testing.T) {
+	f := newRegressionFixture(t, models.ModelRef{})
+	ctx := context.Background()
+	const memoryState = `{"id":"m1","content":"old format","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}`
+	const skillState = `{"name":"greet","description":"Greets","kind":"markdown","instructions":"Say hi.","command":null,"input_schema":"","timeout_seconds":0,"updated_at":"2026-01-01T00:00:00Z"}`
+	const insertChange = `INSERT INTO changes (id, entity, entity_key, action, actor, before_state, after_state, reverts, reverted_by, created_at) VALUES (?, ?, ?, 'create', 'bot', '', ?, '', '', '2026-01-01T00:00:00.000000000Z')`
+	f.insertRaw(`INSERT INTO memories (id, content, created_at, updated_at) VALUES ('m1', 'old format', '2026-01-01T00:00:00.000000000Z', '2026-01-01T00:00:00.000000000Z')`)
+	f.insertRaw(`INSERT INTO skills VALUES('greet', 'Greets', 'markdown', 'Say hi.', '[]', '', 0, '2026-01-01T00:00:00.000000000Z')`)
+	f.insertRaw(insertChange, "c-mem", "memory", "m1", memoryState)
+	f.insertRaw(insertChange, "c-skill", "skill", "greet", skillState)
+
+	_, err := application.NewRevertChange(f.deps).Execute(ctx, regressionBotID, "c-mem")
+	require.NoError(t, err, "a memory created in the previous format reverts")
+	memories, err := application.NewListMemories(f.deps).Execute(ctx, regressionBotID)
+	require.NoError(t, err)
+	assert.Empty(t, memories)
+
+	_, err = application.NewRevertChange(f.deps).Execute(ctx, regressionBotID, "c-skill")
+	require.NoError(t, err, "a skill created in the previous format reverts")
+	_, err = application.NewGetSkill(f.skills).Execute(ctx, regressionBotID, "greet")
+	assert.ErrorIs(t, err, berrors.ErrSkillNotFound)
+
+	// A real later change still refuses the revert.
+	f.insertRaw(`INSERT INTO memories (id, content, created_at, updated_at) VALUES ('m2', 'old format', '2026-01-01T00:00:00.000000000Z', '2026-01-01T00:00:00.000000000Z')`)
+	f.insertRaw(insertChange, "c-m2", "memory", "m2", `{"id":"m2","content":"old format","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}`)
+	_, err = application.NewUpdateMemory(f.deps).Execute(ctx, regressionBotID, "m2", "newer")
+	require.NoError(t, err)
+	_, err = application.NewRevertChange(f.deps).Execute(ctx, regressionBotID, "c-m2")
+	assert.ErrorIs(t, err, berrors.ErrRevertConflict, "a later change to the row is not undone")
+}
