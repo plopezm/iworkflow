@@ -88,8 +88,16 @@ type liveRun struct {
 	scheduleID string
 	cancel     context.CancelFunc
 	stopped    bool
+	startedAt  time.Time
 	// finished is closed once the run is recorded as ended and has left the live set.
 	finished chan struct{}
+}
+
+// RunInProgress is a run that has started and has not ended yet.
+type RunInProgress struct {
+	ExecutionID string
+	ScheduleID  string
+	StartedAt   time.Time
 }
 
 // entry is the loop's state for one active schedule: its next firing, and how it is computed.
@@ -212,6 +220,25 @@ func (s *Scheduler) Stop(botID string, executionID string) error {
 	run.stopped = true
 	run.cancel()
 	return nil
+}
+
+// InProgress lists the runs of the bot that are in progress now, oldest first. It is empty when no run is in progress.
+func (s *Scheduler) InProgress(botID string) []RunInProgress {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var runs []RunInProgress
+	for id, run := range s.live {
+		if run.botID == botID {
+			runs = append(runs, RunInProgress{ExecutionID: id, ScheduleID: run.scheduleID, StartedAt: run.startedAt})
+		}
+	}
+	sort.Slice(runs, func(i, j int) bool {
+		if !runs[i].StartedAt.Equal(runs[j].StartedAt) {
+			return runs[i].StartedAt.Before(runs[j].StartedAt)
+		}
+		return runs[i].ExecutionID < runs[j].ExecutionID
+	})
+	return runs
 }
 
 // StopBot asks every run of the bot in progress to stop, and waits until they have all returned or until ctx ends. A
@@ -463,7 +490,7 @@ func (s *Scheduler) launch(ctx context.Context, schedule models.Schedule, origin
 		return models.Execution{}, fmt.Errorf("scheduler: record run: %w", err)
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	run := &liveRun{botID: schedule.BotID(), scheduleID: schedule.ID(), cancel: cancel, finished: make(chan struct{})}
+	run := &liveRun{botID: schedule.BotID(), scheduleID: schedule.ID(), cancel: cancel, startedAt: now, finished: make(chan struct{})}
 	s.mu.Lock()
 	s.live[id] = run
 	s.mu.Unlock()

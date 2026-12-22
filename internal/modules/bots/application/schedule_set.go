@@ -11,6 +11,7 @@ type ScheduleUseCases struct {
 	RunNow     *RunScheduleNow
 	Stop       *StopExecution
 	Executions *ListExecutions
+	InProgress *ListRunsInProgress
 }
 
 // NewScheduleUseCases builds every schedule use case on the same collaborators.
@@ -25,5 +26,6 @@ func NewScheduleUseCases(deps ScheduleDeps) ScheduleUseCases {
 		RunNow:     NewRunScheduleNow(deps),
 		Stop:       NewStopExecution(deps),
 		Executions: NewListExecutions(deps),
+		InProgress: NewListRunsInProgress(deps),
 	}
 }

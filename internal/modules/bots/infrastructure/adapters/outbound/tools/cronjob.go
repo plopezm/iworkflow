@@ -19,7 +19,7 @@ const nameCronJobManage string = "cronjob_manage"
 // cronJobSchema is the JSON Schema of the cronjob_manage arguments. The action picks the operation; the other fields are
 // read only by the actions named in their descriptions.
 const cronJobSchema string = `{"type":"object","properties":{` +
-	`"action":{"type":"string","enum":["list","create","edit","pause","resume","run_now","stop","delete"],"description":"What to do. list shows the schedules; create needs name, prompt and when; edit changes the given fields of the schedule id; pause, resume, run_now and delete act on the schedule id; stop ends the run execution_id."},` +
+	`"action":{"type":"string","enum":["list","create","edit","pause","resume","run_now","stop","delete"],"description":"What to do. list shows the schedules and the runs in progress with their execution_id; create needs name, prompt and when; edit changes the given fields of the schedule id; pause, resume, run_now and delete act on the schedule id; stop ends the run execution_id."},` +
 	`"id":{"type":"string","description":"The schedule id (edit, pause, resume, run_now, delete)."},` +
 	`"execution_id":{"type":"string","description":"The run to stop (stop). run_now and the run list name it."},` +
 	`"name":{"type":"string","description":"The schedule's name (create, edit)."},` +
@@ -148,13 +148,15 @@ func runCronJob(ctx context.Context, uc application.ScheduleUseCases, botID stri
 	return "", fmt.Errorf("unknown action %q: the action is one of %s", in.Action, cronJobActions)
 }
 
-// cronJobList is the list action: one line per schedule with its state and next run.
+// cronJobList is the list action: one line per schedule with its state and next run, then the runs in progress with the
+// execution_id that stop needs.
 func cronJobList(ctx context.Context, uc application.ScheduleUseCases, botID string) (string, error) {
 	views, err := uc.List.Execute(ctx, botID)
 	if err != nil {
 		return "", cronJobError(err)
 	}
-	if len(views) == 0 {
+	runs := uc.InProgress.Execute(ctx, botID)
+	if len(views) == 0 && len(runs) == 0 {
 		return "no schedules", nil
 	}
 	var b strings.Builder
@@ -171,6 +173,12 @@ func cronJobList(ctx context.Context, uc application.ScheduleUseCases, botID str
 			next = view.NextRun.Format(time.RFC3339)
 		}
 		fmt.Fprintf(&b, "- %s %q [%s] %s; next run %s\n", view.Schedule.ID(), view.Schedule.Name(), state, describeSchedule(view.Schedule), next)
+	}
+	if len(runs) > 0 {
+		b.WriteString("runs in progress (stop one with stop and its execution_id):\n")
+		for _, run := range runs {
+			fmt.Fprintf(&b, "- execution_id %s of schedule %s, started %s\n", run.ExecutionID, run.ScheduleID, run.StartedAt.Format(time.RFC3339))
+		}
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }

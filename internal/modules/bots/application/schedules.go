@@ -353,6 +353,22 @@ func nextRun(deps ScheduleDeps, schedule models.Schedule, now time.Time) (time.T
 	return cronSchedule.Next(now), nil
 }
 
+// ListRunsInProgress returns the runs of the bot that are in progress now, so a run can be stopped by its id.
+type ListRunsInProgress struct{ deps ScheduleDeps }
+
+// NewListRunsInProgress builds the use case.
+func NewListRunsInProgress(deps ScheduleDeps) *ListRunsInProgress {
+	return &ListRunsInProgress{deps: deps}
+}
+
+// Execute returns the bot's runs in progress, oldest first. It is empty when no scheduler runs.
+func (u *ListRunsInProgress) Execute(_ context.Context, botID string) []RunInProgress {
+	if u.deps.Scheduler == nil {
+		return nil
+	}
+	return u.deps.Scheduler.InProgress(botID)
+}
+
 // clampLimit keeps a history limit within its bounds.
 func clampLimit(limit int) int {
 	switch {
