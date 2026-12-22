@@ -267,3 +267,42 @@ func TestCronJobListShowsTheRunsInProgressSoTheyCanBeStopped(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, list, execution.ID(), "a run that ended is no longer listed as in progress")
 }
+
+// noMemoryFiles stands in for the memory files: DeleteBot only removes them, and the test has none to remove.
+type noMemoryFiles struct{ outbound.MemoryStores }
+
+// Delete reports that the bot's memory file is gone.
+func (noMemoryFiles) Delete(context.Context, string) error { return nil }
+
+func TestDeletingABotStopsItsRunsAndItsSchedulesStopFiring(t *testing.T) {
+	f := newSchFixture(t, false)
+	ctx := context.Background()
+	alpha := f.oneSchedule("cada hora")
+	_, err := f.create.Execute(ctx, "beta", application.ScheduleInput{Name: "Beta", Prompt: "beta run", When: "cada hora"})
+	require.NoError(t, err)
+	f.runner.block = make(chan struct{}) // a run holds until it is cancelled
+	f.start()
+
+	_, err = f.runNow.Execute(ctx, "alpha", alpha.ID())
+	require.NoError(t, err)
+	<-f.runner.started
+
+	require.NoError(t, application.NewDeleteBot(f.repo, noMemoryFiles{}, f.scheduler).Execute(ctx, "alpha"))
+	select {
+	case <-f.runner.returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run of the deleted bot was not cancelled")
+	}
+
+	f.awaitTimer()
+	f.clock.Advance(time.Hour)
+	waitFor(t, "the other bot's schedule still runs", func() bool { return promptsRun(f, "beta run") })
+	assert.True(t, f.scheduler.Running())
+	alphaRuns := 0
+	for _, call := range f.runner.Calls() {
+		if call.BotID == "alpha" {
+			alphaRuns++
+		}
+	}
+	assert.Equal(t, 1, alphaRuns, "the deleted bot's schedule never fires again")
+}

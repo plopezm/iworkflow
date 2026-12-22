@@ -88,6 +88,8 @@ type liveRun struct {
 	scheduleID string
 	cancel     context.CancelFunc
 	stopped    bool
+	// finished is closed once the run is recorded as ended and has left the live set.
+	finished chan struct{}
 }
 
 // entry is the loop's state for one active schedule: its next firing, and how it is computed.
@@ -209,6 +211,29 @@ func (s *Scheduler) Stop(botID string, executionID string) error {
 	}
 	run.stopped = true
 	run.cancel()
+	return nil
+}
+
+// StopBot asks every run of the bot in progress to stop, and waits until they have all returned or until ctx ends. A
+// deleted bot's runs are stopped this way before its files are removed.
+func (s *Scheduler) StopBot(ctx context.Context, botID string) error {
+	s.mu.Lock()
+	var finished []chan struct{}
+	for _, run := range s.live {
+		if run.botID == botID {
+			run.stopped = true
+			run.cancel()
+			finished = append(finished, run.finished)
+		}
+	}
+	s.mu.Unlock()
+	for _, done := range finished {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return fmt.Errorf("stop the runs of bot %s: %w", botID, ctx.Err())
+		}
+	}
 	return nil
 }
 
@@ -438,7 +463,7 @@ func (s *Scheduler) launch(ctx context.Context, schedule models.Schedule, origin
 		return models.Execution{}, fmt.Errorf("scheduler: record run: %w", err)
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	run := &liveRun{botID: schedule.BotID(), scheduleID: schedule.ID(), cancel: cancel}
+	run := &liveRun{botID: schedule.BotID(), scheduleID: schedule.ID(), cancel: cancel, finished: make(chan struct{})}
 	s.mu.Lock()
 	s.live[id] = run
 	s.mu.Unlock()
@@ -475,6 +500,7 @@ func (s *Scheduler) execute(ctx context.Context, run *liveRun, execution models.
 	s.mu.Lock()
 	delete(s.live, execution.ID())
 	s.mu.Unlock()
+	close(run.finished)
 }
 
 // runSchedule builds the prompt (the schedule's text plus its skills) and runs it as a cron session of the bot.

@@ -31,7 +31,7 @@ func TestDeleteBotRemovesTheMemoryFileBeforeTheRow(t *testing.T) {
 		_, rowAtFileRemoval = repo.bots[botID]
 	}
 
-	require.NoError(t, application.NewDeleteBot(repo, stores).Execute(context.Background(), "vec"))
+	require.NoError(t, application.NewDeleteBot(repo, stores, nil).Execute(context.Background(), "vec"))
 	assert.True(t, rowAtFileRemoval, "the row still exists while the file is removed, so a failed removal keeps the bot")
 	assert.Equal(t, []string{"vec"}, stores.deleted)
 	assert.Empty(t, repo.bots)
@@ -42,7 +42,7 @@ func TestDeleteBotKeepsTheRowWhenTheFileCannotBeRemoved(t *testing.T) {
 	repo, stores := seedDeletableBot(t)
 	stores.failDelete = errDisk
 
-	err := application.NewDeleteBot(repo, stores).Execute(context.Background(), "vec")
+	err := application.NewDeleteBot(repo, stores, nil).Execute(context.Background(), "vec")
 	assert.ErrorIs(t, err, errDisk)
 	assert.Contains(t, repo.bots, "vec", "the bot is not deleted when its memory file is still there")
 }
@@ -51,7 +51,7 @@ func TestDeleteBotReportsWhenTheRowFailsAfterTheFileIsGone(t *testing.T) {
 	repo, stores := seedDeletableBot(t)
 	repo.failDeleteBot = errDisk
 
-	err := application.NewDeleteBot(repo, stores).Execute(context.Background(), "vec")
+	err := application.NewDeleteBot(repo, stores, nil).Execute(context.Background(), "vec")
 	assert.ErrorIs(t, err, errDisk, "the failing part is reported")
 	assert.Equal(t, []string{"vec"}, stores.deleted, "the file went first, so the bot can be deleted again without losing anything")
 	assert.Contains(t, repo.bots, "vec")
@@ -60,7 +60,7 @@ func TestDeleteBotReportsWhenTheRowFailsAfterTheFileIsGone(t *testing.T) {
 func TestDeleteBotOfUnknownIdTouchesNoFile(t *testing.T) {
 	repo, stores := seedDeletableBot(t)
 
-	err := application.NewDeleteBot(repo, stores).Execute(context.Background(), "../vec")
+	err := application.NewDeleteBot(repo, stores, nil).Execute(context.Background(), "../vec")
 	assert.ErrorIs(t, err, berrors.ErrBotNotFound)
 	assert.Empty(t, stores.deleted)
 	assert.Contains(t, repo.bots, "vec")

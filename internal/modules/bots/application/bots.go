@@ -114,20 +114,30 @@ func (u *UpdateBot) Execute(ctx context.Context, id string, input BotInput) (mod
 	return bot, nil
 }
 
-// DeleteBot removes a bot together with its memory file.
+// BotRuns is what DeleteBot needs from the running scheduler: it stops the bot's runs and waits for them, and it wakes
+// the clock so the bot's schedules leave it.
+type BotRuns interface {
+	StopBot(ctx context.Context, botID string) error
+	Wake()
+}
+
+// DeleteBot removes a bot together with its memory file and its schedules.
 //
-// The order is fixed: the bot must exist, then its memory file is removed, then its row. A failed file removal keeps
-// the bot, which can be deleted again once the cause is gone. A failed row removal after the file is gone leaves the
-// bot without its memory, and the error says so; deleting it again completes the job. The reverse order would delete
-// the row and then fail to remove the file, orphaning the memory with no bot left to reach it.
+// The order is fixed: the bot must exist, its runs in progress are stopped and waited for, then its memory file is
+// removed, then its row. A failed file removal keeps the bot, which can be deleted again once the cause is gone. A failed
+// row removal after the file is gone leaves the bot without its memory, and the error says so; deleting it again
+// completes the job. The reverse order would delete the row and then fail to remove the file, orphaning the memory with
+// no bot left to reach it. Once the row is gone the runs are stopped again, in case one started meanwhile, and the
+// scheduler is woken so the bot's schedules leave its clock. runs may be nil when no scheduler runs.
 type DeleteBot struct {
 	repo   outbound.BotRepository
 	stores outbound.MemoryStores
+	runs   BotRuns
 }
 
 // NewDeleteBot builds the use case.
-func NewDeleteBot(repo outbound.BotRepository, stores outbound.MemoryStores) *DeleteBot {
-	return &DeleteBot{repo: repo, stores: stores}
+func NewDeleteBot(repo outbound.BotRepository, stores outbound.MemoryStores, runs BotRuns) *DeleteBot {
+	return &DeleteBot{repo: repo, stores: stores, runs: runs}
 }
 
 // Execute fails with ErrBotNotFound, ErrInvalidID (an id that is not a safe file name), ErrMemoryStorage when the
@@ -136,10 +146,30 @@ func (u *DeleteBot) Execute(ctx context.Context, id string) error {
 	if _, err := u.repo.GetBot(ctx, id); err != nil {
 		return fmt.Errorf("delete bot: %w", err)
 	}
+	if err := u.stopRuns(ctx, id); err != nil {
+		return err
+	}
 	if err := u.stores.Delete(ctx, id); err != nil {
 		return fmt.Errorf("delete bot: %w: %w", berrors.ErrMemoryStorage, err)
 	}
 	if err := u.repo.DeleteBot(ctx, id); err != nil {
+		return fmt.Errorf("delete bot: %w", err)
+	}
+	if err := u.stopRuns(ctx, id); err != nil {
+		return err
+	}
+	if u.runs != nil {
+		u.runs.Wake()
+	}
+	return nil
+}
+
+// stopRuns cancels the bot's runs in progress, when a scheduler runs.
+func (u *DeleteBot) stopRuns(ctx context.Context, id string) error {
+	if u.runs == nil {
+		return nil
+	}
+	if err := u.runs.StopBot(ctx, id); err != nil {
 		return fmt.Errorf("delete bot: %w", err)
 	}
 	return nil
