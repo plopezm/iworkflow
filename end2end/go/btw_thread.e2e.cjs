@@ -289,6 +289,28 @@ module.exports = {
       },
     },
     {
+      name: 'btw ask before htmx binds: Enter in the ask box neither reloads the page nor puts the question in the URL',
+      fn: async (ctx) => {
+        await claudeTaskPage(ctx, `btw-nohtmx-${tag}`);
+        await openBtw(ctx);
+        // htmx binds the btw form with its listeners. The same markup without them is the form before htmx binds it: it
+        // has no action, so a native submit used to send the question as a GET, reloading the page with it in the URL.
+        await ctx.page.evaluate(() => {
+          const form = document.querySelector('[data-composer] [data-btw-form]');
+          form.replaceWith(form.cloneNode(true));
+        });
+        const question = `pregunta sin htmx ${tag}`;
+        const before = ctx.page.url();
+        await ctx.page.locator(BTW_INPUT).fill(question);
+        await ctx.page.locator(BTW_INPUT).press('Enter');
+        await sleep(800);
+        ctx.assert(ctx.page.url() === before, `Enter cambió la dirección a ${ctx.page.url()}`);
+        ctx.assert(!ctx.page.url().includes('message='), 'la pregunta llegó a la dirección de la página');
+        ctx.assert(await ctx.page.locator(BTW_INPUT).inputValue() === question, 'la pregunta debe seguir en la caja');
+        ctx.assert(forkCalls(question).length === 0, 'el fork no debe recibir una pregunta que no se envió');
+      },
+    },
+    {
       name: 'btw discard: Salir leaves the btw mode and drops the thread',
       fn: async (ctx) => {
         await claudeTaskPage(ctx, `btw-salir-${tag}`);
