@@ -108,6 +108,7 @@ The terminal you see is this session. The agent runs with the node's own environ
 
 - **File tree, file viewer, git changes and content search** are read through the node: the tree (`worktree/tree`), a text file (`worktree/read`), the committed version of a file (`worktree/base`), the git status (`worktree/changes`), the file list (`worktree/files`), the content search (`worktree/search`) and images (`worktree/image`).
 - **The live diff** is computed on the node, against the base commit recorded when the worktree was created (`worktree/diff`).
+- **A new session is not offered for a node task.** A terminal task has none, here or on a node: the button is hidden, and a request for one is refused before the node is asked.
 - **Writes are refused.** Saving, staging, unstaging, discarding and committing a file on a remote task return a message that says only the agent on the node changes its files. The message is translated.
 - **Hook and notification events** flow from the node to the master on the event stream (`POST /relay/v1/events`). The node sends one frame per event, with a sequence number, the kind, the task and the payload. A quiet stream receives a heartbeat every 15 seconds. The master treats 45 seconds of silence as a dead node and reconnects, with a backoff that starts at 1 second, doubles, and stops at 1 minute. The backoff restarts after a stream delivers an event or stays open for at least 30 seconds.
 
@@ -121,7 +122,7 @@ The terminal you see is this session. The agent runs with the node's own environ
    - the branch, when it still exists, points at the confirmed commit (otherwise: `head_moved`, HTTP 409), and
    - the worktree is clean (otherwise: `worktree_dirty`, HTTP 409).
    A refusal keeps the worktree. The master retries, and the next sync commits the pending changes again before it fetches, so a dirty worktree clears once the work is committed.
-4. **When the branch is gone**, the node removes the worktree with `git worktree remove --force`. That deletes the **ignored files** in the worktree too. This is the current behavior, and a decision on it is still open (see [Relay mode](relay.md#known-gaps)).
+4. **When the branch is gone**, the node removes the worktree with `git worktree remove --force`. That deletes the **ignored files** in the worktree too. This is the accepted behavior: the node keeps no copy of ignored files.
 
 *Who acts:* the master decides and confirms; the node commits and removes.
 
@@ -131,14 +132,14 @@ The terminal you see is this session. The agent runs with the node's own environ
 2. The master retries the sync **every 30 seconds**.
 3. **One sync at a time per task.** Sync, resume, new session and related-project restart share a per-task turn, so two of them never change the worktree at once.
 4. **Before it removes anything**, the master re-reads the task. A task that was resumed in the meantime is never removed.
-5. **Stale copies are released.** When a task resumes or starts a new session, its worktree is live again, so the master releases the copy of its last result.
+5. **Stale copies are released.** When a task resumes, its worktree is live again, so the master releases the copy of its last result.
 
 *Who acts:* nobody needs to act; bring the node back online and the next retry completes the sync.
 
 ## 9. Review and merge on the master
 
 1. **Diff, pin range and merge run on the master** from the copy under `refs/relay/<node>/<task>`. The node is not needed.
-2. **Before the copy exists**, these actions fail closed with a "not synced yet" message. The message is currently shown in Spanish only.
+2. **Before the copy exists**, these actions fail closed with a "not synced yet" message, translated like the other refusals.
 3. **After a merge or a discard**, the master releases the copy. If the release fails, the sweep that runs every 30 seconds deletes it later.
 4. **Discarding a task that never synced** removes its worktree on the node, best effort. If the node is offline, the master logs the worktree that stayed behind, and it has to be removed by hand on the node.
 
@@ -151,7 +152,7 @@ The terminal you see is this session. The agent runs with the node's own environ
 | Node | The task worktree and its branch | After the master confirms its copy, or on discard of a task that never synced (best effort) |
 | Node | The hook settings of a launch | When the launch ends. Settings left by a node that stopped during a launch are swept after 24 hours, at most once an hour |
 | Node | Agent event files | Pruned when they have not changed for 7 days |
-| Master | `refs/relay/<node>/<task>` | After a merge or a discard. Also when the task resumes or starts a new session. A failed release is retried by the sweep |
+| Master | `refs/relay/<node>/<task>` | After a merge or a discard. Also when the task resumes. A failed release is retried by the sweep |
 
 ## 11. When something fails
 

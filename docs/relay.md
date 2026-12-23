@@ -122,7 +122,7 @@ When a remote task finishes, the work comes back to the master:
 2. The master fetches the task branch into its own repository, under **`refs/relay/<node>/<task>`**.
 3. Only when the master holds that copy, the node removes the task's worktree and branch, and only if the branch still points at the commit the master confirmed and the worktree has no uncommitted work. A branch that moved since keeps its worktree.
 
-A worktree with uncommitted work is refused (`worktree_dirty`) and kept. The master retries after the node has committed the pending changes again, so it clears once the work is committed. When the branch is already gone, the node removes the worktree with `git worktree remove --force`, which also deletes the worktree's **ignored files** (for example build output). That behavior is pending a decision; see [Known gaps](#known-gaps).
+A worktree with uncommitted work is refused (`worktree_dirty`) and kept. The master retries after the node has committed the pending changes again, so it clears once the work is committed. When the branch is already gone, the node removes the worktree with `git worktree remove --force`, which also deletes the worktree's **ignored files** (for example build output). That is the accepted behavior: the node keeps no copy of the ignored files.
 
 The master keeps the copy, so diff and merge run on the master from then on. While a task still runs, its diff is read from the node.
 
@@ -157,6 +157,7 @@ The master and the nodes can run Linux, macOS or Windows, in any mix. The wire p
 
 These are the limits of relay mode in this version:
 
+- **A new session is not offered for a node task.** A terminal task has no new session, here or on a node: the button is hidden, and a request for one is refused before the node is asked, so nothing changes on the node.
 - **Remote tasks run in Terminal mode only.** A task on a node that is set to **Chat** (stream-json) is refused at the start with a message that says nodes run their agents in terminal mode. The task stays in backlog, with no worktree created on the node.
 - **Only Claude Code runs on a node.** Any other agent is refused before the task is claimed. The task stays in backlog and nothing is created on the node. Pick Claude Code, or run the task on this PC.
 - **Agent logins and binaries are configured by hand on each node.** The master's `IWF_CLAUDE_BIN` and similar settings do not apply to a node, which uses `claude` from its own `PATH`.
@@ -168,7 +169,7 @@ These are the limits of relay mode in this version:
 - **Nodes must be rebuilt with the master.** The protocol version is checked at the handshake, so a node built from an older version is refused, and so is a master with an older one. Rebuild all of them together.
 - **Certificate renewal changes the node's fingerprint.** Copy the new value into the master.
 
-**Messages.** Refusals and status messages of relay mode are shown in English, Spanish, Chinese, German and French. The exceptions are listed under [Known gaps](#known-gaps).
+**Messages.** Refusals and status messages of relay mode are shown in English, Spanish, Chinese, German and French. A node failure that is not a specific refusal shows one generic message in the same five languages.
 
 ### Known gaps
 
@@ -176,8 +177,6 @@ These are open issues of this version, not design choices:
 
 - Agent hooks and notifications have not been checked end to end with a real Claude Code.
 - Nothing has been run on macOS or Windows (see [Mixed operating systems](#mixed-operating-systems)).
-- The changes view reads the whole `git status` of the worktree before it refuses a list that is too large.
-- Redaction of remote URLs in logs and errors uses a regular expression. It misses a password that contains an unescaped `/`, and scp-style URLs without a scheme (`user:token@host:path`).
-- Some messages about node availability and sync, for example "not synced yet", are still Spanish only.
+- A worktree with more than 50,000 changed paths gets no changes list: the view shows a message instead of a partial list.
+- Redaction of remote URLs in logs and errors is pattern based. It hides the userinfo of a URL (also a password with an unescaped `/`), the user and password of an scp-style remote (`user:token@host:path`), and credential-named query parameters. A credential written in another shape would not be hidden.
 - The Chinese, German and French translations have not been reviewed by a native speaker.
-- Ignored files in a node worktree are deleted when its branch is gone. This is pending a decision (see [Result sync](#result-sync)).

@@ -108,6 +108,7 @@ La terminal que ves es esta sesión. El agente se ejecuta con el entorno propio 
 
 - **Árbol de ficheros, visor de ficheros, cambios de git y búsqueda de contenido** se leen a través del nodo: el árbol (`worktree/tree`), un fichero de texto (`worktree/read`), la versión commiteada de un fichero (`worktree/base`), el estado de git (`worktree/changes`), la lista de ficheros (`worktree/files`), la búsqueda de contenido (`worktree/search`) y las imágenes (`worktree/image`).
 - **El diff en vivo** se calcula en el nodo, contra el commit base registrado al crear el worktree (`worktree/diff`).
+- **No se ofrece una nueva sesión para una tarea de nodo.** Una tarea en terminal no tiene nueva sesión, ni aquí ni en un nodo: el botón se oculta, y una petición de nueva sesión se rechaza antes de preguntar al nodo.
 - **Las escrituras se rechazan.** Guardar, preparar, quitar de preparación, descartar y commitear un fichero de una tarea remota devuelven un mensaje que indica que solo el agente del nodo cambia sus ficheros. El mensaje está traducido.
 - **Los eventos de hooks y notificaciones** llegan del nodo al maestro por el flujo de eventos (`POST /relay/v1/events`). El nodo envía un frame por evento, con número de secuencia, tipo, tarea y carga. Un flujo sin actividad recibe un latido cada 15 segundos. El maestro considera 45 segundos de silencio como un nodo caído y vuelve a conectar, con una espera que empieza en 1 segundo, se duplica y se detiene en 1 minuto. La espera se reinicia cuando un flujo entrega un evento o permanece abierto al menos 30 segundos.
 
@@ -121,7 +122,7 @@ La terminal que ves es esta sesión. El agente se ejecuta con el entorno propio 
    - la rama, cuando todavía existe, apunta al commit confirmado (si no: `head_moved`, HTTP 409), y
    - el worktree está limpio (si no: `worktree_dirty`, HTTP 409).
    Un rechazo deja el worktree como está. El maestro reintenta, y la siguiente sincronización vuelve a commitear los cambios pendientes antes de traer la rama, así que un worktree sucio se limpia cuando el trabajo queda commiteado.
-4. **Cuando la rama ya no existe**, el nodo elimina el worktree con `git worktree remove --force`. Eso borra también los **ficheros ignorados** del worktree. Es el comportamiento actual, y la decisión sobre él sigue abierta (ver [Modo relay](relay.md#lagunas-conocidas)).
+4. **Cuando la rama ya no existe**, el nodo elimina el worktree con `git worktree remove --force`. Eso borra también los **ficheros ignorados** del worktree. Es el comportamiento aceptado: el nodo no guarda copia de los ficheros ignorados.
 
 *Quién actúa:* el maestro decide y confirma; el nodo commitea y elimina.
 
@@ -131,14 +132,14 @@ La terminal que ves es esta sesión. El agente se ejecuta con el entorno propio 
 2. El maestro reintenta la sincronización **cada 30 segundos**.
 3. **Una sincronización a la vez por tarea.** La sincronización, la reanudación, la nueva sesión y el reinicio por proyectos relacionados comparten un turno por tarea, así que dos de ellos nunca cambian el worktree a la vez.
 4. **Antes de eliminar nada**, el maestro vuelve a leer la tarea. Una tarea que se reanudó mientras tanto nunca se elimina.
-5. **Las copias antiguas se liberan.** Cuando una tarea se reanuda o inicia una nueva sesión, su worktree vuelve a estar activo, así que el maestro libera la copia de su último resultado.
+5. **Las copias antiguas se liberan.** Cuando una tarea se reanuda, su worktree vuelve a estar activo, así que el maestro libera la copia de su último resultado.
 
 *Quién actúa:* nadie tiene que hacer nada; cuando el nodo vuelva a estar en línea, el siguiente reintento completa la sincronización.
 
 ## 9. Revisión e integración en el maestro
 
 1. **El diff, el rango de pin y la integración se ejecutan en el maestro** desde la copia en `refs/relay/<nodo>/<tarea>`. No hace falta el nodo.
-2. **Antes de que exista la copia**, estas acciones fallan de forma cerrada con un mensaje de "todavía no está sincronizado". Ese mensaje hoy solo aparece en español.
+2. **Antes de que exista la copia**, estas acciones fallan de forma cerrada con un mensaje de "todavía no está sincronizado", traducido como los demás rechazos.
 3. **Después de integrar o descartar**, el maestro libera la copia. Si la liberación falla, la pasada de limpieza que se ejecuta cada 30 segundos la borra más tarde.
 4. **Descartar una tarea que nunca se sincronizó** elimina su worktree en el nodo, con el mejor esfuerzo posible. Si el nodo está sin conexión, el maestro lo registra en el log y el worktree tiene que eliminarse a mano en el nodo.
 
@@ -151,7 +152,7 @@ La terminal que ves es esta sesión. El agente se ejecuta con el entorno propio 
 | Nodo | El worktree de la tarea y su rama | Después de que el maestro confirme su copia, o al descartar una tarea que nunca se sincronizó (con el mejor esfuerzo posible) |
 | Nodo | Los ajustes de hooks de un arranque | Cuando el arranque termina. Los ajustes que deja un nodo que se paró durante un arranque se barren después de 24 horas, como mucho una vez por hora |
 | Nodo | Ficheros de eventos de los agentes | Se eliminan cuando llevan 7 días sin cambiar |
-| Maestro | `refs/relay/<nodo>/<tarea>` | Después de integrar o descartar. También cuando la tarea se reanuda o inicia una nueva sesión. Si la liberación falla, la pasada de limpieza la reintenta |
+| Maestro | `refs/relay/<nodo>/<tarea>` | Después de integrar o descartar. También cuando la tarea se reanuda. Si la liberación falla, la pasada de limpieza la reintenta |
 
 ## 11. Cuando algo falla
 

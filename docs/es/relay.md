@@ -122,7 +122,7 @@ Cuando una tarea remota termina, el trabajo vuelve al maestro:
 2. El maestro trae la rama de la tarea a su propio repositorio, en **`refs/relay/<nodo>/<tarea>`**.
 3. Solo cuando el maestro tiene esa copia, el nodo elimina el worktree y la rama de la tarea, y solo si la rama sigue apuntando al commit que el maestro confirmó y el worktree no tiene trabajo sin commitear. Una rama que se movió después conserva su worktree.
 
-Un worktree con trabajo sin commitear se rechaza (`worktree_dirty`) y se conserva. El maestro reintenta después de que el nodo vuelva a commitear los cambios pendientes, así que se limpia cuando el trabajo queda commiteado. Cuando la rama ya no existe, el nodo elimina el worktree con `git worktree remove --force`, que también borra los **ficheros ignorados** del worktree (por ejemplo, la salida de la compilación). Ese comportamiento está pendiente de una decisión; ver [Lagunas conocidas](#lagunas-conocidas).
+Un worktree con trabajo sin commitear se rechaza (`worktree_dirty`) y se conserva. El maestro reintenta después de que el nodo vuelva a commitear los cambios pendientes, así que se limpia cuando el trabajo queda commiteado. Cuando la rama ya no existe, el nodo elimina el worktree con `git worktree remove --force`, que también borra los **ficheros ignorados** del worktree (por ejemplo, la salida de la compilación). Ese es el comportamiento aceptado: el nodo no guarda copia de los ficheros ignorados.
 
 El maestro guarda la copia, así que a partir de ahí el diff y la integración se hacen en el maestro. Mientras la tarea sigue en marcha, su diff se lee del nodo.
 
@@ -157,6 +157,7 @@ El maestro y los nodos pueden ser Linux, macOS o Windows, en cualquier combinaci
 
 Estos son los límites del modo relay en esta versión:
 
+- **No se ofrece una nueva sesión para una tarea de nodo.** Una tarea en terminal no tiene nueva sesión, ni aquí ni en un nodo: el botón se oculta, y una petición de nueva sesión se rechaza antes de preguntar al nodo, así que nada cambia en el nodo.
 - **Las tareas remotas se ejecutan solo en modo Terminal.** Una tarea en un nodo configurada en **Chat** (stream-json) se rechaza al arrancar con un mensaje que indica que los nodos solo ejecutan sus agentes en modo terminal. La tarea se queda en backlog, sin worktree creado en el nodo.
 - **Solo Claude Code se ejecuta en un nodo.** Cualquier otro agente se rechaza antes de reclamar la tarea. La tarea se queda en backlog y no se crea nada en el nodo. Elige Claude Code, o ejecuta la tarea en este PC.
 - **Los logins y los binarios de los agentes se configuran a mano en cada nodo.** Las variables del maestro, como `IWF_CLAUDE_BIN`, no se aplican a un nodo, que usa `claude` de su propio `PATH`.
@@ -168,7 +169,7 @@ Estos son los límites del modo relay en esta versión:
 - **Los nodos deben recompilarse junto con el maestro.** La versión del protocolo se comprueba en el handshake: un nodo compilado con una versión anterior se rechaza, y también un maestro con una anterior. Recompila todos a la vez.
 - **Una renovación del certificado cambia la huella del nodo.** Copia la huella nueva en el maestro.
 
-**Mensajes.** Los avisos y los mensajes de estado del modo relay se muestran en inglés, español, chino, alemán y francés. Las excepciones están en [Lagunas conocidas](#lagunas-conocidas).
+**Mensajes.** Los avisos y los mensajes de estado del modo relay se muestran en inglés, español, chino, alemán y francés. Un fallo del nodo que no es un rechazo concreto muestra un único mensaje genérico en los mismos cinco idiomas.
 
 ### Lagunas conocidas
 
@@ -176,8 +177,6 @@ Son problemas abiertos de esta versión, no decisiones de diseño:
 
 - Los hooks y las notificaciones del agente no se han comprobado de extremo a extremo con un Claude Code real.
 - No se ha ejecutado nada en macOS ni en Windows (ver [Sistemas operativos mezclados](#sistemas-operativos-mezclados)).
-- La vista de cambios lee todo el `git status` del worktree antes de rechazar una lista demasiado grande.
-- La redacción de URLs remotas en los logs y los errores se hace con una expresión regular. No cubre una contraseña que contiene un `/` sin escapar, ni las URL estilo scp sin esquema (`usuario:token@host:ruta`).
-- Algunos mensajes sobre la disponibilidad y la sincronización de los nodos, por ejemplo «todavía no está sincronizado», siguen solo en español.
+- Un worktree con más de 50.000 rutas cambiadas no tiene lista de cambios: la vista muestra un mensaje en lugar de una lista parcial.
+- La redacción de URLs remotas en los logs y los errores se basa en patrones. Oculta el userinfo de una URL (también una contraseña con un `/` sin escapar), el usuario y la contraseña de un remoto estilo scp (`usuario:token@host:ruta`) y los parámetros de consulta con nombre de credencial. Una credencial escrita de otra forma no quedaría oculta.
 - Las traducciones al chino, alemán y francés no han sido revisadas por una persona nativa.
-- Los ficheros ignorados de un worktree del nodo se borran cuando su rama ya no existe. Está pendiente de una decisión (ver [Sincronización del resultado](#sincronización-del-resultado)).
