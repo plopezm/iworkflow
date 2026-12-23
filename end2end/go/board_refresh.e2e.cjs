@@ -6,6 +6,7 @@
 //    state (htmx "throttle" drops the events of its window and would miss it);
 //  - the refresh keeps the nodes of the sidebar (morph) instead of replacing them, so a click is not lost.
 const SIDEBAR = '#board-sidebar';
+const helpers = require('./_task_creation_helpers.cjs');
 
 async function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -57,6 +58,16 @@ async function openShell(ctx) {
   await recordSidebarRequests(ctx.page);
   await untilQuiet(ctx.page, 500, 10000);
   await ctx.page.evaluate(() => { window.__sidebarRequests.length = 0; });
+}
+
+// The "…" menus of the sidebar belong to the rows of the workspaces: an empty sidebar (no workspace registered, as in a
+// run of this module alone) has none. The test registers one, the way the user does, and reopens the shell so the row
+// is rendered. The module runs its tests in order, so the workspace only shows up in the tests after it.
+async function ensureWorkspaceMenu(ctx) {
+  const menus = await ctx.page.locator(`${SIDEBAR} [data-menu-trigger]`).count();
+  if (menus > 0) return;
+  await helpers.registerRepo(ctx, 'board-refresh');
+  await openShell(ctx);
 }
 
 // Keeps a reference to the first node inside the sidebar, so the test can tell if a refresh replaced it. A morph
@@ -127,6 +138,7 @@ module.exports = {
       name: 'sidebar_menu_open: la recarga no cierra el menú "…" abierto',
       fn: async (ctx) => {
         await openShell(ctx);
+        await ensureWorkspaceMenu(ctx);
         await ctx.page.click(`${SIDEBAR} [data-menu-trigger]`);
         await fireChanged(ctx.page, 1, 0);
         await untilRequests(ctx.page, 1, 5000);
