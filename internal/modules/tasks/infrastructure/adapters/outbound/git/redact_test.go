@@ -14,20 +14,28 @@ import (
 func TestRedactRemoteTextHidesURLUserinfoAndTokenQueries(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
-		"userinfo with password":    "fatal: unable to access 'https://deploy:S3cret@git.example.test/r.git/': Could not resolve host",
-		"userinfo name only":        "https://octocat@host/x",
-		"token query value":         "https://h/x.git?access_token=QTOK&ref=main",
-		"api key before a fragment": "https://h/x?ref=main&api_key=K1#frag",
-		"no credentials":            "remote: Password authentication not supported; see https://h/docs",
-		"plain repository":          "fatal: repository 'https://h/x.git/' not found",
+		"userinfo with password":       "fatal: unable to access 'https://deploy:S3cret@git.example.test/r.git/': Could not resolve host",
+		"userinfo name only":           "https://octocat@host/x",
+		"token query value":            "https://h/x.git?access_token=QTOK&ref=main",
+		"api key before a fragment":    "https://h/x?ref=main&api_key=K1#frag",
+		"unescaped slash in password":  "fatal: unable to access 'https://deploy:S3/cret@git.example.test/r.git/': Could not resolve host",
+		"scp style user and password":  "fatal: 'deploy:S3cret@git.example.test:org/repo.git' not found",
+		"cookie bearer and session":    "https://h/x?cookie=C1&bearer=B1&sessionid=S1&ref=main",
+		"no credentials":               "remote: Password authentication not supported; see https://h/docs",
+		"scp style without a password": "remote: git@github.com:org/repo.git",
+		"plain repository":             "fatal: repository 'https://h/x.git/' not found",
 	}
 	want := map[string]string{
-		"userinfo with password":    "fatal: unable to access 'https://***@git.example.test/r.git/': Could not resolve host",
-		"userinfo name only":        "https://***@host/x",
-		"token query value":         "https://h/x.git?access_token=***&ref=main",
-		"api key before a fragment": "https://h/x?ref=main&api_key=***#frag",
-		"no credentials":            "remote: Password authentication not supported; see https://h/docs",
-		"plain repository":          "fatal: repository 'https://h/x.git/' not found",
+		"userinfo with password":       "fatal: unable to access 'https://***@git.example.test/r.git/': Could not resolve host",
+		"userinfo name only":           "https://***@host/x",
+		"token query value":            "https://h/x.git?access_token=***&ref=main",
+		"api key before a fragment":    "https://h/x?ref=main&api_key=***#frag",
+		"unescaped slash in password":  "fatal: unable to access 'https://***@git.example.test/r.git/': Could not resolve host",
+		"scp style user and password":  "fatal: '***@git.example.test:org/repo.git' not found",
+		"cookie bearer and session":    "https://h/x?cookie=***&bearer=***&sessionid=***&ref=main",
+		"no credentials":               "remote: Password authentication not supported; see https://h/docs",
+		"scp style without a password": "remote: git@github.com:org/repo.git",
+		"plain repository":             "fatal: repository 'https://h/x.git/' not found",
 	}
 	for name, text := range cases {
 		t.Run(name, func(t *testing.T) {

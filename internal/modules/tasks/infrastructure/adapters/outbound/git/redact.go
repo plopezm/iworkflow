@@ -5,19 +5,28 @@ import "regexp"
 // redactedMark replaces the secret part of a remote URL in any text that leaves the refresh: a log line or an error.
 const redactedMark = "***"
 
-// urlUserinfo matches the userinfo of a URL (user, or user:token, before the @) that follows a scheme. It cannot cross a
-// slash or a space, so it stops at the host; the last @ before the host is the one that closes the userinfo.
-var urlUserinfo = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)[^\s/]*@`)
+// urlUserinfo matches the userinfo of a URL that follows a scheme: everything up to the last @ of the word, so a password with
+// an unescaped slash is hidden too. The cost is that a URL with an @ later in its path loses the part before that @; that
+// is accepted, because a log line must never show a password. A word ends at a space or a quote.
+var urlUserinfo = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)[^\s'"]*@`)
 
-// tokenQuery matches a query parameter whose name looks like a credential (token, secret, password, key, auth, signature or
-// credential) and its value. The name is case-insensitive; the value ends at the next separator or quote.
-var tokenQuery = regexp.MustCompile(`(?i)([?&][^=&\s#'"]*(?:token|secret|pass|auth|key|sig|credential)[^=&\s#'"]*=)[^&\s#'"]*`)
+// scpUserinfo matches the user and password of an scp-style remote (user:password@host:path, with no scheme). The user is
+// required to be followed by a colon, so git@host:path (no password) is left as it is. The password may hold slashes; the
+// first character after the colon is not a slash, so a scheme that was not redacted is not matched as a password.
+var scpUserinfo = regexp.MustCompile(`(^|[\s'"(])[A-Za-z0-9._\-]+:[^\s'"/][^\s'"]*@`)
 
-// redactRemoteText returns text with the credentials of any URL in it removed: the userinfo becomes ***@ and the value of a
-// token-like query parameter becomes ***. The rest of the text is kept as it is. Git output can carry the URL of a remote,
-// so every text of a remote call goes through here before it is logged or returned.
+// tokenQuery matches a query parameter whose name looks like a credential (token, secret, password, key, auth, signature,
+// credential, cookie, bearer, private or session) and its value. The name is case-insensitive; the value ends at the next
+// separator or quote.
+var tokenQuery = regexp.MustCompile(`(?i)([?&][^=&\s#'"]*(?:token|secret|pass|auth|key|sig|credential|cookie|bearer|private|session)[^=&\s#'"]*=)[^&\s#'"]*`)
+
+// redactRemoteText returns text with the credentials of any remote URL in it removed: the userinfo of a URL, or the user and
+// password of an scp-style remote, becomes ***@ and the value of a credential-like query parameter becomes ***. The rest of
+// the text is kept as it is. Git output can carry the URL of a remote, so every text of a remote call goes through here before
+// it is logged or returned.
 func redactRemoteText(text string) string {
 	text = urlUserinfo.ReplaceAllString(text, "${1}"+redactedMark+"@")
+	text = scpUserinfo.ReplaceAllString(text, "${1}"+redactedMark+"@")
 	return tokenQuery.ReplaceAllString(text, "${1}"+redactedMark)
 }
 
