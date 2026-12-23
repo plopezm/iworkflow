@@ -597,11 +597,11 @@ func navEntriesOf(group navGroup) []navEntry {
 // navEntries are the migrated top-level destinations, in display order.
 var navEntries = []navEntry{
 	{Href: "/", Icon: "▦", Title: func(ctx context.Context) string { return taskscomponents.BoardTitle(ctx, "") }, Group: navTop},
+	{Href: botsstate.BotsPath, Icon: "✦", Title: botscomponents.BotsTabTitle, Group: navTop},
 	{Href: workspacesPath, Icon: "▤", Title: workspacespages.ListTitle, Group: navProjects},
 	{Href: agentsFilesPath, Icon: "§", Title: agentsfilespages.TabTitle.T, Group: navProjects},
 	{Href: jiraPath, Icon: "◈", Title: func(context.Context) string { return "Jira" }, Group: navDocumentation},
 	{Href: summariesstate.PagePath, Icon: "≡", Title: summariespages.Title, Group: navDocumentation},
-	{Href: botsstate.BotsPath, Icon: "✦", Title: botscomponents.BotsTabTitle, Group: navSystem},
 	{Href: botsstate.PermissionsPath, Icon: "⚑", Title: botscomponents.PermissionsTabTitle, Group: navSystem},
 	{Href: taskhooksstate.ScreenPath, Icon: "⚓", Title: taskhookscomponents.TabTitle, Group: navSystem},
 	{Href: terminalsPath, Icon: "❯", Title: terminalpages.TerminalsTitle, Group: navSystem},
