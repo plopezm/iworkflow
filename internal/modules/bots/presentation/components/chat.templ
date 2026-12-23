@@ -1,0 +1,279 @@
+package components
+
+import (
+	ui "iworkflow/internal/core/components"
+	"iworkflow/internal/core/dock/link"
+	"iworkflow/internal/core/markdown"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// Chat is the chat tab of one bot. On a phone the conversations are a row of chips above the conversation; on a desktop they
+// are a column beside it. Every action replaces the whole screen, and the log polls itself only while an answer runs. The
+// composer sits outside the log, so what the user typed survives the polls.
+templ Chat(view state.ChatScreen) {
+	<section id={ state.BotChatHostID(view.BotID) } class="flex h-full min-h-0 flex-col gap-3 p-3 md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:gap-5 md:p-5" data-bot-chat>
+		if view.Missing {
+			<div class="stack gap-3 p-4">
+				@ui.ErrorText(msgChatNotFound.T(ctx))
+				@link.Tab(link.Props{Href: state.BotsPath, Class: "btn-secondary", Role: "button"}) {
+					{ msgBackToBots.T(ctx) }
+				}
+			</div>
+		} else {
+			@chatSidebar(view)
+			@chatMain(view)
+		}
+	</section>
+}
+
+// chatSidebar lists the conversations, the newest first, and starts a new one. On a phone the list scrolls sideways.
+templ chatSidebar(view state.ChatScreen) {
+	<aside class="flex min-h-0 shrink-0 flex-col gap-2 md:overflow-y-auto md:pr-1" aria-labelledby={ chatSidebarID(view.BotID) } data-chat-sidebar>
+		<div class="row justify-between gap-2">
+			<h3 id={ chatSidebarID(view.BotID) } class="text-sm font-semibold text-fg">{ msgChatSessionsTitle.T(ctx) }</h3>
+			<button type="button" id={ domID("chat-new", view.BotID) } class="btn-secondary min-h-11 md:min-h-0" hx-get={ state.BotChatScreenURL(view.BotID, "") } hx-target={ chatHost(view.BotID) } hx-swap="morph:outerHTML" data-chat-new>{ msgChatNewConversation.T(ctx) }</button>
+		</div>
+		@ChatSessions(view)
+	</aside>
+}
+
+// ChatSessions is the list of conversations. It is the element that polls: it refreshes itself only while an answer runs in
+// one of its conversations, and morphs its own content, so the running marks follow the answers.
+templ ChatSessions(view state.ChatScreen) {
+	<div id={ state.BotChatSessionsID(view.BotID) } class="flex min-h-0 flex-col gap-2" data-chat-list data-any-running={ runningText(anyRunning(view.Sessions)) } hx-get={ state.BotChatSessionsURL(view.BotID, view.SessionID) } hx-trigger={ chatListRefreshTrigger } hx-target="this" hx-swap="morph:outerHTML" hx-sync="this:replace" hx-disinherit="hx-swap">
+		if view.SessionsFailure != "" {
+			@ui.ErrorText(msgChatSessionsUnreadable.T(ctx) + " " + view.SessionsFailure)
+		} else if len(view.Sessions) == 0 {
+			<p class="muted text-xs">{ msgChatNoConversations.T(ctx) }</p>
+		}
+		if len(view.Sessions) > 0 {
+			<ul class="flex snap-x gap-2 overflow-x-auto pb-1 md:flex-col md:overflow-visible md:pb-0" data-chat-sessions>
+				for _, row := range view.Sessions {
+					@chatSessionLink(view.BotID, row)
+				}
+			</ul>
+		}
+	</div>
+}
+
+// chatSessionLink is one conversation of the list. It opens the conversation in place; the open one says so to assistive
+// technology.
+templ chatSessionLink(botID string, row state.ChatSessionRow) {
+	<li id={ domID("chat-session", row.ID) } class="snap-start" data-chat-session={ row.ID }>
+		<a
+			href={ state.BotChatOpenURL(botID, row.ID) }
+			hx-get={ state.BotChatScreenURL(botID, row.ID) }
+			hx-target={ chatHost(botID) }
+			hx-swap="morph:outerHTML"
+			class="flex min-h-11 min-w-[11rem] flex-col justify-center gap-0.5 rounded-lg border border-border/60 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-2 md:min-w-0"
+			if row.Active {
+				aria-current="page"
+				data-active="true"
+			}
+		>
+			<span class="line-clamp-2 break-words font-medium">{ conversationTitle(ctx, row.Title) }</span>
+			<span class="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+				if row.Started != "" {
+					<span>{ msgChatStarted.T(ctx) } { row.Started }</span>
+				}
+				if row.Running {
+					@ui.Badge(msgChatRunningInConv.T(ctx), "info")
+				}
+			</span>
+		</a>
+	</li>
+}
+
+// chatMain is the open conversation: its heading, what the pending permissions ask, the outcome of the last action, the log
+// and the composer.
+templ chatMain(view state.ChatScreen) {
+	<div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 md:h-full" data-chat-main>
+		<header class="row flex-wrap items-start justify-between gap-2">
+			<div class="min-w-0">
+				<h2 id={ chatHeadingID(view.BotID) } tabindex="-1" class="break-words text-base font-semibold text-fg" data-chat-heading>{ view.BotName }</h2>
+				<p class="muted break-words text-xs">
+					if view.SessionTitle == "" {
+						{ msgChatNewConversation.T(ctx) }
+					} else {
+						{ view.SessionTitle }
+					}
+				</p>
+			</div>
+			<div class="row gap-2">
+				if view.BotPaused {
+					<span class="badge badge-muted">{ msgChatBotPausedNotice.T(ctx) }</span>
+				}
+				@link.Tab(link.Props{Href: state.BotURL(view.BotID), Class: "btn-ghost min-h-11 md:min-h-0"}) {
+					{ msgChatBack.T(ctx) }
+				}
+			</div>
+		</header>
+		@chatStatus(view)
+		@ChatLive(view)
+		@chatComposer(view)
+	</div>
+}
+
+// chatStatus is the place of the outcome of the last action. It is announced when it changes; it is empty when there is none.
+templ chatStatus(view state.ChatScreen) {
+	<div id={ chatStatusID(view.BotID) } role="status" aria-live="polite" class="stack gap-2" data-chat-status>
+		if view.Notice == state.NoticeChatStopping {
+			@ui.Badge(msgChatStopping.T(ctx), "info")
+		}
+		if view.Problem != state.ProblemNone {
+			@ui.ErrorText(chatProblemText(ctx, view.Problem))
+			if view.Problem == state.ProblemTurnInProgress || view.Problem == state.ProblemEmptyMessage {
+				if view.Draft != "" {
+					<p class="muted text-xs">{ msgChatDraftKept.T(ctx) }</p>
+				}
+			}
+		}
+		if view.Failure != "" {
+			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
+		}
+		if view.MessagesFailure != "" {
+			@ui.ErrorText(msgChatLogUnreadable.T(ctx) + " " + view.MessagesFailure)
+		}
+	</div>
+}
+
+// chatPending says how many permission requests of the bot wait for the user. It links to the permissions screen: the bot
+// never answers them, and the chat does not either. It sits at the top of the log and sticks there, so a request that
+// appears during an answer is seen at once and stays in view while the log scrolls.
+templ chatPending(view state.ChatScreen) {
+	if view.PendingFailure != "" {
+		@ui.ErrorText(msgChatPendingUnreadable.T(ctx) + " " + view.PendingFailure)
+	} else if view.Pending > 0 {
+		<div class="sticky top-0 z-10 row flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/40 bg-surface px-3 py-2" data-chat-pending>
+			<div class="min-w-0">
+				<p class="text-sm font-medium text-fg">{ msgChatPendingTitle.T(ctx) }</p>
+				<p class="muted hidden text-xs md:block">{ msgChatPendingHint.T(ctx) }</p>
+			</div>
+			<div class="row items-center gap-2">
+				<span class="badge badge-warn" aria-label={ msgChatPendingCountLabel.T(ctx) }>{ intText(view.Pending) }</span>
+				@link.Tab(link.Props{Href: state.PermissionsPath, Class: "btn-secondary min-h-11 md:min-h-0"}) {
+					{ msgChatPendingLink.T(ctx) }
+				}
+			</div>
+		</div>
+	}
+}
+
+// ChatLive is the log of the open conversation: its messages, the answer in progress and the stop that asks it to end. It
+// polls itself while an answer runs, and morphs its own element, so its scroll position and its focus stay where they are. The
+// page answers the poll with this element alone.
+templ ChatLive(view state.ChatScreen) {
+	<section
+		id={ state.BotChatLogID(view.BotID) }
+		class="flex min-h-[12rem] flex-1 flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border/60 bg-surface/50 p-3 md:p-4"
+		role="log"
+		aria-label={ msgChatLogLabel.T(ctx) }
+		aria-relevant="additions"
+		data-chat-log
+		data-running={ runningText(view.Running) }
+		hx-get={ state.BotChatLiveURL(view.BotID, view.SessionID) }
+		hx-trigger={ chatRefreshTrigger }
+		hx-target="this"
+		hx-swap="morph:outerHTML"
+		hx-sync="this:replace"
+		hx-disinherit="hx-swap"
+	>
+		@chatPending(view)
+		if view.Limited {
+			<p class="muted text-center text-xs">{ msgChatLimited.T(ctx) }</p>
+		}
+		if len(view.Messages) == 0 && !view.Running {
+			<div class="m-auto flex max-w-sm flex-col items-center gap-1 py-8 text-center" data-chat-empty>
+				<p class="text-sm font-medium text-fg">{ msgChatEmptyTitle.T(ctx) }</p>
+				<p class="muted text-xs">{ msgChatEmpty.T(ctx) }</p>
+			</div>
+		}
+		if len(view.Messages) > 0 {
+			<ol class="flex flex-col gap-3" data-chat-messages>
+				for _, row := range view.Messages {
+					@chatMessage(view.BotName, row)
+				}
+			</ol>
+		}
+		if view.Running {
+			<div class="row flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border px-3 py-2" data-chat-running>
+				<p class="row items-center gap-2 text-sm text-muted">
+					<span class="spinner" aria-hidden="true"></span>
+					{ msgChatThinking.T(ctx) }
+				</p>
+				<button type="button" class="btn-ghost min-h-11 md:min-h-0" hx-post={ state.BotChatStopURL(view.BotID, view.SessionID) } hx-target={ chatHost(view.BotID) } hx-swap="morph:outerHTML" data-chat-stop>{ msgChatStop.T(ctx) }</button>
+			</div>
+		}
+	</section>
+}
+
+// chatMessage is one row of the conversation: the user's message, the answer, a tool's output or a note. The user's text
+// and the tool outputs are escaped; the answer is rendered as Markdown by the sanitizing renderer, which turns raw HTML into text.
+templ chatMessage(botName string, row state.ChatMessageRow) {
+	switch row.Role {
+		case state.ChatRoleUser:
+			<li class="flex justify-end" data-chat-message="user">
+				<div class="max-w-[85%] rounded-2xl rounded-br-md bg-accent/10 px-3.5 py-2 text-sm text-fg md:max-w-[70%]">
+					<span class="sr-only">{ msgChatYou.T(ctx) }:</span>
+					<p class="whitespace-pre-wrap break-words">{ row.Text }</p>
+				</div>
+			</li>
+		case state.ChatRoleAssistant:
+			<li class="flex justify-start" data-chat-message="assistant">
+				<div class="max-w-[92%] rounded-2xl rounded-bl-md border border-border/60 bg-bg px-3.5 py-2 text-sm text-fg md:max-w-[78%]">
+					<span class="sr-only">{ botName }:</span>
+					<div class="markdown break-words">
+						@ui.MarkdownBody(markdown.HTML(row.Text))
+					</div>
+				</div>
+			</li>
+		case state.ChatRoleTool:
+			<li class="flex justify-start" data-chat-message="tool">
+				<details class="group w-full max-w-[92%] rounded-lg border border-border/60 bg-surface px-3 py-1 text-xs md:max-w-[78%]">
+					<summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 text-fg">
+						<span aria-hidden="true" class="inline-block text-muted transition-transform group-open:rotate-90">▸</span>
+						<span class="muted">{ msgChatToolUsed.T(ctx) }</span>
+						<code class="break-all font-mono">{ row.Tool }</code>
+						@ui.Badge(toolStatusText(ctx, row.ToolStatus), toolStatusVariant(row.ToolStatus))
+						<span class="sr-only">{ msgChatShowOutput.T(ctx) }</span>
+					</summary>
+					<pre class="max-h-60 overflow-auto whitespace-pre-wrap break-words pb-2 font-mono text-xs">{ row.Text }</pre>
+				</details>
+			</li>
+		case state.ChatRoleNote:
+			<li class="flex justify-center" data-chat-message="note" data-note={ row.NoteCode }>
+				if row.NoteCode == "failed" {
+					<p class="break-words text-center text-sm text-error">
+						{ chatNoteText(ctx, row.NoteCode) }
+						if row.Text != "" {
+							<span class="break-words">{ " " + row.Text }</span>
+						}
+					</p>
+				} else {
+					<p class="muted text-center text-xs">{ chatNoteText(ctx, row.NoteCode) }</p>
+				}
+			</li>
+	}
+}
+
+// chatComposer is the message box and its send. Enter sends and Shift+Enter starts a new line (schedules-style focus rules
+// live in chat_screen.js). The session it sends is carried in a hidden field, so the next message continues the conversation.
+templ chatComposer(view state.ChatScreen) {
+	<form id={ chatComposerID(view.BotID) } class="stack gap-2 border-t border-border/60 pt-3" hx-post={ state.BotChatSendURL(view.BotID) } hx-target={ chatHost(view.BotID) } hx-swap="morph:outerHTML" data-chat-composer>
+		<input type="hidden" name="session_id" value={ view.SessionID }/>
+		<textarea
+			name="message"
+			rows="2"
+			required
+			aria-label={ msgChatInputLabel.T(ctx) }
+			aria-describedby={ chatHintID(view.BotID) }
+			placeholder={ msgChatInputPlaceholder.T(ctx) }
+			class="input min-h-11 max-h-40 w-full resize-y text-sm"
+			data-chat-input
+		>{ view.Draft }</textarea>
+		<div class="row flex-wrap items-center justify-between gap-2">
+			<p id={ chatHintID(view.BotID) } class="muted text-xs">{ msgChatInputHint.T(ctx) }</p>
+			<button type="submit" class="btn-primary min-h-11 md:min-h-0" data-chat-send>{ msgChatSend.T(ctx) }</button>
+		</div>
+	</form>
+}

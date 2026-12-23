@@ -66,6 +66,9 @@ type SessionLog interface {
 	ListMessages(ctx context.Context, sessionID string, limit int) ([]models.Message, error)
 	// MatchMessages returns up to limit messages whose content matches the query, best match first.
 	MatchMessages(ctx context.Context, query string, limit int) ([]models.MessageHit, error)
+	// ListSessions returns up to limit sessions of the kind, the one written to last first. A session with no message comes
+	// last. Each carries the text of its first user message.
+	ListSessions(ctx context.Context, kind models.SessionKind, limit int) ([]models.SessionSummary, error)
 }
 
 // MemoryStore is the open file of one bot: its memory, its sessions, its skills and its history of changes.

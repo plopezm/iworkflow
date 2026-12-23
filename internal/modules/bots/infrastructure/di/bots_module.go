@@ -4,6 +4,7 @@ package di
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -63,6 +64,8 @@ type Module struct {
 	ListChanges  *application.ListChanges
 	RevertChange *application.RevertChange
 	RunBot       *application.RunBot
+	// Chats runs the answers of the chat screen: each send starts a turn that Run owns.
+	Chats *application.ChatTurns
 	// The permissions screen: the requests and grants, the user's decisions and revocations.
 	ListPermissions  *application.ListPermissions
 	DecidePermission *application.DecidePermission
@@ -77,13 +80,25 @@ type Module struct {
 	handlers             *inbound.Handlers
 }
 
-// Run drives the module's schedules until ctx ends. It owns the scheduler and every run it starts: when ctx ends it cancels
-// the runs in progress and returns only after they have all returned. Call it once, from the application's lifecycle.
+// Run drives the module's background work until ctx ends: the schedules and the chat answers. It owns the scheduler, the
+// runs it starts and the chat's turns: when ctx ends it cancels what is in progress and returns only after all of it has
+// returned. Call it once, from the application's lifecycle.
 func (m *Module) Run(ctx context.Context) error {
-	if err := m.Scheduler.Run(ctx); err != nil {
-		return fmt.Errorf("run schedules: %w", err)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	chatDone := make(chan error, 1)
+	go func() { chatDone <- m.Chats.Run(ctx) }()
+	schedulesErr := m.Scheduler.Run(ctx)
+	cancel()
+	chatErr := <-chatDone
+	var errs []error
+	if schedulesErr != nil {
+		errs = append(errs, fmt.Errorf("run schedules: %w", schedulesErr))
 	}
-	return nil
+	if chatErr != nil {
+		errs = append(errs, fmt.Errorf("run chat: %w", chatErr))
+	}
+	return errors.Join(errs...)
 }
 
 // lateRunner hands runs to the run use case. The scheduler and the tools that manage schedules are built before the run use
@@ -212,6 +227,9 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot permissions: %w", err)
 	}
+	chats := application.NewChatTurns(application.ChatDeps{
+		Bots: repository, Memory: memory, Runner: runBot, Permissions: permissions,
+	})
 	exceptionVetter := tools.NewExceptionVetter()
 	m := &Module{
 		ListBots:       application.NewListBots(repository),
@@ -242,6 +260,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListChanges:    application.NewListChanges(memory),
 		RevertChange:   application.NewRevertChange(memory),
 		RunBot:         runBot,
+		Chats:          chats,
 
 		ListPermissions:      application.NewListPermissions(permissions, repository),
 		DecidePermission:     application.NewDecidePermission(permissions),
@@ -275,6 +294,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Schedules:      m.Schedules,
 		ListChanges:    m.ListChanges,
 		RevertChange:   m.RevertChange,
+		Chats:          m.Chats,
 
 		ListPermissions:      m.ListPermissions,
 		DecidePermission:     m.DecidePermission,

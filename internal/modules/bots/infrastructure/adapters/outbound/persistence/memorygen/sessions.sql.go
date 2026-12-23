@@ -96,3 +96,55 @@ func (q *Queries) ListMessagesOfSession(ctx context.Context, arg ListMessagesOfS
 	}
 	return items, nil
 }
+
+const listSessionsOfKind = `-- name: ListSessionsOfKind :many
+SELECT s.id, s.kind, s.created_at,
+  CAST(COALESCE((SELECT m.content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.id LIMIT 1), '') AS TEXT) AS first_user,
+  CAST(COALESCE((SELECT MAX(m.id) FROM messages m WHERE m.session_id = s.id), 0) AS INTEGER) AS last_message
+FROM sessions s
+WHERE s.kind = ?1
+ORDER BY last_message DESC, s.created_at DESC, s.id DESC
+LIMIT ?2
+`
+
+type ListSessionsOfKindParams struct {
+	Kind    string
+	MaxRows int64
+}
+
+type ListSessionsOfKindRow struct {
+	ID          string
+	Kind        string
+	CreatedAt   string
+	FirstUser   string
+	LastMessage int64
+}
+
+func (q *Queries) ListSessionsOfKind(ctx context.Context, arg ListSessionsOfKindParams) ([]ListSessionsOfKindRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionsOfKind, arg.Kind, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSessionsOfKindRow
+	for rows.Next() {
+		var i ListSessionsOfKindRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.CreatedAt,
+			&i.FirstUser,
+			&i.LastMessage,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

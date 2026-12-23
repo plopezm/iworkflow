@@ -100,6 +100,9 @@ templ BotDetail(view state.BotDetail) {
 			} else {
 				@botSummary(view.Bot)
 				<div class="row gap-2 flex-wrap">
+					@link.Tab(link.Props{Href: state.BotChatURL(view.ID), Class: "btn-primary", Role: "button"}) {
+						{ msgLinkChat.T(ctx) }
+					}
 					@link.Tab(link.Props{Href: state.BotMemoryURL(view.ID), Class: "btn-secondary", Role: "button"}) {
 						{ msgLinkMemory.T(ctx) }
 					}

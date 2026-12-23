@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -56,6 +57,8 @@ func (f *fakeEmbedders) For(_ context.Context, model models.ModelRef) (outbound.
 
 // fakeMemoryStores keeps one fakeMemoryStore per bot in memory and counts every file operation.
 type fakeMemoryStores struct {
+	// mu guards Open: concurrent sends open the bot's store at the same time, as the server does.
+	mu         sync.Mutex
 	stores     map[string]*fakeMemoryStore
 	opened     []string
 	deleted    []string
@@ -75,6 +78,8 @@ func newFakeMemoryStores() *fakeMemoryStores {
 }
 
 func (f *fakeMemoryStores) Open(_ context.Context, botID string) (outbound.MemoryStore, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.opened = append(f.opened, botID)
 	if f.failOpen != nil && (f.failOpenCall == 0 || f.failOpenCall == len(f.opened)) {
 		return nil, f.failOpen

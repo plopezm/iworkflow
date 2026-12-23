@@ -135,3 +135,21 @@ type MessageHit struct {
 func sessionError(reason string) error {
 	return fmt.Errorf("%w: %s", berrors.ErrInvalidSession, reason)
 }
+
+// SessionSummary is a session with the text of its first user message, for the lists of conversations. FirstUser is empty
+// when the session has no user message.
+type SessionSummary struct {
+	session   Session
+	firstUser string
+}
+
+// NewSessionSummary pairs a session with the text of its first user message.
+func NewSessionSummary(session Session, firstUser string) SessionSummary {
+	return SessionSummary{session: session, firstUser: firstUser}
+}
+
+// Session is the session the summary describes.
+func (s SessionSummary) Session() Session { return s.session }
+
+// FirstUser is the text of the first message the user wrote in the session, or empty.
+func (s SessionSummary) FirstUser() string { return s.firstUser }

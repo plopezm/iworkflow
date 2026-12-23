@@ -112,6 +112,17 @@ func (m *Module) Tabs() []dock.Route {
 			},
 		},
 		{
+			Name:    "bot-chat",
+			Pattern: state.BotChatPattern,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, params dock.Params) string {
+				return m.handlers.ChatTabTitle(ctx, params["id"])
+			},
+			Render: func(ctx context.Context, params dock.Params) templ.Component {
+				return m.handlers.ChatPage(ctx, params["id"])
+			},
+		},
+		{
 			Name:    "bot-changes",
 			Pattern: state.BotChangesPattern,
 			Icon:    botTabIcon,

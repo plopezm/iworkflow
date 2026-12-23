@@ -34,6 +34,16 @@ var (
 	ErrInvalidSession = errors.New("invalid session")
 	// ErrSessionNotFound means the bot has no session with the requested id.
 	ErrSessionNotFound = errors.New("session not found")
+	// ErrEmptyMessage means a chat message has no text: nothing is sent.
+	ErrEmptyMessage = errors.New("empty message")
+	// ErrTurnInProgress means the conversation already has an answer in progress; a second message waits for it to end.
+	ErrTurnInProgress = errors.New("a reply is already in progress in this conversation")
+	// ErrTurnNotRunning means the conversation has no answer in progress, so there is nothing to stop.
+	ErrTurnNotRunning = errors.New("no reply is in progress in this conversation")
+	// ErrChatStopped means the chat is not running (iworkflow has not started it yet, or it is shutting down).
+	ErrChatStopped = errors.New("chat is not running")
+	// ErrChatRunning means the chat already runs; only one Run drives it.
+	ErrChatRunning = errors.New("chat is already running")
 	// ErrMemoryStorage means the bot's memory file could not be opened, read, written or removed.
 	ErrMemoryStorage = errors.New("bot memory storage failed")
 	// ErrEmbedding means the embeddings could not be computed; the memory is then kept lexical-only.

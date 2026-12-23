@@ -65,6 +65,9 @@ type RunInput struct {
 	SessionID string
 	Text      string
 	Kind      models.SessionKind
+	// UserRecorded says the message is already stored in the session. A chat records it before it starts the turn, so the
+	// screen shows it at once; the run then neither records it again nor sends it twice: the history it reads ends with it.
+	UserRecorded bool
 }
 
 // RunResult is what a run produced.
@@ -108,14 +111,18 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("run bot: %w", err)
 	}
-	// Recording the message validates it first, so an empty message fails before any model call.
-	userMessage, err := NewRecordMessage(u.deps.Memory).Execute(ctx, bot.ID(), MessageInput{
-		SessionID: input.SessionID, Kind: input.Kind, Role: models.RoleUser, Content: input.Text,
-	})
-	if err != nil {
-		return RunResult{}, fmt.Errorf("run bot: %w", err)
+	sessionID := input.SessionID
+	if !input.UserRecorded {
+		// Recording the message validates it first, so an empty message fails before any model call.
+		userMessage, err := NewRecordMessage(u.deps.Memory).Execute(ctx, bot.ID(), MessageInput{
+			SessionID: input.SessionID, Kind: input.Kind, Role: models.RoleUser, Content: input.Text,
+		})
+		if err != nil {
+			return RunResult{}, fmt.Errorf("run bot: %w", err)
+		}
+		sessionID = userMessage.SessionID()
 	}
-	result := RunResult{SessionID: userMessage.SessionID()}
+	result := RunResult{SessionID: sessionID}
 	remind, nudgeWarnings := u.nudge(ctx, bot)
 	system, warnings := u.systemPrompt(ctx, bot, input.Text, remind)
 	result.Warnings = append(warnings, nudgeWarnings...)
@@ -124,7 +131,9 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 		conversation = append(conversation, models.ChatMessage{Role: models.RoleSystem, Content: system})
 	}
 	conversation = append(conversation, history...)
-	conversation = append(conversation, models.ChatMessage{Role: models.RoleUser, Content: input.Text})
+	if !input.UserRecorded {
+		conversation = append(conversation, models.ChatMessage{Role: models.RoleUser, Content: input.Text})
+	}
 	chat, err := u.deps.Chat.For(ctx, bot.Chat())
 	if err != nil {
 		return result, fmt.Errorf("run bot: chat model: %w", err)

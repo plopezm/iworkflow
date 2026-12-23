@@ -47,6 +47,8 @@ type UseCases struct {
 	// The change history of a bot: what it changed in its memory and skills, and the undo of one change.
 	ListChanges  *application.ListChanges
 	RevertChange *application.RevertChange
+	// The chat of a bot: its conversations, the messages it sends, and the answers it stops.
+	Chats *application.ChatTurns
 	// The permissions screen, the web search screen and the network exceptions of a bot.
 	ListPermissions      *application.ListPermissions
 	DecidePermission     *application.DecidePermission
@@ -83,6 +85,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	h.mountSkills(r)
 	h.mountSchedules(r)
 	h.mountChanges(r)
+	h.mountChat(r)
 	h.mountPermissions(r)
 	h.mountWeb(r)
 }

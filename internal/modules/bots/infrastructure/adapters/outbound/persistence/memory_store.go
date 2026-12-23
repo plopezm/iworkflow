@@ -402,3 +402,28 @@ func (s *memoryStore) GetStoredMemory(ctx context.Context, id string) (outbound.
 	}
 	return outbound.StoredMemory{ID: row.ID, Content: row.Content, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}, nil
 }
+
+// ListSessions returns up to limit sessions of the kind, the one written to last first, each with the text of its first user
+// message. A session with no message comes last.
+func (s *memoryStore) ListSessions(ctx context.Context, kind models.SessionKind, limit int) ([]models.SessionSummary, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.queries.ListSessionsOfKind(ctx, memorygen.ListSessionsOfKindParams{Kind: string(kind), MaxRows: int64(limit)})
+	if err != nil {
+		return nil, storageError(err)
+	}
+	summaries := make([]models.SessionSummary, 0, len(rows))
+	for _, row := range rows {
+		createdAt, err := parseTime(row.CreatedAt)
+		if err != nil {
+			return nil, storageError(fmt.Errorf("stored session %s: %w", row.ID, err))
+		}
+		session, err := models.RestoreSession(row.ID, models.SessionKind(row.Kind), createdAt)
+		if err != nil {
+			return nil, fmt.Errorf("%w: stored session %s: %w", berrors.ErrMemoryStorage, row.ID, err)
+		}
+		summaries = append(summaries, models.NewSessionSummary(session, row.FirstUser))
+	}
+	return summaries, nil
+}
