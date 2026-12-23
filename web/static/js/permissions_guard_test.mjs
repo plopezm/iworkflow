@@ -4,7 +4,7 @@
 // click on an answer is held (see permissions_guard.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SETTLE_MS, decideAnswer, HINT_TEMPLATE_SELECTOR } from './permissions_guard.js';
+import { SETTLE_MS, decideAnswer, installPermissionsGuard, HINT_TEMPLATE_SELECTOR } from './permissions_guard.js';
 
 test('a click on an idle card passes when nothing changed recently', () => {
   assert.equal(decideAnswer({ now: 5000, changedAt: -Infinity, inFlight: false }), 'pass');
@@ -35,4 +35,98 @@ test('a card whose answer is still in flight is held, however long ago the lists
 test('the held click is told to the user through a template, not a string written in the script', () => {
   assert.equal(typeof HINT_TEMPLATE_SELECTOR, 'string');
   assert.match(HINT_TEMPLATE_SELECTOR, /data-permissions-hint/);
+});
+
+// A fake screen with just what the wiring uses: cards, their answer buttons, the status place and the hint template.
+function fakeScreen() {
+  const listeners = {};
+  const add = (type, fn) => (listeners[type] ??= []).push(fn);
+  const fire = (type, event) => (listeners[type] ?? []).forEach((fn) => fn(event));
+  const cards = [];
+  const notices = [];
+  const status = {
+    querySelector: () => (notices.length ? { remove: () => notices.pop() } : null),
+    append: (notice) => notices.push(notice),
+  };
+  const template = { content: { querySelector: () => ({ cloneNode: () => ({}) }) } };
+  const doc = {
+    body: { addEventListener: add },
+    addEventListener: add,
+    querySelector: (selector) => (selector === HINT_TEMPLATE_SELECTOR ? template : status),
+  };
+  const screen = { querySelectorAll: () => cards };
+  const swap = (change) => {
+    const target = { closest: () => screen };
+    fire('htmx:beforeSwap', { target });
+    change?.();
+    fire('htmx:afterSwap', { target });
+  };
+  const card = (id) => {
+    const element = { getAttribute: (name) => (name === 'data-permission-request' ? id : null) };
+    const button = { matches: () => true, closest: (selector) => (selector.includes('button') ? button : element) };
+    element.button = button;
+    return element;
+  };
+  const clock = { now: 100000 };
+  installPermissionsGuard(doc, () => clock.now);
+  const click = (element) => {
+    let held = false;
+    fire('click', { target: element.button, preventDefault: () => { held = true; }, stopImmediatePropagation: () => {} });
+    return held ? 'hold' : 'pass';
+  };
+  const request = (type, element) => fire(type, { target: element.button });
+  return { cards, notices, clock, card, click, swap, request };
+}
+
+test('wiring: a swap that changes the cards holds clicks until they settle, and says so once', () => {
+  const screen = fakeScreen();
+  const first = screen.card('a');
+  screen.swap(() => screen.cards.push(first));
+  assert.equal(screen.click(first), 'hold');
+  assert.equal(screen.click(first), 'hold');
+  assert.equal(screen.notices.length, 1);
+  screen.clock.now += SETTLE_MS;
+  assert.equal(screen.click(first), 'pass');
+});
+
+test('wiring: a swap that leaves the cards as they were holds nothing', () => {
+  const screen = fakeScreen();
+  const first = screen.card('a');
+  screen.swap(() => screen.cards.push(first));
+  screen.clock.now += SETTLE_MS;
+  screen.swap();
+  assert.equal(screen.click(first), 'pass');
+  assert.equal(screen.notices.length, 0);
+});
+
+test('wiring: a card takes no second answer while the first is in flight, and takes one when it ends', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const screen = fakeScreen();
+  const first = screen.card('a');
+  screen.request('htmx:beforeRequest', first);
+  assert.equal(screen.click(first), 'hold');
+  assert.equal(screen.click(screen.card('b')), 'pass');
+  screen.request('htmx:afterRequest', first);
+  assert.equal(screen.click(first), 'pass');
+});
+
+test('wiring: a card whose request never reports back is freed after ten seconds', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const screen = fakeScreen();
+  const first = screen.card('a');
+  screen.request('htmx:beforeRequest', first);
+  t.mock.timers.tick(10000);
+  assert.equal(screen.click(first), 'pass');
+});
+
+test('wiring: the timer of an answer that already ended does not free the retry that is still in flight', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const screen = fakeScreen();
+  const first = screen.card('a');
+  screen.request('htmx:beforeRequest', first);
+  screen.request('htmx:afterRequest', first);
+  t.mock.timers.tick(3000);
+  screen.request('htmx:beforeRequest', first);
+  t.mock.timers.tick(7000);
+  assert.equal(screen.click(first), 'hold');
 });

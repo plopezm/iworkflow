@@ -52,7 +52,12 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
   if (!doc?.body) return false;
 
   let changedAt = -Infinity;
-  const inFlight = new Set();
+  // The cards with an answer on its way, each with the timer that frees it.
+  const inFlight = new Map();
+  const land = (key) => {
+    globalThis.clearTimeout?.(inFlight.get(key));
+    inFlight.delete(key);
+  };
 
   // Every change of the lists comes from an htmx swap of the screen (a poll, an answer's event), so the cards are read just
   // before a swap and again after it. A different list of cards means they moved: that is the change clicks are held for.
@@ -88,12 +93,12 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
     const card = event.target?.matches?.(ANSWER_BUTTON) ? event.target.closest(CARD) : null;
     if (!card) return;
     const key = cardKey(card);
-    inFlight.add(key);
-    globalThis.setTimeout?.(() => inFlight.delete(key), IN_FLIGHT_MS);
+    land(key);
+    inFlight.set(key, globalThis.setTimeout?.(() => inFlight.delete(key), IN_FLIGHT_MS));
   });
   doc.addEventListener('htmx:afterRequest', (event) => {
     const card = event.target?.matches?.(ANSWER_BUTTON) ? event.target.closest(CARD) : null;
-    if (card) inFlight.delete(cardKey(card));
+    if (card) land(cardKey(card));
   });
   return true;
 }
