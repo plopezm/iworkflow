@@ -65,6 +65,10 @@ type RunInput struct {
 	SessionID string
 	Text      string
 	Kind      models.SessionKind
+	// Instruction is the user's own words for this run: the addresses in them are seen by the conversation, so the bot may
+	// fetch them without asking. A chat passes its message; a scheduled run passes the schedule's instruction, without its
+	// skills. Empty means no address is seen.
+	Instruction string
 	// UserRecorded says the message is already stored in the session. A chat records it before it starts the turn, so the
 	// screen shows it at once; the run then neither records it again nor sends it twice: the history it reads ends with it.
 	UserRecorded bool
@@ -123,6 +127,11 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 		sessionID = userMessage.SessionID()
 	}
 	result := RunResult{SessionID: sessionID}
+	// The tools of this run learn which conversation they belong to, so a web read can be remembered and checked.
+	ctx = WithRunScope(ctx, RunScope{BotID: bot.ID(), SessionID: sessionID})
+	if err := NewWebState(u.deps.Memory).RecordSeen(ctx, bot.ID(), sessionID, userAddresses(input.Instruction)); err != nil {
+		return result, fmt.Errorf("run bot: %w", err)
+	}
 	remind, nudgeWarnings := u.nudge(ctx, bot)
 	system, warnings := u.systemPrompt(ctx, bot, input.Text, remind)
 	result.Warnings = append(warnings, nudgeWarnings...)
@@ -169,6 +178,13 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 		}
 		for _, call := range response.ToolCalls {
 			output := u.runTool(ctx, bot, tools, call)
+			if readsWeb(bot, tools, call.Name) {
+				// The mark is written before the output is recorded and before the next call of the turn. It is written even when
+				// the run's context has ended: a read that may have happened is never forgotten.
+				if err := NewWebState(u.deps.Memory).Mark(context.WithoutCancel(ctx), bot.ID(), sessionID); err != nil {
+					return result, fmt.Errorf("run bot: %w", err)
+				}
+			}
 			conversation = append(conversation, models.ChatMessage{
 				Role: models.RoleTool, Content: output, ToolCallID: call.ID, ToolName: call.Name,
 			})
@@ -312,6 +328,17 @@ func (u *RunBot) enabledTools(ctx context.Context, bot models.Bot) (map[string]o
 		})
 	}
 	return byName, definitions
+}
+
+// readsWeb reports whether a call of the named tool reads the web: the tool must be one the bot may call (the same test
+// runTool makes), and its toolset must be the web one (web_search, web_fetch) or the http one (http_request). Every such
+// call marks the conversation, even one that failed, because a failure can come after the content was received.
+func readsWeb(bot models.Bot, tools map[string]outbound.Tool, name string) bool {
+	tool, ok := tools[name]
+	if !ok || !bot.Has(tool.Toolset()) {
+		return false
+	}
+	return tool.Toolset() == models.ToolWeb || tool.Toolset() == models.ToolHTTP
 }
 
 // runTool executes one call and returns the output wrapped as untrusted data. A refused or failing call is a tool

@@ -161,7 +161,7 @@ func (c *ChatTurns) Send(ctx context.Context, botID string, sessionID string, te
 		return "", fmt.Errorf("send message: %w", err)
 	}
 	// From here the message is stored, so the send cannot fail. A turn that was cancelled meanwhile ends at once, with its note.
-	input := RunInput{BotID: botID, SessionID: sessionID, Text: text, Kind: models.SessionChat, UserRecorded: true}
+	input := RunInput{BotID: botID, SessionID: sessionID, Text: text, Instruction: text, Kind: models.SessionChat, UserRecorded: true}
 	started = true
 	c.start(botID, sessionID, turn, input)
 	return sessionID, nil

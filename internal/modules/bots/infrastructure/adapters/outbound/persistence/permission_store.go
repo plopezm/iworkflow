@@ -375,7 +375,7 @@ func validateGrant(g guard.Grant) error {
 
 func validAction(a guard.Action) bool {
 	switch a {
-	case guard.ActionRead, guard.ActionWrite, guard.ActionEdit, guard.ActionExec, guard.ActionNet:
+	case guard.ActionRead, guard.ActionWrite, guard.ActionEdit, guard.ActionExec, guard.ActionNet, guard.ActionHTTPRequest:
 		return true
 	}
 	return false

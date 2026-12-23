@@ -186,7 +186,13 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, err
 	}
-	web := tools.NewWebTools(tools.WebConfig{Exceptions: exceptions, Search: search})
+	// The web state of the conversations (what they read and the addresses they have seen) is shared by the web tools and
+	// http_request, so both gate a request the same way.
+	webState := application.NewWebState(memory)
+	web, err := tools.NewWebTools(tools.WebConfig{Exceptions: exceptions, Search: search, Guard: guardian, State: webState})
+	if err != nil {
+		return nil, fmt.Errorf("bot web tools: %w", err)
+	}
 	skills := application.SkillDeps{Memory: memory, Paths: tools.ScriptPolicy{}}
 	scriptRunner, err := tools.NewScriptRunner(executor)
 	if err != nil {
@@ -213,7 +219,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	})
 	notifyDeps := application.NotifyDeps{Notifications: repository, Bots: repository, Clock: systemClock{}, IDs: ids}
 	notify := application.NewNotify(notifyDeps)
-	httpTools := tools.NewHTTPTools(tools.HTTPConfig{Exceptions: exceptions})
+	httpTools, err := tools.NewHTTPTools(tools.HTTPConfig{
+		Exceptions: exceptions, Guard: guardian, State: webState,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bot http tools: %w", err)
+	}
 	registry := application.NewToolRegistry(
 		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
 		application.NewSkillManageTools(skills),

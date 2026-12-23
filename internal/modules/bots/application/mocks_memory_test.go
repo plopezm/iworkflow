@@ -71,6 +71,8 @@ type fakeMemoryStores struct {
 	failOpenCall int
 	// failSearch is set on every store the fake opens: its full-text search fails with it.
 	failSearch error
+	// failWebRead is set on every store the fake opens: marking a web read fails with it.
+	failWebRead error
 }
 
 func newFakeMemoryStores() *fakeMemoryStores {
@@ -90,6 +92,7 @@ func (f *fakeMemoryStores) Open(_ context.Context, botID string) (outbound.Memor
 		f.stores[botID] = store
 	}
 	store.failSearch = f.failSearch
+	store.failWebRead = f.failWebRead
 	return store, nil
 }
 
@@ -125,6 +128,11 @@ type fakeMemoryStore struct {
 
 	// failSearch makes the full-text search fail.
 	failSearch error
+	// webReads are the sessions marked as having read web content; failWebRead makes the mark fail.
+	webReads    map[string]bool
+	failWebRead error
+	// seenURLs are the addresses each session has seen, keyed by session and address.
+	seenURLs map[string]bool
 }
 
 func newFakeMemoryStore() *fakeMemoryStore {
@@ -133,7 +141,36 @@ func newFakeMemoryStore() *fakeMemoryStore {
 		memories:       map[string]models.Memory{},
 		chunks:         map[string][]models.IndexedChunk{},
 		sessions:       map[string]models.Session{},
+		webReads:       map[string]bool{},
+		seenURLs:       map[string]bool{},
 	}
+}
+
+// RecordSeenURLs implements outbound.MemoryStore.
+func (s *fakeMemoryStore) RecordSeenURLs(_ context.Context, sessionID string, urls []string) error {
+	for _, url := range urls {
+		s.seenURLs[sessionID+"\x00"+url] = true
+	}
+	return nil
+}
+
+// SeenURL implements outbound.MemoryStore.
+func (s *fakeMemoryStore) SeenURL(_ context.Context, sessionID string, url string) (bool, error) {
+	return s.seenURLs[sessionID+"\x00"+url], nil
+}
+
+// MarkWebRead implements outbound.MemoryStore.
+func (s *fakeMemoryStore) MarkWebRead(_ context.Context, sessionID string) error {
+	if s.failWebRead != nil {
+		return s.failWebRead
+	}
+	s.webReads[sessionID] = true
+	return nil
+}
+
+// WebRead implements outbound.MemoryStore.
+func (s *fakeMemoryStore) WebRead(_ context.Context, sessionID string) (bool, error) {
+	return s.webReads[sessionID], nil
 }
 
 func (s *fakeMemoryStore) Close() error { return nil }

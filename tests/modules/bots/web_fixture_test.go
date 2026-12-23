@@ -58,7 +58,7 @@ func newWebFixture(t *testing.T, cfg tools.WebConfig, opts ...netguard.Option) w
 	return webFixture{
 		t:        t,
 		bot:      newWebBot(t, models.ToolWeb),
-		registry: application.NewToolRegistry(tools.NewWebTools(cfg, append(lanNetwork(), opts...)...)),
+		registry: application.NewToolRegistry(mustWebTools(t, cfg, append(lanNetwork(), opts...)...)),
 	}
 }
 

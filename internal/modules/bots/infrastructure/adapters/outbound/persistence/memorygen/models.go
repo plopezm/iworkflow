@@ -57,6 +57,11 @@ type MessagesFt struct {
 	Content string
 }
 
+type SeenUrl struct {
+	SessionID string
+	Url       string
+}
+
 type Session struct {
 	ID        string
 	Kind      string
@@ -72,4 +77,8 @@ type Skill struct {
 	InputSchema    string
 	TimeoutSeconds int64
 	UpdatedAt      string
+}
+
+type WebRead struct {
+	SessionID string
 }

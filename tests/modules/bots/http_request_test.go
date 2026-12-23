@@ -44,7 +44,7 @@ func newHTTPFixture(t *testing.T, exceptions []outbound.FetchException, opts ...
 	})
 	require.NoError(t, err)
 	cfg := tools.HTTPConfig{Exceptions: fakeFetchExceptions{allowed: exceptions}}
-	registry := application.NewToolRegistry(tools.NewHTTPTools(cfg, append(lanNetwork(), opts...)...))
+	registry := application.NewToolRegistry(mustHTTPTools(t, cfg, append(lanNetwork(), opts...)...))
 	offered := registry.For(context.Background(), bot)
 	require.Len(t, offered, 1)
 	require.Equal(t, "http_request", offered[0].Name())

@@ -14,7 +14,7 @@ import (
 )
 
 func TestWebToolsAreOfferedOnlyToBotsWithTheWebToolset(t *testing.T) {
-	registry := application.NewToolRegistry(tools.NewWebTools(tools.WebConfig{}))
+	registry := application.NewToolRegistry(mustWebTools(t, tools.WebConfig{}))
 
 	withWeb := newWebBot(t, models.ToolWeb)
 	withoutWeb := newWebBot(t, models.ToolFS)
@@ -28,10 +28,10 @@ func TestWebSearchIsOfferedOnlyWhenAProviderIsConfigured(t *testing.T) {
 	srv := webServer(t, webText(`{"results":[]}`))
 	provider := newSearchProvider(t, tools.SearchConfig{Provider: tools.SearchSearXNG, BaseURL: srv.URL})
 
-	withSearch := application.NewToolRegistry(tools.NewWebTools(tools.WebConfig{Search: provider}))
+	withSearch := application.NewToolRegistry(mustWebTools(t, tools.WebConfig{Search: provider}))
 	assert.Equal(t, []string{"web_fetch", "web_search"}, webNames(withSearch.For(context.Background(), bot)))
 
-	noSearch := application.NewToolRegistry(tools.NewWebTools(tools.WebConfig{}))
+	noSearch := application.NewToolRegistry(mustWebTools(t, tools.WebConfig{}))
 	offered := noSearch.For(context.Background(), bot)
 	assert.Equal(t, []string{"web_fetch"}, webNames(offered), "zero search configuration offers no web_search")
 	require.Len(t, offered, 1)
@@ -42,7 +42,7 @@ func TestWebSearchIsOfferedOnlyWhenAProviderIsConfigured(t *testing.T) {
 func TestWebToolSchemasAreJSONSchemaObjects(t *testing.T) {
 	srv := webServer(t, webText(`{"results":[]}`))
 	provider := newSearchProvider(t, tools.SearchConfig{Provider: tools.SearchSearXNG, BaseURL: srv.URL})
-	registry := application.NewToolRegistry(tools.NewWebTools(tools.WebConfig{Search: provider}))
+	registry := application.NewToolRegistry(mustWebTools(t, tools.WebConfig{Search: provider}))
 
 	for _, tool := range registry.For(context.Background(), newWebBot(t, models.ToolWeb)) {
 		var schema struct {

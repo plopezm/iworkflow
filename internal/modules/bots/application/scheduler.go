@@ -591,7 +591,9 @@ func (s *Scheduler) runSchedule(ctx context.Context, schedule models.Schedule) (
 	if err != nil {
 		return "", "", err
 	}
-	result, err := s.deps.Runner.Execute(ctx, RunInput{BotID: schedule.BotID(), Text: prompt, Kind: models.SessionCron})
+	result, err := s.deps.Runner.Execute(ctx, RunInput{
+		BotID: schedule.BotID(), Text: prompt, Instruction: schedule.Prompt(), Kind: models.SessionCron,
+	})
 	if err != nil {
 		return result.Text, result.SessionID, fmt.Errorf("run the bot: %w", err)
 	}

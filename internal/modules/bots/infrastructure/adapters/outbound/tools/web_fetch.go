@@ -30,6 +30,7 @@ const (
 type webFetcher struct {
 	exceptions outbound.FetchExceptions
 	opts       []netguard.Option
+	gate       webGate
 }
 
 // fetch GETs rawURL for the bot and returns the page as text inside the untrusted wrapper. limit is the most body bytes
@@ -49,6 +50,9 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 		// Go would turn userinfo into a Basic Authorization header, and the page would never be asked for it.
 		return "", errors.New("URLs with embedded credentials are not allowed")
 	}
+	if _, err := f.gate.check(ctx, botID, http.MethodGet, target); err != nil {
+		return "", err
+	}
 
 	client := netguard.NewClient(netguard.Policy{Allow: f.allowFor(ctx, botID)}, f.opts...)
 	defer client.CloseIdleConnections()
@@ -57,6 +61,10 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if err := checkRedirect(req, via); err != nil {
 			limitedRedirects = true
+			return err
+		}
+		// A redirect to an address the conversation has not seen needs its own permission before it is requested.
+		if _, err := f.gate.check(req.Context(), botID, req.Method, req.URL); err != nil {
 			return err
 		}
 		return nil
@@ -70,6 +78,10 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 	req.Header.Set("Accept", webAccept)
 	resp, err := client.Do(req)
 	if err != nil {
+		var refused refusal
+		if errors.As(err, &refused) {
+			return "", refused
+		}
 		return "", fetchFailure(err, limitedRedirects)
 	}
 	defer func() { _ = resp.Body.Close() }()

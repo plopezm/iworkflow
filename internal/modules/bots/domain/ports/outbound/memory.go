@@ -71,6 +71,21 @@ type SessionLog interface {
 	ListSessions(ctx context.Context, kind models.SessionKind, limit int) ([]models.SessionSummary, error)
 }
 
+// WebReadLog is what the sessions know of the web: whether one read web content (a web_search, web_fetch or http_request
+// call ran in it), and which addresses it has seen. Once marked, a session stays marked for good, and a seen address stays
+// seen: the bot and its tools never clear either.
+type WebReadLog interface {
+	// MarkWebRead marks the session. Marking a session twice is not an error.
+	MarkWebRead(ctx context.Context, sessionID string) error
+	// WebRead reports whether the session is marked.
+	WebRead(ctx context.Context, sessionID string) (bool, error)
+	// RecordSeenURLs records the canonical addresses the session has seen: those of a search result or of a user message.
+	// Recording an address twice is not an error.
+	RecordSeenURLs(ctx context.Context, sessionID string, urls []string) error
+	// SeenURL reports whether the session has seen the canonical address, exactly.
+	SeenURL(ctx context.Context, sessionID string, url string) (bool, error)
+}
+
 // MemoryStore is the open file of one bot: its memory, its sessions, its skills and its history of changes.
 type MemoryStore interface {
 	MemoryIndex
@@ -78,6 +93,7 @@ type MemoryStore interface {
 	SkillStore
 	ChangeLog
 	LearningState
+	WebReadLog
 	// Transact runs work in one transaction on the file. Its changes commit together when work returns nil and are all
 	// undone when it fails. The store passed to work is valid only inside work, and must not be closed. Transactions do
 	// not nest.

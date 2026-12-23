@@ -22,6 +22,10 @@ const (
 	ActionExec Action = "exec"
 	// ActionNet reaches a network destination; its target is matched exactly.
 	ActionNet Action = "net"
+	// ActionHTTPRequest is an HTTP request that needs the user's permission in a conversation that read the web: a data-changing
+	// one (POST, PUT, PATCH or DELETE), or a GET or HEAD to a URL the conversation has not seen. Its target is the method and the exact
+	// URL, "METHOD URL", and is matched exactly. A grant of any other action never covers it.
+	ActionHTTPRequest Action = "http_request"
 )
 
 // Decision is the user's answer to a pending request.
@@ -102,7 +106,7 @@ type PermissionStore interface {
 
 func (a Action) valid() bool {
 	switch a {
-	case ActionRead, ActionWrite, ActionEdit, ActionExec, ActionNet:
+	case ActionRead, ActionWrite, ActionEdit, ActionExec, ActionNet, ActionHTTPRequest:
 		return true
 	}
 	return false
