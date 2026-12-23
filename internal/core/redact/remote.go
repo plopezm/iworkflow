@@ -48,10 +48,12 @@ func RemoteText(text string) string {
 // (https://deploy:p@ss@h/x?token=a@b) is the userinfo case, and the query goes first as before.
 func redactWord(w string) string {
 	if hidesPasswordQuery(w) {
-		return hideAfterScheme(w)
+		// The text before the scheme may hold an scp-style credential too, so the scp rule below still runs on it.
+		w = hideAfterScheme(w)
+	} else {
+		w = tokenQuery.ReplaceAllString(w, "${1}"+redactedMark)
+		w = urlUserinfo.ReplaceAllString(w, "${1}"+redactedMark+"@")
 	}
-	w = tokenQuery.ReplaceAllString(w, "${1}"+redactedMark)
-	w = urlUserinfo.ReplaceAllString(w, "${1}"+redactedMark+"@")
 	return scpUserinfo.ReplaceAllString(w, "${1}"+redactedMark+"@")
 }
 
@@ -67,16 +69,24 @@ func hidesPasswordQuery(w string) bool {
 	return !strings.Contains(authority, "@") && isPassword(authority) && strings.Contains(w[loc[0]:], "@")
 }
 
-// isPassword reports whether the part of an authority after its first colon is a password rather than a port. A port is
-// digits followed by the path of the URL; digits that end the authority are a password, since a credential query starts
-// right after the password.
+// isPassword reports whether the text between the scheme and a credential query holds a password. The colon of a password is
+// one before the path, the query or the fragment: a colon in the path, or inside the brackets of an IPv6 host, is not one.
+// After that colon, digits are a port when a path, a query or a fragment follows them; digits that end the text are a password,
+// since a credential query starts right after the password.
 func isPassword(authority string) bool {
-	_, after, found := strings.Cut(authority, ":")
-	if !found {
-		return false
+	if strings.HasPrefix(authority, "[") {
+		end := strings.IndexByte(authority, ']')
+		if end < 0 {
+			return false
+		}
+		authority = authority[end+1:]
 	}
-	port, _, hasPath := strings.Cut(after, "/")
-	return !hasPath || !isDigits(port)
+	head, terminated := authority, false
+	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
+		head, terminated = authority[:i], true
+	}
+	_, after, found := strings.Cut(head, ":")
+	return found && (!terminated || !isDigits(after))
 }
 
 // isDigits reports whether s is one or more ASCII digits.

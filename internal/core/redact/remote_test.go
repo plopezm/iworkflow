@@ -56,6 +56,38 @@ func TestRemoteTextHidesURLUserinfoAndTokenQueries(t *testing.T) {
 	}
 }
 
+// A URL without a password keeps its host and path when a credential-like query value holds an @. A colon in the path is not
+// the colon of a password, and neither is the colon inside the brackets of an IPv6 host.
+func TestRemoteTextKeepsACredentialLessURLWithAColonInItsPathOrIPv6Host(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"colon in the path, token query with at": "https://h/path:x?token=ab@cd",
+		"IPv6 host, token query with at":         "https://[::1]/x?token=ab@cd",
+		"IPv6 host and port, token query":        "https://[::1]:8080/x?token=ab@cd",
+		"port, then another query with at":       "https://h:8080?ref=1&key=x@y",
+	}
+	want := map[string]string{
+		"colon in the path, token query with at": "https://h/path:x?token=***",
+		"IPv6 host, token query with at":         "https://[::1]/x?token=***",
+		"IPv6 host and port, token query":        "https://[::1]:8080/x?token=***",
+		"port, then another query with at":       "https://h:8080?ref=1&key=***",
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, want[name], RemoteText(text))
+		})
+	}
+}
+
+// An scp-style credential in the same word as a URL with a password query is hidden too. The URL redaction keeps the text
+// before its scheme, so the scp rule must run on that text as well.
+func TestRemoteTextHidesAnScpCredentialJoinedBeforeAPasswordURL(t *testing.T) {
+	t.Parallel()
+	text := "'deploy:S3cret@h:org/r.git'https://deploy:S3?key=x@h/r.git'"
+	require.Equal(t, "'***@h:org/r.git'https://***'", RemoteText(text))
+}
+
 // A password that holds a credential-like query name (?key=, &token=) must not show its start: the userinfo of the URL ends
 // at the @ that follows the query, so the whole URL after its scheme is hidden. A port, or a query without a password,
 // keeps the rest of the URL as before.
