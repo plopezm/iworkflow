@@ -184,17 +184,17 @@ func TestLocalLaunchIgnoresTheNodeTerminal(t *testing.T) {
 	assert.Empty(t, nodes.calls())
 }
 
-// The runtime says before any start whether its program runs on a node: Claude Code does, an agent without a node program
-// does not, and a runtime without a node terminal never does.
-func TestRuntimeReportsWhetherItsProgramRunsOnANode(t *testing.T) {
+// The runtime says before any start which program its agent runs under on a node: Claude Code's name, and nothing for an
+// agent without a node program or a runtime without a node terminal.
+func TestRuntimeReportsTheProgramOfItsAgentOnANode(t *testing.T) {
 	t.Parallel()
 	claude := NewClaudeTerminalRuntime(newFakeTerminal(), "/usr/local/bin/claude", "/master/iworkflow").WithNodeTerminal(&fakeNodeAgents{})
 	pi := NewTerminalAgentRuntime(newFakeTerminal(), "pi").WithNodeTerminal(&fakeNodeAgents{})
 	withoutNodes := NewClaudeTerminalRuntime(newFakeTerminal(), "/usr/local/bin/claude", "/master/iworkflow")
 
-	assert.True(t, claude.RunsOnNode())
-	assert.False(t, pi.RunsOnNode())
-	assert.False(t, withoutNodes.RunsOnNode())
+	assert.Equal(t, "claude", claude.NodeProgram())
+	assert.Empty(t, pi.NodeProgram())
+	assert.Empty(t, withoutNodes.NodeProgram())
 }
 
 // A remote task keeps its node from its launch: a command whose context carries no node still starts the agent on that

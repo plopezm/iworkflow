@@ -42,6 +42,7 @@ func TestStartTaskRunsARemoteTaskWhenItsRuntimeHidesTheNodeCapability(t *testing
 	task.Agent = claudeAgent(t)
 	fx := newStartFixture(task)
 	useCase := startOver(fx, agentsHidingRuntime{AgentRuntime: fx.runtime}, fx.runtime)
+	useCase.SetNodePrograms(readyPrograms{})
 
 	_, err := useCase.Execute(context.Background(), task.ID)
 

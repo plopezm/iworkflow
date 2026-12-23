@@ -21,6 +21,7 @@ func TestStartTaskRefusesAStreamJSONRemoteTaskBeforeClaiming(t *testing.T) {
 	fx := newStartFixture(task)
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodePrograms(readyPrograms{})
 
 	_, err := useCase.Execute(context.Background(), task.ID)
 
@@ -41,6 +42,7 @@ func TestStartTaskRefusesImagesOfARemoteTaskBeforeClaiming(t *testing.T) {
 	fx.attachments.listed = []models.StoredAttachment{stored("a.png")}
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodePrograms(readyPrograms{})
 
 	_, err := useCase.Execute(context.Background(), task.ID)
 
@@ -61,6 +63,7 @@ func TestStartTaskStartsARemoteTUIAgentOnItsNode(t *testing.T) {
 	fx := newStartFixture(task)
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodePrograms(readyPrograms{})
 	useCase.SetNodeTransfer(&nodeBundler{}, &nodeTransfer{})
 
 	_, err := useCase.Execute(context.Background(), task.ID)
@@ -103,6 +106,7 @@ func TestStartTaskRefusesARemoteTaskWithRelatedProjectsBeforeClaiming(t *testing
 	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodePrograms(readyPrograms{})
 	useCase.SetNodeTransfer(bundler, transfer)
 
 	_, err = useCase.Execute(context.Background(), task.ID)
@@ -130,6 +134,7 @@ func TestStartTaskRefusesAnAgentTheNodesCannotRunBeforeClaiming(t *testing.T) {
 	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodePrograms(readyPrograms{})
 	useCase.SetNodeTransfer(bundler, transfer)
 
 	_, err = useCase.Execute(context.Background(), task.ID)

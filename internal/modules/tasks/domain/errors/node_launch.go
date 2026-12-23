@@ -42,6 +42,16 @@ func NodeProjectsUnsupported() Error {
 // matches ErrNodeNotReady when wrapped with it: fmt.Errorf("%w: %w", ErrNodeNotReady, NodeResultNotSynced()).
 func NodeResultNotSynced() Error { return Error{kind: kindNodeResultNotSynced} }
 
+// NodeProgramMissing refuses a start whose agent program the node does not have: it is not on the node's PATH and has no
+// operator override. program is the name the node was asked for. The task stays in backlog.
+func NodeProgramMissing(program string) Error {
+	return Error{kind: kindNodeProgramMissing, detail: program}
+}
+
+// NodeProgramsUnknown refuses an agent on a node that predates the capability route: that node does not say which agents it
+// runs, and only Claude Code is trusted on such a node. The task stays in backlog.
+func NodeProgramsUnknown() Error { return Error{kind: kindNodeProgramsUnknown} }
+
 // NodeBaseNotSendable means this PC cannot pack the base of a task to send it to its node: the bundler or the transfer
 // is not composed. The start fails with the task still in backlog. It matches ErrNodeNotReady when wrapped with it.
 func NodeBaseNotSendable() Error { return Error{kind: kindNodeBaseNotSendable} }

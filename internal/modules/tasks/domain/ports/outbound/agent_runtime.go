@@ -41,4 +41,7 @@ type AgentRuntime interface {
 type NodeAgents interface {
 	// RunsOnNode reports whether the agent of the runtime can run on an irelay node.
 	RunsOnNode(runtime models.RuntimeID) bool
+	// NodeProgram returns the name the node resolves the agent of the runtime by, and false when the agent cannot run on a
+	// node. The master sends this name and never a path.
+	NodeProgram(runtime models.RuntimeID) (string, bool)
 }

@@ -48,6 +48,21 @@ func startRelayNode(t *testing.T, master relayproto.Identity, enabled bool) (out
 // events the node publishes.
 func startRelayNodeWithHub(t *testing.T, master relayproto.Identity, enabled bool) (outbound.NodeEndpoint, string, *irelay.EventHub) {
 	t.Helper()
+	return startRelayNodeWithBins(t, master, enabled, map[string]string{"claude": agentProgram(t)})
+}
+
+// agentProgram is an executable that stands for Claude Code on the node: the node runs it from the override it is given.
+func agentProgram(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "claude")
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	return path
+}
+
+// startRelayNodeWithBins is startRelayNodeWithHub with the agent programs the node is given (irelay --agent-bin): a
+// program missing from bins is one the node does not have.
+func startRelayNodeWithBins(t *testing.T, master relayproto.Identity, enabled bool, bins map[string]string) (outbound.NodeEndpoint, string, *irelay.EventHub) {
+	t.Helper()
 	node, err := relayproto.NewIdentity("ana", time.Now())
 	require.NoError(t, err)
 	root := realDir(t, t.TempDir())
@@ -61,7 +76,7 @@ func startRelayNodeWithHub(t *testing.T, master relayproto.Identity, enabled boo
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	hub := irelay.NewEventHub(logger)
 	go func() {
-		done <- irelay.ServeListener(ctx, ln, node, master.Fingerprint, roots, irelay.DefaultLimits(), hub, logger)
+		done <- irelay.ServeListener(ctx, ln, node, master.Fingerprint, roots, irelay.DefaultLimits(), hub, logger, irelay.WithAgentBins(bins))
 	}()
 	t.Cleanup(func() {
 		cancel()

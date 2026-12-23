@@ -3,6 +3,7 @@ package tasks_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -10,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/relayproto"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 	"iworkflow/internal/modules/tasks/infrastructure/di"
@@ -74,21 +77,7 @@ func TestRelayStartRunsARemoteTaskOnItsNodeThroughSQLite(t *testing.T) {
 	workspace := newGitRepository(t)
 	workspaceID := insertWorkspace(t, repo.DB, workspace)
 	spawns := &spawnRecorder{}
-	module, err := di.NewModule(di.Deps{
-		DB:             repo.DB,
-		Workspaces:     listingLookup{workspaceLookup{repo: repo}},
-		AttachmentsDir: t.TempDir(),
-		WorktreesDir:   worktrees,
-		Binaries:       testBinaries,
-		LaunchSettings: claudeSettings{},
-		DiffExplainer:  stubExplainer{},
-		NodeCatalog:    nodeCatalogOf{{ID: endpoint.ID, Name: endpoint.Name}},
-		NodeEndpoints:  nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}},
-		RelayIdentity:  master,
-		NodeTerminal:   spawns,
-		Terminal:       unusedLocalTerminal{},
-	})
-	require.NoError(t, err)
+	module := relayModule(t, repo, workspace, worktrees, endpoint, master, spawns)
 	ctx := context.Background()
 
 	created, err := module.Create.Execute(ctx, models.NewTask{
@@ -122,4 +111,60 @@ func TestRelayStartRunsARemoteTaskOnItsNodeThroughSQLite(t *testing.T) {
 	assert.Equal(t, stored.Branch, gitCmd(t, cache, "rev-parse", "--abbrev-ref", stored.Branch))
 
 	assert.Equal(t, []models.TaskID{created.Task.ID}, spawns.spawned(), "the agent is launched on the node, once")
+}
+
+// relayModule is the tasks module of the relay tests: the node is the endpoint, its terminal is spawns, and the master
+// identity is master.
+func relayModule(t *testing.T, repo *Repo, workspace string, worktrees string, endpoint outbound.NodeEndpoint, master relayproto.Identity, spawns *spawnRecorder) *di.Module {
+	t.Helper()
+	module, err := di.NewModule(di.Deps{
+		DB:             repo.DB,
+		Workspaces:     listingLookup{workspaceLookup{repo: repo}},
+		AttachmentsDir: t.TempDir(),
+		WorktreesDir:   worktrees,
+		Binaries:       testBinaries,
+		LaunchSettings: claudeSettings{},
+		DiffExplainer:  stubExplainer{},
+		NodeCatalog:    nodeCatalogOf{{ID: endpoint.ID, Name: endpoint.Name}},
+		NodeEndpoints:  nodeEndpoints{nodes: map[string]outbound.NodeEndpoint{endpoint.ID: endpoint}},
+		RelayIdentity:  master,
+		NodeTerminal:   spawns,
+		Terminal:       unusedLocalTerminal{},
+	})
+	require.NoError(t, err)
+	return module
+}
+
+// A node that does not have Claude Code refuses the start before the claim: the task stays in backlog with no branch, the
+// agent is not launched, and the node receives nothing, not even the base of the repository.
+func TestRelayStartRefusesAClaudeTheNodeDoesNotHave(t *testing.T) {
+	isolateGit(t)
+	master, worktrees := newMaster(t)
+	absent := filepath.Join(t.TempDir(), "claude-not-installed")
+	endpoint, nodeRoot, _ := startRelayNodeWithBins(t, master, true, map[string]string{"claude": absent})
+	repo := newRepo(t)
+	workspace := newGitRepository(t)
+	workspaceID := insertWorkspace(t, repo.DB, workspace)
+	spawns := &spawnRecorder{}
+	module := relayModule(t, repo, workspace, worktrees, endpoint, master, spawns)
+	ctx := context.Background()
+	created, err := module.Create.Execute(ctx, models.NewTask{
+		WorkspaceID: workspaceID,
+		Title:       "remota",
+		Prompt:      "arregla el login",
+		ViewMode:    models.AgentViewModeTerminal,
+		Agent:       claudeTaskAgent(t),
+		NodeID:      endpoint.ID,
+	})
+	require.NoError(t, err)
+
+	_, err = module.Start.Execute(ctx, created.Task.ID)
+
+	require.ErrorIs(t, err, werrors.NodeProgramMissing("claude"), "the refusal names the missing agent")
+	stored := found(t, repo, created.Task.ID)
+	assert.Equal(t, models.StatusBacklog, stored.Status, "the task stays in backlog")
+	assert.Empty(t, spawns.spawned(), "the agent is not launched")
+	entries, err := os.ReadDir(nodeRoot)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the node receives nothing: no base, no worktree")
 }

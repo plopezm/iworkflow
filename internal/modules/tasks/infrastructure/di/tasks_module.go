@@ -157,6 +157,7 @@ type nodeHosts struct {
 	results   outbound.NodeResults
 	tree      outbound.NodeTree
 	events    outbound.NodeEvents
+	programs  outbound.NodePrograms
 }
 
 // remoteWorktreeHosts returns the ports of the irelay nodes. local is this PC's worktree host, which answers the synced
@@ -164,10 +165,10 @@ type nodeHosts struct {
 // and no event stream.
 func remoteWorktreeHosts(deps Deps, local outbound.Worktree) nodeHosts {
 	if deps.NodeEndpoints == nil {
-		return nodeHosts{worktrees: host.NotReadyRemoteWorktrees{}, results: host.NotReadyNodeResults{}, tree: host.NotReadyNodeTree{}}
+		return nodeHosts{worktrees: host.NotReadyRemoteWorktrees{}, results: host.NotReadyNodeResults{}, tree: host.NotReadyNodeTree{}, programs: host.NotReadyNodePrograms{}}
 	}
 	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir, local)
-	return nodeHosts{worktrees: relay, transfer: relay, results: relay, tree: relay, events: relay}
+	return nodeHosts{worktrees: relay, transfer: relay, results: relay, tree: relay, events: relay, programs: relay}
 }
 
 // chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
@@ -371,6 +372,7 @@ func NewModule(deps Deps) (*Module, error) {
 	// The start use case is the one the UI and the graph trigger share, so that every start claims the task the same way.
 	start := application.NewStartTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, attachments, attachmentStorage, relatedLaunch, newUUID, clock)
 	start.SetRemoteWorktrees(remoteWorktrees)
+	start.SetNodePrograms(hosts.programs)
 	start.SetNodeTransfer(gitAdapter, nodeTransfer)
 	start.SetNodeAgents(nodeAgents)
 	successors := application.NewTriggerSuccessors(repository, graph, start, clock)

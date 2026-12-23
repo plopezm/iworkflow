@@ -146,6 +146,14 @@ func (r *resumeRuntime) RunsOnNode(runtime models.RuntimeID) bool {
 	return runtime.String() == "claude"
 }
 
+// NodeProgram answers like the composition: Claude Code's program is its name, and only Claude Code runs on a node.
+func (r *resumeRuntime) NodeProgram(runtime models.RuntimeID) (string, bool) {
+	if runtime.String() != "claude" {
+		return "", false
+	}
+	return "claude", true
+}
+
 // fakeLaunchSettings answers Prepare with options, or with err, and records the folders asked for.
 type fakeLaunchSettings struct {
 	options models.LaunchOptions

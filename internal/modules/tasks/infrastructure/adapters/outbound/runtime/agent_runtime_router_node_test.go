@@ -62,13 +62,13 @@ func TestNodeTUILaunchDoesNotAskThisPCsResolver(t *testing.T) {
 	assert.Equal(t, 1, tui.starts)
 }
 
-// nodeCapableRecorder is a TUI adapter whose program can run on a node.
+// nodeCapableRecorder is a TUI adapter whose program can run on a node: program is its name there, and "" when it cannot.
 type nodeCapableRecorder struct {
 	startRecorder
-	capable bool
+	program string
 }
 
-func (r *nodeCapableRecorder) RunsOnNode() bool { return r.capable }
+func (r *nodeCapableRecorder) NodeProgram() string { return r.program }
 
 // The composition asks the router whether an agent runs on a node before a task is claimed: only a runtime whose terminal
 // adapter can run its program on a node says so. An unknown runtime does not.
@@ -77,8 +77,8 @@ func TestRouterReportsWhichAgentsRunOnANode(t *testing.T) {
 	router := newInteractiveRouter(t,
 		map[string]outbound.AgentRuntime{"claude": &startRecorder{}, "pi": &startRecorder{}},
 		map[string]outbound.AgentRuntime{
-			"claude": &nodeCapableRecorder{capable: true},
-			"pi":     &nodeCapableRecorder{capable: false},
+			"claude": &nodeCapableRecorder{program: "claude"},
+			"pi":     &nodeCapableRecorder{},
 		})
 	claude := mustRuntimeID(t, "claude")
 	pi := mustRuntimeID(t, "pi")
@@ -87,4 +87,7 @@ func TestRouterReportsWhichAgentsRunOnANode(t *testing.T) {
 	assert.True(t, router.RunsOnNode(claude))
 	assert.False(t, router.RunsOnNode(pi))
 	assert.False(t, router.RunsOnNode(unknown))
+	program, ok := router.NodeProgram(claude)
+	assert.True(t, ok)
+	assert.Equal(t, "claude", program, "the node resolves Claude Code by its name")
 }

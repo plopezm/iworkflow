@@ -49,6 +49,26 @@ func TestNodeLaunchRefusalsAreTranslatedIntoEveryLanguage(t *testing.T) {
 				i18n.Fr: "un nœud irelay ne peut pas recevoir les images de la tâche : retirez-les ou exécutez la tâche sur ce PC",
 			},
 		},
+		"program missing": {
+			err: werrors.NodeProgramMissing("claude"),
+			want: map[i18n.Locale]string{
+				i18n.En: "the irelay node does not have this agent installed (its program is not on the node's PATH and it has no --agent-bin override): install it on the node or choose another agent",
+				i18n.Es: "el nodo irelay no tiene instalado este agente (su programa no está en el PATH del nodo ni tiene una ruta --agent-bin): instálalo en el nodo o elige otro agente",
+				i18n.Zh: "irelay 节点上未安装此代理（其程序不在节点的 PATH 中，也没有 --agent-bin 覆盖）：请在节点上安装，或选择其他代理",
+				i18n.De: "Auf dem irelay-Knoten ist dieser Agent nicht installiert (sein Programm liegt nicht im PATH des Knotens und hat keine --agent-bin-Angabe): installiere ihn auf dem Knoten oder wähle einen anderen Agenten",
+				i18n.Fr: "ce nœud irelay n’a pas cet agent installé (son programme n’est pas dans le PATH du nœud et n’a pas de --agent-bin) : installez-le sur le nœud ou choisissez un autre agent",
+			},
+		},
+		"node predates the route": {
+			err: werrors.NodeProgramsUnknown(),
+			want: map[i18n.Locale]string{
+				i18n.En: "this irelay node is older and does not say which agents it runs: update irelay on the node, or run the task on this PC",
+				i18n.Es: "este nodo irelay es anterior y no informa de qué agentes ejecuta: actualiza irelay en el nodo o ejecuta la tarea en este PC",
+				i18n.Zh: "此 irelay 节点版本较旧，不报告其可运行的代理：请在节点上更新 irelay，或在本机运行该任务",
+				i18n.De: "Dieser irelay-Knoten ist älter und meldet nicht, welche Agenten er ausführt: aktualisiere irelay auf dem Knoten oder führe die Aufgabe auf diesem PC aus",
+				i18n.Fr: "ce nœud irelay est plus ancien et ne dit pas quels agents il exécute : mettez irelay à jour sur le nœud ou exécutez la tâche sur ce PC",
+			},
+		},
 		"agent": {
 			err: werrors.NodeAgentUnsupported(),
 			want: map[i18n.Locale]string{

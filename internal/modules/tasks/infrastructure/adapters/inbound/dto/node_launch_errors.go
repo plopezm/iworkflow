@@ -74,6 +74,22 @@ var (
 		De: "Dieser PC kann die Basis der Aufgabe nicht an ihren Knoten senden",
 		Fr: "ce PC ne peut pas envoyer la base de la tâche à son nœud",
 	}
+	// msgNodeProgramMissing is the refusal of an agent whose program the node does not have.
+	msgNodeProgramMissing = i18n.Msg{
+		En: "the irelay node does not have this agent installed (its program is not on the node's PATH and it has no --agent-bin override): install it on the node or choose another agent",
+		Es: "el nodo irelay no tiene instalado este agente (su programa no está en el PATH del nodo ni tiene una ruta --agent-bin): instálalo en el nodo o elige otro agente",
+		Zh: "irelay 节点上未安装此代理（其程序不在节点的 PATH 中，也没有 --agent-bin 覆盖）：请在节点上安装，或选择其他代理",
+		De: "Auf dem irelay-Knoten ist dieser Agent nicht installiert (sein Programm liegt nicht im PATH des Knotens und hat keine --agent-bin-Angabe): installiere ihn auf dem Knoten oder wähle einen anderen Agenten",
+		Fr: "ce nœud irelay n’a pas cet agent installé (son programme n’est pas dans le PATH du nœud et n’a pas de --agent-bin) : installez-le sur le nœud ou choisissez un autre agent",
+	}
+	// msgNodeProgramsUnknown is the refusal of an agent on a node that predates the capability route.
+	msgNodeProgramsUnknown = i18n.Msg{
+		En: "this irelay node is older and does not say which agents it runs: update irelay on the node, or run the task on this PC",
+		Es: "este nodo irelay es anterior y no informa de qué agentes ejecuta: actualiza irelay en el nodo o ejecuta la tarea en este PC",
+		Zh: "此 irelay 节点版本较旧，不报告其可运行的代理：请在节点上更新 irelay，或在本机运行该任务",
+		De: "Dieser irelay-Knoten ist älter und meldet nicht, welche Agenten er ausführt: aktualisiere irelay auf dem Knoten oder führe die Aufgabe auf diesem PC aus",
+		Fr: "ce nœud irelay est plus ancien et ne dit pas quels agents il exécute : mettez irelay à jour sur le nœud ou exécutez la tâche sur ce PC",
+	}
 	// msgNodeNotReady is the generic refusal of a step that needs an irelay node which cannot serve it now: the node is
 	// unreachable, or the step is not served by nodes yet.
 	msgNodeNotReady = i18n.Msg{
@@ -126,6 +142,10 @@ func nodeLaunchMessage(err error) (i18n.Msg, bool) {
 		return msgNodeResultNotSynced, true
 	case errors.Is(err, werrors.NodeBaseNotSendable()):
 		return msgNodeBaseNotSendable, true
+	case errors.Is(err, werrors.NodeProgramMissing("")):
+		return msgNodeProgramMissing, true
+	case errors.Is(err, werrors.NodeProgramsUnknown()):
+		return msgNodeProgramsUnknown, true
 	case errors.Is(err, werrors.ErrNodeNotReady):
 		// After the specific refusals: a node that is not ready for a step, and no other reason to show.
 		return msgNodeNotReady, true

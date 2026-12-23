@@ -32,6 +32,7 @@ type StartTask struct {
 	// nodeAgents says which agents run on a node. It is an explicit port, not a capability of the runtime, so a runtime
 	// that hides it does not refuse every node task. Nil refuses every remote task.
 	nodeAgents     outbound.NodeAgents
+	nodePrograms   outbound.NodePrograms
 	runtime        outbound.AgentRuntime
 	launchSettings outbound.LaunchSettings
 	sink           inbound.AgentEventSink
@@ -91,6 +92,11 @@ func (u *StartTask) SetRemoteWorktrees(remote outbound.RemoteWorktrees) {
 func (u *StartTask) SetNodeTransfer(bundler outbound.NodeBundler, transfer outbound.NodeTransfer) {
 	u.bundler = bundler
 	u.transfer = transfer
+}
+
+// SetNodePrograms sets the probe that asks a node which agent programs it can run, before the claim of a remote task.
+func (u *StartTask) SetNodePrograms(programs outbound.NodePrograms) {
+	u.nodePrograms = programs
 }
 
 // SetNodeAgents sets the port that tells, before any claim, whether the agent of a runtime can run on an irelay node. Nil, the
@@ -282,7 +288,17 @@ func (u *StartTask) checkNodeLaunch(ctx context.Context, task models.Task) error
 // returned before any claim: a missing wiring fails the start loudly instead of refusing every node task as unsupported.
 var errNodeAgentsNotWired = errors.New("este PC no tiene conectado el puerto NodeAgents: no puede saber qué agentes corren en un nodo")
 
-// checkNodeAgent refuses an agent the nodes cannot run. A task with no agent chosen has none to run on a node either.
+// errNodeProgramsNotWired is the NodePrograms counterpart of errNodeAgentsNotWired: a remote task is not started on a node
+// whose programs cannot be asked.
+var errNodeProgramsNotWired = errors.New("este PC no tiene conectado el puerto NodePrograms: no puede saber qué programas tiene un nodo")
+
+// claudeNodeProgram is the program of the one agent a node that predates the capability route runs. Such a node is trusted
+// for it alone; any other agent is refused there, because its programs are unknown.
+const claudeNodeProgram = "claude"
+
+// checkNodeAgent refuses an agent the node cannot run, before the claim. The agent must be one a node can run in its terminal
+// UI, and the node must have its program: the node is asked for its programs, and a node that predates the capability
+// route is trusted for Claude Code only. A task with no agent chosen has none to run on a node either.
 func (u *StartTask) checkNodeAgent(ctx context.Context, task models.Task) error {
 	runtime := u.lifecycle.EffectiveAgent(ctx, task).Runtime
 	if runtime == nil {
@@ -291,8 +307,25 @@ func (u *StartTask) checkNodeAgent(ctx context.Context, task models.Task) error 
 	if u.nodeAgents == nil {
 		return errNodeAgentsNotWired
 	}
-	if !u.nodeAgents.RunsOnNode(*runtime) {
+	program, runs := u.nodeAgents.NodeProgram(*runtime)
+	if !runs {
 		return werrors.NodeAgentUnsupported()
+	}
+	if u.nodePrograms == nil {
+		return errNodeProgramsNotWired
+	}
+	programs, err := u.nodePrograms.Programs(ctx, task.NodeID)
+	if err != nil {
+		return err
+	}
+	if !programs.Known {
+		if program == claudeNodeProgram {
+			return nil
+		}
+		return werrors.NodeProgramsUnknown()
+	}
+	if !programs.Has(program) {
+		return werrors.NodeProgramMissing(program)
 	}
 	return nil
 }

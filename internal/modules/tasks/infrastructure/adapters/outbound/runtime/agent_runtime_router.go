@@ -270,20 +270,31 @@ func (r *AgentRuntimeRouter) IsRunning(ctx context.Context, taskID models.TaskID
 
 var _ outbound.NodeAgents = (*AgentRuntimeRouter)(nil)
 
-// nodeRunner is implemented by a terminal adapter that can run its agent on an irelay node.
+// nodeRunner is implemented by a terminal adapter that can run its agent on an irelay node: it names the program.
 type nodeRunner interface {
-	RunsOnNode() bool
+	// NodeProgram returns the program name of the agent on a node, or "" when the agent cannot run on one.
+	NodeProgram() string
 }
 
-// RunsOnNode reports whether the agent of the runtime can run on an irelay node: only one that has a terminal UI with a
-// node program can. The terminal adapter of a runtime is the one a node task launches through.
-func (r *AgentRuntimeRouter) RunsOnNode(id models.RuntimeID) bool {
+// NodeProgram returns the name the node resolves the agent of the runtime by. Only one that has a terminal UI with a node
+// program can run on a node. The terminal adapter of a runtime is the one a node task launches through.
+func (r *AgentRuntimeRouter) NodeProgram(id models.RuntimeID) (string, bool) {
 	terminal, ok := r.interactive[id]
 	if !ok {
-		return false
+		return "", false
 	}
 	runner, ok := terminal.(nodeRunner)
-	return ok && runner.RunsOnNode()
+	if !ok {
+		return "", false
+	}
+	program := runner.NodeProgram()
+	return program, program != ""
+}
+
+// RunsOnNode reports whether the agent of the runtime can run on an irelay node.
+func (r *AgentRuntimeRouter) RunsOnNode(id models.RuntimeID) bool {
+	_, runs := r.NodeProgram(id)
+	return runs
 }
 
 var _ outbound.AgentProcessLocator = (*AgentRuntimeRouter)(nil)

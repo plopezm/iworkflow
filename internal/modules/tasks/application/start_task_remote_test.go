@@ -118,6 +118,7 @@ func TestStartTaskSendsTheBaseBeforeCreatingTheRemoteWorktree(t *testing.T) {
 	bundler, transfer := &nodeBundler{}, &nodeTransfer{}
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodePrograms(readyPrograms{})
 	useCase.SetNodeTransfer(bundler, transfer)
 
 	_, err := useCase.Execute(context.Background(), task.ID)
@@ -149,6 +150,7 @@ func TestStartTaskKeepsTheTaskInBacklogWhenTheBaseCannotBeSent(t *testing.T) {
 			fx := newStartFixture(task)
 			useCase := fx.start(fixedUUID(uuid.New()))
 			useCase.SetRemoteWorktrees(readyRemotes{})
+			useCase.SetNodePrograms(readyPrograms{})
 			useCase.SetNodeTransfer(tc.bundler, tc.transfer)
 
 			_, err := useCase.Execute(context.Background(), task.ID)
@@ -170,6 +172,7 @@ func TestStartTaskRefusesARemoteTaskWithoutATransfer(t *testing.T) {
 	fx := newStartFixture(task)
 	useCase := fx.start(fixedUUID(uuid.New()))
 	useCase.SetRemoteWorktrees(readyRemotes{})
+	useCase.SetNodePrograms(readyPrograms{})
 
 	_, err := useCase.Execute(context.Background(), task.ID)
 

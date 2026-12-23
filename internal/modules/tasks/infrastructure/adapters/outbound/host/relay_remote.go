@@ -80,6 +80,8 @@ type RelayRemote struct {
 
 	mu      sync.Mutex
 	clients map[string]nodeClient
+	// programs keeps the answers about the agent programs of each node for a short time (see Programs).
+	programs *programCache
 }
 
 // nodeClient is the HTTP/2 client of one node, with the endpoint it was built for: a node whose address or pinned
@@ -95,6 +97,7 @@ var (
 	_ outbound.NodeTransfer    = (*RelayRemote)(nil)
 	_ outbound.NodeTree        = (*RelayRemote)(nil)
 	_ outbound.NodeEvents      = (*RelayRemote)(nil)
+	_ outbound.NodePrograms    = (*RelayRemote)(nil)
 	_ outbound.Worktree        = (*relayWorktree)(nil)
 )
 
@@ -104,6 +107,7 @@ var (
 // node tasks are answered by it, on the master repository.
 func NewRelayRemote(endpoints outbound.NodeEndpoints, master relayproto.Identity, worktreesRoot string, local outbound.Worktree) *RelayRemote {
 	return &RelayRemote{
+		programs:      newProgramCache(),
 		endpoints:     endpoints,
 		master:        master,
 		worktreesRoot: worktreesRoot,
