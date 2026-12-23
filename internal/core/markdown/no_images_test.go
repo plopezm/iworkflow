@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,4 +24,14 @@ func TestHTMLNoImagesTurnsAnImageIntoALinkThatLoadsNothing(t *testing.T) {
 // The other screens keep rendering their images: only the bot's answers change.
 func TestHTMLStillRendersImagesOutsideTheBotsAnswers(t *testing.T) {
 	assert.Contains(t, HTML("![x](http://host/a.png)"), "<img")
+}
+
+func TestHTMLNoImagesKeepsTheOuterLinkOfALinkedImage(t *testing.T) {
+	out := HTMLNoImages("[![build](http://h/badge.png)](http://h/page) [**![](http://h/bare.png)**](http://h/two)")
+
+	assert.NotContains(t, out, "<img")
+	assert.Equal(t, 2, strings.Count(out, "<a "), "a link never holds another link")
+	assert.Contains(t, out, `href="http://h/page"`)
+	assert.Contains(t, out, ">build</a>")
+	assert.Contains(t, out, "<strong>http://h/bare.png</strong></a>", "an image without text still names itself")
 }

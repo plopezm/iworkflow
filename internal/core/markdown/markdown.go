@@ -177,13 +177,22 @@ func (imageLinkRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) 
 // renderImageAsLink opens the link when the image starts and closes it when the image ends. The alternative text is written by
 // the children, as the text of the link.
 func renderImageAsLink(w util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+	image := node.(*ast.Image)
+	if insideLink(image) {
+		// A link cannot hold another: the image is only its text, and the outer link keeps its destination.
+		if entering && !image.HasChildren() {
+			if err := writeEscaped(w, image.Destination); err != nil {
+				return ast.WalkStop, err
+			}
+		}
+		return ast.WalkContinue, nil
+	}
 	if !entering {
 		if _, err := w.WriteString("</a>"); err != nil {
 			return ast.WalkStop, fmt.Errorf("write image link: %w", err)
 		}
 		return ast.WalkContinue, nil
 	}
-	image := node.(*ast.Image)
 	if _, err := w.WriteString(`<a href="`); err != nil {
 		return ast.WalkStop, fmt.Errorf("write image link: %w", err)
 	}
@@ -203,6 +212,15 @@ func renderImageAsLink(w util.BufWriter, _ []byte, node ast.Node, entering bool)
 		}
 	}
 	return ast.WalkContinue, nil
+}
+
+func insideLink(node ast.Node) bool {
+	for parent := node.Parent(); parent != nil; parent = parent.Parent() {
+		if parent.Kind() == ast.KindLink {
+			return true
+		}
+	}
+	return false
 }
 
 // Render converts Markdown to HTML without raw HTML or dangerous links.
