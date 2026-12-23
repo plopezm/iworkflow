@@ -33,8 +33,7 @@ func WebAddressesInText(text string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, found := range webAddressInText.FindAllString(text, -1) {
-		found = strings.TrimRight(found, ".,;:!?)]}*")
-		canonical, ok := WebAddress(found)
+		canonical, ok := WebAddress(trimTrailingPunctuation(found))
 		if !ok || seen[canonical] {
 			continue
 		}
@@ -42,4 +41,26 @@ func WebAddressesInText(text string) []string {
 		out = append(out, canonical)
 	}
 	return out
+}
+
+// trimTrailingPunctuation drops the punctuation that ends a sentence around an address. A closing bracket is dropped only
+// when it does not balance an opening one inside the address, so "Foo_(bar)" keeps its bracket and "(see http://h/a)."
+// loses both the period and the bracket that closes the sentence.
+func trimTrailingPunctuation(s string) string {
+	for s != "" {
+		last := s[len(s)-1]
+		switch last {
+		case '.', ',', ';', ':', '!', '?', '*':
+			s = s[:len(s)-1]
+		case ')', ']', '}':
+			opening := map[byte]string{')': "(", ']': "[", '}': "{"}[last]
+			if strings.Count(s, opening) >= strings.Count(s, string(last)) {
+				return s
+			}
+			s = s[:len(s)-1]
+		default:
+			return s
+		}
+	}
+	return s
 }

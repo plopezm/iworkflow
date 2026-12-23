@@ -225,10 +225,14 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot http tools: %w", err)
 	}
+	cronTools, err := tools.NewCronJobTools(scheduleUses, webState)
+	if err != nil {
+		return nil, fmt.Errorf("bot cronjob tools: %w", err)
+	}
 	registry := application.NewToolRegistry(
 		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
 		application.NewSkillManageTools(skills),
-		tools.NewCronJobTools(scheduleUses), tools.NewNotifyTools(notify), httpTools,
+		cronTools, tools.NewNotifyTools(notify), httpTools,
 	)
 	runBot := application.NewRunBot(application.RunDeps{
 		Bots: repository, Chat: chat, Tools: registry, Memory: memory,

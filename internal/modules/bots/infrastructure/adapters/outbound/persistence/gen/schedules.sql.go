@@ -83,7 +83,7 @@ func (q *Queries) GetBotExecution(ctx context.Context, arg GetBotExecutionParams
 }
 
 const getBotSchedule = `-- name: GetBotSchedule :one
-SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at
+SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark
 FROM bot_schedules WHERE bot_id = ? AND id = ?
 `
 
@@ -109,6 +109,8 @@ func (q *Queries) GetBotSchedule(ctx context.Context, arg GetBotScheduleParams) 
 		&i.Completed,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PromptByBot,
+		&i.InheritsMark,
 	)
 	return i, err
 }
@@ -148,24 +150,26 @@ func (q *Queries) InsertExecution(ctx context.Context, arg InsertExecutionParams
 }
 
 const insertSchedule = `-- name: InsertSchedule :exec
-INSERT INTO bot_schedules (id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO bot_schedules (id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertScheduleParams struct {
-	ID        string
-	BotID     string
-	Name      string
-	Prompt    string
-	Kind      string
-	CronExpr  string
-	RunAt     string
-	Timezone  string
-	Skills    string
-	Paused    int64
-	Completed int64
-	CreatedAt string
-	UpdatedAt string
+	ID           string
+	BotID        string
+	Name         string
+	Prompt       string
+	Kind         string
+	CronExpr     string
+	RunAt        string
+	Timezone     string
+	Skills       string
+	Paused       int64
+	Completed    int64
+	CreatedAt    string
+	UpdatedAt    string
+	PromptByBot  int64
+	InheritsMark int64
 }
 
 func (q *Queries) InsertSchedule(ctx context.Context, arg InsertScheduleParams) error {
@@ -183,12 +187,14 @@ func (q *Queries) InsertSchedule(ctx context.Context, arg InsertScheduleParams) 
 		arg.Completed,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.PromptByBot,
+		arg.InheritsMark,
 	)
 	return err
 }
 
 const listAllSchedules = `-- name: ListAllSchedules :many
-SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at
+SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark
 FROM bot_schedules ORDER BY created_at, id
 `
 
@@ -215,6 +221,8 @@ func (q *Queries) ListAllSchedules(ctx context.Context) ([]BotSchedule, error) {
 			&i.Completed,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PromptByBot,
+			&i.InheritsMark,
 		); err != nil {
 			return nil, err
 		}
@@ -274,7 +282,7 @@ func (q *Queries) ListBotExecutions(ctx context.Context, arg ListBotExecutionsPa
 }
 
 const listBotSchedules = `-- name: ListBotSchedules :many
-SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at
+SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark
 FROM bot_schedules WHERE bot_id = ? ORDER BY created_at, id
 `
 
@@ -301,6 +309,8 @@ func (q *Queries) ListBotSchedules(ctx context.Context, botID string) ([]BotSche
 			&i.Completed,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PromptByBot,
+			&i.InheritsMark,
 		); err != nil {
 			return nil, err
 		}
@@ -397,23 +407,25 @@ func (q *Queries) UpdateExecution(ctx context.Context, arg UpdateExecutionParams
 
 const updateSchedule = `-- name: UpdateSchedule :execrows
 UPDATE bot_schedules SET name = ?, prompt = ?, kind = ?, cron_expr = ?, run_at = ?, timezone = ?, skills = ?, paused = ?,
-    completed = ?, updated_at = ?
+    completed = ?, updated_at = ?, prompt_by_bot = ?, inherits_mark = ?
 WHERE bot_id = ? AND id = ?
 `
 
 type UpdateScheduleParams struct {
-	Name      string
-	Prompt    string
-	Kind      string
-	CronExpr  string
-	RunAt     string
-	Timezone  string
-	Skills    string
-	Paused    int64
-	Completed int64
-	UpdatedAt string
-	BotID     string
-	ID        string
+	Name         string
+	Prompt       string
+	Kind         string
+	CronExpr     string
+	RunAt        string
+	Timezone     string
+	Skills       string
+	Paused       int64
+	Completed    int64
+	UpdatedAt    string
+	PromptByBot  int64
+	InheritsMark int64
+	BotID        string
+	ID           string
 }
 
 func (q *Queries) UpdateSchedule(ctx context.Context, arg UpdateScheduleParams) (int64, error) {
@@ -428,6 +440,8 @@ func (q *Queries) UpdateSchedule(ctx context.Context, arg UpdateScheduleParams) 
 		arg.Paused,
 		arg.Completed,
 		arg.UpdatedAt,
+		arg.PromptByBot,
+		arg.InheritsMark,
 		arg.BotID,
 		arg.ID,
 	)

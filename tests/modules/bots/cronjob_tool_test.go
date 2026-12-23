@@ -12,7 +12,6 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
-	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
 // cronToolFor builds the cronjob_manage tool of the fixture's scheduler, offered to a bot with the cronjob_manage toolset.
@@ -24,7 +23,7 @@ func cronToolFor(t *testing.T, f *schFixture, botID string) (outbound.Tool, mode
 		Toolsets: []models.Toolset{models.ToolCronJobs},
 	})
 	require.NoError(t, err)
-	registry := application.NewToolRegistry(tools.NewCronJobTools(application.NewScheduleUseCases(f.deps)))
+	registry := application.NewToolRegistry(mustCronJobTools(t, application.NewScheduleUseCases(f.deps)))
 	offered := registry.For(context.Background(), bot)
 	require.Len(t, offered, 1)
 	require.Equal(t, "cronjob_manage", offered[0].Name())
@@ -163,7 +162,7 @@ func TestCronJobToolIsOfferedOnlyToBotsWithTheToolset(t *testing.T) {
 		Name: "gamma", Chat: models.ModelRef{ProviderID: "p1", Model: "m"}, Workdir: "/work/gamma", Toolsets: []models.Toolset{models.ToolNotify},
 	})
 	require.NoError(t, err)
-	registry := application.NewToolRegistry(tools.NewCronJobTools(application.NewScheduleUseCases(f.deps)))
+	registry := application.NewToolRegistry(mustCronJobTools(t, application.NewScheduleUseCases(f.deps)))
 	assert.Empty(t, registry.For(context.Background(), bot))
 
 	tool, _ := cronToolFor(t, f, "alpha")

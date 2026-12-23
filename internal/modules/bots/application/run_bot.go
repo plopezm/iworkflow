@@ -69,6 +69,8 @@ type RunInput struct {
 	// fetch them without asking. A chat passes its message; a scheduled run passes the schedule's instruction, without its
 	// skills. Empty means no address is seen.
 	Instruction string
+	// Marked says the run starts with the web mark: a scheduled run of a schedule that inherits it.
+	Marked bool
 	// UserRecorded says the message is already stored in the session. A chat records it before it starts the turn, so the
 	// screen shows it at once; the run then neither records it again nor sends it twice: the history it reads ends with it.
 	UserRecorded bool
@@ -131,6 +133,11 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 	ctx = WithRunScope(ctx, RunScope{BotID: bot.ID(), SessionID: sessionID})
 	if err := NewWebState(u.deps.Memory).RecordSeen(ctx, bot.ID(), sessionID, userAddresses(input.Instruction)); err != nil {
 		return result, fmt.Errorf("run bot: %w", err)
+	}
+	if input.Marked {
+		if err := NewWebState(u.deps.Memory).Mark(ctx, bot.ID(), sessionID); err != nil {
+			return result, fmt.Errorf("run bot: %w", err)
+		}
 	}
 	remind, nudgeWarnings := u.nudge(ctx, bot)
 	system, warnings := u.systemPrompt(ctx, bot, input.Text, remind)

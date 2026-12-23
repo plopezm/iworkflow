@@ -252,3 +252,18 @@ func TestRunBotKeepsSeenAddressesForLaterTurns(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, seenIn(env, "b1", first.SessionID, "https://news.example.com/a"))
 }
+
+// TestRunBotMarksTheConversationWhenTheRunStartsMarked: a run that starts marked (a scheduled run of a schedule that
+// inherits the mark) is marked before its first model call.
+func TestRunBotMarksTheConversationWhenTheRunStartsMarked(t *testing.T) {
+	env := newRunEnv(t, application.RunOptions{}, allTools{})
+	addBot(t, env, models.BotSpec{})
+	env.chat.steps = []chatStep{answer("checked")}
+
+	result, err := env.run.Execute(context.Background(), application.RunInput{
+		BotID: "b1", Text: "check it", Kind: models.SessionCron, Marked: true,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, marked(env, "b1", result.SessionID), "the run starts with the mark")
+}

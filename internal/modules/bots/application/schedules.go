@@ -86,6 +86,7 @@ func (u *CreateSchedule) Execute(ctx context.Context, botID string, input Schedu
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("create schedule: %w", err)
 	}
+	schedule = schedule.ChangedBy(scheduleAuthorOf(ctx), true)
 	if err := u.deps.Schedules.SaveSchedule(ctx, schedule); err != nil {
 		return models.Schedule{}, fmt.Errorf("create schedule: %w", err)
 	}
@@ -162,6 +163,8 @@ func (u *EditSchedule) Execute(ctx context.Context, botID string, id string, edi
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
 	}
+	promptChanged := edit.Prompt != nil && *edit.Prompt != current.Prompt()
+	updated = updated.ChangedBy(scheduleAuthorOf(ctx), promptChanged)
 	if err := u.deps.Schedules.UpdateSchedule(ctx, updated); err != nil {
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
 	}
@@ -196,6 +199,7 @@ func (u *ResumeSchedule) Execute(ctx context.Context, botID string, id string) (
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("resume schedule: %w", err)
 	}
+	resumed = resumed.ChangedBy(scheduleAuthorOf(ctx), false)
 	if err := u.deps.Schedules.UpdateSchedule(ctx, resumed); err != nil {
 		return models.Schedule{}, fmt.Errorf("resume schedule: %w", err)
 	}
@@ -234,8 +238,16 @@ func NewRunScheduleNow(deps ScheduleDeps) *RunScheduleNow { return &RunScheduleN
 // ErrTooManyRuns, or ErrSchedulerStopped when no scheduler runs.
 func (u *RunScheduleNow) Execute(ctx context.Context, botID string, id string) (models.Execution, error) {
 	// Ownership is checked first, so another bot's schedule is reported as not found whatever the scheduler is doing.
-	if _, err := u.deps.Schedules.GetSchedule(ctx, botID, id); err != nil {
+	current, err := u.deps.Schedules.GetSchedule(ctx, botID, id)
+	if err != nil {
 		return models.Execution{}, fmt.Errorf("run schedule now: %w", err)
+	}
+	// A run the bot starts from a marked conversation is marked, and so is the schedule: it is stored before the run starts,
+	// so the run reads the mark back.
+	if marked := current.ChangedBy(scheduleAuthorOf(ctx), false); marked.InheritsMark() != current.InheritsMark() {
+		if err := u.deps.Schedules.UpdateSchedule(ctx, marked); err != nil {
+			return models.Execution{}, fmt.Errorf("run schedule now: %w", err)
+		}
 	}
 	if u.deps.Scheduler == nil {
 		return models.Execution{}, fmt.Errorf("run schedule now: %w", berrors.ErrSchedulerStopped)
@@ -284,7 +296,7 @@ func setPaused(ctx context.Context, deps ScheduleDeps, botID string, id string, 
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("pause schedule: %w", err)
 	}
-	changed := current.Pause(deps.Clock.Now())
+	changed := current.Pause(deps.Clock.Now()).ChangedBy(scheduleAuthorOf(ctx), false)
 	if err := deps.Schedules.UpdateSchedule(ctx, changed); err != nil {
 		return models.Schedule{}, fmt.Errorf("pause schedule: %w", err)
 	}

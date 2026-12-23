@@ -44,7 +44,12 @@ const cronJobActions string = "list, create, edit, pause, resume, run_now, stop,
 
 // CronJobTools offers cronjob_manage to a bot with the cronjob_manage toolset. Every action works on the bot's own
 // schedules only: the bot's id comes from the bot, never from the model.
-func NewCronJobTools(uc application.ScheduleUseCases) application.ToolProviderFunc {
+//
+// state tells whether the bot's conversation has read the web: a schedule the bot changes from there inherits the mark.
+func NewCronJobTools(uc application.ScheduleUseCases, state WebState) (application.ToolProviderFunc, error) {
+	if state == nil {
+		return nil, errors.New("cronjob_manage needs the web state of the conversations")
+	}
 	return func(bot models.Bot) []outbound.Tool {
 		botID := bot.ID()
 		return []outbound.Tool{&botTool{
@@ -58,10 +63,29 @@ func NewCronJobTools(uc application.ScheduleUseCases) application.ToolProviderFu
 				if err := decodeArgs(args, &in); err != nil {
 					return "", cronJobError(err)
 				}
+				marked, err := conversationMarked(ctx, state, botID)
+				if err != nil {
+					return "", err
+				}
+				ctx = application.WithScheduleAuthor(ctx, models.ScheduleAuthor{Bot: true, Marked: marked})
 				return runCronJob(ctx, uc, botID, in)
 			},
 		}}
+	}, nil
+}
+
+// conversationMarked reports whether the conversation the call runs in has read the web. A call outside any conversation
+// has no mark.
+func conversationMarked(ctx context.Context, state WebState, botID string) (bool, error) {
+	scope, ok := application.RunScopeOf(ctx)
+	if !ok || scope.SessionID == "" {
+		return false, nil
 	}
+	marked, err := state.Marked(ctx, botID, scope.SessionID)
+	if err != nil {
+		return false, fmt.Errorf("cronjob_manage: the conversation cannot be checked, nothing was changed: %w", err)
+	}
+	return marked, nil
 }
 
 // runCronJob performs one action and returns the text the model reads back.

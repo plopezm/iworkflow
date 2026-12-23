@@ -77,6 +77,7 @@ func (r *Repository) SaveSchedule(ctx context.Context, schedule models.Schedule)
 		CronExpr: schedule.Cron(), RunAt: params.runAt, Timezone: schedule.Timezone(), Skills: params.skills,
 		Paused: boolInt(schedule.Paused()), Completed: boolInt(schedule.Completed()),
 		CreatedAt: formatTime(schedule.CreatedAt()), UpdatedAt: formatTime(schedule.UpdatedAt()),
+		PromptByBot: boolInt(schedule.PromptByBot()), InheritsMark: boolInt(schedule.InheritsMark()),
 	})
 	if isForeignKey(err) {
 		return berrors.ErrBotNotFound
@@ -97,6 +98,7 @@ func (r *Repository) UpdateSchedule(ctx context.Context, schedule models.Schedul
 		Name: schedule.Name(), Prompt: schedule.Prompt(), Kind: string(schedule.Kind()), CronExpr: schedule.Cron(),
 		RunAt: params.runAt, Timezone: schedule.Timezone(), Skills: params.skills, Paused: boolInt(schedule.Paused()),
 		Completed: boolInt(schedule.Completed()), UpdatedAt: formatTime(schedule.UpdatedAt()),
+		PromptByBot: boolInt(schedule.PromptByBot()), InheritsMark: boolInt(schedule.InheritsMark()),
 		BotID: schedule.BotID(), ID: schedule.ID(),
 	})
 	return affected(changed, err, berrors.ErrScheduleNotFound)
@@ -261,7 +263,7 @@ func toSchedule(row gen.BotSchedule) (models.Schedule, error) {
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("%w: stored schedule %s: %w", berrors.ErrRepository, row.ID, err)
 	}
-	return schedule, nil
+	return schedule.WithProvenance(row.PromptByBot != 0, row.InheritsMark != 0), nil
 }
 
 func toExecution(row gen.BotScheduleRun) (models.Execution, error) {

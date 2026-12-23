@@ -83,3 +83,11 @@ func mustHTTPTools(t *testing.T, cfg tools.HTTPConfig, opts ...netguard.Option) 
 	require.NoError(t, err)
 	return provider
 }
+
+// mustCronJobTools builds cronjob_manage for tests that have no conversation: nothing in them has read the web.
+func mustCronJobTools(t *testing.T, uses application.ScheduleUseCases) application.ToolProviderFunc {
+	t.Helper()
+	provider, err := tools.NewCronJobTools(uses, unmarkedWebState{})
+	require.NoError(t, err)
+	return provider
+}

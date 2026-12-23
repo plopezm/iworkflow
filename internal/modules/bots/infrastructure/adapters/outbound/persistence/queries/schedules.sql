@@ -1,25 +1,25 @@
 -- name: ListAllSchedules :many
-SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at
+SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark
 FROM bot_schedules ORDER BY created_at, id;
 
 -- name: ListBotSchedules :many
-SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at
+SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark
 FROM bot_schedules WHERE bot_id = ? ORDER BY created_at, id;
 
 -- name: GetBotSchedule :one
-SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at
+SELECT id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark
 FROM bot_schedules WHERE bot_id = ? AND id = ?;
 
 -- name: CountBotSchedules :one
 SELECT COUNT(*) FROM bot_schedules WHERE bot_id = ?;
 
 -- name: InsertSchedule :exec
-INSERT INTO bot_schedules (id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO bot_schedules (id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateSchedule :execrows
 UPDATE bot_schedules SET name = ?, prompt = ?, kind = ?, cron_expr = ?, run_at = ?, timezone = ?, skills = ?, paused = ?,
-    completed = ?, updated_at = ?
+    completed = ?, updated_at = ?, prompt_by_bot = ?, inherits_mark = ?
 WHERE bot_id = ? AND id = ?;
 
 -- name: DeleteSchedule :execrows

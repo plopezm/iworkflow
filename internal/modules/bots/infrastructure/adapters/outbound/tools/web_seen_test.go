@@ -200,3 +200,26 @@ func TestRedirectOfWebFetchToAnUnseenAddressAsks(t *testing.T) {
 	pendingOf(t, err)
 	assert.Equal(t, []string{"GET /r"}, env.log.list(), "the redirect target was not requested")
 }
+
+// TestSeenLookupErrorSendsNothing: a conversation that has read the web sends nothing to an address whose seen check fails:
+// the check is not treated as "seen", and the request is refused.
+func TestSeenLookupErrorSendsNothing(t *testing.T) {
+	state := &fakeState{marked: map[string]bool{"s1": true}, seenErr: errors.New("bot file is locked")}
+	env := newWebToolsEnv(t, state, nil)
+
+	_, err := env.call(inSession("s1"), "web_fetch", map[string]any{"url": env.baseURL + "/items"})
+
+	require.Error(t, err)
+	assert.Empty(t, env.log.list())
+}
+
+// TestSeenLookupErrorSendsNothingForHTTPRequest: the same for http_request.
+func TestSeenLookupErrorSendsNothingForHTTPRequest(t *testing.T) {
+	state := &fakeState{marked: map[string]bool{"s1": true}, seenErr: errors.New("bot file is locked")}
+	env := newWriteEnv(t, state)
+
+	_, err := env.call(inSession("s1"), "GET", env.baseURL+"/items", "")
+
+	require.Error(t, err)
+	assert.Empty(t, env.log.list())
+}

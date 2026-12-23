@@ -61,8 +61,19 @@ type Schedule struct {
 	skills    []string
 	paused    bool
 	completed bool
-	createdAt time.Time
-	updatedAt time.Time
+	// promptByBot says the prompt was written by the bot (through cronjob_manage). Its text never seeds the seen addresses.
+	promptByBot bool
+	// inheritsMark says every run of the schedule starts with the web mark: the bot made or changed it after reading the web.
+	inheritsMark bool
+	createdAt    time.Time
+	updatedAt    time.Time
+}
+
+// ScheduleAuthor says who changes a schedule: the user through the screens (the zero value), or the bot through
+// cronjob_manage. Marked is true when the bot acts in a conversation or run that has read web content.
+type ScheduleAuthor struct {
+	Bot    bool
+	Marked bool
 }
 
 // NewSchedule validates the spec and builds a schedule created at now. The id and the bot id must be safe names.
@@ -105,6 +116,7 @@ func (s Schedule) Edit(spec ScheduleSpec, now time.Time) (Schedule, error) {
 		return Schedule{}, err
 	}
 	fresh.updatedAt = now
+	fresh.promptByBot, fresh.inheritsMark = s.promptByBot, s.inheritsMark
 	sameTiming := s.kind == fresh.kind && s.runAt.Equal(fresh.runAt)
 	fresh.completed = s.completed && sameTiming
 	return fresh, nil
@@ -138,6 +150,36 @@ func (s Schedule) Complete(now time.Time) Schedule {
 
 // ID is the identifier of the schedule.
 func (s Schedule) ID() string { return s.id }
+
+// PromptByBot reports whether the bot wrote the prompt, so the prompt does not count as the user's words.
+func (s Schedule) PromptByBot() bool { return s.promptByBot }
+
+// InheritsMark reports whether every run of the schedule starts with the web mark.
+func (s Schedule) InheritsMark() bool { return s.inheritsMark }
+
+// WithProvenance returns the schedule with the two provenance flags as given. It restores them from the store.
+func (s Schedule) WithProvenance(promptByBot bool, inheritsMark bool) Schedule {
+	s.promptByBot, s.inheritsMark = promptByBot, inheritsMark
+	return s
+}
+
+// ChangedBy returns the schedule after a change by author. promptChanged says the prompt text was set or changed. The
+// user's change of the prompt makes it the user's again and clears both flags; the user's other changes keep them. The
+// bot's change marks the schedule when the bot acts from a marked conversation, and the bot never clears a flag. When the
+// bot changes the prompt, the prompt is the bot's.
+func (s Schedule) ChangedBy(author ScheduleAuthor, promptChanged bool) Schedule {
+	if !author.Bot {
+		if promptChanged {
+			s.promptByBot, s.inheritsMark = false, false
+		}
+		return s
+	}
+	s.inheritsMark = s.inheritsMark || author.Marked
+	if promptChanged {
+		s.promptByBot = true
+	}
+	return s
+}
 
 // BotID is the bot that owns the schedule.
 func (s Schedule) BotID() string { return s.botID }

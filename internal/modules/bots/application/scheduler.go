@@ -591,8 +591,13 @@ func (s *Scheduler) runSchedule(ctx context.Context, schedule models.Schedule) (
 	if err != nil {
 		return "", "", err
 	}
+	// The user's words are the schedule's prompt only when the user wrote it: a prompt the bot wrote seeds no address.
+	instruction := ""
+	if !schedule.PromptByBot() {
+		instruction = schedule.Prompt()
+	}
 	result, err := s.deps.Runner.Execute(ctx, RunInput{
-		BotID: schedule.BotID(), Text: prompt, Instruction: schedule.Prompt(), Kind: models.SessionCron,
+		BotID: schedule.BotID(), Text: prompt, Instruction: instruction, Marked: schedule.InheritsMark(), Kind: models.SessionCron,
 	})
 	if err != nil {
 		return result.Text, result.SessionID, fmt.Errorf("run the bot: %w", err)

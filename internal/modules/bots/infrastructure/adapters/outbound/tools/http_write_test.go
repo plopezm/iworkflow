@@ -104,6 +104,7 @@ type fakeState struct {
 	marked   map[string]bool
 	seen     map[string]bool
 	failErr  error
+	seenErr  error
 	recorded [][]string
 }
 
@@ -117,6 +118,9 @@ func (f *fakeState) Marked(_ context.Context, _ string, sessionID string) (bool,
 func (f *fakeState) Seen(_ context.Context, _ string, sessionID string, url string) (bool, error) {
 	if f.failErr != nil {
 		return false, f.failErr
+	}
+	if f.seenErr != nil {
+		return false, f.seenErr
 	}
 	return f.seen[sessionID+"|"+url], nil
 }
