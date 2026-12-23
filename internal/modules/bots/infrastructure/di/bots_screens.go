@@ -111,5 +111,16 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.SchedulesPage(ctx, params["id"])
 			},
 		},
+		{
+			Name:    "bot-changes",
+			Pattern: state.BotChangesPattern,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, params dock.Params) string {
+				return m.handlers.ChangesTabTitle(ctx, params["id"])
+			},
+			Render: func(ctx context.Context, params dock.Params) templ.Component {
+				return m.handlers.ChangesPage(ctx, params["id"])
+			},
+		},
 	}
 }
