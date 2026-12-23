@@ -69,10 +69,9 @@ func hidesPasswordQuery(w string) bool {
 	return !strings.Contains(authority, "@") && isPassword(authority) && strings.Contains(w[loc[0]:], "@")
 }
 
-// isPassword reports whether the text between the scheme and a credential query holds a password. The colon of a password is
-// one before the path, the query or the fragment: a colon in the path, or inside the brackets of an IPv6 host, is not one.
-// After that colon, digits are a port when a path, a query or a fragment follows them; digits that end the text are a password,
-// since a credential query starts right after the password.
+// isPassword reports whether the text between the scheme and a credential query holds a password. A colon in the path or
+// inside the brackets of an IPv6 host is not the colon of a password. After that colon, only digits followed by a path are a
+// port: a password may start with digits and hold '?' or '#', so those are read as a password, hiding more rather than less.
 func isPassword(authority string) bool {
 	if strings.HasPrefix(authority, "[") {
 		end := strings.IndexByte(authority, ']')
@@ -81,12 +80,9 @@ func isPassword(authority string) bool {
 		}
 		authority = authority[end+1:]
 	}
-	head, terminated := authority, false
-	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
-		head, terminated = authority[:i], true
-	}
+	head, _, hasPath := strings.Cut(authority, "/")
 	_, after, found := strings.Cut(head, ":")
-	return found && (!terminated || !isDigits(after))
+	return found && (!hasPath || !isDigits(after))
 }
 
 // isDigits reports whether s is one or more ASCII digits.

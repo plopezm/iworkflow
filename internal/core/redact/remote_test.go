@@ -65,12 +65,14 @@ func TestRemoteTextKeepsACredentialLessURLWithAColonInItsPathOrIPv6Host(t *testi
 		"IPv6 host, token query with at":         "https://[::1]/x?token=ab@cd",
 		"IPv6 host and port, token query":        "https://[::1]:8080/x?token=ab@cd",
 		"port, then another query with at":       "https://h:8080?ref=1&key=x@y",
+		"digits then fragment in a password":     "https://deploy:12#ab?key=zz@h/r.git",
 	}
 	want := map[string]string{
 		"colon in the path, token query with at": "https://h/path:x?token=***",
 		"IPv6 host, token query with at":         "https://[::1]/x?token=***",
 		"IPv6 host and port, token query":        "https://[::1]:8080/x?token=***",
-		"port, then another query with at":       "https://h:8080?ref=1&key=***",
+		"port, then another query with at":       "https://***",
+		"digits then fragment in a password":     "https://***",
 	}
 	for name, text := range cases {
 		t.Run(name, func(t *testing.T) {
