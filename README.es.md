@@ -37,7 +37,7 @@ iworkflow no impone ningún flujo de trabajo: cada agente usa la configuración 
 ```bash
 git clone https://github.com/plopezm/iworkflow.git
 cd iworkflow
-make dev                    # https://127.0.0.1:3000 (autofirmado: acepta el aviso del navegador una vez)
+make dev                    # https://127.0.0.1:9000 (autofirmado: acepta el aviso del navegador una vez)
 ```
 
 Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalado y con sesión iniciada. Después registra un workspace, escribe un prompt, sigue al agente en vivo, revisa el diff e intégralo. El recorrido completo está en [Arranque rápido](docs/es/getting-started.md).
@@ -57,6 +57,26 @@ Cada release (tags `v*`) publica tres artefactos para Linux x86_64, Windows x86_
 - **Aplicación de escritorio** (un AppImage, `.exe` o `.dmg` llamado `iworkflow-<versión>-…`): el instalador. Ejecuta el servidor y lo muestra en una ventana.
 - **Servidor sin interfaz** (`iworkflow-server-<versión>-<os>.tar.gz` o `.zip`): el mismo servidor web sin ventana, que nunca abre un navegador. El archivo contiene el binario `iworkflow-server`, `site/` y las librerías de voz. Detalles en [Producción](docs/es/production.md#servidor-sin-interfaz).
 - **Nodo relay** (`irelay-<versión>-<os>.tar.gz` o `.zip`): el binario `irelay` estático del [modo relay](#modo-relay), sin nada que instalar.
+
+### Qué es cada binario
+
+Hay tres programas. La app de escritorio no es un cuarto: es una ventana alrededor de `iworkflow`.
+
+| | `iworkflow` | `iworkflow-server` | `irelay` |
+|---|---|---|---|
+| Qué es | El servidor web | El mismo servidor web | Un nodo relay que ejecuta tareas de otro PC |
+| De dónde sale | Dentro de la app de escritorio; `make build` | Archivo `iworkflow-server-*`; `make server` | Archivo `irelay-*`; `make irelay` |
+| Interfaz web | Sí | Sí | No |
+| Abre el navegador | Sí, salvo con `--no-open` | Nunca | No |
+| Base de datos y ajustes | `~/.iworkflow` | `~/.iworkflow` | Ninguno; solo su certificado, en `~/.irelay` |
+| Dirección por defecto | `127.0.0.1:9000` | `127.0.0.1:9000` | `:9443` (todas las interfaces), TLS mutuo |
+| Qué necesita al lado | `site/` y librerías de voz | `site/` y librerías de voz | Nada en su carpeta; `git` y las CLI de los agentes en la máquina |
+
+- **En tu propio PC**, usa la app de escritorio (o `iworkflow` compilado del código).
+- **En una máquina a la que entras desde otros dispositivos**, usa `iworkflow-server`.
+- **En un PC que solo presta su capacidad a tu iworkflow**, usa `irelay`.
+
+`iworkflow` e `iworkflow-server` comparten la carpeta de datos, así que ejecuta solo uno a la vez en cada máquina. Un ajuste de red guardado puede cambiar su dirección; `--addr` tiene prioridad. `irelay --version` imprime la versión del protocolo relay, no la del release.
 
 Para servir la interfaz web desde una máquina sin escritorio, arranca el servidor sin interfaz en una dirección a la que lleguen los demás dispositivos:
 

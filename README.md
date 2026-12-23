@@ -37,7 +37,7 @@ iworkflow imposes no workflow: each agent uses the configuration and plugins you
 ```bash
 git clone https://github.com/plopezm/iworkflow.git
 cd iworkflow
-make dev                    # https://127.0.0.1:3000 (self-signed: accept the browser warning once)
+make dev                    # https://127.0.0.1:9000 (self-signed: accept the browser warning once)
 ```
 
 You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed and logged in. Then register a workspace, write a prompt, follow the agent live, review the diff and merge. The full walkthrough is in [Getting started](docs/getting-started.md).
@@ -57,6 +57,26 @@ Every release (tags `v*`) publishes three artifacts for Linux x86_64, Windows x8
 - **Desktop app** (an AppImage, `.exe` or `.dmg` named `iworkflow-<version>-…`): the installer. It runs the server and shows it in a window.
 - **Headless server** (`iworkflow-server-<version>-<os>.tar.gz` or `.zip`): the same web server with no window, which never opens a browser. The archive holds the `iworkflow-server` binary, `site/` and the speech libraries. Details in [Production](docs/production.md#headless-server).
 - **Relay node** (`irelay-<version>-<os>.tar.gz` or `.zip`): the static `irelay` binary of [relay mode](#relay-mode), with nothing to install.
+
+### Which binary is which
+
+There are three programs. The desktop app is not a fourth one: it is a window around `iworkflow`.
+
+| | `iworkflow` | `iworkflow-server` | `irelay` |
+|---|---|---|---|
+| What it is | The web server | The same web server | A relay node that runs tasks for another PC |
+| Where you get it | Inside the desktop app; `make build` | `iworkflow-server-*` archive; `make server` | `irelay-*` archive; `make irelay` |
+| Web UI | Yes | Yes | No |
+| Opens a browser | Yes, unless `--no-open` | Never | No |
+| Database and settings | `~/.iworkflow` | `~/.iworkflow` | None; only its certificate, in `~/.irelay` |
+| Default address | `127.0.0.1:9000` | `127.0.0.1:9000` | `:9443` (all interfaces), mutual TLS |
+| Needs alongside it | `site/`, speech libraries | `site/`, speech libraries | Nothing else in its folder; `git` and the agent CLIs on the machine |
+
+- **On your own PC**, use the desktop app (or `iworkflow` from a source build).
+- **On a machine you reach from other devices**, use `iworkflow-server`.
+- **On a PC that only lends its power to your iworkflow**, use `irelay`.
+
+`iworkflow` and `iworkflow-server` share the data folder, so run only one of them at a time on a machine. A saved network setting can change their address; `--addr` overrides it. `irelay --version` prints the relay protocol version, not the release version.
 
 To serve the web UI from a machine without a desktop, start the headless server on an address the other devices can reach:
 
