@@ -20,4 +20,6 @@ type BtwQuestionRepository interface {
 	Find(ctx context.Context, questionID string) (*models.StoredBtwQuestion, error)
 	// FailStreaming ends every streaming question as failed with the message, and returns how many it ended.
 	FailStreaming(ctx context.Context, message string, endedAt time.Time) (int, error)
+	// DeleteByTask deletes every question of the task, the ended ones too. A task without questions is not an error.
+	DeleteByTask(ctx context.Context, taskID models.TaskID) error
 }

@@ -26,6 +26,9 @@ type TaskLifecycle struct {
 	// endListeners are told when a task ends (see endsTask) and when it is removed. They run before the event is
 	// published, so a client that refetches on the event already finds the ended state.
 	endListeners []func(id models.TaskID)
+	// dropListeners are told when a task drops the agent session it had: it was discarded, reset to backlog, or starts a
+	// new session. Their btw questions are deleted with it.
+	dropListeners []func(ctx context.Context, id models.TaskID)
 	// sessionBook holds the sessions whose write failed for good. It is shared by every use case of the task lifecycle.
 	sessionBook sessionBook
 }
@@ -40,6 +43,22 @@ func NewTaskLifecycle(repository outbound.TaskRepository, publisher outbound.Tas
 // wired, before any of them runs.
 func (l *TaskLifecycle) OnTaskEnded(listener func(id models.TaskID)) {
 	l.endListeners = append(l.endListeners, listener)
+}
+
+// OnSessionDropped registers a listener of the end of an agent session: a discarded or reset task, or one that starts a
+// new session. Each use case calls it only once its action succeeded, so a failed action drops nothing.
+func (l *TaskLifecycle) OnSessionDropped(listener func(ctx context.Context, id models.TaskID)) {
+	l.dropListeners = append(l.dropListeners, listener)
+}
+
+// notifySessionDropped tells the listeners that the session of the task was dropped. The action already succeeded, so
+// its follow-up runs even when the request was cancelled, and within the listener timeout.
+func (l *TaskLifecycle) notifySessionDropped(ctx context.Context, id models.TaskID) {
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), listenerTimeout)
+	defer cancel()
+	for _, listener := range l.dropListeners {
+		listener(bounded, id)
+	}
 }
 
 // endsTask tells whether a task in this status has ended for the features that follow it, such as the btw thread: it is

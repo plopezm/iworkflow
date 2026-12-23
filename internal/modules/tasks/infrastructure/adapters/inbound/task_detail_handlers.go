@@ -251,8 +251,8 @@ func (h *DetailHandlers) canBtw(task models.Task) bool {
 	return h.uc.Capabilities != nil && h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
 }
 
-// btwListCanOffer tells whether the btw entry is offered for the runtime alone. A task reset to backlog has no session, so
-// it keeps only the entry of its stored questions: the list is reachable from its backlog body.
+// btwListCanOffer tells whether the btw entry is offered for the runtime alone. A task reset to backlog has no session, and
+// its reset deleted its questions, so it offers no entry.
 func (h *DetailHandlers) btwListCanOffer(task models.Task) bool {
 	return h.canBtw(task) && task.Status != models.StatusBacklog
 }

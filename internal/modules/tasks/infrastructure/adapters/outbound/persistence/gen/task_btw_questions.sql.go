@@ -9,6 +9,16 @@ import (
 	"context"
 )
 
+const deleteBtwQuestionsByTask = `-- name: DeleteBtwQuestionsByTask :exec
+DELETE FROM task_btw_questions
+WHERE task_id = ?1
+`
+
+func (q *Queries) DeleteBtwQuestionsByTask(ctx context.Context, taskID string) error {
+	_, err := q.db.ExecContext(ctx, deleteBtwQuestionsByTask, taskID)
+	return err
+}
+
 const failStreamingBtwQuestions = `-- name: FailStreamingBtwQuestions :execrows
 UPDATE task_btw_questions
 SET status = 'failed', error = ?1, ended_at = ?2

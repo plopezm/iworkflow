@@ -101,6 +101,20 @@ func (s *btwStoreFake) FailStreaming(_ context.Context, message string, endedAt 
 	return failed, nil
 }
 
+// DeleteByTask removes every question of the task, as the store does; the questions of other tasks stay.
+func (s *btwStoreFake) DeleteByTask(_ context.Context, taskID models.TaskID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var kept []models.StoredBtwQuestion
+	for _, row := range s.rows {
+		if row.TaskID != taskID {
+			kept = append(kept, row)
+		}
+	}
+	s.rows = kept
+	return nil
+}
+
 // finishCalls returns how many times Finish was called, failed or not.
 func (s *btwStoreFake) finishCalls() int {
 	s.mu.Lock()

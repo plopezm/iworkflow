@@ -6,7 +6,7 @@ A **btw** question asks about a task's context ("why did you change this file?")
 
 Every question and its answer are kept with their task, so you can read them again in **Actions → btw questions**.
 
-> **Only the `claude` runtime supports btw for now.** Other runtimes do not offer btw in the composer. A task that ran `claude` keeps its questions listed after it ends.
+> **Only the `claude` runtime supports btw for now.** Other runtimes do not offer btw in the composer. A task that ran `claude` keeps its questions listed after it finishes or merges; discarding it, resetting it or starting a new session deletes them.
 
 ## Quick path
 
@@ -31,7 +31,7 @@ Every question and its answer are kept with their task, so you can read them aga
 | Ask from the list | The box above the list asks the same way as the composer: `Enter` asks, and an accepted question clears the box. A refused question keeps its text and says why |
 | Questions from the composer | A question asked from the composer shows in the list and in the entry's count at once, without reloading |
 | Questions from another tab | A question asked from another browser tab of the same task shows in an open list and in the entry's count, without reloading |
-| Reset to backlog | A task reset to backlog keeps its questions: **Preguntas btw** is offered in its backlog body while it has some. It asks nothing new until it starts again |
+| Reset to backlog | Deletes the task's questions, as a discard and a new session do: nothing is kept. A task in backlog asks nothing and offers no list until it starts again |
 | Agent busy | Works while the agent is running. One answer at a time: while an answer streams, a new question is refused until it ends |
 | Isolation | The fork runs with your Claude hooks and slash commands disabled, so nothing you ask is recorded by memory, telemetry or review hooks. **Your guard hooks do not apply to the fork either**: a hook that gates or blocks tools does not run there. The read-only guarantee is the tool list (Read, Grep, Glob), not your hooks |
 | Token usage | The footer shows `Read-only · N tokens apart` when Claude reports usage. These tokens are not added to the task's conversation |
@@ -45,7 +45,7 @@ Every question and its answer are kept with their task, so you can read them aga
 | Session | The fork resumes the Claude session that the task's main agent reported (its session id, kept with the task), so another Claude session run in the same folder does not change the answer. **New session** and a start mark the session pending: until the new agent reports its own session, questions are refused, so the old session is never forked. A change of session (for example after a compaction) is followed as soon as the agent reports it. A stored session that Claude no longer has is forgotten, and the question is answered from the latest Claude session of the folder. A session that cannot be read refuses the question. A task that never reported a session (one started before this version) forks the latest Claude session of its folder, as before |
 | Thread | The thread (the follow-up context of the composer) is kept in the server's memory. Nothing of it is written to the task's events |
 | Thread lost when | You discard the thread, leave btw mode, the task ends (finished, merged, discarded, reset or deleted) or you restart the server. A question about an ended task is refused |
-| Questions and answers | Kept in the database with their task. They survive the thread, a restart and the end of the task (finished, merged, discarded or reset). **Deleting the task deletes them too**, as does deleting the tasks of a workspace or pruning merged tasks |
+| Questions and answers | Kept in the database with their task. They survive the thread, a restart and the task finishing or merging. **Discarding the task, resetting it to backlog or starting a new session deletes them**, and so does deleting the task, deleting the tasks of a workspace or pruning merged tasks. A question still being answered is stopped before its questions are deleted, and an open list refreshes |
 | Interrupted by a restart | A question whose answer was still streaming when the server restarted is listed as failed: *the answer was interrupted by a restart* |
 | Not started | A task that has not started has no session to ask about: the question is refused |
 | Other runtimes | `gentle-shell`, `pi`, `cursor`, `agy` and the terminal mode offer no btw in the composer. The list of a task that ran `claude` stays consultable |
@@ -55,7 +55,7 @@ Every question and its answer are kept with their task, so you can read them aga
 - [ ] I can start a question by typing `/btw ` in the message box, or with `Alt`+`B`.
 - [ ] I know `Enter` asks and `Shift`+`Enter` adds a line.
 - [ ] I know ✕, **Exit** and the end of the task lose the thread, but not the questions in **Actions → btw questions**.
-- [ ] I know deleting the task deletes its questions too.
+- [ ] I know deleting the task deletes its questions too, and so do discarding it, resetting it or starting a new session.
 - [ ] I know **Send to agent…** only fills the message box; I still press send.
 
 ## Next step

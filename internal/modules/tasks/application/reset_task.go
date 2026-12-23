@@ -56,6 +56,7 @@ func (u *ResetTask) Execute(ctx context.Context, id models.TaskID) error {
 		return u.lifecycle.Conflict(ctx, id, "restablecer")
 	}
 	u.lifecycle.sessionBook.forget(ctx, u.sessions, id)
+	u.lifecycle.notifySessionDropped(ctx, id)
 	// The events are already deleted: the status event is recorded after so open clients refresh and the new
 	// history starts with it.
 	return u.lifecycle.NotifyStatus(ctx, id, models.StatusBacklog, nil)

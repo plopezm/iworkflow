@@ -290,7 +290,7 @@ module.exports = {
       },
     },
     {
-      name: 'btw questions: al descartar la tarea sus preguntas siguen consultables y no se pueden hacer nuevas',
+      name: 'btw questions: al descartar la tarea sus preguntas se borran y la lista queda vacía',
       fn: async (ctx) => {
         const task = await claudeTaskPage(ctx, `btw-discard-${tag}`);
         const question = `¿Antes de descartar ${tag}?`;
@@ -298,7 +298,7 @@ module.exports = {
         await askFromComposer(ctx, question);
         await waitComposerAnswerDone(ctx);
 
-        // Discard ends the task (it is no longer live) but keeps its Actions tab, so its questions stay consultable.
+        // Discard ends the task and deletes its btw questions. The Actions tab stays, so the list is still reachable, empty.
         await ctx.page.locator('details.actions-danger > summary').first().click();
         ctx.acceptAll();
         await ctx.page.getByRole('button', { name: 'Descartar', exact: true }).first().click();
@@ -307,11 +307,53 @@ module.exports = {
         await ctx.page.locator('[id^="task-actions"]').first().waitFor({ state: 'attached', timeout: 15000 });
 
         await openList(ctx);
-        await cardOf(ctx, question).waitFor({ timeout: 10000 });
-        ctx.assert(await ctx.page.locator(ASK_FORM).count() === 0, 'una tarea que no acepta preguntas no ofrece la caja');
         // The note sits in the tab body, beside the list: a task that takes no question says so there.
         await ctx.page.locator('p.muted', { hasText: 'Las preguntas nuevas se hacen desde una tarea en curso cuyo agente admite btw.' }).filter({ visible: true }).first().waitFor({ timeout: 10000 });
+        ctx.assert(await cardOf(ctx, question).count() === 0, 'descartar la tarea debe borrar la pregunta de la lista');
+        ctx.assert(await ctx.page.locator(ASK_FORM).count() === 0, 'una tarea que no acepta preguntas no ofrece la caja');
         await shot(ctx, 'btw-questions-5-discarded-list');
+      },
+    },
+    {
+      name: 'btw questions: restablecer la tarea borra sus preguntas: el cuerpo de pendiente no ofrece la lista',
+      fn: async (ctx) => {
+        const task = await claudeTaskPage(ctx, `btw-reset-${tag}`);
+        const question = `¿Antes de restablecer ${tag}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, question);
+        await waitComposerAnswerDone(ctx);
+
+        await ctx.page.locator('details.actions-danger > summary').first().click();
+        ctx.acceptAll();
+        await ctx.page.getByRole('button', { name: 'Restablecer', exact: true }).first().click();
+        await ctx.page.getByRole('button', { name: 'Iniciar' }).first().waitFor({ timeout: 20000 });
+        await ctx.goto(`/tasks/${task.id}`);
+        await ctx.page.getByRole('button', { name: 'Iniciar' }).first().waitFor({ timeout: 15000 });
+        ctx.assert(await ctx.page.locator(ENTRY).count() === 0, 'restablecer la tarea debe borrar sus preguntas: no debe quedar entrada de la lista');
+      },
+    },
+    {
+      name: 'btw questions: una sesión nueva borra las preguntas de la tarea',
+      fn: async (ctx) => {
+        const task = await claudeTaskPage(ctx, `btw-session-${tag}`);
+        const question = `¿Antes de la sesión nueva ${tag}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, question);
+        await waitComposerAnswerDone(ctx);
+        await openList(ctx);
+        await cardOf(ctx, question).waitFor({ timeout: 10000 });
+
+        // The list tab hides the task page and its Actions panel, so the page is loaded again before «Sesión nueva», which
+        // starts the agent with a clean context and deletes the questions of the old session.
+        await ctx.goto(`/tasks/${task.id}`);
+        await ctx.page.locator('[id^="task-actions"]').first().waitFor({ state: 'attached', timeout: 15000 });
+        ctx.acceptAll();
+        await ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().click();
+        await ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().waitFor({ timeout: 15000 });
+        await sleep(800);
+
+        await openList(ctx);
+        ctx.assert(await cardOf(ctx, question).count() === 0, 'una sesión nueva debe borrar la pregunta de la tarea');
       },
     },
   ],

@@ -6,7 +6,7 @@ Una pregunta **btw** pregunta por el contexto de una tarea («¿por qué cambias
 
 Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a leerlas en **Acciones → Preguntas btw**.
 
-> **Por ahora solo el runtime `claude` admite btw.** Los demás runtimes no ofrecen btw en el composer. Una tarea que ejecutó `claude` conserva sus preguntas listadas al terminar.
+> **Por ahora solo el runtime `claude` admite btw.** Los demás runtimes no ofrecen btw en el composer. Una tarea que ejecutó `claude` conserva sus preguntas listadas al finalizarla o mezclarla; descartarla, restablecerla o empezar una sesión nueva las borra.
 
 ## Ruta rápida
 
@@ -31,7 +31,7 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Preguntar desde la lista | La caja sobre la lista pregunta igual que el composer: `Enter` pregunta, y una pregunta aceptada vacía la caja. Una pregunta rechazada conserva su texto y dice por qué |
 | Preguntas desde el composer | Una pregunta hecha desde el composer aparece en la lista y en el contador de la entrada en el acto, sin recargar |
 | Preguntas desde otra pestaña | Una pregunta hecha desde otra pestaña del navegador de la misma tarea aparece en una lista abierta y en el contador de la entrada, sin recargar |
-| Tarea reiniciada a pendiente | Una tarea reiniciada a pendientes conserva sus preguntas: **Preguntas btw** se ofrece en su cuerpo de pendiente mientras tenga alguna. No pregunta nada nuevo hasta que vuelva a empezar |
+| Tarea reiniciada a pendiente | Borra las preguntas de la tarea, igual que descartarla o empezar una sesión nueva: no se conserva nada. Una tarea en pendientes no pregunta nada ni ofrece la lista hasta que vuelva a empezar |
 | Agente ocupado | Funciona mientras el agente trabaja. Una respuesta a la vez: mientras una respuesta se está escribiendo, una pregunta nueva se rechaza hasta que termine |
 | Aislamiento | La bifurcación se ejecuta con tus hooks y comandos de Claude desactivados, así que lo que preguntas no lo registran los hooks de memoria, telemetría ni revisión. **Tus hooks de guarda tampoco se aplican a la bifurcación**: un hook que bloquea o filtra herramientas no se ejecuta allí. La garantía de solo lectura es la lista de herramientas (Read, Grep, Glob), no tus hooks |
 | Tokens | El pie muestra `Solo lectura · N tokens aparte` cuando Claude informa de su uso. Estos tokens no se suman a la conversación de la tarea |
@@ -45,7 +45,7 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Sesión | La bifurcación reanuda la sesión de Claude que informó el agente principal de la tarea (su id, guardado con la tarea), así que otra sesión de Claude ejecutada en la misma carpeta no cambia la respuesta. **Sesión nueva** y el arranque marcan la sesión como pendiente: hasta que el nuevo agente informe de su propia sesión, las preguntas se rechazan, así que nunca se bifurca la sesión anterior. Un cambio de sesión (por ejemplo tras una compactación) se sigue en cuanto el agente lo informa. Un id guardado que Claude ya no tiene se olvida, y la pregunta se responde con la sesión más reciente de la carpeta. Una sesión que no se puede leer rechaza la pregunta. Una tarea que nunca ha informado de una sesión (arrancada antes de esta versión) bifurca la sesión de Claude más reciente de su carpeta, como antes |
 | Hilo | El hilo (el contexto de los seguimientos del composer) se guarda en la memoria del servidor. Nada de él se escribe en los eventos de la tarea |
 | El hilo se pierde al | Descartar el hilo, salir del modo btw, terminar la tarea (finalizada, mezclada, descartada, reiniciada o borrada) o reiniciar el servidor. Una pregunta sobre una tarea terminada se rechaza |
-| Preguntas y respuestas | Se guardan en la base de datos con su tarea. Sobreviven al hilo, a un reinicio y al final de la tarea (finalizada, mezclada, descartada o reiniciada). **Borrar la tarea también las borra**, igual que borrar las tareas de un workspace o depurar las tareas mezcladas |
+| Preguntas y respuestas | Se guardan en la base de datos con su tarea. Sobreviven al hilo, a un reinicio y a que la tarea se finalice o se mezcle. **Descartar la tarea, restablecerla a pendientes o empezar una sesión nueva las borra**, igual que borrar la tarea, borrar las tareas de un workspace o depurar las tareas mezcladas. Una pregunta cuya respuesta sigue escribiéndose se detiene antes de borrar, y las listas abiertas se refrescan |
 | Interrumpida por un reinicio | Una pregunta cuya respuesta seguía escribiéndose al reiniciar el servidor figura como fallida: *la respuesta fue interrumpida por un reinicio* |
 | Sin iniciar | Una tarea que no ha arrancado no tiene sesión sobre la que preguntar: la pregunta se rechaza |
 | Otros runtimes | `gentle-shell`, `pi`, `cursor`, `agy` y el modo terminal no ofrecen btw en el composer. La lista de una tarea que ejecutó `claude` sigue consultable |
@@ -55,7 +55,7 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 - [ ] Sé empezar una pregunta escribiendo `/btw ` en la caja de mensaje, o con `Alt`+`B`.
 - [ ] Sé que `Enter` pregunta y que `Shift`+`Enter` añade una línea.
 - [ ] Sé que ✕, **Salir** y el fin de la tarea pierden el hilo, pero no las preguntas de **Acciones → Preguntas btw**.
-- [ ] Sé que borrar la tarea borra también sus preguntas.
+- [ ] Sé que borrar la tarea borra también sus preguntas, y que descartarla, restablecerla o empezar una sesión nueva también las borra.
 - [ ] Sé que **Enviar al agente…** solo rellena la caja de mensaje; el envío sigue siendo tuyo.
 
 ## Siguiente paso

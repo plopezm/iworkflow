@@ -159,6 +159,19 @@ func (s *btwStoreDouble) Find(_ context.Context, id string) (*models.StoredBtwQu
 	return nil, nil
 }
 
+func (s *btwStoreDouble) DeleteByTask(_ context.Context, taskID models.TaskID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var kept []models.StoredBtwQuestion
+	for _, row := range s.rows {
+		if row.TaskID != taskID {
+			kept = append(kept, row)
+		}
+	}
+	s.rows = kept
+	return nil
+}
+
 func (s *btwStoreDouble) FailStreaming(_ context.Context, message string, endedAt time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

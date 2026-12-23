@@ -113,6 +113,14 @@ func (r *TaskBtwQuestionRepository) FailStreaming(ctx context.Context, message s
 	return int(failed), nil
 }
 
+// DeleteByTask deletes every question of the task. The questions of other tasks stay.
+func (r *TaskBtwQuestionRepository) DeleteByTask(ctx context.Context, taskID models.TaskID) error {
+	if err := r.queries.DeleteBtwQuestionsByTask(ctx, taskID.String()); err != nil {
+		return dbError(err)
+	}
+	return nil
+}
+
 // btwQuestionFromRow maps a stored row to the domain. Malformed stored data is a repository error.
 func btwQuestionFromRow(row gen.TaskBtwQuestion) (models.StoredBtwQuestion, error) {
 	taskUUID, err := uuid.Parse(row.TaskID)

@@ -22,3 +22,7 @@ WHERE id = sqlc.arg(id);
 UPDATE task_btw_questions
 SET status = 'failed', error = sqlc.arg(error), ended_at = sqlc.arg(ended_at)
 WHERE status = 'streaming';
+
+-- name: DeleteBtwQuestionsByTask :exec
+DELETE FROM task_btw_questions
+WHERE task_id = sqlc.arg(task_id);

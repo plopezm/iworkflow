@@ -60,7 +60,7 @@ type btwSession struct {
 //
 // The thread is the follow-up context of the composer and lives in memory. Every question is also stored when it is
 // asked, and its answer or failure when it ends: the stored questions outlive the thread and the end of the task, and
-// leave the store only with the task (see Questions).
+// leave the store when the task starts over or is deleted (see Questions and forget).
 type Btw struct {
 	lifecycle *TaskLifecycle
 	runtime   outbound.AgentRuntime
@@ -94,6 +94,7 @@ func NewBtw(lifecycle *TaskLifecycle, runtime outbound.AgentRuntime, btw outboun
 		base: base, stop: stop, sessions: map[string]*btwSession{}, callTimeout: defaultCallTimeout,
 	}
 	lifecycle.OnTaskEnded(useCase.Discard)
+	lifecycle.OnSessionDropped(useCase.forget)
 	return useCase
 }
 
@@ -217,8 +218,8 @@ func (u *Btw) Snapshot(id models.TaskID) (models.BtwThread, bool) {
 	return copyBtwThread(session.thread), true
 }
 
-// Questions returns the stored questions of the task, newest first. They are kept after the task ends: only deleting
-// the task removes them.
+// Questions returns the stored questions of the task, newest first. They are kept when the task finishes or merges; a
+// discard, a reset to backlog or a new session deletes them (see forget), and so does deleting the task.
 func (u *Btw) Questions(ctx context.Context, id models.TaskID) ([]models.StoredBtwQuestion, error) {
 	questions, err := u.questions.ListByTask(ctx, id)
 	if err != nil {
@@ -257,6 +258,20 @@ func (u *Btw) Discard(id models.TaskID) {
 	session := u.detach(id)
 	u.askMu.Unlock()
 	session.stop()
+}
+
+// forget ends the btw questions of a task that starts over (discarded, reset to backlog, or given a new session): the fork
+// is stopped and has left before the stored questions are deleted, so its end is never written over the deletion. The
+// open lists are told of the change either way. It is called only once the action succeeded.
+func (u *Btw) forget(ctx context.Context, id models.TaskID) {
+	u.askMu.Lock()
+	session := u.detach(id)
+	u.askMu.Unlock()
+	session.stop()
+	if err := u.questions.DeleteByTask(ctx, id); err != nil {
+		slog.Warn("could not delete the btw questions of a task that started over", "task_id", id.String(), "error", err)
+	}
+	u.announce(ctx, id)
 }
 
 // detach removes the thread of the task and returns its session, or nil when it has none.

@@ -81,6 +81,7 @@ func (u *DiscardTask) Execute(ctx context.Context, id models.TaskID) error {
 		return err
 	}
 	u.lifecycle.sessionBook.forget(detached, u.sessions, id)
+	u.lifecycle.notifySessionDropped(detached, id)
 	if u.listener != nil {
 		bounded, cancel := context.WithTimeout(detached, listenerTimeout)
 		defer cancel()

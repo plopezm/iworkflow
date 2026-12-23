@@ -190,31 +190,51 @@ func TestDeletingTasksInBulkRemovesTheirBtwQuestions(t *testing.T) {
 	assert.Empty(t, gone, "pruning the merged task removes its questions")
 }
 
-// Ending a task (merged, reset to backlog) keeps its questions; only deletion removes them.
-func TestEndingOrResettingATaskKeepsItsBtwQuestions(t *testing.T) {
+// Ending a task by merging keeps its questions: only deleting the task, or the start-over that forgets them, removes them.
+func TestMergingATaskKeepsItsBtwQuestions(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
 	workspaceID := insertWorkspace(t, repo.DB, "/repos/end")
 	ended := newTask(t, workspaceID, "uno", models.StatusRunning)
-	reset := newTask(t, workspaceID, "dos", models.StatusFailed)
 	insertTask(t, repo, ended)
-	insertTask(t, repo, reset)
 	endedQuestion := answeredBtwQuestion(t, repo, ended.ID, "¿Final?")
-	resetQuestion := answeredBtwQuestion(t, repo, reset.ID, "¿Reinicio?")
 
 	require.NoError(t, repo.Tasks.UpdateStatus(bg(), ended.ID, models.StatusMerged, nil))
-	wasReset, err := repo.Tasks.ResetToBacklog(bg(), reset.ID)
-	require.NoError(t, err)
-	require.True(t, wasReset)
 
 	afterEnd, err := repo.BtwQuestions.ListByTask(bg(), ended.ID)
 	require.NoError(t, err)
 	require.Len(t, afterEnd, 1, "a merged task keeps its questions")
 	assert.Equal(t, endedQuestion.ID, afterEnd[0].ID)
-	afterReset, err := repo.BtwQuestions.ListByTask(bg(), reset.ID)
+}
+
+// DeleteByTask removes the questions of that task only, and a question that ends after the deletion is not written back.
+func TestDeleteByTaskRemovesOnlyThatTasksQuestionsAndNeverWritesThemBack(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	workspaceID := insertWorkspace(t, repo.DB, "/repos/forget")
+	doomed := newTask(t, workspaceID, "uno", models.StatusIdle)
+	kept := newTask(t, workspaceID, "dos", models.StatusIdle)
+	insertTask(t, repo, doomed)
+	insertTask(t, repo, kept)
+	answeredBtwQuestion(t, repo, doomed.ID, "¿Uno?")
+	streaming := storedBtwQuestion(t, doomed.ID, "¿Dos?", fixedClock)
+	addBtwQuestion(t, repo, streaming)
+	keptQuestion := answeredBtwQuestion(t, repo, kept.ID, "¿Otra?")
+
+	require.NoError(t, repo.BtwQuestions.DeleteByTask(bg(), doomed.ID))
+	require.NoError(t, repo.BtwQuestions.DeleteByTask(bg(), newTaskID(t)), "a task without questions is fine")
+
+	gone, err := repo.BtwQuestions.ListByTask(bg(), doomed.ID)
 	require.NoError(t, err)
-	require.Len(t, afterReset, 1, "a reset task keeps its questions")
-	assert.Equal(t, resetQuestion.ID, afterReset[0].ID)
+	assert.Empty(t, gone, "the questions of the deleted task are removed")
+	require.NoError(t, repo.BtwQuestions.Finish(bg(), streaming.ID, models.BtwTurnFailed, "", "the answer was stopped", fixedClock))
+	found, err := repo.BtwQuestions.Find(bg(), streaming.ID)
+	require.NoError(t, err)
+	assert.Nil(t, found, "a question that ends after its deletion is not written back")
+	stays, err := repo.BtwQuestions.ListByTask(bg(), kept.ID)
+	require.NoError(t, err)
+	require.Len(t, stays, 1, "the questions of the other task stay")
+	assert.Equal(t, keptQuestion.ID, stays[0].ID)
 }
 
 // mustTaskID returns a task id that no row holds.

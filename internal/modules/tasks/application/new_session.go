@@ -118,7 +118,12 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		return err
 	}
 	// The status event is recorded after the history is deleted, so the new history starts with it.
-	return u.lifecycle.Transition(ctx, id, models.StatusIdle, nil)
+	if err := u.lifecycle.Transition(ctx, id, models.StatusIdle, nil); err != nil {
+		return err
+	}
+	// The new session started: the btw questions of the old one go with it.
+	u.lifecycle.notifySessionDropped(ctx, id)
+	return nil
 }
 
 // clearHistory deletes the events of the task and what belonged to the old session: its pending dialogs and its
