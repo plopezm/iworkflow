@@ -35,9 +35,9 @@ irelay is the `cmd/irelay` binary. The Makefile builds it:
 | Target | Result |
 |---|---|
 | `make irelay` | `bin/irelay` (or `bin/irelay.exe` on Windows), for the machine you build on |
-| `make irelay-cross` | `dist/irelay/irelay-<os>-<arch>` for `linux/amd64`, `darwin/arm64` and `windows/amd64` (`.exe` on Windows). Set `IRELAY_TARGETS` to choose others |
+| `make irelay-cross` | `dist/irelay/irelay-<os>-<arch>` for `linux/amd64`, `darwin/arm64`, `darwin/amd64` and `windows/amd64` (`.exe` on Windows). Set `IRELAY_TARGETS` to choose others |
 
-The binaries are static (`CGO_ENABLED=0`), so a node needs no toolchain. There is no install target: copy the binary to the node. Every node must be built from the same source as the master (see [Limits](#limits)).
+The binaries are static (`CGO_ENABLED=0`), so a node needs no toolchain. There is no install target: copy the binary to the node. The release publishes the same binary in archives named `irelay-<version>-<os>.tar.gz` or `.zip`, for Linux x86_64, Windows x86_64, macOS arm64 and macOS x86_64. Every node must be built from the same source as the master (see [Limits](#limits)).
 
 ### 3. Start the node
 
@@ -154,7 +154,7 @@ If the node is offline when the task finishes, the task shows a **Pending sync**
 
 The master and the nodes can run Linux, macOS or Windows, in any mix. The wire protocol is OS-neutral (forward slashes, no OS paths), and the node's terminals use a pseudo terminal on each system.
 
-`make irelay-cross` compiles the node for `linux/amd64`, `darwin/arm64` and `windows/amd64`. **Only the build was checked.** Running a node and a task on macOS or Windows has not been exercised yet.
+`make irelay-cross` compiles the node for `linux/amd64`, `darwin/arm64`, `darwin/amd64` and `windows/amd64`. **Only the build was checked.** Running a node and a task on macOS or Windows has not been exercised yet.
 
 ## Manual acceptance checklist (two machines)
 

@@ -50,6 +50,22 @@ Necesitas `git`, Go, `templ`, `tailwindcss` y al menos un CLI de agente instalad
   <sub>Una tarea de principio a fin: lanzar, seguir al agente en vivo, revisar el diff e integrar.</sub>
 </p>
 
+## Servidor, aplicación de escritorio y nodo relay
+
+Cada release (tags `v*`) publica tres artefactos para Linux x86_64, Windows x86_64 y macOS (Apple Silicon e Intel; los de macOS son de mejor esfuerzo):
+
+- **Aplicación de escritorio** (un AppImage, `.exe` o `.dmg` llamado `iworkflow-<versión>-…`): el instalador. Ejecuta el servidor y lo muestra en una ventana.
+- **Servidor sin interfaz** (`iworkflow-server-<versión>-<os>.tar.gz` o `.zip`): el mismo servidor web sin ventana, que nunca abre un navegador. El archivo contiene el binario `iworkflow-server`, `site/` y las librerías de voz. Detalles en [Producción](docs/es/production.md#servidor-sin-interfaz).
+- **Nodo relay** (`irelay-<versión>-<os>.tar.gz` o `.zip`): el binario `irelay` estático del [modo relay](#modo-relay), sin nada que instalar.
+
+Para servir la interfaz web desde una máquina sin escritorio, arranca el servidor sin interfaz en una dirección a la que lleguen los demás dispositivos:
+
+```bash
+./iworkflow-server --addr 0.0.0.0:9000
+```
+
+Imprime un enlace con el token de acceso. Los demás dispositivos lo abren por HTTPS; el certificado es autofirmado, así que acéptalo una vez. Ver [Acceso desde otros dispositivos](docs/es/configuration.md#acceso-desde-otros-dispositivos).
+
 ## Modo relay
 
 Ejecuta una tarea en otro PC y úsala como si se ejecutara en el tuyo. Un iworkflow es el **maestro**; cada uno de los otros PCs ejecuta **irelay**, un **nodo** pequeño sin interfaz. El maestro se conecta a cada nodo por HTTP/2 con **TLS mutuo**: cada lado fija la huella del certificado del otro. Le envía al nodo el código commiteado como paquete git, el agente se ejecuta en la terminal del nodo y, cuando la tarea termina, el nodo commitea su trabajo y el maestro guarda una copia en `refs/relay/<nodo>/<tarea>`. Las credenciales nunca salen del maestro, y un nodo nunca habla con origin.
@@ -67,7 +83,7 @@ Cómo funciona, en resumen (el recorrido paso a paso está en [Cómo funciona el
 
 Configuración en resumen:
 
-1. Compila con `make irelay` (o `make irelay-cross` para Linux, macOS y Windows) y copia el binario a cada nodo.
+1. Compila con `make irelay` (o `make irelay-cross` para Linux, macOS (Apple Silicon e Intel) y Windows) y copia el binario a cada nodo.
 2. En el nodo, arranca `irelay --root <carpeta> --master-fingerprint <huella del maestro>`, con la huella del maestro copiada de **Configuración → Integraciones → Nodos relay** en iworkflow. Imprime su propia huella.
 3. En iworkflow, abre **Configuración → Integraciones → Nodos relay → Añadir nodo** e introduce el nombre, el `host:puerto` y la huella del nodo.
 4. En el formulario de la tarea, dentro de **Opciones avanzadas**, elige el nodo en **Ejecutar en**.
@@ -86,7 +102,7 @@ Los límites de esta versión: las tareas remotas se ejecutan solo en modo Termi
 | [Resúmenes de trabajo](docs/es/summaries.md) | Genera un informe en Markdown de las tareas hechas o a medias entre dos fechas, con enlaces a Jira/MR, y velo o descárgalo en PDF |
 | [Integraciones](docs/es/integrations.md) | GitLab y GitHub, Jira, perfiles y modelos de Gentle AI, memoria de Engram |
 | [Configuración](docs/es/configuration.md) | Variables de entorno, carpeta de datos, logs, dictado por voz, HTTPS, runtimes de agente, acceso por red |
-| [Producción](docs/es/production.md) | Build de release, arranque y despliegue del servidor |
+| [Producción](docs/es/production.md) | Build de release, los tres artefactos, el servidor sin interfaz y su despliegue |
 | [Aplicación de escritorio](docs/es/desktop.md) | Instalador de Electron, actualizaciones y workflow de release |
 | [Móvil y Tailscale](docs/es/mobile.md) | Usarlo desde el teléfono, de forma segura |
 | [Modo relay](docs/es/relay.md) | Ejecutar una tarea en otro PC: compilar y arrancar los nodos `irelay`, añadirlos en Configuración, el modelo de seguridad y los límites |

@@ -90,7 +90,7 @@ There is no default agent. The first time the app is opened it asks, once, in th
 
 ## Executable arguments
 
-On startup, `iworkflow` opens the web UI in the browser (`https://<host>:<port>` of the server; if it listens on `0.0.0.0`, `127.0.0.1` is used).
+On startup, `iworkflow` opens the web UI in the browser (`https://<host>:<port>` of the server; if it listens on `0.0.0.0`, `127.0.0.1` is used). `iworkflow-server` ([headless](production.md#headless-server)) takes the same arguments and never opens a browser; `--no-open` is accepted and changes nothing.
 
 | Argument | Effect |
 |---|---|

@@ -50,6 +50,22 @@ You need `git`, Go, `templ`, `tailwindcss` and at least one agent CLI installed 
   <sub>One task end to end: launch, follow the agent live, review the diff, merge.</sub>
 </p>
 
+## Server, desktop app and relay node
+
+Every release (tags `v*`) publishes three artifacts for Linux x86_64, Windows x86_64 and macOS (Apple Silicon and Intel; the macOS builds are best-effort):
+
+- **Desktop app** (an AppImage, `.exe` or `.dmg` named `iworkflow-<version>-…`): the installer. It runs the server and shows it in a window.
+- **Headless server** (`iworkflow-server-<version>-<os>.tar.gz` or `.zip`): the same web server with no window, which never opens a browser. The archive holds the `iworkflow-server` binary, `site/` and the speech libraries. Details in [Production](docs/production.md#headless-server).
+- **Relay node** (`irelay-<version>-<os>.tar.gz` or `.zip`): the static `irelay` binary of [relay mode](#relay-mode), with nothing to install.
+
+To serve the web UI from a machine without a desktop, start the headless server on an address the other devices can reach:
+
+```bash
+./iworkflow-server --addr 0.0.0.0:9000
+```
+
+It prints a link with the access token. The other devices open it over HTTPS; the certificate is self-signed, so accept it once. See [Access from other devices](docs/configuration.md#access-from-other-devices).
+
 ## Relay mode
 
 Run a task on another PC and use it as if it ran on yours. One iworkflow is the **master**; every other PC runs **irelay**, a small headless **node** with no interface. The master dials each node over HTTP/2 with **mutual TLS**: each side pins the other's certificate fingerprint. It sends the node the committed code as a git bundle, the agent runs in the node's terminal, and when the task finishes the node commits its work and the master keeps a copy under `refs/relay/<node>/<task>`. Credentials never leave the master, and a node never talks to origin.
@@ -67,7 +83,7 @@ How it works, in short (the step-by-step walkthrough is in [How relay mode works
 
 Setup in brief:
 
-1. Build with `make irelay` (or `make irelay-cross` for Linux, macOS and Windows) and copy the binary to each node.
+1. Build with `make irelay` (or `make irelay-cross` for Linux, macOS (Apple Silicon and Intel) and Windows) and copy the binary to each node.
 2. On the node, start `irelay --root <folder> --master-fingerprint <master fingerprint>`, with the master fingerprint copied from **Settings → Integrations → Relay nodes** in iworkflow. It prints its own fingerprint.
 3. In iworkflow, open **Settings → Integrations → Relay nodes → Add node** and enter the name, the `host:port` and the node's fingerprint.
 4. In the task form, under **Advanced options**, choose the node in **Run on**.
@@ -86,7 +102,7 @@ The limits of this version: remote tasks run in Terminal mode only, and only Cla
 | [Work summaries](docs/summaries.md) | Generate a Markdown report of the tasks finished or in progress between two dates, with Jira/MR links, and view or download it as PDF |
 | [Integrations](docs/integrations.md) | GitLab and GitHub, Jira, Gentle AI profiles and models, Engram memory |
 | [Configuration](docs/configuration.md) | Environment variables, data folder, logging, voice dictation, HTTPS, agent runtimes, network access |
-| [Production](docs/production.md) | Release build, running and deploying the server |
+| [Production](docs/production.md) | Release build, the three artifacts, running the headless server and deploying it |
 | [Desktop app](docs/desktop.md) | Electron installer, updates and release workflow |
 | [Mobile and Tailscale](docs/mobile.md) | Using it from your phone, safely |
 | [Relay mode](docs/relay.md) | Running a task on another PC: building and starting the `irelay` nodes, adding them in Settings, the security model and the limits |

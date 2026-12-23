@@ -38,12 +38,18 @@ jobs:
             tailwind: tailwindcss-linux-x64
             tailwind_sha256: e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc
             bin: iworkflow
+            server_bin: iworkflow-server
+            relay: linux/amd64
+            relay_bin: irelay
             archive: tar.gz
             installer: AppImage
             update_meta: server-dist/electron/latest-linux.yml
           - name: windows-x86_64
             os: windows-latest
             bin: iworkflow.exe
+            server_bin: iworkflow-server.exe
+            relay: windows/amd64
+            relay_bin: irelay.exe
             archive: zip
             installer: exe
             update_meta: server-dist/electron/latest.yml
@@ -54,6 +60,9 @@ jobs:
             tailwind: tailwindcss-macos-arm64
             tailwind_sha256: f3f4f5d1727e2b693b8f1c9a1492b5dd87008c86ea286bee1589cb458e6235fc
             bin: iworkflow
+            server_bin: iworkflow-server
+            relay: darwin/arm64
+            relay_bin: irelay
             archive: tar.gz
             installer: dmg
           - name: macos-x86_64
@@ -61,6 +70,9 @@ jobs:
             tailwind: tailwindcss-macos-x64
             tailwind_sha256: a63702686a3ed048b3135d84a73be49ea9d47f880c9b20e54b3ef60934ad8cdf
             bin: iworkflow
+            server_bin: iworkflow-server
+            relay: darwin/amd64
+            relay_bin: irelay
             archive: tar.gz
             installer: dmg
     defaults:
@@ -131,13 +143,15 @@ jobs:
       - name: Ensure make
         run: command -v make >/dev/null || choco install make -y --no-progress
 
-      # templ + sqlc + tailwind, then go build into $DIST_DIR with its site/.
+      # templ + sqlc + tailwind, then go build into $DIST_DIR: the desktop and the headless server binaries, with their site/.
       - name: Build (release)
         run: make dist DIST_DIR="$PWD/server-dist"
 
-      # The packaged server must at least start and exit 0; --help does not bind a port or touch the DB.
-      - name: Smoke test binary
-        run: ./server-dist/${{ matrix.bin }} --help
+      # The packaged binaries must at least start and exit 0; --help does not bind a port or touch the DB.
+      - name: Smoke test binaries
+        run: |
+          ./server-dist/${{ matrix.bin }} --help
+          ./server-dist/${{ matrix.server_bin }} --help
 
       # Windows resolves DLLs through PATH, and the runner has MinGW on it, so the step above hides a missing
       # runtime DLL. Start the binary again with only the system folders on PATH, like a clean user machine
@@ -149,17 +163,50 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           & "$PWD\server-dist\${{ matrix.bin }}" --help
           if ($LASTEXITCODE -ne 0) { throw "${{ matrix.bin }} exited with code $LASTEXITCODE on a clean PATH" }
+          & "$PWD\server-dist\${{ matrix.server_bin }}" --help
+          if ($LASTEXITCODE -ne 0) { throw "${{ matrix.server_bin }} exited with code $LASTEXITCODE on a clean PATH" }
 
-      - name: Package
+      - name: Package server
         id: package
         env:
           # Passed through the environment, never interpolated into the script.
           REF_LABEL: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
         run: |
           set -euo pipefail
-          NAME="iworkflow-${REF_LABEL}-${{ matrix.name }}"
-          # Binary, site/ and the sherpa-onnx libraries the binary loads at start.
-          ./scripts/stage_server.sh server-dist "dist/$NAME" "${{ matrix.bin }}"
+          NAME="iworkflow-server-${REF_LABEL}-${{ matrix.name }}"
+          # Headless server: binary, site/ and the sherpa-onnx libraries the binary loads at start.
+          ./scripts/stage_server.sh server-dist "dist/$NAME" "${{ matrix.server_bin }}"
+          cd dist
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            7z a -tzip "$NAME.zip" "$NAME" > /dev/null
+            echo "file=dist/$NAME.zip" >> "$GITHUB_OUTPUT"
+          else
+            tar -czf "$NAME.tar.gz" "$NAME"
+            echo "file=dist/$NAME.tar.gz" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Relay node of this leg only: make irelay-cross compiles the static (CGO_ENABLED=0) binary of the leg's target.
+      - name: Build relay (irelay)
+        env:
+          RELAY_TARGET: ${{ matrix.relay }}
+        run: make irelay-cross IRELAY_TARGETS="$RELAY_TARGET" DIST_DIR="$PWD/relay-dist"
+
+      - name: Package relay
+        id: relay_package
+        env:
+          REF_LABEL: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+          RELAY_TARGET: ${{ matrix.relay }}
+          RELAY_BIN: ${{ matrix.relay_bin }}
+        run: |
+          set -euo pipefail
+          # make irelay-cross names the file irelay-<os>-<arch>[.exe]; the archive ships it under the plain binary name.
+          SRC="relay-dist/irelay/irelay-${RELAY_TARGET/\//-}"
+          if [ "${RELAY_BIN##*.}" = exe ]; then SRC="$SRC.exe"; fi
+          # --help prints the usage and exits 0: the binary starts on this runner.
+          "$SRC" --help > /dev/null
+          NAME="irelay-${REF_LABEL}-${{ matrix.name }}"
+          mkdir -p "dist/$NAME"
+          cp "$SRC" "dist/$NAME/$RELAY_BIN"
           cd dist
           if [ "${{ matrix.archive }}" = "zip" ]; then
             7z a -tzip "$NAME.zip" "$NAME" > /dev/null
@@ -171,8 +218,14 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: iworkflow-${{ matrix.name }}
+          name: iworkflow-server-${{ matrix.name }}
           path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: irelay-${{ matrix.name }}
+          path: ${{ steps.relay_package.outputs.file }}
           if-no-files-found: error
 
       # Desktop installer (Electron) wrapping the server built above. See the electron-build target of the Makefile.
@@ -257,13 +310,14 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # The macOS installers are best-effort; every Linux and Windows deliverable is mandatory.
+      # The macOS artifacts are best-effort; every Linux and Windows deliverable (desktop, server, relay) is mandatory.
       - name: Check required artifacts
         run: |
           set -euo pipefail
           ls -l artifacts
-          for pat in 'iworkflow-*-linux-x86_64.tar.gz' 'iworkflow-*-windows-x86_64.zip' 'iworkflow-*.AppImage' \
-                     'iworkflow-*.exe' 'latest-linux.yml' 'latest.yml'; do
+          for pat in 'iworkflow-server-*-linux-x86_64.tar.gz' 'iworkflow-server-*-windows-x86_64.zip' \
+                     'irelay-*-linux-x86_64.tar.gz' 'irelay-*-windows-x86_64.zip' \
+                     'iworkflow-*.AppImage' 'iworkflow-*.exe' 'latest-linux.yml' 'latest.yml'; do
             if ! compgen -G "artifacts/$pat" > /dev/null; then
               echo "Missing required artifact: $pat" >&2
               exit 1

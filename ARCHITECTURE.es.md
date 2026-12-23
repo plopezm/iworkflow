@@ -26,7 +26,7 @@ Un mapa del código de iworkflow: dónde vive cada cosa, cómo se conecta y cóm
 
 iworkflow es una aplicación web autoalojada que lanza agentes de código con IA en paralelo. Cada tarea ejecuta un agente en su propio **git worktree**; el usuario revisa el diff y lo integra o lo descarta.
 
-- **Backend:** Go, `net/http` + `chi`. Un único binario (`cmd/iworkflow`), más el binario del nodo relay (`cmd/irelay`) para el modo relay, sin CGO salvo el reconocedor de voz opcional (build tag `sherpa`).
+- **Backend:** Go, `net/http` + `chi`. Dos binarios de servidor (`cmd/iworkflow` para la app de escritorio, `cmd/iworkflow-server` sin interfaz) que comparten el arranque en `internal/serverboot`, más el binario del nodo relay (`cmd/irelay`) para el modo relay, sin CGO salvo el reconocedor de voz opcional (build tag `sherpa`).
 - **UI:** renderizado en servidor con `templ`, interactividad con `htmx`, Tailwind CSS. JavaScript propio solo donde htmx no llega (terminal, editor, diffs, dock), siempre bajo `web/static/`.
 - **Datos:** SQLite (`modernc.org/sqlite`, Go puro) con consultas generadas por `sqlc`; migraciones SQL al estilo `goose`, embebidas en el binario.
 - **Tiempo real:** SSE para los eventos de las tareas y los refrescos, WebSocket para los terminales.
@@ -36,7 +36,9 @@ iworkflow es una aplicación web autoalojada que lanza agentes de código con IA
 ## 2. Estructura del repositorio
 
 ```text
-cmd/iworkflow/          main, flags, listener HTTPS (secure.go), configuración del log
+cmd/iworkflow/          binario del servidor de escritorio: main (estampa la versión)
+cmd/iworkflow-server/   binario del servidor sin interfaz: main (mismo arranque, nunca abre el navegador)
+internal/serverboot/    el arranque compartido: flags, listener HTTPS (secure.go), configuración del log, movimiento de la carpeta de datos (movehome.go), hook de agentes (side_channel.go)
 cmd/irelay/             nodo relay: flags, bloque de arranque, el comando oculto de hooks (sección 10)
 internal/
   app/                  composición de todos los módulos, router, shell, puentes entre módulos
@@ -83,7 +85,7 @@ Los puertos outbound (interfaces) viven en `domain/ports/outbound/` y se impleme
 
 ```mermaid
 flowchart LR
-  main["cmd/iworkflow/main.go"] --> env[".env + configuración del log"]
+  main["internal/serverboot (ambos main)"] --> env[".env + configuración del log"]
   env --> cfg["config.FromEnv"]
   cfg --> db["db.Open + db.Migrate"]
   db --> prefs["cargar preferencias"]
@@ -266,7 +268,7 @@ Cada módulo declara los puertos de nodo que necesita; ningún módulo importa `
 | `project_tree` | `RemoteDirectoryReaderPort` (`filesystem.go`) | `taskTreeBridge` (`internal/app/bridges.go`) | `internal/app/bridges.go` |
 | `relay_nodes` | `MasterIdentity` (`ports.go`) | `relayMasterIdentity` (`internal/app/relay_identity.go`) | `internal/app/app.go` |
 
-El certificado propio del maestro se carga una vez al arrancar (`cmd/iworkflow/main.go`) y se entrega a `relay_nodes`, `tasks` y `terminal` como un `relayproto.Identity`.
+El certificado propio del maestro se carga una vez al arrancar (`internal/serverboot/serverboot.go`) y se entrega a `relay_nodes`, `tasks` y `terminal` como un `relayproto.Identity`.
 
 ### Enrutado de host
 
@@ -366,7 +368,7 @@ Un nodo relay no tiene `IWF_HOME`. Su carpeta es `--data-dir` (variable `IRELAY_
 
 ### Mover la carpeta de datos
 
-`internal/core/datahome` es dueño del puntero (`data-home`, una ruta absoluta en la carpeta de configuración del usuario, escrita de forma atómica; un puntero corrupto detiene el arranque en lugar de caer en una carpeta por defecto vacía) y del motor de movimiento. El módulo `data_home` solo pide el movimiento: `Mover.Request` valida el destino y escribe `move-pending.json` junto al puntero, y después el servidor se reinicia. El movimiento en sí se ejecuta en `cmd/iworkflow/movehome.go`, **antes de abrir el log y la base de datos**, para que nada escriba en la carpeta mientras se copia. Pasos: volcar el WAL de SQLite, listar la carpeta (sin seguir enlaces), copiar a `<destino>.iwf-moving` (fsync por fichero, con los enlaces absolutos hacia la carpeta antigua reescritos), verificar el árbol, reescribir `tasks.worktree_path` y `agents_files.path` en la base de datos copiada y compararla con la original (integridad y número de filas), renombrar la copia a su sitio, ejecutar `git worktree repair` por cada repositorio (si no, el siguiente `git worktree prune` olvidaría los worktrees movidos), escribir el puntero y borrar de la carpeta antigua solo lo que la nueva también contiene. Un fallo antes del cambio de puntero deja la carpeta antigua intacta (los enlaces de los worktrees vuelven a apuntar a ella y la copia se elimina); el resultado queda en `move-result.json` y se muestra en la tarjeta. Una caída en cualquier punto se reanuda en el siguiente arranque a partir de las marcas (`move-pending.json`, `.iwf-move-complete` en la copia y el puntero). El shell de escritorio trata las líneas `data folder move:` del log como señales de vida, así que una copia larga no agota su tiempo de arranque.
+`internal/core/datahome` es dueño del puntero (`data-home`, una ruta absoluta en la carpeta de configuración del usuario, escrita de forma atómica; un puntero corrupto detiene el arranque en lugar de caer en una carpeta por defecto vacía) y del motor de movimiento. El módulo `data_home` solo pide el movimiento: `Mover.Request` valida el destino y escribe `move-pending.json` junto al puntero, y después el servidor se reinicia. El movimiento en sí se ejecuta en `internal/serverboot/movehome.go`, **antes de abrir el log y la base de datos**, para que nada escriba en la carpeta mientras se copia. Pasos: volcar el WAL de SQLite, listar la carpeta (sin seguir enlaces), copiar a `<destino>.iwf-moving` (fsync por fichero, con los enlaces absolutos hacia la carpeta antigua reescritos), verificar el árbol, reescribir `tasks.worktree_path` y `agents_files.path` en la base de datos copiada y compararla con la original (integridad y número de filas), renombrar la copia a su sitio, ejecutar `git worktree repair` por cada repositorio (si no, el siguiente `git worktree prune` olvidaría los worktrees movidos), escribir el puntero y borrar de la carpeta antigua solo lo que la nueva también contiene. Un fallo antes del cambio de puntero deja la carpeta antigua intacta (los enlaces de los worktrees vuelven a apuntar a ella y la copia se elimina); el resultado queda en `move-result.json` y se muestra en la tarjeta. Una caída en cualquier punto se reanuda en el siguiente arranque a partir de las marcas (`move-pending.json`, `.iwf-move-complete` en la copia y el puntero). El shell de escritorio trata las líneas `data folder move:` del log como señales de vida, así que una copia larga no agota su tiempo de arranque.
 
 ## 12. Tests
 

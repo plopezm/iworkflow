@@ -90,7 +90,7 @@ No hay agente por defecto. La primera vez que se abre la app pregunta una sola v
 
 ## Argumentos del ejecutable
 
-Al arrancar, `iworkflow` abre la interfaz web en el navegador (`https://<host>:<puerto>` del servidor; si escucha en `0.0.0.0`, se usa `127.0.0.1`).
+Al arrancar, `iworkflow` abre la interfaz web en el navegador (`https://<host>:<puerto>` del servidor; si escucha en `0.0.0.0`, se usa `127.0.0.1`). `iworkflow-server` ([sin interfaz](production.md#servidor-sin-interfaz)) acepta los mismos argumentos y nunca abre un navegador; `--no-open` se acepta y no cambia nada.
 
 | Argumento | Efecto |
 |---|---|

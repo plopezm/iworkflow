@@ -35,9 +35,9 @@ irelay es el binario de `cmd/irelay`. El Makefile lo compila:
 | Objetivo | Resultado |
 |---|---|
 | `make irelay` | `bin/irelay` (o `bin/irelay.exe` en Windows), para la máquina donde compilas |
-| `make irelay-cross` | `dist/irelay/irelay-<so>-<arquitectura>` para `linux/amd64`, `darwin/arm64` y `windows/amd64` (`.exe` en Windows). Define `IRELAY_TARGETS` para elegir otros |
+| `make irelay-cross` | `dist/irelay/irelay-<so>-<arquitectura>` para `linux/amd64`, `darwin/arm64`, `darwin/amd64` y `windows/amd64` (`.exe` en Windows). Define `IRELAY_TARGETS` para elegir otros |
 
-Los binarios son estáticos (`CGO_ENABLED=0`), así que un nodo no necesita toolchain. No hay objetivo de instalación: copia el binario al nodo. Todos los nodos deben compilarse con el mismo código que el maestro (ver [Límites](#límites)).
+Los binarios son estáticos (`CGO_ENABLED=0`), así que un nodo no necesita toolchain. No hay objetivo de instalación: copia el binario al nodo. La release publica el mismo binario en archivos llamados `irelay-<versión>-<os>.tar.gz` o `.zip`, para Linux x86_64, Windows x86_64, macOS arm64 y macOS x86_64. Todos los nodos deben compilarse con el mismo código que el maestro (ver [Límites](#límites)).
 
 ### 3. Arranca el nodo
 
@@ -154,7 +154,7 @@ Si el nodo está sin conexión cuando la tarea termina, la tarea muestra la insi
 
 El maestro y los nodos pueden ser Linux, macOS o Windows, en cualquier combinación. El protocolo de cable es neutro respecto al sistema (barras normales, sin rutas del sistema operativo), y las terminales del nodo usan un pseudoterminal de cada sistema.
 
-`make irelay-cross` compila el nodo para `linux/amd64`, `darwin/arm64` y `windows/amd64`. **Solo se ha comprobado la compilación.** Todavía no se ha ejecutado un nodo ni una tarea en macOS ni en Windows.
+`make irelay-cross` compila el nodo para `linux/amd64`, `darwin/arm64`, `darwin/amd64` y `windows/amd64`. **Solo se ha comprobado la compilación.** Todavía no se ha ejecutado un nodo ni una tarea en macOS ni en Windows.
 
 ## Checklist de aceptación manual (dos máquinas)
 

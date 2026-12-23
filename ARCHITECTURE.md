@@ -26,7 +26,7 @@ A map of the iworkflow code: where things live, how they are wired and how to ad
 
 iworkflow is a self-hosted web app that launches AI coding agents in parallel. Each task runs an agent in its own **git worktree**; the user reviews the diff and merges or discards it.
 
-- **Backend:** Go, `net/http` + `chi`. One binary (`cmd/iworkflow`), plus the relay node binary (`cmd/irelay`) for relay mode, and no CGO except the optional speech recognizer (`sherpa` build tag).
+- **Backend:** Go, `net/http` + `chi`. Two server binaries (`cmd/iworkflow` for the desktop app, `cmd/iworkflow-server` headless) that share their start-up in `internal/serverboot`, plus the relay node binary (`cmd/irelay`) for relay mode, and no CGO except the optional speech recognizer (`sherpa` build tag).
 - **UI:** server-side rendering with `templ`, interactivity with `htmx`, Tailwind CSS. Own JavaScript only where htmx does not reach (terminal, editor, diffs, dock), always under `web/static/`.
 - **Data:** SQLite (`modernc.org/sqlite`, pure Go) through `sqlc`-generated queries; `goose`-style SQL migrations embedded in the binary.
 - **Real time:** SSE for task events and refreshes, WebSocket for terminals.
@@ -36,7 +36,9 @@ iworkflow is a self-hosted web app that launches AI coding agents in parallel. E
 ## 2. Repository layout
 
 ```text
-cmd/iworkflow/          main, flags, HTTPS listener (secure.go), log setup
+cmd/iworkflow/          desktop server binary: main (stamps the version)
+cmd/iworkflow-server/   headless server binary: main (same start-up, never opens a browser)
+internal/serverboot/    the shared start-up: flags, HTTPS listener (secure.go), log setup, data folder move (movehome.go), agent hook (side_channel.go)
 cmd/irelay/             relay node: flags, startup block, the side-channel hook command (section 10)
 internal/
   app/                  composition of all modules, router, shell, cross-module bridges
@@ -83,7 +85,7 @@ Outbound ports (interfaces) live in `domain/ports/outbound/` and are implemented
 
 ```mermaid
 flowchart LR
-  main["cmd/iworkflow/main.go"] --> env[".env + log setup"]
+  main["internal/serverboot (both main packages)"] --> env[".env + log setup"]
   env --> cfg["config.FromEnv"]
   cfg --> db["db.Open + db.Migrate"]
   db --> prefs["load preferences"]
@@ -266,7 +268,7 @@ Each module declares the node ports it needs; no module imports `relay_nodes` or
 | `project_tree` | `RemoteDirectoryReaderPort` (`filesystem.go`) | `taskTreeBridge` (`internal/app/bridges.go`) | `internal/app/bridges.go` |
 | `relay_nodes` | `MasterIdentity` (`ports.go`) | `relayMasterIdentity` (`internal/app/relay_identity.go`) | `internal/app/app.go` |
 
-The master's own certificate is loaded once at start (`cmd/iworkflow/main.go`) and handed to `relay_nodes`, `tasks` and `terminal` as a `relayproto.Identity`.
+The master's own certificate is loaded once at start (`internal/serverboot/serverboot.go`) and handed to `relay_nodes`, `tasks` and `terminal` as a `relayproto.Identity`.
 
 ### Host routing
 
@@ -366,7 +368,7 @@ A relay node has no `IWF_HOME`. Its folder is `--data-dir` (env `IRELAY_DATA_DIR
 
 ### Moving the data folder
 
-`internal/core/datahome` owns the pointer (`data-home`, one absolute path in the per-user configuration folder, written atomically; a corrupt pointer stops the start instead of falling back to an empty default) and the move engine. The `data_home` module only asks for a move: `Mover.Request` validates the destination and writes `move-pending.json` next to the pointer, then the server restarts. The move itself runs in `cmd/iworkflow/movehome.go`, **before the log and the database are opened**, so nothing writes to the folder while it is copied. Steps: fold the SQLite WAL, scan the folder (without following links), copy to `<dest>.iwf-moving` (fsync per file, absolute links into the old folder rebased), verify the tree, rewrite `tasks.worktree_path` and `agents_files.path` in the copied database and compare it with the original (integrity check, row counts), rename the copy into place, run `git worktree repair` per repository (otherwise the next `git worktree prune` would forget the moved worktrees), write the pointer, delete from the old folder only what the new one also holds. A failure before the pointer switch leaves the old folder untouched (the repaired worktree links are pointed back and the copy removed); the outcome is kept in `move-result.json` and shown in the card. A crash at any point is resumed at the next start from the markers (`move-pending.json`, `.iwf-move-complete` in the copy, the pointer). The desktop shell treats the `data folder move:` log lines as signs of life, so a long copy does not trip its start timeout.
+`internal/core/datahome` owns the pointer (`data-home`, one absolute path in the per-user configuration folder, written atomically; a corrupt pointer stops the start instead of falling back to an empty default) and the move engine. The `data_home` module only asks for a move: `Mover.Request` validates the destination and writes `move-pending.json` next to the pointer, then the server restarts. The move itself runs in `internal/serverboot/movehome.go`, **before the log and the database are opened**, so nothing writes to the folder while it is copied. Steps: fold the SQLite WAL, scan the folder (without following links), copy to `<dest>.iwf-moving` (fsync per file, absolute links into the old folder rebased), verify the tree, rewrite `tasks.worktree_path` and `agents_files.path` in the copied database and compare it with the original (integrity check, row counts), rename the copy into place, run `git worktree repair` per repository (otherwise the next `git worktree prune` would forget the moved worktrees), write the pointer, delete from the old folder only what the new one also holds. A failure before the pointer switch leaves the old folder untouched (the repaired worktree links are pointed back and the copy removed); the outcome is kept in `move-result.json` and shown in the card. A crash at any point is resumed at the next start from the markers (`move-pending.json`, `.iwf-move-complete` in the copy, the pointer). The desktop shell treats the `data folder move:` log lines as signs of life, so a long copy does not trip its start timeout.
 
 ## 12. Testing
 
