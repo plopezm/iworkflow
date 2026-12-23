@@ -60,6 +60,29 @@ var (
 		De: "Die Basis konnte nicht von ihrem Remote aktualisiert werden: Er hat nicht geantwortet, das Zeitlimit wurde überschritten oder der Zugriff verweigert. Versuche es erneut",
 		Fr: "impossible de mettre à jour la base depuis son distant : il n’a pas répondu, a dépassé le délai ou refusé l’accès. Réessayez",
 	}
+	msgNodeResultNotSynced = i18n.Msg{
+		En: "the result of the task is not synced to this PC yet: try again when its node is online",
+		Es: "el resultado de la tarea todavía no está sincronizado en este PC",
+		Zh: "任务的结果尚未同步到本机：请等节点恢复在线后重试",
+		De: "Das Ergebnis der Aufgabe ist noch nicht auf diesen PC synchronisiert: Versuche es erneut, sobald der Knoten online ist",
+		Fr: "le résultat de la tâche n’est pas encore synchronisé sur ce PC : réessayez quand son nœud est en ligne",
+	}
+	msgNodeBaseNotSendable = i18n.Msg{
+		En: "this PC cannot send the base of the task to its node",
+		Es: "este PC no puede enviar la base al nodo",
+		Zh: "本机无法把任务的基础分支发送到节点",
+		De: "Dieser PC kann die Basis der Aufgabe nicht an ihren Knoten senden",
+		Fr: "ce PC ne peut pas envoyer la base de la tâche à son nœud",
+	}
+	// msgNodeNotReady is the generic refusal of a step that needs an irelay node which cannot serve it now: the node is
+	// unreachable, or the step is not served by nodes yet.
+	msgNodeNotReady = i18n.Msg{
+		En: "this step cannot run on the other PC right now: check that its irelay node is running, then try again",
+		Es: "este paso no se puede ejecutar ahora en el otro PC: comprueba que su nodo irelay está en marcha y vuelve a intentarlo",
+		Zh: "此步骤目前无法在另一台 PC 上执行：请检查其 irelay 节点是否正在运行，然后重试",
+		De: "Dieser Schritt kann auf dem anderen PC gerade nicht ausgeführt werden: Prüfe, ob sein irelay-Knoten läuft, und versuche es erneut",
+		Fr: "cette étape ne peut pas s’exécuter sur l’autre PC pour le moment : vérifiez que son nœud irelay tourne, puis réessayez",
+	}
 )
 
 // NodeLaunchRefusal is the translated refusal of a start on an irelay node, or nil when err is not one of those
@@ -82,6 +105,13 @@ func NodeLaunchRefusal(err error) *FormError {
 		return formErr(msgNodeBaseRefreshFailed, nil)
 	case errors.Is(err, outbound.ErrNodeBaseMissing):
 		return formErr(msgNodeBaseMissing, nil)
+	case errors.Is(err, werrors.NodeResultNotSynced()):
+		return formErr(msgNodeResultNotSynced, nil)
+	case errors.Is(err, werrors.NodeBaseNotSendable()):
+		return formErr(msgNodeBaseNotSendable, nil)
+	case errors.Is(err, werrors.ErrNodeNotReady):
+		// After the specific refusals: a node that is not ready for a step, and no other reason to show.
+		return formErr(msgNodeNotReady, nil)
 	}
 	return nil
 }

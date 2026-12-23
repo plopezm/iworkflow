@@ -348,7 +348,7 @@ func (u *StartTask) transferBases(ctx context.Context, task models.Task, repos [
 		return nil, noCleanup, nil
 	}
 	if u.bundler == nil || u.transfer == nil {
-		return nil, noCleanup, fmt.Errorf("%w: este PC no puede enviar la base al nodo", werrors.ErrNodeNotReady)
+		return nil, noCleanup, fmt.Errorf("%w: %w", werrors.ErrNodeNotReady, werrors.NodeBaseNotSendable())
 	}
 	dir, err := os.MkdirTemp("", "iwf-relay-base-")
 	if err != nil {

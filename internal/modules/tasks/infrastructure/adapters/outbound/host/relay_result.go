@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"iworkflow/internal/core/relayproto"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/git"
 )
@@ -149,7 +150,7 @@ func (r *RelayRemote) requireSyncedResult(ctx context.Context, repoPath string, 
 		return err
 	}
 	if !held {
-		return notReady(resultNotSynced)
+		return resultNotSynced()
 	}
 	return nil
 }
@@ -162,13 +163,16 @@ func requireCommit(ctx context.Context, repoPath string, sha string) error {
 		return fmt.Errorf("leer el rango del diff: %w", err)
 	}
 	if !held {
-		return notReady(resultNotSynced)
+		return resultNotSynced()
 	}
 	return nil
 }
 
-// resultNotSynced says, for the user, why an operation on a node task is refused before its result reached this PC.
-const resultNotSynced string = "el resultado de la tarea todavía no está sincronizado en este PC"
+// resultNotSynced is the typed refusal of an operation on a node task that runs before its result reached this PC. It is
+// ErrNodeNotReady, so the caller keeps the task retryable, and it carries its own text for the user.
+func resultNotSynced() error {
+	return fmt.Errorf("%w: %w", werrors.ErrNodeNotReady, werrors.NodeResultNotSynced())
+}
 
 // checkResultRef refuses a ref outside the result namespace: the result helpers never read or write any other ref.
 func checkResultRef(ref string) error {

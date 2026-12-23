@@ -89,6 +89,36 @@ func TestNodeLaunchRefusalsAreTranslatedIntoEveryLanguage(t *testing.T) {
 				i18n.Fr: "la branche de base n’existe ni sur ce PC ni sur son distant : vérifiez son nom ou créez-la avant de démarrer la tâche",
 			},
 		},
+		"result not synced": {
+			err: fmt.Errorf("%w: %w", werrors.ErrNodeNotReady, werrors.NodeResultNotSynced()),
+			want: map[i18n.Locale]string{
+				i18n.En: "the result of the task is not synced to this PC yet: try again when its node is online",
+				i18n.Es: "el resultado de la tarea todavía no está sincronizado en este PC",
+				i18n.Zh: "任务的结果尚未同步到本机：请等节点恢复在线后重试",
+				i18n.De: "Das Ergebnis der Aufgabe ist noch nicht auf diesen PC synchronisiert: Versuche es erneut, sobald der Knoten online ist",
+				i18n.Fr: "le résultat de la tâche n’est pas encore synchronisé sur ce PC : réessayez quand son nœud est en ligne",
+			},
+		},
+		"base not sent": {
+			err: fmt.Errorf("%w: %w", werrors.ErrNodeNotReady, werrors.NodeBaseNotSendable()),
+			want: map[i18n.Locale]string{
+				i18n.En: "this PC cannot send the base of the task to its node",
+				i18n.Es: "este PC no puede enviar la base al nodo",
+				i18n.Zh: "本机无法把任务的基础分支发送到节点",
+				i18n.De: "Dieser PC kann die Basis der Aufgabe nicht an ihren Knoten senden",
+				i18n.Fr: "ce PC ne peut pas envoyer la base de la tâche à son nœud",
+			},
+		},
+		"not ready": {
+			err: fmt.Errorf("%w: el nodo no respondió a crear el worktree: timeout", werrors.ErrNodeNotReady),
+			want: map[i18n.Locale]string{
+				i18n.En: "this step cannot run on the other PC right now: check that its irelay node is running, then try again",
+				i18n.Es: "este paso no se puede ejecutar ahora en el otro PC: comprueba que su nodo irelay está en marcha y vuelve a intentarlo",
+				i18n.Zh: "此步骤目前无法在另一台 PC 上执行：请检查其 irelay 节点是否正在运行，然后重试",
+				i18n.De: "Dieser Schritt kann auf dem anderen PC gerade nicht ausgeführt werden: Prüfe, ob sein irelay-Knoten läuft, und versuche es erneut",
+				i18n.Fr: "cette étape ne peut pas s’exécuter sur l’autre PC pour le moment : vérifiez que son nœud irelay tourne, puis réessayez",
+			},
+		},
 		"base refresh failed": {
 			err: fmt.Errorf("empaquetar la base %q de /repo: %w", "origin/main", werrors.NodeBaseRefreshFailed("origin/main")),
 			want: map[i18n.Locale]string{
@@ -116,7 +146,7 @@ func TestNodeLaunchRefusalMatchesWrappedErrorsOnly(t *testing.T) {
 	wrapped := fmt.Errorf("start: %w", werrors.NodeRelatedUnsupported())
 
 	assert.NotNil(t, NodeLaunchRefusal(wrapped))
-	assert.Nil(t, NodeLaunchRefusal(werrors.ErrNodeNotReady), "a node that is not ready keeps its own text")
+	assert.NotNil(t, NodeLaunchRefusal(werrors.ErrNodeNotReady), "a node that is not ready is translated too")
 	assert.Nil(t, NodeLaunchRefusal(werrors.InvalidState("iniciar", "running")))
 	assert.Nil(t, NodeLaunchRefusal(nil))
 }

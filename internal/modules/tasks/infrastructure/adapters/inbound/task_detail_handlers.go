@@ -348,7 +348,7 @@ func (h *DetailHandlers) mergeTask(w http.ResponseWriter, r *http.Request) {
 	outcome, runErr := h.uc.Merge.Execute(ctx, id)
 	web.Trigger(w, boardRefreshEvent)
 	if runErr != nil {
-		h.renderPage(w, r, scope, id, errorText(runErr))
+		h.renderPage(w, r, scope, id, actionText(ctx, runErr))
 		return
 	}
 	mapped := dto.MergeOutcomeFromDomain(outcome)
@@ -384,7 +384,7 @@ func (h *DetailHandlers) leaveAction(w http.ResponseWriter, r *http.Request, run
 		return
 	}
 	if runErr := run(ctx, id); runErr != nil {
-		web.Render(w, r, http.StatusOK, shared.ErrorText(runErr.Error()))
+		web.Render(w, r, http.StatusOK, shared.ErrorText(actionText(ctx, runErr)))
 		return
 	}
 	web.Trigger(w, boardRefreshEvent)

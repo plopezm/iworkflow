@@ -36,3 +36,12 @@ func NodeBaseRefreshFailed(detail string) Error {
 func NodeProjectsUnsupported() Error {
 	return Unsupported("las tareas de varios proyectos solo se ejecutan en este PC: los nodos irelay no tienen sus carpetas")
 }
+
+// NodeResultNotSynced means the result of a task that ran on an irelay node has not reached this PC yet, so the operation
+// that needs it (diff, merge, pin) cannot run. It is retryable: the sync brings the result when the node is reachable. It
+// matches ErrNodeNotReady when wrapped with it: fmt.Errorf("%w: %w", ErrNodeNotReady, NodeResultNotSynced()).
+func NodeResultNotSynced() Error { return Error{kind: kindNodeResultNotSynced} }
+
+// NodeBaseNotSendable means this PC cannot pack the base of a task to send it to its node: the bundler or the transfer
+// is not composed. The start fails with the task still in backlog. It matches ErrNodeNotReady when wrapped with it.
+func NodeBaseNotSendable() Error { return Error{kind: kindNodeBaseNotSendable} }

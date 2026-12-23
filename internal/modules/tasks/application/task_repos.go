@@ -182,7 +182,7 @@ func (l *TaskLifecycle) RequireResultSynced(ctx context.Context, task models.Tas
 		return err
 	}
 	if !synced {
-		return fmt.Errorf("%w: el resultado de la tarea todavía no está sincronizado en este PC", werrors.ErrNodeNotReady)
+		return fmt.Errorf("%w: %w", werrors.ErrNodeNotReady, werrors.NodeResultNotSynced())
 	}
 	return nil
 }

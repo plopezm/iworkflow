@@ -143,6 +143,7 @@ func TestResultOperationsFailClosedBeforeTheSyncIsFetched(t *testing.T) {
 	assert.ErrorIs(t, err, werrors.ErrNodeNotReady, "pin")
 	_, err = f.worktree.DiffRange(f.ctx, f.repo, models.DiffRange{BaseSHA: f.base, HeadSHA: head})
 	assert.ErrorIs(t, err, werrors.ErrNodeNotReady, "range of a commit the master does not hold")
+	assert.ErrorIs(t, err, werrors.NodeResultNotSynced(), "a range the master does not hold is the typed not-synced refusal, so the page translates it")
 	_, err = f.worktree.Merge(f.ctx, f.repo, "main", ref, "Merge tarea pi: task-1")
 	assert.ErrorIs(t, err, werrors.ErrNodeNotReady, "merge")
 	_, err = f.worktree.Diff(f.ctx, f.repo, "main", resultBranch)
