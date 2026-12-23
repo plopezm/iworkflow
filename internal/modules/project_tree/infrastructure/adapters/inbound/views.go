@@ -51,11 +51,12 @@ func (h *Handlers) fileView(ctx context.Context, scope models.ProjectScope, path
 	}, nil
 }
 
-// gitView reads the changes of the scope. A failure becomes the load error of the panel.
+// gitView reads the changes of the scope. A failure becomes the load error of the panel, in the language of the request
+// when it is a refusal with a translation.
 func (h *Handlers) gitView(ctx context.Context, scope models.ProjectScope) state.GitView {
 	changes, err := h.uc.GitChanges.Execute(ctx, scope)
 	if err != nil {
-		return state.GitView{Scope: scope, LoadError: err.Error()}
+		return state.GitView{Scope: scope, LoadError: userMessage(ctx, err)}
 	}
 	return state.GitView{Scope: scope, Groups: state.GroupChanges(changes)}
 }

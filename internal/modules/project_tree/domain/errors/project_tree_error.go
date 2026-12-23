@@ -28,6 +28,7 @@ const (
 	kindWorkspaceLookup
 	kindInvalidSearch
 	kindRemoteReadOnly
+	kindRemoteChangesTruncated
 )
 
 // Error returns the message shown to the user.
@@ -61,6 +62,8 @@ func (e Error) Error() string {
 		return "búsqueda inválida: " + e.detail
 	case kindRemoteReadOnly:
 		return "la tarea corre en un nodo remoto: sus ficheros solo los cambia el agente del nodo"
+	case kindRemoteChangesTruncated:
+		return "el worktree del nodo tiene demasiados cambios para listarlos todos"
 	default:
 		return e.detail
 	}
@@ -115,3 +118,8 @@ func InvalidSearch(detail string) Error { return Error{kind: kindInvalidSearch, 
 // changes that worktree (v1), so the master refuses saves, stages, commits and discards instead of writing to this PC.
 // The inbound adapter shows it in the language of the request.
 func RemoteReadOnly() Error { return Error{kind: kindRemoteReadOnly} }
+
+// RemoteChangesTruncated reports that the changes of a task on an irelay node were cut: the node holds more changed paths
+// than one listing carries. The panel shows this refusal instead of a list that looks complete. The inbound adapter shows it
+// in the language of the request.
+func RemoteChangesTruncated() Error { return Error{kind: kindRemoteChangesTruncated} }

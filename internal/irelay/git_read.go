@@ -192,7 +192,9 @@ func (h *GitHandler) worktreeChanges(w http.ResponseWriter, r *http.Request) {
 }
 
 // changes lists what git status reports for the worktree, with the untracked files listed one by one. It reads at most the
-// listing cap: a worktree over it is answered with the first changes and Truncated set, and git is stopped there.
+// listing cap and stops git there. A worktree over the cap is refused, unless the master asked for the cut list
+// (relayproto.AllowTruncatedParam): then the answer holds the first changes with Truncated set. The refusal is the default
+// because a master that predates Truncated would show the cut list as the whole one.
 func (h *GitHandler) changes(r *http.Request) (relayproto.WorktreeChangesResult, error) {
 	var req relayproto.WorktreePathRequest
 	if err := decodeRequest(r, &req); err != nil {
@@ -205,6 +207,9 @@ func (h *GitHandler) changes(r *http.Request) (relayproto.WorktreeChangesResult,
 	changes, truncated, err := gitStatusBounded(r.Context(), h.limits.GitTimeout, folder, relayproto.MaxWorktreeFiles)
 	if err != nil {
 		return relayproto.WorktreeChangesResult{}, err
+	}
+	if truncated && r.URL.Query().Get(relayproto.AllowTruncatedParam) != "1" {
+		return relayproto.WorktreeChangesResult{}, newAPIError(http.StatusRequestEntityTooLarge, relayproto.CodeTooManyEntries, "the worktree has more than %d changes", relayproto.MaxWorktreeFiles)
 	}
 	return relayproto.WorktreeChangesResult{Changes: changes, Truncated: truncated}, nil
 }

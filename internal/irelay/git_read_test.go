@@ -282,17 +282,28 @@ func TestSearchDoesNotReadThroughALinkedFolder(t *testing.T) {
 	assert.Empty(t, result.Files, "a file reached through a link out of the worktree is not searched")
 }
 
-// The changes route answers at most the cap of changed paths and says it truncated the list, so one answer never grows
+// A master that asks for a cut list (the opt-in) gets the first changes of it, flagged Truncated, so one answer never grows
 // without a bound and the master can tell a complete list from a cut one.
-func TestChangesReportsTruncatedOverTheCap(t *testing.T) {
+func TestChangesReportsTruncatedOverTheCapWhenAsked(t *testing.T) {
 	node, _, folder := liveWorktree(t)
 	writeBulkFiles(t, folder, "bulk", relayproto.MaxWorktreeFiles+1, "x")
 
-	result, err := relayproto.WorktreeChanges(t.Context(), node.client, node.url, relayproto.WorktreePathRequest{Path: livePath})
+	result, err := relayproto.WorktreeChangesAllowingTruncated(t.Context(), node.client, node.url, relayproto.WorktreePathRequest{Path: livePath})
 
 	require.NoError(t, err)
 	assert.True(t, result.Truncated)
 	assert.Len(t, result.Changes, relayproto.MaxWorktreeFiles)
+}
+
+// A master built before the Truncated field reads the answer as a complete list, so the node refuses a cut list unless the
+// master asks for it: the answer is a refusal, never a list that looks whole.
+func TestChangesRefusesALongListWithoutTheOptIn(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	writeBulkFiles(t, folder, "bulk", relayproto.MaxWorktreeFiles+1, "x")
+
+	_, err := relayproto.WorktreeChanges(t.Context(), node.client, node.url, relayproto.WorktreePathRequest{Path: livePath})
+
+	refusedWith(t, err, http.StatusRequestEntityTooLarge, relayproto.CodeTooManyEntries)
 }
 
 // A worktree at the cap is listed whole and is not truncated.

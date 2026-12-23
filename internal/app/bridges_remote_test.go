@@ -135,6 +135,7 @@ type fakeNode struct {
 	fingerprint string
 	mu          sync.Mutex
 	seen        []string
+	queries     []string
 	bodies      []map[string]any
 }
 
@@ -150,6 +151,7 @@ func startFakeNode(t *testing.T, master relayproto.Identity, answer func(route s
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 		fake.mu.Lock()
 		fake.seen = append(fake.seen, r.URL.Path)
+		fake.queries = append(fake.queries, r.URL.RawQuery)
 		fake.bodies = append(fake.bodies, body)
 		fake.mu.Unlock()
 		status, out := answer(r.URL.Path, body)
@@ -312,8 +314,23 @@ func TestNodeWorktreeRefusesAChangeListTheNodeCut(t *testing.T) {
 
 	changes, err := bridge.Changes(context.Background(), scope)
 
-	require.Error(t, err, "a cut list must not be shown as the complete one")
+	require.ErrorIs(t, err, projecttreeerrors.RemoteChangesTruncated(), "a cut list must not be shown as the complete one")
 	assert.Nil(t, changes)
+}
+
+// The master asks the node for a cut list with the opt-in, so the node answers it and the master refuses it with its typed
+// refusal, instead of an older node refusing it as a generic too-large error.
+func TestNodeWorktreeAsksForTheCutListAndRefusesItTyped(t *testing.T) {
+	bridge, node, scope := nodeBridgeFor(t, func(string, map[string]any) (int, any) {
+		return http.StatusOK, map[string]any{"changes": []map[string]any{}, "truncated": true}
+	})
+
+	_, err := bridge.Changes(context.Background(), scope)
+
+	require.ErrorIs(t, err, projecttreeerrors.RemoteChangesTruncated())
+	assert.Equal(t, []string{relayproto.GitWorktreeChangesPath}, node.seen)
+	assert.Equal(t, []string{relayproto.AllowTruncatedQuery}, node.queries)
+	assert.Equal(t, map[string]any{"path": "demo/task-1"}, node.bodies[0])
 }
 
 // The `@` suggestions and the content search come from the node listing and the node search.

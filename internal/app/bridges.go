@@ -1689,13 +1689,15 @@ func (b *nodeWorktreeBridge) Changes(ctx context.Context, scope projecttreemodel
 	}
 	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
 	defer cancel()
-	result, err := relayproto.WorktreeChanges(callCtx, c.client, c.base, relayproto.WorktreePathRequest{Path: c.folder})
+	// The master asks for the cut list, so the node answers it flagged, and the refusal below is the typed one. A node that
+	// refuses the list on its own (CodeTooManyEntries) keeps its generic refusal.
+	result, err := relayproto.WorktreeChangesAllowingTruncated(callCtx, c.client, c.base, relayproto.WorktreePathRequest{Path: c.folder})
 	if err != nil {
 		return nil, nodeReadError("", err)
 	}
 	if result.Truncated {
 		// The node holds the first of the changes only: the panel would show an incomplete list as the whole one.
-		return nil, fmt.Errorf("el worktree del nodo tiene más de %d cambios: no se pueden listar todos", relayproto.MaxWorktreeFiles)
+		return nil, projecttreeerrors.RemoteChangesTruncated()
 	}
 	changes := make([]projecttreemodels.GitChange, 0, len(result.Changes))
 	for _, change := range result.Changes {

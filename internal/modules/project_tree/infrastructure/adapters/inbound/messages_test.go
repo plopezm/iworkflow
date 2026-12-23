@@ -45,3 +45,29 @@ func TestOtherErrorsKeepTheirText(t *testing.T) {
 
 	assert.Equal(t, err.Error(), text)
 }
+
+// A cut change list of a remote task is refused in every supported language, with a text of its own in each.
+func TestRemoteChangesTruncatedIsTranslatedInEveryLanguage(t *testing.T) {
+	seen := map[string]i18n.Locale{}
+	for _, locale := range i18n.All {
+		ctx := i18n.WithState(context.Background(), i18n.State{Locale: locale, Chosen: true})
+
+		text := userMessage(ctx, treeerrors.RemoteChangesTruncated())
+
+		require.NotEmpty(t, text, string(locale))
+		if other, dup := seen[text]; dup {
+			t.Fatalf("%s and %s share the truncated-list text %q", other, locale, text)
+		}
+		seen[text] = locale
+	}
+}
+
+// The request language picks the truncated-list text, and the Spanish one is not the fallback of the others.
+func TestRemoteChangesTruncatedFollowsTheRequestLanguage(t *testing.T) {
+	french := i18n.State{Locale: i18n.Fr, Chosen: true}
+
+	text := userMessage(i18n.WithState(context.Background(), french), treeerrors.RemoteChangesTruncated())
+
+	assert.Equal(t, msgRemoteChangesTruncated.In(i18n.Fr), text)
+	assert.NotEqual(t, msgRemoteChangesTruncated.In(i18n.Es), text)
+}

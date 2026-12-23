@@ -48,9 +48,18 @@ const (
 	MaxSearchMatchesPerFile int = 100
 	// MaxSearchSnippetBytes caps the line text kept per match.
 	MaxSearchSnippetBytes int = 300
-	// MaxWorktreeFiles is the largest listing the node answers. A worktree with more files is refused, not cut.
+	// MaxWorktreeFiles is the largest listing the node answers. A worktree with more files is refused, not cut, unless the
+	// master asks for the cut list with AllowTruncatedQuery.
 	MaxWorktreeFiles int = 50000
 )
+
+// AllowTruncatedParam is the query parameter by which a master accepts a changes list cut at MaxWorktreeFiles. Without it
+// the node refuses such a worktree: a master built before the Truncated field would read the cut list as the whole one.
+// A query, not a body field, so a node that does not know it still reads the request (its body is decoded strictly).
+const AllowTruncatedParam = "allow_truncated"
+
+// AllowTruncatedQuery is the query string that asks for the cut changes list.
+const AllowTruncatedQuery = AllowTruncatedParam + "=1"
 
 // Answer limits the master reads with. Each covers its largest legal answer: JSON escapes up to six bytes a byte, and an
 // image travels as base64.
@@ -176,10 +185,21 @@ func WorktreeBase(ctx context.Context, client *http.Client, baseURL string, in W
 	return out, nil
 }
 
-// WorktreeChanges asks the node for the changed paths of a task worktree.
+// WorktreeChanges asks the node for the changed paths of a task worktree. A worktree with more changes than
+// MaxWorktreeFiles is refused with CodeTooManyEntries: the answer is the whole list or nothing.
 func WorktreeChanges(ctx context.Context, client *http.Client, baseURL string, in WorktreePathRequest) (WorktreeChangesResult, error) {
+	return worktreeChanges(ctx, client, baseURL, GitWorktreeChangesPath, in)
+}
+
+// WorktreeChangesAllowingTruncated asks for the changed paths and accepts a list cut at MaxWorktreeFiles: the answer then
+// holds the first changes and sets Truncated. Only a caller that reads Truncated and refuses or flags the cut list may use it.
+func WorktreeChangesAllowingTruncated(ctx context.Context, client *http.Client, baseURL string, in WorktreePathRequest) (WorktreeChangesResult, error) {
+	return worktreeChanges(ctx, client, baseURL, GitWorktreeChangesPath+"?"+AllowTruncatedQuery, in)
+}
+
+func worktreeChanges(ctx context.Context, client *http.Client, baseURL string, path string, in WorktreePathRequest) (WorktreeChangesResult, error) {
 	var out WorktreeChangesResult
-	if err := postJSONLimit(ctx, client, baseURL, GitWorktreeChangesPath, in, &out, maxListAnswerBytes); err != nil {
+	if err := postJSONLimit(ctx, client, baseURL, path, in, &out, maxListAnswerBytes); err != nil {
 		return WorktreeChangesResult{}, err
 	}
 	return out, nil
