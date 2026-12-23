@@ -82,10 +82,15 @@ func newMaster(t *testing.T) *master {
 // with the fingerprint the node printed. It is the test's stand-in for adding the node in the settings: it does not probe
 // or verify the node, so a wrong fingerprint is only refused later, by the handshake.
 func (m *master) registerEndpoint(node *nodeProcess) outbound.NodeEndpoint {
-	endpoint := outbound.NodeEndpoint{ID: nodeID, Name: "ana", Address: node.Address, Fingerprint: node.Fingerprint, Enabled: true}
+	return m.registerNode(nodeID, "ana", node)
+}
+
+// registerNode registers a node under id and name, so a test with two nodes registers each one the way registerEndpoint does.
+func (m *master) registerNode(id string, name string, node *nodeProcess) outbound.NodeEndpoint {
+	endpoint := outbound.NodeEndpoint{ID: id, Name: name, Address: node.Address, Fingerprint: node.Fingerprint, Enabled: true}
 	m.endpoints.mu.Lock()
 	defer m.endpoints.mu.Unlock()
-	m.endpoints.nodes[nodeID] = endpoint
+	m.endpoints.nodes[id] = endpoint
 	return endpoint
 }
 

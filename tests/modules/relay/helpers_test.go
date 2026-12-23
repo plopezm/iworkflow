@@ -109,9 +109,9 @@ func isolateGit(t *testing.T) string {
 
 // childEnv is the environment of a node process: the path to run programs and a temporary home. Nothing else of the
 // test process is passed on, so the node cannot read the user's configuration.
-func childEnv(home string) []string {
+func childEnv(home string, path string) []string {
 	env := []string{
-		"PATH=" + os.Getenv("PATH"),
+		"PATH=" + path,
 		"HOME=" + home,
 		"TMPDIR=" + home,
 		"GIT_CONFIG_GLOBAL=" + filepath.Join(home, "gitconfig"),
@@ -174,6 +174,8 @@ type nodeOptions struct {
 	Root              string
 	MasterFingerprint string
 	Home              string
+	// Path is the PATH of the node. Empty means the PATH of the test process; a test that needs exact agents passes its own.
+	Path string
 }
 
 // nodeProcess is a running irelay binary. Its banner gives the address it serves on and the fingerprint the master pins.
@@ -211,7 +213,11 @@ func startNode(t *testing.T, bin string, opt nodeOptions) *nodeProcess {
 	t.Helper()
 	cmd := exec.Command(bin, "--listen", opt.Listen, "--data-dir", opt.DataDir, "--name", "ana", //nolint:gosec // the test's own binary and flags
 		"--root", opt.Root, "--master-fingerprint", opt.MasterFingerprint)
-	cmd.Env = childEnv(opt.Home)
+	pathEnv := opt.Path
+	if pathEnv == "" {
+		pathEnv = os.Getenv("PATH")
+	}
+	cmd.Env = childEnv(opt.Home, pathEnv)
 	stdout, err := cmd.StdoutPipe()
 	require.NoError(t, err)
 	node := &nodeProcess{t: t, cmd: cmd, exited: make(chan struct{}), stderr: &syncBuffer{}}
