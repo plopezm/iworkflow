@@ -42,9 +42,15 @@ func (h *Handlers) permissionsScreen(ctx context.Context, screen state.Permissio
 	return screen
 }
 
-// permissionsPanel answers the poll with the body of the screen.
+// permissionsPanel answers the poll with the body of the screen. A failed read is answered with the notice place too, so the
+// failure is shown: the body alone would show empty lists as if there were no requests. A good poll leaves the notice alone.
 func (h *Handlers) permissionsPanel(w http.ResponseWriter, r *http.Request) {
-	web.Render(w, r, http.StatusOK, components.PermissionsBody(h.permissionsScreen(r.Context(), state.PermissionsScreen{})))
+	screen := h.permissionsScreen(r.Context(), state.PermissionsScreen{})
+	if screen.Failure != "" {
+		web.Render(w, r, http.StatusOK, components.PermissionsAnswer(screen))
+		return
+	}
+	web.Render(w, r, http.StatusOK, components.PermissionsBody(screen))
 }
 
 // decidePermission records the user's answer to one request and answers with the notice place and the body of the screen.

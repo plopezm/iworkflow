@@ -5,8 +5,8 @@ import "net/url"
 // PermissionsHostID is the shell of the permissions screen. It does not refresh: it holds the notice place and the body.
 const PermissionsHostID = "bots-permissions"
 
-// PermissionsBodyID is the body of the permissions screen. It polls itself, and every action answers with it: the poll and the
-// actions share one sync queue on it, and only its contents are morphed.
+// PermissionsBodyID is the body of the permissions screen. It polls itself, and every action answers with it; only its
+// contents are morphed.
 const PermissionsBodyID = "bots-permissions-body"
 
 // PermissionsStatusID is the notice place of the permissions screen, outside the body: the poll never clears it, and each

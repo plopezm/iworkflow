@@ -17,9 +17,10 @@ const permissionsTarget = "#" + state.PermissionsBodyID
 // back a state that an answer has just replaced.
 const permissionsPollSync = "#" + state.PermissionsBodyID + ":drop"
 
-// permissionsSync is the sync of each action: every answer queues behind the poll in flight and behind the answers before it
-// (queue all), so none is lost. A plain queue keeps only the last waiting answer.
-const permissionsSync = "#" + state.PermissionsBodyID + ":queue all"
+// permissionsActionSync is the sync of each action: `this` is the button itself, so every answer is its own request and none
+// waits behind another answer or behind the poll. A double click sends one request (drop ignores the second). There is no
+// queue: htmx drops a queued request whose button has left the DOM and never starts the rest of the queue.
+const permissionsActionSync = "this:drop"
 
 // decisionVals is the hx-vals of an answer button: the decision the server reads, carried by the button itself. The
 // decisions are fixed literals of the screen, so the JSON needs no escaping.

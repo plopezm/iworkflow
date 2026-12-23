@@ -27,7 +27,7 @@ func TestPermissionRowsHaveStableIDsDerivedFromTheirRequest(t *testing.T) {
 	body := env.do(t, http.MethodGet, "/bots/permissions/panel", nil).Body.String()
 	for _, want := range []string{
 		`id="permission-request-` + id + `"`,
-		`id="permission-form-` + id + `"`,
+		`id="permission-actions-` + id + `"`,
 		`id="permission-allow-once-` + id + `"`,
 		`id="permission-allow-always-` + id + `"`,
 		`id="permission-deny-` + id + `"`,
@@ -45,14 +45,14 @@ func TestPermissionRowsHaveStableIDsDerivedFromTheirRequest(t *testing.T) {
 	assert.Contains(t, body, `id="permission-decided-`+id+`"`, "the answered request is listed as decided")
 	assert.Contains(t, body, `id="permission-grant-`+grantID+`"`, "the grant row has its own id")
 	assert.Contains(t, body, `id="permission-grant-`+grantID+`-revoke"`, "the revoke button has its own id")
-	assert.Contains(t, elementTag(t, body, "permission-grant-"+grantID+"-revoke"), `hx-sync="#bots-permissions-body:queue all"`, "revoke queues with the other answers")
+	assert.Contains(t, elementTag(t, body, "permission-grant-"+grantID+"-revoke"), `hx-sync="this:drop"`, "revoke has its own sync, not the body's queue")
 }
 
-// The poll and the actions share one sync queue: the body. The poll is dropped while an answer is pending. Every action
-// queues with `queue all`: a plain queue keeps only the last waiting answer, so an earlier decision would never be sent.
-// Each button is its own request: it carries the path and its decision in hx-vals, so a request that waits in the queue
-// still sends its decision after its button has lost the focus.
-func TestPollAndActionsShareOneSyncQueueOnTheBody(t *testing.T) {
+// Each action is its own request with its own sync, `this:drop`: a double click sends one request (the second is dropped),
+// and no answer waits behind another answer or behind the poll. A queue on the body lost answers: when the button of a
+// queued answer had left the DOM, htmx dropped it and never started the rest of the queue. The poll keeps its drop on the
+// body. The actions sit in a div, not a form: nothing is submitted with them.
+func TestEachActionSendsIndependentlyWithItsOwnDropSync(t *testing.T) {
 	env := screenSetup(t)
 	ctx := context.Background()
 	page := env.render(t, env.handlers.PermissionsPage(ctx))
@@ -61,13 +61,13 @@ func TestPollAndActionsShareOneSyncQueueOnTheBody(t *testing.T) {
 
 	id := string(env.requestFor(t, "helper", outsideFile(t)))
 	body := env.do(t, http.MethodGet, "/bots/permissions/panel", nil).Body.String()
-	assert.Contains(t, body, `hx-sync="#bots-permissions-body:queue all"`, "every answer queues, none is replaced")
 	assert.Contains(t, body, `hx-target="#bots-permissions-body"`, "the answers replace the body the poll replaces")
-	assert.NotContains(t, body, `hx-sync="this:`, "no action keeps a queue of its own")
-	assert.NotContains(t, body, `hx-sync="#bots-permissions-body:queue"`, "the plain queue loses answers")
+	assert.NotContains(t, body, "<form", "the actions are not a form: nothing is submitted with them")
+	assert.NotContains(t, body, ":queue", "no action waits in a queue")
 
 	for decision, button := range map[string]string{"allow_once": "permission-allow-once-", "allow_always": "permission-allow-always-", "deny": "permission-deny-"} {
 		tag := elementTag(t, body, button+id)
+		assert.Contains(t, tag, `hx-sync="this:drop"`, "the button has its own drop sync")
 		assert.Contains(t, tag, `hx-post="/bots/permissions/requests/`+id+`/decision"`, "the button posts its own request")
 		assert.Equal(t, map[string]string{"decision": decision}, hxVals(t, tag), "the decision travels with the button")
 	}

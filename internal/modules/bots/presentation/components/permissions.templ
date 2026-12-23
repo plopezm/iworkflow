@@ -7,7 +7,8 @@ import (
 
 // Permissions is the permissions tab. The shell does not refresh. Its notice place sits outside the body, and the body
 // polls itself every 3 seconds (only while the page is visible), so a request that arrives while the screen is open shows
-// up without a reload. The poll and every action share one sync queue on the body, and the body keeps its place on the page.
+// up without a reload. The poll is dropped while one is in flight, and each action syncs on its own button, so no answer waits
+// behind another. The body keeps its place on the page.
 templ Permissions(view state.PermissionsScreen) {
 	<section id={ state.PermissionsHostID } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bots-permissions>
 		@PermissionsStatus(view)
@@ -77,8 +78,8 @@ templ permissionsNotice(view state.PermissionsScreen) {
 
 // permissionRequest is an open request: what the bot asks for, and the three answers. Every element has an id derived from
 // the request, so a refresh matches each card to its own request and a focused button stays with its card. Each answer is
-// its own request: the decision travels with its button (hx-vals), not with the form, so an answer that waits in the queue
-// still sends it after its button has lost the focus.
+// its own request: the decision travels with its button (hx-vals), not with an enclosing form, so the answer still sends
+// its decision after its button has lost the focus.
 templ permissionRequest(row state.PermissionRow) {
 	<div id={ "permission-request-" + row.ID } class="stack gap-2 rounded-xl border border-border/60 p-3" data-permission-request={ row.ID }>
 		<div class="row justify-between gap-2 flex-wrap">
@@ -87,11 +88,11 @@ templ permissionRequest(row state.PermissionRow) {
 		</div>
 		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { row.Action }</span>
 		<span class="text-sm break-all">{ row.Target }</span>
-		<form id={ "permission-form-" + row.ID } class="row gap-2 flex-wrap">
-			<button id={ "permission-allow-once-" + row.ID } type="button" class="btn-primary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_once") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsSync } hx-disinherit="hx-swap">{ msgAllowOnce.T(ctx) }</button>
-			<button id={ "permission-allow-always-" + row.ID } type="button" class="btn-secondary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_always") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsSync } hx-disinherit="hx-swap">{ msgAllowAlways.T(ctx) }</button>
-			<button id={ "permission-deny-" + row.ID } type="button" class="btn-ghost" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("deny") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsSync } hx-disinherit="hx-swap">{ msgDenyRequest.T(ctx) }</button>
-		</form>
+		<div id={ "permission-actions-" + row.ID } class="row gap-2 flex-wrap">
+			<button id={ "permission-allow-once-" + row.ID } type="button" class="btn-primary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_once") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowOnce.T(ctx) }</button>
+			<button id={ "permission-allow-always-" + row.ID } type="button" class="btn-secondary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_always") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowAlways.T(ctx) }</button>
+			<button id={ "permission-deny-" + row.ID } type="button" class="btn-ghost" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("deny") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgDenyRequest.T(ctx) }</button>
+		</div>
 	</div>
 }
 
@@ -119,7 +120,7 @@ templ permissionGrant(grant state.GrantRow) {
 		<span class="text-sm break-all">{ grant.Target }</span>
 		<div class="row justify-between gap-2 flex-wrap">
 			<span class="text-xs text-muted">{ msgColDecidedBy.T(ctx) }: { grant.DecidedBy } · { grant.CreatedAt }</span>
-			<button id={ "permission-grant-" + grant.ID + "-revoke" } type="button" class="btn-ghost" hx-post={ state.PermissionRevokePath(grant.ID) } hx-confirm={ msgConfirmRevoke.T(ctx) } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsSync } hx-disinherit="hx-swap">{ msgRevoke.T(ctx) }</button>
+			<button id={ "permission-grant-" + grant.ID + "-revoke" } type="button" class="btn-ghost" hx-post={ state.PermissionRevokePath(grant.ID) } hx-confirm={ msgConfirmRevoke.T(ctx) } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgRevoke.T(ctx) }</button>
 		</div>
 	</div>
 }

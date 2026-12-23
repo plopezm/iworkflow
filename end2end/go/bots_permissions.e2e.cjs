@@ -304,5 +304,35 @@ module.exports = {
         }
       },
     },
+    {
+      name: 'permisos: un doble clic con la pestaña oculta no pierde ninguna de las tres respuestas',
+      fn: async (ctx) => {
+        const targets = ['dbl-a', 'dbl-b', 'dbl-c'].map((name) => `/etc/e2e-${TAG}/${name}.txt`);
+        const ids = targets.map((target) => seedRequest(target));
+        await openPermissions(ctx);
+        const rows = ids.map((id) => requestRow(ctx, id));
+        for (const row of rows) await row.waitFor({ timeout: 10000 });
+
+        // The tab is hidden: the poll stops, so only the answers change the screen. Each decision takes 1.5 seconds to reach
+        // the server. The first request is double-clicked; the other two are clicked once while the first is in flight.
+        await ctx.page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
+        await ctx.page.route('**/bots/permissions/requests/*/decision', async (route) => {
+          await delay(1500);
+          await route.continue();
+        });
+        try {
+          await rows[0].getByRole('button', { name: 'Denegar', exact: true }).dblclick();
+          await rows[1].getByRole('button', { name: 'Denegar', exact: true }).click();
+          await rows[2].getByRole('button', { name: 'Denegar', exact: true }).click();
+          for (const row of rows) await row.waitFor({ state: 'hidden', timeout: 20000 });
+        } finally {
+          await ctx.page.unroute('**/bots/permissions/requests/*/decision');
+          await ctx.page.evaluate(() => delete document.hidden);
+        }
+        for (const target of targets) {
+          ctx.assert((await deniedRow(ctx, target).count()) === 1, `la negación de ${target} no se registró`);
+        }
+      },
+    },
   ],
 };

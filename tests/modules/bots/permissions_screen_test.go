@@ -59,6 +59,23 @@ func TestPermissionsPanelAnswersTheBodyOnly(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "data-bots-permissions", "the container is not repeated inside itself")
 	assert.Contains(t, rec.Body.String(), "Permission requests")
+	assert.NotContains(t, rec.Body.String(), "bots-permissions-status", "a good poll leaves the notice place alone")
+}
+
+// A failed read of the lists is answered out of band: the notice place shows the failure, and the body is still answered.
+// Without this the poll morphs the lists to empty with no error, as if there were no requests.
+func TestPollAnswersAReadFailureOutOfBand(t *testing.T) {
+	env := screenSetup(t)
+	_, err := env.db.ExecContext(context.Background(), "DROP TABLE bot_permission_requests")
+	require.NoError(t, err)
+
+	rec := env.do(t, http.MethodGet, "/bots/permissions/panel", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	answer := rec.Body.String()
+	assert.Contains(t, answer, `id="bots-permissions-status"`, "the failure replaces the notice place")
+	assert.Contains(t, answer, `hx-swap-oob="true"`, "the notice place is replaced out of band")
+	assert.Contains(t, answer, "no such table", "the failure is shown to the user")
+	assert.Contains(t, answer, "Permission requests", "the body is still answered")
 }
 
 // A request that arrives while the screen is open shows up in the next answer of the poll, with the name of the bot.
