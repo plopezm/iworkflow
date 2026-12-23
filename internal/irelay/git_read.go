@@ -191,7 +191,8 @@ func (h *GitHandler) worktreeChanges(w http.ResponseWriter, r *http.Request) {
 	h.answer(w, r, result, err)
 }
 
-// changes lists what git status reports for the worktree, with the untracked files listed one by one.
+// changes lists what git status reports for the worktree, with the untracked files listed one by one. It reads at most the
+// listing cap: a worktree over it is answered with the first changes and Truncated set, and git is stopped there.
 func (h *GitHandler) changes(r *http.Request) (relayproto.WorktreeChangesResult, error) {
 	var req relayproto.WorktreePathRequest
 	if err := decodeRequest(r, &req); err != nil {
@@ -201,48 +202,11 @@ func (h *GitHandler) changes(r *http.Request) (relayproto.WorktreeChangesResult,
 	if err != nil {
 		return relayproto.WorktreeChangesResult{}, err
 	}
-	status, code, err := gitExit(r.Context(), h.limits.GitTimeout, folder, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	changes, truncated, err := gitStatusBounded(r.Context(), h.limits.GitTimeout, folder, relayproto.MaxWorktreeFiles)
 	if err != nil {
 		return relayproto.WorktreeChangesResult{}, err
 	}
-	if code != 0 {
-		return relayproto.WorktreeChangesResult{}, fmt.Errorf("git status of %s exited with %d", folder, code)
-	}
-	changes := parseWorktreeStatus(status)
-	if len(changes) > relayproto.MaxWorktreeFiles {
-		// The same cap as the file listing: a worktree over it is refused, never answered with a cut list.
-		return relayproto.WorktreeChangesResult{}, newAPIError(http.StatusRequestEntityTooLarge, relayproto.CodeTooManyEntries, "the worktree has more than %d changed paths", relayproto.MaxWorktreeFiles)
-	}
-	return relayproto.WorktreeChangesResult{Changes: changes}, nil
-}
-
-// parseWorktreeStatus reads the NUL-separated porcelain v1 output of git status. Each entry is two status columns, a
-// space and the path; a rename or copy carries its original path as the next field, which is skipped. Ignored and clean
-// entries are never listed.
-func parseWorktreeStatus(output string) []relayproto.WorktreeChange {
-	fields := splitNUL(output)
-	changes := make([]relayproto.WorktreeChange, 0, len(fields))
-	for position := 0; position < len(fields); position++ {
-		field := fields[position]
-		if len(field) < 4 {
-			continue
-		}
-		index, worktree := rune(field[0]), rune(field[1])
-		if isRenameOrCopy(index) || isRenameOrCopy(worktree) {
-			position++
-		}
-		kind, ok := worktreeKind(index, worktree)
-		if !ok {
-			continue
-		}
-		changes = append(changes, relayproto.WorktreeChange{
-			Path:     field[3:],
-			Kind:     kind,
-			Staged:   index != ' ' && index != '?' && index != '!',
-			Unstaged: worktree != ' ',
-		})
-	}
-	return changes
+	return relayproto.WorktreeChangesResult{Changes: changes, Truncated: truncated}, nil
 }
 
 // worktreeKind maps the two status columns to the wire name of a change. It reports false for ignored and clean entries.

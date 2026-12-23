@@ -1693,6 +1693,10 @@ func (b *nodeWorktreeBridge) Changes(ctx context.Context, scope projecttreemodel
 	if err != nil {
 		return nil, nodeReadError("", err)
 	}
+	if result.Truncated {
+		// The node holds the first of the changes only: the panel would show an incomplete list as the whole one.
+		return nil, fmt.Errorf("el worktree del nodo tiene más de %d cambios: no se pueden listar todos", relayproto.MaxWorktreeFiles)
+	}
 	changes := make([]projecttreemodels.GitChange, 0, len(result.Changes))
 	for _, change := range result.Changes {
 		kind, ok := gitChangeKind(change.Kind)

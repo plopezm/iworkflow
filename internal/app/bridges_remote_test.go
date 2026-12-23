@@ -301,6 +301,21 @@ func TestNodeWorktreeChangesCarryTheKindsAndFlags(t *testing.T) {
 	}, changes)
 }
 
+// A change list the node cut is not shown as the whole list: the git panel gets an error instead of a partial list.
+func TestNodeWorktreeRefusesAChangeListTheNodeCut(t *testing.T) {
+	bridge, _, scope := nodeBridgeFor(t, func(string, map[string]any) (int, any) {
+		return http.StatusOK, map[string]any{
+			"changes":   []map[string]any{{"path": "a.txt", "kind": "untracked", "staged": false, "unstaged": true}},
+			"truncated": true,
+		}
+	})
+
+	changes, err := bridge.Changes(context.Background(), scope)
+
+	require.Error(t, err, "a cut list must not be shown as the complete one")
+	assert.Nil(t, changes)
+}
+
 // The `@` suggestions and the content search come from the node listing and the node search.
 func TestNodeWorktreeFilesAndSearchComeFromTheNode(t *testing.T) {
 	bridge, _, scope := nodeBridgeFor(t, func(route string, body map[string]any) (int, any) {

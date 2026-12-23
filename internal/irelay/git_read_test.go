@@ -282,15 +282,29 @@ func TestSearchDoesNotReadThroughALinkedFolder(t *testing.T) {
 	assert.Empty(t, result.Files, "a file reached through a link out of the worktree is not searched")
 }
 
-// The changes route refuses a worktree with more changed paths than the file listing allows, so one answer never grows
-// without a bound.
-func TestChangesRefusesAWorktreeOverTheCap(t *testing.T) {
+// The changes route answers at most the cap of changed paths and says it truncated the list, so one answer never grows
+// without a bound and the master can tell a complete list from a cut one.
+func TestChangesReportsTruncatedOverTheCap(t *testing.T) {
 	node, _, folder := liveWorktree(t)
 	writeBulkFiles(t, folder, "bulk", relayproto.MaxWorktreeFiles+1, "x")
 
-	_, err := relayproto.WorktreeChanges(t.Context(), node.client, node.url, relayproto.WorktreePathRequest{Path: livePath})
+	result, err := relayproto.WorktreeChanges(t.Context(), node.client, node.url, relayproto.WorktreePathRequest{Path: livePath})
 
-	refusedWith(t, err, http.StatusRequestEntityTooLarge, relayproto.CodeTooManyEntries)
+	require.NoError(t, err)
+	assert.True(t, result.Truncated)
+	assert.Len(t, result.Changes, relayproto.MaxWorktreeFiles)
+}
+
+// A worktree at the cap is listed whole and is not truncated.
+func TestChangesAtTheCapIsNotTruncated(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	writeBulkFiles(t, folder, "bulk", relayproto.MaxWorktreeFiles-1, "x")
+
+	result, err := relayproto.WorktreeChanges(t.Context(), node.client, node.url, relayproto.WorktreePathRequest{Path: livePath})
+
+	require.NoError(t, err)
+	assert.False(t, result.Truncated)
+	assert.Len(t, result.Changes, relayproto.MaxWorktreeFiles-1)
 }
 
 // The file listing refuses a worktree over its cap, and so does the search that lists the same files.
@@ -359,7 +373,7 @@ func TestParseWorktreeStatusReadsTheNewPathOfARenameOrCopy(t *testing.T) {
 		{Path: "moved.txt", Kind: relayproto.ChangeRenamed, Staged: true, Unstaged: true},
 		{Path: "copy.txt", Kind: relayproto.ChangeRenamed, Staged: true},
 		{Path: "kept.txt", Kind: relayproto.ChangeModified, Unstaged: true},
-	}, parseWorktreeStatus(output))
+	}, parseStatusOf(t, output))
 }
 
 // The status parser reports conflicted, added-and-conflicted, deleted in the worktree and deleted in the index, with the
@@ -374,7 +388,7 @@ func TestParseWorktreeStatusKindsOfConflictedAndDeletedPaths(t *testing.T) {
 		{Path: "added-us.txt", Kind: relayproto.ChangeConflicted, Staged: true, Unstaged: true},
 		{Path: "removed.txt", Kind: relayproto.ChangeDeleted, Unstaged: true},
 		{Path: "staged-removed.txt", Kind: relayproto.ChangeDeleted, Staged: true},
-	}, parseWorktreeStatus(output))
+	}, parseStatusOf(t, output))
 }
 
 // The base content is the committed bytes as git wrote them: the last newline of the file is kept, not trimmed away.

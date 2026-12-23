@@ -120,9 +120,11 @@ type WorktreeChange struct {
 	Unstaged bool   `json:"unstaged"`
 }
 
-// WorktreeChangesResult lists the changed paths of the worktree.
+// WorktreeChangesResult lists the changed paths of the worktree. Truncated is set when the worktree has more changed paths
+// than MaxWorktreeFiles: Changes then holds the first of them, and a client must not show the list as complete.
 type WorktreeChangesResult struct {
-	Changes []WorktreeChange `json:"changes"`
+	Changes   []WorktreeChange `json:"changes"`
+	Truncated bool             `json:"truncated"`
 }
 
 // WorktreeSearchRequest is a content search of the worktree. Regex and the other flags mean what they mean in the
