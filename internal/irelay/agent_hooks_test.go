@@ -37,12 +37,14 @@ func TestAgentHookInstallsTheClaudeHooksOfTheTaskUnderTheNodeCache(t *testing.T)
 	t.Parallel()
 	h, root := nodeHandlerFor(t)
 
-	args, settings, err := h.hookArgs(relayproto.TerminalOpen{Name: "claude", Path: "ws/fix", Hook: relayproto.TerminalHookClaude})
+	launch, err := h.hookArgs(relayproto.TerminalOpen{Name: "claude", Path: "ws/fix", Hook: relayproto.TerminalHookClaude})
 
 	require.NoError(t, err)
-	require.Len(t, args, 2)
-	require.Equal(t, "--settings", args[0])
-	require.Equal(t, settings, args[1], "the launch loads the settings file it returns")
+	require.Len(t, launch.args, 2)
+	require.Equal(t, "--settings", launch.args[0])
+	require.Len(t, launch.files, 1)
+	settings := launch.files[0]
+	require.Equal(t, settings, launch.args[1], "the launch loads the settings file it returns")
 	assert.True(t, within(filepath.Join(root, cacheDirName), settings), "the settings live in the node cache: %s", settings)
 
 	events := filepath.Join(root, cacheDirName, agentEventsDirName, EventsFileName("ws/fix"))
@@ -79,12 +81,12 @@ func TestAgentHookRefusesAHookTheNodeDoesNotTranslate(t *testing.T) {
 	t.Parallel()
 	h, _ := nodeHandlerFor(t)
 	cases := map[string]relayproto.TerminalOpen{
-		"unknown hook":        {Name: "pi", Path: "ws/fix", Hook: "pi"},
+		"unknown hook":        {Name: "codex", Path: "ws/fix", Hook: "codex"},
 		"hook without a name": {Path: "ws/fix", Hook: relayproto.TerminalHookClaude},
 	}
 	for name, open := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := h.hookArgs(open)
+			_, err := h.hookArgs(open)
 			require.Error(t, err)
 			var refused *apiError
 			require.True(t, errors.As(err, &refused), "the refusal is an API error")
@@ -99,10 +101,10 @@ func TestAgentLaunchWithoutAHookAddsNoArguments(t *testing.T) {
 	t.Parallel()
 	h, _ := nodeHandlerFor(t)
 
-	args, _, err := h.hookArgs(relayproto.TerminalOpen{Name: "claude", Path: "ws/fix"})
+	launch, err := h.hookArgs(relayproto.TerminalOpen{Name: "claude", Path: "ws/fix"})
 
 	require.NoError(t, err)
-	assert.Empty(t, args)
+	assert.Empty(t, launch.args)
 }
 
 // The hook names of the node are the ones the master's side channel writes, so the two agree on the events.

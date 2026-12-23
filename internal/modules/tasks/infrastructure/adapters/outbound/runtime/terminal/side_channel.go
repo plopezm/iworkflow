@@ -3,7 +3,6 @@ package terminal
 import (
 	"bytes"
 	"context"
-	_ "embed" // the pi extension ships inside the binary
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,12 +11,13 @@ import (
 	"sync"
 	"time"
 
+	"iworkflow/internal/core/sidechannel"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
 const (
-	sideChannelEnv       = "IWF_SIDE_CHANNEL"
+	sideChannelEnv       = sidechannel.PiEventsEnv
 	extensionFlag        = "-e"
 	extensionFileName    = "pi_side_channel.mjs"
 	eventsFileName       = "events.jsonl"
@@ -27,9 +27,6 @@ const (
 	// maxLineBytes bounds one pending line: a longer one is dropped instead of growing without limit.
 	maxLineBytes = 1 << 20
 )
-
-//go:embed pi_side_channel.mjs
-var piExtension []byte
 
 // sideChannel is where a program reports its lifecycle: one private folder per task under dir.
 type sideChannel struct {
@@ -65,7 +62,7 @@ func (s sideChannel) prepare(taskID models.TaskID, install installer) (channelLa
 // named by IWF_SIDE_CHANNEL.
 func installPiExtension(folder, events string) (channelLaunch, error) {
 	extension := filepath.Join(folder, extensionFileName)
-	if err := os.WriteFile(extension, piExtension, sideChannelFileMode); err != nil {
+	if err := os.WriteFile(extension, sidechannel.PiExtension(), sideChannelFileMode); err != nil {
 		return channelLaunch{}, fmt.Errorf("side channel extension: %w", err)
 	}
 	return channelLaunch{

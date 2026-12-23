@@ -26,6 +26,11 @@ const (
 // lifecycle under its own cache and passes them to the program, so the events reach the master on the event stream (S11).
 const TerminalHookClaude string = "claude"
 
+// TerminalHookPi names the side channel of pi and gentle-shell: the node writes the extension that reports the run under its
+// cache, passes it to the program with -e, and sets the events file and the gentle-shell host flag in the environment of the
+// program. The events are the lines the extension appends, so the master reads them as it reads a local run.
+const TerminalHookPi string = "pi"
+
 // CodeProgramNotFound refuses a launch whose program the node does not have. The node resolves the program by its name,
 // so the message names the program to install or configure on that node (S14).
 const CodeProgramNotFound ErrorCode = "program_not_found"
@@ -33,8 +38,9 @@ const CodeProgramNotFound ErrorCode = "program_not_found"
 // TerminalOpen is the first frame of a terminal stream. Path is the workspace-relative folder the program starts in,
 // Name and Args are the program. An empty Name runs the node's own login shell, which is how a task terminal opens: the
 // master cannot name a shell that exists on its own PC. The program's environment is the node's own: no secret is sent by
-// the master (S14). Hook names the side channel the node installs for the program (TerminalHookClaude), or is empty for
-// none; a hook needs a Name. The node adds the arguments of its own hook before Args, and no path of the master is sent.
+// the master (S14). Hook names the side channel the node installs for the program (TerminalHookClaude or TerminalHookPi),
+// or is empty for none; a hook needs a Name. The node adds the arguments and the environment of its own hook, and no path
+// of the master is sent.
 type TerminalOpen struct {
 	Path string   `json:"path"`
 	Name string   `json:"name"`

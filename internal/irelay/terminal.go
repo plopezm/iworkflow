@@ -67,21 +67,21 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 		writeFailure(h.logger, routeTerminal, w, r, newAPIError(http.StatusUnprocessableEntity, relayproto.CodeProgramNotFound, "el programa %s no está instalado en este nodo: instálalo o configúralo en el nodo", open.Name))
 		return
 	}
-	hookArgs, settings, err := h.hookArgs(open)
+	hook, err := h.hookArgs(open)
 	if err != nil {
 		writeFailure(h.logger, routeTerminal, w, r, err)
 		return
 	}
-	// The settings of this launch are its own: they are removed when the launch ends, whatever the way it ends, and only then.
-	defer h.releaseHook(open.Name, settings)
+	// The hook files of this launch are its own: they are removed when the launch ends, whatever the way it ends, and only then.
+	defer h.releaseHook(open.Name, hook.files)
 	session := h.newSession()
 	defer session.Close() //nolint:errcheck // a program that is gone has nothing left to stop
-	args := append(append([]string(nil), hookArgs...), open.Args...)
+	args := append(append([]string(nil), hook.args...), open.Args...)
 	program := open.Name
 	if path, ok := h.programs.Override(open.Name); ok {
 		program = path
 	}
-	if err := session.Start(pty.StartOptions{Name: program, Args: args, Dir: folder, Rows: open.Rows, Cols: open.Cols}); err != nil {
+	if err := session.Start(pty.StartOptions{Name: program, Args: args, Dir: folder, Env: launchEnv(hook.env), Rows: open.Rows, Cols: open.Cols}); err != nil {
 		writeFailure(h.logger, routeTerminal, w, r, fmt.Errorf("start the terminal program %s: %w", open.Name, err))
 		return
 	}
@@ -146,6 +146,16 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 	case <-time.After(inputStopTimeout):
 		h.logger.Warn("terminal input did not stop after the program ended", "name", open.Name)
 	}
+}
+
+// launchEnv is the environment of a program the hook of a launch adds variables to: the node's own environment with them at
+// its end, so a variable of the hook wins over one of the node. With no hook variables the program inherits the node's
+// environment as it is (a nil list).
+func launchEnv(extra []string) []string {
+	if len(extra) == 0 {
+		return nil
+	}
+	return append(os.Environ(), extra...)
 }
 
 // open reads the first frame, which must be the terminal request, and checks it. It returns the request and the folder
