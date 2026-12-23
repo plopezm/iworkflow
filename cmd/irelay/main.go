@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/core/sidechannel"
@@ -61,6 +62,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitUsage
 	}
+	warnUnusableAgentBins(stderr, cfg.AgentBins)
 	roots, err := irelay.NewRoots(cfg.Roots)
 	if err != nil {
 		writeLine(stderr, "irelay: "+err.Error())
@@ -87,6 +89,19 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 		return exitRuntime
 	}
 	return exitOK
+}
+
+// warnUnusableAgentBins names, before the node starts, each agent program override whose file cannot run. The node still
+// starts: the program then answers as missing on the capability route and a launch of it is refused, but the operator sees
+// the cause here instead of finding it at the first refusal.
+func warnUnusableAgentBins(w io.Writer, bins map[string]string) {
+	programs, err := irelay.NewPrograms(bins)
+	if err != nil {
+		return
+	}
+	for _, name := range programs.Unusable() {
+		writeLine(w, fmt.Sprintf("irelay: warning: the agent program %s is set to %s, which is missing or not an executable file; launches of %s are refused on this node", name, bins[name], name))
+	}
 }
 
 // printStartup shows the block the operator copies into iworkflow. It runs once the port is bound: listen is the address
@@ -207,6 +222,9 @@ func splitAgentBin(entry string) (string, string, error) {
 	name, path, found := strings.Cut(strings.TrimSpace(entry), "=")
 	if !found || name == "" || path == "" {
 		return "", "", fmt.Errorf("an agent program entry must be name=path, got %q", entry)
+	}
+	if strings.IndexFunc(name, unicode.IsSpace) >= 0 {
+		return "", "", fmt.Errorf("an agent program name must not hold a space: %q", entry)
 	}
 	return name, path, nil
 }

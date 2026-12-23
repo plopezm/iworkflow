@@ -55,3 +55,32 @@ func TestRemoteTextHidesURLUserinfoAndTokenQueries(t *testing.T) {
 		})
 	}
 }
+
+// A password that holds a credential-like query name (?key=, &token=) must not show its start: the userinfo of the URL ends
+// at the @ that follows the query, so the whole URL after its scheme is hidden. A port, or a query without a password,
+// keeps the rest of the URL as before.
+func TestRemoteTextHidesAPasswordThatHoldsAQueryName(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"key query inside a password":       "fatal: unable to access 'https://deploy:S3?key=x@h/r.git/': no",
+		"token query inside a password":     "https://deploy:S3?token=ab@cd",
+		"numeric password, query and at":    "https://deploy:12345?key=x@h/r.git",
+		"port then token query with at":     "https://h:8080/x?token=ab@cd",
+		"no port and query with at":         "https://h:8080?token=ab@cd",
+		"password with a slash and a query": "https://deploy:S/3?key=x@h/r.git",
+	}
+	want := map[string]string{
+		"key query inside a password":       "fatal: unable to access 'https://***': no",
+		"token query inside a password":     "https://***",
+		"numeric password, query and at":    "https://***",
+		"port then token query with at":     "https://h:8080/x?token=***",
+		"no port and query with at":         "https://***",
+		"password with a slash and a query": "https://***",
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, want[name], RemoteText(text))
+		})
+	}
+}

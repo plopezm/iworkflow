@@ -259,3 +259,36 @@ func TestParseConfigRejectsAnAgentBinEntryWithoutAPath(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "name=path")
 }
+
+// A --agent-bin name with a space before the = is refused: the name would never match a program, and the entry would be
+// silently ignored.
+func TestParseConfigRejectsAnAgentBinNameWithASpace(t *testing.T) {
+	_, _, err := parseConfig([]string{"--agent-bin", "claude =/opt/claude"}, fakeEnv(nil), io.Discard)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "space")
+}
+
+// An override that cannot run is warned about at startup, naming the program and the path, so the operator sees it
+// before a launch is refused.
+func TestWarnUnusableAgentBinsNamesTheProgramAndThePath(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "pi")
+	var out strings.Builder
+
+	warnUnusableAgentBins(&out, map[string]string{"pi": missing})
+
+	assert.Contains(t, out.String(), "warning")
+	assert.Contains(t, out.String(), "pi")
+	assert.Contains(t, out.String(), missing)
+}
+
+// No warning when every override can run.
+func TestWarnUnusableAgentBinsIsSilentForUsableOverrides(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "pi")
+	require.NoError(t, os.WriteFile(bin, []byte("x"), 0o755))
+	var out strings.Builder
+
+	warnUnusableAgentBins(&out, map[string]string{"pi": bin})
+
+	assert.Empty(t, out.String())
+}

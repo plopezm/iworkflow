@@ -1,7 +1,10 @@
 // Package redact removes the credentials of a remote from the text that leaves a remote call: a log line or an error.
 package redact
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // redactedMark replaces the secret part of a remote URL in any text that leaves the refresh: a log line or an error.
 const redactedMark = "***"
@@ -21,16 +24,75 @@ var scpUserinfo = regexp.MustCompile(`(^|[\s'"(])[A-Za-z0-9._\-]+:[^\s'"/]\S*@`)
 // separator or quote.
 var tokenQuery = regexp.MustCompile(`(?i)([?&][^=&\s#'"]*(?:token|secret|pass|auth|key|sig|credential|cookie|bearer|private|session)[^=&\s#'"]*=)[^&\s#'"]*`)
 
+// word is one run of text without a space: the redaction works on each word, so a URL is read from its own word only.
+var word = regexp.MustCompile(`\S+`)
+
+// hiddenTail is what a URL keeps after its hidden part: the quotes and separators that close it in the text.
+const hiddenTail = `'":)`
+
 // RemoteText returns text with the credentials of any remote URL in it removed: the userinfo of a URL, or the user and
 // password of an scp-style remote, becomes ***@ and the value of a credential-like query parameter becomes ***. The rest of
 // the text is kept as it is. Git output can carry the URL of a remote, so every text of a remote call goes through here before
 // it is logged or returned.
-//
-// The query values go first. The userinfo rule runs to the last @ of a word, so on a URL whose query holds an @ it would
-// hide the start of the value and leave its tail (token=ab@cd would show cd). Once the credential query values are gone, the
-// remaining @ is the one that ends the userinfo.
 func RemoteText(text string) string {
-	text = tokenQuery.ReplaceAllString(text, "${1}"+redactedMark)
-	text = urlUserinfo.ReplaceAllString(text, "${1}"+redactedMark+"@")
-	return scpUserinfo.ReplaceAllString(text, "${1}"+redactedMark+"@")
+	return word.ReplaceAllStringFunc(text, redactWord)
+}
+
+// redactWord redacts one word of the text (see RemoteText).
+//
+// A credential-like query value holds an @ in one of two ways. When it follows the host of the URL (https://h/x?token=ab@cd),
+// the @ is part of the value: the query goes first, so its whole value is hidden. When the password of the URL holds the
+// query name (https://deploy:S3?key=x@h/r.git), the @ ends the userinfo, and the query value would hide only the tail of the
+// password. A password is recognised by a colon in the authority that is not a port; for that URL the whole part after the
+// scheme is hidden, since a value with an @ cannot be split into the password and the rest. A word where the @ comes first
+// (https://deploy:p@ss@h/x?token=a@b) is the userinfo case, and the query goes first as before.
+func redactWord(w string) string {
+	if hidesPasswordQuery(w) {
+		return hideAfterScheme(w)
+	}
+	w = tokenQuery.ReplaceAllString(w, "${1}"+redactedMark)
+	w = urlUserinfo.ReplaceAllString(w, "${1}"+redactedMark+"@")
+	return scpUserinfo.ReplaceAllString(w, "${1}"+redactedMark+"@")
+}
+
+// hidesPasswordQuery reports whether the first credential query of the word sits in a password: a colon before it in the
+// authority, no @ before it, and an @ after it.
+func hidesPasswordQuery(w string) bool {
+	loc := tokenQuery.FindStringIndex(w)
+	scheme := strings.Index(w, "://")
+	if loc == nil || scheme < 0 || loc[0] < scheme+len("://") {
+		return false
+	}
+	authority := w[scheme+len("://") : loc[0]]
+	return !strings.Contains(authority, "@") && isPassword(authority) && strings.Contains(w[loc[0]:], "@")
+}
+
+// isPassword reports whether the part of an authority after its first colon is a password rather than a port. A port is
+// digits followed by the path of the URL; digits that end the authority are a password, since a credential query starts
+// right after the password.
+func isPassword(authority string) bool {
+	_, after, found := strings.Cut(authority, ":")
+	if !found {
+		return false
+	}
+	port, _, hasPath := strings.Cut(after, "/")
+	return !(hasPath && isDigits(port))
+}
+
+// isDigits reports whether s is one or more ASCII digits.
+func isDigits(s string) bool {
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// hideAfterScheme replaces everything after the scheme of the word with the mark, keeping the closing quotes and separators.
+func hideAfterScheme(w string) string {
+	cut := strings.Index(w, "://") + len("://")
+	rest := w[cut:]
+	trimmed := strings.TrimRight(rest, hiddenTail)
+	return w[:cut] + redactedMark + rest[len(trimmed):]
 }

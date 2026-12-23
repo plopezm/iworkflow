@@ -5,7 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strings"
+	"unicode"
 )
 
 // Programs finds the agent programs a launch names. An operator override (irelay --agent-bin name=path) is the file the
@@ -15,12 +18,13 @@ type Programs struct {
 	overrides map[string]string
 }
 
-// NewPrograms checks the overrides and returns the programs they describe. A name is not empty and has no separator or
-// `=`; a path is not empty and is absolute, so a relative path never resolves against the working folder of the node.
+// NewPrograms checks the overrides and returns the programs they describe. A name is not empty and has no separator, no
+// `=` and no space; a path is not empty and is absolute, so a relative path never resolves against the working folder of
+// the node.
 func NewPrograms(overrides map[string]string) (Programs, error) {
 	for name, path := range overrides {
-		if name == "" || strings.ContainsAny(name, `/\=`) {
-			return Programs{}, fmt.Errorf("agent program name %q must be a name without a path or '=' (use name=path)", name)
+		if name == "" || strings.ContainsAny(name, `/\=`) || strings.IndexFunc(name, unicode.IsSpace) >= 0 {
+			return Programs{}, fmt.Errorf("agent program name %q must be a name without a path, a space or '=' (use name=path)", name)
 		}
 		if path == "" || !filepath.IsAbs(path) {
 			return Programs{}, fmt.Errorf("agent program %s needs an absolute path, got %q", name, path)
@@ -43,13 +47,34 @@ func (p Programs) Override(name string) (string, bool) {
 	return path, ok
 }
 
-// Available reports whether the program name can run on this node: an override that names a file, or a name on the PATH.
-// A launch of a program that is not available is refused before anything starts.
+// Available reports whether the program name can run on this node: an override that names an executable file, or a name on
+// the PATH. A launch of a program that is not available is refused before anything starts.
 func (p Programs) Available(name string) bool {
 	if path, ok := p.overrides[name]; ok {
-		info, err := os.Stat(path)
-		return err == nil && !info.IsDir()
+		return runnableFile(path)
 	}
 	_, err := exec.LookPath(name)
 	return err == nil
+}
+
+// Unusable returns the names of the overrides whose file cannot run, sorted, so the startup can name them.
+func (p Programs) Unusable() []string {
+	var names []string
+	for name := range p.overrides {
+		if !p.Available(name) {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// runnableFile reports whether path is a regular file that can be run. Windows has no execute bit, so there a regular file
+// is what can run.
+func runnableFile(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	return runtime.GOOS == "windows" || info.Mode().Perm()&0o111 != 0
 }
