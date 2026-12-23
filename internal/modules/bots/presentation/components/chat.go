@@ -31,6 +31,9 @@ func chatHost(botID string) string { return hostSelector(state.BotChatHostID(bot
 // chatHeadingID is the id of the conversation heading: the focus goes there when a conversation is opened.
 func chatHeadingID(botID string) string { return state.BotChatHostID(botID) + "-heading" }
 
+// chatLogSelector is the selector of the log of the open conversation. A stop replaces the log alone.
+func chatLogSelector(botID string) string { return hostSelector(state.BotChatLogID(botID)) }
+
 // chatStatusID is the status place of the chat screen. It stays inside the host, so an outcome is announced when it changes.
 func chatStatusID(botID string) string { return state.BotChatHostID(botID) + "-status" }
 

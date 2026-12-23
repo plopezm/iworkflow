@@ -165,17 +165,64 @@ func writeEscaped(w util.BufWriter, raw []byte) error {
 	return nil
 }
 
+// imageLinkRenderer writes an image as a link to its destination, with its alternative text as the link's text. An image with
+// no alternative text shows its destination. The page never requests the image: the reader follows the link or does not.
+type imageLinkRenderer struct{}
+
+// RegisterFuncs implements renderer.NodeRenderer.
+func (imageLinkRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
+	reg.Register(ast.KindImage, renderImageAsLink)
+}
+
+// renderImageAsLink opens the link when the image starts and closes it when the image ends. The alternative text is written by
+// the children, as the text of the link.
+func renderImageAsLink(w util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+	if !entering {
+		if _, err := w.WriteString("</a>"); err != nil {
+			return ast.WalkStop, fmt.Errorf("write image link: %w", err)
+		}
+		return ast.WalkContinue, nil
+	}
+	image := node.(*ast.Image)
+	if _, err := w.WriteString(`<a href="`); err != nil {
+		return ast.WalkStop, fmt.Errorf("write image link: %w", err)
+	}
+	if err := writeEscaped(w, util.URLEscape(image.Destination, true)); err != nil {
+		return ast.WalkStop, err
+	}
+	closing := `">`
+	if isExternalURL(string(image.Destination)) {
+		closing = `" target="_blank" rel="noopener noreferrer">`
+	}
+	if _, err := w.WriteString(closing); err != nil {
+		return ast.WalkStop, fmt.Errorf("write image link: %w", err)
+	}
+	if !image.HasChildren() {
+		if err := writeEscaped(w, image.Destination); err != nil {
+			return ast.WalkStop, err
+		}
+	}
+	return ast.WalkContinue, nil
+}
+
 // Render converts Markdown to HTML without raw HTML or dangerous links.
 func Render(source string) (string, error) {
+	return renderMarkdown(source, false)
+}
+
+// renderMarkdown converts Markdown to HTML. With imagesAsLinks every image is a link instead of an image element.
+func renderMarkdown(source string, imagesAsLinks bool) (string, error) {
+	// In goldmark a lower priority value overrides the built-in renderers (priority 1000).
+	nodeRenderers := []util.PrioritizedValue{util.Prioritized(textRenderer{}, 100), util.Prioritized(fileLinkRenderer{}, 100)}
+	if imagesAsLinks {
+		nodeRenderers = append(nodeRenderers, util.Prioritized(imageLinkRenderer{}, 100))
+	}
 	md := goldmark.New(
 		goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList, extension.Linkify),
 		goldmark.WithParserOptions(
 			parser.WithASTTransformers(util.Prioritized(sanitizer{}, 100), util.Prioritized(pathLinker{}, 200)),
 		),
-		// In goldmark a lower priority value overrides the built-in renderers (priority 1000).
-		goldmark.WithRendererOptions(
-			renderer.WithNodeRenderers(util.Prioritized(textRenderer{}, 100), util.Prioritized(fileLinkRenderer{}, 100)),
-		),
+		goldmark.WithRendererOptions(renderer.WithNodeRenderers(nodeRenderers...)),
 	)
 	var out bytes.Buffer
 	if err := md.Convert([]byte(source), &out); err != nil {
@@ -193,6 +240,17 @@ func IsPath(path string) bool {
 // HTML renders text as sanitized HTML. Text that cannot be rendered is returned as escaped text.
 func HTML(text string) string {
 	rendered, err := Render(text)
+	if err != nil {
+		return html.EscapeString(text)
+	}
+	return rendered
+}
+
+// HTMLNoImages renders text as HTML for a reader that must not load anything by itself, such as a bot's answer: every image
+// is a link to its destination, so no remote resource is requested when the page is shown. Unsafe destinations are neutralized
+// as in HTML. Text that cannot be rendered is returned as escaped text.
+func HTMLNoImages(text string) string {
+	rendered, err := renderMarkdown(text, true)
 	if err != nil {
 		return html.EscapeString(text)
 	}

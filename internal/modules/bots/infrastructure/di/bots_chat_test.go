@@ -52,6 +52,13 @@ func failingServer(t *testing.T) *httptest.Server {
 // chatSetup builds the module with a bot that talks to baseURL, runs it, and returns the routes of the bot's chat.
 func chatSetup(t *testing.T, baseURL string) (string, chi.Router) {
 	t.Helper()
+	_, botID, r := chatModule(t, baseURL)
+	return botID, r
+}
+
+// chatModule is chatSetup with the module too, for the tabs of the dock.
+func chatModule(t *testing.T, baseURL string) (*di.Module, string, chi.Router) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	module, err := di.NewModule(dbtest.New(t), t.TempDir(), nil)
 	require.NoError(t, err)
@@ -65,7 +72,7 @@ func chatSetup(t *testing.T, baseURL string) (string, chi.Router) {
 	require.Eventually(t, module.Chats.Accepting, 5*time.Second, 5*time.Millisecond, "the chat never started")
 	r := chi.NewRouter()
 	module.Routes(r)
-	return botID, r
+	return module, botID, r
 }
 
 // formValue reads the value of the input the screen renders with that name.

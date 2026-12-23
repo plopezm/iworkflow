@@ -2,9 +2,10 @@
 // Go-mode e2e of the chat of a bot (odd/tasks/bots.md, T8c and T9a; S8, S10, S11, S13, S14). It covers every interaction and
 // outcome of the chat: the entry from the bot's page, the empty state, sending with Enter and with the button, Shift+Enter, the
 // new and the past conversations, a reload that keeps the conversation, a tool call (its output folded), a pending permission
-// request that the chat links but does not resolve, a provider error, an empty answer, stopping an answer, a message refused
-// while an answer runs, the follow-bottom rule of the log, a paused bot, a bot that is gone, the draft kept across a tab switch,
-// and the layout at 360 px and on a desktop. The answers come from end2end/fake_model.cjs, chosen by markers in the message.
+// request that the chat links but does not resolve, a provider error, an empty answer, stopping an answer (also with a draft typed
+// while the stop is on its way), a message refused while an answer runs, an image in an answer shown as a link that loads nothing,
+// a conversation opened by its own link, the follow-bottom rule of the log, a paused bot, a bot that is gone, the draft kept across
+// a tab switch, and the layout at 360 px and on a desktop. The answers come from end2end/fake_model.cjs, chosen by markers in the message.
 //
 // Every step asserts that the document was not reloaded, that no navigation happened and that every swap inside the chat is a
 // morph. The stored state is read back through the server, not through the screen. Run it alone with
@@ -120,6 +121,15 @@ async function serverPost(ctx, pathname, form) {
 async function modelCalls() {
   const response = await fetch(`${MODEL_CONTROL}/_requests`);
   return (await response.json()).chat;
+}
+
+// The stop requests of a chat, as the page sends them: a route that holds the answer to a stop until the test releases it.
+const STOP_ROUTE = '**/chat/*/stop';
+
+// The requests the fake model served for an image in an answer: a page that loads the image asks for it here.
+async function probes() {
+  const response = await fetch(`${MODEL_CONTROL}/_probes`);
+  return (await response.json()).probes;
 }
 
 function idFromHref(href) {
@@ -259,6 +269,24 @@ module.exports = {
       },
     },
     {
+      name: 'imagen: la respuesta la muestra como enlace y la página no pide la imagen',
+      fn: async (ctx) => {
+        await openChat(ctx);
+        await markDocument(ctx);
+        const before = await probes();
+        await sendByEnter(ctx, '[image] prueba');
+        await waitAnswer(ctx, 'Mira esta imagen');
+        ctx.assert((await log(ctx).locator('img').count()) === 0, 'la respuesta del modelo creó una imagen');
+        const link = log(ctx).getByRole('link', { name: 'x', exact: true });
+        ctx.assert((await link.count()) === 1, 'la imagen debe verse como enlace');
+        ctx.assert(((await link.getAttribute('href')) || '').includes('q=secret-image'), 'el enlace debe llevar el destino de la imagen');
+        // A page that rendered the image would have asked for it by now.
+        await ctx.page.waitForTimeout(1500);
+        ctx.assert((await probes()) === before, 'la página pidió la imagen al host del modelo');
+        await checkStep(ctx, 'imagen de la respuesta');
+      },
+    },
+    {
       name: 'conversaciones: nueva conversación vacía, y abrir una anterior con su historial',
       fn: async (ctx) => {
         await openChat(ctx);
@@ -291,6 +319,21 @@ module.exports = {
         await sessionLinks(ctx).filter({ hasText: 'recuerdo tras recargar' }).first().click();
         await userBubbles(ctx).filter({ hasText: 'recuerdo tras recargar' }).first().waitFor({ timeout: 10000 });
         await assistantBubbles(ctx).filter({ hasText: 'Respuesta: recuerdo tras recargar' }).first().waitFor({ timeout: 10000 });
+      },
+    },
+    {
+      name: 'enlace directo: /bots/bot/{id}/chat/s/{conversación} abre esa conversación con sus mensajes',
+      fn: async (ctx) => {
+        await openChat(ctx);
+        await sendByEnter(ctx, 'abrir directo');
+        await waitAnswer(ctx, 'Respuesta: abrir directo');
+        const href = await openSessionLink(ctx).getAttribute('href');
+        ctx.assert(/\/chat\/s\/[^/]+$/.test(href || ''), `el enlace de la conversación no es directo: ${href}`);
+        await ctx.goto(href);
+        await visible(ctx, '[data-bot-chat]').waitFor({ timeout: 10000 });
+        await userBubbles(ctx).filter({ hasText: 'abrir directo' }).first().waitFor({ timeout: 10000 });
+        await assistantBubbles(ctx).filter({ hasText: 'Respuesta: abrir directo' }).first().waitFor({ timeout: 10000 });
+        ctx.assert((await openSessionLink(ctx).filter({ hasText: 'abrir directo' }).count()) === 1, 'la conversación abierta debe estar marcada en la lista');
       },
     },
     {
@@ -374,6 +417,51 @@ module.exports = {
         ctx.assert((await visible(ctx, '[data-chat-running]').count()) === 0, 'tras parar no debe quedar la fila de respuesta en curso');
         ctx.assert((await log(ctx).innerText()).includes('Respuesta lenta') === false, 'la respuesta parada no debe llegar');
         await checkStep(ctx, 'parar la respuesta');
+      },
+    },
+    {
+      name: 'parar con un borrador escrito mientras se para: el borrador se conserva y el aviso de parada se quita al terminar',
+      fn: async (ctx) => {
+        await openChat(ctx);
+        await markDocument(ctx);
+        await sendByEnter(ctx, '[slow] borrador');
+        await visible(ctx, '[data-chat-running]').waitFor({ timeout: 10000 });
+        // The stop answer is held until the reader has typed: the draft is typed while the stop request is on its way.
+        let release;
+        const released = new Promise((resolve) => { release = resolve; });
+        let held = false;
+        let routeError = null;
+        // Only the first stop is held. The handler reports its own failure: an error inside a route handler is not awaited by the page.
+        const holdStop = async (route) => {
+          if (held) {
+            await route.continue();
+            return;
+          }
+          held = true;
+          try {
+            const response = await route.fetch();
+            await released;
+            await route.fulfill({ response });
+          } catch (error) {
+            routeError = error;
+          }
+        };
+        await ctx.page.route(STOP_ROUTE, holdStop);
+        try {
+          await stopButton(ctx).click();
+          await input(ctx).fill('borrador escrito mientras para');
+          release();
+          await notes(ctx).filter({ hasText: 'La respuesta se paró.' }).first().waitFor({ timeout: 15000 });
+          await waitIdle(ctx);
+        } finally {
+          release();
+          await ctx.page.unroute(STOP_ROUTE, holdStop);
+        }
+        ctx.assert(routeError === null, `la petición de parar no se pudo retener: ${routeError}`);
+        ctx.assert((await input(ctx).inputValue()) === 'borrador escrito mientras para', 'la respuesta de parar borró el borrador');
+        ctx.assert((await visible(ctx, '[data-bot-chat]').getByText('Parando la respuesta…').count()) === 0, 'el aviso de parada sigue en pantalla tras terminar');
+        await checkStep(ctx, 'parar con borrador');
+        await input(ctx).fill('');
       },
     },
     {

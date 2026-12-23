@@ -9,12 +9,15 @@
 //   [error]         answers HTTP 503 with a provider error
 //   [empty]         answers with no text and no tool call
 //   [markup]        answers with raw HTML and Markdown, which the page must show as text, never as markup
+//   [image]         answers with a Markdown image whose address is GET /probe on this server, with a query
 //
-// The fake keeps no state between requests and records how many chat calls it served: GET /_requests returns the count, so a
-// test can check that a refused message never reached the model.
+// The fake keeps no state between requests beyond its counters: GET /_requests returns how many chat calls it served, so a
+// test can check that a refused message never reached the model, and GET /probe counts the requests it receives, so a test can
+// check that a page did not load the image.
 // Control:
 //   GET /_health      -> 200 ok
 //   GET /_requests    -> {"chat": <number of chat calls>}
+//   GET /_probes      -> {"probes": <number of GET /probe requests>}
 // Listens on 127.0.0.1:<FAKE_MODEL_PORT> (default 9996).
 const http = require('node:http');
 
@@ -22,6 +25,10 @@ const PORT = process.env.FAKE_MODEL_PORT || '9996';
 const SLOW_MS = 20 * 1000;
 
 let chatCalls = 0;
+let probes = 0;
+
+// A 1x1 transparent GIF: what a page would load if it rendered the image.
+const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 function sendJSON(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -85,6 +92,11 @@ function respond(req, res, body) {
     sendJSON(res, 200, textReply('<img src=x onerror="alert(1)"> y <script>alert(2)</script> **listo**'));
     return;
   }
+  if (text.includes('[image]')) {
+    const address = `http://127.0.0.1:${PORT}/probe?q=secret-image`;
+    sendJSON(res, 200, textReply(`Mira esta imagen: ![x](${address})`));
+    return;
+  }
   if (text.includes('[tool]')) {
     sendJSON(res, 200, answeredTool(messages) ? textReply('Listo, he leído el fichero.') : toolReply('read', { path: 'notas.txt' }));
     return;
@@ -110,6 +122,16 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && req.url === '/_requests') {
     sendJSON(res, 200, { chat: chatCalls });
+    return;
+  }
+  if (req.method === 'GET' && req.url === '/_probes') {
+    sendJSON(res, 200, { probes });
+    return;
+  }
+  if (req.method === 'GET' && req.url.startsWith('/probe')) {
+    probes += 1;
+    res.writeHead(200, { 'content-type': 'image/gif' });
+    res.end(PIXEL);
     return;
   }
   if (req.method === 'POST' && req.url.endsWith('/chat/completions')) {

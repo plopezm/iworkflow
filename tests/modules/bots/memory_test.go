@@ -260,14 +260,14 @@ func TestDeleteBotRemovesItsMemoryFile(t *testing.T) {
 	_, err = os.Stat(file)
 	require.NoError(t, err)
 
-	require.NoError(t, application.NewDeleteBot(env.repo, env.stores, nil).Execute(ctx, "a1"))
+	require.NoError(t, application.NewDeleteBot(env.repo, env.stores, nil, nil).Execute(ctx, "a1"))
 	_, err = os.Stat(file)
 	assert.ErrorIs(t, err, os.ErrNotExist, "deleting the bot deletes its file")
 	_, err = env.repo.GetBot(ctx, "a1")
 	assert.ErrorIs(t, err, berrors.ErrBotNotFound)
 	_, err = os.Stat(filepath.Join(env.base, "a2.db"))
 	assert.ErrorIs(t, err, os.ErrNotExist, "a bot that never saved a memory has no file to remove")
-	require.NoError(t, application.NewDeleteBot(env.repo, env.stores, nil).Execute(ctx, "a2"), "deleting a file that does not exist is not an error")
+	require.NoError(t, application.NewDeleteBot(env.repo, env.stores, nil, nil).Execute(ctx, "a2"), "deleting a file that does not exist is not an error")
 }
 
 func TestUnsafeBotIDsNeverTouchTheFilesystem(t *testing.T) {

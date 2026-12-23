@@ -325,7 +325,10 @@ func (s *Scheduler) loop(ctx context.Context) error {
 func (s *Scheduler) refresh(ctx context.Context) {
 	schedules, err := s.deps.Schedules.ListSchedules(ctx, "")
 	if err != nil {
-		s.note(fmt.Errorf("scheduler: list schedules: %w", err))
+		// A read that shutdown cut short is not a failure of the scheduler: it ends with the shutdown.
+		if ctx.Err() == nil {
+			s.note(fmt.Errorf("scheduler: list schedules: %w", err))
+		}
 		if schedules == nil {
 			s.refreshRetry = s.deps.Clock.Now().Add(retryEvery)
 			return

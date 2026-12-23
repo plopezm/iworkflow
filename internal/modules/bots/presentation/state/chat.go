@@ -89,9 +89,6 @@ const (
 	ProblemSessionMissing Problem = "session_missing"
 )
 
-// NoticeChatStopping confirms that the answer in progress is being stopped; it ends when the answer does.
-const NoticeChatStopping Notice = "chat_stopping"
-
 // ChatSessionRow is one conversation of the list.
 type ChatSessionRow struct {
 	ID      string
@@ -131,14 +128,15 @@ type ChatScreen struct {
 	Messages        []ChatMessageRow
 	Limited         bool
 	MessagesFailure string
-	// Running is true while the open conversation has an answer in progress.
-	Running bool
+	// Running is true while the open conversation has an answer in progress. Stopping is true while that answer is being
+	// stopped: the log says so, and the notice ends with the answer.
+	Running  bool
+	Stopping bool
 	// Pending is how many permission requests of this bot await the user.
 	Pending        int
 	PendingFailure string
 	// Draft is the message a refused send keeps in the composer, so it is not lost.
 	Draft   string
-	Notice  Notice
 	Problem Problem
 	Failure string
 }

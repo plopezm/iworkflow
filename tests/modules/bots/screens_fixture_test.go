@@ -122,7 +122,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		GetBot:               application.NewGetBot(repo),
 		CreateBot:            application.NewCreateBot(repo, repo, ids),
 		UpdateBot:            application.NewUpdateBot(repo, repo),
-		DeleteBot:            application.NewDeleteBot(repo, stores, nil),
+		DeleteBot:            application.NewDeleteBot(repo, stores, nil, nil),
 		ListProviders:        application.NewListProviders(repo),
 		CreateProvider:       application.NewCreateProvider(repo, ids),
 		UpdateProvider:       application.NewUpdateProvider(repo, repo),

@@ -117,24 +117,41 @@ templ chatMain(view state.ChatScreen) {
 // chatStatus is the place of the outcome of the last action. It is announced when it changes; it is empty when there is none.
 templ chatStatus(view state.ChatScreen) {
 	<div id={ chatStatusID(view.BotID) } role="status" aria-live="polite" class="stack gap-2" data-chat-status>
-		if view.Notice == state.NoticeChatStopping {
-			@ui.Badge(msgChatStopping.T(ctx), "info")
-		}
-		if view.Problem != state.ProblemNone {
-			@ui.ErrorText(chatProblemText(ctx, view.Problem))
-			if view.Problem == state.ProblemTurnInProgress || view.Problem == state.ProblemEmptyMessage {
-				if view.Draft != "" {
-					<p class="muted text-xs">{ msgChatDraftKept.T(ctx) }</p>
-				}
+		@chatStatusContent(view)
+	</div>
+}
+
+// chatStatusOutOfBand is the same place, answered out of band: a stop answers with it next to the log, so the composer is not
+// replaced.
+templ chatStatusOutOfBand(view state.ChatScreen) {
+	<div id={ chatStatusID(view.BotID) } role="status" aria-live="polite" class="stack gap-2" data-chat-status hx-swap-oob="morph">
+		@chatStatusContent(view)
+	</div>
+}
+
+// chatStatusContent is the outcome of the last action: a refusal, with the draft it kept, and the failures that were not shown.
+templ chatStatusContent(view state.ChatScreen) {
+	if view.Problem != state.ProblemNone {
+		@ui.ErrorText(chatProblemText(ctx, view.Problem))
+		if view.Problem == state.ProblemTurnInProgress || view.Problem == state.ProblemEmptyMessage {
+			if view.Draft != "" {
+				<p class="muted text-xs">{ msgChatDraftKept.T(ctx) }</p>
 			}
 		}
-		if view.Failure != "" {
-			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
-		}
-		if view.MessagesFailure != "" {
-			@ui.ErrorText(msgChatLogUnreadable.T(ctx) + " " + view.MessagesFailure)
-		}
-	</div>
+	}
+	if view.Failure != "" {
+		@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
+	}
+	if view.MessagesFailure != "" {
+		@ui.ErrorText(msgChatLogUnreadable.T(ctx) + " " + view.MessagesFailure)
+	}
+}
+
+// ChatStopOutcome answers a stop: the log, where the answer now shows as stopping, and the status out of band. The composer is
+// not in it, so a draft typed while the stop is on its way stays as it is.
+templ ChatStopOutcome(view state.ChatScreen) {
+	@ChatLive(view)
+	@chatStatusOutOfBand(view)
 }
 
 // chatPending says how many permission requests of the bot wait for the user. It links to the permissions screen: the bot
@@ -199,16 +216,23 @@ templ ChatLive(view state.ChatScreen) {
 			<div class="row flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border px-3 py-2" data-chat-running>
 				<p class="row items-center gap-2 text-sm text-muted">
 					<span class="spinner" aria-hidden="true"></span>
-					{ msgChatThinking.T(ctx) }
+					if view.Stopping {
+						{ msgChatStopping.T(ctx) }
+					} else {
+						{ msgChatThinking.T(ctx) }
+					}
 				</p>
-				<button type="button" class="btn-ghost min-h-11 md:min-h-0" hx-post={ state.BotChatStopURL(view.BotID, view.SessionID) } hx-target={ chatHost(view.BotID) } hx-swap="morph:outerHTML" data-chat-stop>{ msgChatStop.T(ctx) }</button>
+				if !view.Stopping {
+					<button type="button" class="btn-ghost min-h-11 md:min-h-0" hx-post={ state.BotChatStopURL(view.BotID, view.SessionID) } hx-target={ chatLogSelector(view.BotID) } hx-swap="morph:outerHTML" data-chat-stop>{ msgChatStop.T(ctx) }</button>
+				}
 			</div>
 		}
 	</section>
 }
 
 // chatMessage is one row of the conversation: the user's message, the answer, a tool's output or a note. The user's text
-// and the tool outputs are escaped; the answer is rendered as Markdown by the sanitizing renderer, which turns raw HTML into text.
+// and the tool outputs are escaped; the answer is rendered as Markdown by the sanitizing renderer, which turns raw HTML into text
+// and images into links, so showing an answer requests nothing.
 templ chatMessage(botName string, row state.ChatMessageRow) {
 	switch row.Role {
 		case state.ChatRoleUser:
@@ -223,7 +247,7 @@ templ chatMessage(botName string, row state.ChatMessageRow) {
 				<div class="max-w-[92%] rounded-2xl rounded-bl-md border border-border/60 bg-bg px-3.5 py-2 text-sm text-fg md:max-w-[78%]">
 					<span class="sr-only">{ botName }:</span>
 					<div class="markdown break-words">
-						@ui.MarkdownBody(markdown.HTML(row.Text))
+						@ui.MarkdownBody(markdown.HTMLNoImages(row.Text))
 					</div>
 				</div>
 			</li>

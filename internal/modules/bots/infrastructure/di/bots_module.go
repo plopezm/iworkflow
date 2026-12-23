@@ -236,7 +236,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		GetBot:         application.NewGetBot(repository),
 		CreateBot:      application.NewCreateBot(repository, repository, ids),
 		UpdateBot:      application.NewUpdateBot(repository, repository),
-		DeleteBot:      application.NewDeleteBot(repository, stores, scheduler),
+		DeleteBot:      application.NewDeleteBot(repository, stores, scheduler, chats),
 		ListProviders:  application.NewListProviders(repository),
 		CreateProvider: application.NewCreateProvider(repository, ids),
 		UpdateProvider: application.NewUpdateProvider(repository, repository),

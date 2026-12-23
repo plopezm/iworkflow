@@ -121,23 +121,32 @@ type BotRuns interface {
 	Wake()
 }
 
+// BotChats is what DeleteBot needs from the chat: it closes the bot's chat and waits for its answers, and it reopens the chat
+// when the deletion fails. The chat turns satisfy it.
+type BotChats interface {
+	StopBot(ctx context.Context, botID string) error
+	ReopenBot(botID string)
+}
+
 // DeleteBot removes a bot together with its memory file and its schedules.
 //
-// The order is fixed: the bot must exist, its runs in progress are stopped and waited for, then its memory file is
-// removed, then its row. A failed file removal keeps the bot, which can be deleted again once the cause is gone. A failed
-// row removal after the file is gone leaves the bot without its memory, and the error says so; deleting it again
-// completes the job. The reverse order would delete the row and then fail to remove the file, orphaning the memory with
-// no bot left to reach it. Once the row is gone the runs are stopped again, in case one started meanwhile, and the
-// scheduler is woken so the bot's schedules leave its clock. runs may be nil when no scheduler runs.
+// The order is fixed: the bot must exist, its runs in progress are stopped and waited for, its chat is closed and its answers
+// are stopped and waited for, then its memory file is removed, then its row. A failed file removal keeps the bot, which can be
+// deleted again once the cause is gone, and its chat is reopened. A failed row removal after the file is gone leaves the bot
+// without its memory, and the error says so; deleting it again completes the job. The reverse order would delete the row and
+// then fail to remove the file, orphaning the memory with no bot left to reach it. The chat stays closed once the row is gone,
+// so no answer can write the file back. The runs are stopped again, in case one started meanwhile, and the scheduler is woken
+// so the bot's schedules leave its clock. runs and chats may be nil when no scheduler or chat runs.
 type DeleteBot struct {
 	repo   outbound.BotRepository
 	stores outbound.MemoryStores
 	runs   BotRuns
+	chats  BotChats
 }
 
-// NewDeleteBot builds the use case.
-func NewDeleteBot(repo outbound.BotRepository, stores outbound.MemoryStores, runs BotRuns) *DeleteBot {
-	return &DeleteBot{repo: repo, stores: stores, runs: runs}
+// NewDeleteBot builds the use case. chats may be nil when no chat runs.
+func NewDeleteBot(repo outbound.BotRepository, stores outbound.MemoryStores, runs BotRuns, chats BotChats) *DeleteBot {
+	return &DeleteBot{repo: repo, stores: stores, runs: runs, chats: chats}
 }
 
 // Execute fails with ErrBotNotFound, ErrInvalidID (an id that is not a safe file name), ErrMemoryStorage when the
@@ -149,10 +158,15 @@ func (u *DeleteBot) Execute(ctx context.Context, id string) error {
 	if err := u.stopRuns(ctx, id); err != nil {
 		return err
 	}
+	if err := u.closeChat(ctx, id); err != nil {
+		return err
+	}
 	if err := u.stores.Delete(ctx, id); err != nil {
+		u.reopenChat(id)
 		return fmt.Errorf("delete bot: %w: %w", berrors.ErrMemoryStorage, err)
 	}
 	if err := u.repo.DeleteBot(ctx, id); err != nil {
+		u.reopenChat(id)
 		return fmt.Errorf("delete bot: %w", err)
 	}
 	if err := u.stopRuns(ctx, id); err != nil {
@@ -173,4 +187,23 @@ func (u *DeleteBot) stopRuns(ctx context.Context, id string) error {
 		return fmt.Errorf("delete bot: %w", err)
 	}
 	return nil
+}
+
+// closeChat closes the bot's chat and waits for its answers, when a chat runs. A failure reopens the chat: the bot is kept.
+func (u *DeleteBot) closeChat(ctx context.Context, id string) error {
+	if u.chats == nil {
+		return nil
+	}
+	if err := u.chats.StopBot(ctx, id); err != nil {
+		u.chats.ReopenBot(id)
+		return fmt.Errorf("delete bot: %w", err)
+	}
+	return nil
+}
+
+// reopenChat lets the bot's chat accept sends again, when the deletion fails after the chat was closed.
+func (u *DeleteBot) reopenChat(id string) {
+	if u.chats != nil {
+		u.chats.ReopenBot(id)
+	}
 }

@@ -288,7 +288,7 @@ func TestDeletingABotStopsItsRunsAndItsSchedulesStopFiring(t *testing.T) {
 	require.NoError(t, err)
 	<-f.runner.started
 
-	require.NoError(t, application.NewDeleteBot(f.repo, noMemoryFiles{}, f.scheduler).Execute(ctx, "alpha"))
+	require.NoError(t, application.NewDeleteBot(f.repo, noMemoryFiles{}, f.scheduler, nil).Execute(ctx, "alpha"))
 	select {
 	case <-f.runner.returned:
 	case <-time.After(5 * time.Second):

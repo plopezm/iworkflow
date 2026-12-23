@@ -29,7 +29,7 @@ const chatTitleRunes = 60
 //	GET  /bots/bot/{id}/chat/live?session=            the log of the open conversation, polled while an answer runs
 //	GET  /bots/bot/{id}/chat/sessions?session=        the list of conversations, polled while an answer runs in any
 //	POST /bots/bot/{id}/chat/send                     send a message; an empty session_id starts a conversation
-//	POST /bots/bot/{id}/chat/{session}/stop           ask the answer of a conversation to stop
+//	POST /bots/bot/{id}/chat/{session}/stop           ask the answer of a conversation to stop: the log and the status answer
 func (h *Handlers) mountChat(r chi.Router) {
 	r.Get("/bots/bot/{id}/chat/screen", h.chatScreenRoute)
 	r.Get("/bots/bot/{id}/chat/live", h.chatLive)
@@ -126,12 +126,14 @@ func (h *Handlers) openConversation(ctx context.Context, botID string, sessionID
 		return screen
 	}
 	screen.Running = h.uc.Chats.Running(botID, sessionID)
+	screen.Stopping = h.uc.Chats.Stopping(botID, sessionID)
 	conversation, err := h.uc.Chats.Transcript(ctx, botID, sessionID)
 	switch {
 	case errors.Is(err, berrors.ErrSessionNotFound):
 		screen.SessionID = ""
 		screen.SessionTitle = ""
 		screen.Running = false
+		screen.Stopping = false
 		if screen.Problem == state.ProblemNone {
 			screen.Problem = state.ProblemSessionMissing
 		}
@@ -147,14 +149,17 @@ func (h *Handlers) openConversation(ctx context.Context, botID string, sessionID
 // chatLive answers the log of the open conversation. The page polls it and morphs the log with the answer.
 func (h *Handlers) chatLive(w http.ResponseWriter, r *http.Request) {
 	botID := chi.URLParam(r, "id")
-	ctx := r.Context()
+	web.Render(w, r, http.StatusOK, components.ChatLive(h.chatLiveScreen(r.Context(), botID, r.URL.Query().Get("session"))))
+}
+
+// chatLiveScreen loads what the log shows: the bot's name, the open conversation and the permissions waiting for the user.
+func (h *Handlers) chatLiveScreen(ctx context.Context, botID string, sessionID string) state.ChatScreen {
 	screen := state.ChatScreen{BotID: botID}
 	if bot, err := h.uc.GetBot.Execute(ctx, botID); err == nil {
 		screen.BotName = bot.Name()
 	}
-	screen = h.openConversation(ctx, botID, r.URL.Query().Get("session"), screen)
-	screen = h.withPending(ctx, botID, screen)
-	web.Render(w, r, http.StatusOK, components.ChatLive(screen))
+	screen = h.openConversation(ctx, botID, sessionID, screen)
+	return h.withPending(ctx, botID, screen)
 }
 
 // sendChat records the message and starts its answer, then answers the whole screen. A refused message is kept in the composer
@@ -177,18 +182,21 @@ func (h *Handlers) sendChat(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.Chat(h.chatScreen(ctx, botID, sessionID, screen)))
 }
 
-// stopChat asks the answer of a conversation to stop. The answer ends a moment later, and records that it was stopped.
+// stopChat asks the answer of a conversation to stop. The answer ends a moment later, and records that it was stopped. The
+// response is the log, which shows the answer as stopping, and the status out of band: it never replaces the composer, so a
+// draft typed while the stop is on its way is kept.
 func (h *Handlers) stopChat(w http.ResponseWriter, r *http.Request) {
 	botID := chi.URLParam(r, "id")
 	sessionID := chi.URLParam(r, "session")
 	ctx := r.Context()
-	var screen state.ChatScreen
+	var problem state.Problem
+	var failure string
 	if err := h.uc.Chats.Stop(ctx, botID, sessionID); err != nil {
-		screen.Problem, screen.Failure = chatRefusal(err)
-	} else {
-		screen.Notice = state.NoticeChatStopping
+		problem, failure = chatRefusal(err)
 	}
-	web.Render(w, r, http.StatusOK, components.Chat(h.chatScreen(ctx, botID, sessionID, screen)))
+	screen := h.chatLiveScreen(ctx, botID, sessionID)
+	screen.Problem, screen.Failure = problem, failure
+	web.Render(w, r, http.StatusOK, components.ChatStopOutcome(screen))
 }
 
 // chatRefusal names the refusals the chat explains itself. Any other error is shown as the use case reports it.

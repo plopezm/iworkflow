@@ -145,3 +145,15 @@ func TestChatConversationListPollsWhileAnyAnswerRunsAndSaysSo(t *testing.T) {
 	idle.Sessions[1].Running = false
 	assert.Contains(t, renderComponent(t, ChatSessions(idle)), `data-any-running="false"`)
 }
+
+// A bot's answer never makes the browser load a resource: an image in it is a link the reader may follow, not an image element
+// that fetches its address (and the data in its query) as soon as the message is shown.
+func TestChatAnswerNeverLoadsARemoteImage(t *testing.T) {
+	view := chatView(false)
+	view.Messages = []state.ChatMessageRow{{Role: state.ChatRoleAssistant, Text: "Mira ![x](http://host/?q=secret)"}}
+
+	html := renderComponent(t, ChatLive(view))
+
+	assert.NotContains(t, html, "<img", "the answer must not render an image element")
+	assert.Contains(t, html, `href="http://host/?q=secret"`)
+}

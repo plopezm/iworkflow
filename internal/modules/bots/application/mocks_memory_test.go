@@ -115,6 +115,8 @@ type fakeMemoryStore struct {
 	messages  []models.MessageHit
 	stored    []models.Message
 	failWrite error
+	// afterAppend runs after each stored message, so a test can act between two steps of a send.
+	afterAppend func(models.Message)
 	// changes is the history, oldest first; turns is the learning counter.
 	changes []models.Change
 	turns   int
@@ -272,6 +274,9 @@ func (s *fakeMemoryStore) AppendMessage(_ context.Context, message models.Messag
 	s.messages = append(s.messages, models.MessageHit{
 		SessionID: message.SessionID(), Kind: message.Kind(), Role: message.Role(), Content: message.Content(), CreatedAt: message.CreatedAt(),
 	})
+	if s.afterAppend != nil {
+		s.afterAppend(message)
+	}
 	return nil
 }
 
