@@ -52,7 +52,7 @@ func NewNewSession(lifecycle *TaskLifecycle, worktrees outbound.Worktree, runtim
 	}
 }
 
-// SetAgentSessions makes the restart forget the session its task had, so the btw questions never fork the old one.
+// SetAgentSessions makes the restart mark the session of its task pending, so the btw questions never fork the old one.
 func (u *NewSession) SetAgentSessions(sessions outbound.TaskAgentSessions) {
 	u.sessions = sessions
 }
@@ -89,12 +89,21 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 	options := prepared.WithTaskLimits(task.Limits).RestrictedTo(u.runtime.RuntimeCapabilities(prepared.Runtime))
 	options.AddDirs = u.related.Execute(ctx, id).AddDirs
 
+	// The pending mark comes first: until the new agent reports its session, no btw question forks the old one. When the
+	// mark cannot be stored nothing has changed yet, so the restart fails here.
+	previous, hadPrevious, err := u.readSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := markSessionPending(ctx, u.sessions, id, u.lifecycle.clock()); err != nil {
+		return err
+	}
 	if u.runtime.IsRunning(ctx, id) {
 		if err := u.stop(ctx, id); err != nil {
+			u.restoreSession(ctx, id, previous, hadPrevious)
 			return err
 		}
 	}
-	u.forgetSession(ctx, id)
 	if err := u.runtime.Start(ctx, id, task.WorktreePath, false, options, u.sink); err != nil {
 		u.fail(ctx, id, err)
 		return err
@@ -120,14 +129,28 @@ func (u *NewSession) clearHistory(ctx context.Context, id models.TaskID) error {
 	return repository.SetSubagentActivity(ctx, id, models.NewSubagentActivity(0, 0))
 }
 
-// forgetSession drops the session of the old agent before the new one starts, so a btw question never forks the session
-// the user restarted from. A failure is logged, not fatal: the new agent reports its own session when it starts.
-func (u *NewSession) forgetSession(ctx context.Context, id models.TaskID) {
+// readSession returns the session stored for the task, and false when none is stored.
+func (u *NewSession) readSession(ctx context.Context, id models.TaskID) (string, bool, error) {
+	if u.sessions == nil {
+		return "", false, nil
+	}
+	return u.sessions.Find(ctx, id)
+}
+
+// restoreSession puts back the session the task had when its old agent could not stop: that agent still runs it, so it
+// is the session the btw questions must fork. A failure is logged; the stored session is then the pending mark.
+func (u *NewSession) restoreSession(ctx context.Context, id models.TaskID, previous string, hadPrevious bool) {
 	if u.sessions == nil {
 		return
 	}
-	if err := u.sessions.Clear(ctx, id); err != nil {
-		slog.Warn("could not forget the agent session before a new session", "task_id", id.String(), "error", err)
+	var err error
+	if hadPrevious {
+		err = u.sessions.Set(ctx, id, previous, u.lifecycle.clock())
+	} else {
+		err = u.sessions.Clear(ctx, id)
+	}
+	if err != nil {
+		slog.Warn("could not restore the agent session after the old agent failed to stop", "task_id", id.String(), "error", err)
 	}
 }
 

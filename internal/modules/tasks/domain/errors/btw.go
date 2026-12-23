@@ -14,6 +14,9 @@ var (
 	ErrBtwNotRunnable = errors.New("the task has no session to ask about")
 	// ErrBtwBusy is a question sent while the answer to the previous one is still being written.
 	ErrBtwBusy = errors.New("a btw answer is still being written")
+	// ErrBtwSessionGone is a stored session that the runtime no longer has. The fork streamed nothing, so the use case may
+	// forget the session and ask again; it never reaches the user.
+	ErrBtwSessionGone = errors.New("the btw session is gone")
 	// ErrBtwQuestionNotFound is a stored question that does not exist, or that belongs to another task.
 	ErrBtwQuestionNotFound = errors.New("the btw question does not exist")
 )

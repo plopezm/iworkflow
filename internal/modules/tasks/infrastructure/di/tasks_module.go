@@ -310,6 +310,7 @@ func NewModule(deps Deps) (*Module, error) {
 	resumeTask := application.NewResumeTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch)
 	newSession := application.NewNewSession(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch, eventSink, restartGuard)
 	newSession.SetAgentSessions(agentSessions)
+	start.SetAgentSessions(agentSessions)
 	resumeRateLimited := application.NewResumeRateLimitedTasks(lifecycle, agentRuntime, resumeTask, send)
 	resumeRateLimited.SetRetryWatch(retryWatch)
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
@@ -350,7 +351,9 @@ func NewModule(deps Deps) (*Module, error) {
 	deleteWorkspaceTasks := application.NewDeleteWorkspaceTasks(lifecycle, worktrees, attachmentStorage)
 	deleteWorkspaceTasks.SetRuntime(agentRuntime)
 	resetTask := application.NewResetTask(lifecycle, worktrees, agentRuntime)
+	resetTask.SetAgentSessions(agentSessions)
 	discardTask := application.NewDiscardTask(lifecycle, worktrees, agentRuntime)
+	discardTask.SetAgentSessions(agentSessions)
 	discardTask.SetDiscardListener(deps.DiscardListener)
 	mergeTask := application.NewMergeTask(lifecycle, worktrees, successors, deps.Remote)
 	getSubagents := application.NewGetTaskSubagents(lifecycle, agentRuntime)

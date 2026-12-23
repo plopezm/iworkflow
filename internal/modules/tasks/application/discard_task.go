@@ -21,11 +21,18 @@ type DiscardTask struct {
 	worktrees outbound.Worktree
 	runtime   outbound.AgentRuntime
 	listener  outbound.DiscardListener
+	// sessions forgets the session of the task once it is discarded. Optional: nil forgets none.
+	sessions outbound.TaskAgentSessions
 }
 
 // NewDiscardTask builds the use case on its ports.
 func NewDiscardTask(lifecycle *TaskLifecycle, worktrees outbound.Worktree, runtime outbound.AgentRuntime) *DiscardTask {
 	return &DiscardTask{lifecycle: lifecycle, worktrees: worktrees, runtime: runtime}
+}
+
+// SetAgentSessions makes the discard forget the session of its task: a discarded task is never asked again.
+func (u *DiscardTask) SetAgentSessions(sessions outbound.TaskAgentSessions) {
+	u.sessions = sessions
 }
 
 // SetDiscardListener sets who is told when a task ends discarded. Optional: without one nothing is told.
@@ -73,6 +80,7 @@ func (u *DiscardTask) Execute(ctx context.Context, id models.TaskID) error {
 	if err := u.lifecycle.Transition(detached, id, models.StatusDiscarded, nil); err != nil {
 		return err
 	}
+	forgetSession(detached, u.sessions, id)
 	if u.listener != nil {
 		bounded, cancel := context.WithTimeout(detached, listenerTimeout)
 		defer cancel()

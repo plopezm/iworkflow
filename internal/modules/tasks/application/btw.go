@@ -179,8 +179,8 @@ func (u *Btw) SetAgentSessions(sessions outbound.TaskAgentSessions) {
 }
 
 // forkSession returns the session the task's main agent reported, which the fork resumes, or "" when none is stored: the
-// fork then continues the latest session of the folder. A store that cannot be read refuses the question, since a fork of
-// another session would answer from the wrong context.
+// fork then continues the latest session of the folder. A pending session (a new agent that has not reported yet) refuses
+// the question, as does a store that cannot be read: a fork of another session would answer from the wrong context.
 func (u *Btw) forkSession(ctx context.Context, id models.TaskID) (string, error) {
 	if u.agentSessions == nil {
 		return "", nil
@@ -191,6 +191,9 @@ func (u *Btw) forkSession(ctx context.Context, id models.TaskID) (string, error)
 	}
 	if !found {
 		return "", nil
+	}
+	if sessionID == pendingSession {
+		return "", werrors.ErrBtwNotRunnable
 	}
 	return sessionID, nil
 }
@@ -289,9 +292,16 @@ func (u *Btw) Close() {
 func (u *Btw) run(ctx context.Context, session *btwSession, turn int, id models.TaskID, cwd string, sessionID string, question models.BtwQuestion) {
 	callCtx, cancel := context.WithTimeout(ctx, u.callTimeout)
 	defer cancel()
-	err := u.btw.Ask(callCtx, id, cwd, sessionID, question, func(event models.BtwEvent) {
+	sink := func(event models.BtwEvent) {
 		u.apply(ctx, id, session, turn, event)
-	})
+	}
+	err := u.btw.Ask(callCtx, id, cwd, sessionID, question, sink)
+	if errors.Is(err, werrors.ErrBtwSessionGone) && sessionID != "" {
+		// The stored session no longer exists and the fork streamed nothing, so the turn is still empty: the session is
+		// forgotten and the question is asked again without one, which continues the latest session of the folder.
+		forgetSession(context.WithoutCancel(ctx), u.agentSessions, id)
+		err = u.btw.Ask(callCtx, id, cwd, "", question, sink)
+	}
 	if err != nil {
 		u.apply(ctx, id, session, turn, models.NewBtwFailed(failureOf(err)))
 		return

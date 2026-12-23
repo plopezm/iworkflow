@@ -12,9 +12,10 @@ import (
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
-// The session of the old agent is forgotten once it stopped and before the new one starts, so a btw question never
-// forks the session the user restarted from.
-func TestNewSessionForgetsTheStoredSessionBeforeTheNewAgentStarts(t *testing.T) {
+// «Sesión nueva» marks the session of the task pending before the old agent stops, and the new agent starts with that
+// mark: the old session is no longer stored, so a btw question never forks the session the user restarted from, not
+// even through --continue, until the new agent reports its own session.
+func TestNewSessionMarksTheSessionPendingBeforeTheOldAgentStops(t *testing.T) {
 	t.Parallel()
 	task := newTask(models.StatusIdle)
 	fx := newResumeFixture(task)
@@ -27,23 +28,49 @@ func TestNewSessionForgetsTheStoredSessionBeforeTheNewAgentStarts(t *testing.T) 
 
 	require.NoError(t, newSession.Execute(context.Background(), task.ID))
 
-	assert.Equal(t, []string{"stop", "flush"}, sessions.clearedAfter, "cleared after the old agent stopped, before the new one starts")
-	_, ok := sessions.session(task.ID)
-	assert.False(t, ok, "the new agent has not reported its session yet")
+	assert.Empty(t, sessions.recordedAfter, "marked before the old agent stops")
+	sessionID, ok := sessions.session(task.ID)
+	assert.True(t, ok, "the task keeps a pending mark until the new agent reports")
+	assert.Empty(t, sessionID, "the old session is no longer stored")
 	assert.Equal(t, []string{"stop", "flush", "start"}, fx.runtime.calls)
 }
 
-// A session that cannot be forgotten is logged, not fatal: the new agent reports its own session when it starts.
-func TestNewSessionStillStartsWhenTheStoredSessionCannotBeCleared(t *testing.T) {
+// A mark that cannot be stored changes nothing: the old agent keeps running and the old session stays the task's.
+func TestNewSessionChangesNothingWhenThePendingMarkCannotBeStored(t *testing.T) {
 	t.Parallel()
 	task := newTask(models.StatusIdle)
 	fx := newResumeFixture(task)
+	fx.runtime.running[task.ID] = true
 	sessions := newAgentSessionsFake()
-	sessions.clearErr = errors.New("database is locked")
+	sessions.setErr = errors.New("database is locked")
+	sessions.ids[task.ID] = "s-old"
 	newSession := fx.newSession(flushRecorder{runtime: fx.runtime}, application.NewRestartGuard())
 	newSession.SetAgentSessions(sessions)
 
-	require.NoError(t, newSession.Execute(context.Background(), task.ID))
+	require.Error(t, newSession.Execute(context.Background(), task.ID))
 
-	assert.Equal(t, []string{"start"}, fx.runtime.calls)
+	assert.Empty(t, fx.runtime.calls, "neither the old agent stops nor the new one starts")
+	assert.True(t, fx.runtime.running[task.ID])
+	sessionID, _ := sessions.session(task.ID)
+	assert.Equal(t, "s-old", sessionID)
+}
+
+// When the old agent cannot stop, the restart fails and the old session is stored again: the old agent still runs it.
+func TestNewSessionRestoresTheOldSessionWhenTheOldAgentCannotStop(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	fx := newResumeFixture(task)
+	fx.runtime.running[task.ID] = true
+	fx.runtime.stopErr = errors.New("stop refused")
+	sessions := newAgentSessionsFake()
+	sessions.ids[task.ID] = "s-old"
+	newSession := fx.newSession(flushRecorder{runtime: fx.runtime}, application.NewRestartGuard())
+	newSession.SetAgentSessions(sessions)
+
+	require.Error(t, newSession.Execute(context.Background(), task.ID))
+
+	assert.NotContains(t, fx.runtime.calls, "start")
+	sessionID, ok := sessions.session(task.ID)
+	assert.True(t, ok)
+	assert.Equal(t, "s-old", sessionID, "the session of the agent that still runs is restored")
 }
