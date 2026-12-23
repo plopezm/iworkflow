@@ -24,6 +24,12 @@ func buildServer(t *testing.T, ldflags string) string {
 func runServer(t *testing.T, bin string, stdin string, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
+	// The binary reads .env, applies a pending data folder move and opens its log before the options: keep all of
+	// that away from the real folders of whoever runs the tests.
+	home := t.TempDir()
+	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "IWF_HOME="+filepath.Join(home, "data"),
+		"XDG_CONFIG_HOME="+home, "APPDATA="+home)
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.Output()
 	if err == nil {

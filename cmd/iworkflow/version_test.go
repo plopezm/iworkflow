@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,14 @@ func TestVersionIsStampedAtBuildTime(t *testing.T) {
 			out, err := build.CombinedOutput()
 			require.NoError(t, err, string(out))
 
-			got, err := exec.Command(bin, "--version").Output()
+			// The binary reads .env and opens its log before the options: keep that away from the real folders.
+			home := t.TempDir()
+			cmd := exec.Command(bin, "--version")
+			cmd.Dir = home
+			cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "IWF_HOME="+filepath.Join(home, "data"),
+				"XDG_CONFIG_HOME="+home, "APPDATA="+home)
+
+			got, err := cmd.Output()
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, strings.TrimSpace(string(got)))
