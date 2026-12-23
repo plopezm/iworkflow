@@ -170,6 +170,7 @@ type Task struct {
 	AgentProfile       interface{}
 	ViewMode           string
 	NodeID             interface{}
+	ResultPendingSince interface{}
 }
 
 type TaskAttachment struct {
