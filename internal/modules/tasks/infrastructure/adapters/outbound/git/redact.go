@@ -7,13 +7,13 @@ const redactedMark = "***"
 
 // urlUserinfo matches the userinfo of a URL that follows a scheme: everything up to the last @ of the word, so a password with
 // an unescaped slash is hidden too. The cost is that a URL with an @ later in its path loses the part before that @; that
-// is accepted, because a log line must never show a password. A word ends at a space or a quote.
-var urlUserinfo = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)[^\s'"]*@`)
+// is accepted, because a log line must never show a password. A word ends at a space only: a quote is legal in a password.
+var urlUserinfo = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)\S*@`)
 
 // scpUserinfo matches the user and password of an scp-style remote (user:password@host:path, with no scheme). The user is
 // required to be followed by a colon, so git@host:path (no password) is left as it is. The password may hold slashes; the
 // first character after the colon is not a slash, so a scheme that was not redacted is not matched as a password.
-var scpUserinfo = regexp.MustCompile(`(^|[\s'"(])[A-Za-z0-9._\-]+:[^\s'"/][^\s'"]*@`)
+var scpUserinfo = regexp.MustCompile(`(^|[\s'"(])[A-Za-z0-9._\-]+:[^\s'"/]\S*@`)
 
 // tokenQuery matches a query parameter whose name looks like a credential (token, secret, password, key, auth, signature,
 // credential, cookie, bearer, private or session) and its value. The name is case-insensitive; the value ends at the next

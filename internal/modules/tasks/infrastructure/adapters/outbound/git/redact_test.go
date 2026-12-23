@@ -24,6 +24,8 @@ func TestRedactRemoteTextHidesURLUserinfoAndTokenQueries(t *testing.T) {
 		"no credentials":               "remote: Password authentication not supported; see https://h/docs",
 		"scp style without a password": "remote: git@github.com:org/repo.git",
 		"plain repository":             "fatal: repository 'https://h/x.git/' not found",
+		"quotes in password":           `fatal: unable to access 'https://deploy:S3'cr"et@h/r.git/': no`,
+		"quote in scp password":        "fatal: 'deploy:S3'cret@h:org/repo.git' not found",
 	}
 	want := map[string]string{
 		"userinfo with password":       "fatal: unable to access 'https://***@git.example.test/r.git/': Could not resolve host",
@@ -36,6 +38,8 @@ func TestRedactRemoteTextHidesURLUserinfoAndTokenQueries(t *testing.T) {
 		"no credentials":               "remote: Password authentication not supported; see https://h/docs",
 		"scp style without a password": "remote: git@github.com:org/repo.git",
 		"plain repository":             "fatal: repository 'https://h/x.git/' not found",
+		"quotes in password":           "fatal: unable to access 'https://***@h/r.git/': no",
+		"quote in scp password":        "fatal: '***@h:org/repo.git' not found",
 	}
 	for name, text := range cases {
 		t.Run(name, func(t *testing.T) {
