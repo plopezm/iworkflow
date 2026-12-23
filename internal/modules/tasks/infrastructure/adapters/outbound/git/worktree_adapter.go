@@ -16,6 +16,8 @@ import (
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
+
+	"iworkflow/internal/core/redact"
 )
 
 // Folders inside the worktrees root that the adapter owns. The sweep leaves both alone when it finds
@@ -133,7 +135,7 @@ func (a *WorktreeAdapter) RefreshRemotes(ctx context.Context, repo string) error
 	defer cancel()
 	if _, err := git(fetchCtx, repo, "fetch", "--quiet", "--all", "--prune"); err != nil {
 		// Git echoes the URL of the remote it failed on, and a URL can carry credentials: nothing of it leaves unredacted.
-		return redactedError{text: redactRemoteText(fmt.Sprintf("refresh remotes of %s: %v", repo, err)), cause: err}
+		return redactedError{text: redact.RemoteText(fmt.Sprintf("refresh remotes of %s: %v", repo, err)), cause: err}
 	}
 	return nil
 }
@@ -159,7 +161,7 @@ func (a *WorktreeAdapter) refreshRemoteBase(ctx context.Context, repo string, ba
 	defer cancel()
 	refspec := "+" + localRefsPrefix + branch + ":" + remoteRefsPrefix + baseBranch
 	if _, err := git(fetchCtx, repo, "fetch", "--quiet", remote, refspec); err != nil {
-		return werrors.Git(redactRemoteText(fmt.Sprintf("no se pudo actualizar la rama remota %s: %v", baseBranch, err)))
+		return werrors.Git(redact.RemoteText(fmt.Sprintf("no se pudo actualizar la rama remota %s: %v", baseBranch, err)))
 	}
 	return nil
 }

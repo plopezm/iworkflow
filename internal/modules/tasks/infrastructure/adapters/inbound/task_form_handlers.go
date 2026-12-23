@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/core/redact"
 	"iworkflow/internal/core/web"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
@@ -469,9 +470,14 @@ func errorText(err error) string {
 }
 
 // actionText is the message of a failed action in the language of the request. A refused start on an irelay node has its
-// translations (dto.NodeLaunchRefusal); any other error shows its own text, as errorText does.
+// translations (dto.NodeLaunchRefusal); any other error shows its own text, as errorText does. The generic not-ready text
+// hides the cause of the refusal from the user, so the cause is logged here, with the credentials of its remote removed.
+// Merge and discard both reach the page through this function.
 func actionText(ctx context.Context, err error) string {
 	if refusal := dto.NodeLaunchRefusal(err); refusal != nil {
+		if dto.ReplacesNodeCause(err) {
+			slog.WarnContext(ctx, "a node that is not ready refused the action; the user sees the generic text", "cause", redact.RemoteText(err.Error()))
+		}
 		return refusal.Text(ctx)
 	}
 	return errorText(err)

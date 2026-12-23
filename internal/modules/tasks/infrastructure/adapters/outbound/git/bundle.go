@@ -16,6 +16,8 @@ import (
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
+
+	"iworkflow/internal/core/redact"
 )
 
 // Compile-time check: the worktree adapter also builds the bundles that carry a base to a node.
@@ -195,7 +197,7 @@ func remoteLacksBranch(ctx context.Context, repo string, remote string, branch s
 func refreshCause(ctx context.Context, err error, remote string, branch string) error {
 	if ctx.Err() != nil {
 		// The cancel is kept for the caller; its text is redacted like any other text of a remote call.
-		return redactedError{text: redactRemoteText(err.Error()), cause: err}
+		return redactedError{text: redact.RemoteText(err.Error()), cause: err}
 	}
 	return refreshFailed(remote, branch, err.Error())
 }
@@ -203,7 +205,7 @@ func refreshCause(ctx context.Context, err error, remote string, branch string) 
 // refreshFailed is the refresh failure of remote/branch. The cause goes to the log only: git output can carry a URL.
 func refreshFailed(remote string, branch string, cause string) error {
 	// git output can carry the URL of the remote with its credentials: the log gets the redacted text only.
-	slog.Warn("could not refresh the base from its remote", "remote", remote, "branch", branch, "cause", redactRemoteText(cause))
+	slog.Warn("could not refresh the base from its remote", "remote", remote, "branch", branch, "cause", redact.RemoteText(cause))
 	return werrors.NodeBaseRefreshFailed(remote + "/" + branch)
 }
 

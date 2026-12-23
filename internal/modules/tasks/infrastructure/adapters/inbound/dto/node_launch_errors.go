@@ -88,30 +88,47 @@ var (
 // NodeLaunchRefusal is the translated refusal of a start on an irelay node, or nil when err is not one of those
 // refusals. It matches the wrapped errors too, so a caller that adds its own context keeps the translation.
 func NodeLaunchRefusal(err error) *FormError {
+	msg, ok := nodeLaunchMessage(err)
+	if !ok {
+		return nil
+	}
+	return formErr(msg, nil)
+}
+
+// ReplacesNodeCause reports whether the refusal NodeLaunchRefusal gives for err is the generic not-ready text. That text
+// does not say why the node is not ready, so the cause is only in the error: the caller logs it there. The specific
+// refusals say their cause and are not reported.
+func ReplacesNodeCause(err error) bool {
+	msg, ok := nodeLaunchMessage(err)
+	return ok && msg == msgNodeNotReady
+}
+
+// nodeLaunchMessage is the translation of the refusal err matches, and false when it matches none.
+func nodeLaunchMessage(err error) (i18n.Msg, bool) {
 	switch {
 	case err == nil:
-		return nil
+		return i18n.Msg{}, false
 	case errors.Is(err, werrors.NodeChatUnsupported()):
-		return formErr(msgNodeChatUnsupported, nil)
+		return msgNodeChatUnsupported, true
 	case errors.Is(err, werrors.NodeImagesUnsupported()):
-		return formErr(msgNodeImagesUnsupported, nil)
+		return msgNodeImagesUnsupported, true
 	case errors.Is(err, werrors.NodeAgentUnsupported()):
-		return formErr(msgNodeAgentUnsupported, nil)
+		return msgNodeAgentUnsupported, true
 	case errors.Is(err, werrors.NodeProjectsUnsupported()):
-		return formErr(msgNodeProjectsUnsupported, nil)
+		return msgNodeProjectsUnsupported, true
 	case errors.Is(err, werrors.NodeRelatedUnsupported()):
-		return formErr(msgNodeRelatedUnsupported, nil)
+		return msgNodeRelatedUnsupported, true
 	case errors.Is(err, werrors.NodeBaseRefreshFailed("")):
-		return formErr(msgNodeBaseRefreshFailed, nil)
+		return msgNodeBaseRefreshFailed, true
 	case errors.Is(err, outbound.ErrNodeBaseMissing):
-		return formErr(msgNodeBaseMissing, nil)
+		return msgNodeBaseMissing, true
 	case errors.Is(err, werrors.NodeResultNotSynced()):
-		return formErr(msgNodeResultNotSynced, nil)
+		return msgNodeResultNotSynced, true
 	case errors.Is(err, werrors.NodeBaseNotSendable()):
-		return formErr(msgNodeBaseNotSendable, nil)
+		return msgNodeBaseNotSendable, true
 	case errors.Is(err, werrors.ErrNodeNotReady):
 		// After the specific refusals: a node that is not ready for a step, and no other reason to show.
-		return formErr(msgNodeNotReady, nil)
+		return msgNodeNotReady, true
 	}
-	return nil
+	return i18n.Msg{}, false
 }
