@@ -35,7 +35,8 @@ func startCapture(t *testing.T, h *TerminalHandler, open relayproto.TerminalOpen
 	t.Helper()
 	var opts pty.StartOptions
 	h.newSession = func() pty.Session { return &captureSession{opts: &opts} }
-	return opts, launchOf(t, h, open)
+	code := launchOf(t, h, open)
+	return opts, code
 }
 
 // piNodeFor is nodeHandlerFor with the task folder ws/fix created, since a launch starts in an existing folder.
@@ -118,17 +119,47 @@ func TestPiHookWireCannotSetTheHookEnvironment(t *testing.T) {
 	assert.NotContains(t, opts.Env, sidechannel.InteractiveHostEnv+"=0")
 }
 
-// The extension a pi launch wrote is removed when the launch ends, and so is nothing of another launch of the task.
+// presentSession records the options of the launch and whether the extension file it names exists when the program starts.
+type presentSession struct {
+	fakeSession
+	opts    *pty.StartOptions
+	present *bool
+}
+
+func (s *presentSession) Start(opts pty.StartOptions) error {
+	*s.opts = opts
+	if len(opts.Args) > 1 {
+		*s.present = fileExists(opts.Args[1])
+	}
+	return nil
+}
+
+// fileExists reports whether path is an existing file.
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// The extension a pi launch wrote exists while the program runs and is removed when the launch ends. A file of another launch of
+// the task is left as it was: the test seeds one, so the removal is checked against a folder that is not empty.
 func TestPiHookExtensionIsRemovedWhenTheLaunchEnds(t *testing.T) {
 	t.Parallel()
 	h, root := piNodeFor(t)
+	dir := taskHookDir(root, "ws/fix")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	sibling := filepath.Join(dir, piExtensionPrefix+"0000000000000002"+piExtensionSuffix)
+	require.NoError(t, os.WriteFile(sibling, []byte("another launch"), 0o600))
+	var opts pty.StartOptions
+	var present bool
+	h.newSession = func() pty.Session { return &presentSession{opts: &opts, present: &present} }
 
-	_, code := startCapture(t, h, piLaunch())
+	code := launchOf(t, h, piLaunch())
 
 	require.Equal(t, http.StatusOK, code)
-	files, err := filepath.Glob(filepath.Join(taskHookDir(root, "ws/fix"), piExtensionPrefix+"*"+piExtensionSuffix))
-	require.NoError(t, err)
-	assert.Empty(t, files, "the launch leaves no extension behind")
+	require.Len(t, opts.Args, 2, "the launch names the extension it wrote")
+	assert.True(t, present, "the extension exists while the program runs")
+	assert.NoFileExists(t, opts.Args[1], "the launch removes the extension it wrote")
+	assert.FileExists(t, sibling, "the launch leaves the file of another launch alone")
 }
 
 // A pi launch needs the program it belongs to, the same as a claude launch.
