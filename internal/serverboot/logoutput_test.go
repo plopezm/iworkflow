@@ -1,4 +1,4 @@
-package main
+package serverboot
 
 import (
 	"path/filepath"
