@@ -100,9 +100,37 @@ func WithDialer(dial DialFunc) Option { return func(s *settings) { s.dial = dial
 var blockedPrefixes []netip.Prefix = mustPrefixes(
 	"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
 	"192.88.99.0/24",
-	"::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32", "2001:10::/28", "2001:db8::/32",
+	"::/96", "::ffff:0:0:0/96", "64:ff9b:1::/48", "2001::/32", "2001:10::/28", "2001:db8::/32",
 	"3fff::/20", "5f00::/16", "fec0::/10", "100::/64",
 )
+
+// refusedPrefixes are the translated prefixes that no exception reaches, whatever address they carry. The local-use NAT64
+// prefix (RFC 8215) names private networks, and a Teredo address (RFC 4380) hides the IPv4 address of its client in a form
+// that is not judged here. Both fail closed.
+var refusedPrefixes []netip.Prefix = mustPrefixes("64:ff9b:1::/48", "2001::/32")
+
+// wellKnownNAT64 is the NAT64 prefix of public networks (RFC 6052): the IPv4 address is the last four bytes.
+var wellKnownNAT64 netip.Prefix = netip.MustParsePrefix("64:ff9b::/96")
+
+// sixToFour is the 6to4 prefix (RFC 3056): the IPv4 address follows the prefix.
+var sixToFour netip.Prefix = netip.MustParsePrefix("2002::/16")
+
+// embeddedIPv4 returns the IPv4 address that a translated IPv6 address carries (NAT64 or 6to4). A translated address is
+// judged by that address: it reaches what the IPv4 address reaches, and nothing more. The local-use NAT64 prefix carries no
+// judgement of its own and is refused outright (see hardBlocked).
+func embeddedIPv4(addr netip.Addr) (netip.Addr, bool) {
+	if !addr.Is6() {
+		return netip.Addr{}, false
+	}
+	raw := addr.As16()
+	switch {
+	case wellKnownNAT64.Contains(addr):
+		return netip.AddrFrom4([4]byte{raw[12], raw[13], raw[14], raw[15]}), true
+	case sixToFour.Contains(addr):
+		return netip.AddrFrom4([4]byte{raw[2], raw[3], raw[4], raw[5]}), true
+	}
+	return netip.Addr{}, false
+}
 
 func mustPrefixes(values ...string) []netip.Prefix {
 	out := make([]netip.Prefix, 0, len(values))
@@ -112,10 +140,13 @@ func mustPrefixes(values ...string) []netip.Prefix {
 	return out
 }
 
-// IsBlocked reports whether an address is loopback, private, link-local, multicast, unspecified, reserved or a
-// transition form (NAT64, 6to4, Teredo) that can carry one of those.
+// IsBlocked reports whether an address is loopback, private, link-local, multicast, unspecified or reserved. A NAT64 or
+// 6to4 address is blocked when the IPv4 address it carries is.
 func IsBlocked(addr netip.Addr) bool {
 	addr = addr.Unmap().WithZone("")
+	if v4, ok := embeddedIPv4(addr); ok {
+		return IsBlocked(v4)
+	}
 	if !addr.IsValid() || addr.IsLoopback() || addr.IsPrivate() || addr.IsUnspecified() || addr.IsMulticast() ||
 		addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() {
 		return true
@@ -270,49 +301,70 @@ func (g *dialGuard) resolve(ctx context.Context, host string, pinned bool, excep
 	return g.checkAll(pinned, excepted, host, addrs)
 }
 
-// checkAll applies check to every address of a host, so the first refused address refuses the whole host.
+// checkAll applies check to every address of a host, so the first refused address refuses the whole host. The addresses
+// are returned as they were resolved, zone included: a pinned link-local endpoint is dialed through its zone.
+//
+// When the machine's own addresses cannot be read, a destination that is public and not excepted still passes (it cannot
+// be the machine's own in any way the check needs to see). Every other destination fails closed.
 func (g *dialGuard) checkAll(pinned bool, excepted bool, host string, addrs []netip.Addr) ([]netip.Addr, error) {
 	out := make([]netip.Addr, 0, len(addrs))
 	var local []netip.Addr
+	var localErr error
 	if !pinned {
-		var err error
-		if local, err = g.ownAddrs(); err != nil {
-			return nil, err
-		}
+		local, localErr = g.ownAddrs()
 	}
 	for _, addr := range addrs {
-		addr = addr.Unmap().WithZone("")
 		if !pinned {
+			if localErr != nil && (excepted || IsBlocked(addr.Unmap().WithZone(""))) {
+				return nil, fmt.Errorf("%w: %s: %w", ErrBlockedDestination, host, localErr)
+			}
 			if err := check(addr, excepted, local); err != nil {
-				return nil, fmt.Errorf("%w: %s resolves to %s", ErrBlockedDestination, host, addr)
+				return nil, fmt.Errorf("%w: %s resolves to %s", ErrBlockedDestination, host, addr.Unmap().WithZone(""))
 			}
 		}
-		out = append(out, addr)
+		out = append(out, addr.Unmap())
 	}
 	return out, nil
 }
 
 // check decides one address for a connection that is not pinned. Loopback, unspecified, link-local, multicast and the
 // machine's own addresses are refused whatever the exception says. Other private and reserved addresses are refused
-// unless an exception covers the host.
+// unless an exception covers the host. A translated address (NAT64, 6to4) is decided by the IPv4 address it carries.
+// The zone of an IPv6 address is ignored here: it only names the interface to dial through, and comparing with it would
+// let a zoned address slip past the machine's own list.
 func check(addr netip.Addr, excepted bool, local []netip.Addr) error {
-	if hardBlocked(addr, local) {
+	compared := addr.Unmap().WithZone("")
+	if v4, ok := embeddedIPv4(compared); ok {
+		compared = v4
+	}
+	if hardBlocked(compared, local) {
 		return ErrBlockedDestination
 	}
-	if !excepted && IsBlocked(addr) {
+	if !excepted && IsBlocked(compared) {
 		return ErrBlockedDestination
 	}
 	return nil
 }
 
 // hardBlocked reports the destinations no exception reaches: the machine itself and the addresses that stand for it or
-// for the link (loopback, unspecified, link-local, multicast, and its own interface addresses).
+// for the link (loopback, unspecified, link-local, multicast, and its own interface addresses), and the refused prefixes.
+// The address must carry no zone.
 func hardBlocked(addr netip.Addr, local []netip.Addr) bool {
 	if addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
-		addr.IsMulticast() || addr.IsInterfaceLocalMulticast() {
+		addr.IsMulticast() || addr.IsInterfaceLocalMulticast() || refused(addr) {
 		return true
 	}
 	return slices.Contains(local, addr)
+}
+
+// refused reports whether an address lies in a refused prefix.
+func refused(addr netip.Addr) bool {
+	for _, prefix := range refusedPrefixes {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // ownAddrs returns the machine's addresses. A failure to read them fails closed: no exception can be checked.

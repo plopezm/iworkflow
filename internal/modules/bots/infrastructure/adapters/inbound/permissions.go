@@ -47,7 +47,7 @@ func (h *Handlers) permissionsPanel(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.PermissionsBody(h.permissionsScreen(r.Context(), state.PermissionsScreen{})))
 }
 
-// decidePermission records the user's answer to one request and answers with the body of the screen.
+// decidePermission records the user's answer to one request and answers with the notice place and the body of the screen.
 func (h *Handlers) decidePermission(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
@@ -61,10 +61,10 @@ func (h *Handlers) decidePermission(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticePermissionDecided
 	}
-	web.Render(w, r, http.StatusOK, components.PermissionsBody(h.permissionsScreen(ctx, screen)))
+	web.Render(w, r, http.StatusOK, components.PermissionsAnswer(h.permissionsScreen(ctx, screen)))
 }
 
-// revokePermission removes one grant and answers with the body of the screen.
+// revokePermission removes one grant and answers with the notice place and the body of the screen.
 func (h *Handlers) revokePermission(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var screen state.PermissionsScreen
@@ -73,7 +73,7 @@ func (h *Handlers) revokePermission(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticePermissionRevoked
 	}
-	web.Render(w, r, http.StatusOK, components.PermissionsBody(h.permissionsScreen(ctx, screen)))
+	web.Render(w, r, http.StatusOK, components.PermissionsAnswer(h.permissionsScreen(ctx, screen)))
 }
 
 // permissionRows maps the requests of the book to the rows of the screen.

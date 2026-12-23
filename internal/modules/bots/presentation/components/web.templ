@@ -57,7 +57,7 @@ templ BotExceptions(view state.BotDetail) {
 	<section class="stack gap-2 rounded-xl border border-border/60 p-3" data-bot-exceptions>
 		<h3 class="text-sm font-semibold text-fg">{ msgExceptionsTitle.T(ctx) }</h3>
 		<p class="muted text-xs">{ msgExceptionsIntro.T(ctx) }</p>
-		if len(view.Exceptions) == 0 {
+		if len(view.Exceptions) == 0 && !view.ExceptionsUnreadable {
 			<p class="muted text-sm">{ msgNoExceptions.T(ctx) }</p>
 		}
 		for _, ex := range view.Exceptions {

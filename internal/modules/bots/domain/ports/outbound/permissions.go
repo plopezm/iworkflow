@@ -48,7 +48,7 @@ type PermissionBook interface {
 	ListOpenRequests(ctx context.Context, limit int) ([]PermissionRequest, error)
 	// ListDecidedRequests returns the decided requests, newest first.
 	ListDecidedRequests(ctx context.Context, limit int) ([]PermissionRequest, error)
-	// ListGrants returns the grants, newest first.
+	// ListGrants returns the grants, newest first. A limit of zero or less returns every grant.
 	ListGrants(ctx context.Context, limit int) ([]PermissionGrant, error)
 	// Decide records the user's decision on an open request. It fails with ErrPermissionNotFound or ErrPermissionDecided.
 	Decide(ctx context.Context, requestID string, decision PermissionDecision, decidedBy string) error

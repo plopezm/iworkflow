@@ -201,5 +201,42 @@ module.exports = {
         ctx.assert((await visible(ctx, '[data-bot-exception]').filter({ hasText: '192.168.50.10' }).count()) === 0, 'la excepción no se eliminó');
       },
     },
+    {
+      name: 'permisos: al decidir una petición, el foco no pasa a la fila de otra petición',
+      fn: async (ctx) => {
+        // Two open requests, the first one focused. The first is decided by a direct POST (as another tab would), so the poll
+        // removes its row. Focus must not move into the second request's row: each row keeps its own elements.
+        const first = seedRequest(`/etc/e2e-${TAG}/focus-a.txt`);
+        const second = seedRequest(`/etc/e2e-${TAG}/focus-b.txt`);
+        await openPermissions(ctx);
+        const rowFirst = requestRow(ctx, first);
+        const rowSecond = requestRow(ctx, second);
+        await rowFirst.waitFor({ timeout: 10000 });
+        await rowSecond.waitFor({ timeout: 10000 });
+
+        const allowAlways = rowFirst.getByRole('button', { name: 'Permitir siempre', exact: true });
+        await allowAlways.focus();
+        ctx.assert(await allowAlways.evaluate((el) => el === document.activeElement), 'el botón no tiene el foco antes de decidir');
+
+        await ctx.page.evaluate(async (id) => {
+          const response = await fetch(`/bots/permissions/requests/${id}/decision`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ decision: 'allow_always' }),
+            credentials: 'same-origin',
+          });
+          if (!response.ok) throw new Error(`decision refused: ${response.status}`);
+        }, first);
+
+        // The poll (every 3 seconds) removes the decided row.
+        await rowFirst.waitFor({ state: 'hidden', timeout: 12000 });
+        ctx.assert((await requestRow(ctx, second).count()) === 1, 'la otra petición desapareció con la decisión');
+        const focusInSecond = await ctx.page.evaluate((id) => {
+          const active = document.activeElement;
+          return !!(active && active.closest(`[data-permission-request="${id}"]`));
+        }, second);
+        ctx.assert(!focusInSecond, 'el foco pasó a la petición de otra fila: Enter respondería a una petición que no se eligió');
+      },
+    },
   ],
 };

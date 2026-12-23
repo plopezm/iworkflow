@@ -165,6 +165,8 @@ type BotDetail struct {
 	// Exceptions are the network exceptions of the bot, and the draft of the form that adds one.
 	Exceptions     []ExceptionRow
 	ExceptionDraft ExceptionRow
-	Notice         Notice
-	Failure        string
+	// ExceptionsUnreadable says the exceptions could not be read: the section shows the failure, not an empty list.
+	ExceptionsUnreadable bool
+	Notice               Notice
+	Failure              string
 }

@@ -220,9 +220,10 @@ func (s *PermissionStore) ListDecided(ctx context.Context, limit int) ([]guard.P
 	return pendingList(rows), nil
 }
 
-// ListGrants returns the grants, newest first.
+// ListGrants returns the grants, newest first. A limit of zero or less lists every grant: a grant that is not listed cannot
+// be revoked, so the list is never capped.
 func (s *PermissionStore) ListGrants(ctx context.Context, limit int) ([]guard.Grant, error) {
-	rows, err := s.queries.ListGrants(ctx, int64(clampLimit(limit)))
+	rows, err := s.queries.ListGrants(ctx, grantLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("list grants: %w", err)
 	}
@@ -289,6 +290,14 @@ func rollbackPermission(ctx context.Context, conn *sql.Conn) {
 	if _, err := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK"); err != nil {
 		_ = conn.Raw(func(any) error { return driver.ErrBadConn }) // discards the connection; its error is the rollback's
 	}
+}
+
+// grantLimit is the SQL limit of a grant listing. SQLite reads a negative limit as no limit, which lists every grant.
+func grantLimit(limit int) int64 {
+	if limit <= 0 {
+		return -1
+	}
+	return int64(limit)
 }
 
 func clampLimit(limit int) int {

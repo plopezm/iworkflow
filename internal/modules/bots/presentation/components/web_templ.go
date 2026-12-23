@@ -398,7 +398,7 @@ func BotExceptions(view state.BotDetail) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if len(view.Exceptions) == 0 {
+		if len(view.Exceptions) == 0 && !view.ExceptionsUnreadable {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "<p class=\"muted text-sm\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

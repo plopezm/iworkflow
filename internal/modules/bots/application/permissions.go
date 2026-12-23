@@ -12,8 +12,12 @@ import (
 // DecidedByUser is who decides the requests of the screens: the user of the app, who is the only one that reaches them.
 const DecidedByUser = "user"
 
-// permissionListLimit bounds each list of the permissions screen. The store keeps at most as many decided requests.
+// permissionListLimit bounds the open and the decided lists. The store keeps at most as many decided requests. The open list
+// is oldest first, so past this bound the newest open requests wait behind the listed ones until one of them is answered.
 const permissionListLimit = 50
+
+// allGrants asks the book for every grant. An allowance that is not listed cannot be revoked, so the grants are never capped.
+const allGrants = 0
 
 // PermissionsView is the permissions screen: the open requests, the decided ones and the grants, with the names of the bots.
 type PermissionsView struct {
@@ -44,7 +48,7 @@ func (u *ListPermissions) Execute(ctx context.Context) (PermissionsView, error) 
 	if err != nil {
 		return PermissionsView{}, fmt.Errorf("list decided permission requests: %w", err)
 	}
-	grants, err := u.book.ListGrants(ctx, permissionListLimit)
+	grants, err := u.book.ListGrants(ctx, allGrants)
 	if err != nil {
 		return PermissionsView{}, fmt.Errorf("list permission grants: %w", err)
 	}

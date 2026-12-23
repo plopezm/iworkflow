@@ -3,6 +3,7 @@ package bots_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -66,6 +67,8 @@ type screenEnv struct {
 	permStore *persistence.PermissionStore
 	audit     *persistence.GuardAudit
 	web       *persistence.WebSettings
+	// db is the database under the screens, for the tests that break one table to see the screen report it.
+	db *sql.DB
 }
 
 // screenResolver answers the names of the exception tests: fileserver.lan is a private host, and any other name does not
@@ -140,7 +143,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	handlers.Mount(r)
 	return screenEnv{
 		repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r,
-		guard: botGuard, permStore: permStore, audit: audit, web: web,
+		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db,
 	}
 }
 

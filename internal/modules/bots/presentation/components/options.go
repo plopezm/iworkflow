@@ -10,8 +10,16 @@ import (
 // hostTarget is the selector of the screen that every action replaces.
 const hostTarget = "#" + state.HostID
 
-// permissionsTarget is the selector of the container that the actions of the permissions screen refresh.
-const permissionsTarget = "#" + state.PermissionsHostID
+// permissionsTarget is the selector of the body that the actions of the permissions screen answer with.
+const permissionsTarget = "#" + state.PermissionsBodyID
+
+// permissionsPollSync is the sync of the poll: a poll is dropped while an answer is pending on the body, so it cannot morph
+// back a state that an answer has just replaced.
+const permissionsPollSync = "#" + state.PermissionsBodyID + ":drop"
+
+// permissionsSync is the sync of each action: it queues behind a poll in flight on the same body, so its answer is the last
+// one the body receives.
+const permissionsSync = "#" + state.PermissionsBodyID + ":queue"
 
 // kindOptions are the protocols a provider can speak, in display order.
 func kindOptions(ctx context.Context) []ui.FormOption {

@@ -3,6 +3,7 @@ package inbound
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -77,17 +78,18 @@ func (h *Handlers) deleteWebSearch(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.WebSearch(h.webScreen(ctx, screen, nil)))
 }
 
-// exceptionRows lists the exceptions of a bot for its page. A failure to read them leaves the list empty.
-func (h *Handlers) exceptionRows(ctx context.Context, id string) []state.ExceptionRow {
+// exceptionRows lists the exceptions of a bot for its page. A failure to read them is returned: the page shows it instead of
+// an empty list, which would read as "the bot reaches no private network".
+func (h *Handlers) exceptionRows(ctx context.Context, id string) ([]state.ExceptionRow, error) {
 	exceptions, err := h.uc.ListFetchExceptions.Execute(ctx, id)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("read the network exceptions: %w", err)
 	}
 	rows := make([]state.ExceptionRow, 0, len(exceptions))
 	for _, ex := range exceptions {
 		rows = append(rows, state.ExceptionRow{Host: ex.Host, Port: ex.Port, PortText: strconv.Itoa(ex.Port)})
 	}
-	return rows
+	return rows, nil
 }
 
 // addException adds an exception to a bot and answers with the bot's page. A refused exception keeps the draft in the form.
