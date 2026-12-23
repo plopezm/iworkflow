@@ -59,6 +59,9 @@ Most flags have an environment variable (`--version` has none), and a flag wins 
 | `--max-bundle-bytes` | `IRELAY_MAX_BUNDLE_BYTES` | 2 GiB | Largest code bundle one upload may carry |
 | `--git-timeout` | `IRELAY_GIT_TIMEOUT` | `2m` | Time limit of one git command |
 | `--transfer-timeout` | `IRELAY_TRANSFER_TIMEOUT` | `10m` | Time limit of one git command that reads a bundle |
+| `--agent-bin` | `IRELAY_AGENT_BIN` (`name=path`, comma-separated) | none | File an agent program runs, when it is not on the node's `PATH`. Repeat the flag for more; a flag replaces the variable's entry of the same name. The master names the program, never a path |
+
+The node reports the agent programs it can run (`claude`, `pi`, `gentle-shell`): one that is on its `PATH` or has an `--agent-bin` path. The task form offers, for a chosen node, only the agents that node can run.
 
 `irelay --version` prints the relay protocol version. A missing root or an invalid fingerprint stops the node at start with exit code 2 and a message that names the problem.
 
@@ -160,6 +163,7 @@ These are the limits of relay mode in this version:
 - **A new session is not offered for a node task.** A terminal task has no new session, here or on a node: the button is hidden, and a request for one is refused before the node is asked, so nothing changes on the node.
 - **Remote tasks run in Terminal mode only.** A task on a node that is set to **Chat** (stream-json) is refused at the start with a message that says nodes run their agents in terminal mode. The task stays in backlog, with no worktree created on the node.
 - **Only Claude Code runs on a node.** Any other agent is refused before the task is claimed. The task stays in backlog and nothing is created on the node. Pick Claude Code, or run the task on this PC.
+- **A node without Claude Code is refused before the claim.** The node is asked which programs it runs before the task is claimed. A node that lacks the program refuses the start, with nothing created on it. A node that predates the capability route is trusted for Claude Code only; for any other agent the start is refused and the message asks you to update irelay on the node.
 - **Agent logins and binaries are configured by hand on each node.** The master's `IWF_CLAUDE_BIN` and similar settings do not apply to a node, which uses `claude` from its own `PATH`.
 - **The master's shell setting does not apply to node terminals.** A terminal of a remote task starts the node's login shell.
 - **Multi-project tasks, images and related projects are refused on a node.** They are refused before the task is claimed, so the task stays in backlog and nothing is created on the node.

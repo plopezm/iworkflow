@@ -59,6 +59,9 @@ La mayoría de los flags tienen una variable de entorno (`--version` no tiene), 
 | `--max-bundle-bytes` | `IRELAY_MAX_BUNDLE_BYTES` | 2 GiB | Tamaño máximo de un paquete de código por subida |
 | `--git-timeout` | `IRELAY_GIT_TIMEOUT` | `2m` | Límite de tiempo de un comando git |
 | `--transfer-timeout` | `IRELAY_TRANSFER_TIMEOUT` | `10m` | Límite de tiempo de un comando git que lee un paquete |
+| `--agent-bin` | `IRELAY_AGENT_BIN` (`nombre=ruta`, separadas por comas) | ninguna | Archivo que ejecuta un programa de agente cuando no está en el `PATH` del nodo. Repite el flag para más; un flag sustituye la entrada de la variable con el mismo nombre. El maestro nombra el programa, nunca una ruta |
+
+El nodo informa de los programas de agente que puede ejecutar (`claude`, `pi`, `gentle-shell`): uno que está en su `PATH` o que tiene una ruta `--agent-bin`. El formulario de tarea ofrece, para un nodo elegido, solo los agentes que ese nodo puede ejecutar.
 
 `irelay --version` imprime la versión del protocolo relay. Una raíz que falta o una huella no válida detienen el nodo al arrancar con código de salida 2 y un mensaje que nombra el problema.
 
@@ -160,6 +163,7 @@ Estos son los límites del modo relay en esta versión:
 - **No se ofrece una nueva sesión para una tarea de nodo.** Una tarea en terminal no tiene nueva sesión, ni aquí ni en un nodo: el botón se oculta, y una petición de nueva sesión se rechaza antes de preguntar al nodo, así que nada cambia en el nodo.
 - **Las tareas remotas se ejecutan solo en modo Terminal.** Una tarea en un nodo configurada en **Chat** (stream-json) se rechaza al arrancar con un mensaje que indica que los nodos solo ejecutan sus agentes en modo terminal. La tarea se queda en backlog, sin worktree creado en el nodo.
 - **Solo Claude Code se ejecuta en un nodo.** Cualquier otro agente se rechaza antes de reclamar la tarea. La tarea se queda en backlog y no se crea nada en el nodo. Elige Claude Code, o ejecuta la tarea en este PC.
+- **Un nodo sin Claude Code rechaza el inicio antes de reclamar.** Antes de reclamar la tarea se le pregunta al nodo qué programas ejecuta. Un nodo que no tiene el programa rechaza el inicio, sin crear nada en él. Un nodo anterior a la ruta de capacidades solo se fía de Claude Code; para cualquier otro agente el inicio se rechaza y el mensaje pide actualizar irelay en el nodo.
 - **Los logins y los binarios de los agentes se configuran a mano en cada nodo.** Las variables del maestro, como `IWF_CLAUDE_BIN`, no se aplican a un nodo, que usa `claude` de su propio `PATH`.
 - **La configuración de shell del maestro no se aplica a las terminales de los nodos.** La terminal de una tarea remota arranca el shell de login del nodo.
 - **Las tareas multiproyecto, las imágenes y los proyectos relacionados se rechazan en un nodo.** Se rechazan antes de reclamar la tarea, así que la tarea se queda en backlog y no se crea nada en el nodo.
