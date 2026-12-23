@@ -1,0 +1,145 @@
+// Run with: node --test web/static/js/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { LANGUAGE_CHANGED_EVENT, applyLanguage, isTerminalPath, keepLiveDock, paneNeedsRefresh } from './language.js';
+
+// A fake element: attributes, a dataset view over them, and the properties the language code reads.
+function element(attrs = {}, extra = {}) {
+  return { attrs: { ...attrs }, getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }, setAttribute(name, value) { this.attrs[name] = value; }, dataset: { ...extra.dataset }, ...extra };
+}
+
+test('the language change is announced by the one event name the server sends and the client listens to', () => {
+  assert.equal(LANGUAGE_CHANGED_EVENT, 'iw:language-changed');
+});
+
+test('a terminal is never reloaded: its session is live, so only the path /terminals and below count', () => {
+  assert.equal(isTerminalPath('/terminals'), true);
+  assert.equal(isTerminalPath('/terminals/s1'), true);
+  assert.equal(isTerminalPath('/terminalsX'), false);
+  assert.equal(isTerminalPath('/settings/language'), false);
+  assert.equal(isTerminalPath(undefined), false);
+});
+
+test('a loaded dock pane that is not a terminal is refreshed in place; an unloaded pane or an inline one is not', () => {
+  const loaded = { dataset: { loaded: 'true', src: '/dock/pane?path=%2Fsettings', path: '/settings' } };
+  const terminal = { dataset: { loaded: 'true', src: '/dock/pane?path=%2Fterminals%2Fs1', path: '/terminals/s1' } };
+  const notLoaded = { dataset: { src: '/dock/pane?path=%2Fx', path: '/x' } };
+  const inline = { dataset: { loaded: 'true', src: '', path: '/x' } };
+  assert.equal(paneNeedsRefresh(loaded), true);
+  assert.equal(paneNeedsRefresh(terminal), false);
+  assert.equal(paneNeedsRefresh(notLoaded), false);
+  assert.equal(paneNeedsRefresh(inline), false);
+});
+
+test('the dock is vetoed from the morph only while a language change morphs the shell', async () => {
+  const dock = element({ id: 'dock' }, { id: 'dock' });
+  const other = element({ id: 'sidebar' }, { id: 'sidebar' });
+  assert.equal(keepLiveDock(dock), undefined, 'outside a language change the hook decides nothing');
+
+  const doc = fakeLiveDocument();
+  const seen = [];
+  await applyLanguage({
+    ...fakeDeps(doc),
+    morph: (live) => {
+      seen.push(keepLiveDock(dock), keepLiveDock(other));
+      return live;
+    },
+  });
+  assert.deepEqual(seen, [false, undefined, false, undefined], 'the dock is kept and the rest is morphed, in every region');
+  assert.equal(keepLiveDock(dock), undefined, 'the veto ends with the change');
+});
+
+test('applying a language updates the document language, title and confirm labels, morphs the shell and prompt regions, and refreshes the loaded non-terminal panes', async () => {
+  const doc = fakeLiveDocument();
+  const morphed = [];
+  const processed = [];
+  const requested = [];
+  const location = { pathname: '/settings', search: '?x=1', hash: '#top' };
+  const fetched = [];
+  await applyLanguage({
+    doc,
+    location,
+    fetchPage: async (url) => {
+      fetched.push(url);
+      return '<html lang="de"><head><title>Einstellungen</title></head><body data-confirm-ok="OK" data-confirm-cancel="Abbrechen"></body></html>';
+    },
+    parse: (html) => fakeFreshDocument(html),
+    morph: (live, html) => morphed.push([live.dataset.languageRegion, html]),
+    process: (el) => processed.push(el.dataset.languageRegion),
+    requestPane: (src, pane) => requested.push([src, pane.dataset.path]),
+  });
+  assert.deepEqual(fetched, ['/settings?x=1'], 'the current page is read without the hash and the request is a full page');
+  assert.equal(doc.documentElement.getAttribute('lang'), 'de');
+  assert.equal(doc.title, 'Einstellungen');
+  assert.equal(doc.body.getAttribute('data-confirm-ok'), 'OK');
+  assert.equal(doc.body.getAttribute('data-confirm-cancel'), 'Abbrechen');
+  assert.deepEqual(morphed.map(([region]) => region), ['shell', 'prompts']);
+  assert.deepEqual(processed, ['shell', 'prompts'], 'the morphed fragments are processed by htmx again');
+  assert.deepEqual(requested, [['/dock/pane?path=%2Fsettings', '/settings']], 'only the loaded non-terminal pane is refreshed');
+});
+
+test('the language change never reloads the page', () => {
+  const source = readFileSync(new URL('./language.js', import.meta.url), 'utf8');
+  assert.equal(/location\.reload|location\.href\s*=|location\.assign|location\.replace/.test(source), false);
+});
+
+// ----- fakes -----------------------------------------------------------------------------------
+
+function fakeLiveDocument() {
+  const regions = {
+    shell: element({}, { dataset: { languageRegion: 'shell' }, innerHTML: '<dock/>' }),
+    prompts: element({}, { dataset: { languageRegion: 'prompts' }, innerHTML: '<prompt/>' }),
+  };
+  const panes = [
+    element({}, { dataset: { dockPane: '', src: '/dock/pane?path=%2Fsettings', loaded: 'true', path: '/settings' } }),
+    element({}, { dataset: { dockPane: '', src: '/dock/pane?path=%2Fterminals%2Fs1', loaded: 'true', path: '/terminals/s1' } }),
+  ];
+  return {
+    documentElement: element({ lang: 'es' }),
+    body: element({ 'data-confirm-ok': 'Aceptar' }),
+    title: 'Configuración',
+    querySelector(sel) {
+      const match = /data-language-region="(\w+)"/.exec(sel);
+      return match ? regions[match[1]] : null;
+    },
+    querySelectorAll(sel) {
+      return sel === '[data-dock-pane][data-src]' ? panes : [];
+    },
+    regions,
+  };
+}
+
+function fakeFreshDocument(html) {
+  const lang = /lang="(\w+)"/.exec(html)?.[1];
+  const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? '';
+  const body = element({
+    'data-confirm-ok': /data-confirm-ok="([^"]*)"/.exec(html)?.[1],
+    'data-confirm-cancel': /data-confirm-cancel="([^"]*)"/.exec(html)?.[1],
+  });
+  const fresh = {
+    shell: { innerHTML: '<dock/>' },
+    prompts: { innerHTML: '' },
+  };
+  return {
+    documentElement: element(lang ? { lang } : {}),
+    title,
+    body,
+    querySelector(sel) {
+      const match = /data-language-region="(\w+)"/.exec(sel);
+      return match ? fresh[match[1]] : null;
+    },
+  };
+}
+
+function fakeDeps(doc) {
+  return {
+    doc,
+    location: { pathname: '/', search: '' },
+    fetchPage: async () => '<html lang="de"><head><title>T</title></head><body></body></html>',
+    parse: (html) => fakeFreshDocument(html),
+    morph: () => {},
+    process: () => {},
+    requestPane: () => {},
+  };
+}

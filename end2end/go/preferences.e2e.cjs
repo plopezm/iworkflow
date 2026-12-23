@@ -105,7 +105,7 @@ module.exports = {
           antes === 'Configuración',
           `la UI no arranca en español (h1="${antes}"); el test de idioma deja el estado en "es"`
         );
-        // Cambia a alemán: save_language + reload en el nuevo idioma.
+        // Cambia a alemán: save_language, y la página se vuelve a pintar en el nuevo idioma sin recargarse.
         await ctx.page.getByRole('button', { name: 'Deutsch' }).first().click();
         await ctx.page.waitForLoadState('load').catch(() => {});
         let t = await titulo();

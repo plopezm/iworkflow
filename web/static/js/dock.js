@@ -8,6 +8,7 @@
 // document exists.
 
 import { registerMorphNodeHook } from './morph_hooks.js';
+import { LANGUAGE_CHANGED_EVENT } from './language.js';
 
 export const LAYOUT_STORAGE_KEY = 'iwf-dock-layout';
 export const NARROW_QUERY = '(max-width: 767px)';
@@ -508,6 +509,9 @@ function init() {
   // Restore the saved layout; the root path opens nothing, any other path opens its tab.
   const path = location.pathname;
   restore(path === '/' ? '' : path);
+  // A language change re-renders the tab titles and the menus of the dock in the new language. The panes stay as they
+  // are (keepPane); language.js re-fetches their content, so no pane is reloaded here.
+  document.addEventListener(LANGUAGE_CHANGED_EVENT, () => restore(''));
 }
 
 if (typeof document !== 'undefined' && typeof htmx !== 'undefined') {
