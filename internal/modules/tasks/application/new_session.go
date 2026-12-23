@@ -95,7 +95,7 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 	if err != nil {
 		return err
 	}
-	if err := markSessionPending(ctx, u.sessions, id, u.lifecycle.clock()); err != nil {
+	if err := u.lifecycle.sessionBook.markPending(ctx, u.sessions, id, u.lifecycle.clock()); err != nil {
 		return err
 	}
 	if u.runtime.IsRunning(ctx, id) {

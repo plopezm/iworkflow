@@ -26,6 +26,8 @@ type TaskLifecycle struct {
 	// endListeners are told when a task ends (see endsTask) and when it is removed. They run before the event is
 	// published, so a client that refetches on the event already finds the ended state.
 	endListeners []func(id models.TaskID)
+	// sessionBook holds the sessions whose write failed for good. It is shared by every use case of the task lifecycle.
+	sessionBook sessionBook
 }
 
 // NewTaskLifecycle builds the lifecycle on its ports.

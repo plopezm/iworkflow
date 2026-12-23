@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -30,10 +29,6 @@ type HandleAgentEvent struct {
 	shownToasts *noticeCoalescer
 	// sessions keeps the claude session of each task. Optional: nil keeps no session.
 	sessions outbound.TaskAgentSessions
-	// sessionMu guards unsavedSessions.
-	sessionMu sync.Mutex
-	// unsavedSessions holds the session of each task whose write failed for good: the next event of the task writes it again.
-	unsavedSessions map[models.TaskID]string
 }
 
 // NewHandleAgentEvent builds the use case.
@@ -70,10 +65,10 @@ func (u *HandleAgentEvent) SetIdleHook(hook func(models.TaskID)) {
 // without loading the task. The exit of an agent that is being restarted on purpose is dropped entirely: it is
 // neither recorded nor published, and the task keeps its status.
 func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event models.AgentEvent) error {
-	u.retryUnsavedSession(ctx, id)
 	if _, exited := event.(models.ProcessExited); exited && u.guard.Active(id) {
 		return nil
 	}
+	u.lifecycle.sessionBook.replay(ctx, u.sessions, id, u.clock())
 	if changed, reported := event.(models.AgentSessionChanged); reported {
 		return u.keepSession(ctx, id, changed.SessionID)
 	}
@@ -138,48 +133,7 @@ func (u *HandleAgentEvent) keepSession(ctx context.Context, id models.TaskID, se
 	if u.sessions == nil {
 		return nil
 	}
-	err := storeSession(ctx, u.sessions, id, sessionID, u.clock())
-	u.setUnsavedSession(id, sessionID, err != nil)
-	return err
-}
-
-// retryUnsavedSession writes again the session of the task whose last write failed for good. It runs before each event of
-// the task, so a session is not lost to a store that was down for a moment. A write that still fails is kept for the next event.
-func (u *HandleAgentEvent) retryUnsavedSession(ctx context.Context, id models.TaskID) {
-	if u.sessions == nil {
-		return
-	}
-	sessionID, unsaved := u.unsavedSession(id)
-	if !unsaved {
-		return
-	}
-	err := storeSession(ctx, u.sessions, id, sessionID, u.clock())
-	u.setUnsavedSession(id, sessionID, err != nil)
-	if err != nil {
-		slog.Warn("could not store the agent session", "task_id", id.String(), "error", err)
-	}
-}
-
-// unsavedSession returns the session of the task that is still waiting to be stored, if any.
-func (u *HandleAgentEvent) unsavedSession(id models.TaskID) (string, bool) {
-	u.sessionMu.Lock()
-	defer u.sessionMu.Unlock()
-	sessionID, unsaved := u.unsavedSessions[id]
-	return sessionID, unsaved
-}
-
-// setUnsavedSession keeps the session of the task as waiting to be stored, or forgets it once it is stored.
-func (u *HandleAgentEvent) setUnsavedSession(id models.TaskID, sessionID string, unsaved bool) {
-	u.sessionMu.Lock()
-	defer u.sessionMu.Unlock()
-	if !unsaved {
-		delete(u.unsavedSessions, id)
-		return
-	}
-	if u.unsavedSessions == nil {
-		u.unsavedSessions = make(map[models.TaskID]string)
-	}
-	u.unsavedSessions[id] = sessionID
+	return u.lifecycle.sessionBook.store(ctx, u.sessions, id, sessionID, u.clock())
 }
 
 // toastTerminalNotice shows the notice as a toast when its task is in terminal mode and the same text was not shown

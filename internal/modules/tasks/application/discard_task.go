@@ -80,7 +80,7 @@ func (u *DiscardTask) Execute(ctx context.Context, id models.TaskID) error {
 	if err := u.lifecycle.Transition(detached, id, models.StatusDiscarded, nil); err != nil {
 		return err
 	}
-	forgetSession(detached, u.sessions, id)
+	u.lifecycle.sessionBook.forget(detached, u.sessions, id)
 	if u.listener != nil {
 		bounded, cancel := context.WithTimeout(detached, listenerTimeout)
 		defer cancel()

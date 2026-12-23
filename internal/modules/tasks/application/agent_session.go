@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"iworkflow/internal/modules/tasks/domain/models"
@@ -59,4 +60,66 @@ func storeSession(ctx context.Context, sessions outbound.TaskAgentSessions, id m
 		}
 		backoff *= 2
 	}
+}
+
+// sessionBook holds the session of each task whose write failed for good, so the next event of the task writes it again.
+// A markPending or a forget ends the held session for good, so a replaced session is never written back. Writes and drops
+// share one lock, so a replay never lands after the drop that followed it. It lives on the shared task lifecycle.
+type sessionBook struct {
+	mu   sync.Mutex
+	held map[models.TaskID]string
+}
+
+// store writes the session the agent reported and holds it when the write fails for good.
+func (b *sessionBook) store(ctx context.Context, sessions outbound.TaskAgentSessions, id models.TaskID, sessionID string, at time.Time) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.write(ctx, sessions, id, sessionID, at)
+}
+
+// replay writes again the held session of the task, if any. It runs before each event of the task, so a session is not
+// lost to a store that was down for a moment.
+func (b *sessionBook) replay(ctx context.Context, sessions outbound.TaskAgentSessions, id models.TaskID, at time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sessionID, held := b.held[id]
+	if !held || sessions == nil {
+		return
+	}
+	if err := b.write(ctx, sessions, id, sessionID, at); err != nil {
+		slog.Warn("could not store the agent session", "task_id", id.String(), "error", err)
+	}
+}
+
+// markPending marks the agent of the task as starting without a session, and drops the held session once the mark is stored.
+func (b *sessionBook) markPending(ctx context.Context, sessions outbound.TaskAgentSessions, id models.TaskID, at time.Time) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := markSessionPending(ctx, sessions, id, at); err != nil {
+		return err
+	}
+	delete(b.held, id)
+	return nil
+}
+
+// forget drops the stored session of a task that ended, and the session held for it.
+func (b *sessionBook) forget(ctx context.Context, sessions outbound.TaskAgentSessions, id models.TaskID) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.held, id)
+	forgetSession(ctx, sessions, id)
+}
+
+// write stores the session and holds it when the write fails for good. The caller holds the lock.
+func (b *sessionBook) write(ctx context.Context, sessions outbound.TaskAgentSessions, id models.TaskID, sessionID string, at time.Time) error {
+	err := storeSession(ctx, sessions, id, sessionID, at)
+	if err == nil {
+		delete(b.held, id)
+		return nil
+	}
+	if b.held == nil {
+		b.held = make(map[models.TaskID]string)
+	}
+	b.held[id] = sessionID
+	return err
 }

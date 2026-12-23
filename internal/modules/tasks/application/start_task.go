@@ -269,7 +269,7 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	}
 	related := u.related.Execute(ctx, task.ID)
 	options.AddDirs = related.AddDirs
-	if err = markSessionPending(ctx, u.sessions, task.ID, u.clock()); err != nil {
+	if err = u.lifecycle.sessionBook.markPending(ctx, u.sessions, task.ID, u.clock()); err != nil {
 		return err
 	}
 	if err = u.runtime.Start(ctx, task.ID, task.WorktreePath, false, options, u.sink); err != nil {
