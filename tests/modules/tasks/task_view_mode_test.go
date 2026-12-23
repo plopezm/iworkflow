@@ -96,11 +96,13 @@ func TestTaskViewModeMigrationDropsTheCopiedModes(t *testing.T) {
 	ctx := context.Background()
 	repo := newRepo(t)
 	provider := migrationProvider(t, repo.DB)
-	_, err := provider.DownTo(ctx, viewModeColumnVersion)
-	require.NoError(t, err)
 	workspaceID := insertWorkspace(t, repo.DB, "/ws/copied")
 	task := newTask(t, workspaceID, "copiada", models.StatusBacklog)
+	// The row is written while the schema is the current one: the rollback below drops the columns added after its target,
+	// and the insert names all of them.
 	insertTask(t, repo, task)
+	_, err := provider.DownTo(ctx, viewModeColumnVersion)
+	require.NoError(t, err)
 	_, err = repo.DB.ExecContext(ctx, "UPDATE tasks SET view_mode = 'terminal' WHERE id = ?", task.ID.String())
 	require.NoError(t, err)
 

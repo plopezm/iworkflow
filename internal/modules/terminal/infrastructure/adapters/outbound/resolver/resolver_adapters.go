@@ -6,6 +6,9 @@ package resolver
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -61,4 +64,15 @@ func (a *TaskPathAdapter) Resolve(ctx context.Context, taskID uuid.UUID) (models
 		return models.TaskTarget{}, terminalerrors.ErrTaskNotFound
 	}
 	return *found, nil
+}
+
+// NodeFolder returns the folder of a task worktree on its irelay node: the worktree relative to root, the folder this PC
+// keeps worktrees in, with forward slashes, which is the form the node takes on the wire. A worktree outside root, or root
+// itself, has no node folder and is an error.
+func NodeFolder(root string, path string) (string, error) {
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == "." || rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("the worktree %s is outside the worktrees folder", path)
+	}
+	return filepath.ToSlash(rel), nil
 }

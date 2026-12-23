@@ -208,7 +208,7 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	if h.uc.ViewModes != nil {
 		task.ViewMode = h.uc.ViewModes.EffectiveViewMode(ctx, task)
 	}
-	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages()}
+	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages(), ResultPending: task.AwaitsResultSync()}
 	view.CanBtw = h.canBtw(task)
 	if view.CanBtw {
 		view.Btw = h.btwView(ctx, task.ID)
@@ -246,9 +246,10 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	return view
 }
 
-// canBtw tells whether the runtime of the task answers btw questions: the same check the use case makes before it asks.
+// canBtw tells whether the runtime of the task answers btw questions: the same check the use case makes before it asks. A
+// task on an irelay node offers none, because its fork would run on this PC.
 func (h *DetailHandlers) canBtw(task models.Task) bool {
-	return h.uc.Capabilities != nil && h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
+	return !task.IsRemote() && h.uc.Capabilities != nil && h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
 }
 
 // btwListCanOffer tells whether the btw entry is offered for the runtime alone. A task reset to backlog has no session, and
@@ -386,7 +387,7 @@ func (h *DetailHandlers) mergeTask(w http.ResponseWriter, r *http.Request) {
 	outcome, runErr := h.uc.Merge.Execute(ctx, id)
 	web.Trigger(w, boardRefreshEvent)
 	if runErr != nil {
-		h.renderPage(w, r, scope, id, errorText(runErr))
+		h.renderPage(w, r, scope, id, actionText(ctx, runErr))
 		return
 	}
 	mapped := dto.MergeOutcomeFromDomain(outcome)
@@ -409,7 +410,7 @@ func (h *DetailHandlers) answerAction(w http.ResponseWriter, r *http.Request, ru
 	}
 	runErr := run(r.Context(), id)
 	web.Trigger(w, boardRefreshEvent)
-	h.renderPage(w, r, scope, id, errorText(runErr))
+	h.renderPage(w, r, scope, id, actionText(r.Context(), runErr))
 }
 
 // leaveAction runs an action that ends the page of the task. A success closes the tab and opens nothing; a
@@ -422,7 +423,7 @@ func (h *DetailHandlers) leaveAction(w http.ResponseWriter, r *http.Request, run
 		return
 	}
 	if runErr := run(ctx, id); runErr != nil {
-		web.Render(w, r, http.StatusOK, shared.ErrorText(runErr.Error()))
+		web.Render(w, r, http.StatusOK, shared.ErrorText(actionText(ctx, runErr)))
 		return
 	}
 	web.Trigger(w, boardRefreshEvent)

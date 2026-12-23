@@ -210,7 +210,7 @@ func createTask(t *testing.T, application *App, workspace workspacesmodels.Works
 func startTask(t *testing.T, application *App, task tasksmodels.Task) tasksmodels.Task {
 	t.Helper()
 	ctx := context.Background()
-	claimed, err := application.tasks.Lifecycle.Repository().ClaimForStart(ctx, task.ID, "iwf/arregla-login", filepath.Join(t.TempDir(), "arregla-login"), "main")
+	claimed, err := application.tasks.Lifecycle.Repository().ClaimForStart(ctx, task.ID, "", "iwf/arregla-login", filepath.Join(t.TempDir(), "arregla-login"), "main")
 	require.NoError(t, err)
 	require.True(t, claimed)
 	started, err := application.tasks.Get.Execute(ctx, task.ID)
@@ -507,7 +507,7 @@ func idleTaskInWorktree(t *testing.T, application *App, task tasksmodels.Task) t
 	runGit(t, worktree, "init", "-q", "-b", "iwf/arregla-login")
 	runGit(t, worktree, "-c", "user.name=iworkflow", "-c", "user.email=iworkflow@example.com", "commit", "-q", "--allow-empty", "-m", "init")
 	repository := application.tasks.Lifecycle.Repository()
-	claimed, err := repository.ClaimForStart(ctx, task.ID, "iwf/arregla-login", worktree, "main")
+	claimed, err := repository.ClaimForStart(ctx, task.ID, "", "iwf/arregla-login", worktree, "main")
 	require.NoError(t, err)
 	require.True(t, claimed)
 	require.NoError(t, repository.UpdateStatus(ctx, task.ID, tasksmodels.StatusIdle, nil))

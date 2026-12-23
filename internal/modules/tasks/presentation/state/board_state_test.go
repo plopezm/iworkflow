@@ -263,3 +263,12 @@ func TestGroupByStageAddsNoFallbackGroupWhenEveryStageIsKnown(t *testing.T) {
 
 	assert.Len(t, groups, len(state.StageOrder))
 }
+
+// The create page's agent section names the node it was rendered with, and a node-less address names none.
+func TestCreateAgentSectionPathCarriesTheNode(t *testing.T) {
+	t.Parallel()
+	agent := state.AgentFormState{SelectedRuntime: "claude"}
+
+	assert.Contains(t, state.CreateAgentSectionPath("s1", agent, "node-ana"), "node_id=node-ana")
+	assert.NotContains(t, state.CreateAgentSectionPath("s1", agent, ""), "node_id")
+}

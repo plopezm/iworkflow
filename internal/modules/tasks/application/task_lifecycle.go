@@ -23,6 +23,10 @@ type TaskLifecycle struct {
 	viewModes outbound.AgentViewModeDefault
 	// taskProjects gives the additional editable projects of a task. Nil means every task is single-project.
 	taskProjects outbound.TaskProjectRepository
+	// results holds the master copies of the node tasks. Nil means no node result is kept on this master.
+	results outbound.NodeResults
+	// turns serializes the steps that change the node worktree of a task: the result sync and the resume or new session.
+	turns taskTurns
 	// endListeners are told when a task ends (see endsTask) and when it is removed. They run before the event is
 	// published, so a client that refetches on the event already finds the ended state.
 	endListeners []func(id models.TaskID)

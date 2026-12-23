@@ -57,6 +57,13 @@ var (
 		De: "Das Formular konnte nicht gelesen werden: {error}",
 		Fr: "Le formulaire n’a pas pu être lu : {error}",
 	}
+	msgNodeUnavailable = i18n.Msg{
+		En: "The node chosen to run the task is not available",
+		Es: "el nodo elegido para ejecutar la tarea no está disponible",
+		Zh: "所选的任务运行节点不可用",
+		De: "Der Knoten für die Aufgabe ist nicht verfügbar",
+		Fr: "Le nœud choisi pour exécuter la tâche n’est pas disponible",
+	}
 	msgFormInvalid = i18n.Msg{
 		En: "The form is not valid",
 		Es: "el formulario no es válido",
@@ -142,3 +149,9 @@ var (
 		Fr: "Un message admet au plus {max} images",
 	}
 )
+
+// NodeUnavailable is the refusal of a node the task may not run on: it is unknown or disabled. The handlers show it in
+// the language of the request.
+func NodeUnavailable() *FormError {
+	return formErr(msgNodeUnavailable, nil)
+}

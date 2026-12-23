@@ -7,6 +7,8 @@ export PATH := $(shell go env GOPATH)/bin:$(PATH)
 DIST_DIR ?= dist
 GOEXE := $(shell go env GOEXE)
 BIN_FILE := iworkflow$(GOEXE)
+# Headless server (cmd/iworkflow-server): the same web server without the desktop shell, never opens a browser.
+SERVER_BIN_FILE := iworkflow-server$(GOEXE)
 ELECTRON_PLATFORM := $(strip $(if $(filter linux,$(shell go env GOOS)),--linux,$(if $(filter darwin,$(shell go env GOOS)),--mac,--win)))
 SITE_ADDR ?= 0.0.0.0:9000
 ARGS ?=
@@ -30,7 +32,7 @@ comma := ,
 # Where the packaged binary looks for the sherpa-onnx libraries: next to it (Windows needs no rpath).
 SHERPA_RPATH := $(if $(filter darwin,$(shell go env GOOS)),-Wl$(comma)-rpath$(comma)@loader_path/lib,$(if $(filter linux,$(shell go env GOOS)),-Wl$(comma)-rpath$(comma)$$ORIGIN/lib,))
 
-.PHONY: model tools generate templ sqlc css build dist run run-https prod dev dev-https test lint fmt vet bump-version electron electron-build electron-dev electron-dev-https electron-test e2e e2e-smoke
+.PHONY: model tools generate templ sqlc css build server dist irelay irelay-cross run run-https prod dev dev-https test lint fmt vet bump-version electron electron-build electron-dev electron-dev-https electron-test e2e e2e-smoke
 
 # Installs the generators that are missing. templ follows the version of the library in go.mod (generated code must match
 # it); sqlc and goose take the latest release. Tailwind is a standalone binary: it is downloaded from the pinned release
@@ -91,6 +93,11 @@ css:
 build: generate
 	go build $(GO_BUILD_TAGS) $(VERSION_LDFLAGS) -o bin/$(BIN_FILE) ./cmd/iworkflow
 
+# Headless server into bin/: the same web server as build, without Electron. Reach it from other devices with --addr.
+server: generate
+	mkdir -p bin
+	go build $(GO_BUILD_TAGS) $(VERSION_LDFLAGS) -o bin/$(SERVER_BIN_FILE) ./cmd/iworkflow-server
+
 dev: generate
 	go run $(GO_BUILD_TAGS) $(VERSION_LDFLAGS) ./cmd/iworkflow $(ARGS)
 
@@ -98,15 +105,36 @@ dev: generate
 # to accept it once. dev-https is kept as an alias of dev for existing scripts.
 dev-https: dev
 
-# Release package: stripped binary plus the static site, in $(DIST_DIR).
+# Release package in $(DIST_DIR): the stripped desktop binary (iworkflow, wrapped by the installer), the headless server
+# (iworkflow-server) and the static site they share.
 dist: generate
 	@test -n "$(APP_VERSION)" || { echo "Cannot read the version from electron/package.json; pass APP_VERSION=X.Y.Z" >&2; exit 1; }
 	rm -rf $(DIST_DIR)
 	mkdir -p $(DIST_DIR)
 	CGO_LDFLAGS='$(SHERPA_RPATH)' go build $(GO_BUILD_TAGS) -ldflags="-s -w -X main.version=$(APP_VERSION)" -o $(DIST_DIR)/$(BIN_FILE) ./cmd/iworkflow
+	CGO_LDFLAGS='$(SHERPA_RPATH)' go build $(GO_BUILD_TAGS) -ldflags="-s -w -X main.version=$(APP_VERSION)" -o $(DIST_DIR)/$(SERVER_BIN_FILE) ./cmd/iworkflow-server
 	cp -r web/static $(DIST_DIR)/site
 	@$(if $(findstring sherpa,$(GO_TAGS)),./scripts/copy_sherpa_libs.sh $(DIST_DIR),true)
 	@echo "Packaged into $(DIST_DIR)"
+
+# Relay node (irelay): a host build into bin/, and cross builds into $(DIST_DIR)/irelay/ for the supported targets.
+# Static (CGO_ENABLED=0) so each binary runs on its target without a toolchain. IRELAY_TARGETS overrides the list.
+IRELAY_BIN := irelay$(GOEXE)
+IRELAY_TARGETS ?= linux/amd64 darwin/arm64 darwin/amd64 windows/amd64
+
+irelay:
+	mkdir -p bin
+	go build -o bin/$(IRELAY_BIN) ./cmd/irelay
+
+irelay-cross:
+	@for target in $(IRELAY_TARGETS); do \
+		goos=$${target%/*}; goarch=$${target#*/}; ext=; \
+		if [ "$$goos" = windows ]; then ext=.exe; fi; \
+		out=$(DIST_DIR)/irelay/irelay-$$goos-$$goarch$$ext; \
+		mkdir -p $(DIST_DIR)/irelay && \
+		CGO_ENABLED=0 GOOS=$$goos GOARCH=$$goarch go build -o $$out ./cmd/irelay || exit 1; \
+		echo "Built $$out"; \
+	done
 
 # Start what `make dist` packaged. Pass flags with ARGS="--no-open"; listen address with SITE_ADDR.
 run:

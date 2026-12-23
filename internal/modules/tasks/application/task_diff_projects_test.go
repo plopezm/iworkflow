@@ -19,8 +19,8 @@ type projectWorktree struct {
 }
 
 // Exists answers the worktrees of the test, so each repository of the container can be present or missing.
-func (w projectWorktree) Exists(_ context.Context, path string) bool {
-	return w.existing[path]
+func (w projectWorktree) Exists(_ context.Context, path string) (bool, error) {
+	return w.existing[path], nil
 }
 
 // projectDiffCase is one call of a per-project diff: the project asked, the worktrees present, and the port call

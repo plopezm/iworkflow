@@ -56,6 +56,12 @@ func (u *ResumeTask) Execute(ctx context.Context, id models.TaskID) error {
 		return invalidState("reanudar", task.Status)
 	}
 	defer u.end(id)
+	// The turn of the task is held from the first read to the end, so a result sync of the task never runs between them.
+	release, err := u.lifecycle.turns.acquire(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
@@ -69,7 +75,12 @@ func (u *ResumeTask) Execute(ctx context.Context, id models.TaskID) error {
 	if err != nil {
 		return err
 	}
-	if err := u.runtime.Start(ctx, id, task.WorktreePath, true, options, u.sink); err != nil {
+	// The node worktree is live again from here, so the copy of its result from the last sync is released first: it no
+	// longer describes the task once the agent changes the branch.
+	if err := u.lifecycle.ReleaseNodeResults(ctx, task); err != nil {
+		return err
+	}
+	if err := u.runtime.Start(onTaskNode(ctx, task), id, task.WorktreePath, true, options, u.sink); err != nil {
 		return err
 	}
 	return u.lifecycle.Transition(ctx, id, models.StatusIdle, nil)
@@ -97,7 +108,12 @@ func (u *ResumeTask) end(id models.TaskID) {
 // worktree exists, the runtime continues sessions, and the related folders the agent may read now are included.
 // It starts nothing, so a caller can still back out before it stops a running agent.
 func prepareResume(ctx context.Context, worktrees outbound.Worktree, runtime outbound.AgentRuntime, launchSettings outbound.LaunchSettings, related *PrepareRelatedLaunch, task models.Task, viewMode models.AgentViewMode) (models.LaunchOptions, error) {
-	if !worktrees.Exists(ctx, task.WorktreePath) {
+	// The folder of a node task lives on its node: it is checked there, never on this PC.
+	exists, err := worktrees.Exists(onTaskNode(ctx, task), task.WorktreePath)
+	if err != nil {
+		return models.LaunchOptions{}, err
+	}
+	if !exists {
 		return models.LaunchOptions{}, werrors.WorktreeMissing(task.WorktreePath)
 	}
 	prepared, err := launchSettings.Prepare(ctx, task.WorktreePath, task.Agent)

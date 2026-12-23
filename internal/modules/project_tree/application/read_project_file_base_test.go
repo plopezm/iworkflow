@@ -14,7 +14,7 @@ func TestReadProjectFileBaseReturnsHeadContent(t *testing.T) {
 	git := &fakeGitStatus{base: &old}
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 
-	result, err := application.NewReadProjectFileBase(roots, git).Execute(context.Background(), anyScope(), "a.rs")
+	result, err := application.NewReadProjectFileBase(roots, git, nil).Execute(context.Background(), anyScope(), "a.rs")
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -27,7 +27,7 @@ func TestReadProjectFileBaseUntrackedFileHasNoBase(t *testing.T) {
 	git := &fakeGitStatus{}
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 
-	result, err := application.NewReadProjectFileBase(roots, git).Execute(context.Background(), anyScope(), "new.rs")
+	result, err := application.NewReadProjectFileBase(roots, git, nil).Execute(context.Background(), anyScope(), "new.rs")
 
 	require.NoError(t, err)
 	require.Nil(t, result)

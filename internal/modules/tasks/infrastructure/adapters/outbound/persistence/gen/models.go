@@ -141,6 +141,15 @@ type OpenWithLauncher struct {
 	Position int64
 }
 
+type RelayNode struct {
+	ID          string
+	Name        string
+	Address     string
+	Fingerprint string
+	Enabled     int64
+	CreatedAt   string
+}
+
 type Task struct {
 	ID                 string
 	WorkspaceID        string
@@ -169,6 +178,8 @@ type Task struct {
 	AgentThinking      *string
 	AgentProfile       *string
 	ViewMode           string
+	NodeID             *string
+	ResultPendingSince *string
 }
 
 type TaskAgentSession struct {

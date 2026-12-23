@@ -204,7 +204,18 @@ type EditForm struct {
 	RelatedProjects []RelatedProjectChoice
 	// Projects are the workspaces the picker lists, with the editable projects of the task marked.
 	Projects []ProjectChoice
-	Error    string
+	// Node is the irelay node the task runs on, empty for this PC; Nodes are the choices of the run-on selector.
+	Node  string
+	Nodes []NodeChoice
+	Error string
 	// BoardPath is where the page goes after a save (the board of the task's workspace).
 	BoardPath string
+}
+
+// NodeChoice is an irelay node the run-on selector offers. Unavailable marks the node a task still names though the
+// node is no longer enabled: it is listed so that the selector never shows "this PC" for a task that names another node.
+type NodeChoice struct {
+	ID          string
+	Name        string
+	Unavailable bool
 }

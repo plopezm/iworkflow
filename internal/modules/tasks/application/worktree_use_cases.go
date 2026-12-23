@@ -40,6 +40,9 @@ func (u *GetTaskDiff) ExecuteFor(ctx context.Context, id models.TaskID, project 
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
+	// A node task's worktree calls run on its node. Once the node released the worktree, the diff is the master's: the
+	// synced result of the task, diffed on this PC.
+	nodeCtx := outbound.WithWorktreeNode(ctx, task.NodeID)
 	if task.Status == models.StatusMerged && task.DiffRange != nil {
 		repoPath, rng, err := mergedRepoRange(ctx, u.lifecycle, task, project)
 		if err != nil {
@@ -56,11 +59,30 @@ func (u *GetTaskDiff) ExecuteFor(ctx context.Context, id models.TaskID, project 
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	// With the agent working, the changes are not committed yet: the worktree itself is read.
-	if u.worktrees.Exists(ctx, repo.WorktreePath) {
-		return u.worktrees.DiffLive(ctx, repo.WorktreePath, repo.BaseBranch)
+	// A finished node task whose result the master holds is read from that copy, so its node is not asked. Otherwise, with the
+	// agent working, the changes are not committed yet: the worktree itself is read.
+	synced, err := nodeResultReady(ctx, u.lifecycle, task)
+	if err != nil {
+		return models.TaskDiff{}, err
 	}
-	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, task.Branch)
+	if !synced {
+		exists, err := u.worktrees.Exists(nodeCtx, repo.WorktreePath)
+		if err != nil {
+			return models.TaskDiff{}, err
+		}
+		if exists {
+			return u.worktrees.DiffLive(nodeCtx, repo.WorktreePath, repo.BaseBranch)
+		}
+	}
+	branch, err := taskBranchRef(task)
+	if err != nil {
+		return models.TaskDiff{}, err
+	}
+	// The master copy is read with no node in the context: the node is not resolved for it (see requireMasterCopy).
+	if err := requireMasterCopy(ctx, u.lifecycle, task); err != nil {
+		return models.TaskDiff{}, err
+	}
+	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, branch)
 }
 
 // Repos returns the repositories whose diffs the panel shows: the primary one first, then the extra projects of the
@@ -98,6 +120,8 @@ func (u *GetTaskCommittedDiff) ExecuteFor(ctx context.Context, id models.TaskID,
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
+	// The node task's calls run on its node, and its synced result is diffed on this PC (see GetTaskDiff.ExecuteFor).
+	nodeCtx := outbound.WithWorktreeNode(ctx, task.NodeID)
 	if task.Status == models.StatusMerged && task.DiffRange != nil {
 		repoPath, rng, err := mergedRepoRange(ctx, u.lifecycle, task, project)
 		if err != nil {
@@ -114,10 +138,57 @@ func (u *GetTaskCommittedDiff) ExecuteFor(ctx context.Context, id models.TaskID,
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	if u.worktrees.Exists(ctx, repo.WorktreePath) {
-		return u.worktrees.DiffCommitted(ctx, repo.WorktreePath, repo.BaseBranch)
+	synced, err := nodeResultReady(ctx, u.lifecycle, task)
+	if err != nil {
+		return models.TaskDiff{}, err
 	}
-	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, task.Branch)
+	if !synced {
+		exists, err := u.worktrees.Exists(nodeCtx, repo.WorktreePath)
+		if err != nil {
+			return models.TaskDiff{}, err
+		}
+		if exists {
+			return u.worktrees.DiffCommitted(nodeCtx, repo.WorktreePath, repo.BaseBranch)
+		}
+	}
+	branch, err := taskBranchRef(task)
+	if err != nil {
+		return models.TaskDiff{}, err
+	}
+	// The master copy is read with no node in the context: the node is not resolved for it (see requireMasterCopy).
+	if err := requireMasterCopy(ctx, u.lifecycle, task); err != nil {
+		return models.TaskDiff{}, err
+	}
+	return u.worktrees.Diff(ctx, repo.RepoPath, repo.BaseBranch, branch)
+}
+
+// taskBranchRef returns the branch the master-side git calls compare for a task. On this PC that is the task's own branch.
+// A node task's branch lives on its node: the master compares the ref of its synced result, which the sync stores in each
+// repository of the task (outbound.NodeResultRef), and the calls for it carry the node (outbound.WithWorktreeNode).
+func taskBranchRef(task models.Task) (string, error) {
+	if task.NodeID == "" {
+		return task.Branch, nil
+	}
+	return outbound.NodeResultRef(task.NodeID, task.ID.String())
+}
+
+// requireMasterCopy is the check before the master copy of a node task's result is read or merged: the result must be on
+// this PC. The call that reads it carries no node, so the node is never resolved for it, and a node that is disabled or
+// removed does not block a review or a merge of a result the master holds. A local task has no result to check.
+func requireMasterCopy(ctx context.Context, lifecycle *TaskLifecycle, task models.Task) error {
+	if task.NodeID == "" {
+		return nil
+	}
+	return lifecycle.RequireResultSynced(ctx, task)
+}
+
+// nodeResultReady reports whether a node task is finished (awaiting review or in conflict) and its result is on this PC.
+// Only then is the master copy the answer of its diff: a task that runs again is read from its node worktree.
+func nodeResultReady(ctx context.Context, lifecycle *TaskLifecycle, task models.Task) (bool, error) {
+	if !task.Status.CanMerge() {
+		return false, nil
+	}
+	return lifecycle.NodeResultSynced(ctx, task)
 }
 
 // TaskRepoFor returns the repository of the project among the repositories of a task: the empty project is the
@@ -219,11 +290,19 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 	if err != nil {
 		return models.MergeOutcome{}, err
 	}
+	// A node task is merged only once its result is on this PC: nothing is pinned or merged before that.
+	if err := u.lifecycle.RequireResultSynced(ctx, task); err != nil {
+		return models.MergeOutcome{}, err
+	}
+	branch, err := taskBranchRef(task)
+	if err != nil {
+		return models.MergeOutcome{}, err
+	}
 	message := "Merge tarea pi: " + task.Title
 	// Pinning the range is best effort: a failure does not stop the merge, it only leaves a note.
 	pinRef := "refs/iworkflow/tasks/" + id.String()
 	var notes []string
-	rng, pinErr := u.worktrees.PinRange(ctx, workspace.Path, task.BaseBranch, task.Branch, pinRef)
+	rng, pinErr := u.worktrees.PinRange(ctx, workspace.Path, task.BaseBranch, branch, pinRef)
 	var pinned *models.DiffRange
 	if pinErr != nil {
 		notes = append(notes, fmt.Sprintf("no se pudo fijar el rango del diff: %v", pinErr))
@@ -241,7 +320,7 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 	}
 	outcome := models.MergedOutcome()
 	if !skipLocalMerge {
-		outcome, err = u.worktrees.Merge(ctx, workspace.Path, task.BaseBranch, task.Branch, message)
+		outcome, err = u.worktrees.Merge(ctx, workspace.Path, task.BaseBranch, branch, message)
 		if err != nil {
 			return models.MergeOutcome{}, err
 		}
@@ -294,6 +373,14 @@ func (u *MergeTask) Execute(ctx context.Context, id models.TaskID) (models.Merge
 // branch skips the local merge of that repository, exactly as for a single-project task, so a retry after a stop never
 // merges a request twice. A failing provider call stops like a failed write.
 func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task models.Task, repos []TaskRepo) (models.MergeOutcome, error) {
+	// A node task is merged only once every repository of it has its result here, so no repository is merged alone.
+	if err := u.lifecycle.RequireResultSynced(ctx, task); err != nil {
+		return models.MergeOutcome{}, err
+	}
+	branch, err := taskBranchRef(task)
+	if err != nil {
+		return models.MergeOutcome{}, err
+	}
 	// Once a repository is merged the rest runs detached from the request, so a closed tab cannot leave the task half
 	// integrated.
 	detached := context.WithoutCancel(ctx)
@@ -323,7 +410,7 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 		}
 		rng := known
 		if known == nil {
-			pinned, pinErr := u.worktrees.PinRange(detached, repo.RepoPath, repo.BaseBranch, task.Branch, pinRef)
+			pinned, pinErr := u.worktrees.PinRange(detached, repo.RepoPath, repo.BaseBranch, branch, pinRef)
 			if pinErr != nil {
 				notes = append(notes, fmt.Sprintf("no se pudo fijar el rango del diff de %s: %v", label, pinErr))
 			} else {
@@ -351,7 +438,7 @@ func (u *MergeTask) mergeContainer(ctx context.Context, id models.TaskID, task m
 		outcome := models.MergedOutcome()
 		var err error
 		if !skipLocalMerge {
-			outcome, err = u.worktrees.Merge(detached, repo.RepoPath, repo.BaseBranch, task.Branch, message)
+			outcome, err = u.worktrees.Merge(detached, repo.RepoPath, repo.BaseBranch, branch, message)
 		}
 		if err != nil {
 			if stopErr := u.stopContainerMerge(detached, id, notes, integrated, "error en "+label+": "+err.Error(), repos[index+1:]); stopErr != nil {

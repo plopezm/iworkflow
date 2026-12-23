@@ -30,5 +30,8 @@ func (u *DiscardProjectPaths) Execute(ctx context.Context, scope models.ProjectS
 	if err != nil {
 		return err
 	}
+	if root.NodeID != "" {
+		return treeerrors.RemoteReadOnly()
+	}
 	return u.git.Discard(ctx, root.Path, paths)
 }

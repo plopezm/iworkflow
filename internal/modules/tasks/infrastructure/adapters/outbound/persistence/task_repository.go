@@ -211,6 +211,41 @@ func (r *TaskRepository) UpdateStatus(ctx context.Context, id models.TaskID, sta
 	})
 }
 
+// MarkResultPending records that the result of the task awaits its copy on the master since the instant given. A task that
+// is already pending keeps its first instant. A missing task is NotFound.
+func (r *TaskRepository) MarkResultPending(ctx context.Context, id models.TaskID, since time.Time) error {
+	return r.withImmediateTx(ctx, func(queries *gen.Queries) error {
+		stored := formatTimestamp(since)
+		updated, err := queries.SetTaskResultPending(ctx, gen.SetTaskResultPendingParams{Since: &stored, ID: id.String()})
+		if err != nil {
+			return dbError(err)
+		}
+		if updated == 0 {
+			return werrors.NotFound(id.String())
+		}
+		return nil
+	})
+}
+
+// ClearResultPending removes the pending mark of the task. Clearing a task that is not pending changes nothing.
+func (r *TaskRepository) ClearResultPending(ctx context.Context, id models.TaskID) error {
+	return r.withImmediateTx(ctx, func(queries *gen.Queries) error {
+		if err := queries.ClearTaskResultPending(ctx, id.String()); err != nil {
+			return dbError(err)
+		}
+		return nil
+	})
+}
+
+// ListResultPending returns the tasks whose result awaits its copy on the master, oldest pending first.
+func (r *TaskRepository) ListResultPending(ctx context.Context) ([]models.Task, error) {
+	rows, err := r.queries.ListTasksResultPending(ctx)
+	if err != nil {
+		return nil, dbError(err)
+	}
+	return rowsToTasks(rows)
+}
+
 // SetSubagentActivity sets the subagent counters while the task has a live agent.
 func (r *TaskRepository) SetSubagentActivity(ctx context.Context, id models.TaskID, activity models.SubagentActivity) error {
 	_, err := r.queries.SetTaskSubagentActivity(ctx, gen.SetTaskSubagentActivityParams{
@@ -331,10 +366,26 @@ func (r *TaskRepository) detailsParams(id models.TaskID, title string, prompt st
 	}
 }
 
-// ClaimForStart moves a backlog task to starting and fixes its plan in one conditional update. Two
-// concurrent claims of the same task cannot both succeed: the second one finds the status already changed.
-func (r *TaskRepository) ClaimForStart(ctx context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error) {
+// SetNodeIfBacklog changes the node a task runs on only while it is in backlog; an empty node means this PC. It returns
+// false, changing nothing, when the task is missing or left backlog.
+func (r *TaskRepository) SetNodeIfBacklog(ctx context.Context, id models.TaskID, node string) (bool, error) {
+	updated, err := r.queries.SetTaskNodeIfBacklog(ctx, gen.SetTaskNodeIfBacklogParams{
+		NodeID:    nodeToColumn(node),
+		UpdatedAt: formatTimestamp(r.clock()),
+		ID:        id.String(),
+	})
+	if err != nil {
+		return false, dbError(err)
+	}
+	return updated > 0, nil
+}
+
+// ClaimForStart moves a backlog task to starting and fixes its plan in one conditional update. The node is the one the
+// task was loaded with: the SQL compares it with IS, so an empty node matches a NULL column (this PC) and a node matches
+// only itself. Two concurrent claims of the same task cannot both succeed: the second one finds the status already changed.
+func (r *TaskRepository) ClaimForStart(ctx context.Context, id models.TaskID, node string, branch string, worktreePath string, baseBranch string) (bool, error) {
 	updated, err := r.queries.ClaimTaskForStart(ctx, gen.ClaimTaskForStartParams{
+		NodeID:       nodeToColumn(node),
 		Branch:       branch,
 		WorktreePath: worktreePath,
 		BaseBranch:   baseBranch,

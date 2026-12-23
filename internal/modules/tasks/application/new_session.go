@@ -69,6 +69,12 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		return invalidState("iniciar una sesión nueva", task.Status)
 	}
 	defer u.end(id)
+	// The turn of the task is held from the first read to the end, so a result sync of the task never runs between them.
+	release, err := u.lifecycle.turns.acquire(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
@@ -79,7 +85,12 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 		// terminal view has no message box to give one.
 		return invalidState("iniciar una sesión nueva", task.Status)
 	}
-	if !u.worktrees.Exists(ctx, task.WorktreePath) {
+	// The folder of a node task lives on its node: it is checked there (a node task is never chat, so this is refused first today).
+	exists, err := u.worktrees.Exists(onTaskNode(ctx, task), task.WorktreePath)
+	if err != nil {
+		return err
+	}
+	if !exists {
 		return werrors.WorktreeMissing(task.WorktreePath)
 	}
 	prepared, err := u.launchSettings.Prepare(ctx, task.WorktreePath, u.lifecycle.EffectiveAgent(ctx, task))
@@ -109,7 +120,11 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 			return err
 		}
 	}
-	if err := u.runtime.Start(ctx, id, task.WorktreePath, false, options, u.sink); err != nil {
+	// The node worktree is live again from here, so the copy of its result from the last sync is released first.
+	if err := u.lifecycle.ReleaseNodeResults(ctx, task); err != nil {
+		return err
+	}
+	if err := u.runtime.Start(onTaskNode(ctx, task), id, task.WorktreePath, false, options, u.sink); err != nil {
 		u.fail(ctx, id, err)
 		return err
 	}

@@ -91,7 +91,10 @@ type CreateForm struct {
 	RelatedProjects []RelatedProjectChoice
 	// Projects are the workspaces the task may edit as extra projects, with the ones the user chose marked.
 	Projects []ProjectChoice
-	Error    string
+	// Node is the irelay node the task runs on, empty for this PC; Nodes are the choices of the run-on selector.
+	Node  string
+	Nodes []NodeChoice
+	Error string
 	// BoardPath is where the page goes on cancel (the board of the workspace, or the home board).
 	BoardPath string
 }

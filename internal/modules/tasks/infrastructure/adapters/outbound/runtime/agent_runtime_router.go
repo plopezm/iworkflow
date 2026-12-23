@@ -99,10 +99,16 @@ func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchO
 	if options.Runtime != nil {
 		id = *options.Runtime
 	}
-	if r.resolver == nil && id.String() == "" {
+	// A launch of a task on an irelay node runs on the node: the node has its own agents, so this PC's resolver does not
+	// decide for it, and a chat launch has no node to run on, so it is refused before any adapter is asked.
+	onNode := outbound.WorktreeNodeOf(ctx) != ""
+	if onNode && !options.Interactive {
+		return nil, options, nil, werrors.NodeChatUnsupported()
+	}
+	if (r.resolver == nil || onNode) && id.String() == "" {
 		return nil, options, nil, werrors.NoAgentChosen()
 	}
-	if r.resolver != nil {
+	if r.resolver != nil && !onNode {
 		resolved, resolveErr := r.resolver(ctx, id)
 		if resolveErr != nil {
 			return nil, options, nil, resolveErr
@@ -260,6 +266,35 @@ func (r *AgentRuntimeRouter) StopAll(ctx context.Context) {
 func (r *AgentRuntimeRouter) IsRunning(ctx context.Context, taskID models.TaskID) bool {
 	adapter, ok := r.chosenAdapter(taskID)
 	return ok && adapter.IsRunning(ctx, taskID)
+}
+
+var _ outbound.NodeAgents = (*AgentRuntimeRouter)(nil)
+
+// nodeRunner is implemented by a terminal adapter that can run its agent on an irelay node: it names the program.
+type nodeRunner interface {
+	// NodeProgram returns the program name of the agent on a node, or "" when the agent cannot run on one.
+	NodeProgram() string
+}
+
+// NodeProgram returns the name the node resolves the agent of the runtime by. Only one that has a terminal UI with a node
+// program can run on a node. The terminal adapter of a runtime is the one a node task launches through.
+func (r *AgentRuntimeRouter) NodeProgram(id models.RuntimeID) (string, bool) {
+	terminal, ok := r.interactive[id]
+	if !ok {
+		return "", false
+	}
+	runner, ok := terminal.(nodeRunner)
+	if !ok {
+		return "", false
+	}
+	program := runner.NodeProgram()
+	return program, program != ""
+}
+
+// RunsOnNode reports whether the agent of the runtime can run on an irelay node.
+func (r *AgentRuntimeRouter) RunsOnNode(id models.RuntimeID) bool {
+	_, runs := r.NodeProgram(id)
+	return runs
 }
 
 var _ outbound.AgentProcessLocator = (*AgentRuntimeRouter)(nil)

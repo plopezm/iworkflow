@@ -59,6 +59,14 @@ sql:
             go_type:
               type: "string"
               pointer: true
+          - column: "tasks.node_id"
+            go_type:
+              type: "string"
+              pointer: true
+          - column: "tasks.result_pending_since"
+            go_type:
+              type: "string"
+              pointer: true
           - column: "task_events.created_at"
             go_type: "string"
           - column: "task_attachments.created_at"

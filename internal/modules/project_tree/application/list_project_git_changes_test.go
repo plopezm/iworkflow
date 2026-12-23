@@ -16,7 +16,7 @@ func TestListProjectGitChangesResolvesRootThenAsksGit(t *testing.T) {
 	git := &fakeGitStatus{changes: []models.GitChange{change}}
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 
-	result, err := application.NewListProjectGitChanges(roots, git).Execute(context.Background(), anyScope())
+	result, err := application.NewListProjectGitChanges(roots, git, nil).Execute(context.Background(), anyScope())
 
 	require.NoError(t, err)
 	require.Equal(t, []models.GitChange{change}, result)
@@ -27,7 +27,7 @@ func TestListProjectGitChangesUnknownScopeNeverAsksGit(t *testing.T) {
 	roots := &fakeWorkspaceRoots{err: unknownScopeErr()}
 	git := &fakeGitStatus{}
 
-	_, err := application.NewListProjectGitChanges(roots, git).Execute(context.Background(), anyScope())
+	_, err := application.NewListProjectGitChanges(roots, git, nil).Execute(context.Background(), anyScope())
 
 	require.Equal(t, treeerrors.WorkspaceNotFound(), err)
 	require.Zero(t, git.calls)

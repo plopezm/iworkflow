@@ -24,9 +24,10 @@ const waitDelay = 5 * time.Second
 
 // result is the outcome of one git command. A failed exit is a result, not an error: callers decide.
 type result struct {
-	success bool
-	stdout  string
-	stderr  string
+	success  bool
+	exitCode int
+	stdout   string
+	stderr   string
 }
 
 // runRaw runs `git -C dir args...`. It returns an error only when git cannot be started or when the
@@ -44,16 +45,19 @@ func runRaw(ctx context.Context, dir string, args ...string) (result, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return result{}, fmt.Errorf("git %s cancelled: %w", strings.Join(args, " "), ctxErr)
 	}
+	exitCode := 0
 	if err != nil {
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {
 			return result{}, fmt.Errorf("%w: %w", gitx.ErrSpawn, err)
 		}
+		exitCode = exitErr.ExitCode()
 	}
 	return result{
-		success: err == nil,
-		stdout:  strings.ToValidUTF8(stdout.String(), "\uFFFD"),
-		stderr:  strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD")),
+		success:  err == nil,
+		exitCode: exitCode,
+		stdout:   strings.ToValidUTF8(stdout.String(), "\uFFFD"),
+		stderr:   strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD")),
 	}, nil
 }
 

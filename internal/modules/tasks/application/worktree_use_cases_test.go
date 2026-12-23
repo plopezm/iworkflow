@@ -20,6 +20,7 @@ type fakeWorktree struct {
 	// missingBranches lists "repo|branch" pairs that do not exist; every other branch exists.
 	missingBranches map[string]bool
 	exists          bool
+	existsErr       error
 	pinErr          error
 	mergeOutcome    models.MergeOutcome
 	mergeErr        error
@@ -36,6 +37,9 @@ type fakeWorktree struct {
 	sweepErr        error
 	branches        []models.BranchOption
 	branchesErr     error
+	dirty           bool
+	dirtyErr        error
+	dirtyAsked      []string
 	branchesAsked   []string
 	refreshAsked    []string
 	refreshErr      error
@@ -43,6 +47,12 @@ type fakeWorktree struct {
 	created     []worktreeCreate
 	createErr   error
 	existsCalls int
+	// existsNodes records the node each Exists call carried, "" for this PC.
+	existsNodes []string
+	// createdBases, createdNodes and branchNodes record, per call, the transferred base and the node the context carried.
+	createdBases []string
+	createdNodes []string
+	branchNodes  []string
 	// committed records the CommitAll calls as path|message; commitErr fails them.
 	committed []string
 	commitErr error
@@ -53,6 +63,9 @@ type fakeWorktree struct {
 	containerErr     error
 	// events records the removals in order as "remove|<path>" and "container|<path>".
 	events []string
+	// removeNodes records the Remove calls that carried a node, as "node|<path>"; nodeRemoveErr fails them.
+	removeNodes   []string
+	nodeRemoveErr error
 }
 
 // worktreeCreate is one Create call the start tests observe.
@@ -69,9 +82,16 @@ func (w *fakeWorktree) CommitAll(_ context.Context, path string, message string)
 	return true, w.commitErr
 }
 
-func (w *fakeWorktree) Exists(context.Context, string) bool {
+// DirtyTree records the repository it is asked about and answers dirty, or dirtyErr when set.
+func (w *fakeWorktree) DirtyTree(_ context.Context, repo string) (bool, error) {
+	w.dirtyAsked = append(w.dirtyAsked, repo)
+	return w.dirty, w.dirtyErr
+}
+
+func (w *fakeWorktree) Exists(ctx context.Context, _ string) (bool, error) {
 	w.existsCalls++
-	return w.exists
+	w.existsNodes = append(w.existsNodes, outbound.WorktreeNodeOf(ctx))
+	return w.exists, w.existsErr
 }
 
 // WorktreePath places the worktree under "/wt", the way the test fixtures expect.
@@ -79,11 +99,14 @@ func (w *fakeWorktree) WorktreePath(workspaceName string, dirName string) string
 	return "/wt/" + workspaceName + "/" + dirName
 }
 
-func (w *fakeWorktree) BranchExists(_ context.Context, repo string, branch string) (bool, error) {
+func (w *fakeWorktree) BranchExists(ctx context.Context, repo string, branch string) (bool, error) {
+	w.branchNodes = append(w.branchNodes, outbound.WorktreeNodeOf(ctx))
 	return !w.missingBranches[repo+"|"+branch], nil
 }
 
-func (w *fakeWorktree) Create(_ context.Context, repo string, base string, branch string, path string) error {
+func (w *fakeWorktree) Create(ctx context.Context, repo string, base string, branch string, path string) error {
+	w.createdBases = append(w.createdBases, outbound.NodeBaseOf(ctx))
+	w.createdNodes = append(w.createdNodes, outbound.WorktreeNodeOf(ctx))
 	w.created = append(w.created, worktreeCreate{repo: repo, base: base, branch: branch, path: path})
 	if err := w.createErrByRepo[repo]; err != nil {
 		return err
@@ -104,7 +127,11 @@ func (w *fakeWorktree) Merge(_ context.Context, repo string, base string, branch
 	return w.mergeOutcome, w.mergeErr
 }
 
-func (w *fakeWorktree) Remove(_ context.Context, repo string, path string, branch string) error {
+func (w *fakeWorktree) Remove(ctx context.Context, repo string, path string, branch string) error {
+	if node := outbound.WorktreeNodeOf(ctx); node != "" {
+		w.removeNodes = append(w.removeNodes, node+"|"+path)
+		return w.nodeRemoveErr
+	}
 	w.removed = append(w.removed, repo+"|"+path+"|"+branch)
 	w.events = append(w.events, "remove|"+path)
 	return w.removeErr

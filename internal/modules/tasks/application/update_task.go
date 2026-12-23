@@ -20,7 +20,9 @@ type UpdateInput struct {
 	Limits   models.ResourceLimits
 	Agent    models.TaskAgentOptions
 	// ViewMode is the mode of the task; empty makes it follow the default agent mode of the user.
-	ViewMode   models.AgentViewMode
+	ViewMode models.AgentViewMode
+	// NodeID is the irelay node the task runs on; empty means this PC. It is editable only while the task is in backlog.
+	NodeID     string
 	BaseBranch *string
 	Images     []models.ImageAttachment
 	RemoveIDs  []string
@@ -39,6 +41,13 @@ type UpdateTask struct {
 	attachments outbound.TaskAttachmentRepository
 	storage     outbound.AttachmentStorage
 	newUUID     UUIDGenerator
+	// nodes tells which irelay nodes a task may run on. Nil means there are none: a task that names a node is refused.
+	nodes outbound.NodeCatalog
+}
+
+// SetNodeCatalog sets the catalog of the irelay nodes a task may run on.
+func (u *UpdateTask) SetNodeCatalog(nodes outbound.NodeCatalog) {
+	u.nodes = nodes
 }
 
 // NewUpdateTask builds the use case.
@@ -63,6 +72,7 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		Limits:            input.Limits,
 		Agent:             input.Agent,
 		ViewMode:          input.ViewMode,
+		NodeID:            input.NodeID,
 		BaseBranch:        input.BaseBranch,
 		RelatedProjectIDs: input.RelatedProjectIDs,
 		Projects:          input.Projects,
@@ -75,6 +85,10 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		return models.Task{}, err
 	}
 	if err := ensureWorkspacesExist(ctx, u.lifecycle, projectIDs(validated.Projects)); err != nil {
+		return models.Task{}, err
+	}
+	// Read-only check before the write: a node that is not available changes nothing.
+	if err := ensureNodeAvailable(ctx, u.nodes, validated.NodeID); err != nil {
 		return models.Task{}, err
 	}
 	// As on creation: without a chosen branch, the workspace base branch.
@@ -108,13 +122,27 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 			return models.Task{}, werrors.InvalidAttachment(fmt.Sprintf("máximo %d imágenes por tarea", models.MaxImagesPerMessage))
 		}
 	}
+	// The node is written first, only while the task is in backlog. When that write fails, or the task left backlog, the
+	// details are not written at all: nothing is half-applied.
+	nodeChanged := validated.NodeID != task.NodeID
+	if nodeChanged {
+		stored, err := u.lifecycle.Repository().SetNodeIfBacklog(ctx, id, validated.NodeID)
+		if err != nil {
+			return models.Task{}, fmt.Errorf("write the node of the task: %w", err)
+		}
+		if !stored {
+			return models.Task{}, u.lifecycle.Conflict(ctx, id, "editar")
+		}
+	}
 	// The details, the related projects and (when the input carries them) the editable projects are one write: a failure
 	// leaves all of them as they were.
 	updated, err := u.lifecycle.Repository().UpdateDetailsRelatedAndProjectsIfBacklog(ctx, id, validated.Title, validated.Prompt, validated.Priority, validated.Limits, baseBranch, validated.Agent, validated.ViewMode, validated.RelatedProjectIDs, validated.Projects, input.ReplaceProjects)
 	if err != nil {
+		u.restoreNode(ctx, id, task.NodeID, nodeChanged)
 		return models.Task{}, err
 	}
 	if !updated {
+		u.restoreNode(ctx, id, task.NodeID, nodeChanged)
 		return models.Task{}, u.lifecycle.Conflict(ctx, id, "editar")
 	}
 	if len(removableIDs) > 0 {
@@ -137,7 +165,19 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 	task.Agent = validated.Agent
 	task.ViewMode = validated.ViewMode
 	task.BaseBranch = baseBranch
+	task.NodeID = validated.NodeID
 	return task, nil
+}
+
+// restoreNode puts the node back when the details write that followed it failed, so a failed edit changes nothing. It is
+// best-effort and detached from the request: a failure is logged, and the error of the edit is the one returned.
+func (u *UpdateTask) restoreNode(ctx context.Context, id models.TaskID, previous string, changed bool) {
+	if !changed {
+		return
+	}
+	if _, err := u.lifecycle.Repository().SetNodeIfBacklog(context.WithoutCancel(ctx), id, previous); err != nil {
+		slog.Warn("could not restore the node of a task after a failed edit", "task_id", id.String(), "error", err)
+	}
 }
 
 // storeNewImages writes the new files first and then their metadata. Only the files written by this

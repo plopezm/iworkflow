@@ -73,7 +73,7 @@ func (h *Handlers) serveCommit(w http.ResponseWriter, r *http.Request) {
 func renderGitResult(w http.ResponseWriter, r *http.Request, view state.GitView, actionErr error, cleared bool) {
 	status := http.StatusOK
 	if actionErr != nil {
-		view.ActionError = actionErr.Error()
+		view.ActionError = userMessage(r.Context(), actionErr)
 		status = errorStatus(actionErr)
 	}
 	web.Render(w, r, status, components.GitActionResponse(view, cleared))

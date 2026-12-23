@@ -69,7 +69,7 @@ func (h *TerminalWebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	attachment, err := h.attach.Execute(r.Context(), sessionID)
 	if err != nil {
-		http.Error(w, err.Error(), StatusFor(err))
+		http.Error(w, failureText(r.Context(), err), StatusFor(err))
 		return
 	}
 	// A session that already ended refuses resizing. The error is ignored, as in the Rust version.
@@ -98,6 +98,8 @@ func StatusFor(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, terminalerrors.ErrInvalidSize):
 		return http.StatusBadRequest
+	case errors.Is(err, terminalerrors.ErrNodeNotReady):
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}

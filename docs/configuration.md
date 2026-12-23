@@ -8,7 +8,7 @@ Environment variables (`.env` is supported, see `.env.example`):
 
 | Variable | Default |
 |---|---|
-| `IWF_HOME` | `~/.iworkflow`. Data folder; everything below is derived from it and cannot be set separately: `workspaces.db` (SQLite, automatic migrations), `worktrees/`, `attachments/` (images attached to tasks; deleted when the task ends), `agents-files/` (`AGENTS.md` library), `cursor-sessions/` and `agy-sessions/` (each task's ACP session id, to resume it), `models/` (speech model for voice dictation; `make model` downloads it), `tls/` and `logs/` |
+| `IWF_HOME` | `~/.iworkflow`. Data folder; everything below is derived from it and cannot be set separately: `workspaces.db` (SQLite, automatic migrations), `worktrees/`, `attachments/` (images attached to tasks; deleted when the task ends), `agents-files/` (`AGENTS.md` library), `cursor-sessions/` and `agy-sessions/` (each task's ACP session id, to resume it), `models/` (speech model for voice dictation; `make model` downloads it), `tls/`, `relay/` (the master's certificate that relay nodes pin, see [Relay mode](relay.md)) and `logs/` |
 | `IWF_GENTLE_SHELL_BIN` | `gentle-shell` (launched as `--mode rpc` with `GENTLE_SHELL_INTERACTIVE_HOST=1`) |
 | `IWF_PI_BIN` | `pi` (`pi` runtime, launched as `--mode rpc`) |
 | `IWF_CLAUDE_BIN` | `claude` (`claude` runtime: Claude Code with `-p` and the stream-json protocol; chosen in the runtime selector of the side menu; accepts file edits, asks for confirmation for the rest and reads the project's `AGENTS.md`) |
@@ -90,7 +90,7 @@ There is no default agent. The first time the app is opened it asks, once, in th
 
 ## Executable arguments
 
-On startup, `iworkflow` opens the web UI in the browser (`https://<host>:<port>` of the server; if it listens on `0.0.0.0`, `127.0.0.1` is used).
+On startup, `iworkflow` opens the web UI in the browser (`https://<host>:<port>` of the server; if it listens on `0.0.0.0`, `127.0.0.1` is used). `iworkflow-server` ([headless](production.md#headless-server)) takes the same arguments and never opens a browser; `--no-open` is accepted and changes nothing.
 
 | Argument | Effect |
 |---|---|

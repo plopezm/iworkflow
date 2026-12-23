@@ -25,6 +25,13 @@ type Deps struct {
 	Workspaces outbound.WorkspaceRootLookup
 	// Tasks resolves task worktrees; the tasks module provides it.
 	Tasks outbound.WorkspaceRootLookup
+	// NodeDirectories lists the worktrees that live on an irelay node; the composition root binds it to the tasks module.
+	// Optional: nil makes a node task's tree fail instead of being read from this PC.
+	NodeDirectories outbound.RemoteDirectoryReaderPort
+	// NodeWorktrees reads the files, changes and searches of the task worktrees that live on an irelay node. The composition
+	// root binds it to the relay bridge. Optional: nil makes a node task fail instead of being read from this PC, and its
+	// changes are refused either way.
+	NodeWorktrees outbound.RemoteWorktreePort
 }
 
 // Module exposes the use cases of the project_tree module, its routes and its dock tabs.
@@ -53,18 +60,18 @@ func NewModule(deps Deps) *Module {
 	status := git.NewStatusAdapter()
 	search := git.NewFileSearchAdapter()
 	module := &Module{
-		ListDirectory: application.NewListProjectDirectory(roots, reader),
-		ReadFile:      application.NewReadProjectFile(roots, files),
-		ReadImage:     application.NewReadProjectImage(roots, files),
+		ListDirectory: application.NewListProjectDirectory(roots, reader, deps.NodeDirectories),
+		ReadFile:      application.NewReadProjectFile(roots, files, deps.NodeWorktrees),
+		ReadImage:     application.NewReadProjectImage(roots, files, deps.NodeWorktrees),
 		WriteFile:     application.NewWriteProjectFile(roots, files),
-		GitChanges:    application.NewListProjectGitChanges(roots, status),
-		FileBase:      application.NewReadProjectFileBase(roots, status),
+		GitChanges:    application.NewListProjectGitChanges(roots, status, deps.NodeWorktrees),
+		FileBase:      application.NewReadProjectFileBase(roots, status, deps.NodeWorktrees),
 		StagePaths:    application.NewStageProjectPaths(roots, status),
 		UnstagePaths:  application.NewUnstageProjectPaths(roots, status),
 		DiscardPaths:  application.NewDiscardProjectPaths(roots, status),
 		CommitChanges: application.NewCommitProjectChanges(roots, status),
-		SearchFiles:   application.NewSearchProjectFiles(roots, search),
-		SearchContent: application.NewSearchProjectContent(roots, contentsearch.New()),
+		SearchFiles:   application.NewSearchProjectFiles(roots, search, deps.NodeWorktrees),
+		SearchContent: application.NewSearchProjectContent(roots, contentsearch.New(), deps.NodeWorktrees),
 	}
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListDirectory: module.ListDirectory,

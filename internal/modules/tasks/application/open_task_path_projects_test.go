@@ -16,8 +16,8 @@ import (
 // existingPaths is a PathExistence fake: only the paths it holds exist on the disk.
 type existingPaths map[string]bool
 
-func (e existingPaths) Exists(_ context.Context, path string) bool {
-	return e[path]
+func (e existingPaths) Exists(_ context.Context, path string) (bool, error) {
+	return e[path], nil
 }
 
 // A relative path of a container task resolves in the first repository folder of the task where it exists, and the
@@ -100,9 +100,9 @@ type countingExistence struct {
 	calls int
 }
 
-func (e *countingExistence) Exists(_ context.Context, _ string) bool {
+func (e *countingExistence) Exists(_ context.Context, _ string) (bool, error) {
 	e.calls++
-	return false
+	return false, nil
 }
 
 // A failed repository lookup never fails the open of a link: it resolves in the task worktree, as it did before containers.
@@ -199,4 +199,24 @@ func TestOpenTaskPathOfASingleProjectTaskIsUnchanged(t *testing.T) {
 			assert.Equal(t, []string{base}, opener.opened)
 		})
 	}
+}
+
+// failingExistence is a PathExistence whose host cannot tell: every check fails.
+type failingExistence struct{}
+
+func (failingExistence) Exists(context.Context, string) (bool, error) {
+	return false, werrors.ErrNodeNotReady
+}
+
+// A host that cannot tell whether a link exists never fails the open: the link resolves in the task worktree.
+func TestOpenTaskPathSurvivesAHostThatCannotTellIfTheLinkExists(t *testing.T) {
+	t.Parallel()
+	task, repo, projects := multiProjectTask(t, models.StatusRunning)
+	opener := &fakeOpener{}
+	uc := application.NewOpenTaskPath(multiProjectLifecycle(repo, projects), opener, "/home/me", failingExistence{})
+
+	err := uc.Execute(context.Background(), task.ID, "src/a.go")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join(task.WorktreePath, "src", "a.go")}, opener.opened)
 }

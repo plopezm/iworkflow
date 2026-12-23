@@ -82,6 +82,8 @@ type Task struct {
 	Agent TaskAgentOptions
 	// ViewMode is how the agents screen shows the task: as a chat or as the agent's own terminal UI.
 	ViewMode AgentViewMode
+	// NodeID is the irelay node the task runs on. Empty means this PC, the default and the only value existing tasks have.
+	NodeID string
 	// Error is the failure message shown with the status, if any.
 	Error *string
 	// UsageLimit is the scheduled resume after a provider usage limit.
@@ -92,8 +94,11 @@ type Task struct {
 	Subagents SubagentActivity
 	// DiffRange is the final commit range, recorded when the task is integrated (nil if not captured).
 	DiffRange *DiffRange
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// ResultPendingSince is when the result of a remote task started to await its copy on the master (S10); nil when
+	// nothing is pending. Read it through AwaitsResultSync, never on its own.
+	ResultPendingSince *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // CreatedTask is a task just created. When the start was requested and failed, StartError holds the
@@ -169,6 +174,9 @@ type NewTask struct {
 	Agent TaskAgentOptions
 	// ViewMode is optional: empty makes the task follow the user's default agent mode, read whenever it is needed.
 	ViewMode AgentViewMode
+	// NodeID is the irelay node the task runs on; empty means this PC. Whether the node exists and is enabled is checked
+	// by the use cases, which know the nodes; the domain only trims it.
+	NodeID string
 	// BaseBranch is a local or remote branch (for example origin/develop) the worktree starts from.
 	// Nil uses the workspace base branch.
 	BaseBranch *string
@@ -192,6 +200,20 @@ type TaskProject struct {
 	Merged bool
 	// DiffRange is the commit range of the project, recorded when it was integrated (nil if not captured).
 	DiffRange *DiffRange
+}
+
+// IsRemote reports whether the task runs on an irelay node instead of this PC.
+func (t Task) IsRemote() bool {
+	return t.NodeID != ""
+}
+
+// AwaitsResultSync reports whether the result of the task is still pending its copy on the master: the mark is set and
+// the task awaits review. This is the one authoritative statement of the pending state; the SQL, the migration and the
+// application refer to it. The writes that leave review (the status update and the reset to backlog) clear the mark, and
+// this check makes a mark left on any other status harmless: such a task is not shown, listed or synced, and its node
+// worktree is never removed under it.
+func (t Task) AwaitsResultSync() bool {
+	return t.ResultPendingSince != nil && t.Status == StatusAwaitingReview
 }
 
 // Validated normalizes the input (trimmed texts, derived title) and checks its invariants.
@@ -251,6 +273,7 @@ func (n NewTask) Validated() (NewTask, error) {
 		Limits:            limits,
 		Agent:             agent,
 		ViewMode:          viewMode,
+		NodeID:            strings.TrimSpace(n.NodeID),
 		BaseBranch:        baseBranch,
 		Images:            images,
 		StartNow:          n.StartNow,

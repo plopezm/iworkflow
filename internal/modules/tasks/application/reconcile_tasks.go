@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -47,7 +48,16 @@ func (u *ReconcileTasks) Execute(ctx context.Context) (int, error) {
 // messageFor adds to the restart message when the worktree is gone: the task can then only be discarded. A task
 // without a worktree path has nothing to check.
 func (u *ReconcileTasks) messageFor(ctx context.Context, task models.Task) string {
-	if task.WorktreePath == "" || u.worktrees.Exists(ctx, task.WorktreePath) {
+	if task.WorktreePath == "" {
+		return reconcileMessage
+	}
+	exists, err := u.worktrees.Exists(ctx, task.WorktreePath)
+	if err != nil {
+		// The host cannot tell: the worktree is not known to be gone, so the task is not told it is.
+		slog.Warn("could not check the worktree of a task to reconcile", "task_id", task.ID, "error", err)
+		return reconcileMessage
+	}
+	if exists {
 		return reconcileMessage
 	}
 	return fmt.Sprintf("%s; el worktree ya no existe en %s y la tarea solo se puede descartar", reconcileMessage, task.WorktreePath)

@@ -14,6 +14,9 @@ var (
 	ErrSessionNotFound   = errors.New("la sesión de terminal no existe")
 	ErrInvalidSize       = errors.New("el tamaño del terminal debe ser mayor que cero")
 	ErrPty               = errors.New("error del pseudo-terminal")
+	// ErrNodeNotReady means the task runs on an irelay node whose terminal cannot be opened yet. The module cannot import the
+	// tasks module, so it keeps its own sentinel; the text is the one the tasks module uses for the same refusal.
+	ErrNodeNotReady = errors.New("ejecutar la terminal de una tarea en otro PC todavía no está disponible")
 )
 
 // Pty wraps a pseudo-terminal failure. The message is the cause.

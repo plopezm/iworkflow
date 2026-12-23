@@ -114,6 +114,10 @@ func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.Btw
 	if err != nil {
 		return models.BtwThread{}, fmt.Errorf("load the task of the btw question: %w", err)
 	}
+	// A task on an irelay node has its worktree there: a fork here would run on this PC, so it is refused before anything forks.
+	if task.IsRemote() {
+		return models.BtwThread{}, werrors.NodeBtwUnsupported()
+	}
 	// A backlog task has no session, and an ended task has no thread to continue.
 	if endsTask(task.Status) || task.WorktreePath == "" {
 		return models.BtwThread{}, werrors.ErrBtwNotRunnable

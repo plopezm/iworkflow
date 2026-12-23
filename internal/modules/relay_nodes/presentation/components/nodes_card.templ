@@ -1,0 +1,97 @@
+package components
+
+import (
+	corecomponents "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/relay_nodes/presentation/state"
+)
+
+// NodesPlaceholder is the card before its data arrives. It loads the card once the page is shown; the card then
+// replaces the placeholder in place (same id).
+templ NodesPlaceholder() {
+	<div id={ cardID } hx-get={ nodesPath } hx-trigger="load" hx-swap="outerHTML">
+		@corecomponents.Card(msgCardTitle.T(ctx)) {
+			@corecomponents.Loading(msgLoading.T(ctx))
+		}
+	</div>
+}
+
+// NodesCard is the relay nodes settings card: the add form and the list of the nodes. Every action posts to the
+// module and gets the whole card back.
+templ NodesCard(view state.CardView) {
+	<div id={ cardID } data-relay-nodes-card>
+		@corecomponents.Card(msgCardTitle.T(ctx)) {
+			<p class="muted text-sm">{ msgCardHelp.T(ctx) }</p>
+			<div class="stack gap-1">
+				<label class="text-sm font-medium text-fg" for="relay-master-fingerprint">{ msgMasterLabel.T(ctx) }</label>
+				if view.MasterFingerprint != "" {
+					<input id="relay-master-fingerprint" class="input font-mono text-sm select-all" type="text" readonly value={ view.MasterFingerprint } onfocus="this.select()" spellcheck="false"/>
+					<p class="muted text-sm">{ msgMasterHelp.T(ctx) }</p>
+				} else {
+					<p class="muted text-sm" data-relay-master-unavailable>{ msgMasterUnavailable.T(ctx) }</p>
+				}
+			</div>
+			<form class="stack gap-2" { actionAttrs(nodesPath)... }>
+				<div class="stack gap-1">
+					<label class="text-sm font-medium text-fg" for="relay-form-name">{ msgName.T(ctx) }</label>
+					<input id="relay-form-name" class="input" type="text" name="name" value={ view.Name } autocomplete="off" spellcheck="false"/>
+				</div>
+				<div class="stack gap-1">
+					<label class="text-sm font-medium text-fg" for="relay-form-address">{ msgAddress.T(ctx) }</label>
+					<input id="relay-form-address" class="input" type="text" name="address" value={ view.Address } placeholder="10.0.0.5:9443" autocomplete="off" spellcheck="false"/>
+				</div>
+				<div class="stack gap-1">
+					<label class="text-sm font-medium text-fg" for="relay-form-fingerprint">{ msgFingerprint.T(ctx) }</label>
+					<input id="relay-form-fingerprint" class="input" type="text" name="fingerprint" value={ view.Fingerprint } autocomplete="off" spellcheck="false"/>
+				</div>
+				<div class="row items-center gap-2">
+					<button type="submit" class="btn-secondary">{ msgAdd.T(ctx) }</button>
+				</div>
+			</form>
+			if view.Error != "" {
+				<p class="text-sm text-error" data-relay-error={ string(view.Error) }>{ errorText(ctx, view.Error) }</p>
+			}
+			<div
+				id={ listID }
+				class="stack gap-2"
+				hx-get={ nodesListPath }
+				hx-trigger="load, every 5s"
+				hx-swap="morph:innerHTML"
+				hx-sync="this:replace"
+				hx-disinherit="hx-swap"
+			>
+				@NodesRows(view.Rows)
+			</div>
+		}
+	</div>
+}
+
+// NodesRows is the list of the nodes. The polling list morphs its content with this fragment.
+templ NodesRows(rows []state.Row) {
+	if len(rows) == 0 {
+		<p class="muted text-sm">{ msgEmpty.T(ctx) }</p>
+	}
+	for _, row := range rows {
+		@nodeRow(row)
+	}
+}
+
+// nodeRow is one node: its name, address, state, short fingerprint and the actions on it.
+templ nodeRow(row state.Row) {
+	<div id={ "relay-node-" + row.ID } class="stack gap-1" data-node-id={ row.ID } data-node-state={ stateKey(row.State) }>
+		<div class="row items-center gap-2">
+			<strong class="text-sm">{ row.Name }</strong>
+			<span class="muted text-sm">{ row.Address }</span>
+			@corecomponents.Badge(stateText(ctx, row.State), stateVariant(row.State))
+			<code class="text-sm" title={ row.Fingerprint }>{ shortFingerprint(row.Fingerprint) }</code>
+			if row.Enabled {
+				<button type="button" class="btn-secondary" { enableAttrs(row.ID, false)... }>{ msgRevoke.T(ctx) }</button>
+			} else {
+				<button type="button" class="btn-secondary" { enableAttrs(row.ID, true)... }>{ msgRestore.T(ctx) }</button>
+			}
+			<button type="button" class="btn-secondary" { removeAttrs(row.ID)... }>{ msgRemove.T(ctx) }</button>
+		</div>
+		if row.Detail != "" {
+			<p class="muted text-sm">{ row.Detail }</p>
+		}
+	</div>
+}

@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 
 	"iworkflow/internal/core/components"
 	"iworkflow/internal/core/config"
@@ -25,6 +27,7 @@ import (
 	"iworkflow/internal/core/listen"
 	"iworkflow/internal/core/logfile"
 	"iworkflow/internal/core/notify"
+	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/core/restart"
 	"iworkflow/internal/core/web"
 	agentsettingsbackground "iworkflow/internal/modules/agent_settings/infrastructure/background"
@@ -50,6 +53,9 @@ import (
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
 	prefsstate "iworkflow/internal/modules/preferences/presentation/state"
 	projecttreedi "iworkflow/internal/modules/project_tree/infrastructure/di"
+	relayapp "iworkflow/internal/modules/relay_nodes/application"
+	relayerrors "iworkflow/internal/modules/relay_nodes/domain/errors"
+	relaydi "iworkflow/internal/modules/relay_nodes/infrastructure/di"
 	summariesdi "iworkflow/internal/modules/summaries/infrastructure/di"
 	summariespages "iworkflow/internal/modules/summaries/presentation/pages"
 	summariesstate "iworkflow/internal/modules/summaries/presentation/state"
@@ -60,6 +66,9 @@ import (
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
 	tasksdi "iworkflow/internal/modules/tasks/infrastructure/di"
 	taskscomponents "iworkflow/internal/modules/tasks/presentation/components"
+	terminalmodels "iworkflow/internal/modules/terminal/domain/models"
+	terminaloutbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
+	terminalresolver "iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/resolver"
 	terminaldi "iworkflow/internal/modules/terminal/infrastructure/di"
 	terminalcomponents "iworkflow/internal/modules/terminal/presentation/components"
 	terminalpages "iworkflow/internal/modules/terminal/presentation/pages"
@@ -88,6 +97,9 @@ type Deps struct {
 	Version string
 	// EngramURL is the base URL of the Engram HTTP API (IWF_ENGRAM_URL). Optional: empty or invalid keeps the feature off.
 	EngramURL string
+	// RelayIdentity is the master certificate the relay nodes pin (see relayproto.LoadOrCreateIdentity). The zero value
+	// leaves every node unreachable; the tests compose the app without it.
+	RelayIdentity relayproto.Identity
 }
 
 // App is the assembled server: the router and the modules it mounts.
@@ -106,6 +118,7 @@ type App struct {
 	taskHooks     *taskhooksdi.Module
 	codeHosting   *codehostingdi.Module
 	summaries     *summariesdi.Module
+	projectTree   *projecttreedi.Module
 	loops         *taskLoops
 	warmRuntimes  func(ctx context.Context)
 	refreshModels agentsettingsbackground.ModelRefresher
@@ -199,9 +212,17 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The agents of the terminal view mode run in sessions of the terminal module, which is built after tasks: the bridge
 	// is attached to its port below.
 	agentTerminal := newDetachedTerminalAgentBridge()
+	// The TUI agents of the tasks on an irelay node run in sessions of the nodes, through the same bridge.
+	agentNodeTerminal := newDetachedNodeAgentTerminal(agentTerminal)
+	// The relay nodes card reads the registry and probes the nodes with the master identity. The tasks offer the enabled
+	// nodes as the places a task can run on, so the module is built before them; it needs nothing from the tasks.
+	relayNodes := relaydi.NewModule(relaydi.Deps{DB: deps.DB, Identity: deps.RelayIdentity, MasterIdentity: newRelayMasterIdentity(deps.RelayIdentity), Now: time.Now, Logger: deps.Logger})
 	diffExplainer := &diffExplainerBridge{}
 	tasks, err := tasksdi.NewModule(tasksdi.Deps{ //nolint:contextcheck // the terminal port reports agent ends with no request context; the exit handler is set up here and runs detached
 		DiffExplainer:  diffExplainer,
+		NodeCatalog:    &taskNodeCatalog{list: relayNodes.Nodes()},
+		NodeEndpoints:  &taskNodeEndpoints{get: relayNodes.Lookup()},
+		RelayIdentity:  deps.RelayIdentity,
 		HookStrip:      hookStrip,
 		DB:             deps.DB,
 		Notices:        notices,
@@ -238,6 +259,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		AgentViewMode:       newTaskViewModeBridge(prefs.GetDefaultAgentMode),
 		// The xterm of a terminal task is the terminal module's component; tasks only receives the renderer.
 		Terminal:     agentTerminal,
+		NodeTerminal: agentNodeTerminal,
 		TerminalView: terminalcomponents.TerminalView,
 	})
 	if err != nil {
@@ -259,9 +281,14 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	})
 	hookStrip.Bind(taskHooks.ListTaskHookState, taskHooks.SetTaskHookSkipped)
 
+	// The files, changes and searches of a task on an irelay node are read through the node, with the identity of this PC.
+	// The bridge finds the node and the folder of the worktree on it: the project_tree module never sees either.
+	nodeWorktrees := newNodeWorktreeBridge(tasks.Get, &terminalNodeEndpoints{get: relayNodes.Lookup()}, deps.RelayIdentity, deps.Config.WorktreesDir)
 	projectTree := projecttreedi.NewModule(projecttreedi.Deps{
-		Workspaces: &workspaceRoots{get: workspaces.Get},
-		Tasks:      &taskRootLookup{get: tasks.Get},
+		Workspaces:      &workspaceRoots{get: workspaces.Get},
+		Tasks:           &taskRootLookup{get: tasks.Get},
+		NodeDirectories: &taskTreeBridge{list: tasks.ListTree},
+		NodeWorktrees:   nodeWorktrees,
 	})
 	fileSearch.search = projectTree.SearchFiles
 	fileSearch.tasks = tasks.Get
@@ -278,12 +305,18 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	})
 	terminal := terminaldi.NewModule(terminaldi.Dependencies{
 		WorkspaceResolver: workspaceTargets(workspaces.Get),
-		TaskResolver:      taskTargets(tasks.Get),
+		TaskResolver:      terminalTaskTargets(taskTargets(tasks.Get), tasks.Get.Execute, deps.Config.WorktreesDir),
 		HomeDir:           deps.Config.HomeDir,
 		ShellSource:       terminalShellSource(prefs.GetTerminalShell, deps.Logger),
 		Logger:            deps.Logger,
+		// The terminals of the tasks on an irelay node are opened on that node with the identity of this PC.
+		RemoteNodes:    &terminalNodeEndpoints{get: relayNodes.Lookup()},
+		RemoteIdentity: deps.RelayIdentity,
 	})
-	agentTerminal.attach(terminal.Pty(), taskTargets(tasks.Get))
+	// The agent of a task on a node needs the folder of the task on that node, so the bridge resolves targets as the
+	// terminal module does for the task terminals.
+	agentTerminal.attach(terminal.Pty(), terminalTaskTargets(taskTargets(tasks.Get), tasks.Get.Execute, deps.Config.WorktreesDir))
+	agentNodeTerminal.attach(terminal.RemoteTerminals())
 	jiraModule := jiradi.NewModule(jiradi.Deps{
 		DB:         deps.DB,
 		Tasks:      &jiraTaskCreation{create: tasks.Create},
@@ -360,7 +393,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	routes = append(routes, branches.Tabs()...)
 	routes = append(routes, taskHooks.Tabs()...)
 	routes = append(routes, projectTree.Tabs()...)
-	routes = append(routes, settings.Tabs(settingsSections(settings, tasks, codeHosting, jiraModule, dataHome, logs, engram))...)
+	routes = append(routes, settings.Tabs(settingsSections(settings, tasks, codeHosting, jiraModule, dataHome, logs, engram, relayNodes))...)
 	// The terminal tabs must precede the not-migrated catch-alls: the first matching pattern wins.
 	routes = append(routes, terminal.Tabs()...)
 	routes = append(routes, jiraModule.Tabs()...)
@@ -386,10 +419,11 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		taskHooks:     taskHooks,
 		codeHosting:   codeHosting,
 		summaries:     summaries,
+		projectTree:   projectTree,
 		loops:         newTaskLoops(),
 		warmRuntimes:  settings.WarmRuntimes,
 		refreshModels: settings.RefreshModelCatalog,
-		modules:       []web.Module{engram, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
+		modules:       []web.Module{engram, relayNodes, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
 		dock:          dock.NewHandlers(registry, emptyGroup()),
 	}, nil
 }
@@ -477,7 +511,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 }
 
 // settingsSections are the sections of the settings screen, in display order.
-func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, codeHosting *codehostingdi.Module, jira *jiradi.Module, home *datahomedi.Module, logs *logsdi.Module, engram *engramdi.Module) []agentsettingspages.SettingsSection {
+func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, codeHosting *codehostingdi.Module, jira *jiradi.Module, home *datahomedi.Module, logs *logsdi.Module, engram *engramdi.Module, relay *relaydi.Module) []agentsettingspages.SettingsSection {
 	return []agentsettingspages.SettingsSection{
 		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
 			ID:    "language",
@@ -519,6 +553,11 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 			ID:      "engram",
 			Label:   msgSettingsEngram.T,
 			Content: engram.SettingsContent(),
+		}),
+		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
+			ID:      "relay",
+			Label:   msgSettingsRelay.T,
+			Content: relay.SettingsContent(),
 		}),
 		inGroup(agentsettingspages.GroupAdvanced, withLogsCard(withHomeCard(withPruneCard(settings.ResourcesSection(msgResources.T), tasks), home), logs)),
 		inGroup(agentsettingspages.GroupAdvanced, agentsettingspages.SettingsSection{
@@ -712,4 +751,55 @@ func (a *dataHomeActiveTasks) HasActive(ctx context.Context) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// terminalTaskTargets resolves a task for its terminal, as taskTargets does, and adds the folder of a task that runs on an
+// irelay node: its worktree relative to the worktrees folder of this PC, which is the folder the node holds it in.
+func terminalTaskTargets(resolve terminalresolver.TaskResolver, read func(context.Context, tasksmodels.TaskID) (tasksmodels.Task, error), worktreesDir string) terminalresolver.TaskResolver {
+	return func(ctx context.Context, id uuid.UUID) (*terminalmodels.TaskTarget, error) {
+		target, err := resolve(ctx, id)
+		if err != nil || target == nil || target.NodeID == "" {
+			return target, err
+		}
+		task, err := read(ctx, tasksmodels.TaskIDFromUUID(id))
+		if err != nil {
+			return nil, fmt.Errorf("find the worktree of the task: %w", err)
+		}
+		folder, err := terminalresolver.NodeFolder(worktreesDir, task.WorktreePath)
+		if err != nil {
+			return nil, fmt.Errorf("find the folder of the task on its node: %w", err)
+		}
+		target.NodePath = folder
+		return target, nil
+	}
+}
+
+// terminalNodeEndpoints gives the terminal module the address and the pinned fingerprint of an irelay node, through the
+// relay_nodes use case. A node that does not exist is not found; a disabled node is found with Enabled false, and the
+// terminal module refuses it. A nil use case finds no node. The terminal module never imports the relay module.
+type terminalNodeEndpoints struct {
+	get *relayapp.GetNode
+}
+
+var _ terminaloutbound.NodeEndpoints = (*terminalNodeEndpoints)(nil)
+
+// Lookup reads the node with the identifier.
+func (e *terminalNodeEndpoints) Lookup(ctx context.Context, id string) (terminaloutbound.NodeEndpoint, bool, error) {
+	if e.get == nil {
+		return terminaloutbound.NodeEndpoint{}, false, nil
+	}
+	node, err := e.get.Execute(ctx, id)
+	if errors.Is(err, relayerrors.ErrNotFound) {
+		return terminaloutbound.NodeEndpoint{}, false, nil
+	}
+	if err != nil {
+		return terminaloutbound.NodeEndpoint{}, false, fmt.Errorf("read the relay node: %w", err)
+	}
+	return terminaloutbound.NodeEndpoint{
+		ID:          node.ID(),
+		Name:        node.Name(),
+		Address:     node.Address(),
+		Fingerprint: node.Fingerprint(),
+		Enabled:     node.Enabled(),
+	}, true, nil
 }

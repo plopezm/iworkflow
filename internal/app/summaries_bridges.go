@@ -156,6 +156,11 @@ type summariesWorkspace struct {
 // taskDir is the worktree of the task when it exists, else the folder of its workspace, together with the name of the
 // workspace. An empty folder means the task has none an agent can run in.
 func (s *summariesTaskSource) taskDir(ctx context.Context, task tasksmodels.Task, cache map[string]summariesWorkspace) (string, string, error) {
+	// A task on an irelay node has its folder on the node: neither its worktree path nor the workspace folder of this PC is
+	// its folder, so no agent runs here for it.
+	if task.IsRemote() {
+		return "", "", nil
+	}
 	workspaceUUID, err := uuid.Parse(task.WorkspaceID)
 	if err != nil {
 		if isDir(task.WorktreePath) {

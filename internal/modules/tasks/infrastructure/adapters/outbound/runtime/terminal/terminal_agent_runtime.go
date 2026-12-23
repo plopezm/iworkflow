@@ -71,6 +71,10 @@ type taskAgent struct {
 	options models.LaunchOptions
 	sink    inbound.AgentEventSink
 	phase   phase
+	// node is the irelay node the program runs on, fixed when the launch is recorded; empty for this PC. Every later spawn
+	// and command routes by it, never by the context of the call: a context without the node must not move the agent to
+	// this PC.
+	node string
 	// tail follows the side channel of the running program; nil when the runtime has none.
 	tail *tailer
 }
@@ -87,6 +91,8 @@ type TerminalAgentRuntime struct {
 	profile  profile
 	// side is where the program reports its lifecycle; the zero value disables it.
 	side sideChannel
+	// nodes runs the agents of the tasks that run on an irelay node, in a terminal session of the node. Nil refuses them.
+	nodes outbound.NodeAgentTerminal
 
 	// mu guards tasks. It is never held while the terminal port or a sink is called, so the exit handler, which
 	// the terminal port calls on its reaper goroutine, can always take it.
@@ -96,10 +102,18 @@ type TerminalAgentRuntime struct {
 
 var _ outbound.AgentRuntime = (*TerminalAgentRuntime)(nil)
 
-// NewTerminalAgentRuntime builds the runtime for pi (or gentle-shell) over the terminal port. The ends of its sessions
-// reach it through DispatchExits, which must be set up once for all the runtimes that share the port.
-func NewTerminalAgentRuntime(terminal outbound.InteractiveTerminal, program string) *TerminalAgentRuntime {
-	return newTerminalRuntime(terminal, piProfile(program))
+// The names pi and gentle-shell have on an irelay node: the node resolves them on its own PATH, so the binary of this PC
+// never reaches it.
+const (
+	PiNodeProgram          = "pi"
+	GentleShellNodeProgram = "gentle-shell"
+)
+
+// NewTerminalAgentRuntime builds the runtime for pi (or gentle-shell) over the terminal port. binary is the program of this
+// PC; nodeProgram is the name the program has on an irelay node, or "" for an agent that cannot run there. The ends of its
+// sessions reach it through DispatchExits, which must be set up once for all the runtimes that share the port.
+func NewTerminalAgentRuntime(terminal outbound.InteractiveTerminal, binary string, nodeProgram string) *TerminalAgentRuntime {
+	return newTerminalRuntime(terminal, piProfile(binary, nodeProgram))
 }
 
 // NewClaudeTerminalRuntime builds the runtime for Claude Code's TUI over the terminal port. hookExecutable is the
@@ -110,6 +124,27 @@ func NewClaudeTerminalRuntime(terminal outbound.InteractiveTerminal, binary, hoo
 
 func newTerminalRuntime(terminal outbound.InteractiveTerminal, p profile) *TerminalAgentRuntime {
 	return &TerminalAgentRuntime{terminal: terminal, profile: p, tasks: make(map[models.TaskID]*taskAgent)}
+}
+
+// WithNodeTerminal lets the runtime run the agents of the tasks that run on an irelay node: a launch whose context names
+// the node is started there, through nodes, and never on this PC. It must be called before the runtime is used.
+func (a *TerminalAgentRuntime) WithNodeTerminal(nodes outbound.NodeAgentTerminal) *TerminalAgentRuntime {
+	a.nodes = nodes
+	return a
+}
+
+// canRunOnNode reports whether the program of this runtime can run on an irelay node.
+func (a *TerminalAgentRuntime) canRunOnNode() bool {
+	return a.nodes != nil && a.profile.nodeProgram != ""
+}
+
+// NodeProgram is the name the node resolves the program of this runtime by, or "" when it cannot run on a node. It is asked
+// before a task is claimed.
+func (a *TerminalAgentRuntime) NodeProgram() string {
+	if !a.canRunOnNode() {
+		return ""
+	}
+	return a.profile.nodeProgram
 }
 
 // WithSideChannel makes the program load an extension that reports its lifecycle (run started, run settled,
@@ -134,12 +169,16 @@ func DispatchExits(terminal outbound.InteractiveTerminal, runtimes ...*TerminalA
 // Start records the launch of the task. A fresh launch only records it: the first prompt spawns the program. A
 // resumed launch spawns the program at once with `--continue`, and a failed spawn leaves no record behind.
 func (a *TerminalAgentRuntime) Start(ctx context.Context, taskID models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
+	node := outbound.WorktreeNodeOf(ctx)
+	if node != "" && !a.canRunOnNode() {
+		return werrors.NodeAgentUnsupported()
+	}
 	a.mu.Lock()
 	if current, exists := a.tasks[taskID]; exists && current.phase != phaseEnded {
 		a.mu.Unlock()
 		return werrors.Runtime(errAlreadyRunning)
 	}
-	record := &taskAgent{cwd: cwd, resume: resume, options: options, sink: sink, phase: phasePending}
+	record := &taskAgent{cwd: cwd, resume: resume, options: options, sink: sink, phase: phasePending, node: node}
 	if !resume {
 		a.tasks[taskID] = record
 		a.mu.Unlock()
@@ -163,6 +202,9 @@ func (a *TerminalAgentRuntime) Start(ctx context.Context, taskID models.TaskID, 
 // spawn starts the program of the task in its session. The caller has set the record to phaseSpawning. On success
 // the record is running, unless the program already ended while the spawn returned.
 func (a *TerminalAgentRuntime) spawn(ctx context.Context, taskID models.TaskID, record *taskAgent, prompt *string) error {
+	if record.node != "" {
+		return a.spawnOnNode(ctx, taskID, record, prompt)
+	}
 	var launch channelLaunch
 	var events string
 	if a.side.dir != "" && a.profile.install != nil {
@@ -229,6 +271,10 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 		a.mu.Unlock()
 		return werrors.Unsupported(errCommandNotInTUI)
 	}
+	if record.node != "" && len(prompt.Images) > 0 {
+		a.mu.Unlock()
+		return werrors.NodeImagesUnsupported()
+	}
 	record.phase = phaseSpawning
 	a.mu.Unlock()
 
@@ -246,6 +292,40 @@ func (a *TerminalAgentRuntime) Send(ctx context.Context, taskID models.TaskID, c
 		return werrors.Unsupported(errPromptTooLong)
 	}
 	return a.spawn(ctx, taskID, record, &message)
+}
+
+// spawnOnNode starts the agent of the task on its irelay node, in the worktree there. The arguments are the profile's
+// without the folders of this PC: the related folders are on this PC, so the node never receives them. The node installs
+// its own hook and resolves the program by its name, so this PC sends no path and no secret. A refused start leaves the
+// launch as it was: pending for a first prompt, and removed by Start for a resume.
+func (a *TerminalAgentRuntime) spawnOnNode(ctx context.Context, taskID models.TaskID, record *taskAgent, prompt *string) error {
+	if !a.canRunOnNode() {
+		return werrors.NodeAgentUnsupported()
+	}
+	var message *string
+	if prompt != nil {
+		guarded := a.profile.guardPrompt(*prompt)
+		message = &guarded
+	}
+	options := record.options
+	options.AddDirs = nil
+	args := a.profile.flags(record.resume, channelLaunch{}, options, message)
+	// The call carries the node of the launch, as the launch that recorded it did.
+	nodeCtx := outbound.WithWorktreeNode(ctx, record.node)
+	_, err := a.nodes.SpawnOnNode(nodeCtx, taskID, outbound.NodeProgram{Name: a.profile.nodeProgram, Args: args, Hook: a.profile.nodeHook})
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err != nil {
+		if record.phase == phaseSpawning {
+			record.phase = phasePending
+		}
+		return err
+	}
+	if record.phase == phaseSpawning {
+		record.phase = phaseRunning
+	}
+	return nil
 }
 
 // Stop ends the program of the task and waits for its end: the terminal session is closed, and the ProcessExited

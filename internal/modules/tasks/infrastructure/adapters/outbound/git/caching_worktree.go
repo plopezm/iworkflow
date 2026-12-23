@@ -176,8 +176,13 @@ func (c *CachingWorktree) Merge(ctx context.Context, repo string, baseBranch str
 	return c.inner.Merge(ctx, repo, baseBranch, branch, message)
 }
 
+// DirtyTree delegates to the inner worktree.
+func (c *CachingWorktree) DirtyTree(ctx context.Context, repo string) (bool, error) {
+	return c.inner.DirtyTree(ctx, repo)
+}
+
 // Exists delegates to the inner worktree.
-func (c *CachingWorktree) Exists(ctx context.Context, path string) bool {
+func (c *CachingWorktree) Exists(ctx context.Context, path string) (bool, error) {
 	return c.inner.Exists(ctx, path)
 }
 

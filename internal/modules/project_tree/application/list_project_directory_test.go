@@ -20,7 +20,7 @@ func TestListProjectDirectoryResolvesRootThenLists(t *testing.T) {
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	reader := &fakeDirectoryReader{contents: contents}
 
-	result, err := application.NewListProjectDirectory(roots, reader).Execute(context.Background(), scope, "src")
+	result, err := application.NewListProjectDirectory(roots, reader, nil).Execute(context.Background(), scope, "src")
 
 	require.NoError(t, err)
 	require.Equal(t, models.ProjectDirectory{WorkspaceName: "demo", Contents: contents}, result)
@@ -33,7 +33,7 @@ func TestListProjectDirectoryPropagatesWorkspaceNotFoundWithoutListing(t *testin
 	roots := &fakeWorkspaceRoots{err: unknownScopeErr()}
 	reader := &fakeDirectoryReader{}
 
-	_, err := application.NewListProjectDirectory(roots, reader).Execute(context.Background(), anyScope(), "")
+	_, err := application.NewListProjectDirectory(roots, reader, nil).Execute(context.Background(), anyScope(), "")
 
 	require.Equal(t, treeerrors.WorkspaceNotFound(), err)
 	require.Empty(t, reader.roots, "the reader must not run for an unknown scope")
@@ -43,7 +43,7 @@ func TestListProjectDirectoryPropagatesReaderErrors(t *testing.T) {
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	reader := &fakeDirectoryReader{err: treeerrors.PathNotFound("x")}
 
-	_, err := application.NewListProjectDirectory(roots, reader).Execute(context.Background(), anyScope(), "x")
+	_, err := application.NewListProjectDirectory(roots, reader, nil).Execute(context.Background(), anyScope(), "x")
 
 	require.Equal(t, treeerrors.PathNotFound("x"), err)
 }

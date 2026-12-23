@@ -44,7 +44,7 @@ func (h *Handlers) serveSaveFile(w http.ResponseWriter, r *http.Request) {
 		failure = readErr
 	}
 	if failure != nil {
-		view.Error = failure.Error()
+		view.Error = userMessage(ctx, failure)
 		web.Render(w, r, errorStatus(failure), components.FileEditor(view))
 		return
 	}

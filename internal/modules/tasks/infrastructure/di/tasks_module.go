@@ -17,6 +17,7 @@ import (
 
 	"iworkflow/internal/core/dock"
 	"iworkflow/internal/core/notify"
+	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/modules/tasks/application"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -24,6 +25,7 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/events"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/files"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/git"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/host"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/opener"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/probe"
@@ -35,6 +37,7 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/pi"
 	terminalruntime "iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/terminal"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/storage"
+	"iworkflow/internal/modules/tasks/infrastructure/background"
 )
 
 // Runtime identifiers. They are the values the agent settings store, and the gentle-shell runtime is the default.
@@ -92,6 +95,9 @@ type Deps struct {
 	// Terminal runs the agents of the terminal view mode in their own terminal sessions. Optional: nil keeps every
 	// task in chat. The composition root implements it over the terminal module, so tasks never imports it.
 	Terminal outbound.InteractiveTerminal
+	// NodeTerminal runs the TUI agents of the tasks that run on an irelay node, in a terminal session of the node. Optional:
+	// nil refuses those launches. The composition root implements it over the terminal module and the node registry.
+	NodeTerminal outbound.NodeAgentTerminal
 	// TerminalView renders the xterm of a terminal session on the task page. Optional: nil keeps every task page in chat.
 	// The composition root injects the component of the terminal module.
 	TerminalView httpinbound.TerminalViewRenderer
@@ -128,9 +134,41 @@ type Deps struct {
 	// SidebarArranger groups the workspaces of the sidebar (pinned, groups, ungrouped). Optional: nil keeps the flat
 	// list. The composition root implements it with the workspace_groups module.
 	SidebarArranger outbound.SidebarArranger
+	// NodeCatalog lists the irelay nodes a task may run on, for the run-on selector and to check the node of a task.
+	// Optional: nil lists no nodes, so every task runs on this PC. The composition root implements it with the relay_nodes
+	// module, which tasks never imports.
+	NodeCatalog outbound.NodeCatalog
 	// AgentViewMode gives the view mode a new task takes when the input names none: the user's default agent mode.
 	// Optional: nil makes every new task a chat. The composition root implements it with the preferences module.
 	AgentViewMode outbound.AgentViewModeDefault
+	// NodeEndpoints looks up the address and the pinned fingerprint of the irelay nodes the master dials. Optional: nil keeps
+	// every node not ready, so a task that runs on a node fails with werrors.ErrNodeNotReady. The composition root implements
+	// it with the relay_nodes module.
+	NodeEndpoints outbound.NodeEndpoints
+	// RelayIdentity is the master certificate every node is dialed with. Used only together with NodeEndpoints.
+	RelayIdentity relayproto.Identity
+}
+
+// nodeHosts are the ports the irelay nodes serve: the worktree hosts, the transfer of a task's base, the results brought back
+// to the master, the folder listing of a remote task and the agent event streams. A nil port means no node is reachable.
+type nodeHosts struct {
+	worktrees outbound.RemoteWorktrees
+	transfer  outbound.NodeTransfer
+	results   outbound.NodeResults
+	tree      outbound.NodeTree
+	events    outbound.NodeEvents
+	programs  outbound.NodePrograms
+}
+
+// remoteWorktreeHosts returns the ports of the irelay nodes. local is this PC's worktree host, which answers the synced
+// results of the node tasks. Without a node lookup no node is reachable: the hosts refuse every node, there is no transfer
+// and no event stream.
+func remoteWorktreeHosts(deps Deps, local outbound.Worktree) nodeHosts {
+	if deps.NodeEndpoints == nil {
+		return nodeHosts{worktrees: host.NotReadyRemoteWorktrees{}, results: host.NotReadyNodeResults{}, tree: host.NotReadyNodeTree{}, programs: host.NotReadyNodePrograms{}}
+	}
+	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir, local)
+	return nodeHosts{worktrees: relay, transfer: relay, results: relay, tree: relay, events: relay, programs: relay}
 }
 
 // chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
@@ -160,6 +198,9 @@ type Module struct {
 	WorkspaceUnfinished *application.WorkspaceUnfinishedTasks
 	AgentEvents         *application.HandleAgentEvent
 	Lifecycle           *application.TaskLifecycle
+	// NodeEvents follows the agent event streams of the enabled irelay nodes until the application stops. It is run by the
+	// composition root, with the other background loops of the module.
+	NodeEvents background.NodeEventsConfig
 	// The agent life cycle of a task: start, messages, mode, abort and the terminal actions. Finish, reset and
 	// discard stop the agent of the task and remove its worktree.
 	Start        *application.StartTask
@@ -176,11 +217,19 @@ type Module struct {
 	// Reconcile marks the tasks a restart interrupted; the composition root runs it once at start-up.
 	Reconcile *application.ReconcileTasks
 	// The git side: the worktree port (cached diffs) and the use cases over it.
-	Worktrees      outbound.Worktree
+	Worktrees outbound.Worktree
+	// NodeTransfer sends the base of a task to its irelay node, before the node creates the worktree. Nil when no node lookup
+	// is configured.
+	NodeTransfer outbound.NodeTransfer
+	// ListTree lists one folder of a remote task's worktree on its node: the file tree of the task (S5).
+	ListTree       *application.ListTaskTree
 	GetDiff        *application.GetTaskDiff
 	Merge          *application.MergeTask
 	SweepWorktrees *application.SweepOrphanWorktrees
-	ListBranches   *application.ListWorkspaceBranches
+	// PendingResultSync retries the results of the remote tasks that are still pending on the master: the copy is fetched
+	// and the node cleans up. The composition root runs background.RunResultSyncLoop with it.
+	PendingResultSync *application.NodeResultSync
+	ListBranches      *application.ListWorkspaceBranches
 	// The attachments of a task: create, update, delete and the download of the stored images.
 	ListAttachments *application.ListTaskAttachments
 	GetAttachment   *application.GetTaskAttachment
@@ -252,12 +301,23 @@ func NewModule(deps Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.ResolveRuntime, deps.Terminal, deps.SideChannelDir, resolveHookExecutable(deps.HookExecutable))
+	agentRuntime, err := newAgentRuntime(deps.Binaries, deps.ResolveRuntime, deps.Terminal, deps.NodeTerminal, deps.SideChannelDir, resolveHookExecutable(deps.HookExecutable))
 	if err != nil {
 		return nil, fmt.Errorf("tasks module: %w", err)
 	}
-	// Diffs are read through the cache; every other git call goes to the adapter underneath.
-	worktrees := git.NewCachingWorktree(gitAdapter)
+	// The node capability of the runtime is wired explicitly: a runtime without it fails the composition here, not every
+	// remote start later.
+	nodeAgents, err := requireNodeAgents(agentRuntime)
+	if err != nil {
+		return nil, fmt.Errorf("tasks module: %w", err)
+	}
+	// Diffs are read through the cache; every other git call goes to the adapter underneath. The router sends each call to
+	// the host of its task's node: this PC for a local task. The hosts of the nodes are relay hosts when a node lookup is
+	// configured, and refuse every node otherwise.
+	localWorktrees := git.NewCachingWorktree(gitAdapter)
+	hosts := remoteWorktreeHosts(deps, localWorktrees)
+	remoteWorktrees, nodeTransfer, nodeResults, nodeTree := hosts.worktrees, hosts.transfer, hosts.results, hosts.tree
+	worktrees := host.NewWorktreeRouter(localWorktrees, remoteWorktrees)
 	clock := application.Clock(func() time.Time { return time.Now().UTC() })
 	newUUID := application.UUIDGenerator(uuid.NewRandom)
 
@@ -277,6 +337,8 @@ func NewModule(deps Deps) (*Module, error) {
 	}
 	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock).WithViewModes(viewModes)
 	lifecycle.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
+	// The master copies of the node tasks are merged and released through the node result port (T7b).
+	lifecycle.SetNodeResults(nodeResults)
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
 	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
 	agentEvents.SetToaster(deps.Notices)
@@ -294,6 +356,17 @@ func NewModule(deps Deps) (*Module, error) {
 	getAttachment := application.NewGetTaskAttachment(attachments, attachmentStorage)
 	cleanup := application.NewAttachmentCleanup(attachments, attachmentStorage)
 	eventSink := application.NewQueuedAgentEventSink(agentEvents, application.DefaultEventQueueCapacity)
+	// The agent events of the nodes reach the same sink as the local agents' events (S11). The task of a node event is the
+	// active task of the node whose worktree folder the event names.
+	nodeEvents := background.NodeEventsConfig{
+		Nodes:  deps.NodeCatalog,
+		Events: hosts.events,
+		Tasks: background.NewNodeWorktreeTasks(func(ctx context.Context) ([]models.Task, error) {
+			return repository.ListActive(ctx, nil)
+		}, deps.WorktreesDir, clock, background.NodeWorktreeTTL),
+		Sink: eventSink,
+		Tick: background.NodeEventsTick,
+	}
 	// A live agent is restarted when related projects are added to it. The guard keeps the exit of that restart from
 	// being recorded as a crash, and the idle hook starts the restart once the agent is idle.
 	restartGuard := application.NewRestartGuard()
@@ -305,6 +378,10 @@ func NewModule(deps Deps) (*Module, error) {
 
 	// The start use case is the one the UI and the graph trigger share, so that every start claims the task the same way.
 	start := application.NewStartTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, attachments, attachmentStorage, relatedLaunch, newUUID, clock)
+	start.SetRemoteWorktrees(remoteWorktrees)
+	start.SetNodePrograms(hosts.programs)
+	start.SetNodeTransfer(gitAdapter, nodeTransfer)
+	start.SetNodeAgents(nodeAgents)
 	successors := application.NewTriggerSuccessors(repository, graph, start, clock)
 	send := application.NewSendMessage(lifecycle, agentRuntime)
 	resumeTask := application.NewResumeTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch)
@@ -316,7 +393,9 @@ func NewModule(deps Deps) (*Module, error) {
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
 	createTask := application.NewCreateTask(lifecycle, worktrees, start, attachments, relatedProjects, attachmentStorage, newUUID, clock)
 	createTask.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
+	createTask.SetNodeCatalog(deps.NodeCatalog)
 	updateTask := application.NewUpdateTask(lifecycle, attachments, attachmentStorage, newUUID)
+	updateTask.SetNodeCatalog(deps.NodeCatalog)
 	listProjects := application.NewListTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
 	deleteTask := application.NewDeleteTask(lifecycle, attachmentStorage)
 	addDependency := application.NewAddTaskDependency(lifecycle, graph, successors)
@@ -341,10 +420,17 @@ func NewModule(deps Deps) (*Module, error) {
 		SetPosition:         setPosition,
 		DetachFromGraph:     detachFromGraph,
 		AgentCatalog:        deps.AgentCatalog,
+		NodeCatalog:         deps.NodeCatalog,
+		NodeRuntimes:        application.NewNodeRuntimes(nodeAgents, hosts.programs),
+		DirtyWorkspace:      application.NewWorkspaceDirty(lifecycle, worktrees),
 		SidebarArranger:     deps.SidebarArranger,
 	}, clock)
 	abortTask := application.NewAbortTask(lifecycle, agentRuntime)
 	finishTask := application.NewFinishTask(lifecycle, worktrees, agentRuntime, cleanup)
+	// A remote task's result is brought back to the master once it is committed on the node (S10). Its pending state is in
+	// the task storage, so the retry loop finds it again after a restart of the master.
+	resultSync := application.NewNodeResultSync(lifecycle, worktrees, nodeResults, repository, clock)
+	finishTask.SetResultSync(resultSync)
 	// The router also answers the OS pid of the live agent, which the popup leaves out of the process list.
 	agentLocator, _ := agentRuntime.(outbound.AgentProcessLocator) // a runtime without pids lists the agent too
 	finishTask.SetProcessCloser(processes.NewWorktreeCloser(agentLocator))
@@ -468,13 +554,17 @@ func NewModule(deps Deps) (*Module, error) {
 		GetFile:             getFile,
 		SaveFile:            saveFile,
 		Worktrees:           worktrees,
+		NodeTransfer:        nodeTransfer,
 		GetDiff:             application.NewGetTaskDiff(lifecycle, worktrees),
+		ListTree:            application.NewListTaskTree(lifecycle, nodeTree),
 		Merge:               mergeTask,
 		SweepWorktrees:      application.NewSweepOrphanWorktrees(repository, worktrees),
+		PendingResultSync:   resultSync,
 		ListBranches:        application.NewListWorkspaceBranches(lifecycle, worktrees),
 		Lifecycle:           lifecycle,
 		AgentEvents:         agentEvents,
 		EventSink:           eventSink,
+		NodeEvents:          nodeEvents,
 		Subscriber:          bus,
 		Streams:             httpinbound.NewTaskStreams(bus).WithNotices(deps.Notices),
 		Board:               board,
@@ -516,9 +606,19 @@ func resolveHookExecutable(configured string) string {
 	return executable
 }
 
+// requireNodeAgents returns the node capability of the agent runtime. It fails when the runtime does not implement it, so a
+// composition that hides the capability cannot start.
+func requireNodeAgents(runtime outbound.AgentRuntime) (outbound.NodeAgents, error) {
+	agents, ok := runtime.(outbound.NodeAgents)
+	if !ok {
+		return nil, errors.New("the agent runtime does not say which agents run on an irelay node (outbound.NodeAgents)")
+	}
+	return agents, nil
+}
+
 // newAgentRuntime builds the router over the five runtime adapters. There is no default runtime: a launch that names
 // none is rejected, and an unknown identifier is reported as unknown. hookExecutable is what the Claude hooks run.
-func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Context, string) (string, error), terminal outbound.InteractiveTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
+func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Context, string) (string, error), terminal outbound.InteractiveTerminal, nodes outbound.NodeAgentTerminal, sideChannelDir, hookExecutable string) (outbound.AgentRuntime, error) {
 	gentleShellID, err := parseRuntimeID(runtimeGentleShell)
 	if err != nil {
 		return nil, err
@@ -557,9 +657,16 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		return router, nil
 	}
 	// The three programs share one terminal port, so they share its single exit handler.
-	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell)
-	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi)
+	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell, terminalruntime.GentleShellNodeProgram)
+	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi, terminalruntime.PiNodeProgram)
 	claudeTUI := terminalruntime.NewClaudeTerminalRuntime(terminal, binaries.Claude, hookExecutable)
+	if nodes != nil {
+		// Claude Code, pi and gentle-shell run on a node in their terminal UI. Cursor and agy have no terminal UI here, so they
+		// are refused there (their runtimes have no node terminal).
+		claudeTUI.WithNodeTerminal(nodes)
+		piTUI.WithNodeTerminal(nodes)
+		gentleShellTUI.WithNodeTerminal(nodes)
+	}
 	// gentle-shell and pi share one CLI (both are driven through the same RPC adapter above), so both load the
 	// same extension with -e. Claude gets its hooks from a per-task settings file instead.
 	if sideChannelDir != "" {

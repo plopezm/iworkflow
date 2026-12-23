@@ -10,6 +10,7 @@ make css                                       # reconstruye solo web/static/app
 make generate                                  # templ + sqlc + tailwind (tras tocar .templ, SQL o CSS)
 make dev                                       # servidor en https://127.0.0.1:3000 (reinícialo para recoger cambios)
 make build                                     # binario en bin/
+make server                                    # binario del servidor sin interfaz en bin/ (nunca abre el navegador)
 make run                                       # arranca lo empaquetado por make dist (make prod = dist + run)
 make test                                      # go test -p 2 ./... más los tests de los scripts de empaquetado
 make vet                                       # go vet ./...
@@ -17,7 +18,7 @@ make lint                                      # golangci-lint run
 make e2e                                       # suite completa de navegador con Playwright (o FILTER=<name>)
 make e2e-smoke                                 # solo los scripts rápidos de humo de la UI
 make model                                     # descarga el modelo del dictado por voz
-make dist                                      # paquete de release (dist/)
+make dist                                      # paquete de release (dist/): los binarios de escritorio y del servidor sin interfaz
 make electron-build                            # empaqueta la aplicación de escritorio (dist/electron)
 make fmt                                       # lista los ficheros sin formatear con gofmt
 make electron-dev                              # ejecuta la ventana de Electron en desarrollo

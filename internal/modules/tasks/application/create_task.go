@@ -30,6 +30,13 @@ type CreateTask struct {
 	clock           Clock
 	// projects stores the additional editable projects. Nil means the task cannot have any.
 	projects outbound.TaskProjectRepository
+	// nodes tells which irelay nodes a task may run on. Nil means there are none: a task that names a node is refused.
+	nodes outbound.NodeCatalog
+}
+
+// SetNodeCatalog sets the catalog of the irelay nodes a task may run on.
+func (u *CreateTask) SetNodeCatalog(nodes outbound.NodeCatalog) {
+	u.nodes = nodes
 }
 
 // SetTaskProjects sets the store of the additional editable projects of a task.
@@ -80,6 +87,10 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 	if len(validated.Projects) > 0 && u.projects == nil {
 		return models.CreatedTask{}, werrors.InvalidTaskProject("los proyectos adicionales no están disponibles")
 	}
+	// Read-only check before any write: a node that is not available stores no task row at all.
+	if err := ensureNodeAvailable(ctx, u.nodes, validated.NodeID); err != nil {
+		return models.CreatedTask{}, err
+	}
 	taskUUID, err := u.newUUID()
 	if err != nil {
 		return models.CreatedTask{}, err
@@ -110,6 +121,7 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 		Limits:    validated.Limits,
 		Agent:     validated.Agent,
 		ViewMode:  validated.ViewMode,
+		NodeID:    validated.NodeID,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
