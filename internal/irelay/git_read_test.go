@@ -409,3 +409,15 @@ func TestBaseOfAFileThatExistsOnDiskButNotInHEADHasNoBaseline(t *testing.T) {
 	assert.False(t, staged.Found)
 	assert.Empty(t, staged.Content)
 }
+
+// A folder of HEAD has no text to show: the base route refuses it, and does not answer the tree listing git prints for it
+// as if it were the content of a file.
+func TestBaseRefusesAFolderInsteadOfListingIt(t *testing.T) {
+	node, _, _ := liveWorktree(t)
+
+	base, err := relayproto.WorktreeBase(t.Context(), node.client, node.url, relayproto.WorktreeFileRequest{Path: livePath, File: "app"})
+
+	refusedWith(t, err, http.StatusBadRequest, relayproto.CodeInvalidPath)
+	assert.False(t, base.Found)
+	assert.Empty(t, base.Content, "the tree listing of the folder is never sent")
+}

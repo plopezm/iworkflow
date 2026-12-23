@@ -141,10 +141,18 @@ func (h *GitHandler) base(r *http.Request) (relayproto.WorktreeBaseResult, error
 	if err != nil {
 		return relayproto.WorktreeBaseResult{}, err
 	}
-	shown, err := runGitRaw(r.Context(), h.limits.GitTimeout, folder, "show", "HEAD:./"+req.File)
+	// The type is asked before the content: `git show` prints a listing for a folder, which is not the content of a file.
+	kind, err := runGit(r.Context(), h.limits.GitTimeout, folder, "cat-file", "-t", "HEAD:./"+req.File)
 	if isMissingInHead(err) {
 		return relayproto.WorktreeBaseResult{Found: false}, nil
 	}
+	if err != nil {
+		return relayproto.WorktreeBaseResult{}, err
+	}
+	if kind != "blob" {
+		return relayproto.WorktreeBaseResult{}, newAPIError(http.StatusBadRequest, relayproto.CodeInvalidPath, "%s is a folder: only a file has a committed text", req.File)
+	}
+	shown, err := runGitRaw(r.Context(), h.limits.GitTimeout, folder, "show", "HEAD:./"+req.File)
 	if err != nil {
 		return relayproto.WorktreeBaseResult{}, err
 	}
