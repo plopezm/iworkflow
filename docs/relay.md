@@ -156,6 +156,23 @@ The master and the nodes can run Linux, macOS or Windows, in any mix. The wire p
 
 `make irelay-cross` compiles the node for `linux/amd64`, `darwin/arm64` and `windows/amd64`. **Only the build was checked.** Running a node and a task on macOS or Windows has not been exercised yet.
 
+## Manual acceptance checklist (two machines)
+
+Run this list on two real machines before you rely on relay mode for pi or gentle-shell. The automated tests use stand-in programs; this list uses the real `claude`, `pi` and `gentle-shell`.
+
+**Setup.** Machine A is the master (iworkflow) and machine B is the node (irelay). Each machine has its own login for each agent; nothing is copied from A to B. On B, `claude`, `pi` and `gentle-shell` are on the `PATH` of the shell that starts irelay, or they are set with `--agent-bin`. Record the version of each (`irelay --version`, `claude --version`, `pi --version`, `gentle-shell --version`).
+
+For each step, record pass or fail and notes.
+
+1. **Capabilities.** Start irelay on B with the three programs. In the new-task form on A, choose B in "Run on": the agent list shows Claude Code, pi and gentle-shell. Restart irelay on B without gentle-shell (or with `--agent-bin gentle-shell=/path/that/does/not/exist`): gentle-shell leaves the list. Forcing it at the start is refused before the claim: the task stays in backlog and nothing is created on B.
+2. **Claude Code.** A task on B opens its terminal, and the agent works in the task folder under B's root. A permission prompt of the agent is answered from A's terminal. File changes appear in the live diff on A.
+3. **pi.** As in step 2. The run status (start and end) reaches A. Close the terminal and resume with `--continue`: the resume runs on the same node and in the same folder.
+4. **gentle-shell.** As in step 2, with its dialogs shown in A's terminal.
+5. **Result sync.** With A off or without network, the result of B shows as "Pendiente de sincronizar". When A is back, the copy reaches `refs/relay/<node>/<task>` and the label goes away.
+6. **Refusals.** A task set to Chat, or one with cursor or agy, is refused on B. No folder is created on B.
+7. **Node crash.** Kill irelay on B during a task. A shows the node offline and the terminal ends. Restart B: the task folder is still there.
+8. **Credentials.** B has no copy of A's settings or logins. The logs of B do not show the password of any remote URL.
+
 ## Limits
 
 These are the limits of relay mode in this version:

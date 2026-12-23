@@ -156,6 +156,23 @@ El maestro y los nodos pueden ser Linux, macOS o Windows, en cualquier combinaci
 
 `make irelay-cross` compila el nodo para `linux/amd64`, `darwin/arm64` y `windows/amd64`. **Solo se ha comprobado la compilación.** Todavía no se ha ejecutado un nodo ni una tarea en macOS ni en Windows.
 
+## Checklist de aceptación manual (dos máquinas)
+
+Haz esta lista en dos máquinas reales antes de confiar en el modo relay para pi o gentle-shell. Las pruebas automáticas usan programas de sustitución; esta lista usa el `claude`, `pi` y `gentle-shell` reales.
+
+**Preparación.** La máquina A es el maestro (iworkflow) y la máquina B es el nodo (irelay). Cada máquina tiene su propio inicio de sesión en cada agente; no se copia nada de A a B. En B, `claude`, `pi` y `gentle-shell` están en el `PATH` de la shell que arranca irelay, o se indican con `--agent-bin`. Anota la versión de cada uno (`irelay --version`, `claude --version`, `pi --version`, `gentle-shell --version`).
+
+Para cada paso, anota aprobado o fallido y las notas.
+
+1. **Capacidades.** Arranca irelay en B con los tres programas. En el formulario de tarea de A, elige B en "Ejecutar en": el selector de agente muestra Claude Code, pi y gentle-shell. Arranca irelay en B sin gentle-shell (o con `--agent-bin gentle-shell=/ruta/que/no/existe`): gentle-shell sale de la lista. Si se fuerza al arrancar, se rechaza antes de reclamar la tarea: la tarea queda en backlog y no se crea nada en B.
+2. **Claude Code.** Una tarea en B abre su terminal y el agente trabaja en la carpeta de la tarea bajo la raíz de B. Un permiso pedido por el agente se responde desde la terminal de A. Los cambios de archivos aparecen en el diff en vivo de A.
+3. **pi.** Igual que en el paso 2. El estado de ejecución (inicio y fin) llega a A. Cierra la terminal y reanuda con `--continue`: la reanudación se ejecuta en el mismo nodo y en la misma carpeta.
+4. **gentle-shell.** Igual que en el paso 2, con sus diálogos mostrados en la terminal de A.
+5. **Sincronización del resultado.** Con A apagado o sin red, el resultado de B aparece como "Pendiente de sincronizar". Cuando A vuelve, la copia llega a `refs/relay/<nodo>/<tarea>` y la etiqueta desaparece.
+6. **Rechazos.** Una tarea en modo Chat, o con cursor o agy, se rechaza en B. No se crea ninguna carpeta en B.
+7. **Caída del nodo.** Interrumpe irelay en B durante una tarea. A muestra el nodo sin conexión y la terminal termina. Reinicia B: la carpeta de la tarea sigue ahí.
+8. **Credenciales.** B no tiene copia de la configuración ni de los inicios de sesión de A. Los registros de B no muestran la contraseña de ninguna URL remota.
+
 ## Límites
 
 Estos son los límites del modo relay en esta versión:
