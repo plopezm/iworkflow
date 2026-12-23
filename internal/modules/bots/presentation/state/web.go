@@ -1,6 +1,10 @@
 package state
 
-// WebPath is the web search tab. WebHostID is the element of its screen, which every action replaces.
+// WebHostID is the element of the web search screen, which every action replaces. It is not the providers host: the two
+// tabs can be open together.
+const WebHostID = "bots-web"
+
+// WebPath is the web search tab.
 const (
 	WebPath       = "/bots/web"
 	WebSavePath   = "/bots/web/save"

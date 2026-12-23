@@ -7,8 +7,11 @@ import (
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
-// hostTarget is the selector of the screen that every action replaces.
-const hostTarget = "#" + state.HostID
+// providersTarget and webTarget are the selectors of the screens that every action replaces.
+const (
+	providersTarget = "#" + state.ProvidersHostID
+	webTarget       = "#" + state.WebHostID
+)
 
 // permissionsRefreshTrigger is the trigger of the body of the permissions screen: a fetch every 3 seconds while the page is
 // visible, and one each time an answer fires its event. The event is not filtered by visibility: a hidden page still follows

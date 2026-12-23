@@ -5,6 +5,7 @@
 
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { isBackdropClick } from './backdrop_click.js';
+import { installPermissionsGuard } from './permissions_guard.js';
 import {
   APPEARANCE_STATE_ID,
   applyAppearance,
@@ -679,3 +680,7 @@ export function keepsOpenPanels(oldNode) {
 }
 
 registerMorphNodeHook(keepsOpenPanels);
+
+// The permissions screen holds a click on a card that just moved under the cursor (see permissions_guard.js). It does nothing
+// on a page without that screen.
+installPermissionsGuard();

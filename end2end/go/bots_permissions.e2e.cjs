@@ -267,10 +267,11 @@ module.exports = {
         });
         try {
           await held;
-          await rowA.getByRole('button', { name: 'Denegar', exact: true }).click();
+          // B is answered first: when the held poll releases, the card below A is removed and A does not move under the cursor.
           await rowB.getByRole('button', { name: 'Denegar', exact: true }).click();
-          await rowA.waitFor({ state: 'hidden', timeout: 15000 });
-          await rowB.waitFor({ state: 'hidden', timeout: 15000 });
+          await rowA.getByRole('button', { name: 'Denegar', exact: true }).click();
+          await rowA.waitFor({ state: 'hidden', timeout: 15000 })
+          await rowB.waitFor({ state: 'hidden', timeout: 15000 })
         } finally {
           await ctx.page.unroute('**/bots/permissions/panel');
         }
@@ -448,6 +449,94 @@ module.exports = {
         } finally {
           await ctx.page.unroute(`**/bots/permissions/requests/${id}/decision`);
           await ctx.page.evaluate(() => delete document.hidden);
+        }
+      },
+    },
+    {
+      name: 'permisos: un doble clic en "Permitir siempre" no responde la petición que sube a su sitio (B1)',
+      fn: async (ctx) => {
+        // Three open requests. Z is denied first, so A moves to the top. The two clicks land at A's place, 150 ms apart: the
+        // first answers A, then A leaves the list and B moves under the cursor. The second click must not answer B.
+        // The targets are unique to this test: another test's decided row of the same name would match the filter below.
+        const z = seedRequest(`/etc/e2e-${TAG}/b1-z.txt`);
+        const a = seedRequest(`/etc/e2e-${TAG}/b1-a.txt`);
+        const targetB = `/etc/e2e-${TAG}/b1-b.txt`;
+        const b = seedRequest(targetB);
+        await openPermissions(ctx);
+        for (const id of [z, a, b]) await requestRow(ctx, id).waitFor({ timeout: 10000 });
+
+        await requestRow(ctx, z).getByRole('button', { name: 'Denegar', exact: true }).click();
+        await ctx.page.getByText('Decisión registrada.').first().waitFor({ timeout: 10000 });
+        await requestRow(ctx, z).waitFor({ state: 'hidden', timeout: 10000 });
+        // The list has just changed: the deliberate first click comes once it has settled.
+        await delay(700);
+
+        const button = requestRow(ctx, a).getByRole('button', { name: 'Permitir siempre', exact: true });
+        // The list of the browser suite holds requests of the other tests too: the card may be below the fold.
+        await button.scrollIntoViewIfNeeded();
+        const box = await button.boundingBox();
+        ctx.assert(box !== null, 'el botón de la primera petición no tiene posición');
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await ctx.page.mouse.click(x, y);
+        await delay(150);
+        await ctx.page.mouse.click(x, y);
+
+        await requestRow(ctx, a).waitFor({ state: 'hidden', timeout: 10000 });
+        await delay(1000);
+        ctx.assert((await requestRow(ctx, b).count()) === 1, 'la segunda petición desapareció: el doble clic respondió la que subió a su sitio');
+        ctx.assert((await visible(ctx, '[data-permission-decided]').filter({ hasText: targetB }).count()) === 0, 'la segunda petición figura como decidida sin que el usuario la eligiera');
+
+        // A deliberate click later on still works.
+        await requestRow(ctx, b).getByRole('button', { name: 'Denegar', exact: true }).click();
+        await deniedRow(ctx, targetB).waitFor({ timeout: 10000 });
+      },
+    },
+    {
+      name: 'permisos: un doble clic con un sondeo retenido no vuelve a mostrar la petición respondida ni responde la siguiente',
+      fn: async (ctx) => {
+        // The screen's next poll is held after it was read: it still shows A and B open. A is double-clicked meanwhile. The
+        // held answer then reaches the page: it must not bring A back, and B must stay pending.
+        const targetA = `/etc/e2e-${TAG}/stale-a.txt`;
+        const targetB = `/etc/e2e-${TAG}/stale-b.txt`;
+        const a = seedRequest(targetA);
+        const b = seedRequest(targetB);
+        await openPermissions(ctx);
+        await requestRow(ctx, a).waitFor({ timeout: 10000 });
+        await requestRow(ctx, b).waitFor({ timeout: 10000 });
+        await delay(700);
+
+        let held = null;
+        let captured;
+        const firstPoll = new Promise((resolve) => { captured = resolve; });
+        await ctx.page.route('**/bots/permissions/panel', async (route) => {
+          if (held === null) {
+            held = { route, response: await route.fetch() };
+            captured();
+            return;
+          }
+          await route.continue().catch(() => {});
+        });
+        try {
+          await firstPoll;
+          const answerOnce = requestRow(ctx, a).getByRole('button', { name: 'Permitir una vez', exact: true });
+          await answerOnce.scrollIntoViewIfNeeded();
+          const box = await answerOnce.boundingBox();
+          ctx.assert(box !== null, 'el botón de la primera petición no tiene posición');
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          await ctx.page.mouse.click(x, y);
+          await delay(150);
+          await ctx.page.mouse.click(x, y);
+          await requestRow(ctx, a).waitFor({ state: 'hidden', timeout: 10000 })
+
+          await held.route.fulfill({ response: held.response }).catch(() => {});
+          await delay(1000);
+          ctx.assert((await requestRow(ctx, a).count()) === 0, 'la petición respondida volvió a mostrarse como abierta');
+          ctx.assert((await requestRow(ctx, b).count()) === 1, 'la segunda petición se perdió con el sondeo retenido');
+          ctx.assert((await visible(ctx, '[data-permission-decided]').filter({ hasText: targetB }).count()) === 0, 'la segunda petición figura como decidida sin elegirla');
+        } finally {
+          await ctx.page.unroute('**/bots/permissions/panel');
         }
       },
     },

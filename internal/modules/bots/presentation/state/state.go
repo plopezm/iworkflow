@@ -4,9 +4,10 @@ package state
 
 import "net/url"
 
-// HostID is the id of the element that holds a bots screen. Every action answers with the whole screen, which replaces
-// the host, so the outcome of the action is shown where the user is looking.
-const HostID = "bots-screen"
+// ProvidersHostID is the id of the element that holds the providers screen. Every action answers with the whole screen, which
+// replaces the host, so the outcome of the action is shown where the user is looking. Each screen has its own host: the dock
+// keeps the tabs open, and two hosts with one id would send an answer to the wrong tab.
+const ProvidersHostID = "bots-providers"
 
 // Tab paths. The dock opens them; the screens link between them.
 const (

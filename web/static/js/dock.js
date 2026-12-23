@@ -407,7 +407,7 @@ function loadActivePanes(dock) {
   for (const pane of dock.querySelectorAll('[data-dock-pane][data-src]')) {
     if (pane.dataset.loaded || pane.classList.contains('hidden')) continue;
     pane.dataset.loaded = 'true';
-    htmx.ajax('GET', pane.dataset.src, { target: pane, swap: 'innerHTML' });
+    htmx.ajax('GET', pane.dataset.src, { target: pane, swap: 'morph:innerHTML' });
   }
 }
 

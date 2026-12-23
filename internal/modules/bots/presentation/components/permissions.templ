@@ -30,7 +30,7 @@ templ PermissionsStatus(view state.PermissionsScreen) {
 // PermissionsActionAnswer is the answer of an action: the notice place, out of band, and nothing else. The lists are not in it:
 // the action fires the body's event, and the body fetches them again.
 templ PermissionsActionAnswer(view state.PermissionsScreen) {
-	<div id={ state.PermissionsStatusID } class="stack gap-2" role="status" hx-swap-oob="true">
+	<div id={ state.PermissionsStatusID } class="stack gap-2" role="status" hx-swap-oob="morph">
 		@permissionsNotice(view)
 	</div>
 }
@@ -82,6 +82,7 @@ templ permissionsNotice(view state.PermissionsScreen) {
 	if view.Failure != "" {
 		@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
 	}
+	<template data-permissions-hint><p class="muted text-xs" data-permissions-hint-notice>{ msgAnswerHeld.T(ctx) }</p></template>
 }
 
 // permissionRequest is an open request: what the bot asks for, and the three answers. Every element has an id derived from

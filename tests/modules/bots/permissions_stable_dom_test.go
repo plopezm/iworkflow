@@ -106,7 +106,7 @@ func TestActionNoticeIsOutsideThePolledBody(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	answer := rec.Body.String()
 	assert.Contains(t, answer, `id="bots-permissions-status"`)
-	assert.Contains(t, answer, `hx-swap-oob="true"`, "the notice replaces its place out of band")
+	assert.Contains(t, answer, `hx-swap-oob="morph"`, "the notice replaces its place out of band")
 	assert.Contains(t, answer, "Decision recorded.")
 
 	poll := env.do(t, http.MethodGet, "/bots/permissions/panel", nil).Body.String()
@@ -133,7 +133,7 @@ func TestAnswersOnlyNoticeAndAskTheBodyToRefresh(t *testing.T) {
 	rec := env.do(t, http.MethodPost, "/bots/permissions/requests/"+string(id)+"/decision", url.Values{"decision": {"allow_always"}})
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, `{"permissions-changed":{"target":"#bots-permissions-body"}}`, rec.Header().Get("HX-Trigger"))
-	assert.Contains(t, rec.Body.String(), `hx-swap-oob="true"`)
+	assert.Contains(t, rec.Body.String(), `hx-swap-oob="morph"`)
 	assert.NotContains(t, rec.Body.String(), "Permission requests", "the answer does not carry the lists")
 	assert.NotContains(t, rec.Body.String(), `id="bots-permissions-body"`)
 
@@ -158,5 +158,5 @@ func TestActionAnswerAlwaysReplacesTheNoticePlace(t *testing.T) {
 	rec := env.do(t, http.MethodPost, "/bots/permissions/requests/no-such-request/decision", url.Values{"decision": {"allow_once"}})
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `id="bots-permissions-status"`)
-	assert.Contains(t, rec.Body.String(), `hx-swap-oob="true"`)
+	assert.Contains(t, rec.Body.String(), `hx-swap-oob="morph"`)
 }

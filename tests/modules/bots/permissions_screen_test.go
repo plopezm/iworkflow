@@ -73,7 +73,7 @@ func TestPollAnswersAReadFailureOutOfBand(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	answer := rec.Body.String()
 	assert.Contains(t, answer, `id="bots-permissions-status"`, "the failure replaces the notice place")
-	assert.Contains(t, answer, `hx-swap-oob="true"`, "the notice place is replaced out of band")
+	assert.Contains(t, answer, `hx-swap-oob="morph"`, "the notice place is replaced out of band")
 	assert.Contains(t, answer, "no such table", "the failure is shown to the user")
 	assert.Contains(t, answer, "Permission requests", "the body is still answered")
 }
