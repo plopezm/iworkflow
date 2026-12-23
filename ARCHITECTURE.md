@@ -290,7 +290,7 @@ A node that is unknown or unreachable fails with `werrors.ErrNodeNotReady`; the 
 **Run** (`internal/app/bridges.go`, `internal/modules/terminal`)
 
 1. The agent opens in a node terminal: `nodeAgentTerminal` → `remote.Terminals` → `/relay/v1/terminal`. The request carries the program name, its flags and the hook name. The node resolves the program in its own environment and answers `program_not_found` when it is missing (`internal/core/relayproto/terminal.go`).
-2. The node writes the agent's hook settings under `relay-cache/agent-hooks/<hex of the worktree path>/`. The hooks call the node's own binary, which appends to `relay-cache/agent-events/<hex>.jsonl`.
+2. The node installs the hook its open request names, from a registry in `internal/irelay/agent_hooks.go`: `claude` writes the agent's settings under `relay-cache/agent-hooks/<hex of the worktree path>/`, and the hooks call the node's own binary, which appends to `relay-cache/agent-events/<hex>.jsonl`; `pi` (pi and gentle-shell) writes the extension the node embeds (`internal/core/sidechannel`) and sets `IWF_SIDE_CHANNEL` and `GENTLE_SHELL_INTERACTIVE_HOST` in the program's environment. The master sends only the hook name: no path and no environment.
 3. `AgentEventProducer` (`internal/irelay/agent_events.go`) tails that file and publishes into the node's `EventHub` (`internal/irelay/events.go`).
 4. The master follows `/relay/v1/events` through `RelayRemote.OpenNodeEvents`, and the `NodeEvents` loop hands each event to the tasks event sink.
 

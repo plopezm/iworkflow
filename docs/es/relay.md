@@ -100,7 +100,7 @@ El maestro fija esa huella: solo habla con el nodo si el nodo presenta ese certi
 
 Crea la tarea como siempre. En el formulario, dentro de **Opciones avanzadas**, el selector **Ejecutar en** lista **Este PC** y cada nodo activo por su nombre. El selector solo aparece cuando hay algún nodo activo. Puedes cambiar el nodo de una tarea existente solo mientras está en backlog.
 
-Elige el nodo, deja el agente en modo **Terminal** y usa **Claude Code**, el único agente que se ejecuta en un nodo. Arranca la tarea. Cuando hay un nodo seleccionado, el formulario muestra dos avisos:
+Elige el nodo, deja el agente en modo **Terminal** y usa **Claude Code**, **pi** o **gentle-shell**: los agentes que se ejecutan en un nodo, en su interfaz de terminal. Arranca la tarea. Cuando hay un nodo seleccionado, el formulario muestra dos avisos:
 
 - *El repositorio local tiene cambios sin commitear. El nodo solo recibe código commiteado; los cambios sin commitear no se envían.* Aparece cuando el árbol local está sucio.
 - *El agente del nodo no puede hacer push: el nodo no tiene credenciales de git.*
@@ -162,7 +162,7 @@ Estos son los límites del modo relay en esta versión:
 
 - **No se ofrece una nueva sesión para una tarea de nodo.** Una tarea en terminal no tiene nueva sesión, ni aquí ni en un nodo: el botón se oculta, y una petición de nueva sesión se rechaza antes de preguntar al nodo, así que nada cambia en el nodo.
 - **Las tareas remotas se ejecutan solo en modo Terminal.** Una tarea en un nodo configurada en **Chat** (stream-json) se rechaza al arrancar con un mensaje que indica que los nodos solo ejecutan sus agentes en modo terminal. La tarea se queda en backlog, sin worktree creado en el nodo.
-- **Solo Claude Code se ejecuta en un nodo.** Cualquier otro agente se rechaza antes de reclamar la tarea. La tarea se queda en backlog y no se crea nada en el nodo. Elige Claude Code, o ejecuta la tarea en este PC.
+- **Solo Claude Code, pi y gentle-shell se ejecutan en un nodo, en modo Terminal.** Cursor y agy se rechazan en un nodo, y el modo chat no se soporta allí. Cualquier otro agente se rechaza antes de reclamar la tarea. La tarea se queda en backlog y no se crea nada en el nodo. Elige uno de los agentes soportados, o ejecuta la tarea en este PC.
 - **Un nodo sin Claude Code rechaza el inicio antes de reclamar.** Antes de reclamar la tarea se le pregunta al nodo qué programas ejecuta. Un nodo que no tiene el programa rechaza el inicio, sin crear nada en él. Un nodo anterior a la ruta de capacidades solo se fía de Claude Code; para cualquier otro agente el inicio se rechaza y el mensaje pide actualizar irelay en el nodo.
 - **Los logins y los binarios de los agentes se configuran a mano en cada nodo.** Las variables del maestro, como `IWF_CLAUDE_BIN`, no se aplican a un nodo, que usa `claude` de su propio `PATH`.
 - **La configuración de shell del maestro no se aplica a las terminales de los nodos.** La terminal de una tarea remota arranca el shell de login del nodo.
@@ -179,7 +179,7 @@ Estos son los límites del modo relay en esta versión:
 
 Son problemas abiertos de esta versión, no decisiones de diseño:
 
-- Los hooks y las notificaciones del agente no se han comprobado de extremo a extremo con un Claude Code real.
+- Los hooks y las notificaciones del agente no se han comprobado de extremo a extremo con un Claude Code o un pi reales. pi y gentle-shell en un nodo solo se han comprobado con un programa de sustitución.
 - No se ha ejecutado nada en macOS ni en Windows (ver [Sistemas operativos mezclados](#sistemas-operativos-mezclados)).
 - Un worktree con más de 50.000 rutas cambiadas no tiene lista de cambios: la vista muestra un mensaje en lugar de una lista parcial.
 - La redacción de URLs remotas en los logs y los errores se basa en patrones. Oculta el userinfo de una URL (también una contraseña con un `/` sin escapar), el usuario y la contraseña de un remoto estilo scp (`usuario:token@host:ruta`) y los parámetros de consulta con nombre de credencial. Una credencial escrita de otra forma no quedaría oculta.

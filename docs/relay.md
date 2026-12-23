@@ -100,7 +100,7 @@ The master pins that fingerprint: it talks to the node only if the node presents
 
 Create the task as usual. In the form, under **Advanced options**, the **Run on** selector lists **This PC** and each enabled node by name. The selector is shown only when an enabled node exists. You can change the node of an existing task only while it is in backlog.
 
-Choose the node, keep the agent in **Terminal** mode, and use **Claude Code**, the only agent that runs on a node. Start the task. When a node is selected, the form shows two notices:
+Choose the node, keep the agent in **Terminal** mode, and use **Claude Code**, **pi** or **gentle-shell**: the agents that run on a node, in their terminal UI. Start the task. When a node is selected, the form shows two notices:
 
 - *The local repository has uncommitted changes. The node only receives committed code; uncommitted changes are not sent.* This appears when the local tree is dirty.
 - *The agent on the node cannot push: the node has no git credentials.*
@@ -162,7 +162,7 @@ These are the limits of relay mode in this version:
 
 - **A new session is not offered for a node task.** A terminal task has no new session, here or on a node: the button is hidden, and a request for one is refused before the node is asked, so nothing changes on the node.
 - **Remote tasks run in Terminal mode only.** A task on a node that is set to **Chat** (stream-json) is refused at the start with a message that says nodes run their agents in terminal mode. The task stays in backlog, with no worktree created on the node.
-- **Only Claude Code runs on a node.** Any other agent is refused before the task is claimed. The task stays in backlog and nothing is created on the node. Pick Claude Code, or run the task on this PC.
+- **Only Claude Code, pi and gentle-shell run on a node, in Terminal mode.** Cursor and agy are refused on a node, and chat mode is not supported there. Any other agent is refused before the task is claimed. The task stays in backlog and nothing is created on the node. Pick one of the supported agents, or run the task on this PC.
 - **A node without Claude Code is refused before the claim.** The node is asked which programs it runs before the task is claimed. A node that lacks the program refuses the start, with nothing created on it. A node that predates the capability route is trusted for Claude Code only; for any other agent the start is refused and the message asks you to update irelay on the node.
 - **Agent logins and binaries are configured by hand on each node.** The master's `IWF_CLAUDE_BIN` and similar settings do not apply to a node, which uses `claude` from its own `PATH`.
 - **The master's shell setting does not apply to node terminals.** A terminal of a remote task starts the node's login shell.
@@ -179,7 +179,7 @@ These are the limits of relay mode in this version:
 
 These are open issues of this version, not design choices:
 
-- Agent hooks and notifications have not been checked end to end with a real Claude Code.
+- Agent hooks and notifications have not been checked end to end with a real Claude Code or pi. pi and gentle-shell on a node are checked with a stand-in program only.
 - Nothing has been run on macOS or Windows (see [Mixed operating systems](#mixed-operating-systems)).
 - A worktree with more than 50,000 changed paths gets no changes list: the view shows a message instead of a partial list.
 - Redaction of remote URLs in logs and errors is pattern based. It hides the userinfo of a URL (also a password with an unescaped `/`), the user and password of an scp-style remote (`user:token@host:path`), and credential-named query parameters. A credential written in another shape would not be hidden.

@@ -72,7 +72,7 @@ Setup in brief:
 3. In iworkflow, open **Settings → Integrations → Relay nodes → Add node** and enter the name, the `host:port` and the node's fingerprint.
 4. In the task form, under **Advanced options**, choose the node in **Run on**.
 
-The limits of this version: remote tasks run in Terminal mode only, and only Claude Code runs on a node; agent logins are configured by hand on each node; multi-project tasks, images and related projects are refused on a node; mixed operating systems have only been compiled, not run. The full setup, security model and limits are in [Relay mode](docs/relay.md).
+The limits of this version: remote tasks run in Terminal mode only, and only Claude Code, pi and gentle-shell run on a node (cursor and agy do not, and chat mode is not supported there); agent logins are configured by hand on each node; multi-project tasks, images and related projects are refused on a node; mixed operating systems have only been compiled, not run. The full setup, security model and limits are in [Relay mode](docs/relay.md).
 
 ## Learn more
 

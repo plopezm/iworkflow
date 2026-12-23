@@ -72,7 +72,7 @@ Configuración en resumen:
 3. En iworkflow, abre **Configuración → Integraciones → Nodos relay → Añadir nodo** e introduce el nombre, el `host:puerto` y la huella del nodo.
 4. En el formulario de la tarea, dentro de **Opciones avanzadas**, elige el nodo en **Ejecutar en**.
 
-Los límites de esta versión: las tareas remotas se ejecutan solo en modo Terminal, y solo Claude Code se ejecuta en un nodo; los logins de los agentes se configuran a mano en cada nodo; las tareas multiproyecto, las imágenes y los proyectos relacionados se rechazan en un nodo; los sistemas operativos mezclados solo se han compilado, no ejecutado. La configuración completa, el modelo de seguridad y los límites están en [Modo relay](docs/es/relay.md).
+Los límites de esta versión: las tareas remotas se ejecutan solo en modo Terminal, y solo Claude Code, pi y gentle-shell se ejecutan en un nodo (cursor y agy no, y el modo chat no se soporta allí); los logins de los agentes se configuran a mano en cada nodo; las tareas multiproyecto, las imágenes y los proyectos relacionados se rechazan en un nodo; los sistemas operativos mezclados solo se han compilado, no ejecutado. La configuración completa, el modelo de seguridad y los límites están en [Modo relay](docs/es/relay.md).
 
 ## Más información
 

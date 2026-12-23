@@ -72,7 +72,7 @@ The node has no task state of its own. Everything in its cache and its worktrees
    - The task must have no attached images.
    - The task must not be multi-project.
    - The task must have no related projects.
-   - The agent must be Claude Code.
+   - The agent must be Claude Code, pi or gentle-shell. Cursor and agy are refused on a node.
 3. Every refusal leaves the task in **backlog**, with a message in your language (English, Spanish, Chinese, German or French). Nothing is created on the node, and nothing is sent to it.
 
 *Who acts:* you, in the form; the master runs the checks. Nothing is sent to the node for a refusal.
@@ -93,12 +93,14 @@ The node has no task state of its own. Everything in its cache and its worktrees
 
 ## 5. The agent runs on the node
 
-1. **The master opens the terminal stream** with `POST /relay/v1/terminal`. The first frame is a JSON request with the folder (the task worktree, relative to the node root, with forward slashes), the program name `claude`, its flags, the hook name `claude`, and the terminal size.
-2. **The node checks the program.** It looks up `claude` on its own `PATH`. If it is missing, the node refuses with `program_not_found` (HTTP 422) and names the program to install or configure on that node.
+1. **The master opens the terminal stream** with `POST /relay/v1/terminal`. The first frame is a JSON request with the folder (the task worktree, relative to the node root, with forward slashes), the program name (`claude`, `pi` or `gentle-shell`), its flags, the hook name (`claude` for Claude Code, `pi` for pi and gentle-shell), and the terminal size.
+2. **The node checks the program.** It looks up the program on its own `PATH`, or at its `--agent-bin` path. If it is missing, the node refuses with `program_not_found` (HTTP 422) and names the program to install or configure on that node.
 3. **The node writes the hook settings for this launch.** The file is named for this launch only, and sits under `relay-cache/agent-hooks/`, in a folder for the worktree. It registers Claude Code's hooks (`UserPromptSubmit`, `Stop`, `Notification`, `PostToolUse` and `PermissionDenied`). Each hook runs the node's own `irelay` binary, which writes the events to `relay-cache/agent-events/`. The settings are passed to `claude` with `--settings`.
 4. **The program starts in a pseudo terminal** (ConPTY on Windows).
 5. **Frames flow both ways.** Each frame is one kind byte, a 4-byte length and the payload. The master sends input and resize frames, and the node sends output back. A frame's payload may not exceed 64 KiB. A resize must be between 1 and 1000 rows and columns. The last frame is the exit frame, with the program's exit code (`-1` when it was killed).
 6. **When the launch ends**, it removes its own settings file.
+
+For `pi` and `gentle-shell` the node does not use settings. It writes the pi extension it embeds, in a file of its own for the launch, and loads it with `-e`. It sets `IWF_SIDE_CHANNEL` (the events file of the task) and `GENTLE_SHELL_INTERACTIVE_HOST=1` in the environment of the program. The extension writes the same lines as on this PC, and the launch removes its file when it ends.
 
 The terminal you see is this session. The agent runs with the node's own environment. The master sends no secret, and each agent login is configured by hand on the node.
 

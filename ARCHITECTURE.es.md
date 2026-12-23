@@ -290,7 +290,7 @@ Un nodo desconocido o inalcanzable falla con `werrors.ErrNodeNotReady`; el route
 **Ejecución** (`internal/app/bridges.go`, `internal/modules/terminal`)
 
 1. El agente se abre en una terminal del nodo: `nodeAgentTerminal` → `remote.Terminals` → `/relay/v1/terminal`. La petición lleva el nombre del programa, sus flags y el nombre del hook. El nodo resuelve el programa en su propio entorno y responde `program_not_found` si falta (`internal/core/relayproto/terminal.go`).
-2. El nodo escribe la configuración de hooks del agente bajo `relay-cache/agent-hooks/<hex de la ruta del worktree>/`. Los hooks llaman al binario propio del nodo, que añade líneas a `relay-cache/agent-events/<hex>.jsonl`.
+2. El nodo instala el hook que nombra la petición, desde un registro en `internal/irelay/agent_hooks.go`: `claude` escribe la configuración del agente bajo `relay-cache/agent-hooks/<hex de la ruta del worktree>/`, y los hooks llaman al binario propio del nodo, que añade líneas a `relay-cache/agent-events/<hex>.jsonl`; `pi` (pi y gentle-shell) escribe la extensión que el nodo incorpora (`internal/core/sidechannel`) y fija `IWF_SIDE_CHANNEL` y `GENTLE_SHELL_INTERACTIVE_HOST` en el entorno del programa. El maestro envía solo el nombre del hook: ni ruta ni entorno.
 3. `AgentEventProducer` (`internal/irelay/agent_events.go`) sigue ese fichero y publica en el `EventHub` del nodo (`internal/irelay/events.go`).
 4. El maestro sigue `/relay/v1/events` a través de `RelayRemote.OpenNodeEvents`, y el bucle `NodeEvents` entrega cada evento al sink de eventos de tareas.
 
