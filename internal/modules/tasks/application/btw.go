@@ -297,10 +297,16 @@ func (u *Btw) run(ctx context.Context, session *btwSession, turn int, id models.
 	}
 	err := u.btw.Ask(callCtx, id, cwd, sessionID, question, sink)
 	if errors.Is(err, werrors.ErrBtwSessionGone) && sessionID != "" {
-		// The stored session no longer exists and the fork streamed nothing, so the turn is still empty: the session is
-		// forgotten and the question is asked again without one, which continues the latest session of the folder.
-		forgetSession(context.WithoutCancel(ctx), u.agentSessions, id)
-		err = u.btw.Ask(callCtx, id, cwd, "", question, sink)
+		// The stored session no longer exists and the fork streamed nothing, so the turn is still empty. The stored id is
+		// cleared only while it is still the gone one, and the question is asked again with the session the store holds
+		// then: none means the latest session of the folder, and a pending mark refuses the question.
+		next, retryErr := u.lifecycle.sessionBook.afterGone(context.WithoutCancel(ctx), u.agentSessions, id, sessionID)
+		if retryErr != nil {
+			err = retryErr
+		} else {
+			slog.Warn("the stored btw session is gone; asking again with the session the task holds now", "task_id", id.String())
+			err = u.btw.Ask(callCtx, id, cwd, next, question, sink)
+		}
 	}
 	if err != nil {
 		u.apply(ctx, id, session, turn, models.NewBtwFailed(failureOf(err)))
