@@ -16,8 +16,6 @@ const IN_FLIGHT_MS = 10000;
 // The buttons that answer or revoke a card: each one posts its own request.
 const ANSWER_BUTTON = '[data-permission-request] button[hx-post], [data-permission-grant] button[hx-post]';
 const CARD = '[data-permission-request], [data-permission-grant]';
-// The containers whose children the lists are morphed into. A change inside them means a card moved.
-const LISTS = '[data-permissions-open], [data-permissions-grants], [data-permissions-decided]';
 const STATUS = '#bots-permissions-status';
 
 // HINT_TEMPLATE_SELECTOR is the template of the notice a held click shows. The text comes from the server, in the language
@@ -25,28 +23,18 @@ const STATUS = '#bots-permissions-status';
 export const HINT_TEMPLATE_SELECTOR = 'template[data-permissions-hint]';
 const HINT_NOTICE = '[data-permissions-hint-notice]';
 
-// overlaps tells whether two boxes ({ top, left, bottom, right }) share an area.
-export function overlaps(a, b) {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-}
-
-// repeatsAnswer says whether a click repeats the last answer: it lands on another request in the place where the answered
-// request was, within SETTLE_MS. That is the second click of a double click, once the card below has moved up into its place.
-// A grant, or the card that was answered, is not a repeat.
-export function repeatsAnswer({ now, answer, card, box, kind }) {
-  if (!answer || answer.card === card || kind !== 'request' || answer.kind !== 'request') return false;
-  return now - answer.at < SETTLE_MS && overlaps(answer.box, box);
-}
-
 // decideAnswer says whether a click on an answer passes or is held.
 // - A card whose answer is still in flight is held, whatever the time.
-// - A click that repeats the last answer is held (see repeatsAnswer).
-// - A click shortly after the lists changed is held when its card was already there before the change: that card may have
-//   moved under the cursor. A card that arrived with the change did not move, so its click passes.
-export function decideAnswer({ now, changedAt, inFlight, arrived = false, repeats = false }) {
-  if (inFlight || repeats) return 'hold';
-  if (now - changedAt < SETTLE_MS && !arrived) return 'hold';
+// - Any click shortly after the lists changed is held: its card may have moved, or just arrived, under a cursor aimed
+//   elsewhere. A card only takes another one's place when the lists change, so this covers a double click too.
+export function decideAnswer({ now, changedAt, inFlight }) {
+  if (inFlight || now - changedAt < SETTLE_MS) return 'hold';
   return 'pass';
+}
+
+// cardKey names the card by what it shows, not by its node: a morph may reuse the node of one request for another.
+export function cardKey(card) {
+  return card.getAttribute('data-permission-request') ?? `grant:${card.getAttribute('data-permission-grant')}`;
 }
 
 // showHint puts the held notice in the status place of the screen, once.
@@ -64,27 +52,23 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
   if (!doc?.body) return false;
 
   let changedAt = -Infinity;
-  // The cards that arrived with the latest change of the lists.
-  let arrived = new WeakSet();
-  // The cards the screen showed after its last swap: a swap that adds or removes one of them is a change of the lists.
-  let known = new Set();
-  // The last request answered by a click that passed: its card, its place and when.
-  let answer = null;
-  const inFlight = new WeakSet();
+  const inFlight = new Set();
 
-  // Every change of the lists comes from an htmx swap of the screen (a poll, an answer's event), so the screen is checked when
-  // a swap settles. A swap that adds or removes a card moves the cards below it: that is the change the clicks are held for.
-  doc.body.addEventListener('htmx:afterSettle', (event) => {
-    const screen = event.target?.closest?.('[data-bots-permissions]');
-    if (!screen) return;
-    const cards = Array.from(screen.querySelectorAll(CARD));
-    const now = new Set(cards);
-    const added = cards.filter((card) => !known.has(card));
-    const removed = [...known].some((card) => !now.has(card));
-    known = now;
-    if (added.length === 0 && !removed) return;
-    changedAt = clock();
-    arrived = new WeakSet(added);
+  // Every change of the lists comes from an htmx swap of the screen (a poll, an answer's event), so the cards are read just
+  // before a swap and again after it. A different list of cards means they moved: that is the change clicks are held for.
+  const screenOf = (event) => event.target?.closest?.('[data-bots-permissions]');
+  const listed = (screen) => Array.from(screen.querySelectorAll(CARD), cardKey).join(' ');
+  let before = null;
+  doc.body.addEventListener('htmx:beforeSwap', (event) => {
+    const screen = screenOf(event);
+    before = screen ? listed(screen) : null;
+  });
+  doc.body.addEventListener('htmx:afterSwap', (event) => {
+    const screen = screenOf(event);
+    if (!screen || before === null) return;
+    const now = listed(screen);
+    if (now !== before) changedAt = clock();
+    before = now;
   });
 
   // The click is decided before htmx sees it: a held click stops here and reaches no card.
@@ -92,20 +76,8 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
     const button = event.target?.closest?.(ANSWER_BUTTON);
     const card = button?.closest(CARD);
     if (!card) return;
-    const now = clock();
-    const kind = card.matches('[data-permission-request]') ? 'request' : 'grant';
-    const box = card.getBoundingClientRect();
-    const verdict = decideAnswer({
-      now,
-      changedAt,
-      inFlight: inFlight.has(card),
-      arrived: arrived.has(card),
-      repeats: repeatsAnswer({ now, answer, card, box, kind }),
-    });
-    if (verdict === 'pass') {
-      if (kind === 'request') answer = { card, box, kind, at: now };
-      return;
-    }
+    const verdict = decideAnswer({ now: clock(), changedAt, inFlight: inFlight.has(cardKey(card)) });
+    if (verdict === 'pass') return;
     event.preventDefault();
     event.stopImmediatePropagation();
     showHint(doc);
@@ -115,12 +87,13 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
   doc.addEventListener('htmx:beforeRequest', (event) => {
     const card = event.target?.matches?.(ANSWER_BUTTON) ? event.target.closest(CARD) : null;
     if (!card) return;
-    inFlight.add(card);
-    globalThis.setTimeout?.(() => inFlight.delete(card), IN_FLIGHT_MS);
+    const key = cardKey(card);
+    inFlight.add(key);
+    globalThis.setTimeout?.(() => inFlight.delete(key), IN_FLIGHT_MS);
   });
   doc.addEventListener('htmx:afterRequest', (event) => {
     const card = event.target?.matches?.(ANSWER_BUTTON) ? event.target.closest(CARD) : null;
-    if (card) inFlight.delete(card);
+    if (card) inFlight.delete(cardKey(card));
   });
   return true;
 }

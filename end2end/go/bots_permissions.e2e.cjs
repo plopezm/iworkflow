@@ -52,9 +52,13 @@ async function createProvider(ctx) {
 async function openPermissions(ctx) {
   await ctx.goto('/bots/permissions');
   await visible(ctx, '[data-bots-permissions]').waitFor({ timeout: 10000 });
+  await settle();
 }
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The click guard holds answers for 500 ms after the list changes.
+const settle = () => delay(700);
 
 // deniedRow is the decided row of one request, shown after its answer.
 const deniedRow = (ctx, target) => visible(ctx, '[data-permission-decided]').filter({ hasText: target });
@@ -117,6 +121,7 @@ module.exports = {
         ctx.assert((await grant.innerText()).includes('Siempre'), 'el permiso no indica que es permanente');
 
         ctx.setDialog('accept');
+        await settle();
         await grant.getByRole('button', { name: 'Revocar', exact: true }).click();
         await ctx.page.getByText('Permiso revocado.').first().waitFor({ timeout: 10000 });
         ctx.assert((await visible(ctx, '[data-permission-grant]').filter({ hasText: target }).count()) === 0, 'el permiso revocado sigue activo');
@@ -133,6 +138,7 @@ module.exports = {
         await grant.waitFor({ timeout: 10000 });
 
         ctx.setDialog('reject');
+        await settle();
         await grant.getByRole('button', { name: 'Revocar', exact: true }).click();
         await ctx.page.waitForTimeout(500);
         ctx.setDialog('accept');
@@ -450,6 +456,26 @@ module.exports = {
           await ctx.page.unroute(`**/bots/permissions/requests/${id}/decision`);
           await ctx.page.evaluate(() => delete document.hidden);
         }
+      },
+    },
+    {
+      name: 'permisos: un clic justo cuando llega otra petición a ese sitio no la responde',
+      fn: async (ctx) => {
+        const a = seedRequest(`/etc/e2e-${TAG}/swap-a.txt`);
+        await openPermissions(ctx);
+        const button = requestRow(ctx, a).getByRole('button', { name: 'Permitir siempre', exact: true });
+        await button.scrollIntoViewIfNeeded();
+        const box = await button.boundingBox();
+        // A is answered elsewhere and B arrives in the same poll.
+        const b = seedRequest(`/etc/e2e-${TAG}/swap-b.txt`);
+        await ctx.page.evaluate(async (id) => {
+          await fetch(`/bots/permissions/requests/${id}/decision`, { method: 'POST', body: new URLSearchParams({ decision: 'deny' }) });
+        }, a);
+        await requestRow(ctx, b).waitFor({ timeout: 12000 });
+        await delay(60);
+        await ctx.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await delay(1500);
+        ctx.assert((await requestRow(ctx, b).count()) === 1, 'se respondió una petición que acababa de llegar bajo el cursor');
       },
     },
     {

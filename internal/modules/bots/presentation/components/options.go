@@ -16,7 +16,8 @@ const (
 // permissionsRefreshTrigger is the trigger of the body of the permissions screen: a fetch every 3 seconds while the page is
 // visible, and one each time an answer fires its event. The event is not filtered by visibility: a hidden page still follows
 // its answers.
-const permissionsRefreshTrigger = "every 3s [!document.hidden], " + state.PermissionsChangedEvent
+// The poll does not fire while a fetch is in flight, so a slow one finishes instead of being aborted by the next poll.
+const permissionsRefreshTrigger = "every 3s [!document.hidden && !this.classList.contains('htmx-request')], " + state.PermissionsChangedEvent
 
 // permissionsBodySync is the sync of the body: `this` is the body, so a newer fetch (a poll or an answer's event) aborts the
 // one in flight. An older poll answer therefore never morphs the lists back after a newer state.
