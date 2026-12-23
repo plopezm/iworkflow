@@ -6,6 +6,9 @@ import ui "iworkflow/internal/core/components"
 // goes; the placeholder fetches the bar once the page has loaded.
 const BarPath = "/agent-settings/bar"
 
+// ModelsRefreshPath is the URL that lists the models of the selected agent again and answers the bar.
+const ModelsRefreshPath = "/agent-settings/models/refresh"
+
 // AgentSettingsBarPlaceholder is the element that loads the bar with htmx on page load. The shell
 // renders it in the sidebar footer (or anywhere the bar belongs).
 templ AgentSettingsBarPlaceholder() {
@@ -57,6 +60,24 @@ templ AgentSettingsBar(p AgentSettingsBarProps) {
 				@barSlot(p.Model)
 				@barSlot(p.Thinking)
 			</div>
+			if p.ModelsRefresh {
+				<div class="flex items-center justify-between gap-1 px-1 text-[10px] text-muted">
+					if p.ModelsNotice != "" {
+						<span class="truncate" title={ p.ModelsNotice }>{ p.ModelsNotice }</span>
+					} else {
+						<span></span>
+					}
+					<button
+						type="button"
+						class="shrink-0 cursor-pointer rounded px-1 transition-colors hover:text-fg"
+						hx-post={ ModelsRefreshPath }
+						hx-target={ "#" + BarID }
+						hx-swap="morph:outerHTML"
+						hx-indicator={ "#" + BarID }
+						hx-disabled-elt="this"
+					>{ p.RefreshLabel }</button>
+				</div>
+			}
 		}
 	</div>
 }
@@ -70,11 +91,30 @@ templ BarResponse(p AgentSettingsBarProps, notice string, noticeID string) {
 	}
 }
 
-// barSlot shows one selector, or its error when its options could not be loaded.
+// barSlot shows one selector, its error when its options could not be loaded, or the loading text while they are
+// still being listed.
 templ barSlot(s BarSlot) {
-	if s.Err != "" {
+	if s.Loading != "" {
+		@loadingSlot(s.Loading)
+	} else if s.Err != "" {
 		@ui.ErrorText(s.Err)
 	} else {
 		@ui.OptionSelect(s.Select)
 	}
+}
+
+// loadingSlot shows that the options are still being listed. It polls the whole bar until they arrive; the morph keeps
+// the rest of the bar (focus, open lists) while it refreshes.
+templ loadingSlot(text string) {
+	<div
+		class="flex min-w-0 flex-1 items-center text-xs text-muted"
+		hx-get={ BarPath }
+		hx-trigger="every 3s [!document.hidden]"
+		hx-target={ "#" + BarID }
+		hx-swap="morph:outerHTML"
+		hx-sync="this:replace"
+		hx-disinherit="hx-swap"
+	>
+		<span class="truncate">{ text }</span>
+	</div>
 }

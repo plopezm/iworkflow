@@ -50,13 +50,13 @@ templ DashboardBody(view state.DashboardView) {
 	} else {
 		@shared.SegmentedControl(shared.SegmentedControlProps{
 			Class:     "board-tabs",
-			Options:   DashboardTabOptions(ctx, len(view.RunningTasks)+len(view.PendingTasks)),
-			Selected:  string(state.DefaultBoardTab(len(view.Graph.Nodes), len(view.RunningTasks)+len(view.PendingTasks))),
+			Options:   DashboardTabOptions(ctx, view.ListCount()),
+			Selected:  string(state.DefaultBoardTab(len(view.Graph.Nodes), view.ListCount())),
 			AriaLabel: msgTabsLabel.T(ctx),
 		})
 		<div
 			class="dashboard-panes contents"
-			data-tab={ string(state.DefaultBoardTab(len(view.Graph.Nodes), len(view.RunningTasks)+len(view.PendingTasks))) }
+			data-tab={ string(state.DefaultBoardTab(len(view.Graph.Nodes), view.ListCount())) }
 			data-tab-key="iwf-dashboard-tab"
 		>
 		<div class="dashboard-pane-list contents">
@@ -90,58 +90,21 @@ templ DashboardBody(view state.DashboardView) {
 			</div>
 		</div>
 
-		<!-- Two Task Sections: En ejecución and Pendientes (ordenadas por urgencia) -->
-		<div class="dashboard-tasks-container grid grid-cols-1 lg:grid-cols-2 gap-4 px-4 py-3" aria-label={ msgDashProjects.T(ctx) }>
-			<!-- Section: En ejecución -->
-			<section class="stack gap-2.5" data-section="running" aria-label={ msgDashRunning.T(ctx) }>
-				<div class="flex items-center justify-between pb-1 border-b border-border/40">
-					<div class="row items-center gap-2">
-						<span class="live-dot" aria-hidden="true"></span>
-						<h2 class="text-sm font-semibold text-fg">{ msgDashRunning.T(ctx) }</h2>
-						<span class="badge badge-working text-[11px] font-medium">{ itoa(len(view.RunningTasks)) }</span>
-					</div>
-					<span class="text-xs text-muted hidden sm:inline">{ msgRunningHint.T(ctx) }</span>
-				</div>
-				<div class="tasks-list stack gap-2" data-tasks-group="running">
-					if len(view.RunningTasks) == 0 {
-						<div class="card stack items-center justify-center p-6 text-center border-dashed border-border/60 bg-surface/20" data-empty="running">
-							<p class="text-xs text-muted">{ msgEmptyRunning.T(ctx) }</p>
-						</div>
-					} else {
-						for _, item := range view.RunningTasks {
-							@DashboardTaskCard(item, view.Scope)
-						}
-						<div class="card stack items-center justify-center p-6 text-center border-dashed border-border/60 bg-surface/20 hidden" data-empty="running">
-							<p class="text-xs text-muted">{ msgNoMatchingTasks.T(ctx) }</p>
-						</div>
-					}
-				</div>
-			</section>
-
-			<!-- Section: Pendientes (ordenadas por urgencia) -->
-			<section class="stack gap-2.5" data-section="pending" aria-label={ msgDashPending.T(ctx) }>
-				<div class="flex items-center justify-between pb-1 border-b border-border/40">
-					<div class="row items-center gap-2">
-						<h2 class="text-sm font-semibold text-fg">{ msgDashPending.T(ctx) }</h2>
-						<span class="badge badge-backlog text-[11px] font-medium">{ itoa(len(view.PendingTasks)) }</span>
-					</div>
-					<span class="text-xs text-muted hidden sm:inline">{ msgPendingHint.T(ctx) }</span>
-				</div>
-				<div class="tasks-list stack gap-2" data-tasks-group="pending">
-					if len(view.PendingTasks) == 0 {
-						<div class="card stack items-center justify-center p-6 text-center border-dashed border-border/60 bg-surface/20" data-empty="pending">
-							<p class="text-xs text-muted">{ msgEmptyPending.T(ctx) }</p>
-						</div>
-					} else {
-						for _, item := range view.PendingTasks {
-							@DashboardTaskCard(item, view.Scope)
-						}
-						<div class="card stack items-center justify-center p-6 text-center border-dashed border-border/60 bg-surface/20 hidden" data-empty="pending">
-							<p class="text-xs text-muted">{ msgNoMatchingTasks.T(ctx) }</p>
-						</div>
-					}
-				</div>
-			</section>
+		<!-- Three task sections. The DOM order is the mobile one (needs attention, running, pending); on wide
+		     screens the columns read left to right: pending, running, needs attention. -->
+		<div class="dashboard-tasks-container grid grid-cols-1 lg:grid-cols-3 gap-4 px-4 py-3" aria-label={ msgDashProjects.T(ctx) }>
+			@dashboardSection(dashboardSectionProps{
+				Key: "attention", Order: "lg:order-3", Title: msgDashAttention.T(ctx), Hint: msgAttentionHint.T(ctx),
+				EmptyText: msgEmptyAttention.T(ctx), BadgeClass: "badge badge-attention", Items: view.AttentionTasks, Scope: view.Scope,
+			})
+			@dashboardSection(dashboardSectionProps{
+				Key: "running", Order: "lg:order-2", Title: msgDashRunning.T(ctx), Hint: msgRunningHint.T(ctx),
+				EmptyText: msgEmptyRunning.T(ctx), BadgeClass: "badge badge-working", Live: true, Items: view.RunningTasks, Scope: view.Scope,
+			})
+			@dashboardSection(dashboardSectionProps{
+				Key: "pending", Order: "lg:order-1", Title: msgDashPending.T(ctx), Hint: msgPendingHint.T(ctx),
+				EmptyText: msgEmptyPending.T(ctx), BadgeClass: "badge badge-backlog", Items: view.PendingTasks, Scope: view.Scope,
+			})
 		</div>
 
 		</div>
@@ -325,4 +288,47 @@ templ dashboardTaskList(title string, tasks []dto.TaskDTO, live bool) {
 			</ul>
 		</div>
 	}
+}
+
+// dashboardSectionProps describes one column of the dashboard task lists.
+type dashboardSectionProps struct {
+	Key        string
+	Order      string
+	Title      string
+	Hint       string
+	EmptyText  string
+	BadgeClass string
+	Live       bool
+	Items      []state.DashboardTaskItem
+	Scope      string
+}
+
+// dashboardSection renders one task column: header with count, the cards and the empty/no-match notices.
+templ dashboardSection(p dashboardSectionProps) {
+	<section class={ "stack gap-2.5 " + p.Order } data-section={ p.Key } aria-label={ p.Title }>
+		<div class="flex items-center justify-between pb-1 border-b border-border/40">
+			<div class="row items-center gap-2">
+				if p.Live {
+					<span class="live-dot" aria-hidden="true"></span>
+				}
+				<h2 class="text-sm font-semibold text-fg">{ p.Title }</h2>
+				<span class={ p.BadgeClass + " text-[11px] font-medium" }>{ itoa(len(p.Items)) }</span>
+			</div>
+			<span class="text-xs text-muted hidden sm:inline">{ p.Hint }</span>
+		</div>
+		<div class="tasks-list stack gap-2" data-tasks-group={ p.Key }>
+			if len(p.Items) == 0 {
+				<div class="card stack items-center justify-center p-6 text-center border-dashed border-border/60 bg-surface/20" data-empty={ p.Key }>
+					<p class="text-xs text-muted">{ p.EmptyText }</p>
+				</div>
+			} else {
+				for _, item := range p.Items {
+					@DashboardTaskCard(item, p.Scope)
+				}
+				<div class="card stack items-center justify-center p-6 text-center border-dashed border-border/60 bg-surface/20 hidden" data-empty={ p.Key }>
+					<p class="text-xs text-muted">{ msgNoMatchingTasks.T(ctx) }</p>
+				</div>
+			}
+		</div>
+	</section>
 }

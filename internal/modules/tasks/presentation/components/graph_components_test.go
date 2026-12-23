@@ -389,7 +389,7 @@ func TestTabOptionsCarryTheLooseCount(t *testing.T) {
 	optsEn := components.TabOptions(ctxEn, 3)
 	require.Len(t, optsEn, 2)
 	assert.Equal(t, "loose", optsEn[0].Value)
-	assert.Equal(t, "Loose (3)", optsEn[0].Label)
+	assert.Equal(t, "Tasks (3)", optsEn[0].Label)
 	assert.Equal(t, "loose", optsEn[0].Attrs["data-board-tab"])
 	assert.Equal(t, "graph", optsEn[1].Value)
 	assert.Equal(t, "Graph", optsEn[1].Label)
@@ -398,7 +398,7 @@ func TestTabOptionsCarryTheLooseCount(t *testing.T) {
 	optsEs := components.TabOptions(ctxEs, 5)
 	require.Len(t, optsEs, 2)
 	assert.Equal(t, "loose", optsEs[0].Value)
-	assert.Equal(t, "Sueltas (5)", optsEs[0].Label)
+	assert.Equal(t, "Tareas (5)", optsEs[0].Label)
 	assert.Equal(t, "graph", optsEs[1].Value)
 	assert.Equal(t, "Grafo", optsEs[1].Label)
 }

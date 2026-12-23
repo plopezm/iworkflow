@@ -15,11 +15,18 @@ type ResetTask struct {
 	lifecycle *TaskLifecycle
 	worktrees outbound.Worktree
 	runtime   outbound.AgentRuntime
+	// sessions forgets the session of the task once it is back in backlog. Optional: nil forgets none.
+	sessions outbound.TaskAgentSessions
 }
 
 // NewResetTask builds the use case on its ports.
 func NewResetTask(lifecycle *TaskLifecycle, worktrees outbound.Worktree, runtime outbound.AgentRuntime) *ResetTask {
 	return &ResetTask{lifecycle: lifecycle, worktrees: worktrees, runtime: runtime}
+}
+
+// SetAgentSessions makes the reset forget the session of its task: the task starts over with a new one.
+func (u *ResetTask) SetAgentSessions(sessions outbound.TaskAgentSessions) {
+	u.sessions = sessions
 }
 
 // Execute resets the task. It fails, changing nothing, when the task is missing or its status does not allow a reset.
@@ -48,6 +55,8 @@ func (u *ResetTask) Execute(ctx context.Context, id models.TaskID) error {
 	if !reset {
 		return u.lifecycle.Conflict(ctx, id, "restablecer")
 	}
+	u.lifecycle.sessionBook.forget(ctx, u.sessions, id)
+	u.lifecycle.notifySessionDropped(ctx, id)
 	// The events are already deleted: the status event is recorded after so open clients refresh and the new
 	// history starts with it.
 	return u.lifecycle.NotifyStatus(ctx, id, models.StatusBacklog, nil)

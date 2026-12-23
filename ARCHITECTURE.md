@@ -133,14 +133,33 @@ sequenceDiagram
 
 When the agent finishes, the task moves to `awaiting_review`; merging integrates with `--no-ff` (on a conflict it aborts and sets `conflict`), discarding removes the worktree.
 
+### Side questions (btw)
+
+A btw question forks the task's session and never touches the main conversation: the fork uses `--fork-session` and `--no-session-persistence`, and it is not in the process registry, so the main agent is never signalled.
+
+| Piece | Where | Role |
+|---|---|---|
+| `BtwRuntime` port | `domain/ports/outbound` | `Ask(ctx, taskID, cwd, question, sink)` streams `BtwDelta` events and ends with exactly one terminal event: `BtwDone` (with tokens) or `BtwFailed` |
+| Claude fork | `runtime/claude/btw_runtime.go`, `btw_stream.go` | `claude -p --continue --fork-session --no-session-persistence --tools "Read,Grep,Glob" --strict-mcp-config --output-format stream-json`, run in the worktree with the question after `--`. Its process group is killed when the context ends |
+| Router | `runtime/agent_runtime_router.go` | Delegates through an optional interface. An adapter that does not implement `BtwRuntime` makes `Ask` return `ErrBtwUnsupported`; `AgentRuntime` is not widened |
+| `application.Btw` | `application/btw.go` | In-memory manager: one thread per task, one streaming turn at a time, `Snapshot` returns copies. Each fork runs in a goroutine it owns; `Discard` cancels it and waits; `forget` does the same and then deletes the stored questions (on `OnSessionDropped`: discard, reset to backlog, new session); `Close` runs on shutdown (`CloseBtw`, before `StopAgents`). A follow-up carries the last 6 answered turns, answers cut at 2000 runes |
+| Handlers | `inbound/btw_handlers.go` | `POST /tasks/{id}/btw` (field `message`) asks and answers the thread; `GET` answers the thread, or the empty placeholder; `DELETE` discards it. Refusals are 400 (bad question), 404 (no task), 409 (no capability, task not runnable, busy) or 500 (unexpected, logged, generic text) |
+| Capability | `models.AgentCapabilities.Btw` | Only the claude adapter sets it. Without it the composer offers no btw mode (`CanBtw`). The composer has no btw button: Alt+B and a leading `/btw ` enter the mode |
+| Store | `persistence/task_btw_question_repository.go`, migration `20261222100000_create_task_btw_questions.sql` | Table `task_btw_questions`: one row per question, written when it is asked (streaming) and ended once with its answer or failure. Rows cascade with their task, and a discard, a reset to backlog or a new session deletes them (`DeleteByTask`, through `forget`). At start-up the rows a restart left streaming are failed (`ReconcileInterrupted`) |
+| List and answers | `inbound/btw_questions_handlers.go`, `presentation/components/btw_questions.templ` | Dock tabs `/tasks/{id}/questions` (one card per question) and `/tasks/{id}/questions/{qid}` (the answer). The ask box posts to `POST /tasks/{id}/questions-ask`; the btw entry of the actions is `GET /tasks/{id}/btw-entry`. A question accepted by any ask answers `HX-Trigger: btw-questions-changed`, which the list and the entry refresh on |
+
+The thread is drawn by `BtwSlot`, a sibling of the transcript container and not a child of it: the transcript morph-refreshes on every activity and would remove it. While a turn streams, the thread polls `GET` every 600 ms (`hx-sync="this:replace"`, `hx-swap="morph:outerHTML"`). `web/static/js/btw.js` keeps the disclosure state and the text selection through each morph and handles keys, copy and the move of an answer; questions, answers and discards are always server requests. The detail page restores the thread from `Snapshot` on reload.
+
+The list and its answers are read from the store, not from the thread: `Btw.Questions` lists them newest first and `Btw.Question` reads one (a question of another task is not found). The answer tab reads the live text of its turn while the thread holds it, because the store keeps the answer only when it ends. The list and the entry refresh on the task stream and on `btw-questions-changed`; they poll every 600 ms only while an answer streams.
+
 ## 6. Agent runtimes
 
-Every runtime implements the `AgentRuntime` port and declares its capabilities honestly (dialogs, resume, model selection, thinking levels, steer, follow-up, subagents). `runtime/agent_runtime_router.go` picks the adapter by runtime id; `runtime/agent_process.go` holds what child-process agents share (login shell with `exec`, clean environment, resource limits, supervised stop).
+Every runtime implements the `AgentRuntime` port and declares its capabilities honestly (dialogs, resume, model selection, thinking levels, steer, follow-up, subagents, btw side questions). `runtime/agent_runtime_router.go` picks the adapter by runtime id; `runtime/agent_process.go` holds what child-process agents share (login shell with `exec`, clean environment, resource limits, supervised stop).
 
 | Runtime | Binary | Protocol | Notes |
 |---|---|---|---|
 | `gentle-shell`, `pi` | `IWF_GENTLE_SHELL_BIN`, `IWF_PI_BIN` | JSONL RPC (`runtime/pi`) | Full capabilities, including steer, follow-up and subagent activity (`gentle-agents` widget). |
-| `claude` | `IWF_CLAUDE_BIN` | `claude -p` stream-json over stdio (`runtime/claude`) | Permission prompts become dialogs; launched with `acceptEdits`; reads the worktree's `AGENTS.md`. Models are static aliases. |
+| `claude` | `IWF_CLAUDE_BIN` | `claude -p` stream-json over stdio (`runtime/claude`) | Permission prompts become dialogs; launched with `acceptEdits`; reads the worktree's `AGENTS.md`. Models are static aliases. The only runtime with btw side questions (section 5). |
 | `cursor` | `IWF_CURSOR_BIN` | ACP, JSON-RPC 2.0 (`runtime/cursor`) | The session id of each task is stored in `$IWF_HOME/cursor-sessions/<task>` to resume with `session/load`; the model list comes from the agent. |
 | `agy` | `IWF_AGY_BIN` | ACP, JSON-RPC 2.0 (`runtime/agy`) | The session id of each task is stored in `$IWF_HOME/agy-sessions/<task>` to resume with `session/load`; the model list comes from the agent over ACP. Supports thinking levels. |
 
@@ -318,9 +337,9 @@ Both loops start from `startLoops` in `internal/app/tasks_loops.go`:
 
 ### Persistence
 
-- `relay_nodes` (`20261216100000_create_relay_nodes.sql`): `id`, `name` and `address` (both `UNIQUE`), the pinned SHA-256 `fingerprint`, `enabled`, `created_at`. A disabled node stays in the table and is never dialed.
-- `tasks.node_id` (`20261217100000_add_task_node_id.sql`): nullable `TEXT`, `NULL` meaning this PC. It has no foreign key on purpose: a node can be removed while a backlog task still names it, and the use cases refuse a missing or disabled node.
-- `tasks.result_pending_since` (`20261220100000_task_result_pending.sql`): nullable timestamp of a remote result that awaits its master copy; `NULL` means nothing is pending. It is cleared when the task leaves `awaiting_review` and when a finish fails (`ResultSyncState`).
+- `relay_nodes` (`20261224100000_create_relay_nodes.sql`): `id`, `name` and `address` (both `UNIQUE`), the pinned SHA-256 `fingerprint`, `enabled`, `created_at`. A disabled node stays in the table and is never dialed.
+- `tasks.node_id` (`20261224110000_add_task_node_id.sql`): nullable `TEXT`, `NULL` meaning this PC. It has no foreign key on purpose: a node can be removed while a backlog task still names it, and the use cases refuse a missing or disabled node.
+- `tasks.result_pending_since` (`20261224120000_task_result_pending.sql`): nullable timestamp of a remote result that awaits its master copy; `NULL` means nothing is pending. It is cleared when the task leaves `awaiting_review` and when a finish fails (`ResultSyncState`).
 - Master repositories: `refs/relay/<node>/<task>` holds the result copy (`NodeResultRef`). Short-lived `refs/iwf-relay-bundle/*` pins keep a base commit reachable while its bundle is built; stale pins are swept when the next bundle is built.
 - The node has no database. Its state is the `relay-cache/` folder and the task worktrees, both inside its roots.
 

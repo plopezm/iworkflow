@@ -88,11 +88,11 @@ func TestRenderMarkdown(t *testing.T) {
 	doc := models.Document{
 		Range: rng,
 		Done: []models.Entry{
-			{Title: "Add login", Explanation: "Adds the login form.", LinkLabel: "PROJ-1", LinkURL: "https://jira.example/PROJ-1"},
-			{Title: "Fix typo", Explanation: "Fixes a typo.", LinkLabel: "MR", LinkURL: "https://git.example/mr/2"},
+			{Title: "Add login", Workspace: "Web", Finished: day("2026-12-03"), Request: "Add a login form.", Solution: "The form was added.", LinkLabel: "PROJ-1", LinkURL: "https://jira.example/PROJ-1"},
+			{Title: "Fix typo", Workspace: "Web", Finished: day("2026-12-05"), Request: "Fix a typo.", Solution: "The typo is fixed.", LinkLabel: "MR", LinkURL: "https://git.example/mr/2"},
 		},
 		InProgress: []models.Entry{
-			{Title: "Refactor", Explanation: "Moves code around."},
+			{Title: "Refactor", Workspace: "Web", Request: "Move code."},
 		},
 	}
 
@@ -100,15 +100,37 @@ func TestRenderMarkdown(t *testing.T) {
 
 	assert.Contains(t, got, "2026-12-01")
 	assert.Contains(t, got, "2026-12-07")
-	assert.Contains(t, got, "## Done")
-	assert.Contains(t, got, "## In progress")
-	assert.Contains(t, got, "### Add login")
+	assert.Contains(t, got, "## Web\n")
+	assert.Contains(t, got, "### Add login\n\nFinished: 2026-12-03\n")
+	assert.Contains(t, got, "### Refactor\n\nStatus: In progress\n")
 	assert.Contains(t, got, "[PROJ-1](https://jira.example/PROJ-1)")
 	assert.Contains(t, got, "[MR](https://git.example/mr/2)")
-	assert.Contains(t, got, "Adds the login form.")
-	assert.Less(t, strings.Index(got, "## Done"), strings.Index(got, "## In progress"))
+	assert.Contains(t, got, "Request: Add a login form.\n\nSolution: The form was added.\n")
+	assert.Contains(t, got, "Request: Move code.\n\n_Solution not available._\n")
+	assert.Less(t, strings.Index(got, "### Fix typo"), strings.Index(got, "### Refactor"), "finished tasks come first")
 	refactor := got[strings.Index(got, "### Refactor"):]
 	assert.NotContains(t, refactor, "](", "an entry without link renders no link")
+}
+
+func TestRenderMarkdownGroupsByWorkspaceSortedByName(t *testing.T) {
+	rng, err := models.NewRange(day("2026-12-01"), day("2026-12-07"))
+	require.NoError(t, err)
+	doc := models.Document{
+		Range: rng,
+		Done: []models.Entry{
+			{Title: "One", Workspace: "zeta", Finished: day("2026-12-02")},
+			{Title: "Two", Finished: day("2026-12-02")},
+			{Title: "Three", Workspace: "Alpha", Finished: day("2026-12-02")},
+		},
+		InProgress: []models.Entry{{Title: "Four", Workspace: "zeta"}},
+	}
+
+	got := models.RenderMarkdown(doc)
+
+	alpha, zeta, none := strings.Index(got, "## Alpha"), strings.Index(got, "## zeta"), strings.Index(got, "## No workspace")
+	assert.True(t, alpha >= 0 && alpha < zeta && zeta < none, "sorted by name, tasks without workspace last")
+	assert.Equal(t, 1, strings.Count(got, "## zeta"))
+	assert.Less(t, strings.Index(got, "### One"), strings.Index(got, "### Four"))
 }
 
 func TestRenderMarkdownEmptySections(t *testing.T) {
@@ -117,9 +139,7 @@ func TestRenderMarkdownEmptySections(t *testing.T) {
 
 	got := models.RenderMarkdown(models.Document{Range: rng})
 
-	assert.Contains(t, got, "## Done")
-	assert.Contains(t, got, "## In progress")
-	assert.Equal(t, 2, strings.Count(got, "_No tasks._"))
+	assert.Equal(t, 1, strings.Count(got, "_No tasks._"))
 }
 
 func TestWorkWeekGoesFromMondayToFriday(t *testing.T) {

@@ -13,6 +13,8 @@ type TaskInfo struct {
 	Prompt    string
 	Status    string
 	UpdatedAt time.Time
+	// Workspace is the name of the workspace of the task; it is empty when it cannot be found.
+	Workspace string
 	// Dir is the folder the agent runs in: the worktree of the task, or its repository when it has none.
 	Dir string
 }
@@ -43,23 +45,42 @@ type ReplySource interface {
 	AssistantReplies(ctx context.Context, taskID string) ([]string, error)
 }
 
-// SettingStore keeps the switch that asks the agent for a summary block in its last message.
+// AgentChoice is the agent that describes the tasks. An empty field means the default of the workspace. Model is
+// "provider/model" and Thinking is the effort level; both only have meaning together with a Runtime.
+type AgentChoice struct {
+	Runtime  string
+	Model    string
+	Thinking string
+}
+
+// AgentCatalog lists what the user can pick as the agent of the summaries.
+type AgentCatalog interface {
+	// Runtimes returns the agents that are installed and can run a summary.
+	Runtimes(ctx context.Context) ([]string, error)
+	// Models returns the models of the runtime as "provider/model"; an unknown runtime has none.
+	Models(ctx context.Context, runtime string) ([]string, error)
+	// Thinking returns the effort levels the runtime supports, which the agents call thinking levels; an unknown
+	// runtime has none.
+	Thinking(ctx context.Context, runtime string) ([]string, error)
+}
+
+// SettingStore keeps the switch that makes the summaries use an agent to describe each task, and which agent it is.
 type SettingStore interface {
 	// Enabled reports whether the switch is on. It is off until it is turned on.
 	Enabled(ctx context.Context) (bool, error)
 	// SetEnabled stores the switch.
 	SetEnabled(ctx context.Context, enabled bool) error
+	// Choice returns the stored agent; both fields are empty until one is chosen.
+	Choice(ctx context.Context) (AgentChoice, error)
+	// SetChoice stores the agent.
+	SetChoice(ctx context.Context, choice AgentChoice) error
 }
 
-// KeyPointStore keeps the key points of each task: what the task did, written by the agent when the task finishes.
-type KeyPointStore interface {
-	// Save replaces the key points of the task, stamped with the time they were written.
-	Save(ctx context.Context, taskID string, points string, at time.Time) error
-	// Get returns the key points of the task; found is false when none were saved.
-	Get(ctx context.Context, taskID string) (string, bool, error)
-	// Delete removes the key points of the task. Deleting a task without saved points, or a task that does not exist,
-	// is not an error.
-	Delete(ctx context.Context, taskID string) error
+// AgentRunner runs an agent once, in a folder, and gives back its last answer. It is used to write the entry of a task.
+type AgentRunner interface {
+	// Run sends the prompt to a new agent session that runs in dir, with the agent of choice, and returns its final
+	// text. The session ends with the call.
+	Run(ctx context.Context, dir string, prompt string, choice AgentChoice) (string, error)
 }
 
 // StoredSummary is a generated summary kept on disk.
@@ -74,6 +95,8 @@ type SummaryStore interface {
 	Save(ctx context.Context, name string, content []byte) error
 	List(ctx context.Context) ([]StoredSummary, error)
 	Read(ctx context.Context, name string) ([]byte, error)
+	// Delete removes the file; a file that does not exist yields an error that matches fs.ErrNotExist.
+	Delete(ctx context.Context, name string) error
 }
 
 // PDFRenderer converts the Markdown of a summary into a PDF document.

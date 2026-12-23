@@ -138,6 +138,13 @@ var (
 		De: "Netzwerkschnittstelle",
 		Fr: "Interface réseau",
 	}
+	allInterfaces = i18n.Msg{
+		En: "All interfaces (any IP can connect)",
+		Es: "Todas las interfaces (cualquier IP puede conectarse)",
+		Zh: "所有接口（任何 IP 都可以连接）",
+		De: "Alle Schnittstellen (jede IP kann sich verbinden)",
+		Fr: "Toutes les interfaces (toute IP peut se connecter)",
+	}
 	qrLabel = i18n.Msg{
 		En: "QR code to open iworkflow from your phone",
 		Es: "Código QR para abrir iworkflow desde el móvil",

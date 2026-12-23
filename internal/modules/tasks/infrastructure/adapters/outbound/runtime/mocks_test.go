@@ -39,3 +39,23 @@ func (s *fakeEventSink) Handle(_ context.Context, taskID models.TaskID, event mo
 	defer s.mu.Unlock()
 	s.events = append(s.events, recordedEvent{taskID: taskID, event: event})
 }
+
+// fakeBtwAgentRuntime is a fakeAgentRuntime that also answers btw questions. It records the last ask and answers it
+// with one delta and a done event of seven tokens.
+type fakeBtwAgentRuntime struct {
+	fakeAgentRuntime
+	askTask     models.TaskID
+	askCwd      string
+	askSession  string
+	askQuestion string
+}
+
+func (f *fakeBtwAgentRuntime) Ask(_ context.Context, taskID models.TaskID, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
+	f.askTask = taskID
+	f.askCwd = cwd
+	f.askSession = sessionID
+	f.askQuestion = question.String()
+	sink(models.NewBtwDelta("respuesta"))
+	sink(models.NewBtwDone(7))
+	return nil
+}

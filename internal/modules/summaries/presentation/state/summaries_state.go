@@ -10,14 +10,11 @@ const (
 	GeneratePath   = PagePath + "/generate"
 	JobPath        = PagePath + "/job"
 	FilesPath      = PagePath + "/files"
-	// CaptureSettingPath loads the card of the summary block switch and receives its change.
+	// CaptureSettingPath loads the card of the agent switch and receives its change.
 	CaptureSettingPath = PagePath + "/settings"
-	// NotesPath is the prefix of the notes tab of a task: NotesPattern is its dock pattern, NotesPathFor its address.
-	NotesPath    = PagePath + "/notes"
-	NotesPattern = NotesPath + "/{id}"
 )
 
-// CaptureSettingID is the id of the card of the summary block switch; a change swaps the whole card.
+// CaptureSettingID is the id of the card of the agent switch; a change swaps the whole card.
 const CaptureSettingID = "summaries-capture-setting"
 
 // FilesChanged is the event the job fragment raises when a generation ends, so the file list refreshes.
@@ -26,17 +23,25 @@ const FilesChanged = "summaries-changed"
 // DateLayout is the format of the date inputs.
 const DateLayout = "2006-01-02"
 
-// Page is the whole screen: the range the form starts with and the switch of the summary block.
+// Page is the whole screen: the range the form starts with and the agent switch.
 type Page struct {
-	From    string
-	To      string
-	Capture Setting
+	From  string
+	To    string
+	Agent Setting
 }
 
-// Setting is the switch that asks the agent for a summary block. Error is the message of a failed read or save.
+// Setting is the switch that makes the summaries use an agent. Error is the message of a failed read or save.
+// Runtime, Model and Thinking are the agent chosen ("" is the default of the workspace); Runtimes, Models and
+// ThinkingLevels (the effort levels, called thinking levels by the agents) are what can be chosen, and Models and ThinkingLevels are those of the chosen Runtime.
 type Setting struct {
-	Enabled bool
-	Error   string
+	Enabled        bool
+	Runtime        string
+	Model          string
+	Thinking       string
+	Runtimes       []string
+	Models         []string
+	ThinkingLevels []string
+	Error          string
 }
 
 // Task is one row of the preview.
@@ -45,18 +50,6 @@ type Task struct {
 	Title   string
 	Status  string
 	Updated string
-}
-
-// Notes is the notes tab of one task. Error is the message of a failed load, NotFound tells the task does not exist;
-// Request is the original request, shown only when the task has no points.
-type Notes struct {
-	Title    string
-	Status   string
-	Updated  string
-	Points   []string
-	Request  string
-	NotFound bool
-	Error    string
 }
 
 // Candidates is the preview of what a summary of the range would cover.
@@ -88,6 +81,7 @@ type File struct {
 	View    string
 	PDF     string
 	MD      string
+	Delete  string
 }
 
 // Files is the list of generated summaries.
@@ -101,14 +95,13 @@ type Viewer struct {
 	PDF  string
 }
 
-// FilePath is the address of one representation of a summary file: "pdf", "md" or "viewer".
+// FilePath is the address of one representation of a summary file: "pdf", "md" or "viewer"; an empty kind is the file itself.
 func FilePath(name string, kind string) string {
-	return FilesPath + "/" + url.PathEscape(name) + "/" + kind
-}
-
-// NotesPathFor is the address of the notes tab of a task.
-func NotesPathFor(taskID string) string {
-	return NotesPath + "/" + url.PathEscape(taskID)
+	path := FilesPath + "/" + url.PathEscape(name)
+	if kind == "" {
+		return path
+	}
+	return path + "/" + kind
 }
 
 // PollPathFor is the address the job panel polls, remembering the state the panel shows.

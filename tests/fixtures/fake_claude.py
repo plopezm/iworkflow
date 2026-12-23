@@ -14,6 +14,44 @@ def settle(**extra):
     emit({"type": "result", "subtype": "success", "is_error": False, **extra})
 
 
+# The btw fork (`claude -p --continue --fork-session ...`, question on stdin): one fixed answer, streamed in slow chunks, then the
+# result with its usage. It writes no file, so the main agent cannot see it.
+FORK_FLAG = "--fork-session"
+FORK_CHUNKS = ["Respuesta ", "btw ", "de ", "prueba ", "del ", "fork."]
+FORK_PAUSE_SECONDS = 0.4
+
+# Every fork and every message the main agent receives, one JSON line each, in $HOME/fake-claude-calls.log. The login
+# shell of the server drops the variables it does not know, but keeps HOME, and the e2e suite reads the same file.
+CALL_LOG_NAME = "fake-claude-calls.log"
+
+
+def log_call(role, argv, message):
+    home = os.environ.get("HOME")
+    if not home:
+        return
+    record = {"role": role, "argv": argv or [], "message": message}
+    try:
+        with open(os.path.join(home, CALL_LOG_NAME), "a", encoding="utf-8") as log:
+            log.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def run_fork(args):
+    prompt = sys.stdin.read()
+    log_call("fork", args, prompt)
+    emit({"type": "system", "subtype": "init", "session_id": "fork-e2e"})
+    for chunk in FORK_CHUNKS:
+        time.sleep(FORK_PAUSE_SECONDS)
+        emit({"type": "stream_event", "parent_tool_use_id": None, "event": {
+            "type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": chunk}}})
+    answer = "".join(FORK_CHUNKS)
+    emit({"type": "assistant", "parent_tool_use_id": None, "message": {
+        "role": "assistant", "content": [{"type": "text", "text": answer}]}})
+    emit({"type": "result", "subtype": "success", "is_error": False, "result": answer,
+          "usage": {"input_tokens": 900, "output_tokens": 300}})
+
+
 # Without -p (or --print) and without an output format, claude runs its interactive TUI. The terminal runtime
 # launches it that way: the arguments come before `--`, the first prompt after it.
 PROTOCOL_FLAGS = {"-p", "--print"}
@@ -70,6 +108,15 @@ def run_tui(args):
         pass
 
 
+def flags_of(args):
+    # The arguments before "--": the prompt after it is never read as a flag.
+    return args[:args.index("--")] if "--" in args else args
+
+
+if FORK_FLAG in flags_of(sys.argv[1:]):
+    run_fork(sys.argv[1:])
+    sys.exit(0)
+
 if is_tui(sys.argv[1:]):
     run_tui(sys.argv[1:])
     sys.exit(0)
@@ -82,6 +129,7 @@ for raw in sys.stdin:
     kind = message.get("type")
     if kind == "user":
         text = message["message"]["content"]
+        log_call("main", None, text)
         if text == "args":
             emit({"type": "assistant", "message": {"content": [{
                 "type": "text",

@@ -5,7 +5,6 @@ package di
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"time"
 
 	"github.com/a-h/templ"
@@ -29,23 +28,24 @@ type Deps struct {
 	Tasks outbound.TaskSource
 	// Links finds the Jira issue or the merge request of a task.
 	Links outbound.LinkResolver
-	// Replies gives the messages the agent of a task wrote; the key points are read from them when a task finishes.
+	// Replies gives the messages the agent of a task wrote; the agent that describes the task reads them.
 	Replies outbound.ReplySource
-	// DB holds the key points of the tasks and the switch of the summary block, both saved in the database.
+	// DB holds the switch that makes the summaries use an agent.
 	DB *sql.DB
+	// AgentCatalog lists the agents and models the user can pick for the summaries.
+	AgentCatalog outbound.AgentCatalog
+	// Agent runs the agent that writes the request and the solution of each task.
+	Agent outbound.AgentRunner
 	// Dir is the folder the summaries are saved in (the data folder, under summaries/).
 	Dir string
 	// Now is the clock that sets the default range of the screen; nil means time.Now.
 	Now func() time.Time
 }
 
-// Module exposes the dock tab, the fragment routes, the instruction of the prompts and the shutdown of the background
-// generation.
+// Module exposes the dock tab, the fragment routes and the shutdown of the background generation.
 type Module struct {
-	jobs        *application.SummaryJobs
-	capture     *application.CaptureKeyPoints
-	instruction *application.GetPromptInstruction
-	handlers    *inbound.Handlers
+	jobs     *application.SummaryJobs
+	handlers *inbound.Handlers
 }
 
 var _ web.Module = (*Module)(nil)
@@ -58,43 +58,23 @@ func NewModule(deps Deps) *Module {
 	}
 	store := files.NewFileStore(deps.Dir)
 	renderer := pdf.NewRenderer()
-	keyPoints := persistence.NewKeyPointRepository(deps.DB)
 	settings := persistence.NewSettingRepository(deps.DB)
-	generate := application.NewGenerateSummary(deps.Tasks, deps.Links, settings, store, keyPoints)
+	generate := application.NewGenerateSummary(deps.Tasks, deps.Links, settings, deps.Replies, deps.Agent, store)
 	jobs := application.NewSummaryJobs(generate)
-	capture := application.NewCaptureKeyPoints(deps.Tasks, deps.Replies, settings, keyPoints, now)
 	handlers := inbound.NewHandlers(inbound.Deps{
 		Candidates: application.NewListCandidates(deps.Tasks),
 		Jobs:       jobs,
 		List:       application.NewListSummaries(store),
 		Read:       application.NewReadSummary(store),
+		Delete:     application.NewDeleteSummary(store),
 		PDF:        application.NewConvertToPDF(store, renderer),
-		GetSetting: application.NewGetCaptureSetting(settings),
-		SetSetting: application.NewSetCaptureSetting(settings),
-		Notes:      application.NewGetTaskNotes(deps.Tasks, keyPoints),
+		GetSetting: application.NewGetAgentSetting(settings),
+		SetSetting: application.NewSetAgentSetting(settings),
+		GetAgent:   application.NewGetAgentChoice(settings, deps.AgentCatalog),
+		SetAgent:   application.NewSetAgentChoice(settings, deps.AgentCatalog),
 		Now:        now,
 	})
-	return &Module{
-		jobs:        jobs,
-		capture:     capture,
-		instruction: application.NewGetPromptInstruction(settings),
-		handlers:    handlers,
-	}
-}
-
-// CaptureKeyPoints saves the key points of a finished task, read from the messages of its agent. It runs no agent,
-// but it reads the messages from the database, so the caller runs it in the background.
-func (m *Module) CaptureKeyPoints(ctx context.Context, taskID string) error {
-	if err := m.capture.Execute(ctx, taskID); err != nil {
-		return fmt.Errorf("capture the key points: %w", err)
-	}
-	return nil
-}
-
-// PromptInstruction is the text appended to the prompts the user sends to a task agent while the summary block switch
-// is on, and "" otherwise.
-func (m *Module) PromptInstruction(ctx context.Context) string {
-	return m.instruction.Execute(ctx)
+	return &Module{jobs: jobs, handlers: handlers}
 }
 
 // Routes mounts the fragment and file routes. It implements web.Module.
@@ -102,8 +82,7 @@ func (m *Module) Routes(r chi.Router) {
 	m.handlers.Mount(r)
 }
 
-// Tabs returns the dock routes of the summaries screen and of the notes of a task. A notes tab is opened from a row
-// of the preview and titled with the task title.
+// Tabs returns the dock route of the summaries screen.
 func (m *Module) Tabs() []dock.Route {
 	return []dock.Route{
 		{
@@ -113,14 +92,6 @@ func (m *Module) Tabs() []dock.Route {
 			Title:   func(ctx context.Context, _ dock.Params) string { return pages.Title(ctx) },
 			Render: func(ctx context.Context, _ dock.Params) templ.Component {
 				return m.handlers.Tab(ctx)
-			},
-		},
-		{
-			Pattern: state.NotesPattern,
-			Icon:    "≡",
-			Title:   func(ctx context.Context, _ dock.Params) string { return pages.NotesTitle(ctx) },
-			Render: func(ctx context.Context, params dock.Params) templ.Component {
-				return m.handlers.NotesPane(ctx, params["id"])
 			},
 		},
 	}

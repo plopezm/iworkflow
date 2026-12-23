@@ -18,6 +18,12 @@ func NodeAgentUnsupported() Error {
 	return Unsupported("los nodos irelay solo ejecutan Claude Code, pi y gentle-shell en modo terminal: elige uno de ellos para esta tarea o ejecútala en este PC")
 }
 
+// NodeBtwUnsupported refuses a btw question for a task that runs on an irelay node. The fork would run on this PC, in a
+// worktree that is on the node, so the question is refused before anything forks or is stored.
+func NodeBtwUnsupported() Error {
+	return Unsupported("las preguntas btw no se ejecutan en una tarea de un nodo irelay: el proceso correría en este PC, no en el nodo")
+}
+
 // NodeRelatedUnsupported refuses a task with related projects on a node: their folders are on this PC, which the node does
 // not hold. A start on the node would drop them, so the task is refused before it is claimed.
 func NodeRelatedUnsupported() Error {

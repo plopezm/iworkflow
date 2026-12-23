@@ -1,10 +1,9 @@
 // end2end/go/summaries.e2e.cjs
 // Go-mode e2e of the work summaries screen: the range starts on the current week (Monday to Friday), the preview lists
-// the tasks of the range, generating writes a file without running an agent, the summary block switch starts off and
-// persists, and a task row opens the notes of the task in another dock tab. Screenshots go to $SMOKE_SCREENSHOT_DIR.
+// the tasks of the range, the agent switch starts off and persists, and generating with it off writes a file that lists each task with its
+// original request only, without running an agent. Screenshots go to $SMOKE_SCREENSHOT_DIR.
 
 const path = require('path');
-const { execFileSync } = require('child_process');
 const goTasks = require('./tasks_actions.e2e.cjs').helpers;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -19,19 +18,6 @@ async function openSummaries(ctx) {
   await ctx.page.locator('[data-summaries]').first().waitFor({ timeout: 15000 });
   await ctx.page.locator('[data-summaries-section]').first().waitFor({ timeout: 15000 });
   await sleep(300);
-}
-
-// Writes the saved notes of a task straight into the server database, as a finish would have left them.
-function seedNotes(taskID, points) {
-  const worktrees = process.env.SMOKE_WORKTREES;
-  if (!worktrees) throw new Error('falta SMOKE_WORKTREES (directorio de worktrees del servidor)');
-  const db = path.join(path.dirname(worktrees), 'workspaces.db');
-  execFileSync('python3', ['-I', '-c',
-    'import sqlite3,sys; c=sqlite3.connect(sys.argv[1], timeout=15); '
-      + 'c.execute("INSERT INTO task_key_points (task_id, points, updated_at) VALUES (?, ?, ?) '
-      + 'ON CONFLICT (task_id) DO UPDATE SET points=excluded.points, updated_at=excluded.updated_at", '
-      + '(sys.argv[3], sys.argv[2], "2026-12-16 10:00:00")); c.commit(); c.close()',
-    db, points, taskID], { stdio: 'ignore' });
 }
 
 module.exports = {
@@ -58,7 +44,7 @@ module.exports = {
       fn: async (ctx) => {
         await openSummaries(ctx);
         await ctx.page.locator('[data-summaries-generate]').click();
-        await ctx.page.locator('[data-summaries-file]').first().waitFor({ timeout: 20000 });
+        await ctx.page.locator('[data-summaries-file]').first().waitFor({ timeout: 30000 });
         await sleep(300);
         const text = await ctx.page.locator('[data-summaries-file]').first().innerText();
         ctx.assert(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/.test(text), `el fichero generado no aparece (${text})`);
@@ -70,7 +56,36 @@ module.exports = {
       },
     },
     {
-      name: 'resúmenes: el interruptor del bloque del agente empieza desactivado y persiste al activarlo',
+      name: 'resúmenes: en móvil nada se desborda y los botones de cada resumen se ven',
+      fn: async (ctx) => {
+        const desktop = ctx.page.viewportSize();
+        await ctx.page.setViewportSize({ width: 390, height: 844 });
+        try {
+          await openSummaries(ctx);
+          await ctx.page.locator('[data-summaries-file]').first().waitFor({ timeout: 15000 });
+          await sleep(300);
+          const overflow = await ctx.page.evaluate(() => {
+            const root = document.querySelector('[data-summaries]');
+            const scroller = root.querySelector('.overflow-y-auto');
+            return scroller.scrollWidth - scroller.clientWidth;
+          });
+          ctx.assert(overflow <= 1, `la pantalla se desborda ${overflow}px en móvil`);
+          const file = ctx.page.locator('[data-summaries-file]').first();
+          const width = (await ctx.page.viewportSize()).width;
+          for (const control of await file.locator('button, a').all()) {
+            const box = await control.boundingBox();
+            ctx.assert(box && box.x >= 0 && box.x + box.width <= width + 0.5, 'un botón del resumen queda fuera de la pantalla');
+          }
+          await shot(ctx, 'mobile');
+          await file.scrollIntoViewIfNeeded();
+          await shot(ctx, 'mobile_files');
+        } finally {
+          await ctx.page.setViewportSize(desktop);
+        }
+      },
+    },
+    {
+      name: 'resúmenes: el interruptor del agente empieza desactivado, persiste y sin él el fichero solo lista la petición',
       fn: async (ctx) => {
         const box = () => ctx.page.locator('#summaries-capture-setting input[name="enabled"]');
         const toggle = async (checked) => {
@@ -79,10 +94,20 @@ module.exports = {
             box().setChecked(checked),
           ]);
         };
+        const task = await goTasks.finishedTask(ctx, 'entries');
         await openSummaries(ctx);
         await box().waitFor({ timeout: 15000 });
         ctx.assert((await box().isChecked()) === false, 'el interruptor debe estar desactivado por defecto');
+        ctx.assert((await ctx.page.locator('[data-summaries-task] a').count()) === 0, 'las filas ya no abren una pestaña de notas');
         await shot(ctx, 'settings');
+
+        await ctx.page.locator('[data-summaries-generate]').click();
+        await ctx.page.locator('#summaries-job').getByText(/Resumen generado/).first().waitFor({ timeout: 30000 });
+        const fileName = (await ctx.page.locator('[data-summaries-file]').first().innerText()).match(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/)[0];
+        const markdown = await (await ctx.page.request.get(`${ctx.base}/summaries/files/${fileName}/md`)).text();
+        ctx.assert(/^Request: .+$/m.test(markdown), 'cada tarea lleva una línea "Request:"');
+        ctx.assert(markdown.includes(task.prompt.split('\n')[0]), 'sin agente se lista la petición original');
+        ctx.assert(!/^Solution:|Solution not available/m.test(markdown), 'sin agente no hay línea de solución');
 
         await toggle(true);
         await ctx.page.reload({ waitUntil: 'domcontentloaded' });
@@ -95,31 +120,157 @@ module.exports = {
       },
     },
     {
-      name: 'resúmenes: una fila abre las notas de la tarea en otra pestaña del dock',
+      name: 'resúmenes: con el agente activado se elige agente y modelo, y la elección persiste',
       fn: async (ctx) => {
-        const task = await goTasks.finishedTask(ctx, 'notes');
-        seedNotes(task.id, '- Adds the login form\n- Wires the session');
+        const card = ctx.page.locator('#summaries-capture-setting');
+        const box = () => card.locator('input[name="enabled"]');
+        // The card is swapped by htmx once the answer arrives: wait for it to settle before the next change.
+        const post = async (action) => {
+          await Promise.all([
+            ctx.page.waitForResponse((res) => res.url().includes('/summaries/settings') && res.request().method() === 'POST'),
+            action(),
+          ]);
+          await sleep(400);
+        };
         await openSummaries(ctx);
-        const link = ctx.page.locator(`[data-summaries-task] a[data-dock-link][href="/summaries/notes/${task.id}"]`);
-        await link.waitFor({ timeout: 15000 });
-        ctx.assert((await link.evaluate((el) => el.tagName)) === 'A', 'la fila debe ser un enlace accesible por teclado');
+        await box().waitFor({ timeout: 15000 });
+        ctx.assert((await card.locator('select').count()) === 0, 'con el agente desactivado no hay selectores');
 
-        // The switch is off (default): the summary is built from the request, never from the seeded notes.
+        await post(() => box().setChecked(true));
+        const runtime = () => card.locator('select[name="runtime"]');
+        const model = () => card.locator('select[name="model"]');
+        await runtime().waitFor({ timeout: 10000 });
+        ctx.assert(await model().isDisabled(), 'sin agente elegido el modelo está desactivado');
+        const runtimes = await runtime().locator('option').evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+        ctx.assert(runtimes.length > 0, 'el servidor debe ofrecer al menos un agente instalado');
+        await shot(ctx, 'agent_picker');
+
+        await post(() => runtime().selectOption(runtimes[0]));
+        ctx.assert((await runtime().inputValue()) === runtimes[0], 'el agente elegido queda seleccionado');
+        await card.locator('select[name="model"]:not([disabled])').waitFor({ timeout: 10000 });
+        ctx.assert(!(await model().isDisabled()), 'con agente elegido el modelo se puede elegir');
+        await ctx.page.waitForFunction(() => document.querySelectorAll('#summaries-capture-setting select[name="model"] option').length > 1, null, { timeout: 5000 }).catch(() => {});
+        const models = await model().locator('option').evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+        if (models.length > 0) {
+          await post(() => model().selectOption(models[0]));
+          ctx.assert((await model().inputValue()) === models[0], 'el modelo elegido queda seleccionado');
+        }
+        // The effort select is disabled for a runtime without levels; otherwise it offers the first one.
+        const thinking = () => card.locator('select[name="thinking"]');
+        const levels = await thinking().locator('option').evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+        if (levels.length > 0) {
+          ctx.assert(!(await thinking().isDisabled()), 'con niveles de esfuerzo el selector se puede elegir');
+          await post(() => thinking().selectOption(levels[0]));
+          ctx.assert((await thinking().inputValue()) === levels[0], 'el esfuerzo elegido queda seleccionado');
+        }
+        await shot(ctx, 'agent_picked');
+
+        await ctx.page.reload({ waitUntil: 'domcontentloaded' });
+        await openSummaries(ctx);
+        await runtime().waitFor({ timeout: 15000 });
+        ctx.assert((await runtime().inputValue()) === runtimes[0], 'el agente persiste al recargar');
+        if (models.length > 0) ctx.assert((await model().inputValue()) === models[0], 'el modelo persiste al recargar');
+        if (levels.length > 0) ctx.assert((await thinking().inputValue()) === levels[0], 'el esfuerzo persiste al recargar');
+
+        // Changing the agent drops a model and an effort that belong to the previous one; restore the defaults for the next scenarios.
+        await post(() => runtime().selectOption(''));
+        ctx.assert((await model().inputValue()) === '', 'sin agente tampoco hay modelo');
+        ctx.assert((await thinking().inputValue()) === '', 'sin agente tampoco hay esfuerzo');
+        await post(() => box().setChecked(false));
+      },
+    },
+    {
+      name: 'resúmenes: al generar con el agente activado se ejecuta el agente, el modelo y el esfuerzo elegidos',
+      fn: async (ctx) => {
+        const card = ctx.page.locator('#summaries-capture-setting');
+        const post = async (action) => {
+          await Promise.all([
+            ctx.page.waitForResponse((res) => res.url().includes('/summaries/settings') && res.request().method() === 'POST'),
+            action(),
+          ]);
+          await sleep(400);
+        };
+        const optionValues = (name) => card.locator(`select[name="${name}"] option`).evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+        let previous;
+        // Generates the summary of the current week and returns the Solution line of its first task.
+        const generate = async () => {
+          await ctx.page.locator('[data-summaries-generate]').click();
+          await ctx.page.locator('#summaries-job').getByText(/Resumen generado/).first().waitFor({ timeout: 60000 });
+          const name = (await ctx.page.locator('[data-summaries-file]').first().innerText()).match(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/)[0];
+          // The status of the previous run stays on screen until the new one starts: read the file until it is rewritten.
+          let line;
+          for (let attempt = 0; attempt < 30; attempt += 1) {
+            const markdown = await (await ctx.page.request.get(`${ctx.base}/summaries/files/${name}/md`)).text();
+            line = markdown.split('\n').find((text) => text.includes('SUMMARY-AGENT'));
+            if (line !== undefined && line !== previous) break;
+            await sleep(500);
+          }
+          ctx.assert(line !== undefined, 'el agente debe escribir la solución de la tarea');
+          previous = line;
+          return line;
+        };
+        await goTasks.finishedTask(ctx, 'agentargs');
+        await openSummaries(ctx);
+        await post(() => card.locator('input[name="enabled"]').setChecked(true));
+
+        // Without a choice the workspace default runs: the launch carries neither model nor effort.
+        const byDefault = await generate();
+        ctx.assert(!byDefault.includes('--model') && !byDefault.includes('--thinking'), `sin elección no hay modelo ni esfuerzo (${byDefault})`);
+
+        // With an agent, a model and an effort chosen, the session is launched with them.
+        const runtimes = await optionValues('runtime');
+        const chosen = runtimes.includes('gentle-shell') ? 'gentle-shell' : runtimes[0];
+        await post(() => card.locator('select[name="runtime"]').selectOption(chosen));
+        await card.locator('select[name="model"]:not([disabled])').waitFor({ timeout: 10000 });
+        const models = await optionValues('model');
+        const levels = await optionValues('thinking');
+        ctx.assert(models.length > 0 && levels.length > 0, 'el agente falso ofrece modelos y niveles de esfuerzo');
+        await post(() => card.locator('select[name="model"]').selectOption(models[0]));
+        await post(() => card.locator('select[name="thinking"]').selectOption(levels[0]));
+        const modelId = models[0].split('/').slice(1).join('/');
+        const chosenLine = await generate();
+        ctx.assert(chosenLine.includes(`--model ${modelId}`), `el modelo elegido llega al agente (${chosenLine})`);
+        ctx.assert(chosenLine.includes(`--thinking ${levels[0]}`), `el esfuerzo elegido llega al agente (${chosenLine})`);
+        await shot(ctx, 'agent_generated');
+
+        // Restore the defaults for the next scenarios.
+        await post(() => card.locator('select[name="runtime"]').selectOption(''));
+        await post(() => card.locator('input[name="enabled"]').setChecked(false));
+      },
+    },
+    {
+      name: 'resúmenes: eliminar pide confirmación, borra el fichero y lo quita de la lista',
+      fn: async (ctx) => {
+        await goTasks.finishedTask(ctx, 'delete');
+        await openSummaries(ctx);
         await ctx.page.locator('[data-summaries-generate]').click();
-        await ctx.page.locator('#summaries-job').getByText(/Resumen generado/).first().waitFor({ timeout: 20000 });
-        const fileName = (await ctx.page.locator('[data-summaries-file]').first().innerText()).match(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/)[0];
-        const markdown = await (await ctx.page.request.get(`${ctx.base}/summaries/files/${fileName}/md`)).text();
-        ctx.assert(markdown.includes(task.prompt), 'con el interruptor apagado el resumen usa la petición de la tarea');
-        ctx.assert(!markdown.includes('Adds the login form'), 'con el interruptor apagado no se usan las notas guardadas');
+        const file = ctx.page.locator('[data-summaries-file]').first();
+        await file.waitFor({ timeout: 30000 });
+        const fileName = (await file.innerText()).match(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/)[0];
+        const del = () => ctx.page.locator(`#summary-${fileName.replace(/\./g, '\\.')} [data-summaries-delete]`);
 
-        await link.click();
+        // The confirmation is an in-page dialog; manual mode leaves the answer to the test. Cancelling keeps the file.
+        await ctx.setConfirmDialog('manual');
+        const dialog = ctx.page.locator('dialog[data-confirm-dialog][open]');
+        await del().click();
+        await dialog.waitFor({ timeout: 10000 });
+        ctx.assert((await dialog.innerText()).includes(fileName), 'la confirmación debe nombrar el resumen');
+        await dialog.getByRole('button', { name: 'Cancelar' }).click();
+        await dialog.waitFor({ state: 'detached', timeout: 5000 });
+        await sleep(500);
+        ctx.assert((await ctx.page.request.get(`${ctx.base}/summaries/files/${fileName}/md`)).status() === 200, 'cancelar no debe borrar el fichero');
 
-        const notes = ctx.page.locator('[data-summaries-notes]').first();
-        await notes.waitFor({ state: 'visible', timeout: 15000 });
-        const bullets = await ctx.page.locator('[data-summaries-notes] [data-summaries-note]').allInnerTexts();
-        ctx.assert(JSON.stringify(bullets) === JSON.stringify(['Adds the login form', 'Wires the session']), `las notas no coinciden (${JSON.stringify(bullets)})`);
-        await sleep(300);
-        await shot(ctx, 'notes');
+        // Accepting removes it from the list and from disk.
+        await del().click();
+        await dialog.waitFor({ timeout: 10000 });
+        await Promise.all([
+          ctx.page.waitForResponse((res) => res.request().method() === 'DELETE' && res.url().endsWith(`/summaries/files/${fileName}`)),
+          dialog.getByRole('button', { name: 'Confirmar' }).click(),
+        ]);
+        await sleep(500);
+        ctx.assert((await ctx.page.locator(`[data-summaries-file]:has-text("${fileName}")`).count()) === 0, 'el resumen eliminado no debe seguir en la lista');
+        ctx.assert((await ctx.page.request.get(`${ctx.base}/summaries/files/${fileName}/md`)).status() === 404, 'el fichero eliminado debe dar 404');
+        await shot(ctx, 'deleted');
       },
     },
   ],

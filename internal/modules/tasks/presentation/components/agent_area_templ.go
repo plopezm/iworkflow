@@ -116,7 +116,7 @@ func AgentArea(view state.TaskDetailView, terminal templ.Component) templ.Compon
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = Composer(state.NewComposerView(view.Scope, view.Task.ID, view.Transcript)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = Composer(state.NewComposerView(view.Scope, view.Task.ID, view.Transcript).WithBtw(view.CanBtw)).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

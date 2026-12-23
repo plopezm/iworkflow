@@ -27,6 +27,9 @@ var (
 )
 
 // msgProjectTabs names the group of the repository tabs of a multi-project diff.
+// msgDiffLoading is the loading line shown while the diff of another project is fetched.
+var msgDiffLoading = i18n.Msg{En: "Loading diff…", Es: "Cargando diff…", Zh: "正在加载差异…", De: "Diff wird geladen …", Fr: "Chargement du diff…"}
+
 var msgProjectTabs = i18n.Msg{En: "Projects", Es: "Proyectos", Zh: "项目", De: "Projekte", Fr: "Projets"}
 
 // boolText is the value of a pressed or expanded attribute.

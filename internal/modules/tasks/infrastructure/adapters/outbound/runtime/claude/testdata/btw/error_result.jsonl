@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"fork-2"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Prompt is too long","usage":{"input_tokens":900000,"output_tokens":0}}

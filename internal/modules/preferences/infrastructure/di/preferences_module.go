@@ -46,6 +46,8 @@ type Module struct {
 	SaveNetworkAccess        *application.SaveNetworkAccess
 	GetListenPort            *application.GetListenPort
 	SaveListenPort           *application.SaveListenPort
+	GetListenAddress         *application.GetListenAddress
+	SaveListenAddress        *application.SaveListenAddress
 	GetRequireAccessToken    *application.GetRequireAccessToken
 	SaveRequireAccessToken   *application.SaveRequireAccessToken
 	GetAccessToken           *application.GetAccessToken
@@ -75,6 +77,7 @@ func NewModule(deps Deps) *Module {
 	saveLanguage := application.NewSaveLanguage(repository)
 	saveNetwork := application.NewSaveNetworkAccess(repository)
 	savePort := application.NewSaveListenPort(repository)
+	saveAddress := application.NewSaveListenAddress(repository)
 	saveRequireToken := application.NewSaveRequireAccessToken(repository)
 	buildNetwork := application.NewBuildNetworkAccess(repository, tokens, deps.Network, deps.Runtime)
 	restart := application.NewRequestServerRestart(deps.Restarter)
@@ -95,6 +98,8 @@ func NewModule(deps Deps) *Module {
 		SaveNetworkAccess:        saveNetwork,
 		GetListenPort:            application.NewGetListenPort(repository),
 		SaveListenPort:           savePort,
+		GetListenAddress:         application.NewGetListenAddress(repository),
+		SaveListenAddress:        saveAddress,
 		GetRequireAccessToken:    application.NewGetRequireAccessToken(repository),
 		SaveRequireAccessToken:   saveRequireToken,
 		GetAccessToken:           tokens,
@@ -115,6 +120,7 @@ func NewModule(deps Deps) *Module {
 			BuildNetworkAccess:       buildNetwork,
 			SaveNetworkAccess:        saveNetwork,
 			SaveListenPort:           savePort,
+			SaveListenAddress:        saveAddress,
 			SaveRequireAccessToken:   saveRequireToken,
 			RegenerateAccessToken:    regenerate,
 			RequestServerRestart:     restart,

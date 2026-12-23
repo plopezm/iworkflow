@@ -21,6 +21,8 @@ type ServerStatus struct {
 	LockedByEnv bool
 	// TokenRequired reports whether the running server demands the access token.
 	TokenRequired bool
+	// BindAddress is the IPv4 address the running server is bound to, in dotted form.
+	BindAddress string
 }
 
 // NetworkAccessStatus is everything the network access card shows: the saved choices, the running
@@ -36,6 +38,10 @@ type NetworkAccessStatus struct {
 	Port uint16
 	// TLSPort is the port of the HTTPS listener of the running server, 0 when there is none.
 	TLSPort uint16
+	// BindAddress is the address the running server is bound to.
+	BindAddress string
+	// ConfiguredAddress is the saved bind address: every interface (0.0.0.0) or one interface address.
+	ConfiguredAddress string
 	// ConfiguredPort is the saved port, or the running one when none was saved.
 	ConfiguredPort uint16
 	// Targets lists the interfaces, preferred one first. It is never filtered by access state here.

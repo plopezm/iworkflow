@@ -50,6 +50,7 @@ func (v NetworkAccessView) RestartPending() bool {
 	}
 	return access.Enabled != access.Active ||
 		access.ConfiguredPort != access.Port ||
+		(access.Active && access.ConfiguredAddress != access.BindAddress) ||
 		(access.Active && access.RequireToken != access.TokenActive)
 }
 

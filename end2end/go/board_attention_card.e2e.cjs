@@ -52,8 +52,10 @@ module.exports = {
 
         await ctx.goto('/');
         await page.locator('a.sidebar-nav[data-dock-path="/"]').first().click();
-        await page.locator('[data-graph-canvas]').first().waitFor({ timeout: 10000 });
+        // The dashboard opens on its list when no task is in the graph, which is the case of this task: the card is in
+        // the list. The wait is for the card itself, not for a tab, so it holds whichever tab the board opens on.
         const card = page.locator('article[data-dashboard-task]', { hasText: NAME }).first();
+        await card.waitFor({ state: 'attached', timeout: 10000 });
         await card.getByText('Necesita atención').first().waitFor({ timeout: 30000 }).catch(async (error) => {
           await page.screenshot({ path: path.join(SHOTS, 'board-attention-debug.png') });
           const cards = await page.locator('article[data-dashboard-task]').evaluateAll((els) => els.map((el) => `${el.dataset.stage}: ${el.innerText.slice(0, 120)}`));

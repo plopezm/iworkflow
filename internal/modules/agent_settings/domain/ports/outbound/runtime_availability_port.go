@@ -15,3 +15,9 @@ type RuntimeAvailabilityPort interface {
 type RuntimeRescanPort interface {
 	Rescan(ctx context.Context)
 }
+
+// RuntimeUndeterminedPort tells that the last probe of a runtime could not finish, so "not installed" is only a
+// lack of knowledge. An availability adapter may implement it next to RuntimeAvailabilityPort.
+type RuntimeUndeterminedPort interface {
+	Undetermined(ctx context.Context, runtime models.AgentRuntime) bool
+}

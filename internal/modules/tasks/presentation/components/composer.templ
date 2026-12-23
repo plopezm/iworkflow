@@ -17,6 +17,7 @@ templ Composer(view state.ComposerView) {
 		data-commands={ composerCommandsJSON(ctx) }
 		data-remove-label={ msgRemoveReference.T(ctx) }
 		{ dictationAttrs(ctx)... }
+		{ btwModeAttrs(view)... }
 	>
 		<div id={ view.BodyID() } class="contents">
 			@ComposerBody(view)
@@ -27,59 +28,67 @@ templ Composer(view state.ComposerView) {
 // ComposerBody is the content of the composer: the mode switch, when the runtime reports a mode, and the message form.
 // The send form answers it, so the field clears; a mode change answers only the switch, so the text typed meanwhile
 // stays. The browser script (composer.js) adds the menus and the references; the server decides what a message means.
+// When the runtime answers btw questions, the btw form (see BtwModeForm) follows the normal controls. There is no btw
+// button: Alt+B and a leading `/btw ` in the message box enter the btw mode. The normal controls are wrapped only so the
+// btw mode can hide them.
 templ ComposerBody(view state.ComposerView) {
-	<div id={ view.ModeID() }>
-		@ComposerModeContents(view)
+	<div class="contents" data-btw-normal>
+		<div id={ view.ModeID() }>
+			@ComposerModeContents(view)
+		</div>
+		<form
+			class="stack gap-2"
+			hx-post={ view.MessagesPath() }
+			hx-encoding="multipart/form-data"
+			hx-target={ "#" + view.BodyID() }
+			hx-swap="innerHTML"
+			hx-disabled-elt="find button[type=submit]"
+		>
+			if view.Notice != "" {
+				@shared.ErrorText(view.Notice)
+			}
+			<input type="hidden" name="mode" value="steer"/>
+			<div class="flex items-end gap-1.5">
+				<div class="composer-field relative min-w-0 flex-1" data-composer-field>
+					<ul class="composer-menu" role="listbox" aria-label={ msgSuggestions.T(ctx) } data-composer-menu hidden></ul>
+					<textarea
+						name="message"
+						rows="2"
+						class="w-full resize-y rounded border border-border bg-surface p-2"
+						placeholder={ msgComposerPlaceholder.T(ctx) }
+						data-composer-input
+						data-image-paste
+					>{ view.Draft }</textarea>
+					@DictationMic()
+					<span class="composer-grip" data-composer-grip aria-hidden="true"></span>
+				</div>
+				<div class="flex shrink-0 flex-col items-stretch gap-1.5">
+					<button type="button" class="btn-secondary composer-action" aria-label={ msgAttach.T(ctx) } title={ msgAttach.T(ctx) } data-composer-attach>
+						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+							<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57a4 4 0 0 1 5.66 5.66l-8.58 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+						</svg>
+						<span class="composer-action-label">{ msgAttach.T(ctx) }</span>
+					</button>
+					<button type="submit" class="btn-primary composer-action" aria-label={ msgSend.T(ctx) } title={ msgSend.T(ctx) } data-composer-send>
+						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+							<path d="m22 2-7 20-4-9-9-4Z"></path>
+							<path d="M22 2 11 13"></path>
+						</svg>
+						<span class="composer-action-label">{ msgSend.T(ctx) }</span>
+					</button>
+				</div>
+			</div>
+			@DictationPanel()
+			<ul class="composer-refs flex flex-wrap gap-1" data-composer-refs hidden></ul>
+			<div class="stack gap-2" data-image-picker>
+				<input type="file" name="images" multiple accept={ acceptedImages } class="sr-only" data-image-input/>
+				<div class="flex flex-wrap gap-2" data-image-previews></div>
+			</div>
+		</form>
 	</div>
-	<form
-		class="stack gap-2"
-		hx-post={ view.MessagesPath() }
-		hx-encoding="multipart/form-data"
-		hx-target={ "#" + view.BodyID() }
-		hx-swap="innerHTML"
-		hx-disabled-elt="find button[type=submit]"
-	>
-		if view.Notice != "" {
-			@shared.ErrorText(view.Notice)
-		}
-		<input type="hidden" name="mode" value="steer"/>
-		<div class="flex items-end gap-1.5">
-			<div class="composer-field relative min-w-0 flex-1" data-composer-field>
-				<ul class="composer-menu" role="listbox" aria-label={ msgSuggestions.T(ctx) } data-composer-menu hidden></ul>
-				<textarea
-					name="message"
-					rows="2"
-					class="w-full resize-y rounded border border-border bg-surface p-2"
-					placeholder={ msgComposerPlaceholder.T(ctx) }
-					data-composer-input
-					data-image-paste
-				>{ view.Draft }</textarea>
-				@DictationMic()
-				<span class="composer-grip" data-composer-grip aria-hidden="true"></span>
-			</div>
-			<div class="flex shrink-0 flex-col items-stretch gap-1.5">
-				<button type="button" class="btn-secondary composer-action" aria-label={ msgAttach.T(ctx) } title={ msgAttach.T(ctx) } data-composer-attach>
-					<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-						<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57a4 4 0 0 1 5.66 5.66l-8.58 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
-					</svg>
-					<span class="composer-action-label">{ msgAttach.T(ctx) }</span>
-				</button>
-				<button type="submit" class="btn-primary composer-action" aria-label={ msgSend.T(ctx) } title={ msgSend.T(ctx) } data-composer-send>
-					<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-						<path d="m22 2-7 20-4-9-9-4Z"></path>
-						<path d="M22 2 11 13"></path>
-					</svg>
-					<span class="composer-action-label">{ msgSend.T(ctx) }</span>
-				</button>
-			</div>
-		</div>
-		@DictationPanel()
-		<ul class="composer-refs flex flex-wrap gap-1" data-composer-refs hidden></ul>
-		<div class="stack gap-2" data-image-picker>
-			<input type="file" name="images" multiple accept={ acceptedImages } class="sr-only" data-image-input/>
-			<div class="flex flex-wrap gap-2" data-image-previews></div>
-		</div>
-	</form>
+	if view.CanBtw {
+		@BtwModeForm(view)
+	}
 }
 
 // ComposerModeContents is the mode switch: the two modes, the reported one active, and the answer of a refused change.

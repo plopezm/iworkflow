@@ -254,6 +254,10 @@ type Module struct {
 	Diff *httpinbound.DiffHandlers
 	// Composer serves the message box of the detail page: the message, the mode switch and the file suggestions.
 	Composer *httpinbound.ComposerHandlers
+	// Btw asks the read-only side questions of a task by forking its session; BtwHandlers serves its thread. The forks
+	// are stopped by CloseBtw.
+	Btw         *application.Btw
+	BtwHandlers *httpinbound.BtwHandlers
 	// Graph serves the dependency graph and node positions.
 	Graph *httpinbound.GraphHandlers
 	// The dependency graph of the board (slice C): the edges, the node positions and the successor trigger.
@@ -338,6 +342,9 @@ func NewModule(deps Deps) (*Module, error) {
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
 	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
 	agentEvents.SetToaster(deps.Notices)
+	// The claude session each agent reports is kept per task: the btw questions fork it, and a new session forgets it.
+	agentSessions := persistence.NewTaskAgentSessionRepository(deps.DB)
+	agentEvents.SetAgentSessions(agentSessions)
 	getTask := application.NewGetTask(lifecycle)
 	getEvents := application.NewGetTaskEvents(repository)
 	graph := persistence.NewTaskGraphRepository(deps.DB, persistence.Clock(clock))
@@ -379,6 +386,8 @@ func NewModule(deps Deps) (*Module, error) {
 	send := application.NewSendMessage(lifecycle, agentRuntime)
 	resumeTask := application.NewResumeTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch)
 	newSession := application.NewNewSession(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch, eventSink, restartGuard)
+	newSession.SetAgentSessions(agentSessions)
+	start.SetAgentSessions(agentSessions)
 	resumeRateLimited := application.NewResumeRateLimitedTasks(lifecycle, agentRuntime, resumeTask, send)
 	resumeRateLimited.SetRetryWatch(retryWatch)
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
@@ -428,11 +437,23 @@ func NewModule(deps Deps) (*Module, error) {
 	deleteWorkspaceTasks := application.NewDeleteWorkspaceTasks(lifecycle, worktrees, attachmentStorage)
 	deleteWorkspaceTasks.SetRuntime(agentRuntime)
 	resetTask := application.NewResetTask(lifecycle, worktrees, agentRuntime)
+	resetTask.SetAgentSessions(agentSessions)
 	discardTask := application.NewDiscardTask(lifecycle, worktrees, agentRuntime)
+	discardTask.SetAgentSessions(agentSessions)
 	discardTask.SetDiscardListener(deps.DiscardListener)
 	mergeTask := application.NewMergeTask(lifecycle, worktrees, successors, deps.Remote)
 	getSubagents := application.NewGetTaskSubagents(lifecycle, agentRuntime)
 	committedDiff := application.NewGetTaskCommittedDiff(lifecycle, worktrees)
+	// The btw questions fork the session of the task with the same router that runs the agents, so they share its
+	// process registry and its shutdown. A router that cannot fork a session is a wiring error, not a runtime refusal.
+	btwRuntime, ok := agentRuntime.(outbound.BtwRuntime)
+	if !ok {
+		return nil, fmt.Errorf("tasks module: %w", errBtwRuntime)
+	}
+	btwQuestions := persistence.NewTaskBtwQuestionRepository(deps.DB)
+	btw := application.NewBtw(lifecycle, agentRuntime, btwRuntime, btwQuestions, clock, newUUID)
+	btw.SetAgentSessions(agentSessions)
+	btwHandlers := httpinbound.NewBtwHandlers(btw)
 	// The Memory panel is built only when its port is wired, so a missing port leaves the panel out instead of failing.
 	var memory httpinbound.TaskMemoryLister
 	if deps.TaskMemory != nil {
@@ -465,6 +486,10 @@ func NewModule(deps Deps) (*Module, error) {
 		ListProjects:        listProjects,
 		HookStrip:           deps.HookStrip,
 		Memory:              memory,
+		Capabilities:        agentRuntime,
+		BtwThreads:          btw,
+		BtwQuestions:        btw,
+		BtwAsk:              btw,
 	}, clock)
 	explainDiff := application.NewExplainDiff(deps.DiffExplainer)
 	diff := httpinbound.NewDiffHandlers(httpinbound.DiffUseCases{
@@ -546,6 +571,8 @@ func NewModule(deps Deps) (*Module, error) {
 		Detail:              detail,
 		Diff:                diff,
 		Composer:            composer,
+		Btw:                 btw,
+		BtwHandlers:         btwHandlers,
 		Graph:               graphHandlers,
 		AddDependency:       addDependency,
 		RemoveDependency:    removeDependency,
@@ -689,6 +716,9 @@ func parseRuntimeID(raw string) (models.RuntimeID, error) {
 // errMissingDependency is returned when a required dependency of the module is nil or empty.
 var errMissingDependency = errors.New("tasks module: missing dependency")
 
+// errBtwRuntime is returned when the agent runtime router cannot fork a session for a btw question.
+var errBtwRuntime = errors.New("the agent runtime does not answer btw questions")
+
 // validate reports the first required dependency that is nil or empty.
 func (d Deps) validate() error {
 	required := []struct {
@@ -724,6 +754,7 @@ func (m *Module) Routes(r chi.Router) {
 	m.Detail.Mount(r)
 	m.Diff.Mount(r)
 	m.Composer.Mount(r)
+	m.BtwHandlers.Mount(r)
 	m.Graph.Mount(r)
 	m.PruneSetting.Mount(r)
 	m.TaskFile.Mount(r)
@@ -751,6 +782,12 @@ func (m *Module) CloseRestarts() {
 // StopAgents, so that no explanation session outlives the agents.
 func (m *Module) CloseExplanations() {
 	m.explainDiff.Close()
+}
+
+// CloseBtw cancels the btw forks under way and waits for them. Call it on shutdown, before StopAgents, so that no fork
+// outlives the agents.
+func (m *Module) CloseBtw() {
+	m.Btw.Close()
 }
 
 // AgentRuntime is the agent runtime router the tasks launch with. The composition root hands it to features that

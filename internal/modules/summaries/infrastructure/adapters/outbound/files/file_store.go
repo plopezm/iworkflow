@@ -91,6 +91,20 @@ func (s *FileStore) Read(ctx context.Context, name string) ([]byte, error) {
 	return data, nil
 }
 
+// Delete removes a summary. A missing file yields an error that matches fs.ErrNotExist.
+func (s *FileStore) Delete(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("delete summary: %w", err)
+	}
+	if err := validName(name); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(s.dir, name)); err != nil {
+		return fmt.Errorf("delete summary: %w", err)
+	}
+	return nil
+}
+
 func validName(name string) error {
 	if name == "" || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) || !strings.HasSuffix(name, extension) || name == extension {
 		return sumerrors.ErrInvalidName

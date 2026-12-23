@@ -169,8 +169,8 @@ function dirtyRepo(dir) {
 
 // The SQL of the pending-sync seed. Every table and column name is the schema's: the tasks table of
 // internal/core/db/migrations. Its columns are status and updated_at (20260928165016_create_tasks.sql), node_id
-// (20261217100000_add_task_node_id.sql), view_mode (20261128100000_add_task_view_mode.sql) and result_pending_since
-// (20261220100000_task_result_pending.sql, in the format of updated_at). The values are the schema's too: status
+// (20261224110000_add_task_node_id.sql), view_mode (20261128100000_add_task_view_mode.sql) and result_pending_since
+// (20261224120000_task_result_pending.sql, in the format of updated_at). The values are the schema's too: status
 // 'awaiting_review' (StatusAwaitingReview), view_mode 'terminal' (AgentViewModeTerminal). result_pending_since is what the
 // master reads as "awaiting its copy" (models.Task.AwaitsResultSync), so the seed sets it from the row's own updated_at.
 // If one of those names changes in the schema, the seed or the check below no longer matches and the seed fails.

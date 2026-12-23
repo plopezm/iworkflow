@@ -71,6 +71,65 @@ func TestInstalledRetriesAnUnknownAnswerSoonerThanAMissingOne(t *testing.T) {
 	require.EqualValues(t, 2, probes.Load())
 }
 
+func TestInstalledKeepsAFoundAgentWhenALaterProbeCannotFinish(t *testing.T) {
+	now := time.Now()
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	adapter.clock = func() time.Time { return now }
+	var answer atomic.Int32
+	answer.Store(int32(probeFound))
+	var probes atomic.Int32
+	adapter.probe = func(context.Context, string) probeResult {
+		probes.Add(1)
+		return probeResult(answer.Load())
+	}
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	// The definitive answer expires and the next probe times out: the agent stays installed.
+	now = now.Add(installedCacheTTL + time.Second)
+	answer.Store(int32(probeUnknown))
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "an unknown probe keeps the earlier found")
+	require.EqualValues(t, 2, probes.Load())
+
+	// The provisional answer is short-lived: it is probed again soon and a definitive missing wins.
+	now = now.Add(installedUnknownCacheTTL + time.Second)
+	answer.Store(int32(probeMissing))
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "a definitive missing replaces it")
+	require.EqualValues(t, 3, probes.Load())
+}
+
+func TestInstalledKeepsAFoundAgentHoweverLongProbesKeepFailing(t *testing.T) {
+	now := time.Now()
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	adapter.clock = func() time.Time { return now }
+	var answer atomic.Int32
+	answer.Store(int32(probeFound))
+	adapter.probe = func(context.Context, string) probeResult { return probeResult(answer.Load()) }
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	answer.Store(int32(probeUnknown))
+	now = now.Add(installedCacheTTL + time.Second)
+	for range 10 {
+		require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "a failing probe keeps the last answer")
+		now = now.Add(installedUnknownCacheTTL + time.Second)
+	}
+}
+
+func TestARescanThatCannotFinishKeepsThePreviousAnswers(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	var answer atomic.Int32
+	answer.Store(int32(probeFound))
+	adapter.probe = func(context.Context, string) probeResult { return probeResult(answer.Load()) }
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	answer.Store(int32(probeUnknown))
+	adapter.Rescan(context.Background())
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "a failed rescan keeps the list")
+
+	answer.Store(int32(probeMissing))
+	adapter.Rescan(context.Background())
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "a definitive missing still wins")
+}
+
 func TestInstalledKeepsAMissingAnswerForTheDefinitiveTTL(t *testing.T) {
 	now := time.Now()
 	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
@@ -247,4 +306,19 @@ func TestClassifyProbeOnlyProvesMissingWhenTheShellReportsNotResolved(t *testing
 	require.Equal(t, probeUnknown, classifyProbe(run("kill -9 $$"), nil), "a shell killed by a signal says nothing about the program")
 	require.Equal(t, probeUnknown, classifyProbe(run("exit 1"), context.DeadlineExceeded), "a probe that ended with its context is unknown")
 	require.Equal(t, probeUnknown, classifyProbe(errors.New("fork/exec: no such file"), nil), "a shell that did not start is unknown")
+}
+
+func TestUndeterminedOnlyWhenTheProbeCouldNotFinishAndNothingEarlierIsKnown(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi", models.RuntimeClaude: "claude"})
+	var answer atomic.Int32
+	answer.Store(int32(probeUnknown))
+	adapter.probe = func(context.Context, string) probeResult { return probeResult(answer.Load()) }
+
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi))
+	require.True(t, adapter.Undetermined(context.Background(), models.RuntimePi), "first probe failed: nothing known")
+	require.False(t, adapter.Undetermined(context.Background(), models.RuntimeCursor), "unregistered runtime")
+
+	answer.Store(int32(probeMissing))
+	adapter.Rescan(context.Background())
+	require.False(t, adapter.Undetermined(context.Background(), models.RuntimePi), "a definitive missing is knowledge")
 }

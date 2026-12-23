@@ -616,6 +616,10 @@ func (h *BoardHandlers) dashboardView(ctx context.Context) state.DashboardView {
 	view.Positions = state.ResolvePositions(nodeIDs, edges, state.SavedPositions(graphDTO))
 	view.Viewport = state.DefaultViewport()
 
+	for i := range view.AttentionTasks {
+		_, inGraph := view.Positions[view.AttentionTasks[i].Task.ID]
+		view.AttentionTasks[i].InGraph = inGraph
+	}
 	for i := range view.RunningTasks {
 		_, inGraph := view.Positions[view.RunningTasks[i].Task.ID]
 		view.RunningTasks[i].InGraph = inGraph

@@ -516,37 +516,3 @@ func TestStartTaskCancelledLaunchStillMarksTheTaskFailed(t *testing.T) {
 	assert.Contains(t, *started.Error, "gentle-shell")
 	assert.Equal(t, models.StatusFailed, fx.repo.tasks[task.ID].Status, "the task is not left in starting")
 }
-
-// fakeAddendum is the prompt addendum of the tests: it appends text, or nothing when text is empty.
-type fakeAddendum struct{ text string }
-
-func (f fakeAddendum) Addendum(context.Context) string { return f.text }
-
-// The addendum is appended to the initial prompt, after the task request.
-func TestStartTaskAppendsThePromptAddendumToTheInitialPrompt(t *testing.T) {
-	t.Parallel()
-	task := newTask(models.StatusBacklog)
-	fx := newStartFixture(task)
-	useCase := fx.start(newUUID)
-	useCase.SetPromptAddendum(fakeAddendum{text: "ADDENDUM"})
-
-	started, err := useCase.Execute(context.Background(), task.ID)
-
-	require.NoError(t, err)
-	assert.Equal(t, models.StatusStarting, started.Status)
-	assert.Equal(t, "Arregla el login\n\nADDENDUM", promptOf(t, fx.runtime.sent).Message)
-}
-
-// An addendum that says nothing leaves the initial prompt as it was; so does none at all (see the start tests above).
-func TestStartTaskWithAnEmptyPromptAddendumSendsThePromptUnchanged(t *testing.T) {
-	t.Parallel()
-	task := newTask(models.StatusBacklog)
-	fx := newStartFixture(task)
-	useCase := fx.start(newUUID)
-	useCase.SetPromptAddendum(fakeAddendum{text: ""})
-
-	_, err := useCase.Execute(context.Background(), task.ID)
-
-	require.NoError(t, err)
-	assert.Equal(t, "Arregla el login", promptOf(t, fx.runtime.sent).Message)
-}

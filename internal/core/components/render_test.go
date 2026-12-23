@@ -257,3 +257,26 @@ func TestZoomControlsShowTheLevel(t *testing.T) {
 	html := renderHTML(t, components.ZoomControls(components.ZoomControlsProps{Zoom: 0.5, ZoomInLabel: "Zoom in", ZoomOutLabel: "Zoom out"}))
 	require.Contains(t, html, `<span class="zoom-readout" aria-live="polite">50%</span>`)
 }
+
+func TestSidebarSectionCanStartClosedWithoutCounterAndWithAKey(t *testing.T) {
+	closed := renderHTML(t, components.SidebarSection(components.SidebarSectionProps{
+		Title: "Projects", Count: 2, Collapsed: true, HideCount: true, Key: "projects",
+	}))
+	require.Contains(t, closed, `data-nav-key="projects"`)
+	require.Contains(t, closed, `aria-expanded="false"`)
+	require.Regexp(t, `style="display:\s*none;?" data-section-body`, closed)
+	require.NotContains(t, closed, "sidebar-count")
+
+	open := renderHTML(t, components.SidebarSection(components.SidebarSectionProps{Title: "Menu", Count: 2}))
+	require.Contains(t, open, `aria-expanded="true"`)
+	require.NotContains(t, open, "data-nav-key")
+	require.Contains(t, open, "sidebar-count")
+}
+
+func TestSidebarSectionRendersAsACardWithHeaderAndBody(t *testing.T) {
+	html := renderHTML(t, components.SidebarSection(components.SidebarSectionProps{Title: "Menu", Count: 2}))
+	require.Contains(t, html, `<section class="sidebar-card" data-section`)
+	require.Contains(t, html, "sidebar-card-head")
+	require.Contains(t, html, "sidebar-card-body")
+	require.Contains(t, html, "sidebar-section-toggle")
+}

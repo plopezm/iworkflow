@@ -144,6 +144,28 @@ func TestStopAgentsIsSafeWithoutAnyAgent(t *testing.T) {
 	assert.NotPanics(t, func() { module.StopAgents(context.Background()) })
 }
 
+// Rule from source: /btw asks the side questions through the module. The three routes of the thread must be mounted,
+// and the use case must be exposed, so that the shutdown can stop its forks.
+func TestRoutesMountTheBtwThreadRoutes(t *testing.T) {
+	t.Parallel()
+	module, err := di.NewModule(baseDeps(t))
+	require.NoError(t, err)
+	router := chi.NewRouter()
+
+	module.Routes(router)
+
+	got := map[string]bool{}
+	require.NoError(t, chi.Walk(router, func(method string, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		got[method+" "+route] = true
+		return nil
+	}))
+	assert.True(t, got[http.MethodPost+" /tasks/{id}/btw"], "the question")
+	assert.True(t, got[http.MethodGet+" /tasks/{id}/btw"], "the thread")
+	assert.True(t, got[http.MethodDelete+" /tasks/{id}/btw"], "the discard")
+	require.NotNil(t, module.Btw)
+	module.CloseBtw()
+}
+
 // Rule from source: the answer of a dialog reaches the agent through the module, so the composer must hold the use
 // case that answers; without it the route is not mounted and the dialogs of the transcript cannot be answered.
 func TestRoutesMountTheAnswerOfTheDialogs(t *testing.T) {

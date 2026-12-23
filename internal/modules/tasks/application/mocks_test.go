@@ -353,12 +353,15 @@ func (r *fakeRepository) DeleteEvents(_ context.Context, _ models.TaskID) error 
 	return r.deleteEventsErr
 }
 
-// fakePublisher records the published events.
+// fakePublisher records the published events. Publish is called from the btw forks too, so the write is guarded.
 type fakePublisher struct {
+	mu        sync.Mutex
 	published []models.TaskEvent
 }
 
 func (p *fakePublisher) Publish(event models.TaskEvent) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.published = append(p.published, event)
 }
 

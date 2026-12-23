@@ -40,3 +40,10 @@ func (u *ListRuntimes) Execute(ctx context.Context) []models.AgentRuntime {
 	}
 	return installed
 }
+
+// Undetermined reports whether the probe of runtime could not finish, so its absence from the list proves nothing.
+// An availability that cannot tell is never undetermined.
+func (u *ListRuntimes) Undetermined(ctx context.Context, runtime models.AgentRuntime) bool {
+	port, ok := u.availability.(outbound.RuntimeUndeterminedPort)
+	return ok && port.Undetermined(ctx, runtime)
+}

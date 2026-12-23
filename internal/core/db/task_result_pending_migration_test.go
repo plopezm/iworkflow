@@ -12,8 +12,8 @@ import (
 	"iworkflow/internal/core/db/dbtest"
 )
 
-// Version of the migration that precedes add_task_result_pending (20261217100000, add_task_node_id).
-const resultPendingPreviousVersion int64 = 20261217100000
+// Version of the migration that precedes add_task_result_pending (20261224110000, add_task_node_id).
+const resultPendingPreviousVersion int64 = 20261224110000
 
 // taskColumnCount returns 1 when the tasks table has the column, 0 when it does not.
 func taskColumnCount(t *testing.T, handle *sql.DB, column string) int {

@@ -109,6 +109,45 @@ func TestBarResponseAppendsANoticeOutOfBandOnlyWhenThereIsOne(t *testing.T) {
 	require.Contains(t, with, "perfil no encontrado: Ghost")
 }
 
+// The pending model slot refreshes the bar itself until the list arrives, and morphs it so the open lists survive.
+func TestPendingModelsSlotPollsTheBarWithAMorphSwap(t *testing.T) {
+	props := components.AgentSettingsBarProps{
+		Runtime:     selectSlot("pi", ui.SelectOption{Value: "pi", Label: "pi"}),
+		Model:       components.BarSlot{Loading: "Cargando modelos…"},
+		Thinking:    selectSlot(""),
+		Profile:     selectSlot(""),
+		ShowProfile: true,
+	}
+
+	body := render(t, components.AgentSettingsBar(props))
+
+	require.Contains(t, body, "Cargando modelos…")
+	require.Contains(t, body, `hx-get="/agent-settings/bar"`)
+	require.Contains(t, body, `hx-trigger="every 3s [!document.hidden]"`)
+	require.Contains(t, body, `hx-swap="morph:outerHTML"`)
+	require.Contains(t, body, `hx-sync="this:replace"`)
+	require.Equal(t, 3, strings.Count(body, "select-pill-input"), "the model selector is replaced by the loading text")
+}
+
+// The refresh row posts the manual refresh and carries the notice of a failed refresh.
+func TestBarRefreshRowPostsTheManualRefreshAndShowsTheNotice(t *testing.T) {
+	props := components.AgentSettingsBarProps{
+		Runtime:       selectSlot(""),
+		Model:         selectSlot(""),
+		Thinking:      selectSlot(""),
+		Profile:       selectSlot(""),
+		ModelsRefresh: true,
+		RefreshLabel:  "Actualizar modelos",
+		ModelsNotice:  "La última actualización de modelos falló: boom",
+	}
+
+	body := render(t, components.AgentSettingsBar(props))
+
+	require.Contains(t, body, `hx-post="/agent-settings/models/refresh"`)
+	require.Contains(t, body, "Actualizar modelos")
+	require.Contains(t, body, "La última actualización de modelos falló: boom")
+}
+
 func TestLimitsCardDisablesBothCapsWhileTheSwitchIsOff(t *testing.T) {
 	props := components.ResourceLimitsProps{
 		Loaded: true, MemoryMB: "2048", CPUPercent: "", Enabled: false,

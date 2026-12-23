@@ -13,9 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	agentsettingsmodels "iworkflow/internal/modules/agent_settings/domain/models"
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	jiramodels "iworkflow/internal/modules/jira/domain/models"
 	summariesoutbound "iworkflow/internal/modules/summaries/domain/ports/outbound"
+	hooksoutbound "iworkflow/internal/modules/task_hooks/domain/ports/outbound"
 	taskserrors "iworkflow/internal/modules/tasks/domain/errors"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
 	workspaceserrors "iworkflow/internal/modules/workspaces/domain/errors"
@@ -434,10 +436,146 @@ func TestSummariesReplySourceRejectsAMalformedIdentifierAndReadFailures(t *testi
 	require.ErrorIs(t, err, readFails)
 }
 
-// The prompt addendum is the instruction of the summaries module, whatever it says.
-func TestPromptAddendumAsksTheSummariesInstruction(t *testing.T) {
-	t.Parallel()
-	addendum := &promptAddendum{instruction: func(context.Context) string { return "INSTRUCTION" }}
+// agentSessionStub answers every run with its result and error, and records the request.
+type agentSessionStub struct {
+	result  hooksoutbound.AgentSessionResult
+	err     error
+	request hooksoutbound.AgentSessionRequest
+}
 
-	assert.Equal(t, "INSTRUCTION", addendum.Addendum(context.Background()))
+func (s *agentSessionStub) Run(_ context.Context, request hooksoutbound.AgentSessionRequest) (hooksoutbound.AgentSessionResult, error) {
+	s.request = request
+	return s.result, s.err
+}
+
+// The summary agent runs the prompt in the folder of the task and returns the text of the session.
+func TestSummariesAgentRunsThePromptInTheFolder(t *testing.T) {
+	t.Parallel()
+	session := &agentSessionStub{result: hooksoutbound.AgentSessionResult{Text: "REQUEST: a\nSOLUTION: b"}}
+
+	text, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt", summariesoutbound.AgentChoice{})
+
+	require.NoError(t, err)
+	assert.Equal(t, "REQUEST: a\nSOLUTION: b", text)
+	assert.Equal(t, hooksoutbound.AgentSessionRequest{Dir: "/wt/a", Prompt: "prompt"}, session.request)
+}
+
+// A failed session or a session that cannot run is an error, never an empty answer.
+func TestSummariesAgentReportsFailures(t *testing.T) {
+	t.Parallel()
+	tests := map[string]*agentSessionStub{
+		"session failed": {result: hooksoutbound.AgentSessionResult{Failed: true, FailureReason: "boom"}},
+		"run error":      {err: errors.New("no runtime")},
+	}
+	for name, session := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt", summariesoutbound.AgentChoice{})
+			require.Error(t, err)
+		})
+	}
+}
+
+// The agent chosen for the summaries goes to the session; without a choice the session gets none and uses the default.
+func TestSummariesAgentPassesTheChosenAgentModelAndEffort(t *testing.T) {
+	t.Parallel()
+	session := &agentSessionStub{result: hooksoutbound.AgentSessionResult{Text: "ok"}}
+
+	_, err := (&summariesAgent{session: session}).Run(context.Background(), "/wt/a", "prompt", summariesoutbound.AgentChoice{Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"})
+
+	require.NoError(t, err)
+	assert.Equal(t, hooksoutbound.AgentSessionRequest{Dir: "/wt/a", Prompt: "prompt", Runtime: "pi", Model: "anthropic/haiku", Thinking: "low"}, session.request)
+}
+
+type runtimeListerStub []agentsettingsmodels.AgentRuntime
+
+func (s runtimeListerStub) Execute(context.Context) []agentsettingsmodels.AgentRuntime { return s }
+
+type modelCatalogStub struct {
+	refs []agentsettingsmodels.ModelRef
+	err  error
+}
+
+func (s modelCatalogStub) List(context.Context, agentsettingsmodels.AgentRuntime) ([]agentsettingsmodels.ModelRef, error) {
+	return s.refs, s.err
+}
+
+// Only the installed runtimes that run hook sessions are offered.
+func TestSummariesAgentCatalogOffersTheRuntimesThatRunSessions(t *testing.T) {
+	t.Parallel()
+	catalog := &summariesAgentCatalog{runtimes: runtimeListerStub{agentsettingsmodels.RuntimePi, agentsettingsmodels.RuntimeClaude, agentsettingsmodels.RuntimeAgy}}
+
+	runtimes, err := catalog.Runtimes(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"pi", "claude"}, runtimes)
+}
+
+// Models are offered as "provider/model", the form the session takes; a model without provider is its bare id.
+func TestSummariesAgentCatalogListsModelsAsProviderSlashModel(t *testing.T) {
+	t.Parallel()
+	catalog := &summariesAgentCatalog{models: modelCatalogStub{refs: []agentsettingsmodels.ModelRef{{Provider: "anthropic", Model: "haiku"}, {Model: "sonnet"}}}}
+
+	models, err := catalog.Models(context.Background(), "pi")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"anthropic/haiku", "sonnet"}, models)
+}
+
+// The effort levels are those the runtime supports, as text; an unknown runtime has none, with no error.
+func TestSummariesAgentCatalogOffersTheThinkingLevelsOfTheRuntime(t *testing.T) {
+	t.Parallel()
+	catalog := &summariesAgentCatalog{}
+
+	claude, err := catalog.Thinking(context.Background(), "claude")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, claude, "claude has no off or minimal effort")
+
+	pi, err := catalog.Thinking(context.Background(), "pi")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, pi)
+
+	cursor, err := catalog.Thinking(context.Background(), "cursor")
+	require.NoError(t, err)
+	assert.Empty(t, cursor, "cursor has no effort levels")
+
+	unknown, err := catalog.Thinking(context.Background(), "ghost")
+	require.NoError(t, err)
+	assert.Empty(t, unknown, "an unknown runtime has no levels")
+}
+
+func TestSummariesAgentCatalogModelsEdgeCases(t *testing.T) {
+	t.Parallel()
+	unknown, err := (&summariesAgentCatalog{models: modelCatalogStub{}}).Models(context.Background(), "ghost")
+	require.NoError(t, err)
+	assert.Empty(t, unknown, "an unknown runtime has no models")
+
+	_, err = (&summariesAgentCatalog{models: modelCatalogStub{err: errors.New("no cli")}}).Models(context.Background(), "pi")
+	require.Error(t, err)
+}
+
+// A task that runs on an irelay node has its folder on the node, not on this PC: its worktree path is the node's, and the
+// workspace folder is this PC's repository. No summary agent may run in either, even when the worktree path happens to exist
+// here, so the task is skipped like one with no folder and its Get has no Dir.
+func TestSummariesNodeTaskRunsNoAgentOnThisPC(t *testing.T) {
+	t.Parallel()
+	workspaceID := uuid.New()
+	existing := t.TempDir()
+	task := summariesTask(workspaceID, existing, time.Now())
+	task.NodeID = "node-1"
+	source := &summariesTaskSource{
+		active:     fakeActiveTasks{tasks: []tasksmodels.Task{task}},
+		done:       &fakeDoneTasks{},
+		get:        fakeGetTask{task: task},
+		workspaces: fakeWorkspaces{paths: map[uuid.UUID]string{workspaceID: existing}},
+	}
+
+	infos, err := source.List(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, infos, "a node task must not be described by an agent on this PC")
+
+	info, found, err := source.Get(context.Background(), task.ID.String())
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Empty(t, info.Dir, "a node task has no folder an agent can run in here")
 }

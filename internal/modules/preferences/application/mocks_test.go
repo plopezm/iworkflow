@@ -16,11 +16,14 @@ type fakeRepository struct {
 	language      *models.UILanguage
 	networkAccess bool
 	listenPort    *models.ListenPort
-	requireToken  bool
-	accessToken   *models.AccessToken
-	terminalShell models.TerminalShell
-	agentMode     models.DefaultAgentMode
-	appearance    *models.Appearance
+	listenAddress models.ListenAddress
+	// listenAddressErr is returned by ListenAddress only.
+	listenAddressErr error
+	requireToken     bool
+	accessToken      *models.AccessToken
+	terminalShell    models.TerminalShell
+	agentMode        models.DefaultAgentMode
+	appearance       *models.Appearance
 	// readErr fails every read; writeErr fails every write.
 	readErr  error
 	writeErr error
@@ -53,6 +56,21 @@ func (f *fakeRepository) SaveNetworkAccess(_ context.Context, enabled bool) erro
 	f.writes++
 	if f.writeErr == nil {
 		f.networkAccess = enabled
+	}
+	return f.writeErr
+}
+
+func (f *fakeRepository) ListenAddress(context.Context) (models.ListenAddress, error) {
+	if f.listenAddressErr != nil {
+		return f.listenAddress, f.listenAddressErr
+	}
+	return f.listenAddress, f.readErr
+}
+
+func (f *fakeRepository) SaveListenAddress(_ context.Context, address models.ListenAddress) error {
+	f.writes++
+	if f.writeErr == nil {
+		f.listenAddress = address
 	}
 	return f.writeErr
 }

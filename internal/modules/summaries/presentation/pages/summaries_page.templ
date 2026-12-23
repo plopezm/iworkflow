@@ -4,7 +4,6 @@ import (
 	"strconv"
 
 	shared "iworkflow/internal/core/components"
-	"iworkflow/internal/core/dock/link"
 	"iworkflow/internal/modules/summaries/presentation/state"
 )
 
@@ -18,7 +17,7 @@ templ SummariesPage(page state.Page) {
 		<div class="min-h-0 flex-1 overflow-y-auto">
 			<div class="stack mx-auto w-full max-w-5xl gap-6 p-5">
 				<p class="muted max-w-2xl">{ msgIntro.T(ctx) }</p>
-				@CaptureSettingCard(page.Capture)
+				@AgentSettingCard(page.Agent)
 				<form
 					id="summaries-form"
 					class="card flex flex-wrap items-end gap-4 p-4"
@@ -27,17 +26,17 @@ templ SummariesPage(page state.Page) {
 					hx-target="#summaries-candidates"
 					hx-swap="innerHTML"
 				>
-					<label class="stack w-44 gap-1.5 text-xs font-medium text-muted">
+					<label class="stack w-full gap-1.5 text-xs font-medium text-muted sm:w-44">
 						{ msgFrom.T(ctx) }
 						<input type="date" name="from" class="input" value={ page.From } required/>
 					</label>
-					<label class="stack w-44 gap-1.5 text-xs font-medium text-muted">
+					<label class="stack w-full gap-1.5 text-xs font-medium text-muted sm:w-44">
 						{ msgTo.T(ctx) }
 						<input type="date" name="to" class="input" value={ page.To } required/>
 					</label>
 					<button
 						type="button"
-						class="btn-primary ml-auto min-h-[2.375rem] px-4 text-sm"
+						class="btn-primary min-h-[2.375rem] w-full px-4 text-sm sm:ml-auto sm:w-auto"
 						data-summaries-generate
 						hx-post={ state.GeneratePath }
 						hx-include="#summaries-form"
@@ -69,31 +68,72 @@ templ SummariesPage(page state.Page) {
 	</div>
 }
 
-// CaptureSettingCard is the switch that asks the agent for a summary block in its last message. A change posts the
-// checkbox and swaps the card with the answer, which shows the stored value.
-templ CaptureSettingCard(view state.Setting) {
+// AgentSettingCard is the switch that makes the summaries use an agent, with the agent and the model that run. A
+// change posts the whole form and swaps the card with the answer, which shows the stored values.
+templ AgentSettingCard(view state.Setting) {
 	<div id={ state.CaptureSettingID }>
-		@shared.Card(msgCaptureTitle.T(ctx)) {
+		@shared.Card(msgAgentTitle.T(ctx)) {
 			if view.Error != "" {
 				@shared.ErrorText(view.Error)
 			}
-			<label class="row items-center gap-2 text-sm text-fg">
-				<input
-					type="checkbox"
-					name="enabled"
-					value="true"
-					class="h-4 w-4"
-					checked?={ view.Enabled }
-					hx-post={ state.CaptureSettingPath }
-					hx-trigger="change"
-					hx-target={ "#" + state.CaptureSettingID }
-					hx-swap="outerHTML"
-				/>
-				{ msgCaptureLabel.T(ctx) }
-			</label>
-			<p class="muted text-sm">{ msgCaptureHelp.T(ctx) }</p>
+			<form
+				class="stack gap-3"
+				hx-post={ state.CaptureSettingPath }
+				hx-trigger="change"
+				hx-target={ "#" + state.CaptureSettingID }
+				hx-swap="outerHTML"
+			>
+				<label class="row items-center gap-2 text-sm text-fg">
+					<input type="checkbox" name="enabled" value="true" class="h-4 w-4" checked?={ view.Enabled }/>
+					{ msgAgentLabel.T(ctx) }
+				</label>
+				if view.Enabled {
+					<div class="row flex-wrap items-center gap-2">
+						<div class="w-64 max-w-full">
+							@shared.OptionSelect(shared.OptionSelectProps{
+								Label:        msgAgentRuntime.T(ctx),
+								Value:        view.Runtime,
+								DefaultLabel: msgAgentRuntimeDef.T(ctx),
+								Options:      selectOptions(view.Runtimes),
+								Attrs:        templ.Attributes{"name": "runtime"},
+							})
+						</div>
+						<div class="w-64 max-w-full">
+							@shared.OptionSelect(shared.OptionSelectProps{
+								Label:        msgAgentModel.T(ctx),
+								Value:        view.Model,
+								DefaultLabel: msgAgentModelDef.T(ctx),
+								Options:      selectOptions(view.Models),
+								Disabled:     view.Runtime == "",
+								Attrs:        templ.Attributes{"name": "model"},
+							})
+						</div>
+						<div class="w-64 max-w-full">
+							@shared.OptionSelect(shared.OptionSelectProps{
+								Label:        msgAgentThinking.T(ctx),
+								Value:        view.Thinking,
+								DefaultLabel: msgAgentThinkingDef.T(ctx),
+								Options:      selectOptions(view.ThinkingLevels),
+								Disabled:     view.Runtime == "" || len(view.ThinkingLevels) == 0,
+								Attrs:        templ.Attributes{"name": "thinking"},
+							})
+						</div>
+					</div>
+					<p class="muted text-sm">{ msgAgentCostHelp.T(ctx) }</p>
+				}
+			</form>
+			<p class="muted text-sm">{ msgAgentHelp.T(ctx) }</p>
 		}
 	</div>
+}
+
+// selectOptions turns the values into the options of a select, each shown as it is.
+func selectOptions(values []string) []shared.SelectOption {
+	options := make([]shared.SelectOption, 0, len(values))
+	for _, value := range values {
+		options = append(options, shared.SelectOption{Value: value, Label: value})
+	}
+	return options
 }
 
 // CandidatesPanel previews the tasks a summary of the range would cover, in its two sections.
@@ -118,10 +158,10 @@ templ taskSection(title string, tasks []state.Task, kind string) {
 			<ul class="stack gap-0 divide-y divide-border">
 				for _, task := range tasks {
 					<li class="py-2 first:pt-0 last:pb-0" data-summaries-task>
-						@link.Tab(link.Props{Href: state.NotesPathFor(task.ID), Title: task.Title, Class: "group flex items-baseline justify-between gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-accent"}) {
-							<span class="truncate text-sm font-medium text-fg group-hover:text-accent">{ task.Title }</span>
-							<span class="shrink-0 text-xs text-muted">{ task.Status } · { task.Updated }</span>
-						}
+						<div class="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+							<span class="min-w-0 break-words text-sm font-medium text-fg sm:truncate">{ task.Title }</span>
+							<span class="text-xs text-muted sm:shrink-0">{ task.Status } · { task.Updated }</span>
+						</div>
 					</li>
 				}
 			</ul>
@@ -140,7 +180,7 @@ templ JobPanel(view state.Job) {
 		hx-swap="morph:outerHTML"
 		hx-sync="this:replace"
 	>
-		switch {
+		switch  {
 			case view.Running:
 				<p class="muted card" role="status">{ msgGenerating.T(ctx) } { strconv.Itoa(view.Done) }/{ strconv.Itoa(view.Total) }</p>
 			case view.Failed:
@@ -158,12 +198,12 @@ templ FilesList(view state.Files) {
 	} else {
 		<ul class="stack gap-2">
 			for _, file := range view.Items {
-				<li id={ "summary-" + file.Name } class="card flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-summaries-file>
+				<li id={ "summary-" + file.Name } class="card flex flex-col gap-3 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between" data-summaries-file>
 					<span class="stack min-w-0 gap-0.5">
-						<span class="truncate text-sm font-medium text-fg">{ file.Name }</span>
+						<span class="break-all text-sm font-medium text-fg sm:truncate">{ file.Name }</span>
 						<span class="text-xs text-muted">{ file.Created } · { file.Size }</span>
 					</span>
-					<span class="flex shrink-0 items-center gap-2">
+					<span class="flex flex-wrap items-center gap-2 sm:shrink-0">
 						<button
 							type="button"
 							class="btn-secondary"
@@ -173,6 +213,15 @@ templ FilesList(view state.Files) {
 						>{ msgViewPDF.T(ctx) }</button>
 						<a class="btn-secondary" href={ templ.URL(file.PDF + "?download=1") }>{ msgDownloadPDF.T(ctx) }</a>
 						<a class="btn-secondary" href={ templ.URL(file.MD) }>{ msgDownloadMD.T(ctx) }</a>
+						<button
+							type="button"
+							class="btn-secondary"
+							data-summaries-delete
+							hx-delete={ file.Delete }
+							hx-confirm={ msgConfirmDelete.Fmt(ctx, map[string]string{"name": file.Name}) }
+							hx-target="#summaries-files"
+							hx-swap="morph:innerHTML"
+						>{ msgDelete.T(ctx) }</button>
 					</span>
 				</li>
 			}
@@ -188,43 +237,4 @@ templ PDFViewer(view state.Viewer) {
 		src={ templ.URL(view.PDF) }
 		data-summaries-pdf
 	></iframe>
-}
-
-// NotesPage is the notes tab of one task: its saved notes as a list. With no notes it says how notes get saved and
-// shows the original request as the fallback text.
-templ NotesPage(view state.Notes) {
-	<div class="flex h-full min-h-0 flex-col" data-summaries-notes>
-		<div class="min-h-0 flex-1 overflow-y-auto">
-			<div class="stack mx-auto w-full max-w-3xl gap-5 p-5">
-				if view.Error != "" {
-					@shared.ErrorText(view.Error)
-				} else if view.NotFound {
-					@shared.ErrorText(msgNotesNotFound.T(ctx))
-				} else {
-					<header class="stack gap-1">
-						<h1 class="page-title">{ view.Title }</h1>
-						<p class="muted text-xs">{ view.Status } · { view.Updated }</p>
-					</header>
-					if len(view.Points) > 0 {
-						<section class="card stack gap-3 p-4" data-summaries-notes-list>
-							<h2 class="text-sm font-semibold text-fg">{ msgNotesHeading.T(ctx) }</h2>
-							<ul class="stack list-disc gap-2 pl-5 text-sm text-fg">
-								for _, point := range view.Points {
-									<li data-summaries-note>{ point }</li>
-								}
-							</ul>
-						</section>
-					} else {
-						<section class="card stack gap-3 p-4" data-summaries-notes-empty>
-							<p class="muted text-sm">{ msgNotesEmpty.T(ctx) }</p>
-							if view.Request != "" {
-								<h2 class="text-sm font-semibold text-fg">{ msgNotesRequest.T(ctx) }</h2>
-								<p class="whitespace-pre-line text-sm text-fg" data-summaries-request>{ view.Request }</p>
-							}
-						</section>
-					}
-				}
-			</div>
-		</div>
-	</div>
 }

@@ -23,6 +23,7 @@ import (
 
 	"iworkflow/internal/core/relayproto"
 	agentsettingsapp "iworkflow/internal/modules/agent_settings/application"
+	agentsettingserrors "iworkflow/internal/modules/agent_settings/domain/errors"
 	agentsettingsmodels "iworkflow/internal/modules/agent_settings/domain/models"
 	agentsettingsoutbound "iworkflow/internal/modules/agent_settings/domain/ports/outbound"
 	agentsettingscomponents "iworkflow/internal/modules/agent_settings/presentation/components"
@@ -619,6 +620,8 @@ func (b *agentCatalogBridge) CatalogForRuntime(ctx context.Context, requested st
 	var modelsList []tasksoutbound.AgentModelOption
 	supportsModels := true
 	modelsRefs, err := b.modelCatalog.List(ctx, parsedRt)
+	// A list still being loaded is the only model failure the form waits for: it polls until the list arrives.
+	modelsPending := errors.Is(err, agentsettingserrors.ErrCatalogPending)
 	if err == nil {
 		for _, m := range modelsRefs {
 			modelsList = append(modelsList, tasksoutbound.AgentModelOption{
@@ -679,6 +682,7 @@ func (b *agentCatalogBridge) CatalogForRuntime(ctx context.Context, requested st
 		Runtimes:         runtimeStrings,
 		SelectedRuntime:  effectiveRtStr,
 		SupportsModels:   supportsModels,
+		ModelsPending:    modelsPending,
 		Models:           modelsList,
 		DefaultModel:     defaultModel,
 		SupportsThinking: supportsThinking,

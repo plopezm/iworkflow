@@ -11,7 +11,7 @@ import (
 )
 
 // The version of the migration that precedes add_task_node_id (create_relay_nodes).
-const nodeColumnPreviousVersion int64 = 20261216100000
+const nodeColumnPreviousVersion int64 = 20261224100000
 
 // hasTaskColumn reports whether the tasks table has the column.
 func hasTaskColumn(t *testing.T, repo *Repo, column string) bool {

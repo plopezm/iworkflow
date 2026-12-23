@@ -37,12 +37,24 @@ const (
 var (
 	_ outbound.RuntimeAvailabilityPort = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeRescanPort       = (*AgentCLIModelCatalogAdapter)(nil)
+	_ outbound.RuntimeUndeterminedPort = (*AgentCLIModelCatalogAdapter)(nil)
 )
 
 // installedEntry is the answer of a probe and when it was taken.
 type installedEntry struct {
 	checkedAt time.Time
 	result    probeResult
+	// provisional marks a "found" carried over from an earlier definitive answer because the latest probe could
+	// not finish. It is reused only for installedUnknownCacheTTL, so the probe is taken again soon.
+	provisional bool
+}
+
+// ttl is how long the entry is reused: a definitive answer long, an indeterminate or provisional one briefly.
+func (e installedEntry) ttl() time.Duration {
+	if e.provisional {
+		return installedUnknownCacheTTL
+	}
+	return installedTTL(e.result)
 }
 
 // Installed reports whether the executable of runtime resolves in the login shell, the same
@@ -58,7 +70,7 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 	entry, found := a.installed[runtime]
 	generation := a.generation
 	a.mu.Unlock()
-	if found && a.clock().Sub(entry.checkedAt) < installedTTL(entry.result) {
+	if found && a.clock().Sub(entry.checkedAt) < entry.ttl() {
 		return entry.result == probeFound
 	}
 	// Concurrent cold misses of one runtime share a single login shell. The probe is detached from the
@@ -72,7 +84,15 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 		resolved := a.probe(context.WithoutCancel(ctx), bin)
 		a.mu.Lock()
 		if a.generation == generation {
-			a.installed[runtime] = installedEntry{checkedAt: a.clock(), result: resolved}
+			// A probe that did not finish (a slow or failing login shell, common on Windows) proves nothing, so the
+			// last definitive answer stays in force, however many probes in a row fail, and the probe is taken
+			// again soon. Only a definitive answer replaces it.
+			next := installedEntry{checkedAt: a.clock(), result: resolved}
+			if previous, had := a.installed[runtime]; resolved == probeUnknown && had && previous.result != probeUnknown {
+				next.result, next.provisional = previous.result, true
+			}
+			a.installed[runtime] = next
+			resolved = next.result
 		}
 		a.mu.Unlock()
 		return resolved, nil
@@ -84,6 +104,18 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 		resolved, ok := result.Val.(probeResult)
 		return result.Err == nil && ok && resolved == probeFound
 	}
+}
+
+// Undetermined reports whether the last probe of a registered runtime could not finish and there is no earlier
+// definitive answer to fall back on, so "not installed" is only a lack of knowledge.
+func (a *AgentCLIModelCatalogAdapter) Undetermined(_ context.Context, runtime models.AgentRuntime) bool {
+	if bin, registered := a.bins[runtime]; !registered || bin == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	entry, found := a.installed[runtime]
+	return found && entry.result == probeUnknown
 }
 
 // installedTTL is how long an answer is reused: a definitive one long, an indeterminate one briefly.
@@ -109,14 +141,18 @@ func (a *AgentCLIModelCatalogAdapter) WarmInstalled(ctx context.Context) {
 	group.Wait()
 }
 
-// Rescan forgets every cached answer and probes all runtimes again, so an agent installed (or removed) after the
-// last probe shows up without waiting for the cache to expire. It starts a new generation: a probe already in flight
+// Rescan expires every cached answer and probes all runtimes again, so an agent installed (or removed) after the
+// last probe shows up without waiting for the cache to expire. The expired answers are kept as the fallback of a
+// probe that cannot finish: a failed rescan must not empty the list. It starts a new generation: a probe already in flight
 // keeps running for the callers that were waiting on it, but it neither serves the callers after the rescan nor writes
 // its answer into the cache, so a stale result cannot survive the rescan.
 func (a *AgentCLIModelCatalogAdapter) Rescan(ctx context.Context) {
 	a.mu.Lock()
 	a.generation++
-	a.installed = make(map[models.AgentRuntime]installedEntry)
+	for runtime, entry := range a.installed {
+		entry.checkedAt = time.Time{}
+		a.installed[runtime] = entry
+	}
 	a.mu.Unlock()
 	a.WarmInstalled(ctx)
 }

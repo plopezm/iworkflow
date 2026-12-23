@@ -162,7 +162,7 @@ test("isCanvasVisible returns false for falsy or zero-dimension canvas", () => {
 	assert.equal(isCanvasVisible({ offsetWidth: 0, offsetHeight: 0, clientWidth: 0, clientHeight: 0 }), false);
 });
 
-test("isCanvasVisible returns false when hidden in narrow screen loose tab", () => {
+test("isCanvasVisible returns false when hidden in the loose tab at any width", () => {
 	const canvas = {
 		offsetWidth: 400,
 		offsetHeight: 600,
@@ -183,8 +183,12 @@ test("isCanvasVisible returns false when hidden in narrow screen loose tab", () 
 		};
 		assert.equal(isCanvasVisible(canvas), false);
 
-		// When on desktop (> 767px), matchMedia returns false -> canvas is visible
+		// Desktop (> 767px) uses the same tabs: the loose tab still hides the canvas
 		globalThis.window.matchMedia = () => ({ matches: false });
+		assert.equal(isCanvasVisible(canvas), false);
+
+		// On the graph tab the canvas is visible
+		canvas.closest = () => ({ dataset: { tab: "graph" } });
 		assert.equal(isCanvasVisible(canvas), true);
 
 		// When CSS visibility is hidden, it is false regardless

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	agentsettingsbackground "iworkflow/internal/modules/agent_settings/infrastructure/background"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
 	"iworkflow/internal/modules/tasks/infrastructure/background"
 )
@@ -32,6 +33,8 @@ type taskLoops struct {
 	pruneTick time.Duration
 	// resultSyncTick is the interval of the retry of the pending node results.
 	resultSyncTick time.Duration
+	// modelsTick is the interval of the refresh of the stored model lists.
+	modelsTick time.Duration
 	// graphSweeps and resumeSweeps count the sweeps the loops started. The tests read them to see that the loops run.
 	graphSweeps      atomic.Int64
 	resumeSweeps     atomic.Int64
@@ -44,7 +47,7 @@ type taskLoops struct {
 
 // newTaskLoops returns the loops with the intervals of the Rust version.
 func newTaskLoops() *taskLoops {
-	return &taskLoops{graphTick: background.GraphTick, resumeTick: background.ResumeTick, pruneTick: background.PruneTick, resultSyncTick: background.ResultSyncTick}
+	return &taskLoops{graphTick: background.GraphTick, resumeTick: background.ResumeTick, pruneTick: background.PruneTick, resultSyncTick: background.ResultSyncTick, modelsTick: agentsettingsbackground.RefreshTick}
 }
 
 // countedSuccessors counts the sweeps of the graph loop before it runs the trigger.
@@ -109,6 +112,15 @@ func (a *App) Start(ctx context.Context) error {
 	if interrupted > 0 {
 		a.logger.Info("tasks marked as interrupted after the restart", "count", interrupted)
 	}
+	// No btw fork survives a restart: the questions a dead process left streaming are failed before any is asked.
+	// A failure here is only logged, as the hook runs are: the questions are a list, not a blocker of the start.
+	failedQuestions, err := a.tasks.Btw.ReconcileInterrupted(ctx)
+	switch {
+	case err != nil:
+		a.logger.Warn("cannot reconcile the btw questions left streaming by the last process", "error", err)
+	case failedQuestions > 0:
+		a.logger.Info("btw questions left streaming by the last process marked as failed", "count", failedQuestions)
+	}
 	// A hook run still marked running belongs to a process that died: no hook of this process can be alive before the
 	// server starts serving, so those runs are closed here, next to the tasks they belong to.
 	// A failure here is only logged: the records are cosmetic for the status strip and must not keep the server down.
@@ -144,10 +156,23 @@ func (a *App) startLoops(ctx context.Context) {
 		a.runNodeEventsLoop,
 		a.runEngramStart,
 		a.runRuntimeWarmup,
+		a.runModelsRefreshLoop,
 	}
 	a.loops.wg.Add(len(loops))
 	for _, loop := range loops {
 		go loop(loopCtx)
+	}
+}
+
+// runModelsRefreshLoop keeps the stored model lists current until ctx ends. It is the only code that lists the
+// models of the agents: the screens read what it stored, so a slow agent never delays a page.
+func (a *App) runModelsRefreshLoop(ctx context.Context) {
+	defer a.loops.wg.Done()
+	if a.refreshModels == nil {
+		return
+	}
+	if err := agentsettingsbackground.RunRefreshLoop(ctx, a.refreshModels, a.loops.modelsTick); err != nil {
+		a.logger.Error("the model catalog refresh loop stopped with an error", "error", err)
 	}
 }
 

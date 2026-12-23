@@ -42,8 +42,8 @@ func (i Info) IsExposed() bool {
 
 // ResolveListenAddr chooses the bind address. An explicit address (option or environment) always wins.
 // Otherwise a saved port (if any) replaces the configured one, opting in to network access listens
-// on every IPv4 interface, and the default stays on the configured host.
-func ResolveListenAddr(configured netip.AddrPort, envLocked bool, networkAccess bool, savedPort *uint16) netip.AddrPort {
+// on the saved address (every IPv4 interface when none is saved), and the default stays on the configured host.
+func ResolveListenAddr(configured netip.AddrPort, envLocked bool, networkAccess bool, savedAddress netip.Addr, savedPort *uint16) netip.AddrPort {
 	if envLocked {
 		return configured
 	}
@@ -54,6 +54,9 @@ func ResolveListenAddr(configured netip.AddrPort, envLocked bool, networkAccess 
 	ip := configured.Addr()
 	if networkAccess {
 		ip = netip.IPv4Unspecified()
+		if savedAddress.IsValid() {
+			ip = savedAddress
+		}
 	}
 	return netip.AddrPortFrom(ip, port)
 }
@@ -94,6 +97,17 @@ func LocalNetworkIP(ctx context.Context) (netip.Addr, bool) {
 // in the order the OS lists them.
 func LocalNetworkInterfaces(ctx context.Context) ([]NetworkInterface, error) {
 	return localNetworkInterfaces(ctx)
+}
+
+// HasAddress reports whether one of the interfaces has the address, so a saved bind address can be checked
+// before the server tries to listen on it.
+func HasAddress(interfaces []NetworkInterface, address netip.Addr) bool {
+	for _, candidate := range interfaces {
+		if candidate.IP == address {
+			return true
+		}
+	}
+	return false
 }
 
 // reachableInterfaces keeps the addresses a phone could use: up, not loopback, unspecified or

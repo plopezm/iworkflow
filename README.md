@@ -21,6 +21,7 @@
 - **Task graph**: chain tasks on a board; a task starts by itself once its predecessors are merged.
 - **Usage limits at a glance**: a usage bar shows your Claude and Codex five-hour and weekly windows, and tasks stopped by a limit resume when it renews.
 - **Task hooks**: run scripts or agent prompts before or after a task starts or finishes, per project.
+- **btw side questions**: ask about a task's context in a read-only thread that never enters the agent's conversation (Claude runtime for now). The questions and their answers are kept with the task and listed under Actions → btw questions; [how it works](docs/btw.md).
 - **Work summaries**: pick two dates and get a concise Markdown report of the tasks finished or in progress, with Jira/MR links, viewable and downloadable as PDF; [how it works](docs/summaries.md).
 - **Integrated**: GitLab / GitHub (MR/PR and CI status), Jira Server / Data Center and Engram memory.
 - **Mobile-first**: check progress, answer an agent's question and merge from your phone (through Tailscale).
@@ -118,6 +119,7 @@ The limits of this version: remote tasks run in Terminal mode only, and only Cla
 | [Workspace, board and lifecycle](docs/workspace.md) | Tabbed workspace, task graph, task states, [usage limits](docs/workspace.md#usage-limits), [task hooks](docs/workspace.md#task-hooks) |
 | [Multi-project tasks](docs/multi-project.md) | One task across several repositories: when to use it, how to create it, what the agent sees, and how review, merge, GitLab/GitHub and Jira fit in |
 | [Agent modes: Chat and Terminal](docs/agent-modes.md) | How a task shows its agent as a chat or as the agent's own terminal, and how to choose the mode |
+| [btw side questions](docs/btw.md) | Ask about a task without touching its conversation: the `/btw` thread, the list of questions, shortcuts, what is discarded and the limits |
 | [Appearance](docs/appearance.md) | Color scheme and themes, panel and window transparency, blur, chat bubbles, accent glow |
 | [Work summaries](docs/summaries.md) | Generate a Markdown report of the tasks finished or in progress between two dates, with Jira/MR links, and view or download it as PDF |
 | [Integrations](docs/integrations.md) | GitLab and GitHub, Jira, Gentle AI profiles and models, Engram memory |

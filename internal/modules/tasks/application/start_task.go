@@ -43,8 +43,8 @@ type StartTask struct {
 	clock          Clock
 	// hooks are the optional lifecycle hooks around the start. Nil runs none.
 	hooks outbound.LifecycleHooks
-	// addendum is the optional text appended to the initial prompt. Nil appends none.
-	addendum outbound.PromptAddendum
+	// sessions marks the session pending before the agent starts. Optional: nil marks none.
+	sessions outbound.TaskAgentSessions
 }
 
 var _ inbound.StartTaskUseCase = (*StartTask)(nil)
@@ -76,6 +76,12 @@ func NewStartTask(
 	}
 }
 
+// SetAgentSessions makes the start mark the session of its task pending before the agent starts, so the btw questions
+// never fork a session of an earlier run.
+func (u *StartTask) SetAgentSessions(sessions outbound.TaskAgentSessions) {
+	u.sessions = sessions
+}
+
 // SetLifecycleHooks sets the hooks run before and after the start. Nil, the default, runs none.
 func (u *StartTask) SetLifecycleHooks(hooks outbound.LifecycleHooks) {
 	u.hooks = hooks
@@ -103,20 +109,6 @@ func (u *StartTask) SetNodePrograms(programs outbound.NodePrograms) {
 // default, refuses every remote task: the composition must wire it.
 func (u *StartTask) SetNodeAgents(agents outbound.NodeAgents) {
 	u.nodeAgents = agents
-}
-
-// SetPromptAddendum sets the text appended to the initial prompt. Nil, the default, appends none.
-func (u *StartTask) SetPromptAddendum(addendum outbound.PromptAddendum) {
-	u.addendum = addendum
-}
-
-// promptAddendum is the text the addendum adds to a prompt: "" when there is no addendum or it says nothing. The
-// start and the messages of the user share it.
-func promptAddendum(ctx context.Context, addendum outbound.PromptAddendum) string {
-	if addendum == nil {
-		return ""
-	}
-	return addendum.Addendum(ctx)
 }
 
 // Start implements StartTaskUseCase: the create use case and the graph trigger start tasks through it.
@@ -463,12 +455,14 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 		related = u.related.Execute(ctx, task.ID)
 	}
 	options.AddDirs = related.AddDirs
+	if err = u.lifecycle.sessionBook.markPending(ctx, u.sessions, task.ID, u.clock()); err != nil {
+		return err
+	}
 	if err = u.runtime.Start(ctx, task.ID, task.WorktreePath, false, options, u.sink); err != nil {
 		return err
 	}
 	u.lifecycle.PinAgent(ctx, task, agent)
 	prompt := models.AppendPromptSection(models.AppendPromptSection(task.Prompt, projectsSection), related.PromptSection)
-	prompt = models.AppendPromptSection(prompt, promptAddendum(ctx, u.addendum))
 	return u.runtime.Send(ctx, task.ID, models.PromptCommand{Message: prompt, Images: images})
 }
 
