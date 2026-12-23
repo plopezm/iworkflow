@@ -30,6 +30,8 @@ type StartTask struct {
 	clock          Clock
 	// hooks are the optional lifecycle hooks around the start. Nil runs none.
 	hooks outbound.LifecycleHooks
+	// sessions marks the session pending before the agent starts. Optional: nil marks none.
+	sessions outbound.TaskAgentSessions
 }
 
 var _ inbound.StartTaskUseCase = (*StartTask)(nil)
@@ -59,6 +61,12 @@ func NewStartTask(
 		newUUID:        newUUID,
 		clock:          clock,
 	}
+}
+
+// SetAgentSessions makes the start mark the session of its task pending before the agent starts, so the btw questions
+// never fork a session of an earlier run.
+func (u *StartTask) SetAgentSessions(sessions outbound.TaskAgentSessions) {
+	u.sessions = sessions
 }
 
 // SetLifecycleHooks sets the hooks run before and after the start. Nil, the default, runs none.
@@ -261,6 +269,9 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	}
 	related := u.related.Execute(ctx, task.ID)
 	options.AddDirs = related.AddDirs
+	if err = u.lifecycle.sessionBook.markPending(ctx, u.sessions, task.ID, u.clock()); err != nil {
+		return err
+	}
 	if err = u.runtime.Start(ctx, task.ID, task.WorktreePath, false, options, u.sink); err != nil {
 		return err
 	}

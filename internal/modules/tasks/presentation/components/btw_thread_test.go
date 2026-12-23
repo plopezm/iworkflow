@@ -39,8 +39,8 @@ func TestBtwThreadRendersOneDoneTurnAsAGhostThread(t *testing.T) {
 
 	assert.Contains(t, body, `id="btw-thread-t1"`)
 	assert.Contains(t, body, `<details class="btw-thread" open`, "the thread opens by default")
-	assert.Contains(t, body, "btw · no se guarda")
-	assert.Contains(t, body, "2 mensajes · se descarta al salir")
+	assert.Contains(t, body, "btw · fuera del chat")
+	assert.Contains(t, body, "2 mensajes · quedan en Preguntas btw")
 	assert.Contains(t, body, "btw · bifurcado a las 14:32")
 	assert.Contains(t, body, `aria-label="Descartar el hilo btw"`)
 	assert.Contains(t, body, `hx-delete="/tasks/t1/btw"`)
@@ -91,13 +91,15 @@ func TestComposerWithoutBtwCapabilityRendersNoEntry(t *testing.T) {
 	assert.Contains(t, body, `hx-post="/tasks/t1/messages"`, "the normal form is still there")
 }
 
-func TestComposerWithBtwCapabilityRendersTheReadOnlyFormAndEntry(t *testing.T) {
+func TestComposerWithBtwCapabilityRendersTheReadOnlyFormWithoutAButton(t *testing.T) {
 	t.Parallel()
 	view := state.NewComposerView("", "t1", state.Transcript{}).WithBtw(true)
 	body := renderComposerIn(t, i18n.Es, components.Composer(view))
 
 	assert.Contains(t, body, `data-btw-mode="off"`, "the mode starts off")
-	assert.Contains(t, body, "data-btw-entry")
+	assert.NotContains(t, body, "data-btw-entry", "the composer has no /btw button: Alt+B and /btw in the message box enter the mode")
+	assert.NotContains(t, body, "btw-entry-row", "no empty row is left where the button was")
+	assert.NotContains(t, body, `aria-keyshortcuts="Alt+B"`, "the button is gone with its shortcut label")
 	assert.Contains(t, body, `hx-post="/tasks/t1/btw"`)
 	assert.Contains(t, body, `hx-target="#btw-thread-t1"`)
 	assert.Contains(t, body, `hx-delete="/tasks/t1/btw"`, "Salir discards the thread")

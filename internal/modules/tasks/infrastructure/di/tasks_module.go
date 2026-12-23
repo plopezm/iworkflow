@@ -280,6 +280,9 @@ func NewModule(deps Deps) (*Module, error) {
 	agentEvents := application.NewHandleAgentEvent(lifecycle, clock)
 	// The notices of terminal-mode tasks reach every open page through the same hub as the other live notices.
 	agentEvents.SetToaster(deps.Notices)
+	// The claude session each agent reports is kept per task: the btw questions fork it, and a new session forgets it.
+	agentSessions := persistence.NewTaskAgentSessionRepository(deps.DB)
+	agentEvents.SetAgentSessions(agentSessions)
 	getTask := application.NewGetTask(lifecycle)
 	getEvents := application.NewGetTaskEvents(repository)
 	graph := persistence.NewTaskGraphRepository(deps.DB, persistence.Clock(clock))
@@ -306,6 +309,8 @@ func NewModule(deps Deps) (*Module, error) {
 	send := application.NewSendMessage(lifecycle, agentRuntime)
 	resumeTask := application.NewResumeTask(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch)
 	newSession := application.NewNewSession(lifecycle, worktrees, agentRuntime, deps.LaunchSettings, eventSink, relatedLaunch, eventSink, restartGuard)
+	newSession.SetAgentSessions(agentSessions)
+	start.SetAgentSessions(agentSessions)
 	resumeRateLimited := application.NewResumeRateLimitedTasks(lifecycle, agentRuntime, resumeTask, send)
 	resumeRateLimited.SetRetryWatch(retryWatch)
 	// The create, edit and delete of the board are the same use cases the module exposes; each is built once.
@@ -346,7 +351,9 @@ func NewModule(deps Deps) (*Module, error) {
 	deleteWorkspaceTasks := application.NewDeleteWorkspaceTasks(lifecycle, worktrees, attachmentStorage)
 	deleteWorkspaceTasks.SetRuntime(agentRuntime)
 	resetTask := application.NewResetTask(lifecycle, worktrees, agentRuntime)
+	resetTask.SetAgentSessions(agentSessions)
 	discardTask := application.NewDiscardTask(lifecycle, worktrees, agentRuntime)
+	discardTask.SetAgentSessions(agentSessions)
 	discardTask.SetDiscardListener(deps.DiscardListener)
 	mergeTask := application.NewMergeTask(lifecycle, worktrees, successors, deps.Remote)
 	getSubagents := application.NewGetTaskSubagents(lifecycle, agentRuntime)
@@ -357,7 +364,9 @@ func NewModule(deps Deps) (*Module, error) {
 	if !ok {
 		return nil, fmt.Errorf("tasks module: %w", errBtwRuntime)
 	}
-	btw := application.NewBtw(lifecycle, agentRuntime, btwRuntime, clock)
+	btwQuestions := persistence.NewTaskBtwQuestionRepository(deps.DB)
+	btw := application.NewBtw(lifecycle, agentRuntime, btwRuntime, btwQuestions, clock, newUUID)
+	btw.SetAgentSessions(agentSessions)
 	btwHandlers := httpinbound.NewBtwHandlers(btw)
 	// The Memory panel is built only when its port is wired, so a missing port leaves the panel out instead of failing.
 	var memory httpinbound.TaskMemoryLister
@@ -393,6 +402,8 @@ func NewModule(deps Deps) (*Module, error) {
 		Memory:              memory,
 		Capabilities:        agentRuntime,
 		BtwThreads:          btw,
+		BtwQuestions:        btw,
+		BtwAsk:              btw,
 	}, clock)
 	explainDiff := application.NewExplainDiff(deps.DiffExplainer)
 	diff := httpinbound.NewDiffHandlers(httpinbound.DiffUseCases{

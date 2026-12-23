@@ -95,6 +95,20 @@ var (
 		De: "Die Antwort hat zu lange gedauert.",
 		Fr: "La réponse a pris trop de temps.",
 	}
+	msgBtwStopped = i18n.Msg{
+		En: "The answer was stopped.",
+		Es: "La respuesta se detuvo.",
+		Zh: "回答已停止。",
+		De: "Die Antwort wurde angehalten.",
+		Fr: "La réponse a été arrêtée.",
+	}
+	msgBtwInterrupted = i18n.Msg{
+		En: "The answer was interrupted by a restart.",
+		Es: "La respuesta se interrumpió al reiniciar la aplicación.",
+		Zh: "回答因应用重启而中断。",
+		De: "Die Antwort wurde durch einen Neustart unterbrochen.",
+		Fr: "La réponse a été interrompue par un redémarrage.",
+	}
 	msgBtwTurnFailed = i18n.Msg{
 		En: "The answer failed.",
 		Es: "No se pudo responder.",
@@ -160,6 +174,8 @@ func (h *BtwHandlers) ask(w http.ResponseWriter, r *http.Request) {
 		h.answerWithError(w, r, id, status, text)
 		return
 	}
+	// The list of the questions and the btw entry of the actions learn of the new question from the event.
+	w.Header().Set("HX-Trigger", state.BtwQuestionsChangedEvent)
 	web.Render(w, r, http.StatusOK, components.BtwSlot(id.String(), btwThreadView(ctx, id, thread)))
 }
 
@@ -274,6 +290,10 @@ func btwTurnError(ctx context.Context, text string) string {
 		return msgBtwTookTooLong.T(ctx)
 	case "the answer failed":
 		return msgBtwTurnFailed.T(ctx)
+	case "the answer was stopped":
+		return msgBtwStopped.T(ctx)
+	case "the answer was interrupted by a restart":
+		return msgBtwInterrupted.T(ctx)
 	default:
 		return text
 	}

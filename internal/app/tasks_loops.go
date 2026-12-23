@@ -97,6 +97,15 @@ func (a *App) Start(ctx context.Context) error {
 	if interrupted > 0 {
 		a.logger.Info("tasks marked as interrupted after the restart", "count", interrupted)
 	}
+	// No btw fork survives a restart: the questions a dead process left streaming are failed before any is asked.
+	// A failure here is only logged, as the hook runs are: the questions are a list, not a blocker of the start.
+	failedQuestions, err := a.tasks.Btw.ReconcileInterrupted(ctx)
+	switch {
+	case err != nil:
+		a.logger.Warn("cannot reconcile the btw questions left streaming by the last process", "error", err)
+	case failedQuestions > 0:
+		a.logger.Info("btw questions left streaming by the last process marked as failed", "count", failedQuestions)
+	}
 	// A hook run still marked running belongs to a process that died: no hook of this process can be alive before the
 	// server starts serving, so those runs are closed here, next to the tasks they belong to.
 	// A failure here is only logged: the records are cosmetic for the status strip and must not keep the server down.

@@ -262,8 +262,8 @@ func DashboardBody(view state.DashboardView) templ.Component {
 		} else {
 			templ_7745c5c3_Err = shared.SegmentedControl(shared.SegmentedControlProps{
 				Class:     "board-tabs",
-				Options:   DashboardTabOptions(ctx, len(view.RunningTasks)+len(view.PendingTasks)),
-				Selected:  string(state.DefaultBoardTab(len(view.Graph.Nodes), len(view.RunningTasks)+len(view.PendingTasks))),
+				Options:   DashboardTabOptions(ctx, view.ListCount()),
+				Selected:  string(state.DefaultBoardTab(len(view.Graph.Nodes), view.ListCount())),
 				AriaLabel: msgTabsLabel.T(ctx),
 			}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
@@ -274,9 +274,9 @@ func DashboardBody(view state.DashboardView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var15 string
-			templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(string(state.DefaultBoardTab(len(view.Graph.Nodes), len(view.RunningTasks)+len(view.PendingTasks)))).Resolve(ctx)
+			templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(string(state.DefaultBoardTab(len(view.Graph.Nodes), view.ListCount()))).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/tasks/presentation/components/dashboard.templ`, Line: 59, Col: 113}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/tasks/presentation/components/dashboard.templ`, Line: 59, Col: 84}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 			if templ_7745c5c3_Err != nil {

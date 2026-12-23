@@ -27,6 +27,9 @@ templ BacklogView(view state.TaskDetailView) {
 					{ msgEdit.T(ctx) }
 				}
 			}
+			if view.BtwList.Offered {
+				@BtwEntry(view.Scope, view.Task.ID, view.BtwList)
+			}
 			if view.Task.Actions.CanDelete {
 				<button
 					type="button"

@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,7 +33,7 @@ type btwForkDouble struct {
 	err     error
 }
 
-func (f *btwForkDouble) Ask(ctx context.Context, _ models.TaskID, _ string, _ models.BtwQuestion, sink func(models.BtwEvent)) error {
+func (f *btwForkDouble) Ask(ctx context.Context, _ models.TaskID, _ string, _ string, _ models.BtwQuestion, sink func(models.BtwEvent)) error {
 	if f.answer != "" {
 		sink(models.NewBtwDelta(f.answer))
 	}
@@ -109,11 +111,85 @@ func runningBtwTask(t *testing.T) *models.Task {
 	}
 }
 
+// btwStoreDouble is the question store of the btw use case in these tests: it keeps the rows in memory.
+type btwStoreDouble struct {
+	mu   sync.Mutex
+	rows []models.StoredBtwQuestion
+}
+
+func (s *btwStoreDouble) Add(_ context.Context, question models.StoredBtwQuestion) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rows = append(s.rows, question)
+	return nil
+}
+
+func (s *btwStoreDouble) Finish(_ context.Context, id string, status models.BtwTurnStatus, answer string, errText string, endedAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rows {
+		if s.rows[i].ID == id && s.rows[i].Status == models.BtwTurnStreaming {
+			s.rows[i].Status, s.rows[i].Answer, s.rows[i].Error, s.rows[i].EndedAt = status, answer, errText, &endedAt
+		}
+	}
+	return nil
+}
+
+func (s *btwStoreDouble) ListByTask(_ context.Context, taskID models.TaskID) ([]models.StoredBtwQuestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var listed []models.StoredBtwQuestion
+	for _, row := range s.rows {
+		if row.TaskID == taskID {
+			listed = append([]models.StoredBtwQuestion{row}, listed...)
+		}
+	}
+	return listed, nil
+}
+
+func (s *btwStoreDouble) Find(_ context.Context, id string) (*models.StoredBtwQuestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rows {
+		if s.rows[i].ID == id {
+			found := s.rows[i]
+			return &found, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *btwStoreDouble) DeleteByTask(_ context.Context, taskID models.TaskID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var kept []models.StoredBtwQuestion
+	for _, row := range s.rows {
+		if row.TaskID != taskID {
+			kept = append(kept, row)
+		}
+	}
+	s.rows = kept
+	return nil
+}
+
+func (s *btwStoreDouble) FailStreaming(_ context.Context, message string, endedAt time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	failed := 0
+	for i := range s.rows {
+		if s.rows[i].Status == models.BtwTurnStreaming {
+			s.rows[i].Status, s.rows[i].Error, s.rows[i].EndedAt = models.BtwTurnFailed, message, &endedAt
+			failed++
+		}
+	}
+	return failed, nil
+}
+
 func newBtwHarness(t *testing.T, fork *btwForkDouble, btwCapable bool, task *models.Task) *btwHarness {
 	t.Helper()
 	agent := &btwAgentDouble{btw: btwCapable}
-	lifecycle := application.NewTaskLifecycle(&btwTaskRepoDouble{task: task}, nil, nil, application.Clock(time.Now))
-	btw := application.NewBtw(lifecycle, agent, fork, application.Clock(time.Now))
+	lifecycle := application.NewTaskLifecycle(&btwTaskRepoDouble{task: task}, btwPublisherDouble{}, nil, application.Clock(time.Now))
+	btw := application.NewBtw(lifecycle, agent, fork, &btwStoreDouble{}, application.Clock(time.Now), application.UUIDGenerator(uuid.NewRandom))
 	t.Cleanup(btw.Close)
 	handlers := NewBtwHandlers(btw)
 	router := chi.NewRouter()
@@ -269,7 +345,7 @@ func TestBtwGetWithoutThreadRendersTheEmptyPlaceholder(t *testing.T) {
 	body := recorder.Body.String()
 	assert.Contains(t, body, `id="btw-thread-`+taskID(t).String()+`"`)
 	assert.NotContains(t, body, btwStreamingPoll)
-	assert.NotContains(t, body, "btw · not saved", "the placeholder carries no thread")
+	assert.NotContains(t, body, "btw · outside the chat", "the placeholder carries no thread")
 }
 
 func TestBtwGetPollsWhileStreamingAndStopsPollingWhenDone(t *testing.T) {
@@ -396,4 +472,28 @@ func TestBtwThreadViewMapsTheThreadForTheTemplates(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// A question asked from the composer tells the list and the entry of the actions, which show it without a reload.
+func TestBtwPostAnnouncesTheAskedQuestionToTheListAndTheEntry(t *testing.T) {
+	t.Parallel()
+	fork := &btwForkDouble{answer: "respuesta", release: make(chan struct{})}
+	h := newBtwHarness(t, fork, true, runningBtwTask(t))
+	t.Cleanup(func() { close(fork.release) })
+
+	rec := h.serve(http.MethodPost, btwTarget(t), btwQuestion("¿Qué cambió?"))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "btw-questions-changed", rec.Header().Get("HX-Trigger"))
+}
+
+// A refused question changes no list, so it announces nothing.
+func TestBtwPostAnnouncesNothingWhenTheQuestionIsRefused(t *testing.T) {
+	t.Parallel()
+	h := newBtwHarness(t, &btwForkDouble{}, true, runningBtwTask(t))
+
+	rec := h.serve(http.MethodPost, btwTarget(t), btwQuestion("   "))
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Empty(t, rec.Header().Get("HX-Trigger"))
 }

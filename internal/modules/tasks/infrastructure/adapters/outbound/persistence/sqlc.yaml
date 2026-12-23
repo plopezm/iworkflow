@@ -63,5 +63,17 @@ sql:
             go_type: "string"
           - column: "task_attachments.created_at"
             go_type: "string"
+          - column: "task_btw_questions.asked_at"
+            go_type: "string"
+          - column: "task_btw_questions.ended_at"
+            go_type:
+              type: "string"
+              pointer: true
+          - column: "task_btw_questions.error"
+            go_type:
+              type: "string"
+              pointer: true
+          - column: "task_agent_sessions.updated_at"
+            go_type: "string"
           - column: "task_dependencies.created_at"
             go_type: "string"

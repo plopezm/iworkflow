@@ -17,6 +17,7 @@ import (
 	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
+	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
 // Route of the live stream.
@@ -124,6 +125,14 @@ func toastComponent(toast notify.Toast) templ.Component {
 // except for a removal, which leaves nothing to refetch.
 func sendBoardNotices(ctx context.Context, stream *web.SSE, event models.TaskEvent) error {
 	taskID := event.TaskID.String()
+	if _, ok := event.Kind.(models.BtwQuestionsChangedEventKind); ok {
+		// A btw question is no change of the main conversation: only the lists of the questions hear of it, not the
+		// transcripts, which refetch on the activity notice.
+		if err := stream.Send(ctx, "", state.BtwQuestionsStreamEvent, taskID); err != nil {
+			return fmt.Errorf("send btw questions notice: %w", err)
+		}
+		return nil
+	}
 	name, relevant := boardEventName(event.Kind)
 	if relevant {
 		if err := stream.Send(ctx, "", name, taskID); err != nil {

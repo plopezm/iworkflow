@@ -171,6 +171,12 @@ type Task struct {
 	ViewMode           string
 }
 
+type TaskAgentSession struct {
+	TaskID    string
+	SessionID string
+	UpdatedAt time.Time
+}
+
 type TaskAttachment struct {
 	ID        string
 	TaskID    string
@@ -180,6 +186,18 @@ type TaskAttachment struct {
 	Path      string
 	SizeBytes int64
 	CreatedAt time.Time
+}
+
+type TaskBtwQuestion struct {
+	Seq      int64
+	ID       string
+	TaskID   string
+	Question string
+	Answer   string
+	Status   string
+	Error    sql.NullString
+	AskedAt  time.Time
+	EndedAt  sql.NullTime
 }
 
 type TaskDependency struct {

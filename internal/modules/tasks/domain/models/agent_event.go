@@ -157,46 +157,52 @@ type UsageLimitReached struct {
 	Message  string
 }
 
+// AgentSessionChanged is the id of the claude session the agent of the task now runs. The task keeps its last id, so
+// the btw questions fork that session. It is not history: it is stored and never recorded as an event of the task.
+type AgentSessionChanged struct{ SessionID string }
+
 // ProcessExited means the agent process ended.
 type ProcessExited struct {
 	Code *int32
 }
 
-func (RunStarted) isAgentEvent()        {}
-func (RunSettled) isAgentEvent()        {}
-func (UserMessage) isAgentEvent()       {}
-func (AssistantMessage) isAgentEvent()  {}
-func (TextDelta) isAgentEvent()         {}
-func (ThinkingDelta) isAgentEvent()     {}
-func (ToolStarted) isAgentEvent()       {}
-func (ToolUpdated) isAgentEvent()       {}
-func (ToolFinished) isAgentEvent()      {}
-func (QueueChanged) isAgentEvent()      {}
-func (DialogRequested) isAgentEvent()   {}
-func (DialogResolved) isAgentEvent()    {}
-func (Notice) isAgentEvent()            {}
-func (StatusChanged) isAgentEvent()     {}
-func (WidgetChanged) isAgentEvent()     {}
-func (SubagentsChanged) isAgentEvent()  {}
-func (UsageLimitReached) isAgentEvent() {}
-func (ProcessExited) isAgentEvent()     {}
+func (RunStarted) isAgentEvent()          {}
+func (RunSettled) isAgentEvent()          {}
+func (UserMessage) isAgentEvent()         {}
+func (AssistantMessage) isAgentEvent()    {}
+func (TextDelta) isAgentEvent()           {}
+func (ThinkingDelta) isAgentEvent()       {}
+func (ToolStarted) isAgentEvent()         {}
+func (ToolUpdated) isAgentEvent()         {}
+func (ToolFinished) isAgentEvent()        {}
+func (QueueChanged) isAgentEvent()        {}
+func (DialogRequested) isAgentEvent()     {}
+func (DialogResolved) isAgentEvent()      {}
+func (Notice) isAgentEvent()              {}
+func (StatusChanged) isAgentEvent()       {}
+func (WidgetChanged) isAgentEvent()       {}
+func (SubagentsChanged) isAgentEvent()    {}
+func (UsageLimitReached) isAgentEvent()   {}
+func (AgentSessionChanged) isAgentEvent() {}
+func (ProcessExited) isAgentEvent()       {}
 
 // IsPersistent is false for streaming deltas and transient state; the rest form the history.
-func (RunStarted) IsPersistent() bool        { return true }
-func (RunSettled) IsPersistent() bool        { return true }
-func (UserMessage) IsPersistent() bool       { return true }
-func (AssistantMessage) IsPersistent() bool  { return true }
-func (TextDelta) IsPersistent() bool         { return false }
-func (ThinkingDelta) IsPersistent() bool     { return false }
-func (ToolStarted) IsPersistent() bool       { return true }
-func (ToolUpdated) IsPersistent() bool       { return false }
-func (ToolFinished) IsPersistent() bool      { return true }
-func (QueueChanged) IsPersistent() bool      { return false }
-func (DialogRequested) IsPersistent() bool   { return true }
-func (DialogResolved) IsPersistent() bool    { return true }
-func (Notice) IsPersistent() bool            { return true }
-func (StatusChanged) IsPersistent() bool     { return false }
-func (WidgetChanged) IsPersistent() bool     { return false }
-func (SubagentsChanged) IsPersistent() bool  { return false }
-func (UsageLimitReached) IsPersistent() bool { return true }
-func (ProcessExited) IsPersistent() bool     { return true }
+func (RunStarted) IsPersistent() bool          { return true }
+func (RunSettled) IsPersistent() bool          { return true }
+func (UserMessage) IsPersistent() bool         { return true }
+func (AssistantMessage) IsPersistent() bool    { return true }
+func (TextDelta) IsPersistent() bool           { return false }
+func (ThinkingDelta) IsPersistent() bool       { return false }
+func (ToolStarted) IsPersistent() bool         { return true }
+func (ToolUpdated) IsPersistent() bool         { return false }
+func (ToolFinished) IsPersistent() bool        { return true }
+func (QueueChanged) IsPersistent() bool        { return false }
+func (DialogRequested) IsPersistent() bool     { return true }
+func (DialogResolved) IsPersistent() bool      { return true }
+func (Notice) IsPersistent() bool              { return true }
+func (StatusChanged) IsPersistent() bool       { return false }
+func (WidgetChanged) IsPersistent() bool       { return false }
+func (SubagentsChanged) IsPersistent() bool    { return false }
+func (AgentSessionChanged) IsPersistent() bool { return false }
+func (UsageLimitReached) IsPersistent() bool   { return true }
+func (ProcessExited) IsPersistent() bool       { return true }

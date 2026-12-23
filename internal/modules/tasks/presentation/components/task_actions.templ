@@ -43,6 +43,9 @@ templ TaskActions(view state.TaskDetailView) {
 						@shared.Badge(subagentCount(view.Transcript.SubagentsActive), "info")
 					}
 				}
+				if view.BtwList.Offered {
+					@BtwEntry(view.Scope, view.Task.ID, view.BtwList)
+				}
 			</div>
 			<div id={ state.FinishSlotID(view.Scope) + "-loading" } class="htmx-indicator">
 				@shared.Loading(msgFinishScanning.T(ctx))

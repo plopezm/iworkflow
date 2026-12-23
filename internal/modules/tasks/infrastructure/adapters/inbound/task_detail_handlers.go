@@ -98,6 +98,11 @@ type DetailUseCases struct {
 	// BtwThreads reads the btw thread the page restores on a reload. Both are optional: nil shows no btw.
 	Capabilities RuntimeCapabilityReader
 	BtwThreads   BtwThreadReader
+	// BtwQuestions reads the stored btw questions of the task: the list, the btw entry of the actions and the answer tabs.
+	// Optional: nil shows no list and the entry only when the runtime answers btw.
+	BtwQuestions BtwQuestionsReader
+	// BtwAsk asks the btw questions of the ask box of the list. Optional: nil shows the list without the box.
+	BtwAsk BtwAsker
 	// JiraPanel is the Jira panel of a task and whether the strip offers its tab. Optional: nil hides the Jira tab.
 	JiraPanel JiraPanels
 	// Terminal tells the terminal session of a task, and TerminalView renders its xterm. Both are optional: without them
@@ -132,7 +137,7 @@ func (h *DetailHandlers) Tabs() []dock.Route {
 				return h.detailTab(ctx, params["id"])
 			},
 		},
-	}, append(h.fileRoutes(), h.subagentRoutes()...)...)
+	}, append(append(h.fileRoutes(), h.subagentRoutes()...), h.btwQuestionRoutes()...)...)
 }
 
 // Mount registers the htmx endpoints of the detail page. Start, abort, resume, finish and discard answer the page;
@@ -157,6 +162,10 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Get("/tasks/{id}/actions", h.taskActions)
 	r.Get("/tasks/{id}/subagents-body", h.subagents)
 	r.Get("/tasks/{id}/subagent-log/{sid}", h.subagentLog)
+	r.Get("/tasks/{id}/questions-body", h.btwQuestionsBody)
+	r.Get("/tasks/{id}/btw-entry", h.btwEntry)
+	r.Get("/tasks/{id}/question-body/{qid}", h.btwQuestionBody)
+	r.Post("/tasks/{id}/questions-ask", h.askBtwQuestion)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
 }
@@ -204,6 +213,7 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	if view.CanBtw {
 		view.Btw = h.btwView(ctx, task.ID)
 	}
+	view.BtwList = h.btwListSummary(ctx, task.ID, h.btwListCanOffer(task))
 	transcript, transcriptErr := h.loadTranscript(ctx, task.ID)
 	if transcriptErr != nil {
 		view.TranscriptError = transcriptErr.Error()
@@ -239,6 +249,12 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 // canBtw tells whether the runtime of the task answers btw questions: the same check the use case makes before it asks.
 func (h *DetailHandlers) canBtw(task models.Task) bool {
 	return h.uc.Capabilities != nil && h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
+}
+
+// btwListCanOffer tells whether the btw entry is offered for the runtime alone. A task reset to backlog has no session, and
+// its reset deleted its questions, so it offers no entry.
+func (h *DetailHandlers) btwListCanOffer(task models.Task) bool {
+	return h.canBtw(task) && task.Status != models.StatusBacklog
 }
 
 // btwView is the btw thread of a task as the page restores it: the empty view when there is none.

@@ -14,8 +14,9 @@ const (
 	BtwTurnFailed BtwTurnStatus = "failed"
 )
 
-// BtwTurn is one question of the thread and its answer.
+// BtwTurn is one question of the thread and its answer. ID is the id of the stored question.
 type BtwTurn struct {
+	ID       string
 	Question string
 	Answer   string
 	Status   BtwTurnStatus
@@ -23,7 +24,8 @@ type BtwTurn struct {
 	Error string
 }
 
-// BtwThread is the in-memory side conversation of a task. It is never stored: it lives while the task has it open.
+// BtwThread is the in-memory side conversation of a task: it is the follow-up context of the composer and lives while the
+// task has it open. Its questions and answers are also stored (see StoredBtwQuestion).
 type BtwThread struct {
 	// ForkedAt is when the first question forked the session of the task.
 	ForkedAt time.Time
