@@ -304,20 +304,19 @@ func (g *dialGuard) resolve(ctx context.Context, host string, pinned bool, excep
 // checkAll applies check to every address of a host, so the first refused address refuses the whole host. The addresses
 // are returned as they were resolved, zone included: a pinned link-local endpoint is dialed through its zone.
 //
-// When the machine's own addresses cannot be read, a destination that is public and not excepted still passes (it cannot
-// be the machine's own in any way the check needs to see). Every other destination fails closed.
+// When the machine's own addresses cannot be read, every destination that is not pinned fails closed: a public address may
+// be the machine's own, so nothing is dialed on a guess.
 func (g *dialGuard) checkAll(pinned bool, excepted bool, host string, addrs []netip.Addr) ([]netip.Addr, error) {
 	out := make([]netip.Addr, 0, len(addrs))
 	var local []netip.Addr
-	var localErr error
 	if !pinned {
-		local, localErr = g.ownAddrs()
+		var err error
+		if local, err = g.ownAddrs(); err != nil {
+			return nil, fmt.Errorf("%w: %s: %w", ErrBlockedDestination, host, err)
+		}
 	}
 	for _, addr := range addrs {
 		if !pinned {
-			if localErr != nil && (excepted || IsBlocked(addr.Unmap().WithZone(""))) {
-				return nil, fmt.Errorf("%w: %s: %w", ErrBlockedDestination, host, localErr)
-			}
 			if err := check(addr, excepted, local); err != nil {
 				return nil, fmt.Errorf("%w: %s resolves to %s", ErrBlockedDestination, host, addr.Unmap().WithZone(""))
 			}
@@ -329,11 +328,14 @@ func (g *dialGuard) checkAll(pinned bool, excepted bool, host string, addrs []ne
 
 // check decides one address for a connection that is not pinned. Loopback, unspecified, link-local, multicast and the
 // machine's own addresses are refused whatever the exception says. Other private and reserved addresses are refused
-// unless an exception covers the host. A translated address (NAT64, 6to4) is decided by the IPv4 address it carries.
-// The zone of an IPv6 address is ignored here: it only names the interface to dial through, and comparing with it would
-// let a zoned address slip past the machine's own list.
+// unless an exception covers the host. A translated address (NAT64, 6to4) is decided by the IPv4 address it carries, and
+// also by the address itself, which may be the machine's own. The zone of an IPv6 address is ignored here: it only names
+// the interface to dial through, and comparing with it would let a zoned address slip past the machine's own list.
 func check(addr netip.Addr, excepted bool, local []netip.Addr) error {
 	compared := addr.Unmap().WithZone("")
+	if hardBlocked(compared, local) {
+		return ErrBlockedDestination
+	}
 	if v4, ok := embeddedIPv4(compared); ok {
 		compared = v4
 	}

@@ -17,9 +17,15 @@ const permissionsTarget = "#" + state.PermissionsBodyID
 // back a state that an answer has just replaced.
 const permissionsPollSync = "#" + state.PermissionsBodyID + ":drop"
 
-// permissionsSync is the sync of each action: it queues behind a poll in flight on the same body, so its answer is the last
-// one the body receives.
-const permissionsSync = "#" + state.PermissionsBodyID + ":queue"
+// permissionsSync is the sync of each action: every answer queues behind the poll in flight and behind the answers before it
+// (queue all), so none is lost. A plain queue keeps only the last waiting answer.
+const permissionsSync = "#" + state.PermissionsBodyID + ":queue all"
+
+// decisionVals is the hx-vals of an answer button: the decision the server reads, carried by the button itself. The
+// decisions are fixed literals of the screen, so the JSON needs no escaping.
+func decisionVals(decision string) string {
+	return `{"decision":"` + decision + `"}`
+}
 
 // kindOptions are the protocols a provider can speak, in display order.
 func kindOptions(ctx context.Context) []ui.FormOption {

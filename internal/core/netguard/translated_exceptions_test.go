@@ -3,6 +3,7 @@ package netguard_test
 import (
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"testing"
 
@@ -61,19 +62,47 @@ func TestTranslatedPublicAddressStillReached(t *testing.T) {
 	assert.NoError(t, netguard.CheckException(context.Background(), "64:ff9b::808:808", withOwnAddrs(ownAddrs...)))
 }
 
-// Unreadable interface addresses do not stop a public host: it cannot be an exception, and it is not the machine's own
-// address in any way the check can see, so it is dialed as before.
-func TestPublicDestinationStillReachedWhenLocalAddressesUnreadable(t *testing.T) {
+// Unreadable interface addresses fail closed for every destination that is not pinned, public ones included: the check
+// cannot tell whether a public address is the machine's own, so nothing is dialed on a guess, with or without an exception.
+func TestPublicDestinationFailsClosedWhenLocalAddressesUnreadable(t *testing.T) {
 	t.Parallel()
-	rec := &dialRecorder{}
 	broken := netguard.WithLocalAddrs(func() ([]netip.Addr, error) { return nil, errors.New("no interface list") })
 	lookup := netguard.WithLookup(lookupTable(t, map[string][]string{"public.example": {"1.1.1.1"}}))
-	client := netguard.NewClient(netguard.Policy{}, netguard.WithDialer(rec.dial), broken, lookup)
+	for _, policy := range []netguard.Policy{{}, {Allow: []netguard.Allow{{Host: "public.example"}}}} {
+		rec := &dialRecorder{}
+		client := netguard.NewClient(policy, netguard.WithDialer(rec.dial), broken, lookup)
 
-	_, err := get(t, client, "http://public.example:80/")
-	require.Error(t, err)
-	assert.False(t, errors.Is(err, netguard.ErrBlockedDestination), "a public host is not blocked: %v", err)
-	assert.Equal(t, []string{"1.1.1.1:80"}, rec.addresses())
+		_, err := get(t, client, "http://public.example:80/")
+		require.Error(t, err)
+		assert.ErrorIs(t, err, netguard.ErrBlockedDestination, "a public host is refused: %v", err)
+		assert.Empty(t, rec.addresses(), "nothing is dialed")
+	}
+
+	rec := &dialRecorder{}
+	client := netguard.NewClient(netguard.Policy{}, netguard.WithDialer(rec.dial), broken)
+	_, err := get(t, client, "http://1.1.1.1:80/")
+	assert.ErrorIs(t, err, netguard.ErrBlockedDestination, "a public literal is refused too: %v", err)
+	assert.Empty(t, rec.addresses())
+}
+
+// The machine's own IPv6 address is refused although the IPv4 address it embeds (8.8.8.8 for 2002:808:808:1::77) is public:
+// the original address is compared too. Refused with and without an exception, by literal or by name, and never stored.
+func TestOwn6to4InterfaceAddressIsRefusedWithAndWithoutException(t *testing.T) {
+	t.Parallel()
+	own := netip.MustParseAddr("2002:808:808:1::77")
+	lookup := netguard.WithLookup(lookupTable(t, map[string][]string{"own6to4.example": {"2002:808:808:1::77"}}))
+	for _, host := range []string{"2002:808:808:1::77", "own6to4.example"} {
+		for _, policy := range []netguard.Policy{{}, {Allow: []netguard.Allow{{Host: host}}}} {
+			rec := &dialRecorder{}
+			client := netguard.NewClient(policy, netguard.WithDialer(rec.dial), withOwnAddrs(own), lookup)
+
+			_, err := get(t, client, "http://"+net.JoinHostPort(host, "8080")+"/")
+			require.Error(t, err)
+			assert.ErrorIs(t, err, netguard.ErrBlockedDestination, "%s with %d exceptions: %v", host, len(policy.Allow), err)
+			assert.Empty(t, rec.addresses(), "nothing is dialed")
+		}
+	}
+	assert.ErrorIs(t, netguard.CheckException(context.Background(), "2002:808:808:1::77", lookup, withOwnAddrs(own)), netguard.ErrBlockedDestination)
 }
 
 // With the same unreadable interface list, a private destination with no exception still fails closed.

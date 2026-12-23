@@ -76,7 +76,9 @@ templ permissionsNotice(view state.PermissionsScreen) {
 }
 
 // permissionRequest is an open request: what the bot asks for, and the three answers. Every element has an id derived from
-// the request, so a refresh matches each card to its own request and a focused button stays with its card.
+// the request, so a refresh matches each card to its own request and a focused button stays with its card. Each answer is
+// its own request: the decision travels with its button (hx-vals), not with the form, so an answer that waits in the queue
+// still sends it after its button has lost the focus.
 templ permissionRequest(row state.PermissionRow) {
 	<div id={ "permission-request-" + row.ID } class="stack gap-2 rounded-xl border border-border/60 p-3" data-permission-request={ row.ID }>
 		<div class="row justify-between gap-2 flex-wrap">
@@ -85,10 +87,10 @@ templ permissionRequest(row state.PermissionRow) {
 		</div>
 		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { row.Action }</span>
 		<span class="text-sm break-all">{ row.Target }</span>
-		<form id={ "permission-form-" + row.ID } class="row gap-2 flex-wrap" hx-post={ state.PermissionDecisionPath(row.ID) } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsSync } hx-disinherit="hx-swap">
-			<button id={ "permission-allow-once-" + row.ID } type="submit" name="decision" value="allow_once" class="btn-primary" hx-swap="morph:innerHTML">{ msgAllowOnce.T(ctx) }</button>
-			<button id={ "permission-allow-always-" + row.ID } type="submit" name="decision" value="allow_always" class="btn-secondary" hx-swap="morph:innerHTML">{ msgAllowAlways.T(ctx) }</button>
-			<button id={ "permission-deny-" + row.ID } type="submit" name="decision" value="deny" class="btn-ghost" hx-swap="morph:innerHTML">{ msgDenyRequest.T(ctx) }</button>
+		<form id={ "permission-form-" + row.ID } class="row gap-2 flex-wrap">
+			<button id={ "permission-allow-once-" + row.ID } type="button" class="btn-primary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_once") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsSync } hx-disinherit="hx-swap">{ msgAllowOnce.T(ctx) }</button>
+			<button id={ "permission-allow-always-" + row.ID } type="button" class="btn-secondary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_always") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsSync } hx-disinherit="hx-swap">{ msgAllowAlways.T(ctx) }</button>
+			<button id={ "permission-deny-" + row.ID } type="button" class="btn-ghost" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("deny") } hx-target={ permissionsTarget } hx-swap="morph:innerHTML" hx-sync={ permissionsSync } hx-disinherit="hx-swap">{ msgDenyRequest.T(ctx) }</button>
 		</form>
 	</div>
 }

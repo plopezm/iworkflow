@@ -54,6 +54,11 @@ async function openPermissions(ctx) {
   await visible(ctx, '[data-bots-permissions]').waitFor({ timeout: 10000 });
 }
 
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// deniedRow is the decided row of one request, shown after its answer.
+const deniedRow = (ctx, target) => visible(ctx, '[data-permission-decided]').filter({ hasText: target });
+
 module.exports = {
   name: 'bots_permissions',
   tests: [
@@ -236,6 +241,67 @@ module.exports = {
           return !!(active && active.closest(`[data-permission-request="${id}"]`));
         }, second);
         ctx.assert(!focusInSecond, 'el foco pasó a la petición de otra fila: Enter respondería a una petición que no se eligió');
+      },
+    },
+    {
+      name: 'permisos: dos negaciones seguidas con el sondeo retenido 2,5 s se envían y registran las dos',
+      fn: async (ctx) => {
+        // Two open requests. The poll of the screen is held for 2.5 seconds, so both answers queue behind it. A queue that
+        // keeps only the last waiting answer would send the second and lose the first, leaving its row on the screen.
+        const targetA = `/etc/e2e-${TAG}/held-a.txt`;
+        const targetB = `/etc/e2e-${TAG}/held-b.txt`;
+        const first = seedRequest(targetA);
+        const second = seedRequest(targetB);
+        await openPermissions(ctx);
+        const rowA = requestRow(ctx, first);
+        const rowB = requestRow(ctx, second);
+        await rowA.waitFor({ timeout: 10000 });
+        await rowB.waitFor({ timeout: 10000 });
+
+        let pollHeld;
+        const held = new Promise((resolve) => { pollHeld = resolve; });
+        await ctx.page.route('**/bots/permissions/panel', async (route) => {
+          pollHeld();
+          await delay(2500);
+          await route.continue();
+        });
+        try {
+          await held;
+          await rowA.getByRole('button', { name: 'Denegar', exact: true }).click();
+          await rowB.getByRole('button', { name: 'Denegar', exact: true }).click();
+          await rowA.waitFor({ state: 'hidden', timeout: 15000 });
+          await rowB.waitFor({ state: 'hidden', timeout: 15000 });
+        } finally {
+          await ctx.page.unroute('**/bots/permissions/panel');
+        }
+        ctx.assert((await deniedRow(ctx, targetA).count()) === 1, 'la primera negación no se registró');
+        ctx.assert((await deniedRow(ctx, targetB).count()) === 1, 'la segunda negación no se registró');
+        ctx.assert((await deniedRow(ctx, targetA).innerText()).includes('Denegada'), 'la primera petición no figura como denegada');
+      },
+    },
+    {
+      name: 'permisos: tres negaciones seguidas con envíos lentos se registran las tres',
+      fn: async (ctx) => {
+        const targets = ['slow-a', 'slow-b', 'slow-c'].map((name) => `/etc/e2e-${TAG}/${name}.txt`);
+        const ids = targets.map((target) => seedRequest(target));
+        await openPermissions(ctx);
+        const rows = ids.map((id) => requestRow(ctx, id));
+        for (const row of rows) await row.waitFor({ timeout: 10000 });
+
+        // Each answer takes a second to reach the server. The three denials are clicked before the first one is answered.
+        await ctx.page.route('**/bots/permissions/requests/*/decision', async (route) => {
+          await delay(1000);
+          await route.continue();
+        });
+        try {
+          for (const row of rows) await row.getByRole('button', { name: 'Denegar', exact: true }).click();
+          for (const row of rows) await row.waitFor({ state: 'hidden', timeout: 20000 });
+        } finally {
+          await ctx.page.unroute('**/bots/permissions/requests/*/decision');
+        }
+        for (const target of targets) {
+          ctx.assert((await deniedRow(ctx, target).count()) === 1, `la negación de ${target} no se registró`);
+        }
       },
     },
   ],
