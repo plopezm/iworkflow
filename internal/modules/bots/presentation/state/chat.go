@@ -5,12 +5,18 @@ import "net/url"
 // BotChatPattern is the chat tab of one bot, opened from the bot's page.
 const BotChatPattern = "/bots/bot/{id}/chat"
 
+// BotChatSessionPattern is the chat tab with one conversation open. It is a path, not a query, so the tab registry can read it.
+const BotChatSessionPattern = "/bots/bot/{id}/chat/s/{session}"
+
 // BotChatURL is the chat tab of one bot.
 func BotChatURL(id string) string { return botURL(id, "/chat") }
 
 // BotChatOpenURL is the chat tab with one conversation open: the link a conversation carries without scripts.
 func BotChatOpenURL(id string, sessionID string) string {
-	return withChatSession(botURL(id, "/chat"), sessionID)
+	if sessionID == "" {
+		return BotChatURL(id)
+	}
+	return botURL(id, "/chat/s/"+url.PathEscape(sessionID))
 }
 
 // BotChatScreenURL is the chat screen of one bot with the conversation open: sessionID empty is a new conversation.

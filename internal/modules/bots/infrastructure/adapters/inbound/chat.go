@@ -38,9 +38,9 @@ func (h *Handlers) mountChat(r chi.Router) {
 	r.Post("/bots/bot/{id}/chat/{session}/stop", h.stopChat)
 }
 
-// ChatPage is the chat tab of one bot. It opens a new conversation; the list shows the others.
-func (h *Handlers) ChatPage(ctx context.Context, botID string) templ.Component {
-	return components.Chat(h.chatScreen(ctx, botID, "", state.ChatScreen{}))
+// ChatPage is the chat tab of one bot, with the conversation sessionID open, or a new one when it is empty.
+func (h *Handlers) ChatPage(ctx context.Context, botID string, sessionID string) templ.Component {
+	return components.Chat(h.chatScreen(ctx, botID, sessionID, state.ChatScreen{}))
 }
 
 // ChatTabTitle is the title of the chat tab of one bot.
