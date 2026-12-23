@@ -72,11 +72,11 @@ func TestNodeLaunchRefusalsAreTranslatedIntoEveryLanguage(t *testing.T) {
 		"agent": {
 			err: werrors.NodeAgentUnsupported(),
 			want: map[i18n.Locale]string{
-				i18n.En: "irelay nodes only run Claude Code, in terminal mode: choose Claude Code for this task or run it on this PC",
-				i18n.Es: "los nodos irelay solo ejecutan Claude Code en modo terminal: elige Claude Code para esta tarea o ejecútala en este PC",
-				i18n.Zh: "irelay 节点只在终端模式下运行 Claude Code：请为此任务选择 Claude Code，或在本机运行",
-				i18n.De: "irelay-Knoten führen nur Claude Code im Terminalmodus aus: Wähle für diese Aufgabe Claude Code oder führe sie auf diesem PC aus",
-				i18n.Fr: "les nœuds irelay n’exécutent que Claude Code, en mode terminal : choisissez Claude Code pour cette tâche ou exécutez-la sur ce PC",
+				i18n.En: "irelay nodes run only Claude Code, pi and gentle-shell, in terminal mode: choose one of them for this task or run it on this PC",
+				i18n.Es: "los nodos irelay solo ejecutan Claude Code, pi y gentle-shell en modo terminal: elige uno de ellos para esta tarea o ejecútala en este PC",
+				i18n.Zh: "irelay 节点只在终端模式下运行 Claude Code、pi 和 gentle-shell：请为此任务选择其中一个，或在本机运行",
+				i18n.De: "irelay-Knoten führen nur Claude Code, pi und gentle-shell im Terminalmodus aus: Wähle für diese Aufgabe eines davon oder führe sie auf diesem PC aus",
+				i18n.Fr: "les nœuds irelay n’exécutent que Claude Code, pi et gentle-shell, en mode terminal : choisissez l’un d’eux pour cette tâche ou exécutez-la sur ce PC",
 			},
 		},
 		"projects": {

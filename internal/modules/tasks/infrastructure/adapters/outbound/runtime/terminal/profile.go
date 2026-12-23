@@ -40,13 +40,20 @@ type profile struct {
 	nodeHook    string
 }
 
-// piProfile launches pi, or gentle-shell, which shares its CLI.
-func piProfile(binary string) profile {
+// piNodeHook is the side channel an irelay node installs for pi and for gentle-shell: the node writes the extension and sets
+// the events variable itself (relayproto.TerminalHookPi).
+const piNodeHook = "pi"
+
+// piProfile launches pi, or gentle-shell, which shares its CLI. nodeProgram is the name the program has on an irelay node,
+// or "" when it cannot run there.
+func piProfile(binary string, nodeProgram string) profile {
 	return profile{
-		binary:  binary,
-		env:     []outbound.InteractiveEnvVar{{Key: interactiveHostEnv, Value: "1"}},
-		flags:   piFlags,
-		install: installPiExtension,
+		binary:      binary,
+		env:         []outbound.InteractiveEnvVar{{Key: interactiveHostEnv, Value: "1"}},
+		flags:       piFlags,
+		install:     installPiExtension,
+		nodeProgram: nodeProgram,
+		nodeHook:    piNodeHook,
 	}
 }
 

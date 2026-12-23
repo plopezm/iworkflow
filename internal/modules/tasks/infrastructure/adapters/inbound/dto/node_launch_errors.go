@@ -26,11 +26,11 @@ var (
 		Fr: "un nœud irelay ne peut pas recevoir les images de la tâche : retirez-les ou exécutez la tâche sur ce PC",
 	}
 	msgNodeAgentUnsupported = i18n.Msg{
-		En: "irelay nodes only run Claude Code, in terminal mode: choose Claude Code for this task or run it on this PC",
-		Es: "los nodos irelay solo ejecutan Claude Code en modo terminal: elige Claude Code para esta tarea o ejecútala en este PC",
-		Zh: "irelay 节点只在终端模式下运行 Claude Code：请为此任务选择 Claude Code，或在本机运行",
-		De: "irelay-Knoten führen nur Claude Code im Terminalmodus aus: Wähle für diese Aufgabe Claude Code oder führe sie auf diesem PC aus",
-		Fr: "les nœuds irelay n’exécutent que Claude Code, en mode terminal : choisissez Claude Code pour cette tâche ou exécutez-la sur ce PC",
+		En: "irelay nodes run only Claude Code, pi and gentle-shell, in terminal mode: choose one of them for this task or run it on this PC",
+		Es: "los nodos irelay solo ejecutan Claude Code, pi y gentle-shell en modo terminal: elige uno de ellos para esta tarea o ejecútala en este PC",
+		Zh: "irelay 节点只在终端模式下运行 Claude Code、pi 和 gentle-shell：请为此任务选择其中一个，或在本机运行",
+		De: "irelay-Knoten führen nur Claude Code, pi und gentle-shell im Terminalmodus aus: Wähle für diese Aufgabe eines davon oder führe sie auf diesem PC aus",
+		Fr: "les nœuds irelay n’exécutent que Claude Code, pi et gentle-shell, en mode terminal : choisissez l’un d’eux pour cette tâche ou exécutez-la sur ce PC",
 	}
 	msgNodeProjectsUnsupported = i18n.Msg{
 		En: "tasks with several projects only run on this PC: irelay nodes do not have their folders",

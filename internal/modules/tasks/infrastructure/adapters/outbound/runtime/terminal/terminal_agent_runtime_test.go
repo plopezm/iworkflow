@@ -286,7 +286,7 @@ func TestCommandsAfterTheFirstPromptAreUnsupported(t *testing.T) {
 }
 
 func TestSendToAnUnknownTaskIsAgentNotRunning(t *testing.T) {
-	runtime := NewTerminalAgentRuntime(newFakeTerminal(), testProgram)
+	runtime := NewTerminalAgentRuntime(newFakeTerminal(), testProgram, "")
 	require.ErrorIs(t, runtime.Send(context.Background(), newTask(t), models.PromptCommand{Message: "x"}), werrors.AgentNotRunning())
 }
 
@@ -375,7 +375,7 @@ func TestAFailedFirstSpawnKeepsTheLaunchPending(t *testing.T) {
 }
 
 func TestCapabilitiesDeclareNoCommandButResume(t *testing.T) {
-	runtime := NewTerminalAgentRuntime(newFakeTerminal(), testProgram)
+	runtime := NewTerminalAgentRuntime(newFakeTerminal(), testProgram, "")
 	caps := runtime.Capabilities(newTask(t))
 	assert.Equal(t, models.AgentCapabilities{Resume: true}, caps)
 }
@@ -396,15 +396,15 @@ func TestSessionOfReturnsTheSessionOfTheTerminalPort(t *testing.T) {
 
 // newTestRuntime builds the runtime over the fake port and sets up the exit dispatch, as the composition root does.
 func newTestRuntime(term *fakeTerminal) *TerminalAgentRuntime {
-	runtime := NewTerminalAgentRuntime(term, testProgram)
+	runtime := NewTerminalAgentRuntime(term, testProgram, "")
 	DispatchExits(term, runtime)
 	return runtime
 }
 
 func TestExitsReachOnlyTheRuntimeThatOwnsTheTask(t *testing.T) {
 	term := newFakeTerminal()
-	pi := NewTerminalAgentRuntime(term, testProgram)
-	gentleShell := NewTerminalAgentRuntime(term, "/bin/gentle-shell")
+	pi := NewTerminalAgentRuntime(term, testProgram, "")
+	gentleShell := NewTerminalAgentRuntime(term, "/bin/gentle-shell", "")
 	DispatchExits(term, pi, gentleShell)
 	ctx := context.Background()
 	piSink := &recordingSink{}

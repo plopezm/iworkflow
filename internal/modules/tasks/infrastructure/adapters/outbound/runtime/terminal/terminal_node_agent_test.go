@@ -108,17 +108,18 @@ func TestRemoteLaunchCarriesNoFolderOfThisPCAndNoSecret(t *testing.T) {
 	assert.Equal(t, []string{"--continue", "--effort", "high"}, nodes.calls()[0].program.Args)
 }
 
-// An agent the node does not run in its terminal UI is refused at once: nothing is recorded and nothing starts.
+// An agent the node does not run in its terminal UI is refused at once: nothing is recorded and nothing starts. The refusal
+// names the agents the nodes do run.
 func TestRemoteLaunchOfAnAgentWithoutANodeProgramIsRefusedAtOnce(t *testing.T) {
 	t.Parallel()
 	term, nodes := newFakeTerminal(), &fakeNodeAgents{}
-	runtime := NewTerminalAgentRuntime(term, "pi")
+	runtime := NewTerminalAgentRuntime(term, "/bin/cursor", "")
 	runtime.WithNodeTerminal(nodes)
 	id := newTask(t)
 
 	err := runtime.Start(nodeCtx(), id, "/wt", true, models.LaunchOptions{}, &recordingSink{})
 
-	require.ErrorContains(t, err, "los nodos irelay solo ejecutan Claude Code en modo terminal")
+	require.ErrorContains(t, err, "los nodos irelay solo ejecutan Claude Code, pi y gentle-shell en modo terminal")
 	assert.Empty(t, term.spawned())
 	assert.Empty(t, nodes.calls())
 	assert.False(t, runtime.IsRunning(nodeCtx(), id))
@@ -189,12 +190,14 @@ func TestLocalLaunchIgnoresTheNodeTerminal(t *testing.T) {
 func TestRuntimeReportsTheProgramOfItsAgentOnANode(t *testing.T) {
 	t.Parallel()
 	claude := NewClaudeTerminalRuntime(newFakeTerminal(), "/usr/local/bin/claude", "/master/iworkflow").WithNodeTerminal(&fakeNodeAgents{})
-	pi := NewTerminalAgentRuntime(newFakeTerminal(), "pi").WithNodeTerminal(&fakeNodeAgents{})
+	pi := NewTerminalAgentRuntime(newFakeTerminal(), "/usr/local/bin/pi", "pi").WithNodeTerminal(&fakeNodeAgents{})
 	withoutNodes := NewClaudeTerminalRuntime(newFakeTerminal(), "/usr/local/bin/claude", "/master/iworkflow")
+	noProgram := NewTerminalAgentRuntime(newFakeTerminal(), "/usr/local/bin/cursor", "").WithNodeTerminal(&fakeNodeAgents{})
 
 	assert.Equal(t, "claude", claude.NodeProgram())
-	assert.Empty(t, pi.NodeProgram())
+	assert.Equal(t, "pi", pi.NodeProgram())
 	assert.Empty(t, withoutNodes.NodeProgram())
+	assert.Empty(t, noProgram.NodeProgram())
 }
 
 // A remote task keeps its node from its launch: a command whose context carries no node still starts the agent on that
@@ -258,4 +261,61 @@ func TestLocalRecordIgnoresANodeContextOnSend(t *testing.T) {
 
 	assert.Len(t, term.spawned(), 1, "the local task spawns on this PC")
 	assert.Empty(t, nodes.calls())
+}
+
+// A pi launch on a node starts the node's own pi by its name, with the hook the node installs for it. The arguments are the
+// launch's, with no extension and no environment of this PC: the node sets the side channel itself.
+func TestRemotePiLaunchStartsPiOnTheNodeByItsNameWithItsHook(t *testing.T) {
+	t.Parallel()
+	term, nodes := newFakeTerminal(), &fakeNodeAgents{}
+	runtime := newPiNodeRuntime(term, nodes, "/usr/local/bin/pi", PiNodeProgram)
+	id := newTask(t)
+
+	require.NoError(t, runtime.Start(nodeCtx(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+	require.NoError(t, runtime.Send(nodeCtx(), id, models.PromptCommand{Message: "fix the login"}))
+
+	require.Len(t, nodes.calls(), 1)
+	got := nodes.calls()[0].program
+	assert.Equal(t, "pi", got.Name, "the node resolves its own pi by name, not the master's path")
+	assert.Equal(t, "pi", got.Hook)
+	assert.Equal(t, []string{"--", "fix the login"}, got.Args, "no -e and no side-channel path of this PC")
+	assert.Empty(t, term.spawned(), "the agent never starts on this PC")
+}
+
+// gentle-shell shares pi's CLI, and its node program is gentle-shell, the name the node resolves.
+func TestRemoteGentleShellLaunchStartsGentleShellOnTheNode(t *testing.T) {
+	t.Parallel()
+	term, nodes := newFakeTerminal(), &fakeNodeAgents{}
+	runtime := newPiNodeRuntime(term, nodes, "/usr/local/bin/gentle-shell", GentleShellNodeProgram)
+	id := newTask(t)
+
+	require.NoError(t, runtime.Start(nodeCtx(), id, "/wt", true, models.LaunchOptions{}, &recordingSink{}))
+
+	require.Len(t, nodes.calls(), 1)
+	got := nodes.calls()[0].program
+	assert.Equal(t, "gentle-shell", got.Name)
+	assert.Equal(t, "pi", got.Hook, "gentle-shell gets the pi side channel the node installs")
+	assert.Equal(t, []string{"--continue"}, got.Args)
+}
+
+// A resumed pi launch on a node continues the session of the worktree with the model and the thinking level of the launch.
+func TestRemotePiResumeCarriesTheModelAndThinkingOfTheLaunch(t *testing.T) {
+	t.Parallel()
+	term, nodes := newFakeTerminal(), &fakeNodeAgents{}
+	runtime := newPiNodeRuntime(term, nodes, "/usr/local/bin/pi", PiNodeProgram)
+	options := models.LaunchOptions{Model: &models.LaunchModel{Provider: "anthropic", Model: "sonnet"}, Thinking: strPtr("high")}
+
+	require.NoError(t, runtime.Start(nodeCtx(), newTask(t), "/wt", true, options, &recordingSink{}))
+
+	require.Len(t, nodes.calls(), 1)
+	assert.Equal(t, []string{"--continue", "--provider", "anthropic", "--model", "sonnet", "--thinking", "high"}, nodes.calls()[0].program.Args)
+}
+
+// newPiNodeRuntime is the pi (or gentle-shell) TUI runtime of a master with a node terminal. The master's binary is set, so a
+// test can prove the node never receives it.
+func newPiNodeRuntime(term *fakeTerminal, nodes *fakeNodeAgents, binary string, program string) *TerminalAgentRuntime {
+	runtime := NewTerminalAgentRuntime(term, binary, program)
+	runtime.WithNodeTerminal(nodes)
+	DispatchExits(term, runtime)
+	return runtime
 }

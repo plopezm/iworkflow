@@ -21,7 +21,7 @@ func TestActionTextTranslatesANodeRefusalForTheRequestLanguage(t *testing.T) {
 
 	text := actionText(ctx, werrors.NodeAgentUnsupported())
 
-	assert.Equal(t, "irelay nodes only run Claude Code, in terminal mode: choose Claude Code for this task or run it on this PC", text)
+	assert.Equal(t, "irelay nodes run only Claude Code, pi and gentle-shell, in terminal mode: choose one of them for this task or run it on this PC", text)
 }
 
 // A node that is not ready reaches the page translated, with the generic text when no specific refusal matches.

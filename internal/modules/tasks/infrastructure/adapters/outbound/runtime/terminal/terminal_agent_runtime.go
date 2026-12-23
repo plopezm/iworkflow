@@ -102,10 +102,18 @@ type TerminalAgentRuntime struct {
 
 var _ outbound.AgentRuntime = (*TerminalAgentRuntime)(nil)
 
-// NewTerminalAgentRuntime builds the runtime for pi (or gentle-shell) over the terminal port. The ends of its sessions
-// reach it through DispatchExits, which must be set up once for all the runtimes that share the port.
-func NewTerminalAgentRuntime(terminal outbound.InteractiveTerminal, program string) *TerminalAgentRuntime {
-	return newTerminalRuntime(terminal, piProfile(program))
+// The names pi and gentle-shell have on an irelay node: the node resolves them on its own PATH, so the binary of this PC
+// never reaches it.
+const (
+	PiNodeProgram          = "pi"
+	GentleShellNodeProgram = "gentle-shell"
+)
+
+// NewTerminalAgentRuntime builds the runtime for pi (or gentle-shell) over the terminal port. binary is the program of this
+// PC; nodeProgram is the name the program has on an irelay node, or "" for an agent that cannot run there. The ends of its
+// sessions reach it through DispatchExits, which must be set up once for all the runtimes that share the port.
+func NewTerminalAgentRuntime(terminal outbound.InteractiveTerminal, binary string, nodeProgram string) *TerminalAgentRuntime {
+	return newTerminalRuntime(terminal, piProfile(binary, nodeProgram))
 }
 
 // NewClaudeTerminalRuntime builds the runtime for Claude Code's TUI over the terminal port. hookExecutable is the

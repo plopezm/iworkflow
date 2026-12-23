@@ -139,7 +139,7 @@ func TestStartTaskRefusesAnAgentTheNodesCannotRunBeforeClaiming(t *testing.T) {
 
 	_, err = useCase.Execute(context.Background(), task.ID)
 
-	require.ErrorContains(t, err, "solo ejecutan Claude Code")
+	require.ErrorContains(t, err, "solo ejecutan Claude Code, pi y gentle-shell")
 	assert.Zero(t, fx.repo.claims, "a refused remote task is never claimed")
 	assert.Empty(t, bundler.calls, "no base is packed for it")
 	assert.Empty(t, transfer.sent, "nothing is sent to the node")

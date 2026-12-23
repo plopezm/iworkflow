@@ -12,9 +12,10 @@ func NodeImagesUnsupported() Error {
 	return Unsupported("en un nodo irelay no se pueden adjuntar imágenes a la tarea: quítalas o ejecuta la tarea en este PC")
 }
 
-// NodeAgentUnsupported refuses an agent that the nodes cannot run in their terminal UI yet.
+// NodeAgentUnsupported refuses an agent that the nodes cannot run in their terminal UI: the nodes run Claude Code, pi and
+// gentle-shell, and cursor and agy are refused there.
 func NodeAgentUnsupported() Error {
-	return Unsupported("los nodos irelay solo ejecutan Claude Code en modo terminal: elige Claude Code para esta tarea o ejecútala en este PC")
+	return Unsupported("los nodos irelay solo ejecutan Claude Code, pi y gentle-shell en modo terminal: elige uno de ellos para esta tarea o ejecútala en este PC")
 }
 
 // NodeRelatedUnsupported refuses a task with related projects on a node: their folders are on this PC, which the node does

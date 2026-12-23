@@ -630,12 +630,15 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		return router, nil
 	}
 	// The three programs share one terminal port, so they share its single exit handler.
-	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell)
-	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi)
+	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell, terminalruntime.GentleShellNodeProgram)
+	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi, terminalruntime.PiNodeProgram)
 	claudeTUI := terminalruntime.NewClaudeTerminalRuntime(terminal, binaries.Claude, hookExecutable)
 	if nodes != nil {
-		// Only Claude Code runs on a node: the TUI of the other programs refuses a node launch.
+		// Claude Code, pi and gentle-shell run on a node in their terminal UI. Cursor and agy have no terminal UI here, so they
+		// are refused there (their runtimes have no node terminal).
 		claudeTUI.WithNodeTerminal(nodes)
+		piTUI.WithNodeTerminal(nodes)
+		gentleShellTUI.WithNodeTerminal(nodes)
 	}
 	// gentle-shell and pi share one CLI (both are driven through the same RPC adapter above), so both load the
 	// same extension with -e. Claude gets its hooks from a per-task settings file instead.
