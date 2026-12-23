@@ -292,3 +292,26 @@ func TestWarnUnusableAgentBinsIsSilentForUsableOverrides(t *testing.T) {
 
 	assert.Empty(t, out.String())
 }
+
+// The node warns about an unusable override before it starts: run prints the warning to its error output and still starts the
+// node, which then prints the fingerprint block.
+func TestRunWarnsAboutAnUnusableAgentBinAndStillStarts(t *testing.T) {
+	clearEnv(t)
+	missing := filepath.Join(t.TempDir(), "pi")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stdout, stderr bytes.Buffer
+
+	code := run(ctx, []string{
+		"--listen", "127.0.0.1:0",
+		"--data-dir", t.TempDir(),
+		"--root", t.TempDir(),
+		"--master-fingerprint", masterFingerprint,
+		"--name", "node-1",
+		"--agent-bin", "pi=" + missing,
+	}, &stdout, &stderr)
+
+	assert.Equal(t, 0, code, "stderr: %s", stderr.String())
+	assert.Contains(t, stderr.String(), "warning: the agent program pi is set to "+missing)
+	assert.Contains(t, stdout.String(), "Paste this fingerprint in iworkflow > Settings > Relay nodes")
+}
