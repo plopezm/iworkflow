@@ -49,6 +49,11 @@ module.exports = {
         await visible(ctx, '[data-bots-providers]').waitFor({ timeout: 10000 });
         ctx.assert((await ctx.page.evaluate(() => window.__iwfSameDocument)) === 'kept', 'ir a proveedores recargó el documento');
 
+        // Permissions lives in the "Sistema" accordion of the sidebar, which starts closed.
+        const system = ctx.page.locator('[data-nav-key="system"]');
+        if (!(await system.getByRole('link', { name: /Permisos/ }).isVisible())) {
+          await system.locator('[data-section-toggle]').click();
+        }
         await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Permisos' }).first().click();
         await visible(ctx, '[data-bots-permissions]').waitFor({ timeout: 10000 });
         ctx.assert((await ctx.page.evaluate(() => window.__iwfSameDocument)) === 'kept', 'ir a permisos recargó el documento');
