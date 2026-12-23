@@ -46,9 +46,9 @@ func TestPermissionsPagePollsItsBodyWithMorphAndSync(t *testing.T) {
 	assert.Contains(t, page, `data-bots-permissions`)
 	assert.Contains(t, page, `id="bots-permissions-body"`, "the body is the element that polls")
 	assert.Contains(t, page, `hx-get="/bots/permissions/panel"`, "the body polls itself")
-	assert.Contains(t, page, `hx-trigger="every 3s [!document.hidden]"`, "a hidden tab does not poll")
+	assert.Contains(t, page, `hx-trigger="every 3s [!document.hidden], permissions-changed"`, "a hidden tab does not poll, but an answer still asks for a refresh")
 	assert.Contains(t, page, `hx-swap="morph:innerHTML"`, "the poll morphs the contents, so no open control is lost")
-	assert.Contains(t, page, `hx-sync="#bots-permissions-body:drop"`, "a poll is dropped while an answer is pending")
+	assert.Contains(t, page, `hx-sync="this:replace"`, "a newer fetch aborts an older one, so a late poll answer cannot bring back a decided request")
 	assert.Contains(t, page, `hx-disinherit="hx-swap"`, "the controls inside do not inherit the swap")
 }
 

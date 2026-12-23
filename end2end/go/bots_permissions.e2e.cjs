@@ -263,7 +263,7 @@ module.exports = {
         await ctx.page.route('**/bots/permissions/panel', async (route) => {
           pollHeld();
           await delay(2500);
-          await route.continue();
+          await route.continue().catch(() => {});
         });
         try {
           await held;
@@ -291,7 +291,7 @@ module.exports = {
         // Each answer takes a second to reach the server. The three denials are clicked before the first one is answered.
         await ctx.page.route('**/bots/permissions/requests/*/decision', async (route) => {
           await delay(1000);
-          await route.continue();
+          await route.continue().catch(() => {});
         });
         try {
           for (const row of rows) await row.getByRole('button', { name: 'Denegar', exact: true }).click();
@@ -318,7 +318,7 @@ module.exports = {
         await ctx.page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
         await ctx.page.route('**/bots/permissions/requests/*/decision', async (route) => {
           await delay(1500);
-          await route.continue();
+          await route.continue().catch(() => {});
         });
         try {
           await rows[0].getByRole('button', { name: 'Denegar', exact: true }).dblclick();
@@ -331,6 +331,123 @@ module.exports = {
         }
         for (const target of targets) {
           ctx.assert((await deniedRow(ctx, target).count()) === 1, `la negación de ${target} no se registró`);
+        }
+      },
+    },
+    {
+      name: 'permisos: una respuesta del sondeo que llega tarde no vuelve a mostrar una petición ya decidida',
+      fn: async (ctx) => {
+        // The first poll is answered by the server now, while the request is still open, and the answer is held. The user
+        // decides the request meanwhile. The held answer is released after the decision: it must not bring the card back.
+        const target = `/etc/e2e-${TAG}/stale-poll.txt`;
+        const id = seedRequest(target);
+        await openPermissions(ctx);
+        const row = requestRow(ctx, id);
+        await row.waitFor({ timeout: 10000 });
+
+        let polls = 0;
+        let heldRoute = null;
+        let heldResponse = null;
+        let captured;
+        const firstPoll = new Promise((resolve) => { captured = resolve; });
+        await ctx.page.route('**/bots/permissions/panel', async (route) => {
+          polls += 1;
+          if (polls === 1) {
+            heldResponse = await route.fetch();
+            heldRoute = route;
+            captured();
+            return;
+          }
+          await route.continue().catch(() => {});
+        });
+        try {
+          await firstPoll;
+          await row.getByRole('button', { name: 'Permitir una vez', exact: true }).click();
+          await ctx.page.getByText('Decisión registrada.').first().waitFor({ timeout: 10000 });
+          await requestRow(ctx, id).waitFor({ state: 'hidden', timeout: 10000 });
+
+          // The old answer arrives late. It still shows the card as open.
+          await heldRoute.fulfill({ response: heldResponse }).catch(() => {});
+          await delay(1000);
+          ctx.assert((await requestRow(ctx, id).count()) === 0, 'la respuesta retrasada del sondeo volvió a mostrar la petición decidida');
+          ctx.assert((await visible(ctx, '[data-permission-decided]').filter({ hasText: target }).count()) === 1, 'la petición decidida no figura en decididas');
+        } finally {
+          await ctx.page.unroute('**/bots/permissions/panel');
+        }
+      },
+    },
+    {
+      name: 'permisos: dos respuestas que llegan en orden inverso no vuelven a mostrar peticiones decididas',
+      fn: async (ctx) => {
+        // Two requests. The server decides the first one now, but its answer is held until the second one has been answered.
+        // The held answer reaches the page last, and it still shows the second request as open.
+        const targetA = `/etc/e2e-${TAG}/reverse-a.txt`;
+        const targetB = `/etc/e2e-${TAG}/reverse-b.txt`;
+        const first = seedRequest(targetA);
+        const second = seedRequest(targetB);
+        await openPermissions(ctx);
+        const rowA = requestRow(ctx, first);
+        const rowB = requestRow(ctx, second);
+        await rowA.waitFor({ timeout: 10000 });
+        await rowB.waitFor({ timeout: 10000 });
+
+        let heldRoute = null;
+        let heldResponse = null;
+        let captured;
+        const firstAnswer = new Promise((resolve) => { captured = resolve; });
+        await ctx.page.route(`**/bots/permissions/requests/${first}/decision`, async (route) => {
+          heldResponse = await route.fetch();
+          heldRoute = route;
+          captured();
+        });
+        try {
+          await rowA.getByRole('button', { name: 'Denegar', exact: true }).click();
+          await firstAnswer;
+          await rowB.getByRole('button', { name: 'Denegar', exact: true }).click();
+          await rowB.waitFor({ state: 'hidden', timeout: 10000 });
+          await heldRoute.fulfill({ response: heldResponse }).catch(() => {});
+          await rowA.waitFor({ state: 'hidden', timeout: 10000 });
+          await delay(1000);
+          ctx.assert((await requestRow(ctx, second).count()) === 0, 'la respuesta que llegó tarde volvió a mostrar la segunda petición como abierta');
+          ctx.assert((await deniedRow(ctx, targetA).count()) === 1, 'la primera negación no se registró');
+          ctx.assert((await deniedRow(ctx, targetB).count()) === 1, 'la segunda negación no se registró');
+        } finally {
+          await ctx.page.unroute(`**/bots/permissions/requests/${first}/decision`);
+        }
+      },
+    },
+    {
+      name: 'permisos: una respuesta cuyo botón ya salió del DOM muestra su aviso con la pestaña oculta',
+      fn: async (ctx) => {
+        // The answer is held until the poll has removed its card, so its button has left the DOM when the answer arrives. The
+        // page is hidden from then on, so the poll is stopped: the notice must still come out of the answer.
+        const target = `/etc/e2e-${TAG}/detached.txt`;
+        const id = seedRequest(target);
+        await openPermissions(ctx);
+        const row = requestRow(ctx, id);
+        await row.waitFor({ timeout: 10000 });
+
+        let heldRoute = null;
+        let heldResponse = null;
+        let captured;
+        const answered = new Promise((resolve) => { captured = resolve; });
+        await ctx.page.route(`**/bots/permissions/requests/${id}/decision`, async (route) => {
+          heldResponse = await route.fetch();
+          heldRoute = route;
+          captured();
+        });
+        try {
+          await row.getByRole('button', { name: 'Permitir una vez', exact: true }).click();
+          await answered;
+          // The poll shows the server state, where the request is decided: its card leaves the open list.
+          await requestRow(ctx, id).waitFor({ state: 'hidden', timeout: 10000 });
+          await ctx.page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
+          await heldRoute.fulfill({ response: heldResponse });
+          await ctx.page.getByText('Decisión registrada.').first().waitFor({ timeout: 10000 });
+          ctx.assert((await visible(ctx, '[data-permission-decided]').filter({ hasText: target }).count()) === 1, 'la petición decidida no figura en decididas');
+        } finally {
+          await ctx.page.unroute(`**/bots/permissions/requests/${id}/decision`);
+          await ctx.page.evaluate(() => delete document.hidden);
         }
       },
     },

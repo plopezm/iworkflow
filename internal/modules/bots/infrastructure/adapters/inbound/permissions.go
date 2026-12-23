@@ -53,7 +53,18 @@ func (h *Handlers) permissionsPanel(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.PermissionsBody(screen))
 }
 
-// decidePermission records the user's answer to one request and answers with the notice place and the body of the screen.
+// permissionsChangedTrigger is the HX-Trigger of every answer: the event is fired on the body itself, not on the answering
+// button, so it still reaches the body when the button has left the DOM before the answer arrives.
+const permissionsChangedTrigger = `{"` + state.PermissionsChangedEvent + `":{"target":"#` + state.PermissionsBodyID + `"}}`
+
+// answerPermissions writes the answer of an action: its notice, out of band, and the event that makes the body fetch the lists
+// again. The answer never carries the lists, so an answer that arrives late cannot morph an older state back into the screen.
+func answerPermissions(w http.ResponseWriter, r *http.Request, screen state.PermissionsScreen) {
+	w.Header().Set("HX-Trigger", permissionsChangedTrigger)
+	web.Render(w, r, http.StatusOK, components.PermissionsActionAnswer(screen))
+}
+
+// decidePermission records the user's answer to one request and answers with its notice.
 func (h *Handlers) decidePermission(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
@@ -67,10 +78,10 @@ func (h *Handlers) decidePermission(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticePermissionDecided
 	}
-	web.Render(w, r, http.StatusOK, components.PermissionsAnswer(h.permissionsScreen(ctx, screen)))
+	answerPermissions(w, r, screen)
 }
 
-// revokePermission removes one grant and answers with the notice place and the body of the screen.
+// revokePermission removes one grant and answers with its notice.
 func (h *Handlers) revokePermission(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var screen state.PermissionsScreen
@@ -79,7 +90,7 @@ func (h *Handlers) revokePermission(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticePermissionRevoked
 	}
-	web.Render(w, r, http.StatusOK, components.PermissionsAnswer(h.permissionsScreen(ctx, screen)))
+	answerPermissions(w, r, screen)
 }
 
 // permissionRows maps the requests of the book to the rows of the screen.

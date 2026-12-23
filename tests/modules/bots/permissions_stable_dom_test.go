@@ -57,17 +57,18 @@ func TestEachActionSendsIndependentlyWithItsOwnDropSync(t *testing.T) {
 	ctx := context.Background()
 	page := env.render(t, env.handlers.PermissionsPage(ctx))
 	assert.Contains(t, page, `id="bots-permissions-body"`)
-	assert.Contains(t, page, `hx-sync="#bots-permissions-body:drop"`, "the poll is dropped while an answer is pending")
+	assert.Contains(t, elementTag(t, page, "bots-permissions-body"), `hx-sync="this:replace"`, "the body's fetches replace each other: an older one is aborted")
 
 	id := string(env.requestFor(t, "helper", outsideFile(t)))
 	body := env.do(t, http.MethodGet, "/bots/permissions/panel", nil).Body.String()
-	assert.Contains(t, body, `hx-target="#bots-permissions-body"`, "the answers replace the body the poll replaces")
+	assert.NotContains(t, body, `hx-target="#bots-permissions-body"`, "the answers do not morph the body: they only ask for its refresh")
 	assert.NotContains(t, body, "<form", "the actions are not a form: nothing is submitted with them")
 	assert.NotContains(t, body, ":queue", "no action waits in a queue")
 
 	for decision, button := range map[string]string{"allow_once": "permission-allow-once-", "allow_always": "permission-allow-always-", "deny": "permission-deny-"} {
 		tag := elementTag(t, body, button+id)
 		assert.Contains(t, tag, `hx-sync="this:drop"`, "the button has its own drop sync")
+		assert.Contains(t, tag, `hx-swap="none"`, "the answer swaps nothing: its notice comes out of band and the body refreshes on the event")
 		assert.Contains(t, tag, `hx-post="/bots/permissions/requests/`+id+`/decision"`, "the button posts its own request")
 		assert.Equal(t, map[string]string{"decision": decision}, hxVals(t, tag), "the decision travels with the button")
 	}
@@ -118,6 +119,37 @@ func TestActionNoticeIsOutsideThePolledBody(t *testing.T) {
 	require.GreaterOrEqual(t, status, 0)
 	require.GreaterOrEqual(t, body, 0)
 	assert.Less(t, status, body, "the notice place comes before the polled body, so it is not inside it")
+}
+
+// An answer swaps only its notice, out of band, and fires an event on the body that makes the body fetch the lists again. The
+// body is the only element that morphs the lists, and the event is fired on the body itself, so the refresh still runs when
+// the answering button has left the DOM. A poll never fires it.
+func TestAnswersOnlyNoticeAndAskTheBodyToRefresh(t *testing.T) {
+	env := screenSetup(t)
+	ctx := context.Background()
+	target := outsideFile(t)
+	id := env.requestFor(t, "helper", target)
+
+	rec := env.do(t, http.MethodPost, "/bots/permissions/requests/"+string(id)+"/decision", url.Values{"decision": {"allow_always"}})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, `{"permissions-changed":{"target":"#bots-permissions-body"}}`, rec.Header().Get("HX-Trigger"))
+	assert.Contains(t, rec.Body.String(), `hx-swap-oob="true"`)
+	assert.NotContains(t, rec.Body.String(), "Permission requests", "the answer does not carry the lists")
+	assert.NotContains(t, rec.Body.String(), `id="bots-permissions-body"`)
+
+	// A refused answer asks for the refresh too: the lists then show what the server has.
+	rec = env.do(t, http.MethodPost, "/bots/permissions/requests/no-such-request/decision", url.Values{"decision": {"allow_once"}})
+	assert.Equal(t, `{"permissions-changed":{"target":"#bots-permissions-body"}}`, rec.Header().Get("HX-Trigger"))
+
+	grant, found, err := env.permStore.Find(ctx, "helper", guard.ActionWrite, target)
+	require.NoError(t, err)
+	require.True(t, found)
+	rec = env.do(t, http.MethodPost, "/bots/permissions/grants/"+grant.ID+"/revoke", nil)
+	assert.Equal(t, `{"permissions-changed":{"target":"#bots-permissions-body"}}`, rec.Header().Get("HX-Trigger"))
+	assert.NotContains(t, rec.Body.String(), "Permission requests")
+
+	poll := env.do(t, http.MethodGet, "/bots/permissions/panel", nil)
+	assert.Empty(t, poll.Header().Get("HX-Trigger"), "a poll never asks for a refresh")
 }
 
 // A refused answer is an out-of-band answer too: the place of the notice is replaced even when there is no notice text.

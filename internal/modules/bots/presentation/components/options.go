@@ -10,12 +10,14 @@ import (
 // hostTarget is the selector of the screen that every action replaces.
 const hostTarget = "#" + state.HostID
 
-// permissionsTarget is the selector of the body that the actions of the permissions screen answer with.
-const permissionsTarget = "#" + state.PermissionsBodyID
+// permissionsRefreshTrigger is the trigger of the body of the permissions screen: a fetch every 3 seconds while the page is
+// visible, and one each time an answer fires its event. The event is not filtered by visibility: a hidden page still follows
+// its answers.
+const permissionsRefreshTrigger = "every 3s [!document.hidden], " + state.PermissionsChangedEvent
 
-// permissionsPollSync is the sync of the poll: a poll is dropped while an answer is pending on the body, so it cannot morph
-// back a state that an answer has just replaced.
-const permissionsPollSync = "#" + state.PermissionsBodyID + ":drop"
+// permissionsBodySync is the sync of the body: `this` is the body, so a newer fetch (a poll or an answer's event) aborts the
+// one in flight. An older poll answer therefore never morphs the lists back after a newer state.
+const permissionsBodySync = "this:replace"
 
 // permissionsActionSync is the sync of each action: `this` is the button itself, so every answer is its own request and none
 // waits behind another answer or behind the poll. A double click sends one request (drop ignores the second). There is no

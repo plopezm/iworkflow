@@ -5,9 +5,13 @@ import "net/url"
 // PermissionsHostID is the shell of the permissions screen. It does not refresh: it holds the notice place and the body.
 const PermissionsHostID = "bots-permissions"
 
-// PermissionsBodyID is the body of the permissions screen. It polls itself, and every action answers with it; only its
-// contents are morphed.
+// PermissionsBodyID is the body of the permissions screen. It polls itself and fetches again when an answer fires its event;
+// it is the only element that morphs the lists.
 const PermissionsBodyID = "bots-permissions-body"
+
+// PermissionsChangedEvent is the event an answer fires on the body. The body then fetches its lists again, so they show what
+// the server has after the answer.
+const PermissionsChangedEvent = "permissions-changed"
 
 // PermissionsStatusID is the notice place of the permissions screen, outside the body: the poll never clears it, and each
 // action replaces it out of band.
