@@ -463,3 +463,67 @@ test('registerMorphHook chains into idiomorph, or waits for the document when id
   listeners[0][1]();
   assert.equal(late.Idiomorph.defaults.callbacks.beforeAttributeUpdated('x', {}), false);
 });
+
+// ----- the board and dashboard tab the user picked survives a refresh ---------------------------
+
+// A minimal board: the tablist with its segments, and the panes that follow it. The segments carry role="tab"; the
+// selected one has no data-board-tab, as the server renders it.
+function tabFixture({ chosen = false } = {}) {
+  const panes = { attrs: { 'data-tab': 'loose' }, _tabChosen: chosen, setAttribute(k, v) { this.attrs[k] = v; }, matches: (sel) => sel === '.board-panes, .dashboard-panes', querySelector: () => null };
+  const tabs = { _tabChosen: chosen, matches: () => false, closest: () => null };
+  const segment = (boardTab, selected) => ({
+    dataset: boardTab ? { boardTab } : {},
+    getAttribute: (name) => (name === 'role' ? 'tab' : null),
+    closest: (sel) => (sel === '.board-tabs' ? tabs : null),
+    matches: () => false,
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    classList: { toggle() {} },
+    selected,
+  });
+  return { panes, tabs, segment };
+}
+
+test('a refresh keeps the tab the user picked, and a tab never picked follows the server default', async () => {
+  const { keepClientState } = await import('./ui.js');
+  const picked = tabFixture({ chosen: true });
+  const untouched = tabFixture({ chosen: false });
+  assert.equal(keepClientState('data-tab', picked.panes), false, 'the pane keeps the tab the user chose');
+  assert.equal(keepClientState('aria-selected', picked.segment('graph', true)), false, 'the segment keeps aria-selected');
+  assert.equal(keepClientState('class', picked.segment('loose', false)), false, 'the segment keeps segment-selected');
+  assert.equal(keepClientState('data-tab', untouched.panes), undefined, 'no choice yet: the server default applies');
+  assert.equal(keepClientState('aria-selected', untouched.segment('graph', true)), undefined);
+  assert.equal(keepClientState('style', picked.panes), undefined, 'only the tab attributes are owned by the client');
+});
+
+test('switching a board tab marks the choice on its tabs and panes, so the next refresh keeps it', () => {
+  const f = tabFixture();
+  const graph = f.segment('graph', false);
+  const loose = f.segment('loose', true);
+  f.tabs.querySelectorAll = (sel) => (sel === '[data-board-tab]' ? [loose, graph] : []);
+  f.tabs.closest = (sel) => (sel === '.board-list' ? boardList : null);
+  const boardList = { querySelector: (sel) => (sel === '.board-panes' ? f.panes : null) };
+  globalThis.sessionStorage = { setItem() {}, getItem: () => null };
+  switchBoardTab(graph);
+  assert.equal(f.tabs._tabChosen, true);
+  assert.equal(f.panes._tabChosen, true);
+  assert.equal(f.panes.attrs['data-tab'], 'graph');
+});
+
+test('restoreBoardTab finds the selected segment, which has no data-board-tab, and switches to it on narrow screens', () => {
+  const f = tabFixture();
+  const loose = f.segment('loose', true);
+  const graph = f.segment('', false);
+  const row = [loose, graph];
+  loose.parentElement = { children: row };
+  graph.parentElement = { children: row };
+  f.tabs.querySelectorAll = (sel) => (sel === '[role="tab"]' ? row : []);
+  f.tabs.querySelector = () => null;
+  f.tabs.closest = (sel) => (sel === '.board-list' ? boardList : null);
+  const boardList = { querySelector: (sel) => (sel === '.board-panes' ? f.panes : null) };
+  const root = { querySelectorAll: (sel) => (sel === '.board-tabs' ? [f.tabs] : []) };
+  globalThis.sessionStorage = { setItem() {}, getItem: () => 'graph' };
+  globalThis.innerWidth = 400;
+  restoreBoardTab(root);
+  assert.equal(f.panes.attrs['data-tab'], 'graph', 'the saved graph tab is the second segment');
+});

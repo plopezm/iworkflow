@@ -41,7 +41,15 @@ function tabOf(button) {
   return index === 0 ? 'loose' : index === 1 ? 'graph' : '';
 }
 
-// Switches the active sub-tab (loose / graph) on narrow screens.
+// The segments of a tab control: the role="tab" buttons, or the ones that only carry data-board-tab.
+function segmentsOf(tabs) {
+  const segments = tabs.querySelectorAll('[role="tab"]');
+  return [...(segments.length ? segments : tabs.querySelectorAll('[data-board-tab]'))];
+}
+
+// Switches the active sub-tab (loose / graph) on narrow screens. The choice is marked on the tab control and on its
+// panes (_tabChosen): a refresh keeps a tab the user picked (keepsTabChoice), and a control nobody picked from still
+// follows the server default.
 export function switchBoardTab(button) {
   const tab = tabOf(button);
   if (!tab) return;
@@ -50,9 +58,10 @@ export function switchBoardTab(button) {
   const panes = panesOf(tabs);
   if (!panes) return;
 
+  tabs._tabChosen = true;
+  panes._tabChosen = true;
   panes.setAttribute('data-tab', tab);
-  const segments = tabs.querySelectorAll('[role="tab"]');
-  for (const b of segments.length ? segments : tabs.querySelectorAll('[data-board-tab]')) {
+  for (const b of segmentsOf(tabs)) {
     const active = b === button;
     b.setAttribute('aria-selected', String(active));
     b.classList.toggle('segment-selected', active);
@@ -86,7 +95,8 @@ export function restoreBoardTab(root = document) {
       saved = globalThis.sessionStorage?.getItem(tabStorageKey(panes));
     } catch {}
     if (!saved) continue;
-    const targetBtn = tabs.querySelector(`[data-board-tab="${saved}"]`);
+    // The selected segment carries no data-board-tab, so the saved tab is found by the tab it stands for.
+    const targetBtn = segmentsOf(tabs).find((button) => tabOf(button) === saved);
     if (targetBtn) {
       switchBoardTab(targetBtn);
     }
@@ -164,10 +174,13 @@ function prefersDark() {
 }
 
 // An open menu is pinned to the viewport, so it closes when the page or a panel scrolls or the window resizes.
-window.addEventListener('resize', () => closeMenus());
-document.addEventListener('scroll', (event) => {
-  if (!event.target.closest?.('[data-menu-panel]')) closeMenus();
-}, true);
+// The listeners need a browser document: the module can be imported by the Node tests without one.
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('resize', () => closeMenus());
+  document.addEventListener('scroll', (event) => {
+    if (!event.target.closest?.('[data-menu-panel]')) closeMenus();
+  }, true);
+}
 
 function closeMenus(except = null) {
   for (const panel of document.querySelectorAll('[data-menu-panel]')) {
@@ -645,7 +658,19 @@ export function keepClientState(name, node) {
   for (const [attribute, selector] of CLIENT_OWNED) {
     if (name === attribute && node?.matches?.(selector)) return false;
   }
+  if (keepsTabChoice(name, node)) return false;
   return undefined;
+}
+
+// The tab the user picked on a board or the dashboard is client state too: the pane's data-tab and the segment's
+// aria-selected and segment-selected class. A refresh renders the server default, which would move the user back to the
+// list while the graph is selected. Only a control the user picked from is kept; one nobody picked from follows the server.
+export function keepsTabChoice(name, node) {
+  if (!node) return false;
+  if (name === 'data-tab') return node.matches?.('.board-panes, .dashboard-panes') === true && node._tabChosen === true;
+  if (name !== 'aria-selected' && name !== 'class') return false;
+  if (node.getAttribute?.('role') !== 'tab') return false;
+  return node.closest?.('.board-tabs')?._tabChosen === true;
 }
 
 registerMorphHook(keepClientState);
