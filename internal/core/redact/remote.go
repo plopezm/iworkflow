@@ -76,7 +76,7 @@ func isPassword(authority string) bool {
 		return false
 	}
 	port, _, hasPath := strings.Cut(after, "/")
-	return !(hasPath && isDigits(port))
+	return !hasPath || !isDigits(port)
 }
 
 // isDigits reports whether s is one or more ASCII digits.
