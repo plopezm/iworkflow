@@ -50,6 +50,16 @@ func TestMasterFingerprintReportsNotLoadedWithoutAnIdentityPort(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+// A nil pointer in the port is the same not-loaded state as a nil port: the use case never calls a method on it.
+func TestMasterFingerprintReportsNotLoadedForATypedNilIdentity(t *testing.T) {
+	var identity *fakeMasterIdentity
+
+	got, err := NewMasterFingerprint(identity).Execute(context.Background())
+
+	require.ErrorIs(t, err, nerrors.ErrMasterIdentityMissing)
+	assert.Empty(t, got)
+}
+
 func TestMasterFingerprintRejectsAnEmptyFingerprint(t *testing.T) {
 	uc := NewMasterFingerprint(&fakeMasterIdentity{fingerprint: ""})
 
