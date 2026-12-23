@@ -54,7 +54,8 @@ const started = [];
 
 // Starts the irelay binary over root and resolves once its banner names the address and the fingerprint. The process
 // gets a clean environment and a temporary home, so it cannot read the user's configuration.
-async function startNode(name, root) {
+// The options are optional: path is the PATH of the node, so a test can decide which agent programs it finds.
+async function startNode(name, root, options = {}) {
   const binary = process.env.IWF_E2E_IRELAY_BIN;
   if (!binary) throw new Error('IWF_E2E_IRELAY_BIN is not set: run this suite through end2end/go/run_go.sh');
   const home = fs.mkdtempSync(path.join(TMP, 'relay-node-home-'));
@@ -63,7 +64,7 @@ async function startNode(name, root) {
   const child = spawn(binary, [
     '--listen', address, '--data-dir', path.join(home, 'data'), '--name', name,
     '--root', root, '--master-fingerprint', masterFingerprint(),
-  ], { env: { PATH: process.env.PATH, HOME: home, TMPDIR: home }, stdio: ['ignore', 'pipe', 'ignore'] });
+  ], { env: { PATH: options.path || process.env.PATH, HOME: home, TMPDIR: home }, stdio: ['ignore', 'pipe', 'ignore'] });
   const node = { child, address, fingerprint: '', exited: false };
   child.on('exit', () => { node.exited = true; });
   started.push(node);
@@ -135,6 +136,22 @@ async function removeNodeIfListed(ctx, id) {
   if ((await row.count()) === 0) return;
   await row.getByRole('button', { name: 'Eliminar' }).click();
   await row.waitFor({ state: 'detached', timeout: 15000 });
+}
+
+// A folder of agent programs for a node: each name is a shell script that prints its name, so the node's PATH set to this
+// folder finds exactly these agents.
+function makeShims(dir, names) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const name of names) {
+    fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho "shim-${name}"\n`, { mode: 0o755 });
+  }
+  return dir;
+}
+
+// The runtimes the agent select of the create form offers, without its placeholder entry.
+async function agentOptions(ctx) {
+  const values = await ctx.page.locator(`${CREATE} select[name=agent_runtime] option`).evaluateAll((options) => options.map((option) => option.value));
+  return values.filter(Boolean).sort();
 }
 
 // The run-on selector of the create form, after its advanced options are opened.
@@ -315,6 +332,45 @@ module.exports = {
         const after = await badge.evaluate((el) => ({ kept: el.dataset.morphMarker === 'kept', swap: el.getAttribute('hx-swap') }));
         ctx.assert(after.kept, 'el refresco debe morfear el elemento, no reemplazarlo');
         ctx.assert(after.swap === 'morph:innerHTML', 'el refresco conserva hx-swap morph');
+      },
+    },
+    {
+      name: 'task form: con un nodo elegido el selector de agente solo ofrece los agentes que el nodo puede ejecutar, y vuelve a ofrecerlos todos con "Este PC"',
+      fn: async (ctx) => {
+        const ws = await registerRepo(ctx, 'relay-agents');
+        const root = fs.mkdtempSync(path.join(TMP, 'relay-root-'));
+        // The node finds claude and pi only: its PATH is this folder, so gentle-shell is not on it.
+        const shims = makeShims(fs.mkdtempSync(path.join(TMP, 'relay-shims-')), ['claude', 'pi']);
+        let nodeId = '';
+        try {
+          const node = await startNode('ana-agents', root, { path: shims });
+          nodeId = await addNode(ctx, 'ana-agents', node.address, node.fingerprint);
+
+          await openCreate(ctx, ws);
+          const select = await openRunOn(ctx);
+          await until(async () => (await agentOptions(ctx)).includes('gentle-shell'), 'Este PC ofrece gentle-shell', 15000);
+
+          await select.selectOption({ label: 'ana-agents' });
+          // Wait for the exact list, not for the absence of one entry: the section is morphed in place, and a state in which
+          // old and new options are mixed would pass a looser condition.
+          let last = [];
+          try {
+            await until(async () => {
+              last = await agentOptions(ctx);
+              return JSON.stringify(last) === JSON.stringify(['claude', 'pi']);
+            }, 'los agentes del nodo: claude y pi', 15000);
+          } catch (err) {
+            throw new Error(`${err.message}; el selector ofrece: ${last.join(', ') || '(ninguno)'}`);
+          }
+          await shot(ctx, 'relay-agents-node.png', ctx.page.locator(CREATE));
+
+          await select.selectOption({ value: '' });
+          await until(async () => (await agentOptions(ctx)).includes('gentle-shell'), 'Este PC vuelve a ofrecer gentle-shell', 15000);
+        } finally {
+          stopNodes();
+          if (nodeId) await removeNodeIfListed(ctx, nodeId);
+          fs.rmSync(shims, { recursive: true, force: true });
+        }
       },
     },
   ],
