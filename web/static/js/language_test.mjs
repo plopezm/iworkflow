@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LANGUAGE_CHANGED_EVENT, applyLanguage, isTerminalPath, keepLiveDock, paneNeedsRefresh } from './language.js';
+import { LANGUAGE_CHANGED_EVENT, applyLanguage, dirtyFields, isTerminalPath, keepLiveDock, paneNeedsRefresh, restoreDirtyFields } from './language.js';
 
 // A fake element: attributes, a dataset view over them, and the properties the language code reads.
 function element(attrs = {}, extra = {}) {
@@ -131,6 +131,73 @@ function fakeFreshDocument(html) {
     },
   };
 }
+
+// A form control as the browser exposes it: its current value and the one the server rendered (defaultValue).
+function text(name, value, defaultValue = '') {
+  return { name, checkable: false, value, defaultValue };
+}
+
+function box(name, checked, defaultChecked = false) {
+  return { name, checkable: true, checked, defaultChecked };
+}
+
+function choice(name, value, defaultValue, options) {
+  return { name, checkable: false, value, defaultValue, hasOption: (v) => options.includes(v) };
+}
+
+test('a form field the user changed is captured by name and occurrence; an untouched one is not', () => {
+  const controls = [
+    text('title', 'Borrador', ''),
+    text('title', '', ''),
+    text('prompt', '', ''),
+    box('start_now', true, false),
+    box('show_advanced', false, false),
+    choice('priority', 'high', 'normal', ['low', 'normal', 'high']),
+    choice('view_mode', 'normal', 'normal', ['normal', 'wide']),
+    text('', 'sin nombre', ''),
+  ];
+  assert.deepEqual(dirtyFields(controls), [
+    { name: 'title', index: 0, value: 'Borrador' },
+    { name: 'start_now', index: 0, checked: true },
+    { name: 'priority', index: 0, value: 'high' },
+  ]);
+});
+
+test('the changed fields are put back on the controls the morph rendered, and only where the same field exists', () => {
+  const saved = [
+    { name: 'title', index: 0, value: 'Borrador' },
+    { name: 'start_now', index: 0, checked: true },
+    { name: 'priority', index: 0, value: 'high' },
+    { name: 'gone', index: 0, value: 'x' },
+    { name: 'priority', index: 0, value: 'urgent' },
+  ];
+  // The morph cleared the text, unchecked the box and reset the select to the server default.
+  const fresh = [
+    text('title', '', ''),
+    box('start_now', false, false),
+    choice('priority', 'normal', 'normal', ['low', 'normal', 'high']),
+  ];
+  restoreDirtyFields(fresh, saved);
+  assert.equal(fresh[0].value, 'Borrador');
+  assert.equal(fresh[1].checked, true);
+  assert.equal(fresh[2].value, 'high', 'a value the select offers is restored');
+});
+
+test('a restored select keeps the server choice when the value it had is not offered any more', () => {
+  const fresh = [choice('priority', 'normal', 'normal', ['low', 'normal'])];
+  restoreDirtyFields(fresh, [{ name: 'priority', index: 0, value: 'urgent' }]);
+  assert.equal(fresh[0].value, 'normal');
+});
+
+test('a language change keeps what the user typed: capture before the morph, restore after it, same values', () => {
+  const before = [text('title', 'Título a medias', ''), box('start_now', true, false), text('prompt', '', '')];
+  const saved = dirtyFields(before);
+  // The morph rebuilds the fields from the server markup of the new language (empty, unchecked).
+  const after = [text('title', '', ''), box('start_now', false, false), text('prompt', '', '')];
+  restoreDirtyFields(after, saved);
+  assert.deepEqual(dirtyFields(after), dirtyFields(before));
+  assert.equal(after[0].value, 'Título a medias');
+});
 
 function fakeDeps(doc) {
   return {
