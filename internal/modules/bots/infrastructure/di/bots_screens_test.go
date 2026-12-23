@@ -36,6 +36,7 @@ func TestModuleTabsRegisterTheBotScreens(t *testing.T) {
 		"bot":              state.BotPattern,
 		"bot-memory":       state.BotMemoryPattern,
 		"bot-skills":       state.BotSkillsPattern,
+		"bot-schedules":    state.BotSchedulesPattern,
 	}, patterns)
 
 	ctx := context.Background()
@@ -47,6 +48,7 @@ func TestModuleTabsRegisterTheBotScreens(t *testing.T) {
 		"bot":              "data-bot-detail",
 		"bot-memory":       "data-bot-memory",
 		"bot-skills":       "data-bot-skills",
+		"bot-schedules":    "data-bot-schedules",
 	}
 	for _, tab := range module.Tabs() {
 		assert.NotEmpty(t, tab.Title(ctx, dock.Params{"id": "b1"}), "the tab %s has a title", tab.Name)

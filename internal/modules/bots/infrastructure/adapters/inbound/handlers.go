@@ -42,6 +42,8 @@ type UseCases struct {
 	CreateSkill    *application.CreateSkill
 	UpdateSkill    *application.UpdateSkill
 	DeleteSkill    *application.DeleteSkill
+	// The schedules of a bot: the screen, its actions and its run history.
+	Schedules application.ScheduleUseCases
 	// The permissions screen, the web search screen and the network exceptions of a bot.
 	ListPermissions      *application.ListPermissions
 	DecidePermission     *application.DecidePermission
@@ -76,6 +78,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	h.mountBots(r)
 	h.mountMemory(r)
 	h.mountSkills(r)
+	h.mountSchedules(r)
 	h.mountPermissions(r)
 	h.mountWeb(r)
 }

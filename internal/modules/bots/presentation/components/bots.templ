@@ -106,6 +106,9 @@ templ BotDetail(view state.BotDetail) {
 					@link.Tab(link.Props{Href: state.BotSkillsURL(view.ID), Class: "btn-secondary", Role: "button"}) {
 						{ msgLinkSkills.T(ctx) }
 					}
+					@link.Tab(link.Props{Href: state.BotSchedulesURL(view.ID), Class: "btn-secondary", Role: "button"}) {
+						{ msgLinkSchedules.T(ctx) }
+					}
 				</div>
 				@BotExceptions(view)
 			}

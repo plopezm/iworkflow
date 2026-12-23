@@ -272,6 +272,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		CreateSkill:    m.CreateSkill,
 		UpdateSkill:    m.UpdateSkill,
 		DeleteSkill:    m.DeleteSkill,
+		Schedules:      m.Schedules,
 
 		ListPermissions:      m.ListPermissions,
 		DecidePermission:     m.DecidePermission,

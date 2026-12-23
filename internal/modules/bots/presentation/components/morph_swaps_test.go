@@ -169,3 +169,53 @@ func TestPermissionsSwapMorph(t *testing.T) {
 func TestProviderEditorSwapsMorph(t *testing.T) {
 	assertMorphSwaps(t, renderComponent(t, ProviderEditor(state.ProviderForm{ID: "prov-a", Name: "A", Kind: "openai", Credential: "api_key"})))
 }
+
+// openingTag returns the opening tag of the element whose tag carries marker.
+func openingTag(t *testing.T, html string, marker string) string {
+	t.Helper()
+	at := strings.Index(html, marker)
+	require.GreaterOrEqual(t, at, 0, "no element carries %s", marker)
+	start := strings.LastIndex(html[:at], "<")
+	end := strings.Index(html[at:], ">")
+	require.GreaterOrEqual(t, end, 0)
+	return html[start : at+end+1]
+}
+
+func TestSchedulesSwapsMorphAndKeepTheirOwnID(t *testing.T) {
+	screen := func(editor *state.ScheduleForm, rows ...state.ScheduleRow) string {
+		return renderComponent(t, Schedules(state.SchedulesScreen{BotID: "bot-a", BotName: "A", Rows: rows, Editor: editor}))
+	}
+	assertMorphSwaps(t, screen(nil, state.ScheduleRow{ID: "sch-a", Name: "A", Status: state.ScheduleActive}))
+	assertMorphSwaps(t, screen(&state.ScheduleForm{ID: "sch-a", Name: "A"}))
+	assertDistinctStableIDs(t, func(key string) string {
+		return screen(nil, state.ScheduleRow{ID: key, Name: key, Status: state.ScheduleActive})
+	}, "sch-a", "sch-b", `data-schedule="`)
+	assertDistinctStableIDs(t, func(key string) string {
+		return screen(&state.ScheduleForm{ID: key, Name: key})
+	}, "sch-a", "sch-b", `data-schedule-editor`)
+}
+
+// The live part of the screen refreshes itself: it holds the schedules and the run history, morphs its content, syncs on
+// itself (a newer poll aborts the one in flight) and keeps the details the reader opened. Its answer carries the content only,
+// and every action on a card or a run morphs the screen.
+func TestScheduleLivePollMorphsItsContent(t *testing.T) {
+	view := state.SchedulesScreen{BotID: "bot-a", BotName: "A", Executions: []state.ExecutionRow{
+		{ID: "run-a", ScheduleName: "A", Origin: "scheduled", Status: state.ExecutionRunning, StartedAt: "2026-12-23 10:00", Stoppable: true},
+	}}
+	page := renderComponent(t, Schedules(view))
+	assertMorphSwaps(t, page)
+	assert.Contains(t, page, "data-keep-details", "the details of the screen survive a refresh")
+
+	poll := openingTag(t, page, "data-schedule-live")
+	assert.Contains(t, poll, `hx-get="/bots/bot/bot-a/schedules/live"`)
+	assert.Contains(t, poll, `hx-swap="morph:innerHTML"`)
+	assert.Contains(t, poll, `hx-sync="this:replace"`)
+	assert.Contains(t, poll, "every 5s")
+
+	content := renderComponent(t, ScheduleLiveContent(view))
+	assertMorphSwaps(t, content)
+	assert.Contains(t, content, `hx-post="/bots/bot/bot-a/schedules/executions/run-a/stop"`)
+	assertDistinctStableIDs(t, func(key string) string {
+		return renderComponent(t, ScheduleLiveContent(state.SchedulesScreen{BotID: "bot-a", Executions: []state.ExecutionRow{{ID: key, Status: state.ExecutionSucceeded}}}))
+	}, "run-a", "run-b", `data-execution="`)
+}

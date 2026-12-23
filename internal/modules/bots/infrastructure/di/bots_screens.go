@@ -100,5 +100,16 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.SkillsPage(ctx, params["id"])
 			},
 		},
+		{
+			Name:    "bot-schedules",
+			Pattern: state.BotSchedulesPattern,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, params dock.Params) string {
+				return m.handlers.SchedulesTabTitle(ctx, params["id"])
+			},
+			Render: func(ctx context.Context, params dock.Params) templ.Component {
+				return m.handlers.SchedulesPage(ctx, params["id"])
+			},
+		},
 	}
 }
