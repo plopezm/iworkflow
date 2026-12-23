@@ -16,7 +16,7 @@ import (
 
 // agentSessionsFake is the store of the claude session of each task. Each failure is set by the test: setErr fails
 // every write, setFailures fails that many writes and then succeeds. recordedAfter holds the runtime calls recorded at
-// the last write (Set or Clear), through snapshot.
+// the first write (Set or Clear), through snapshot.
 type agentSessionsFake struct {
 	mu            sync.Mutex
 	ids           map[models.TaskID]string
@@ -26,6 +26,7 @@ type agentSessionsFake struct {
 	clearErr      error
 	snapshot      func() []string
 	recordedAfter []string
+	recorded      bool
 }
 
 func newAgentSessionsFake() *agentSessionsFake {
@@ -39,7 +40,9 @@ func (s *agentSessionsFake) record() {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.recordedAfter = s.snapshot()
+	if !s.recorded {
+		s.recordedAfter, s.recorded = s.snapshot(), true
+	}
 }
 
 func (s *agentSessionsFake) Set(_ context.Context, id models.TaskID, sessionID string, _ time.Time) error {

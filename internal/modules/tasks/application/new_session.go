@@ -103,6 +103,11 @@ func (u *NewSession) Execute(ctx context.Context, id models.TaskID) error {
 			u.restoreSession(ctx, id, previous, hadPrevious)
 			return err
 		}
+		// The old agent may have reported its session while it stopped: mark it pending again.
+		if err := u.lifecycle.sessionBook.markPending(ctx, u.sessions, id, u.lifecycle.clock()); err != nil {
+			u.fail(ctx, id, err)
+			return err
+		}
 	}
 	if err := u.runtime.Start(ctx, id, task.WorktreePath, false, options, u.sink); err != nil {
 		u.fail(ctx, id, err)

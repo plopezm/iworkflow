@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,4 +74,30 @@ func TestNewSessionRestoresTheOldSessionWhenTheOldAgentCannotStop(t *testing.T) 
 	sessionID, ok := sessions.session(task.ID)
 	assert.True(t, ok)
 	assert.Equal(t, "s-old", sessionID, "the session of the agent that still runs is restored")
+}
+
+// lateSessionFlusher handles, while the stop is flushed, a session report the old agent sent before it stopped.
+type lateSessionFlusher struct{ report func() }
+
+func (f lateSessionFlusher) Flush() { f.report() }
+
+// A report of the old agent handled during the stop never outlives «Sesión nueva»: the mark is stored again after it.
+func TestNewSessionKeepsThePendingMarkWhenTheOldAgentReportsWhileStopping(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	fx := newResumeFixture(task)
+	fx.runtime.running[task.ID] = true
+	sessions := newAgentSessionsFake()
+	sessions.ids[task.ID] = "s-old"
+	late := lateSessionFlusher{report: func() {
+		require.NoError(t, sessions.Set(context.Background(), task.ID, "s-old", time.Time{}))
+	}}
+	newSession := fx.newSession(late, application.NewRestartGuard())
+	newSession.SetAgentSessions(sessions)
+
+	require.NoError(t, newSession.Execute(context.Background(), task.ID))
+
+	sessionID, ok := sessions.session(task.ID)
+	assert.True(t, ok)
+	assert.Empty(t, sessionID, "the late report of the old agent is discarded")
 }
