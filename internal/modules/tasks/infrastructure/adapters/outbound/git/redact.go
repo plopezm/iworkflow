@@ -24,10 +24,14 @@ var tokenQuery = regexp.MustCompile(`(?i)([?&][^=&\s#'"]*(?:token|secret|pass|au
 // password of an scp-style remote, becomes ***@ and the value of a credential-like query parameter becomes ***. The rest of
 // the text is kept as it is. Git output can carry the URL of a remote, so every text of a remote call goes through here before
 // it is logged or returned.
+//
+// The query values go first. The userinfo rule runs to the last @ of a word, so on a URL whose query holds an @ it would
+// hide the start of the value and leave its tail (token=ab@cd would show cd). Once the credential query values are gone, the
+// remaining @ is the one that ends the userinfo.
 func redactRemoteText(text string) string {
+	text = tokenQuery.ReplaceAllString(text, "${1}"+redactedMark)
 	text = urlUserinfo.ReplaceAllString(text, "${1}"+redactedMark+"@")
-	text = scpUserinfo.ReplaceAllString(text, "${1}"+redactedMark+"@")
-	return tokenQuery.ReplaceAllString(text, "${1}"+redactedMark)
+	return scpUserinfo.ReplaceAllString(text, "${1}"+redactedMark+"@")
 }
 
 // redactedError is an error whose text is already redacted. It still matches its cause with errors.Is and errors.As, so a
