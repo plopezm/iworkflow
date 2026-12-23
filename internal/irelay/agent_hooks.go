@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -257,10 +256,4 @@ func claudeSettings(exe, events string) ([]byte, error) {
 		return nil, fmt.Errorf("encode the agent hook settings: %w", err)
 	}
 	return body, nil
-}
-
-// programAvailable reports whether the program resolves on this node, with the search the node uses to start it.
-func programAvailable(name string) bool {
-	_, err := exec.LookPath(name)
-	return err == nil
 }

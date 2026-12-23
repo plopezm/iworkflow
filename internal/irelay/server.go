@@ -34,18 +34,42 @@ func LoadIdentity(dataDir string, name string, now time.Time) (relayproto.Identi
 	return identity, nil
 }
 
-// NewHandler is the node's HTTP surface: the handshake, the code transfer routes under relayproto.GitBasePath, the
-// terminal stream and the event stream, all of which work inside roots. The event stream reads from hub, the one the
-// node's producers publish into. It returns ErrNoEventHub when hub is nil: there is no default hub, because a private
-// one would never see the events the node publishes.
-func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) (http.Handler, error) {
+// Option configures a node that NewHandler or ServeListener builds.
+type Option func(*nodeOptions)
+
+type nodeOptions struct {
+	agentBins map[string]string
+}
+
+// WithAgentBins gives the agent programs the operator's paths (irelay --agent-bin name=path): a launch of name runs the file
+// at its path, and the capability route reports it. An invalid entry fails the node before it serves.
+func WithAgentBins(bins map[string]string) Option {
+	return func(o *nodeOptions) { o.agentBins = bins }
+}
+
+// NewHandler is the node's HTTP surface: the handshake, the capability route, the code transfer routes under
+// relayproto.GitBasePath, the terminal stream and the event stream, all of which work inside roots. The event stream reads
+// from hub, the one the node's producers publish into. It returns ErrNoEventHub when hub is nil: there is no default hub,
+// because a private one would never see the events the node publishes.
+func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger, opts ...Option) (http.Handler, error) {
 	if hub == nil {
 		return nil, ErrNoEventHub
 	}
+	var cfg nodeOptions
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	programs, err := NewPrograms(cfg.agentBins)
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	mux.Handle(relayproto.HelloPath, relayproto.HelloHandler(identity))
+	NewAgentProgramsHandler(programs).Mount(mux)
 	NewGitHandler(roots, limits, logger).Mount(mux)
-	NewTerminalHandler(roots, logger).Mount(mux)
+	terminal := NewTerminalHandler(roots, logger)
+	terminal.programs = programs
+	terminal.Mount(mux)
 	mux.Handle("POST "+relayproto.EventsPath, relayproto.RequireVersion(http.HandlerFunc(hub.serve)))
 	return mux, nil
 }
@@ -89,14 +113,14 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 // requests may only touch the given roots, and the event stream reads from hub. It owns the serve goroutine and always
 // waits for it before returning, so nothing outlives the call. A nil hub returns ErrNoEventHub before serving; the
 // listener is left open for the caller.
-func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) error {
+func ServeListener(ctx context.Context, ln net.Listener, identity relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger, opts ...Option) error {
 	if hub == nil {
 		return ErrNoEventHub
 	}
 	if logger == nil {
 		logger = slog.Default()
 	}
-	handler, err := NewHandler(identity, roots, limits, hub, logger)
+	handler, err := NewHandler(identity, roots, limits, hub, logger, opts...)
 	if err != nil {
 		return err
 	}

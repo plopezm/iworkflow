@@ -92,6 +92,8 @@ type Config struct {
 	MasterFingerprint string
 	Name              string
 	Limits            Limits
+	// AgentBins are the operator's paths of agent programs (irelay --agent-bin name=path), keyed by the program name.
+	AgentBins map[string]string
 }
 
 // DefaultConfig returns the configuration with every default filled in. Roots and the master fingerprint have no
@@ -131,6 +133,9 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Name) == "" {
 		return errors.New("node name is required")
+	}
+	if _, err := NewPrograms(c.AgentBins); err != nil {
+		return err
 	}
 	if err := c.Limits.Validate(); err != nil {
 		return fmt.Errorf("invalid limits: %w", err)

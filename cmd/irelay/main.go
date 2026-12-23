@@ -82,7 +82,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	// The hub is the one the node's producers publish into and the master's event stream reads from.
 	hub := irelay.NewEventHub(logger)
-	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, hub, logger); err != nil {
+	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, hub, logger, irelay.WithAgentBins(cfg.AgentBins)); err != nil {
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitRuntime
 	}
@@ -123,6 +123,10 @@ func parseConfig(args []string, env func(string) string, output io.Writer) (irel
 	if list := env("IRELAY_ROOTS"); list != "" {
 		cfg.Roots = filepath.SplitList(list)
 	}
+	bins := agentBinList{}
+	if err := bins.setList(env("IRELAY_AGENT_BIN")); err != nil {
+		return irelay.Config{}, false, fmt.Errorf("IRELAY_AGENT_BIN: %w", err)
+	}
 	if value := env("IRELAY_MAX_BUNDLE_BYTES"); value != "" {
 		bytes, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
@@ -157,6 +161,7 @@ func parseConfig(args []string, env func(string) string, output io.Writer) (irel
 	flags.Int64Var(&cfg.Limits.MaxBundleBytes, "max-bundle-bytes", cfg.Limits.MaxBundleBytes, "largest git bundle one upload may carry, in bytes (env IRELAY_MAX_BUNDLE_BYTES)")
 	flags.DurationVar(&cfg.Limits.GitTimeout, "git-timeout", cfg.Limits.GitTimeout, "time limit of one git command (env IRELAY_GIT_TIMEOUT)")
 	flags.DurationVar(&cfg.Limits.TransferTimeout, "transfer-timeout", cfg.Limits.TransferTimeout, "time limit of one git command that reads a bundle (env IRELAY_TRANSFER_TIMEOUT)")
+	flags.Var(bins, "agent-bin", "the file an agent program runs, as name=path; repeatable, a flag replaces the env entry of its name (env IRELAY_AGENT_BIN is name=path,name=path)")
 	flags.BoolVar(&showVersion, "version", false, "print the relay protocol version and exit")
 	if err := flags.Parse(args); err != nil {
 		return irelay.Config{}, false, fmt.Errorf("parse flags: %w", err)
@@ -164,7 +169,46 @@ func parseConfig(args []string, env func(string) string, output io.Writer) (irel
 	if len(roots) > 0 {
 		cfg.Roots = roots
 	}
+	cfg.AgentBins = bins
 	return cfg, showVersion, nil
+}
+
+// agentBinList is the set of agent program overrides, keyed by program name. It is the value of the repeated --agent-bin
+// flag and of IRELAY_AGENT_BIN: a later entry of the same name replaces an earlier one, so a flag wins over the environment.
+type agentBinList map[string]string
+
+func (a agentBinList) String() string { return "" }
+
+// Set reads one name=path entry from a --agent-bin flag.
+func (a agentBinList) Set(value string) error {
+	name, path, err := splitAgentBin(value)
+	if err != nil {
+		return err
+	}
+	a[name] = path
+	return nil
+}
+
+// setList reads the comma-separated name=path entries of IRELAY_AGENT_BIN. An empty list sets nothing.
+func (a agentBinList) setList(list string) error {
+	for _, entry := range strings.Split(list, ",") {
+		if strings.TrimSpace(entry) == "" {
+			continue
+		}
+		if err := a.Set(entry); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// splitAgentBin splits one name=path entry. The name and the path are both required; the path may hold '=' after the first.
+func splitAgentBin(entry string) (string, string, error) {
+	name, path, found := strings.Cut(strings.TrimSpace(entry), "=")
+	if !found || name == "" || path == "" {
+		return "", "", fmt.Errorf("an agent program entry must be name=path, got %q", entry)
+	}
+	return name, path, nil
 }
 
 func envOr(env func(string) string, name string, fallback string) string {

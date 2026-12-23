@@ -67,15 +67,16 @@ func startNodeWithHub(t *testing.T, node relayproto.Identity, masterFingerprint 
 	return startNodeWithLogger(t, node, masterFingerprint, roots, limits, hub, discardLogger())
 }
 
-// startNodeWithLogger is startNodeWithHub logging to logger, so a test can read what the node logged.
-func startNodeWithLogger(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger) (string, func() error) {
+// startNodeWithLogger is startNodeWithHub logging to logger, so a test can read what the node logged. The options configure
+// the node the way the command line does.
+func startNodeWithLogger(t *testing.T, node relayproto.Identity, masterFingerprint string, roots Roots, limits Limits, hub *EventHub, logger *slog.Logger, opts ...Option) (string, func() error) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, limits, hub, logger)
+		done <- ServeListener(ctx, ln, node, masterFingerprint, roots, limits, hub, logger, opts...)
 	}()
 	var once sync.Once
 	var stopErr error

@@ -231,3 +231,31 @@ func TestRunPrintsTheRealPortWhenListeningOnPortZero(t *testing.T) {
 	require.Len(t, match, 2, "stdout: %s", stdout.String())
 	assert.NotEqual(t, "0", match[1], "port 0 must show the port the node actually bound")
 }
+
+// The agent programs the node may run from an operator path come from IRELAY_AGENT_BIN (name=path entries, comma-separated)
+// and from repeated --agent-bin flags. A flag replaces the environment entry of the same name, and the others are kept.
+func TestParseConfigReadsTheAgentBinsFromEnvironmentAndFlags(t *testing.T) {
+	env := fakeEnv(map[string]string{"IRELAY_AGENT_BIN": "pi=/opt/pi,claude=/env/claude"})
+	args := []string{"--agent-bin", "claude=/flag/claude"}
+
+	cfg, _, err := parseConfig(args, env, io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"claude": "/flag/claude", "pi": "/opt/pi"}, cfg.AgentBins)
+}
+
+// Without any override the node keeps resolving programs on its PATH only.
+func TestParseConfigHasNoAgentBinsByDefault(t *testing.T) {
+	cfg, _, err := parseConfig(nil, fakeEnv(nil), io.Discard)
+
+	require.NoError(t, err)
+	assert.Empty(t, cfg.AgentBins)
+}
+
+// An environment entry without a path is refused with the format it expects, not silently dropped.
+func TestParseConfigRejectsAnAgentBinEntryWithoutAPath(t *testing.T) {
+	_, _, err := parseConfig(nil, fakeEnv(map[string]string{"IRELAY_AGENT_BIN": "claude"}), io.Discard)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "name=path")
+}

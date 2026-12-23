@@ -36,6 +36,8 @@ var wireTypes = []reflect.Type{
 	reflect.TypeOf(relayproto.SearchMatch{}),
 	reflect.TypeOf(relayproto.SearchFile{}),
 	reflect.TypeOf(relayproto.WorktreeSearchResult{}),
+	reflect.TypeOf(relayproto.AgentProgram{}),
+	reflect.TypeOf(relayproto.AgentProgramsResult{}),
 	reflect.TypeOf(relayproto.Hello{}),
 	reflect.TypeOf(relayproto.Event{}),
 	reflect.TypeOf(relayproto.Frame{}),

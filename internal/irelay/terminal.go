@@ -40,6 +40,8 @@ type TerminalHandler struct {
 	exitGrace time.Duration
 	// hooks are the hook settings files of the launches running on this node.
 	hooks hookFiles
+	// programs resolves the program a launch names: the operator's override first, then the PATH.
+	programs Programs
 }
 
 // NewTerminalHandler returns the terminal routes of a node that serves roots.
@@ -61,7 +63,7 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 		writeFailure(h.logger, routeTerminal, w, r, err)
 		return
 	}
-	if open.Name != "" && !programAvailable(open.Name) {
+	if open.Name != "" && !h.programs.Available(open.Name) {
 		writeFailure(h.logger, routeTerminal, w, r, newAPIError(http.StatusUnprocessableEntity, relayproto.CodeProgramNotFound, "el programa %s no está instalado en este nodo: instálalo o configúralo en el nodo", open.Name))
 		return
 	}
@@ -75,7 +77,11 @@ func (h *TerminalHandler) serve(w http.ResponseWriter, r *http.Request) {
 	session := h.newSession()
 	defer session.Close() //nolint:errcheck // a program that is gone has nothing left to stop
 	args := append(append([]string(nil), hookArgs...), open.Args...)
-	if err := session.Start(pty.StartOptions{Name: open.Name, Args: args, Dir: folder, Rows: open.Rows, Cols: open.Cols}); err != nil {
+	program := open.Name
+	if path, ok := h.programs.Override(open.Name); ok {
+		program = path
+	}
+	if err := session.Start(pty.StartOptions{Name: program, Args: args, Dir: folder, Rows: open.Rows, Cols: open.Cols}); err != nil {
 		writeFailure(h.logger, routeTerminal, w, r, fmt.Errorf("start the terminal program %s: %w", open.Name, err))
 		return
 	}
