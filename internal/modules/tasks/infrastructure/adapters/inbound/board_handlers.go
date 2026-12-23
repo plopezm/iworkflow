@@ -65,6 +65,9 @@ type BoardUseCases struct {
 	AgentCatalog    outbound.AgentCatalogPort
 	// NodeCatalog lists the irelay nodes of the run-on selector. Optional: nil shows no selector.
 	NodeCatalog outbound.NodeCatalog
+	// NodeRuntimes narrows the agents the form offers to the ones a chosen irelay node can run. Optional: nil offers no agent
+	// for a node, so a node is never offered agents it cannot run.
+	NodeRuntimes *application.NodeRuntimes
 	// DirtyWorkspace tells whether the local repository of a workspace has uncommitted changes, for the run-on notice.
 	// Optional: nil shows no warning.
 	DirtyWorkspace *application.WorkspaceDirty

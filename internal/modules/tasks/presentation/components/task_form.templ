@@ -218,7 +218,16 @@ const AgentSectionSlot = "task-agent-section"
 
 // AgentSection is the agent runtime select and the dependent selectors of the agent it chooses.
 templ AgentSection(scope string, agent state.AgentFormState) {
-	<div id={ state.Scoped(AgentSectionSlot, scope) } class="stack gap-3">
+	<div
+		id={ state.Scoped(AgentSectionSlot, scope) }
+		class="stack gap-3"
+		hx-get={ state.AgentSectionRefreshPath(scope) }
+		hx-trigger={ state.AgentSectionNodeTrigger() }
+		hx-include={ "#" + state.Scoped(state.RunOnSelectSlot, scope) }
+		hx-target="this"
+		hx-swap="morph:outerHTML"
+		hx-sync="this:replace"
+	>
 		<label class="stack gap-1.5">
 			<span class="text-sm font-medium text-fg">{ msgAgent.T(ctx) }</span>
 			<select
@@ -371,7 +380,7 @@ templ CreateTaskFields(form state.CreateForm) {
 	@ImagePicker()
 	@shared.SelectField(shared.SelectFieldProps{Label: msgPriority.T(ctx), Name: "priority", Value: form.Priority, Options: priorityOptions(ctx)})
 	@shared.SelectField(shared.SelectFieldProps{Label: msgAgentMode.T(ctx), Name: "view_mode", Value: form.ViewMode, Placeholder: msgAgentModeDefault.T(ctx), Options: viewModeOptions(ctx)})
-	@AdvancedOptionsWith(state.Scoped("board-advanced-limits", form.Scope), form.ShowAdvanced, form.MemoryLimit, form.CPULimit, runOnAgent(form.Scope, "", form.Node, form.Nodes, AgentSectionLazy(form.Scope, form.Agent, state.CreateAgentSectionPath(form.Scope, form.Agent))))
+	@AdvancedOptionsWith(state.Scoped("board-advanced-limits", form.Scope), form.ShowAdvanced, form.MemoryLimit, form.CPULimit, runOnAgent(form.Scope, "", form.Node, form.Nodes, AgentSectionLazy(form.Scope, form.Agent, state.CreateAgentSectionPath(form.Scope, form.Agent, form.Node))))
 	if form.LinkKind == "" {
 		<label class="row min-h-10 items-center gap-2 text-sm text-fg">
 			<input type="checkbox" name="start_now" value="on" class="h-5 w-5" checked?={ form.StartNow }/>

@@ -412,6 +412,7 @@ func NewModule(deps Deps) (*Module, error) {
 		DetachFromGraph:     detachFromGraph,
 		AgentCatalog:        deps.AgentCatalog,
 		NodeCatalog:         deps.NodeCatalog,
+		NodeRuntimes:        application.NewNodeRuntimes(nodeAgents, hosts.programs),
 		DirtyWorkspace:      application.NewWorkspaceDirty(lifecycle, worktrees),
 		SidebarArranger:     deps.SidebarArranger,
 	}, clock)

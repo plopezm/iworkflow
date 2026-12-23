@@ -318,16 +318,7 @@ func (u *StartTask) checkNodeAgent(ctx context.Context, task models.Task) error 
 	if err != nil {
 		return err
 	}
-	if !programs.Known {
-		if program == claudeNodeProgram {
-			return nil
-		}
-		return werrors.NodeProgramsUnknown()
-	}
-	if !programs.Has(program) {
-		return werrors.NodeProgramMissing(program)
-	}
-	return nil
+	return nodeProgramRefusal(program, programs)
 }
 
 // onTaskNode returns ctx carrying the node the task runs on, so the runtime launches its agent there. A local task keeps

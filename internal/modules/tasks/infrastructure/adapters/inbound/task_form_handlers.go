@@ -329,6 +329,8 @@ func (h *BoardHandlers) agentSection(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
 	query := r.URL.Query()
+	// The node the agents are offered for: the run-on selector sends it. An edit page that sends none keeps its task's node.
+	node := query.Get(state.NodeField)
 	choices := state.AgentFormState{
 		SelectedRuntime:  query.Get("agent_runtime"),
 		SelectedModel:    query.Get("agent_model"),
@@ -349,6 +351,9 @@ func (h *BoardHandlers) agentSection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		runtime = task.Agent.Runtime
+		if !query.Has(state.NodeField) {
+			node = task.NodeID
+		}
 		choices = state.AgentFormState{
 			SelectedRuntime:  stringOrEmpty(task.Agent.Runtime),
 			SelectedModel:    modelValue(task.Agent),
@@ -360,8 +365,25 @@ func (h *BoardHandlers) agentSection(w http.ResponseWriter, r *http.Request) {
 	if catalogErr != nil {
 		web.LogError(ctx, "could not read the agent catalog of the lazy agent section", catalogErr)
 	}
+	if node != "" {
+		catalog.Runtimes = h.nodeRuntimes(ctx, node, catalog.Runtimes)
+	}
 	choices.Catalog = catalog
 	web.Render(w, r, http.StatusOK, components.AgentSection(scope, choices))
+}
+
+// nodeRuntimes keeps the runtimes the chosen irelay node can run. A node that cannot be asked keeps none: the form shows
+// no agent for it, and the failure is logged.
+func (h *BoardHandlers) nodeRuntimes(ctx context.Context, node string, runtimes []string) []string {
+	if h.uc.NodeRuntimes == nil {
+		return nil
+	}
+	kept, err := h.uc.NodeRuntimes.Filter(ctx, node, runtimes)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the agents of the irelay node for the task form; the form offers none", "error", err)
+		return nil
+	}
+	return kept
 }
 
 // workspaceIDs are the ids of the workspaces, in their order.

@@ -347,15 +347,35 @@ func ProjectBranchSlot(workspaceID string) string {
 }
 
 // CreateAgentSectionPath is the address that loads the agent section of the create page in the background, keeping
-// the choices the form already has.
-func CreateAgentSectionPath(scope string, agent AgentFormState) string {
+// the choices the form already has and offering the agents of the node the form names ("" for this PC).
+func CreateAgentSectionPath(scope string, agent AgentFormState, node string) string {
 	query := url.Values{}
 	query.Set("scope", scope)
 	query.Set("agent_runtime", agent.SelectedRuntime)
 	query.Set("agent_model", agent.SelectedModel)
 	query.Set("agent_thinking", agent.SelectedThinking)
 	query.Set("agent_profile", agent.SelectedProfile)
+	if node != "" {
+		query.Set(NodeField, node)
+	}
 	return "/board/tasks/agent-section?" + query.Encode()
+}
+
+// AgentSectionRefreshPath is the address that refreshes the agent section of a scope when its run-on selector changes. The
+// selector travels with the request, so the path names the scope only.
+func AgentSectionRefreshPath(scope string) string {
+	query := url.Values{}
+	query.Set("scope", scope)
+	return "/board/tasks/agent-section?" + query.Encode()
+}
+
+// agentNodeChangeFilter is the htmx trigger of the agent section refresh: a change of the run-on selector of its own form.
+// It is written without spaces inside its literals, because htmx rebuilds the filter from its tokens.
+const agentNodeChangeFilter = "change[event.target.form===this.closest('form')&&event.target.name==='" + NodeField + "'] from:body"
+
+// AgentSectionNodeTrigger is the hx-trigger of the agent section: a change of the run-on selector.
+func AgentSectionNodeTrigger() string {
+	return agentNodeChangeFilter
 }
 
 // EditAgentSectionPath is the address that loads the agent section of the edit page in the background.
