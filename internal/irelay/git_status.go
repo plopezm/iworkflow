@@ -100,7 +100,10 @@ func scanWorktreeStatus(source io.Reader, limit int) ([]relayproto.WorktreeChang
 			Unstaged: worktree != ' ',
 		})
 	}
-	return changes, false, scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return changes, false, fmt.Errorf("read the entries of git status: %w", err)
+	}
+	return changes, false, nil
 }
 
 // splitNULField is the bufio split function of NUL-terminated fields: each token is one field, without its NUL.
