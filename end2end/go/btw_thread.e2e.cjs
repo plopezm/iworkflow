@@ -34,7 +34,6 @@ const DISCARD = '[data-btw-discard]';
 const SEND = '[data-btw-send]';
 const COPY = '[data-btw-copy]';
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The calls the fake agent logged: forks (role "fork") and the messages of the main agent (role "main").
 function calls() {
@@ -226,6 +225,8 @@ module.exports = {
     {
       name: 'btw thread: a question shows the dashed thread with its badge, streams the answer and polling stops when done',
       fn: async (ctx) => {
+        // A controllable clock, installed before the page loads, lets the test run the poll timers without waiting.
+        await ctx.page.clock.install();
         const task = await claudeTaskPage(ctx, `btw-thread-${tag}`);
         const polls = trackPolls(ctx, task.id);
         await openBtw(ctx);
@@ -255,7 +256,7 @@ module.exports = {
 
         // Polling stops: no further GET of the thread once the answer is done.
         const settled = polls();
-        await sleep(1500);
+        await ctx.page.clock.runFor(5000);
         ctx.assert(polls() === settled, `el hilo sigue sondeando tras terminar (${settled} → ${polls()})`);
         await shot(ctx, 'btw-thread-desktop');
       },
@@ -305,8 +306,13 @@ module.exports = {
         const question = `pregunta sin htmx ${tag}`;
         const before = ctx.page.url();
         await ctx.page.locator(BTW_INPUT).fill(question);
+        // A native submit starts only when nothing cancels the event, so the event itself tells whether the page navigates.
+        await ctx.page.evaluate(() => {
+          window.addEventListener('submit', (e) => { window.__submitCancelled = e.defaultPrevented; });
+        });
         await ctx.page.locator(BTW_INPUT).press('Enter');
-        await sleep(800);
+        await ctx.page.waitForFunction(() => window.__submitCancelled !== undefined);
+        ctx.assert(await ctx.page.evaluate(() => window.__submitCancelled), 'el envío nativo no se canceló');
         ctx.assert(ctx.page.url() === before, `Enter cambió la dirección a ${ctx.page.url()}`);
         ctx.assert(!ctx.page.url().includes('message='), 'la pregunta llegó a la dirección de la página');
         ctx.assert(await ctx.page.locator(BTW_INPUT).inputValue() === question, 'la pregunta debe seguir en la caja');
@@ -376,6 +382,9 @@ module.exports = {
         await ask(ctx, `pregunta enviar ${tag}`);
         await waitAnswerDone(ctx);
         const before = calls().length;
+        // Anything the button sent would be a POST made by its click handler, so it is recorded by the time the mode is off.
+        const posts = [];
+        ctx.page.on('request', (r) => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
         await ctx.page.locator(REGION).locator(SEND).click();
         await ctx.page.waitForFunction(
           (text) => document.querySelector('[data-composer-input]')?.value === text,
@@ -383,7 +392,7 @@ module.exports = {
           { timeout: 5000 },
         );
         await waitMode(ctx, 'off');
-        await sleep(1000);
+        ctx.assert(posts.every((p) => p.endsWith('/btw/discard')), `Enviar al agente… envió algo: ${posts}`);
         ctx.assert(calls().length === before, 'Enviar al agente… envió algo al agente');
         ctx.assert(mainCalls(ANSWER).length === 0, 'la respuesta btw llegó al agente principal');
         ctx.assert(!(await ctx.page.locator('.transcript').innerText()).includes(ANSWER), 'la respuesta btw llegó a la conversación');
@@ -404,7 +413,6 @@ module.exports = {
           ctx.assert((await ctx.page.locator(COMPOSER).first().getAttribute('data-btw-mode')) === null, `${c.label}: el composer tiene modo btw`);
           await ctx.page.locator(MAIN_INPUT).focus();
           await ctx.page.keyboard.press('Alt+KeyB');
-          await sleep(300);
           ctx.assert(await ctx.page.locator(BTW_FORM).count() === 0, `${c.label}: Alt+B abre el modo btw`);
         }
       },

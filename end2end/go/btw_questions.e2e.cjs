@@ -29,7 +29,9 @@ const ASK_INPUT = '[hx-post*="/questions-ask"] [data-btw-input]';
 const ASK_FORM = '[hx-post*="/questions-ask"]';
 const DOCK_TAB = '[data-dock-tab-button]';
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Waits for the server to answer a task action: its effects, the deleted questions among them, are done by then.
+const actionDone = (ctx, action) =>
+  ctx.page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith(`/${action}`) && r.ok());
 
 // A real git repo with README.md on main, for a workspace of its own.
 function uniqueGitRepo(prefix) {
@@ -217,7 +219,6 @@ module.exports = {
         await ctx.page.locator(DOCK_TAB).filter({ hasText: 'Preguntas btw' }).first().click();
         await cardOf(ctx, question).click();
         await body.waitFor({ state: 'visible', timeout: 10000 });
-        await sleep(300);
         ctx.assert(await dockTabs(ctx) === before + 1, 'no debe duplicarse la pestaña de la misma pregunta');
       },
     },
@@ -301,8 +302,10 @@ module.exports = {
         // Discard ends the task and deletes its btw questions. The Actions tab stays, so the list is still reachable, empty.
         await ctx.page.locator('details.actions-danger > summary').first().click();
         ctx.acceptAll();
-        await ctx.page.getByRole('button', { name: 'Descartar', exact: true }).first().click();
-        await sleep(800);
+        await Promise.all([
+          actionDone(ctx, 'discard'),
+          ctx.page.getByRole('button', { name: 'Descartar', exact: true }).first().click(),
+        ]);
         await ctx.goto(`/tasks/${task.id}`);
         await ctx.page.locator('[id^="task-actions"]').first().waitFor({ state: 'attached', timeout: 15000 });
 
@@ -348,9 +351,10 @@ module.exports = {
         await ctx.goto(`/tasks/${task.id}`);
         await ctx.page.locator('[id^="task-actions"]').first().waitFor({ state: 'attached', timeout: 15000 });
         ctx.acceptAll();
-        await ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().click();
-        await ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().waitFor({ timeout: 15000 });
-        await sleep(800);
+        await Promise.all([
+          actionDone(ctx, 'new-session'),
+          ctx.page.getByRole('button', { name: 'Sesión nueva' }).first().click(),
+        ]);
 
         await openList(ctx);
         ctx.assert(await cardOf(ctx, question).count() === 0, 'una sesión nueva debe borrar la pregunta de la tarea');
