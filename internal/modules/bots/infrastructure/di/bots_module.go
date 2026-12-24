@@ -72,6 +72,8 @@ type Module struct {
 	RevokePermission *application.RevokePermission
 	// ToolGate runs the bot tool actions that write outside the profile, only when the user allows them.
 	ToolGate *application.ToolGate
+	// Workspaces are the registered workspaces each bot may see, read-only or writable, as the user assigned them.
+	Workspaces *application.WorkspaceAccess
 	// The web search configuration and the network exceptions of each bot.
 	GetWebSearch         *application.GetWebSearch
 	SaveWebSearch        *application.SaveWebSearch
@@ -169,11 +171,21 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Chunking: models.DefaultChunkOptions(),
 	}
 	roots := tools.NewBotRoots(repository)
-	guardian, auditor, permissionStore, err := newGuard(db, roots)
+	// The workspaces the user assigned to a bot are the guard's extra roots, mounted by the sandbox and listed in the prompt. They
+	// are read through their ids on every use, so a moved or deleted workspace follows or grants nothing.
+	policy, err := workspacePolicy(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("bot workspaces: %w", err)
+	}
+	workspaces := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{
+		Access: persistence.NewWorkspaceAccess(db), Catalog: settings.workspaces, Policy: policy,
+	})
+	extraRoots := tools.NewBotExtraRoots(workspaces)
+	guardian, auditor, permissionStore, err := newGuard(db, roots, extraRoots)
 	if err != nil {
 		return nil, fmt.Errorf("bot guard: %w", err)
 	}
-	executor, err := newCommandExecutor(guardian, auditor)
+	executor, err := newCommandExecutor(guardian, auditor, extraRoots)
 	if err != nil {
 		return nil, fmt.Errorf("bot executor: %w", err)
 	}
@@ -253,7 +265,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		cronTools, tools.NewNotifyTools(notify), httpTools, integrationTools,
 	)
 	runBot := application.NewRunBot(application.RunDeps{
-		Bots: repository, Chat: chat, Tools: registry, Memory: memory,
+		Bots: repository, Chat: chat, Tools: registry, Memory: memory, Workspaces: workspaces,
 	})
 	runner.target = runBot
 	permissions, err := persistence.NewPermissionBook(permissionStore, guardian)
@@ -299,6 +311,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		DecidePermission:     application.NewDecidePermission(permissions),
 		RevokePermission:     application.NewRevokePermission(permissions),
 		ToolGate:             toolGate,
+		Workspaces:           workspaces,
 		GetWebSearch:         application.NewGetWebSearch(webSettings),
 		SaveWebSearch:        application.NewSaveWebSearch(webSettings),
 		DeleteWebSearch:      application.NewDeleteWebSearch(webSettings),
@@ -333,6 +346,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListPermissions:      m.ListPermissions,
 		DecidePermission:     m.DecidePermission,
 		RevokePermission:     m.RevokePermission,
+		Workspaces:           m.Workspaces,
 		GetWebSearch:         m.GetWebSearch,
 		SaveWebSearch:        m.SaveWebSearch,
 		DeleteWebSearch:      m.DeleteWebSearch,

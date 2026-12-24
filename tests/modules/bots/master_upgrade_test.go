@@ -16,8 +16,8 @@ import (
 const masterHighestVersion int64 = 20261224120000
 
 // botsVersions are the bots migrations in the order they run: create_bots, add_claude_code_provider, create_bot_schedules,
-// create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance, bot_tool_approval
-// and bot_permission_detail.
+// create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance, bot_tool_approval,
+// bot_permission_detail and create_bot_workspace_access.
 var botsVersions = []int64{
 	20261224150000,
 	20261224160000,
@@ -28,12 +28,14 @@ var botsVersions = []int64{
 	20261224210000,
 	20261224220000,
 	20261224230000,
+	20261224240000,
 }
 
 // botsTables are the tables the bots migrations create.
 var botsTables = []string{
 	"bot_providers", "bots", "bot_schedules", "bot_schedule_runs", "bot_notifications",
 	"bot_permission_requests", "bot_permission_grants", "bot_fetch_exceptions", "bot_web_search", "bot_guard_audit",
+	"bot_workspace_access",
 }
 
 // masterTables are tables created by master's migrations. The bots migrations must leave them alone.
@@ -114,9 +116,15 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The newest bots step is the pending request detail one; it reverts alone and leaves the tool approval step before it.
+	// The newest bots step is the workspace access one; it reverts alone and leaves the pending request detail step before it.
 	_, err = provider.Down(ctx)
-	require.NoError(t, err, "the newest bots step reverts alone")
+	require.NoError(t, err, "the workspace access step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"bot_workspace_access"}), "the workspace access table goes")
+	assert.Equal(t, 1, columnCount(t, handle, "bot_permission_requests", "detail"), "the detail step before it is still applied")
+
+	// Then the pending request detail step, the newest one left, reverts alone and leaves the tool approval step before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the pending request detail step reverts alone")
 	assert.Equal(t, 0, columnCount(t, handle, "bot_permission_requests", "detail"), "the detail step reverted")
 	assert.Equal(t, 1, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`), "the tool approval step before it is still applied")
 

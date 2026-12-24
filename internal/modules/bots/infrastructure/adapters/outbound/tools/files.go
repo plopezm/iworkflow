@@ -45,8 +45,8 @@ type target struct {
 }
 
 // allow authorizes one file action on path and returns the target. Every path goes through the guard first: a
-// relative path resolves against the bot's directory, and a path outside it needs a grant. The guard's refusal is
-// turned into the message the model reads.
+// relative path resolves against the bot's directory; a path outside it needs an assigned workspace (read, and write or
+// edit when the workspace is writable) or a grant. The guard's refusal is turned into the message the model reads.
 func (a fileAccess) allow(ctx context.Context, action guard.Action, path string) (target, error) {
 	root, err := a.roots(ctx, a.actor)
 	if err != nil {
@@ -59,17 +59,16 @@ func (a fileAccess) allow(ctx context.Context, action guard.Action, path string)
 	if err != nil {
 		return target{}, relativeTo(root, fmt.Errorf("resolve %s: %w", path, err))
 	}
-	if err := a.guard.Authorize(ctx, guard.Request{Actor: a.actor, Action: action, Target: real}); err != nil {
+	// The guard names the root that confines the target: the bot's directory or an assigned workspace. The access uses that
+	// same root, so the decision and the access cannot disagree. An empty root means a grant covers the file alone.
+	confining, err := a.guard.AuthorizeIn(ctx, guard.Request{Actor: a.actor, Action: action, Target: real})
+	if err != nil {
 		return target{}, pathDenial(err, path)
 	}
-	inside := true
-	if _, err := guard.Confine(root, real); err != nil {
-		if !errors.Is(err, guard.ErrOutsideRoot) {
-			return target{}, relativeTo(root, fmt.Errorf("judge %s: %w", path, err))
-		}
-		inside = false
+	if confining == "" {
+		return target{root: root, real: real, inside: false}, nil
 	}
-	return target{root: root, real: real, inside: inside}, nil
+	return target{root: confining, real: real, inside: true}, nil
 }
 
 // pathDenial is the model-facing error for a path the guard did not allow.

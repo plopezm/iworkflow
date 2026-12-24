@@ -122,6 +122,14 @@ var (
 
 	// ErrInvalidPermissionDecision means the decision is not allow once, allow always or deny.
 	ErrInvalidPermissionDecision = errors.New("invalid permission decision")
+
+	// ErrInvalidWorkspaceAccess means a workspace assignment breaks an invariant: its workspace id is blank or not valid text.
+	ErrInvalidWorkspaceAccess = errors.New("invalid workspace access")
+	// ErrWorkspaceNotFound means no registered workspace has the id, so it cannot be assigned to the bot.
+	ErrWorkspaceNotFound = errors.New("workspace not found")
+	// ErrWorkspaceRefused means a workspace cannot be assigned to a bot: its path is or contains the app data folder or the
+	// home folder, or it lies inside the data folder, where the bots' databases and tokens are.
+	ErrWorkspaceRefused = errors.New("workspace cannot be given to a bot")
 )
 
 // ProviderStatusError is a non-2xx answer of a model provider. Message is the provider's own text, truncated and with

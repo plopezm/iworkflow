@@ -137,6 +137,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		CreateSkill:          application.NewCreateSkill(skills),
 		UpdateSkill:          application.NewUpdateSkill(skills),
 		DeleteSkill:          application.NewDeleteSkill(skills),
+		Workspaces:           application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: persistence.NewWorkspaceAccess(db), Policy: models.WorkspacePolicy{DataDir: t.TempDir(), Home: t.TempDir()}}),
 	})
 	r := chi.NewRouter()
 	// The same guard the app puts in front of every route: a cross-site write never reaches the handlers.
