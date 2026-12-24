@@ -59,7 +59,7 @@ func askCollect(t *testing.T, adapter *StreamRuntimeAdapter, cwd, prompt string)
 	question, err := models.NewBtwQuestion(prompt)
 	require.NoError(t, err)
 	var events []models.BtwEvent
-	err = adapter.Ask(context.Background(), taskID, cwd, question, func(event models.BtwEvent) {
+	err = adapter.Ask(context.Background(), taskID, cwd, "", question, func(event models.BtwEvent) {
 		events = append(events, event)
 	})
 	return events, err
@@ -85,17 +85,15 @@ func TestBtwAskPassesTheReadOnlyArgumentsAndRunsInTheWorkingDirectory(t *testing
 	dir := t.TempDir()
 	argsFile := filepath.Join(t.TempDir(), "args")
 	cwdFile := filepath.Join(t.TempDir(), "cwd")
-	// The prompt holds quotes and a variable: the login shell must pass it through untouched.
-	prompt := `¿qué "hay" en $HOME?`
 	adapter := newForkAdapter(t, writeFakeClaude(t,
 		"printf '%s\\n' \"$@\" > '"+argsFile+"'\npwd -P > '"+cwdFile+"'"))
 
-	_, err := askCollect(t, adapter, dir, prompt)
+	_, err := askCollect(t, adapter, dir, "¿qué hay?")
 
 	require.NoError(t, err)
 	gotArgs, err := os.ReadFile(argsFile)
 	require.NoError(t, err)
-	assert.Equal(t, btwArgs(prompt), strings.Split(strings.TrimSuffix(string(gotArgs), "\n"), "\n"))
+	assert.Equal(t, btwArgs(""), strings.Split(strings.TrimSuffix(string(gotArgs), "\n"), "\n"))
 	gotCwd, err := os.ReadFile(cwdFile)
 	require.NoError(t, err)
 	wantCwd, err := filepath.EvalSymlinks(dir)
@@ -176,7 +174,7 @@ func TestBtwAskCancelKillsTheForkAndEndsWithOneCancelledFailure(t *testing.T) {
 	var events []models.BtwEvent
 	askDone := make(chan error, 1)
 	go func() {
-		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), question, func(event models.BtwEvent) {
+		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), "", question, func(event models.BtwEvent) {
 			events = append(events, event)
 		})
 	}()
@@ -216,7 +214,7 @@ func TestBtwAskEndsWhenTheForkExitsWhileADescendantHoldsItsStdout(t *testing.T) 
 	var events []models.BtwEvent
 	askDone := make(chan error, 1)
 	go func() {
-		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), question, func(event models.BtwEvent) {
+		askDone <- adapter.Ask(ctx, taskID, t.TempDir(), "", question, func(event models.BtwEvent) {
 			events = append(events, event)
 		})
 	}()
@@ -268,7 +266,7 @@ func TestBtwAskWithoutAnExitProbeEndsOneWaitDelayAfterTheExitWhenADescendantHold
 	askDone := make(chan error, 1)
 	started := time.Now()
 	go func() {
-		askDone <- adapter.ask(context.Background(), t.TempDir(), question, func(event models.BtwEvent) {
+		askDone <- adapter.ask(context.Background(), t.TempDir(), "", question, func(event models.BtwEvent) {
 			events = append(events, event)
 		}, forkWait{probe: noExitProbe, ownStderr: true, delay: btwTestWaitDelay})
 	}()
@@ -307,7 +305,7 @@ func TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdoutOnly(t *testing.T
 	var events []models.BtwEvent
 	askDone := make(chan error, 1)
 	go func() {
-		askDone <- adapter.ask(context.Background(), t.TempDir(), question, func(event models.BtwEvent) {
+		askDone <- adapter.ask(context.Background(), t.TempDir(), "", question, func(event models.BtwEvent) {
 			events = append(events, event)
 		}, forkWait{probe: noExitProbe, ownStderr: true, delay: btwTestWaitDelay})
 	}()
@@ -326,6 +324,69 @@ func TestBtwAskWithoutAnExitProbeEndsWhenADescendantHoldsStdoutOnly(t *testing.T
 		models.NewBtwDone(120),
 	}, events)
 	requireOneTerminalLast(t, events)
+}
+
+// TestBtwAskSendsTheQuestionOnStdinAndNotInTheArguments checks that the question never reaches argv, where a process
+// listing or a prompt that starts with a dash would show it. The fork reads it from stdin, which the adapter closes after
+// the question, so the fake sees the whole question and nothing else.
+func TestBtwAskSendsTheQuestionOnStdinAndNotInTheArguments(t *testing.T) {
+	argsFile := filepath.Join(t.TempDir(), "args")
+	stdinFile := filepath.Join(t.TempDir(), "stdin")
+	prompt := "--dangerously-skip-permissions ¿qué \"hay\" en $HOME?\nsegunda línea"
+	adapter := newForkAdapter(t, writeFakeClaude(t,
+		"printf '%s\\n' \"$@\" > '"+argsFile+"'\ncat > '"+stdinFile+"'"))
+
+	_, err := askCollect(t, adapter, t.TempDir(), prompt)
+
+	require.NoError(t, err)
+	gotArgs, err := os.ReadFile(argsFile)
+	require.NoError(t, err)
+	assert.NotContains(t, string(gotArgs), "hay", "the question must not be in argv")
+	assert.NotContains(t, string(gotArgs), "dangerously", "the question must not be in argv")
+	gotStdin, err := os.ReadFile(stdinFile)
+	require.NoError(t, err)
+	assert.Equal(t, prompt, string(gotStdin))
+}
+
+// TestBtwAskKeepsADoneAnswerWhenADescendantEscapesTheGroupAndHoldsStderr covers a fork that answers and exits cleanly while
+// a descendant that left the fork's group (setsid) keeps the inherited stderr open. The group kill does not reach it, so
+// exec reports ErrWaitDelay after the exit. That is not a failure: the answer the fork finished stays done.
+func TestBtwAskKeepsADoneAnswerWhenADescendantEscapesTheGroupAndHoldsStderr(t *testing.T) {
+	fixture, err := filepath.Abs(filepath.Join("testdata", "btw", "delta_and_result.jsonl"))
+	require.NoError(t, err)
+	childFile := filepath.Join(t.TempDir(), "child")
+	adapter := newForkAdapter(t, writeFakeClaude(t,
+		"setsid sleep 60 >/dev/null &\necho $! > '"+childFile+"'\ncat '"+fixture+"'"))
+
+	var events []models.BtwEvent
+	askDone := make(chan error, 1)
+	go func() {
+		askDone <- adapter.ask(context.Background(), t.TempDir(), "", mustQuestion(t, "hola"), func(event models.BtwEvent) {
+			events = append(events, event)
+		}, platformForkWait())
+	}()
+	child := waitForPID(t, childFile)
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+
+	select {
+	case err := <-askDone:
+		require.NoError(t, err)
+	case <-time.After(btwWait):
+		t.Fatal("the answer did not end while a descendant held the stderr of the exited fork")
+	}
+	assert.Equal(t, []models.BtwEvent{
+		models.NewBtwDelta("Hola"),
+		models.NewBtwDelta(" mundo"),
+		models.NewBtwDone(120),
+	}, events)
+}
+
+// mustQuestion returns the question of text, failing the test when it is not a valid question.
+func mustQuestion(t *testing.T, text string) models.BtwQuestion {
+	t.Helper()
+	question, err := models.NewBtwQuestion(text)
+	require.NoError(t, err)
+	return question
 }
 
 // waitForPID polls a file the fake fork writes its pid into, and returns the pid once it parses.
@@ -378,10 +439,10 @@ func TestBtwAskClosesItsPipesWhenTheForkEnds(t *testing.T) {
 	}
 	for name, wait := range paths {
 		t.Run(name, func(t *testing.T) {
-			require.NoError(t, adapter.ask(context.Background(), cwd, question, sink, wait))
+			require.NoError(t, adapter.ask(context.Background(), cwd, "", question, sink, wait))
 			before := openFiles(t)
 
-			require.NoError(t, adapter.ask(context.Background(), cwd, question, sink, wait))
+			require.NoError(t, adapter.ask(context.Background(), cwd, "", question, sink, wait))
 
 			assert.Equal(t, before, openFiles(t), "an answer must close the pipes it opened")
 		})

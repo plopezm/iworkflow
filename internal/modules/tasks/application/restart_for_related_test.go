@@ -379,3 +379,24 @@ func TestHandleAgentEventIgnoresTheExitOfAnAgentBeingRestarted(t *testing.T) {
 		})
 	}
 }
+
+// The related restart of a node task checks its worktree on the node and restarts its agent there, as a resume does.
+func TestRelatedRestartOfANodeTaskChecksAndRestartsItOnTheNode(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	task.NodeID = "node-ana"
+	task.ViewMode = models.AgentViewModeTerminal
+	fx := newResumeFixture(task)
+	fx.runtime.running[task.ID] = true
+	fx.related.stored[task.ID.String()] = []string{"ws-api"}
+	restarter := fx.restarter(fx.sink, flushRecorder{runtime: fx.runtime}, application.NewRestartGuard())
+	defer restarter.Close()
+
+	outcome, err := restarter.Request(context.Background(), task.ID, relatedSection)
+
+	require.NoError(t, err)
+	assert.True(t, outcome.Restarted)
+	assert.Equal(t, []string{"node-ana"}, fx.worktrees.existsNodes, "the worktree is checked on the node")
+	require.Len(t, fx.runtime.started, 1)
+	assert.Equal(t, "node-ana", fx.runtime.started[0].node, "the agent restarts on the node")
+}

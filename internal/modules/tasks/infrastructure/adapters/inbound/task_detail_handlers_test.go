@@ -25,11 +25,17 @@ func (f btwThreadsFake) Snapshot(models.TaskID) (models.BtwThread, bool) {
 type capabilitiesFake struct {
 	btw   bool
 	asked []*models.RuntimeID
+	// launched is what BtwAvailable answers: the btw adapter of the launch a task that names no runtime recorded.
+	launched bool
 }
 
 func (f *capabilitiesFake) RuntimeCapabilities(runtime *models.RuntimeID) models.AgentCapabilities {
 	f.asked = append(f.asked, runtime)
 	return models.AgentCapabilities{Btw: f.btw}
+}
+
+func (f *capabilitiesFake) BtwAvailable(models.TaskID) bool {
+	return f.launched
 }
 
 // btwDetailTask is a running task whose agent is claude, the runtime that answers btw questions.

@@ -20,8 +20,8 @@ const (
 	versionFlag  string = "--version"
 )
 
-// Usage is the help text printed with --help.
-const Usage string = "Uso: iworkflow [OPCIONES]\n\n" +
+// usageTemplate is the help text printed with --help; its %s is the name of the executable.
+const usageTemplate string = "Uso: %s [OPCIONES]\n\n" +
 	"Opciones:\n" +
 	"  --no-open            Arranca solo el servidor, sin abrir la web en el navegador\n" +
 	"  --addr DIR:PUERTO    Dirección de escucha (también IWORKFLOW_ADDR); fija el valor y ignora el ajuste guardado\n" +
@@ -29,17 +29,24 @@ const Usage string = "Uso: iworkflow [OPCIONES]\n\n" +
 	"  --version            Muestra la versión\n" +
 	"  -h, --help           Muestra esta ayuda"
 
+// UsageFor returns the help text of the executable called program.
+func UsageFor(program string) string {
+	return fmt.Sprintf(usageTemplate, program)
+}
+
 // ErrBrowserFailed is wrapped when the system opener cannot be started.
 var ErrBrowserFailed = errors.New("no se pudo abrir el navegador")
 
 // UnknownArgumentError reports an argument the executable does not understand.
 type UnknownArgumentError struct {
 	Arg string
+	// Program is the executable name the usage text names.
+	Program string
 }
 
 // Error includes the usage text so the user sees the valid options.
 func (e *UnknownArgumentError) Error() string {
-	return fmt.Sprintf("argumento desconocido: %s\n\n%s", e.Arg, Usage)
+	return fmt.Sprintf("argumento desconocido: %s\n\n%s", e.Arg, UsageFor(e.Program))
 }
 
 // Options are the settings for running the server.
@@ -65,16 +72,18 @@ type Command struct {
 // MissingValueError reports an option that needs a value and did not get one.
 type MissingValueError struct {
 	Flag string
+	// Program is the executable name the usage text names.
+	Program string
 }
 
 // Error includes the usage text so the user sees the valid options.
 func (e *MissingValueError) Error() string {
-	return fmt.Sprintf("falta el valor de %s\n\n%s", e.Flag, Usage)
+	return fmt.Sprintf("falta el valor de %s\n\n%s", e.Flag, UsageFor(e.Program))
 }
 
-// Parse reads the arguments (without the executable name). The browser opens by default. Valued
-// options accept both `--addr value` and `--addr=value`.
-func Parse(args []string) (Command, error) {
+// Parse reads the arguments (without the executable name) of the executable called program, which only names the
+// usage text. The browser opens by default. Valued options accept both `--addr value` and `--addr=value`.
+func Parse(program string, args []string) (Command, error) {
 	options := Options{OpenBrowser: true}
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
@@ -89,13 +98,13 @@ func Parse(args []string) (Command, error) {
 		case name == addrFlag || name == siteRootFlag:
 			if !hasValue {
 				if index+1 >= len(args) {
-					return Command{}, &MissingValueError{Flag: name}
+					return Command{}, &MissingValueError{Flag: name, Program: program}
 				}
 				index++
 				value = args[index]
 			}
 			if value == "" {
-				return Command{}, &MissingValueError{Flag: name}
+				return Command{}, &MissingValueError{Flag: name, Program: program}
 			}
 			if name == addrFlag {
 				options.Addr = value
@@ -103,7 +112,7 @@ func Parse(args []string) (Command, error) {
 				options.SiteRoot = value
 			}
 		default:
-			return Command{}, &UnknownArgumentError{Arg: arg}
+			return Command{}, &UnknownArgumentError{Arg: arg, Program: program}
 		}
 	}
 	return Command{Options: options}, nil

@@ -10,10 +10,12 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"iworkflow/internal/core/dock"
+	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/modules/terminal/application"
 	outbound "iworkflow/internal/modules/terminal/domain/ports/outbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/pty"
+	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/remote"
 	"iworkflow/internal/modules/terminal/infrastructure/adapters/outbound/resolver"
 )
 
@@ -30,6 +32,10 @@ type Dependencies struct {
 	ShellSource pty.ShellSource
 	// Logger receives the diagnostics of the WebSocket transport. Nil means the default logger.
 	Logger *slog.Logger
+	// RemoteNodes finds the irelay nodes the terminals of the tasks run on, and RemoteIdentity is the identity this PC
+	// presents to them. Nil RemoteNodes means no node is known: the remote adapter refuses every node.
+	RemoteNodes    outbound.NodeEndpoints
+	RemoteIdentity relayproto.Identity
 }
 
 // Module exposes the use cases of the terminal module, its routes and its dock tabs.
@@ -44,6 +50,7 @@ type Module struct {
 	ListTerminals    *application.ListTerminals
 
 	sessions *pty.Adapter
+	remote   outbound.RemoteTerminals
 	handlers *inbound.Handlers
 	socket   *inbound.TerminalWebSocket
 }
@@ -51,6 +58,12 @@ type Module struct {
 // Pty returns the session port, so the composition root can run the programs of other modules in sessions.
 func (m *Module) Pty() outbound.PtyPort {
 	return m.sessions
+}
+
+// RemoteTerminals returns the adapter that opens the terminals and the agent programs of the tasks on an irelay node. The
+// composition root gives it to the tasks module, which runs the agents of the node tasks through it.
+func (m *Module) RemoteTerminals() outbound.RemoteTerminals {
+	return m.remote
 }
 
 // Routes mounts the htmx endpoints and the WebSocket of the module.
@@ -91,6 +104,12 @@ func NewModule(deps Dependencies) *Module {
 		ListTerminals:    application.NewListTerminals(sessions),
 		sessions:         sessions,
 	}
+	var remoteTerminals outbound.RemoteTerminals = remote.UnavailableTerminals{}
+	if deps.RemoteNodes != nil {
+		remoteTerminals = remote.NewTerminals(sessions, deps.RemoteNodes, deps.RemoteIdentity)
+	}
+	module.OpenTaskTerminal.SetRemoteTerminals(remoteTerminals)
+	module.remote = remoteTerminals
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
 		List:          module.ListTerminals,
 		OpenWorkspace: module.OpenTerminal,

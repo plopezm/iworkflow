@@ -22,7 +22,7 @@ const (
 	shutdownSlack = 5 * time.Second
 )
 
-// taskLoops are the background loops of the tasks module: the dependency graph, the usage-limit resume and the prune of old merged tasks. They run
+// taskLoops are the background loops of the tasks module: the dependency graph, the usage-limit resume, the prune of old merged tasks and the retry of the pending node results. They run
 // in goroutines the application owns, on a context that outlives the HTTP server's drain, and Shutdown cancels them
 // and waits for every one.
 type taskLoops struct {
@@ -31,20 +31,23 @@ type taskLoops struct {
 	resumeTick time.Duration
 	// pruneTick is the interval of the prune of the old merged tasks.
 	pruneTick time.Duration
+	// resultSyncTick is the interval of the retry of the pending node results.
+	resultSyncTick time.Duration
 	// modelsTick is the interval of the refresh of the stored model lists.
 	modelsTick time.Duration
 	// graphSweeps and resumeSweeps count the sweeps the loops started. The tests read them to see that the loops run.
-	graphSweeps  atomic.Int64
-	resumeSweeps atomic.Int64
-	pruneSweeps  atomic.Int64
-	// cancel stops both loops; nil until Start runs.
+	graphSweeps      atomic.Int64
+	resumeSweeps     atomic.Int64
+	pruneSweeps      atomic.Int64
+	resultSyncSweeps atomic.Int64
+	// cancel stops the loops; nil until Start runs.
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
 
 // newTaskLoops returns the loops with the intervals of the Rust version.
 func newTaskLoops() *taskLoops {
-	return &taskLoops{graphTick: background.GraphTick, resumeTick: background.ResumeTick, pruneTick: background.PruneTick, modelsTick: agentsettingsbackground.RefreshTick}
+	return &taskLoops{graphTick: background.GraphTick, resumeTick: background.ResumeTick, pruneTick: background.PruneTick, resultSyncTick: background.ResultSyncTick, modelsTick: agentsettingsbackground.RefreshTick}
 }
 
 // countedSuccessors counts the sweeps of the graph loop before it runs the trigger.
@@ -69,6 +72,18 @@ type countedResumer struct {
 func (c countedResumer) Execute(ctx context.Context, now time.Time) (int, error) {
 	c.sweeps.Add(1)
 	return c.inner.Execute(ctx, now) //nolint:wrapcheck // The loop classifies the error by its kind; wrapping is not needed.
+}
+
+// countedResultSync counts the sweeps of the result sync loop before it runs the syncer.
+type countedResultSync struct {
+	inner  inbound.PendingResultSyncer
+	sweeps *atomic.Int64
+}
+
+// Execute counts the sweep and retries the pending results. Errors pass through unchanged: the loop logs them.
+func (c countedResultSync) Execute(ctx context.Context) (int, error) {
+	c.sweeps.Add(1)
+	return c.inner.Execute(ctx) //nolint:wrapcheck // The loop logs the error as it is; the node's refusal text is the one the user sees.
 }
 
 // countedPruner counts the sweeps of the prune loop before it runs the pruner.
@@ -97,6 +112,15 @@ func (a *App) Start(ctx context.Context) error {
 	if interrupted > 0 {
 		a.logger.Info("tasks marked as interrupted after the restart", "count", interrupted)
 	}
+	// No btw fork survives a restart: the questions a dead process left streaming are failed before any is asked.
+	// A failure here is only logged, as the hook runs are: the questions are a list, not a blocker of the start.
+	failedQuestions, err := a.tasks.Btw.ReconcileInterrupted(ctx)
+	switch {
+	case err != nil:
+		a.logger.Warn("cannot reconcile the btw questions left streaming by the last process", "error", err)
+	case failedQuestions > 0:
+		a.logger.Info("btw questions left streaming by the last process marked as failed", "count", failedQuestions)
+	}
 	// A hook run still marked running belongs to a process that died: no hook of this process can be alive before the
 	// server starts serving, so those runs are closed here, next to the tasks they belong to.
 	// A failure here is only logged: the records are cosmetic for the status strip and must not keep the server down.
@@ -118,19 +142,27 @@ func (a *App) Start(ctx context.Context) error {
 	return nil
 }
 
-// startLoops runs the three loops in goroutines the application owns. Their context is detached from the start-up
+// startLoops runs every background loop in a goroutine the application owns. The loops are listed once, and the wait group
+// is sized from that list, so adding a loop cannot leave the wait short. Their context is detached from the start-up
 // context, so the loops keep running while the HTTP server drains; Shutdown cancels them afterwards.
 func (a *App) startLoops(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	a.loops.cancel = cancel
-	a.loops.wg.Add(7)
-	go a.runGraphLoop(loopCtx)
-	go a.runResumeLoop(loopCtx)
-	go a.runPruneLoop(loopCtx)
-	go a.runEngramStart(loopCtx)
-	go a.runRuntimeWarmup(loopCtx)
-	go a.runModelsRefreshLoop(loopCtx)
-	go a.runBots(loopCtx)
+	loops := []func(context.Context){
+		a.runGraphLoop,
+		a.runResumeLoop,
+		a.runPruneLoop,
+		a.runResultSyncLoop,
+		a.runNodeEventsLoop,
+		a.runEngramStart,
+		a.runRuntimeWarmup,
+		a.runModelsRefreshLoop,
+		a.runBots,
+	}
+	a.loops.wg.Add(len(loops))
+	for _, loop := range loops {
+		go loop(loopCtx)
+	}
 }
 
 // runBots drives the bot schedules until ctx ends. The module cancels the runs it started and returns once they have all
@@ -183,6 +215,24 @@ func (a *App) runPruneLoop(ctx context.Context) {
 	}
 }
 
+// runResultSyncLoop retries the pending node results until ctx ends. The error is only returned for an invalid interval.
+func (a *App) runResultSyncLoop(ctx context.Context) {
+	defer a.loops.wg.Done()
+	syncer := countedResultSync{inner: a.tasks.PendingResultSync, sweeps: &a.loops.resultSyncSweeps}
+	if err := background.RunResultSyncLoop(ctx, syncer, a.loops.resultSyncTick); err != nil {
+		a.logger.Error("the node result sync loop stopped with an error", "error", err)
+	}
+}
+
+// runNodeEventsLoop follows the agent event streams of the enabled nodes until ctx ends. The error is only returned for an
+// invalid interval, and a module without node streams returns at once.
+func (a *App) runNodeEventsLoop(ctx context.Context) {
+	defer a.loops.wg.Done()
+	if err := background.RunNodeEvents(ctx, a.tasks.NodeEvents); err != nil {
+		a.logger.Error("the node agent events loop stopped with an error", "error", err)
+	}
+}
+
 // runResumeLoop resumes the rate-limited tasks until ctx ends, on the wall clock.
 func (a *App) runResumeLoop(ctx context.Context) {
 	defer a.loops.wg.Done()
@@ -193,7 +243,7 @@ func (a *App) runResumeLoop(ctx context.Context) {
 	}
 }
 
-// stopLoops cancels both loops and waits for them to return. Before Start it does nothing. The wait is bounded by the
+// stopLoops cancels the background loops and waits for every one of them to return. Before Start it does nothing. The wait is bounded by the
 // shutdown step that runs it.
 func (a *App) stopLoops(context.Context) error {
 	if a.loops.cancel == nil {

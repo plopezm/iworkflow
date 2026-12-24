@@ -17,7 +17,7 @@ func TestSearchProjectContentResolvesRootThenSearches(t *testing.T) {
 	query, err := models.NewContentQuery("foo", false, false, false)
 	require.NoError(t, err)
 
-	got, err := application.NewSearchProjectContent(roots, searcher).Execute(context.Background(), anyScope(), query)
+	got, err := application.NewSearchProjectContent(roots, searcher, nil).Execute(context.Background(), anyScope(), query)
 
 	require.NoError(t, err)
 	require.Equal(t, want, got)
@@ -31,7 +31,7 @@ func TestSearchProjectContentUnknownScopeNeverSearches(t *testing.T) {
 	query, err := models.NewContentQuery("foo", false, false, false)
 	require.NoError(t, err)
 
-	_, err = application.NewSearchProjectContent(roots, searcher).Execute(context.Background(), anyScope(), query)
+	_, err = application.NewSearchProjectContent(roots, searcher, nil).Execute(context.Background(), anyScope(), query)
 
 	require.Error(t, err)
 	require.Empty(t, searcher.roots)

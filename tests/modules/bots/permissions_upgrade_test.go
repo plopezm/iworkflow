@@ -14,7 +14,7 @@ import (
 )
 
 // beforeHTTPRequestAction is the last migration before the guard learned the http_request action.
-const beforeHTTPRequestAction int64 = 20261223110000
+const beforeHTTPRequestAction int64 = 20261224190000
 
 // permissionIndexes are the indexes of the permission tables, which the rebuild must recreate.
 var permissionIndexes = []string{

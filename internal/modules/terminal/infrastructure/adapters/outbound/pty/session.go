@@ -17,6 +17,12 @@ var (
 	errStopTimeout error = errors.New("la sesión no terminó a tiempo")
 )
 
+// exitReporter is implemented by a backend whose exit code is not a process state, such as a program that runs on another
+// PC. The reaper prefers it to the state wait returns.
+type exitReporter interface {
+	exitCode() *int32
+}
+
 // session is one live shell with its PTY. The registry owns it and stops it exactly once.
 type session struct {
 	meta     models.TerminalSession
@@ -128,7 +134,12 @@ func (s *session) reap(notify func(exitCode *int32)) {
 	// The state carries the outcome; the error only restates the exit status or a failed wait.
 	state, _ := s.shell.wait()
 	s.exitCode = exitCodeOf(state)
-	s.leftovers = hasSessionMembers(s.shell.pid())
+	if reporter, ok := s.shell.(exitReporter); ok {
+		s.exitCode = reporter.exitCode()
+	}
+	// A backend without a process (pid 0, a stream from another PC) has no session to sweep. Pid 0 must never reach the
+	// process-tree helpers, which would signal this process's own group.
+	s.leftovers = s.shell.pid() > 0 && hasSessionMembers(s.shell.pid())
 	close(s.reaped)
 	if notify != nil {
 		notify(s.exitCode)
@@ -160,7 +171,9 @@ func (s *session) terminate() {
 				killSession(s.shell.pid())
 			}
 		} else {
-			killProcessTree(s.shell.pid())
+			if pid := s.shell.pid(); pid > 0 {
+				killProcessTree(pid)
+			}
 			// Process.Kill fails only when the shell is already gone; that is the state we want.
 			_ = s.shell.kill()
 		}

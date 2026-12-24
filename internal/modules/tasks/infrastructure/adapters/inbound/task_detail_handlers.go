@@ -98,6 +98,11 @@ type DetailUseCases struct {
 	// BtwThreads reads the btw thread the page restores on a reload. Both are optional: nil shows no btw.
 	Capabilities RuntimeCapabilityReader
 	BtwThreads   BtwThreadReader
+	// BtwQuestions reads the stored btw questions of the task: the list, the btw entry of the actions and the answer tabs.
+	// Optional: nil shows no list and the entry only when the runtime answers btw.
+	BtwQuestions BtwQuestionsReader
+	// BtwAsk asks the btw questions of the ask box of the list. Optional: nil shows the list without the box.
+	BtwAsk BtwAsker
 	// JiraPanel is the Jira panel of a task and whether the strip offers its tab. Optional: nil hides the Jira tab.
 	JiraPanel JiraPanels
 	// Terminal tells the terminal session of a task, and TerminalView renders its xterm. Both are optional: without them
@@ -132,7 +137,7 @@ func (h *DetailHandlers) Tabs() []dock.Route {
 				return h.detailTab(ctx, params["id"])
 			},
 		},
-	}, append(h.fileRoutes(), h.subagentRoutes()...)...)
+	}, append(append(h.fileRoutes(), h.subagentRoutes()...), h.btwQuestionRoutes()...)...)
 }
 
 // Mount registers the htmx endpoints of the detail page. Start, abort, resume, finish and discard answer the page;
@@ -157,6 +162,10 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Get("/tasks/{id}/actions", h.taskActions)
 	r.Get("/tasks/{id}/subagents-body", h.subagents)
 	r.Get("/tasks/{id}/subagent-log/{sid}", h.subagentLog)
+	r.Get("/tasks/{id}/questions-body", h.btwQuestionsBody)
+	r.Get("/tasks/{id}/btw-entry", h.btwEntry)
+	r.Get("/tasks/{id}/question-body/{qid}", h.btwQuestionBody)
+	r.Post("/tasks/{id}/questions-ask", h.askBtwQuestion)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
 }
@@ -199,11 +208,12 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	if h.uc.ViewModes != nil {
 		task.ViewMode = h.uc.ViewModes.EffectiveViewMode(ctx, task)
 	}
-	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages()}
+	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages(), ResultPending: task.AwaitsResultSync()}
 	view.CanBtw = h.canBtw(task)
 	if view.CanBtw {
 		view.Btw = h.btwView(ctx, task.ID)
 	}
+	view.BtwList = h.btwListSummary(ctx, task.ID, h.btwListCanOffer(task))
 	transcript, transcriptErr := h.loadTranscript(ctx, task.ID)
 	if transcriptErr != nil {
 		view.TranscriptError = transcriptErr.Error()
@@ -236,9 +246,24 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	return view
 }
 
-// canBtw tells whether the runtime of the task answers btw questions: the same check the use case makes before it asks.
+// canBtw tells whether the runtime of the task answers btw questions: the same check the use case makes before it asks. A
+// task on an irelay node offers none, because its fork would run on this PC.
 func (h *DetailHandlers) canBtw(task models.Task) bool {
-	return h.uc.Capabilities != nil && h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
+	if task.IsRemote() || h.uc.Capabilities == nil {
+		return false
+	}
+	// A task that names no runtime is answered by the launch it recorded: its runtime is only the default it was launched with.
+	if task.Agent.Runtime == nil {
+		launches, ok := h.uc.Capabilities.(BtwLaunchReader)
+		return ok && launches.BtwAvailable(task.ID)
+	}
+	return h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
+}
+
+// btwListCanOffer tells whether the btw entry is offered for the runtime alone. A task reset to backlog has no session, and
+// its reset deleted its questions, so it offers no entry.
+func (h *DetailHandlers) btwListCanOffer(task models.Task) bool {
+	return h.canBtw(task) && task.Status != models.StatusBacklog
 }
 
 // btwView is the btw thread of a task as the page restores it: the empty view when there is none.
@@ -370,7 +395,7 @@ func (h *DetailHandlers) mergeTask(w http.ResponseWriter, r *http.Request) {
 	outcome, runErr := h.uc.Merge.Execute(ctx, id)
 	web.Trigger(w, boardRefreshEvent)
 	if runErr != nil {
-		h.renderPage(w, r, scope, id, errorText(runErr))
+		h.renderPage(w, r, scope, id, actionText(ctx, runErr))
 		return
 	}
 	mapped := dto.MergeOutcomeFromDomain(outcome)
@@ -393,7 +418,7 @@ func (h *DetailHandlers) answerAction(w http.ResponseWriter, r *http.Request, ru
 	}
 	runErr := run(r.Context(), id)
 	web.Trigger(w, boardRefreshEvent)
-	h.renderPage(w, r, scope, id, errorText(runErr))
+	h.renderPage(w, r, scope, id, actionText(r.Context(), runErr))
 }
 
 // leaveAction runs an action that ends the page of the task. A success closes the tab and opens nothing; a
@@ -406,7 +431,7 @@ func (h *DetailHandlers) leaveAction(w http.ResponseWriter, r *http.Request, run
 		return
 	}
 	if runErr := run(ctx, id); runErr != nil {
-		web.Render(w, r, http.StatusOK, shared.ErrorText(runErr.Error()))
+		web.Render(w, r, http.StatusOK, shared.ErrorText(actionText(ctx, runErr)))
 		return
 	}
 	web.Trigger(w, boardRefreshEvent)

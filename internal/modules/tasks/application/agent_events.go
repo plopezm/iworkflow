@@ -27,6 +27,8 @@ type HandleAgentEvent struct {
 	toaster outbound.TaskToaster
 	// shownToasts coalesces the identical notices of a task.
 	shownToasts *noticeCoalescer
+	// sessions keeps the claude session of each task. Optional: nil keeps no session.
+	sessions outbound.TaskAgentSessions
 }
 
 // NewHandleAgentEvent builds the use case.
@@ -37,6 +39,11 @@ func NewHandleAgentEvent(lifecycle *TaskLifecycle, clock Clock) *HandleAgentEven
 // SetToaster makes the use case show the notices of terminal-mode tasks as toasts. Chat-mode tasks show none.
 func (u *HandleAgentEvent) SetToaster(toaster outbound.TaskToaster) {
 	u.toaster = toaster
+}
+
+// SetAgentSessions makes the use case keep the session each agent reports for its task, so the btw questions fork it.
+func (u *HandleAgentEvent) SetAgentSessions(sessions outbound.TaskAgentSessions) {
+	u.sessions = sessions
 }
 
 // SetRestartGuard makes the use case drop the exit of the agents the guard marks, because they are restarted on purpose.
@@ -60,6 +67,10 @@ func (u *HandleAgentEvent) SetIdleHook(hook func(models.TaskID)) {
 func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event models.AgentEvent) error {
 	if _, exited := event.(models.ProcessExited); exited && u.guard.Active(id) {
 		return nil
+	}
+	u.lifecycle.sessionBook.replay(ctx, u.sessions, id, u.clock())
+	if changed, reported := event.(models.AgentSessionChanged); reported {
+		return u.keepSession(ctx, id, changed.SessionRef)
 	}
 	var task *models.Task
 	if event.IsPersistent() {
@@ -114,6 +125,15 @@ func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event 
 		u.onIdle(id)
 	}
 	return nil
+}
+
+// keepSession stores the session the agent reported for its task. The session is not an event of the task: nothing is
+// recorded or published for it. A write that fails for good is kept, and the next event of the task writes it again.
+func (u *HandleAgentEvent) keepSession(ctx context.Context, id models.TaskID, sessionID string) error {
+	if u.sessions == nil {
+		return nil
+	}
+	return u.lifecycle.sessionBook.store(ctx, u.sessions, id, sessionID, u.clock())
 }
 
 // toastTerminalNotice shows the notice as a toast when its task is in terminal mode and the same text was not shown

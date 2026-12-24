@@ -11,6 +11,9 @@ import (
 
 // TaskRepository persists tasks and their events. Every method is atomic: a retry of one call is safe.
 type TaskRepository interface {
+	// The durable pending state of the node results (S10) is part of the task storage: the repository implements it.
+	ResultSyncState
+
 	// Insert stores a new task.
 	Insert(ctx context.Context, task models.Task) error
 	// Find returns nil and no error when the task does not exist.
@@ -37,10 +40,15 @@ type TaskRepository interface {
 	// is set, also replaces the editable projects with projects (an empty list clears them), all in one transaction:
 	// either everything changes or nothing does. Without replaceProjects the stored projects stay as they are.
 	UpdateDetailsRelatedAndProjectsIfBacklog(ctx context.Context, id models.TaskID, title string, prompt string, priority models.TaskPriority, limits models.ResourceLimits, baseBranch string, agent models.TaskAgentOptions, viewMode models.AgentViewMode, workspaceIDs []string, projects []models.TaskProject, replaceProjects bool) (bool, error)
+	// SetNodeIfBacklog changes the irelay node of a task only while it is in backlog; an empty node means this PC. It
+	// returns false, changing nothing, when the task is missing or left backlog.
+	SetNodeIfBacklog(ctx context.Context, id models.TaskID, node string) (bool, error)
 	// ClaimForStart atomically moves a backlog task to starting and fixes its plan (branch, worktree
-	// path and base branch) in one conditional update. It returns false, changing nothing, when the
-	// task is missing or left backlog, so two concurrent starts cannot claim the same task.
-	ClaimForStart(ctx context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error)
+	// path and base branch) in one conditional update. node is the node the caller loaded the task with
+	// (empty means this PC): the claim applies only while the task still has that node, so a task whose
+	// node changed between the load and the claim is refused. It returns false, changing nothing, when the
+	// task is missing, left backlog or changed its node, so two concurrent starts cannot claim the same task.
+	ClaimForStart(ctx context.Context, id models.TaskID, node string, branch string, worktreePath string, baseBranch string) (bool, error)
 	// RevertStartClaim moves a starting task back to backlog. It returns false when the task is not starting.
 	RevertStartClaim(ctx context.Context, id models.TaskID) (bool, error)
 	// ResetToBacklog clears branch, worktree, base branch, error, dialogs and subagents and deletes the

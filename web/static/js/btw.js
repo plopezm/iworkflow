@@ -106,16 +106,11 @@ export function handleBtwKeydown(event) {
   return false;
 }
 
-/** The clicks of the btw controls: entry, exit, the discard, copy, and the move of the answer. */
+/** The clicks of the btw controls: exit, the discard, copy, and the move of the answer. The mode is entered from the keys. */
 export function handleBtwClick(event) {
   const target = event.target;
   if (!target.closest) return;
 
-  if (target.closest('[data-btw-entry]')) {
-    const composer = composerOf(target);
-    if (composer) setMode(composer, true);
-    return;
-  }
   if (target.closest('[data-btw-exit]')) {
     const composer = composerOf(target);
     if (composer) setMode(composer, false);
@@ -150,6 +145,18 @@ function moveToComposer(from) {
   main.setSelectionRange(text.length, text.length);
 }
 
+/**
+ * Cancels the native submit of a btw form. htmx binds the forms once the page is up: until then a submit (Enter in the ask
+ * box, or its button) would send the form as a GET, reloading the page with the question in the URL. The question then
+ * stays in its field, and the next Enter, once htmx has bound the form, sends it. htmx still handles the submit that it
+ * binds: its listener runs after this capture listener and does not look at the cancellation.
+ */
+export function stopNativeBtwSubmit(event) {
+  if (!event.target?.matches?.('[data-btw-form]')) return false;
+  event.preventDefault();
+  return true;
+}
+
 // A question that was accepted clears its field, so the next one starts empty. A refused one keeps the text.
 function onAfterRequest(event) {
   const form = event.target;
@@ -167,5 +174,6 @@ export function installBtw(doc) {
   installed.add(doc);
   registerMorphHook(keepBtwDetailsOpen);
   registerMorphNodeHook(keepBtwSelection);
+  doc.addEventListener('submit', stopNativeBtwSubmit, true);
   doc.addEventListener('htmx:afterRequest', onAfterRequest);
 }

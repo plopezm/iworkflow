@@ -18,6 +18,7 @@ SET branch = ?1,
     updated_at = ?4
 WHERE id = ?5
   AND status = 'backlog'
+  AND node_id IS ?6
 `
 
 type ClaimTaskForStartParams struct {
@@ -26,6 +27,7 @@ type ClaimTaskForStartParams struct {
 	BaseBranch   string
 	UpdatedAt    string
 	ID           string
+	NodeID       *string
 }
 
 func (q *Queries) ClaimTaskForStart(ctx context.Context, arg ClaimTaskForStartParams) (int64, error) {
@@ -35,11 +37,21 @@ func (q *Queries) ClaimTaskForStart(ctx context.Context, arg ClaimTaskForStartPa
 		arg.BaseBranch,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.NodeID,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const clearTaskResultPending = `-- name: ClearTaskResultPending :exec
+UPDATE tasks SET result_pending_since = NULL WHERE id = ?1
+`
+
+func (q *Queries) ClearTaskResultPending(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, clearTaskResultPending, id)
+	return err
 }
 
 const clearTaskResumeAt = `-- name: ClearTaskResumeAt :exec
@@ -112,7 +124,7 @@ const getTaskByID = `-- name: GetTaskByID :one
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE id = ?1
 `
@@ -148,6 +160,8 @@ func (q *Queries) GetTaskByID(ctx context.Context, id string) (Task, error) {
 		&i.AgentThinking,
 		&i.AgentProfile,
 		&i.ViewMode,
+		&i.NodeID,
+		&i.ResultPendingSince,
 	)
 	return i, err
 }
@@ -168,7 +182,7 @@ INSERT INTO tasks (
     id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
     created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
     base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-    agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+    agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, ?8, ?9,
@@ -177,7 +191,7 @@ INSERT INTO tasks (
     ?16, ?17, ?18, ?19,
     ?20, ?21,
     ?22, ?23, ?24,
-    ?25, ?26, ?27
+    ?25, ?26, ?27, ?28
 )
 `
 
@@ -209,6 +223,7 @@ type InsertTaskParams struct {
 	AgentThinking      *string
 	AgentProfile       *string
 	ViewMode           string
+	NodeID             *string
 }
 
 func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) error {
@@ -240,6 +255,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) error {
 		arg.AgentThinking,
 		arg.AgentProfile,
 		arg.ViewMode,
+		arg.NodeID,
 	)
 	return err
 }
@@ -248,7 +264,7 @@ const listActiveTasks = `-- name: ListActiveTasks :many
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE status NOT IN (SELECT value FROM json_each(?1))
   AND (?2 IS NULL OR workspace_id = ?2)
@@ -297,6 +313,8 @@ func (q *Queries) ListActiveTasks(ctx context.Context, arg ListActiveTasksParams
 			&i.AgentThinking,
 			&i.AgentProfile,
 			&i.ViewMode,
+			&i.NodeID,
+			&i.ResultPendingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -315,7 +333,7 @@ const listDoneTasksPage = `-- name: ListDoneTasksPage :many
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE status IN (SELECT value FROM json_each(?1))
   AND (?2 IS NULL OR workspace_id = ?2)
@@ -372,6 +390,8 @@ func (q *Queries) ListDoneTasksPage(ctx context.Context, arg ListDoneTasksPagePa
 			&i.AgentThinking,
 			&i.AgentProfile,
 			&i.ViewMode,
+			&i.NodeID,
+			&i.ResultPendingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -422,7 +442,7 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE (?1 IS NULL OR workspace_id = ?1)
 ORDER BY created_at DESC
@@ -465,6 +485,8 @@ func (q *Queries) ListTasks(ctx context.Context, workspaceID interface{}) ([]Tas
 			&i.AgentThinking,
 			&i.AgentProfile,
 			&i.ViewMode,
+			&i.NodeID,
+			&i.ResultPendingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -483,7 +505,7 @@ const listTasksByStatus = `-- name: ListTasksByStatus :many
 SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
        created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
        base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
-       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
 FROM tasks
 WHERE status IN (SELECT value FROM json_each(?1))
 `
@@ -525,6 +547,73 @@ func (q *Queries) ListTasksByStatus(ctx context.Context, statuses interface{}) (
 			&i.AgentThinking,
 			&i.AgentProfile,
 			&i.ViewMode,
+			&i.NodeID,
+			&i.ResultPendingSince,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTasksResultPending = `-- name: ListTasksResultPending :many
+SELECT id, workspace_id, title, prompt, branch, base_branch, worktree_path, status, error,
+       created_at, updated_at, pending_dialogs, subagents_active, subagents_waiting, priority,
+       base_sha, head_sha, memory_limit_mb, cpu_limit_percent, resume_at, resume_attempts,
+       agent_runtime, agent_model_provider, agent_model_id, agent_thinking, agent_profile, view_mode, node_id, result_pending_since
+FROM tasks
+WHERE result_pending_since IS NOT NULL
+  AND status = 'awaiting_review'
+ORDER BY result_pending_since, id
+`
+
+// Only a task awaiting review has a pending result (models.Task.AwaitsResultSync); a stale mark on any other status is not listed.
+func (q *Queries) ListTasksResultPending(ctx context.Context) ([]Task, error) {
+	rows, err := q.db.QueryContext(ctx, listTasksResultPending)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Task
+	for rows.Next() {
+		var i Task
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Title,
+			&i.Prompt,
+			&i.Branch,
+			&i.BaseBranch,
+			&i.WorktreePath,
+			&i.Status,
+			&i.Error,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.PendingDialogs,
+			&i.SubagentsActive,
+			&i.SubagentsWaiting,
+			&i.Priority,
+			&i.BaseSha,
+			&i.HeadSha,
+			&i.MemoryLimitMb,
+			&i.CpuLimitPercent,
+			&i.ResumeAt,
+			&i.ResumeAttempts,
+			&i.AgentRuntime,
+			&i.AgentModelProvider,
+			&i.AgentModelID,
+			&i.AgentThinking,
+			&i.AgentProfile,
+			&i.ViewMode,
+			&i.NodeID,
+			&i.ResultPendingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -545,6 +634,7 @@ SET branch = '',
     worktree_path = '',
     status = 'backlog',
     error = NULL,
+    result_pending_since = NULL,
     pending_dialogs = '[]',
     subagents_active = 0,
     subagents_waiting = 0,
@@ -614,6 +704,48 @@ type SetTaskDiffRangeParams struct {
 func (q *Queries) SetTaskDiffRange(ctx context.Context, arg SetTaskDiffRangeParams) error {
 	_, err := q.db.ExecContext(ctx, setTaskDiffRange, arg.BaseSha, arg.HeadSha, arg.ID)
 	return err
+}
+
+const setTaskNodeIfBacklog = `-- name: SetTaskNodeIfBacklog :execrows
+UPDATE tasks
+SET node_id = ?1,
+    updated_at = ?2
+WHERE id = ?3
+  AND status = 'backlog'
+`
+
+type SetTaskNodeIfBacklogParams struct {
+	NodeID    *string
+	UpdatedAt string
+	ID        string
+}
+
+func (q *Queries) SetTaskNodeIfBacklog(ctx context.Context, arg SetTaskNodeIfBacklogParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setTaskNodeIfBacklog, arg.NodeID, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setTaskResultPending = `-- name: SetTaskResultPending :execrows
+UPDATE tasks
+SET result_pending_since = COALESCE(result_pending_since, ?1)
+WHERE id = ?2
+`
+
+type SetTaskResultPendingParams struct {
+	Since *string
+	ID    string
+}
+
+// The first instant of a pending result is kept: a repeated mark does not move it.
+func (q *Queries) SetTaskResultPending(ctx context.Context, arg SetTaskResultPendingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setTaskResultPending, arg.Since, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setTaskSubagentActivity = `-- name: SetTaskSubagentActivity :execrows
@@ -736,7 +868,10 @@ func (q *Queries) UpdateTaskPendingDialogs(ctx context.Context, arg UpdateTaskPe
 
 const updateTaskStatus = `-- name: UpdateTaskStatus :execrows
 UPDATE tasks
-SET status = ?1, error = ?2, updated_at = ?3
+SET status = ?1,
+    error = ?2,
+    updated_at = ?3,
+    result_pending_since = CASE WHEN ?1 = 'awaiting_review' THEN result_pending_since ELSE NULL END
 WHERE id = ?4
 `
 
@@ -747,6 +882,7 @@ type UpdateTaskStatusParams struct {
 	ID        string
 }
 
+// The pending result mark is governed by models.Task.AwaitsResultSync: the write that leaves review drops the mark.
 func (q *Queries) UpdateTaskStatus(ctx context.Context, arg UpdateTaskStatusParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateTaskStatus,
 		arg.Status,

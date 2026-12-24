@@ -32,6 +32,13 @@ type RateLimitedResumer interface {
 	Execute(ctx context.Context, now time.Time) (int, error)
 }
 
+// PendingResultSyncer retries the node results that are still pending on the master: the copy is fetched and the node
+// worktree removed. The result sync loop calls it on every tick; it returns how many tasks were synced.
+type PendingResultSyncer interface {
+	// Execute returns how many pending results were synced.
+	Execute(ctx context.Context) (int, error)
+}
+
 // MergedTasksPruner deletes the merged tasks that finished long enough ago. The prune loop calls it on every tick;
 // now is the instant the retention is counted from.
 type MergedTasksPruner interface {

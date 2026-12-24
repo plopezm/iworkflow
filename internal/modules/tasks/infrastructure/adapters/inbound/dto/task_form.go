@@ -57,7 +57,9 @@ type TaskForm struct {
 	AgentModel    string
 	AgentThinking string
 	AgentProfile  string
-	StartNow      bool
+	// Node is the irelay node the task runs on, as the run-on selector sent it; empty is this PC.
+	Node     string
+	StartNow bool
 	// ShowAdvanced says the advanced options were open: the limits count only then (Rust parity). A hidden
 	// limit is ignored, not validated, so the default from the settings applies.
 	ShowAdvanced bool
@@ -111,6 +113,7 @@ func ParseTaskForm(w http.ResponseWriter, r *http.Request) (TaskForm, error) {
 		AgentModel:        first(values, "agent_model"),
 		AgentThinking:     first(values, "agent_thinking"),
 		AgentProfile:      first(values, "agent_profile"),
+		Node:              first(values, "node_id"),
 		StartNow:          first(values, "start_now") == "on",
 		ShowAdvanced:      first(values, "show_advanced") == "on",
 		LinkKind:          first(values, "link_kind"),
@@ -316,6 +319,7 @@ func (f TaskForm) ToUpdate(kept int) (application.UpdateInput, error) {
 		Limits:            input.Limits,
 		Agent:             input.Agent,
 		ViewMode:          input.ViewMode,
+		NodeID:            input.NodeID,
 		BaseBranch:        input.BaseBranch,
 		Images:            images,
 		RemoveIDs:         removed,
@@ -383,6 +387,7 @@ func (f TaskForm) baseTask() (models.NewTask, error) {
 		Limits:     models.ResourceLimits{MemoryMB: memory, CPUPercent: cpu},
 		Agent:      agent,
 		ViewMode:   models.AgentViewMode(strings.TrimSpace(f.ViewMode)),
+		NodeID:     strings.TrimSpace(f.Node),
 		BaseBranch: branch,
 	}, nil
 }

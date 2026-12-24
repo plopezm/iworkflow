@@ -50,13 +50,13 @@ templ DashboardBody(view state.DashboardView) {
 	} else {
 		@shared.SegmentedControl(shared.SegmentedControlProps{
 			Class:     "board-tabs",
-			Options:   DashboardTabOptions(ctx, len(view.RunningTasks)+len(view.PendingTasks)),
-			Selected:  string(state.DefaultBoardTab(len(view.Graph.Nodes), len(view.RunningTasks)+len(view.PendingTasks))),
+			Options:   DashboardTabOptions(ctx, view.ListCount()),
+			Selected:  string(state.DefaultBoardTab(len(view.Graph.Nodes), view.ListCount())),
 			AriaLabel: msgTabsLabel.T(ctx),
 		})
 		<div
 			class="dashboard-panes contents"
-			data-tab={ string(state.DefaultBoardTab(len(view.Graph.Nodes), len(view.RunningTasks)+len(view.PendingTasks))) }
+			data-tab={ string(state.DefaultBoardTab(len(view.Graph.Nodes), view.ListCount())) }
 			data-tab-key="iwf-dashboard-tab"
 		>
 		<div class="dashboard-pane-list contents">

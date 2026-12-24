@@ -27,7 +27,7 @@ func (h *DetailHandlers) taskStatus(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	web.Render(w, r, http.StatusOK, components.TaskStatusBadge(dto.TaskFromDomain(task, h.now()).Status)) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
+	web.Render(w, r, http.StatusOK, components.TaskStatusSlot(dto.TaskFromDomain(task, h.now()).Status, task.AwaitsResultSync())) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }
 
 // taskActions answers the actions of a task as they are now, built from the same page view the detail page uses. A

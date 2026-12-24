@@ -46,18 +46,18 @@ func requireOneTerminalLast(t *testing.T, events []models.BtwEvent) {
 	assert.True(t, events[len(events)-1].Kind.Terminal(), "the terminal event must be last: %+v", events)
 }
 
-func TestBtwArgsRunAReadOnlyForkWithThePromptAfterTheSeparator(t *testing.T) {
+// The question is sent on stdin, so the arguments are the same whatever the question is.
+func TestBtwArgsRunAReadOnlyForkWithoutAPromptArgument(t *testing.T) {
 	require.Equal(t, []string{
 		"-p", "--continue", "--fork-session", "--no-session-persistence",
 		"--tools", "Read,Grep,Glob", "--strict-mcp-config",
 		"--settings", `{"disableAllHooks":true}`, "--disable-slash-commands",
 		"--output-format", "stream-json", "--verbose", "--include-partial-messages",
-		"--", "¿qué hay en main.go?",
-	}, btwArgs("¿qué hay en main.go?"))
+	}, btwArgs(""))
 }
 
 func TestBtwArgsNeverGrantWriteToolsOrMCPServers(t *testing.T) {
-	args := btwArgs("cualquier cosa")
+	args := btwArgs("")
 
 	tools := args[indexOf(t, args, "--tools")+1]
 	assert.Equal(t, "Read,Grep,Glob", tools)
@@ -73,21 +73,11 @@ func TestBtwArgsNeverGrantWriteToolsOrMCPServers(t *testing.T) {
 // The fork inherits the user's settings. Their hooks (memory capture, telemetry, review gates) would record the
 // side question outside the task and break "no new context", so the fork runs with every hook disabled.
 func TestBtwArgsDisableEveryHookAndSlashCommandOfTheUserSettings(t *testing.T) {
-	args := btwArgs("cualquier cosa")
+	args := btwArgs("")
 
 	settings := args[indexOf(t, args, "--settings")+1]
 	assert.JSONEq(t, `{"disableAllHooks":true}`, settings)
 	assert.Contains(t, args, "--disable-slash-commands")
-	assert.Less(t, indexOf(t, args, "--settings"), indexOf(t, args, "--"), "options must precede the separator")
-}
-
-func TestBtwArgsKeepAPromptThatLooksLikeAFlagAsAPositionalArgument(t *testing.T) {
-	for _, prompt := range []string{"--dangerously-skip-permissions", "-p", "--", "x"} {
-		args := btwArgs(prompt)
-		require.GreaterOrEqual(t, len(args), 2)
-		assert.Equal(t, "--", args[len(args)-2], prompt)
-		assert.Equal(t, prompt, args[len(args)-1])
-	}
 }
 
 func indexOf(t *testing.T, values []string, want string) int {

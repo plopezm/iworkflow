@@ -6,6 +6,10 @@ import (
 	"iworkflow/internal/core/i18n"
 )
 
+// msgResultPending labels a finished remote task whose result still awaits its copy on the master (S10): the node keeps
+// its work until the master holds it.
+var msgResultPending = i18n.Msg{En: "Pending sync", Es: "Pendiente de sincronizar", Zh: "待同步", De: "Synchronisierung ausstehend", Fr: "Synchronisation en attente"}
+
 // Status labels of a task, copied from the Rust TaskStatusDto::label (src/modules/tasks/infrastructure/
 // adapters/inbound/dto/task_dto.rs). The keys are the persisted status names.
 var statusLabels = map[string]i18n.Msg{

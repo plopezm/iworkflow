@@ -19,8 +19,9 @@ make run SITE_ADDR=127.0.0.1:3000 ARGS=--no-open
 make dist DIST_DIR=/opt/iworkflow     # empaquetar en otra ruta
 ```
 
-`make dist` regenera templ, sqlc y CSS, compila un binario `iworkflow` sin símbolos y copia
-la carpeta estática `site/` en `dist/`. Ambos son necesarios.
+`make dist` regenera templ, sqlc y CSS, compila dos binarios sin símbolos, `iworkflow` (el servidor que envuelve la
+aplicación de escritorio) e `iworkflow-server` (el [servidor sin interfaz](#servidor-sin-interfaz)), y copia la carpeta
+estática `site/` en `dist/`. Todos son necesarios.
 
 `make run` arranca el binario con `--addr` y `--site-root` desde el directorio actual, así que el `.env` de ese directorio
 también se aplica. Variables de make:
@@ -38,6 +39,27 @@ también se aplica. Variables de make:
 > reverse proxy con TLS. Para limitarlo a la máquina local:
 > `make run SITE_ADDR=127.0.0.1:3000`.
 
-Para desplegarlo en otra máquina, basta con copiar `dist/` y lanzarlo con
-`./iworkflow --addr 0.0.0.0:9000`
-desde dentro de esa carpeta.
+## Servidor sin interfaz
+
+`iworkflow-server` es el mismo servidor web sin la aplicación de escritorio: nunca abre un navegador y nunca muestra
+una ventana. Acepta las mismas opciones que `iworkflow` (ver [Argumentos del ejecutable](configuration.md#argumentos-del-ejecutable));
+`--no-open` se acepta y no cambia nada.
+
+```bash
+make server                                                  # bin/iworkflow-server, para esta máquina
+./bin/iworkflow-server --addr 0.0.0.0:9000 --site-root web/static   # desde la raíz del repositorio
+```
+
+Los archivos de release contienen el binario empaquetado, su carpeta `site/` y las librerías de voz:
+`iworkflow-server-<versión>-<os>.tar.gz` (Linux, macOS) o `.zip` (Windows). Descomprime uno y ejecuta
+`./iworkflow-server --addr 0.0.0.0:9000` desde dentro de su carpeta; `site/` se busca junto al binario.
+
+Para llegar desde otros dispositivos, fija una dirección a la que puedan llegar (`0.0.0.0:9000` para todas las
+interfaces, o la IP de una interfaz) y abre el enlace que imprime el log al arrancar (la línea `access token` lo lleva).
+Una dirección que no es loopback exige el token de acceso por defecto, así que los demás dispositivos entran con él; trata
+el log como sensible. El servidor es HTTPS con un certificado autofirmado que el navegador pide aceptar una vez. Para
+limitar quién puede conectarse, usa un firewall o una red privada como Tailscale (ver [Acceso desde otros dispositivos](configuration.md#acceso-desde-otros-dispositivos)).
+
+Para desplegarlo en otra máquina, copia `dist/` y arranca el servidor desde dentro con
+`./iworkflow-server --addr 0.0.0.0:9000`. `./iworkflow --addr 0.0.0.0:9000` también funciona, pero abre el navegador salvo
+que se use `--no-open`.

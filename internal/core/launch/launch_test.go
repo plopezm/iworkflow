@@ -33,7 +33,7 @@ func TestParse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Parse(tt.args)
+			got, err := Parse("iworkflow", tt.args)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
@@ -42,17 +42,17 @@ func TestParse(t *testing.T) {
 }
 
 func TestParseRejectsUnknownArgumentWithUsage(t *testing.T) {
-	_, err := Parse([]string{"--nope"})
+	_, err := Parse("iworkflow", []string{"--nope"})
 
 	var unknown *UnknownArgumentError
 	require.ErrorAs(t, err, &unknown)
 	assert.Equal(t, "--nope", unknown.Arg)
-	assert.EqualError(t, err, "argumento desconocido: --nope\n\n"+Usage)
+	assert.EqualError(t, err, "argumento desconocido: --nope\n\n"+UsageFor("iworkflow"))
 }
 
 func TestParseRejectsAValuedOptionWithoutValue(t *testing.T) {
 	for _, args := range [][]string{{"--addr"}, {"--site-root="}, {"--addr", ""}} {
-		_, err := Parse(args)
+		_, err := Parse("iworkflow", args)
 
 		var missing *MissingValueError
 		require.ErrorAs(t, err, &missing, args)
@@ -60,9 +60,25 @@ func TestParseRejectsAValuedOptionWithoutValue(t *testing.T) {
 }
 
 func TestUsageText(t *testing.T) {
+	usage := UsageFor("iworkflow")
 	for _, flag := range []string{"--no-open", "--addr", "--site-root", "-h, --help"} {
-		assert.Contains(t, Usage, flag)
+		assert.Contains(t, usage, flag)
 	}
+}
+
+// The usage names the executable that was run, so the headless server reads "iworkflow-server" and not "iworkflow".
+func TestUsageNamesTheExecutable(t *testing.T) {
+	assert.Contains(t, UsageFor("iworkflow-server"), "Uso: iworkflow-server [OPCIONES]\n")
+	assert.Contains(t, UsageFor("iworkflow"), "Uso: iworkflow [OPCIONES]\n")
+}
+
+// Errors name the executable in their usage text too, so a mistyped option of the server shows the server's usage.
+func TestParseErrorsUseTheNameOfTheExecutable(t *testing.T) {
+	_, err := Parse("iworkflow-server", []string{"--nope"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Uso: iworkflow-server [OPCIONES]")
+	assert.NotContains(t, err.Error(), "Uso: iworkflow [OPCIONES]")
 }
 
 func TestBrowserURLMapsUnspecifiedAddressesToLoopback(t *testing.T) {

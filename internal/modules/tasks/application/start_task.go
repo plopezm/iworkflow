@@ -3,8 +3,12 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -18,8 +22,17 @@ import (
 // worktree is kept. The claim moves the task out of backlog atomically, so two concurrent starts never both run it.
 // When the worktree cannot be created, the claim is reverted and the creation error is returned.
 type StartTask struct {
-	lifecycle      *TaskLifecycle
-	worktrees      outbound.Worktree
+	lifecycle *TaskLifecycle
+	worktrees outbound.Worktree
+	// remote gives the worktree hosts of the irelay nodes. Nil, the default, refuses every remote task.
+	remote outbound.RemoteWorktrees
+	// bundler and transfer pack and send the base of a remote task to its node. Nil, the default, refuses the start.
+	bundler  outbound.NodeBundler
+	transfer outbound.NodeTransfer
+	// nodeAgents says which agents run on a node. It is an explicit port, not a capability of the runtime, so a runtime
+	// that hides it does not refuse every node task. Nil refuses every remote task.
+	nodeAgents     outbound.NodeAgents
+	nodePrograms   outbound.NodePrograms
 	runtime        outbound.AgentRuntime
 	launchSettings outbound.LaunchSettings
 	sink           inbound.AgentEventSink
@@ -30,6 +43,8 @@ type StartTask struct {
 	clock          Clock
 	// hooks are the optional lifecycle hooks around the start. Nil runs none.
 	hooks outbound.LifecycleHooks
+	// sessions marks the session pending before the agent starts. Optional: nil marks none.
+	sessions outbound.TaskAgentSessions
 }
 
 var _ inbound.StartTaskUseCase = (*StartTask)(nil)
@@ -61,9 +76,39 @@ func NewStartTask(
 	}
 }
 
+// SetAgentSessions makes the start mark the session of its task pending before the agent starts, so the btw questions
+// never fork a session of an earlier run.
+func (u *StartTask) SetAgentSessions(sessions outbound.TaskAgentSessions) {
+	u.sessions = sessions
+}
+
 // SetLifecycleHooks sets the hooks run before and after the start. Nil, the default, runs none.
 func (u *StartTask) SetLifecycleHooks(hooks outbound.LifecycleHooks) {
 	u.hooks = hooks
+}
+
+// SetRemoteWorktrees sets the worktree hosts of the irelay nodes a task may run on. Nil, the default, refuses every
+// remote task.
+func (u *StartTask) SetRemoteWorktrees(remote outbound.RemoteWorktrees) {
+	u.remote = remote
+}
+
+// SetNodeTransfer sets what a remote task needs before its worktree exists on the node: the bundler that packs the
+// committed base on this PC and the transfer that sends it. Nil, the default, refuses to start any remote task.
+func (u *StartTask) SetNodeTransfer(bundler outbound.NodeBundler, transfer outbound.NodeTransfer) {
+	u.bundler = bundler
+	u.transfer = transfer
+}
+
+// SetNodePrograms sets the probe that asks a node which agent programs it can run, before the claim of a remote task.
+func (u *StartTask) SetNodePrograms(programs outbound.NodePrograms) {
+	u.nodePrograms = programs
+}
+
+// SetNodeAgents sets the port that tells, before any claim, whether the agent of a runtime can run on an irelay node. Nil, the
+// default, refuses every remote task: the composition must wire it.
+func (u *StartTask) SetNodeAgents(agents outbound.NodeAgents) {
+	u.nodeAgents = agents
 }
 
 // Start implements StartTaskUseCase: the create use case and the graph trigger start tasks through it.
@@ -81,6 +126,17 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 	}
 	if !task.Status.CanStart() {
 		return models.Task{}, invalidState("iniciar", task.Status)
+	}
+	// A task that runs on an irelay node is never run on this PC instead. Its node host is resolved here, before the
+	// claim: a node that cannot run it refuses the start with nothing claimed, so the task stays in backlog with no
+	// worktree. The worktree calls of an accepted remote task then run on that host (see createWorktrees).
+	if task.IsRemote() {
+		if _, err := outbound.ResolveNodeWorktree(u.remote, task.NodeID); err != nil {
+			return models.Task{}, err
+		}
+		if err := u.checkNodeLaunch(ctx, task); err != nil {
+			return models.Task{}, err
+		}
 	}
 	workspace, err := u.lifecycle.Workspace(ctx, task.WorkspaceID)
 	if err != nil {
@@ -102,7 +158,8 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 		baseBranch = workspace.BaseBranch
 	}
 
-	claimed, err := u.lifecycle.Repository().ClaimForStart(ctx, id, branch, worktreePath, baseBranch)
+	// The claim applies only while the task has the node it was loaded with: a node changed since the load refuses it.
+	claimed, err := u.lifecycle.Repository().ClaimForStart(ctx, id, task.NodeID, branch, worktreePath, baseBranch)
 	if err != nil {
 		return models.Task{}, err
 	}
@@ -187,22 +244,154 @@ func (u *StartTask) Execute(ctx context.Context, id models.TaskID) (models.Task,
 	return task, nil
 }
 
+// checkNodeLaunch refuses, before anything is claimed, a remote task the node cannot run: an agent in chat (the nodes run
+// their agents in their terminal UI only), images (files of this PC), a multi-project task and related projects (their
+// folders are on this PC), and an agent the nodes cannot run. Each refusal leaves the task in backlog, with no worktree
+// created on the node, and nothing is sent to it.
+func (u *StartTask) checkNodeLaunch(ctx context.Context, task models.Task) error {
+	if u.lifecycle.EffectiveViewMode(ctx, task) != models.AgentViewModeTerminal {
+		return werrors.NodeChatUnsupported()
+	}
+	stored, err := u.attachments.ListByTask(ctx, task.ID)
+	if err != nil {
+		return err
+	}
+	if len(stored) > 0 {
+		return werrors.NodeImagesUnsupported()
+	}
+	_, container, err := u.lifecycle.TaskRepos(ctx, task)
+	if err != nil {
+		return err
+	}
+	if container {
+		return werrors.NodeProjectsUnsupported()
+	}
+	related, err := u.related.HasRelated(ctx, task.ID)
+	if err != nil {
+		return err
+	}
+	if related {
+		return werrors.NodeRelatedUnsupported()
+	}
+	return u.checkNodeAgent(ctx, task)
+}
+
+// errNodeAgentsNotWired means the composition did not wire the node agents port, so no remote task can be checked. It is
+// returned before any claim: a missing wiring fails the start loudly instead of refusing every node task as unsupported.
+var errNodeAgentsNotWired = errors.New("este PC no tiene conectado el puerto NodeAgents: no puede saber qué agentes corren en un nodo")
+
+// errNodeProgramsNotWired is the NodePrograms counterpart of errNodeAgentsNotWired: a remote task is not started on a node
+// whose programs cannot be asked.
+var errNodeProgramsNotWired = errors.New("este PC no tiene conectado el puerto NodePrograms: no puede saber qué programas tiene un nodo")
+
+// claudeNodeProgram is the program of the one agent a node that predates the capability route runs. Such a node is trusted
+// for it alone; any other agent is refused there, because its programs are unknown.
+const claudeNodeProgram = "claude"
+
+// checkNodeAgent refuses an agent the node cannot run, before the claim. The agent must be one a node can run in its terminal
+// UI, and the node must have its program: the node is asked for its programs, and a node that predates the capability
+// route is trusted for Claude Code only. A task with no agent chosen has none to run on a node either.
+func (u *StartTask) checkNodeAgent(ctx context.Context, task models.Task) error {
+	runtime := u.lifecycle.EffectiveAgent(ctx, task).Runtime
+	if runtime == nil {
+		return werrors.NoAgentChosen()
+	}
+	if u.nodeAgents == nil {
+		return errNodeAgentsNotWired
+	}
+	program, runs := u.nodeAgents.NodeProgram(*runtime)
+	if !runs {
+		return werrors.NodeAgentUnsupported()
+	}
+	if u.nodePrograms == nil {
+		return errNodeProgramsNotWired
+	}
+	programs, err := u.nodePrograms.Programs(ctx, task.NodeID)
+	if err != nil {
+		return err
+	}
+	return nodeProgramRefusal(program, programs)
+}
+
+// onTaskNode returns ctx carrying the node the task runs on, so the runtime launches its agent there. A local task keeps
+// ctx as it is.
+func onTaskNode(ctx context.Context, task models.Task) context.Context {
+	if task.IsRemote() {
+		return outbound.WithWorktreeNode(ctx, task.NodeID)
+	}
+	return ctx
+}
+
 // createWorktrees creates the worktree of each repository on the task branch, in order. When one fails, the worktrees
 // already created are removed with the branch, and so is the container of a multi-project task (its folder may exist
 // already). The creation error is returned.
 func (u *StartTask) createWorktrees(ctx context.Context, task models.Task, repos []TaskRepo, container bool) error {
+	// The base branch is checked on this PC, whichever node runs the task: the node has no branch route and the bundle is
+	// built from this repository. This context carries no node, so the call is never routed to one.
 	if err := ensureBaseBranches(ctx, u.worktrees, repos); err != nil {
 		return err
 	}
+	bases, cleanup, err := u.transferBases(ctx, task, repos)
+	defer cleanup()
+	if err != nil {
+		return err
+	}
+	// The worktree calls run on the node of the task: this PC for a local task, its node host otherwise (see the router).
+	ctx = outbound.WithWorktreeNode(ctx, task.NodeID)
 	created := make([]TaskRepo, 0, len(repos))
 	for _, repo := range repos {
-		if err := u.worktrees.Create(ctx, repo.RepoPath, repo.BaseBranch, task.Branch, repo.WorktreePath); err != nil {
+		createCtx := ctx
+		if ref := bases[repo.RepoPath]; ref != "" {
+			createCtx = outbound.WithNodeBase(ctx, ref)
+		}
+		if err := u.worktrees.Create(createCtx, repo.RepoPath, repo.BaseBranch, task.Branch, repo.WorktreePath); err != nil {
 			u.rollbackWorktrees(ctx, task, created, container)
 			return err
 		}
 		created = append(created, repo)
 	}
 	return nil
+}
+
+// transferBases packs the committed base of each repository of a remote task and sends it to the node, so the node can
+// branch from it. It returns the ref the node stored for each repository path, and the cleanup of the bundle files, which
+// the caller runs on every path. A local task has nothing to send. Only commits travel: a failure here leaves nothing
+// created on the node, so the start fails with the task still in backlog. The bundle is always full: the master does
+// not yet know which commits a node already holds.
+func (u *StartTask) transferBases(ctx context.Context, task models.Task, repos []TaskRepo) (map[string]string, func(), error) {
+	noCleanup := func() {}
+	if !task.IsRemote() {
+		return nil, noCleanup, nil
+	}
+	if u.bundler == nil || u.transfer == nil {
+		return nil, noCleanup, fmt.Errorf("%w: %w", werrors.ErrNodeNotReady, werrors.NodeBaseNotSendable())
+	}
+	dir, err := os.MkdirTemp("", "iwf-relay-base-")
+	if err != nil {
+		return nil, noCleanup, fmt.Errorf("preparar la carpeta del paquete de la base: %w", err)
+	}
+	cleanup := func() {
+		if removeErr := os.RemoveAll(dir); removeErr != nil {
+			slog.Warn("could not remove the base bundles of a start", "task_id", task.ID.String(), "path", dir, "error", removeErr)
+		}
+	}
+	bases := make(map[string]string, len(repos))
+	for index, repo := range repos {
+		repoDir := filepath.Join(dir, strconv.Itoa(index))
+		if err := os.Mkdir(repoDir, 0o700); err != nil {
+			return nil, cleanup, fmt.Errorf("preparar la carpeta del paquete de %s: %w", repo.RepoPath, err)
+		}
+		prepared, err := PrepareNodeBase(ctx, u.bundler, repo, nil, repoDir)
+		if err != nil {
+			return nil, cleanup, fmt.Errorf("empaquetar la base %q de %s: %w", repo.BaseBranch, repo.RepoPath, err)
+		}
+		ref, err := u.transfer.TransferBase(ctx, task.NodeID, outbound.NodeRepoKey(repo.RepoPath), prepared.BundlePath, prepared.Tip)
+		if err != nil {
+			return nil, cleanup, fmt.Errorf("enviar la base de %s al nodo: %w", repo.RepoPath, err)
+		}
+		bases[repo.RepoPath] = ref
+	}
+	return bases, cleanup, nil
 }
 
 // rollbackWorktrees removes what createWorktrees made. It is best effort: the start already failed and its error is the
@@ -247,6 +436,7 @@ func (u *StartTask) abandonClaim(ctx context.Context, id models.TaskID, createEr
 // a multi-project task (projectsSection, empty otherwise) follow the prompt, then the related projects of the task are
 // described and allowed as folders of the agent.
 func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSection string) error {
+	ctx = onTaskNode(ctx, task)
 	agent := u.lifecycle.EffectiveAgent(ctx, task)
 	prepared, err := u.launchSettings.Prepare(ctx, task.WorktreePath, agent)
 	if err != nil {
@@ -259,8 +449,15 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	if err != nil {
 		return err
 	}
-	related := u.related.Execute(ctx, task.ID)
+	// The related projects of a remote task are folders of this PC, which its node does not hold: they are not sent.
+	var related RelatedLaunch
+	if !task.IsRemote() {
+		related = u.related.Execute(ctx, task.ID)
+	}
 	options.AddDirs = related.AddDirs
+	if err = u.lifecycle.sessionBook.markPending(ctx, u.sessions, task.ID, u.clock()); err != nil {
+		return err
+	}
 	if err = u.runtime.Start(ctx, task.ID, task.WorktreePath, false, options, u.sink); err != nil {
 		return err
 	}

@@ -172,9 +172,21 @@ func decodeRecord(kind string, record any) (models.AgentEvent, bool) {
 		return notice(models.NoticeError, fmt.Sprintf("Error de extensión (%s): %s",
 			stringOf(record, "extensionPath"), stringOf(record, "error"))), true
 	case "response":
+		command := stringOf(record, "command")
 		if success, ok := boolField(record, "success"); ok && !success {
+			// The state reply is the btw handshake, not a command the user sent: a rejected one shows no notice in the log of
+			// the main agent. The session stored before is kept, and a btw question then reports why it cannot run.
+			if command == "get_state" {
+				return nil, false
+			}
 			return notice(models.NoticeError, fmt.Sprintf("%s rechazado: %s",
-				stringOf(record, "command"), stringOf(record, "error"))), true
+				command, stringOf(record, "error"))), true
+		}
+		if command == "get_state" {
+			// The session file is what a btw question forks. A reply without one keeps the session stored before.
+			if file := stringOf(field(record, "data"), "sessionFile"); file != "" {
+				return models.AgentSessionChanged{SessionRef: file}, true
+			}
 		}
 		return nil, false
 	case "extension_ui_request":

@@ -45,7 +45,7 @@ func (*sweepRuntime) RuntimeCapabilities(*models.RuntimeID) models.AgentCapabili
 
 type sweepWorktree struct{ outbound.Worktree }
 
-func (sweepWorktree) Exists(context.Context, string) bool { return true }
+func (sweepWorktree) Exists(context.Context, string) (bool, error) { return true, nil }
 
 type sweepSettings struct{}
 

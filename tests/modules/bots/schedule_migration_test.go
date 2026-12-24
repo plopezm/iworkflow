@@ -50,7 +50,7 @@ func TestScheduleMigrationStepsBackAndForwardKeepingBots(t *testing.T) {
 	require.NoError(t, err)
 	goosePlan, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
 	require.NoError(t, err)
-	_, err = goosePlan.DownTo(ctx, 20261221100000)
+	_, err = goosePlan.DownTo(ctx, 20261224160000)
 	require.NoError(t, err)
 	assert.Zero(t, countTables(t, handle), "the schedule tables are gone after Down")
 	var bots int

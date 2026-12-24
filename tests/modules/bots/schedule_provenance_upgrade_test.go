@@ -14,7 +14,7 @@ import (
 // back as the user's prompt, unmarked, as it always was.
 func TestExistingSchedulesKeepTheirBehaviourAfterTheUpgrade(t *testing.T) {
 	ctx := context.Background()
-	handle, provider := openPermissionDB(t, 20261224130000)
+	handle, provider := openPermissionDB(t, 20261224200000)
 	_, err := handle.ExecContext(ctx, `
 		INSERT INTO bot_providers (id, name, kind, base_url, credential_kind, secret) VALUES ('p1', 'P', 'openai', 'https://api.example.com/v1', 'api_key', 'k');
 		INSERT INTO bots (id, name, chat_provider_id, chat_model, workdir, toolsets) VALUES ('b1', 'Bot', 'p1', 'm', '/work', '[]');
@@ -36,7 +36,7 @@ func TestExistingSchedulesKeepTheirBehaviourAfterTheUpgrade(t *testing.T) {
 // schedules and their prompts. The code that reads them is reverted with the step, as any rollback is.
 func TestScheduleProvenanceDownRemovesItsColumnsAndKeepsSchedules(t *testing.T) {
 	ctx := context.Background()
-	handle, provider := openPermissionDB(t, 20261224130000)
+	handle, provider := openPermissionDB(t, 20261224200000)
 	_, err := provider.Up(ctx)
 	require.NoError(t, err)
 	_, err = handle.ExecContext(ctx, `
@@ -46,7 +46,7 @@ func TestScheduleProvenanceDownRemovesItsColumnsAndKeepsSchedules(t *testing.T) 
 			VALUES ('s-new', 'b1', 'New', 'Check it', 'recurring', '0 9 * * *', 'UTC', '2026-12-01T09:00:00.000000000Z', '2026-12-01T09:00:00.000000000Z', 1, 1);`)
 	require.NoError(t, err)
 
-	_, err = provider.DownTo(ctx, 20261224130000)
+	_, err = provider.DownTo(ctx, 20261224200000)
 	require.NoError(t, err)
 
 	assert.Equal(t, 0, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))

@@ -58,7 +58,7 @@ func (f worktreeFixture) makeConflict(t *testing.T) {
 // Rust: git_cli_worktree_adapter_test::creates_worktree_on_new_branch
 func TestCreateWorktreeOnNewBranch(t *testing.T) {
 	f := newWorktreeFixture(t)
-	assert.True(t, f.adapter.Exists(bg(), f.worktree))
+	assert.True(t, worktreeExists(t, f))
 	assert.Equal(t, taskBranch, gitCmd(t, f.worktree, "branch", "--show-current"))
 }
 
@@ -174,7 +174,7 @@ func TestMergeIntoCheckedOutBaseAndRemoveWorktree(t *testing.T) {
 	assert.False(t, outcome.Conflict)
 	assert.FileExists(t, filepath.Join(f.repo, "nuevo.txt"))
 	assert.Equal(t, "Merge tarea", gitCmd(t, f.repo, "log", "-1", "--format=%s"))
-	assert.False(t, f.adapter.Exists(bg(), f.worktree))
+	assert.False(t, worktreeExists(t, f))
 	assert.Empty(t, gitCmd(t, f.repo, "branch", "--list", taskBranch))
 }
 
@@ -339,9 +339,9 @@ func TestStaleMergeWorktreeDoesNotBlockLaterMerges(t *testing.T) {
 // Rust: exists_reflects_worktree_folder_presence
 func TestExistsReflectsWorktreeFolderPresence(t *testing.T) {
 	f := newWorktreeFixture(t)
-	assert.True(t, f.adapter.Exists(bg(), f.worktree))
+	assert.True(t, worktreeExists(t, f))
 	require.NoError(t, os.RemoveAll(f.worktree))
-	assert.False(t, f.adapter.Exists(bg(), f.worktree))
+	assert.False(t, worktreeExists(t, f))
 }
 
 // Rust: pin_range_returns_merge_base_and_tip_and_creates_ref
@@ -772,4 +772,12 @@ func TestRemoveParksTheWorktreeAndPurgesItInTheBackground(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(f.root, ".trash"))
 	require.NoError(t, err)
 	assert.Empty(t, entries)
+}
+
+// worktreeExists asks the adapter whether the fixture worktree exists; this PC always can tell.
+func worktreeExists(t *testing.T, f worktreeFixture) bool {
+	t.Helper()
+	exists, err := f.adapter.Exists(bg(), f.worktree)
+	require.NoError(t, err)
+	return exists
 }

@@ -6,3 +6,12 @@ import shared "iworkflow/internal/core/components"
 templ TaskStatusBadge(status string) {
 	@shared.Badge(statusText(ctx, status), statusVariant(status))
 }
+
+// TaskStatusSlot is the status of a task and, while its result awaits its copy on the master, the "pending sync" label.
+// The status slot refreshes with it, so the label follows the status without a reload of the page.
+templ TaskStatusSlot(status string, resultPending bool) {
+	@TaskStatusBadge(status)
+	if resultPending {
+		@shared.Badge(msgResultPending.T(ctx), "warn")
+	}
+}

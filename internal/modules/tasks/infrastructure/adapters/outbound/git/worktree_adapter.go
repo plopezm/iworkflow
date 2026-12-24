@@ -16,6 +16,8 @@ import (
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
+
+	"iworkflow/internal/core/redact"
 )
 
 // Folders inside the worktrees root that the adapter owns. The sweep leaves both alone when it finds
@@ -61,8 +63,13 @@ func (a *WorktreeAdapter) WorktreePath(workspaceName string, dirName string) str
 	return filepath.Join(a.root, workspaceName, dirName)
 }
 
-// Exists reports whether the worktree folder exists on disk.
-func (a *WorktreeAdapter) Exists(_ context.Context, path string) bool {
+// Exists reports whether the worktree folder exists on disk. This PC always can tell, so it never fails.
+func (a *WorktreeAdapter) Exists(_ context.Context, path string) (bool, error) {
+	return a.onDisk(path), nil
+}
+
+// onDisk reports whether path exists on this PC.
+func (a *WorktreeAdapter) onDisk(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
@@ -127,7 +134,8 @@ func (a *WorktreeAdapter) RefreshRemotes(ctx context.Context, repo string) error
 	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	if _, err := git(fetchCtx, repo, "fetch", "--quiet", "--all", "--prune"); err != nil {
-		return fmt.Errorf("refresh remotes of %s: %w", repo, err)
+		// Git echoes the URL of the remote it failed on, and a URL can carry credentials: nothing of it leaves unredacted.
+		return redactedError{text: redact.RemoteText(fmt.Sprintf("refresh remotes of %s: %v", repo, err)), cause: err}
 	}
 	return nil
 }
@@ -153,9 +161,19 @@ func (a *WorktreeAdapter) refreshRemoteBase(ctx context.Context, repo string, ba
 	defer cancel()
 	refspec := "+" + localRefsPrefix + branch + ":" + remoteRefsPrefix + baseBranch
 	if _, err := git(fetchCtx, repo, "fetch", "--quiet", remote, refspec); err != nil {
-		return werrors.Git(fmt.Sprintf("no se pudo actualizar la rama remota %s: %v", baseBranch, err))
+		return werrors.Git(redact.RemoteText(fmt.Sprintf("no se pudo actualizar la rama remota %s: %v", baseBranch, err)))
 	}
 	return nil
+}
+
+// DirtyTree reports whether repo has uncommitted changes to its tracked files. Untracked files are left out: a node
+// receives only committed code. It only reads the repository.
+func (a *WorktreeAdapter) DirtyTree(ctx context.Context, repo string) (bool, error) {
+	changes, err := git(ctx, repo, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return false, err
+	}
+	return changes != "", nil
 }
 
 // CommitAll stages every change and commits it. The boolean is false when there was nothing to commit.
@@ -239,13 +257,13 @@ func (a *WorktreeAdapter) Remove(ctx context.Context, repo string, path string, 
 	if branch != "" && !models.IsTaskBranch(branch) {
 		return werrors.Git("la rama " + branch + " no es de una tarea; no se borra")
 	}
-	if a.Exists(ctx, path) {
+	if a.onDisk(path) {
 		// git removes any registered worktree it is given, so containment is checked before git runs.
 		if err := a.ensureInsideRoot(path); err != nil {
 			return err
 		}
 	}
-	if a.Exists(ctx, path) && !a.deferRemoval(ctx, repo, path) {
+	if a.onDisk(path) && !a.deferRemoval(ctx, repo, path) {
 		if err := a.removeNow(ctx, repo, path); err != nil {
 			return err
 		}

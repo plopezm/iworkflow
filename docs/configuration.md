@@ -8,9 +8,11 @@ Environment variables (`.env` is supported, see `.env.example`):
 
 | Variable | Default |
 |---|---|
-| `IWF_HOME` | `~/.iworkflow`. Data folder; everything below is derived from it and cannot be set separately: `workspaces.db` (SQLite, automatic migrations), `worktrees/`, `attachments/` (images attached to tasks; deleted when the task ends), `agents-files/` (`AGENTS.md` library), `cursor-sessions/` and `agy-sessions/` (each task's ACP session id, to resume it), `models/` (speech model for voice dictation; `make model` downloads it), `bots/` (one memory file per [bot](bots.md#memory)), `tls/` and `logs/` |
+| `IWF_HOME` | `~/.iworkflow`. Data folder; everything below is derived from it and cannot be set separately: `workspaces.db` (SQLite, automatic migrations), `worktrees/`, `attachments/` (images attached to tasks; deleted when the task ends), `agents-files/` (`AGENTS.md` library), `cursor-sessions/` and `agy-sessions/` (each task's ACP session id, to resume it), `models/` (speech model for voice dictation; `make model` downloads it), `bots/` (one memory file per [bot](bots.md#memory)), `tls/`, `relay/` (the master's certificate that relay nodes pin, see [Relay mode](relay.md)) and `logs/` |
 | `IWF_GENTLE_SHELL_BIN` | `gentle-shell` (launched as `--mode rpc` with `GENTLE_SHELL_INTERACTIVE_HOST=1`) |
 | `IWF_PI_BIN` | `pi` (`pi` runtime, launched as `--mode rpc`) |
+| `PI_CODING_AGENT_DIR` | `~/.pi/agent`. The pi agent directory. The [btw](btw.md) forks of `pi` and `gentle-shell` read the extension of a packaged provider from its `npm` folder |
+| `IWF_PI_BTW_EXTENSIONS` | Empty. Extensions that the [btw](btw.md) forks of `pi` and `gentle-shell` load, separated as in `PATH`. Absolute paths only: a relative one stops the start (`IWF_PI_BTW_EXTENSIONS must hold absolute paths`), since it would resolve inside the worktree. It replaces the extension of the session's provider that is otherwise discovered in the agent directory |
 | `IWF_CLAUDE_BIN` | `claude` (`claude` runtime: Claude Code with `-p` and the stream-json protocol; chosen in the runtime selector of the side menu; accepts file edits, asks for confirmation for the rest and reads the project's `AGENTS.md`). The [bots](bots.md#providers) Claude Code provider does not read this variable: it runs `claude` from the `PATH` |
 | `IWF_CURSOR_BIN` | `agent` (`cursor` runtime: Cursor CLI in ACP server mode, `agent acp`; requires having signed in with `agent login`) |
 | `IWF_AGY_BIN` | `agy` (`agy` runtime: Antigravity CLI in ACP server mode, `agy acp`) |
@@ -83,14 +85,14 @@ There is no default agent. The first time the app is opened it asks, once, in th
 
 | Runtime | Binary | Capabilities |
 |---|---|---|
-| `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | all (steer, follow-up, dialogs, resume, model, thinking, subagents), except btw |
+| `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | all (steer, follow-up, dialogs, resume, model, thinking, subagents) and [btw](btw.md) side questions (read-only fork of the session) |
 | `claude` | `IWF_CLAUDE_BIN` | dialogs, resume, model, thinking and [btw](btw.md) side questions (read-only) |
 | `cursor` | `IWF_CURSOR_BIN` | dialogs, resume and model (the model list is obtained from the agent itself over ACP). File edits are accepted; everything else asks for confirmation |
 | `agy` | `IWF_AGY_BIN` | dialogs, resume, model (obtained over ACP) and thinking. File edits are accepted; everything else asks for confirmation |
 
 ## Executable arguments
 
-On startup, `iworkflow` opens the web UI in the browser (`https://<host>:<port>` of the server; if it listens on `0.0.0.0`, `127.0.0.1` is used).
+On startup, `iworkflow` opens the web UI in the browser (`https://<host>:<port>` of the server; if it listens on `0.0.0.0`, `127.0.0.1` is used). `iworkflow-server` ([headless](production.md#headless-server)) takes the same arguments and never opens a browser; `--no-open` is accepted and changes nothing.
 
 | Argument | Effect |
 |---|---|

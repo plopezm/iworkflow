@@ -79,7 +79,10 @@ type fakeRepository struct {
 	updateDetailsCalls      int
 	insertCalls             int
 	updateDetailsRelatedErr error
-	deleteResult            *bool
+	// setNodeErr makes SetNodeIfBacklog fail; setNodeResult, when set, is the bool it returns instead of the real check.
+	setNodeErr    error
+	setNodeResult *bool
+	deleteResult  *bool
 	// pinned lists the runtimes stored by PinAgentRuntime; pinErr makes it fail.
 	pinned         []string
 	pinErr         error
@@ -156,8 +159,9 @@ func (r *fakeRepository) UpdateStatus(_ context.Context, id models.TaskID, statu
 	return nil
 }
 
-// ClaimForStart moves a backlog task to starting and fixes its plan, like the conditional update does.
-func (r *fakeRepository) ClaimForStart(_ context.Context, id models.TaskID, branch string, worktreePath string, baseBranch string) (bool, error) {
+// ClaimForStart moves a backlog task to starting and fixes its plan, like the conditional update does: it applies only while
+// the task is in backlog and still has the node the caller loaded it with.
+func (r *fakeRepository) ClaimForStart(_ context.Context, id models.TaskID, node string, branch string, worktreePath string, baseBranch string) (bool, error) {
 	r.claims++
 	if r.claimErr != nil {
 		return false, r.claimErr
@@ -166,7 +170,7 @@ func (r *fakeRepository) ClaimForStart(_ context.Context, id models.TaskID, bran
 		return *r.claimResult, nil
 	}
 	task, ok := r.tasks[id]
-	if !ok || task.Status != models.StatusBacklog {
+	if !ok || task.Status != models.StatusBacklog || task.NodeID != node {
 		return false, nil
 	}
 	task.Status, task.Branch, task.WorktreePath, task.BaseBranch = models.StatusStarting, branch, worktreePath, baseBranch
@@ -349,12 +353,15 @@ func (r *fakeRepository) DeleteEvents(_ context.Context, _ models.TaskID) error 
 	return r.deleteEventsErr
 }
 
-// fakePublisher records the published events.
+// fakePublisher records the published events. Publish is called from the btw forks too, so the write is guarded.
 type fakePublisher struct {
+	mu        sync.Mutex
 	published []models.TaskEvent
 }
 
 func (p *fakePublisher) Publish(event models.TaskEvent) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.published = append(p.published, event)
 }
 
@@ -880,4 +887,49 @@ func (h *recordingHooks) Run(ctx context.Context, req models.HookRequest) (model
 		return models.HookReport{Warnings: h.warnings}, h.postErr
 	}
 	return models.HookReport{Warnings: h.warnings}, h.preErr
+}
+
+// SetNodeIfBacklog stores the node of a backlog task, as the conditional update does: a task that left backlog keeps
+// its node, and the call reports false.
+func (r *fakeRepository) SetNodeIfBacklog(_ context.Context, id models.TaskID, node string) (bool, error) {
+	if r.setNodeErr != nil {
+		return false, r.setNodeErr
+	}
+	if r.setNodeResult != nil {
+		return *r.setNodeResult, nil
+	}
+	task, ok := r.tasks[id]
+	if !ok || task.Status != models.StatusBacklog {
+		return false, nil
+	}
+	task.NodeID = node
+	r.tasks[id] = task
+	return true, nil
+}
+
+// fakeNodeCatalog is the node catalog of the tests: the enabled nodes it holds, the failure it reports when err is set,
+// and the number of lookups made.
+type fakeNodeCatalog struct {
+	nodes   []outbound.NodeOption
+	err     error
+	lookups int
+}
+
+// Enabled lists the enabled nodes.
+func (c *fakeNodeCatalog) Enabled(_ context.Context) ([]outbound.NodeOption, error) {
+	return c.nodes, c.err
+}
+
+// Get reports the node when it is enabled.
+func (c *fakeNodeCatalog) Get(_ context.Context, id string) (outbound.NodeOption, bool, error) {
+	c.lookups++
+	if c.err != nil {
+		return outbound.NodeOption{}, false, c.err
+	}
+	for _, node := range c.nodes {
+		if node.ID == id {
+			return node, true, nil
+		}
+	}
+	return outbound.NodeOption{}, false, nil
 }

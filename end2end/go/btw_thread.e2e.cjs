@@ -21,7 +21,10 @@ const CREATE = 'form:has(select[name=workspace_id]):visible';
 const COMPOSER = '[data-composer]';
 const MAIN_INPUT = '[data-composer-input]';
 const MAIN_SEND = '[data-composer-send]';
+// The composer has no /btw button (odd/tasks/btw-actions-list.md L6): these match nothing, and a test checks it.
 const ENTRY = '[data-btw-entry]';
+const ENTRY_ROW = '.btw-entry-row';
+const MAIN_INPUT_FOCUSED = () => document.activeElement?.matches('[data-composer-input]') === true;
 const BTW_FORM = '[data-btw-form]';
 const BTW_INPUT = '[data-btw-input]';
 const BTW_ASK = '[data-btw-form] button[type=submit]';
@@ -31,7 +34,6 @@ const DISCARD = '[data-btw-discard]';
 const SEND = '[data-btw-send]';
 const COPY = '[data-btw-copy]';
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The calls the fake agent logged: forks (role "fork") and the messages of the main agent (role "main").
 function calls() {
@@ -126,8 +128,11 @@ async function waitMode(ctx, value) {
   );
 }
 
+// Enters the btw mode the way the composer offers it now: a "/btw " typed alone at the start of the message box.
 async function openBtw(ctx) {
-  await ctx.page.locator(ENTRY).first().click();
+  const input = ctx.page.locator(MAIN_INPUT).first();
+  await input.fill('');
+  await input.pressSequentially('/btw ');
   await ctx.page.locator(BTW_FORM).waitFor({ state: 'visible', timeout: 5000 });
 }
 
@@ -183,14 +188,15 @@ async function shot(ctx, name) {
 module.exports = {
   tests: [
     {
-      name: 'btw entry: the /btw button, typing "/btw " in the message box and Alt+B switch the composer to Modo btw',
+      name: 'btw entry: the composer has no /btw button; typing "/btw " and Alt+B switch it to Modo btw, Esc returns the focus to the message box',
       fn: async (ctx) => {
         await claudeTaskPage(ctx, `btw-entry-${tag}`);
         await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible' });
         ctx.assert((await modeOf(ctx)) === 'off', 'el composer empieza fuera del modo btw');
-        ctx.assert(await ctx.page.locator(ENTRY).first().isVisible(), 'el botón /btw no se ve en un runtime con btw');
+        ctx.assert(await ctx.page.locator(ENTRY).count() === 0, 'el composer muestra un botón /btw');
+        ctx.assert(await ctx.page.locator(ENTRY_ROW).count() === 0, 'queda la fila vacía del botón /btw');
 
-        // 1. The button.
+        // 1. "/btw " typed alone at the start of the message box.
         await openBtw(ctx);
         await waitMode(ctx, 'on');
         await ctx.page.getByText('Modo btw', { exact: true }).waitFor({ state: 'visible' });
@@ -206,6 +212,7 @@ module.exports = {
         ctx.assert((await ctx.page.locator(MAIN_INPUT).inputValue()) === '', 'el mensaje principal conserva el /btw');
         await ctx.page.keyboard.press('Escape');
         await waitMode(ctx, 'off');
+        ctx.assert(await ctx.page.evaluate(MAIN_INPUT_FOCUSED), 'Esc no devuelve el foco a la caja del mensaje');
 
         // 3. Alt+B from the message box.
         await ctx.page.locator(MAIN_INPUT).focus();
@@ -218,6 +225,8 @@ module.exports = {
     {
       name: 'btw thread: a question shows the dashed thread with its badge, streams the answer and polling stops when done',
       fn: async (ctx) => {
+        // A controllable clock, installed before the page loads, lets the test run the poll timers without waiting.
+        await ctx.page.clock.install();
         const task = await claudeTaskPage(ctx, `btw-thread-${tag}`);
         const polls = trackPolls(ctx, task.id);
         await openBtw(ctx);
@@ -225,7 +234,7 @@ module.exports = {
         await ask(ctx, question);
 
         const region = ctx.page.locator(REGION);
-        await region.locator('.btw-badge', { hasText: 'btw · no se guarda' }).waitFor({ state: 'visible', timeout: 5000 });
+        await region.locator('.btw-badge', { hasText: 'btw · fuera del chat' }).waitFor({ state: 'visible', timeout: 5000 });
         await ctx.page.getByText(/^btw · bifurcado a las \d{2}:\d{2}$/).waitFor({ state: 'visible', timeout: 5000 });
         // The thread is a dashed block with a striped background.
         const look = await region.locator('.btw-thread').evaluate((el) => ({
@@ -247,7 +256,7 @@ module.exports = {
 
         // Polling stops: no further GET of the thread once the answer is done.
         const settled = polls();
-        await sleep(1500);
+        await ctx.page.clock.runFor(5000);
         ctx.assert(polls() === settled, `el hilo sigue sondeando tras terminar (${settled} → ${polls()})`);
         await shot(ctx, 'btw-thread-desktop');
       },
@@ -264,6 +273,9 @@ module.exports = {
         await waitAnswerDone(ctx);
         // The fork answered the question, and the main agent was not sent it.
         ctx.assert(forkCalls(question).length >= 1, 'el fork no recibió la pregunta');
+        // The fork resumes the session the main agent reported (the fake reports "s1"), not the latest one of the folder.
+        const argvs = forkCalls(question).map((c) => c.argv);
+        ctx.assert(argvs.some((argv) => argv.includes('--resume=s1') && argv.includes('--fork-session')), `el fork no reanudó la sesión de la tarea: ${JSON.stringify(argvs)}`);
         ctx.assert(mainCalls(question).length === 0, 'el agente principal recibió la pregunta btw');
         ctx.assert(!(await transcript.innerText()).includes(question), 'la pregunta btw aparece en la conversación principal');
         ctx.assert(!(await transcript.innerText()).includes(ANSWER), 'la respuesta btw aparece en la conversación principal');
@@ -278,6 +290,33 @@ module.exports = {
         ctx.assert(mainCalls(mainText).length === 1, 'el agente principal no recibió exactamente el mensaje principal');
         ctx.assert(mainCalls(question).length === 0, 'el agente principal recibió la pregunta btw tras el refresco');
         ctx.assert(!(await transcript.innerText()).includes(question), 'la pregunta btw llegó a la conversación con el refresco');
+      },
+    },
+    {
+      name: 'btw ask before htmx binds: Enter in the ask box neither reloads the page nor puts the question in the URL',
+      fn: async (ctx) => {
+        await claudeTaskPage(ctx, `btw-nohtmx-${tag}`);
+        await openBtw(ctx);
+        // htmx binds the btw form with its listeners. The same markup without them is the form before htmx binds it: it
+        // has no action, so a native submit used to send the question as a GET, reloading the page with it in the URL.
+        await ctx.page.evaluate(() => {
+          const form = document.querySelector('[data-composer] [data-btw-form]');
+          form.replaceWith(form.cloneNode(true));
+        });
+        const question = `pregunta sin htmx ${tag}`;
+        const before = ctx.page.url();
+        await ctx.page.locator(BTW_INPUT).fill(question);
+        // A native submit starts only when nothing cancels the event, so the event itself tells whether the page navigates.
+        await ctx.page.evaluate(() => {
+          window.addEventListener('submit', (e) => { window.__submitCancelled = e.defaultPrevented; });
+        });
+        await ctx.page.locator(BTW_INPUT).press('Enter');
+        await ctx.page.waitForFunction(() => window.__submitCancelled !== undefined);
+        ctx.assert(await ctx.page.evaluate(() => window.__submitCancelled), 'el envío nativo no se canceló');
+        ctx.assert(ctx.page.url() === before, `Enter cambió la dirección a ${ctx.page.url()}`);
+        ctx.assert(!ctx.page.url().includes('message='), 'la pregunta llegó a la dirección de la página');
+        ctx.assert(await ctx.page.locator(BTW_INPUT).inputValue() === question, 'la pregunta debe seguir en la caja');
+        ctx.assert(forkCalls(question).length === 0, 'el fork no debe recibir una pregunta que no se envió');
       },
     },
     {
@@ -343,6 +382,9 @@ module.exports = {
         await ask(ctx, `pregunta enviar ${tag}`);
         await waitAnswerDone(ctx);
         const before = calls().length;
+        // Anything the button sent would be a POST made by its click handler, so it is recorded by the time the mode is off.
+        const posts = [];
+        ctx.page.on('request', (r) => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
         await ctx.page.locator(REGION).locator(SEND).click();
         await ctx.page.waitForFunction(
           (text) => document.querySelector('[data-composer-input]')?.value === text,
@@ -350,18 +392,17 @@ module.exports = {
           { timeout: 5000 },
         );
         await waitMode(ctx, 'off');
-        await sleep(1000);
+        ctx.assert(posts.every((p) => p.endsWith('/btw/discard')), `Enviar al agente… envió algo: ${posts}`);
         ctx.assert(calls().length === before, 'Enviar al agente… envió algo al agente');
         ctx.assert(mainCalls(ANSWER).length === 0, 'la respuesta btw llegó al agente principal');
         ctx.assert(!(await ctx.page.locator('.transcript').innerText()).includes(ANSWER), 'la respuesta btw llegó a la conversación');
       },
     },
     {
-      name: 'btw is not offered by runtimes without it: no /btw entry, no btw form, Alt+B does nothing (default agent and pi)',
+      name: 'btw is not offered by runtimes without it: no /btw entry, no btw form, Alt+B does nothing (cursor; pi and gentle-shell offer it, see btw_pi)',
       fn: async (ctx) => {
         const cases = [
-          { label: `btw-none-default-${tag}`, runtime: undefined },
-          { label: `btw-none-pi-${tag}`, runtime: 'pi' },
+          { label: `btw-none-cursor-${tag}`, runtime: 'cursor' },
         ];
         for (const c of cases) {
           await createTask(ctx, c.label, { runtime: c.runtime });
@@ -371,7 +412,6 @@ module.exports = {
           ctx.assert((await ctx.page.locator(COMPOSER).first().getAttribute('data-btw-mode')) === null, `${c.label}: el composer tiene modo btw`);
           await ctx.page.locator(MAIN_INPUT).focus();
           await ctx.page.keyboard.press('Alt+KeyB');
-          await sleep(300);
           ctx.assert(await ctx.page.locator(BTW_FORM).count() === 0, `${c.label}: Alt+B abre el modo btw`);
         }
       },
@@ -386,8 +426,11 @@ module.exports = {
         await ctx.goto(`/tasks/${task.id}`);
         await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
 
-        await assertTouch(ctx, ctx.page.locator(ENTRY).first(), 'el botón /btw');
+        // The composer has no /btw button: on a phone the only composer entry is a "/btw " typed in the message box.
+        ctx.assert(await ctx.page.locator(ENTRY).count() === 0, 'en móvil el composer muestra un botón /btw');
+        await ctx.page.locator(MAIN_INPUT).first().waitFor({ state: 'visible', timeout: 5000 });
         await openBtw(ctx);
+        await waitMode(ctx, 'on');
         await assertTouch(ctx, ctx.page.locator(BTW_EXIT), 'el botón Salir');
         await assertTouch(ctx, ctx.page.locator(BTW_ASK), 'el botón Preguntar');
         await ask(ctx, `pregunta movil ${tag}`);

@@ -255,6 +255,15 @@ type OpenWithLauncher struct {
 	Position int64
 }
 
+type RelayNode struct {
+	ID          string
+	Name        string
+	Address     string
+	Fingerprint string
+	Enabled     int64
+	CreatedAt   string
+}
+
 type Task struct {
 	ID                 string
 	WorkspaceID        string
@@ -283,6 +292,14 @@ type Task struct {
 	AgentThinking      *string
 	AgentProfile       *string
 	ViewMode           string
+	NodeID             *string
+	ResultPendingSince *string
+}
+
+type TaskAgentSession struct {
+	TaskID    string
+	SessionID string
+	UpdatedAt string
 }
 
 type TaskAttachment struct {
@@ -294,6 +311,18 @@ type TaskAttachment struct {
 	Path      string
 	SizeBytes int64
 	CreatedAt string
+}
+
+type TaskBtwQuestion struct {
+	Seq      int64
+	ID       string
+	TaskID   string
+	Question string
+	Answer   string
+	Status   string
+	Error    *string
+	AskedAt  string
+	EndedAt  *string
 }
 
 type TaskDependency struct {

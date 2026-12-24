@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/sidechannel"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -242,7 +244,7 @@ func runExtension(t *testing.T, script string) []string {
 	}
 	dir := t.TempDir()
 	extension := filepath.Join(dir, extensionFileName)
-	require.NoError(t, os.WriteFile(extension, piExtension, 0o600))
+	require.NoError(t, os.WriteFile(extension, sidechannel.PiExtension(), 0o600))
 	driver := filepath.Join(dir, "driver.mjs")
 	require.NoError(t, os.WriteFile(driver, []byte(activityDriver), 0o600))
 	channel := filepath.Join(dir, "events.jsonl")
@@ -289,4 +291,22 @@ func TestTheExtensionIgnoresMalformedJobEntries(t *testing.T) {
 		`{"type":"activity","active":1}`,
 		`{"type":"activity","active":0}`,
 	}, lines)
+}
+
+// The events the pi extension writes are the ones the master decodes. An irelay node writes the same extension, so its pi
+// events read as a local run's: a name the extension writes that the master does not decode would be dropped on the node.
+func TestPiExtensionEventsAreDecodedByTheMaster(t *testing.T) {
+	t.Parallel()
+	written := regexp.MustCompile(`\{ type: "([a-z_]+)"`).FindAllStringSubmatch(string(sidechannel.PiExtension()), -1)
+	names := map[string]bool{}
+	for _, match := range written {
+		names[match[1]] = true
+	}
+	for _, want := range []string{"agent_start", "agent_settled", "dialog_start", "dialog_end", "activity"} {
+		require.True(t, names[want], "the extension writes %s", want)
+	}
+	for name := range names {
+		_, ok := DecodeSideLine([]byte(`{"type":"` + name + `","id":"x","title":"t"}`))
+		assert.True(t, ok, "the master decodes the %s event the extension writes", name)
+	}
 }

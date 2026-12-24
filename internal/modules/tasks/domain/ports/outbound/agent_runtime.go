@@ -34,3 +34,14 @@ type AgentRuntime interface {
 	// strip what the runtime does not support before calling Start.
 	RuntimeCapabilities(runtime *models.RuntimeID) models.AgentCapabilities
 }
+
+// NodeAgents is the capability that tells, before any start, whether the agent of a runtime can run on an irelay node. The
+// composition wires it explicitly (StartTask.SetNodeAgents) and fails when the runtime does not implement it; a remote task
+// is refused before it is claimed when its agent cannot run on a node.
+type NodeAgents interface {
+	// RunsOnNode reports whether the agent of the runtime can run on an irelay node.
+	RunsOnNode(runtime models.RuntimeID) bool
+	// NodeProgram returns the name the node resolves the agent of the runtime by, and false when the agent cannot run on a
+	// node. The master sends this name and never a path.
+	NodeProgram(runtime models.RuntimeID) (string, bool)
+}

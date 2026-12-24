@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 
+	treeerrors "iworkflow/internal/modules/project_tree/domain/errors"
 	"iworkflow/internal/modules/project_tree/domain/models"
 	"iworkflow/internal/modules/project_tree/domain/ports/outbound"
 )
@@ -25,6 +26,9 @@ func (u *UnstageProjectPaths) Execute(ctx context.Context, scope models.ProjectS
 	root, err := u.roots.Resolve(ctx, scope)
 	if err != nil {
 		return err
+	}
+	if root.NodeID != "" {
+		return treeerrors.RemoteReadOnly()
 	}
 	return u.git.Unstage(ctx, root.Path, paths)
 }

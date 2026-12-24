@@ -22,10 +22,14 @@ type TaskDetailView struct {
 	Task       dto.TaskDTO
 	Notice     string
 	CanMessage bool
+	// ResultPending reports that the result of the task awaits its copy on the master (S10). The status shows the label.
+	ResultPending bool
 	// CanBtw says the runtime of the task answers btw side questions. False hides the btw entry and the thread. Btw is the
 	// ghost thread of the task; its zero value means there is none. The use case builds it, not this package.
 	CanBtw bool
 	Btw    BtwThreadView
+	// BtwList is the btw entry of the actions: whether it is offered, and the answers still being written.
+	BtwList BtwListSummary
 	// WorkspaceName is the name of the workspace of the task, shown under the title. It is empty when the workspace
 	// could not be read: the header then shows no workspace line.
 	WorkspaceName string

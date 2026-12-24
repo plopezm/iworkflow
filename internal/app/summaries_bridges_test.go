@@ -553,3 +553,29 @@ func TestSummariesAgentCatalogModelsEdgeCases(t *testing.T) {
 	_, err = (&summariesAgentCatalog{models: modelCatalogStub{err: errors.New("no cli")}}).Models(context.Background(), "pi")
 	require.Error(t, err)
 }
+
+// A task that runs on an irelay node has its folder on the node, not on this PC: its worktree path is the node's, and the
+// workspace folder is this PC's repository. No summary agent may run in either, even when the worktree path happens to exist
+// here, so the task is skipped like one with no folder and its Get has no Dir.
+func TestSummariesNodeTaskRunsNoAgentOnThisPC(t *testing.T) {
+	t.Parallel()
+	workspaceID := uuid.New()
+	existing := t.TempDir()
+	task := summariesTask(workspaceID, existing, time.Now())
+	task.NodeID = "node-1"
+	source := &summariesTaskSource{
+		active:     fakeActiveTasks{tasks: []tasksmodels.Task{task}},
+		done:       &fakeDoneTasks{},
+		get:        fakeGetTask{task: task},
+		workspaces: fakeWorkspaces{paths: map[uuid.UUID]string{workspaceID: existing}},
+	}
+
+	infos, err := source.List(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, infos, "a node task must not be described by an agent on this PC")
+
+	info, found, err := source.Get(context.Background(), task.ID.String())
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Empty(t, info.Dir, "a node task has no folder an agent can run in here")
+}

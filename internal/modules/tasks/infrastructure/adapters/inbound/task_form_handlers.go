@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -12,7 +13,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/core/redact"
 	"iworkflow/internal/core/web"
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
@@ -117,6 +120,36 @@ func (h *BoardHandlers) createWorkspaces(w http.ResponseWriter, r *http.Request)
 	}))
 }
 
+// runOnNotice serves the notice under the run-on selector for the node and the workspace the form names. The node is the
+// run-on choice (empty for this PC); the workspace is the edit page's fixed one, or the create page's workspace select. A
+// failed check is logged: the notice then shows without the warning, because the warning never blocks the form.
+//
+// The workspace is read from fixed_workspace_id first and workspace_id only when that is empty. The edit page sends the
+// fixed one in its path and has no workspace select, so the two never both name a workspace; if a request carries both,
+// the fixed workspace (the task's own) wins over the select's value.
+func (h *BoardHandlers) runOnNotice(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	query := r.URL.Query()
+	notice := state.RunOnNotice{
+		Scope:          state.SanitizeScope(query.Get("scope")),
+		FixedWorkspace: query.Get("fixed_workspace_id"),
+		Remote:         query.Get(state.NodeField) != "",
+	}
+	workspaceID := notice.FixedWorkspace
+	if workspaceID == "" {
+		workspaceID = query.Get(state.WorkspaceField)
+	}
+	if notice.Remote && workspaceID != "" && h.uc.DirtyWorkspace != nil {
+		dirty, err := h.uc.DirtyWorkspace.Execute(ctx, workspaceID)
+		if err != nil {
+			web.LogError(ctx, "could not read the local repository for the run-on notice", err)
+		} else {
+			notice.Dirty = dirty
+		}
+	}
+	web.Render(w, r, http.StatusOK, components.RunOnNotice(notice))
+}
+
 // startTask starts a backlog task from its card. The list refreshes either way, because a failed start may have
 // put the task back in backlog with its error; the failure is shown in the notice slot.
 func (h *BoardHandlers) startTask(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +161,7 @@ func (h *BoardHandlers) startTask(w http.ResponseWriter, r *http.Request) {
 	}
 	_, startErr := h.uc.Start.Start(r.Context(), id)
 	web.Trigger(w, boardRefreshEvent)
-	web.Render(w, r, http.StatusOK, components.BoardNotice(scope, errorText(startErr)))
+	web.Render(w, r, http.StatusOK, components.BoardNotice(scope, actionText(r.Context(), startErr)))
 }
 
 // deleteTask deletes a backlog task from its card. The confirmation is asked by the card before the request.
@@ -191,7 +224,7 @@ func (h *BoardHandlers) updateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err = h.uc.Update.Execute(ctx, id, input)
 	if err != nil {
-		web.Render(w, r, http.StatusOK, components.TaskEditResult(err.Error()))
+		web.Render(w, r, http.StatusOK, components.TaskEditResult(boundaryText(ctx, err)))
 		return
 	}
 	web.Trigger(w, boardRefreshEvent)
@@ -279,11 +312,13 @@ func (h *BoardHandlers) loadEdit(ctx context.Context, id models.TaskID) (state.E
 		MemoryLimit:     limitText(view.MemoryLimitMB),
 		CPULimit:        limitText(view.CPUPercent),
 		Agent:           agentState,
-		ShowAdvanced:    view.MemoryLimitMB != nil || view.CPUPercent != nil || hasAgentOverrides,
+		ShowAdvanced:    view.MemoryLimitMB != nil || view.CPUPercent != nil || hasAgentOverrides || task.NodeID != "",
 		Existing:        existing,
 		RelatedProjects: state.RelatedProjectChoices(workspaces, task.WorkspaceID, workspaceIDs(related)),
 		Projects:        state.WithProjectBranches(state.ProjectChoices(workspaces, task.WorkspaceID, projectWorkspaceIDs(projects)), projectBranches(projects)),
 		BoardPath:       state.BoardPath(task.WorkspaceID),
+		Node:            task.NodeID,
+		Nodes:           h.nodeChoices(ctx, task.NodeID),
 	}
 	return form, true, nil
 }
@@ -294,6 +329,8 @@ func (h *BoardHandlers) agentSection(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
 	query := r.URL.Query()
+	// The node the agents are offered for: the run-on selector sends it. An edit page that sends none keeps its task's node.
+	node := query.Get(state.NodeField)
 	choices := state.AgentFormState{
 		SelectedRuntime:  query.Get("agent_runtime"),
 		SelectedModel:    query.Get("agent_model"),
@@ -314,6 +351,9 @@ func (h *BoardHandlers) agentSection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		runtime = task.Agent.Runtime
+		if !query.Has(state.NodeField) {
+			node = task.NodeID
+		}
 		choices = state.AgentFormState{
 			SelectedRuntime:  stringOrEmpty(task.Agent.Runtime),
 			SelectedModel:    modelValue(task.Agent),
@@ -325,8 +365,25 @@ func (h *BoardHandlers) agentSection(w http.ResponseWriter, r *http.Request) {
 	if catalogErr != nil {
 		web.LogError(ctx, "could not read the agent catalog of the lazy agent section", catalogErr)
 	}
+	if node != "" {
+		catalog.Runtimes = h.nodeRuntimes(ctx, node, catalog.Runtimes)
+	}
 	choices.Catalog = catalog
 	web.Render(w, r, http.StatusOK, components.AgentSection(scope, choices))
+}
+
+// nodeRuntimes keeps the runtimes the chosen irelay node can run. A node that cannot be asked keeps none: the form shows
+// no agent for it, and the failure is logged.
+func (h *BoardHandlers) nodeRuntimes(ctx context.Context, node string, runtimes []string) []string {
+	if h.uc.NodeRuntimes == nil {
+		return nil
+	}
+	kept, err := h.uc.NodeRuntimes.Filter(ctx, node, runtimes)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the agents of the irelay node for the task form; the form offers none", "error", err)
+		return nil
+	}
+	return kept
 }
 
 // workspaceIDs are the ids of the workspaces, in their order.
@@ -385,9 +442,40 @@ func limitText(limit *uint32) string {
 	return strconv.FormatUint(uint64(*limit), 10)
 }
 
+// nodeChoices are the choices of the run-on selector. The selector is shown only when a node is enabled or the task
+// names one: the enabled nodes, and the node the task names when that one is no longer enabled, marked unavailable, so
+// the selector never shows this PC for a task that names another node while still letting the user move it there. A
+// failed read offers none, and the save then refuses the node it keeps; the failure is logged as a warning.
+func (h *BoardHandlers) nodeChoices(ctx context.Context, stored string) []state.NodeChoice {
+	if h.uc.NodeCatalog == nil {
+		return nil
+	}
+	options, err := h.uc.NodeCatalog.Enabled(ctx)
+	if err != nil {
+		slog.Warn("could not read the irelay nodes for the task form; the selector offers none", "error", err)
+		return nil
+	}
+	if len(options) == 0 && stored == "" {
+		return nil
+	}
+	choices := make([]state.NodeChoice, 0, len(options)+1)
+	listed := false
+	for _, option := range options {
+		choices = append(choices, state.NodeChoice{ID: option.ID, Name: option.Name})
+		listed = listed || option.ID == stored
+	}
+	if stored != "" && !listed {
+		choices = append(choices, state.NodeChoice{ID: stored, Name: stored, Unavailable: true})
+	}
+	return choices
+}
+
 // boundaryText is the message of a refused form in the language of the request. A form error carries its
 // translations; any other error (a domain rule, whose text is the Spanish one of the Rust version) shows as is.
 func boundaryText(ctx context.Context, err error) string {
+	if errors.Is(err, werrors.ErrInvalidNode) {
+		return dto.NodeUnavailable().Text(ctx)
+	}
 	var formErr *dto.FormError
 	if errors.As(err, &formErr) {
 		return formErr.Text(ctx)
@@ -401,6 +489,20 @@ func errorText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// actionText is the message of a failed action in the language of the request. A refused start on an irelay node has its
+// translations (dto.NodeLaunchRefusal); any other error shows its own text, as errorText does. The generic not-ready text
+// hides the cause of the refusal from the user, so the cause is logged here, with the credentials of its remote removed.
+// Merge and discard both reach the page through this function.
+func actionText(ctx context.Context, err error) string {
+	if refusal := dto.NodeLaunchRefusal(err); refusal != nil {
+		if dto.ReplacesNodeCause(err) {
+			slog.WarnContext(ctx, "a node that is not ready refused the action; the user sees the generic text", "cause", redact.RemoteText(err.Error()))
+		}
+		return refusal.Text(ctx)
+	}
+	return errorText(err)
 }
 
 func (h *BoardHandlers) agentCatalog(ctx context.Context, runtime *models.RuntimeID) (outbound.AgentCatalogInfo, error) {

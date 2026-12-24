@@ -26,7 +26,32 @@ const (
 	btwWaitDelay = 2 * time.Second
 	// btwCancelled is the message of an answer cut short by its context.
 	btwCancelled = "cancelled"
+	// btwSessionGoneText is what claude writes on stderr when the session it is asked to resume does not exist.
+	btwSessionGoneText = "No conversation found with session ID"
 )
+
+// forkSessionArg is the flag that picks the session a fork continues: the task's own session by its id, or the latest
+// session of the folder when no valid id is stored. A value that is not a session id never reaches the command line.
+func forkSessionArg(sessionID string) string {
+	if validSessionID(sessionID) {
+		return "--resume=" + sessionID
+	}
+	return "--continue"
+}
+
+// validSessionID reports whether id has the shape of a claude session id: a UUID, which is letters, digits and dashes,
+// and never starts with a dash, so it cannot be read as a flag.
+func validSessionID(id string) bool {
+	if id == "" || len(id) > 128 || id[0] == '-' {
+		return false
+	}
+	for _, char := range id {
+		if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') && char != '-' {
+			return false
+		}
+	}
+	return true
+}
 
 // btwReadOnlyTools are the only tools a fork may use: it reads and searches the worktree, and never writes it.
 const btwReadOnlyTools = "Read,Grep,Glob"
@@ -45,13 +70,15 @@ type forkWait struct {
 	delay time.Duration
 }
 
-// btwArgs returns the arguments of one read-only fork. It continues the session of the folder with --fork-session,
-// so the main conversation is never written, and nothing is persisted (--no-session-persistence). The prompt comes
-// after "--", so no prompt can be read as a flag. It returns a fresh slice on every call.
-func btwArgs(prompt string) []string {
+// btwArgs returns the arguments of one read-only fork. It forks the session the task's main agent reported (sessionID,
+// resumed by its id), or the latest session of the folder when there is none, with --fork-session, so the main
+// conversation is never written, and nothing is persisted (--no-session-persistence). The question is not an argument:
+// ask sends it on stdin, so it never shows in the process list and no text of it can be read as a flag. It returns a
+// fresh slice on every call.
+func btwArgs(sessionID string) []string {
 	return []string{
 		"-p",
-		"--continue",
+		forkSessionArg(sessionID),
 		"--fork-session",
 		"--no-session-persistence",
 		"--tools", btwReadOnlyTools,
@@ -63,29 +90,31 @@ func btwArgs(prompt string) []string {
 		"--output-format", "stream-json",
 		"--verbose",
 		"--include-partial-messages",
-		"--",
-		prompt,
 	}
 }
 
-// Ask forks the session of the folder cwd, sends it question and streams the answer to sink. Once the fork has
+// Ask forks the session of the task (sessionRef, or the latest session of the folder when it is empty) in cwd, sends it
+// question and streams the answer to sink. Once the fork has
 // started, every outcome (answer, failure or cancellation) ends with exactly one terminal event, which is the last
 // one, and Ask returns nil. Ask returns an error only when no fork was started: the folder is empty, or the launch
-// failed. The fork is not in the process registry of the task, so the main agent is not touched.
-func (a *StreamRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
-	return a.ask(ctx, cwd, question, sink, platformForkWait())
+// failed. The one exception is a resumed session that claude no longer has, when the fork streamed nothing: Ask then
+// returns werrors.ErrBtwSessionGone and sends no terminal event, so the caller can forget the session and ask again. The fork is not in the process registry of the task, so the main agent is not touched.
+func (a *StreamRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string, sessionRef string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
+	return a.ask(ctx, cwd, sessionRef, question, sink, platformForkWait())
 }
 
 // ask is Ask with the wait given, so the path of a platform without the exit probe can be tested on any platform.
-func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question models.BtwQuestion, sink func(models.BtwEvent), wait forkWait) error {
+func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, sessionRef string, question models.BtwQuestion, sink func(models.BtwEvent), wait forkWait) error {
 	if cwd == "" {
 		return werrors.ErrBtwNotRunnable
 	}
-	invocation := env.LoginShellInvocation(a.program, btwArgs(question.String()), a.hostEnv())
+	invocation := env.LoginShellInvocation(a.program, btwArgs(sessionRef), a.hostEnv())
 	// The lifetime of the fork is bound to ctx by runFork, which kills its group when ctx is cancelled.
 	cmd := exec.Command(invocation.Shell, invocation.Args...) //nolint:noctx // ctx is honoured by runFork, which kills the group
 	cmd.Env = env.Strings(invocation.Env)
 	cmd.Dir = cwd
+	// The question is the whole of stdin: exec closes it after the copy, so the fork reads it to its end and starts.
+	cmd.Stdin = strings.NewReader(question.String())
 	startForkGroup(cmd)
 	// The stream is an os.Pipe owned here, not an exec pipe: the reader must outlive the wait for the fork, so a
 	// descendant holding its end can be released after the wait delay instead of blocking the answer.
@@ -121,8 +150,7 @@ func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question mod
 	if stderrWriter != nil {
 		closeQuietly(stderrWriter)
 	}
-	runFork(ctx, cmd, stdout, stderrPipe, stderr, sink, wait)
-	return nil
+	return runFork(ctx, cmd, stdout, stderrPipe, stderr, sink, wait, validSessionID(sessionRef))
 }
 
 // runFork streams the answer of a started fork to sink and emits its terminal event last. The reader runs in its own
@@ -133,8 +161,10 @@ func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, question mod
 // When the probe reports that the fork exited without being reaped, its pid and group id are still reserved, so the
 // leftover processes it left in the group are killed before the reap, and a pipe still held by them is released after
 // the wait delay. Without the probe the fork is reaped first, and its pipes share one wait delay measured from the reap.
-// stderrPipe is the stderr of the fork when it has a pipe of its own, and nil when exec copies it.
-func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderrPipe *os.File, stderr *btwStderr, sink func(models.BtwEvent), wait forkWait) {
+// stderrPipe is the stderr of the fork when it has a pipe of its own, and nil when exec copies it. resumed tells whether the
+// fork resumed a stored session: only then can a missing session be reported as ErrBtwSessionGone, which is returned
+// instead of a terminal event when the fork streamed nothing.
+func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderrPipe *os.File, stderr *btwStderr, sink func(models.BtwEvent), wait forkWait, resumed bool) error {
 	leader := newForkLeader(func() error { return killForkGroup(cmd) })
 	stop := make(chan struct{})
 	watcherDone := make(chan struct{})
@@ -153,6 +183,8 @@ func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderrPipe *os
 
 	// Only this goroutine calls sink for the events that are not terminal, so their order is the order of the fork.
 	var terminal *models.BtwEvent
+	// streamed is set by the reader before its first event reaches the sink. It is read only after the reader is joined.
+	streamed := false
 	readDone := make(chan error, 1)
 	go func() {
 		parser := newBtwStreamParser()
@@ -164,6 +196,7 @@ func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderrPipe *os
 					terminal = &held
 					continue
 				}
+				streamed = true
 				sink(event)
 			}
 		})
@@ -205,7 +238,12 @@ func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderrPipe *os
 	if errors.Is(waitErr, exec.ErrWaitDelay) {
 		waitErr = nil
 	}
+	// A resumed session that claude no longer has fails before any answer. A cancelled fork is not reported as gone.
+	if resumed && !streamed && ctx.Err() == nil && stderr.sessionGone() {
+		return werrors.ErrBtwSessionGone
+	}
 	sink(forkTerminal(ctx, terminal, readErr, waitErr, stderr.text()))
+	return nil
 }
 
 // pipeDrain is the reader of one pipe of the fork: done reports the end of its read, and pipe is closed to release it.
@@ -231,6 +269,9 @@ func awaitPipes(delay time.Duration, drains ...pipeDrain) error {
 				closeQuietly(drain.pipe)
 				if i == 0 {
 					firstErr = err
+				} else if err != nil {
+					// stderr does not decide the answer, but a broken read of it must not vanish.
+					slog.Warn("leer la salida de error del fork de /btw", "error", err)
 				}
 				continue
 			case <-timer.C:
@@ -338,15 +379,20 @@ func withStderr(head, stderr string) string {
 type btwStderr struct {
 	mu   sync.Mutex
 	last string
+	// gone is set when the fork wrote that the session it resumed does not exist.
+	gone bool
 }
 
-// Write records the last non-blank line of p.
+// Write records the last non-blank line of p, and whether a line says the resumed session is gone.
 func (s *btwStderr) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, line := range strings.Split(string(p), "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			s.last = truncateChars(trimmed, btwMessageRunes)
+			if strings.Contains(trimmed, btwSessionGoneText) {
+				s.gone = true
+			}
 		}
 	}
 	return len(p), nil
@@ -357,6 +403,13 @@ func (s *btwStderr) text() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.last
+}
+
+// sessionGone reports whether the fork wrote that the session it resumed does not exist.
+func (s *btwStderr) sessionGone() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gone
 }
 
 // hostEnvironment returns the environment of this process, which a fork inherits before the login shell filters it.

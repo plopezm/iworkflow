@@ -11,7 +11,7 @@ templ TaskHeader(view state.TaskDetailView) {
 	<h1 class="page-title min-w-0 truncate text-base leading-tight md:text-xl">{ view.Task.Title }</h1>
 	<div class="mt-0.5 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap">
 		<span id={ state.StatusSlotID(view.Scope) } class="inline-flex shrink-0" { liveAttrs(view, state.TaskStatusPath(view.Task.ID, view.Scope))... }>
-			@TaskStatusBadge(view.Task.Status)
+			@TaskStatusSlot(view.Task.Status, view.ResultPending)
 		</span>
 		if view.Task.Stage != state.StageBacklog {
 			<span class="shrink-0 text-[11px] text-muted">{ msgLive.T(ctx) }</span>

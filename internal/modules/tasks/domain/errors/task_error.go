@@ -57,6 +57,11 @@ const (
 	kindAnswerNotRecorded
 	kindInvalidRelatedProject
 	kindInvalidTaskProject
+	kindNodeBaseRefresh
+	kindNodeResultNotSynced
+	kindNodeBaseNotSendable
+	kindNodeProgramMissing
+	kindNodeProgramsUnknown
 )
 
 // ErrHookBlocked means a lifecycle hook blocked the task action before it changed anything. The hooks adapter
@@ -146,6 +151,16 @@ func (e Error) Error() string {
 		return "proyecto relacionado inválido: " + e.detail
 	case kindInvalidTaskProject:
 		return "proyecto de la tarea inválido: " + e.detail
+	case kindNodeBaseRefresh:
+		return "no se pudo actualizar la base desde su remoto: " + e.detail
+	case kindNodeResultNotSynced:
+		return "el resultado de la tarea todavía no está sincronizado en este PC"
+	case kindNodeBaseNotSendable:
+		return "este PC no puede enviar la base al nodo"
+	case kindNodeProgramMissing:
+		return "el nodo no tiene instalado el programa " + e.detail + ": instálalo en el nodo o elige otro agente"
+	case kindNodeProgramsUnknown:
+		return "el nodo es anterior y no informa qué agentes ejecuta: actualiza irelay en el nodo o ejecuta la tarea en este PC"
 	default:
 		return "error desconocido: " + e.detail
 	}

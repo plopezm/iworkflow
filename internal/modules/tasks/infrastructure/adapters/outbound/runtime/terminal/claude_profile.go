@@ -47,11 +47,31 @@ var claudeHookEvents = []struct {
 // runs hookExecutable; without one the launch goes with no side channel.
 func claudeProfile(binary, hookExecutable string) profile {
 	return profile{
-		binary:  binary,
-		flags:   claudeFlags,
-		install: installClaudeHooks(hookExecutable),
-		misread: isClaudeSubcommand,
+		binary:      binary,
+		flags:       claudeFlags,
+		install:     installClaudeHooks(hookExecutable),
+		misread:     isClaudeSubcommand,
+		nodeProgram: claudeNodeProgram,
+		nodeHook:    claudeNodeHook,
 	}
+}
+
+const (
+	// claudeNodeProgram is Claude Code's name on an irelay node: the node resolves it on its own PATH, so the binary of this
+	// PC never reaches the node.
+	claudeNodeProgram = "claude"
+	// claudeNodeHook is the side channel a node installs for Claude Code.
+	claudeNodeHook = "claude"
+)
+
+// ClaudeHookEventNames returns the Claude Code hooks the side channel listens to, in their order. An irelay node installs
+// the same hooks for its own Claude launches, and a test keeps the two lists equal.
+func ClaudeHookEventNames() []string {
+	names := make([]string, 0, len(claudeHookEvents))
+	for _, hook := range claudeHookEvents {
+		names = append(names, hook.event)
+	}
+	return names
 }
 
 // claudeFlags returns the arguments of a Claude launch: `--continue` when resuming, the settings with the hooks,

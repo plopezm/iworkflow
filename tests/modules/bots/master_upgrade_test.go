@@ -1,0 +1,122 @@
+package bots_test
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// masterHighestVersion is the newest migration of origin/master. A database upgraded by master stops here. goose refuses
+// an unapplied version below the newest applied one, so every bots migration must be numbered above this one.
+const masterHighestVersion int64 = 20261224120000
+
+// botsVersions are the bots migrations in the order they run: create_bots, add_claude_code_provider, create_bot_schedules,
+// create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request and schedule_provenance.
+var botsVersions = []int64{
+	20261224150000,
+	20261224160000,
+	20261224170000,
+	20261224180000,
+	20261224190000,
+	20261224200000,
+	20261224210000,
+}
+
+// botsTables are the tables the bots migrations create.
+var botsTables = []string{
+	"bot_providers", "bots", "bot_schedules", "bot_schedule_runs", "bot_notifications",
+	"bot_permission_requests", "bot_permission_grants", "bot_fetch_exceptions", "bot_web_search", "bot_guard_audit",
+}
+
+// masterTables are tables created by master's migrations. The bots migrations must leave them alone.
+var masterTables = []string{"tasks", "task_btw_questions", "task_agent_sessions", "relay_nodes"}
+
+// tablesPresent counts how many of the named tables exist.
+func tablesPresent(t *testing.T, handle *sql.DB, names []string) int {
+	t.Helper()
+	return countRows(t, handle, fmt.Sprintf(
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (%s)`, quoteList(names)))
+}
+
+// appliedVersions counts how many of the given versions goose has recorded as applied.
+func appliedVersions(t *testing.T, handle *sql.DB, versions []int64) int {
+	t.Helper()
+	list := make([]string, 0, len(versions))
+	for _, version := range versions {
+		list = append(list, fmt.Sprint(version))
+	}
+	return countRows(t, handle, fmt.Sprintf(
+		`SELECT COUNT(DISTINCT version_id) FROM goose_db_version WHERE is_applied = 1 AND version_id IN (%s)`, strings.Join(list, ",")))
+}
+
+// quoteList renders names as a comma-separated list of SQL string literals. The names are constants of this file.
+func quoteList(names []string) string {
+	quoted := make([]string, 0, len(names))
+	for _, name := range names {
+		quoted = append(quoted, "'"+name+"'")
+	}
+	return strings.Join(quoted, ",")
+}
+
+// TestMasterUpgradedDatabaseReceivesEveryBotsMigration: a database at master's newest version takes every bots migration
+// when the merged set starts, and the bots tables work afterwards with master's tables intact.
+func TestMasterUpgradedDatabaseReceivesEveryBotsMigration(t *testing.T) {
+	ctx := context.Background()
+	for _, version := range botsVersions {
+		assert.Greater(t, version, masterHighestVersion, "every bots migration follows master's newest one")
+	}
+
+	handle, provider := openPermissionDB(t, masterHighestVersion)
+	require.Equal(t, 0, tablesPresent(t, handle, botsTables), "no bots table exists before the upgrade")
+	require.Equal(t, len(masterTables), tablesPresent(t, handle, masterTables))
+
+	_, err := provider.Up(ctx)
+	require.NoError(t, err, "a database at master's version takes every bots migration")
+
+	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
+	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
+	assert.Equal(t, len(masterTables), tablesPresent(t, handle, masterTables))
+	assert.Equal(t, 2, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
+	assert.Equal(t, 1, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'result_pending_since'`))
+
+	_, err = handle.ExecContext(ctx, `
+		INSERT INTO bot_providers (id, name, kind, base_url, credential_kind, secret) VALUES ('p1', 'P', 'openai', 'https://api.example.com/v1', 'api_key', 'k');
+		INSERT INTO bots (id, name, chat_provider_id, chat_model, workdir, toolsets) VALUES ('b1', 'Bot', 'p1', 'm', '/work', '[]');`)
+	require.NoError(t, err, "the upgraded schema accepts a bot")
+}
+
+// TestBotsMigrationsRedoOnMasterUpgradedDatabase: the bots steps revert down to master's version, and applying them again
+// (and redoing the newest one alone) restores the same schema, with master's tables untouched.
+func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
+	ctx := context.Background()
+	handle, provider := openPermissionDB(t, masterHighestVersion)
+
+	_, err := provider.Up(ctx)
+	require.NoError(t, err)
+
+	_, err = provider.DownTo(ctx, masterHighestVersion)
+	require.NoError(t, err, "every bots step reverts")
+	assert.Equal(t, 0, tablesPresent(t, handle, botsTables), "Down removes every bots table")
+	assert.Equal(t, 0, appliedVersions(t, handle, botsVersions))
+	assert.Equal(t, len(masterTables), tablesPresent(t, handle, masterTables), "master's tables survive the reverts")
+	assert.Equal(t, 1, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'result_pending_since'`))
+
+	_, err = provider.Up(ctx)
+	require.NoError(t, err, "the bots steps apply again after Down")
+	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
+	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
+
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the newest bots step reverts alone")
+	assert.Equal(t, 0, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
+
+	_, err = provider.Up(ctx)
+	require.NoError(t, err, "redo of the newest bots step")
+	assert.Equal(t, 2, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
+	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
+}

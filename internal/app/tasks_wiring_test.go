@@ -138,6 +138,23 @@ func TestShutdownWithoutStartIsClean(t *testing.T) {
 	require.NoError(t, application.Shutdown(stopCtx))
 }
 
+// Rule from source: Start also runs the retry of the pending node results, and Shutdown stops it and waits for it.
+func TestStartRunsTheResultSyncLoopUntilShutdown(t *testing.T) {
+	t.Parallel()
+	application := composeServer(t)
+	application.SetResultSyncInterval(time.Millisecond)
+	require.NoError(t, application.Start(context.Background()))
+
+	require.Eventually(t, func() bool { return application.ResultSyncSweeps() >= 2 }, 10*time.Second, 5*time.Millisecond)
+
+	stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, application.Shutdown(stopCtx))
+	atStop := application.ResultSyncSweeps()
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, atStop, application.ResultSyncSweeps(), "result sync loop swept after shutdown")
+}
+
 type countingModelsRefresher struct{ runs atomic.Int64 }
 
 func (c *countingModelsRefresher) Execute(context.Context) { c.runs.Add(1) }

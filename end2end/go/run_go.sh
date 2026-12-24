@@ -21,7 +21,8 @@
 #   SMOKE_CHROMIUM_PATH=/path/to/chrome                  (optional)
 #   IWF_E2E_RUN_DIR=/path/to/run-dir                     (optional; default /tmp/iwf-e2e-go-runs/<stamp>-<pid>)
 #   IWF_E2E_PI_BIN=/path/to/agent                        (optional; the pi binary the server runs; default
-#                                                        tests/fixtures/smoke_pi.sh. scripts/docs/record_gifs.sh sets it
+#                                                        end2end/go/fake_pi.py, which runs tests/fixtures/smoke_pi.sh
+#                                                        and answers the btw fork. scripts/docs/record_gifs.sh sets it
 #                                                        to the demo agent, scripts/docs/demo_agent.sh)
 #   IWF_E2E_GENTLE_SHELL_BIN=/path/to/shell              (optional; the gentle-shell binary the server runs; default
 #                                                        tests/fixtures/smoke_gentle_shell.sh; same use as above)
@@ -82,6 +83,8 @@ fi
 
 # The sherpa tag enables the cgo speech recognizer used by the transcription e2e.
 go build -tags sherpa -o "$WORK/iworkflow" ./cmd/iworkflow
+# The irelay node binary: the relay nodes suite starts real node processes with it (relay_nodes.e2e.cjs).
+go build -p 2 -o "$WORK/irelay" ./cmd/irelay
 
 # The Qwen3-ASR model lives in the real home (`make model`); the server runs with an isolated HOME, so it is passed by path.
 ASR_MODEL_DIR="${IWF_ASR_MODEL_DIR:-${IWF_HOME:-$HOME/.iworkflow}/models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25}"
@@ -185,7 +188,7 @@ FAKE_MODEL_PORT="$(free_port)"
     IWF_GENTLE_PI_CONFIG_HOME="$WORK/home/.config/gentle-pi" \
     IWF_GENTLE_SHELL_BIN="${IWF_E2E_GENTLE_SHELL_BIN:-$ROOT/tests/fixtures/smoke_gentle_shell.sh}" \
     IWF_LOG_LEVEL=debug \
-    IWF_PI_BIN="${IWF_E2E_PI_BIN:-$ROOT/tests/fixtures/smoke_pi.sh}" \
+    IWF_PI_BIN="${IWF_E2E_PI_BIN:-$ROOT/end2end/go/fake_pi.py}" \
     IWF_CURSOR_BIN="$ROOT/tests/fixtures/smoke_cursor.sh" \
     IWF_CLAUDE_BIN="$ROOT/tests/fixtures/smoke_claude.sh" \
     "$WORK/iworkflow" --addr "127.0.0.1:$PORT" --site-root "$ROOT/web/static" > "$WORK/server.log" 2>&1
@@ -232,6 +235,9 @@ export REPO_GIT_CHANGES REPO_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_S
 export IWF_E2E_TARGET=go IWF_ASR_MODEL_DIR="$ASR_MODEL_DIR"
 # The SQLite file of the server (IWF_HOME/workspaces.db): suites that reset a stored preference read it from here.
 export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"
+# The relay suite reads the master certificate of the server from IWF_HOME/relay and starts the irelay binary.
+export IWF_E2E_IWF_HOME="$IWF_HOME_DIR"
+export IWF_E2E_IRELAY_BIN="$WORK/irelay"
 # Screenshots of the suites that take them (usage_limits): kept with the run logs.
 export SMOKE_SCREENSHOT_DIR="$RUN_DIR/screenshots"
 mkdir -p "$SMOKE_SCREENSHOT_DIR"

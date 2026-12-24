@@ -89,7 +89,7 @@ func TaskHeader(view state.TaskDetailView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = TaskStatusBadge(view.Task.Status).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = TaskStatusSlot(view.Task.Status, view.ResultPending).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

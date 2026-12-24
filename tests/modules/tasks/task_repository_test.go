@@ -131,9 +131,9 @@ func TestClaimForStartSetsPlanAndIsExclusive(t *testing.T) {
 	original := newTask(t, workspaceID, "uno", models.StatusBacklog)
 	insertTask(t, repo, original)
 
-	first, err := repo.Tasks.ClaimForStart(bg(), original.ID, "iwf/nueva-rama", "/wt/nueva", "develop")
+	first, err := repo.Tasks.ClaimForStart(bg(), original.ID, "", "iwf/nueva-rama", "/wt/nueva", "develop")
 	require.NoError(t, err)
-	second, err := repo.Tasks.ClaimForStart(bg(), original.ID, "iwf/otra", "/wt/otra", "main")
+	second, err := repo.Tasks.ClaimForStart(bg(), original.ID, "", "iwf/otra", "/wt/otra", "main")
 	require.NoError(t, err)
 	assert.True(t, first)
 	assert.False(t, second)
@@ -164,7 +164,7 @@ func TestConcurrentClaimsOfOneTaskHaveExactlyOneWinner(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			results[index], errs[index] = repo.Tasks.ClaimForStart(bg(), task.ID, "iwf/race", "/wt/race", "main")
+			results[index], errs[index] = repo.Tasks.ClaimForStart(bg(), task.ID, "", "iwf/race", "/wt/race", "main")
 		}()
 	}
 	close(start)
@@ -185,7 +185,7 @@ func TestConcurrentClaimsOfOneTaskHaveExactlyOneWinner(t *testing.T) {
 func TestClaimForStartRejectsMissingTask(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
-	claimed, err := repo.Tasks.ClaimForStart(bg(), newTaskID(t), "b", "/wt/b", "main")
+	claimed, err := repo.Tasks.ClaimForStart(bg(), newTaskID(t), "", "b", "/wt/b", "main")
 	require.NoError(t, err)
 	assert.False(t, claimed)
 }
@@ -197,7 +197,7 @@ func TestRevertStartClaimReturnsStartingTaskToBacklog(t *testing.T) {
 	workspaceID := insertWorkspace(t, repo.DB, "/repos/a")
 	original := newTask(t, workspaceID, "uno", models.StatusBacklog)
 	insertTask(t, repo, original)
-	_, err := repo.Tasks.ClaimForStart(bg(), original.ID, "iwf/x", "/wt/x", "main")
+	_, err := repo.Tasks.ClaimForStart(bg(), original.ID, "", "iwf/x", "/wt/x", "main")
 	require.NoError(t, err)
 
 	reverted, err := repo.Tasks.RevertStartClaim(bg(), original.ID)

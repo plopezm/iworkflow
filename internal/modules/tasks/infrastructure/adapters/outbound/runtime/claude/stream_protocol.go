@@ -95,6 +95,8 @@ type streamProtocol struct {
 	limitRejected bool
 	// limitResetsAt is the renewal instant (epoch seconds) reported by that rate_limit_event.
 	limitResetsAt *int64
+	// sessionID is the session the process reported last. A change of it is announced; see sessionChanged.
+	sessionID string
 }
 
 var _ runtime.LineCodec = (*streamProtocol)(nil)
@@ -117,6 +119,11 @@ func (p *streamProtocol) Decode(_ models.TaskID, line string) []models.AgentEven
 	if member(record, "parent_tool_use_id") != nil {
 		return nil
 	}
+	return append(p.decodeRecord(record), p.sessionChanged(record)...)
+}
+
+// decodeRecord returns the events of one record of the main conversation.
+func (p *streamProtocol) decodeRecord(record map[string]any) []models.AgentEvent {
 	switch stringOf(record, "type") {
 	case "stream_event":
 		return p.decodeStreamEvent(record)
@@ -483,6 +490,18 @@ func splitDialogID(dialogID string) (requestID string, index int, hasIndex bool)
 
 func unknownDialog(dialogID string) error {
 	return werrors.Runtime("no hay un permiso pendiente con id " + dialogID)
+}
+
+// sessionChanged announces the session a record of the main conversation carries, when it is not the one the process
+// reported last: the first session of the process, and any later change of it. Records of the same session announce
+// nothing. The claude system/init record and the others all carry the session_id.
+func (p *streamProtocol) sessionChanged(record map[string]any) []models.AgentEvent {
+	id := stringOf(record, "session_id")
+	if id == "" || id == p.sessionID {
+		return nil
+	}
+	p.sessionID = id
+	return []models.AgentEvent{models.AgentSessionChanged{SessionRef: id}}
 }
 
 // decodeSystem reports the working mode that system/init and system/status carry.
