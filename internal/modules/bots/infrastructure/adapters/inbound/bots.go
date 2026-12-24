@@ -4,6 +4,7 @@ package inbound
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -168,7 +169,7 @@ func (h *Handlers) updateBot(w http.ResponseWriter, r *http.Request) {
 	} else {
 		view.Notice = state.NoticeBotSaved
 	}
-	web.Render(w, r, http.StatusOK, components.BotDetailAnswer(h.botDetail(ctx, id, view), h.botsScreen(ctx, state.BotsScreen{}).Rows))
+	h.renderBotChange(w, r, id, view)
 }
 
 // deleteBot removes the bot with its memory and schedules. A refused one shows the bot again with the reason.
@@ -182,7 +183,40 @@ func (h *Handlers) deleteBot(w http.ResponseWriter, r *http.Request) {
 		view.Deleted = true
 		view.Notice = state.NoticeBotDeleted
 	}
-	web.Render(w, r, http.StatusOK, components.BotDetailAnswer(h.botDetail(ctx, id, view), h.botsScreen(ctx, state.BotsScreen{}).Rows))
+	h.renderBotChange(w, r, id, view)
+}
+
+// renderBotChange answers a change made on a bot's page: the page, and the list's rows refreshed out of band. When the list
+// cannot be read there are no rows to send, so the answer leaves the list on the screen as it is and reports the failure,
+// instead of replacing the list with an empty one.
+func (h *Handlers) renderBotChange(w http.ResponseWriter, r *http.Request, id string, view state.BotDetail) {
+	ctx := r.Context()
+	rows, err := h.botRows(ctx)
+	if err != nil {
+		view.Failure = firstFailure(view.Failure, err)
+		web.Render(w, r, http.StatusOK, components.BotDetail(h.botDetail(ctx, id, view)))
+		return
+	}
+	web.Render(w, r, http.StatusOK, components.BotDetailAnswer(h.botDetail(ctx, id, view), rows))
+}
+
+// botRows reads the rows of the bots list for an answer that refreshes it out of band. It fails when the providers or the bots
+// cannot be read: the list has no rows it could show then.
+func (h *Handlers) botRows(ctx context.Context) ([]state.BotView, error) {
+	providers, err := h.uc.ListProviders.Execute(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the providers of the list: %w", err)
+	}
+	bots, err := h.uc.ListBots.Execute(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the bots of the list: %w", err)
+	}
+	names := providerNames(providers)
+	rows := make([]state.BotView, 0, len(bots))
+	for _, bot := range bots {
+		rows = append(rows, botView(bot, names))
+	}
+	return rows, nil
 }
 
 // botView is one bot as the screens show it. The provider names come from the list the caller loaded.
