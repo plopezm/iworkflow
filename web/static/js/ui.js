@@ -6,6 +6,7 @@
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { isBackdropClick } from './backdrop_click.js';
 import { installPermissionsGuard } from './permissions_guard.js';
+import { installBotsHistory } from './bots_history.js';
 import {
   APPEARANCE_STATE_ID,
   applyAppearance,
@@ -684,3 +685,6 @@ registerMorphNodeHook(keepsOpenPanels);
 // The permissions screen holds a click on a card that just moved under the cursor (see permissions_guard.js). It does nothing
 // on a page without that screen.
 installPermissionsGuard();
+
+// Each bot page tells the server whether its change history is open, so a memory or skill change refreshes it only then.
+installBotsHistory();

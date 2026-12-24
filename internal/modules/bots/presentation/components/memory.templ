@@ -39,10 +39,13 @@ templ Memory(view state.MemoryScreen) {
 	</section>
 }
 
-// MemoryAnswer is the answer of a change of the memory: the memory tab, and the bot's history refreshed out of band.
-templ MemoryAnswer(view state.MemoryScreen, changes state.ChangesScreen) {
+// MemoryAnswer is the answer of a change of the memory: the memory tab, and, when the page has its history open (refresh), the
+// history refreshed out of band.
+templ MemoryAnswer(view state.MemoryScreen, changes state.ChangesScreen, refresh bool) {
 	@Memory(view)
-	@ChangesRefresh(changes)
+	if refresh {
+		@ChangesRefresh(changes)
+	}
 }
 
 // memoryRow is one memory: its text as stored, when it changed, and its actions.

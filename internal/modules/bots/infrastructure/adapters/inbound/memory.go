@@ -115,7 +115,7 @@ func (h *Handlers) saveMemory(w http.ResponseWriter, r *http.Request) {
 	default:
 		screen.Notice = state.NoticeMemorySaved
 	}
-	web.Render(w, r, http.StatusOK, components.MemoryAnswer(h.memoryScreen(ctx, botID, screen), h.changesScreen(ctx, botID, state.ChangesScreen{})))
+	h.renderMemoryAnswer(w, r, botID, screen)
 }
 
 // deleteMemory removes one memory of the bot and answers the list.
@@ -128,7 +128,19 @@ func (h *Handlers) deleteMemory(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticeMemoryDeleted
 	}
-	web.Render(w, r, http.StatusOK, components.MemoryAnswer(h.memoryScreen(ctx, botID, screen), h.changesScreen(ctx, botID, state.ChangesScreen{})))
+	h.renderMemoryAnswer(w, r, botID, screen)
+}
+
+// renderMemoryAnswer answers a change of the memory. The bot's history is refreshed out of band only when the page has it open
+// (state.ChangesOpenHeader): with no history on the page there is no target for the refresh.
+func (h *Handlers) renderMemoryAnswer(w http.ResponseWriter, r *http.Request, botID string, screen state.MemoryScreen) {
+	ctx := r.Context()
+	refresh := r.Header.Get(state.ChangesOpenHeader) == "1"
+	var changes state.ChangesScreen
+	if refresh {
+		changes = h.changesScreen(ctx, botID, state.ChangesScreen{})
+	}
+	web.Render(w, r, http.StatusOK, components.MemoryAnswer(h.memoryScreen(ctx, botID, screen), changes, refresh))
 }
 
 // memoryEditorOf is the editor of a listed memory, with the text as stored.

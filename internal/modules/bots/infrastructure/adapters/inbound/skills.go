@@ -133,7 +133,19 @@ func (h *Handlers) saveSkill(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticeSkillSaved
 	}
-	web.Render(w, r, http.StatusOK, components.SkillsAnswer(h.skillsScreen(ctx, botID, screen), h.changesScreen(ctx, botID, state.ChangesScreen{})))
+	h.renderSkillsAnswer(w, r, botID, screen)
+}
+
+// renderSkillsAnswer answers a change of the skills. The bot's history is refreshed out of band only when the page has it open
+// (state.ChangesOpenHeader): with no history on the page there is no target for the refresh.
+func (h *Handlers) renderSkillsAnswer(w http.ResponseWriter, r *http.Request, botID string, screen state.SkillsScreen) {
+	ctx := r.Context()
+	refresh := r.Header.Get(state.ChangesOpenHeader) == "1"
+	var changes state.ChangesScreen
+	if refresh {
+		changes = h.changesScreen(ctx, botID, state.ChangesScreen{})
+	}
+	web.Render(w, r, http.StatusOK, components.SkillsAnswer(h.skillsScreen(ctx, botID, screen), changes, refresh))
 }
 
 // deleteSkill removes one skill of the bot and answers the list.
@@ -146,5 +158,5 @@ func (h *Handlers) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticeSkillDeleted
 	}
-	web.Render(w, r, http.StatusOK, components.SkillsAnswer(h.skillsScreen(ctx, botID, screen), h.changesScreen(ctx, botID, state.ChangesScreen{})))
+	h.renderSkillsAnswer(w, r, botID, screen)
 }

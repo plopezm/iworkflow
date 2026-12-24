@@ -36,9 +36,6 @@ templ Bots(view state.BotsScreen) {
 				<span class="text-sm font-medium text-fg">{ msgTabBots.T(ctx) }</span>
 				<button type="button" class="btn-primary" hx-get={ state.BotEditorPath } hx-target={ botsListTarget } hx-swap="morph:outerHTML">{ msgNewBot.T(ctx) }</button>
 			</div>
-			if len(view.Rows) == 0 {
-				<p class="muted text-sm">{ msgNoBots.T(ctx) }</p>
-			}
 			@BotRows(view.Rows)
 		}
 	</section>
@@ -47,19 +44,26 @@ templ Bots(view state.BotsScreen) {
 // BotRows is the list's rows in their container. Its id is the one a change made on a bot's page replaces (BotDetailAnswer).
 templ BotRows(rows []state.BotView) {
 	<div id={ state.BotsRowsID } class="stack gap-3" data-bots-rows>
-		for _, bot := range rows {
-			@botRow(bot)
-		}
+		@botRowItems(rows)
 	</div>
+}
+
+// botRowItems is what the rows container holds: the rows, or the empty message when there are none. The message is inside
+// the container, so a refresh that leaves no rows (the last bot deleted) still shows it.
+templ botRowItems(rows []state.BotView) {
+	if len(rows) == 0 {
+		<p class="muted text-sm">{ msgNoBots.T(ctx) }</p>
+	}
+	for _, bot := range rows {
+		@botRow(bot)
+	}
 }
 
 // botRowsRefresh is the list's rows out of band: a morph of the container where the list shows its rows, and nothing where it
 // shows an editor instead, since the container is not on the screen then.
 templ botRowsRefresh(rows []state.BotView) {
 	<div id={ state.BotsRowsID } class="stack gap-3" data-bots-rows hx-swap-oob="morph">
-		for _, bot := range rows {
-			@botRow(bot)
-		}
+		@botRowItems(rows)
 	</div>
 }
 

@@ -42,10 +42,13 @@ templ Skills(view state.SkillsScreen) {
 	</section>
 }
 
-// SkillsAnswer is the answer of a change of the skills: the skills tab, and the bot's history refreshed out of band.
-templ SkillsAnswer(view state.SkillsScreen, changes state.ChangesScreen) {
+// SkillsAnswer is the answer of a change of the skills: the skills tab, and, when the page has its history open (refresh), the
+// history refreshed out of band.
+templ SkillsAnswer(view state.SkillsScreen, changes state.ChangesScreen, refresh bool) {
 	@Skills(view)
-	@ChangesRefresh(changes)
+	if refresh {
+		@ChangesRefresh(changes)
+	}
 }
 
 // skillRow is one skill: its kind, what it is for, and its actions. A script shows its command instead of its
