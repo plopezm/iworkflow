@@ -21,7 +21,7 @@
 - **Grafo de tareas**: encadena tareas en un tablero; una tarea arranca sola en cuanto sus predecesoras están integradas.
 - **Límites de uso de un vistazo**: una barra de uso muestra las ventanas de cinco horas y semanal de Claude y Codex, y las tareas detenidas por un límite se reanudan cuando este se renueva.
 - **Hooks de tareas**: ejecuta scripts o prompts de agente antes o después de que una tarea arranque o termine, por proyecto.
-- **Preguntas laterales btw**: pregunta por el contexto de una tarea en un hilo de solo lectura que nunca entra en la conversación del agente (de momento, runtime Claude). Las preguntas y sus respuestas se guardan con la tarea y se listan en Acciones → Preguntas btw; [cómo funciona](docs/es/btw.md).
+- **Preguntas laterales btw**: pregunta por el contexto de una tarea en un hilo de solo lectura que nunca entra en la conversación del agente (runtimes Claude, pi y gentle-shell). Las preguntas y sus respuestas se guardan con la tarea y se listan en Acciones → Preguntas btw; [cómo funciona](docs/es/btw.md).
 - **Resúmenes de trabajo**: elige dos fechas y obtén un informe conciso en Markdown de las tareas hechas o a medias, con enlaces a Jira/MR, que puedes ver y descargar en PDF; [cómo funciona](docs/es/summaries.md).
 - **Integrado**: GitLab / GitHub (estado de MR/PR y CI), Jira Server / Data Center y memoria de Engram.
 - **Mobile-first**: consulta el progreso, responde a una pregunta del agente e integra desde el móvil (a través de Tailscale).

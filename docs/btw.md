@@ -6,7 +6,7 @@ A **btw** question asks about a task's context ("why did you change this file?")
 
 Every question and its answer are kept with their task, so you can read them again in **Actions → btw questions**.
 
-> **Only the `claude` runtime supports btw for now.** Other runtimes do not offer btw in the composer. A task that ran `claude` keeps its questions listed after it finishes or merges; discarding it, resetting it or starting a new session deletes them.
+> **btw works on the `claude`, `pi` and `gentle-shell` runtimes.** `cursor` and `agy` do not offer btw in the composer, and neither does the terminal mode. A task keeps its questions listed after it finishes or merges; discarding it, resetting it or starting a new session deletes them.
 
 ## Quick path
 
@@ -41,14 +41,15 @@ Every question and its answer are kept with their task, so you can read them aga
 
 | Limit | Behaviour |
 |---|---|
-| Tools | Read, Grep and Glob only. The fork cannot edit files or run commands that write, and it has no MCP servers |
-| Session | The fork resumes the Claude session that the task's main agent reported (its session id, kept with the task), so another Claude session run in the same folder does not change the answer. **New session** and a start mark the session pending: until the new agent reports its own session, questions are refused, so the old session is never forked. A change of session (for example after a compaction) is followed as soon as the agent reports it. A stored session that Claude no longer has is forgotten, and the question is answered from the latest Claude session of the folder. A session that cannot be read refuses the question. A task that never reported a session (one started before this version) forks the latest Claude session of its folder, as before |
+| Tools | `claude`: Read, Grep and Glob only. `pi` and `gentle-shell`: read, grep, find and ls only. The fork cannot edit files or run commands that write, and it has no MCP servers |
+| Session | The fork resumes the Claude session that the task's main agent reported (its session id, kept with the task), so another Claude session run in the same folder does not change the answer. **New session** and a start mark the session pending: until the new agent reports its own session, questions are refused, so the old session is never forked. A change of session (for example after a compaction) is followed as soon as the agent reports it. A stored session that Claude no longer has is forgotten, and the question is answered from the latest Claude session of the folder. A session that cannot be read refuses the question. A task that never reported a session (one started before this version) forks the latest Claude session of its folder, as before. On `pi` and `gentle-shell` the session is the session file that pi reports when the task starts; `pi` cannot list the sessions of a folder, so a task with no reported session is refused |
 | Thread | The thread (the follow-up context of the composer) is kept in the server's memory. Nothing of it is written to the task's events |
 | Thread lost when | You discard the thread, leave btw mode, the task ends (finished, merged, discarded, reset or deleted) or you restart the server. A question about an ended task is refused |
 | Questions and answers | Kept in the database with their task. They survive the thread, a restart and the task finishing or merging. **Discarding the task, resetting it to backlog or starting a new session deletes them**, and so does deleting the task, deleting the tasks of a workspace or pruning merged tasks. A question still being answered is stopped before its questions are deleted, and an open list refreshes |
 | Interrupted by a restart | A question whose answer was still streaming when the server restarted is listed as failed: *the answer was interrupted by a restart* |
 | Not started | A task that has not started has no session to ask about: the question is refused |
-| Other runtimes | `gentle-shell`, `pi`, `cursor`, `agy` and the terminal mode offer no btw in the composer. The list of a task that ran `claude` stays consultable |
+| Other runtimes | `cursor` and `agy` offer no btw in the composer, and neither does the terminal mode. The list of a task that ran `claude`, `pi` or `gentle-shell` stays consultable |
+| Pi extensions | A fork of `pi` or `gentle-shell` runs with `-ne -ns`: none of your extensions runs in it, so its guard hooks and other extensions do not run either, and nothing it does is recorded by them. Only the extension of the session's provider loads, and only when that provider comes from a package (`claude-bridge`, from `pi-claude-bridge` in the agent folder). Built-in providers load none. `IWF_PI_BTW_EXTENSIONS` replaces that choice |
 
 ## Checklist
 

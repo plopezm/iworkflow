@@ -11,6 +11,8 @@ Variables de entorno (se admite `.env`, ver `.env.example`):
 | `IWF_HOME` | `~/.iworkflow`. Carpeta de datos; todo lo siguiente se deriva de ella y no se puede cambiar por separado: `workspaces.db` (SQLite, migraciones automáticas), `worktrees/`, `attachments/` (imágenes adjuntas a las tareas; se borran cuando la tarea termina), `agents-files/` (biblioteca de `AGENTS.md`), `cursor-sessions/` y `agy-sessions/` (id de sesión ACP de cada tarea, para reanudarla), `models/` (modelo de voz del dictado; `make model` lo descarga), `tls/`, `relay/` (el certificado del maestro que fijan los nodos relay, ver [Modo relay](relay.md)) y `logs/` |
 | `IWF_GENTLE_SHELL_BIN` | `gentle-shell` (se lanza como `--mode rpc` con `GENTLE_SHELL_INTERACTIVE_HOST=1`) |
 | `IWF_PI_BIN` | `pi` (runtime `pi`, se lanza como `--mode rpc`) |
+| `PI_CODING_AGENT_DIR` | `~/.pi/agent`. La carpeta del agente de pi. Las bifurcaciones [btw](btw.md) de `pi` y `gentle-shell` leen de su carpeta `npm` la extensión de un proveedor empaquetado |
+| `IWF_PI_BTW_EXTENSIONS` | Vacío. Extensiones que cargan las bifurcaciones [btw](btw.md) de `pi` y `gentle-shell`, separadas como en `PATH`. Sustituye la extensión del proveedor de la sesión que se busca si no en la carpeta del agente |
 | `IWF_CLAUDE_BIN` | `claude` (runtime `claude`: Claude Code con `-p` y el protocolo stream-json; se elige en el selector de runtime del menú lateral; acepta ediciones de ficheros, pide confirmación para el resto y lee el `AGENTS.md` del proyecto) |
 | `IWF_CURSOR_BIN` | `agent` (runtime `cursor`: Cursor CLI en modo servidor ACP, `agent acp`; requiere haber iniciado sesión con `agent login`) |
 | `IWF_AGY_BIN` | `agy` (runtime `agy`: Antigravity CLI en modo servidor ACP, `agy acp`) |
@@ -83,7 +85,7 @@ No hay agente por defecto. La primera vez que se abre la app pregunta una sola v
 
 | Runtime | Binario | Capacidades |
 |---|---|---|
-| `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | todas (steer, follow-up, diálogos, reanudar, modelo, thinking, subagentes), salvo btw |
+| `gentle-shell` / `pi` | `IWF_GENTLE_SHELL_BIN` / `IWF_PI_BIN` | todas (steer, follow-up, diálogos, reanudar, modelo, thinking, subagentes) y preguntas laterales [btw](btw.md) (solo lectura, bifurcación de la sesión) |
 | `claude` | `IWF_CLAUDE_BIN` | diálogos, reanudar, modelo, thinking y preguntas laterales [btw](btw.md) (solo lectura) |
 | `cursor` | `IWF_CURSOR_BIN` | diálogos, reanudar y modelo (la lista de modelos se obtiene del propio agente por ACP). Las ediciones de ficheros se aceptan; el resto pide confirmación |
 | `agy` | `IWF_AGY_BIN` | diálogos, reanudar, modelo (obtenido por ACP) y thinking. Las ediciones de ficheros se aceptan; el resto pide confirmación |

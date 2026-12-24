@@ -6,7 +6,7 @@ Una pregunta **btw** pregunta por el contexto de una tarea («¿por qué cambias
 
 Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a leerlas en **Acciones → Preguntas btw**.
 
-> **Por ahora solo el runtime `claude` admite btw.** Los demás runtimes no ofrecen btw en el composer. Una tarea que ejecutó `claude` conserva sus preguntas listadas al finalizarla o mezclarla; descartarla, restablecerla o empezar una sesión nueva las borra.
+> **btw funciona en los runtimes `claude`, `pi` y `gentle-shell`.** `cursor` y `agy` no ofrecen btw en el composer, y tampoco el modo terminal. Una tarea conserva sus preguntas listadas al finalizarla o mezclarla; descartarla, restablecerla o empezar una sesión nueva las borra.
 
 ## Ruta rápida
 
@@ -41,14 +41,15 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 
 | Límite | Comportamiento |
 |---|---|
-| Herramientas | Solo Read, Grep y Glob. La bifurcación no puede editar ficheros ni ejecutar comandos que escriban, y no tiene servidores MCP |
-| Sesión | La bifurcación reanuda la sesión de Claude que informó el agente principal de la tarea (su id, guardado con la tarea), así que otra sesión de Claude ejecutada en la misma carpeta no cambia la respuesta. **Sesión nueva** y el arranque marcan la sesión como pendiente: hasta que el nuevo agente informe de su propia sesión, las preguntas se rechazan, así que nunca se bifurca la sesión anterior. Un cambio de sesión (por ejemplo tras una compactación) se sigue en cuanto el agente lo informa. Un id guardado que Claude ya no tiene se olvida, y la pregunta se responde con la sesión más reciente de la carpeta. Una sesión que no se puede leer rechaza la pregunta. Una tarea que nunca ha informado de una sesión (arrancada antes de esta versión) bifurca la sesión de Claude más reciente de su carpeta, como antes |
+| Herramientas | `claude`: solo Read, Grep y Glob. `pi` y `gentle-shell`: solo read, grep, find y ls. La bifurcación no puede editar ficheros ni ejecutar comandos que escriban, y no tiene servidores MCP |
+| Sesión | La bifurcación reanuda la sesión de Claude que informó el agente principal de la tarea (su id, guardado con la tarea), así que otra sesión de Claude ejecutada en la misma carpeta no cambia la respuesta. **Sesión nueva** y el arranque marcan la sesión como pendiente: hasta que el nuevo agente informe de su propia sesión, las preguntas se rechazan, así que nunca se bifurca la sesión anterior. Un cambio de sesión (por ejemplo tras una compactación) se sigue en cuanto el agente lo informa. Un id guardado que Claude ya no tiene se olvida, y la pregunta se responde con la sesión más reciente de la carpeta. Una sesión que no se puede leer rechaza la pregunta. Una tarea que nunca ha informado de una sesión (arrancada antes de esta versión) bifurca la sesión de Claude más reciente de su carpeta, como antes. En `pi` y `gentle-shell` la sesión es el fichero de sesión que pi informa al arrancar la tarea; `pi` no puede listar las sesiones de una carpeta, así que una tarea sin sesión informada se rechaza |
 | Hilo | El hilo (el contexto de los seguimientos del composer) se guarda en la memoria del servidor. Nada de él se escribe en los eventos de la tarea |
 | El hilo se pierde al | Descartar el hilo, salir del modo btw, terminar la tarea (finalizada, mezclada, descartada, reiniciada o borrada) o reiniciar el servidor. Una pregunta sobre una tarea terminada se rechaza |
 | Preguntas y respuestas | Se guardan en la base de datos con su tarea. Sobreviven al hilo, a un reinicio y a que la tarea se finalice o se mezcle. **Descartar la tarea, restablecerla a pendientes o empezar una sesión nueva las borra**, igual que borrar la tarea, borrar las tareas de un workspace o depurar las tareas mezcladas. Una pregunta cuya respuesta sigue escribiéndose se detiene antes de borrar, y las listas abiertas se refrescan |
 | Interrumpida por un reinicio | Una pregunta cuya respuesta seguía escribiéndose al reiniciar el servidor figura como fallida: *la respuesta fue interrumpida por un reinicio* |
 | Sin iniciar | Una tarea que no ha arrancado no tiene sesión sobre la que preguntar: la pregunta se rechaza |
-| Otros runtimes | `gentle-shell`, `pi`, `cursor`, `agy` y el modo terminal no ofrecen btw en el composer. La lista de una tarea que ejecutó `claude` sigue consultable |
+| Otros runtimes | `cursor` y `agy` no ofrecen btw en el composer, y tampoco el modo terminal. La lista de una tarea que ejecutó `claude`, `pi` o `gentle-shell` sigue consultable |
+| Extensiones de pi | Una bifurcación de `pi` o `gentle-shell` corre con `-ne -ns`: ninguna de tus extensiones se ejecuta en ella, así que sus hooks de guarda y las demás extensiones no se ejecutan, y ellas no registran nada de lo que hace. Solo carga la extensión del proveedor de la sesión, y solo cuando ese proveedor viene de un paquete (`claude-bridge`, de `pi-claude-bridge` en la carpeta del agente). Los proveedores integrados no cargan ninguna. `IWF_PI_BTW_EXTENSIONS` sustituye esa elección |
 
 ## Checklist
 

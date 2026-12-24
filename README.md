@@ -21,7 +21,7 @@
 - **Task graph**: chain tasks on a board; a task starts by itself once its predecessors are merged.
 - **Usage limits at a glance**: a usage bar shows your Claude and Codex five-hour and weekly windows, and tasks stopped by a limit resume when it renews.
 - **Task hooks**: run scripts or agent prompts before or after a task starts or finishes, per project.
-- **btw side questions**: ask about a task's context in a read-only thread that never enters the agent's conversation (Claude runtime for now). The questions and their answers are kept with the task and listed under Actions → btw questions; [how it works](docs/btw.md).
+- **btw side questions**: ask about a task's context in a read-only thread that never enters the agent's conversation (Claude, pi and gentle-shell runtimes). The questions and their answers are kept with the task and listed under Actions → btw questions; [how it works](docs/btw.md).
 - **Work summaries**: pick two dates and get a concise Markdown report of the tasks finished or in progress, with Jira/MR links, viewable and downloadable as PDF; [how it works](docs/summaries.md).
 - **Integrated**: GitLab / GitHub (MR/PR and CI status), Jira Server / Data Center and Engram memory.
 - **Mobile-first**: check progress, answer an agent's question and merge from your phone (through Tailscale).
