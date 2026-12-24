@@ -194,7 +194,10 @@ func applyProvenance(ctx context.Context, deps ScheduleDeps, botID string, id st
 	if change.None() {
 		return nil
 	}
-	return deps.Schedules.SetScheduleProvenance(ctx, botID, id, change)
+	if err := deps.Schedules.SetScheduleProvenance(ctx, botID, id, change); err != nil {
+		return fmt.Errorf("store the schedule's mark: %w", err)
+	}
+	return nil
 }
 
 // PauseSchedule stops a schedule from firing until it is resumed.

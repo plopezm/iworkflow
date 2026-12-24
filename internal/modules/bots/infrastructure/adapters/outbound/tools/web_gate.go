@@ -53,7 +53,7 @@ func (h *holdSet) release(ctx context.Context) error {
 	}
 	for _, hold := range h.holds {
 		if err := hold.Release(ctx); err != nil {
-			return err
+			return fmt.Errorf("release the one-time grant: %w", err)
 		}
 	}
 	h.holds = nil
