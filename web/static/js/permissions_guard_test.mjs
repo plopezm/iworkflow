@@ -44,22 +44,30 @@ function fakeScreen() {
   const fire = (type, event) => (listeners[type] ?? []).forEach((fn) => fn(event));
   const cards = [];
   const notices = [];
+  // The guard reads the cards from a MutationObserver: the fake keeps the callbacks and runs them after each change.
+  const observers = [];
+  globalThis.MutationObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() { observers.push(this.callback); }
+  };
   const status = {
     querySelector: () => (notices.length ? { remove: () => notices.pop() } : null),
     append: (notice) => notices.push(notice),
   };
   const template = { content: { querySelector: () => ({ cloneNode: () => ({}) }) } };
+  const screen = { querySelectorAll: () => cards };
   const doc = {
     body: { addEventListener: add },
     addEventListener: add,
-    querySelector: (selector) => (selector === HINT_TEMPLATE_SELECTOR ? template : status),
+    querySelector: (selector) => {
+      if (selector === HINT_TEMPLATE_SELECTOR) return template;
+      if (selector === '[data-bots-permissions]') return screen;
+      return status;
+    },
   };
-  const screen = { querySelectorAll: () => cards };
   const swap = (change) => {
-    const target = { closest: () => screen };
-    fire('htmx:beforeSwap', { target });
     change?.();
-    fire('htmx:afterSwap', { target });
+    observers.forEach((callback) => callback());
   };
   const card = (id) => {
     const element = { getAttribute: (name) => (name === 'data-permission-request' ? id : null) };

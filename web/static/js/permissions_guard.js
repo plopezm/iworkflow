@@ -59,22 +59,26 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
     inFlight.delete(key);
   };
 
-  // Every change of the lists comes from an htmx swap of the screen (a poll, an answer's event), so the cards are read just
-  // before a swap and again after it. A different list of cards means they moved: that is the change clicks are held for.
-  const screenOf = (event) => event.target?.closest?.('[data-bots-permissions]');
+  // A change of the cards is what clicks are held for: a card that moved, or just arrived, under a cursor. The change is read
+  // from the DOM, not from the htmx events of the swap: a MutationObserver runs right after any change of the cards, whichever
+  // swap made it, and before the next click. The events come before or after the change depending on the swap, so they cannot
+  // time it (the events were missed in a run of the suite, and a click landed on the card that had moved up).
   const listed = (screen) => Array.from(screen.querySelectorAll(CARD), cardKey).join(' ');
-  let before = null;
-  doc.body.addEventListener('htmx:beforeSwap', (event) => {
-    const screen = screenOf(event);
-    before = screen ? listed(screen) : null;
-  });
-  doc.body.addEventListener('htmx:afterSwap', (event) => {
-    const screen = screenOf(event);
-    if (!screen || before === null) return;
+  let lastListed = null;
+  const noteLists = () => {
+    const screen = doc.querySelector('[data-bots-permissions]');
+    if (!screen) return;
     const now = listed(screen);
-    if (now !== before) changedAt = clock();
-    before = now;
+    if (lastListed !== null && now !== lastListed) changedAt = clock();
+    lastListed = now;
+  };
+  new globalThis.MutationObserver(noteLists).observe(doc.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-permission-request', 'data-permission-grant'],
   });
+  noteLists();
 
   // The click is decided before htmx sees it: a held click stops here and reaches no card.
   doc.addEventListener('click', (event) => {
