@@ -230,6 +230,14 @@ func (a ScheduleAuthor) Provenance(promptChanged bool) ProvenanceChange {
 	return ProvenanceChange{PromptByBot: promptChanged, InheritsMark: a.Marked}
 }
 
+// ScheduleWrite is one change of a stored schedule, written in one statement. PromptChanged says the change sets the prompt
+// text: only then is the prompt written, so a change that does not name the prompt never writes an old one. Provenance moves
+// the flags of the same statement.
+type ScheduleWrite struct {
+	PromptChanged bool
+	Provenance    ProvenanceChange
+}
+
 // None reports whether the change moves no flag.
 func (c ProvenanceChange) None() bool {
 	return !c.Clear && !c.PromptByBot && !c.InheritsMark

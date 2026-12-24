@@ -9,23 +9,6 @@ import (
 	"context"
 )
 
-const clearScheduleProvenance = `-- name: ClearScheduleProvenance :execrows
-UPDATE bot_schedules SET prompt_by_bot = 0, inherits_mark = 0 WHERE bot_id = ? AND id = ?
-`
-
-type ClearScheduleProvenanceParams struct {
-	BotID string
-	ID    string
-}
-
-func (q *Queries) ClearScheduleProvenance(ctx context.Context, arg ClearScheduleProvenanceParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, clearScheduleProvenance, arg.BotID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const countBotSchedules = `-- name: CountBotSchedules :one
 SELECT COUNT(*) FROM bot_schedules WHERE bot_id = ?
 `
@@ -405,34 +388,69 @@ func (q *Queries) SetScheduleCompleted(ctx context.Context, arg SetScheduleCompl
 	return result.RowsAffected()
 }
 
-const setScheduleInheritsMark = `-- name: SetScheduleInheritsMark :execrows
-UPDATE bot_schedules SET inherits_mark = 1 WHERE bot_id = ? AND id = ?
+const setScheduleFlags = `-- name: SetScheduleFlags :execrows
+UPDATE bot_schedules SET
+    prompt_by_bot = CASE WHEN CAST(?1 AS INTEGER) = 1 THEN 0
+        WHEN CAST(?2 AS INTEGER) = 1 THEN 1 ELSE prompt_by_bot END,
+    inherits_mark = CASE WHEN CAST(?1 AS INTEGER) = 1 THEN 0
+        WHEN CAST(?3 AS INTEGER) = 1 THEN 1 ELSE inherits_mark END
+WHERE bot_id = ?4 AND id = ?5
 `
 
-type SetScheduleInheritsMarkParams struct {
-	BotID string
-	ID    string
+type SetScheduleFlagsParams struct {
+	ClearFlags      int64
+	SetPromptByBot  int64
+	SetInheritsMark int64
+	BotID           string
+	ID              string
 }
 
-func (q *Queries) SetScheduleInheritsMark(ctx context.Context, arg SetScheduleInheritsMarkParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setScheduleInheritsMark, arg.BotID, arg.ID)
+// Moves only the provenance flags, in one statement (see UpdateScheduleWrite).
+func (q *Queries) SetScheduleFlags(ctx context.Context, arg SetScheduleFlagsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setScheduleFlags,
+		arg.ClearFlags,
+		arg.SetPromptByBot,
+		arg.SetInheritsMark,
+		arg.BotID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
 }
 
-const setSchedulePromptByBot = `-- name: SetSchedulePromptByBot :execrows
-UPDATE bot_schedules SET prompt_by_bot = 1 WHERE bot_id = ? AND id = ?
+const setSchedulePausedState = `-- name: SetSchedulePausedState :execrows
+UPDATE bot_schedules SET
+    paused = ?1, updated_at = ?2,
+    prompt_by_bot = CASE WHEN CAST(?3 AS INTEGER) = 1 THEN 0
+        WHEN CAST(?4 AS INTEGER) = 1 THEN 1 ELSE prompt_by_bot END,
+    inherits_mark = CASE WHEN CAST(?3 AS INTEGER) = 1 THEN 0
+        WHEN CAST(?5 AS INTEGER) = 1 THEN 1 ELSE inherits_mark END
+WHERE bot_id = ?6 AND id = ?7
 `
 
-type SetSchedulePromptByBotParams struct {
-	BotID string
-	ID    string
+type SetSchedulePausedStateParams struct {
+	Paused          int64
+	UpdatedAt       string
+	ClearFlags      int64
+	SetPromptByBot  int64
+	SetInheritsMark int64
+	BotID           string
+	ID              string
 }
 
-func (q *Queries) SetSchedulePromptByBot(ctx context.Context, arg SetSchedulePromptByBotParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setSchedulePromptByBot, arg.BotID, arg.ID)
+// Pausing and resuming write the paused flag, the updated time and the provenance flags, and never the prompt or the content.
+func (q *Queries) SetSchedulePausedState(ctx context.Context, arg SetSchedulePausedStateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSchedulePausedState,
+		arg.Paused,
+		arg.UpdatedAt,
+		arg.ClearFlags,
+		arg.SetPromptByBot,
+		arg.SetInheritsMark,
+		arg.BotID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -474,41 +492,54 @@ func (q *Queries) UpdateExecution(ctx context.Context, arg UpdateExecutionParams
 	return result.RowsAffected()
 }
 
-const updateSchedule = `-- name: UpdateSchedule :execrows
-UPDATE bot_schedules SET name = ?, prompt = ?, kind = ?, cron_expr = ?, run_at = ?, timezone = ?, skills = ?, paused = ?,
-    completed = ?, updated_at = ?
-WHERE bot_id = ? AND id = ?
+const updateScheduleWrite = `-- name: UpdateScheduleWrite :execrows
+UPDATE bot_schedules SET
+    name = ?1, kind = ?2, cron_expr = ?3, run_at = ?4,
+    timezone = ?5, skills = ?6, completed = ?7, updated_at = ?8,
+    prompt = CASE WHEN CAST(?9 AS INTEGER) = 1 THEN ?10 ELSE prompt END,
+    prompt_by_bot = CASE WHEN CAST(?11 AS INTEGER) = 1 THEN 0
+        WHEN CAST(?12 AS INTEGER) = 1 THEN 1 ELSE prompt_by_bot END,
+    inherits_mark = CASE WHEN CAST(?11 AS INTEGER) = 1 THEN 0
+        WHEN CAST(?13 AS INTEGER) = 1 THEN 1 ELSE inherits_mark END
+WHERE bot_id = ?14 AND id = ?15
 `
 
-type UpdateScheduleParams struct {
-	Name      string
-	Prompt    string
-	Kind      string
-	CronExpr  string
-	RunAt     string
-	Timezone  string
-	Skills    string
-	Paused    int64
-	Completed int64
-	UpdatedAt string
-	BotID     string
-	ID        string
+type UpdateScheduleWriteParams struct {
+	Name            string
+	Kind            string
+	CronExpr        string
+	RunAt           string
+	Timezone        string
+	Skills          string
+	Completed       int64
+	UpdatedAt       string
+	PromptChanged   int64
+	Prompt          string
+	ClearFlags      int64
+	SetPromptByBot  int64
+	SetInheritsMark int64
+	BotID           string
+	ID              string
 }
 
-// The provenance flags are not written here: a copy read before another change would write back a stale mark. They move
-// only through the statements below, which name the flag they change.
-func (q *Queries) UpdateSchedule(ctx context.Context, arg UpdateScheduleParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateSchedule,
+// One statement writes the content, the prompt when the change set it (prompt_changed = 1), and the provenance flags. A clear
+// clears both flags; a set raises one; a flag the change does not name keeps its stored value. Nothing is read first, so a
+// copy read before another change cannot write back a stale prompt or stale flags.
+func (q *Queries) UpdateScheduleWrite(ctx context.Context, arg UpdateScheduleWriteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateScheduleWrite,
 		arg.Name,
-		arg.Prompt,
 		arg.Kind,
 		arg.CronExpr,
 		arg.RunAt,
 		arg.Timezone,
 		arg.Skills,
-		arg.Paused,
 		arg.Completed,
 		arg.UpdatedAt,
+		arg.PromptChanged,
+		arg.Prompt,
+		arg.ClearFlags,
+		arg.SetPromptByBot,
+		arg.SetInheritsMark,
 		arg.BotID,
 		arg.ID,
 	)

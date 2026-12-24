@@ -19,8 +19,6 @@ func TestWriteFromAStaleCopyKeepsTheMarkSetMeanwhile(t *testing.T) {
 	ctx := context.Background()
 	created, err := f.create.Execute(ctx, "alpha", application.ScheduleInput{Name: "Inbox", Prompt: "Check the inbox.", When: "cada hora"})
 	require.NoError(t, err)
-	stale, err := f.repo.GetSchedule(ctx, "alpha", created.ID())
-	require.NoError(t, err)
 
 	// The run_now starts with no scheduler running, so it only stores the mark and then reports the scheduler stopped.
 	withoutScheduler := f.deps
@@ -32,7 +30,7 @@ func TestWriteFromAStaleCopyKeepsTheMarkSetMeanwhile(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, now.InheritsMark(), "the run_now stored the mark")
 
-	require.NoError(t, f.repo.UpdateSchedule(ctx, stale.Pause(schNow(t))), "the pause is written from the copy read before the mark")
+	require.NoError(t, f.repo.SetSchedulePaused(ctx, "alpha", created.ID(), true, schNow(t), models.ProvenanceChange{}), "the pause is written from the copy read before the mark")
 
 	after, err := f.repo.GetSchedule(ctx, "alpha", created.ID())
 	require.NoError(t, err)

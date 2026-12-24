@@ -168,10 +168,8 @@ func (u *EditSchedule) Execute(ctx context.Context, botID string, id string, edi
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
 	}
 	author := scheduleAuthorOf(ctx)
-	if err := u.deps.Schedules.UpdateSchedule(ctx, updated); err != nil {
-		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
-	}
-	if err := applyProvenance(ctx, u.deps, botID, id, author.Provenance(promptChanged)); err != nil {
+	write := models.ScheduleWrite{PromptChanged: promptChanged, Provenance: author.Provenance(promptChanged)}
+	if err := u.deps.Schedules.UpdateSchedule(ctx, updated, write); err != nil {
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
 	}
 	wake(u.deps)
@@ -228,10 +226,7 @@ func (u *ResumeSchedule) Execute(ctx context.Context, botID string, id string) (
 		return models.Schedule{}, fmt.Errorf("resume schedule: %w", err)
 	}
 	author := scheduleAuthorOf(ctx)
-	if err := u.deps.Schedules.UpdateSchedule(ctx, resumed); err != nil {
-		return models.Schedule{}, fmt.Errorf("resume schedule: %w", err)
-	}
-	if err := applyProvenance(ctx, u.deps, botID, id, author.Provenance(false)); err != nil {
+	if err := u.deps.Schedules.SetSchedulePaused(ctx, botID, id, false, resumed.UpdatedAt(), author.Provenance(false)); err != nil {
 		return models.Schedule{}, fmt.Errorf("resume schedule: %w", err)
 	}
 	wake(u.deps)
@@ -330,10 +325,7 @@ func setPaused(ctx context.Context, deps ScheduleDeps, botID string, id string, 
 	}
 	author := scheduleAuthorOf(ctx)
 	changed := current.Pause(deps.Clock.Now())
-	if err := deps.Schedules.UpdateSchedule(ctx, changed); err != nil {
-		return models.Schedule{}, fmt.Errorf("pause schedule: %w", err)
-	}
-	if err := applyProvenance(ctx, deps, botID, id, author.Provenance(false)); err != nil {
+	if err := deps.Schedules.SetSchedulePaused(ctx, botID, id, true, changed.UpdatedAt(), author.Provenance(false)); err != nil {
 		return models.Schedule{}, fmt.Errorf("pause schedule: %w", err)
 	}
 	wake(deps)

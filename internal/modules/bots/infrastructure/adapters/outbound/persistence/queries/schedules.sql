@@ -17,21 +17,38 @@ SELECT COUNT(*) FROM bot_schedules WHERE bot_id = ?;
 INSERT INTO bot_schedules (id, bot_id, name, prompt, kind, cron_expr, run_at, timezone, skills, paused, completed, created_at, updated_at, prompt_by_bot, inherits_mark)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: UpdateSchedule :execrows
--- The provenance flags are not written here: a copy read before another change would write back a stale mark. They move
--- only through the statements below, which name the flag they change.
-UPDATE bot_schedules SET name = ?, prompt = ?, kind = ?, cron_expr = ?, run_at = ?, timezone = ?, skills = ?, paused = ?,
-    completed = ?, updated_at = ?
-WHERE bot_id = ? AND id = ?;
+-- name: UpdateScheduleWrite :execrows
+-- One statement writes the content, the prompt when the change set it (prompt_changed = 1), and the provenance flags. A clear
+-- clears both flags; a set raises one; a flag the change does not name keeps its stored value. Nothing is read first, so a
+-- copy read before another change cannot write back a stale prompt or stale flags.
+UPDATE bot_schedules SET
+    name = sqlc.arg(name), kind = sqlc.arg(kind), cron_expr = sqlc.arg(cron_expr), run_at = sqlc.arg(run_at),
+    timezone = sqlc.arg(timezone), skills = sqlc.arg(skills), completed = sqlc.arg(completed), updated_at = sqlc.arg(updated_at),
+    prompt = CASE WHEN CAST(sqlc.arg(prompt_changed) AS INTEGER) = 1 THEN sqlc.arg(prompt) ELSE prompt END,
+    prompt_by_bot = CASE WHEN CAST(sqlc.arg(clear_flags) AS INTEGER) = 1 THEN 0
+        WHEN CAST(sqlc.arg(set_prompt_by_bot) AS INTEGER) = 1 THEN 1 ELSE prompt_by_bot END,
+    inherits_mark = CASE WHEN CAST(sqlc.arg(clear_flags) AS INTEGER) = 1 THEN 0
+        WHEN CAST(sqlc.arg(set_inherits_mark) AS INTEGER) = 1 THEN 1 ELSE inherits_mark END
+WHERE bot_id = sqlc.arg(bot_id) AND id = sqlc.arg(id);
 
--- name: ClearScheduleProvenance :execrows
-UPDATE bot_schedules SET prompt_by_bot = 0, inherits_mark = 0 WHERE bot_id = ? AND id = ?;
+-- name: SetSchedulePausedState :execrows
+-- Pausing and resuming write the paused flag, the updated time and the provenance flags, and never the prompt or the content.
+UPDATE bot_schedules SET
+    paused = sqlc.arg(paused), updated_at = sqlc.arg(updated_at),
+    prompt_by_bot = CASE WHEN CAST(sqlc.arg(clear_flags) AS INTEGER) = 1 THEN 0
+        WHEN CAST(sqlc.arg(set_prompt_by_bot) AS INTEGER) = 1 THEN 1 ELSE prompt_by_bot END,
+    inherits_mark = CASE WHEN CAST(sqlc.arg(clear_flags) AS INTEGER) = 1 THEN 0
+        WHEN CAST(sqlc.arg(set_inherits_mark) AS INTEGER) = 1 THEN 1 ELSE inherits_mark END
+WHERE bot_id = sqlc.arg(bot_id) AND id = sqlc.arg(id);
 
--- name: SetSchedulePromptByBot :execrows
-UPDATE bot_schedules SET prompt_by_bot = 1 WHERE bot_id = ? AND id = ?;
-
--- name: SetScheduleInheritsMark :execrows
-UPDATE bot_schedules SET inherits_mark = 1 WHERE bot_id = ? AND id = ?;
+-- name: SetScheduleFlags :execrows
+-- Moves only the provenance flags, in one statement (see UpdateScheduleWrite).
+UPDATE bot_schedules SET
+    prompt_by_bot = CASE WHEN CAST(sqlc.arg(clear_flags) AS INTEGER) = 1 THEN 0
+        WHEN CAST(sqlc.arg(set_prompt_by_bot) AS INTEGER) = 1 THEN 1 ELSE prompt_by_bot END,
+    inherits_mark = CASE WHEN CAST(sqlc.arg(clear_flags) AS INTEGER) = 1 THEN 0
+        WHEN CAST(sqlc.arg(set_inherits_mark) AS INTEGER) = 1 THEN 1 ELSE inherits_mark END
+WHERE bot_id = sqlc.arg(bot_id) AND id = sqlc.arg(id);
 
 -- name: DeleteSchedule :execrows
 DELETE FROM bot_schedules WHERE bot_id = ? AND id = ?;

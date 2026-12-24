@@ -88,39 +88,38 @@ func (r *Repository) SaveSchedule(ctx context.Context, schedule models.Schedule)
 	return nil
 }
 
-// UpdateSchedule replaces the editable fields of a schedule of the bot. The provenance flags are left as they are stored.
-func (r *Repository) UpdateSchedule(ctx context.Context, schedule models.Schedule) error {
+// UpdateSchedule writes a change of the schedule in one statement (see ports UpdateSchedule).
+func (r *Repository) UpdateSchedule(ctx context.Context, schedule models.Schedule, write models.ScheduleWrite) error {
 	params, err := scheduleParams(schedule)
 	if err != nil {
 		return err
 	}
-	changed, err := r.queries.UpdateSchedule(ctx, gen.UpdateScheduleParams{
-		Name: schedule.Name(), Prompt: schedule.Prompt(), Kind: string(schedule.Kind()), CronExpr: schedule.Cron(),
-		RunAt: params.runAt, Timezone: schedule.Timezone(), Skills: params.skills, Paused: boolInt(schedule.Paused()),
-		Completed: boolInt(schedule.Completed()), UpdatedAt: formatTime(schedule.UpdatedAt()),
-		BotID: schedule.BotID(), ID: schedule.ID(),
+	changed, err := r.queries.UpdateScheduleWrite(ctx, gen.UpdateScheduleWriteParams{
+		Name: schedule.Name(), Kind: string(schedule.Kind()), CronExpr: schedule.Cron(), RunAt: params.runAt,
+		Timezone: schedule.Timezone(), Skills: params.skills, Completed: boolInt(schedule.Completed()),
+		UpdatedAt: formatTime(schedule.UpdatedAt()), PromptChanged: boolInt(write.PromptChanged), Prompt: schedule.Prompt(),
+		ClearFlags: boolInt(write.Provenance.Clear), SetPromptByBot: boolInt(write.Provenance.PromptByBot),
+		SetInheritsMark: boolInt(write.Provenance.InheritsMark), BotID: schedule.BotID(), ID: schedule.ID(),
 	})
 	return affected(changed, err, berrors.ErrScheduleNotFound)
 }
 
-// SetScheduleProvenance applies a flag change to the bot's schedule. A clear comes first and stands alone; the sets follow,
-// so a failure in between leaves a flag set rather than cleared.
+// SetSchedulePaused writes the paused state of a schedule and its flags in one statement.
+func (r *Repository) SetSchedulePaused(ctx context.Context, botID string, id string, paused bool, now time.Time, change models.ProvenanceChange) error {
+	changed, err := r.queries.SetSchedulePausedState(ctx, gen.SetSchedulePausedStateParams{
+		Paused: boolInt(paused), UpdatedAt: formatTime(now), ClearFlags: boolInt(change.Clear),
+		SetPromptByBot: boolInt(change.PromptByBot), SetInheritsMark: boolInt(change.InheritsMark), BotID: botID, ID: id,
+	})
+	return affected(changed, err, berrors.ErrScheduleNotFound)
+}
+
+// SetScheduleProvenance applies a flag change to the bot's schedule, in one statement.
 func (r *Repository) SetScheduleProvenance(ctx context.Context, botID string, id string, change models.ProvenanceChange) error {
-	if change.Clear {
-		changed, err := r.queries.ClearScheduleProvenance(ctx, gen.ClearScheduleProvenanceParams{BotID: botID, ID: id})
-		return affected(changed, err, berrors.ErrScheduleNotFound)
-	}
-	if change.PromptByBot {
-		changed, err := r.queries.SetSchedulePromptByBot(ctx, gen.SetSchedulePromptByBotParams{BotID: botID, ID: id})
-		if err := affected(changed, err, berrors.ErrScheduleNotFound); err != nil {
-			return err
-		}
-	}
-	if change.InheritsMark {
-		changed, err := r.queries.SetScheduleInheritsMark(ctx, gen.SetScheduleInheritsMarkParams{BotID: botID, ID: id})
-		return affected(changed, err, berrors.ErrScheduleNotFound)
-	}
-	return nil
+	changed, err := r.queries.SetScheduleFlags(ctx, gen.SetScheduleFlagsParams{
+		ClearFlags: boolInt(change.Clear), SetPromptByBot: boolInt(change.PromptByBot),
+		SetInheritsMark: boolInt(change.InheritsMark), BotID: botID, ID: id,
+	})
+	return affected(changed, err, berrors.ErrScheduleNotFound)
 }
 
 // SetScheduleCompleted sets the completed flag of the bot's schedule and nothing else.

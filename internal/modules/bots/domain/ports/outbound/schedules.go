@@ -19,11 +19,15 @@ type ScheduleRepository interface {
 	CountSchedules(ctx context.Context, botID string) (int, error)
 	// SaveSchedule inserts a schedule. It fails with ErrBotNotFound when the bot does not exist.
 	SaveSchedule(ctx context.Context, schedule models.Schedule) error
-	// UpdateSchedule replaces the editable fields. It never writes the provenance flags: a copy read before another change
-	// must not erase a mark set meanwhile (see SetScheduleProvenance). It fails with ErrScheduleNotFound.
-	UpdateSchedule(ctx context.Context, schedule models.Schedule) error
-	// SetScheduleProvenance applies the flag change to the bot's schedule and nothing else. A flag the change does not name
-	// keeps its stored value. It fails with ErrScheduleNotFound.
+	// UpdateSchedule writes the content of a change, its prompt only when write.PromptChanged, and its flags, in one statement.
+	// The stored prompt and flags are never read first, so a copy read earlier writes back nothing it did not change. It
+	// fails with ErrScheduleNotFound.
+	UpdateSchedule(ctx context.Context, schedule models.Schedule, write models.ScheduleWrite) error
+	// SetSchedulePaused writes the paused state, the updated time and the flags of a pause or a resume, and nothing else. It
+	// fails with ErrScheduleNotFound.
+	SetSchedulePaused(ctx context.Context, botID string, id string, paused bool, now time.Time, change models.ProvenanceChange) error
+	// SetScheduleProvenance applies the flag change to the bot's schedule and nothing else, in one statement. A flag the change
+	// does not name keeps its stored value. It fails with ErrScheduleNotFound.
 	SetScheduleProvenance(ctx context.Context, botID string, id string, change models.ProvenanceChange) error
 	// SetScheduleCompleted sets only the completed flag of the bot's schedule, and nothing else: its updated time, its prompt
 	// and its provenance stay as they are. It fails with ErrScheduleNotFound.
