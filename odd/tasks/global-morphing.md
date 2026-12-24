@@ -6,6 +6,8 @@ Branch `iwf/al-pulsar-en-grafo-5c7942a7-ce59-4a6e-97cc-f03ff1d2ae60`. State save
 - S2: "Quiero que todo sea con morphing, no quiero recargas globales en NADA. Revisa y repara"
 - S3: "Ok, corrige todo, avísame cuando no falle nada más"
 
+- S4: "corrigelos" (the review warnings): (a) R1-001/R3-001 submitted values never come back after a non-GET request whose answer swaps the pane or dock; (b) R3-002 held chosen fields are scoped to the tab path and never overwrite a newer server value; (c) R3-003 language re-renders are sequenced (latest choice wins) and a failed fetch does not leave the old language silently; (d) R3-004 load-once slots in shell and prompts regions load again after the morph; (e) R3-005 a workspace change is not treated as a stale base answer; (f) R3-006 a menu closes when its trigger is scrolled out of an inner container.
+
 ## Tasks
 - [x] T1 (S1) keep the chosen board tab across refreshes. Commit `ce9b0318`.
 - [x] T2 (S2) language change morphs instead of HX-Refresh. Commit `bc25a9cf`.
@@ -16,6 +18,7 @@ Branch `iwf/al-pulsar-en-grafo-5c7942a7-ce59-4a6e-97cc-f03ff1d2ae60`. State save
 - [x] T7 (S2) pre-auth login without full reload. Uncommitted: `access_guard.go`, `access_login_script_test.go`, `end2end/login_morph_smoke.cjs`. Security-sensitive, diff NOT reviewed.
 - [x] T8 (S3) all checks green (node, go -race, generate, lint, full e2e).
 - [x] T9 review of own changes (base `8d085bb3`, committed only), after T5-T8 are committed. The whole branch exceeds the native review budget.
+- [x] T10 (S4) fix the 7 review warnings, test-first; run only affected tests.
 
 Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed (task `my0aasqo-5-kops`, background); T5-T8 have no final report yet and it may be cut off if the session closes.
 
@@ -36,4 +39,6 @@ Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed
 - L8 nothing pushed, no PR.
 - L10 evidence: node 379/379; Go preferences/app ok; login smoke ok; affected e2e 80/80 (22 modules) plus submit_progress, task_multi_lifecycle, tasks_board, tasks_edit 28/28. L11 (user): "ok para el test, solo asegura que tus modificaciones pasan los tests" (no full regression). Known: brief empty title flicker in dock after split; menus now follow their trigger on scroll.
 - L12 T5-T8 in `2dfd3b99`. Review of `8d085bb3..da5d78e9` (review-7ebf62c5f47317ca) approved with 7 non-blocking warnings: form_state.js:328-345 (R1-001, R3-001, R3-002), language.js:99-121 (R3-003, R3-004), task_form_projects.js:373 (R3-005), ui.js:189 (R3-006). Not addressed.
+- L13 (user): "corrigelos".
+- L14 T10 done: node 392/392; e2e dock, task_form, task_creation, branch, language, workspace_groups, tabs, menu_overlay, preferences green. (d), (f) and the blank-error restore are unit-verified only.
 - L9 (user): "No lo pares" / "Déjalo por si da tiempo, pero anota lo que hemos hecho y que queda". Worker resumed.
