@@ -21,6 +21,9 @@ type ScheduleRepository interface {
 	SaveSchedule(ctx context.Context, schedule models.Schedule) error
 	// UpdateSchedule replaces the editable fields. It fails with ErrScheduleNotFound.
 	UpdateSchedule(ctx context.Context, schedule models.Schedule) error
+	// SetScheduleCompleted sets only the completed flag of the bot's schedule, and nothing else: its updated time, its prompt
+	// and its provenance stay as they are. It fails with ErrScheduleNotFound.
+	SetScheduleCompleted(ctx context.Context, botID string, id string, completed bool) error
 	// DeleteSchedule removes a schedule and its history. It fails with ErrScheduleNotFound.
 	DeleteSchedule(ctx context.Context, botID string, id string) error
 

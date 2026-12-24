@@ -104,6 +104,12 @@ func (r *Repository) UpdateSchedule(ctx context.Context, schedule models.Schedul
 	return affected(changed, err, berrors.ErrScheduleNotFound)
 }
 
+// SetScheduleCompleted sets the completed flag of the bot's schedule and nothing else.
+func (r *Repository) SetScheduleCompleted(ctx context.Context, botID string, id string, completed bool) error {
+	changed, err := r.queries.SetScheduleCompleted(ctx, gen.SetScheduleCompletedParams{Completed: boolInt(completed), BotID: botID, ID: id})
+	return affected(changed, err, berrors.ErrScheduleNotFound)
+}
+
 // DeleteSchedule removes a schedule of the bot, with its history.
 func (r *Repository) DeleteSchedule(ctx context.Context, botID string, id string) error {
 	changed, err := r.queries.DeleteSchedule(ctx, gen.DeleteScheduleParams{BotID: botID, ID: id})

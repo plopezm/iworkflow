@@ -370,6 +370,24 @@ func (q *Queries) ListScheduleExecutions(ctx context.Context, arg ListScheduleEx
 	return items, nil
 }
 
+const setScheduleCompleted = `-- name: SetScheduleCompleted :execrows
+UPDATE bot_schedules SET completed = ? WHERE bot_id = ? AND id = ?
+`
+
+type SetScheduleCompletedParams struct {
+	Completed int64
+	BotID     string
+	ID        string
+}
+
+func (q *Queries) SetScheduleCompleted(ctx context.Context, arg SetScheduleCompletedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setScheduleCompleted, arg.Completed, arg.BotID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateExecution = `-- name: UpdateExecution :execrows
 UPDATE bot_schedule_runs SET origin = ?, status = ?, started_at = ?, finished_at = ?, session_id = ?, output = ?, error = ?
 WHERE bot_id = ? AND id = ?

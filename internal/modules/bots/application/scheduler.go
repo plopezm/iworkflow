@@ -385,6 +385,8 @@ func (s *Scheduler) newEntry(schedule models.Schedule, now time.Time) (*entry, e
 // the others still run.
 func (s *Scheduler) fireDue(ctx context.Context) {
 	now := s.deps.Clock.Now()
+	// The scheduler's own copy of a schedule can be older than the stored one: a run now marks it without changing its
+	// updated time. A firing therefore reads the stored schedule, and writes only the flag it changes.
 	var due []*entry
 	for _, e := range s.entries {
 		// A zero firing means there is none; it is never due.
@@ -399,7 +401,21 @@ func (s *Scheduler) fireDue(ctx context.Context) {
 		return due[i].schedule.ID() < due[j].schedule.ID()
 	})
 	for _, e := range due {
-		schedule := e.schedule
+		stored, err := s.deps.Schedules.GetSchedule(ctx, e.schedule.BotID(), e.schedule.ID())
+		if errors.Is(err, berrors.ErrScheduleNotFound) {
+			delete(s.entries, e.schedule.ID())
+			continue
+		}
+		if err != nil {
+			s.note(fmt.Errorf("scheduler: read schedule %s: %w", e.schedule.ID(), err))
+			e.next = now.Add(retryEvery)
+			continue
+		}
+		if !stored.Active() {
+			delete(s.entries, e.schedule.ID())
+			continue
+		}
+		schedule := stored
 		if e.cron == nil {
 			refused, err := s.refusalFor(ctx, schedule)
 			if err != nil || refused.reason != "" {
@@ -411,8 +427,7 @@ func (s *Scheduler) fireDue(ctx context.Context) {
 				e.deferred = true
 				continue
 			}
-			completed := schedule.Complete(now)
-			if err := s.deps.Schedules.UpdateSchedule(ctx, completed); err != nil {
+			if err := s.deps.Schedules.SetScheduleCompleted(ctx, schedule.BotID(), schedule.ID(), true); err != nil {
 				s.note(fmt.Errorf("scheduler: complete one-shot schedule %s: %w", schedule.ID(), err))
 				e.next = now.Add(retryEvery)
 				continue
@@ -422,7 +437,7 @@ func (s *Scheduler) fireDue(ctx context.Context) {
 			s.note(err)
 			if e.cron == nil {
 				// Nothing was recorded, so the one-shot is pending again, even when the run is being shut down.
-				if err := s.deps.Schedules.UpdateSchedule(context.WithoutCancel(ctx), schedule); err != nil {
+				if err := s.deps.Schedules.SetScheduleCompleted(context.WithoutCancel(ctx), schedule.BotID(), schedule.ID(), false); err != nil {
 					s.note(fmt.Errorf("scheduler: restore one-shot schedule %s: %w", schedule.ID(), err))
 				}
 			}

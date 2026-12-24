@@ -47,3 +47,6 @@ FROM bot_schedule_runs WHERE bot_id = ? AND schedule_id = ? ORDER BY started_at 
 
 -- name: FailInterruptedExecutions :execrows
 UPDATE bot_schedule_runs SET status = 'failed', finished_at = ?, error = ? WHERE status = 'running';
+
+-- name: SetScheduleCompleted :execrows
+UPDATE bot_schedules SET completed = ? WHERE bot_id = ? AND id = ?;

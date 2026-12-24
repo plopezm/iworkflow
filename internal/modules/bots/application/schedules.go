@@ -163,7 +163,7 @@ func (u *EditSchedule) Execute(ctx context.Context, botID string, id string, edi
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
 	}
-	promptChanged := edit.Prompt != nil && *edit.Prompt != current.Prompt()
+	promptChanged := edit.Prompt != nil && !models.SamePrompt(*edit.Prompt, current.Prompt())
 	updated = updated.ChangedBy(scheduleAuthorOf(ctx), promptChanged)
 	if err := u.deps.Schedules.UpdateSchedule(ctx, updated); err != nil {
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)

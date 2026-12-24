@@ -151,6 +151,18 @@ func (s Schedule) Complete(now time.Time) Schedule {
 // ID is the identifier of the schedule.
 func (s Schedule) ID() string { return s.id }
 
+// cleanPrompt is the stored form of a prompt: surrounding space trimmed and every line break written as a line feed, so the
+// same text is the same prompt whichever way its line breaks were typed.
+func cleanPrompt(prompt string) string {
+	prompt = strings.TrimSpace(prompt)
+	return strings.ReplaceAll(strings.ReplaceAll(prompt, "\r\n", "\n"), "\r", "\n")
+}
+
+// SamePrompt reports whether two prompt texts are the same prompt once stored. Line breaks and surrounding space do not count.
+func SamePrompt(a string, b string) bool {
+	return cleanPrompt(a) == cleanPrompt(b)
+}
+
 // PromptByBot reports whether the bot wrote the prompt, so the prompt does not count as the user's words.
 func (s Schedule) PromptByBot() bool { return s.promptByBot }
 
@@ -222,7 +234,7 @@ func (s Schedule) UpdatedAt() time.Time { return s.updatedAt }
 
 func cleanSpec(spec ScheduleSpec) (ScheduleSpec, error) {
 	name := strings.TrimSpace(spec.Name)
-	prompt := strings.TrimSpace(spec.Prompt)
+	prompt := cleanPrompt(spec.Prompt)
 	timezone := strings.TrimSpace(spec.Timezone)
 	switch {
 	case name == "":
