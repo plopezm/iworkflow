@@ -128,6 +128,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		UpdateProvider:       application.NewUpdateProvider(repo, repo),
 		DeleteProvider:       application.NewDeleteProvider(repo),
 		SaveMemory:           application.NewSaveMemory(memory),
+		ListChanges:          application.NewListChanges(memory),
 		UpdateMemory:         application.NewUpdateMemory(memory),
 		DeleteMemory:         application.NewDeleteMemory(memory),
 		ListMemories:         application.NewListMemories(memory),
