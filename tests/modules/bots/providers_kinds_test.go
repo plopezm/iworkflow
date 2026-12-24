@@ -146,3 +146,34 @@ func TestClaudeCodeProviderSavesWithTheDefaultKeyKind(t *testing.T) {
 	require.Len(t, providers, 1)
 	assert.Equal(t, models.CredentialNone, providers[0].Credential())
 }
+
+// A stored provider with a token that is changed to claude-code keeps its token when the save names the token: a claude-code
+// provider has no credential kind, so the choice is refused, as on create, and nothing changes. The default key kind is
+// dropped, so switching the same provider with the default saves it and drops the token.
+func TestSwitchingAStoredTokenProviderToClaudeCodeIsRefusedUntilTheCredentialChanges(t *testing.T) {
+	f := newProviderFixture(t)
+	ctx := context.Background()
+	token, err := models.NewProvider("p1", "Remote", models.KindOpenAI, models.CredentialToken, "https://api.example.com/v1", "tok-stored")
+	require.NoError(t, err)
+	require.NoError(t, f.repo.SaveProvider(ctx, token))
+
+	rec := f.do(t, http.MethodPost, state.ProviderSavePath, url.Values{
+		"id": {"p1"}, "name": {"Remote"}, "kind": {"claude-code"}, "credential": {"token"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "credential kind", "the refusal says why the token stays")
+	assert.NotContains(t, rec.Body.String(), "Provider saved.")
+	kept := storedProvider(t, f, "p1")
+	assert.Equal(t, models.KindOpenAI, kept.Kind(), "the refused switch changes nothing")
+	assert.Equal(t, models.CredentialToken, kept.Credential())
+	assert.True(t, kept.HasSecret(), "the stored token is kept")
+
+	rec = f.do(t, http.MethodPost, state.ProviderSavePath, url.Values{
+		"id": {"p1"}, "name": {"Remote"}, "kind": {"claude-code"}, "credential": {"api_key"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "Provider saved.", "with the default credential the switch saves")
+	switched := storedProvider(t, f, "p1")
+	assert.Equal(t, models.KindClaudeCode, switched.Kind())
+	assert.False(t, switched.HasSecret(), "the stored token is dropped")
+}

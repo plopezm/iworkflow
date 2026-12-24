@@ -87,7 +87,8 @@ func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderI
 	secret, credential := input.Secret, input.Credential
 	switch {
 	case input.Kind == models.KindClaudeCode:
-		secret, credential = "", ""
+		// The stored key goes, but a credential the caller chose is left to the domain, which refuses it as on create.
+		secret = ""
 	case input.ClearSecret:
 		secret = ""
 	case secret == "":
