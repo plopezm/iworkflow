@@ -123,7 +123,7 @@ templ BtwQuestionBody(page state.BtwQuestionPage) {
 templ BtwEntry(scope string, taskID string, summary state.BtwListSummary) {
 	<div id={ state.BtwEntryID(scope) } class="contents" { btwEntryAttrs(scope, taskID, summary)... }>
 		@link.Tab(link.Props{Href: state.BtwQuestionsTabPath(taskID), Title: msgBtwQuestions.T(ctx), Class: "btn-secondary", Role: "button"}) {
-			{ msgBtwQuestions.T(ctx) }
+			/btw
 			if summary.Answering > 0 {
 				@shared.Badge(strconv.Itoa(summary.Answering), "info")
 			}
