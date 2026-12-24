@@ -55,7 +55,7 @@ Toolsets:
 | `skill_manage` | Crear y editar sus propias skills markdown |
 | `cronjob_manage` | Crear, listar, editar, pausar, reanudar, lanzar, parar y borrar sus programaciones |
 | `notify` | Enviar una notificación a la app |
-| `integrations` | Listar y ejecutar las acciones de las integraciones configuradas. Las lecturas se ejecutan al momento; las escrituras esperan tu aprobación en la pantalla de Permisos. Desactivado por defecto. Todavía no hay ningún proveedor conectado |
+| `integrations` | Listar y ejecutar las acciones de las integraciones configuradas. Las lecturas se ejecutan al momento; las escrituras esperan tu aprobación en la pantalla de Permisos. Desactivado por defecto. Proveedores: GitHub, GitLab y Jira, con las credenciales guardadas en la app |
 | `http_request` | Peticiones HTTP (ver [Directorio y permisos](#directorio-y-permisos)) |
 | `skills` | Leer sus skills markdown (`skills_list`, `skill_view`) |
 | `skill_scripts` | Ejecutar sus skills de script (`skill_run`) |
