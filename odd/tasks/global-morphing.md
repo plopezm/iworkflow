@@ -8,6 +8,8 @@ Branch `iwf/al-pulsar-en-grafo-5c7942a7-ce59-4a6e-97cc-f03ff1d2ae60`. State save
 
 - S4: "corrigelos" (the review warnings): (a) R1-001/R3-001 submitted values never come back after a non-GET request whose answer swaps the pane or dock; (b) R3-002 held chosen fields are scoped to the tab path and never overwrite a newer server value; (c) R3-003 language re-renders are sequenced (latest choice wins) and a failed fetch does not leave the old language silently; (d) R3-004 load-once slots in shell and prompts regions load again after the morph; (e) R3-005 a workspace change is not treated as a stale base answer; (f) R3-006 a menu closes when its trigger is scrolled out of an inner container.
 
+- S5: "corrige ambos" (the review warnings R3-002 and R3-003): (a) R3-002 a pending submit is cleared by its own request's end (htmx:afterRequest, which covers an answer, a network error, an abort, a timeout and a redirect header), never by another request's; (b) R3-003 only a non-GET request from a pane that sends a field of it is a submit, and the fields it sends (its form, its hx-include targets including inherited ones, itself) are the submitted ones; the fields it does not send stay held.
+
 ## Tasks
 - [x] T1 (S1) keep the chosen board tab across refreshes. Commit `ce9b0318`.
 - [x] T2 (S2) language change morphs instead of HX-Refresh. Commit `bc25a9cf`.
@@ -19,6 +21,7 @@ Branch `iwf/al-pulsar-en-grafo-5c7942a7-ce59-4a6e-97cc-f03ff1d2ae60`. State save
 - [x] T8 (S3) all checks green (node, go -race, generate, lint, full e2e).
 - [x] T9 review of own changes (base `8d085bb3`, committed only), after T5-T8 are committed. The whole branch exceeds the native review budget.
 - [x] T10 (S4) fix the 7 review warnings, test-first; run only affected tests.
+- [x] T11 (S5) fix R3-002 and R3-003 in form_state.js (submit lifecycle by request identity; sent fields from form, hx-include and itself), test-first. Uncommitted: `form_state.js`, `form_state_test.mjs`, this file.
 
 Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed (task `my0aasqo-5-kops`, background); T5-T8 have no final report yet and it may be cut off if the session closes.
 
