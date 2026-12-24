@@ -47,7 +47,7 @@ const isOn = (composer) => composer.dataset[MODE] === ON;
 // The answer the thread shows last: the text that copy and move take.
 function lastAnswer(region) {
   const answers = region?.querySelectorAll('[data-btw-answer]') ?? [];
-  return answers[answers.length - 1]?.textContent ?? '';
+  return answers[answers.length - 1]?.dataset.btwSource ?? '';
 }
 
 function setMode(composer, on) {

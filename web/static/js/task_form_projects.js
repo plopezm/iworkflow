@@ -1,3 +1,4 @@
+import { requestFrom } from './htmx_source.js';
 // Behaviour of the project block of the create page: the primary card (its branch follows the workspace select) and the
 // project picker. The picker is one button with a dialog; each workspace in the dialog is one line with its two modes, read
 // only (its related_project_id checkbox, so @ completes its files) and edit (its project_id checkbox), as a segmented
@@ -169,7 +170,7 @@ function loadBranchSlot(slot) {
   slot.dataset.loading = 'true';
   slot.dataset.loadingSince = String(Date.now());
   const since = slot.dataset.loadingSince;
-  const pending = htmx.ajax('GET', slot.dataset.projectBranchSrc, { target: slot, swap: 'innerHTML' });
+  const pending = requestFrom(slot, 'GET', slot.dataset.projectBranchSrc, { target: slot, swap: 'innerHTML' });
   pending?.catch?.(() => finishLoad(slot, false));
   // A request that never answers would keep the spinner for good: give up on it after LOAD_TIMEOUT_MS.
   const timer = setTimeout(() => {
@@ -295,6 +296,51 @@ function settleBranchSlot(slot) {
 }
 
 /**
+ * True when a branch list was asked for a workspace other than the one the form shows now, the blank choice included (a change
+ * to no workspace makes the list of the old one stale too). Such an answer is stale: the
+ * placeholder of the create form asks for the workspace it was rendered with, and its load can answer after the list of the
+ * chosen workspace, which would replace the branches of the wrong workspace (and the base branch chosen with them).
+ */
+export function isStaleBranchAnswer(requested, current) {
+  return Boolean(requested) && requested !== current;
+}
+
+// True when a branch list was asked with another base branch than the select shows now: its answer would put back the blank
+// default over the choice the user made (or the one the keeper restored) after the request went out.
+export function isStaleBaseAnswer(requested, current) {
+  return requested !== undefined && current !== undefined && requested !== current;
+}
+
+// The address of a branch request for the workspace and base branch of the form: the same query with those two values.
+export function retargetBranchRequest(path, workspace, base) {
+  const url = new URL(path, 'http://localhost/');
+  url.searchParams.set('workspace_id', workspace);
+  if (base !== undefined) url.searchParams.set('base_branch', base);
+  return `${url.pathname}${url.search}`;
+}
+
+// The base branch a branch request asked for (the first one of its query), or undefined when the request does not carry it.
+function requestedBase(config) {
+  if (config.parameters?.base_branch !== undefined) return String(config.parameters.base_branch);
+  try {
+    const url = new URL(config.path, globalThis.location?.href ?? 'http://localhost/');
+    return url.searchParams.has('base_branch') ? url.searchParams.get('base_branch') ?? '' : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The workspace a branch request asked for: the value htmx sent, or the one in the address of the request.
+function requestedWorkspace(config) {
+  if (config.parameters?.workspace_id) return String(config.parameters.workspace_id);
+  try {
+    return new URL(config.path, globalThis.location?.href ?? 'http://localhost/').searchParams.get('workspace_id') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Asks for the base branch of the primary once a refresh of the create fields has morphed its lazy slot in place. htmx
  * runs the load trigger of an element only once, so a morphed slot that is still waiting would show its loading line for
  * good. A slot with a request in flight (htmx marks it) is left alone. A slot whose last request failed is sent again only
@@ -306,12 +352,31 @@ function loadPendingPrimaryBranch(form, touched) {
     if (slot.classList.contains('htmx-request')) continue;
     if (slot.dataset.branchFailed === 'true' && !touched) continue;
     delete slot.dataset.branchFailed;
-    globalThis.htmx?.ajax('GET', slot.getAttribute('hx-get'), { target: slot, swap: 'outerHTML' });
+    requestFrom(slot, 'GET', slot.getAttribute('hx-get'), { target: slot, swap: 'outerHTML' });
   }
 }
 
 /** Wires the project picker and the branch selects of the document. */
 export function installTaskFormProjects(doc) {
+  // A branch answer for a workspace the form no longer has is dropped (see isStaleBranchAnswer), and the same list is asked
+  // again for the workspace the form shows: the slot must not stay a placeholder, because its own load ran only once.
+  doc.addEventListener('htmx:beforeSwap', (event) => {
+    const config = event.detail?.requestConfig;
+    if (!config || !String(config.path ?? '').includes('/board/tasks/branches')) return;
+    // Only the primary card follows the workspace select of its form: the base branch of an added project asks for its own
+    // workspace (its row), so its answer is never stale on account of the primary one.
+    const slot = event.target;
+    const primary = slot?.closest?.('[data-primary-project]');
+    if (!primary) return;
+    const select = primary.querySelector?.('select[name="workspace_id"]');
+    if (!select) return;
+    const base = primary.querySelector?.('select[name="base_branch"]');
+    const stale = isStaleBranchAnswer(requestedWorkspace(config), select.value)
+      || (base !== null && base !== undefined && isStaleBaseAnswer(requestedBase(config), base.value));
+    if (!stale) return;
+    event.detail.shouldSwap = false;
+    requestFrom(slot, 'GET', retargetBranchRequest(config.path, select.value, base ? base.value : undefined), { target: slot, swap: 'outerHTML' });
+  });
   doc.addEventListener('change', (event) => {
     const target = event.target;
     if (target instanceof HTMLSelectElement && target.name.startsWith(BRANCH_PREFIX)) {
@@ -347,7 +412,7 @@ export function installTaskFormProjects(doc) {
     if (!primary) return;
     retry.closest('[data-branch-error]')?.remove();
     delete primary.dataset.branchFailed;
-    globalThis.htmx?.ajax('GET', primary.getAttribute('hx-get'), { target: primary, swap: 'outerHTML' });
+    requestFrom(primary, 'GET', primary.getAttribute('hx-get'), { target: primary, swap: 'outerHTML' });
   });
 
   // A chosen row's remove button un-chooses its workspace in the dialog, and the row goes with it.

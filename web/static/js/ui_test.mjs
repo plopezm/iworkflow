@@ -1,7 +1,7 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openMobilePanels, reopenMobilePanels, shouldArmToast, shouldLoadPane, sidebarIsOpen, sidebarToggleLabel, switchBoardTab, restoreBoardTab, BOARD_TAB_STORAGE_KEY, createAppearanceControls } from './ui.js';
+import { openMobilePanels, reopenMobilePanels, shouldArmToast, shouldLoadPane, sidebarIsOpen, sidebarToggleLabel, switchBoardTab, restoreBoardTab, BOARD_TAB_STORAGE_KEY, createAppearanceControls, menuAfterScroll } from './ui.js';
 import { APPEARANCE_STATE_ID } from './appearance.js';
 
 test('the sidebar is open unless it was explicitly stored closed', () => {
@@ -462,4 +462,93 @@ test('registerMorphHook chains into idiomorph, or waits for the document when id
   late.Idiomorph = { defaults: { callbacks: {} } };
   listeners[0][1]();
   assert.equal(late.Idiomorph.defaults.callbacks.beforeAttributeUpdated('x', {}), false);
+});
+
+// ----- the board and dashboard tab the user picked survives a refresh ---------------------------
+
+// A minimal board: the tablist with its segments, and the panes that follow it. The segments carry role="tab"; the
+// selected one has no data-board-tab, as the server renders it.
+function tabFixture({ chosen = false } = {}) {
+  const panes = { attrs: { 'data-tab': 'loose' }, _tabChosen: chosen, setAttribute(k, v) { this.attrs[k] = v; }, matches: (sel) => sel === '.board-panes, .dashboard-panes', querySelector: () => null };
+  const tabs = { _tabChosen: chosen, matches: () => false, closest: () => null };
+  const segment = (boardTab, selected) => ({
+    dataset: boardTab ? { boardTab } : {},
+    getAttribute: (name) => (name === 'role' ? 'tab' : null),
+    closest: (sel) => (sel === '.board-tabs' ? tabs : null),
+    matches: () => false,
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    classList: { toggle() {} },
+    selected,
+  });
+  return { panes, tabs, segment };
+}
+
+test('a refresh keeps the tab the user picked, and a tab never picked follows the server default', async () => {
+  const { keepClientState } = await import('./ui.js');
+  const picked = tabFixture({ chosen: true });
+  const untouched = tabFixture({ chosen: false });
+  assert.equal(keepClientState('data-tab', picked.panes), false, 'the pane keeps the tab the user chose');
+  assert.equal(keepClientState('aria-selected', picked.segment('graph', true)), false, 'the segment keeps aria-selected');
+  assert.equal(keepClientState('class', picked.segment('loose', false)), false, 'the segment keeps segment-selected');
+  assert.equal(keepClientState('data-tab', untouched.panes), undefined, 'no choice yet: the server default applies');
+  assert.equal(keepClientState('aria-selected', untouched.segment('graph', true)), undefined);
+  assert.equal(keepClientState('style', picked.panes), undefined, 'only the tab attributes are owned by the client');
+});
+
+test('switching a board tab marks the choice on its tabs and panes, so the next refresh keeps it', () => {
+  const f = tabFixture();
+  const graph = f.segment('graph', false);
+  const loose = f.segment('loose', true);
+  f.tabs.querySelectorAll = (sel) => (sel === '[data-board-tab]' ? [loose, graph] : []);
+  f.tabs.closest = (sel) => (sel === '.board-list' ? boardList : null);
+  const boardList = { querySelector: (sel) => (sel === '.board-panes' ? f.panes : null) };
+  globalThis.sessionStorage = { setItem() {}, getItem: () => null };
+  switchBoardTab(graph);
+  assert.equal(f.tabs._tabChosen, true);
+  assert.equal(f.panes._tabChosen, true);
+  assert.equal(f.panes.attrs['data-tab'], 'graph');
+});
+
+test('restoreBoardTab finds the selected segment, which has no data-board-tab, and switches to it on narrow screens', () => {
+  const f = tabFixture();
+  const loose = f.segment('loose', true);
+  const graph = f.segment('', false);
+  const row = [loose, graph];
+  loose.parentElement = { children: row };
+  graph.parentElement = { children: row };
+  f.tabs.querySelectorAll = (sel) => (sel === '[role="tab"]' ? row : []);
+  f.tabs.querySelector = () => null;
+  f.tabs.closest = (sel) => (sel === '.board-list' ? boardList : null);
+  const boardList = { querySelector: (sel) => (sel === '.board-panes' ? f.panes : null) };
+  const root = { querySelectorAll: (sel) => (sel === '.board-tabs' ? [f.tabs] : []) };
+  globalThis.sessionStorage = { setItem() {}, getItem: () => 'graph' };
+  globalThis.innerWidth = 400;
+  restoreBoardTab(root);
+  assert.equal(f.panes.attrs['data-tab'], 'graph', 'the saved graph tab is the second segment');
+});
+
+test('a menu follows its trigger when the page scrolls under it, and closes only when the trigger leaves the viewport', () => {
+  const viewport = { width: 1000, height: 700 };
+  // The trigger moved but is still on screen: the menu is placed again next to it, it stays open.
+  assert.equal(menuAfterScroll({ top: 200, bottom: 230, left: 300, right: 340, width: 40, height: 30 }, viewport), 'follow');
+  // The trigger scrolled above or below the viewport, or to the side: nothing to follow.
+  assert.equal(menuAfterScroll({ top: -50, bottom: -20, left: 300, right: 340, width: 40, height: 30 }, viewport), 'close');
+  assert.equal(menuAfterScroll({ top: 700, bottom: 730, left: 300, right: 340, width: 40, height: 30 }, viewport), 'close');
+  // Partly visible still counts: the menu follows it.
+  assert.equal(menuAfterScroll({ top: 680, bottom: 710, left: 300, right: 340, width: 40, height: 30 }, viewport), 'follow');
+  assert.equal(menuAfterScroll({ top: 100, bottom: 130, left: 1010, right: 1050, width: 40, height: 30 }, viewport), 'close');
+  // A trigger that is no longer rendered has nothing to follow.
+  assert.equal(menuAfterScroll(null, viewport), 'close');
+  assert.equal(menuAfterScroll({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }, viewport), 'close');
+});
+
+test('a menu closes when its trigger scrolls out of the inner container that clips it, though the trigger is still in the viewport', () => {
+  const viewport = { width: 1000, height: 700 };
+  // The trigger is on screen, but the scroll container that clips it ends above the trigger.
+  const clip = { top: 300, bottom: 600, left: 0, right: 500, width: 500, height: 300 };
+  assert.equal(menuAfterScroll({ top: 200, bottom: 230, left: 300, right: 340, width: 40, height: 30 }, viewport, [clip]), 'close');
+  // Still visible inside its container: the menu follows it, and so does one partly visible there.
+  assert.equal(menuAfterScroll({ top: 320, bottom: 350, left: 300, right: 340, width: 40, height: 30 }, viewport, [clip]), 'follow');
+  assert.equal(menuAfterScroll({ top: 590, bottom: 620, left: 300, right: 340, width: 40, height: 30 }, viewport, [clip]), 'follow');
 });

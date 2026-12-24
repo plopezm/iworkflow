@@ -1,7 +1,7 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, failedPane, keepPane, showPaneFailure, pruneScrolls, ratioAt, withSplitRatio } from './dock.js';
+import { actionValues, applyScroll, captureScroll, addressFor, clampRatio, dropAfter, failedPane, keepPane, showPaneFailure, pruneScrolls, ratioAt, revealOffset, withSplitRatio } from './dock.js';
 
 test('data-dock-* attributes become the form fields of an action', () => {
   const dataset = { dockAction: 'move_tab', dockTab: '7', dockGroup: '2', dockZone: 'left' };
@@ -137,4 +137,16 @@ test('a pane that failed to load swaps its spinner for the message and can be fe
   assert.equal(pane.loading.classList.contains('hidden'), true);
   assert.equal(pane.error.classList.contains('hidden'), false);
   assert.equal(pane.dataset.loaded, undefined, 'the loaded mark is cleared so a retry fetches it again');
+});
+
+test('the active tab is revealed by scrolling its own tab strip only, the least that brings it inside', () => {
+  const strip = { left: 100, right: 300 };
+  // Already inside: nothing moves.
+  assert.equal(revealOffset(40, strip, { left: 120, right: 200 }), 40);
+  // Beyond the right edge: the strip scrolls right by the overflow.
+  assert.equal(revealOffset(0, strip, { left: 260, right: 340 }), 40);
+  // Beyond the left edge: the strip scrolls left by the overflow.
+  assert.equal(revealOffset(50, strip, { left: 60, right: 90 }), 10);
+  // Never below zero.
+  assert.equal(revealOffset(0, strip, { left: 40, right: 80 }), 0);
 });

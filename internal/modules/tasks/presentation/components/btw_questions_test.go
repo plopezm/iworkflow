@@ -79,7 +79,7 @@ func TestBtwEntryLinksToTheListAndCountsTheAnswersBeingWritten(t *testing.T) {
 
 	assert.Contains(t, html, `data-dock-path="/tasks/`+editTaskID+`/questions"`)
 	assert.Contains(t, html, `data-dock-title="btw questions"`)
-	assert.Contains(t, html, ">btw questions", "the entry has its label")
+	assert.Contains(t, html, ">/btw", "the entry has its label")
 	assert.Contains(t, html, `role="button"`)
 	assert.Contains(t, html, `badge-info">2<`)
 }

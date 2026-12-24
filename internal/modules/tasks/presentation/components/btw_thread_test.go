@@ -132,3 +132,14 @@ func TestTranscriptPanelRendersNoBtwSlotWithoutCapability(t *testing.T) {
 	assert.NotContains(t, body, "btw-thread-t1")
 	assert.NotContains(t, body, "data-btw-slot")
 }
+
+func TestBtwThreadRendersTheAnswerMarkdownAndKeepsItsSourceForCopy(t *testing.T) {
+	t.Parallel()
+	view := oneDoneThread()
+	view.Turns[0].Answer = "**Grafo:** <script>x</script>"
+	body := renderComposerIn(t, i18n.Es, components.BtwThread(view))
+
+	assert.Contains(t, body, "<strong>Grafo:</strong>")
+	assert.NotContains(t, body, "<script>", "raw HTML is escaped")
+	assert.Contains(t, body, `data-btw-source="**Grafo:** &lt;script&gt;x&lt;/script&gt;"`)
+}

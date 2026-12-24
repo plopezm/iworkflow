@@ -175,9 +175,14 @@ func (h *Handlers) restart(w http.ResponseWriter, r *http.Request) {
 	h.renderNetwork(w, r, nil, true)
 }
 
-// saveLanguage stores the language and makes this browser use it: the cookie is set and the page
-// reloads (HX-Refresh). A storage failure is logged and the choice still applies to this browser,
-// so the click is never lost.
+// LanguageChangedEvent is the HX-Trigger event that tells the page a language was chosen. The client re-renders
+// the shell and the open panes in the new language in place (web/static/js/language.js); the page is never reloaded,
+// so the dock, its open tabs, the terminals and the task stream stay as they are.
+const LanguageChangedEvent = "iw:language-changed"
+
+// saveLanguage stores the language and makes this browser use it: the cookie is set and the page is
+// announced as changed (HX-Trigger), so it is re-rendered in place. A storage failure is logged and the
+// choice still applies to this browser, so the click is never lost.
 func (h *Handlers) saveLanguage(w http.ResponseWriter, r *http.Request) {
 	language, err := models.ParseUILanguage(chi.URLParam(r, "code"))
 	if err != nil {
@@ -188,7 +193,7 @@ func (h *Handlers) saveLanguage(w http.ResponseWriter, r *http.Request) {
 		h.logger.Warn("could not save the chosen language", "error", saveErr)
 	}
 	w.Header().Add("Set-Cookie", languageSetCookie(language.Code()))
-	w.Header().Set("HX-Refresh", "true")
+	w.Header().Set("HX-Trigger", LanguageChangedEvent)
 	w.WriteHeader(http.StatusNoContent)
 }
 

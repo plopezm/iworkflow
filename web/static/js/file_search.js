@@ -307,14 +307,18 @@ function attachViewer(root) {
   }
 
   // sync applies the tree's query to the bar, unless the user typed in the bar itself.
+  // A sync with the same query and options (the tree announces every filter edit, and a dock re-render of the tree does too)
+  // keeps the match the viewer is on; only a changed query starts again from the first match.
   function sync() {
     if (input.dataset.fsDirty === 'true') return;
     const filter = loadFilter(storage(), scope);
+    const before = [input.value, flagBox('re').checked, flagBox('cs').checked, flagBox('ww').checked].join('\u0000');
     input.value = filter ? filter.q : '';
     flagBox('re').checked = filter ? filter.re : false;
     flagBox('cs').checked = filter ? filter.cs : false;
     flagBox('ww').checked = filter ? filter.ww : false;
-    schedule(true);
+    const after = [input.value, flagBox('re').checked, flagBox('cs').checked, flagBox('ww').checked].join('\u0000');
+    schedule(before !== after);
   }
 
   // handoff opens the bar with the tree's query and goes to the jump line, or to the first match.

@@ -105,8 +105,30 @@ function menuOf(scope) {
   return { trigger: menu.locator('[data-menu-trigger]'), panel: menu.locator('[data-menu-panel]') };
 }
 
+// Opens a "…" menu and waits until it shows. Playwright scrolls the trigger into view before the click, and the sidebar closes
+// its open menus on any scroll (ui.js closeMenus): that scroll event arrives one frame after the click and would close the menu
+// it has just opened. The click therefore waits until the scrolling of the sidebar has settled (two frames with the same scroll
+// positions), which is the state a user meets: nothing scrolls under a menu they open.
+async function settleSidebarScroll(page) {
+  await page.evaluate(() => new Promise((resolve) => {
+    const positions = () => [...document.querySelectorAll('#board-sidebar *')].filter((el) => el.scrollTop).map((el) => el.scrollTop).join(',');
+    let last = null;
+    let still = 0;
+    const frame = () => {
+      const now = positions();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still >= 2) resolve();
+      else requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }));
+}
+
 async function openMenu(scope) {
   const { trigger, panel } = menuOf(scope);
+  await trigger.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+  await settleSidebarScroll(trigger.page());
   await trigger.click();
   await panel.waitFor({ state: 'visible', timeout: 5000 });
   return panel;

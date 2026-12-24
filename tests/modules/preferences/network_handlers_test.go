@@ -262,13 +262,14 @@ func TestRestartIsAcceptedAndTheCardPollsUntilTheServerIsBack(t *testing.T) {
 	require.NotContains(t, body, "Reiniciar ahora", "no second restart while one is running")
 }
 
-func TestLanguageChoiceStoresItSetsTheCookieAndReloads(t *testing.T) {
+func TestLanguageChoiceStoresItSetsTheCookieAndAnnouncesItWithoutReloading(t *testing.T) {
 	s := newSettings(t, newTestToken(t))
 
 	rec := s.send(t, http.MethodPost, "/preferences/language/de", nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code)
-	require.Equal(t, "true", rec.Header().Get("HX-Refresh"))
+	require.Empty(t, rec.Header().Get("HX-Refresh"), "a language change must never reload the whole page")
+	require.Equal(t, "iw:language-changed", rec.Header().Get("HX-Trigger"), "the client re-renders the shell and the panes in place on this event")
 	require.Equal(t, "iw-lang=de; Path=/; Max-Age=31536000; SameSite=Lax", rec.Header().Get("Set-Cookie"))
 	language, err := s.module.GetLanguage.Execute(context.Background())
 	require.NoError(t, err)
