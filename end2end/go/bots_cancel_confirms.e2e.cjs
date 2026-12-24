@@ -1,8 +1,8 @@
 // end2end/go/bots_cancel_confirms.e2e.cjs
 // Go-mode e2e of the cancelled confirmations of a bot's deletes (odd/tasks/bots.md, T9a; S10, S14): a memory, a skill, a
 // schedule and a network exception each ask before they are deleted. Cancelling the question keeps the item on the screen,
-// without a reload of the page and with every swap a morph (see _bots_helpers.cjs). Run it alone with
-// `end2end/go/run_go.sh bots_cancel_confirms`.
+// without a reload of the page and with every swap a morph (see _bots_helpers.cjs). Each tab of a bot opens as a dock tab, so
+// each test opens the bot's page again before the tab it checks. Run it alone with `end2end/go/run_go.sh bots_cancel_confirms`.
 const os = require('os');
 const path = require('path');
 const helpers = require('./_bots_helpers.cjs');
@@ -31,18 +31,22 @@ async function cancelDelete(ctx, locator) {
   }
 }
 
+// Opens the bot's page by a load of the list, then marks the document: every click after the load is checked.
+async function openBotPage(ctx) {
+  await openBot(ctx, BOT);
+  await markDocument(ctx);
+}
+
 module.exports = {
   name: 'bots_cancel_confirms',
   tests: [
     {
-      name: 'borrados cancelados: una excepción de red, un recuerdo, una skill y una programación siguen tras cancelar, sin recargar',
+      name: 'borrados cancelados: una excepción de red sigue tras cancelar su borrado, sin recargar la página',
       fn: async (ctx) => {
         await createProvider(ctx, { name: PROVIDER });
         await createBot(ctx, { name: BOT, provider: PROVIDER, workdir: WORKDIR });
-        await openBot(ctx, BOT);
-        await markDocument(ctx);
+        await openBotPage(ctx);
 
-        // A network exception.
         const form = visible(ctx, '[data-bot-exception-form]');
         await form.locator('input[name="host"]').fill(EXCEPTION_HOST);
         await form.locator('input[name="port"]').fill(EXCEPTION_PORT);
@@ -54,8 +58,12 @@ module.exports = {
         await cancelDelete(ctx, exception);
         await checkStep(ctx, 'cancelar el borrado de la excepción');
         ctx.assert((await exception.count()) === 1, 'la excepción desapareció al cancelar su borrado');
-
-        // A memory of the bot.
+      },
+    },
+    {
+      name: 'borrados cancelados: un recuerdo sigue tras cancelar su borrado, sin recargar la página',
+      fn: async (ctx) => {
+        await openBotPage(ctx);
         await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
         await checkStep(ctx, 'pestaña Memoria');
         await visible(ctx, '[data-bot-memory]').getByRole('button', { name: 'Nuevo recuerdo', exact: true }).click();
@@ -68,8 +76,12 @@ module.exports = {
         await cancelDelete(ctx, memory);
         await checkStep(ctx, 'cancelar el borrado del recuerdo');
         ctx.assert((await memory.count()) === 1, 'el recuerdo desapareció al cancelar su borrado');
-
-        // A skill of the bot.
+      },
+    },
+    {
+      name: 'borrados cancelados: una skill sigue tras cancelar su borrado, sin recargar la página',
+      fn: async (ctx) => {
+        await openBotPage(ctx);
         await openBotTab(ctx, 'Skills', '[data-bot-skills]');
         await checkStep(ctx, 'pestaña Skills');
         await visible(ctx, '[data-bot-skills]').getByRole('button', { name: 'Nueva skill', exact: true }).click();
@@ -84,8 +96,12 @@ module.exports = {
         await cancelDelete(ctx, skill);
         await checkStep(ctx, 'cancelar el borrado de la skill');
         ctx.assert((await skill.count()) === 1, 'la skill desapareció al cancelar su borrado');
-
-        // A schedule of the bot.
+      },
+    },
+    {
+      name: 'borrados cancelados: una programación sigue tras cancelar su borrado, sin recargar la página',
+      fn: async (ctx) => {
+        await openBotPage(ctx);
         await openBotTab(ctx, 'Programaciones', '[data-bot-schedules]');
         await checkStep(ctx, 'pestaña Programaciones');
         await visible(ctx, '[data-bot-schedules]').getByRole('button', { name: 'Nueva programación', exact: true }).click();
