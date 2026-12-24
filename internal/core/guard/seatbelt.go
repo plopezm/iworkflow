@@ -47,8 +47,13 @@ func seatbeltProfile(conf Confinement) (string, error) {
 	if err := conf.validate(); err != nil {
 		return "", err
 	}
-	if strings.IndexFunc(conf.Root, func(r rune) bool { return r < 0x20 || r == '"' || r == '\\' }) >= 0 {
-		return "", fmt.Errorf("%w: sandbox root contains a quote, backslash or control character", ErrInvalidRoot)
+	if err := profileSafe(conf.Root); err != nil {
+		return "", err
+	}
+	for _, mount := range conf.Extra {
+		if err := profileSafe(mount.Path); err != nil {
+			return "", err
+		}
 	}
 	var b strings.Builder
 	b.WriteString("(version 1)\n")
@@ -62,9 +67,25 @@ func seatbeltProfile(conf Confinement) (string, error) {
 		"(subpath \"/Library\") (subpath \"/private/etc\") (subpath \"/private/var/db/dyld\") " +
 		"(literal \"/\") (literal \"/dev/null\") (literal \"/dev/random\") (literal \"/dev/urandom\"))\n")
 	b.WriteString("(allow file-read* file-write* (subpath \"" + conf.Root + "\"))\n")
+	for _, mount := range conf.Extra {
+		if mount.Write {
+			b.WriteString("(allow file-read* file-write* (subpath \"" + mount.Path + "\"))\n")
+		} else {
+			b.WriteString("(allow file-read* (subpath \"" + mount.Path + "\"))\n")
+		}
+	}
 	b.WriteString("(allow file-write-data (literal \"/dev/null\"))\n")
 	if conf.AllowNetwork {
 		b.WriteString("(allow network*)\n")
 	}
 	return b.String(), nil
+}
+
+// profileSafe refuses a path that cannot be written inside a quoted string of the profile: a quote, a backslash or a control
+// character would change the profile.
+func profileSafe(path string) error {
+	if strings.IndexFunc(path, func(r rune) bool { return r < 0x20 || r == '"' || r == '\\' }) >= 0 {
+		return fmt.Errorf("%w: sandbox path contains a quote, backslash or control character", ErrInvalidRoot)
+	}
+	return nil
 }

@@ -78,6 +78,8 @@ type Outcome string
 const (
 	// OutcomeAllowedInside means the path was inside the actor's root.
 	OutcomeAllowedInside Outcome = "allowed_inside_root"
+	// OutcomeAllowedExtra means the path was inside an extra root assigned to the actor, for the action it allows.
+	OutcomeAllowedExtra Outcome = "allowed_extra_root"
 	// OutcomeRequested means a pending request was created or already awaited the user.
 	OutcomeRequested Outcome = "permission_requested"
 	// OutcomeGrantedUse means an existing grant allowed the action.
@@ -119,12 +121,15 @@ type Event struct {
 	TimedOut  bool
 }
 
-// Config holds the dependencies of a Guard. All fields are required.
+// Config holds the dependencies of a Guard. Roots, Store, Auditor and Clock are required. Extra is optional: without it
+// the actor has only its root and its grants.
 type Config struct {
 	Roots   RootLookup
 	Store   PermissionStore
 	Auditor Auditor
 	Clock   Clock
+	// Extra lists the directories outside the root that the user assigned to an actor (see ExtraRoot).
+	Extra ExtraRootLookup
 }
 
 // Guard decides whether an actor may perform an action. It holds no mutable state; concurrent use is safe when its
@@ -134,6 +139,7 @@ type Guard struct {
 	store   PermissionStore
 	auditor Auditor
 	clock   Clock
+	extra   ExtraRootLookup
 }
 
 // NewGuard builds a Guard. It fails with ErrInvalidConfig when a dependency is nil.
@@ -141,7 +147,7 @@ func NewGuard(cfg Config) (*Guard, error) {
 	if cfg.Roots == nil || cfg.Store == nil || cfg.Auditor == nil || cfg.Clock == nil {
 		return nil, fmt.Errorf("%w: roots, store, auditor and clock are required", ErrInvalidConfig)
 	}
-	return &Guard{roots: cfg.Roots, store: cfg.Store, auditor: cfg.Auditor, clock: cfg.Clock}, nil
+	return &Guard{roots: cfg.Roots, store: cfg.Store, auditor: cfg.Auditor, clock: cfg.Clock, extra: cfg.Extra}, nil
 }
 
 // authResult carries what the audit event needs out of the decision.
@@ -151,10 +157,14 @@ type authResult struct {
 	pending PendingID
 	// claimed says a one-time grant covered the request and this call consumed it.
 	claimed bool
+	// root is the configured root that confines the target: the actor's root or an extra root. It is empty when a grant
+	// covers the target, or when the request is denied.
+	root string
 }
 
 // Authorize decides one request and records the outcome. It returns nil only when the action is allowed:
 //   - a path inside the actor's root for read, write or edit;
+//   - a path inside an extra root assigned to the actor (for write and edit only when the root is writable);
 //   - a grant that covers the request (a one-time grant is consumed by this call).
 //
 // Otherwise it returns ErrDenied (the user refused, or the path climbs out of a missing tail),
@@ -162,6 +172,18 @@ type authResult struct {
 func (g *Guard) Authorize(ctx context.Context, req Request) error {
 	_, err := g.authorizeAndAudit(ctx, req)
 	return err
+}
+
+// AuthorizeIn is Authorize that also returns the configured root that confines the target: the actor's root or the extra root
+// it lies in. It returns "" when a grant covers the target. The caller opens the file with that root, so the decision and
+// the access use the same one.
+func (g *Guard) AuthorizeIn(ctx context.Context, req Request) (string, error) {
+	res, err := g.authorizeAndAudit(ctx, req)
+	if err != nil {
+		// A refusal, or an allow whose audit record failed, grants no root: the caller must not open anything.
+		return "", err
+	}
+	return res.root, nil
 }
 
 // AuthorizeClaim is Authorize that also says whether a one-time grant covered the request and this call consumed it. Only one
@@ -216,6 +238,16 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 	res.target = resolved
 	if within(realRoot, resolved) {
 		res.outcome = OutcomeAllowedInside
+		res.root = root
+		return res, nil
+	}
+	extra, err := g.extraRoot(ctx, req, resolved)
+	if err != nil {
+		return res, err
+	}
+	if extra != "" {
+		res.outcome = OutcomeAllowedExtra
+		res.root = extra
 		return res, nil
 	}
 	return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)

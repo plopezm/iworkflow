@@ -82,6 +82,9 @@ type ExecConfig struct {
 	Clock     Clock
 	IDs       IDGenerator
 	Sandboxes []Sandbox
+	// Extra lists the assigned directories outside the actor's root (see ExtraRoot). Optional. A sandboxed command mounts
+	// them, read-only or writable as assigned; without a sandbox they are not mounted and a command still needs a grant.
+	Extra ExtraRootLookup
 }
 
 // Executor runs commands for actors. It holds only the cached sandbox decision, guarded by a mutex, and is safe for
@@ -93,6 +96,7 @@ type Executor struct {
 	ids     IDGenerator
 
 	candidates []Sandbox
+	extra      ExtraRootLookup
 
 	mu      sync.Mutex
 	probed  bool
@@ -118,6 +122,7 @@ func NewExecutor(cfg ExecConfig) (*Executor, error) {
 		clock:      cfg.Clock,
 		ids:        cfg.IDs,
 		candidates: slices.Clone(cfg.Sandboxes),
+		extra:      cfg.Extra,
 	}, nil
 }
 
@@ -164,7 +169,11 @@ func (e *Executor) Run(ctx context.Context, spec Spec) (Result, error) {
 				return Result{}, err
 			}
 		}
-		argv, err = sb.Wrap(Confinement{Root: p.root, AllowNetwork: spec.AllowNetwork}, p.argv)
+		mounts, err := e.mounts(ctx, spec.Actor)
+		if err != nil {
+			return Result{}, err
+		}
+		argv, err = sb.Wrap(Confinement{Root: p.root, AllowNetwork: spec.AllowNetwork, Extra: mounts}, p.argv)
 		if err != nil {
 			return Result{}, fmt.Errorf("wrap command in sandbox %s: %w", sb.Name(), err)
 		}
