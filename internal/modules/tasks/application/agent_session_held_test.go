@@ -18,7 +18,7 @@ func failedSessionWrite(t *testing.T, lifecycle *application.TaskLifecycle, id m
 	sessions.setFailures = 3
 	handle := application.NewHandleAgentEvent(lifecycle, clock)
 	handle.SetAgentSessions(sessions)
-	require.Error(t, handle.Execute(context.Background(), id, models.AgentSessionChanged{SessionID: "s-old"}))
+	require.Error(t, handle.Execute(context.Background(), id, models.AgentSessionChanged{SessionRef: "s-old"}))
 	sessions.setFailures = 0
 	return sessions, handle
 }

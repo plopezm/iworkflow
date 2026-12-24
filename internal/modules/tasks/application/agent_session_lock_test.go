@@ -49,7 +49,7 @@ func TestBlockedSessionWriteOfOneTaskDoesNotHoldUpAnother(t *testing.T) {
 
 	aDone := make(chan error, 1)
 	go func() {
-		aDone <- handle.Execute(context.Background(), a.ID, models.AgentSessionChanged{SessionID: "s-a"})
+		aDone <- handle.Execute(context.Background(), a.ID, models.AgentSessionChanged{SessionRef: "s-a"})
 	}()
 	select {
 	case <-sessions.entered:
@@ -59,7 +59,7 @@ func TestBlockedSessionWriteOfOneTaskDoesNotHoldUpAnother(t *testing.T) {
 
 	bDone := make(chan error, 1)
 	go func() {
-		bDone <- handle.Execute(context.Background(), b.ID, models.AgentSessionChanged{SessionID: "s-b"})
+		bDone <- handle.Execute(context.Background(), b.ID, models.AgentSessionChanged{SessionRef: "s-b"})
 	}()
 	select {
 	case err := <-bDone:
@@ -85,7 +85,7 @@ func TestHeldSessionIsWrittenOncePerEventWhileTheStoreFails(t *testing.T) {
 	sessions.setFailures = 3
 	handle := application.NewHandleAgentEvent(fx.lifecycle, clock)
 	handle.SetAgentSessions(sessions)
-	require.Error(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionID: "s-old"}), "three attempts fail and the session is held")
+	require.Error(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionRef: "s-old"}), "three attempts fail and the session is held")
 
 	sessions.mu.Lock()
 	sessions.setFailures = 100

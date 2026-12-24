@@ -205,6 +205,47 @@ sleep 30`)
 	assert.True(t, os.IsNotExist(statErr), "the temporary session folder is removed on cancel too")
 }
 
+// pi retries a failed assistant message: when the retry succeeds the question is answered, not failed.
+func TestBtwForkAnswersWhenPiRetriesAFailedMessage(t *testing.T) {
+	adapter := newForkTestAdapter(t, writeFakePi(t, `printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"overloaded","usage":{"input":1,"output":0}}}'
+printf '%s\n' '{"type":"message_update","usage":{"input":1,"output":1},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Hola"}}'
+printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":2,"output":3}}}'
+printf '%s\n' '{"type":"agent_settled","aborted":false}'`))
+
+	events, err := askCollect(t, adapter, t.TempDir(), sessionFileOf(t, sessionWithModel), "¿qué?")
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.BtwEvent{models.NewBtwDelta("Hola"), models.NewBtwDone(6)}, events)
+}
+
+// A line of the answer over the stream limit fails the question at once and never hangs: pi keeps writing after it, so the
+// rest of its output is drained and the fork exits. The limit is 16 MiB, so the line is written by the fake pi as it is.
+func TestBtwForkWithALineOverTheStreamLimitFailsWithoutHanging(t *testing.T) {
+	adapter := newForkTestAdapter(t, writeFakePi(t, `head -c 17000000 /dev/zero | tr '\0' x
+printf '\n'
+head -c 300000 /dev/zero | tr '\0' y
+printf '\n'`))
+	taskID, err := models.NewTaskID()
+	require.NoError(t, err)
+	question, err := models.NewBtwQuestion("¿qué?")
+	require.NoError(t, err)
+	var events []models.BtwEvent
+	done := make(chan error, 1)
+	go func() {
+		done <- adapter.Ask(context.Background(), taskID, t.TempDir(), sessionFileOf(t, sessionWithModel), question, func(event models.BtwEvent) {
+			events = append(events, event)
+		})
+	}()
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(btwTestWait):
+		require.FailNow(t, "the question hangs on a line over the stream limit")
+	}
+	assert.Equal(t, []models.BtwEvent{models.NewBtwFailed("una línea de la respuesta del fork supera el límite")}, events)
+}
+
 func readLines(t *testing.T, path string) []string {
 	t.Helper()
 	raw, err := os.ReadFile(path)

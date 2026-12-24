@@ -70,7 +70,7 @@ func (u *HandleAgentEvent) Execute(ctx context.Context, id models.TaskID, event 
 	}
 	u.lifecycle.sessionBook.replay(ctx, u.sessions, id, u.clock())
 	if changed, reported := event.(models.AgentSessionChanged); reported {
-		return u.keepSession(ctx, id, changed.SessionID)
+		return u.keepSession(ctx, id, changed.SessionRef)
 	}
 	var task *models.Task
 	if event.IsPersistent() {

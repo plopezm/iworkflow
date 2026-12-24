@@ -17,3 +17,8 @@ func killForkGroup(cmd *exec.Cmd) error {
 	}
 	return nil
 }
+
+// probeForkExit reports false: there is no exit probe on this platform, so the fork is reaped first.
+func probeForkExit(_ int) bool {
+	return false
+}

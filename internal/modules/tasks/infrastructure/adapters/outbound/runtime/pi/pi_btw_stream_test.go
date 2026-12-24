@@ -41,6 +41,25 @@ func TestBtwParserFailsAnAssistantMessageThatStoppedWithAnError(t *testing.T) {
 	assert.Equal(t, "Unknown provider: claude-bridge", parser.failure, "only the first line of the error reaches the thread")
 }
 
+// pi retries an assistant message that failed. The retry that succeeds is the answer, so the failure of the first try does
+// not fail the question.
+func TestBtwParserEndsAsSuccessWhenARetrySucceeds(t *testing.T) {
+	parser := newBtwParser()
+
+	var events []models.BtwEvent
+	for _, line := range []string{
+		`{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"overloaded","usage":{"input":1,"output":0}}}`,
+		`{"type":"message_update","usage":{"input":1,"output":1},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Hola"}}`,
+		`{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":2,"output":3}}}`,
+	} {
+		events = append(events, parser.feed(line)...)
+	}
+
+	assert.Equal(t, []models.BtwEvent{models.NewBtwDelta("Hola")}, events)
+	assert.Empty(t, parser.failure, "the successful retry replaces the failure of the first try")
+	assert.Equal(t, 6, parser.tokens, "the tokens of the failed try are still spent")
+}
+
 func TestBtwParserIgnoresRecordsThatAreNotTheAnswer(t *testing.T) {
 	parser := newBtwParser()
 

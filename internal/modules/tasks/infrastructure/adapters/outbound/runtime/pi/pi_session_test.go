@@ -31,7 +31,7 @@ func TestPiCodecReportsTheSessionFileOfTheStateReply(t *testing.T) {
 
 	events := codec.Decode(models.TaskID{}, line)
 
-	assert.Equal(t, []models.AgentEvent{models.AgentSessionChanged{SessionID: "/home/u/.pi/agent/sessions/w/abc123.jsonl"}}, events)
+	assert.Equal(t, []models.AgentEvent{models.AgentSessionChanged{SessionRef: "/home/u/.pi/agent/sessions/w/abc123.jsonl"}}, events)
 }
 
 func TestPiCodecReportsNoSessionWhenTheStateReplyHasNoSessionFile(t *testing.T) {
@@ -56,4 +56,15 @@ func TestPiCodecReportsNoSessionForAFailedStateReply(t *testing.T) {
 		_, changed := event.(models.AgentSessionChanged)
 		assert.False(t, changed, "a failed reply carries no session: %+v", events)
 	}
+}
+
+// The state reply is the handshake of btw, not something the user asked for: a rejected one shows no notice in the main
+// agent's log, and the session stored before is kept.
+func TestPiCodecShowsNoNoticeForARejectedStateReply(t *testing.T) {
+	codec := newPiCodec(newSubagentStore())
+	line := `{"id":"session-state","type":"response","command":"get_state","success":false,"error":"no model"}`
+
+	events := codec.Decode(models.TaskID{}, line)
+
+	assert.Empty(t, events, "a rejected get_state shows no notice: %+v", events)
 }

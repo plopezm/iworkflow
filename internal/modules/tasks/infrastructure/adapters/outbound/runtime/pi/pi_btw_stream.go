@@ -22,7 +22,7 @@ type btwParser struct {
 	emitted bool
 	// tokens is the input plus output tokens of the assistant messages.
 	tokens int
-	// failure is the first line of the error of an assistant message that stopped with an error or was aborted.
+	// failure is the first line of the error of the last assistant message, when it stopped with an error or was aborted.
 	failure string
 }
 
@@ -68,8 +68,12 @@ func (p *btwParser) feed(line string) []models.BtwEvent {
 			return nil
 		}
 		p.tokens += record.Message.Usage.Input + record.Message.Usage.Output
+		// pi retries a failed assistant message: a message that did not stop with an error after a failed one is the
+		// retry that answers, so the failure of the first try is cleared.
 		if stopped := record.Message.StopReason; stopped == "error" || stopped == "aborted" {
 			p.failure = failureLine(record.Message.ErrorMessage)
+		} else {
+			p.failure = ""
 		}
 	}
 	return nil

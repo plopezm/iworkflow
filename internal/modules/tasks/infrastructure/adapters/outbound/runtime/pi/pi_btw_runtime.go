@@ -33,6 +33,10 @@ const (
 	btwNoAnswer = "el fork terminó sin respuesta"
 	// btwTempPrefix names the temporary session folder of a fork.
 	btwTempPrefix = "iwf-btw-pi-"
+	// btwStreamMaxLineBytes bounds one line of the answer of a fork. A longer line fails the question; it is not buffered.
+	btwStreamMaxLineBytes = 16 << 20
+	// btwLineTooLong is the message of an answer with a line over btwStreamMaxLineBytes.
+	btwLineTooLong = "una línea de la respuesta del fork supera el límite"
 )
 
 // BtwRuntimeAdapter answers the btw questions of one pi program (gentle-shell or pi) by forking the session of the task.
@@ -120,7 +124,9 @@ func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderr *btwStd
 		defer close(watcherDone)
 		select {
 		case <-ctx.Done():
-			guard.signal()
+			if err := guard.signal(); err != nil {
+				slog.Warn("no se pudo matar el fork de pi para /btw", "error", err)
+			}
 		case <-stop:
 		}
 	}()
@@ -129,20 +135,44 @@ func runFork(ctx context.Context, cmd *exec.Cmd, stdout *os.File, stderr *btwStd
 	readDone := make(chan error, 1)
 	go func() {
 		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 0, 64<<10), btwSessionMaxLineBytes)
+		scanner.Buffer(make([]byte, 0, 64<<10), btwStreamMaxLineBytes)
 		for scanner.Scan() {
 			for _, event := range parser.feed(scanner.Text()) {
 				sink(event)
 			}
 		}
-		readDone <- scanner.Err()
+		err := scanner.Err()
+		if err != nil {
+			// The scan stopped at a line over the limit, but the fork keeps writing. Its output is drained, so it never blocks on a
+			// full pipe and exits; the question fails once it has.
+			if _, drainErr := io.Copy(io.Discard, stdout); drainErr != nil {
+				slog.Debug("vaciar la salida del fork de pi tras una línea demasiado larga", "error", drainErr)
+			}
+		}
+		readDone <- err
 	}()
 
-	waitErr := cmd.Wait()
-	guard.markReaped()
-	close(stop)
-	<-watcherDone
-	readErr := awaitReader(btwWaitDelay, readDone, stdout)
+	var readErr, waitErr error
+	if probeForkExit(cmd.Process.Pid) {
+		// The fork exited and is not reaped yet, so its pid and group id are still reserved. What it left in its group is
+		// killed before the reap, which releases a stdout those processes hold. A normal exit gets the same cleanup as a cancel.
+		close(stop)
+		<-watcherDone
+		if err := guard.signal(); err != nil {
+			slog.Warn("no se pudo matar los procesos que dejó el fork de pi para /btw", "error", err)
+		}
+		readErr = awaitReader(btwWaitDelay, readDone, stdout)
+		guard.markReaped()
+		waitErr = cmd.Wait()
+	} else {
+		// Without the probe the fork is reaped first, so what it left in its group cannot be signalled safely: it is only
+		// released from the stream after the wait delay.
+		waitErr = cmd.Wait()
+		guard.markReaped()
+		close(stop)
+		<-watcherDone
+		readErr = awaitReader(btwWaitDelay, readDone, stdout)
+	}
 	// ErrWaitDelay means a process that left the group still holds stderr after a clean exit: the exit is clean.
 	if errors.Is(waitErr, exec.ErrWaitDelay) {
 		waitErr = nil
@@ -179,6 +209,8 @@ func forkTerminal(ctx context.Context, parser *btwParser, readErr, waitErr error
 		return models.NewBtwFailed(btwCancelled)
 	case parser.failure != "":
 		return models.NewBtwFailed(parser.failure)
+	case errors.Is(readErr, bufio.ErrTooLong):
+		return models.NewBtwFailed(withStderr(btwLineTooLong, stderr))
 	case readErr != nil:
 		return models.NewBtwFailed(withStderr("no se pudo leer la respuesta del fork", stderr))
 	case waitErr != nil:
@@ -244,16 +276,14 @@ type forkGuard struct {
 	kill   func() error
 }
 
-// signal kills the fork's group, unless the fork was marked reaped.
-func (g *forkGuard) signal() {
+// signal kills the fork's group, unless the fork was marked reaped. It returns the error of the kill, if any.
+func (g *forkGuard) signal() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.reaped {
-		return
+		return nil
 	}
-	if err := g.kill(); err != nil {
-		slog.Warn("no se pudo matar el fork de pi para /btw", "error", err)
-	}
+	return g.kill()
 }
 
 // markReaped records that the fork is reaped, or is about to be by the wait. No signal is sent after it.

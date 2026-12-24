@@ -122,8 +122,9 @@ func (r *AgentRuntimeRouter) btwFor(id models.RuntimeID, adapter outbound.AgentR
 // user and logged once per launch; the model and thinking level chosen for the original runtime are dropped, because
 // they may not exist in the replacement, which then uses its own defaults.
 //
-// swappedFrom is the runtime the launch asked for when it was replaced, nil otherwise.
-func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchOptions) (adapter outbound.AgentRuntime, resolvedOptions models.LaunchOptions, swappedFrom *models.RuntimeID, err error) {
+// swappedFrom is the runtime the launch asked for when it was replaced, nil otherwise. runtimeID is the runtime the
+// launch runs on: the one the adapter belongs to, whether it is the chat or the terminal adapter of that runtime.
+func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchOptions) (adapter outbound.AgentRuntime, runtimeID models.RuntimeID, resolvedOptions models.LaunchOptions, swappedFrom *models.RuntimeID, err error) {
 	var id models.RuntimeID
 	if options.Runtime != nil {
 		id = *options.Runtime
@@ -132,15 +133,15 @@ func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchO
 	// decide for it, and a chat launch has no node to run on, so it is refused before any adapter is asked.
 	onNode := outbound.WorktreeNodeOf(ctx) != ""
 	if onNode && !options.Interactive {
-		return nil, options, nil, werrors.NodeChatUnsupported()
+		return nil, id, options, nil, werrors.NodeChatUnsupported()
 	}
 	if (r.resolver == nil || onNode) && id.String() == "" {
-		return nil, options, nil, werrors.NoAgentChosen()
+		return nil, id, options, nil, werrors.NoAgentChosen()
 	}
 	if r.resolver != nil && !onNode {
 		resolved, resolveErr := r.resolver(ctx, id)
 		if resolveErr != nil {
-			return nil, options, nil, resolveErr
+			return nil, id, options, nil, resolveErr
 		}
 		if resolved != id {
 			requested := id
@@ -154,16 +155,16 @@ func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchO
 	}
 	adapter, registered := r.runtimes[id]
 	if !registered {
-		return nil, options, nil, werrors.Unsupported("runtime de agente desconocido: " + id.String())
+		return nil, id, options, nil, werrors.Unsupported("runtime de agente desconocido: " + id.String())
 	}
 	if !options.Interactive {
-		return adapter, options, swappedFrom, nil
+		return adapter, id, options, swappedFrom, nil
 	}
 	if terminal, ok := r.interactive[id]; ok {
-		return terminal, options, swappedFrom, nil
+		return terminal, id, options, swappedFrom, nil
 	}
 	r.logChatFallback(id)
-	return adapter, options, swappedFrom, nil
+	return adapter, id, options, swappedFrom, nil
 }
 
 // logChatFallback logs once per runtime that an interactive launch runs in chat, because the runtime has no terminal UI.
@@ -212,7 +213,7 @@ func (r *AgentRuntimeRouter) chosenAdapter(taskID models.TaskID) (outbound.Agent
 // Start launches the task on the adapter its options select. A task whose recorded adapter still runs is
 // rejected. The choice is recorded only once the adapter has started.
 func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cwd string, resume bool, options models.LaunchOptions, sink inbound.AgentEventSink) error {
-	adapter, options, swappedFrom, err := r.resolve(ctx, options)
+	adapter, runtimeID, options, swappedFrom, err := r.resolve(ctx, options)
 	if err != nil {
 		return err
 	}
@@ -241,11 +242,6 @@ func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cw
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.generation++
-	// resolve already wrote the runtime it picked for a launch that named none, so it is set here.
-	var runtimeID models.RuntimeID
-	if options.Runtime != nil {
-		runtimeID = *options.Runtime
-	}
 	r.chosen[taskID] = chosenRuntime{generation: r.generation, adapter: adapter, btw: r.btwFor(runtimeID, adapter)}
 	return nil
 }
@@ -362,7 +358,7 @@ var _ outbound.BtwRuntime = (*AgentRuntimeRouter)(nil)
 // Ask answers a btw question with the btw adapter of the runtime the task was started with, recorded at start. A task that
 // was never started has no session to fork (ErrBtwNotRunnable). A runtime without a btw adapter, or a task run in a
 // terminal, cannot fork its session (ErrBtwUnsupported).
-func (r *AgentRuntimeRouter) Ask(ctx context.Context, taskID models.TaskID, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
+func (r *AgentRuntimeRouter) Ask(ctx context.Context, taskID models.TaskID, cwd string, sessionRef string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
 	entry, ok := r.chosenEntry(taskID)
 	if !ok {
 		return werrors.ErrBtwNotRunnable
@@ -370,7 +366,7 @@ func (r *AgentRuntimeRouter) Ask(ctx context.Context, taskID models.TaskID, cwd 
 	if entry.btw == nil {
 		return werrors.ErrBtwUnsupported
 	}
-	return entry.btw.Ask(ctx, taskID, cwd, sessionID, question, sink)
+	return entry.btw.Ask(ctx, taskID, cwd, sessionRef, question, sink)
 }
 
 // BtwAvailable tells whether the launch recorded for the task has a btw adapter. A task never started, a task run in a

@@ -33,5 +33,5 @@ func TestPiRpcRuntimeReportsTheSessionFileItStartsWith(t *testing.T) {
 		}
 		return false
 	}, testWait, testPollEvery)
-	assert.Contains(t, sink.snapshot(), models.AgentEvent(models.AgentSessionChanged{SessionID: "/work/session.jsonl"}))
+	assert.Contains(t, sink.snapshot(), models.AgentEvent(models.AgentSessionChanged{SessionRef: "/work/session.jsonl"}))
 }
