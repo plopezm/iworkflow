@@ -236,18 +236,23 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 		return res, err
 	}
 	res.target = resolved
-	if within(realRoot, resolved) {
-		res.outcome = OutcomeAllowedInside
-		res.root = root
-		return res, nil
-	}
-	extra, err := g.extraRoot(ctx, req, resolved)
+	// An assigned extra root that holds the target decides for it, even inside the actor's own root: its mode, its secret rule
+	// and its usability apply. The actor's root decides only when no assignment holds the target.
+	extra, confined, err := g.extraRoot(ctx, req, resolved)
 	if err != nil {
 		return res, err
 	}
-	if extra != "" {
-		res.outcome = OutcomeAllowedExtra
-		res.root = extra
+	if confined {
+		if extra != "" {
+			res.outcome = OutcomeAllowedExtra
+			res.root = extra
+			return res, nil
+		}
+		return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)
+	}
+	if within(realRoot, resolved) {
+		res.outcome = OutcomeAllowedInside
+		res.root = root
 		return res, nil
 	}
 	return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)

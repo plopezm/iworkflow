@@ -14,22 +14,25 @@ import (
 )
 
 // The workspace hint says that only the file tools (read, write, edit) reach the workspaces, in every language. It never names
-// bash or a mount point: shell commands do not reach them.
+// bash or a mount point. Shell commands are qualified: a sandboxed one does not reach them, but without an operating-system
+// sandbox an approved command is not confined and can.
 func TestWorkspaceHintSaysOnlyTheFileToolsReachTheWorkspaces(t *testing.T) {
 	cases := map[string]struct {
 		text      string
 		fileTools string
+		qualifier string
 	}{
-		"en": {msgBotWorkspacesHint.En, "read, write, edit"},
-		"es": {msgBotWorkspacesHint.Es, "leer, escribir, editar"},
-		"zh": {msgBotWorkspacesHint.Zh, "读取、写入、编辑"},
-		"de": {msgBotWorkspacesHint.De, "lesen, schreiben, bearbeiten"},
-		"fr": {msgBotWorkspacesHint.Fr, "lire, écrire, éditer"},
+		"en": {msgBotWorkspacesHint.En, "read, write, edit", "without an OS sandbox"},
+		"es": {msgBotWorkspacesHint.Es, "leer, escribir, editar", "sin sandbox del sistema"},
+		"zh": {msgBotWorkspacesHint.Zh, "读取、写入、编辑", "没有操作系统沙箱"},
+		"de": {msgBotWorkspacesHint.De, "lesen, schreiben, bearbeiten", "ohne Betriebssystem-Sandbox"},
+		"fr": {msgBotWorkspacesHint.Fr, "lire, écrire, éditer", "sans bac à sable du système"},
 	}
 	for code, c := range cases {
 		assert.Contains(t, c.text, c.fileTools, "%s: the hint names the file tools that reach the workspaces", code)
 		assert.NotContains(t, strings.ToLower(c.text), "bash", "%s: the hint never names bash", code)
 		assert.NotContains(t, c.text, "/workspaces/", "%s: the hint names no mount point", code)
+		assert.Contains(t, c.text, c.qualifier, "%s: the shell claim says a command without a sandbox is not confined", code)
 	}
 }
 

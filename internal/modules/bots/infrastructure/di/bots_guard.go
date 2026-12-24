@@ -29,8 +29,9 @@ func newGuard(db *sql.DB, roots guard.RootLookup, extra guard.ExtraRootLookup) (
 }
 
 // newCommandExecutor builds the executor that runs the bots' commands on top of g. It uses the operating-system sandboxes
-// this platform has; without one, every command needs a grant from g. A sandboxed command never reaches the workspaces the
-// user assigned: only the file tools do.
+// this platform has; without one, every command needs a grant from g. A sandboxed command does not reach the workspaces the
+// user assigned, and the file tools are the only tools meant to. Without a sandbox an approved command is not confined, so it
+// can reach them.
 func newCommandExecutor(g *guard.Guard, auditor guard.Auditor) (*guard.Executor, error) {
 	executor, err := guard.NewExecutor(guard.ExecConfig{
 		Guard:     g,

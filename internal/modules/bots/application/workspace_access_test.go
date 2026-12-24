@@ -53,6 +53,7 @@ func (c *fakeCatalog) ListWorkspaces(context.Context) ([]outbound.WorkspaceRef, 
 	return c.refs, nil
 }
 
+// access is an assignment that was never bound to a real path, as a form sends it.
 func access(t *testing.T, id string, write bool) models.WorkspaceAccess {
 	t.Helper()
 	a, err := models.NewWorkspaceAccess(id, write)
@@ -60,16 +61,32 @@ func access(t *testing.T, id string, write bool) models.WorkspaceAccess {
 	return a
 }
 
-// TestGrantedResolvesTheCurrentPathsAndSkipsWhatIsGone: the grants are the stored ids resolved now. A deleted workspace grants
-// nothing; a workspace that was moved under the data folder is refused at this use.
+// bound is an assignment stored with the real path it was made at.
+func bound(t *testing.T, id string, write bool, realPath string) models.WorkspaceAccess {
+	t.Helper()
+	a, err := access(t, id, write).BoundTo(realPath)
+	require.NoError(t, err)
+	return a
+}
+
+// TestGrantedResolvesTheCurrentPathsAndSkipsWhatIsGone: a grant needs the workspace to be registered, still at the real path
+// recorded when it was assigned, and that path to be givable. A deleted workspace, a moved one and one whose folder now leads
+// elsewhere grant nothing.
 func TestGrantedResolvesTheCurrentPathsAndSkipsWhatIsGone(t *testing.T) {
 	store := &fakeAccess{byBot: map[string][]models.WorkspaceAccess{
-		"b1": {access(t, "ws-b", true), access(t, "ws-a", false), access(t, "ws-deleted", true), access(t, "ws-moved", true)},
+		"b1": {
+			bound(t, "ws-b", true, "/home/u/b"),
+			bound(t, "ws-a", false, "/home/u/a"),
+			bound(t, "ws-deleted", true, "/home/u/gone"),
+			bound(t, "ws-moved", true, "/home/u/old"),
+			bound(t, "ws-replaced", true, "/home/u/r"),
+		},
 	}}
 	catalog := &fakeCatalog{refs: []outbound.WorkspaceRef{
 		{ID: "ws-a", Name: "A", Path: "/home/u/a"},
 		{ID: "ws-b", Name: "B", Path: "/home/u/b"},
 		{ID: "ws-moved", Name: "M", Path: "/home/u/.iworkflow/moved"},
+		{ID: "ws-replaced", Name: "R", Path: "/private/q"},
 	}}
 	uc := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: store, Catalog: catalog, Policy: testPolicy})
 
@@ -82,6 +99,19 @@ func TestGrantedResolvesTheCurrentPathsAndSkipsWhatIsGone(t *testing.T) {
 	}, granted)
 }
 
+// TestGrantedSkipsAnAssignmentWithoutARecordedRealPath: the rows made before the real path was recorded grant nothing until the
+// user assigns the workspace again, even when its folder is still where it was.
+func TestGrantedSkipsAnAssignmentWithoutARecordedRealPath(t *testing.T) {
+	store := &fakeAccess{byBot: map[string][]models.WorkspaceAccess{"b1": {access(t, "ws-legacy", true)}}}
+	catalog := &fakeCatalog{refs: []outbound.WorkspaceRef{{ID: "ws-legacy", Name: "L", Path: "/home/u/legacy"}}}
+	uc := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: store, Catalog: catalog, Policy: testPolicy})
+
+	granted, err := uc.Granted(context.Background(), "b1")
+
+	require.NoError(t, err)
+	assert.Empty(t, granted)
+}
+
 func TestGrantedIsEmptyWithoutAssignmentsOrCatalog(t *testing.T) {
 	ctx := context.Background()
 	none := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{
@@ -92,7 +122,7 @@ func TestGrantedIsEmptyWithoutAssignmentsOrCatalog(t *testing.T) {
 	assert.Empty(t, granted)
 
 	noCatalog := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{
-		Access: &fakeAccess{byBot: map[string][]models.WorkspaceAccess{"b1": {access(t, "ws-a", true)}}}, Policy: testPolicy,
+		Access: &fakeAccess{byBot: map[string][]models.WorkspaceAccess{"b1": {bound(t, "ws-a", true, "/home/u/a")}}}, Policy: testPolicy,
 	})
 	granted, err = noCatalog.Granted(ctx, "b1")
 	require.NoError(t, err)
@@ -102,7 +132,7 @@ func TestGrantedIsEmptyWithoutAssignmentsOrCatalog(t *testing.T) {
 func TestGrantedFailsWhenTheCatalogFails(t *testing.T) {
 	catalogErr := errors.New("workspaces unreadable")
 	uc := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{
-		Access:  &fakeAccess{byBot: map[string][]models.WorkspaceAccess{"b1": {access(t, "ws-a", false)}}},
+		Access:  &fakeAccess{byBot: map[string][]models.WorkspaceAccess{"b1": {bound(t, "ws-a", false, "/home/u/a")}}},
 		Catalog: &fakeCatalog{fail: catalogErr}, Policy: testPolicy,
 	})
 	_, err := uc.Granted(context.Background(), "b1")
@@ -123,10 +153,22 @@ func TestCheckRefusesAnUnknownOrRefusedWorkspace(t *testing.T) {
 		"the home folder cannot be given to a bot")
 }
 
+// TestReplaceBindsEachAssignmentToTheRealPathItResolvesTo: an accepted assignment records, for each workspace, the real path the
+// catalog reports at that moment. That is the path the grant will need on every later use.
+func TestReplaceBindsEachAssignmentToTheRealPathItResolvesTo(t *testing.T) {
+	store := &fakeAccess{}
+	catalog := &fakeCatalog{refs: []outbound.WorkspaceRef{{ID: "ws-a", Name: "A", Path: "/home/u/a"}}}
+	uc := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: store, Catalog: catalog, Policy: testPolicy})
+
+	require.NoError(t, uc.Replace(context.Background(), "b1", []models.WorkspaceAccess{access(t, "ws-a", true)}))
+
+	assert.Equal(t, []models.WorkspaceAccess{bound(t, "ws-a", true, "/home/u/a")}, store.byBot["b1"])
+}
+
 // TestReplaceStoresTheCheckedAssignmentsAndKeepsTheStoreWhenRefused: a refused list changes nothing; an accepted one replaces
 // the bot's assignments.
 func TestReplaceStoresTheCheckedAssignmentsAndKeepsTheStoreWhenRefused(t *testing.T) {
-	store := &fakeAccess{byBot: map[string][]models.WorkspaceAccess{"b1": {access(t, "ws-a", false)}}}
+	store := &fakeAccess{byBot: map[string][]models.WorkspaceAccess{"b1": {bound(t, "ws-a", false, "/home/u/a")}}}
 	catalog := &fakeCatalog{refs: []outbound.WorkspaceRef{{ID: "ws-a", Name: "A", Path: "/home/u/a"}, {ID: "ws-b", Name: "B", Path: "/home/u/b"}}}
 	uc := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: store, Catalog: catalog, Policy: testPolicy})
 	ctx := context.Background()
@@ -135,12 +177,31 @@ func TestReplaceStoresTheCheckedAssignmentsAndKeepsTheStoreWhenRefused(t *testin
 	require.ErrorIs(t, err, berrors.ErrWorkspaceNotFound)
 	assigned, err := uc.Assigned(ctx, "b1")
 	require.NoError(t, err)
-	assert.Equal(t, []models.WorkspaceAccess{access(t, "ws-a", false)}, assigned, "a refused list leaves the stored one as it was")
+	assert.Equal(t, []models.WorkspaceAccess{bound(t, "ws-a", false, "/home/u/a")}, assigned, "a refused list leaves the stored one as it was")
 
 	require.NoError(t, uc.Replace(ctx, "b1", []models.WorkspaceAccess{access(t, "ws-b", true)}))
 	assigned, err = uc.Assigned(ctx, "b1")
 	require.NoError(t, err)
-	assert.Equal(t, []models.WorkspaceAccess{access(t, "ws-b", true)}, assigned)
+	assert.Equal(t, []models.WorkspaceAccess{bound(t, "ws-b", true, "/home/u/b")}, assigned)
+}
+
+// TestAssignedHidesAnAssignmentThatNoLongerGrants: the settings screen ticks only the assignments that still grant access, so a
+// workspace whose folder was replaced is not shown as active.
+func TestAssignedHidesAnAssignmentThatNoLongerGrants(t *testing.T) {
+	store := &fakeAccess{byBot: map[string][]models.WorkspaceAccess{"b1": {
+		bound(t, "ws-a", false, "/home/u/a"),
+		bound(t, "ws-r", true, "/home/u/r"),
+	}}}
+	catalog := &fakeCatalog{refs: []outbound.WorkspaceRef{
+		{ID: "ws-a", Name: "A", Path: "/home/u/a"},
+		{ID: "ws-r", Name: "R", Path: "/private/q"},
+	}}
+	uc := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: store, Catalog: catalog, Policy: testPolicy})
+
+	assigned, err := uc.Assigned(context.Background(), "b1")
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.WorkspaceAccess{bound(t, "ws-a", false, "/home/u/a")}, assigned)
 }
 
 func TestChoicesListEveryWorkspaceAndFlagTheRefusedOnes(t *testing.T) {

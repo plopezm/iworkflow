@@ -3,6 +3,7 @@ package guard_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -34,6 +35,13 @@ func newExtraFixture(t *testing.T) extraFixture {
 	writeFile(t, filepath.Join(ws, "Deploy", "KEY.PEM"))
 	writeFile(t, filepath.Join(ws, "ID_RSA"))
 	writeFile(t, filepath.Join(ws, ".Git", "config"))
+	writeFile(t, filepath.Join(ws, "prod.env"))
+	writeFile(t, filepath.Join(ws, "credentials.json"))
+	writeFile(t, filepath.Join(ws, "Credentials-backup.txt"))
+	writeFile(t, filepath.Join(ws, "putty.PPK"))
+	writeFile(t, filepath.Join(ws, ".docker", "config.json"))
+	writeFile(t, filepath.Join(ws, "svc", ".Docker", "Config.JSON"))
+	writeFile(t, filepath.Join(ws, "config.json"))
 	symlink(t, fx.outside, filepath.Join(ws, "link.txt"))
 	return extraFixture{fixture: fx, ws: ws}
 }
@@ -175,7 +183,9 @@ func TestExtraRootKeepsSecretsBehindAGrant(t *testing.T) {
 	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: fx.ws, Write: true}))
 	ctx := context.Background()
 	secrets := []string{".env", ".env.local", filepath.Join(".git", "config"), filepath.Join("deploy", "key.pem"), "id_ed25519",
-		".ENV", filepath.Join(".Git", "config"), filepath.Join("Deploy", "KEY.PEM"), "ID_RSA"}
+		".ENV", filepath.Join(".Git", "config"), filepath.Join("Deploy", "KEY.PEM"), "ID_RSA",
+		"prod.env", "credentials.json", "Credentials-backup.txt", "putty.PPK",
+		filepath.Join(".docker", "config.json"), filepath.Join("svc", ".Docker", "Config.JSON")}
 	for _, secret := range secrets {
 		err := g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: filepath.Join(fx.ws, secret)})
 		var required *guard.PermissionRequiredError
@@ -185,6 +195,62 @@ func TestExtraRootKeepsSecretsBehindAGrant(t *testing.T) {
 		"an ordinary file of the workspace is read without asking")
 	require.NoError(t, g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: filepath.Join(fx.ws, "id_ed25519.pub")}),
 		"a public key is not a secret")
+	require.NoError(t, g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: filepath.Join(fx.ws, "config.json")}),
+		"a config.json outside .docker is not a secret")
+}
+
+// TestReadOnlyWorkspaceInsideTheBotDirectoryIsReadOnly: an assigned workspace inside the bot's directory keeps its own mode for
+// the paths inside it. Read-only there means write and edit ask; the rest of the bot's directory stays writable, and a read-only
+// workspace is confined by itself.
+func TestReadOnlyWorkspaceInsideTheBotDirectoryIsReadOnly(t *testing.T) {
+	fx := newExtraFixture(t)
+	shared := filepath.Join(fx.root, "shared")
+	writeFile(t, filepath.Join(shared, "doc.md"))
+	ctx := context.Background()
+	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: shared, Write: false}))
+
+	for _, action := range []guard.Action{guard.ActionWrite, guard.ActionEdit} {
+		err := g.Authorize(ctx, guard.Request{Actor: "bot1", Action: action, Target: filepath.Join(shared, "doc.md")})
+		var required *guard.PermissionRequiredError
+		require.ErrorAs(t, err, &required, "a read-only workspace inside the bot directory asks for %s", action)
+	}
+	root, err := g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: filepath.Join(shared, "doc.md")})
+	require.NoError(t, err)
+	assert.Equal(t, shared, root, "the read is confined by the workspace that holds it")
+	root, err = g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(fx.root, "notes.txt")})
+	require.NoError(t, err, "the rest of the bot directory is still writable")
+	assert.Equal(t, fx.root, root)
+}
+
+// TestWritableWorkspaceInsideTheBotDirectoryIsConfinedByItself: a writable workspace inside the bot's directory allows writes
+// there, and the workspace is the root that confines them.
+func TestWritableWorkspaceInsideTheBotDirectoryIsConfinedByItself(t *testing.T) {
+	fx := newExtraFixture(t)
+	shared := filepath.Join(fx.root, "shared")
+	writeFile(t, filepath.Join(shared, "doc.md"))
+	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: shared, Write: true}))
+
+	root, err := g.AuthorizeIn(context.Background(), guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(shared, "doc.md")})
+
+	require.NoError(t, err)
+	assert.Equal(t, shared, root)
+}
+
+// TestAStaleExtraRootPathGrantsNothing: a workspace assigned at a real path whose folder is then replaced by a link to a private
+// directory grants nothing. The guard resolves the assigned path on every use and refuses a path that no longer is its own real
+// location, so the private directory is not reached through the grant.
+func TestAStaleExtraRootPathGrantsNothing(t *testing.T) {
+	fx := newExtraFixture(t)
+	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: fx.ws, Write: true}))
+	ctx := context.Background()
+	require.NoError(t, os.Rename(fx.ws, fx.ws+"-moved"))
+	symlink(t, filepath.Dir(fx.outside), fx.ws)
+
+	for _, action := range []guard.Action{guard.ActionRead, guard.ActionWrite} {
+		err := g.Authorize(ctx, guard.Request{Actor: "bot1", Action: action, Target: filepath.Join(fx.ws, "secret.txt")})
+		var required *guard.PermissionRequiredError
+		require.ErrorAs(t, err, &required, "%s: the folder became a link to a private directory, so the grant does not reach it", action)
+	}
 }
 
 func TestExtraRootThatIsGoneIsIgnored(t *testing.T) {

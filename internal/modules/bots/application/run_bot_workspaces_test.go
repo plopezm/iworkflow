@@ -36,7 +36,8 @@ func runWithGrants(t *testing.T, env runEnv, grants application.WorkspaceGrants)
 }
 
 // TestRunBotTellsTheBotWhichWorkspacesItSeesAndTheTools: the system prompt lists each granted workspace with its mode and its
-// real path, and says that only the file tools reach them. It names no sandbox mount point: shell commands never see them.
+// real path, and says that only the file tools reach them. It names no sandbox mount point. The shell claim is qualified: a
+// sandboxed command does not reach them, and without an OS sandbox an approved command is not confined.
 func TestRunBotTellsTheBotWhichWorkspacesItSeesAndTheTools(t *testing.T) {
 	env := newRunEnv(t, application.RunOptions{}, allTools{})
 	addBot(t, env, models.BotSpec{SystemPrompt: "You are helpful.", Toolsets: []models.Toolset{models.ToolFS}})
@@ -53,9 +54,10 @@ func TestRunBotTellsTheBotWhichWorkspacesItSeesAndTheTools(t *testing.T) {
 	assert.Contains(t, system, "You are helpful.")
 	assert.Contains(t, system, "Alpha at /home/u/alpha: read only.")
 	assert.Contains(t, system, "Beta at /home/u/beta: read and write.")
-	assert.Contains(t, system, "Only the file tools (read, write, edit) reach them, at these real paths; shell commands never do.")
+	assert.Contains(t, system, "Only the file tools (read, write, edit) reach them, at these real paths. Sandboxed shell commands never do; "+
+		"without an OS sandbox, a shell command the user approves is not confined and can reach them.")
 	assert.NotContains(t, system, "/workspaces/", "no sandbox mount point is named")
-	assert.NotContains(t, system, "sandbox", "the prompt says nothing about a sandbox for workspaces")
+	assert.Contains(t, system, "A read-only workspace stays read-only even inside your directory.")
 	assert.Contains(t, system, "Secret files", "the prompt says what the file tools ask before reading")
 }
 

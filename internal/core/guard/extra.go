@@ -9,8 +9,9 @@ import (
 )
 
 // ExtraRoot is a directory outside an actor's root that the user assigned to it, such as a workspace. Write says whether
-// write and edit may change the files in it; read is always allowed. Path is the location as it was assigned: the guard
-// resolves its real location on every use, so a moved or deleted directory grants nothing at its old place.
+// write and edit may change the files in it; read is always allowed. Path is the real location the directory had when it was
+// assigned. On every use the guard resolves Path again, and it grants only while Path still is its own real location: a
+// directory that was moved, deleted, or replaced by a link grants nothing.
 type ExtraRoot struct {
 	Path  string
 	Write bool
@@ -20,21 +21,31 @@ type ExtraRoot struct {
 // action. It returns nil when the actor has none. A lookup error refuses the action: it never falls back to a grant.
 type ExtraRootLookup func(ctx context.Context, actor string) ([]ExtraRoot, error)
 
-// extraRoot returns the configured path of the extra root that confines target, which is already resolved, for the action.
-// It returns "" when no extra root does. A root that is gone is skipped, and so is a root that does not confine the target.
-// When several roots confine the target (they nest), the deepest one decides: it alone sets whether the action may write, so
-// a read-only workspace inside a writable one is not writable. Two roots of the same depth decide in favour of the read-only
-// one. A target that names a secret (see secretPath) is never confined by an extra root: it asks the user as before.
-func (g *Guard) extraRoot(ctx context.Context, req Request, resolved string) (string, error) {
+// extraCandidate is an extra root that holds the target. usable says its path is still its own real location; a root that is
+// not usable grants nothing, but it still decides, so the actor's own root cannot allow what the assignment refuses.
+type extraCandidate struct {
+	root   ExtraRoot
+	real   string
+	usable bool
+}
+
+// extraRoot decides the request against the extra roots that hold the target, which is already resolved. The deepest such root
+// decides: its mode, its secret rule and its usability; the actor's own root does not, so a read-only assignment inside the
+// actor's directory stays read-only. Two roots of the same depth decide in favour of the refusal, then of the read-only one.
+//
+// It returns the configured path of the deciding root, with confined true, when that root allows the action. It returns "" with
+// confined true when the deciding root refuses it (read-only for a write, a secret file, or a path that is no longer its own
+// real location): the caller then asks the user and does not fall back to the actor's root. It returns "" with confined false
+// when no extra root holds the target. A root that is gone is skipped.
+func (g *Guard) extraRoot(ctx context.Context, req Request, resolved string) (string, bool, error) {
 	if g.extra == nil {
-		return "", nil
+		return "", false, nil
 	}
 	roots, err := g.extra(ctx, req.Actor)
 	if err != nil {
-		return "", fmt.Errorf("look up extra roots of %s: %w", req.Actor, err)
+		return "", false, fmt.Errorf("look up extra roots of %s: %w", req.Actor, err)
 	}
-	var deepest ExtraRoot
-	var deepestReal string
+	var deepest extraCandidate
 	found := false
 	for _, extra := range roots {
 		realRoot, _, err := resolvePath(extra.Path, resolved)
@@ -42,46 +53,68 @@ func (g *Guard) extraRoot(ctx context.Context, req Request, resolved string) (st
 			if errors.Is(err, ErrInvalidRoot) {
 				continue
 			}
-			return "", fmt.Errorf("resolve extra root %s: %w", extra.Path, err)
+			return "", false, fmt.Errorf("resolve extra root %s: %w", extra.Path, err)
 		}
 		if !within(realRoot, resolved) {
 			continue
 		}
-		// Every root that confines the target lies on the same chain of directories, so the longer real path is the deeper one.
-		if !found || len(realRoot) > len(deepestReal) || (len(realRoot) == len(deepestReal) && !extra.Write) {
-			found, deepest, deepestReal = true, extra, realRoot
+		candidate := extraCandidate{root: extra, real: realRoot, usable: realRoot == filepath.Clean(extra.Path)}
+		if !found || deeper(candidate, deepest) {
+			deepest, found = candidate, true
 		}
 	}
 	if !found {
-		return "", nil
+		return "", false, nil
 	}
-	rel, err := filepath.Rel(deepestReal, resolved)
+	if !deepest.usable {
+		return "", true, nil
+	}
+	rel, err := filepath.Rel(deepest.real, resolved)
 	if err != nil {
-		return "", fmt.Errorf("relate %s to extra root: %w", resolved, err)
+		return "", false, fmt.Errorf("relate %s to extra root: %w", resolved, err)
 	}
 	if secretPath(rel) {
-		return "", nil
+		return "", true, nil
 	}
-	if req.Action != ActionRead && !deepest.Write {
-		return "", nil
+	if req.Action != ActionRead && !deepest.root.Write {
+		return "", true, nil
 	}
-	return deepest.Path, nil
+	return deepest.root.Path, true, nil
 }
 
-// secretPatterns name the files an extra root never exposes without the user's grant: dotenv files, key and certificate
-// files, credential files of common tools. They are matched against the base name.
-var secretPatterns = []string{".env*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".netrc", ".npmrc", ".pypirc", ".git-credentials"}
+// deeper reports whether candidate decides over other: the longer real path is the deeper root; at the same depth a root that
+// is not usable decides, then a read-only one.
+func deeper(candidate, other extraCandidate) bool {
+	if len(candidate.real) != len(other.real) {
+		return len(candidate.real) > len(other.real)
+	}
+	if candidate.usable != other.usable {
+		return !candidate.usable
+	}
+	return !candidate.root.Write && other.root.Write
+}
 
-// secretPath reports whether rel, a path inside a workspace, names a secret: any file under a .git directory, or a file
-// that matches secretPatterns, compared case-insensitively. A public key ("*.pub") is not a secret. The rule is conservative:
-// a match only asks the user.
+// secretPatterns name the files an extra root never exposes without the user's grant: dotenv files, key, certificate and
+// credential files of common tools. They are matched against the base name, case-insensitively.
+var secretPatterns = []string{
+	".env*", "*.env", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "*.ppk",
+	"id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".netrc", ".npmrc", ".pypirc", ".git-credentials", "credentials*",
+}
+
+// secretPath reports whether rel, a path inside a workspace, names a secret: any file under a .git directory, the
+// .docker/config.json file, or a file that matches secretPatterns, compared case-insensitively. A public key ("*.pub") is not
+// a secret. The rule is conservative: a match only asks the user.
 func secretPath(rel string) bool {
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		if strings.EqualFold(part, ".git") {
+	parts := strings.Split(strings.ToLower(filepath.ToSlash(rel)), "/")
+	for _, part := range parts {
+		if part == ".git" {
 			return true
 		}
 	}
-	base := strings.ToLower(filepath.Base(rel))
+	if n := len(parts); n >= 2 && parts[n-2] == ".docker" && parts[n-1] == "config.json" {
+		return true
+	}
+	base := parts[len(parts)-1]
 	if strings.HasSuffix(base, ".pub") {
 		return false
 	}

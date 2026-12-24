@@ -163,6 +163,7 @@ type BotWorkspaceAccess struct {
 	BotID       string
 	WorkspaceID string
 	Write       int64
+	RealPath    string
 }
 
 type CodeHostSetting struct {

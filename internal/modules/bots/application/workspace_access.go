@@ -18,8 +18,9 @@ type WorkspaceAccessDeps struct {
 	Policy  models.WorkspacePolicy
 }
 
-// WorkspaceAccess manages which registered workspaces each bot may see, and resolves them when they are used. It stores ids
-// only: a path is read from the catalog every time it is needed.
+// WorkspaceAccess manages which registered workspaces each bot may see, and resolves them when they are used. It stores the id
+// of each workspace and the real path it had when assigned. On every use the catalog gives the path the workspace resolves to
+// now, and an assignment grants only while that is still the recorded path.
 type WorkspaceAccess struct{ deps WorkspaceAccessDeps }
 
 // NewWorkspaceAccess builds the use case.
@@ -36,41 +37,65 @@ type WorkspaceChoice struct {
 	Refused bool
 }
 
-// Granted returns the workspaces the bot may see now, in id order. An assignment whose workspace is gone, or whose path is
-// now refused, grants nothing and is left out.
+// Granted returns the workspaces the bot may see now, in id order. An assignment grants only while its workspace is registered,
+// still resolves to the real path recorded when it was assigned, and that path may be given to a bot. Any other assignment
+// grants nothing and is left out.
 func (u *WorkspaceAccess) Granted(ctx context.Context, botID string) ([]models.GrantedWorkspace, error) {
-	assigned, err := u.deps.Access.ListWorkspaceAccess(ctx, botID)
-	if err != nil {
-		return nil, fmt.Errorf("read the workspaces of the bot: %w", err)
-	}
-	if len(assigned) == 0 {
-		return nil, nil
-	}
-	refs, err := u.refs(ctx)
+	live, byID, err := u.live(ctx, botID)
 	if err != nil {
 		return nil, err
 	}
-	byID := indexRefs(refs)
-	sort.Slice(assigned, func(i, j int) bool { return assigned[i].WorkspaceID() < assigned[j].WorkspaceID() })
 	var granted []models.GrantedWorkspace
-	for _, a := range assigned {
-		ref, ok := byID[a.WorkspaceID()]
-		if !ok || models.CheckWorkspacePath(ref.Path, u.deps.Policy) != nil {
-			continue
-		}
+	for _, a := range live {
+		ref := byID[a.WorkspaceID()]
 		granted = append(granted, models.GrantedWorkspace{WorkspaceID: ref.ID, Name: ref.Name, Path: ref.Path, Write: a.Write()})
 	}
 	return granted, nil
 }
 
-// Assigned returns the assignments of the bot, in id order.
+// Assigned returns the assignments of the bot that still grant access, in id order. An assignment that no longer grants is left
+// out, so the settings screen does not show it as active; the user has to assign the workspace again.
 func (u *WorkspaceAccess) Assigned(ctx context.Context, botID string) ([]models.WorkspaceAccess, error) {
+	live, _, err := u.live(ctx, botID)
+	if err != nil {
+		return nil, err
+	}
+	return live, nil
+}
+
+// live returns the assignments of the bot that grant access now, in id order, with the catalog reference each one resolves to.
+func (u *WorkspaceAccess) live(ctx context.Context, botID string) ([]models.WorkspaceAccess, map[string]outbound.WorkspaceRef, error) {
 	assigned, err := u.deps.Access.ListWorkspaceAccess(ctx, botID)
 	if err != nil {
-		return nil, fmt.Errorf("read the workspaces of the bot: %w", err)
+		return nil, nil, fmt.Errorf("read the workspaces of the bot: %w", err)
 	}
+	if len(assigned) == 0 {
+		return nil, nil, nil
+	}
+	refs, err := u.refs(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := indexRefs(refs)
 	sort.Slice(assigned, func(i, j int) bool { return assigned[i].WorkspaceID() < assigned[j].WorkspaceID() })
-	return assigned, nil
+	live := make([]models.WorkspaceAccess, 0, len(assigned))
+	for _, a := range assigned {
+		ref, ok := byID[a.WorkspaceID()]
+		if !ok || !u.stillGrants(a, ref) {
+			continue
+		}
+		live = append(live, a)
+	}
+	return live, byID, nil
+}
+
+// stillGrants reports whether an assignment grants its workspace now: the workspace resolves to the real path recorded when it
+// was assigned, and that path may still be given to a bot. An assignment with no recorded path grants nothing.
+func (u *WorkspaceAccess) stillGrants(a models.WorkspaceAccess, ref outbound.WorkspaceRef) bool {
+	if a.RealPath() == "" || ref.Path != a.RealPath() {
+		return false
+	}
+	return models.CheckWorkspacePath(ref.Path, u.deps.Policy) == nil
 }
 
 // Check reports whether every assignment names a registered workspace that may be given to a bot. It fails with
@@ -83,7 +108,11 @@ func (u *WorkspaceAccess) Check(ctx context.Context, access []models.WorkspaceAc
 	if err != nil {
 		return err
 	}
-	byID := indexRefs(refs)
+	return u.checkAgainst(indexRefs(refs), access)
+}
+
+// checkAgainst is Check over the catalog already read.
+func (u *WorkspaceAccess) checkAgainst(byID map[string]outbound.WorkspaceRef, access []models.WorkspaceAccess) error {
 	for _, a := range access {
 		ref, ok := byID[a.WorkspaceID()]
 		if !ok {
@@ -97,10 +126,19 @@ func (u *WorkspaceAccess) Check(ctx context.Context, access []models.WorkspaceAc
 }
 
 // Replace checks the assignments and, when they all pass, replaces the bot's assignments with them. A workspace listed twice
-// is kept once, writable when either entry is.
+// is kept once, writable when either entry is. Each assignment is bound to the real path its workspace resolves to now, which
+// is the path it grants on later uses.
 func (u *WorkspaceAccess) Replace(ctx context.Context, botID string, access []models.WorkspaceAccess) error {
-	if err := u.Check(ctx, access); err != nil {
-		return err
+	var byID map[string]outbound.WorkspaceRef
+	if len(access) > 0 {
+		refs, err := u.refs(ctx)
+		if err != nil {
+			return err
+		}
+		byID = indexRefs(refs)
+		if err := u.checkAgainst(byID, access); err != nil {
+			return err
+		}
 	}
 	merged := map[string]bool{}
 	for _, a := range access {
@@ -111,6 +149,10 @@ func (u *WorkspaceAccess) Replace(ctx context.Context, botID string, access []mo
 		a, err := models.NewWorkspaceAccess(id, write)
 		if err != nil {
 			return fmt.Errorf("build the access of workspace %s: %w", id, err)
+		}
+		a, err = a.BoundTo(byID[id].Path)
+		if err != nil {
+			return fmt.Errorf("bind the access of workspace %s: %w", byID[id].Name, err)
 		}
 		unique = append(unique, a)
 	}

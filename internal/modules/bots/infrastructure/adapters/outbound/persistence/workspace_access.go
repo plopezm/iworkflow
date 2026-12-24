@@ -26,7 +26,8 @@ func NewWorkspaceAccess(db *sql.DB) *WorkspaceAccess {
 	return &WorkspaceAccess{db: db, queries: gen.New(db)}
 }
 
-// ListWorkspaceAccess returns the assignments of the bot in id order.
+// ListWorkspaceAccess returns the assignments of the bot in id order. A row with no recorded real path reads as an assignment
+// with none, which grants nothing.
 func (w *WorkspaceAccess) ListWorkspaceAccess(ctx context.Context, botID string) ([]models.WorkspaceAccess, error) {
 	rows, err := w.queries.ListBotWorkspaceAccess(ctx, botID)
 	if err != nil {
@@ -37,6 +38,12 @@ func (w *WorkspaceAccess) ListWorkspaceAccess(ctx context.Context, botID string)
 		item, err := models.NewWorkspaceAccess(row.WorkspaceID, row.Write != 0)
 		if err != nil {
 			return nil, fmt.Errorf("read workspace access of bot %s: %w", botID, err)
+		}
+		if row.RealPath != "" {
+			item, err = item.BoundTo(row.RealPath)
+			if err != nil {
+				return nil, fmt.Errorf("read workspace access of bot %s: %w", botID, err)
+			}
 		}
 		access = append(access, item)
 	}
@@ -62,7 +69,7 @@ func (w *WorkspaceAccess) ReplaceWorkspaceAccess(ctx context.Context, botID stri
 	}
 	for _, item := range access {
 		err := queries.InsertBotWorkspaceAccess(ctx, gen.InsertBotWorkspaceAccessParams{
-			BotID: botID, WorkspaceID: item.WorkspaceID(), Write: boolInt(item.Write()),
+			BotID: botID, WorkspaceID: item.WorkspaceID(), Write: boolInt(item.Write()), RealPath: item.RealPath(),
 		})
 		if err != nil {
 			return repositoryError(err)

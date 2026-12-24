@@ -8,12 +8,14 @@ import (
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 )
 
-// WorkspaceAccess is one workspace a bot may see: its id in the workspaces module and whether the bot may write to it.
-// The bot stores the id, never the path. The path is read again on every use, so a moved workspace follows, and a deleted
-// one grants nothing.
+// WorkspaceAccess is one workspace a bot may see: its id in the workspaces module, whether the bot may write to it, and the
+// real path the workspace had when the user assigned it. A grant needs the workspace to still resolve to that exact path on
+// every use: a folder replaced by a link, moved or deleted grants nothing until the user assigns it again. An assignment with no
+// recorded path (one made before the path was recorded) grants nothing.
 type WorkspaceAccess struct {
 	workspaceID string
 	write       bool
+	realPath    string
 }
 
 // NewWorkspaceAccess builds the assignment of one workspace. The id is trimmed; a blank id or one with a NUL byte is refused.
@@ -31,6 +33,20 @@ func (a WorkspaceAccess) WorkspaceID() string { return a.workspaceID }
 
 // Write reports whether the bot may change files in the workspace (write and edit). Reading is always allowed.
 func (a WorkspaceAccess) Write() bool { return a.write }
+
+// RealPath returns the real path the workspace had when it was assigned, or "" when none was recorded.
+func (a WorkspaceAccess) RealPath() string { return a.realPath }
+
+// BoundTo returns the assignment with the real path of its workspace recorded. The path must be a clean absolute path with no
+// NUL byte, which is what the workspace resolves to when it is assigned. An empty path is refused: that is the state of an
+// assignment that was never bound.
+func (a WorkspaceAccess) BoundTo(realPath string) (WorkspaceAccess, error) {
+	if !filepath.IsAbs(realPath) || filepath.Clean(realPath) != realPath || strings.ContainsRune(realPath, 0) {
+		return WorkspaceAccess{}, fmt.Errorf("%w: %q is not a clean absolute real path", berrors.ErrInvalidWorkspaceAccess, realPath)
+	}
+	a.realPath = realPath
+	return a, nil
+}
 
 // GrantedWorkspace is a workspace a bot may see now: its registered name and the real path of its root.
 type GrantedWorkspace struct {

@@ -19,27 +19,34 @@ func (q *Queries) DeleteBotWorkspaceAccess(ctx context.Context, botID string) er
 }
 
 const insertBotWorkspaceAccess = `-- name: InsertBotWorkspaceAccess :exec
-INSERT INTO bot_workspace_access (bot_id, workspace_id, write) VALUES (?, ?, ?)
+INSERT INTO bot_workspace_access (bot_id, workspace_id, write, real_path) VALUES (?, ?, ?, ?)
 `
 
 type InsertBotWorkspaceAccessParams struct {
 	BotID       string
 	WorkspaceID string
 	Write       int64
+	RealPath    string
 }
 
 func (q *Queries) InsertBotWorkspaceAccess(ctx context.Context, arg InsertBotWorkspaceAccessParams) error {
-	_, err := q.db.ExecContext(ctx, insertBotWorkspaceAccess, arg.BotID, arg.WorkspaceID, arg.Write)
+	_, err := q.db.ExecContext(ctx, insertBotWorkspaceAccess,
+		arg.BotID,
+		arg.WorkspaceID,
+		arg.Write,
+		arg.RealPath,
+	)
 	return err
 }
 
 const listBotWorkspaceAccess = `-- name: ListBotWorkspaceAccess :many
-SELECT workspace_id, write FROM bot_workspace_access WHERE bot_id = ? ORDER BY workspace_id
+SELECT workspace_id, write, real_path FROM bot_workspace_access WHERE bot_id = ? ORDER BY workspace_id
 `
 
 type ListBotWorkspaceAccessRow struct {
 	WorkspaceID string
 	Write       int64
+	RealPath    string
 }
 
 func (q *Queries) ListBotWorkspaceAccess(ctx context.Context, botID string) ([]ListBotWorkspaceAccessRow, error) {
@@ -51,7 +58,7 @@ func (q *Queries) ListBotWorkspaceAccess(ctx context.Context, botID string) ([]L
 	var items []ListBotWorkspaceAccessRow
 	for rows.Next() {
 		var i ListBotWorkspaceAccessRow
-		if err := rows.Scan(&i.WorkspaceID, &i.Write); err != nil {
+		if err := rows.Scan(&i.WorkspaceID, &i.Write, &i.RealPath); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
