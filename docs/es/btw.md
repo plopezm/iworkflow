@@ -10,7 +10,7 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 
 ## Ruta rápida
 
-1. Abre una tarea que ejecute `claude`, en modo **Chat**.
+1. Abre una tarea que ejecute `claude`, `pi` o `gentle-shell`, en modo **Chat**. Una tarea que no nombra agente ejecuta el agente por defecto, y ofrece btw cuando ese agente lo ofrece.
 2. Empieza una pregunta btw escribiendo `/btw ` solo al principio de la caja de mensaje, o con `Alt`+`B`. El composer no tiene botón para ello.
 3. Escribe la pregunta y pulsa `Enter`. La respuesta aparece en un hilo discontinuo debajo de la transcripción.
 4. Pulsa `Esc` (o **Salir**) para salir del modo btw. El hilo se descarta; la pregunta se queda en la lista.
@@ -33,8 +33,8 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Preguntas desde otra pestaña | Una pregunta hecha desde otra pestaña del navegador de la misma tarea aparece en una lista abierta y en el contador de la entrada, sin recargar |
 | Tarea reiniciada a pendiente | Borra las preguntas de la tarea, igual que descartarla o empezar una sesión nueva: no se conserva nada. Una tarea en pendientes no pregunta nada ni ofrece la lista hasta que vuelva a empezar |
 | Agente ocupado | Funciona mientras el agente trabaja. Una respuesta a la vez: mientras una respuesta se está escribiendo, una pregunta nueva se rechaza hasta que termine |
-| Aislamiento | La bifurcación se ejecuta con tus hooks y comandos de Claude desactivados, así que lo que preguntas no lo registran los hooks de memoria, telemetría ni revisión. **Tus hooks de guarda tampoco se aplican a la bifurcación**: un hook que bloquea o filtra herramientas no se ejecuta allí. La garantía de solo lectura es la lista de herramientas (Read, Grep, Glob), no tus hooks |
-| Tokens | El pie muestra `Solo lectura · N tokens aparte` cuando Claude informa de su uso. Estos tokens no se suman a la conversación de la tarea |
+| Aislamiento | En `claude` la bifurcación se ejecuta con tus hooks y comandos de Claude desactivados; en `pi` y `gentle-shell` corre con `-ne -ns` (ver Extensiones de pi). En ambos casos, lo que preguntas no lo registran los hooks de memoria, telemetría ni revisión. **Tus hooks de guarda tampoco se aplican a la bifurcación**: un hook que bloquea o filtra herramientas no se ejecuta allí. La garantía de solo lectura es la lista de herramientas (Read, Grep, Glob; o read, grep, find y ls en `pi` y `gentle-shell`), no tus hooks |
+| Tokens | El pie muestra `Solo lectura · N tokens aparte` cuando el agente informa de su uso (`claude`, `pi` o `gentle-shell`). Estos tokens no se suman a la conversación de la tarea |
 | Móvil | El hilo y los controles btw miden al menos 44 px. Escribe `/btw ` en la caja de mensaje: es la única entrada del composer allí, y `Alt`+`B` necesita teclado. La caja de preguntas de **Acciones → Preguntas btw** también sirve |
 
 ## Límites
@@ -48,6 +48,7 @@ Cada pregunta y su respuesta se guardan con su tarea, así que puedes volver a l
 | Preguntas y respuestas | Se guardan en la base de datos con su tarea. Sobreviven al hilo, a un reinicio y a que la tarea se finalice o se mezcle. **Descartar la tarea, restablecerla a pendientes o empezar una sesión nueva las borra**, igual que borrar la tarea, borrar las tareas de un workspace o depurar las tareas mezcladas. Una pregunta cuya respuesta sigue escribiéndose se detiene antes de borrar, y las listas abiertas se refrescan |
 | Interrumpida por un reinicio | Una pregunta cuya respuesta seguía escribiéndose al reiniciar el servidor figura como fallida: *la respuesta fue interrumpida por un reinicio* |
 | Sin iniciar | Una tarea que no ha arrancado no tiene sesión sobre la que preguntar: la pregunta se rechaza |
+| Tarea sin agente nombrado | Ejecuta el agente por defecto, y ofrece btw cuando el agente con el que se lanzó lo ofrece. Una tarea que nunca se ha lanzado, o que corre en terminal, no ofrece ninguno |
 | Otros runtimes | `cursor` y `agy` no ofrecen btw en el composer, y tampoco el modo terminal. La lista de una tarea que ejecutó `claude`, `pi` o `gentle-shell` sigue consultable |
 | Extensiones de pi | Una bifurcación de `pi` o `gentle-shell` corre con `-ne -ns`: ninguna de tus extensiones se ejecuta en ella, así que sus hooks de guarda y las demás extensiones no se ejecutan, y ellas no registran nada de lo que hace. Solo carga la extensión del proveedor de la sesión, y solo cuando ese proveedor viene de un paquete (`claude-bridge`, de `pi-claude-bridge` en la carpeta del agente). Los proveedores integrados no cargan ninguna. `IWF_PI_BTW_EXTENSIONS` sustituye esa elección |
 

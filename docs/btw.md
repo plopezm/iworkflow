@@ -10,7 +10,7 @@ Every question and its answer are kept with their task, so you can read them aga
 
 ## Quick path
 
-1. Open a task that runs `claude`, in **Chat** mode.
+1. Open a task that runs `claude`, `pi` or `gentle-shell`, in **Chat** mode. A task that names no agent runs the default one, and offers btw when that agent does.
 2. Start a btw question by typing `/btw ` alone at the start of the message box, or with `Alt`+`B`. The composer has no button for it.
 3. Type the question and press `Enter`. The answer streams into a dashed thread below the transcript.
 4. Press `Esc` (or **Exit**) to leave btw mode. The thread is discarded; the question stays in the list.
@@ -33,8 +33,8 @@ Every question and its answer are kept with their task, so you can read them aga
 | Questions from another tab | A question asked from another browser tab of the same task shows in an open list and in the entry's count, without reloading |
 | Reset to backlog | Deletes the task's questions, as a discard and a new session do: nothing is kept. A task in backlog asks nothing and offers no list until it starts again |
 | Agent busy | Works while the agent is running. One answer at a time: while an answer streams, a new question is refused until it ends |
-| Isolation | The fork runs with your Claude hooks and slash commands disabled, so nothing you ask is recorded by memory, telemetry or review hooks. **Your guard hooks do not apply to the fork either**: a hook that gates or blocks tools does not run there. The read-only guarantee is the tool list (Read, Grep, Glob), not your hooks |
-| Token usage | The footer shows `Read-only · N tokens apart` when Claude reports usage. These tokens are not added to the task's conversation |
+| Isolation | On `claude` the fork runs with your Claude hooks and slash commands disabled; on `pi` and `gentle-shell` it runs with `-ne -ns` (see Pi extensions). Either way, nothing you ask is recorded by memory, telemetry or review hooks. **Your guard hooks do not apply to the fork either**: a hook that gates or blocks tools does not run there. The read-only guarantee is the tool list (Read, Grep, Glob; or read, grep, find and ls on `pi` and `gentle-shell`), not your hooks |
+| Token usage | The footer shows `Read-only · N tokens apart` when the agent reports usage (`claude`, `pi` or `gentle-shell`). These tokens are not added to the task's conversation |
 | Phones | Thread and btw controls are at least 44 px. Type `/btw ` in the message box: it is the only composer entry there, and `Alt`+`B` needs a keyboard. The ask box of **Actions → btw questions** works too |
 
 ## Limits
@@ -48,6 +48,7 @@ Every question and its answer are kept with their task, so you can read them aga
 | Questions and answers | Kept in the database with their task. They survive the thread, a restart and the task finishing or merging. **Discarding the task, resetting it to backlog or starting a new session deletes them**, and so does deleting the task, deleting the tasks of a workspace or pruning merged tasks. A question still being answered is stopped before its questions are deleted, and an open list refreshes |
 | Interrupted by a restart | A question whose answer was still streaming when the server restarted is listed as failed: *the answer was interrupted by a restart* |
 | Not started | A task that has not started has no session to ask about: the question is refused |
+| Task that names no agent | It runs the default agent, and offers btw when the agent it was launched with does. A task never started, or run in a terminal, offers none |
 | Other runtimes | `cursor` and `agy` offer no btw in the composer, and neither does the terminal mode. The list of a task that ran `claude`, `pi` or `gentle-shell` stays consultable |
 | Pi extensions | A fork of `pi` or `gentle-shell` runs with `-ne -ns`: none of your extensions runs in it, so its guard hooks and other extensions do not run either, and nothing it does is recorded by them. Only the extension of the session's provider loads, and only when that provider comes from a package (`claude-bridge`, from `pi-claude-bridge` in the agent folder). Built-in providers load none. `IWF_PI_BTW_EXTENSIONS` replaces that choice |
 

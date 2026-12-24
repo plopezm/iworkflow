@@ -37,6 +37,10 @@ const (
 // ErrMissingHome is returned when neither HOME nor USERPROFILE is set.
 var ErrMissingHome = errors.New("missing environment variable HOME")
 
+// ErrRelativePiBtwExtension is a relative path in IWF_PI_BTW_EXTENSIONS. It would resolve in the worktree, which the task
+// agent can write, so only absolute paths are accepted.
+var ErrRelativePiBtwExtension = errors.New("IWF_PI_BTW_EXTENSIONS must hold absolute paths")
+
 // Config is the process configuration (a `.env` file is loaded by main before reading).
 type Config struct {
 	// DataDir is the folder every data path below hangs off (IWF_HOME, default ~/.iworkflow).
@@ -123,6 +127,10 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	piBtwExtensions, err := pathList(getenv("IWF_PI_BTW_EXTENSIONS"))
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		DataDir:            dataDir,
 		DatabaseURL:        filepath.Join(dataDir, defaultDatabaseFile),
@@ -145,19 +153,25 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		ClaudeUsageURL:        strings.TrimSpace(getenv("IWF_CLAUDE_USAGE_URL")),
 		CodexSessionsDir:      valueOr(getenv("IWF_CODEX_SESSIONS_DIR"), filepath.Join(home, defaultCodexSessionsDir)),
 		PiAgentDir:            valueOr(getenv("PI_CODING_AGENT_DIR"), filepath.Join(home, defaultPiAgentDir)),
-		PiBtwExtensions:       pathList(getenv("IWF_PI_BTW_EXTENSIONS")),
+		PiBtwExtensions:       piBtwExtensions,
 	}, nil
 }
 
-// pathList splits a list of paths separated as in PATH, dropping the blank entries. A blank value is no list.
-func pathList(value string) []string {
+// pathList splits a list of paths separated as in PATH, dropping the blank entries. A blank value is no list. Every path
+// must be absolute: a relative one would resolve inside the worktree.
+func pathList(value string) ([]string, error) {
 	var paths []string
 	for _, entry := range filepath.SplitList(value) {
-		if trimmed := strings.TrimSpace(entry); trimmed != "" {
-			paths = append(paths, trimmed)
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" {
+			continue
 		}
+		if !filepath.IsAbs(trimmed) {
+			return nil, fmt.Errorf("%w: %q", ErrRelativePiBtwExtension, trimmed)
+		}
+		paths = append(paths, trimmed)
 	}
-	return paths
+	return paths, nil
 }
 
 // valueOr returns value, or fallback when value is blank.

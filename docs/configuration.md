@@ -12,7 +12,7 @@ Environment variables (`.env` is supported, see `.env.example`):
 | `IWF_GENTLE_SHELL_BIN` | `gentle-shell` (launched as `--mode rpc` with `GENTLE_SHELL_INTERACTIVE_HOST=1`) |
 | `IWF_PI_BIN` | `pi` (`pi` runtime, launched as `--mode rpc`) |
 | `PI_CODING_AGENT_DIR` | `~/.pi/agent`. The pi agent directory. The [btw](btw.md) forks of `pi` and `gentle-shell` read the extension of a packaged provider from its `npm` folder |
-| `IWF_PI_BTW_EXTENSIONS` | Empty. Extensions that the [btw](btw.md) forks of `pi` and `gentle-shell` load, separated as in `PATH`. It replaces the extension of the session's provider that is otherwise discovered in the agent directory |
+| `IWF_PI_BTW_EXTENSIONS` | Empty. Extensions that the [btw](btw.md) forks of `pi` and `gentle-shell` load, separated as in `PATH`. Absolute paths only: a relative one stops the start (`IWF_PI_BTW_EXTENSIONS must hold absolute paths`), since it would resolve inside the worktree. It replaces the extension of the session's provider that is otherwise discovered in the agent directory |
 | `IWF_CLAUDE_BIN` | `claude` (`claude` runtime: Claude Code with `-p` and the stream-json protocol; chosen in the runtime selector of the side menu; accepts file edits, asks for confirmation for the rest and reads the project's `AGENTS.md`) |
 | `IWF_CURSOR_BIN` | `agent` (`cursor` runtime: Cursor CLI in ACP server mode, `agent acp`; requires having signed in with `agent login`) |
 | `IWF_AGY_BIN` | `agy` (`agy` runtime: Antigravity CLI in ACP server mode, `agy acp`) |

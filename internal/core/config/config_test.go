@@ -229,3 +229,16 @@ func TestPiBtwForksFindThePiAgentDirAndTheirExtensions(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, blank.PiBtwExtensions, "a blank list is no list")
 }
+
+// A relative extension would resolve inside the worktree, which the task agent can write: only absolute paths are
+// accepted, and a list holding one that is not is an error that stops the start, as the other configuration errors do.
+func TestPiBtwExtensionsRejectRelativePaths(t *testing.T) {
+	for _, value := range []string{"relative/bridge", "./bridge", "~/bridge", "/opt/bridge" + string(filepath.ListSeparator) + "bridge"} {
+		t.Run(value, func(t *testing.T) {
+			_, err := config.FromEnv(env(map[string]string{"HOME": "/home/u", "IWF_PI_BTW_EXTENSIONS": value}))
+
+			require.ErrorIs(t, err, config.ErrRelativePiBtwExtension)
+			require.ErrorContains(t, err, "IWF_PI_BTW_EXTENSIONS")
+		})
+	}
+}
