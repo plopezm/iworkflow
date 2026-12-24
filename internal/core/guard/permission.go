@@ -49,6 +49,9 @@ type Request struct {
 	Actor  string
 	Action Action
 	Target string
+	// Summary is the human-readable text of the request that the user reads when deciding it. It is stored with a pending
+	// request and is not part of the match: the target alone decides what is covered.
+	Summary string
 }
 
 // Grant lets an actor perform an action on a target outside its root. A path grant covers that path and everything
@@ -106,7 +109,7 @@ type PermissionStore interface {
 
 func (a Action) valid() bool {
 	switch a {
-	case ActionRead, ActionWrite, ActionEdit, ActionExec, ActionNet, ActionHTTPRequest:
+	case ActionRead, ActionWrite, ActionEdit, ActionExec, ActionNet, ActionHTTPRequest, ActionTool:
 		return true
 	}
 	return false
@@ -125,6 +128,16 @@ func (d Decision) allows() bool {
 	return d == DecisionAllowOnce || d == DecisionAllowAlways
 }
 
+// ValidateRequest reports whether a request is well formed, as the guard checks it before it decides anything.
+func ValidateRequest(req Request) error {
+	return req.validate()
+}
+
+// ValidateGrant reports whether a grant is well formed, as the guard and the stores check it before they keep it.
+func ValidateGrant(grant Grant) error {
+	return grant.validate()
+}
+
 func (r Request) validate() error {
 	if strings.TrimSpace(r.Actor) == "" {
 		return fmt.Errorf("%w: actor is empty", ErrInvalidRequest)
@@ -134,6 +147,12 @@ func (r Request) validate() error {
 	}
 	if r.Target == "" || strings.ContainsRune(r.Target, 0) {
 		return fmt.Errorf("%w: target is empty or contains a NUL byte", ErrInvalidRequest)
+	}
+	if len(r.Summary) > MaxSummaryBytes || strings.ContainsRune(r.Summary, 0) {
+		return fmt.Errorf("%w: summary is longer than %d bytes or contains a NUL byte", ErrInvalidRequest, MaxSummaryBytes)
+	}
+	if r.Action == ActionTool && !validToolTarget(r.Target) {
+		return fmt.Errorf("%w: a tool request needs a scope and the digest of its arguments", ErrInvalidRequest)
 	}
 	return nil
 }
@@ -154,6 +173,16 @@ func (g Grant) validate() error {
 		}
 		return nil
 	}
+	if g.Action == ActionTool {
+		// A one-time tool grant names its exact call; an always grant names its scope only.
+		if g.Once && !validToolTarget(g.Target) {
+			return fmt.Errorf("%w: a one-time tool grant needs the digest of its arguments", ErrInvalidRequest)
+		}
+		if !g.Once && !validToolScope(g.Target) {
+			return fmt.Errorf("%w: an always tool grant names a scope only", ErrInvalidRequest)
+		}
+		return nil
+	}
 	if g.Target == "" || strings.ContainsRune(g.Target, 0) {
 		return fmt.Errorf("%w: grant target is empty or contains a NUL byte", ErrInvalidRequest)
 	}
@@ -170,6 +199,9 @@ func Covers(action Action, granted, target string) bool {
 	}
 	if action == ActionHTTPRequest {
 		return coversHTTP(granted, target)
+	}
+	if action == ActionTool {
+		return coversTool(granted, target)
 	}
 	if !action.confined() {
 		return granted == target
@@ -195,6 +227,9 @@ func Covers(action Action, granted, target string) bool {
 // user answers again. Such a grant would otherwise cover every body and header of its URL.
 func GrantCovers(grant Grant, action Action, target string) bool {
 	if action == ActionHTTPRequest && grant.Once && !strings.Contains(grant.Target, httpDetailSeparator) {
+		return false
+	}
+	if action == ActionTool && grant.Once && !strings.Contains(grant.Target, httpDetailSeparator) {
 		return false
 	}
 	return Covers(action, grant.Target, target)

@@ -99,14 +99,16 @@ type BotPermissionGrant struct {
 }
 
 type BotPermissionRequest struct {
-	ID        string
-	Actor     string
-	Action    string
-	Target    string
-	Decision  string
-	DecidedBy string
-	CreatedAt int64
-	DecidedAt int64
+	ID         string
+	Actor      string
+	Action     string
+	Target     string
+	Decision   string
+	DecidedBy  string
+	CreatedAt  int64
+	DecidedAt  int64
+	Summary    string
+	NotifiedAt int64
 }
 
 type BotProvider struct {

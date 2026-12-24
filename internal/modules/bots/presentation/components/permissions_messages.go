@@ -34,9 +34,29 @@ var (
 	msgDecisionAlways    = i18n.Msg{En: "Allowed always", Es: "Permitida siempre", Zh: "Allowed always", De: "Allowed always", Fr: "Allowed always"}
 	msgDecisionDeny      = i18n.Msg{En: "Denied", Es: "Denegada", Zh: "Denied", De: "Denied", Fr: "Denied"}
 	msgOnceScope         = i18n.Msg{En: "Allow once covers only this request, with these headers and this body:", Es: "Permitir una vez cubre solo esta petición, con estas cabeceras y este cuerpo:", Zh: "Allow once covers only this request, with these headers and this body:", De: "Allow once covers only this request, with these headers and this body:", Fr: "Allow once covers only this request, with these headers and this body:"}
+	msgActionTool        = i18n.Msg{En: "Tool action", Es: "Acción de herramienta", Zh: "Tool action", De: "Tool action", Fr: "Tool action"}
+	msgOnceToolScope     = i18n.Msg{En: "Allow once covers only this exact call, with these arguments:", Es: "Permitir una vez cubre solo esta llamada exacta, con estos argumentos:", Zh: "Allow once covers only this exact call, with these arguments:", De: "Allow once covers only this exact call, with these arguments:", Fr: "Allow once covers only this exact call, with these arguments:"}
 	msgDecisionRecorded  = i18n.Msg{En: "Decision recorded.", Es: "Decisión registrada.", Zh: "Decision recorded.", De: "Decision recorded.", Fr: "Decision recorded."}
 	msgGrantRevoked      = i18n.Msg{En: "Grant revoked.", Es: "Permiso revocado.", Zh: "Grant revoked.", De: "Grant revoked.", Fr: "Grant revoked."}
 )
+
+// permissionActionText is the label of the action a request or grant is for. The tool action is labelled here; the others are shown as
+// their names.
+func permissionActionText(ctx context.Context, action string) string {
+	if action == "tool" {
+		return msgActionTool.T(ctx)
+	}
+	return action
+}
+
+// permissionOnceScopeText says what a one-time answer covers beyond its target: a tool call is its exact arguments, an http request is its
+// headers and body.
+func permissionOnceScopeText(ctx context.Context, action string) string {
+	if action == "tool" {
+		return msgOnceToolScope.T(ctx)
+	}
+	return msgOnceScope.T(ctx)
+}
 
 // decisionText is the label of a decision of the screen.
 func decisionText(ctx context.Context, decision string) string {

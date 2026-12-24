@@ -95,10 +95,13 @@ templ permissionRequest(row state.PermissionRow) {
 			<span class="text-sm font-semibold">{ row.BotName }</span>
 			<span class="text-xs text-muted">{ msgColRequested.T(ctx) } { row.CreatedAt }</span>
 		</div>
-		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { row.Action }</span>
+		if row.Summary != "" {
+			<p class="text-sm break-words" data-permission-summary>{ row.Summary }</p>
+		}
+		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { permissionActionText(ctx, row.Action) }</span>
 		<span class="text-sm break-all">{ row.Target }</span>
 		if row.OnceScope != "" {
-			<span class="text-xs text-muted break-all" data-permission-once-scope>{ msgOnceScope.T(ctx) } { row.OnceScope }</span>
+			<span class="text-xs text-muted break-all" data-permission-once-scope>{ permissionOnceScopeText(ctx, row.Action) } { row.OnceScope }</span>
 		}
 		<div id={ "permission-actions-" + row.ID } class="row gap-2 flex-wrap">
 			<button id={ "permission-allow-once-" + row.ID } type="button" class="btn-primary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_once") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowOnce.T(ctx) }</button>
@@ -115,10 +118,13 @@ templ decidedRequest(row state.PermissionRow) {
 			<span class="text-sm font-semibold">{ row.BotName }</span>
 			<span class="badge badge-muted">{ decisionText(ctx, row.Decision) }</span>
 		</div>
-		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { row.Action }</span>
+		if row.Summary != "" {
+			<p class="text-sm break-words" data-permission-summary>{ row.Summary }</p>
+		}
+		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { permissionActionText(ctx, row.Action) }</span>
 		<span class="text-sm break-all">{ row.Target }</span>
 		if row.OnceScope != "" {
-			<span class="text-xs text-muted break-all" data-permission-once-scope>{ msgOnceScope.T(ctx) } { row.OnceScope }</span>
+			<span class="text-xs text-muted break-all" data-permission-once-scope>{ permissionOnceScopeText(ctx, row.Action) } { row.OnceScope }</span>
 		}
 		<span class="text-xs text-muted">{ msgColDecidedBy.T(ctx) }: { row.DecidedBy } · { row.DecidedAt }</span>
 	</div>
@@ -131,10 +137,10 @@ templ permissionGrant(grant state.GrantRow) {
 			<span class="text-sm font-semibold">{ grant.BotName }</span>
 			<span class="badge badge-muted">{ grantKindText(ctx, grant.Once) }</span>
 		</div>
-		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { grant.Action }</span>
+		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { permissionActionText(ctx, grant.Action) }</span>
 		<span class="text-sm break-all">{ grant.Target }</span>
 		if grant.OnceScope != "" {
-			<span class="text-xs text-muted break-all" data-permission-once-scope>{ msgOnceScope.T(ctx) } { grant.OnceScope }</span>
+			<span class="text-xs text-muted break-all" data-permission-once-scope>{ permissionOnceScopeText(ctx, grant.Action) } { grant.OnceScope }</span>
 		}
 		<div class="row justify-between gap-2 flex-wrap">
 			<span class="text-xs text-muted">{ msgColDecidedBy.T(ctx) }: { grant.DecidedBy } · { grant.CreatedAt }</span>

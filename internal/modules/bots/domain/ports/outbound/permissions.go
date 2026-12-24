@@ -20,10 +20,12 @@ const (
 // PermissionRequest is a request of a bot for an action outside its directory, awaiting the user or already decided.
 // Decision is empty while the request is open. Actor is the id of the bot.
 type PermissionRequest struct {
-	ID        string
-	Actor     string
-	Action    string
-	Target    string
+	ID     string
+	Actor  string
+	Action string
+	Target string
+	// Summary is what the request asks for, in words, when the request was made with one (a tool call). Empty otherwise.
+	Summary   string
 	Decision  PermissionDecision
 	DecidedBy string
 	CreatedAt time.Time

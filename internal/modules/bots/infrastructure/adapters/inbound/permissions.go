@@ -104,6 +104,7 @@ func permissionRows(requests []outbound.PermissionRequest, names map[string]stri
 			BotName:   botName(names, request.Actor),
 			Action:    request.Action,
 			Target:    target,
+			Summary:   request.Summary,
 			OnceScope: scope,
 			Decision:  string(request.Decision),
 			DecidedBy: request.DecidedBy,
@@ -115,9 +116,9 @@ func permissionRows(requests []outbound.PermissionRequest, names map[string]stri
 }
 
 // requestTarget splits the target of a request for the screen: the request itself, and what a one-time answer covers beyond
-// it. Only an http request has more than its target (see guard.HTTPRequestTarget).
+// it. An http request and a tool call have more than their target (see guard.HTTPRequestTarget and guard.ToolRequestTarget).
 func requestTarget(action string, target string) (string, string) {
-	if action != string(guard.ActionHTTPRequest) {
+	if action != string(guard.ActionHTTPRequest) && action != string(guard.ActionTool) {
 		return target, ""
 	}
 	return guard.HTTPRequestBase(target), guard.HTTPRequestDetail(target)

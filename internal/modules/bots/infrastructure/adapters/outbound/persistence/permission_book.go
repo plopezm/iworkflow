@@ -94,7 +94,7 @@ func requestsOut(requests []guard.PendingRequest) []outbound.PermissionRequest {
 	for _, request := range requests {
 		out = append(out, outbound.PermissionRequest{
 			ID: string(request.ID), Actor: request.Request.Actor, Action: string(request.Request.Action),
-			Target: request.Request.Target, Decision: outbound.PermissionDecision(request.Decision),
+			Target: request.Request.Target, Summary: request.Request.Summary, Decision: outbound.PermissionDecision(request.Decision),
 			DecidedBy: request.DecidedBy, CreatedAt: request.CreatedAt, DecidedAt: request.DecidedAt,
 		})
 	}

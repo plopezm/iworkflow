@@ -70,6 +70,8 @@ type Module struct {
 	ListPermissions  *application.ListPermissions
 	DecidePermission *application.DecidePermission
 	RevokePermission *application.RevokePermission
+	// ToolGate runs the bot tool actions that write outside the profile, only when the user allows them.
+	ToolGate *application.ToolGate
 	// The web search configuration and the network exceptions of each bot.
 	GetWebSearch         *application.GetWebSearch
 	SaveWebSearch        *application.SaveWebSearch
@@ -242,6 +244,13 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot permissions: %w", err)
 	}
+	// The tool actions that write outside the profile pass the same guard and permission book; a pending one is announced with
+	// the notifications, so an unattended run surfaces it.
+	toolApprovals, err := persistence.NewToolApprovalBook(permissionStore, guardian)
+	if err != nil {
+		return nil, fmt.Errorf("bot tool approvals: %w", err)
+	}
+	toolGate := application.NewToolGate(toolApprovals, notify)
 	chats := application.NewChatTurns(application.ChatDeps{
 		Bots: repository, Memory: memory, Runner: runBot, Permissions: permissions,
 	})
@@ -280,6 +289,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListPermissions:      application.NewListPermissions(permissions, repository),
 		DecidePermission:     application.NewDecidePermission(permissions),
 		RevokePermission:     application.NewRevokePermission(permissions),
+		ToolGate:             toolGate,
 		GetWebSearch:         application.NewGetWebSearch(webSettings),
 		SaveWebSearch:        application.NewSaveWebSearch(webSettings),
 		DeleteWebSearch:      application.NewDeleteWebSearch(webSettings),
