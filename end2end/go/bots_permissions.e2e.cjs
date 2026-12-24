@@ -471,10 +471,10 @@ module.exports = {
         await ctx.page.evaluate(async (id) => {
           await fetch(`/bots/permissions/requests/${id}/decision`, { method: 'POST', body: new URLSearchParams({ decision: 'deny' }) });
         }, a);
-        // The page reports when B lands, from a MutationObserver. Waiting on the locator from Node reported B about 500 ms after
+        // The page reports when B is in view (a hidden copy of the screen does not count), from a MutationObserver. Waiting on the locator from Node reported B about 500 ms after
         // it landed (measured in the browser), which is the hold window itself, so the click fell outside it and was passed.
         await ctx.page.evaluate((id) => new Promise((resolve, reject) => {
-          const landed = () => document.querySelector(`[data-permission-request="${id}"]`);
+          const landed = () => [...document.querySelectorAll(`[data-permission-request="${id}"]`)].some((card) => card.checkVisibility());
           if (landed()) return resolve();
           const observer = new MutationObserver(() => {
             if (!landed()) return;
@@ -483,7 +483,8 @@ module.exports = {
             resolve();
           });
           const timer = setTimeout(() => { observer.disconnect(); reject(new Error('la petición no llegó')); }, 12000);
-          observer.observe(document.body, { childList: true, subtree: true });
+          // Attributes too: a morph may reuse a card node, or only show a copy.
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true });
         }), b);
         await delay(60);
         await ctx.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

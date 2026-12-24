@@ -44,26 +44,29 @@ function fakeScreen({ copies = 1 } = {}) {
   const add = (type, fn) => (listeners[type] ??= []).push(fn);
   const fire = (type, event) => (listeners[type] ?? []).forEach((fn) => fn(event));
   const copyCards = Array.from({ length: copies }, () => []);
-  const screens = copyCards.map((copy) => ({ querySelectorAll: () => copy }));
-  const notices = [];
+  const copyNotices = copyCards.map(() => []);
+  const template = { content: { querySelector: () => ({ cloneNode: () => ({}) }) } };
+  const statuses = copyNotices.map((notices) => ({
+    querySelector: () => (notices.length ? { remove: () => notices.pop() } : null),
+    append: (notice) => notices.push(notice),
+  }));
+  const screens = copyCards.map((copy, i) => ({
+    querySelectorAll: () => copy,
+    querySelector: (selector) => (selector === HINT_TEMPLATE_SELECTOR ? template : statuses[i]),
+  }));
   // The guard reads the cards from a MutationObserver: the fake keeps the callbacks and runs them after each change.
   const observers = [];
   globalThis.MutationObserver = class {
     constructor(callback) { this.callback = callback; }
     observe() { observers.push(this.callback); }
   };
-  const status = {
-    querySelector: () => (notices.length ? { remove: () => notices.pop() } : null),
-    append: (notice) => notices.push(notice),
-  };
-  const template = { content: { querySelector: () => ({ cloneNode: () => ({}) }) } };
   const doc = {
     body: { addEventListener: add },
     addEventListener: add,
     querySelector: (selector) => {
       if (selector === HINT_TEMPLATE_SELECTOR) return template;
       if (selector === '[data-bots-permissions]') return screens[0];
-      return status;
+      return statuses[0];
     },
     querySelectorAll: (selector) => (selector === '[data-bots-permissions]' ? screens : []),
   };
@@ -73,7 +76,14 @@ function fakeScreen({ copies = 1 } = {}) {
   };
   const card = (id) => {
     const element = { getAttribute: (name) => (name === 'data-permission-request' ? id : null) };
-    const button = { matches: () => true, closest: (selector) => (selector.includes('button') ? button : element) };
+    const screenOf = () => screens[copyCards.findIndex((copy) => copy.includes(element))];
+    const button = {
+      matches: () => true,
+      closest: (selector) => {
+        if (selector === '[data-bots-permissions]') return screenOf();
+        return selector.includes('button') ? button : element;
+      },
+    };
     element.button = button;
     return element;
   };
@@ -85,7 +95,7 @@ function fakeScreen({ copies = 1 } = {}) {
     return held ? 'hold' : 'pass';
   };
   const request = (type, element) => fire(type, { target: element.button });
-  return { cards: copyCards[0], copies: copyCards, notices, clock, card, click, swap, request };
+  return { cards: copyCards[0], copies: copyCards, notices: copyNotices[0], copyNotices, clock, card, click, swap, request };
 }
 
 test('wiring: a swap that changes the cards holds clicks until they settle, and says so once', () => {
@@ -106,7 +116,15 @@ test('wiring: a card that arrives in a copy of the screen other than the first h
   const arrived = screen.card('b');
   screen.swap(() => inView.push(arrived));
   assert.equal(screen.click(arrived), 'hold');
-  assert.equal(screen.notices.length, 1);
+});
+
+test('wiring: the held notice shows in the copy of the screen that was clicked, not in the first one', () => {
+  const screen = fakeScreen({ copies: 2 });
+  const arrived = screen.card('b');
+  screen.swap(() => screen.copies[1].push(arrived));
+  screen.click(arrived);
+  assert.equal(screen.copyNotices[1].length, 1);
+  assert.equal(screen.copyNotices[0].length, 0);
 });
 
 test('wiring: a swap that leaves the cards as they were holds nothing', () => {

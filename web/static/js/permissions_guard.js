@@ -17,6 +17,7 @@ const IN_FLIGHT_MS = 10000;
 const ANSWER_BUTTON = '[data-permission-request] button[hx-post], [data-permission-grant] button[hx-post]';
 const CARD = '[data-permission-request], [data-permission-grant]';
 const STATUS = '#bots-permissions-status';
+const SCREEN = '[data-bots-permissions]';
 
 // HINT_TEMPLATE_SELECTOR is the template of the notice a held click shows. The text comes from the server, in the language
 // of the page, so the script carries no words of its own.
@@ -37,10 +38,10 @@ export function cardKey(card) {
   return card.getAttribute('data-permission-request') ?? `grant:${card.getAttribute('data-permission-grant')}`;
 }
 
-// showHint puts the held notice in the status place of the screen, once.
-function showHint(doc) {
-  const template = doc.querySelector(HINT_TEMPLATE_SELECTOR);
-  const status = doc.querySelector(STATUS);
+// showHint puts the held notice in the status place of the clicked copy of the screen, once: another copy may be hidden.
+function showHint(screen) {
+  const template = screen?.querySelector(HINT_TEMPLATE_SELECTOR);
+  const status = screen?.querySelector(STATUS);
   if (!template || !status) return;
   status.querySelector(HINT_NOTICE)?.remove();
   const notice = template.content.querySelector(HINT_NOTICE)?.cloneNode(true);
@@ -68,7 +69,7 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
   const listed = (screens) => screens.map((screen) => Array.from(screen.querySelectorAll(CARD), cardKey).join(' ')).join('|');
   let lastListed = null;
   const noteLists = () => {
-    const screens = Array.from(doc.querySelectorAll('[data-bots-permissions]'));
+    const screens = Array.from(doc.querySelectorAll(SCREEN));
     if (screens.length === 0) return;
     const now = listed(screens);
     if (lastListed !== null && now !== lastListed) changedAt = clock();
@@ -91,7 +92,7 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
     if (verdict === 'pass') return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    showHint(doc);
+    showHint(button.closest(SCREEN));
   }, true);
 
   // A card is in flight from the moment its request is sent (a confirmation that is cancelled sends none) until the answer.
