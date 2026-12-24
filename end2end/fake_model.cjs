@@ -10,6 +10,9 @@
 //   [empty]         answers with no text and no tool call
 //   [markup]        answers with raw HTML and Markdown, which the page must show as text, never as markup
 //   [image]         answers with a Markdown image whose address is GET /probe on this server, with a query
+//   [web-post]      reads GET /page (an address the user typed), then asks for POST /probe (after web content: a permission
+//                   request), then answers with the outcome of the last tool
+//   [web-unseen]    reads GET /page, then GET /page?unseen=1, an address nobody typed (a permission request), then answers
 //
 // The fake keeps no state between requests beyond its counters: GET /_requests returns how many chat calls it served, so a
 // test can check that a refused message never reached the model, and GET /probe counts the requests it receives, so a test can
@@ -18,6 +21,7 @@
 //   GET /_health      -> 200 ok
 //   GET /_requests    -> {"chat": <number of chat calls>}
 //   GET /_probes      -> {"probes": <number of GET /probe requests>}
+//   GET /_posts       -> {"posts": <number of POST /probe requests that reached the model's server>}
 // Listens on 127.0.0.1:<FAKE_MODEL_PORT> (default 9996).
 const http = require('node:http');
 
@@ -26,6 +30,7 @@ const SLOW_MS = 20 * 1000;
 
 let chatCalls = 0;
 let probes = 0;
+let posts = 0;
 
 // A 1x1 transparent GIF: what a page would load if it rendered the image.
 const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
@@ -73,6 +78,30 @@ function answeredTool(messages) {
   return false;
 }
 
+// base is the address of this server as the bots reach it: the fake model listens on the loopback address.
+function base() {
+  return `http://127.0.0.1:${PORT}`;
+}
+
+// toolResultsSinceUser counts the tool results after the last user message: the steps of one turn.
+function toolResultsSinceUser(messages) {
+  let count = 0;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user') break;
+    if (messages[i].role === 'tool') count += 1;
+  }
+  return count;
+}
+
+// lastToolText is the content of the last tool result of the turn, or an empty text.
+function lastToolText(messages) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user') break;
+    if (messages[i].role === 'tool') return String(messages[i].content || '');
+  }
+  return '';
+}
+
 // respond answers one chat request. slow waits, and gives up early when the client leaves.
 function respond(req, res, body) {
   const request = JSON.parse(body || '{}');
@@ -105,6 +134,24 @@ function respond(req, res, body) {
     sendJSON(res, 200, answeredTool(messages) ? textReply('No puedo leer eso sin permiso.') : toolReply('read', { path: '/etc/hosts' }));
     return;
   }
+  if (text.includes('[web-post]') || text.includes('[web-unseen]')) {
+    const step = toolResultsSinceUser(messages);
+    if (text.includes('[web-unseen]')) {
+      // The first read marks the conversation as one that has read web content; the second asks for an address nobody typed.
+      if (step === 0) sendJSON(res, 200, toolReply('web_fetch', { url: `${base()}/page` }));
+      else if (step === 1) sendJSON(res, 200, toolReply('web_fetch', { url: `${base()}/page?unseen=1` }));
+      else sendJSON(res, 200, textReply(`Turno web terminado: ${lastToolText(messages).slice(0, 160)}`));
+      return;
+    }
+    if (step === 0) {
+      sendJSON(res, 200, toolReply('web_fetch', { url: `${base()}/page` }));
+    } else if (step === 1 && text.includes('[web-post]')) {
+      sendJSON(res, 200, toolReply('http_request', { method: 'POST', url: `${base()}/probe`, body: 'ok' }));
+    } else {
+      sendJSON(res, 200, textReply(`Turno web terminado: ${lastToolText(messages).slice(0, 160)}`));
+    }
+    return;
+  }
   if (text.includes('[slow]')) {
     const timer = setTimeout(() => sendJSON(res, 200, textReply('Respuesta lenta')), SLOW_MS);
     res.on('close', () => clearTimeout(timer));
@@ -126,6 +173,23 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && req.url === '/_probes') {
     sendJSON(res, 200, { probes });
+    return;
+  }
+  if (req.method === 'GET' && req.url === '/_posts') {
+    sendJSON(res, 200, { posts });
+    return;
+  }
+  if (req.method === 'GET' && req.url.startsWith('/page')) {
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('Contenido de la página de prueba.');
+    return;
+  }
+  if (req.method === 'POST' && req.url.startsWith('/probe')) {
+    req.on('data', () => {});
+    req.on('end', () => {
+      posts += 1;
+      sendJSON(res, 200, { ok: true });
+    });
     return;
   }
   if (req.method === 'GET' && req.url.startsWith('/probe')) {
