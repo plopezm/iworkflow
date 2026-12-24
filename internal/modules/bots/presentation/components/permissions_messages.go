@@ -33,6 +33,7 @@ var (
 	msgDecisionAllowOnce = i18n.Msg{En: "Allowed once", Es: "Permitida una vez", Zh: "Allowed once", De: "Allowed once", Fr: "Allowed once"}
 	msgDecisionAlways    = i18n.Msg{En: "Allowed always", Es: "Permitida siempre", Zh: "Allowed always", De: "Allowed always", Fr: "Allowed always"}
 	msgDecisionDeny      = i18n.Msg{En: "Denied", Es: "Denegada", Zh: "Denied", De: "Denied", Fr: "Denied"}
+	msgOnceScope         = i18n.Msg{En: "Allow once covers only this request, with these headers and this body:", Es: "Permitir una vez cubre solo esta petición, con estas cabeceras y este cuerpo:", Zh: "Allow once covers only this request, with these headers and this body:", De: "Allow once covers only this request, with these headers and this body:", Fr: "Allow once covers only this request, with these headers and this body:"}
 	msgDecisionRecorded  = i18n.Msg{En: "Decision recorded.", Es: "Decisión registrada.", Zh: "Decision recorded.", De: "Decision recorded.", Fr: "Decision recorded."}
 	msgGrantRevoked      = i18n.Msg{En: "Grant revoked.", Es: "Permiso revocado.", Zh: "Grant revoked.", De: "Grant revoked.", Fr: "Grant revoked."}
 )

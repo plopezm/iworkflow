@@ -68,8 +68,8 @@ Cada bot tiene un directorio asignado, y sus herramientas no pueden salir de él
 
 - Las herramientas de ficheros (`read`, `write`, `edit`) y `bash` trabajan dentro del directorio. Las rutas se resuelven antes (incluidos los enlaces simbólicos y `..`), así que manda la ubicación real.
 - Cualquier cosa que saldría del directorio **espera tu respuesta** en **Bots → Permisos**. Un chat muestra también las peticiones pendientes de su bot. Elige:
-  - **Permitir una vez**: solo esta petición.
-  - **Permitir siempre**: para una ruta, esa ruta y todo lo que hay debajo, hasta que lo revoques. Para un comando, la línea de comando exacta.
+  - **Permitir una vez**: solo esta petición. En `http_request` cubre solo el mismo cuerpo, `Accept` y `Content-Type`; la pantalla lo muestra, con el cuerpo reducido a su longitud y su huella (nunca su texto).
+  - **Permitir siempre**: para una ruta, esa ruta y todo lo que hay debajo, hasta que lo revoques. Para un comando, la línea de comando exacta. Para `http_request`, el método y la URL, con cualquier cuerpo y cabeceras.
   - **Denegar**.
 
   Sin respuesta, la petición se deniega. Los permisos activos aparecen en la misma pestaña, y **Revocar** hace que el bot vuelva a preguntar. Cada decisión queda registrada.
@@ -82,8 +82,8 @@ El contenido web no es de fiar: una página puede traer instrucciones dirigidas 
 
 1. Una conversación que lee contenido web (`web_search`, `web_fetch` o la respuesta de `http_request`) queda **marcada durante toda la conversación** (un chat) o toda la ejecución (una programación).
 2. En una conversación marcada, `http_request` con **POST, PUT, PATCH o DELETE** pide tu permiso antes. Sin respuesta, se deniega.
-3. En una conversación marcada, un **GET o HEAD** (de `http_request` o `web_fetch`) a una dirección que no apareció tal cual en un resultado de búsqueda ni en uno de tus mensajes también pide permiso. En una programación, «tu mensaje» es la instrucción de la programación. Las redirecciones a una dirección no vista vuelven a preguntar.
-4. Una programación que el bot crea o edita desde una conversación o ejecución marcada **hereda la marca**: sus ejecuciones empiezan marcadas, y su texto no cuenta como mensaje tuyo.
+3. En una conversación marcada, un **GET o HEAD** (de `http_request` o `web_fetch`) a una dirección que no apareció tal cual en un resultado de búsqueda ni en uno de tus mensajes también pide permiso. En una programación, «tu mensaje» es la instrucción de la programación. Las redirecciones a una dirección no vista vuelven a preguntar; la petición que permitiste termina cuando permites cada dirección nueva, sin volver a preguntar por la primera.
+4. Una programación que el bot crea o edita desde una conversación o ejecución marcada **hereda la marca**: sus ejecuciones empiezan marcadas, y su texto no cuenta como mensaje tuyo. Lo mismo ocurre con las programaciones que usan una skill que la conversación marcada crea, edita o borra.
 
 `web_search`, `write`, `edit`, `bash`, las skills, la memoria, las programaciones y `notify` no se ven afectados por la regla. La protección de directorio sigue igual.
 

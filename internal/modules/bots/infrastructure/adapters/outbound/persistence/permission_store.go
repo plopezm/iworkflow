@@ -170,8 +170,9 @@ func (s *PermissionStore) Resolve(ctx context.Context, id guard.PendingID, decis
 		pending := pendingFromRow(row)
 		if decision == guard.DecisionAllowOnce || decision == guard.DecisionAllowAlways {
 			grant := guard.Grant{
-				ID: s.ids.NewID(), Actor: pending.Request.Actor, Action: pending.Request.Action, Target: pending.Request.Target,
-				Once: decision == guard.DecisionAllowOnce, DecidedBy: decidedBy, CreatedAt: now,
+				ID: s.ids.NewID(), Actor: pending.Request.Actor, Action: pending.Request.Action,
+				Target: guard.GrantTargetFor(pending.Request.Action, decision, pending.Request.Target),
+				Once:   decision == guard.DecisionAllowOnce, DecidedBy: decidedBy, CreatedAt: now,
 			}
 			if grant.ID == "" {
 				return fmt.Errorf("%w: generated grant id is empty", guard.ErrInvalidRequest)

@@ -32,9 +32,38 @@ type webGate struct {
 	state WebState
 }
 
+// requestDetail is what a request sends beyond its method and URL. A one-time answer covers all of it: the Accept and
+// Content-Type values, and the body (see guard.HTTPRequestTarget). A header that is not sent is an empty value.
+type requestDetail struct {
+	accept      string
+	contentType string
+	body        *string
+}
+
+// holdSet collects the one-time grants that reads use, so they are consumed only once the reads are answered (see
+// guard.AuthorizeHeld). A read that stops before its answer leaves them for the retry.
+type holdSet struct {
+	holds []*guard.Hold
+}
+
+// release consumes every grant the set holds.
+func (h *holdSet) release(ctx context.Context) error {
+	if h == nil {
+		return nil
+	}
+	for _, hold := range h.holds {
+		if err := hold.Release(ctx); err != nil {
+			return err
+		}
+	}
+	h.holds = nil
+	return nil
+}
+
 // check decides one request before it is sent. It returns whether the conversation has read web content, and an error
-// when the request must not be sent yet. A check that cannot be made refuses the request.
-func (g webGate) check(ctx context.Context, botID string, method string, target *url.URL) (bool, error) {
+// when the request must not be sent yet. A check that cannot be made refuses the request. A read (not writesData) that
+// passes with a one-time grant leaves it in holds, when holds is set; it is consumed once the read is answered.
+func (g webGate) check(ctx context.Context, botID string, method string, target *url.URL, detail requestDetail, holds *holdSet) (bool, error) {
 	scope, ok := application.RunScopeOf(ctx)
 	if !ok || scope.SessionID == "" {
 		return false, nil
@@ -60,7 +89,18 @@ func (g webGate) check(ctx context.Context, botID string, method string, target 
 			return true, nil
 		}
 	}
-	if err := g.guard.Authorize(ctx, guard.Request{Actor: botID, Action: guard.ActionHTTPRequest, Target: request}); err != nil {
+	authTarget := guard.HTTPRequestTarget(method, target.String(), detail.accept, detail.contentType, detail.body)
+	if !writesData(method) && holds != nil {
+		hold, err := g.guard.AuthorizeHeld(ctx, guard.Request{Actor: botID, Action: guard.ActionHTTPRequest, Target: authTarget})
+		if err != nil {
+			return true, writeDenial(err, request)
+		}
+		if hold != nil {
+			holds.holds = append(holds.holds, hold)
+		}
+		return true, nil
+	}
+	if err := g.guard.Authorize(ctx, guard.Request{Actor: botID, Action: guard.ActionHTTPRequest, Target: authTarget}); err != nil {
 		return true, writeDenial(err, request)
 	}
 	return true, nil

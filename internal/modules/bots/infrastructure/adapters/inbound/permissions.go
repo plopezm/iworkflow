@@ -9,6 +9,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 
+	"iworkflow/internal/core/guard"
 	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/presentation/components"
@@ -97,11 +98,13 @@ func (h *Handlers) revokePermission(w http.ResponseWriter, r *http.Request) {
 func permissionRows(requests []outbound.PermissionRequest, names map[string]string) []state.PermissionRow {
 	rows := make([]state.PermissionRow, 0, len(requests))
 	for _, request := range requests {
+		target, scope := requestTarget(request.Action, request.Target)
 		rows = append(rows, state.PermissionRow{
 			ID:        request.ID,
 			BotName:   botName(names, request.Actor),
 			Action:    request.Action,
-			Target:    request.Target,
+			Target:    target,
+			OnceScope: scope,
 			Decision:  string(request.Decision),
 			DecidedBy: request.DecidedBy,
 			CreatedAt: stamp(request.CreatedAt),
@@ -111,15 +114,26 @@ func permissionRows(requests []outbound.PermissionRequest, names map[string]stri
 	return rows
 }
 
+// requestTarget splits the target of a request for the screen: the request itself, and what a one-time answer covers beyond
+// it. Only an http request has more than its target (see guard.HTTPRequestTarget).
+func requestTarget(action string, target string) (string, string) {
+	if action != string(guard.ActionHTTPRequest) {
+		return target, ""
+	}
+	return guard.HTTPRequestBase(target), guard.HTTPRequestDetail(target)
+}
+
 // grantRows maps the grants of the book to the rows of the screen.
 func grantRows(grants []outbound.PermissionGrant, names map[string]string) []state.GrantRow {
 	rows := make([]state.GrantRow, 0, len(grants))
 	for _, grant := range grants {
+		target, scope := requestTarget(grant.Action, grant.Target)
 		rows = append(rows, state.GrantRow{
 			ID:        grant.ID,
 			BotName:   botName(names, grant.Actor),
 			Action:    grant.Action,
-			Target:    grant.Target,
+			Target:    target,
+			OnceScope: scope,
 			Once:      grant.Once,
 			DecidedBy: grant.DecidedBy,
 			CreatedAt: stamp(grant.CreatedAt),

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/db/dbtest"
+	"iworkflow/internal/core/guard"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/infrastructure/di"
@@ -91,7 +92,8 @@ func TestGuardedRequestInAMarkedConversationStaysPendingAfterARestart(t *testing
 	require.Len(t, before.Open, 1, "the POST after the web read is pending")
 	pending := before.Open[0]
 	assert.Equal(t, "http_request", pending.Action)
-	assert.Equal(t, "POST http://api.example.com/items", pending.Target)
+	assert.Equal(t, "POST http://api.example.com/items", guard.HTTPRequestBase(pending.Target), "the request is named by its method and URL")
+	assert.NotEmpty(t, guard.HTTPRequestDetail(pending.Target), "a one-time answer covers the body and headers of this request")
 
 	// A restart: a new module over the same database and folders.
 	restarted, err := di.NewModule(handle, dataDir, nil)
@@ -100,7 +102,7 @@ func TestGuardedRequestInAMarkedConversationStaysPendingAfterARestart(t *testing
 	require.NoError(t, err)
 	require.Len(t, after.Open, 1, "the request still waits after the restart")
 	assert.Equal(t, pending.ID, after.Open[0].ID)
-	assert.Equal(t, "POST http://api.example.com/items", after.Open[0].Target)
+	assert.Equal(t, pending.Target, after.Open[0].Target, "the request is stored with the same target after the restart")
 }
 
 // newHTTPBot stores a provider at the model and a bot with the web and http toolsets.

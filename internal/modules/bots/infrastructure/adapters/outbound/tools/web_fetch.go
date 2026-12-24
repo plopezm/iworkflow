@@ -50,7 +50,8 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 		// Go would turn userinfo into a Basic Authorization header, and the page would never be asked for it.
 		return "", errors.New("URLs with embedded credentials are not allowed")
 	}
-	if _, err := f.gate.check(ctx, botID, http.MethodGet, target); err != nil {
+	holds := &holdSet{}
+	if _, err := f.gate.check(ctx, botID, http.MethodGet, target, requestDetail{accept: webAccept}, holds); err != nil {
 		return "", err
 	}
 
@@ -64,7 +65,7 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 			return err
 		}
 		// A redirect to an address the conversation has not seen needs its own permission before it is requested.
-		if _, err := f.gate.check(req.Context(), botID, req.Method, req.URL); err != nil {
+		if _, err := f.gate.check(req.Context(), botID, req.Method, req.URL, requestDetail{accept: webAccept}, holds); err != nil {
 			return err
 		}
 		return nil
@@ -85,6 +86,9 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 		return "", fetchFailure(err, limitedRedirects)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if err := holds.release(ctx); err != nil {
+		return "", fmt.Errorf("the page was fetched, but its permission could not be closed: %w", err)
+	}
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return "", statusFailure(resp)

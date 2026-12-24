@@ -149,6 +149,25 @@ type authResult struct {
 	target  string
 	outcome Outcome
 	pending PendingID
+	// heldGrant is the one-time grant a held authorization uses; it is consumed only by Hold.Release.
+	heldGrant string
+}
+
+// Hold is a one-time grant that a request has used but not consumed yet. Release consumes it once the request has been
+// answered. A request that stops before its answer (a redirect that needs its own permission, a failed connection) releases
+// nothing, so the grant is still there for the retry. Only requests that change no data are held (see AuthorizeHeld).
+type Hold struct {
+	guard   *Guard
+	grantID string
+}
+
+// Release consumes the held grant. It does not fail when another call consumed the grant first; the request it allowed has
+// already been answered either way.
+func (h *Hold) Release(ctx context.Context) error {
+	if _, err := h.guard.store.Consume(ctx, h.grantID); err != nil {
+		return fmt.Errorf("consume one-time grant: %w", err)
+	}
+	return nil
 }
 
 // Authorize decides one request and records the outcome. It returns nil only when the action is allowed:
@@ -160,7 +179,21 @@ type authResult struct {
 // another error when the decision could not be made. Every failure is a denial. If recording the audit event fails,
 // the decision is still returned, joined with the audit error, so an audit failure never turns a denial into an allow.
 func (g *Guard) Authorize(ctx context.Context, req Request) error {
-	res, err := g.authorize(ctx, req)
+	_, err := g.authorizeAndAudit(ctx, req, false)
+	return err
+}
+
+// AuthorizeHeld is Authorize for a request that changes no data and can be stopped before its answer. A one-time grant it
+// uses is not consumed here: the returned Hold consumes it when the request is answered. The result is nil when the request
+// needs no held grant (for instance, a permanent grant or a path inside the root). It is for reads only: a request that
+// changes data must use Authorize, so its one-time grant is spent before it is sent.
+func (g *Guard) AuthorizeHeld(ctx context.Context, req Request) (*Hold, error) {
+	return g.authorizeAndAudit(ctx, req, true)
+}
+
+// authorizeAndAudit decides the request, records its outcome, and returns the hold of a held one-time grant, if any.
+func (g *Guard) authorizeAndAudit(ctx context.Context, req Request, held bool) (*Hold, error) {
+	res, err := g.authorize(ctx, req, held)
 	event := Event{
 		Time:      g.clock.Now(),
 		Actor:     req.Actor,
@@ -171,12 +204,15 @@ func (g *Guard) Authorize(ctx context.Context, req Request) error {
 		Err:       err,
 	}
 	if auditErr := g.auditor.Record(ctx, event); auditErr != nil {
-		return errors.Join(err, fmt.Errorf("record audit event: %w", auditErr))
+		return nil, errors.Join(err, fmt.Errorf("record audit event: %w", auditErr))
 	}
-	return err
+	if err != nil || res.heldGrant == "" {
+		return nil, err
+	}
+	return &Hold{guard: g, grantID: res.heldGrant}, nil
 }
 
-func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) {
+func (g *Guard) authorize(ctx context.Context, req Request, held bool) (authResult, error) {
 	res := authResult{target: req.Target, outcome: OutcomeError}
 	if err := req.validate(); err != nil {
 		return res, err
@@ -185,7 +221,7 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 		return res, fmt.Errorf("authorize: %w", err)
 	}
 	if !req.Action.confined() {
-		return g.authorizeGrant(ctx, req, res)
+		return g.authorizeGrant(ctx, req, res, held)
 	}
 	root, err := g.roots(ctx, req.Actor)
 	if err != nil {
@@ -204,12 +240,12 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 		res.outcome = OutcomeAllowedInside
 		return res, nil
 	}
-	return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)
+	return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res, held)
 }
 
 // authorizeGrant handles a request outside the root (or any exec or net request): it looks for a grant, then for the
 // user's earlier decision, and otherwise asks the user. req.Target is already the real path for path actions.
-func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult) (authResult, error) {
+func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult, held bool) (authResult, error) {
 	grant, found, err := g.store.Find(ctx, req.Actor, req.Action, req.Target)
 	if err != nil {
 		return res, fmt.Errorf("find grant: %w", err)
@@ -217,6 +253,11 @@ func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult)
 	if found {
 		if !grant.Once {
 			res.outcome = OutcomeGrantedUse
+			return res, nil
+		}
+		if held {
+			res.outcome = OutcomeGrantedUse
+			res.heldGrant = grant.ID
 			return res, nil
 		}
 		consumed, err := g.store.Consume(ctx, grant.ID)

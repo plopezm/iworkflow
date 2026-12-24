@@ -212,7 +212,7 @@ func (s *MemoryStore) Resolve(_ context.Context, id PendingID, decision Decision
 			ID:        s.ids.NewID(),
 			Actor:     pending.Request.Actor,
 			Action:    pending.Request.Action,
-			Target:    pending.Request.Target,
+			Target:    GrantTargetFor(pending.Request.Action, decision, pending.Request.Target),
 			Once:      decision == DecisionAllowOnce,
 			DecidedBy: decidedBy,
 			CreatedAt: now,

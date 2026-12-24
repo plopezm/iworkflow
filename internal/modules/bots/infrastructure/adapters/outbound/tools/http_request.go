@@ -148,11 +148,27 @@ func (r httpRequester) do(ctx context.Context, botID string, args json.RawMessag
 		}
 		limit = *in.MaxBytes
 	}
-	marked, err := r.gate.check(ctx, botID, method, target)
+	detail := requestDetail{
+		accept:      headerValue(in.Headers, "Accept"),
+		contentType: headerValue(in.Headers, "Content-Type"),
+		body:        in.Body,
+	}
+	holds := &holdSet{}
+	marked, err := r.gate.check(ctx, botID, method, target, detail, holds)
 	if err != nil {
 		return "", err
 	}
-	return r.send(ctx, botID, method, target, in.Body, in.Headers, limit, marked)
+	return r.send(ctx, botID, method, target, in.Body, in.Headers, limit, marked, holds)
+}
+
+// headerValue returns the value of the header the model set under any case, or "" when it set none.
+func headerValue(headers map[string]string, name string) string {
+	for key, value := range headers {
+		if strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return ""
 }
 
 // checkHTTPURL accepts an absolute http or https URL with a host and no embedded credentials.
@@ -184,7 +200,7 @@ func checkHTTPURL(raw string) (*url.URL, error) {
 // send makes the request. Redirects are followed through the guard. A redirect that would change the method is not
 // followed: the 3xx is the answer. Otherwise the headers the model set are kept only on a redirect to the same scheme and
 // host, and a body is never resent to another scheme or host.
-func (r httpRequester) send(ctx context.Context, botID string, method string, target *url.URL, body *string, headers map[string]string, limit int, marked bool) (string, error) {
+func (r httpRequester) send(ctx context.Context, botID string, method string, target *url.URL, body *string, headers map[string]string, limit int, marked bool, holds *holdSet) (string, error) {
 	client := netguard.NewClient(netguard.Policy{Allow: r.fetcher.allowFor(ctx, botID)}, r.fetcher.opts...)
 	defer client.CloseIdleConnections()
 	limitedRedirects := false
@@ -202,11 +218,20 @@ func (r httpRequester) send(ctx context.Context, botID string, method string, ta
 		if marked && writesData(via[0].Method) {
 			return http.ErrUseLastResponse
 		}
-		// Every other hop of such a conversation needs the same permission as a request of its own.
-		if _, err := r.gate.check(req.Context(), botID, req.Method, req.URL); err != nil {
+		// Every other hop of such a conversation needs the same permission as a request of its own. The hop is judged with
+		// the headers and the body it will send: the caller's values are kept only on a redirect to the same origin.
+		sameOrigin := req.URL.Scheme == via[0].URL.Scheme && req.URL.Host == via[0].URL.Host
+		detail := requestDetail{}
+		if sameOrigin {
+			detail.accept = via[0].Header.Get("Accept")
+			detail.contentType = via[0].Header.Get("Content-Type")
+		}
+		if req.Body != nil {
+			detail.body = body
+		}
+		if _, err := r.gate.check(req.Context(), botID, req.Method, req.URL, detail, holds); err != nil {
 			return err
 		}
-		sameOrigin := req.URL.Scheme == via[0].URL.Scheme && req.URL.Host == via[0].URL.Host
 		if req.Body != nil && !sameOrigin {
 			return errRedirectBody
 		}
@@ -250,6 +275,9 @@ func (r httpRequester) send(ctx context.Context, botID string, method string, ta
 		return "", fetchFailure(err, limitedRedirects)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if err := holds.release(ctx); err != nil {
+		return "", fmt.Errorf("the request was sent, but its permission could not be closed: %w", err)
+	}
 
 	return httpAnswer(resp, method, limit)
 }

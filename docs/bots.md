@@ -68,8 +68,8 @@ Every bot has an assigned directory, and the bot's tools cannot leave it without
 
 - File tools (`read`, `write`, `edit`) and `bash` work inside the directory. Paths are resolved first (symbolic links and `..` included), so the real location decides.
 - Anything that would leave the directory **waits for you** in **Bots → Permissions**. A chat also shows the pending requests of its bot. Choose:
-  - **Allow once**: this request only.
-  - **Allow always**: for a path, that path and everything under it, until you revoke it. For a command, the exact command line.
+  - **Allow once**: this request only. For `http_request`, it covers only the same body, `Accept` and `Content-Type`; the screen shows what it covers, with the body reduced to its length and digest (never its text).
+  - **Allow always**: for a path, that path and everything under it, until you revoke it. For a command, the exact command line. For `http_request`, the method and the URL, with any body and headers.
   - **Deny**.
 
   Without an answer, the request is denied. Active grants are listed in the same tab, and **Revoke** makes the bot ask again. Every decision is recorded.
@@ -82,8 +82,8 @@ Web content is untrusted: a page can contain instructions aimed at the bot. The 
 
 1. Once a conversation reads web content (`web_search`, `web_fetch`, or the response of `http_request`), it is **marked for the whole conversation** (a chat) or the whole run (a schedule).
 2. In a marked conversation, `http_request` with **POST, PUT, PATCH or DELETE** asks your permission first. Without an answer it is denied.
-3. In a marked conversation, a **GET or HEAD** (from `http_request` or `web_fetch`) to an address that did not appear exactly in a search result or in one of your messages asks too. In a schedule, "your message" is the schedule's instruction. Redirects to an unseen address ask again.
-4. A schedule the bot creates or edits from a marked conversation or run **inherits the mark**: its runs start marked, and its text does not count as a message from you.
+3. In a marked conversation, a **GET or HEAD** (from `http_request` or `web_fetch`) to an address that did not appear exactly in a search result or in one of your messages asks too. In a schedule, "your message" is the schedule's instruction. Redirects to an unseen address ask again; a request you allowed finishes once you allow each new address, without asking again for the first one.
+4. A schedule the bot creates or edits from a marked conversation or run **inherits the mark**: its runs start marked, and its text does not count as a message from you. The same happens to the schedules that use a skill that a marked conversation creates, edits or deletes.
 
 `web_search`, `write`, `edit`, `bash`, skills, memory, schedules and `notify` are not affected by the rule. The directory guardrail applies as before.
 

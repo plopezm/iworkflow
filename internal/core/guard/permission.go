@@ -168,6 +168,9 @@ func Covers(action Action, granted, target string) bool {
 	if granted == "" || target == "" {
 		return false
 	}
+	if action == ActionHTTPRequest {
+		return coversHTTP(granted, target)
+	}
 	if !action.confined() {
 		return granted == target
 	}
@@ -185,6 +188,16 @@ func Covers(action Action, granted, target string) bool {
 		prefix += string(filepath.Separator)
 	}
 	return strings.HasPrefix(target, prefix)
+}
+
+// coversHTTP reports whether a grant on granted allows the http request target. A one-time grant names the request with its
+// detail (see HTTPRequestTarget), so it covers that request only. An always grant names the method and the URL, so it covers
+// every request of them.
+func coversHTTP(granted, target string) bool {
+	if strings.Contains(granted, httpDetailSeparator) {
+		return granted == target
+	}
+	return granted == HTTPRequestBase(target)
 }
 
 func sameRequest(a, b Request) bool {
