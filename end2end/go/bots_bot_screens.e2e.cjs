@@ -16,7 +16,7 @@
 // Run it alone with `end2end/go/run_go.sh bots_bot_screens`.
 const helpers = require('./_bots_helpers.cjs');
 
-const { DESKTOP, PHONE, visible, markDocument, checkStep, setViewport, checkFit, setConfirm, createProvider, openBotList, botLink, fillBotEditor, createBot, openBot , waitNotice } = helpers;
+const { DESKTOP, PHONE, visible, markDocument, checkStep, setViewport, checkFit, setConfirm, createProvider, openBotList, botLink, fillBotEditor, createBot, openBot, waitNotice, openBotTab } = helpers;
 
 const TAG = Date.now().toString();
 const PROVIDER = `Proveedor pantalla ${TAG}`;
@@ -249,6 +249,35 @@ module.exports = {
         await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'volver a la lista tras borrar');
         ctx.assert((await visible(ctx, `[data-bot] a[href="/bots/bot/${id}"]`).count()) === 0, 'la lista sigue mostrando el bot borrado');
+      },
+    },
+    {
+      name: 'historial: un recuerdo guardado en Memoria aparece en el historial abierto antes, al volver a él',
+      fn: async (ctx) => {
+        await ensureProvider(ctx);
+        const name = `${BOT} historial abierto`;
+        const memory = `Recuerdo historial ${TAG}`;
+        const id = await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR }).then(() => openBot(ctx, name));
+        await openBotTab(ctx, 'Historial de cambios', '[data-bot-changes]');
+        await markDocument(ctx);
+        // The history stays open while the memory changes in its own tab, and comes back by the sidebar, the list and the page.
+        const backToPage = async () => {
+          await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
+          await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
+          await visible(ctx, `[data-bot] a[href="/bots/bot/${id}"]`).click();
+          await detail(ctx).waitFor({ timeout: 10000 });
+        };
+        await backToPage();
+        await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
+        await visible(ctx, '[data-bot-memory]').getByRole('button', { name: 'Nuevo recuerdo', exact: true }).click();
+        await visible(ctx, '[data-memory-editor]').locator('textarea[name="content"]').fill(memory);
+        await visible(ctx, '[data-memory-editor]').getByRole('button', { name: 'Guardar', exact: true }).click();
+        await waitNotice(ctx, 'Recuerdo guardado.');
+        await checkStep(ctx, 'guardar el recuerdo en Memoria');
+        await backToPage();
+        await openBotTab(ctx, 'Historial de cambios', '[data-bot-changes]');
+        await checkStep(ctx, 'volver al historial');
+        await visible(ctx, '[data-bot-changes]').getByText(memory, { exact: false }).first().waitFor({ timeout: 10000 });
       },
     },
     {
