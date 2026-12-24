@@ -129,6 +129,9 @@ func (c *GitHubClient) GetIssue(ctx context.Context, settings models.CodeHostSet
 	if err := decodeJSON(body, &issue); err != nil {
 		return models.Issue{}, err
 	}
+	if issue.PullRequest != nil {
+		return models.Issue{}, codeerrors.InvalidInput(fmt.Sprintf("#%d is a pull request; read it with get_pull_request", number))
+	}
 	return issue.toDomain(), nil
 }
 

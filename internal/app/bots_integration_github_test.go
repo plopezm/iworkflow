@@ -87,3 +87,14 @@ func TestGitHubCreateIssueWritesOnlyWhenExecuted(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "/api/v3/repos/acme/app/issues", server.seen()[0].uri)
 }
+
+// GitHub serves pull requests on the issue endpoint too, where a merged one would read as a closed issue.
+func TestGitHubGetIssueRefusesAPullRequest(t *testing.T) {
+	server := newChServer(t, 200, `{"number":5,"title":"T","state":"closed","pull_request":{"merged_at":"2026-01-01T00:00:00Z"}}`)
+	gitHub, _ := chIntegrations(t, server)
+
+	result, err := gitHub.Execute(context.Background(), "get_issue", json.RawMessage(`{"project":"acme/app","number":5}`))
+
+	require.ErrorContains(t, err, "get_pull_request")
+	require.Empty(t, result)
+}
