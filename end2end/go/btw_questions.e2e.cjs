@@ -284,7 +284,8 @@ module.exports = {
     {
       name: 'btw questions: un runtime sin btw no ofrece la entrada de preguntas',
       fn: async (ctx) => {
-        const task = await createTask(ctx, `btw-no-btw-${tag}`);
+        // cursor has no btw; pi and gentle-shell do (btw_pi.e2e.cjs).
+        const task = await createTask(ctx, `btw-no-btw-${tag}`, { runtime: 'cursor' });
         await ctx.page.locator('[id^="task-actions"]').first().waitFor({ state: 'attached', timeout: 15000 });
         ctx.assert(await ctx.page.locator(ENTRY).count() === 0, 'sin btw y sin preguntas la entrada no se ofrece');
         ctx.assert(task.id, 'la tarea existe');

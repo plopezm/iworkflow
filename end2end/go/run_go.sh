@@ -21,7 +21,8 @@
 #   SMOKE_CHROMIUM_PATH=/path/to/chrome                  (optional)
 #   IWF_E2E_RUN_DIR=/path/to/run-dir                     (optional; default /tmp/iwf-e2e-go-runs/<stamp>-<pid>)
 #   IWF_E2E_PI_BIN=/path/to/agent                        (optional; the pi binary the server runs; default
-#                                                        tests/fixtures/smoke_pi.sh. scripts/docs/record_gifs.sh sets it
+#                                                        end2end/go/fake_pi.py, which runs tests/fixtures/smoke_pi.sh
+#                                                        and answers the btw fork. scripts/docs/record_gifs.sh sets it
 #                                                        to the demo agent, scripts/docs/demo_agent.sh)
 #   IWF_E2E_GENTLE_SHELL_BIN=/path/to/shell              (optional; the gentle-shell binary the server runs; default
 #                                                        tests/fixtures/smoke_gentle_shell.sh; same use as above)
@@ -185,7 +186,7 @@ USAGE_MOCK_PORT="$(free_port)"
     IWF_GENTLE_PI_CONFIG_HOME="$WORK/home/.config/gentle-pi" \
     IWF_GENTLE_SHELL_BIN="${IWF_E2E_GENTLE_SHELL_BIN:-$ROOT/tests/fixtures/smoke_gentle_shell.sh}" \
     IWF_LOG_LEVEL=debug \
-    IWF_PI_BIN="${IWF_E2E_PI_BIN:-$ROOT/tests/fixtures/smoke_pi.sh}" \
+    IWF_PI_BIN="${IWF_E2E_PI_BIN:-$ROOT/end2end/go/fake_pi.py}" \
     IWF_CURSOR_BIN="$ROOT/tests/fixtures/smoke_cursor.sh" \
     IWF_CLAUDE_BIN="$ROOT/tests/fixtures/smoke_claude.sh" \
     "$WORK/iworkflow" --addr "127.0.0.1:$PORT" --site-root "$ROOT/web/static" > "$WORK/server.log" 2>&1
