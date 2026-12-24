@@ -55,6 +55,7 @@ Toolsets:
 | `skill_manage` | Create and edit its own markdown skills |
 | `cronjob_manage` | Create, list, edit, pause, resume, run, stop and delete its schedules |
 | `notify` | Send a notification to the app |
+| `integrations` | List and run the actions of the configured integrations. Reads run at once; writes wait for your approval on the Permissions screen. Off by default. No provider is connected yet |
 | `http_request` | HTTP requests (see [Directory and permissions](#directory-and-permissions)) |
 | `skills` | Read its markdown skills (`skills_list`, `skill_view`) |
 | `skill_scripts` | Run its script skills (`skill_run`) |
@@ -80,7 +81,7 @@ Every bot has an assigned directory, and the bot's tools cannot leave it without
 
 Web content is untrusted: a page can contain instructions aimed at the bot. The rule below limits what the bot can do after it has read the web.
 
-1. Once a conversation reads web content (`web_search`, `web_fetch`, or the response of `http_request`), it is **marked for the whole conversation** (a chat) or the whole run (a schedule).
+1. Once a conversation reads web content (`web_search`, `web_fetch`, the response of `http_request`, or the result of an `integrations` action), it is **marked for the whole conversation** (a chat) or the whole run (a schedule).
 2. In a marked conversation, `http_request` with **POST, PUT, PATCH or DELETE** asks your permission first. Without an answer it is denied.
 3. In a marked conversation, a **GET or HEAD** (from `http_request` or `web_fetch`) to an address that did not appear exactly in a search result or in one of your messages asks too. In a schedule, "your message" is the schedule's instruction. Redirects to an unseen address ask again. For a GET or HEAD in the same conversation, when a redirect asks, the request stops without sending the first address again: once you allow the new address, the first one is sent once more and the request finishes. A server that redirects to a different address on every attempt gets one send per answer you give, and no more. This automatic finishing is kept in memory only, so it ends when the server restarts. A data-changing request (POST, PUT, PATCH or DELETE) never finishes this way: in a marked conversation it is never followed to another address, so each granted send is one send of its body.
 4. A schedule the bot creates or edits from a marked conversation or run **inherits the mark**: its runs start marked, and its text does not count as a message from you. The same happens to the schedules that use a skill that a marked conversation creates, edits or deletes.

@@ -57,6 +57,7 @@ var (
 	msgToolsetFS            = i18n.Msg{En: "Files: read, write and edit in its directory", Es: "Ficheros: leer, escribir y editar en su directorio", Zh: "Files: read, write and edit in its directory", De: "Files: read, write and edit in its directory", Fr: "Files: read, write and edit in its directory"}
 	msgToolsetBash          = i18n.Msg{En: "Shell (bash) in its directory", Es: "Shell (bash) en su directorio", Zh: "Shell (bash) in its directory", De: "Shell (bash) in its directory", Fr: "Shell (bash) in its directory"}
 	msgToolsetWeb           = i18n.Msg{En: "Internet: search and fetch", Es: "Internet: buscar y leer", Zh: "Internet: search and fetch", De: "Internet: search and fetch", Fr: "Internet: search and fetch"}
+	msgToolsetIntegrations  = i18n.Msg{En: "Integrations: read, and write after your approval", Es: "Integraciones: leer, y escribir tras tu aprobación", Zh: "Integrations: read, and write after your approval", De: "Integrations: read, and write after your approval", Fr: "Integrations: read, and write after your approval"}
 	msgMemoryTitle          = i18n.Msg{En: "Memory", Es: "Memoria", Zh: "Memory", De: "Memory", Fr: "Memory"}
 	msgMemoryIntro          = i18n.Msg{En: "What the bot remembers. When it answers, it recalls the memories closest to the question.", Es: "Lo que recuerda el bot. Al responder, recupera los recuerdos más parecidos a la pregunta.", Zh: "What the bot remembers. When it answers, it recalls the memories closest to the question.", De: "What the bot remembers. When it answers, it recalls the memories closest to the question.", Fr: "What the bot remembers. When it answers, it recalls the memories closest to the question."}
 	msgNewMemory            = i18n.Msg{En: "New memory", Es: "Nuevo recuerdo", Zh: "New memory", De: "New memory", Fr: "New memory"}
@@ -112,6 +113,8 @@ func toolsetText(ctx context.Context, value string) string {
 		return msgToolsetBash.T(ctx)
 	case "web":
 		return msgToolsetWeb.T(ctx)
+	case "integrations":
+		return msgToolsetIntegrations.T(ctx)
 	default:
 		return value
 	}

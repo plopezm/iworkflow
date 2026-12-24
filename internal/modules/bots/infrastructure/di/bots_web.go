@@ -19,6 +19,7 @@ type moduleSettings struct {
 	search          tools.SearchConfig
 	fetchExceptions outbound.FetchExceptions
 	claude          api.ClaudeCodeConfig
+	integrations    []outbound.Integration
 }
 
 // WithSearch fixes the web search provider and its credentials instead of the saved ones. The zero config keeps the saved

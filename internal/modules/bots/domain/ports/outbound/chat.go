@@ -28,6 +28,14 @@ type Tool interface {
 	Execute(ctx context.Context, args json.RawMessage) (string, error)
 }
 
+// ExternalReader is an optional interface of a Tool whose calls read external content only for some arguments, such as the
+// integrations tool, where reading an action is a read and writing one is not. A call that reads marks its conversation as
+// having read the web, the same as the web tools, so the guarded requests of the conversation stay guarded.
+type ExternalReader interface {
+	// ReadsExternal reports whether a call with these arguments reads external content. It never runs the call.
+	ReadsExternal(args json.RawMessage) bool
+}
+
 // ToolRegistry lists the tools a bot may call right now: only those of the toolsets the bot has enabled.
 type ToolRegistry interface {
 	For(ctx context.Context, bot models.Bot) []Tool

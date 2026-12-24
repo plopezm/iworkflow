@@ -231,10 +231,26 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot cronjob tools: %w", err)
 	}
+	// The tool actions that write outside the profile pass the same guard and permission book; a pending one is announced with
+	// the notifications, so an unattended run surfaces it. The gate is built before the tools that use it.
+	toolApprovals, err := persistence.NewToolApprovalBook(permissionStore, guardian)
+	if err != nil {
+		return nil, fmt.Errorf("bot tool approvals: %w", err)
+	}
+	toolGate := application.NewToolGate(toolApprovals, notify)
+	// The integrations are registered by the composition root; the tool runs their reads at once and their writes through the gate.
+	integrations, err := application.NewIntegrations(toolGate, settings.integrations...)
+	if err != nil {
+		return nil, fmt.Errorf("bot integrations: %w", err)
+	}
+	integrationTools, err := tools.NewIntegrationTools(integrations)
+	if err != nil {
+		return nil, fmt.Errorf("bot integrations tool: %w", err)
+	}
 	registry := application.NewToolRegistry(
 		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
 		application.NewSkillManageTools(skills),
-		cronTools, tools.NewNotifyTools(notify), httpTools,
+		cronTools, tools.NewNotifyTools(notify), httpTools, integrationTools,
 	)
 	runBot := application.NewRunBot(application.RunDeps{
 		Bots: repository, Chat: chat, Tools: registry, Memory: memory,
@@ -244,13 +260,6 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot permissions: %w", err)
 	}
-	// The tool actions that write outside the profile pass the same guard and permission book; a pending one is announced with
-	// the notifications, so an unattended run surfaces it.
-	toolApprovals, err := persistence.NewToolApprovalBook(permissionStore, guardian)
-	if err != nil {
-		return nil, fmt.Errorf("bot tool approvals: %w", err)
-	}
-	toolGate := application.NewToolGate(toolApprovals, notify)
 	chats := application.NewChatTurns(application.ChatDeps{
 		Bots: repository, Memory: memory, Runner: runBot, Permissions: permissions,
 	})

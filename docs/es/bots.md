@@ -55,6 +55,7 @@ Toolsets:
 | `skill_manage` | Crear y editar sus propias skills markdown |
 | `cronjob_manage` | Crear, listar, editar, pausar, reanudar, lanzar, parar y borrar sus programaciones |
 | `notify` | Enviar una notificación a la app |
+| `integrations` | Listar y ejecutar las acciones de las integraciones configuradas. Las lecturas se ejecutan al momento; las escrituras esperan tu aprobación en la pantalla de Permisos. Desactivado por defecto. Todavía no hay ningún proveedor conectado |
 | `http_request` | Peticiones HTTP (ver [Directorio y permisos](#directorio-y-permisos)) |
 | `skills` | Leer sus skills markdown (`skills_list`, `skill_view`) |
 | `skill_scripts` | Ejecutar sus skills de script (`skill_run`) |
@@ -80,7 +81,7 @@ Cada bot tiene un directorio asignado, y sus herramientas no pueden salir de él
 
 El contenido web no es de fiar: una página puede traer instrucciones dirigidas al bot. La regla siguiente limita lo que el bot puede hacer después de haber leído la web.
 
-1. Una conversación que lee contenido web (`web_search`, `web_fetch` o la respuesta de `http_request`) queda **marcada durante toda la conversación** (un chat) o toda la ejecución (una programación).
+1. Una conversación que lee contenido web (`web_search`, `web_fetch` la respuesta de `http_request` o el resultado de una acción de `integrations`) queda **marcada durante toda la conversación** (un chat) o toda la ejecución (una programación).
 2. En una conversación marcada, `http_request` con **POST, PUT, PATCH o DELETE** pide tu permiso antes. Sin respuesta, se deniega.
 3. En una conversación marcada, un **GET o HEAD** (de `http_request` o `web_fetch`) a una dirección que no apareció tal cual en un resultado de búsqueda ni en uno de tus mensajes también pide permiso. En una programación, «tu mensaje» es la instrucción de la programación. Las redirecciones a una dirección no vista vuelven a preguntar. En un GET o HEAD de la misma conversación, si una redirección pide permiso, la petición se detiene sin reenviar la primera dirección: al permitir la nueva, se reenvía la primera una vez y la petición termina. Un servidor que redirige a una dirección distinta en cada intento obtiene un envío por cada permiso que das, y ninguno más. Este cierre automático se guarda solo en memoria, así que termina al reiniciar el servidor. Una petición que cambia datos (POST, PUT, PATCH o DELETE) nunca termina así: en una conversación marcada no se sigue a otra dirección, así que cada envío permitido es un único envío de su cuerpo.
 4. Una programación que el bot crea o edita desde una conversación o ejecución marcada **hereda la marca**: sus ejecuciones empiezan marcadas, y su texto no cuenta como mensaje tuyo. Lo mismo ocurre con las programaciones que usan una skill que la conversación marcada crea, edita o borra.

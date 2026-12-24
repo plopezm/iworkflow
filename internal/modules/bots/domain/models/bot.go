@@ -39,9 +39,11 @@ const (
 	ToolBash Toolset = "bash"
 	// ToolWeb reaches the internet (web_search, web_fetch).
 	ToolWeb Toolset = "web"
+	// ToolIntegrations lists and runs the actions of the external integrations (integrations). Reads run freely; writes ask first.
+	ToolIntegrations Toolset = "integrations"
 )
 
-var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb}
+var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb, ToolIntegrations}
 
 // Toolsets returns every known toolset, in display order.
 func Toolsets() []Toolset { return append([]Toolset(nil), allToolsets[:]...) }

@@ -185,7 +185,7 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 		}
 		for _, call := range response.ToolCalls {
 			output := u.runTool(ctx, bot, tools, call)
-			if readsWeb(bot, tools, call.Name) {
+			if readsWeb(bot, tools, call) {
 				// The mark is written before the output is recorded and before the next call of the turn. It is written even when
 				// the run's context has ended: a read that may have happened is never forgotten.
 				if err := NewWebState(u.deps.Memory).Mark(context.WithoutCancel(ctx), bot.ID(), sessionID); err != nil {
@@ -337,15 +337,20 @@ func (u *RunBot) enabledTools(ctx context.Context, bot models.Bot) (map[string]o
 	return byName, definitions
 }
 
-// readsWeb reports whether a call of the named tool reads the web: the tool must be one the bot may call (the same test
-// runTool makes), and its toolset must be the web one (web_search, web_fetch) or the http one (http_request). Every such
-// call marks the conversation, even one that failed, because a failure can come after the content was received.
-func readsWeb(bot models.Bot, tools map[string]outbound.Tool, name string) bool {
-	tool, ok := tools[name]
+// readsWeb reports whether a call reads the web or other external content: the tool must be one the bot may call (the same
+// test runTool makes). Its toolset must be the web one (web_search, web_fetch) or the http one (http_request), or the tool must
+// report the call as a read of external content (ExternalReader, such as an integration's read action). Every such call marks
+// the conversation, even one that failed, because a failure can come after the content was received.
+func readsWeb(bot models.Bot, tools map[string]outbound.Tool, call models.ToolCall) bool {
+	tool, ok := tools[call.Name]
 	if !ok || !bot.Has(tool.Toolset()) {
 		return false
 	}
-	return tool.Toolset() == models.ToolWeb || tool.Toolset() == models.ToolHTTP
+	if tool.Toolset() == models.ToolWeb || tool.Toolset() == models.ToolHTTP {
+		return true
+	}
+	reader, ok := tool.(outbound.ExternalReader)
+	return ok && reader.ReadsExternal(call.Arguments)
 }
 
 // runTool executes one call and returns the output wrapped as untrusted data. A refused or failing call is a tool
