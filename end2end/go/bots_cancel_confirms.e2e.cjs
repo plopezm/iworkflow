@@ -19,12 +19,23 @@ const SCHEDULE = `Programación que se queda ${TAG}`;
 const EXCEPTION_HOST = '192.168.50.12';
 const EXCEPTION_PORT = '7000';
 
-// Answers the next confirmation with 'reject', clicks the delete, and waits for the question to be settled. The confirmation is
-// answered 'accept' again afterwards, so the next step is not affected.
+// Answers the next confirmation with 'reject', clicks the delete, and waits for the question to be settled. The question
+// must be asked once: the harness records every question in window.__iwfAsked, so a delete that never asks would otherwise
+// pass as a cancelled one. The confirmation is answered 'accept' again afterwards, so the next step is not affected.
 async function cancelDelete(ctx, locator) {
   await setConfirm(ctx, 'reject');
+  await ctx.page.evaluate(() => { window.__iwfAsked = []; });
   try {
     await locator.getByRole('button', { name: 'Eliminar', exact: true }).click();
+    let asked = [];
+    for (let attempt = 0; attempt < 50; attempt++) {
+      asked = await ctx.page.evaluate(() => (window.__iwfAsked || []).slice());
+      if (asked.length > 0) break;
+      await delay(100);
+    }
+    if (asked.length !== 1) {
+      throw new Error(`"Eliminar" debía pedir confirmación una vez y la pidió ${asked.length} veces`);
+    }
     await delay(600);
   } finally {
     await setConfirm(ctx, 'accept');
