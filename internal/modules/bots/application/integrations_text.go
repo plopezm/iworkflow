@@ -3,6 +3,7 @@ package application
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -45,12 +46,67 @@ func newRedactor(secrets []string) redactor {
 	return redactor{secrets: kept}
 }
 
-// text returns s without any credential.
+// text returns s without any credential: the declared values and the usual forms of a credential. It scrubs a result or an error.
 func (r redactor) text(s string) string {
+	return tokenShapes.ReplaceAllString(r.declared(s), redactedText)
+}
+
+// ScrubResult returns text without the given credentials and without the usual forms of a credential, as the tool scrubs a
+// result. An adapter that cuts a field before it returns the result calls it first, so a cut never leaves part of a credential.
+func ScrubResult(secrets []string, text string) string {
+	return newRedactor(secrets).text(text)
+}
+
+// declared returns s without the values the adapter declared as secret. Only the headline of a write is scrubbed this way: the
+// arguments of a write are never scrubbed; a write that carries a declared secret is refused instead (see carriedBy).
+func (r redactor) declared(s string) string {
 	for _, secret := range r.secrets {
 		s = strings.ReplaceAll(s, secret, redactedText)
 	}
-	return tokenShapes.ReplaceAllString(s, redactedText)
+	return s
+}
+
+// carriedBy reports whether the arguments of a write hold a declared secret in one of their decoded values or keys, however the
+// JSON spells them: a unicode escape or an escaped quote is the same text once decoded. Numbers count by their literal text.
+// Arguments that are not JSON report false here; buildDetail refuses them before anything is asked.
+func (r redactor) carriedBy(args json.RawMessage) bool {
+	if len(r.secrets) == 0 {
+		return false
+	}
+	var decoded any
+	decoder := json.NewDecoder(bytes.NewReader(args))
+	decoder.UseNumber()
+	if err := decoder.Decode(&decoded); err != nil {
+		return false
+	}
+	carried := false
+	walkText(decoded, func(text string) {
+		for _, secret := range r.secrets {
+			if strings.Contains(text, secret) {
+				carried = true
+			}
+		}
+	})
+	return carried
+}
+
+// walkText calls visit with each text of a decoded JSON value: its strings, its keys and its numbers, as they are written.
+func walkText(value any, visit func(string)) {
+	switch v := value.(type) {
+	case string:
+		visit(v)
+	case json.Number:
+		visit(v.String())
+	case map[string]any:
+		for key, child := range v {
+			visit(key)
+			walkText(child, visit)
+		}
+	case []any:
+		for _, child := range v {
+			walkText(child, visit)
+		}
+	}
 }
 
 // outcome is the result of an action that ran: its output, bounded and scrubbed, or its failure, scrubbed and bounded.
@@ -61,9 +117,28 @@ func (r redactor) outcome(output string, err error) (string, error) {
 	return cutBytes(r.text(output), maxIntegrationResultBytes, resultNote), nil
 }
 
-// failure is the error of an action that did not run to the end: no credential in it, and bounded like a result.
+// failure is the error of an action that did not run to the end, or of a call an adapter refused before it ran. Either way it holds
+// no credential and is bounded like a result. A refusal keeps its reason, so the user and the model learn what to fix; any other
+// failure reads as a failed action.
 func (r redactor) failure(err error) error {
-	return fmt.Errorf("%w: %s", berrors.ErrIntegrationFailed, cutBytes(r.text(err.Error()), maxIntegrationResultBytes, resultNote))
+	text := cutBytes(r.text(err.Error()), maxIntegrationResultBytes, resultNote)
+	if errors.Is(err, berrors.ErrInvalidIntegrationArguments) {
+		return integrationRefusal{text: text}
+	}
+	return fmt.Errorf("%w: %s", berrors.ErrIntegrationFailed, text)
+}
+
+// integrationRefusal is a call refused before it ran. Its text is the reason, and it is an ErrInvalidIntegrationArguments.
+type integrationRefusal struct {
+	text string
+}
+
+// Error returns the reason of the refusal.
+func (e integrationRefusal) Error() string { return e.text }
+
+// Is reports the refusal as an invalid argument, so callers test it with errors.Is like the other refusals.
+func (e integrationRefusal) Is(target error) bool {
+	return target == berrors.ErrInvalidIntegrationArguments
 }
 
 // cause is the cause of a failed check, scrubbed and bounded, for the error and the list the model reads. It is one line.
@@ -73,10 +148,11 @@ func (r redactor) cause(err error) string {
 
 // buildSummary is the text the user reads before a write. It is the headline of the adapter, then every argument the write will
 // send, by name, sorted, so the user sees the target and the content. Each cut says what it left out, and the full arguments are
-// in the detail (see buildDetail). The text is scrubbed of credentials and shows every hidden character as an escape. It stays
+// in the detail (see buildDetail). A write that carries a declared secret is refused before this runs, so the arguments are shown
+// as they will be sent; only the headline has its declared secrets removed. Every hidden character is shown as an escape. It stays
 // within the guard's limit.
-func buildSummary(headline string, args json.RawMessage, scrub func(string) string) (string, error) {
-	head := truncateRunes(cleanText(scrub(headline)), maxHeadlineRunes)
+func buildSummary(headline string, args json.RawMessage, scrubHeadline func(string) string) (string, error) {
+	head := truncateRunes(cleanText(scrubHeadline(headline)), maxHeadlineRunes)
 	if head == "" {
 		return "", fmt.Errorf("%w: the action gave no summary", berrors.ErrInvalidIntegration)
 	}
@@ -91,7 +167,7 @@ func buildSummary(headline string, args json.RawMessage, scrub func(string) stri
 	sort.Strings(keys)
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
-		parts = append(parts, cleanText(scrub(key))+": "+truncateRunes(cleanText(scrub(fieldText(values[key]))), maxFieldRunes))
+		parts = append(parts, cleanText(key)+": "+truncateRunes(cleanText(fieldText(values[key])), maxFieldRunes))
 	}
 	text := head
 	if len(parts) > 0 {
@@ -100,20 +176,70 @@ func buildSummary(headline string, args json.RawMessage, scrub func(string) stri
 	return cutBytes(text, guard.MaxSummaryBytes, summaryNote), nil
 }
 
-// buildDetail is the full text of the arguments of a write, as the user reads them before deciding: one argument per line, the
-// credentials removed, and every character a reader cannot see shown as an escape. Nothing is cut. A text above the guard's
+// buildDetail is the full text of the arguments of a write, as the user reads them before deciding: the arguments as they are sent, with each text as its decoded value (a
+// line break shows as an escape) and every character a reader cannot see shown as an escape. Nothing is cut. A text above the guard's
 // limit is refused instead, so the user never decides on part of the call.
-func buildDetail(args json.RawMessage, scrub func(string) string) (string, error) {
+func buildDetail(args json.RawMessage) (string, error) {
 	var indented bytes.Buffer
 	if err := json.Indent(&indented, args, "", "  "); err != nil {
 		return "", fmt.Errorf("%w: the arguments are not JSON", berrors.ErrInvalidIntegrationArguments)
 	}
-	text := showHidden(scrub(indented.String()), true)
+	readable, err := readableStrings(indented.Bytes())
+	if err != nil {
+		return "", fmt.Errorf("%w: the arguments are not JSON", berrors.ErrInvalidIntegrationArguments)
+	}
+	text := showHidden(readable, true)
 	if len(text) > guard.MaxDetailBytes {
 		return "", fmt.Errorf("%w: the arguments take %d bytes to show whole, and the limit is %d: send less text",
 			berrors.ErrInvalidIntegrationArguments, len(text), guard.MaxDetailBytes)
 	}
 	return text, nil
+}
+
+// readableStrings returns a well-formed JSON text with each string literal replaced by its decoded text, quoted again without the
+// HTML escapes. The layout and the order of the text stay as they are, so a unicode escape that spells a readable character reads
+// as that character, and only the characters JSON requires to escape stay escaped.
+func readableStrings(text []byte) (string, error) {
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		if text[i] != '"' {
+			out.WriteByte(text[i])
+			i++
+			continue
+		}
+		end := i + 1
+		for end < len(text) && text[end] != '"' {
+			if text[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		if end >= len(text) {
+			return "", errors.New("unterminated string")
+		}
+		var decoded string
+		if err := json.Unmarshal(text[i:end+1], &decoded); err != nil {
+			return "", fmt.Errorf("decode string: %w", err)
+		}
+		quoted, err := jsonString(decoded)
+		if err != nil {
+			return "", err
+		}
+		out.WriteString(quoted)
+		i = end + 1
+	}
+	return out.String(), nil
+}
+
+// jsonString quotes text as a JSON string, without the HTML escapes the default encoder adds.
+func jsonString(text string) (string, error) {
+	var quoted bytes.Buffer
+	encoder := json.NewEncoder(&quoted)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(text); err != nil {
+		return "", fmt.Errorf("quote text: %w", err)
+	}
+	return strings.TrimSpace(quoted.String()), nil
 }
 
 // fieldText is the text of one argument: a string as it is, any other value as its compact JSON.

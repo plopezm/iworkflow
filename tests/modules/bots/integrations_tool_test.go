@@ -44,6 +44,7 @@ type itgFake struct {
 	execErr    error
 	headline   string
 	wide       bool
+	refuseErr  error
 	runs       []itgRun
 }
 
@@ -67,6 +68,9 @@ func (f *itgFake) Actions() []models.IntegrationAction {
 }
 
 func (f *itgFake) Resource(_ string, args json.RawMessage) (string, error) {
+	if f.refuseErr != nil {
+		return "", f.refuseErr
+	}
 	var in struct {
 		Repo string `json:"repo"`
 	}
@@ -387,9 +391,9 @@ func TestIntegrationNeverReturnsTheCredential(t *testing.T) {
 
 	fake.execErr = nil
 	_, err = e.call(itgRunArgs("fake", "create_issue", map[string]any{"repo": "o/r", "title": "leaked " + token}))
-	id := itgPending(t, err)
-	assert.NotContains(t, e.approvals.pending[id].Summary, token, "the approval summary is scrubbed")
-	assert.NotContains(t, e.approvals.pending[id].Summary, "ghp_0123")
+	require.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments, "a write that carries the credential is refused")
+	assert.NotContains(t, err.Error(), token)
+	assert.Empty(t, e.approvals.asked, "nothing is asked for it")
 
 	before := len(fake.runs)
 	fake.secrets = nil
@@ -409,6 +413,50 @@ func TestIntegrationNeverReturnsTheCredential(t *testing.T) {
 	out, err = e.call(map[string]any{"action": "list"})
 	require.NoError(t, err)
 	assert.NotContains(t, out, token)
+}
+
+// An adapter that refuses an argument before it runs gives the user the reason, not a generic failure. The reason is kept on a
+// write, before anything is asked, and on a read alike.
+func TestIntegrationReportsTheReasonOfAnArgumentTheAdapterRefuses(t *testing.T) {
+	refused := fmt.Errorf("%w: el destino debe tener el formato PROJ-123", berrors.ErrInvalidIntegrationArguments)
+
+	write := newItgFake("fake")
+	write.refuseErr = refused
+	we := newItgEnv(t, write)
+	_, err := we.call(itgRunArgs("fake", "create_issue", map[string]any{"repo": "owner/repo", "title": "t"}))
+	require.Error(t, err)
+	assert.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments)
+	assert.NotErrorIs(t, err, berrors.ErrIntegrationFailed)
+	assert.Contains(t, err.Error(), "formato PROJ-123", "the reason is shown")
+	assert.Empty(t, we.approvals.asked, "nothing is asked")
+
+	read := newItgFake("fake")
+	read.execErr = refused
+	re := newItgEnv(t, read)
+	_, err = re.call(itgRunArgs("fake", "list_issues", map[string]any{"repo": "o/r"}))
+	require.Error(t, err)
+	assert.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments)
+	assert.NotErrorIs(t, err, berrors.ErrIntegrationFailed)
+	assert.Contains(t, err.Error(), "formato PROJ-123", "the reason is shown")
+	assert.Empty(t, re.approvals.asked, "nothing is asked")
+}
+
+// A result is scrubbed before it is cut: a credential that straddles the cut leaves no part of itself in the answer, wherever the
+// cut falls. This pins the generic bounding code, which scrubs first.
+func TestIntegrationResultScrubsACredentialBeforeTheCutWhereverItFalls(t *testing.T) {
+	const token = "ghp_0123456789abcdefABCDEF0123"
+	fake := newItgFake("fake")
+	fake.secrets = []string{token}
+	e := newItgEnv(t, fake)
+	for start := 16300; start < 16400; start += 2 {
+		fake.result = strings.Repeat("a", start) + token + strings.Repeat("b", 200)
+
+		out, err := e.call(itgRunArgs("fake", "list_issues", map[string]any{"repo": "o/r"}))
+
+		require.NoError(t, err)
+		assert.Contains(t, out, "truncated", "the result is cut (token at %d)", start)
+		assert.NotContains(t, out, "ghp_", "no part of the credential survives the cut (token at %d)", start)
+	}
 }
 
 // A result is cut to a bounded size, and the cut says so.

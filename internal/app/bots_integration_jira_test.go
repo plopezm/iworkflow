@@ -17,6 +17,7 @@ import (
 
 	"iworkflow/internal/core/db/dbtest"
 	"iworkflow/internal/core/guard"
+	berrors "iworkflow/internal/modules/bots/domain/errors"
 	botsmodels "iworkflow/internal/modules/bots/domain/models"
 	botsoutbound "iworkflow/internal/modules/bots/domain/ports/outbound"
 	jiraerrors "iworkflow/internal/modules/jira/domain/errors"
@@ -38,9 +39,10 @@ type botJiraStubRequest struct {
 
 // botJiraStub is an httptest Jira server that records the requests and answers the REST v2 paths the actions use.
 type botJiraStub struct {
-	server   *httptest.Server
-	mu       sync.Mutex
-	requests []botJiraStubRequest
+	server      *httptest.Server
+	mu          sync.Mutex
+	requests    []botJiraStubRequest
+	description string
 }
 
 func newBotJiraStub(t *testing.T) *botJiraStub {
@@ -71,6 +73,12 @@ func newBotJiraStub(t *testing.T) *botJiraStub {
 			writer.WriteHeader(http.StatusCreated)
 		case strings.HasSuffix(request.URL.Path, "/transitions"):
 			writer.WriteHeader(http.StatusNoContent)
+		case request.Method == http.MethodGet && request.URL.Path == "/rest/api/2/issue/PROJ-9":
+			issue, _ := json.Marshal(map[string]any{"key": "PROJ-9", "fields": map[string]any{
+				"summary": "Read me", "status": map[string]any{"name": "To Do"}, "issuetype": map[string]any{"name": "Bug"},
+				"labels": []string{}, "description": stub.description, "updated": "2024-05-01T10:00:00.000+0000",
+			}})
+			_, _ = writer.Write(issue)
 		default:
 			writer.WriteHeader(http.StatusTeapot)
 		}
@@ -226,6 +234,50 @@ func TestJiraBotIntegrationSearchReadsOneWindowAndHidesTheToken(t *testing.T) {
 	assert.Contains(t, search.query, "maxResults=5")
 	assert.Contains(t, search.query, "startAt=0")
 	assert.Equal(t, "Bearer "+botJiraToken, search.authorization)
+}
+
+// The description of a read is scrubbed before it is cut: a token that straddles the 4000-character cut leaves no part of itself
+// in the answer.
+func TestJiraBotIntegrationReadScrubsTheTokenBeforeItCutsTheDescription(t *testing.T) {
+	t.Parallel()
+	stub := newBotJiraStub(t)
+	stub.description = strings.Repeat("a", 3995) + botJiraToken + " fin"
+	integration := botJiraIntegration(t, stub.server.URL)
+
+	output, err := integration.Execute(context.Background(), "read_issue", json.RawMessage(`{"key":"PROJ-9"}`))
+
+	require.NoError(t, err)
+	assert.NotContains(t, output, "tok", "no part of the token survives the cut")
+	var read struct {
+		DescriptionCut bool `json:"description_cut"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(output), &read))
+	assert.True(t, read.DescriptionCut, "the description is cut")
+}
+
+// An invalid key or project is refused with its reason, before any request: the reason names the expected form.
+func TestJiraBotIntegrationRefusesAnInvalidKeyWithItsReasonAndSendsNothing(t *testing.T) {
+	t.Parallel()
+	stub := newBotJiraStub(t)
+	integration := botJiraIntegration(t, stub.server.URL)
+
+	_, err := integration.Execute(context.Background(), "read_issue", json.RawMessage(`{"key":"PROJ"}`))
+	require.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments)
+	assert.Contains(t, err.Error(), "PROJ-123")
+
+	_, err = integration.Execute(context.Background(), "list_transitions", json.RawMessage(`{"key":"PROJ 1"}`))
+	require.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments)
+	assert.Contains(t, err.Error(), "PROJ-123")
+
+	_, err = integration.Resource("comment_issue", json.RawMessage(`{"key":"PROJ-1:2","body":"x"}`))
+	require.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments)
+	assert.Contains(t, err.Error(), "PROJ-123")
+
+	_, err = integration.Resource("create_issue", json.RawMessage(`{"project_key":"1PROJ","issue_type":"Task","summary":"x"}`))
+	require.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments)
+	assert.Contains(t, err.Error(), "la clave del proyecto")
+
+	assert.Empty(t, stub.seen(), "nothing reached Jira")
 }
 
 // Creating an issue posts the normalised project and the type the caller named, and returns the new key.

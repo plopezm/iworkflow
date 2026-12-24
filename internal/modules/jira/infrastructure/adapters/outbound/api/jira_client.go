@@ -453,7 +453,7 @@ func issuePath(key string, suffix string) (string, error) {
 
 // newHTTPClient applies the timeouts and the redirect policy. A redirect is followed like the Rust
 // client did, but the Authorization header is dropped as soon as the origin changes: the token is
-// never handed to another server.
+// never handed to another server. A write is never redirected to another origin: its body would be sent again.
 func newHTTPClient(acceptInvalidCerts bool) *http.Client {
 	transport := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
@@ -474,11 +474,20 @@ func newHTTPClient(acceptInvalidCerts bool) *http.Client {
 				return errors.New("cannot follow redirect that downgrades POST to " + request.Method)
 			}
 			if !sameOrigin(request.URL, via[0].URL) {
+				// A write carries its approved body: it is never sent to another server, so the redirect is not followed.
+				if !isReadMethod(via[0].Method) {
+					return http.ErrUseLastResponse
+				}
 				request.Header.Del("Authorization")
 			}
 			return nil
 		},
 	}
+}
+
+// isReadMethod reports whether a request method carries no body, so a redirect has nothing of the caller's to send again.
+func isReadMethod(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
 }
 
 // sameOrigin compares scheme and host (port included).

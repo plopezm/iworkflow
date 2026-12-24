@@ -120,15 +120,16 @@ func (u *Integrations) Run(ctx context.Context, botID string, integrationID stri
 		return "", err
 	}
 	args = normalizeArguments(args)
-	if err := models.ValidateActionArguments(action.Schema(), args); err != nil {
-		return "", fmt.Errorf("%s.%s: %w", integrationID, operation, err)
-	}
-	// The credentials are read first, so the cause of a failed check can be scrubbed with them.
+	// The credentials are read first, so every error of the call, the schema's included, is scrubbed of them: an argument name that
+	// is a credential is never echoed back.
 	secrets, err := integration.Secrets(ctx)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %s", berrors.ErrIntegrationUnavailable, integrationID, newRedactor(nil).cause(err))
 	}
 	scrub := newRedactor(secrets)
+	if err := models.ValidateActionArguments(action.Schema(), args); err != nil {
+		return "", scrub.failure(fmt.Errorf("%s.%s: %w", integrationID, operation, err))
+	}
 	configured, err := integration.Configured(ctx)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %s", berrors.ErrIntegrationUnavailable, integrationID, scrub.cause(err))
@@ -139,6 +140,12 @@ func (u *Integrations) Run(ctx context.Context, botID string, integrationID stri
 	if action.Access() == models.AccessRead {
 		output, err := integration.Execute(ctx, operation, args)
 		return scrub.outcome(output, err)
+	}
+	// A write whose arguments carry a declared credential is refused before anything is asked: the user approves exactly the text
+	// that is sent, and that text never holds a credential.
+	if scrub.carriedBy(args) {
+		return "", fmt.Errorf("%w: %s.%s: the arguments carry a credential of the integration; nothing is asked and nothing runs",
+			berrors.ErrInvalidIntegrationArguments, integrationID, operation)
 	}
 	resource, err := integration.Resource(operation, args)
 	if err != nil {
@@ -151,11 +158,11 @@ func (u *Integrations) Run(ctx context.Context, botID string, integrationID stri
 	if err != nil {
 		return "", scrub.failure(err)
 	}
-	summary, err := buildSummary(headline, args, scrub.text)
+	summary, err := buildSummary(headline, args, scrub.declared)
 	if err != nil {
 		return "", fmt.Errorf("%s.%s: %w", integrationID, operation, err)
 	}
-	detail, err := buildDetail(args, scrub.text)
+	detail, err := buildDetail(args)
 	if err != nil {
 		return "", fmt.Errorf("%s.%s: %w", integrationID, operation, err)
 	}

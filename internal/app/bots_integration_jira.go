@@ -3,10 +3,10 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 
+	berrors "iworkflow/internal/modules/bots/domain/errors"
 	botsmodels "iworkflow/internal/modules/bots/domain/models"
 	botsoutbound "iworkflow/internal/modules/bots/domain/ports/outbound"
 	jiraapp "iworkflow/internal/modules/jira/application"
@@ -30,8 +30,11 @@ const (
 // jiraBotResourcePattern is the part of the gate's scope grammar a resource may use (see guard.ToolRequestTarget).
 var jiraBotResourcePattern = regexp.MustCompile(`^[A-Za-z0-9._/@+-]{1,128}$`)
 
-// errJiraBotTarget refuses a write whose target cannot be named in the approval scope.
-var errJiraBotTarget = errors.New("el destino de la escritura en Jira no es válido")
+// jiraBotRefusal is a call refused before it ran, with its reason. The tool reports it to the user and the model as the reason, not
+// as a failed action.
+func jiraBotRefusal(reason string) error {
+	return fmt.Errorf("%w: %s", berrors.ErrInvalidIntegrationArguments, reason)
+}
 
 // jiraBotIntegration is the Jira adapter of the bots' integrations tool. It maps each action onto a Jira use case and never
 // lets the token leave it: the token is only read through Secrets, so the tool can scrub it.
@@ -123,7 +126,7 @@ func (j *jiraBotIntegration) Resource(action string, args json.RawMessage) (stri
 		return "", fmt.Errorf("la acción %q de Jira no escribe en un recurso", action)
 	}
 	if !jiraBotResourcePattern.MatchString(resource) {
-		return "", errJiraBotTarget
+		return "", jiraBotRefusal("el destino de la escritura en Jira no es válido")
 	}
 	return resource, nil
 }
@@ -220,7 +223,7 @@ func jiraBotIssueKey(args json.RawMessage) (string, error) {
 		return "", err
 	}
 	if !jiramodels.IsValidIssueKey(in.Key) {
-		return "", errJiraBotTarget
+		return "", jiraBotRefusal("la clave de la incidencia debe tener el formato PROJ-123")
 	}
 	return in.Key, nil
 }
@@ -238,7 +241,7 @@ func jiraBotDraft(args json.RawMessage) (jiramodels.IssueDraft, error) {
 	}
 	draft, err := jiramodels.NewIssueDraft(in.ProjectKey, in.IssueType, in.Summary, in.Description)
 	if err != nil {
-		return jiramodels.IssueDraft{}, fmt.Errorf("datos de la incidencia: %w", err)
+		return jiramodels.IssueDraft{}, fmt.Errorf("%w: datos de la incidencia: %w", berrors.ErrInvalidIntegrationArguments, err)
 	}
 	return draft, nil
 }
@@ -246,7 +249,7 @@ func jiraBotDraft(args json.RawMessage) (jiramodels.IssueDraft, error) {
 // jiraBotDecode reads the arguments of an action. The error names the problem, never the values.
 func jiraBotDecode(args json.RawMessage, target any) error {
 	if err := json.Unmarshal(args, target); err != nil {
-		return fmt.Errorf("argumentos de Jira no válidos: %w", err)
+		return fmt.Errorf("%w: argumentos de Jira no válidos: %w", berrors.ErrInvalidIntegrationArguments, err)
 	}
 	return nil
 }

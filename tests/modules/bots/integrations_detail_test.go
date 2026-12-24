@@ -86,20 +86,65 @@ func TestIntegrationShowsInvisibleCharactersEscapedInTheSummaryAndTheArguments(t
 	assertNoHiddenRunes(t, asked.Detail)
 }
 
-// The arguments shown for approval have the credentials removed, as the summary has.
-func TestIntegrationDetailScrubsCredentials(t *testing.T) {
+// A write whose arguments carry a credential of the integration is refused before anything is asked, in every JSON spelling of
+// the text: plain, or with a \u escape for one of its characters. The write does not run and no request is stored.
+func TestIntegrationRefusesAWriteThatCarriesADeclaredCredential(t *testing.T) {
 	const token = "ghp_0123456789abcdefABCDEF0123"
-	fake := newItgFake("fake")
-	fake.secrets = []string{token}
-	e := newItgEnv(t, fake)
+	cases := map[string]string{
+		"plain":        `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"t","body":"use ` + token + `"}}`,
+		"json escaped": `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"t","body":"use ghp_0123456789abcdefABCDEF0123"}}`,
+		"in a key":     `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"t","` + token + `":"x"}}`,
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			fake := newItgFake("fake")
+			fake.secrets = []string{token}
+			e := newItgEnv(t, fake)
 
-	_, err := e.call(itgRunArgs("fake", "create_issue", map[string]any{"repo": "owner/repo", "title": "t", "body": "use " + token}))
+			_, err := e.raw(raw)
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments)
+			assert.NotErrorIs(t, err, berrors.ErrApprovalPending)
+			assert.NotContains(t, err.Error(), "ghp_0123")
+			assert.Empty(t, e.approvals.asked, "nothing is asked")
+			assert.Empty(t, fake.runs, "nothing runs")
+		})
+	}
+}
+
+// The approval shows the text exactly as the write will send it: text that looks like a credential but is not a declared secret is
+// shown as it is. Only the characters a reader cannot see become escapes.
+func TestIntegrationApprovalShowsTheTextExactlyAsItWillBeSent(t *testing.T) {
+	const bearer = "Authorization: Bearer abc.def-ghi12345"
+	const token = "ghp_0123456789abcdefABCDEF0123"
+	e := newItgEnv(t, newItgFake("fake"))
+
+	_, err := e.call(itgRunArgs("fake", "create_issue", map[string]any{"repo": "owner/repo", "title": "t", "body": bearer + " and " + token}))
 
 	itgPending(t, err)
-	detail := e.approvals.asked[0].Detail
-	assert.NotContains(t, detail, token)
-	assert.NotContains(t, detail, "ghp_0123")
-	assert.Contains(t, detail, "[redacted]")
+	asked := e.approvals.asked[0]
+	assert.Contains(t, asked.Detail, `"body": "`+bearer+" and "+token+`"`, "the detail shows the text as it is sent")
+	assert.Contains(t, asked.Summary, "body: "+bearer+" and "+token, "the summary shows the text as it is sent")
+	assert.NotContains(t, asked.Detail, "[redacted]")
+	assert.NotContains(t, asked.Summary, "[redacted]")
+}
+
+// The arguments are shown from their decoded values: a \u escape that spells a readable character is shown as that character, in
+// the summary and in the detail, while a character a reader cannot see stays an escape.
+func TestIntegrationShowsEscapedReadableTextAsReadableText(t *testing.T) {
+	e := newItgEnv(t, newItgFake("fake"))
+	raw := `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"Caf\u00e9 \"ok\" \u202e","body":"l\u00ednea\nsegunda"}}`
+
+	_, err := e.raw(raw)
+
+	itgPending(t, err)
+	asked := e.approvals.asked[0]
+	assert.Contains(t, asked.Detail, `"title": "Café \"ok\" \u202e"`, "the detail shows the decoded text, the quotes escaped and the hidden character as an escape")
+	assert.Contains(t, asked.Detail, `"body": "línea\nsegunda"`, "the detail shows the decoded text with its line break escaped")
+	assert.NotContains(t, asked.Detail, `\u00e9`)
+	assert.Contains(t, asked.Summary, `title: Café "ok" \u202e`, "the summary shows the decoded text")
+	assertNoHiddenRunes(t, asked.Detail)
 }
 
 // Arguments that cannot be shown whole are refused before anything is asked: the write does not run and no request is stored.

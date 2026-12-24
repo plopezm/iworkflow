@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"unicode/utf8"
+
+	botsapp "iworkflow/internal/modules/bots/application"
 )
 
 // Bounds of what one action returns to the model.
@@ -84,11 +86,16 @@ func (j *jiraBotIntegration) executeRead(ctx context.Context, args json.RawMessa
 	if err != nil {
 		return "", err
 	}
+	secrets, err := j.Secrets(ctx)
+	if err != nil {
+		return "", err
+	}
 	issue, err := j.read.Execute(ctx, key)
 	if err != nil {
 		return "", err
 	}
-	description, cut := jiraBotTruncate(issue.Description, jiraBotMaxDescriptionRunes)
+	// The description is scrubbed before it is cut, so the cut never leaves part of a credential in the answer.
+	description, cut := jiraBotTruncate(botsapp.ScrubResult(secrets, issue.Description), jiraBotMaxDescriptionRunes)
 	labels := issue.Labels
 	if labels == nil {
 		labels = []string{}
