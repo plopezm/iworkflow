@@ -10,6 +10,8 @@ Branch `iwf/al-pulsar-en-grafo-5c7942a7-ce59-4a6e-97cc-f03ff1d2ae60`. State save
 
 - S5: "corrige ambos" (the review warnings R3-002 and R3-003): (a) R3-002 a pending submit is cleared by its own request's end (htmx:afterRequest, which covers an answer, a network error, an abort, a timeout and a redirect header), never by another request's; (b) R3-003 only a non-GET request from a pane that sends a field of it is a submit, and the fields it sends (its form, its hx-include targets including inherited ones, itself) are the submitted ones; the fields it does not send stay held.
 
+- S6: "Corrígelos" (the review warnings R3-001 and R3-002 of form_state.js): (a) R3-001 includeTargets resolves an hx-include the way htmx 2 does: `this` is the element that declares the attribute (also when inherited), `inherit` adds the nearest ancestor's value resolved from that ancestor, `find` is the first match, next/previous and the document/root keywords resolve as htmx does, and `this` inside a list is not the element; (b) R3-002 a submit ends with its own request also when its request element was removed (an error, abort or timeout reaches only that element), and a beforeRequest that another listener cancels does not leave its submit pending.
+
 ## Tasks
 - [x] T1 (S1) keep the chosen board tab across refreshes. Commit `ce9b0318`.
 - [x] T2 (S2) language change morphs instead of HX-Refresh. Commit `bc25a9cf`.
@@ -22,6 +24,7 @@ Branch `iwf/al-pulsar-en-grafo-5c7942a7-ce59-4a6e-97cc-f03ff1d2ae60`. State save
 - [x] T9 review of own changes (base `8d085bb3`, committed only), after T5-T8 are committed. The whole branch exceeds the native review budget.
 - [x] T10 (S4) fix the 7 review warnings, test-first; run only affected tests.
 - [x] T11 (S5) fix R3-002 and R3-003 in form_state.js (submit lifecycle by request identity; sent fields from form, hx-include and itself), test-first. Uncommitted: `form_state.js`, `form_state_test.mjs`, this file.
+- [x] T12 (S6) fix R3-001 and R3-002 in form_state.js (includeTargets as htmx 2 resolves hx-include; a submit ends with its own request also for a removed request element and a cancelled beforeRequest), test-first. Uncommitted: `form_state.js`, `form_state_test.mjs`, this file.
 
 Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed (task `my0aasqo-5-kops`, background); T5-T8 have no final report yet and it may be cut off if the session closes.
 
@@ -45,3 +48,5 @@ Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed
 - L13 (user): "corrigelos".
 - L14 T10 done: node 392/392; e2e dock, task_form, task_creation, branch, language, workspace_groups, tabs, menu_overlay, preferences green. (d), (f) and the blank-error restore are unit-verified only.
 - L9 (user): "No lo pares" / "Déjalo por si da tiempo, pero anota lo que hemos hecho y que queda". Worker resumed.
+- L15 (user): "Corrígelos" (S6, T12): R3-001 includeTargets and R3-002 submit end in form_state.js, test-first; checks: node --test web/static/js/ and e2e dock, task_form, task_creation, preferences.
+- L16 evidence (T12, uncommitted): RED: 10 new tests failed (7 includeTargets forms, 3 R3-002 cases; the cancel case failed on the missing endIfCancelled); closest PRESERVE passed. GREEN: `node --test web/static/js/form_state_test.mjs` 46/46. `node --test web/static/js/` 410/410. `GOFLAGS=-p=2 end2end/go/run_go.sh <module>` one at a time: dock 8/8, task_form 3/3, task_creation 4/4, preferences 7/7. Not committed.
