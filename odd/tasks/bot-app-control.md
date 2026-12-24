@@ -11,6 +11,7 @@ Branch `iwf/ajustes-bot-e1347183-9231-4e24-85ff-27ba543ce0fc`. State: planned 20
 - S7 (knowledge): add new RAG knowledge from text and notes, URLs, files and repo folders, and issues and PRs. It is stored in the bot's profile DB, chunked, searchable, with its source recorded; ingesting the same source again replaces it. The bot can list and remove its sources.
 - S8 (approval, "Las que escriben"): reading is free; creating, modifying, starting or sending asks for approval in the existing permissions screen (once, always, deny).
 - S9 (unattended, "Dejar pendiente y avisar"): in a scheduled run, an action that needs approval stays pending, the run goes on with the rest and the user is notified.
+- S11 (MCP servers): "vamos a dejar añadir mcps desde la interfaz ... Para que el usuario pueda hacer crecer los bots. También skills". The user adds, edits and removes MCP servers per bot from the UI: remote HTTP URL or local command ("Remotos y locales"). A local command is shown and confirmed when added. Each server is one more integration behind the T2 port; its tools are writes (approval) unless the user marks them as read. Stored secrets are never shown to the model. Skills are already manageable from the UI.
 - S10 (out of scope): encrypting stored tokens is planned separately. External agents (task runtimes) get no access to these tools.
 
 ## Assumptions to confirm
@@ -24,7 +25,7 @@ Each task: test-first, hexagonal slice, depguard clean (the bots module reaches 
 | ID | Specs | Task | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
 | T1 | S8, S9 | Approval gate for tool actions: reuse the permission book, typed request kind, pending + notification in scheduled runs; screen labels; migration if the kind is constrained | worker | item 2 | 263f7b4a + follow-up |
-| T2 | S3, S10 | Integration port and action catalog, the generic `integrations` tool, toolset, bot settings checkbox | inline | item 2 | |
+| T2 | S3, S10 | Integration port and action catalog, the generic `integrations` tool, toolset, bot settings checkbox | inline | item 2 | 3a1b3b59 |
 | T3 | S4 | GitHub and GitLab adapters (extend `code_hosting` clients where an action is missing) | worker | item 2 | |
 | T4 | S4 | Jira adapter | worker | item 2 | |
 | T5 | S5, S1 | `workspaces` and `tasks` tools: list, create, read, start | inline | item 2 (starting a task runs code) | |
@@ -33,6 +34,7 @@ Each task: test-first, hexagonal slice, depguard clean (the bots module reaches 
 | T8 | S7 | Ingest files, repo folders, issues and PRs (needs T3, T4 for the last) | inline | item 2 | |
 | T9 | S5, S8 | Verify the bot cannot bypass the gate through `http_request`, `web` or `bash` against the app's own local address or database; close any gap | inline | item 2 | |
 | T10 | S1, S2, all | Playwright e2e, claude-code protocol check, full regression, codegraph update | inline | none | |
+| T11 | S11, S8 | MCP client adapter and per-bot server management screen (HTTP and local command), migration; runs before T10 | worker | items 1, 2 | |
 
 T3 and T4 are independent and can run in parallel after T2.
 
@@ -44,3 +46,8 @@ T3 and T4 are independent and can run in parallel after T2.
 - L5 (evidence, exploration): the bot already has a tool registry, per-bot SQLite with FTS and embeddings, scheduler, skills and permission screen; GitHub, GitLab and Jira clients are not exposed; no MCP; tokens are stored in plain text.
 - L6 (T1, 2026-12-24): done in 263f7b4a. Native review review-b55b9f917492e046 approved, no blockers. Gate: `application.ToolGate.Run(ctx, outbound.ToolCall{BotID, Scope, Summary, Arguments}, action)`, wired as `di.Module.ToolGate`. Allow once binds the exact arguments; allow always binds the scope. Fixed after review: R3-001/R4-002 (message claimed a notification).
 - L7 (T1 advisories left): R4-001 crash between claiming and saving a notice leaves the request only on the Permissions screen; R4-003 reordered JSON keys ask again (kept: fail closed, canonicalizing could merge different calls); R3-002/R3-003 missing tests for the screen row mapping and the real-store notice release.
+- L8 (T1 verify, 2026-12-24): S8, S9, A3 met at gate level on 80056c26, no blockers. Open advisories: the screen shows summary and digest, not the arguments (T2-T5 build the summary from the executed arguments); audit errors dropped on pending/denied calls; an audit failure spends an allow-once grant; "allow always" overrides an earlier exact deny; permissions intro text does not mention tool actions; a failed notification write reads as "bot not found". Not verified: a real tool, a real scheduled run, the screen in a browser.
+- L9 (user, 2026-12-24): "Puede ser chulo que unifiquemos las integraciones con una interfaz genérica vía MCP, no se si sería más sencillo". Recommendation: keep the in-app adapter port and add later an MCP client adapter (T11). Awaiting the user's answer; T3/T4 wait for it.
+- L10 (user, 2026-12-24): "Ah vale pues seguimos con el plan como estaba". No MCP task; T3/T4 use own adapters after T2.
+- L11 (user, 2026-12-24): "Pero si vamos a dejar añadir mcps desde la interfaz no? Para que el usuario pueda hacer crecer los bots. También skills. Es así no?" Decision: MCP servers, remote and local; T11 added. Supersedes L9/L10 only for user-added MCP servers: GitHub, GitLab and Jira keep their own adapters. S1's "No MCP server" still holds (the app is an MCP client only).
+- L12 (T2, 2026-12-24): done. Adapter interface: `outbound.Integration`; registration point `internal/app/bots_integrations.go`; gate scope `integration:<id>.<action>:<resource>`. Every run marks the conversation as having read external content, writes included.
