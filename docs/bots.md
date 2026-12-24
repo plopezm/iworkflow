@@ -82,7 +82,7 @@ Every bot has an assigned directory, and the bot's tools cannot leave it without
 In a bot's settings, **Workspaces it can see** lists the registered workspaces. Tick **See** to let the bot read a workspace, and **Write** as well to let it change files there. Read-only is the default. A workspace that is not ticked stays outside the bot, as before: reaching it waits for your permission.
 
 - The access applies to chats and to scheduled runs. The prompt tells the bot which workspaces it can see and in which mode.
-- The bot stores the workspace id, not its path. A moved workspace keeps working at its new place; a deleted one stops being visible at once.
+- The bot stores the workspace id, not its path. Only the real path recorded at assignment is granted: assign a moved workspace again. A deleted one stops being visible at once.
 - A workspace that is, or contains, the app data folder or your home folder, or that lies inside the app data folder, cannot be given to a bot. The app data folder holds the bots' databases and tokens.
 - The file tools (`read`, `write`, `edit`) judge the real path of each file, with symbolic links and `..` resolved. Write and edit work only in a writable workspace.
 - The file tools always ask you on the Permissions screen before they read a secret file in a workspace, even a writable one. Names are compared without regard to case: `.env*`, `*.env`, anything under `.git`, `.docker/config.json`, `credentials*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc` and `.git-credentials`. Public keys (`*.pub`) are not secret.
