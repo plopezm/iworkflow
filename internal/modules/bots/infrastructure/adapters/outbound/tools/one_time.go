@@ -88,8 +88,13 @@ type exchange struct {
 	spent bool
 	// approved are the redirect targets this request passed on an answer, in order.
 	approved []string
-	// preclaimed is the redirect whose answer was claimed before the first address was sent again.
-	preclaimed string
+	// preclaimed is the redirect whose answer was claimed before the first address was sent again. preclaimedOnce says that
+	// claim consumed a one-time answer; a permanent answer is never remembered in approved, so a revocation is honoured.
+	preclaimed     string
+	preclaimedOnce bool
+	// usedNow are the redirect targets this send already passed. An approved redirect is passed once per send: a page that
+	// redirects to itself asks again rather than being followed without an answer.
+	usedNow []string
 	// stopped says the request stopped at a redirect that needs an answer: its escrow is kept.
 	stopped bool
 }
@@ -123,13 +128,15 @@ func (g webGate) begin(ctx context.Context, botID string, method string, target 
 		g.escrows.put(x.key, e)
 		return x, marked, err
 	}
-	if _, err := g.guard.AuthorizeClaim(ctx, hopRequest(botID, e.pending)); err != nil {
+	claimed, err := g.guard.AuthorizeClaim(ctx, hopRequest(botID, e.pending))
+	if err != nil {
 		g.escrows.put(x.key, e)
 		return x, true, writeDenial(err, method+" "+target.String())
 	}
 	x.spent = e.topOnce
 	x.approved = slices.Clone(e.approved)
 	x.preclaimed = e.pending
+	x.preclaimedOnce = claimed
 	return x, marked, nil
 }
 
@@ -140,10 +147,14 @@ func (x *exchange) hop(ctx context.Context, req *http.Request, detail requestDet
 	authTarget := guard.HTTPRequestTarget(req.Method, req.URL.String(), detail.accept, detail.contentType, detail.body)
 	if x.preclaimed != "" && authTarget == x.preclaimed {
 		x.preclaimed = ""
-		x.remember(authTarget)
+		if x.preclaimedOnce {
+			x.remember(authTarget)
+		}
+		x.usedNow = append(x.usedNow, authTarget)
 		return nil
 	}
-	if slices.Contains(x.approved, authTarget) {
+	if slices.Contains(x.approved, authTarget) && !slices.Contains(x.usedNow, authTarget) {
+		x.usedNow = append(x.usedNow, authTarget)
 		return nil
 	}
 	_, claimed, err := x.gate.check(ctx, x.botID, req.Method, req.URL, detail, false)
@@ -157,6 +168,7 @@ func (x *exchange) hop(ctx context.Context, req *http.Request, detail requestDet
 	if claimed {
 		x.remember(authTarget)
 	}
+	x.usedNow = append(x.usedNow, authTarget)
 	return nil
 }
 

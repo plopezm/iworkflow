@@ -219,6 +219,11 @@ func (r httpRequester) send(ctx context.Context, botID string, method string, ta
 		if req.Method != via[0].Method {
 			return http.ErrUseLastResponse
 		}
+		// A data-changing request follows at most one redirect: its body is sent once per address it reaches, and a page that
+		// redirects to itself would otherwise send it up to the redirect limit.
+		if writesData(via[0].Method) && len(via) > 1 {
+			return http.ErrUseLastResponse
+		}
 		// A data-changing request that the user allowed for one URL is not followed to another: the 3xx is the answer,
 		// and the new address needs its own permission.
 		if marked && writesData(via[0].Method) {
