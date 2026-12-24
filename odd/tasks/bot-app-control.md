@@ -37,8 +37,17 @@ Each task: test-first, hexagonal slice, depguard clean (the bots module reaches 
 | T10 | S1, S2, all | Playwright e2e, claude-code protocol check, full regression, codegraph update | inline | none | |
 | T11 | S11, S8 | MCP client adapter and per-bot server management screen (HTTP and local command), migration; runs before T10 | worker | items 1, 2 | |
 | T12 | S12 | Assigned workspaces per bot: settings UI, migration, guard roots for read and optional write (file tools and bash sandbox); before T5 and T8 | worker | items 1, 2 | |
+| T13 | all | Fix every fixable advisory finding listed under `## Findings backlog`; after T11, before T10 | worker | item 2 | |
 
 T3 and T4 are independent and can run in parallel after T2.
+
+## Findings backlog
+Fix all that are fixable (T13); state why for any left out. Append new ones as they appear.
+- Approval gate (T1): crash between claiming and saving a notice loses the notification; an audit failure spends an allow-once grant; audit errors dropped on pending/denied calls; "allow always" overrides an earlier exact deny; a racing deny may be pruned; failed notification write reads as "bot not found"; Permissions intro does not mention tool actions; missing tests for the screen row mapping and the real-store notice release; reordered JSON keys ask again (kept on purpose).
+- Integrations (T2): invisible code points outside the covered categories are not escaped; detail scrub misses escaped secrets; large detail rendered on every poll; oversized call refused even with a grant, limit undocumented; `Secrets` error on an unconfigured integration reads "unavailable"; repeated key shows both values (reject); unchecked-integration cause.
+- GitHub/GitLab (T3): filtered PRs make short pages with no has-more; list results unbounded per entry; page 0/per_page 0 silently defaulted; stale registration comment; GitLab resource cap 200 vs 128 bytes; token prefix can leak at the 300-rune error cut; allow-always scope has no host.
+- Jira (T4): untested read_issue/list_transitions mapping; create_issue error does not say the issue may exist; useless parent-epic reads in search; text trimmed after approval; non-description fields scrubbed after JSON encoding; 307/error text reaches the model unwrapped.
+- Workspaces (T12): settings handlers untested (editBot/updateBot); failed workspace read can clear assignments on resubmit; bot update and assignment are two writes; missing folder still listed; dropped assignment not logged; relative data folder refuses all; duplicate-entry rule untested; module wiring (guard Extra, grants wrapper) untested; tie rule untested; `real_path` CHECK assumes `/`; `credentials*` also matches source files; lookup failure affects only outside paths (confirm).
 
 ## Log
 - L1 (user, 2026-12-24): "Quiero que el bot pueda controlar las funciones como por ejemplo crearse un scheduler propio en su bd de perfil o añadirse skills, información RAG nueva, … También tiene acceso a las credenciales de las integraciones, genera algún endpoint que aglutine de forma genéricas estas integraciones conforme se añadan más, como plugins o adapters, como acceso a GitHub o gitlab o jira y esas cosas, así el modelo lo tendrá fácil. Quiero que que puedan crear workspaces o tareas nuevas. No si si tenemos que crear apis MCP o se te ocurre otras opciones. Pregunta dudas para diseñar el plan odd"
@@ -61,3 +70,4 @@ T3 and T4 are independent and can run in parallel after T2.
 - L18 (2026-12-24): verification of b9356c1a found the link-swap blocker; fixed by pinning the real path at assignment. Remaining: a microseconds window between resolving the root and opening it, which needs write access to the workspace's parent; OS sandboxes not run for this change.
 - L19 (2026-12-24): verification of ad7994a8: S12 unmet only when an assigned workspace lies inside the bot directory (sandboxed bash writes it). The rest met through the composed app. Waiting for the user's choice.
 - L20 (user, 2026-12-24): "si el directorio de trabajo del bot es a su vez un workspace el bot tiene todos los permisos sobre ese workspace" (first: "si está dentro de un workspace tiene todos los permisos"). Narrows S12: the bot directory always has full permissions (file tools and bash), whatever the assignment says. Parent's reading, stated to the user: this includes a workspace inside the bot directory.
+- L21 (user, 2026-12-24): "Cuando termines corrige todos los hallazgos corregibles". T13 added.
