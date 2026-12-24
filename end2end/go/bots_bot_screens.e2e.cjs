@@ -10,6 +10,7 @@
 //   editor  Cancelar on an edit                                            -> "detalle: Cancelar en la edición..."
 //   page    Eliminar with a cancelled confirmation                         -> "detalle: cancelar la confirmación..."
 //   page    a bot that does not exist, and Volver a los bots                -> "detalle: un bot que no existe..."
+//   page    a rename or a delete made on the bot's page, seen in the list  -> "lista: un cambio de nombre..." / "lista: un bot borrado..."
 //   list/editor/page at 360 px (touch targets, no sideways scroll)          -> "360 px: ..."
 // Every step asserts that the document was not reloaded and that every swap in the screens is a morph (see _bots_helpers.cjs).
 // Run it alone with `end2end/go/run_go.sh bots_bot_screens`.
@@ -208,6 +209,46 @@ module.exports = {
         await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Volver a los bots', exact: true }).click();
         await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'volver a los bots desde un bot inexistente');
+      },
+    },
+    {
+      name: 'lista: un cambio de nombre hecho en la página del bot se ve en la lista al volver, sin recargar la página',
+      fn: async (ctx) => {
+        await ensureProvider(ctx);
+        const name = `${BOT} listado`;
+        const renamed = `${name} renombrado`;
+        await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR });
+        const id = await openBot(ctx, name);
+        await markDocument(ctx);
+        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).click();
+        await fillBotEditor(ctx, { name: renamed });
+        await editor(ctx).getByRole('button', { name: 'Guardar', exact: true }).click();
+        await waitNotice(ctx, 'Bot guardado.');
+        await checkStep(ctx, 'renombrar en la página del bot');
+        await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
+        await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
+        await checkStep(ctx, 'volver a la lista');
+        const row = visible(ctx, `[data-bot] a[href="/bots/bot/${id}"]`);
+        await row.waitFor({ timeout: 10000 });
+        ctx.assert((await row.innerText()).trim() === renamed, `la lista dice "${(await row.innerText()).trim()}", no "${renamed}"`);
+      },
+    },
+    {
+      name: 'lista: un bot borrado en su página ya no aparece en la lista al volver',
+      fn: async (ctx) => {
+        await ensureProvider(ctx);
+        const name = `${BOT} borrado en pagina`;
+        await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR });
+        const id = await openBot(ctx, name);
+        await markDocument(ctx);
+        await detail(ctx).getByRole('button', { name: 'Eliminar', exact: true }).click();
+        // The back link of a deleted bot is a tab link with role=button.
+        await detail(ctx).getByRole('button', { name: 'Volver a los bots', exact: true }).waitFor({ timeout: 10000 });
+        await checkStep(ctx, 'borrar en la página del bot');
+        await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
+        await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
+        await checkStep(ctx, 'volver a la lista tras borrar');
+        ctx.assert((await visible(ctx, `[data-bot] a[href="/bots/bot/${id}"]`).count()) === 0, 'la lista sigue mostrando el bot borrado');
       },
     },
     {
