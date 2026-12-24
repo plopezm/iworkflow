@@ -37,12 +37,14 @@ test('the held click is told to the user through a template, not a string writte
   assert.match(HINT_TEMPLATE_SELECTOR, /data-permissions-hint/);
 });
 
-// A fake screen with just what the wiring uses: cards, their answer buttons, the status place and the hint template.
-function fakeScreen() {
+// A fake screen with just what the wiring uses: cards, their answer buttons, the status place and the hint template. Each
+// copy of the screen keeps its own cards: a dock keeps every tab open, hidden or not, so the page may hold more than one.
+function fakeScreen({ copies = 1 } = {}) {
   const listeners = {};
   const add = (type, fn) => (listeners[type] ??= []).push(fn);
   const fire = (type, event) => (listeners[type] ?? []).forEach((fn) => fn(event));
-  const cards = [];
+  const copyCards = Array.from({ length: copies }, () => []);
+  const screens = copyCards.map((copy) => ({ querySelectorAll: () => copy }));
   const notices = [];
   // The guard reads the cards from a MutationObserver: the fake keeps the callbacks and runs them after each change.
   const observers = [];
@@ -55,15 +57,15 @@ function fakeScreen() {
     append: (notice) => notices.push(notice),
   };
   const template = { content: { querySelector: () => ({ cloneNode: () => ({}) }) } };
-  const screen = { querySelectorAll: () => cards };
   const doc = {
     body: { addEventListener: add },
     addEventListener: add,
     querySelector: (selector) => {
       if (selector === HINT_TEMPLATE_SELECTOR) return template;
-      if (selector === '[data-bots-permissions]') return screen;
+      if (selector === '[data-bots-permissions]') return screens[0];
       return status;
     },
+    querySelectorAll: (selector) => (selector === '[data-bots-permissions]' ? screens : []),
   };
   const swap = (change) => {
     change?.();
@@ -83,7 +85,7 @@ function fakeScreen() {
     return held ? 'hold' : 'pass';
   };
   const request = (type, element) => fire(type, { target: element.button });
-  return { cards, notices, clock, card, click, swap, request };
+  return { cards: copyCards[0], copies: copyCards, notices, clock, card, click, swap, request };
 }
 
 test('wiring: a swap that changes the cards holds clicks until they settle, and says so once', () => {
@@ -95,6 +97,16 @@ test('wiring: a swap that changes the cards holds clicks until they settle, and 
   assert.equal(screen.notices.length, 1);
   screen.clock.now += SETTLE_MS;
   assert.equal(screen.click(first), 'pass');
+});
+
+test('wiring: a card that arrives in a copy of the screen other than the first holds its clicks too', () => {
+  // The first copy may be a hidden tab of the dock; the one in view comes after it. A change in the copy in view must hold.
+  const screen = fakeScreen({ copies: 2 });
+  const inView = screen.copies[1];
+  const arrived = screen.card('b');
+  screen.swap(() => inView.push(arrived));
+  assert.equal(screen.click(arrived), 'hold');
+  assert.equal(screen.notices.length, 1);
 });
 
 test('wiring: a swap that leaves the cards as they were holds nothing', () => {

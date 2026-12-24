@@ -63,12 +63,14 @@ export function installPermissionsGuard(doc = globalThis.document, clock = () =>
   // from the DOM, not from the htmx events of the swap: a MutationObserver runs right after any change of the cards, whichever
   // swap made it, and before the next click. The events come before or after the change depending on the swap, so they cannot
   // time it (the events were missed in a run of the suite, and a click landed on the card that had moved up).
-  const listed = (screen) => Array.from(screen.querySelectorAll(CARD), cardKey).join(' ');
+  // Every copy of the screen counts: the dock keeps the tabs open, so the page may hold a hidden copy before the one in view,
+  // and a change in the copy in view must hold its clicks too.
+  const listed = (screens) => screens.map((screen) => Array.from(screen.querySelectorAll(CARD), cardKey).join(' ')).join('|');
   let lastListed = null;
   const noteLists = () => {
-    const screen = doc.querySelector('[data-bots-permissions]');
-    if (!screen) return;
-    const now = listed(screen);
+    const screens = Array.from(doc.querySelectorAll('[data-bots-permissions]'));
+    if (screens.length === 0) return;
+    const now = listed(screens);
     if (lastListed !== null && now !== lastListed) changedAt = clock();
     lastListed = now;
   };

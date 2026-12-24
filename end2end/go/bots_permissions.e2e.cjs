@@ -471,7 +471,20 @@ module.exports = {
         await ctx.page.evaluate(async (id) => {
           await fetch(`/bots/permissions/requests/${id}/decision`, { method: 'POST', body: new URLSearchParams({ decision: 'deny' }) });
         }, a);
-        await requestRow(ctx, b).waitFor({ timeout: 12000 });
+        // The page reports when B lands, from a MutationObserver. Waiting on the locator from Node reported B about 500 ms after
+        // it landed (measured in the browser), which is the hold window itself, so the click fell outside it and was passed.
+        await ctx.page.evaluate((id) => new Promise((resolve, reject) => {
+          const landed = () => document.querySelector(`[data-permission-request="${id}"]`);
+          if (landed()) return resolve();
+          const observer = new MutationObserver(() => {
+            if (!landed()) return;
+            clearTimeout(timer);
+            observer.disconnect();
+            resolve();
+          });
+          const timer = setTimeout(() => { observer.disconnect(); reject(new Error('la petición no llegó')); }, 12000);
+          observer.observe(document.body, { childList: true, subtree: true });
+        }), b);
         await delay(60);
         await ctx.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await delay(1500);
