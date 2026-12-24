@@ -196,6 +196,11 @@ func (c *codeHostIntegration) Execute(ctx context.Context, action string, args j
 	if err != nil {
 		return "", err
 	}
+	if c.provider == codehostmodels.GitLab {
+		if err := refuseGitLabQuickActions(verb, parsed); err != nil {
+			return "", fmt.Errorf("%s %s: %w", c.id, action, err)
+		}
+	}
 	result, err := c.run(ctx, verb, parsed)
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %w", c.id, action, err)

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	codeerrors "iworkflow/internal/modules/code_hosting/domain/errors"
 )
 
 func TestGitLabIntegrationIdentityIsGitLab(t *testing.T) {
@@ -52,6 +54,38 @@ func TestGitLabCommentOnAMergeRequestUsesItsNotesThread(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"id":41,"kind":"merge_request","number":3}`, result)
 	require.Equal(t, "/api/v4/projects/acme%2Fapp/merge_requests/3/notes", server.seen()[0].uri)
+}
+
+func TestGitLabRefusesTextThatGitLabWouldRunAsQuickActionsBeforePosting(t *testing.T) {
+	cases := []struct {
+		action string
+		args   string
+	}{
+		{"comment", `{"project":"acme/app","kind":"merge_request","number":3,"body":"hola\n  /merge"}`},
+		{"comment", `{"project":"acme/app","kind":"issue","number":3,"body":"/close"}`},
+		{"create_issue", `{"project":"acme/app","title":"T","description":"ok\n\t/approve"}`},
+		{"create_merge_request", `{"project":"acme/app","source_branch":"iwf/x","target_branch":"main","title":"T","description":" /merge"}`},
+	}
+	for _, tc := range cases {
+		server := newChServer(t, 201, `{"id":41,"iid":12,"title":"T","state":"opened"}`)
+		_, gitLab := chIntegrations(t, server)
+
+		_, err := gitLab.Execute(context.Background(), tc.action, json.RawMessage(tc.args))
+
+		require.ErrorIs(t, err, codeerrors.InvalidInput(""), tc.action)
+		require.Empty(t, server.seen(), tc.action)
+	}
+}
+
+func TestGitLabKeepsSlashesThatAreNotAtTheStartOfALine(t *testing.T) {
+	server := newChServer(t, 201, `{"id":41,"body":"x"}`)
+	_, gitLab := chIntegrations(t, server)
+
+	_, err := gitLab.Execute(context.Background(), "comment",
+		json.RawMessage(`{"project":"acme/app","kind":"issue","number":3,"body":"ver src/app.go y /merge\nrutas a/b"}`))
+
+	require.NoError(t, err)
+	require.Len(t, server.seen(), 1)
 }
 
 func TestGitLabCommentResourceNamesTheMergeRequestNumber(t *testing.T) {

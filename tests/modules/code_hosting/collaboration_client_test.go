@@ -99,18 +99,61 @@ func TestGitHubListPullRequestsPassesTheStateAndMapsTheBody(t *testing.T) {
 	require.Equal(t, "opened", changes[0].State)
 }
 
-func TestGitHubCreateCommentPostsTheBodyToTheThread(t *testing.T) {
+func TestGitHubListMapsMergedAtToMergedAndNoMergedAtToClosed(t *testing.T) {
+	// The list endpoint carries merged_at and not merged: a closed pull request with a merged_at was merged.
 	provider := newFakeProvider(t, scriptedRoute{
-		target: "POST /api/v3/repos/acme/app/issues/3/comments",
-		status: 201,
-		body:   `{"id":99,"body":"hola"}`,
+		target: "GET /api/v3/repos/acme/app/pulls?state=closed&per_page=20&page=1",
+		status: 200,
+		body:   `[{"number":9,"title":"M","state":"closed","html_url":"u9","merged_at":"2026-01-01T00:00:00Z","head":{"ref":"iwf/a","sha":"a"},"base":{"ref":"main","sha":"d"}},{"number":8,"title":"C","state":"closed","html_url":"u8","merged_at":null,"head":{"ref":"iwf/b","sha":"b"},"base":{"ref":"main","sha":"d"}}]`,
 	})
+
+	changes, err := api.NewGitHubClient(api.NewClientManager()).ListMergeRequests(context.Background(), gitHubSettings(t, provider), "acme/app", models.StateClosed, collabPage(t, 1, 20))
+
+	require.NoError(t, err)
+	require.Len(t, changes, 2)
+	require.Equal(t, "merged", changes[0].State)
+	require.Equal(t, "closed", changes[1].State)
+}
+
+func TestGitHubCreateCommentPostsTheBodyToTheThread(t *testing.T) {
+	provider := newFakeProvider(t,
+		scriptedRoute{target: "GET /api/v3/repos/acme/app/issues/3", status: 200, body: `{"number":3,"pull_request":{"url":"x"}}`},
+		scriptedRoute{target: "POST /api/v3/repos/acme/app/issues/3/comments", status: 201, body: `{"id":99,"body":"hola"}`},
+	)
 
 	comment, err := api.NewGitHubClient(api.NewClientManager()).CreateComment(context.Background(), gitHubSettings(t, provider), "acme/app", models.ThreadChange, 3, "hola")
 
 	require.NoError(t, err)
 	require.Equal(t, uint64(99), comment.ID)
-	require.JSONEq(t, `{"body":"hola"}`, provider.requests()[0].body)
+	seen := provider.requests()
+	require.Len(t, seen, 2, "the number is checked before the comment is posted")
+	require.JSONEq(t, `{"body":"hola"}`, seen[1].body)
+}
+
+func TestGitHubCreateCommentRefusesAThreadThatDoesNotMatchTheNumber(t *testing.T) {
+	provider := newFakeProvider(t,
+		scriptedRoute{target: "GET /api/v3/repos/acme/app/issues/3", status: 200, body: `{"number":3,"pull_request":{"url":"x"}}`},
+		scriptedRoute{target: "GET /api/v3/repos/acme/app/issues/4", status: 200, body: `{"number":4}`},
+		scriptedRoute{target: "POST /api/v3/repos/acme/app/issues/3/comments", status: 201, body: `{"id":1}`},
+		scriptedRoute{target: "POST /api/v3/repos/acme/app/issues/4/comments", status: 201, body: `{"id":2}`},
+	)
+	client := api.NewGitHubClient(api.NewClientManager())
+	settings := gitHubSettings(t, provider)
+
+	_, err := client.CreateComment(context.Background(), settings, "acme/app", models.ThreadIssue, 3, "hola")
+	require.ErrorIs(t, err, codeerrors.InvalidInput(""))
+	_, err = client.CreateComment(context.Background(), settings, "acme/app", models.ThreadChange, 4, "hola")
+	require.ErrorIs(t, err, codeerrors.InvalidInput(""))
+	for _, seen := range provider.requests() {
+		require.NotEqual(t, "POST", seen.method, "a refused comment is never posted")
+	}
+
+	issueComment, err := client.CreateComment(context.Background(), settings, "acme/app", models.ThreadIssue, 4, "hola")
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), issueComment.ID)
+	changeComment, err := client.CreateComment(context.Background(), settings, "acme/app", models.ThreadChange, 3, "hola")
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), changeComment.ID)
 }
 
 func TestGitHubCollaborationErrorsNeverCarryTheToken(t *testing.T) {

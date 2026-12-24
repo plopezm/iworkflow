@@ -45,7 +45,8 @@ func TestGitHubCreatePullRequestPostsTheBranchesAndReturnsTheRequest(t *testing.
 }
 
 func TestGitHubCommentOnAPullRequestUsesTheIssueThread(t *testing.T) {
-	server := newChServer(t, 201, `{"id":99,"body":"hola"}`)
+	// The fake answers every request alike: the pull_request key makes the number a pull request for the thread check.
+	server := newChServer(t, 201, `{"id":99,"body":"hola","pull_request":{}}`)
 	gitHub, _ := chIntegrations(t, server)
 
 	result, err := gitHub.Execute(context.Background(), "comment",
@@ -54,8 +55,23 @@ func TestGitHubCommentOnAPullRequestUsesTheIssueThread(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"id":99,"kind":"pull_request","number":3}`, result)
 	seen := server.seen()
-	require.Equal(t, "/api/v3/repos/acme/app/issues/3/comments", seen[0].uri)
-	require.JSONEq(t, `{"body":"hola"}`, seen[0].body)
+	require.Len(t, seen, 2, "the number is checked before the comment is posted")
+	require.Equal(t, "GET", seen[0].method)
+	require.Equal(t, "/api/v3/repos/acme/app/issues/3/comments", seen[1].uri)
+	require.JSONEq(t, `{"body":"hola"}`, seen[1].body)
+}
+
+func TestGitHubDoesNotRefuseTextThatLooksLikeAGitLabQuickAction(t *testing.T) {
+	server := newChServer(t, 201, `{"id":5}`)
+	gitHub, _ := chIntegrations(t, server)
+
+	_, err := gitHub.Execute(context.Background(), "comment",
+		json.RawMessage(`{"project":"acme/app","kind":"issue","number":3,"body":"/merge"}`))
+
+	require.NoError(t, err)
+	seen := server.seen()
+	require.Len(t, seen, 2)
+	require.Equal(t, "/api/v3/repos/acme/app/issues/3/comments", seen[1].uri)
 }
 
 func TestGitHubCreateIssueWritesOnlyWhenExecuted(t *testing.T) {

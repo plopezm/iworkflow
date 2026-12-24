@@ -168,8 +168,12 @@ func (c *GitHubClient) ListMergeRequests(ctx context.Context, settings models.Co
 	return changes, nil
 }
 
-// CreateComment comments on an issue or on a pull request. GitHub keeps the comments of a pull request in its issue thread.
-func (c *GitHubClient) CreateComment(ctx context.Context, settings models.CodeHostSettings, project string, _ models.ThreadKind, number uint64, body string) (models.Comment, error) {
+// CreateComment comments on an issue or on a pull request. GitHub keeps the comments of a pull request in its issue thread, so
+// the number is checked against the requested kind before anything is posted.
+func (c *GitHubClient) CreateComment(ctx context.Context, settings models.CodeHostSettings, project string, kind models.ThreadKind, number uint64, body string) (models.Comment, error) {
+	if err := c.checkThread(ctx, settings, project, kind, number); err != nil {
+		return models.Comment{}, err
+	}
 	payload, err := json.Marshal(map[string]string{"body": body})
 	if err != nil {
 		return models.Comment{}, codeerrors.Repository(err.Error())
@@ -185,4 +189,25 @@ func (c *GitHubClient) CreateComment(ctx context.Context, settings models.CodeHo
 		return models.Comment{}, err
 	}
 	return models.Comment{ID: created.ID}, nil
+}
+
+// checkThread reads the number as an issue: the issue endpoint answers for pull requests too, and a pull request carries a
+// pull_request key. A mismatch with the requested kind is refused.
+func (c *GitHubClient) checkThread(ctx context.Context, settings models.CodeHostSettings, project string, kind models.ThreadKind, number uint64) error {
+	body, err := c.do(ctx, settings, http.MethodGet, fmt.Sprintf("%s/issues/%d", repoPath(project), number), nil)
+	if err != nil {
+		return err
+	}
+	var issue gitHubIssueJSON
+	if err := decodeJSON(body, &issue); err != nil {
+		return err
+	}
+	isChange := issue.PullRequest != nil
+	switch {
+	case isChange && kind == models.ThreadIssue:
+		return codeerrors.InvalidInput(fmt.Sprintf("#%d is a pull request, not an issue: comment on it as a pull request", number))
+	case !isChange && kind == models.ThreadChange:
+		return codeerrors.InvalidInput(fmt.Sprintf("#%d is an issue, not a pull request", number))
+	}
+	return nil
 }
