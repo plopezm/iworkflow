@@ -147,7 +147,15 @@ func (h *Handlers) editBot(w http.ResponseWriter, r *http.Request) {
 	view := h.botDetail(ctx, id, state.BotDetail{})
 	if !view.Missing && view.Failure == "" {
 		editor := botFormOfView(view.Bot)
-		view.Editor = &editor
+		assigned, err := h.uc.Workspaces.Assigned(ctx, id)
+		if err == nil {
+			err = h.editorWorkspaces(ctx, &editor, assigned)
+		}
+		if err != nil {
+			view.Failure = firstFailure(view.Failure, err)
+		} else {
+			view.Editor = &editor
+		}
 	}
 	web.Render(w, r, http.StatusOK, components.BotDetail(view))
 }
@@ -162,14 +170,50 @@ func (h *Handlers) updateBot(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	var view state.BotDetail
-	if _, err := h.uc.UpdateBot.Execute(ctx, id, form.Input()); err != nil {
+	access, err := form.WorkspaceAccess()
+	if err == nil {
+		// The workspaces are checked before the bot is saved, so a refused one changes nothing.
+		err = h.uc.Workspaces.Check(ctx, access)
+	}
+	if err == nil {
+		_, err = h.uc.UpdateBot.Execute(ctx, id, form.Input())
+	}
+	if err == nil {
+		err = h.uc.Workspaces.Replace(ctx, id, access)
+	}
+	if err != nil {
 		editor := botFormOf(form, true)
-		view.Editor = &editor
 		view.Failure = err.Error()
+		if werr := h.editorWorkspaces(ctx, &editor, access); werr != nil {
+			view.Failure = firstFailure(view.Failure, werr)
+		}
+		view.Editor = &editor
 	} else {
 		view.Notice = state.NoticeBotSaved
 	}
 	h.renderBotChange(w, r, id, view)
+}
+
+// editorWorkspaces fills the workspace boxes of the editor: every registered workspace, ticked as the assignment says. A
+// refused save passes the assignment the user sent, so the boxes keep what was ticked.
+func (h *Handlers) editorWorkspaces(ctx context.Context, editor *state.BotForm, assigned []models.WorkspaceAccess) error {
+	choices, err := h.uc.Workspaces.Choices(ctx)
+	if err != nil {
+		return fmt.Errorf("read the workspaces of the editor: %w", err)
+	}
+	on := make(map[string]models.WorkspaceAccess, len(assigned))
+	for _, item := range assigned {
+		on[item.WorkspaceID()] = item
+	}
+	editor.Workspaces = make([]state.WorkspaceOption, 0, len(choices))
+	for _, choice := range choices {
+		item, visible := on[choice.ID]
+		editor.Workspaces = append(editor.Workspaces, state.WorkspaceOption{
+			ID: choice.ID, Name: choice.Name, Path: choice.Path,
+			Visible: visible, Write: visible && item.Write(), Refused: choice.Refused,
+		})
+	}
+	return nil
 }
 
 // deleteBot removes the bot with its memory and schedules. A refused one shows the bot again with the reason.

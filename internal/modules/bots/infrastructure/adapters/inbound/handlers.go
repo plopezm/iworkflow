@@ -50,9 +50,11 @@ type UseCases struct {
 	// The chat of a bot: its conversations, the messages it sends, and the answers it stops.
 	Chats *application.ChatTurns
 	// The permissions screen, the web search screen and the network exceptions of a bot.
-	ListPermissions      *application.ListPermissions
-	DecidePermission     *application.DecidePermission
-	RevokePermission     *application.RevokePermission
+	ListPermissions  *application.ListPermissions
+	DecidePermission *application.DecidePermission
+	RevokePermission *application.RevokePermission
+	// Workspaces are the workspaces the user assigns to a bot in its settings.
+	Workspaces           *application.WorkspaceAccess
 	GetWebSearch         *application.GetWebSearch
 	SaveWebSearch        *application.SaveWebSearch
 	DeleteWebSearch      *application.DeleteWebSearch

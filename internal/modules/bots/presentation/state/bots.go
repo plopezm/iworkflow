@@ -152,7 +152,20 @@ type BotForm struct {
 	EmbeddingModel      string
 	Workdir             string
 	Toolsets            []ToolsetOption
-	Paused              bool
+	// Workspaces are the registered workspaces the editor offers; empty for a new bot, which assigns none.
+	Workspaces []WorkspaceOption
+	Paused     bool
+}
+
+// WorkspaceOption is one registered workspace in the editor of a bot. Visible says the bot may see it, Write says it may change
+// its files, and Refused says it cannot be given to a bot (it is or contains the app data folder or the home folder).
+type WorkspaceOption struct {
+	ID      string
+	Name    string
+	Path    string
+	Visible bool
+	Write   bool
+	Refused bool
 }
 
 // BotDetail is the page of one bot: its settings, or its editor, with the outcome of the last action.

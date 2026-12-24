@@ -68,7 +68,7 @@ Toolsets:
 Every bot has an assigned directory, and the bot's tools cannot leave it without your permission. The check is made by iworkflow, not by the model or the prompt:
 
 - File tools (`read`, `write`, `edit`) and `bash` work inside the directory. Paths are resolved first (symbolic links and `..` included), so the real location decides.
-- Anything that would leave the directory **waits for you** in **Bots → Permissions**. A chat also shows the pending requests of its bot. Choose:
+- Anything that would leave the directory **waits for you** in **Bots → Permissions**. The exception is a workspace you assign to the bot (see [Workspaces](#workspaces)). A chat also shows the pending requests of its bot. Choose:
   - **Allow once**: this request only. For `http_request`, it covers only the same body, `Accept` and `Content-Type`; the screen shows what it covers, with the body reduced to its length and digest (never its text). It is spent when the request is sent: two simultaneous sends cannot both use it, and a dropped connection does not give it back. A one-time answer stored before the body and headers were part of it covers any body and headers of the same method and URL, once: allow the request again to bind it to the exact body.
   - **Allow always**: for a path, that path and everything under it, until you revoke it. For a command, the exact command line. For `http_request`, the method and the URL, with any body and headers.
   - **Deny**.
@@ -76,6 +76,17 @@ Every bot has an assigned directory, and the bot's tools cannot leave it without
   Without an answer, the request is denied. Active grants are listed in the same tab, and **Revoke** makes the bot ask again. Every decision is recorded.
 - `bash` runs with the bot's directory as its working directory. On Linux with a working **bubblewrap** sandbox the directory appears inside the sandbox as `/bot`, `HOME` is `/bot`, only that directory and `/tmp` are writable, and there is no network unless you grant it. Such commands run without asking.
 - **Without an OS sandbox, `bash` never runs freely:** each command asks for permission first (see [Limits](#limits)).
+
+## Workspaces
+
+In a bot's settings, **Workspaces it can see** lists the registered workspaces. Tick **See** to let the bot read a workspace, and **Write** as well to let it change files there. Read-only is the default. A workspace that is not ticked stays outside the bot, as before: reaching it waits for your permission.
+
+- The access applies to chats and to scheduled runs. The prompt tells the bot which workspaces it can see and in which mode.
+- The bot stores the workspace id, not its path. A moved workspace keeps working at its new place; a deleted one stops being visible at once.
+- A workspace that is, or contains, the app data folder or your home folder, or that lies inside the app data folder, cannot be given to a bot. The app data folder holds the bots' databases and tokens.
+- The file tools (`read`, `write`, `edit`) judge the real path of each file, with symbolic links and `..` resolved. Write and edit work only in a writable workspace.
+- The file tools always ask you on the Permissions screen before they read a secret file in a workspace, even a writable one: `.env*`, anything under `.git`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc` and `.git-credentials`. Public keys (`*.pub`) are not secret.
+- With an OS sandbox, `bash` sees each assigned workspace at `/workspaces/1`, `/workspaces/2` and so on, read-only, or writable when Write is on. **The sandbox does not apply the secret-file rule**: a command run in the sandbox can read the secret files of an assigned workspace without asking. Without a sandbox, `bash` keeps asking for each command, as before. The sandbox mounts were checked on Linux with bubblewrap; the macOS sandbox uses the same rules but was not tested.
 
 ## Web reads
 

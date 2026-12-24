@@ -159,6 +159,12 @@ type BotWebSearch struct {
 	ApiKey   string
 }
 
+type BotWorkspaceAccess struct {
+	BotID       string
+	WorkspaceID string
+	Write       int64
+}
+
 type CodeHostSetting struct {
 	Provider    string
 	BaseUrl     string

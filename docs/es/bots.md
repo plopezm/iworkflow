@@ -68,7 +68,7 @@ Toolsets:
 Cada bot tiene un directorio asignado, y sus herramientas no pueden salir de él sin tu permiso. La comprobación la hace iworkflow, no el modelo ni el prompt:
 
 - Las herramientas de ficheros (`read`, `write`, `edit`) y `bash` trabajan dentro del directorio. Las rutas se resuelven antes (incluidos los enlaces simbólicos y `..`), así que manda la ubicación real.
-- Cualquier cosa que saldría del directorio **espera tu respuesta** en **Bots → Permisos**. Un chat muestra también las peticiones pendientes de su bot. Elige:
+- Cualquier cosa que saldría del directorio **espera tu respuesta** en **Bots → Permisos**. La excepción es un espacio de trabajo que asignes al bot (ver [Espacios de trabajo](#espacios-de-trabajo)). Un chat muestra también las peticiones pendientes de su bot. Elige:
   - **Permitir una vez**: solo esta petición. En `http_request` cubre solo el mismo cuerpo, `Accept` y `Content-Type`; la pantalla lo muestra, con el cuerpo reducido a su longitud y su huella (nunca su texto). Se gasta al enviar: dos envíos simultáneos no lo usan dos veces, y una conexión cortada no lo devuelve. Un permiso «una vez» guardado antes de que el cuerpo y las cabeceras formaran parte de él cubre cualquier cuerpo y cabeceras del mismo método y URL, una sola vez: vuelve a permitir la petición para atarlo al cuerpo exacto.
   - **Permitir siempre**: para una ruta, esa ruta y todo lo que hay debajo, hasta que lo revoques. Para un comando, la línea de comando exacta. Para `http_request`, el método y la URL, con cualquier cuerpo y cabeceras.
   - **Denegar**.
@@ -76,6 +76,17 @@ Cada bot tiene un directorio asignado, y sus herramientas no pueden salir de él
   Sin respuesta, la petición se deniega. Los permisos activos aparecen en la misma pestaña, y **Revocar** hace que el bot vuelva a preguntar. Cada decisión queda registrada.
 - `bash` ejecuta con el directorio del bot como directorio de trabajo. En Linux, con un sandbox **bubblewrap** funcionando, el directorio aparece dentro del sandbox como `/bot`, `HOME` es `/bot`, solo son escribibles ese directorio y `/tmp`, y no hay red salvo que la concedas. Estos comandos se ejecutan sin preguntar.
 - **Sin sandbox del sistema, `bash` nunca corre libre:** cada comando pide permiso antes (ver [Límites](#límites)).
+
+## Espacios de trabajo
+
+En los ajustes de un bot, **Espacios de trabajo que puede ver** lista los espacios de trabajo registrados. Marca **Ver** para que el bot pueda leer un espacio, y además **Escribir** para que pueda cambiar ficheros en él. Por defecto es solo lectura. Un espacio que no marques sigue fuera del bot, como antes: llegar a él espera tu permiso.
+
+- El acceso se aplica a los chats y a las ejecuciones programadas. El prompt indica al bot qué espacios puede ver y en qué modo.
+- El bot guarda el id del espacio, no su ruta. Un espacio movido sigue funcionando en su nueva ubicación; uno borrado deja de verse al momento.
+- Un espacio que es, o contiene, la carpeta de datos de la app o tu carpeta personal, o que está dentro de la carpeta de datos de la app, no se puede dar a un bot. La carpeta de datos de la app guarda las bases de datos y los tokens de los bots.
+- Las herramientas de ficheros (`read`, `write`, `edit`) juzgan la ruta real de cada fichero, con los enlaces simbólicos y `..` resueltos. Escribir y editar solo funciona en un espacio escribible.
+- Las herramientas de ficheros siempre te preguntan en la pantalla de Permisos antes de leer un fichero secreto de un espacio, incluso uno escribible: `.env*`, cualquier cosa dentro de `.git`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc` y `.git-credentials`. Las claves públicas (`*.pub`) no son secretas.
+- Con un sandbox del sistema, `bash` ve cada espacio asignado en `/workspaces/1`, `/workspaces/2` y así sucesivamente, en solo lectura, o escribible si Escribir está activo. **El sandbox no aplica la regla de ficheros secretos**: un comando ejecutado en el sandbox puede leer los ficheros secretos de un espacio asignado sin preguntar. Sin sandbox, `bash` sigue pidiendo permiso para cada comando, como antes. Los montajes del sandbox se comprobaron en Linux con bubblewrap; el sandbox de macOS usa las mismas reglas, pero no se probó.
 
 ## Lecturas web
 
