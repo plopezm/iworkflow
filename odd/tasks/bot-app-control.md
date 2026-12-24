@@ -23,7 +23,7 @@ Each task: test-first, hexagonal slice, depguard clean (the bots module reaches 
 
 | ID | Specs | Task | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | S8, S9 | Approval gate for tool actions: reuse the permission book, typed request kind, pending + notification in scheduled runs; screen labels; migration if the kind is constrained | inline | item 2 | |
+| T1 | S8, S9 | Approval gate for tool actions: reuse the permission book, typed request kind, pending + notification in scheduled runs; screen labels; migration if the kind is constrained | worker | item 2 | 263f7b4a + follow-up |
 | T2 | S3, S10 | Integration port and action catalog, the generic `integrations` tool, toolset, bot settings checkbox | inline | item 2 | |
 | T3 | S4 | GitHub and GitLab adapters (extend `code_hosting` clients where an action is missing) | worker | item 2 | |
 | T4 | S4 | Jira adapter | worker | item 2 | |
@@ -42,3 +42,5 @@ T3 and T4 are independent and can run in parallel after T2.
 - L3 (decisions): tasks "Crear, consultar, iniciar y validar, pero no mergear"; integrations read and collaborate; pending + notify when unattended; token encryption out of this plan.
 - L4 (decision): validate means review and ask for changes.
 - L5 (evidence, exploration): the bot already has a tool registry, per-bot SQLite with FTS and embeddings, scheduler, skills and permission screen; GitHub, GitLab and Jira clients are not exposed; no MCP; tokens are stored in plain text.
+- L6 (T1, 2026-12-24): done in 263f7b4a. Native review review-b55b9f917492e046 approved, no blockers. Gate: `application.ToolGate.Run(ctx, outbound.ToolCall{BotID, Scope, Summary, Arguments}, action)`, wired as `di.Module.ToolGate`. Allow once binds the exact arguments; allow always binds the scope. Fixed after review: R3-001/R4-002 (message claimed a notification).
+- L7 (T1 advisories left): R4-001 crash between claiming and saving a notice leaves the request only on the Permissions screen; R4-003 reordered JSON keys ask again (kept: fail closed, canonicalizing could merge different calls); R3-002/R3-003 missing tests for the screen row mapping and the real-store notice release.
