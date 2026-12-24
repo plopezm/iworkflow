@@ -119,19 +119,21 @@ type BotProvider struct {
 }
 
 type BotSchedule struct {
-	ID        string
-	BotID     string
-	Name      string
-	Prompt    string
-	Kind      string
-	CronExpr  string
-	RunAt     string
-	Timezone  string
-	Skills    string
-	Paused    int64
-	Completed int64
-	CreatedAt string
-	UpdatedAt string
+	ID           string
+	BotID        string
+	Name         string
+	Prompt       string
+	Kind         string
+	CronExpr     string
+	RunAt        string
+	Timezone     string
+	Skills       string
+	Paused       int64
+	Completed    int64
+	CreatedAt    string
+	UpdatedAt    string
+	PromptByBot  int64
+	InheritsMark int64
 }
 
 type BotScheduleRun struct {
