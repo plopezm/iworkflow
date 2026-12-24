@@ -511,6 +511,25 @@ func TestStoredLanguageIsAppliedOnTheFirstLoadOfABrowserWithoutCookie(t *testing
 	require.Contains(t, rec.Header().Values("Set-Cookie"), "iw-lang=de; Path=/; Max-Age=31536000; SameSite=Lax")
 }
 
+// The language change re-renders these regions in place (web/static/js/language.js). The shell region holds the dock,
+// which the client keeps: the marker sits before the dock, and the script that does the re-render is on the page.
+func TestTheShellMarksTheRegionsThatARerenderedInPlaceOnALanguageChange(t *testing.T) {
+	handler := routerWithStoredLanguage(t, "de")
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("Accept", "text/html")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, request)
+
+	body := rec.Body.String()
+	shell := strings.Index(body, `data-language-region="shell"`)
+	dock := strings.Index(body, `id="dock"`)
+	require.GreaterOrEqual(t, shell, 0, "the sidebar and the dock sit in the shell region")
+	require.Greater(t, dock, shell, "the dock is inside the shell region")
+	require.Contains(t, body, `data-language-region="prompts"`)
+	require.Contains(t, body, `src="/static/js/language.js"`)
+}
+
 func TestNoStoredLanguageNorCookieAsksForTheLanguage(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.Header.Set("Accept", "text/html")

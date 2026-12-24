@@ -4,6 +4,7 @@
 // Replaces the signal-based state of src/core/components/*.rs.
 
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
+import { requestFrom } from './htmx_source.js';
 import { isBackdropClick } from './backdrop_click.js';
 import {
   APPEARANCE_STATE_ID,
@@ -41,7 +42,15 @@ function tabOf(button) {
   return index === 0 ? 'loose' : index === 1 ? 'graph' : '';
 }
 
-// Switches the active sub-tab (loose / graph) on narrow screens.
+// The segments of a tab control: the role="tab" buttons, or the ones that only carry data-board-tab.
+function segmentsOf(tabs) {
+  const segments = tabs.querySelectorAll('[role="tab"]');
+  return [...(segments.length ? segments : tabs.querySelectorAll('[data-board-tab]'))];
+}
+
+// Switches the active sub-tab (loose / graph) on narrow screens. The choice is marked on the tab control and on its
+// panes (_tabChosen): a refresh keeps a tab the user picked (keepsTabChoice), and a control nobody picked from still
+// follows the server default.
 export function switchBoardTab(button) {
   const tab = tabOf(button);
   if (!tab) return;
@@ -50,9 +59,10 @@ export function switchBoardTab(button) {
   const panes = panesOf(tabs);
   if (!panes) return;
 
+  tabs._tabChosen = true;
+  panes._tabChosen = true;
   panes.setAttribute('data-tab', tab);
-  const segments = tabs.querySelectorAll('[role="tab"]');
-  for (const b of segments.length ? segments : tabs.querySelectorAll('[data-board-tab]')) {
+  for (const b of segmentsOf(tabs)) {
     const active = b === button;
     b.setAttribute('aria-selected', String(active));
     b.classList.toggle('segment-selected', active);
@@ -86,7 +96,8 @@ export function restoreBoardTab(root = document) {
       saved = globalThis.sessionStorage?.getItem(tabStorageKey(panes));
     } catch {}
     if (!saved) continue;
-    const targetBtn = tabs.querySelector(`[data-board-tab="${saved}"]`);
+    // The selected segment carries no data-board-tab, so the saved tab is found by the tab it stands for.
+    const targetBtn = segmentsOf(tabs).find((button) => tabOf(button) === saved);
     if (targetBtn) {
       switchBoardTab(targetBtn);
     }
@@ -164,10 +175,52 @@ function prefersDark() {
 }
 
 // An open menu is pinned to the viewport, so it closes when the page or a panel scrolls or the window resizes.
-window.addEventListener('resize', () => closeMenus());
-document.addEventListener('scroll', (event) => {
-  if (!event.target.closest?.('[data-menu-panel]')) closeMenus();
-}, true);
+// The listeners need a browser document: the module can be imported by the Node tests without one.
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('resize', () => closeMenus());
+  document.addEventListener('scroll', (event) => {
+    if (!event.target.closest?.('[data-menu-panel]')) followOpenMenus();
+  }, true);
+}
+
+// What an open menu does when the page or a panel scrolls: it follows its trigger, which may have moved, and closes only when
+// the trigger is no longer in the viewport or in a scroll container that clips it (clips: the rects of those containers; a
+// trigger scrolled out of an inner container is still inside the viewport, so only the clip shows it is gone). Closing on every
+// scroll also closed the menu a user had just opened, when a late render of the dock scrolled the page under it (the browser's
+// scroll anchoring moves the layout after the render).
+export function menuAfterScroll(triggerRect, viewport, clips = []) {
+  if (!triggerRect || (triggerRect.width === 0 && triggerRect.height === 0)) return 'close';
+  const outside = triggerRect.bottom <= 0 || triggerRect.right <= 0 || triggerRect.top >= viewport.height || triggerRect.left >= viewport.width;
+  const clipped = clips.some((clip) => triggerRect.bottom <= clip.top || triggerRect.top >= clip.bottom || triggerRect.right <= clip.left || triggerRect.left >= clip.right);
+  return outside || clipped ? 'close' : 'follow';
+}
+
+// The rects of the ancestors of trigger that clip their content (an overflow other than visible), the ones an inner scroll
+// container puts a trigger out of sight with.
+function clippingRects(trigger) {
+  const rects = [];
+  for (let element = trigger.parentElement; element && element !== document.documentElement; element = element.parentElement) {
+    const style = getComputedStyle(element);
+    if ([style.overflow, style.overflowX, style.overflowY].some((value) => value && value !== 'visible')) rects.push(element.getBoundingClientRect());
+  }
+  return rects;
+}
+
+function followOpenMenus() {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  for (const panel of document.querySelectorAll('[data-menu-panel]')) {
+    if (panel.style.display === 'none') continue;
+    const trigger = panel.parentElement?.querySelector('[data-menu-trigger]');
+    const rect = trigger ? trigger.getBoundingClientRect() : null;
+    const clips = trigger ? clippingRects(trigger) : [];
+    if (menuAfterScroll(rect, viewport, clips) === 'follow') {
+      placeMenu(panel, trigger);
+    } else {
+      panel.style.display = 'none';
+      trigger?.setAttribute('aria-expanded', 'false');
+    }
+  }
+}
 
 function closeMenus(except = null) {
   for (const panel of document.querySelectorAll('[data-menu-panel]')) {
@@ -429,7 +482,7 @@ function loadPanes(root) {
   for (const pane of root.querySelectorAll('[data-keep-alive][data-src]')) {
     if (!shouldLoadPane(pane)) continue;
     pane.dataset.loaded = 'true';
-    htmx.ajax('GET', pane.dataset.src, { target: pane, swap: 'innerHTML' });
+    requestFrom(pane, 'GET', pane.dataset.src, { target: pane, swap: 'innerHTML' });
   }
 }
 
@@ -645,7 +698,19 @@ export function keepClientState(name, node) {
   for (const [attribute, selector] of CLIENT_OWNED) {
     if (name === attribute && node?.matches?.(selector)) return false;
   }
+  if (keepsTabChoice(name, node)) return false;
   return undefined;
+}
+
+// The tab the user picked on a board or the dashboard is client state too: the pane's data-tab and the segment's
+// aria-selected and segment-selected class. A refresh renders the server default, which would move the user back to the
+// list while the graph is selected. Only a control the user picked from is kept; one nobody picked from follows the server.
+export function keepsTabChoice(name, node) {
+  if (!node) return false;
+  if (name === 'data-tab') return node.matches?.('.board-panes, .dashboard-panes') === true && node._tabChosen === true;
+  if (name !== 'aria-selected' && name !== 'class') return false;
+  if (node.getAttribute?.('role') !== 'tab') return false;
+  return node.closest?.('.board-tabs')?._tabChosen === true;
 }
 
 registerMorphHook(keepClientState);

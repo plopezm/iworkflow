@@ -41,11 +41,19 @@ async function shot(ctx, name) {
 }
 
 // Chooses the default agent mode in Configuración > General > Terminal and waits until the card shows it stored.
+// Sets the default agent mode and waits until the server has stored it. The select changes on the page at once, but the
+// store is a request: a task started before it lands launches in the mode that was stored before (chat), and then never
+// reports its notice. The wait is for that response itself.
 async function chooseDefaultMode(ctx, value) {
   await ctx.goto('/settings/terminal');
   const select = ctx.page.locator('#default-agent-mode');
   await select.waitFor({ timeout: 10000 });
-  await select.selectOption(value);
+  if ((await select.inputValue()) !== value) {
+    const stored = ctx.page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/preferences/agent-mode');
+    await select.selectOption(value);
+    const response = await stored;
+    if (!response.ok()) throw new Error(`the default agent mode was not stored (HTTP ${response.status()})`);
+  }
   await ctx.page.waitForFunction(
     (v) => document.querySelector('#default-agent-mode')?.value === v,
     value,
