@@ -43,8 +43,9 @@ type requestDetail struct {
 }
 
 // check decides one request before it is sent. It returns whether the conversation has read web content, and whether this
-// call claimed a one-time answer. An error means the request must not be sent yet; a check that cannot be made refuses it.
-func (g webGate) check(ctx context.Context, botID string, method string, target *url.URL, detail requestDetail) (bool, bool, error) {
+// call claimed a one-time answer. covered says the answer is already held by an escrow of the request, so nothing is claimed.
+// An error means the request must not be sent yet; a check that cannot be made refuses it.
+func (g webGate) check(ctx context.Context, botID string, method string, target *url.URL, detail requestDetail, covered bool) (bool, bool, error) {
 	scope, ok := application.RunScopeOf(ctx)
 	if !ok || scope.SessionID == "" {
 		return false, false, nil
@@ -69,6 +70,9 @@ func (g webGate) check(ctx context.Context, botID string, method string, target 
 		if seen {
 			return true, false, nil
 		}
+	}
+	if covered {
+		return true, false, nil
 	}
 	authTarget := guard.HTTPRequestTarget(method, target.String(), detail.accept, detail.contentType, detail.body)
 	claimed, err := g.guard.AuthorizeClaim(ctx, hopRequest(botID, authTarget))

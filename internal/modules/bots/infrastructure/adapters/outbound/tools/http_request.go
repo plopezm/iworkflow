@@ -207,7 +207,6 @@ func checkHTTPURL(raw string) (*url.URL, error) {
 // followed: the 3xx is the answer. Otherwise the headers the model set are kept only on a redirect to the same scheme and
 // host, and a body is never resent to another scheme or host.
 func (r httpRequester) send(ctx context.Context, botID string, method string, target *url.URL, body *string, headers map[string]string, limit int, marked bool, x *exchange) (string, error) {
-	defer x.finish()
 	client := netguard.NewClient(netguard.Policy{Allow: r.fetcher.allowFor(ctx, botID)}, r.fetcher.opts...)
 	defer client.CloseIdleConnections()
 	limitedRedirects := false

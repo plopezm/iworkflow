@@ -54,7 +54,6 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 	if err != nil {
 		return "", err
 	}
-	defer x.finish()
 
 	client := netguard.NewClient(netguard.Policy{Allow: f.allowFor(ctx, botID)}, f.opts...)
 	defer client.CloseIdleConnections()
