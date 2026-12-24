@@ -698,3 +698,23 @@ test('R3-002: an uncancelled request keeps its submit pending, and the afterRequ
   keeper.hold(sent);
   assert.equal(keeper.size(), 1, 'its own afterRequest ends it');
 });
+
+test('a cancel made only on the kebab-case htmx:before-request event ends the submit too', async () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const button = treeNode('button', { attrs: { 'hx-include': '#title' } });
+  const request = { verb: 'post' };
+  const listeners = {};
+  formState.watchKebabCancel({ addEventListener: (name, listener) => { listeners[name] = listener; } }, keeper);
+  keeper.touch(sent, sent.controls[0].element);
+  formState.beginRequestSubmit(keeper, { requestConfig: request, elt: button }, { paneOf: () => sent, findAll: () => [sent.controls[0].element] });
+  // htmx dispatches it after htmx:beforeRequest, with the same detail; only this one is cancelled (hx-on::before-request).
+  const event = { defaultPrevented: false, detail: { requestConfig: request, elt: button } };
+  listeners['htmx:before-request'](event);
+  event.defaultPrevented = true;
+  await Promise.resolve();
+  sent.controls[0].value = 'Nueva';
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.hold(sent);
+  assert.equal(keeper.size(), 1);
+});

@@ -509,6 +509,12 @@ export function endIfCancelled(keeper, event, sub) {
   });
 }
 
+// htmx dispatches htmx:before-request (what hx-on::before-request hears) after htmx:beforeRequest, with the same detail; a
+// cancel made only there leaves the submit pending as well.
+export function watchKebabCancel(doc, keeper) {
+  doc.addEventListener('htmx:before-request', (event) => endIfCancelled(keeper, event, { request: event.detail?.requestConfig }));
+}
+
 // ----- browser wiring -------------------------------------------------------------------------
 
 const keeper = createFieldKeeper();
@@ -543,6 +549,7 @@ if (typeof document !== 'undefined' && typeof htmx !== 'undefined') {
       keeper.hold(pane, active && pane.contains(active) ? active : null, skip);
     }
   });
+  watchKebabCancel(document, keeper);
   // A non-GET request from a pane that sends one of its fields is a submit (beginRequestSubmit).
   document.addEventListener('htmx:beforeRequest', (event) => {
     endIfCancelled(keeper, event, beginRequestSubmit(keeper, event.detail, { findAll: includeTargets }));
