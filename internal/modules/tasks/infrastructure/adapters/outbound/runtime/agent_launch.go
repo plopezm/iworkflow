@@ -77,6 +77,12 @@ func hostEnvironment() []env.Var {
 	return parseEnviron(os.Environ())
 }
 
+// HostEnvironment returns the environment of this process as the agent launches inherit it. The btw forks of pi use it
+// too, so a fork runs with the environment of the agent it forks.
+func HostEnvironment() []env.Var {
+	return hostEnvironment()
+}
+
 // systemdRunAvailable reports whether systemd-run is on PATH of a Linux host. Cgroups exist only there.
 func systemdRunAvailable() bool {
 	if goruntime.GOOS != "linux" {

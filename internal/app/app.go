@@ -238,6 +238,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 			CursorSessionsDir: deps.Config.CursorSessionsDir,
 			Agy:               deps.Config.AgyBin,
 			AgySessionsDir:    deps.Config.AgySessionsDir,
+			PiAgentDir:        deps.Config.PiAgentDir,
+			PiBtwExtensions:   deps.Config.PiBtwExtensions,
 		},
 		ResolveRuntime: installedRuntimeResolver(settings.ResolveRuntime),
 		LaunchSettings: &launchSettings{prepareLaunch: settings.PrepareLaunch},

@@ -14,10 +14,13 @@ import (
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
-// chosenRuntime is the adapter that serves a task and the generation of the start that recorded it.
+// chosenRuntime is the adapter that serves a task and the generation of the start that recorded it. btw is the adapter
+// that answers the btw questions of the task: the one of its runtime, nil when the runtime has none or the task runs in a
+// terminal.
 type chosenRuntime struct {
 	generation uint64
 	adapter    outbound.AgentRuntime
+	btw        outbound.BtwRuntime
 }
 
 // AgentRuntimeRouter sends each task to the runtime its launch options select (the default when none),
@@ -33,6 +36,8 @@ type AgentRuntimeRouter struct {
 	// interactive holds the adapters that run the agent's own terminal UI, by runtime. A launch with Interactive set
 	// uses one of them when its runtime has one; otherwise it runs in chat.
 	interactive map[models.RuntimeID]outbound.AgentRuntime
+	// btw holds the adapters that answer the btw questions, by runtime. Each one forks the sessions of its own runtime.
+	btw map[models.RuntimeID]outbound.BtwRuntime
 	// resolver replaces a requested runtime that is not installed by one that is, or explains that none is. Nil keeps
 	// the requested runtime as it is.
 	resolver RuntimeResolver
@@ -84,6 +89,30 @@ func (r *AgentRuntimeRouter) WithInteractive(adapters map[models.RuntimeID]outbo
 	}
 	r.interactive = maps.Clone(adapters)
 	return r, nil
+}
+
+// WithBtw registers the adapters that answer btw questions, by runtime. Each must be a runtime already registered: a task
+// is answered by the adapter of the runtime it was started with (see Ask), so a runtime without one has no btw.
+func (r *AgentRuntimeRouter) WithBtw(adapters map[models.RuntimeID]outbound.BtwRuntime) (*AgentRuntimeRouter, error) {
+	for id, adapter := range adapters {
+		if adapter == nil {
+			return nil, werrors.Unsupported("runtime btw sin adaptador: " + id.String())
+		}
+		if _, registered := r.runtimes[id]; !registered {
+			return nil, werrors.Unsupported("runtime btw no registrado: " + id.String())
+		}
+	}
+	r.btw = maps.Clone(adapters)
+	return r, nil
+}
+
+// btwFor returns the btw adapter a task started on runtime id gets. A launch that runs in a terminal (adapter is not the
+// chat adapter of its runtime) gets none: btw answers only the chat sessions, as it does for claude.
+func (r *AgentRuntimeRouter) btwFor(id models.RuntimeID, adapter outbound.AgentRuntime) outbound.BtwRuntime {
+	if adapter != r.runtimes[id] {
+		return nil
+	}
+	return r.btw[id]
 }
 
 // resolve returns the adapter the launch options select. An interactive launch takes the terminal adapter of its
@@ -212,7 +241,11 @@ func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cw
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.generation++
-	r.chosen[taskID] = chosenRuntime{generation: r.generation, adapter: adapter}
+	var runtimeID models.RuntimeID
+	if options.Runtime != nil {
+		runtimeID = *options.Runtime
+	}
+	r.chosen[taskID] = chosenRuntime{generation: r.generation, adapter: adapter, btw: r.btwFor(runtimeID, adapter)}
 	return nil
 }
 
@@ -325,19 +358,18 @@ func (r *AgentRuntimeRouter) Subagents(ctx context.Context, taskID models.TaskID
 
 var _ outbound.BtwRuntime = (*AgentRuntimeRouter)(nil)
 
-// Ask answers a btw question with the runtime of the task, the one every other operation of the task uses. A task that
-// was never started has no session to fork (ErrBtwNotRunnable). A runtime that does not implement the btw port cannot
-// fork its session (ErrBtwUnsupported); the router does not widen AgentRuntime for it.
+// Ask answers a btw question with the btw adapter of the runtime the task was started with, recorded at start. A task that
+// was never started has no session to fork (ErrBtwNotRunnable). A runtime without a btw adapter, or a task run in a
+// terminal, cannot fork its session (ErrBtwUnsupported).
 func (r *AgentRuntimeRouter) Ask(ctx context.Context, taskID models.TaskID, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
-	adapter, ok := r.chosenAdapter(taskID)
+	entry, ok := r.chosenEntry(taskID)
 	if !ok {
 		return werrors.ErrBtwNotRunnable
 	}
-	btw, ok := adapter.(outbound.BtwRuntime)
-	if !ok {
+	if entry.btw == nil {
 		return werrors.ErrBtwUnsupported
 	}
-	return btw.Ask(ctx, taskID, cwd, sessionID, question, sink)
+	return entry.btw.Ask(ctx, taskID, cwd, sessionID, question, sink)
 }
 
 // Capabilities returns the capabilities of the task's adapter, or the minimal set for an unknown task.

@@ -31,6 +31,7 @@ const (
 	defaultGentlePiConfigDir = ".pi/gentle-ai"
 	defaultClaudeCredentials = ".claude/.credentials.json"
 	defaultCodexSessionsDir  = ".codex/sessions"
+	defaultPiAgentDir        = ".pi/agent"
 )
 
 // ErrMissingHome is returned when neither HOME nor USERPROFILE is set.
@@ -77,6 +78,12 @@ type Config struct {
 	CodexSessionsDir string
 	// ASRModelDir is the folder of the pre-converted Qwen3-ASR model that transcribes the recorded prompts.
 	ASRModelDir string
+	// PiAgentDir is the agent directory of pi (PI_CODING_AGENT_DIR, default ~/.pi/agent). The btw forks of pi find the
+	// extension of a packaged provider in its npm folder.
+	PiAgentDir string
+	// PiBtwExtensions replaces the extensions the btw forks of pi load (IWF_PI_BTW_EXTENSIONS, paths separated as in PATH).
+	// Empty keeps the discovery of the extension of the session's provider.
+	PiBtwExtensions []string
 }
 
 // DataDir is the folder holding everything iworkflow stores. IWF_HOME wins; else the folder the pointer
@@ -137,7 +144,20 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		ClaudeCredentialsPath: valueOr(getenv("IWF_CLAUDE_CREDENTIALS"), filepath.Join(home, defaultClaudeCredentials)),
 		ClaudeUsageURL:        strings.TrimSpace(getenv("IWF_CLAUDE_USAGE_URL")),
 		CodexSessionsDir:      valueOr(getenv("IWF_CODEX_SESSIONS_DIR"), filepath.Join(home, defaultCodexSessionsDir)),
+		PiAgentDir:            valueOr(getenv("PI_CODING_AGENT_DIR"), filepath.Join(home, defaultPiAgentDir)),
+		PiBtwExtensions:       pathList(getenv("IWF_PI_BTW_EXTENSIONS")),
 	}, nil
+}
+
+// pathList splits a list of paths separated as in PATH, dropping the blank entries. A blank value is no list.
+func pathList(value string) []string {
+	var paths []string
+	for _, entry := range filepath.SplitList(value) {
+		if trimmed := strings.TrimSpace(entry); trimmed != "" {
+			paths = append(paths, trimmed)
+		}
+	}
+	return paths
 }
 
 // valueOr returns value, or fallback when value is blank.
