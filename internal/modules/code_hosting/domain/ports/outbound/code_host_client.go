@@ -22,4 +22,16 @@ type CodeHostClient interface {
 	LatestPipeline(ctx context.Context, settings models.CodeHostSettings, project string, iid uint64) (*models.Pipeline, error)
 	// MergeMergeRequest merges the request; removeSourceBranch also deletes its source branch on the provider and squash merges its commits into one.
 	MergeMergeRequest(ctx context.Context, settings models.CodeHostSettings, project string, iid uint64, removeSourceBranch bool, squash bool) (models.MergeRequest, error)
+
+	// ListRepositories returns one page of the repositories the token can read.
+	ListRepositories(ctx context.Context, settings models.CodeHostSettings, page models.Page) ([]models.Repository, error)
+	GetRepository(ctx context.Context, settings models.CodeHostSettings, project string) (models.Repository, error)
+	// ListIssues returns one page of the issues of the project in the given state. Pull requests are not issues.
+	ListIssues(ctx context.Context, settings models.CodeHostSettings, project string, state models.ListState, page models.Page) ([]models.Issue, error)
+	GetIssue(ctx context.Context, settings models.CodeHostSettings, project string, number uint64) (models.Issue, error)
+	CreateIssue(ctx context.Context, settings models.CodeHostSettings, project string, issue models.NewIssue) (models.Issue, error)
+	// ListMergeRequests returns one page of the pull or merge requests of the project in the given state.
+	ListMergeRequests(ctx context.Context, settings models.CodeHostSettings, project string, state models.ListState, page models.Page) ([]models.MergeRequest, error)
+	// CreateComment comments on an issue or on a pull or merge request (kind), never edits or deletes one.
+	CreateComment(ctx context.Context, settings models.CodeHostSettings, project string, kind models.ThreadKind, number uint64, body string) (models.Comment, error)
 }

@@ -141,6 +141,7 @@ type refJSON struct {
 type pullJSON struct {
 	Number         uint64  `json:"number"`
 	Title          string  `json:"title"`
+	Body           *string `json:"body"`
 	State          string  `json:"state"`
 	HTMLURL        string  `json:"html_url"`
 	Merged         *bool   `json:"merged"`
@@ -155,6 +156,7 @@ func (p pullJSON) toDomain() models.MergeRequest {
 	return models.MergeRequest{
 		IID:          p.Number,
 		Title:        p.Title,
+		Description:  stringOrEmpty(p.Body),
 		State:        mapPullState(p.State, merged),
 		SourceBranch: p.Head.Name,
 		TargetBranch: p.Base.Name,

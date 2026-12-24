@@ -43,6 +43,16 @@ type Module struct {
 	CreateTaskMergeRequest *application.CreateTaskMergeRequest
 	MergeTaskMergeRequest  *application.MergeTaskMergeRequest
 	PushTaskBranch         *application.PushTaskBranch
+	// Collaboration use cases: read and write issues and requests, never merge, close or delete. The bot integrations use them.
+	ListRepositories  *application.ListRepositories
+	GetRepository     *application.GetRepository
+	ListIssues        *application.ListIssues
+	GetIssue          *application.GetIssue
+	CreateIssue       *application.CreateIssue
+	ListMergeRequests *application.ListMergeRequests
+	ReadMergeRequest  *application.ReadMergeRequest
+	OpenMergeRequest  *application.OpenMergeRequest
+	CommentOn         *application.CommentOn
 	// RemoteMerge is bound to MergeTaskMergeRequest; the tasks module consumes it.
 	RemoteMerge *application.RemoteMerge
 
@@ -95,6 +105,15 @@ func NewModule(deps Deps) *Module {
 	pushTaskBranch := application.NewPushTaskBranch(resolver, gitRemote)
 	countUnpushed := application.NewCountUnpushedCommits(resolver, gitRemote)
 	return &Module{
+		ListRepositories:       application.NewListRepositories(repository, clients),
+		GetRepository:          application.NewGetRepository(repository, clients),
+		ListIssues:             application.NewListIssues(repository, clients),
+		GetIssue:               application.NewGetIssue(repository, clients),
+		CreateIssue:            application.NewCreateIssue(repository, clients),
+		ListMergeRequests:      application.NewListMergeRequests(repository, clients),
+		ReadMergeRequest:       application.NewReadMergeRequest(repository, clients),
+		OpenMergeRequest:       application.NewOpenMergeRequest(repository, clients),
+		CommentOn:              application.NewCommentOn(repository, clients),
 		GetSettings:            getSettings,
 		SaveSettings:           saveSettings,
 		TestConnection:         testConnection,
