@@ -9,7 +9,7 @@ import (
 // Callers test them with errors.Is.
 var (
 	// ErrApprovalPending means a tool action needs the user's approval first, so it did not run. The request is pending
-	// (see ApprovalPendingError), the user is told about it, and the app does not run the action later.
+	// (see ApprovalPendingError) and the app does not run the action later.
 	ErrApprovalPending = errors.New("the action was not run: the user must allow it first")
 	// ErrApprovalDenied means the user refused the tool action, so it did not run and is not asked again.
 	ErrApprovalDenied = errors.New("the action was not run: the user refused it; do not retry it")
@@ -25,7 +25,7 @@ type ApprovalPendingError struct {
 
 // Error tells the model that the action did not run, which request is pending, and what to do next.
 func (e *ApprovalPendingError) Error() string {
-	return fmt.Sprintf("%s; pending request %s; the user has been notified. Continue with other work and repeat this call later, once they have decided; the app does not repeat it for you", ErrApprovalPending.Error(), e.RequestID)
+	return fmt.Sprintf("%s; pending request %s; the user can answer it on the Permissions screen. Continue with other work and repeat this call later, once they have decided; the app does not repeat it for you", ErrApprovalPending.Error(), e.RequestID)
 }
 
 // Unwrap returns ErrApprovalPending so errors.Is matches it.
