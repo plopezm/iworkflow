@@ -13,7 +13,7 @@ import (
 )
 
 // TestBotFormReadsTheWorkspacesAndTheirWriteFlag: a workspace is assigned when its box is ticked, and it is writable only when
-// its write box is ticked too. A write box without its visible box is ignored: a workspace is never writable without being seen.
+// its write box is ticked too. Write implies See: a write box without its visible box assigns the workspace as writable.
 func TestBotFormReadsTheWorkspacesAndTheirWriteFlag(t *testing.T) {
 	body := "name=Ana&workspace=ws-a&workspace=ws-b&workspace_write=ws-b&workspace_write=ws-c"
 	req := httptest.NewRequest(http.MethodPost, "/bots/bot/b1/save", strings.NewReader(body))
@@ -28,7 +28,9 @@ func TestBotFormReadsTheWorkspacesAndTheirWriteFlag(t *testing.T) {
 	require.NoError(t, err)
 	wsB, err := models.NewWorkspaceAccess("ws-b", true)
 	require.NoError(t, err)
-	assert.Equal(t, []models.WorkspaceAccess{wsA, wsB}, access)
+	wsC, err := models.NewWorkspaceAccess("ws-c", true)
+	require.NoError(t, err)
+	assert.Equal(t, []models.WorkspaceAccess{wsA, wsB, wsC}, access)
 }
 
 func TestBotFormWithoutWorkspacesAssignsNone(t *testing.T) {

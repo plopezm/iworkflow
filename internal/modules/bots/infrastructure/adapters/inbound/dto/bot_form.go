@@ -59,15 +59,21 @@ func DecodeBotForm(r *http.Request) (BotForm, error) {
 	return form, nil
 }
 
-// WorkspaceAccess is the assignment the form asks for: each visible workspace, writable only when its write box is ticked as
-// well. A write box without its visible box is ignored, so a workspace is never writable without being seen.
+// WorkspaceAccess is the assignment the form asks for: each workspace ticked as visible or as writable, writable when its
+// write box is ticked. Write implies See: a workspace ticked only as writable is assigned as writable too.
 func (f BotForm) WorkspaceAccess() ([]models.WorkspaceAccess, error) {
 	writable := make(map[string]bool, len(f.WorkspacesWrite))
 	for _, id := range f.WorkspacesWrite {
 		writable[id] = true
 	}
-	access := make([]models.WorkspaceAccess, 0, len(f.Workspaces))
-	for _, id := range f.Workspaces {
+	ids := append(append([]string(nil), f.Workspaces...), f.WorkspacesWrite...)
+	seen := make(map[string]bool, len(ids))
+	access := make([]models.WorkspaceAccess, 0, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		item, err := models.NewWorkspaceAccess(id, writable[id])
 		if err != nil {
 			return nil, fmt.Errorf("read the workspace form: %w", err)
