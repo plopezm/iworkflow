@@ -157,7 +157,10 @@ func (h *Handlers) editorOf(ctx context.Context, botID string, id string) (state
 			continue
 		}
 		skills, err := h.skillOptions(ctx, botID, schedule.Skills())
-		form := state.ScheduleForm{ID: schedule.ID(), Name: schedule.Name(), Prompt: schedule.Prompt(), When: whenText(schedule), Skills: skills}
+		form := state.ScheduleForm{
+			ID: schedule.ID(), Name: schedule.Name(), Prompt: models.PromptShown(schedule.Prompt()),
+			PromptBase: models.PromptBase(schedule.Prompt()), When: whenText(schedule), Skills: skills,
+		}
 		return form, err
 	}
 	return state.ScheduleForm{}, berrors.ErrScheduleNotFound
@@ -209,6 +212,10 @@ func (h *Handlers) editSchedule(ctx context.Context, botID string, form dto.Sche
 	}
 	name, prompt, skills, when := form.Name, form.Prompt, form.Skills, form.When
 	edit := application.ScheduleEdit{Name: &name, Prompt: &prompt, Skills: &skills}
+	if form.PromptBase != "" {
+		base := form.PromptBase
+		edit.PromptBase = &base
+	}
 	if changedWhen {
 		edit.When = &when
 	}
@@ -222,7 +229,7 @@ func (h *Handlers) editSchedule(ctx context.Context, botID string, form dto.Sche
 // checked. The error of reading the skills is returned next to it, so the screen can show it.
 func (h *Handlers) typedEditor(ctx context.Context, botID string, form dto.ScheduleForm) (state.ScheduleForm, error) {
 	skills, err := h.skillOptions(ctx, botID, form.Skills)
-	return state.ScheduleForm{ID: form.ID, Name: form.Name, Prompt: form.Prompt, When: form.When, Skills: skills}, err
+	return state.ScheduleForm{ID: form.ID, Name: form.Name, Prompt: form.Prompt, PromptBase: form.PromptBase, When: form.When, Skills: skills}, err
 }
 
 // skillOptions lists the bot's skills with the named ones checked. A name the bot no longer has is listed too, as missing,

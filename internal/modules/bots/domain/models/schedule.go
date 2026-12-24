@@ -1,6 +1,8 @@
 package models
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -158,9 +160,24 @@ func cleanPrompt(prompt string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(prompt, "\r\n", "\n"), "\r", "\n")
 }
 
-// SamePrompt reports whether two prompt texts are the same prompt once stored. Line breaks and surrounding space do not count.
+// PromptShown is the prompt as a form shows it and sends it back: a NUL byte, which a form cannot carry, becomes U+FFFD, and
+// the line breaks are the ones of cleanPrompt. A save compares the text it receives with this form, never with the raw
+// stored bytes.
+func PromptShown(prompt string) string {
+	return cleanPrompt(strings.ReplaceAll(prompt, "\x00", "\uFFFD"))
+}
+
+// PromptBase is the digest of the prompt as the editor showed it (see PromptShown). The editor sends it back with the
+// text, so a save tells apart a text the user changed from a stale copy of a prompt the bot has changed meanwhile.
+func PromptBase(prompt string) string {
+	sum := sha256.Sum256([]byte(PromptShown(prompt)))
+	return hex.EncodeToString(sum[:])
+}
+
+// SamePrompt reports whether two prompt texts are the same prompt as a form shows them. Line breaks, surrounding space and a
+// NUL byte (shown as U+FFFD) do not count.
 func SamePrompt(a string, b string) bool {
-	return cleanPrompt(a) == cleanPrompt(b)
+	return PromptShown(a) == PromptShown(b)
 }
 
 // PromptByBot reports whether the bot wrote the prompt, so the prompt does not count as the user's words.
@@ -191,6 +208,31 @@ func (s Schedule) ChangedBy(author ScheduleAuthor, promptChanged bool) Schedule 
 		s.promptByBot = true
 	}
 	return s
+}
+
+// ProvenanceChange says which of the two provenance flags a change moves. The flags move only in these ways: the user's
+// prompt change clears both, and the bot's changes set them. A change that names no flag leaves the stored flags alone.
+type ProvenanceChange struct {
+	// Clear clears both flags: the user changed the prompt, so it is the user's again.
+	Clear bool
+	// PromptByBot sets the flag that the bot wrote the prompt.
+	PromptByBot bool
+	// InheritsMark sets the flag that every run starts with the web mark.
+	InheritsMark bool
+}
+
+// Provenance returns the flag change of a change made by the author. promptChanged says the prompt text was set or changed.
+// The user's other changes move nothing; the bot's change marks the schedule only when the bot acts from a marked conversation.
+func (a ScheduleAuthor) Provenance(promptChanged bool) ProvenanceChange {
+	if !a.Bot {
+		return ProvenanceChange{Clear: promptChanged}
+	}
+	return ProvenanceChange{PromptByBot: promptChanged, InheritsMark: a.Marked}
+}
+
+// None reports whether the change moves no flag.
+func (c ProvenanceChange) None() bool {
+	return !c.Clear && !c.PromptByBot && !c.InheritsMark
 }
 
 // BotID is the bot that owns the schedule.

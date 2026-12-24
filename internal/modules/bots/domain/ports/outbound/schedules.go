@@ -19,8 +19,12 @@ type ScheduleRepository interface {
 	CountSchedules(ctx context.Context, botID string) (int, error)
 	// SaveSchedule inserts a schedule. It fails with ErrBotNotFound when the bot does not exist.
 	SaveSchedule(ctx context.Context, schedule models.Schedule) error
-	// UpdateSchedule replaces the editable fields. It fails with ErrScheduleNotFound.
+	// UpdateSchedule replaces the editable fields. It never writes the provenance flags: a copy read before another change
+	// must not erase a mark set meanwhile (see SetScheduleProvenance). It fails with ErrScheduleNotFound.
 	UpdateSchedule(ctx context.Context, schedule models.Schedule) error
+	// SetScheduleProvenance applies the flag change to the bot's schedule and nothing else. A flag the change does not name
+	// keeps its stored value. It fails with ErrScheduleNotFound.
+	SetScheduleProvenance(ctx context.Context, botID string, id string, change models.ProvenanceChange) error
 	// SetScheduleCompleted sets only the completed flag of the bot's schedule, and nothing else: its updated time, its prompt
 	// and its provenance stay as they are. It fails with ErrScheduleNotFound.
 	SetScheduleCompleted(ctx context.Context, botID string, id string, completed bool) error

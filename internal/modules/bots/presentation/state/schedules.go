@@ -148,8 +148,10 @@ type ScheduleForm struct {
 	ID     string
 	Name   string
 	Prompt string
-	When   string
-	Skills []SkillOption
+	// PromptBase is the digest of the prompt the editor showed (models.PromptBase), sent back with the save.
+	PromptBase string
+	When       string
+	Skills     []SkillOption
 }
 
 // ExecutionRow is one run of the history, newest first. Output is the start of what the run answered; OutputTruncated says

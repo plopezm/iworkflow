@@ -15,6 +15,8 @@ type SkillDeps struct {
 	Memory MemoryDeps
 	// Paths judges the paths of a script command against the bot's directory.
 	Paths outbound.ScriptPaths
+	// Schedules marks the schedules that run a skill a marked conversation changes.
+	Schedules outbound.ScheduleRepository
 }
 
 // By returns the deps for the changes of an actor (see MemoryDeps.By).

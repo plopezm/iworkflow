@@ -88,7 +88,7 @@ func (r *Repository) SaveSchedule(ctx context.Context, schedule models.Schedule)
 	return nil
 }
 
-// UpdateSchedule replaces the editable fields of a schedule of the bot.
+// UpdateSchedule replaces the editable fields of a schedule of the bot. The provenance flags are left as they are stored.
 func (r *Repository) UpdateSchedule(ctx context.Context, schedule models.Schedule) error {
 	params, err := scheduleParams(schedule)
 	if err != nil {
@@ -98,10 +98,29 @@ func (r *Repository) UpdateSchedule(ctx context.Context, schedule models.Schedul
 		Name: schedule.Name(), Prompt: schedule.Prompt(), Kind: string(schedule.Kind()), CronExpr: schedule.Cron(),
 		RunAt: params.runAt, Timezone: schedule.Timezone(), Skills: params.skills, Paused: boolInt(schedule.Paused()),
 		Completed: boolInt(schedule.Completed()), UpdatedAt: formatTime(schedule.UpdatedAt()),
-		PromptByBot: boolInt(schedule.PromptByBot()), InheritsMark: boolInt(schedule.InheritsMark()),
 		BotID: schedule.BotID(), ID: schedule.ID(),
 	})
 	return affected(changed, err, berrors.ErrScheduleNotFound)
+}
+
+// SetScheduleProvenance applies a flag change to the bot's schedule. A clear comes first and stands alone; the sets follow,
+// so a failure in between leaves a flag set rather than cleared.
+func (r *Repository) SetScheduleProvenance(ctx context.Context, botID string, id string, change models.ProvenanceChange) error {
+	if change.Clear {
+		changed, err := r.queries.ClearScheduleProvenance(ctx, gen.ClearScheduleProvenanceParams{BotID: botID, ID: id})
+		return affected(changed, err, berrors.ErrScheduleNotFound)
+	}
+	if change.PromptByBot {
+		changed, err := r.queries.SetSchedulePromptByBot(ctx, gen.SetSchedulePromptByBotParams{BotID: botID, ID: id})
+		if err := affected(changed, err, berrors.ErrScheduleNotFound); err != nil {
+			return err
+		}
+	}
+	if change.InheritsMark {
+		changed, err := r.queries.SetScheduleInheritsMark(ctx, gen.SetScheduleInheritsMarkParams{BotID: botID, ID: id})
+		return affected(changed, err, berrors.ErrScheduleNotFound)
+	}
+	return nil
 }
 
 // SetScheduleCompleted sets the completed flag of the bot's schedule and nothing else.

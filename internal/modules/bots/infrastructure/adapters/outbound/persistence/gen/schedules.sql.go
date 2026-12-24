@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const clearScheduleProvenance = `-- name: ClearScheduleProvenance :execrows
+UPDATE bot_schedules SET prompt_by_bot = 0, inherits_mark = 0 WHERE bot_id = ? AND id = ?
+`
+
+type ClearScheduleProvenanceParams struct {
+	BotID string
+	ID    string
+}
+
+func (q *Queries) ClearScheduleProvenance(ctx context.Context, arg ClearScheduleProvenanceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearScheduleProvenance, arg.BotID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countBotSchedules = `-- name: CountBotSchedules :one
 SELECT COUNT(*) FROM bot_schedules WHERE bot_id = ?
 `
@@ -388,6 +405,40 @@ func (q *Queries) SetScheduleCompleted(ctx context.Context, arg SetScheduleCompl
 	return result.RowsAffected()
 }
 
+const setScheduleInheritsMark = `-- name: SetScheduleInheritsMark :execrows
+UPDATE bot_schedules SET inherits_mark = 1 WHERE bot_id = ? AND id = ?
+`
+
+type SetScheduleInheritsMarkParams struct {
+	BotID string
+	ID    string
+}
+
+func (q *Queries) SetScheduleInheritsMark(ctx context.Context, arg SetScheduleInheritsMarkParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setScheduleInheritsMark, arg.BotID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setSchedulePromptByBot = `-- name: SetSchedulePromptByBot :execrows
+UPDATE bot_schedules SET prompt_by_bot = 1 WHERE bot_id = ? AND id = ?
+`
+
+type SetSchedulePromptByBotParams struct {
+	BotID string
+	ID    string
+}
+
+func (q *Queries) SetSchedulePromptByBot(ctx context.Context, arg SetSchedulePromptByBotParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSchedulePromptByBot, arg.BotID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateExecution = `-- name: UpdateExecution :execrows
 UPDATE bot_schedule_runs SET origin = ?, status = ?, started_at = ?, finished_at = ?, session_id = ?, output = ?, error = ?
 WHERE bot_id = ? AND id = ?
@@ -425,27 +476,27 @@ func (q *Queries) UpdateExecution(ctx context.Context, arg UpdateExecutionParams
 
 const updateSchedule = `-- name: UpdateSchedule :execrows
 UPDATE bot_schedules SET name = ?, prompt = ?, kind = ?, cron_expr = ?, run_at = ?, timezone = ?, skills = ?, paused = ?,
-    completed = ?, updated_at = ?, prompt_by_bot = ?, inherits_mark = ?
+    completed = ?, updated_at = ?
 WHERE bot_id = ? AND id = ?
 `
 
 type UpdateScheduleParams struct {
-	Name         string
-	Prompt       string
-	Kind         string
-	CronExpr     string
-	RunAt        string
-	Timezone     string
-	Skills       string
-	Paused       int64
-	Completed    int64
-	UpdatedAt    string
-	PromptByBot  int64
-	InheritsMark int64
-	BotID        string
-	ID           string
+	Name      string
+	Prompt    string
+	Kind      string
+	CronExpr  string
+	RunAt     string
+	Timezone  string
+	Skills    string
+	Paused    int64
+	Completed int64
+	UpdatedAt string
+	BotID     string
+	ID        string
 }
 
+// The provenance flags are not written here: a copy read before another change would write back a stale mark. They move
+// only through the statements below, which name the flag they change.
 func (q *Queries) UpdateSchedule(ctx context.Context, arg UpdateScheduleParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateSchedule,
 		arg.Name,
@@ -458,8 +509,6 @@ func (q *Queries) UpdateSchedule(ctx context.Context, arg UpdateScheduleParams) 
 		arg.Paused,
 		arg.Completed,
 		arg.UpdatedAt,
-		arg.PromptByBot,
-		arg.InheritsMark,
 		arg.BotID,
 		arg.ID,
 	)

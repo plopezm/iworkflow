@@ -125,6 +125,7 @@ templ scheduleEditor(form state.ScheduleForm, botID string) {
 			<input type="hidden" name="schedule_id" value={ form.ID }/>
 		}
 		@ui.TextField(ui.FieldProps{Label: msgScheduleName.T(ctx), Name: "name", Value: form.Name, Required: true, Attrs: templ.Attributes{"maxlength": "120"}})
+		<input type="hidden" name="prompt_base" value={ form.PromptBase }/>
 		@ui.TextArea(ui.FieldProps{Label: msgSchedulePrompt.T(ctx), Name: "prompt", Value: form.Prompt, Required: true, Large: true})
 		<p class="muted text-xs">{ msgSchedulePromptHint.T(ctx) }</p>
 		@ui.TextField(ui.FieldProps{Label: msgScheduleWhen.T(ctx), Name: "when", Value: form.When, Required: true, Placeholder: msgScheduleWhenPlaceholder.T(ctx)})

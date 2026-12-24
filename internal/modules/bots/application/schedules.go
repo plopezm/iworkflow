@@ -37,12 +37,15 @@ type ScheduleInput struct {
 	Skills []string
 }
 
-// ScheduleEdit changes a schedule. A nil field is kept as it is.
+// ScheduleEdit changes a schedule. A nil field is kept as it is. PromptBase is the digest of the prompt the editor showed
+// (see models.PromptBase); when it is set, a prompt equal to that digest is not a change, so a stale copy of the prompt
+// does not overwrite a prompt the bot changed meanwhile.
 type ScheduleEdit struct {
-	Name   *string
-	Prompt *string
-	When   *string
-	Skills *[]string
+	Name       *string
+	Prompt     *string
+	PromptBase *string
+	When       *string
+	Skills     *[]string
 }
 
 // ScheduleView is a schedule with the instant of its next run; zero when it has none (paused or completed).
@@ -136,6 +139,7 @@ func (u *EditSchedule) Execute(ctx context.Context, botID string, id string, edi
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
 	}
 	now := u.deps.Clock.Now()
+	promptChanged := edit.Prompt != nil && promptEdited(*edit.Prompt, edit.PromptBase, current.Prompt())
 	spec := models.ScheduleSpec{
 		Name: current.Name(), Prompt: current.Prompt(), Kind: current.Kind(), Cron: current.Cron(), RunAt: current.RunAt(),
 		Timezone: current.Timezone(), Skills: current.Skills(),
@@ -143,7 +147,7 @@ func (u *EditSchedule) Execute(ctx context.Context, botID string, id string, edi
 	if edit.Name != nil {
 		spec.Name = *edit.Name
 	}
-	if edit.Prompt != nil {
+	if promptChanged {
 		spec.Prompt = *edit.Prompt
 	}
 	if edit.Skills != nil {
@@ -163,13 +167,34 @@ func (u *EditSchedule) Execute(ctx context.Context, botID string, id string, edi
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
 	}
-	promptChanged := edit.Prompt != nil && !models.SamePrompt(*edit.Prompt, current.Prompt())
-	updated = updated.ChangedBy(scheduleAuthorOf(ctx), promptChanged)
+	author := scheduleAuthorOf(ctx)
 	if err := u.deps.Schedules.UpdateSchedule(ctx, updated); err != nil {
 		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
 	}
+	if err := applyProvenance(ctx, u.deps, botID, id, author.Provenance(promptChanged)); err != nil {
+		return models.Schedule{}, fmt.Errorf("edit schedule: %w", err)
+	}
 	wake(u.deps)
-	return updated, nil
+	return updated.ChangedBy(author, promptChanged), nil
+}
+
+// promptEdited reports whether an edit changes the prompt. A save that sends the digest of the prompt the editor showed is
+// compared with that digest, so a prompt the user did not touch is not a change even when the bot changed it meanwhile. A
+// save without the digest is compared with the stored prompt.
+func promptEdited(submitted string, base *string, stored string) bool {
+	if base != nil {
+		return models.PromptBase(submitted) != *base
+	}
+	return !models.SamePrompt(submitted, stored)
+}
+
+// applyProvenance stores the flag change of a change, after the schedule itself is stored. A change that moves no flag
+// stores nothing.
+func applyProvenance(ctx context.Context, deps ScheduleDeps, botID string, id string, change models.ProvenanceChange) error {
+	if change.None() {
+		return nil
+	}
+	return deps.Schedules.SetScheduleProvenance(ctx, botID, id, change)
 }
 
 // PauseSchedule stops a schedule from firing until it is resumed.
@@ -199,12 +224,15 @@ func (u *ResumeSchedule) Execute(ctx context.Context, botID string, id string) (
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("resume schedule: %w", err)
 	}
-	resumed = resumed.ChangedBy(scheduleAuthorOf(ctx), false)
+	author := scheduleAuthorOf(ctx)
 	if err := u.deps.Schedules.UpdateSchedule(ctx, resumed); err != nil {
 		return models.Schedule{}, fmt.Errorf("resume schedule: %w", err)
 	}
+	if err := applyProvenance(ctx, u.deps, botID, id, author.Provenance(false)); err != nil {
+		return models.Schedule{}, fmt.Errorf("resume schedule: %w", err)
+	}
 	wake(u.deps)
-	return resumed, nil
+	return resumed.ChangedBy(author, false), nil
 }
 
 // DeleteSchedule stops the schedule's runs in progress and removes the schedule with its history.
@@ -244,8 +272,9 @@ func (u *RunScheduleNow) Execute(ctx context.Context, botID string, id string) (
 	}
 	// A run the bot starts from a marked conversation is marked, and so is the schedule: it is stored before the run starts,
 	// so the run reads the mark back.
-	if marked := current.ChangedBy(scheduleAuthorOf(ctx), false); marked.InheritsMark() != current.InheritsMark() {
-		if err := u.deps.Schedules.UpdateSchedule(ctx, marked); err != nil {
+	author := scheduleAuthorOf(ctx)
+	if marked := current.ChangedBy(author, false); marked.InheritsMark() != current.InheritsMark() {
+		if err := applyProvenance(ctx, u.deps, botID, id, author.Provenance(false)); err != nil {
 			return models.Execution{}, fmt.Errorf("run schedule now: %w", err)
 		}
 	}
@@ -296,12 +325,16 @@ func setPaused(ctx context.Context, deps ScheduleDeps, botID string, id string, 
 	if err != nil {
 		return models.Schedule{}, fmt.Errorf("pause schedule: %w", err)
 	}
-	changed := current.Pause(deps.Clock.Now()).ChangedBy(scheduleAuthorOf(ctx), false)
+	author := scheduleAuthorOf(ctx)
+	changed := current.Pause(deps.Clock.Now())
 	if err := deps.Schedules.UpdateSchedule(ctx, changed); err != nil {
 		return models.Schedule{}, fmt.Errorf("pause schedule: %w", err)
 	}
+	if err := applyProvenance(ctx, deps, botID, id, author.Provenance(false)); err != nil {
+		return models.Schedule{}, fmt.Errorf("pause schedule: %w", err)
+	}
 	wake(deps)
-	return changed, nil
+	return changed.ChangedBy(author, false), nil
 }
 
 // readWhen turns the text of a schedule into its timing, in the zone of the clock. A cron expression is checked by the

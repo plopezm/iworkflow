@@ -18,9 +18,20 @@ INSERT INTO bot_schedules (id, bot_id, name, prompt, kind, cron_expr, run_at, ti
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateSchedule :execrows
+-- The provenance flags are not written here: a copy read before another change would write back a stale mark. They move
+-- only through the statements below, which name the flag they change.
 UPDATE bot_schedules SET name = ?, prompt = ?, kind = ?, cron_expr = ?, run_at = ?, timezone = ?, skills = ?, paused = ?,
-    completed = ?, updated_at = ?, prompt_by_bot = ?, inherits_mark = ?
+    completed = ?, updated_at = ?
 WHERE bot_id = ? AND id = ?;
+
+-- name: ClearScheduleProvenance :execrows
+UPDATE bot_schedules SET prompt_by_bot = 0, inherits_mark = 0 WHERE bot_id = ? AND id = ?;
+
+-- name: SetSchedulePromptByBot :execrows
+UPDATE bot_schedules SET prompt_by_bot = 1 WHERE bot_id = ? AND id = ?;
+
+-- name: SetScheduleInheritsMark :execrows
+UPDATE bot_schedules SET inherits_mark = 1 WHERE bot_id = ? AND id = ?;
 
 -- name: DeleteSchedule :execrows
 DELETE FROM bot_schedules WHERE bot_id = ? AND id = ?;

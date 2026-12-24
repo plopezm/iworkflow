@@ -3,7 +3,9 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -20,11 +22,12 @@ const skillManageSchema = `{"type":"object","properties":{` +
 
 // skillManageUses are the use cases behind skill_manage, already bound to the bot as their actor.
 type skillManageUses struct {
-	read   *ReadStoredSkill
-	create *CreateSkill
-	update *UpdateSkill
-	remove *DeleteSkill
-	deps   MemoryDeps
+	read      *ReadStoredSkill
+	create    *CreateSkill
+	update    *UpdateSkill
+	remove    *DeleteSkill
+	deps      MemoryDeps
+	schedules outbound.ScheduleRepository
 }
 
 // NewSkillManageTools offers skill_manage, which creates, edits and deletes the bot's own markdown skills. The tool always
@@ -34,7 +37,7 @@ func NewSkillManageTools(deps SkillDeps) ToolProviderFunc {
 	botDeps := deps.By(models.ActorBot)
 	uses := skillManageUses{
 		read: NewReadStoredSkill(botDeps), create: NewCreateSkill(botDeps), update: NewUpdateSkill(botDeps),
-		remove: NewDeleteSkill(botDeps), deps: botDeps.Memory,
+		remove: NewDeleteSkill(botDeps), deps: botDeps.Memory, schedules: deps.Schedules,
 	}
 	return func(bot models.Bot) []outbound.Tool {
 		id := bot.ID()
@@ -55,6 +58,10 @@ func NewSkillManageTools(deps SkillDeps) ToolProviderFunc {
 
 // run performs one action. The model's input is read into a fixed shape, so any field the schema does not name, such as a
 // kind or a command, is ignored: the skill it makes is always markdown.
+//
+// A change made from a conversation that has read web content marks every schedule that runs the skill: the schedule's
+// runs start with the mark, as the conversation that changed the skill does. The schedules are read before the change, so a
+// change that cannot mark them is refused before it happens.
 func (u skillManageUses) run(ctx context.Context, botID string, args json.RawMessage) (string, error) {
 	var in struct {
 		Action       string `json:"action"`
@@ -65,42 +72,99 @@ func (u skillManageUses) run(ctx context.Context, botID string, args json.RawMes
 	if err := decodeArgs(args, &in); err != nil {
 		return "", err
 	}
-	switch in.Action {
+	marked, err := u.conversationMarked(ctx, botID)
+	if err != nil {
+		return "", err
+	}
+	if marked {
+		if u.schedules == nil {
+			return "", errors.New("skill_manage cannot check the schedules of the conversation: no schedule store is configured")
+		}
+		if _, err := u.schedules.ListSchedules(ctx, botID); err != nil {
+			return "", fmt.Errorf("the schedules that use the skill cannot be checked, so the skill is not changed: %w", err)
+		}
+	}
+	name, text, err := u.change(ctx, botID, in.Action, in.Name, in.Description, in.Instructions)
+	if err != nil {
+		return "", err
+	}
+	if marked {
+		if err := u.markSchedulesUsing(ctx, botID, name); err != nil {
+			return "", fmt.Errorf("the skill changed, but its schedules could not be marked: %w", err)
+		}
+	}
+	return text, nil
+}
+
+// change performs the action on the skill and returns the name of the skill and the answer for the model.
+func (u skillManageUses) change(ctx context.Context, botID string, action string, skillName string, description string, instructions string) (string, string, error) {
+	switch action {
 	case "create":
 		skill, err := u.create.Execute(ctx, botID, models.SkillSpec{
-			Name: in.Name, Description: in.Description, Kind: models.SkillMarkdown, Instructions: in.Instructions,
+			Name: skillName, Description: description, Kind: models.SkillMarkdown, Instructions: instructions,
 		})
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
-		return "created skill " + skill.Name(), nil
+		return skill.Name(), "created skill " + skill.Name(), nil
 	case "edit":
 		// The row is read as stored, so a legacy row that no longer validates can be repaired by naming valid values.
-		current, err := u.read.Execute(ctx, botID, in.Name)
+		current, err := u.read.Execute(ctx, botID, skillName)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if err := refuseScriptChange(u.deps, models.SkillKind(current.Kind)); err != nil {
-			return "", err
+			return "", "", err
 		}
 		spec := models.SkillSpec{
 			Name: current.Name, Description: current.Description, Kind: models.SkillKind(current.Kind), Instructions: current.Instructions,
 		}
-		if strings.TrimSpace(in.Description) != "" {
-			spec.Description = in.Description
+		if strings.TrimSpace(description) != "" {
+			spec.Description = description
 		}
-		if strings.TrimSpace(in.Instructions) != "" {
-			spec.Instructions = in.Instructions
+		if strings.TrimSpace(instructions) != "" {
+			spec.Instructions = instructions
 		}
 		if _, err := u.update.Execute(ctx, botID, spec); err != nil {
-			return "", err
+			return "", "", err
 		}
-		return "updated skill " + current.Name, nil
+		return current.Name, "updated skill " + current.Name, nil
 	case "delete":
-		if err := u.remove.Execute(ctx, botID, in.Name); err != nil {
-			return "", err
+		if err := u.remove.Execute(ctx, botID, skillName); err != nil {
+			return "", "", err
 		}
-		return "deleted skill " + in.Name, nil
+		return skillName, "deleted skill " + skillName, nil
 	}
-	return "", fmt.Errorf("%w: the action %q must be create, edit or delete", berrors.ErrInvalidSkill, in.Action)
+	return "", "", fmt.Errorf("%w: the action %q must be create, edit or delete", berrors.ErrInvalidSkill, action)
+}
+
+// conversationMarked reports whether the conversation the call runs in has read web content. A call outside a conversation
+// has no mark.
+func (u skillManageUses) conversationMarked(ctx context.Context, botID string) (bool, error) {
+	scope, ok := RunScopeOf(ctx)
+	if !ok || scope.SessionID == "" {
+		return false, nil
+	}
+	marked, err := NewWebState(u.deps).Marked(ctx, botID, scope.SessionID)
+	if err != nil {
+		return false, fmt.Errorf("the conversation cannot be checked, so the skill is not changed: %w", err)
+	}
+	return marked, nil
+}
+
+// markSchedulesUsing marks every schedule of the bot that attaches the skill. The mark only ever sets the flag.
+func (u skillManageUses) markSchedulesUsing(ctx context.Context, botID string, skill string) error {
+	schedules, err := u.schedules.ListSchedules(ctx, botID)
+	if err != nil {
+		return fmt.Errorf("list schedules: %w", err)
+	}
+	for _, schedule := range schedules {
+		if !slices.Contains(schedule.Skills(), skill) {
+			continue
+		}
+		if err := u.schedules.SetScheduleProvenance(ctx, botID, schedule.ID(), models.ProvenanceChange{InheritsMark: true}); err != nil {
+			return fmt.Errorf("mark schedule %s: %w", schedule.ID(), err)
+		}
+	}
+	return nil
 }

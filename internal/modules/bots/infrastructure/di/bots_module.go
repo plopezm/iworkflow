@@ -193,7 +193,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot web tools: %w", err)
 	}
-	skills := application.SkillDeps{Memory: memory, Paths: tools.ScriptPolicy{}}
+	skills := application.SkillDeps{Memory: memory, Paths: tools.ScriptPolicy{}, Schedules: repository}
 	scriptRunner, err := tools.NewScriptRunner(executor)
 	if err != nil {
 		return nil, fmt.Errorf("bot script runner: %w", err)
