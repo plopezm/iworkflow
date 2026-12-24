@@ -39,10 +39,11 @@ func DecodeProviderForm(r *http.Request) (ProviderForm, error) {
 }
 
 // Input is the use case input of the form. An empty Credential keeps the stored kind on update. A Claude Code provider has no
-// credential (the claude CLI keeps its own login), and the editor always sends one, so none is passed for that kind.
+// credential (the claude CLI keeps its own login), and the editor always sends the default key for it, so that default is
+// dropped. Any other chosen credential is passed on, so the domain refuses it rather than ignoring the user's choice.
 func (f ProviderForm) Input() application.ProviderInput {
 	credential := models.CredentialKind(f.Credential)
-	if models.ProviderKind(f.Kind) == models.KindClaudeCode {
+	if models.ProviderKind(f.Kind) == models.KindClaudeCode && (credential == "" || credential == models.CredentialAPIKey) {
 		credential = ""
 	}
 	return application.ProviderInput{
