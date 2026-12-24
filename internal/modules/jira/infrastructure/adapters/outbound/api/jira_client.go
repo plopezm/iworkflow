@@ -117,6 +117,60 @@ func (c *JiraClient) Search(ctx context.Context, connection models.Connection, j
 	return models.SearchResult{Issues: all, Truncated: truncated}, nil
 }
 
+// SearchPage returns one window of a JQL search. The window is sent as asked, so the caller bounds what Jira returns.
+func (c *JiraClient) SearchPage(ctx context.Context, connection models.Connection, jql string, startAt int, maxResults int) (models.SearchPage, error) {
+	epicField := c.epicField(ctx, connection)
+	query := url.Values{}
+	query.Set("jql", jql)
+	query.Set("fields", fieldList(epicField))
+	query.Set("startAt", strconv.Itoa(startAt))
+	query.Set("maxResults", strconv.Itoa(maxResults))
+	body, err := c.send(ctx, connection, http.MethodGet, "search", query, nil, "")
+	if err != nil {
+		return models.SearchPage{}, err
+	}
+	doc, err := decodeDocument(body)
+	if err != nil {
+		return models.SearchPage{}, err
+	}
+	issues, next, total, err := searchPageFromJSON(connection, c.now, epicField, doc)
+	if err != nil {
+		return models.SearchPage{}, err
+	}
+	c.inheritParentEpics(ctx, connection, issues)
+	return models.SearchPage{Issues: issues, StartAt: startAt, Total: total, NextStartAt: next}, nil
+}
+
+// CreateIssue creates an issue in the draft's project and returns its key. An answer without a key is an error: the caller
+// could not tell which issue was created.
+func (c *JiraClient) CreateIssue(ctx context.Context, connection models.Connection, draft models.IssueDraft) (string, error) {
+	fields := map[string]any{
+		"project":   map[string]any{"key": draft.ProjectKey()},
+		"issuetype": map[string]any{"name": draft.IssueType()},
+		"summary":   draft.Summary(),
+	}
+	if draft.Description() != "" {
+		fields["description"] = draft.Description()
+	}
+	payload, err := encodePayload(map[string]any{"fields": fields})
+	if err != nil {
+		return "", err
+	}
+	body, err := c.send(ctx, connection, http.MethodPost, "issue", nil, payload, "")
+	if err != nil {
+		return "", err
+	}
+	doc, err := decodeDocument(body)
+	if err != nil {
+		return "", err
+	}
+	key := textAt(doc, "/key")
+	if key == nil || *key == "" {
+		return "", jiraerrors.Remote("la respuesta no indica la clave de la incidencia creada")
+	}
+	return *key, nil
+}
+
 // inheritParentEpics gives the subtasks without an Epic the Epic of their parent task, so they show
 // up inside it. The parent comes from the same result when present, else it is read from Jira; a
 // failed read leaves the subtask without Epic.
