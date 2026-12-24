@@ -1,0 +1,153 @@
+# Bots: agents with memory, skills and schedules
+
+> 🇪🇸 [Versión en castellano](es/bots.md) · [← README](../README.md)
+
+A **bot** is an agent you configure once and then talk to. It calls a language model directly through an API (or through the Claude Code CLI on this machine), keeps its own memory in SQLite, has skills it can read or run, runs schedules you give it, and works **only inside the directory you assign**. Delivery is the web app itself: results appear in the app, in the bot's history, or through `http_request`. There is no chat-app gateway (Telegram, Discord, Slack).
+
+> **Trust:** a bot can read, write and run commands inside its directory without asking, so treat it like a script you run as your user. Anything outside that directory, and any sensitive web action, asks you first (see [Directory and permissions](#directory-and-permissions) and [Web reads](#web-reads)).
+
+## Quick path
+
+1. Open **Bots → Providers** and add a provider: an API key, a local server or your Claude Code login.
+2. Open **Bots → New bot**: name, chat provider and model, the directory it may use, and its toolsets.
+3. Open the bot and chat with it. Its **Memory**, **Skills**, **Schedules** and **Change history** tabs show what it keeps and does.
+
+The **Bots** entry sits in the top menu, right below the board. Its list has three tabs: **Providers**, **Permissions** (requests waiting for you, decisions and active grants) and **Web search**. A bot's page has five tabs: **Memory**, **Skills**, **Schedules**, **Change history** and **Chat**. Its page also lists the **network exceptions** of the bot.
+
+## Providers
+
+A provider is a connection to a model. A bot picks a chat provider and a model from it, and optionally an embeddings provider and model for its memory. There are three kinds:
+
+| Kind | Chat | Embeddings | Secret |
+|---|---|---|---|
+| **OpenAI-compatible** (OpenAI, Ollama, LM Studio, any server with that API) | yes | yes | optional API key, or a subscription token (sent as a bearer token) |
+| **Anthropic API** | yes | no | API key (the public API is used when no base URL is given) |
+| **Claude Code on this machine** (your own login) | yes | no | none: the CLI keeps your login |
+
+Notes:
+
+- The OpenAI-compatible base URL must be `http` or `https`. A local model is just a base URL, for example `http://127.0.0.1:11434/v1` for Ollama.
+- A **subscription token of Anthropic is retired**: it is no longer sent, and a bot that uses such a provider cannot chat. Use a **Claude Code** provider to run on your Anthropic subscription.
+- **Claude Code** runs the `claude` CLI found on the `PATH` in print mode, with the login it already has. Its tools, MCP servers and hooks are disabled, and the tool calls of the bot are emulated through a JSON prompt, which is less reliable than native tool calling. Each call has a 5-minute timeout and at most two run at once. The bots module always looks for `claude` on the `PATH`; `IWF_CLAUDE_BIN` does not change it (see [Configuration](configuration.md#environment-variables)).
+- Credentials are stored **in clear text** in the database, as the trade-off for keeping them usable. They are never shown in the screens or written to the logs. An empty secret field keeps the stored one, **unless you change the base URL**: the stored key is never sent to a different address, so you must type it again.
+
+## Creating a bot
+
+The bot form has these fields:
+
+| Field | Rule |
+|---|---|
+| Name | Required, up to 80 characters |
+| System prompt | Up to 20,000 characters; sent with every chat turn and every run |
+| Chat provider and model | Both required |
+| Effort | Optional: `low`, `medium` or `high`; empty keeps the provider's default |
+| Embeddings provider and model | Optional; set both or neither. Only OpenAI-compatible providers offer embeddings |
+| Directory | Required, an absolute path. It is saved cleaned. The bot's files and commands live here |
+| Toolsets | Checkboxes, below. A bot has only the ones checked |
+| Status | **Active** or **Paused**. A paused bot never runs its schedules |
+
+Toolsets:
+
+| Toolset | What it enables |
+|---|---|
+| `memory` | Save and edit its own memories |
+| `session_search` | Search its past conversations |
+| `skill_manage` | Create and edit its own markdown skills |
+| `cronjob_manage` | Create, list, edit, pause, resume, run, stop and delete its schedules |
+| `notify` | Send a notification to the app |
+| `http_request` | HTTP requests (see [Directory and permissions](#directory-and-permissions)) |
+| `skills` | Read its markdown skills (`skills_list`, `skill_view`) |
+| `skill_scripts` | Run its script skills (`skill_run`) |
+| `fs` | Read, write and edit files in its directory (`read`, `write`, `edit`) |
+| `bash` | Run shell commands in its directory |
+| `web` | Search the internet and fetch pages (`web_search`, `web_fetch`) |
+
+## Directory and permissions
+
+Every bot has an assigned directory, and the bot's tools cannot leave it without your permission. The check is made by iworkflow, not by the model or the prompt:
+
+- File tools (`read`, `write`, `edit`) and `bash` work inside the directory. Paths are resolved first (symbolic links and `..` included), so the real location decides.
+- Anything that would leave the directory **waits for you** in **Bots → Permissions**. A chat also shows the pending requests of its bot. Choose:
+  - **Allow once**: this request only.
+  - **Allow always**: for a path, that path and everything under it, until you revoke it. For a command, the exact command line.
+  - **Deny**.
+
+  Without an answer, the request is denied. Active grants are listed in the same tab, and **Revoke** makes the bot ask again. Every decision is recorded.
+- `bash` runs with the bot's directory as its working directory. On Linux with a working **bubblewrap** sandbox the directory appears inside the sandbox as `/bot`, `HOME` is `/bot`, only that directory and `/tmp` are writable, and there is no network unless you grant it. Such commands run without asking.
+- **Without an OS sandbox, `bash` never runs freely:** each command asks for permission first (see [Limits](#limits)).
+
+## Web reads
+
+Web content is untrusted: a page can contain instructions aimed at the bot. The rule below limits what the bot can do after it has read the web.
+
+1. Once a conversation reads web content (`web_search`, `web_fetch`, or the response of `http_request`), it is **marked for the whole conversation** (a chat) or the whole run (a schedule).
+2. In a marked conversation, `http_request` with **POST, PUT, PATCH or DELETE** asks your permission first. Without an answer it is denied.
+3. In a marked conversation, a **GET or HEAD** (from `http_request` or `web_fetch`) to an address that did not appear exactly in a search result or in one of your messages asks too. In a schedule, "your message" is the schedule's instruction. Redirects to an unseen address ask again.
+4. A schedule the bot creates or edits from a marked conversation or run **inherits the mark**: its runs start marked, and its text does not count as a message from you.
+
+`web_search`, `write`, `edit`, `bash`, skills, memory, schedules and `notify` are not affected by the rule. The directory guardrail applies as before.
+
+Network access of `web_fetch` and `http_request` is blocked by default for loopback addresses and private networks (`localhost`, `10.x`, `192.168.x`...). The **network exceptions** on a bot's page open one host and port of the local network to that bot. The machine itself is never allowed, even with an exception.
+
+**Web search** (the **Web search** tab) chooses the search provider: **SearXNG** (the address of your instance; no key), **Brave**, **Tavily** or **Exa** (an API key, stored in clear text like the providers' keys and never shown). Turning it off deletes the configuration.
+
+## Memory
+
+- Each bot has **its own SQLite file**, `<IWF_HOME>/bots/<bot id>.db`, in a folder with mode 0700 and the file with mode 0600. Deleting the bot deletes its file.
+- The file holds the bot's **memories** (up to 20,000 characters each), its **conversations** and the **embeddings** of both when the bot has an embeddings model.
+- Before each answer the bot recalls the **5 memories** that best match the message and adds them to the prompt. Recall runs when the bot has the `memory` toolset or an embeddings model. Search combines full-text matching (FTS5) with cosine similarity over the embeddings when they exist, and works without them. If the embeddings fail, the memory is still saved and is then found by keywords only.
+- The **Memory** tab lists, adds, edits and deletes memories. Every change is recorded in the change history.
+- With the `session_search` toolset, the bot searches its past conversations the same way.
+
+## Skills
+
+There are two kinds of skill. The name is the identifier the model uses: 1 to 48 characters of lower-case letters, digits, `_` and `-`, starting with a letter or a digit. A built-in tool name is refused.
+
+- **Markdown skills**: a name, a one-line description (up to 200 characters) and instructions (up to 32 KiB). The model lists them and loads the instructions only when it needs them. The bot can create and edit its own markdown skills with `skill_manage`, and you can edit them in the **Skills** tab. Every change is recorded.
+- **Script skills**: a command (up to 32 arguments), an input schema, and a timeout (60 seconds by default, up to 10 minutes). The model runs them with `skill_run`, sending input that matches the schema. The script runs as a subprocess in the bot's directory, with a clean environment, a cap on its output and the same permission rules as `bash`. A command must be a path inside the bot's directory or one of `sh`, `bash`, `python3` or `node`.
+  - **Script skills are not created from the screen.** You create them outside the screen, and the **Skills** tab lists and deletes them. A bot cannot create or change a script skill.
+  - A permission covers the **command line**, not the content of the script file.
+
+## Schedules
+
+Schedules run a prompt for a bot on a timer, on their own, with the bot's tools. Open the **Schedules** tab to create one with a name, a prompt, **when** and optional skills (zero or more).
+
+**When** accepts a five-field cron expression or plain phrases:
+
+- Recurring: "cada día a las 9:00", "cada lunes a las 8", "entre semana a las 7", "cada hora", "cada 15 minutos" (or the English forms "every day at 9am", "every 2 hours").
+- Once: "en 10 minutos", "mañana a las 9:00", "2026-12-25 10:00" (or "in 2 hours", "tomorrow at 8:30").
+
+Minute intervals must divide the hour evenly (1, 2, 3, 4, 5, 6, 10, 12, 15, 20 or 30), and hour intervals must divide the day (1, 2, 3, 4, 6, 8 or 12). Other values are refused with the valid ones listed.
+
+Actions: **create**, **pause**, **resume**, **edit**, **run now**, **stop** a run in progress and **delete**. The bot can do the same with the `cronjob_manage` tool when it has the toolset. A paused bot does not run its schedules.
+
+The **run history** shows each run's start, end, status, output and error. The screen shows the start of a long output and refreshes itself; the whole output stays stored.
+
+What a run produces has no fixed destination. The bot decides it from the prompt: a notification in the app (`notify`), an HTTP request (`http_request`), or just the history.
+
+## Change history and undo
+
+Every change to a bot's memories and markdown skills is recorded in its **Change history** tab: what changed, the state before and after, who made the change (the bot or you) and when. The newest changes come first.
+
+- **Undo** asks for confirmation and restores the state before the change. The undo is itself recorded.
+- A change can be undone once. An undo is refused when a later change touched the same memory or skill, so the history never overwrites newer work.
+- To keep learning, when the bot has the `memory` or `skill_manage` toolset and 10 turns have passed without a change, it receives a short reminder: it decides whether the conversation taught it something worth saving, and saves it without asking. Those saves are recorded like any other change.
+
+## Chat
+
+The **Chat** tab holds the bot's conversations, the newest first. Start a new one, or open an existing one and send a message. The answer appears as it is produced, and **Stop** ends an answer in progress. Conversations are stored in the bot's file and are searchable with `session_search`.
+
+- A permission request raised by the bot appears in the chat, with a link to **Permissions**.
+- A conversation that has read web content stays marked until it ends (see [Web reads](#web-reads)).
+
+## Limits
+
+- **Linux sandbox:** `bash` is confined by **bubblewrap** (`bwrap` must be on the `PATH` and allow unprivileged user namespaces). The app checks it with a self-test; the result is kept for 10 minutes and then checked again. Without a working sandbox, every command needs an exact-command-line permission.
+- **macOS:** the `sandbox-exec` profile exists, but **it has not been tested on macOS**. Treat macOS as "no sandbox" until you have verified it.
+- **Without a sandbox**, an approved command has your files and network, and a process that detaches into a new session can outlive the timeout.
+- **Script skills** are created outside the screen, and a permission covers the command line, not the content of the script.
+- **Providers**: the automated tests use a fake OpenAI-compatible model. Real provider endpoints are not covered by them, and Brave, Tavily and Exa web search have not been tested against the live services.
+- **Claude Code provider**: it needs the `claude` CLI on the `PATH`, logged in, and it uses emulated tool calls.
+- **Embeddings** are only offered by OpenAI-compatible providers. Vector search scans all the bot's chunks.
+- **No chat gateway**: the bot does not receive messages from Telegram, Discord or Slack.
+- **Changes the bot makes in a chat** do not refresh an open change history until you reload it.
