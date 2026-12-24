@@ -15,7 +15,7 @@ Branch `iwf/al-pulsar-en-grafo-5c7942a7-ce59-4a6e-97cc-f03ff1d2ae60`. State save
 - [x] T6 (S3) language change restores slot-loaded selects and re-fetches hidden panes. Uncommitted: `language.js`, `task_form_projects.js`, `ui.js`, `language_dock_panes.e2e.cjs`.
 - [x] T7 (S2) pre-auth login without full reload. Uncommitted: `access_guard.go`, `access_login_script_test.go`, `end2end/login_morph_smoke.cjs`. Security-sensitive, diff NOT reviewed.
 - [x] T8 (S3) all checks green (node, go -race, generate, lint, full e2e).
-- [ ] T9 review of own changes (base `8d085bb3`, committed only), after T5-T8 are committed. The whole branch exceeds the native review budget.
+- [x] T9 review of own changes (base `8d085bb3`, committed only), after T5-T8 are committed. The whole branch exceeds the native review budget.
 
 Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed (task `my0aasqo-5-kops`, background); T5-T8 have no final report yet and it may be cut off if the session closes.
 
@@ -35,4 +35,5 @@ Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed
 - L7 other known points: CodeGraph not initialized here; local Tailwind 4.3.3 vs Makefile 4.3.5; leftovers in `/tmp/iwf-base*`, `/tmp/iwf-after`, `/tmp/iwf-fix`, `/tmp/iwf-verify`.
 - L8 nothing pushed, no PR.
 - L10 evidence: node 379/379; Go preferences/app ok; login smoke ok; affected e2e 80/80 (22 modules) plus submit_progress, task_multi_lifecycle, tasks_board, tasks_edit 28/28. L11 (user): "ok para el test, solo asegura que tus modificaciones pasan los tests" (no full regression). Known: brief empty title flicker in dock after split; menus now follow their trigger on scroll.
+- L12 T5-T8 in `2dfd3b99`. Review of `8d085bb3..da5d78e9` (review-7ebf62c5f47317ca) approved with 7 non-blocking warnings: form_state.js:328-345 (R1-001, R3-001, R3-002), language.js:99-121 (R3-003, R3-004), task_form_projects.js:373 (R3-005), ui.js:189 (R3-006). Not addressed.
 - L9 (user): "No lo pares" / "Déjalo por si da tiempo, pero anota lo que hemos hecho y que queda". Worker resumed.
