@@ -133,7 +133,7 @@ func (h *Handlers) saveSkill(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticeSkillSaved
 	}
-	web.Render(w, r, http.StatusOK, components.Skills(h.skillsScreen(ctx, botID, screen)))
+	web.Render(w, r, http.StatusOK, components.SkillsAnswer(h.skillsScreen(ctx, botID, screen), h.changesScreen(ctx, botID, state.ChangesScreen{})))
 }
 
 // deleteSkill removes one skill of the bot and answers the list.
@@ -146,5 +146,5 @@ func (h *Handlers) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticeSkillDeleted
 	}
-	web.Render(w, r, http.StatusOK, components.Skills(h.skillsScreen(ctx, botID, screen)))
+	web.Render(w, r, http.StatusOK, components.SkillsAnswer(h.skillsScreen(ctx, botID, screen), h.changesScreen(ctx, botID, state.ChangesScreen{})))
 }

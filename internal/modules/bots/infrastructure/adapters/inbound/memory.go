@@ -115,7 +115,7 @@ func (h *Handlers) saveMemory(w http.ResponseWriter, r *http.Request) {
 	default:
 		screen.Notice = state.NoticeMemorySaved
 	}
-	web.Render(w, r, http.StatusOK, components.Memory(h.memoryScreen(ctx, botID, screen)))
+	web.Render(w, r, http.StatusOK, components.MemoryAnswer(h.memoryScreen(ctx, botID, screen), h.changesScreen(ctx, botID, state.ChangesScreen{})))
 }
 
 // deleteMemory removes one memory of the bot and answers the list.
@@ -128,7 +128,7 @@ func (h *Handlers) deleteMemory(w http.ResponseWriter, r *http.Request) {
 	} else {
 		screen.Notice = state.NoticeMemoryDeleted
 	}
-	web.Render(w, r, http.StatusOK, components.Memory(h.memoryScreen(ctx, botID, screen)))
+	web.Render(w, r, http.StatusOK, components.MemoryAnswer(h.memoryScreen(ctx, botID, screen), h.changesScreen(ctx, botID, state.ChangesScreen{})))
 }
 
 // memoryEditorOf is the editor of a listed memory, with the text as stored.

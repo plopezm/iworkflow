@@ -39,6 +39,12 @@ templ Memory(view state.MemoryScreen) {
 	</section>
 }
 
+// MemoryAnswer is the answer of a change of the memory: the memory tab, and the bot's history refreshed out of band.
+templ MemoryAnswer(view state.MemoryScreen, changes state.ChangesScreen) {
+	@Memory(view)
+	@ChangesRefresh(changes)
+}
+
 // memoryRow is one memory: its text as stored, when it changed, and its actions.
 templ memoryRow(botID string, row state.MemoryRow) {
 	<div id={ domID("memory-row", row.ID) } class="stack gap-1.5 rounded-xl border border-border/60 p-3" data-memory={ row.ID }>

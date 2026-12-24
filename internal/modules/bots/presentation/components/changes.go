@@ -1,6 +1,18 @@
 package components
 
-import "iworkflow/internal/modules/bots/presentation/state"
+import (
+	"github.com/a-h/templ"
+
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// changesAttrs marks the history out of band when it refreshes after a change made on another tab: a morph of the open history.
+func changesAttrs(refresh bool) templ.Attributes {
+	if refresh {
+		return templ.Attributes{"hx-swap-oob": "morph"}
+	}
+	return templ.Attributes{}
+}
 
 // changesHost is the selector of the change history. Every action replaces it with the whole history.
 func changesHost(botID string) string { return hostSelector(state.BotChangesHostID(botID)) }
