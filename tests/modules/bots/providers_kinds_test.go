@@ -115,3 +115,34 @@ func TestSwitchingToClaudeCodeDropsTheStoredKey(t *testing.T) {
 	assert.False(t, stored.HasSecret(), "the stored key is dropped")
 	assert.Empty(t, stored.BaseURL())
 }
+
+// A token chosen for a claude-code provider is refused through the screen, and nothing is stored: the provider is not saved
+// without the credential the user picked.
+func TestClaudeCodeProviderRefusesAChosenToken(t *testing.T) {
+	f := newProviderFixture(t)
+	rec := f.do(t, http.MethodPost, state.ProviderSavePath, url.Values{
+		"name": {"Login"}, "kind": {"claude-code"}, "credential": {"token"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "credential kind", "the refusal says why")
+	assert.NotContains(t, rec.Body.String(), "Provider saved.")
+
+	providers, err := f.repo.ListProviders(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, providers, "a refused save stores nothing")
+}
+
+// PRESERVE: the default key the editor sends for a claude-code provider is dropped, and the provider saves as before.
+func TestClaudeCodeProviderSavesWithTheDefaultKeyKind(t *testing.T) {
+	f := newProviderFixture(t)
+	rec := f.do(t, http.MethodPost, state.ProviderSavePath, url.Values{
+		"name": {"Login"}, "kind": {"claude-code"}, "credential": {"api_key"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "Provider saved.")
+
+	providers, err := f.repo.ListProviders(context.Background())
+	require.NoError(t, err)
+	require.Len(t, providers, 1)
+	assert.Equal(t, models.CredentialNone, providers[0].Credential())
+}
