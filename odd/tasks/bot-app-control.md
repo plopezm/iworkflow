@@ -12,11 +12,12 @@ Branch `iwf/ajustes-bot-e1347183-9231-4e24-85ff-27ba543ce0fc`. State: planned 20
 - S8 (approval, "Las que escriben"): reading is free; creating, modifying, starting or sending asks for approval in the existing permissions screen (once, always, deny).
 - S9 (unattended, "Dejar pendiente y avisar"): in a scheduled run, an action that needs approval stays pending, the run goes on with the rest and the user is notified.
 - S11 (MCP servers): "vamos a dejar añadir mcps desde la interfaz ... Para que el usuario pueda hacer crecer los bots. También skills". The user adds, edits and removes MCP servers per bot from the UI: remote HTTP URL or local command ("Remotos y locales"). A local command is shown and confirmed when added. Each server is one more integration behind the T2 port; its tools are writes (approval) unless the user marks them as read. Stored secrets are never shown to the model. Skills are already manageable from the UI.
+- S12 (workspace access): "el acceso a ficheros como directorios extra que tú asignas al bot, y las acciones como permisos". In the bot settings the user assigns which workspaces the bot can see, read-only by default, write optional, also in scheduled runs. Actions (create workspaces, create or start tasks, send corrections) still ask for approval with or without the directory assigned. Without assignment, leaving the bot directory asks as today.
 - S10 (out of scope): encrypting stored tokens is planned separately. External agents (task runtimes) get no access to these tools.
 
 ## Assumptions to confirm
 - A1: writes to the bot's own profile (memory, skills, schedules, knowledge) keep today's behavior: no approval, recorded. S8 applies to what leaves the profile.
-- A2: file and folder ingestion reads only inside registered workspaces and the bot's directory, and skips `.git`, `.env*` and key files.
+- A2: file and folder ingestion reads only inside the bot's assigned workspaces (S12) and its directory, and skips `.git`, `.env*` and key files.
 - A3: a pending action is not replayed by the app; after "allow", the bot repeats it in its next run or message.
 
 ## Tasks
@@ -35,6 +36,7 @@ Each task: test-first, hexagonal slice, depguard clean (the bots module reaches 
 | T9 | S5, S8 | Verify the bot cannot bypass the gate through `http_request`, `web` or `bash` against the app's own local address or database; close any gap | inline | item 2 | |
 | T10 | S1, S2, all | Playwright e2e, claude-code protocol check, full regression, codegraph update | inline | none | |
 | T11 | S11, S8 | MCP client adapter and per-bot server management screen (HTTP and local command), migration; runs before T10 | worker | items 1, 2 | |
+| T12 | S12 | Assigned workspaces per bot: settings UI, migration, guard roots for read and optional write (file tools and bash sandbox); before T5 and T8 | worker | items 1, 2 | |
 
 T3 and T4 are independent and can run in parallel after T2.
 
@@ -51,3 +53,5 @@ T3 and T4 are independent and can run in parallel after T2.
 - L10 (user, 2026-12-24): "Ah vale pues seguimos con el plan como estaba". No MCP task; T3/T4 use own adapters after T2.
 - L11 (user, 2026-12-24): "Pero si vamos a dejar añadir mcps desde la interfaz no? Para que el usuario pueda hacer crecer los bots. También skills. Es así no?" Decision: MCP servers, remote and local; T11 added. Supersedes L9/L10 only for user-added MCP servers: GitHub, GitLab and Jira keep their own adapters. S1's "No MCP server" still holds (the app is an MCP client only).
 - L12 (T2, 2026-12-24): done. Adapter interface: `outbound.Integration`; registration point `internal/app/bots_integrations.go`; gate scope `integration:<id>.<action>:<resource>`. Every run marks the conversation as having read external content, writes included.
+- L13 (user, 2026-12-24): "El acceso a los workspaces debe ser tratado como un permiso o como directorios extras que tiene acceso el bot?" then "Ok, si me gusta como dices". T12 added; A2 narrowed to assigned workspaces.
+- L14 (2026-12-24): T3 9ad8d879, T4 e8c4c904, wiring 6eb16ffa, T2 hardening 5575c233. Reviews: T4 review-3cc141227506ab40 approved; hardening review-0d2968c4f97c6d54 approved; T3 review-83e4e913a66a8ff5 needs correction (GitLab quick actions, GitHub comment kind, merged PR state), in progress. Independent verification of T2/T4 running.
