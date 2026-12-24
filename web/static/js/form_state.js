@@ -11,10 +11,12 @@
 //   - a held value only lands on a control that still shows its server default or the held value; anything else means
 //     something else changed it, and the held value is dropped;
 //   - a user edit (a trusted input or change event) releases that field;
-//   - a submit (a non-GET request from a form of a pane) takes the values of its form out of the held fields: they come back only
-//     when its answer fails (a 4xx/5xx, which the shell swaps in) and the server renders the control blank (blankOnly); a successful
-//     answer gives nothing back, and no swap before that answer reads the values of the form either;
-//   - the fields outside the submitted form keep their values across that answer;
+//   - a submit (a non-GET request from a pane that sends a field of it: its form, its hx-include targets, or itself) takes the values
+//     it sends out of the held fields: they come back only when its answer fails (a 4xx/5xx, which the shell swaps in) and the server
+//     renders the control blank (blankOnly); a successful answer gives nothing back, and no swap before that answer reads them either;
+//   - a submit ends with its own request (htmx:afterRequest, which covers an answer, a network error, an abort, a timeout and a redirect
+//     header): a request ends only its own submit, never another one of the same pane;
+//   - the fields the submit does not send keep their values across that answer;
 //   - a choice the server has since moved to another default is not written back over that newer value;
 //   - a pane that shows another path, or is gone, drops its held values.
 
@@ -143,8 +145,9 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
   // The fields the user chose per pane (tab id -> { path, fields: key -> { name, index, base } }), whatever their value is now.
   // base is the server default the choice was made against: a default the server has moved since is newer, and it is kept.
   const chosen = new Map();
-  // The submits in flight per pane (tab id -> { inForm, fields }): the values of the form as they were sent, kept for its answer.
-  const submitting = new Map();
+  // The submits in flight ({ id, path, request, inForm, fields }): the values they sent, kept for their answer. A submit is matched
+  // by its request (htmx's requestConfig, the same object from beforeRequest to afterRequest).
+  const submits = [];
 
   function entryFor(pane) {
     const id = pane.dataset.tabId;
@@ -286,8 +289,8 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
   }
 
   function isSubmitting(pane, element) {
-    const sub = submitting.get(pane.dataset.tabId);
-    return Boolean(sub && sub.inForm(element));
+    const id = pane.dataset.tabId;
+    return submits.some((sub) => sub.id === id && sub.inForm(element));
   }
 
   // The keys of the controls of pane that inForm accepts.
@@ -296,12 +299,13 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
     return new Set(keysOf(controls).filter((key, i) => key !== null && inForm(controls[i].element)));
   }
 
-  // A non-GET request from a form of pane is sent: the values of that form are read now and kept aside for its answer (endSubmit),
-  // and they are no longer held or chosen, so no swap before the answer gives them back.
-  function beginSubmit(pane, inForm) {
-    if (!pane || !pane.dataset || !pane.dataset.tabId) return;
+  // A non-GET request from pane is sent: the values it sends (inForm accepts them) are read now and kept aside for its answer
+  // (endSubmit), and they are no longer held or chosen, so no swap before the answer gives them back.
+  function beginSubmit(pane, inForm, request = undefined) {
+    if (!pane || !pane.dataset || !pane.dataset.tabId) return null;
     const id = pane.dataset.tabId;
     const formKeys = keysIn(pane, inForm);
+    if (formKeys.size === 0) return null;
     const fields = capture(pane, inForm);
     const entry = held.get(id);
     if (entry) {
@@ -313,18 +317,30 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
     }
     const picks = chosen.get(id);
     if (picks) for (const key of formKeys) picks.fields.delete(key);
-    submitting.set(id, { inForm, fields });
+    const sub = { id, path: pane.dataset.path, request, inForm, fields };
+    submits.push(sub);
+    return sub;
   }
 
-  // The answer of the submit from pane. A failed one gives the values back as blankOnly: they land only where the server renders the
-  // control blank. A successful one gives nothing back. Returns the submit settled (its inForm stays the skip of the answer's swap), or null.
-  function endSubmit(pane, failed) {
+  // The submit that a request (when given) or else the latest submit of pane ends with: the last one, by request identity.
+  function findSubmit(pane, request) {
     const id = pane?.dataset?.tabId;
-    const sub = id ? submitting.get(id) : undefined;
-    if (!sub) return null;
-    submitting.delete(id);
+    for (let i = submits.length - 1; i >= 0; i -= 1) {
+      const sub = submits[i];
+      if (request !== undefined ? sub.request === request : id !== undefined && sub.id === id) return i;
+    }
+    return -1;
+  }
+
+  // The end of a submit: its answer (failed: a 4xx/5xx) or its request ending with no answer (failed false, its values stay). A failed
+  // answer gives the values back as blankOnly: they land only where the server renders the control blank. A successful one gives
+  // nothing back. Returns the submit settled (its inForm stays the skip of the answer's swap), or null when none is pending.
+  function endSubmit(pane, failed, request = undefined) {
+    const index = findSubmit(pane, request);
+    if (index < 0) return null;
+    const [sub] = submits.splice(index, 1);
     if (failed && sub.fields.size > 0) {
-      const entry = entryFor(pane);
+      const entry = entryFor({ dataset: { tabId: sub.id, path: sub.path } });
       for (const [key, field] of sub.fields) {
         if (!entry.fields.has(key)) entry.fields.set(key, { ...field, blankOnly: true });
       }
@@ -402,6 +418,44 @@ function settle(control, field, dispatch) {
   return DONE;
 }
 
+// The elements an hx-include value names, resolved from the request element the way htmx resolves it: this, closest X, find X, or a
+// document selector. htmx.findAll takes a plain selector only, so the forms that need the element are resolved here.
+export function includeTargets(element, value) {
+  const targets = [];
+  for (const part of String(value).split(',').map((item) => item.trim()).filter(Boolean)) {
+    if (part === 'this') targets.push(element);
+    else if (part.startsWith('closest ')) {
+      const found = element.closest?.(part.slice('closest '.length).trim());
+      if (found) targets.push(found);
+    } else if (part.startsWith('find ')) targets.push(...element.querySelectorAll(part.slice('find '.length).trim()));
+    else if (typeof document !== 'undefined') targets.push(...document.querySelectorAll(part));
+  }
+  return targets;
+}
+
+// The controls a request from element sends, as htmx collects them: the form the element is in (or the element when it is a form),
+// the targets of the hx-include the element inherits (from its closest ancestor that sets it), and the element itself. A control
+// inside a form or inside an included container is sent; the included element itself is sent when it is a control.
+export function sentControlsOf(element, findAll = includeTargets) {
+  const form = element.tagName === 'FORM' ? element : element.closest?.('form') ?? null;
+  const holder = element.closest?.('[hx-include]') ?? null;
+  const included = holder ? findAll(element, holder.getAttribute('hx-include')) ?? [] : [];
+  const containers = form ? [form, ...included] : included;
+  return (control) => control === element || containers.some((container) => container === control || Boolean(container.contains?.(control)));
+}
+
+// The submit a non-GET request from a pane starts, if it sends a field of that pane (sentControlsOf): the sent fields are taken aside
+// under the request, and that request's end settles them (endSubmit). A GET request, or one that sends no field of a pane, starts none.
+export function beginRequestSubmit(keeper, detail, { paneOf = closestPane, findAll = includeTargets } = {}) {
+  const request = detail?.requestConfig;
+  const element = detail?.elt;
+  const verb = String(request?.verb ?? '').toLowerCase();
+  if (!element || !verb || verb === 'get') return null;
+  const pane = paneOf(element);
+  if (!pane) return null;
+  return keeper.beginSubmit(pane, sentControlsOf(element, findAll), request);
+}
+
 // ----- browser wiring -------------------------------------------------------------------------
 
 const keeper = createFieldKeeper();
@@ -423,32 +477,24 @@ function livePane(id) {
 }
 
 if (typeof document !== 'undefined' && typeof htmx !== 'undefined') {
-  // A swap that re-renders a pane or the dock: the values of the panes it replaces are read before it. The answer to a submit (a
-  // non-GET request from a pane) settles that submit first: a failed one gives its values back where the server renders them blank.
-  // The submitted form is not read by this swap; its values are the ones the answer settled.
+  // A swap that re-renders a pane or the dock: the values of the panes it replaces are read before it. The answer to a submit settles
+  // that submit first (by its request): a failed one gives its values back where the server renders them blank. The values the submit
+  // sent are not read by this swap; the answer settled them.
   document.addEventListener('htmx:beforeSwap', (event) => {
     const active = document.activeElement;
-    const request = event.detail?.requestConfig;
-    const submitted = request && String(request.verb ?? '').toLowerCase() !== 'get' ? closestPane(request.elt) : null;
     // htmx does not set isError for a 4xx/5xx the shell swaps in (responseHandling, error: false): the status tells.
     const failed = (event.detail?.xhr?.status ?? 200) >= 400;
-    const answered = submitted ? keeper.endSubmit(submitted, failed) : null;
+    const answered = keeper.endSubmit(null, failed, event.detail?.requestConfig);
     for (const pane of panesToHold(event.target)) {
-      const skip = answered && pane === submitted ? answered.inForm : undefined;
+      const skip = answered && pane.dataset?.tabId === answered.id ? answered.inForm : undefined;
       keeper.hold(pane, active && pane.contains(active) ? active : null, skip);
     }
   });
-  // A non-GET request sent from a form of a pane is a submit: the values of that form are taken aside (beginSubmit).
-  document.addEventListener('htmx:beforeRequest', (event) => {
-    const verb = event.detail?.requestConfig?.verb;
-    if (!verb || verb.toLowerCase() === 'get') return;
-    const element = event.detail.elt;
-    const pane = closestPane(element);
-    const form = element?.tagName === 'FORM' ? element : element?.closest?.('form');
-    if (pane && form && pane.contains(form)) keeper.beginSubmit(pane, (control) => form.contains(control));
-  });
-  // A submit that never got an answer changed nothing on screen: its values stay where they are.
-  document.addEventListener('htmx:sendError', (event) => keeper.endSubmit(closestPane(event.detail?.elt), false));
+  // A non-GET request from a pane that sends one of its fields is a submit (beginRequestSubmit).
+  document.addEventListener('htmx:beforeRequest', (event) => beginRequestSubmit(keeper, event.detail, { findAll: includeTargets }));
+  // The end of every request, after its answer if it had one: htmx sends afterRequest for an answer, a network error, an abort, a
+  // timeout and a redirect header alike. A submit still pending here got no answer that swapped its pane: its values stay where they are.
+  document.addEventListener('htmx:afterRequest', (event) => keeper.endSubmit(null, false, event.detail?.requestConfig));
   document.addEventListener('htmx:afterSettle', () => keeper.applyAll(livePane));
   // A user edit: typing (a trusted input event) or a choice (a change, which a combobox or a script also dispatches for a
   // pick). The keeper's own restore dispatches a change too, and that one is not a choice.

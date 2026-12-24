@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PANE_SELECTOR, createFieldKeeper, dirtyFields, formControlsOf, panesToHold, restoreDirtyFields } from './form_state.js';
+import * as formState from './form_state.js';
 
 // A fake control view (what formControlsOf returns): the element it stands for records the change events and focus.
 function control(name, extra = {}) {
@@ -396,4 +397,111 @@ test('a pick that differs from the server default is not written back once the s
   const moved = pane('7', '/p', [control('priority', { value: 'urgent', defaultValue: 'urgent', options })]);
   keeper.apply(moved);
   assert.equal(moved.controls[0].value, 'urgent');
+});
+
+// A fake DOM node for the request helpers: closest and contains follow the parent chain, as the browser ones do for these uses.
+function domNode(tagName, { parent = null, attrs = {} } = {}) {
+  return {
+    tagName: tagName.toUpperCase(),
+    parent,
+    attrs,
+    getAttribute: (name) => attrs[name] ?? null,
+    closest(selector) {
+      for (let node = this; node; node = node.parent) {
+        if (selector === 'form' && node.tagName === 'FORM') return node;
+        if (selector === '[hx-include]' && 'hx-include' in node.attrs) return node;
+      }
+      return null;
+    },
+    contains(other) {
+      for (let node = other; node; node = node.parent) if (node === this) return true;
+      return false;
+    },
+  };
+}
+
+test('R3-002: a submit whose request is aborted or times out is cleared by its own request end, so the next edit of its fields is held', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const request = {};
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.beginSubmit(sent, (element) => element === sent.controls[0].element, request);
+  // The request ends with no answer (htmx: afterRequest after sendAbort or timeout): nothing is swapped, the values stay as they are.
+  keeper.endSubmit(null, false, request);
+  // The user edits the same field again: the edit is taken, not ignored as part of the ended submit.
+  sent.controls[0].value = 'Nueva';
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.hold(sent);
+  assert.equal(keeper.size(), 1);
+  const rerendered = pane('7', '/new', [control('title')]);
+  keeper.apply(rerendered);
+  assert.equal(rerendered.controls[0].value, 'Nueva');
+});
+
+test('R3-002: the end of another request does not end a pending submit of the same pane', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const request = {};
+  keeper.beginSubmit(sent, (element) => element === sent.controls[0].element, request);
+  assert.equal(keeper.endSubmit(sent, false, {}), null, 'a request that is not the submit ends nothing');
+  assert.notEqual(keeper.endSubmit(sent, false, request), null, 'the submit is still pending for its own request');
+});
+
+test('R3-003: a request sends its element, the form it is in and the targets of its hx-include; other controls of the pane are not sent', () => {
+  const form = domNode('form');
+  const title = domNode('input', { parent: form });
+  const button = domNode('button', { parent: form });
+  const note = domNode('input');
+  const other = domNode('input');
+  const sent = formState.sentControlsOf(button, () => []);
+  assert.equal(sent(title), true, 'a control of the form is sent');
+  assert.equal(sent(note), false);
+  assert.equal(sent(other), false);
+  const withInclude = formState.sentControlsOf(domNode('button', { attrs: { 'hx-include': '#note' } }), () => [note]);
+  assert.equal(withInclude(note), true, 'a field named by hx-include is sent');
+  assert.equal(withInclude(other), false);
+});
+
+test('R3-003: an hx-include inherited from an ancestor is resolved from the request element', () => {
+  const holder = domNode('div', { attrs: { 'hx-include': '#note' } });
+  const button = domNode('button', { parent: holder });
+  const note = domNode('input');
+  const calls = [];
+  const sent = formState.sentControlsOf(button, (element, selector) => { calls.push([element, selector]); return [note]; });
+  assert.deepEqual(calls.map(([element, selector]) => [element === button, selector]), [[true, '#note']]);
+  assert.equal(sent(note), true);
+});
+
+test('R3-003: a control outside a form sends pane fields through hx-include: they are not written back after a successful answer, the other fields stay held', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const title = control('title', { value: 'Hola' });
+  const note = control('note', { value: 'Nota' });
+  const sent = pane('7', '/new', [title, note]);
+  keeper.touch(sent, title.element);
+  keeper.touch(sent, note.element);
+  const request = { verb: 'post' };
+  const button = domNode('button', { attrs: { 'hx-include': '#title' } });
+  formState.beginRequestSubmit(keeper, { requestConfig: request, elt: button }, { paneOf: () => sent, findAll: () => [title.element] });
+  // The success answer: beforeSwap settles the submit, then the pane is swapped in with the server's blank fields.
+  const answered = keeper.endSubmit(sent, false, request);
+  keeper.hold(sent, null, answered.inForm);
+  const rerendered = pane('7', '/new', [control('title'), control('note')]);
+  keeper.apply(rerendered);
+  assert.equal(rerendered.controls[0].value, '', 'the sent field is not written back');
+  assert.equal(rerendered.controls[1].value, 'Nota', 'the field the request did not send is kept');
+});
+
+test('R3-003: a GET request, or a non-GET request that sends no field of the pane, starts no submit', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const note = control('note', { value: 'Nota' });
+  const sent = pane('7', '/new', [note]);
+  keeper.touch(sent, note.element);
+  const button = domNode('button');
+  const options = { paneOf: () => sent, findAll: () => [] };
+  const post = { verb: 'post' };
+  assert.equal(formState.beginRequestSubmit(keeper, { requestConfig: { verb: 'get' }, elt: button }, options), null);
+  assert.equal(formState.beginRequestSubmit(keeper, { requestConfig: post, elt: button }, options), null);
+  assert.equal(keeper.endSubmit(sent, false, post), null);
+  keeper.hold(sent);
+  assert.equal(keeper.size(), 1, 'the field the request did not send is still held');
 });
