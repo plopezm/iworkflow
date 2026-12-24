@@ -13,7 +13,7 @@ import (
 templ Permissions(view state.PermissionsScreen) {
 	<section id={ state.PermissionsHostID } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bots-permissions>
 		@PermissionsStatus(view)
-		<div id={ state.PermissionsBodyID } class="stack gap-4" hx-get={ state.PermissionsPanelPath } hx-trigger={ permissionsRefreshTrigger } hx-target="this" hx-swap="morph:innerHTML" hx-sync={ permissionsBodySync } hx-disinherit="hx-swap">
+		<div id={ state.PermissionsBodyID } class="stack gap-4" hx-get={ state.PermissionsPanelPath } hx-trigger={ permissionsRefreshTrigger } hx-target="this" hx-swap="morph:innerHTML" hx-sync={ permissionsBodySync } hx-disinherit="hx-swap" data-keep-details>
 			@PermissionsBody(view)
 		</div>
 	</section>
@@ -103,12 +103,25 @@ templ permissionRequest(row state.PermissionRow) {
 		if row.OnceScope != "" {
 			<span class="text-xs text-muted break-all" data-permission-once-scope>{ permissionOnceScopeText(ctx, row.Action) } { row.OnceScope }</span>
 		}
+		@permissionDetail(row)
 		<div id={ "permission-actions-" + row.ID } class="row gap-2 flex-wrap">
 			<button id={ "permission-allow-once-" + row.ID } type="button" class="btn-primary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_once") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowOnce.T(ctx) }</button>
 			<button id={ "permission-allow-always-" + row.ID } type="button" class="btn-secondary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_always") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowAlways.T(ctx) }</button>
 			<button id={ "permission-deny-" + row.ID } type="button" class="btn-ghost" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("deny") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgDenyRequest.T(ctx) }</button>
 		</div>
 	</div>
+}
+
+// permissionDetail is the complete text of what a request will run (the arguments of a tool call), in a block the reader
+// opens. It is never cut on this screen: a request whose arguments do not fit is refused when it is made. The block keeps
+// its open state through the poll (the body carries data-keep-details).
+templ permissionDetail(row state.PermissionRow) {
+	if row.Detail != "" {
+		<details class="group rounded-md border border-border/40 px-3 py-2">
+			<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg"><span aria-hidden="true" class="inline-block text-muted transition-transform group-open:rotate-90">▸</span>{ msgArguments.T(ctx) }</summary>
+			<pre class="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs text-fg" data-permission-detail>{ row.Detail }</pre>
+		</details>
+	}
 }
 
 // decidedRequest is a request the user has answered, with who answered and when.
@@ -126,6 +139,7 @@ templ decidedRequest(row state.PermissionRow) {
 		if row.OnceScope != "" {
 			<span class="text-xs text-muted break-all" data-permission-once-scope>{ permissionOnceScopeText(ctx, row.Action) } { row.OnceScope }</span>
 		}
+		@permissionDetail(row)
 		<span class="text-xs text-muted">{ msgColDecidedBy.T(ctx) }: { row.DecidedBy } · { row.DecidedAt }</span>
 	</div>
 }

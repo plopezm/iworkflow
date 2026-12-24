@@ -10,6 +10,8 @@ type ToolCall struct {
 	Scope     string
 	Summary   string
 	Arguments []byte
+	// Detail is the full text of the arguments as the user reads them before deciding; it is not part of the match.
+	Detail string
 }
 
 // ToolApprovals decides whether a tool call may run now, through the permission book. A call that is not allowed is stored as

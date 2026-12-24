@@ -105,6 +105,7 @@ func permissionRows(requests []outbound.PermissionRequest, names map[string]stri
 			Action:    request.Action,
 			Target:    target,
 			Summary:   request.Summary,
+			Detail:    request.Detail,
 			OnceScope: scope,
 			Decision:  string(request.Decision),
 			DecidedBy: request.DecidedBy,

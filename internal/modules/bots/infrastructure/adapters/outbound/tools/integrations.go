@@ -19,8 +19,8 @@ const nameIntegrations string = "integrations"
 // integrationsSchema is the JSON Schema of the integrations arguments. The action picks list or run; the other fields are
 // read by run only.
 const integrationsSchema string = `{"type":"object","properties":{` +
-	`"action":{"type":"string","enum":["list","run"],"description":"list shows the configured integrations and their actions, each marked read or write, with the schema of its arguments. run executes one action: integration, operation and arguments."},` +
-	`"integration":{"type":"string","description":"The integration id from list (run)."},` +
+	`"action":{"type":"string","enum":["list","run"],"description":"list shows the configured integrations and their actions, each marked read or write, with the schema of its arguments; with integration, only that integration. run executes one action: integration, operation and arguments."},` +
+	`"integration":{"type":"string","description":"The integration id from list. run needs it; list shows only this integration when it is given."},` +
 	`"operation":{"type":"string","description":"The action name of the integration, from list (run)."},` +
 	`"arguments":{"type":"object","description":"The arguments of the operation, as the schema in list says (run). Leave it out when the action takes none."}` +
 	`},"required":["action"]}`
@@ -84,7 +84,7 @@ func (t *integrationsTool) Execute(ctx context.Context, args json.RawMessage) (s
 	}
 	switch in.Action {
 	case "list":
-		return t.list(ctx), nil
+		return t.list(ctx, in.Integration)
 	case "run":
 		return t.run(ctx, in)
 	default:
@@ -92,12 +92,20 @@ func (t *integrationsTool) Execute(ctx context.Context, args json.RawMessage) (s
 	}
 }
 
-// list writes the configured integrations and their actions, bounded.
-func (t *integrationsTool) list(ctx context.Context) string {
-	listed, unchecked := t.uses.Catalog(ctx)
+// list writes the configured integrations and their actions, bounded. only narrows it to one integration: an id that is not
+// registered is an error, and a registered one that is not configured is said so.
+func (t *integrationsTool) list(ctx context.Context, only string) (string, error) {
+	listed, unchecked, err := t.uses.Catalog(ctx, only)
+	if err != nil {
+		return "", fmt.Errorf("list integrations: %w", err)
+	}
 	var b strings.Builder
 	if len(listed) == 0 && len(unchecked) == 0 {
-		b.WriteString("No integration is configured.\n")
+		if only != "" {
+			fmt.Fprintf(&b, "integration %s is not configured\n", only)
+		} else {
+			b.WriteString("No integration is configured.\n")
+		}
 	}
 	for _, item := range listed {
 		fmt.Fprintf(&b, "integration %s (%s)\n", item.ID, item.Name)
@@ -105,10 +113,10 @@ func (t *integrationsTool) list(ctx context.Context) string {
 			fmt.Fprintf(&b, "- %s [%s]: %s. arguments: %s\n", action.Name(), action.Access(), action.Description(), action.Schema())
 		}
 	}
-	for _, id := range unchecked {
-		fmt.Fprintf(&b, "integration %s cannot be checked and is left out\n", id)
+	for _, item := range unchecked {
+		fmt.Fprintf(&b, "integration %s cannot be checked and is left out: %s\n", item.ID, item.Cause)
 	}
-	return application.BoundIntegrationText(b.String())
+	return application.BoundListText(b.String()), nil
 }
 
 // run executes one action. A read result is untrusted data, wrapped like the web content.

@@ -109,6 +109,7 @@ type BotPermissionRequest struct {
 	DecidedAt  int64
 	Summary    string
 	NotifiedAt int64
+	Detail     string
 }
 
 type BotProvider struct {

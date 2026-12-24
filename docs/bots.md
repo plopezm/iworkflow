@@ -55,7 +55,7 @@ Toolsets:
 | `skill_manage` | Create and edit its own markdown skills |
 | `cronjob_manage` | Create, list, edit, pause, resume, run, stop and delete its schedules |
 | `notify` | Send a notification to the app |
-| `integrations` | List and run the actions of the configured integrations. Reads run at once; writes wait for your approval on the Permissions screen. Off by default. Providers: GitHub, GitLab and Jira, with the credentials saved in the app |
+| `integrations` | List and run the actions of the configured integrations. Reads run at once; writes wait for your approval on the Permissions screen. Off by default. `list` accepts `integration` to show one. The Permissions screen shows the full arguments of a pending write. Providers: GitHub, GitLab and Jira, with the credentials saved in the app |
 | `http_request` | HTTP requests (see [Directory and permissions](#directory-and-permissions)) |
 | `skills` | Read its markdown skills (`skills_list`, `skill_view`) |
 | `skill_scripts` | Run its script skills (`skill_run`) |

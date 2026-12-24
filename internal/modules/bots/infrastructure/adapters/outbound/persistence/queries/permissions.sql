@@ -8,13 +8,13 @@ INSERT INTO bot_permission_grants (id, actor, action, target, once, decided_by, 
 DELETE FROM bot_permission_grants WHERE id = ? AND once = 1;
 
 -- name: LatestRequestForKey :one
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? ORDER BY created_at DESC, id DESC LIMIT 1;
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? ORDER BY created_at DESC, id DESC LIMIT 1;
 
 -- name: OpenRequestForKey :one
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? AND decision = '' ORDER BY created_at DESC, id DESC LIMIT 1;
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? AND decision = '' ORDER BY created_at DESC, id DESC LIMIT 1;
 
 -- name: InsertRequest :exec
-INSERT INTO bot_permission_requests (id, actor, action, target, decision, decided_by, created_at, decided_at, summary) VALUES (?, ?, ?, ?, '', '', ?, 0, ?);
+INSERT INTO bot_permission_requests (id, actor, action, target, decision, decided_by, created_at, decided_at, summary, detail) VALUES (?, ?, ?, ?, '', '', ?, 0, ?, ?);
 
 -- name: PruneDecidedRequestsForKey :exec
 DELETE FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? AND decision <> '';
@@ -23,7 +23,7 @@ DELETE FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = 
 DELETE FROM bot_permission_requests WHERE decision <> '' AND id NOT IN (SELECT id FROM bot_permission_requests WHERE decision <> '' ORDER BY decided_at DESC, id DESC LIMIT ?);
 
 -- name: GetRequest :one
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE id = ?;
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE id = ?;
 
 -- name: ResolveRequest :execrows
 UPDATE bot_permission_requests SET decision = ?, decided_by = ?, decided_at = ? WHERE id = ? AND decision = '';
@@ -35,10 +35,10 @@ UPDATE bot_permission_requests SET notified_at = ? WHERE id = ? AND decision = '
 UPDATE bot_permission_requests SET notified_at = 0 WHERE id = ?;
 
 -- name: ListOpenRequests :many
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE decision = '' ORDER BY created_at, id LIMIT ?;
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE decision = '' ORDER BY created_at, id LIMIT ?;
 
 -- name: ListDecidedRequests :many
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE decision <> '' ORDER BY decided_at DESC, id DESC LIMIT ?;
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE decision <> '' ORDER BY decided_at DESC, id DESC LIMIT ?;
 
 -- name: ListGrants :many
 SELECT id, actor, action, target, once, decided_by, created_at FROM bot_permission_grants ORDER BY created_at DESC, id DESC LIMIT ?;

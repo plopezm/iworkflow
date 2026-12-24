@@ -25,7 +25,9 @@ type PermissionRequest struct {
 	Action string
 	Target string
 	// Summary is what the request asks for, in words, when the request was made with one (a tool call). Empty otherwise.
-	Summary   string
+	Summary string
+	// Detail is the full text of what the request will run (the arguments of a tool call). Empty otherwise.
+	Detail    string
 	Decision  PermissionDecision
 	DecidedBy string
 	CreatedAt time.Time

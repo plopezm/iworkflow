@@ -119,7 +119,7 @@ func (s *PermissionStore) RequestPermission(ctx context.Context, req guard.Reque
 		if err := q.PruneDecidedRequestsForKey(ctx, gen.PruneDecidedRequestsForKeyParams{Actor: req.Actor, Action: string(req.Action), Target: req.Target}); err != nil {
 			return fmt.Errorf("prune decided requests: %w", err)
 		}
-		if err := q.InsertRequest(ctx, gen.InsertRequestParams{ID: newID, Actor: req.Actor, Action: string(req.Action), Target: req.Target, CreatedAt: s.clock.Now().UnixNano(), Summary: req.Summary}); err != nil {
+		if err := q.InsertRequest(ctx, gen.InsertRequestParams{ID: newID, Actor: req.Actor, Action: string(req.Action), Target: req.Target, CreatedAt: s.clock.Now().UnixNano(), Summary: req.Summary, Detail: req.Detail}); err != nil {
 			return fmt.Errorf("insert request: %w", err)
 		}
 		if err := q.PruneDecidedRequestsOverCap(ctx, maxDecidedRequests); err != nil {
@@ -341,7 +341,7 @@ func grantFromRow(row gen.BotPermissionGrant) guard.Grant {
 func pendingFromRow(row gen.BotPermissionRequest) guard.PendingRequest {
 	return guard.PendingRequest{
 		ID:        guard.PendingID(row.ID),
-		Request:   guard.Request{Actor: row.Actor, Action: guard.Action(row.Action), Target: row.Target, Summary: row.Summary},
+		Request:   guard.Request{Actor: row.Actor, Action: guard.Action(row.Action), Target: row.Target, Summary: row.Summary, Detail: row.Detail},
 		Decision:  guard.Decision(row.Decision),
 		DecidedBy: row.DecidedBy,
 		CreatedAt: timeOf(row.CreatedAt),

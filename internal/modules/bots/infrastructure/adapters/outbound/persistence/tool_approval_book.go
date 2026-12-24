@@ -42,7 +42,7 @@ func (b *ToolApprovalBook) Authorize(ctx context.Context, call outbound.ToolCall
 	if err != nil {
 		return fmt.Errorf("%w: %w", berrors.ErrInvalidToolCall, err)
 	}
-	err = b.guard.Authorize(ctx, guard.Request{Actor: call.BotID, Action: guard.ActionTool, Target: target, Summary: call.Summary})
+	err = b.guard.Authorize(ctx, guard.Request{Actor: call.BotID, Action: guard.ActionTool, Target: target, Summary: call.Summary, Detail: call.Detail})
 	var required *guard.PermissionRequiredError
 	switch {
 	case err == nil:

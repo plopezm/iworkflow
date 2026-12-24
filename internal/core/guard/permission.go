@@ -43,6 +43,9 @@ const (
 // PendingID identifies a request that awaits the user's decision.
 type PendingID string
 
+// MaxDetailBytes bounds the detail of a request: the full text of what it will run, which the user reads before deciding.
+const MaxDetailBytes int = 16 << 10
+
 // Request asks guard to authorize one action. Target is a path for read, write and edit (a relative path is resolved
 // against the actor's root) and the exact command line or destination for exec and net.
 type Request struct {
@@ -52,6 +55,9 @@ type Request struct {
 	// Summary is the human-readable text of the request that the user reads when deciding it. It is stored with a pending
 	// request and is not part of the match: the target alone decides what is covered.
 	Summary string
+	// Detail is the full text of what the request will run, for example the arguments of a tool call. It is stored with the
+	// pending request and is not part of the match.
+	Detail string
 }
 
 // Grant lets an actor perform an action on a target outside its root. A path grant covers that path and everything
@@ -150,6 +156,10 @@ func (r Request) validate() error {
 	}
 	if len(r.Summary) > MaxSummaryBytes || strings.ContainsRune(r.Summary, 0) {
 		return fmt.Errorf("%w: summary is longer than %d bytes or contains a NUL byte", ErrInvalidRequest, MaxSummaryBytes)
+	}
+	// A detail is refused above the limit, never cut: the user must read what will run, whole.
+	if len(r.Detail) > MaxDetailBytes || strings.ContainsRune(r.Detail, 0) {
+		return fmt.Errorf("%w: detail is longer than %d bytes or contains a NUL byte", ErrInvalidRequest, MaxDetailBytes)
 	}
 	if r.Action == ActionTool && !validToolTarget(r.Target) {
 		return fmt.Errorf("%w: a tool request needs a scope and the digest of its arguments", ErrInvalidRequest)

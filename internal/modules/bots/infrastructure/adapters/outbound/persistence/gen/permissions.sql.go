@@ -70,7 +70,7 @@ func (q *Queries) GetGrant(ctx context.Context, id string) (BotPermissionGrant, 
 }
 
 const getRequest = `-- name: GetRequest :one
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE id = ?
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE id = ?
 `
 
 func (q *Queries) GetRequest(ctx context.Context, id string) (BotPermissionRequest, error) {
@@ -87,6 +87,7 @@ func (q *Queries) GetRequest(ctx context.Context, id string) (BotPermissionReque
 		&i.DecidedAt,
 		&i.Summary,
 		&i.NotifiedAt,
+		&i.Detail,
 	)
 	return i, err
 }
@@ -119,7 +120,7 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) error 
 }
 
 const insertRequest = `-- name: InsertRequest :exec
-INSERT INTO bot_permission_requests (id, actor, action, target, decision, decided_by, created_at, decided_at, summary) VALUES (?, ?, ?, ?, '', '', ?, 0, ?)
+INSERT INTO bot_permission_requests (id, actor, action, target, decision, decided_by, created_at, decided_at, summary, detail) VALUES (?, ?, ?, ?, '', '', ?, 0, ?, ?)
 `
 
 type InsertRequestParams struct {
@@ -129,6 +130,7 @@ type InsertRequestParams struct {
 	Target    string
 	CreatedAt int64
 	Summary   string
+	Detail    string
 }
 
 func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) error {
@@ -139,12 +141,13 @@ func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) er
 		arg.Target,
 		arg.CreatedAt,
 		arg.Summary,
+		arg.Detail,
 	)
 	return err
 }
 
 const latestRequestForKey = `-- name: LatestRequestForKey :one
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
 type LatestRequestForKeyParams struct {
@@ -167,12 +170,13 @@ func (q *Queries) LatestRequestForKey(ctx context.Context, arg LatestRequestForK
 		&i.DecidedAt,
 		&i.Summary,
 		&i.NotifiedAt,
+		&i.Detail,
 	)
 	return i, err
 }
 
 const listDecidedRequests = `-- name: ListDecidedRequests :many
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE decision <> '' ORDER BY decided_at DESC, id DESC LIMIT ?
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE decision <> '' ORDER BY decided_at DESC, id DESC LIMIT ?
 `
 
 func (q *Queries) ListDecidedRequests(ctx context.Context, limit int64) ([]BotPermissionRequest, error) {
@@ -195,6 +199,7 @@ func (q *Queries) ListDecidedRequests(ctx context.Context, limit int64) ([]BotPe
 			&i.DecidedAt,
 			&i.Summary,
 			&i.NotifiedAt,
+			&i.Detail,
 		); err != nil {
 			return nil, err
 		}
@@ -285,7 +290,7 @@ func (q *Queries) ListGrantsOfActorAction(ctx context.Context, arg ListGrantsOfA
 }
 
 const listOpenRequests = `-- name: ListOpenRequests :many
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE decision = '' ORDER BY created_at, id LIMIT ?
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE decision = '' ORDER BY created_at, id LIMIT ?
 `
 
 func (q *Queries) ListOpenRequests(ctx context.Context, limit int64) ([]BotPermissionRequest, error) {
@@ -308,6 +313,7 @@ func (q *Queries) ListOpenRequests(ctx context.Context, limit int64) ([]BotPermi
 			&i.DecidedAt,
 			&i.Summary,
 			&i.NotifiedAt,
+			&i.Detail,
 		); err != nil {
 			return nil, err
 		}
@@ -323,7 +329,7 @@ func (q *Queries) ListOpenRequests(ctx context.Context, limit int64) ([]BotPermi
 }
 
 const openRequestForKey = `-- name: OpenRequestForKey :one
-SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? AND decision = '' ORDER BY created_at DESC, id DESC LIMIT 1
+SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE actor = ? AND action = ? AND target = ? AND decision = '' ORDER BY created_at DESC, id DESC LIMIT 1
 `
 
 type OpenRequestForKeyParams struct {
@@ -346,6 +352,7 @@ func (q *Queries) OpenRequestForKey(ctx context.Context, arg OpenRequestForKeyPa
 		&i.DecidedAt,
 		&i.Summary,
 		&i.NotifiedAt,
+		&i.Detail,
 	)
 	return i, err
 }

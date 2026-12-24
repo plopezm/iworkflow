@@ -43,6 +43,7 @@ type itgFake struct {
 	result     string
 	execErr    error
 	headline   string
+	wide       bool
 	runs       []itgRun
 }
 
@@ -56,6 +57,9 @@ func (f *itgFake) Configured(context.Context) (bool, error)  { return f.configur
 func (f *itgFake) Secrets(context.Context) ([]string, error) { return f.secrets, f.secretsErr }
 
 func (f *itgFake) Actions() []models.IntegrationAction {
+	if f.wide {
+		return itgWideActions()
+	}
 	return []models.IntegrationAction{
 		itgMust(models.NewIntegrationAction("list_issues", "List the issues of a repository.", models.AccessRead, json.RawMessage(itgListSchema))),
 		itgMust(models.NewIntegrationAction("create_issue", "Open an issue in a repository.", models.AccessWrite, json.RawMessage(itgCreateSchema))),
@@ -433,13 +437,14 @@ func TestIntegrationWriteSummaryShowsTheTargetAndTheKeyFieldsTruncated(t *testin
 	assert.Contains(t, summary, "Create issue in owner/repo", "the headline names the target")
 	assert.Contains(t, summary, "Fix login", "the title is shown")
 	assert.Contains(t, summary, "first line second line", "the start of the body is shown, with line breaks flattened")
-	assert.Contains(t, summary, "...", "the long body is cut")
+	assert.Contains(t, summary, "[cut: ", "the long body is cut, and the cut says so")
 	assert.NotContains(t, summary, strings.Repeat("x", 500))
 	assert.LessOrEqual(t, len(summary), guard.MaxSummaryBytes)
 }
 
-// Control characters and bidirectional or invisible format characters never reach the approval summary.
-func TestIntegrationSummaryStripsControlAndBidirectionalCharacters(t *testing.T) {
+// Control characters and bidirectional or invisible format characters never reach the approval summary as characters: each one
+// is shown as an escape in its place, so the reader sees it (the escapes are checked in integrations_detail_test.go).
+func TestIntegrationSummaryShowsControlAndBidirectionalCharactersEscaped(t *testing.T) {
 	fake := newItgFake("fake")
 	e := newItgEnv(t, fake)
 	title := "Fix\u202e lin\u2066k\u2069\x1b[2J\x07 \u200b login\u0000"
@@ -453,8 +458,7 @@ func TestIntegrationSummaryStripsControlAndBidirectionalCharacters(t *testing.T)
 		assert.False(t, unicode.Is(unicode.Cf, r), "format or bidirectional character %U in the summary", r)
 		assert.False(t, unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r), "line separator %U in the summary", r)
 	}
-	assert.Contains(t, summary, "Fix link", "the visible text stays")
-	assert.Contains(t, summary, "login")
+	assert.Contains(t, summary, `title: Fix\u202e lin\u2066k\u2069\u001b[2J\u0007 \u200b login\u0000`, "each hidden character is an escape, in place")
 }
 
 // Long multi-byte fields are cut on a character boundary, and the summary stays within the guard's limit.
@@ -463,7 +467,7 @@ func TestIntegrationSummaryStaysWithinTheGuardLimit(t *testing.T) {
 	fake.headline = strings.Repeat("😀", 300)
 	e := newItgEnv(t, fake)
 	long := strings.Repeat("é", 3000)
-	wide := strings.Repeat("😀", 3000)
+	wide := strings.Repeat("😀", 1000) // the arguments stay within the detail limit, so the summary is the part that is cut
 
 	_, err := e.call(itgRunArgs("fake", "create_issue", map[string]any{"repo": "owner/repo", "title": wide, "body": long}))
 
@@ -471,7 +475,8 @@ func TestIntegrationSummaryStaysWithinTheGuardLimit(t *testing.T) {
 	summary := e.approvals.asked[0].Summary
 	assert.LessOrEqual(t, len(summary), guard.MaxSummaryBytes, "even four-byte characters in every part stay within the limit")
 	assert.True(t, utf8.ValidString(summary), "the cut keeps whole characters")
-	assert.True(t, strings.HasSuffix(summary, "..."), "the cut is marked")
+	assert.Contains(t, summary, "[summary cut: ", "the whole cut is marked")
+	assert.True(t, strings.HasSuffix(summary, "bytes left out]"), "the marker says how much was left out")
 }
 
 // The tool reports its reads through the optional ExternalReader interface: only a read action of a known integration.

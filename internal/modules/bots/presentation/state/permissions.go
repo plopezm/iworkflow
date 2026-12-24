@@ -46,6 +46,8 @@ type PermissionRow struct {
 	Target  string
 	// Summary is what the request asks for, in words (a tool call); empty for the other actions.
 	Summary string
+	// Detail is the full text of what the request will run, shown in full in a collapsible block; empty when there is none.
+	Detail string
 	// OnceScope says what a one-time answer covers beyond the target: the Accept and Content-Type values and the body, by
 	// its length and digest. It is empty for an action whose one-time answer covers its target alone.
 	OnceScope string

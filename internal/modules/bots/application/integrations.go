@@ -19,8 +19,8 @@ const maxIntegrationResultBytes int = 16 << 10
 var integrationResource = regexp.MustCompile(`^[A-Za-z0-9._/@+-]{1,128}$`)
 
 // Integrations runs the actions of the external integrations for the bots. A read runs at once. A write goes through the
-// tool gate, which runs it only with the arguments the user approved: the scope, the summary and the executed arguments all come
-// from the same bytes.
+// tool gate, which runs it only with the arguments the user approved: the scope, the summary, the detail and the executed
+// arguments all come from the same bytes.
 type Integrations struct {
 	list []outbound.Integration
 	byID map[string]outbound.Integration
@@ -32,6 +32,13 @@ type IntegrationListing struct {
 	ID      string
 	Name    string
 	Actions []models.IntegrationAction
+}
+
+// UncheckedIntegration is an integration whose configuration could not be checked. It is left out of the list; its cause says why,
+// scrubbed of the credentials and in one line.
+type UncheckedIntegration struct {
+	ID    string
+	Cause string
 }
 
 // NewIntegrations registers the integrations on the gate that asks for the writes. Each id is a safe name and is registered
@@ -68,23 +75,44 @@ func NewIntegrations(gate *ToolGate, integrations ...outbound.Integration) (*Int
 	return &Integrations{list: append([]outbound.Integration(nil), integrations...), byID: byID, gate: gate}, nil
 }
 
-// Catalog lists the configured integrations, in registration order, with their actions. An integration whose configuration
-// cannot be checked is left out and named in unchecked, so the model knows it exists.
-func (u *Integrations) Catalog(ctx context.Context) (listed []IntegrationListing, unchecked []string) {
+// Catalog lists the configured integrations, in registration order, with their actions. When only is an integration id, the list
+// holds that integration alone; an id that is not registered is an error. An integration whose configuration cannot be checked is
+// left out and named in unchecked, with its cause.
+func (u *Integrations) Catalog(ctx context.Context, only string) ([]IntegrationListing, []UncheckedIntegration, error) {
+	if only != "" {
+		if _, ok := u.byID[only]; !ok {
+			return nil, nil, fmt.Errorf("%w: %q", berrors.ErrUnknownIntegration, only)
+		}
+	}
+	var listed []IntegrationListing
+	var unchecked []UncheckedIntegration
 	for _, integration := range u.list {
+		if only != "" && integration.ID() != only {
+			continue
+		}
 		configured, err := integration.Configured(ctx)
 		switch {
 		case err != nil:
-			unchecked = append(unchecked, integration.ID())
+			unchecked = append(unchecked, UncheckedIntegration{ID: integration.ID(), Cause: redactorOf(ctx, integration).cause(err)})
 		case configured:
 			listed = append(listed, IntegrationListing{ID: integration.ID(), Name: integration.Name(), Actions: integration.Actions()})
 		}
 	}
-	return listed, unchecked
+	return listed, unchecked, nil
 }
 
-// Run executes an action for the bot and returns its result, bounded and without any credential. A read runs at once. A
-// write asks the gate with the scope integration:<id>.<action>:<resource>, a summary of its arguments and the arguments
+// redactorOf is the redactor of an integration's credentials. When they cannot be read, only the usual forms of a credential are
+// removed, since the values themselves are not known.
+func redactorOf(ctx context.Context, integration outbound.Integration) redactor {
+	secrets, err := integration.Secrets(ctx)
+	if err != nil {
+		return newRedactor(nil)
+	}
+	return newRedactor(secrets)
+}
+
+// Run executes an action for the bot and returns its result, bounded and without any credential. A read runs at once. A write asks
+// the gate with the scope integration:<id>.<action>:<resource>, a summary of its arguments, their full detail and the arguments
 // themselves; it runs only when the gate allows that exact call. A refused or pending call does not run.
 func (u *Integrations) Run(ctx context.Context, botID string, integrationID string, operation string, args json.RawMessage) (string, error) {
 	integration, action, err := u.find(integrationID, operation)
@@ -95,18 +123,19 @@ func (u *Integrations) Run(ctx context.Context, botID string, integrationID stri
 	if err := models.ValidateActionArguments(action.Schema(), args); err != nil {
 		return "", fmt.Errorf("%s.%s: %w", integrationID, operation, err)
 	}
+	// The credentials are read first, so the cause of a failed check can be scrubbed with them.
+	secrets, err := integration.Secrets(ctx)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s: %s", berrors.ErrIntegrationUnavailable, integrationID, newRedactor(nil).cause(err))
+	}
+	scrub := newRedactor(secrets)
 	configured, err := integration.Configured(ctx)
 	if err != nil {
-		return "", fmt.Errorf("%w: %s", berrors.ErrIntegrationUnavailable, integrationID)
+		return "", fmt.Errorf("%w: %s: %s", berrors.ErrIntegrationUnavailable, integrationID, scrub.cause(err))
 	}
 	if !configured {
 		return "", fmt.Errorf("%w: %s", berrors.ErrIntegrationNotConfigured, integrationID)
 	}
-	secrets, err := integration.Secrets(ctx)
-	if err != nil {
-		return "", fmt.Errorf("%w: %s", berrors.ErrIntegrationUnavailable, integrationID)
-	}
-	scrub := newRedactor(secrets)
 	if action.Access() == models.AccessRead {
 		output, err := integration.Execute(ctx, operation, args)
 		return scrub.outcome(output, err)
@@ -126,10 +155,15 @@ func (u *Integrations) Run(ctx context.Context, botID string, integrationID stri
 	if err != nil {
 		return "", fmt.Errorf("%s.%s: %w", integrationID, operation, err)
 	}
+	detail, err := buildDetail(args, scrub.text)
+	if err != nil {
+		return "", fmt.Errorf("%s.%s: %w", integrationID, operation, err)
+	}
 	call := outbound.ToolCall{
 		BotID:     botID,
 		Scope:     "integration:" + integrationID + "." + operation + ":" + resource,
 		Summary:   summary,
+		Detail:    detail,
 		Arguments: args,
 	}
 	return u.gate.Run(ctx, call, func(ctx context.Context) (string, error) {
@@ -163,5 +197,5 @@ func normalizeArguments(args json.RawMessage) json.RawMessage {
 	return append(json.RawMessage(nil), args...)
 }
 
-// BoundIntegrationText cuts text to the size an integration result may have, and says how much was left out.
-func BoundIntegrationText(text string) string { return boundText(text, maxIntegrationResultBytes) }
+// BoundListText cuts the list of the integrations to the size a result may have, and says what was left out and how to see it.
+func BoundListText(text string) string { return cutBytes(text, maxIntegrationResultBytes, listNote) }

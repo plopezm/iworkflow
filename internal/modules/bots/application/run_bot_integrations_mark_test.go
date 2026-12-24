@@ -34,6 +34,14 @@ func readsOnlyListIssues(args json.RawMessage) bool {
 	return json.Unmarshal(args, &in) == nil && in.Operation == "list_issues"
 }
 
+// runsReadExternal is the rule of the integrations tool (its ReadsExternal): every run marks the conversation, a write included.
+func runsReadExternal(args json.RawMessage) bool {
+	var in struct {
+		Action string `json:"action"`
+	}
+	return json.Unmarshal(args, &in) == nil && in.Action == "run"
+}
+
 // An integration read marks the conversation the same way a web read does, so http_request is gated after it.
 func TestRunBotMarksTheConversationAfterAnIntegrationRead(t *testing.T) {
 	env := newRunEnv(t, application.RunOptions{}, allTools{integrationsProbe(readsOnlyListIssues)})
@@ -46,16 +54,17 @@ func TestRunBotMarksTheConversationAfterAnIntegrationRead(t *testing.T) {
 	assert.True(t, marked(env, "b1", result.SessionID), "a read of external content marks the conversation")
 }
 
-// A write through the integrations tool reads nothing, so it does not mark the conversation.
-func TestRunBotDoesNotMarkTheConversationAfterAnIntegrationWrite(t *testing.T) {
-	env := newRunEnv(t, application.RunOptions{}, allTools{integrationsProbe(readsOnlyListIssues)})
+// Every run of the integrations tool marks the conversation, a write included: the answer of a write comes from outside too, so
+// the conversation is treated as having read external content (the tool reports this per call, see ReadsExternal).
+func TestRunBotMarksTheConversationAfterAnIntegrationWrite(t *testing.T) {
+	env := newRunEnv(t, application.RunOptions{}, allTools{integrationsProbe(runsReadExternal)})
 	addBot(t, env, models.BotSpec{Toolsets: []models.Toolset{models.ToolIntegrations}})
 	env.chat.steps = []chatStep{askTool("c1", "integrations", integrationWrite), answer("done")}
 
 	result, err := runOnce(t, env, "open an issue")
 
 	require.NoError(t, err)
-	assert.False(t, marked(env, "b1", result.SessionID), "a write reads no external content")
+	assert.True(t, marked(env, "b1", result.SessionID), "a write's answer comes from outside, so it marks the conversation")
 }
 
 // A failed read is marked too: the content may have arrived before the failure (fail closed, as for web reads).

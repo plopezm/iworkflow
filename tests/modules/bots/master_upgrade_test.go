@@ -16,7 +16,8 @@ import (
 const masterHighestVersion int64 = 20261224120000
 
 // botsVersions are the bots migrations in the order they run: create_bots, add_claude_code_provider, create_bot_schedules,
-// create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance and bot_tool_approval.
+// create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance, bot_tool_approval
+// and bot_permission_detail.
 var botsVersions = []int64{
 	20261224150000,
 	20261224160000,
@@ -26,6 +27,7 @@ var botsVersions = []int64{
 	20261224200000,
 	20261224210000,
 	20261224220000,
+	20261224230000,
 }
 
 // botsTables are the tables the bots migrations create.
@@ -112,9 +114,15 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The newest bots step is the tool approval one; it reverts alone and leaves the schedule columns of the step before it.
+	// The newest bots step is the pending request detail one; it reverts alone and leaves the tool approval step before it.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the newest bots step reverts alone")
+	assert.Equal(t, 0, columnCount(t, handle, "bot_permission_requests", "detail"), "the detail step reverted")
+	assert.Equal(t, 1, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`), "the tool approval step before it is still applied")
+
+	// The tool approval step reverts alone and leaves the schedule columns of the step before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the tool approval step reverts alone")
 	assert.Equal(t, 0, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`))
 	assert.Equal(t, 2, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`), "the step before it is still applied")
 
@@ -123,8 +131,9 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, 0, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
 
 	_, err = provider.Up(ctx)
-	require.NoError(t, err, "redo of the two newest bots steps")
+	require.NoError(t, err, "redo of the three newest bots steps")
 	assert.Equal(t, 2, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
 	assert.Equal(t, 1, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`))
+	assert.Equal(t, 1, columnCount(t, handle, "bot_permission_requests", "detail"))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 }
