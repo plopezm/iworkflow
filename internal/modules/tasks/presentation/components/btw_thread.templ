@@ -71,7 +71,7 @@ templ btwTurn(turn state.BtwTurnView) {
 	<p class="btw-q">{ turn.Question }</p>
 	<div class="btw-a">
 		if turn.Answer != "" {
-			<div class="btw-a-text" data-btw-answer>{ turn.Answer }</div>
+			<div class="btw-a-text markdown" data-btw-answer data-btw-source={ turn.Answer }>@templ.Raw(markdownHTML(turn.Answer))</div>
 		}
 		if turn.Status == state.BtwStreaming {
 			<span class="btw-caret" aria-hidden="true"></span>

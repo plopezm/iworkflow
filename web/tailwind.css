@@ -3129,7 +3129,6 @@ form[data-task-finish].htmx-request > .submit-progress {
   line-height: 1.5;
 }
 .btw-a-text {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .btw-caret {
