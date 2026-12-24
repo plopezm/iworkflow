@@ -176,6 +176,12 @@ func decodeRecord(kind string, record any) (models.AgentEvent, bool) {
 			return notice(models.NoticeError, fmt.Sprintf("%s rechazado: %s",
 				stringOf(record, "command"), stringOf(record, "error"))), true
 		}
+		if stringOf(record, "command") == "get_state" {
+			// The session file is what a btw question forks. A reply without one keeps the session stored before.
+			if file := stringOf(field(record, "data"), "sessionFile"); file != "" {
+				return models.AgentSessionChanged{SessionID: file}, true
+			}
+		}
 		return nil, false
 	case "extension_ui_request":
 		return decodeUIRequest(record)

@@ -37,9 +37,12 @@ func (s *subagentStore) get(taskID models.TaskID) []models.SubagentTask {
 	return slices.Clone(s.snapshots[taskID])
 }
 
+// sessionStateRequestID correlates the get_state request sent at start. One process sends it once, so a fixed id is unique.
+const sessionStateRequestID = "session-state"
+
 // piCodec is the protocol of one pi process: it decodes its stdout, encodes the commands and keeps the
 // subagent snapshot and the activity counters of the task. ProcessRuntime serializes its calls, so it needs
-// no locking of its own. It has no handshake, so it embeds NoHandshake.
+// no locking of its own. Its only handshake is the get_state request at start, which reports the session file.
 type piCodec struct {
 	runtime.NoHandshake
 	subagents *subagentStore
@@ -50,6 +53,11 @@ var _ runtime.LineCodec = (*piCodec)(nil)
 
 func newPiCodec(subagents *subagentStore) *piCodec {
 	return &piCodec{subagents: subagents}
+}
+
+// Start asks for the session of the agent: its reply reports the session file, which a btw question forks.
+func (c *piCodec) Start() []string {
+	return []string{`{"id":"` + sessionStateRequestID + `","type":"get_state"}`}
 }
 
 // Decode records the subagent snapshot the line carries, before the events are returned, so a consumer
