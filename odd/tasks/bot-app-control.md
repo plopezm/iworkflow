@@ -1,0 +1,44 @@
+# Bot app control: integrations, workspaces, tasks and knowledge
+Branch `iwf/ajustes-bot-e1347183-9231-4e24-85ff-27ba543ce0fc`. State: planned 2026-12-24, waiting for the user's approval to implement.
+
+## Specs
+- S1 (mechanism): new tools go into the bot's in-process registry (`application.NewToolRegistry`). No MCP server and no new HTTP API ("Solo el bot"). Each new group is a toolset the user enables per bot. Tools work with every provider kind, including `claude-code`.
+- S2 (existing): "crearse un scheduler propio en su bd de perfil o añadirse skills" is covered by `cronjob_manage` and `skill_manage`. A test proves a bot can use both, and a scheduled run sees the new toolsets.
+- S3 (integrations): "genera algún endpoint que aglutine de forma genéricas estas integraciones conforme se añadan más, como plugins o adapters". One generic tool lists the configured integrations and their typed actions (name, read/write, argument schema) and runs one. Adding an integration means adding one adapter and registering it in the composition root; the tool does not change. The model never receives a token, in results or errors.
+- S4 (actions v1, "Leer y colaborar"): GitHub and GitLab: list and read repos, issues and PRs/MRs; create issues and PRs/MRs; comment. Jira: list and read issues, create, comment, transition. No merge, no CI, no delete, no closing of PRs.
+- S5 (workspaces and tasks): "Crear, consultar, iniciar y validar, pero no mergear". List and create workspaces; list, read (state, result, diff), create and start tasks. No tool merges, finishes, discards, deletes or edits them.
+- S6 (validate, "Revisar y pedir cambios"): the bot reads a task's result and diff, gives a verdict and sends corrections to the task. It does not close or merge it.
+- S7 (knowledge): add new RAG knowledge from text and notes, URLs, files and repo folders, and issues and PRs. It is stored in the bot's profile DB, chunked, searchable, with its source recorded; ingesting the same source again replaces it. The bot can list and remove its sources.
+- S8 (approval, "Las que escriben"): reading is free; creating, modifying, starting or sending asks for approval in the existing permissions screen (once, always, deny).
+- S9 (unattended, "Dejar pendiente y avisar"): in a scheduled run, an action that needs approval stays pending, the run goes on with the rest and the user is notified.
+- S10 (out of scope): encrypting stored tokens is planned separately. External agents (task runtimes) get no access to these tools.
+
+## Assumptions to confirm
+- A1: writes to the bot's own profile (memory, skills, schedules, knowledge) keep today's behavior: no approval, recorded. S8 applies to what leaves the profile.
+- A2: file and folder ingestion reads only inside registered workspaces and the bot's directory, and skips `.git`, `.env*` and key files.
+- A3: a pending action is not replayed by the app; after "allow", the bot repeats it in its next run or message.
+
+## Tasks
+Each task: test-first, hexagonal slice, depguard clean (the bots module reaches other features only through its outbound ports, mapped in `internal/app/app.go`), one work-unit commit.
+
+| ID | Specs | Task | Route | Risk | Commit |
+| --- | --- | --- | --- | --- | --- |
+| T1 | S8, S9 | Approval gate for tool actions: reuse the permission book, typed request kind, pending + notification in scheduled runs; screen labels; migration if the kind is constrained | inline | item 2 | |
+| T2 | S3, S10 | Integration port and action catalog, the generic `integrations` tool, toolset, bot settings checkbox | inline | item 2 | |
+| T3 | S4 | GitHub and GitLab adapters (extend `code_hosting` clients where an action is missing) | worker | item 2 | |
+| T4 | S4 | Jira adapter | worker | item 2 | |
+| T5 | S5, S1 | `workspaces` and `tasks` tools: list, create, read, start | inline | item 2 (starting a task runs code) | |
+| T6 | S6 | Read result and diff, send corrections to a task | inline | item 2 | |
+| T7 | S7 | `knowledge` tool: ingest text and URLs (through the existing web guard), list, remove; migration for sources | inline | item 1 | |
+| T8 | S7 | Ingest files, repo folders, issues and PRs (needs T3, T4 for the last) | inline | item 2 | |
+| T9 | S5, S8 | Verify the bot cannot bypass the gate through `http_request`, `web` or `bash` against the app's own local address or database; close any gap | inline | item 2 | |
+| T10 | S1, S2, all | Playwright e2e, claude-code protocol check, full regression, codegraph update | inline | none | |
+
+T3 and T4 are independent and can run in parallel after T2.
+
+## Log
+- L1 (user, 2026-12-24): "Quiero que el bot pueda controlar las funciones como por ejemplo crearse un scheduler propio en su bd de perfil o añadirse skills, información RAG nueva, … También tiene acceso a las credenciales de las integraciones, genera algún endpoint que aglutine de forma genéricas estas integraciones conforme se añadan más, como plugins o adapters, como acceso a GitHub o gitlab o jira y esas cosas, así el modelo lo tendrá fácil. Quiero que que puedan crear workspaces o tareas nuevas. No si si tenemos que crear apis MCP o se te ocurre otras opciones. Pregunta dudas para diseñar el plan odd"
+- L2 (decisions): bot only; typed actions; approval for writes; knowledge sources: text, URLs, files and repos, issues and PRs.
+- L3 (decisions): tasks "Crear, consultar, iniciar y validar, pero no mergear"; integrations read and collaborate; pending + notify when unattended; token encryption out of this plan.
+- L4 (decision): validate means review and ask for changes.
+- L5 (evidence, exploration): the bot already has a tool registry, per-bot SQLite with FTS and embeddings, scheduler, skills and permission screen; GitHub, GitLab and Jira clients are not exposed; no MCP; tokens are stored in plain text.
