@@ -71,6 +71,21 @@ func TestRouterAskDelegatesToTheBtwAdapterOfTheTaskRuntime(t *testing.T) {
 	}
 }
 
+// A launch that names no runtime gets the btw adapter of the one the resolver picks.
+func TestRouterAskUsesTheBtwAdapterOfTheResolvedDefaultRuntime(t *testing.T) {
+	btw := &fakeBtwAgentRuntime{}
+	router := withBtw(t, newRouter(t, &fakeAgentRuntime{}, &fakeAgentRuntime{}), map[string]outbound.BtwRuntime{"pi": btw})
+	piID := mustRuntimeID(t, "pi")
+	router.WithResolver(func(context.Context, models.RuntimeID) (models.RuntimeID, error) { return piID, nil })
+	taskID := newTaskID(t)
+	require.NoError(t, router.Start(context.Background(), taskID, "/tmp", false, models.LaunchOptions{}, &fakeEventSink{}))
+
+	err := router.Ask(context.Background(), taskID, "/work", "", mustQuestion(t, "hola"), func(models.BtwEvent) {})
+
+	require.NoError(t, err)
+	assert.Equal(t, "hola", btw.askQuestion)
+}
+
 func TestRouterAskIsUnsupportedForARuntimeWithoutBtw(t *testing.T) {
 	gentleShellBtw := &fakeBtwAgentRuntime{}
 	router := withBtw(t, newRouter(t, &fakeAgentRuntime{}, &fakeAgentRuntime{}), map[string]outbound.BtwRuntime{

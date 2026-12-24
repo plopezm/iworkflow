@@ -241,6 +241,7 @@ func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cw
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.generation++
+	// resolve already wrote the runtime it picked for a launch that named none, so it is set here.
 	var runtimeID models.RuntimeID
 	if options.Runtime != nil {
 		runtimeID = *options.Runtime
