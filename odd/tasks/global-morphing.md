@@ -47,6 +47,7 @@ Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed
 - L12 T5-T8 in `2dfd3b99`. Review of `8d085bb3..da5d78e9` (review-7ebf62c5f47317ca) approved with 7 non-blocking warnings: form_state.js:328-345 (R1-001, R3-001, R3-002), language.js:99-121 (R3-003, R3-004), task_form_projects.js:373 (R3-005), ui.js:189 (R3-006). Not addressed.
 - L13 (user): "corrigelos".
 - L14 T10 done: node 392/392; e2e dock, task_form, task_creation, branch, language, workspace_groups, tabs, menu_overlay, preferences green. (d), (f) and the blank-error restore are unit-verified only.
+- L17 (user): "Corrígelo" (kebab-case htmx:before-request cancel). Fixed with watchKebabCancel; RED then node 411/411, e2e dock, task_form, task_creation, preferences 22/22.
 - L9 (user): "No lo pares" / "Déjalo por si da tiempo, pero anota lo que hemos hecho y que queda". Worker resumed.
 - L15 (user): "Corrígelos" (S6, T12): R3-001 includeTargets and R3-002 submit end in form_state.js, test-first; checks: node --test web/static/js/ and e2e dock, task_form, task_creation, preferences.
 - L16 evidence (T12, uncommitted): RED: 10 new tests failed (7 includeTargets forms, 3 R3-002 cases; the cancel case failed on the missing endIfCancelled); closest PRESERVE passed. GREEN: `node --test web/static/js/form_state_test.mjs` 46/46. `node --test web/static/js/` 410/410. `GOFLAGS=-p=2 end2end/go/run_go.sh <module>` one at a time: dock 8/8, task_form 3/3, task_creation 4/4, preferences 7/7. Not committed.
