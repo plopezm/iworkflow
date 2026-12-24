@@ -92,7 +92,8 @@ func TestIntegrationRefusesAWriteThatCarriesADeclaredCredential(t *testing.T) {
 	const token = "ghp_0123456789abcdefABCDEF0123"
 	cases := map[string]string{
 		"plain":        `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"t","body":"use ` + token + `"}}`,
-		"json escaped": `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"t","body":"use ghp_0123456789abcdefABCDEF0123"}}`,
+		"json escaped": `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"t","body":"use \u0067hp_0123456789abcdefABCDEF0123"}}`,
+		"repeated key": `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"t","body":"use ` + token + `","body":"x"}}`,
 		"in a key":     `{"action":"run","integration":"fake","operation":"create_issue","arguments":{"repo":"owner/repo","title":"t","` + token + `":"x"}}`,
 	}
 	for name, raw := range cases {

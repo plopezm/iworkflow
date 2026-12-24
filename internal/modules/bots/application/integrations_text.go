@@ -66,45 +66,30 @@ func (r redactor) declared(s string) string {
 	return s
 }
 
-// carriedBy reports whether the arguments of a write hold a declared secret in one of their decoded values or keys, however the
-// JSON spells them: a unicode escape or an escaped quote is the same text once decoded. Numbers count by their literal text.
-// Arguments that are not JSON report false here; buildDetail refuses them before anything is asked.
+// carriedBy reports whether the arguments of a write hold a declared secret in one of their decoded strings, keys or numbers,
+// however the JSON spells them: a unicode escape or an escaped quote is the same text once decoded. It reads every token, so a
+// repeated key hides none of its values. Arguments that are not JSON are refused by buildDetail before anything is asked.
 func (r redactor) carriedBy(args json.RawMessage) bool {
-	if len(r.secrets) == 0 {
-		return false
-	}
-	var decoded any
 	decoder := json.NewDecoder(bytes.NewReader(args))
 	decoder.UseNumber()
-	if err := decoder.Decode(&decoded); err != nil {
-		return false
-	}
-	carried := false
-	walkText(decoded, func(text string) {
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		var text string
+		switch v := token.(type) {
+		case string:
+			text = v
+		case json.Number:
+			text = v.String()
+		default:
+			continue
+		}
 		for _, secret := range r.secrets {
 			if strings.Contains(text, secret) {
-				carried = true
+				return true
 			}
-		}
-	})
-	return carried
-}
-
-// walkText calls visit with each text of a decoded JSON value: its strings, its keys and its numbers, as they are written.
-func walkText(value any, visit func(string)) {
-	switch v := value.(type) {
-	case string:
-		visit(v)
-	case json.Number:
-		visit(v.String())
-	case map[string]any:
-		for key, child := range v {
-			visit(key)
-			walkText(child, visit)
-		}
-	case []any:
-		for _, child := range v {
-			walkText(child, visit)
 		}
 	}
 }
