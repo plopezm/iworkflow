@@ -21,6 +21,10 @@ const (
 // BotsListHostID is the element the list screen is drawn in. Every list action replaces it with the whole screen.
 const BotsListHostID = "bots-list"
 
+// BotsRowsID is the container of the list's rows. A change made on a bot's page replaces it out of band, by morph, so the list
+// the dock keeps shows the bots as they are now.
+const BotsRowsID = "bots-rows"
+
 // BotDetailHostID is the element of the detail screen of one bot.
 func BotDetailHostID(id string) string { return screenHostID("bot-detail", id) }
 

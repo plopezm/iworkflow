@@ -111,12 +111,13 @@ async function toBotPage(ctx, botId, phone) {
     await fit('skills', '[data-bot-skills]');
     await checkStep(ctx, `${label}: skill guardada`);
 
-    // 6. Back to the list by the sidebar. The dock keeps a pane as it was when it first loaded, so the row is found by the bot's id:
-    // a rename shows in the list only after a reload, and this step does not assert the name.
+    // 6. Back to the list by the sidebar: the bot is there under its new name (its row is found by its id).
     if (phone) await ctx.page.locator('[data-mobile-open][data-target="sidebar-panel"]').first().click();
     await sidebarBots(ctx).click();
     await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
-    await visible(ctx, `[data-bot] a[href="/bots/bot/${botId}"]`).waitFor({ timeout: 10000 });
+    const listed = visible(ctx, `[data-bot] a[href="/bots/bot/${botId}"]`);
+    await listed.waitFor({ timeout: 10000 });
+    ctx.assert((await listed.innerText()).trim() === renamed, `la lista dice "${(await listed.innerText()).trim()}", no "${renamed}"`);
     await fit('lista al volver', '[data-bots-list]');
     await checkStep(ctx, `${label}: volver a la lista`);
     await shot(ctx, `bots-flow-${label}.png`);

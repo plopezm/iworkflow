@@ -168,7 +168,7 @@ func (h *Handlers) updateBot(w http.ResponseWriter, r *http.Request) {
 	} else {
 		view.Notice = state.NoticeBotSaved
 	}
-	web.Render(w, r, http.StatusOK, components.BotDetail(h.botDetail(ctx, id, view)))
+	web.Render(w, r, http.StatusOK, components.BotDetailAnswer(h.botDetail(ctx, id, view), h.botsScreen(ctx, state.BotsScreen{}).Rows))
 }
 
 // deleteBot removes the bot with its memory and schedules. A refused one shows the bot again with the reason.
@@ -182,7 +182,7 @@ func (h *Handlers) deleteBot(w http.ResponseWriter, r *http.Request) {
 		view.Deleted = true
 		view.Notice = state.NoticeBotDeleted
 	}
-	web.Render(w, r, http.StatusOK, components.BotDetail(h.botDetail(ctx, id, view)))
+	web.Render(w, r, http.StatusOK, components.BotDetailAnswer(h.botDetail(ctx, id, view), h.botsScreen(ctx, state.BotsScreen{}).Rows))
 }
 
 // botView is one bot as the screens show it. The provider names come from the list the caller loaded.
