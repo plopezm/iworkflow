@@ -15,7 +15,7 @@
 //     it sends out of the held fields: they come back only when its answer fails (a 4xx/5xx, which the shell swaps in) and the server
 //     renders the control blank (blankOnly); a successful answer gives nothing back, and no swap before that answer reads them either;
 //   - a submit ends with its own request (htmx:afterRequest, which covers an answer, a network error, an abort, a timeout and a redirect
-//     header): a request ends only its own submit, never another one of the same pane;
+//     header), also when its element was removed or a listener cancelled it: a request ends only its own submit, never another one of the same pane;
 //   - the fields the submit does not send keep their values across that answer;
 //   - a choice the server has since moved to another default is not written back over that newer value;
 //   - a pane that shows another path, or is gone, drops its held values.
@@ -418,19 +418,52 @@ function settle(control, field, dispatch) {
   return DONE;
 }
 
-// The elements an hx-include value names, resolved from the request element the way htmx resolves it: this, closest X, find X, or a
-// document selector. htmx.findAll takes a plain selector only, so the forms that need the element are resolved here.
-export function includeTargets(element, value) {
-  const targets = [];
-  for (const part of String(value).split(',').map((item) => item.trim()).filter(Boolean)) {
-    if (part === 'this') targets.push(element);
-    else if (part.startsWith('closest ')) {
-      const found = element.closest?.(part.slice('closest '.length).trim());
-      if (found) targets.push(found);
-    } else if (part.startsWith('find ')) targets.push(...element.querySelectorAll(part.slice('find '.length).trim()));
-    else if (typeof document !== 'undefined') targets.push(...document.querySelectorAll(part));
+// Node.compareDocumentPosition results (the DOM constants; the Node global is not there in the unit tests).
+const DOM_PRECEDING = 2;
+const DOM_FOLLOWING = 4;
+
+// The elements an hx-include value names, resolved the way htmx 2 resolves it (ve and m in htmx.min.js). The value is the one of the
+// closest element that declares hx-include (holder): the whole value "this" is that holder, and the other forms resolve from element,
+// the request element. "inherit" adds what the nearest ancestor that declares hx-include names, resolved from that ancestor.
+export function includeTargets(element, value, holder = element) {
+  if (value === null || value === undefined) return [];
+  const text = String(value);
+  if (text === 'this') return [holder];
+  const isGlobal = text.startsWith('global ');
+  const parts = (isGlobal ? text.slice('global '.length) : text).split(',').map((part) => part.trim()).filter(Boolean);
+  const targets = parts.flatMap((part) => resolveIncludePart(element, part, isGlobal));
+  if (/(^|,)\s*inherit\s*($|,)/.test(text)) {
+    const ancestor = element.parentElement?.closest?.('[hx-include]') ?? null;
+    if (ancestor) targets.push(...includeTargets(ancestor, ancestor.getAttribute('hx-include'), ancestor));
   }
   return targets;
+}
+
+// One part of an hx-include value, as htmx's m resolves it. A selector matches in the root of the element (its document or shadow root).
+function resolveIncludePart(element, part, isGlobal) {
+  const root = element.getRootNode?.({ composed: isGlobal }) ?? globalThis.document ?? null;
+  const found = (node) => (node ? [node] : []);
+  if (part.startsWith('closest ')) return found(element.closest?.(part.slice('closest '.length).trim()));
+  if (part.startsWith('find ')) return found(element.querySelector?.(part.slice('find '.length).trim()));
+  if (part === 'next' || part === 'nextElementSibling') return found(element.nextElementSibling);
+  if (part === 'previous' || part === 'previousElementSibling') return found(element.previousElementSibling);
+  // The nearest match after (next) or before (previous) the element, in document order.
+  if (part.startsWith('next ')) {
+    return found(matchesOf(root, part.slice('next '.length).trim()).find((node) => node.compareDocumentPosition(element) === DOM_PRECEDING));
+  }
+  if (part.startsWith('previous ')) {
+    return found(matchesOf(root, part.slice('previous '.length).trim()).reverse().find((node) => node.compareDocumentPosition(element) === DOM_FOLLOWING));
+  }
+  if (part === 'document') return found(globalThis.document);
+  if (part === 'window') return found(globalThis.window);
+  if (part === 'body') return found(globalThis.document?.body);
+  if (part === 'root') return found(root);
+  if (part === 'host') return found(root?.host);
+  return matchesOf(root, part);
+}
+
+function matchesOf(root, selector) {
+  return root ? [...root.querySelectorAll(selector)] : [];
 }
 
 // The controls a request from element sends, as htmx collects them: the form the element is in (or the element when it is a form),
@@ -439,7 +472,7 @@ export function includeTargets(element, value) {
 export function sentControlsOf(element, findAll = includeTargets) {
   const form = element.tagName === 'FORM' ? element : element.closest?.('form') ?? null;
   const holder = element.closest?.('[hx-include]') ?? null;
-  const included = holder ? findAll(element, holder.getAttribute('hx-include')) ?? [] : [];
+  const included = holder ? findAll(element, holder.getAttribute('hx-include'), holder) ?? [] : [];
   const containers = form ? [form, ...included] : included;
   return (control) => control === element || containers.some((container) => container === control || Boolean(container.contains?.(control)));
 }
@@ -453,7 +486,27 @@ export function beginRequestSubmit(keeper, detail, { paneOf = closestPane, findA
   if (!element || !verb || verb === 'get') return null;
   const pane = paneOf(element);
   if (!pane) return null;
-  return keeper.beginSubmit(pane, sentControlsOf(element, findAll), request);
+  const sub = keeper.beginSubmit(pane, sentControlsOf(element, findAll), request);
+  // htmx dispatches the afterRequest of an error, an abort or a timeout on the request element itself: once that element is removed,
+  // the event does not reach document. The element hears the end of its own request, so the submit ends there too.
+  if (sub && typeof element.addEventListener === 'function') {
+    const onAfterRequest = (event) => {
+      if (event.detail?.requestConfig !== request) return;
+      element.removeEventListener('htmx:afterRequest', onAfterRequest);
+      keeper.endSubmit(null, false, request);
+    };
+    element.addEventListener('htmx:afterRequest', onAfterRequest);
+  }
+  return sub;
+}
+
+// htmx sends no afterRequest for a beforeRequest that a listener cancelled, so its submit would stay pending. The check runs once the
+// dispatch has returned: a cancelled request ends its submit, and its values stay where they are, as for a request that fails.
+export function endIfCancelled(keeper, event, sub) {
+  if (!sub) return;
+  queueMicrotask(() => {
+    if (event.defaultPrevented) keeper.endSubmit(null, false, sub.request);
+  });
 }
 
 // ----- browser wiring -------------------------------------------------------------------------
@@ -491,7 +544,9 @@ if (typeof document !== 'undefined' && typeof htmx !== 'undefined') {
     }
   });
   // A non-GET request from a pane that sends one of its fields is a submit (beginRequestSubmit).
-  document.addEventListener('htmx:beforeRequest', (event) => beginRequestSubmit(keeper, event.detail, { findAll: includeTargets }));
+  document.addEventListener('htmx:beforeRequest', (event) => {
+    endIfCancelled(keeper, event, beginRequestSubmit(keeper, event.detail, { findAll: includeTargets }));
+  });
   // The end of every request, after its answer if it had one: htmx sends afterRequest for an answer, a network error, an abort, a
   // timeout and a redirect header alike. A submit still pending here got no answer that swapped its pane: its values stay where they are.
   document.addEventListener('htmx:afterRequest', (event) => keeper.endSubmit(null, false, event.detail?.requestConfig));

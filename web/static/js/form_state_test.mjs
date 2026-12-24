@@ -505,3 +505,196 @@ test('R3-003: a GET request, or a non-GET request that sends no field of the pan
   keeper.hold(sent);
   assert.equal(keeper.size(), 1, 'the field the request did not send is still held');
 });
+
+// ----- R3-001: includeTargets resolves hx-include the way htmx 2 does (ve and m in htmx.min.js) -----
+
+const DOM_PRECEDING = 2;
+const DOM_FOLLOWING = 4;
+
+// A selector of these tests is a tag name, #id or [attribute], which is all the element tree below needs.
+function matchesTree(node, selector) {
+  const attribute = /^\[([\w-]+)\]$/.exec(selector);
+  if (attribute) return attribute[1] in node.attrs;
+  if (selector.startsWith('#')) return node.id === selector.slice(1);
+  return node.tagName === selector.toUpperCase();
+}
+
+function flatten(node) {
+  return [node, ...node.children.flatMap(flatten)];
+}
+
+// A small element tree with the DOM methods includeTargets and the request wiring read.
+function treeNode(tag, { id = '', attrs = {}, parent = null } = {}) {
+  const node = {
+    tagName: tag.toUpperCase(),
+    id,
+    attrs,
+    parent,
+    children: [],
+    listeners: new Map(),
+    get parentElement() { return this.parent; },
+    get nextElementSibling() { return this.parent?.children[this.parent.children.indexOf(this) + 1] ?? null; },
+    get previousElementSibling() {
+      const i = this.parent ? this.parent.children.indexOf(this) : 0;
+      return i > 0 ? this.parent.children[i - 1] : null;
+    },
+    getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; },
+    hasAttribute(name) { return name in this.attrs; },
+    closest(selector) {
+      for (let n = this; n; n = n.parent) if (matchesTree(n, selector)) return n;
+      return null;
+    },
+    querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
+    querySelectorAll(selector) { return flatten(this).slice(1).filter((n) => matchesTree(n, selector)); },
+    getRootNode() {
+      let n = this;
+      while (n.parent) n = n.parent;
+      return n;
+    },
+    contains(other) { return flatten(this).includes(other); },
+    compareDocumentPosition(other) {
+      const order = flatten(this.getRootNode());
+      return order.indexOf(other) < order.indexOf(this) ? DOM_PRECEDING : DOM_FOLLOWING;
+    },
+    addEventListener(type, listener) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); },
+    removeEventListener(type, listener) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l !== listener)); },
+    // htmx dispatches on the element itself: its own listeners run, and the event reaches an ancestor only when it bubbles.
+    fire(type, detail) { for (const listener of this.listeners.get(type) ?? []) listener({ type, detail }); },
+  };
+  if (parent) parent.children.push(node);
+  return node;
+}
+
+test('R3-001: hx-include="this" inherited from an ancestor names that ancestor, so every field inside it is sent', () => {
+  const section = treeNode('section');
+  const holder = treeNode('div', { attrs: { 'hx-include': 'this' }, parent: section });
+  const button = treeNode('button', { parent: holder });
+  const note = treeNode('input', { parent: holder });
+  const outside = treeNode('input', { parent: section });
+  const targets = formState.includeTargets(button, 'this', holder);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0], holder, 'this is the element that declares the attribute, not the request element');
+  const sent = formState.sentControlsOf(button);
+  assert.equal(sent(note), true, 'a field inside the declaring ancestor is sent');
+  assert.equal(sent(outside), false, 'a field outside it is not sent');
+});
+
+test('R3-001: "this" is special only as the whole value: in a list htmx resolves it as a selector, so the element is not included', () => {
+  const row = treeNode('div');
+  const button = treeNode('button', { parent: row });
+  const note = treeNode('input', { id: 'note', parent: row });
+  const targets = formState.includeTargets(button, 'this, #note', button);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0], note);
+});
+
+test('R3-001: "find X" is the first match inside the element, as htmx queries it, not every match', () => {
+  const row = treeNode('div');
+  const button = treeNode('button', { parent: row });
+  const first = treeNode('input', { parent: button });
+  treeNode('input', { parent: button });
+  const targets = formState.includeTargets(button, 'find input', button);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0], first);
+});
+
+test('R3-001: "next" and "previous" are the sibling elements of the element', () => {
+  const row = treeNode('div');
+  const before = treeNode('input', { parent: row });
+  const button = treeNode('button', { parent: row });
+  const after = treeNode('input', { parent: row });
+  assert.deepEqual(formState.includeTargets(button, 'next', button), [after]);
+  assert.deepEqual(formState.includeTargets(button, 'previous', button), [before]);
+});
+
+test('R3-001: "next X" and "previous X" are the nearest matching element after or before the element', () => {
+  const row = treeNode('div');
+  const near = treeNode('input', { parent: row });
+  const button = treeNode('button', { parent: row });
+  const first = treeNode('input', { parent: row });
+  treeNode('input', { parent: row });
+  assert.deepEqual(formState.includeTargets(button, 'next input', button), [first]);
+  assert.deepEqual(formState.includeTargets(button, 'previous input', button), [near]);
+});
+
+test('R3-001: "inherit" adds what the nearest ancestor that declares hx-include names, resolved from that ancestor', () => {
+  const outer = treeNode('div', { attrs: { 'hx-include': 'find input' } });
+  const first = treeNode('input', { parent: outer });
+  const inner = treeNode('div', { attrs: { 'hx-include': 'inherit' }, parent: outer });
+  const button = treeNode('button', { parent: inner });
+  // find is resolved from the ancestor that declares it: the first input inside outer, not one inside the request element
+  const targets = formState.includeTargets(button, 'inherit', inner);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0], first);
+});
+
+test('R3-001: "closest X" is the nearest ancestor of the element that matches X', () => {
+  const form = treeNode('form');
+  const row = treeNode('div', { parent: form });
+  const button = treeNode('button', { parent: row });
+  assert.deepEqual(formState.includeTargets(button, 'closest form', button), [form]);
+});
+
+test('R3-001: a plain selector matches in the root of the element, as htmx queries it', () => {
+  const section = treeNode('section');
+  const note = treeNode('input', { id: 'note', parent: section });
+  const button = treeNode('button', { parent: section });
+  const targets = formState.includeTargets(button, '#note', button);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0], note);
+});
+
+// ----- R3-002: a submit ends with its own request, however that request ends -----
+
+test('R3-002: the afterRequest htmx dispatches on a removed request element ends its submit (it does not reach document)', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  // The element was removed by another swap: an error reaches only this element, never document.
+  const button = treeNode('button', { attrs: { 'hx-include': '#title' } });
+  const request = { verb: 'post' };
+  keeper.touch(sent, sent.controls[0].element);
+  formState.beginRequestSubmit(keeper, { requestConfig: request, elt: button }, { paneOf: () => sent, findAll: () => [sent.controls[0].element] });
+  button.fire('htmx:afterRequest', { requestConfig: request });
+  sent.controls[0].value = 'Nueva';
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.hold(sent);
+  assert.equal(keeper.size(), 1, 'the submit has ended, so the edit of its field is held');
+});
+
+test('R3-002: a beforeRequest that another listener cancels ends its submit once the dispatch returns, so the next edit is held', async () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const button = treeNode('button', { attrs: { 'hx-include': '#title' } });
+  const event = { defaultPrevented: false, detail: { requestConfig: { verb: 'post' }, elt: button } };
+  keeper.touch(sent, sent.controls[0].element);
+  const sub = formState.beginRequestSubmit(keeper, event.detail, { paneOf: () => sent, findAll: () => [sent.controls[0].element] });
+  formState.endIfCancelled(keeper, event, sub);
+  // Another listener of htmx:beforeRequest cancels the request: htmx then sends no afterRequest at all.
+  event.defaultPrevented = true;
+  await Promise.resolve();
+  sent.controls[0].value = 'Nueva';
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.hold(sent);
+  assert.equal(keeper.size(), 1);
+});
+
+test('R3-002: an uncancelled request keeps its submit pending, and the afterRequest of another request on the element does not end it', async () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const button = treeNode('button', { attrs: { 'hx-include': '#title' } });
+  const request = { verb: 'post' };
+  const event = { defaultPrevented: false, detail: { requestConfig: request, elt: button } };
+  keeper.touch(sent, sent.controls[0].element);
+  const sub = formState.beginRequestSubmit(keeper, event.detail, { paneOf: () => sent, findAll: () => [sent.controls[0].element] });
+  formState.endIfCancelled(keeper, event, sub);
+  await Promise.resolve();
+  button.fire('htmx:afterRequest', { requestConfig: { verb: 'get' } });
+  sent.controls[0].value = 'Nueva';
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.hold(sent);
+  assert.equal(keeper.size(), 0, 'still pending: the edit of the sent field is not taken');
+  button.fire('htmx:afterRequest', { requestConfig: request });
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.hold(sent);
+  assert.equal(keeper.size(), 1, 'its own afterRequest ends it');
+});
