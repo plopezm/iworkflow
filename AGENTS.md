@@ -221,7 +221,14 @@ go vet ./...
 golangci-lint run
 ```
 
-### 7.1 Límites de memoria y comandos largos
+### 7.1 Orden de ejecución de tests (obligatorio)
+
+1. Durante el desarrollo, cada feature ejecuta **solo sus propios tests** (unitarios, integración y e2e filtrado) y los arregla hasta que pasen.
+2. Si un fallo solo se reproduce en secuencia, se ejecuta el conjunto mínimo de ficheros que lo reproduce, no la suite entera.
+3. **Solo al final de todo**, con cada feature ya en verde, se ejecutan **todos los tests juntos como regresión**.
+4. Si la regresión falla, se vuelve a los pasos 1 y 2 con los tests que fallan y se repite la regresión solo cuando pasen.
+
+### 7.2 Límites de memoria y comandos largos
 
 - Todo comando `go` (build, test, lint) se ejecuta con `-p 2` (o `GOMAXPROCS`/`GOFLAGS=-p=2`) para limitar la memoria.
 - Los tests de integración se lanzan por feature, nunca todos a la vez en iteración.

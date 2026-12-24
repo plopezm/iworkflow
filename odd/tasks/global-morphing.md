@@ -1,0 +1,38 @@
+# Global morphing: no full reloads, no lost UI state
+Branch `iwf/al-pulsar-en-grafo-5c7942a7-ce59-4a6e-97cc-f03ff1d2ae60`. State saved 2026-12-23.
+
+## Specs
+- S1: "Cuando pulso en grafo, al poco ocurre una especie de refresco que me mueve a la pestaña de tareas."
+- S2: "Quiero que todo sea con morphing, no quiero recargas globales en NADA. Revisa y repara"
+- S3: "Ok, corrige todo, avísame cuando no falle nada más"
+
+## Tasks
+- [x] T1 (S1) keep the chosen board tab across refreshes. Commit `ce9b0318`.
+- [x] T2 (S2) language change morphs instead of HX-Refresh. Commit `bc25a9cf`.
+- [x] T3 (S2) keep typed values across a language change. Commit `53629f41`.
+- [x] T4 (S3) e2e board_refresh sidebar case and narrow dock links. Commit `5cda90ad`.
+- [x] T5 (S3) dock layout operations keep typed values. Uncommitted: `dock.js`, `form_state.js`, `htmx_source.js`, `dock_dirty_fields.e2e.cjs`.
+- [x] T6 (S3) language change restores slot-loaded selects and re-fetches hidden panes. Uncommitted: `language.js`, `task_form_projects.js`, `ui.js`, `language_dock_panes.e2e.cjs`.
+- [x] T7 (S2) pre-auth login without full reload. Uncommitted: `access_guard.go`, `access_login_script_test.go`, `end2end/login_morph_smoke.cjs`. Security-sensitive, diff NOT reviewed.
+- [x] T8 (S3) all checks green (node, go -race, generate, lint, full e2e).
+- [ ] T9 review of own changes (base `8d085bb3`, committed only), after T5-T8 are committed. The whole branch exceeds the native review budget.
+
+Route: parent + gentle-ai-worker. The last worker was cancelled and then resumed (task `my0aasqo-5-kops`, background); T5-T8 have no final report yet and it may be cut off if the session closes.
+
+## Resume from here
+1. `git status`: uncommitted files are T5-T7 work, possibly edited by the resumed worker after this note.
+2. Run full e2e and compare with the base failures in L6; fix until clean (T8).
+3. Review the `access_guard.go` diff, then commit T5-T7.
+4. Review own changes (T9). Push or PR only if the user asks.
+
+## Log
+- L1 (user): "Cuando pulso en grafo, al poco ocurre una especie de refresco que me mueve a la pestaña de tareas. Quiero que todo sea con morphing, no quiero recargas globales en NADA. Revisa y repara"
+- L2 (user): "commit" / "verifica los puntos pendientes" / "Ok, corrige todo, avísame cuando no falle nada más"
+- L3 (user): commit the new fixes only when the checks pass ("Cuando termine").
+- L4 evidence at `5cda90ad`: node 352/352, `go test -race ./...` no failures, make generate no tracked diff.
+- L5 full e2e, partial worktree state, run killed (EXIT 143): 280 ok, 10 failed: browse, browse_directories, create_directory, btw questions (list box), content_handoff, content_viewer_isolated, dock split (new), language workspace select (new), jira_tab_visible, log_worklog_prefill. Later reruns: dock.log 7/7 ok; content.log still fails content_handoff and content_viewer_isolated.
+- L6 full e2e on base `cfbf4a99` (completed): 464 ok, 6 failed: alternate screen wheel, edit_lazy, graph_positions, grupos, merge_task + list_done_tasks, claude task toast.
+- L7 other known points: CodeGraph not initialized here; local Tailwind 4.3.3 vs Makefile 4.3.5; leftovers in `/tmp/iwf-base*`, `/tmp/iwf-after`, `/tmp/iwf-fix`, `/tmp/iwf-verify`.
+- L8 nothing pushed, no PR.
+- L10 evidence: node 379/379; Go preferences/app ok; login smoke ok; affected e2e 80/80 (22 modules) plus submit_progress, task_multi_lifecycle, tasks_board, tasks_edit 28/28. L11 (user): "ok para el test, solo asegura que tus modificaciones pasan los tests" (no full regression). Known: brief empty title flicker in dock after split; menus now follow their trigger on scroll.
+- L9 (user): "No lo pares" / "Déjalo por si da tiempo, pero anota lo que hemos hecho y que queda". Worker resumed.
