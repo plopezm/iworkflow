@@ -373,6 +373,14 @@ func (r *AgentRuntimeRouter) Ask(ctx context.Context, taskID models.TaskID, cwd 
 	return entry.btw.Ask(ctx, taskID, cwd, sessionID, question, sink)
 }
 
+// BtwAvailable tells whether the launch recorded for the task has a btw adapter. A task never started, a task run in a
+// terminal and a task launched on a runtime without one have none. It is the answer for a task that names no runtime,
+// whose runtime is the default it was launched with, so the launch is the only record of it.
+func (r *AgentRuntimeRouter) BtwAvailable(taskID models.TaskID) bool {
+	entry, ok := r.chosenEntry(taskID)
+	return ok && entry.btw != nil
+}
+
 // Capabilities returns the capabilities of the task's adapter, or the minimal set for an unknown task.
 func (r *AgentRuntimeRouter) Capabilities(taskID models.TaskID) models.AgentCapabilities {
 	adapter, ok := r.chosenAdapter(taskID)

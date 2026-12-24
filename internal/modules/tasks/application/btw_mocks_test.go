@@ -175,3 +175,8 @@ func (r btwAgentRuntimeFake) RuntimeCapabilities(_ *models.RuntimeID) models.Age
 	capabilities.Btw = r.btw
 	return capabilities
 }
+
+// BtwAvailable answers the btw of the launch of a task that names no runtime: the same flag, as a runtime with btw launches.
+func (r btwAgentRuntimeFake) BtwAvailable(models.TaskID) bool {
+	return r.btw
+}

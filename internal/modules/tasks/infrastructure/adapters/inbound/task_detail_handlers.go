@@ -249,7 +249,15 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 // canBtw tells whether the runtime of the task answers btw questions: the same check the use case makes before it asks. A
 // task on an irelay node offers none, because its fork would run on this PC.
 func (h *DetailHandlers) canBtw(task models.Task) bool {
-	return !task.IsRemote() && h.uc.Capabilities != nil && h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
+	if task.IsRemote() || h.uc.Capabilities == nil {
+		return false
+	}
+	// A task that names no runtime is answered by the launch it recorded: its runtime is only the default it was launched with.
+	if task.Agent.Runtime == nil {
+		launches, ok := h.uc.Capabilities.(BtwLaunchReader)
+		return ok && launches.BtwAvailable(task.ID)
+	}
+	return h.uc.Capabilities.RuntimeCapabilities(task.Agent.Runtime).Btw
 }
 
 // btwListCanOffer tells whether the btw entry is offered for the runtime alone. A task reset to backlog has no session, and
