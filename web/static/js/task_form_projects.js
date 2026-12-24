@@ -296,12 +296,13 @@ function settleBranchSlot(slot) {
 }
 
 /**
- * True when a branch list was asked for a workspace other than the one the form shows now. Such an answer is stale: the
+ * True when a branch list was asked for a workspace other than the one the form shows now, the blank choice included (a change
+ * to no workspace makes the list of the old one stale too). Such an answer is stale: the
  * placeholder of the create form asks for the workspace it was rendered with, and its load can answer after the list of the
  * chosen workspace, which would replace the branches of the wrong workspace (and the base branch chosen with them).
  */
 export function isStaleBranchAnswer(requested, current) {
-  return Boolean(requested) && Boolean(current) && requested !== current;
+  return Boolean(requested) && requested !== current;
 }
 
 // True when a branch list was asked with another base branch than the select shows now: its answer would put back the blank

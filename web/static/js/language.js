@@ -45,11 +45,12 @@ export function paneNeedsRefresh(pane) {
 // with the element the slot already replaced, keeps that element, and gives it the placeholder's attributes; htmx fires a "load"
 // trigger only on the first processing of an element, so the kept element never loads. Each placeholder of the pane is replaced by
 // a fresh copy, which htmx processes as new, so it loads its content in the new language.
-export function reviveLoadSlots(root) {
+export function reviveLoadSlots(root, process = (element) => htmx.process(element), skip = () => false) {
   for (const slot of root.querySelectorAll('[hx-trigger="load"][hx-swap="outerHTML"]')) {
+    if (skip(slot)) continue;
     const fresh = slot.cloneNode(true);
     slot.replaceWith(fresh);
-    htmx.process(fresh);
+    process(fresh);
   }
 }
 
@@ -62,8 +63,23 @@ export function reviveLoadSlots(root) {
 //   morph:       (liveElement, html) => void, morphs the children of the live element to the html
 //   process:     (element) => void, lets htmx bind the triggers of the freshly morphed markup
 //   requestPane: (src, pane) => void, morphs the pane content from its source (its own request source, see htmx_source.js)
-export async function applyLanguage({ doc, location, fetchPage, parse, morph, process, requestPane }) {
-  const fresh = parse(await fetchPage(`${location.pathname}${location.search}`));
+//   notify:      (error) => void, told when the page cannot be read, so the user learns that the old language stays
+//
+// The latest choice wins: an answer that comes after a newer choice was made is dropped, so an older page never replaces the
+// language the user chose last.
+let languageChoice = 0;
+
+export async function applyLanguage({ doc, location, fetchPage, parse, morph, process, requestPane, notify = () => {} }) {
+  const choice = ++languageChoice;
+  let fresh;
+  try {
+    fresh = parse(await fetchPage(`${location.pathname}${location.search}`));
+  } catch (error) {
+    // A page that cannot be read leaves the old language on screen: unless a newer choice replaced it, the user is told.
+    if (choice === languageChoice) notify(error);
+    return;
+  }
+  if (choice !== languageChoice) return;
 
   const lang = fresh.documentElement.getAttribute('lang');
   if (lang) doc.documentElement.setAttribute('lang', lang);
@@ -80,6 +96,9 @@ export async function applyLanguage({ doc, location, fetchPage, parse, morph, pr
       const next = fresh.querySelector(`[data-language-region="${region}"]`);
       if (!live || !next) continue;
       morph(live, next.innerHTML);
+      // The load-once slots of the region load again in the new language. The live dock is skipped: its panes refresh their own
+      // slots (requestPane, then reviveLoadSlots on the pane).
+      reviveLoadSlots(live, process, (slot) => Boolean(slot.closest?.('#dock')));
       process(live);
     }
   } finally {
@@ -92,6 +111,22 @@ export async function applyLanguage({ doc, location, fetchPage, parse, morph, pr
 }
 
 // ----- browser wiring -------------------------------------------------------------------------
+
+// The notice of a language choice whose page could not be read. The text is the fallback: the page could not be read in the
+// new language, so it cannot carry the translated one.
+const LANGUAGE_NOTICE_MS = 8000;
+const LANGUAGE_FAILED_TEXT = 'The language could not be changed. Try again.';
+
+function showLanguageFailure(error) {
+  console.warn('language: the page could not be re-rendered in place', error);
+  const notice = document.createElement('div');
+  notice.setAttribute('role', 'alert');
+  notice.dataset.languageNotice = '';
+  notice.className = 'rounded-xl border border-border/60 bg-surface/90 p-3 text-sm text-fg shadow-lg';
+  notice.textContent = LANGUAGE_FAILED_TEXT;
+  (document.getElementById('toasts') ?? document.body).append(notice);
+  setTimeout(() => notice.remove(), LANGUAGE_NOTICE_MS);
+}
 
 if (typeof document !== 'undefined' && typeof htmx !== 'undefined') {
   registerMorphNodeHook(keepLiveDock);
@@ -117,6 +152,7 @@ if (typeof document !== 'undefined' && typeof htmx !== 'undefined') {
         pane.addEventListener('htmx:afterSettle', revive);
         requestFrom(pane, 'GET', src, { target: pane, swap: 'morph:innerHTML' });
       },
+      notify: showLanguageFailure,
     }).catch((error) => console.warn('language: the page could not be re-rendered in place', error));
   });
 }

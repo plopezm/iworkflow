@@ -110,8 +110,8 @@ test('a morph keeps a slot that already loaded: each load placeholder of the pan
 
 function fakeLiveDocument() {
   const regions = {
-    shell: element({}, { dataset: { languageRegion: 'shell' }, innerHTML: '<dock/>' }),
-    prompts: element({}, { dataset: { languageRegion: 'prompts' }, innerHTML: '<prompt/>' }),
+    shell: element({}, { dataset: { languageRegion: 'shell' }, innerHTML: '<dock/>', querySelectorAll: () => [] }),
+    prompts: element({}, { dataset: { languageRegion: 'prompts' }, innerHTML: '<prompt/>', querySelectorAll: () => [] }),
   };
   const panes = [
     element({}, { dataset: { dockPane: '', src: '/dock/pane?path=%2Fsettings', loaded: 'true', path: '/settings' } }),
@@ -220,6 +220,56 @@ test('a language change keeps what the user typed: capture before the morph, res
   assert.deepEqual(dirtyFields(after), dirtyFields(before));
   assert.equal(after[0].value, 'Título a medias');
 });
+
+test('a language choice answered after a newer one does not replace it: the latest choice wins', async () => {
+  const doc = fakeLiveDocument();
+  const answers = [];
+  const deps = fakeDeps(doc);
+  const older = applyLanguage({ ...deps, fetchPage: () => new Promise((resolve) => answers.push(resolve)) });
+  const newer = applyLanguage({ ...deps, fetchPage: () => new Promise((resolve) => answers.push(resolve)) });
+  answers[1](pageIn('fr'));
+  await newer;
+  answers[0](pageIn('de'));
+  await older;
+  assert.equal(doc.documentElement.getAttribute('lang'), 'fr');
+});
+
+test('a language choice whose page cannot be read is reported, and the old language stays on screen', async () => {
+  const doc = fakeLiveDocument();
+  const reported = [];
+  await applyLanguage({
+    ...fakeDeps(doc),
+    fetchPage: async () => { throw new Error('the page could not be read in the new language (502)'); },
+    notify: (error) => reported.push(error.message),
+  });
+  assert.deepEqual(reported, ['the page could not be read in the new language (502)']);
+  assert.equal(doc.documentElement.getAttribute('lang'), 'es');
+});
+
+test('a language change revives the load-once slots of the shell and prompts regions so they load in the new language; the live dock keeps its own', async () => {
+  const doc = fakeLiveDocument();
+  const replaced = [];
+  const processed = [];
+  const LOAD_SLOT = '[hx-trigger="load"][hx-swap="outerHTML"]';
+  const slot = (name, inDock) => ({
+    name,
+    closest: (sel) => (inDock && sel === '#dock' ? {} : null),
+    cloneNode: () => ({ name: `${name}-copy` }),
+    replaceWith: (node) => replaced.push([name, node.name]),
+  });
+  doc.regions.prompts.querySelectorAll = (sel) => (sel === LOAD_SLOT ? [slot('agent-mode-prompt-slot', false)] : []);
+  doc.regions.shell.querySelectorAll = (sel) => (sel === LOAD_SLOT ? [slot('dock-pane-slot', true)] : []);
+  await applyLanguage({
+    ...fakeDeps(doc),
+    process: (el) => { if (el.name) processed.push(el.name); },
+  });
+  assert.deepEqual(replaced, [['agent-mode-prompt-slot', 'agent-mode-prompt-slot-copy']]);
+  assert.deepEqual(processed, ['agent-mode-prompt-slot-copy'], 'the fresh placeholder is processed once, so htmx loads it');
+});
+
+function pageIn(lang) {
+  return `<html lang="${lang}"><head><title>T</title></head><body></body></html>`;
+}
 
 function fakeDeps(doc) {
   return {

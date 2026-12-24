@@ -184,12 +184,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 }
 
 // What an open menu does when the page or a panel scrolls: it follows its trigger, which may have moved, and closes only when
-// the trigger is no longer in the viewport. Closing on every scroll also closed the menu a user had just opened, when a late
-// render of the dock scrolled the page under it (the browser's scroll anchoring moves the layout after the render).
-export function menuAfterScroll(triggerRect, viewport) {
+// the trigger is no longer in the viewport or in a scroll container that clips it (clips: the rects of those containers; a
+// trigger scrolled out of an inner container is still inside the viewport, so only the clip shows it is gone). Closing on every
+// scroll also closed the menu a user had just opened, when a late render of the dock scrolled the page under it (the browser's
+// scroll anchoring moves the layout after the render).
+export function menuAfterScroll(triggerRect, viewport, clips = []) {
   if (!triggerRect || (triggerRect.width === 0 && triggerRect.height === 0)) return 'close';
   const outside = triggerRect.bottom <= 0 || triggerRect.right <= 0 || triggerRect.top >= viewport.height || triggerRect.left >= viewport.width;
-  return outside ? 'close' : 'follow';
+  const clipped = clips.some((clip) => triggerRect.bottom <= clip.top || triggerRect.top >= clip.bottom || triggerRect.right <= clip.left || triggerRect.left >= clip.right);
+  return outside || clipped ? 'close' : 'follow';
+}
+
+// The rects of the ancestors of trigger that clip their content (an overflow other than visible), the ones an inner scroll
+// container puts a trigger out of sight with.
+function clippingRects(trigger) {
+  const rects = [];
+  for (let element = trigger.parentElement; element && element !== document.documentElement; element = element.parentElement) {
+    const style = getComputedStyle(element);
+    if ([style.overflow, style.overflowX, style.overflowY].some((value) => value && value !== 'visible')) rects.push(element.getBoundingClientRect());
+  }
+  return rects;
 }
 
 function followOpenMenus() {
@@ -198,7 +212,8 @@ function followOpenMenus() {
     if (panel.style.display === 'none') continue;
     const trigger = panel.parentElement?.querySelector('[data-menu-trigger]');
     const rect = trigger ? trigger.getBoundingClientRect() : null;
-    if (menuAfterScroll(rect, viewport) === 'follow') {
+    const clips = trigger ? clippingRects(trigger) : [];
+    if (menuAfterScroll(rect, viewport, clips) === 'follow') {
       placeMenu(panel, trigger);
     } else {
       panel.style.display = 'none';

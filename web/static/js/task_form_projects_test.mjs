@@ -867,7 +867,7 @@ test('a branch list answered for a workspace the form no longer has is stale: it
   assert.equal(isStaleBranchAnswer('board-ws', 'chosen-ws'), true);
   assert.equal(isStaleBranchAnswer('chosen-ws', 'chosen-ws'), false);
   assert.equal(isStaleBranchAnswer('', 'chosen-ws'), false, 'a request without a workspace (the first list of the edit page) is not stale');
-  assert.equal(isStaleBranchAnswer('board-ws', ''), false, 'no workspace selected: nothing to compare with');
+  assert.equal(isStaleBranchAnswer('board-ws', ''), true, 'a workspace changed to the blank choice is a change: the list of the workspace it had is stale');
 });
 
 test('a stale branch request is asked again for the workspace the form shows: its path keeps the rest of the query', () => {

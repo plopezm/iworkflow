@@ -542,3 +542,13 @@ test('a menu follows its trigger when the page scrolls under it, and closes only
   assert.equal(menuAfterScroll(null, viewport), 'close');
   assert.equal(menuAfterScroll({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }, viewport), 'close');
 });
+
+test('a menu closes when its trigger scrolls out of the inner container that clips it, though the trigger is still in the viewport', () => {
+  const viewport = { width: 1000, height: 700 };
+  // The trigger is on screen, but the scroll container that clips it ends above the trigger.
+  const clip = { top: 300, bottom: 600, left: 0, right: 500, width: 500, height: 300 };
+  assert.equal(menuAfterScroll({ top: 200, bottom: 230, left: 300, right: 340, width: 40, height: 30 }, viewport, [clip]), 'close');
+  // Still visible inside its container: the menu follows it, and so does one partly visible there.
+  assert.equal(menuAfterScroll({ top: 320, bottom: 350, left: 300, right: 340, width: 40, height: 30 }, viewport, [clip]), 'follow');
+  assert.equal(menuAfterScroll({ top: 590, bottom: 620, left: 300, right: 340, width: 40, height: 30 }, viewport, [clip]), 'follow');
+});

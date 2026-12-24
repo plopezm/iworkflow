@@ -11,7 +11,11 @@
 //   - a held value only lands on a control that still shows its server default or the held value; anything else means
 //     something else changed it, and the held value is dropped;
 //   - a user edit (a trusted input or change event) releases that field;
-//   - a non-GET request from inside a pane (a submit) drops that pane's held values: the form has been committed;
+//   - a submit (a non-GET request from a form of a pane) takes the values of its form out of the held fields: they come back only
+//     when its answer fails (a 4xx/5xx, which the shell swaps in) and the server renders the control blank (blankOnly); a successful
+//     answer gives nothing back, and no swap before that answer reads the values of the form either;
+//   - the fields outside the submitted form keep their values across that answer;
+//   - a choice the server has since moved to another default is not written back over that newer value;
 //   - a pane that shows another path, or is gone, drops its held values.
 
 export const PANE_SELECTOR = '[data-dock-pane][data-tab-id]';
@@ -136,8 +140,11 @@ function defaultFocusFree() {
 // The held values of the panes, keyed by tab id. The default collaborators are the browser ones; the tests inject fakes.
 export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = dispatchChange, focusFree = defaultFocusFree } = {}) {
   const held = new Map();
-  // The fields the user chose per pane (tab id -> key -> { name, index }), whatever their value is now.
+  // The fields the user chose per pane (tab id -> { path, fields: key -> { name, index, base } }), whatever their value is now.
+  // base is the server default the choice was made against: a default the server has moved since is newer, and it is kept.
   const chosen = new Map();
+  // The submits in flight per pane (tab id -> { inForm, fields }): the values of the form as they were sent, kept for its answer.
+  const submitting = new Map();
 
   function entryFor(pane) {
     const id = pane.dataset.tabId;
@@ -152,42 +159,41 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
   // Records that the user chose the value of element in pane (a trusted edit).
   function touch(pane, element) {
     const id = pane.dataset.tabId;
-    if (!id) return;
+    if (!id || isSubmitting(pane, element)) return;
     const controls = controlsOf(pane);
     const index = controls.findIndex((control) => control.element === element);
     if (index < 0) return;
     const key = keysOf(controls)[index];
     if (key === null) return;
     const occurrence = controls.slice(0, index).filter((control) => control.name === controls[index].name).length;
-    if (!chosen.has(id)) chosen.set(id, new Map());
-    chosen.get(id).set(key, { name: controls[index].name, index: occurrence });
+    let picks = chosen.get(id);
+    if (!picks || picks.path !== pane.dataset.path) {
+      picks = { path: pane.dataset.path, fields: new Map() };
+      chosen.set(id, picks);
+    }
+    picks.fields.set(key, { name: controls[index].name, index: occurrence, base: defaultOf(controls[index]) });
   }
 
-  // Reads the fields the user changed or chose in pane (and which of them had the focus) before its content is swapped.
-  function hold(pane, activeElement = null) {
+  // Reads the fields the user changed or chose in pane (and which of them had the focus) before its content is swapped. The
+  // fields of a submit in flight, and those skip accepts, are not read: the answer of that submit decides (endSubmit).
+  function hold(pane, activeElement = null, skip = () => false) {
     if (!pane.dataset.tabId) return;
     const controls = controlsOf(pane);
     const entry = entryFor(pane);
-    for (const field of dirtyFields(controls)) entry.fields.set(fieldKey(field.name, field.index), field);
-    const picked = chosen.get(pane.dataset.tabId);
-    if (picked) {
-      const keys = keysOf(controls);
-      controls.forEach((control, i) => {
-        const place = keys[i] === null ? undefined : picked.get(keys[i]);
-        // A choice already held is the one the user made: what a re-render left in the control does not replace it.
-        if (!place || entry.fields.has(keys[i])) return;
-        entry.fields.set(keys[i], control.checkable
-          ? { name: place.name, index: place.index, checked: control.checked }
-          : { name: place.name, index: place.index, value: control.value });
-      });
+    const include = (element) => !skip(element) && !isSubmitting(pane, element);
+    for (const [key, field] of capture(pane, include)) {
+      // A choice is not written over a held value: what a re-render left in the control does not replace the choice.
+      if (field.base === undefined || !entry.fields.has(key)) entry.fields.set(key, field);
     }
-    if (activeElement) {
+    if (activeElement && include(activeElement)) {
       const index = controls.findIndex((control) => control.element === activeElement);
       if (index >= 0) {
         const key = keysOf(controls)[index];
         if (key !== null) entry.focus = { key, start: activeElement.selectionStart, end: activeElement.selectionEnd };
       }
     }
+    // A pane with nothing to hold keeps no entry (entryFor may have replaced an old one of another path).
+    if (entry.fields.size === 0 && entry.focus === null) held.delete(pane.dataset.tabId);
   }
 
   // Puts the held values back on the controls of pane that are there now; a control that is not rendered yet waits for a later settle.
@@ -250,11 +256,77 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
     if (entry.fields.size === 0 && entry.focus === null) held.delete(pane.dataset.tabId);
   }
 
-  // Drops what is held for a pane: its form was committed by the user.
-  function forget(pane) {
-    if (!pane || !pane.dataset) return;
-    held.delete(pane.dataset.tabId);
-    chosen.delete(pane.dataset.tabId);
+  // The fields of pane that include accepts (by element): the ones the user changed, and the choices made, keyed like held fields.
+  function capture(pane, include) {
+    const controls = controlsOf(pane);
+    const keys = keysOf(controls);
+    const fields = new Map();
+    for (const field of dirtyFields(controls)) {
+      const key = fieldKey(field.name, field.index);
+      const i = keys.indexOf(key);
+      if (i >= 0 && include(controls[i].element)) fields.set(key, field);
+    }
+    const picks = chosen.get(pane.dataset.tabId);
+    // The choices a tab made on one path are not held for another path that reuses the tab.
+    const picked = picks && picks.path === pane.dataset.path ? picks.fields : null;
+    if (picks && !picked) chosen.delete(pane.dataset.tabId);
+    if (picked) {
+      controls.forEach((control, i) => {
+        const place = keys[i] === null ? undefined : picked.get(keys[i]);
+        if (!place || fields.has(keys[i]) || !include(control.element)) return;
+        fields.set(keys[i], control.checkable
+          ? { name: place.name, index: place.index, checked: control.checked, base: place.base }
+          : { name: place.name, index: place.index, value: control.value, base: place.base });
+      });
+    }
+    return fields;
+  }
+
+  function isSubmitting(pane, element) {
+    const sub = submitting.get(pane.dataset.tabId);
+    return Boolean(sub && sub.inForm(element));
+  }
+
+  // The keys of the controls of pane that inForm accepts.
+  function keysIn(pane, inForm) {
+    const controls = controlsOf(pane);
+    return new Set(keysOf(controls).filter((key, i) => key !== null && inForm(controls[i].element)));
+  }
+
+  // A non-GET request from a form of pane is sent: the values of that form are read now and kept aside for its answer (endSubmit),
+  // and they are no longer held or chosen, so no swap before the answer gives them back.
+  function beginSubmit(pane, inForm) {
+    if (!pane || !pane.dataset || !pane.dataset.tabId) return;
+    const id = pane.dataset.tabId;
+    const formKeys = keysIn(pane, inForm);
+    const fields = capture(pane, inForm);
+    const entry = held.get(id);
+    if (entry) {
+      // A held value of the form that has not landed yet was sent too.
+      for (const [key, field] of entry.fields) if (formKeys.has(key) && !fields.has(key)) fields.set(key, field);
+      for (const key of formKeys) entry.fields.delete(key);
+      if (entry.focus && formKeys.has(entry.focus.key)) entry.focus = null;
+      if (entry.fields.size === 0 && entry.focus === null) held.delete(id);
+    }
+    const picks = chosen.get(id);
+    if (picks) for (const key of formKeys) picks.fields.delete(key);
+    submitting.set(id, { inForm, fields });
+  }
+
+  // The answer of the submit from pane. A failed one gives the values back as blankOnly: they land only where the server renders the
+  // control blank. A successful one gives nothing back. Returns the submit settled (its inForm stays the skip of the answer's swap), or null.
+  function endSubmit(pane, failed) {
+    const id = pane?.dataset?.tabId;
+    const sub = id ? submitting.get(id) : undefined;
+    if (!sub) return null;
+    submitting.delete(id);
+    if (failed && sub.fields.size > 0) {
+      const entry = entryFor(pane);
+      for (const [key, field] of sub.fields) {
+        if (!entry.fields.has(key)) entry.fields.set(key, { ...field, blankOnly: true });
+      }
+    }
+    return sub;
   }
 
   // Applies what is held to every pane findPane (a tab id → live pane or null) still finds; the others are dropped.
@@ -272,7 +344,8 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
     apply,
     touch,
     release,
-    forget,
+    beginSubmit,
+    endSubmit,
     applyAll,
     size: () => held.size,
   };
@@ -285,10 +358,31 @@ function isFinal(control) {
 
 // Restores a control's value when it still shows the server default or the held value. A select that does not offer the value
 // yet waits; anything else set by someone else drops the held value.
+// The server default a control shows: its checked state or its value.
+function defaultOf(control) {
+  return control.checkable ? control.defaultChecked : control.defaultValue;
+}
+
+// True when the server has rendered another default since the user chose: that newer value is kept, not the choice. A blank
+// default is what a re-created pane renders, not an answer of the server, so it does not count as a newer value.
+function movedFromBase(control, field) {
+  if (field.base === undefined) return false;
+  const current = defaultOf(control);
+  if (current === field.base) return false;
+  return control.checkable || current !== '';
+}
+
+// A value an answer gives back (blankOnly) lands only where the server renders the control blank.
+function isBlank(control) {
+  return control.checkable ? !control.defaultChecked : control.defaultValue === '';
+}
+
 function settle(control, field, dispatch) {
   if ('checked' in field) {
     if (!control.checkable) return DROPPED;
     if (control.checked === field.checked) return DONE;
+    if (field.blankOnly && !isBlank(control)) return DROPPED;
+    if (movedFromBase(control, field)) return DROPPED;
     if (control.checked !== control.defaultChecked) return DROPPED;
     control.checked = field.checked;
     dispatch(control.element);
@@ -296,7 +390,9 @@ function settle(control, field, dispatch) {
   }
   if (control.checkable) return DROPPED;
   if (control.value === field.value) return DONE;
+  if (field.blankOnly && !isBlank(control)) return DROPPED;
   if (control.hasOption && !control.hasOption(field.value)) return WAITING;
+  if (movedFromBase(control, field)) return DROPPED;
   if (control.value !== control.defaultValue) return DROPPED;
   control.value = field.value;
   dispatch(control.element);
@@ -324,16 +420,32 @@ function livePane(id) {
 }
 
 if (typeof document !== 'undefined' && typeof htmx !== 'undefined') {
-  // A swap that re-renders a pane or the dock: the values of the panes it replaces are read before it.
+  // A swap that re-renders a pane or the dock: the values of the panes it replaces are read before it. The answer to a submit (a
+  // non-GET request from a pane) settles that submit first: a failed one gives its values back where the server renders them blank.
+  // The submitted form is not read by this swap; its values are the ones the answer settled.
   document.addEventListener('htmx:beforeSwap', (event) => {
     const active = document.activeElement;
-    for (const pane of panesToHold(event.target)) keeper.hold(pane, active && pane.contains(active) ? active : null);
+    const request = event.detail?.requestConfig;
+    const submitted = request && String(request.verb ?? '').toLowerCase() !== 'get' ? closestPane(request.elt) : null;
+    // htmx does not set isError for a 4xx/5xx the shell swaps in (responseHandling, error: false): the status tells.
+    const failed = (event.detail?.xhr?.status ?? 200) >= 400;
+    const answered = submitted ? keeper.endSubmit(submitted, failed) : null;
+    for (const pane of panesToHold(event.target)) {
+      const skip = answered && pane === submitted ? answered.inForm : undefined;
+      keeper.hold(pane, active && pane.contains(active) ? active : null, skip);
+    }
   });
-  // A committed form (a non-GET request from inside a pane) forgets what that pane held.
+  // A non-GET request sent from a form of a pane is a submit: the values of that form are taken aside (beginSubmit).
   document.addEventListener('htmx:beforeRequest', (event) => {
     const verb = event.detail?.requestConfig?.verb;
-    if (verb && verb.toLowerCase() !== 'get') keeper.forget(closestPane(event.detail.elt));
+    if (!verb || verb.toLowerCase() === 'get') return;
+    const element = event.detail.elt;
+    const pane = closestPane(element);
+    const form = element?.tagName === 'FORM' ? element : element?.closest?.('form');
+    if (pane && form && pane.contains(form)) keeper.beginSubmit(pane, (control) => form.contains(control));
   });
+  // A submit that never got an answer changed nothing on screen: its values stay where they are.
+  document.addEventListener('htmx:sendError', (event) => keeper.endSubmit(closestPane(event.detail?.elt), false));
   document.addEventListener('htmx:afterSettle', () => keeper.applyAll(livePane));
   // A user edit: typing (a trusted input event) or a choice (a change, which a combobox or a script also dispatches for a
   // pick). The keeper's own restore dispatches a change too, and that one is not a choice.

@@ -215,19 +215,6 @@ test('a field the user chose is kept across a re-render even when the server now
   assert.equal(fresh.controls[0].value, 'develop');
 });
 
-test('a forgotten pane (its form was committed) keeps no touched field either', () => {
-  const keeper = createFieldKeeper({ controlsOf });
-  const original = pane('7', '/new', [control('title', { value: 'Hola' })]);
-  keeper.touch(original, original.controls[0].element);
-  keeper.forget(original);
-  // The committed form is rendered again with its defaults before the next re-render.
-  original.controls[0].value = '';
-  keeper.hold(original);
-  const fresh = pane('7', '/new', [control('title')]);
-  keeper.apply(fresh);
-  assert.equal(fresh.controls[0].value, '');
-});
-
 test('a choice already held is not replaced by what a re-render left in the control (a second swap before the first one settles)', () => {
   const keeper = createFieldKeeper({ controlsOf });
   const first = pane('7', '/p', [control('title', { value: 'Hola' })]);
@@ -266,4 +253,136 @@ test('a choice that waits for an option its dependents load is followed by one c
   keeper.apply(loaded);
   assert.equal(loaded.controls[1].value, 'develop');
   assert.deepEqual(rerendered.controls[0].element.dispatched, ['change'], 'it is announced once, not on every settle');
+});
+
+test('R3-001: a submit whose answer swaps the whole pane does not give the sent values back when it succeeds', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const inForm = (element) => element === sent.controls[0].element;
+  keeper.touch(sent, sent.controls[0].element);
+  // The request goes out, then its answer is swapped in: the pane is read before that swap, with the sent values still in it.
+  keeper.beginSubmit(sent, inForm);
+  keeper.endSubmit(sent, false);
+  keeper.hold(sent, null, inForm);
+  const answered = pane('7', '/new', [control('title', { value: '' })]);
+  keeper.apply(answered);
+  assert.equal(answered.controls[0].value, '');
+  assert.equal(keeper.size(), 0);
+});
+
+test('R3-001: a swap of the pane while the submit is in flight does not read the sent values either', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const inForm = (element) => element === sent.controls[0].element;
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.beginSubmit(sent, inForm);
+  keeper.hold(sent);
+  assert.equal(keeper.size(), 0, 'nothing of the submitted form is held while the request is out');
+  keeper.endSubmit(sent, false);
+  const answered = pane('7', '/new', [control('title', { value: '' })]);
+  keeper.hold(sent, null, inForm);
+  keeper.apply(answered);
+  assert.equal(answered.controls[0].value, '');
+});
+
+test('a committed form keeps no touched field: after a successful submit the form rendered with its defaults is not filled again', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const original = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  keeper.touch(original, original.controls[0].element);
+  keeper.beginSubmit(original, (element) => element === original.controls[0].element);
+  keeper.endSubmit(original, false);
+  // The committed form is rendered again with its defaults before the next re-render.
+  original.controls[0].value = '';
+  keeper.hold(original);
+  const fresh = pane('7', '/new', [control('title')]);
+  keeper.apply(fresh);
+  assert.equal(fresh.controls[0].value, '');
+});
+
+test('fields outside the submitted form keep their values across its answer', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const title = control('title', { value: 'Hola' });
+  const note = control('note', { value: 'Nota' });
+  const sent = pane('7', '/new', [title, note]);
+  keeper.touch(sent, title.element);
+  keeper.touch(sent, note.element);
+  const inForm = (element) => element === title.element;
+  keeper.beginSubmit(sent, inForm);
+  keeper.endSubmit(sent, false);
+  keeper.hold(sent, null, inForm);
+  const answered = pane('7', '/new', [control('title'), control('note')]);
+  keeper.apply(answered);
+  assert.equal(answered.controls[0].value, '');
+  assert.equal(answered.controls[1].value, 'Nota');
+});
+
+test('a validation error gives the sent values back where the server renders the control blank', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const inForm = (element) => element === sent.controls[0].element;
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.beginSubmit(sent, inForm);
+  keeper.endSubmit(sent, true);
+  keeper.hold(sent, null, inForm);
+  const answered = pane('7', '/new', [control('title', { value: '' })]);
+  keeper.apply(answered);
+  assert.equal(answered.controls[0].value, 'Hola');
+});
+
+test('a validation error that renders a value of its own keeps the server value', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('title', { value: 'Hola' })]);
+  const inForm = (element) => element === sent.controls[0].element;
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.beginSubmit(sent, inForm);
+  keeper.endSubmit(sent, true);
+  keeper.hold(sent, null, inForm);
+  const answered = pane('7', '/new', [control('title', { value: 'Servidor', defaultValue: 'Servidor' })]);
+  keeper.apply(answered);
+  assert.equal(answered.controls[0].value, 'Servidor');
+});
+
+test('a validation error gives back a choice the server renders blank, even when the choice equals the default it had', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/new', [control('base_branch', { value: 'develop', defaultValue: 'develop', options: ['', 'develop'] })]);
+  const inForm = (element) => element === sent.controls[0].element;
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.beginSubmit(sent, inForm);
+  keeper.endSubmit(sent, true);
+  keeper.hold(sent, null, inForm);
+  const answered = pane('7', '/new', [control('base_branch', { value: '', defaultValue: '', options: ['', 'develop'] })]);
+  keeper.apply(answered);
+  assert.equal(answered.controls[0].value, 'develop');
+});
+
+test('a submit answered by a part of its pane (no swap of the pane) leaves nothing to refill', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const sent = pane('7', '/groups', [control('name', { value: 'Extra' })]);
+  keeper.touch(sent, sent.controls[0].element);
+  keeper.beginSubmit(sent, (element) => element === sent.controls[0].element);
+  keeper.endSubmit(sent, false);
+  // The answer swaps only the form: no hold, so the re-rendered blank field stays blank.
+  const answered = pane('7', '/groups', [control('name', { value: '' })]);
+  keeper.apply(answered);
+  assert.equal(answered.controls[0].value, '');
+  assert.equal(keeper.size(), 0);
+});
+
+test('a choice made on one path is not held for another path that reuses the same tab', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const first = pane('7', '/a', [control('priority', { value: 'high', defaultValue: 'high', options: ['normal', 'high'] })]);
+  keeper.touch(first, first.controls[0].element);
+  keeper.hold(pane('7', '/b', [control('priority', { value: 'normal', defaultValue: 'normal', options: ['normal', 'high'] })]));
+  assert.equal(keeper.size(), 0, 'nothing is held for the other path');
+});
+
+test('a choice the server has since moved to another default is not written back over the newer value', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const original = pane('7', '/p', [control('priority', { value: 'high', defaultValue: 'high', options: ['normal', 'high', 'urgent'] })]);
+  keeper.touch(original, original.controls[0].element);
+  keeper.hold(original);
+  // The server now renders another default and the select shows it: that newer value is the one to keep.
+  const moved = pane('7', '/p', [control('priority', { value: 'urgent', defaultValue: 'urgent', options: ['normal', 'high', 'urgent'] })]);
+  keeper.apply(moved);
+  assert.equal(moved.controls[0].value, 'urgent');
 });
