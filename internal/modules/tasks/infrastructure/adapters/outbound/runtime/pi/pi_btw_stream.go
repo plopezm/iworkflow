@@ -24,6 +24,11 @@ type btwParser struct {
 	tokens int
 	// failure is the first line of the error of the last assistant message, when it stopped with an error or was aborted.
 	failure string
+	// streaming is set while the current assistant message has streamed text.
+	streaming bool
+	// truncated is set when a message failed after streaming text. That text cannot be taken back, so the answer stays
+	// failed and the text of a retry is not appended to it.
+	truncated bool
 }
 
 func newBtwParser() *btwParser {
@@ -58,10 +63,11 @@ func (p *btwParser) feed(line string) []models.BtwEvent {
 	switch record.Type {
 	case "message_update":
 		delta := record.AssistantMessageEvent.Delta
-		if record.AssistantMessageEvent.Type != "text_delta" || delta == "" {
+		if record.AssistantMessageEvent.Type != "text_delta" || delta == "" || p.truncated {
 			return nil
 		}
 		p.emitted = true
+		p.streaming = true
 		return []models.BtwEvent{models.NewBtwDelta(delta)}
 	case "message_end":
 		if record.Message.Role != "assistant" {
@@ -72,9 +78,11 @@ func (p *btwParser) feed(line string) []models.BtwEvent {
 		// retry that answers, so the failure of the first try is cleared.
 		if stopped := record.Message.StopReason; stopped == "error" || stopped == "aborted" {
 			p.failure = failureLine(record.Message.ErrorMessage)
-		} else {
+			p.truncated = p.truncated || p.streaming
+		} else if !p.truncated {
 			p.failure = ""
 		}
+		p.streaming = false
 	}
 	return nil
 }

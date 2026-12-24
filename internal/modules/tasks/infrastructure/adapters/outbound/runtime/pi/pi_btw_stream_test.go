@@ -60,6 +60,24 @@ func TestBtwParserEndsAsSuccessWhenARetrySucceeds(t *testing.T) {
 	assert.Equal(t, 6, parser.tokens, "the tokens of the failed try are still spent")
 }
 
+// Text already streamed cannot be taken back, so a retry after it would be appended to the truncated try.
+func TestBtwParserStaysFailedWhenTheFailedTryHadStreamedText(t *testing.T) {
+	parser := newBtwParser()
+
+	var events []models.BtwEvent
+	for _, line := range []string{
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Ho"}}`,
+		`{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"overloaded"}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Hola"}}`,
+		`{"type":"message_end","message":{"role":"assistant","stopReason":"stop"}}`,
+	} {
+		events = append(events, parser.feed(line)...)
+	}
+
+	assert.Equal(t, []models.BtwEvent{models.NewBtwDelta("Ho")}, events, "the retry is not glued to the truncated text")
+	assert.Equal(t, "overloaded", parser.failure)
+}
+
 func TestBtwParserIgnoresRecordsThatAreNotTheAnswer(t *testing.T) {
 	parser := newBtwParser()
 
