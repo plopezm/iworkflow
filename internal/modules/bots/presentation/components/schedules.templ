@@ -1,0 +1,228 @@
+package components
+
+import (
+	"strings"
+
+	ui "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// Schedules is the schedules tab of one bot: its schedules and their actions, or the editor of one, and the run history.
+// Every action replaces the whole screen, so the outcome shows where the user is looking. The notice place sits inside the
+// screen and keeps its place across the morphs, so an outcome is announced when it changes. Nothing opens by default: the
+// editor opens on request, and a run's output stays collapsed until it is asked for. The stored text is escaped by the
+// templates; nothing here is rendered as markup.
+templ Schedules(view state.SchedulesScreen) {
+	<section id={ state.BotSchedulesHostID(view.BotID) } class="stack h-full min-h-0 gap-5 overflow-y-auto p-4" data-bot-schedules data-keep-details>
+		<div id={ state.BotSchedulesStatusID(view.BotID) } class="stack gap-2" role="status" aria-live="polite" data-schedules-status>
+			if view.Notice != state.NoticeNone {
+				@ui.Badge(scheduleNoticeText(ctx, view.Notice), "ok")
+			}
+			if view.Problem != state.ProblemNone {
+				@ui.ErrorText(scheduleProblemText(ctx, view.Problem))
+			}
+			if view.Failure != "" {
+				@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
+			}
+		</div>
+		<div class="stack gap-1">
+			<h2 class="text-base font-semibold text-fg">{ msgSchedulesTitle.T(ctx) }</h2>
+			<p class="muted text-sm">{ msgSchedulesIntro.T(ctx) }</p>
+			if view.BotPaused {
+				<p class="text-sm text-fg">{ msgBotPausedNotice.T(ctx) }</p>
+			}
+		</div>
+		if view.Editor != nil {
+			@scheduleEditor(*view.Editor, view.BotID)
+		} else {
+			@ScheduleLive(view)
+		}
+	</section>
+}
+
+// scheduleList is the list of schedules, with the one primary action of the screen: a new schedule.
+templ scheduleList(view state.SchedulesScreen) {
+	<div class="row justify-between gap-2 flex-wrap">
+		<h3 class="text-sm font-semibold text-fg">{ msgScheduleListTitle.T(ctx) }</h3>
+		<button type="button" class="btn-primary" hx-get={ state.BotScheduleEditorURL(view.BotID, "") } hx-target={ schedulesHost(view.BotID) } hx-swap="morph:outerHTML" data-schedules-create>{ msgNewSchedule.T(ctx) }</button>
+	</div>
+	if view.SchedulesFailure != "" {
+		@ui.ErrorText(msgSchedulesUnreadable.T(ctx) + " " + view.SchedulesFailure)
+	} else if len(view.Rows) == 0 {
+		<div class="stack gap-1 rounded-xl border border-dashed border-border p-4">
+			<p class="text-sm text-fg">{ msgNoSchedules.T(ctx) }</p>
+			<p class="muted text-xs">{ msgNoSchedulesHint.T(ctx) }</p>
+		</div>
+	}
+	if len(view.Rows) > 0 {
+		<ul class="stack gap-3" data-schedule-rows>
+			for _, row := range view.Rows {
+				@scheduleCard(view.BotID, row)
+			}
+		</ul>
+	}
+}
+
+// scheduleCard is one schedule: what it is, when it runs next, what it attaches, and its actions. The instruction and the
+// run in progress are visible at a glance; the full instruction is one click away.
+templ scheduleCard(botID string, row state.ScheduleRow) {
+	<li id={ domID("schedule-row", row.ID) } class="stack gap-2 rounded-xl border border-border/60 p-3" data-schedule={ row.ID }>
+		<div class="row justify-between gap-2 flex-wrap">
+			<h4 class="min-w-0 break-words text-sm font-semibold text-fg">{ row.Name }</h4>
+			<div class="row gap-1.5 flex-wrap">
+				@ui.Badge(scheduleStatusText(ctx, row.Status), scheduleStatusVariant(row.Status))
+				if row.Running {
+					@ui.Badge(msgRunningNow.T(ctx), "info")
+				}
+			</div>
+		</div>
+		<p class="text-sm">
+			<span class="muted">{ scheduleKindText(ctx, row.Recurring) }</span>
+			<span class="break-all font-mono text-xs">{ row.When }</span>
+		</p>
+		if row.NextRun != "" {
+			<p class="text-xs muted">{ msgNextRun.T(ctx) }: { row.NextRun }</p>
+		} else if row.Status == state.ScheduleCompleted {
+			<p class="text-xs muted">{ msgCompletedHint.T(ctx) }</p>
+		} else if row.Status == state.SchedulePaused {
+			<p class="text-xs muted">{ msgPausedNoNextRun.T(ctx) }</p>
+		}
+		if len(row.Skills) == 0 {
+			<p class="text-xs muted">{ msgNoSkillsAttached.T(ctx) }</p>
+		} else {
+			<p class="break-words text-xs muted">{ msgSkillsAttached.T(ctx) }: { strings.Join(row.Skills, ", ") }</p>
+		}
+		<details class="group">
+			<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg"><span aria-hidden="true" class="inline-block text-muted transition-transform group-open:rotate-90">▸</span>{ msgShowInstruction.T(ctx) }</summary>
+			<p class="whitespace-pre-wrap break-words pb-2 text-sm">{ row.Prompt }</p>
+		</details>
+		<div class="row flex-wrap gap-2">
+			<button type="button" class="btn-secondary" hx-post={ state.BotScheduleActionURL(botID, row.ID, "run") } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML" disabled?={ row.Running }>{ msgRunNow.T(ctx) }</button>
+			if row.Status == state.SchedulePaused {
+				<button type="button" class="btn-ghost" hx-post={ state.BotScheduleActionURL(botID, row.ID, "resume") } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML">{ msgResume.T(ctx) }</button>
+			}
+			if row.Status == state.ScheduleActive {
+				<button type="button" class="btn-ghost" hx-post={ state.BotScheduleActionURL(botID, row.ID, "pause") } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML">{ msgPause.T(ctx) }</button>
+			}
+			<button type="button" class="btn-ghost" hx-get={ state.BotScheduleEditorURL(botID, row.ID) } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML">{ msgEdit.T(ctx) }</button>
+			<button type="button" class="btn-ghost text-error" hx-post={ state.BotScheduleActionURL(botID, row.ID, "delete") } hx-confirm={ msgConfirmDeleteSchedule.T(ctx) } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML">{ msgDelete.T(ctx) }</button>
+		</div>
+		if row.Running {
+			<p class="text-xs muted">{ msgRunningHint.T(ctx) }</p>
+		}
+	</li>
+}
+
+// scheduleEditor is the form of a schedule, new or stored. The form sends the whole schedule; a refused save keeps every value
+// that was typed, and the skills the bot has stay offered. The focus moves to the name field: schedules_focus.js does it, so
+// the field takes no autofocus.
+templ scheduleEditor(form state.ScheduleForm, botID string) {
+	<form id={ domID("schedule-editor", form.ID) } class="stack gap-4 rounded-xl border border-border/60 p-4" hx-post={ state.BotScheduleSaveURL(botID) } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML" data-schedule-editor>
+		if form.ID == "" {
+			<h3 class="text-sm font-semibold text-fg">{ msgNewSchedule.T(ctx) }</h3>
+		} else {
+			<h3 class="text-sm font-semibold text-fg">{ msgEditSchedule.T(ctx) }</h3>
+			<input type="hidden" name="schedule_id" value={ form.ID }/>
+		}
+		@ui.TextField(ui.FieldProps{Label: msgScheduleName.T(ctx), Name: "name", Value: form.Name, Required: true, Attrs: templ.Attributes{"maxlength": "120"}})
+		<input type="hidden" name="prompt_base" value={ form.PromptBase }/>
+		@ui.TextArea(ui.FieldProps{Label: msgSchedulePrompt.T(ctx), Name: "prompt", Value: form.Prompt, Required: true, Large: true})
+		<p class="muted text-xs">{ msgSchedulePromptHint.T(ctx) }</p>
+		@ui.TextField(ui.FieldProps{Label: msgScheduleWhen.T(ctx), Name: "when", Value: form.When, Required: true, Placeholder: msgScheduleWhenPlaceholder.T(ctx)})
+		<p class="muted text-xs">{ msgScheduleWhenHint.T(ctx) }</p>
+		<fieldset class="stack gap-2">
+			<legend class="text-sm font-medium text-fg">{ msgScheduleSkills.T(ctx) }</legend>
+			<p class="muted text-xs">{ msgScheduleSkillsHint.T(ctx) }</p>
+			if len(form.Skills) == 0 {
+				<p class="muted text-sm">{ msgScheduleNoSkills.T(ctx) }</p>
+			}
+			for _, skill := range form.Skills {
+				<label class="row min-h-11 items-center gap-2 text-sm">
+					<input type="checkbox" name="skills" value={ skill.Name } checked?={ skill.Checked }/>
+					<span class="break-all">{ skill.Name }</span>
+					if skill.Missing {
+						<span class="muted text-xs">{ msgSkillMissing.T(ctx) }</span>
+					}
+				</label>
+			}
+		</fieldset>
+		<div class="row flex-wrap gap-2">
+			<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
+			<button type="button" class="btn-ghost" hx-get={ state.BotSchedulesScreenURL(botID) } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML">{ msgCancel.T(ctx) }</button>
+		</div>
+	</form>
+}
+
+// ScheduleLive is the live part of the schedules screen: the schedules with their state, and the run history. It is the only
+// element that morphs: it keeps its place on the page, fetches its own URL every five seconds (only while its tab is shown and
+// no fetch is in flight), and morphs the content of the answer. A newer fetch aborts the one in flight, so an older answer
+// never brings back a state a newer one replaced. The details the reader opened stay open (data-keep-details).
+templ ScheduleLive(view state.SchedulesScreen) {
+	<div id={ state.BotLiveID(view.BotID) } class="stack gap-5" data-schedule-live hx-get={ state.BotLiveURL(view.BotID) } hx-trigger={ executionsRefreshTrigger } hx-target="this" hx-swap="morph:innerHTML" hx-sync="this:replace" hx-disinherit="hx-swap">
+		@ScheduleLiveContent(view)
+	</div>
+}
+
+// ScheduleLiveContent is what the live part shows: the schedules, then the run history. The refresh answers with this alone.
+templ ScheduleLiveContent(view state.SchedulesScreen) {
+	@scheduleList(view)
+	@scheduleHistory(view)
+}
+
+// scheduleHistory is the run history: a heading, a line on what it is, and the runs, newest first, or a line saying there are none.
+templ scheduleHistory(view state.SchedulesScreen) {
+	<section class="stack gap-2" aria-labelledby={ state.BotLiveID(view.BotID) + "-history" } data-schedule-history>
+		<h3 id={ state.BotLiveID(view.BotID) + "-history" } class="text-sm font-semibold text-fg">{ msgExecutionsTitle.T(ctx) }</h3>
+		<p class="muted text-xs">{ msgExecutionsIntro.T(ctx) }</p>
+		if view.ExecutionsFailure != "" {
+			@ui.ErrorText(msgExecutionsUnreadable.T(ctx) + " " + view.ExecutionsFailure)
+		} else if len(view.Executions) == 0 {
+			<p class="muted text-sm">{ msgNoExecutions.T(ctx) }</p>
+		}
+		if len(view.Executions) > 0 {
+			<ol class="stack gap-2" data-schedule-execution-rows>
+				for _, row := range view.Executions {
+					@executionRow(view.BotID, row)
+				}
+			</ol>
+		}
+	</section>
+}
+
+// executionRow is one run: its schedule, how it started, its state, when it started and ended, its error, and its output
+// collapsed. A run the scheduler holds can be stopped; the stop asks, and the run ends a moment later.
+templ executionRow(botID string, row state.ExecutionRow) {
+	<li id={ domID("execution-row", row.ID) } class="stack gap-1.5 rounded-xl border border-border/60 p-3" data-execution={ row.ID }>
+		<div class="row justify-between gap-2 flex-wrap">
+			<span class="min-w-0 break-words text-sm font-semibold text-fg">{ row.ScheduleName }</span>
+			@ui.Badge(executionStatusText(ctx, row.Status), executionStatusVariant(row.Status))
+		</div>
+		<p class="text-xs muted">
+			{ originText(ctx, row.Origin) } · { msgStartedAt.T(ctx) } { row.StartedAt }
+			if row.FinishedAt != "" {
+				· { msgEndedAt.T(ctx) } { row.FinishedAt }
+			} else if row.Status == state.ExecutionRunning {
+				· { msgStillRunning.T(ctx) }
+			}
+		</p>
+		if row.Error != "" {
+			<p class="break-words text-sm text-error">{ msgRunError.T(ctx) }: { row.Error }</p>
+		}
+		if row.Stoppable {
+			<div class="row">
+				<button type="button" class="btn-ghost" hx-post={ state.BotExecutionStopURL(botID, row.ID) } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML">{ msgStopRun.T(ctx) }</button>
+			</div>
+		}
+		<details class="group">
+			<summary class="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg"><span aria-hidden="true" class="inline-block text-muted transition-transform group-open:rotate-90">▸</span>{ msgShowOutput.T(ctx) }</summary>
+			if row.Output == "" {
+				<p class="muted pb-2 text-sm">{ msgNoOutput.T(ctx) }</p>
+			} else {
+				<pre class="max-h-80 overflow-auto whitespace-pre-wrap break-words pb-2 font-mono text-xs">{ row.Output }</pre>
+				if row.OutputTruncated {
+					<p class="muted pb-2 text-xs">{ msgOutputTruncated.T(ctx) }</p>
+				}
+			}
+		</details>
+	</li>
+}

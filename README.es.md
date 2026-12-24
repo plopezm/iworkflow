@@ -22,6 +22,7 @@
 - **Límites de uso de un vistazo**: una barra de uso muestra las ventanas de cinco horas y semanal de Claude y Codex, y las tareas detenidas por un límite se reanudan cuando este se renueva.
 - **Hooks de tareas**: ejecuta scripts o prompts de agente antes o después de que una tarea arranque o termine, por proyecto.
 - **Preguntas laterales btw**: pregunta por el contexto de una tarea en un hilo de solo lectura que nunca entra en la conversación del agente (runtimes Claude, pi y gentle-shell). Las preguntas y sus respuestas se guardan con la tarea y se listan en Acciones → Preguntas btw; [cómo funciona](docs/es/btw.md).
+- **Bots**: agentes configurables con su propia memoria (SQLite y RAG), skills markdown y de script, programaciones, un historial de cambios revertible y un chat. Trabajan solo dentro de un directorio asignado: salir de él, o una acción web sensible, te pregunta antes; [cómo funciona](docs/es/bots.md).
 - **Resúmenes de trabajo**: elige dos fechas y obtén un informe conciso en Markdown de las tareas hechas o a medias, con enlaces a Jira/MR, que puedes ver y descargar en PDF; [cómo funciona](docs/es/summaries.md).
 - **Integrado**: GitLab / GitHub (estado de MR/PR y CI), Jira Server / Data Center y memoria de Engram.
 - **Mobile-first**: consulta el progreso, responde a una pregunta del agente e integra desde el móvil (a través de Tailscale).
@@ -120,6 +121,7 @@ Los límites de esta versión: las tareas remotas se ejecutan solo en modo Termi
 | [Tareas multiproyecto](docs/es/multi-project.md) | Una tarea sobre varios repositorios: cuándo usarla, cómo crearla, qué ve el agente y cómo encajan revisión, merge, GitLab/GitHub y Jira |
 | [Modos del agente: Chat y Terminal](docs/es/agent-modes.md) | Cómo muestra una tarea a su agente, como chat o como el terminal del propio agente, y cómo elegir el modo |
 | [Preguntas laterales btw](docs/es/btw.md) | Pregunta por una tarea sin tocar su conversación: el hilo `/btw`, la lista de preguntas, atajos, qué se descarta y los límites |
+| [Bots](docs/es/bots.md) | Agentes con su propia memoria, skills y programaciones, confinados a un directorio: proveedores, permisos, la regla de lecturas web, memoria, skills, programaciones, historial de cambios y deshacer, chat y los límites |
 | [Apariencia](docs/es/appearance.md) | Esquema y temas de color, transparencia de paneles y ventana, desenfoque, burbujas del chat, resplandor de acento |
 | [Resúmenes de trabajo](docs/es/summaries.md) | Genera un informe en Markdown de las tareas hechas o a medias entre dos fechas, con enlaces a Jira/MR, y velo o descárgalo en PDF |
 | [Integraciones](docs/es/integrations.md) | GitLab y GitHub, Jira, perfiles y modelos de Gentle AI, memoria de Engram |

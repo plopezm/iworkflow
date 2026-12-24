@@ -1,0 +1,144 @@
+package components
+
+import (
+	ui "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// Permissions is the permissions tab. The shell does not refresh. Its notice place sits outside the body. The body is the only
+// element that morphs the lists: it polls itself every 3 seconds (only while the page is visible), so a request that arrives
+// while the screen is open shows up without a reload, and it fetches them again when an answer fires its event, even while the
+// page is hidden. Each fetch replaces the one in flight, so an older poll answer cannot bring back a state a newer one replaced.
+// Each action syncs on its own button, so no answer waits behind another. The body keeps its place on the page.
+templ Permissions(view state.PermissionsScreen) {
+	<section id={ state.PermissionsHostID } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bots-permissions>
+		@PermissionsStatus(view)
+		<div id={ state.PermissionsBodyID } class="stack gap-4" hx-get={ state.PermissionsPanelPath } hx-trigger={ permissionsRefreshTrigger } hx-target="this" hx-swap="morph:innerHTML" hx-sync={ permissionsBodySync } hx-disinherit="hx-swap">
+			@PermissionsBody(view)
+		</div>
+	</section>
+}
+
+// PermissionsStatus is the notice place of the screen: the notice and the failure of the last action. It is outside the
+// polled body, so the poll does not clear it.
+templ PermissionsStatus(view state.PermissionsScreen) {
+	<div id={ state.PermissionsStatusID } class="stack gap-2" role="status">
+		@permissionsNotice(view)
+	</div>
+}
+
+// PermissionsActionAnswer is the answer of an action: the notice place, out of band, and nothing else. The lists are not in it:
+// the action fires the body's event, and the body fetches them again.
+templ PermissionsActionAnswer(view state.PermissionsScreen) {
+	<div id={ state.PermissionsStatusID } class="stack gap-2" role="status" hx-swap-oob="morph">
+		@permissionsNotice(view)
+	</div>
+}
+
+// PermissionsAnswer is the answer of a poll whose read failed: the notice place out of band, and the body, so the failure is
+// shown.
+templ PermissionsAnswer(view state.PermissionsScreen) {
+	@PermissionsActionAnswer(view)
+	@PermissionsBody(view)
+}
+
+// PermissionsBody is the part of the permissions screen that the poll refreshes: the lists, without the notice.
+templ PermissionsBody(view state.PermissionsScreen) {
+	<h2 class="text-base font-semibold text-fg">{ msgPermissionsTitle.T(ctx) }</h2>
+	<p class="muted text-sm">{ msgPermissionsIntro.T(ctx) }</p>
+	<div class="stack gap-2" data-permissions-open>
+		<span class="text-sm font-medium text-fg">{ msgOpenRequests.T(ctx) }</span>
+		if len(view.Open) == 0 {
+			<p class="muted text-sm">{ msgNoOpenRequests.T(ctx) }</p>
+		}
+		for _, row := range view.Open {
+			@permissionRequest(row)
+		}
+	</div>
+	<div class="stack gap-2" data-permissions-grants>
+		<span class="text-sm font-medium text-fg">{ msgGrantsTitle.T(ctx) }</span>
+		if len(view.Grants) == 0 {
+			<p class="muted text-sm">{ msgNoGrants.T(ctx) }</p>
+		}
+		for _, grant := range view.Grants {
+			@permissionGrant(grant)
+		}
+	</div>
+	<div class="stack gap-2" data-permissions-decided>
+		<span class="text-sm font-medium text-fg">{ msgDecidedRequests.T(ctx) }</span>
+		if len(view.Decided) == 0 {
+			<p class="muted text-sm">{ msgNoDecidedRequests.T(ctx) }</p>
+		}
+		for _, row := range view.Decided {
+			@decidedRequest(row)
+		}
+	</div>
+}
+
+templ permissionsNotice(view state.PermissionsScreen) {
+	if view.Notice != state.NoticeNone {
+		@ui.Badge(permissionNotice(ctx, view.Notice), "ok")
+	}
+	if view.Failure != "" {
+		@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
+	}
+	<template data-permissions-hint><p class="muted text-xs" data-permissions-hint-notice>{ msgAnswerHeld.T(ctx) }</p></template>
+}
+
+// permissionRequest is an open request: what the bot asks for, and the three answers. Every element has an id derived from
+// the request, so a refresh matches each card to its own request and a focused button stays with its card. Each answer is
+// its own request: the decision travels with its button (hx-vals), not with an enclosing form, so the answer still sends
+// its decision after its button has lost the focus.
+templ permissionRequest(row state.PermissionRow) {
+	<div id={ "permission-request-" + row.ID } class="stack gap-2 rounded-xl border border-border/60 p-3" data-permission-request={ row.ID }>
+		<div class="row justify-between gap-2 flex-wrap">
+			<span class="text-sm font-semibold">{ row.BotName }</span>
+			<span class="text-xs text-muted">{ msgColRequested.T(ctx) } { row.CreatedAt }</span>
+		</div>
+		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { row.Action }</span>
+		<span class="text-sm break-all">{ row.Target }</span>
+		if row.OnceScope != "" {
+			<span class="text-xs text-muted break-all" data-permission-once-scope>{ msgOnceScope.T(ctx) } { row.OnceScope }</span>
+		}
+		<div id={ "permission-actions-" + row.ID } class="row gap-2 flex-wrap">
+			<button id={ "permission-allow-once-" + row.ID } type="button" class="btn-primary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_once") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowOnce.T(ctx) }</button>
+			<button id={ "permission-allow-always-" + row.ID } type="button" class="btn-secondary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_always") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowAlways.T(ctx) }</button>
+			<button id={ "permission-deny-" + row.ID } type="button" class="btn-ghost" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("deny") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgDenyRequest.T(ctx) }</button>
+		</div>
+	</div>
+}
+
+// decidedRequest is a request the user has answered, with who answered and when.
+templ decidedRequest(row state.PermissionRow) {
+	<div id={ "permission-decided-" + row.ID } class="stack gap-1 rounded-xl border border-border/60 p-3" data-permission-decided={ row.ID }>
+		<div class="row justify-between gap-2 flex-wrap">
+			<span class="text-sm font-semibold">{ row.BotName }</span>
+			<span class="badge badge-muted">{ decisionText(ctx, row.Decision) }</span>
+		</div>
+		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { row.Action }</span>
+		<span class="text-sm break-all">{ row.Target }</span>
+		if row.OnceScope != "" {
+			<span class="text-xs text-muted break-all" data-permission-once-scope>{ msgOnceScope.T(ctx) } { row.OnceScope }</span>
+		}
+		<span class="text-xs text-muted">{ msgColDecidedBy.T(ctx) }: { row.DecidedBy } · { row.DecidedAt }</span>
+	</div>
+}
+
+// permissionGrant is an allowance in force, with the button that revokes it. The revoke asks first.
+templ permissionGrant(grant state.GrantRow) {
+	<div id={ "permission-grant-" + grant.ID } class="stack gap-1.5 rounded-xl border border-border/60 p-3" data-permission-grant={ grant.ID }>
+		<div class="row justify-between gap-2 flex-wrap">
+			<span class="text-sm font-semibold">{ grant.BotName }</span>
+			<span class="badge badge-muted">{ grantKindText(ctx, grant.Once) }</span>
+		</div>
+		<span class="text-xs text-muted">{ msgColAction.T(ctx) }: { grant.Action }</span>
+		<span class="text-sm break-all">{ grant.Target }</span>
+		if grant.OnceScope != "" {
+			<span class="text-xs text-muted break-all" data-permission-once-scope>{ msgOnceScope.T(ctx) } { grant.OnceScope }</span>
+		}
+		<div class="row justify-between gap-2 flex-wrap">
+			<span class="text-xs text-muted">{ msgColDecidedBy.T(ctx) }: { grant.DecidedBy } · { grant.CreatedAt }</span>
+			<button id={ "permission-grant-" + grant.ID + "-revoke" } type="button" class="btn-ghost" hx-post={ state.PermissionRevokePath(grant.ID) } hx-confirm={ msgConfirmRevoke.T(ctx) } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgRevoke.T(ctx) }</button>
+		</div>
+	</div>
+}

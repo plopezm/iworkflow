@@ -1,0 +1,190 @@
+package bots_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/a-h/templ"
+	"github.com/go-chi/chi/v5"
+	"github.com/stretchr/testify/require"
+
+	"iworkflow/internal/core/db/dbtest"
+	"iworkflow/internal/core/guard"
+	"iworkflow/internal/core/netguard"
+	"iworkflow/internal/modules/bots/application"
+	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
+	prefsinbound "iworkflow/internal/modules/preferences/infrastructure/adapters/inbound"
+)
+
+// screenIDs hands out readable identifiers, so a test can name the bot or the memory it creates.
+type screenIDs struct{ n atomic.Int64 }
+
+func (s *screenIDs) NewID() string { return fmt.Sprintf("id%d", s.n.Add(1)) }
+
+// screenClock is a clock that stands still, so the stamps of the screens are predictable.
+type screenClock struct{ at time.Time }
+
+func (c screenClock) Now() time.Time { return c.at }
+
+// allowAllPaths judges every script command as inside the bot's directory: the paths are not what these tests check.
+type allowAllPaths struct{}
+
+func (allowAllPaths) Check(string, []string) error { return nil }
+
+// failingEmbedders stands for an embeddings endpoint that is down.
+type failingEmbedders struct{}
+
+func (failingEmbedders) For(context.Context, models.ModelRef) (outbound.Embedder, error) {
+	return nil, errors.New("embeddings endpoint down")
+}
+
+// screenEnv is the bots screens over a migrated database, with the real use cases and the per-bot memory files in a
+// temporary folder.
+type screenEnv struct {
+	repo     *persistence.Repository
+	stores   *persistence.MemoryStores
+	dir      string
+	memory   application.MemoryDeps
+	skills   application.SkillDeps
+	handlers *inbound.Handlers
+	router   chi.Router
+	// guard is the guard of the bots, over the same database; it raises the requests the screens decide.
+	guard     *guard.Guard
+	permStore *persistence.PermissionStore
+	audit     *persistence.GuardAudit
+	web       *persistence.WebSettings
+	// db is the database under the screens, for the tests that break one table to see the screen report it.
+	db *sql.DB
+}
+
+// screenResolver answers the names of the exception tests: fileserver.lan is a private host, and any other name does not
+// resolve. Nothing here reaches the real network.
+func screenResolver(_ context.Context, host string) ([]netip.Addr, error) {
+	if host == "fileserver.lan" {
+		return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+	}
+	return nil, fmt.Errorf("no such host %q", host)
+}
+
+// screenLocalAddrs is the machine's own address in the exception tests.
+func screenLocalAddrs() ([]netip.Addr, error) {
+	return []netip.Addr{netip.MustParseAddr("192.168.7.7")}, nil
+}
+
+// newScreenEnv builds the screens. A nil embedders leaves the bots without vectors.
+func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
+	t.Helper()
+	db := dbtest.New(t)
+	repo := persistence.NewRepository(db)
+	dir := t.TempDir()
+	stores, err := persistence.NewMemoryStores(dir)
+	require.NoError(t, err)
+	ids := &screenIDs{}
+	memory := application.MemoryDeps{
+		Bots: repo, Stores: stores, Embedders: embedders, Clock: screenClock{at: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)}, IDs: ids,
+	}
+	skills := application.SkillDeps{Memory: memory, Paths: allowAllPaths{}}
+	clock := screenClock{at: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)}
+	permStore, err := persistence.NewPermissionStore(db, clock, ids)
+	require.NoError(t, err)
+	audit := persistence.NewGuardAudit(db)
+	botGuard, err := guard.NewGuard(guard.Config{Roots: tools.NewBotRoots(repo), Store: permStore, Auditor: audit, Clock: clock})
+	require.NoError(t, err)
+	permissions, err := persistence.NewPermissionBook(permStore, botGuard)
+	require.NoError(t, err)
+	web := persistence.NewWebSettings(db)
+	vetter := tools.NewExceptionVetter(netguard.WithLookup(screenResolver), netguard.WithLocalAddrs(screenLocalAddrs))
+	handlers := inbound.NewHandlers(inbound.UseCases{
+		ListPermissions:      application.NewListPermissions(permissions, repo),
+		DecidePermission:     application.NewDecidePermission(permissions),
+		RevokePermission:     application.NewRevokePermission(permissions),
+		GetWebSearch:         application.NewGetWebSearch(web),
+		SaveWebSearch:        application.NewSaveWebSearch(web),
+		DeleteWebSearch:      application.NewDeleteWebSearch(web),
+		ListFetchExceptions:  application.NewListFetchExceptions(web),
+		AddFetchException:    application.NewAddFetchException(web, repo, vetter),
+		DeleteFetchException: application.NewDeleteFetchException(web, repo),
+		ListBots:             application.NewListBots(repo),
+		GetBot:               application.NewGetBot(repo),
+		CreateBot:            application.NewCreateBot(repo, repo, ids),
+		UpdateBot:            application.NewUpdateBot(repo, repo),
+		DeleteBot:            application.NewDeleteBot(repo, stores, nil, nil),
+		ListProviders:        application.NewListProviders(repo),
+		CreateProvider:       application.NewCreateProvider(repo, ids),
+		UpdateProvider:       application.NewUpdateProvider(repo, repo),
+		DeleteProvider:       application.NewDeleteProvider(repo),
+		SaveMemory:           application.NewSaveMemory(memory),
+		ListChanges:          application.NewListChanges(memory),
+		UpdateMemory:         application.NewUpdateMemory(memory),
+		DeleteMemory:         application.NewDeleteMemory(memory),
+		ListMemories:         application.NewListMemories(memory),
+		ListSkills:           application.NewListSkills(skills),
+		GetSkill:             application.NewGetSkill(skills),
+		CreateSkill:          application.NewCreateSkill(skills),
+		UpdateSkill:          application.NewUpdateSkill(skills),
+		DeleteSkill:          application.NewDeleteSkill(skills),
+	})
+	r := chi.NewRouter()
+	// The same guard the app puts in front of every route: a cross-site write never reaches the handlers.
+	r.Use(prefsinbound.RejectCrossSiteWrites)
+	handlers.Mount(r)
+	return screenEnv{
+		repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r,
+		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db,
+	}
+}
+
+// do sends a form to the router. The Host is the test server's, so a request without an Origin is same-site.
+func (e screenEnv) do(t *testing.T, method string, path string, form url.Values, headers ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.Host = "localhost:8080"
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	rec := httptest.NewRecorder()
+	e.router.ServeHTTP(rec, req)
+	return rec
+}
+
+// render renders a component the way the dock and the handlers do.
+func (e screenEnv) render(t *testing.T, component templ.Component) string {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, component.Render(context.Background(), &buf))
+	return buf.String()
+}
+
+// addProvider stores an OpenAI-compatible provider with no key, which serves chat and embeddings.
+func (e screenEnv) addProvider(t *testing.T, id string, name string) {
+	t.Helper()
+	provider, err := models.NewProvider(id, name, models.KindOpenAI, models.CredentialAPIKey, "http://127.0.0.1:11434/v1", "")
+	require.NoError(t, err)
+	require.NoError(t, e.repo.SaveProvider(context.Background(), provider))
+}
+
+// addBot stores a bot on provider p1 with the given name, working directory and paused state.
+func (e screenEnv) addBot(t *testing.T, id string, name string, workdir string, paused bool) {
+	t.Helper()
+	bot, err := models.NewBot(id, models.BotSpec{
+		Name: name, SystemPrompt: "Be brief.", Chat: models.ModelRef{ProviderID: "p1", Model: "llama3"},
+		Workdir: workdir, Toolsets: []models.Toolset{models.ToolMemory}, Paused: paused,
+	})
+	require.NoError(t, err)
+	require.NoError(t, e.repo.SaveBot(context.Background(), bot))
+}

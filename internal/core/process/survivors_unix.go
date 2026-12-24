@@ -5,6 +5,7 @@ package process
 import (
 	"context"
 	"errors"
+	"os"
 	"sync"
 	"syscall"
 )
@@ -39,6 +40,22 @@ func (s *Survivors) Track(ctx context.Context, root int) {
 			delete(s.known, pid)
 		}
 	}
+	s.addLocked(pids)
+}
+
+// TrackHolders adds every process other than this one that holds one of pipes open. A child a call started keeps
+// the call's output pipe open whatever became of its parent, so this finds the escapees that the tree walk cannot.
+// It reads /proc: where that is missing it adds nothing (see holdersOf).
+func (s *Survivors) TrackHolders(pipes ...*os.File) {
+	holders := holdersOf(pipes)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.addLocked(holders)
+}
+
+// addLocked records the start stamp of each pid that is not known yet. A pid that exited meanwhile has no stamp and
+// is skipped. The caller holds s.mu.
+func (s *Survivors) addLocked(pids []int) {
 	for _, pid := range pids {
 		if _, seen := s.known[pid]; seen {
 			continue

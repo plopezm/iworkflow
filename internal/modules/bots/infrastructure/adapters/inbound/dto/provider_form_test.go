@@ -1,0 +1,42 @@
+package dto
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"iworkflow/internal/modules/bots/domain/models"
+)
+
+// The editor always sends a credential, but a Claude Code provider has none: the claude CLI keeps its own login. The form
+// must not send one for that kind, or the provider cannot be saved from the screen at all.
+func TestProviderFormSendsNoCredentialForClaudeCode(t *testing.T) {
+	form := ProviderForm{Name: "Claude Code", Kind: "claude-code", Credential: "api_key"}
+
+	input := form.Input()
+
+	assert.Equal(t, models.CredentialKind(""), input.Credential)
+	provider, err := models.NewProvider("provider-a", input.Name, input.Kind, input.Credential, input.BaseURL, input.Secret)
+	require.NoError(t, err)
+	assert.Equal(t, models.CredentialNone, provider.Credential())
+}
+
+// A token chosen for a Claude Code provider is not the default the editor sends, so it must reach the domain and be
+// refused there. Dropping it would save the provider silently with a credential the user did not get.
+func TestProviderFormRefusesAChosenTokenForClaudeCode(t *testing.T) {
+	form := ProviderForm{Name: "Claude Code", Kind: "claude-code", Credential: "token", Secret: "tok"}
+
+	input := form.Input()
+
+	assert.Equal(t, models.CredentialKind("token"), input.Credential)
+	_, err := models.NewProvider("provider-a", input.Name, input.Kind, input.Credential, input.BaseURL, input.Secret)
+	require.Error(t, err)
+}
+
+// The other kinds keep the credential the user chose.
+func TestProviderFormKeepsTheCredentialOfOtherKinds(t *testing.T) {
+	form := ProviderForm{Name: "Local", Kind: "openai", Credential: "token"}
+
+	assert.Equal(t, models.CredentialKind("token"), form.Input().Credential)
+}

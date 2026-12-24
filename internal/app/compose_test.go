@@ -14,6 +14,7 @@ func NewTestConfig(t *testing.T) config.Config {
 	t.Helper()
 	return config.Config{
 		HomeDir:            t.TempDir(),
+		DataDir:            t.TempDir(),
 		GentleShellBin:     "gentle-shell",
 		PiBin:              "pi",
 		ClaudeBin:          "claude",

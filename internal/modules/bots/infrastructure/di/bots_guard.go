@@ -1,0 +1,44 @@
+package di
+
+import (
+	"database/sql"
+	"fmt"
+
+	"iworkflow/internal/core/guard"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+)
+
+// newGuard builds the guard that authorizes the file and command actions of the bots. Its grants and pending requests
+// live in the main database (persistence.PermissionStore), so a grant survives a restart and a request stays listed
+// until the user decides it. Its audit trail lives there too (persistence.GuardAudit) and is never pruned, so every
+// decision stays recorded after its request is pruned.
+//
+// The store is returned too: the permissions screen reads it, and the decisions it records go through g.
+func newGuard(db *sql.DB, roots guard.RootLookup) (*guard.Guard, guard.Auditor, *persistence.PermissionStore, error) {
+	store, err := persistence.NewPermissionStore(db, systemClock{}, uuidGenerator{})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("permission store: %w", err)
+	}
+	auditor := persistence.NewGuardAudit(db)
+	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: auditor, Clock: systemClock{}})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("guard: %w", err)
+	}
+	return g, auditor, store, nil
+}
+
+// newCommandExecutor builds the executor that runs the bots' commands on top of g. It uses the operating-system sandboxes
+// this platform has; without one, every command needs a grant from g.
+func newCommandExecutor(g *guard.Guard, auditor guard.Auditor) (*guard.Executor, error) {
+	executor, err := guard.NewExecutor(guard.ExecConfig{
+		Guard:     g,
+		Auditor:   auditor,
+		Clock:     systemClock{},
+		IDs:       uuidGenerator{},
+		Sandboxes: guard.DefaultSandboxes(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("command executor: %w", err)
+	}
+	return executor, nil
+}

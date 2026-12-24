@@ -1,0 +1,154 @@
+# Bots: agentes con memoria, skills y programaciones
+
+> 🇬🇧 [English version](../bots.md) · [← README](../../README.es.md)
+
+Un **bot** es un agente que configuras una vez y con el que luego hablas. Llama a un modelo de lenguaje directamente por API (o a través de la CLI de Claude Code de este equipo), guarda su propia memoria en SQLite, tiene skills que puede leer o ejecutar, ejecuta las programaciones que le pides y trabaja **solo dentro del directorio que le asignas**. La entrega es la propia app web: los resultados aparecen en la app, en el historial del bot o a través de `http_request`. No hay pasarela a apps de mensajería (Telegram, Discord, Slack).
+
+> **Confianza:** dentro de su directorio un bot lee y escribe sin preguntar, y solo ejecuta comandos sin preguntar con el sandbox de Linux (ver [Límites](#límites)). Trátalo como un script que ejecutas con tu usuario. Todo lo que salga de ese directorio, y cualquier acción web sensible, te pregunta antes (ver [Directorio y permisos](#directorio-y-permisos) y [Lecturas web](#lecturas-web)).
+
+## Ruta rápida
+
+1. Abre **Bots → Proveedores** y añade un proveedor: una API key, un servidor local o tu login de Claude Code.
+2. Abre **Bots → Nuevo bot**: nombre, proveedor y modelo de chat, el directorio que puede usar y sus toolsets.
+3. Abre el bot y habla con él. Sus pestañas **Memoria**, **Skills**, **Programaciones** e **Historial de cambios** muestran lo que guarda y lo que hace.
+
+La entrada **Bots** está en el menú superior, justo debajo del tablero. Su lista tiene tres pestañas: **Proveedores**, **Permisos** (peticiones esperando tu decisión, decisiones y permisos activos) y **Búsqueda web**. **Permisos** también está en el grupo **Sistema** del menú lateral. La página de un bot tiene cinco pestañas: **Memoria**, **Skills**, **Programaciones**, **Historial de cambios** y **Chat**. Esa misma página también lista las **excepciones de red** del bot.
+
+## Proveedores
+
+Un proveedor es una conexión a un modelo. Un bot elige de él un proveedor y un modelo de chat, y opcionalmente un proveedor y un modelo de embeddings para su memoria. Hay tres tipos:
+
+| Tipo | Chat | Embeddings | Secreto |
+|---|---|---|---|
+| **Compatible con OpenAI** (OpenAI, Ollama, LM Studio, cualquier servidor con esa API) | sí | sí | API key o token opcional, enviado como `Authorization: Bearer` |
+| **API de Anthropic** | sí | no | API key (si no das URL base se usa la API pública) |
+| **Claude Code en este equipo** (tu propio inicio de sesión) | sí | no | ninguno: la CLI guarda tu login |
+
+Notas:
+
+- La URL base de un proveedor compatible con OpenAI debe ser `http` o `https`. Un modelo local es solo una URL base, por ejemplo `http://127.0.0.1:11434/v1` para Ollama.
+- Un **token de suscripción de Anthropic está retirado**: ya no se envía, y un bot con un proveedor así no puede chatear. Para usar tu suscripción de Anthropic, usa un proveedor **Claude Code**.
+- **Claude Code** ejecuta la CLI `claude` que encuentre en el `PATH`, en modo impresión y con el login que ya tenga. Sus herramientas, servidores MCP y hooks están desactivados, y las llamadas a herramientas del bot se emulan con un prompt en JSON, lo que es menos fiable que las llamadas nativas. Cada llamada tiene un tope de 5 minutos y como máximo dos corren a la vez. El módulo de bots busca siempre `claude` en el `PATH`; `IWF_CLAUDE_BIN` no lo cambia (ver [Configuración](configuration.md#variables-de-entorno)).
+- Las credenciales se guardan **en claro** en la base de datos, como compromiso para que se puedan usar. Nunca se muestran en las pantallas ni se escriben en los logs. Un campo de secreto vacío conserva el guardado, **salvo que cambies la URL base**: la key guardada nunca se envía a otra dirección, así que hay que volver a escribirla.
+
+## Crear un bot
+
+El formulario del bot tiene estos campos:
+
+| Campo | Regla |
+|---|---|
+| Nombre | Obligatorio, hasta 80 caracteres |
+| Prompt de sistema | Hasta 20.000 caracteres; se envía con cada turno de chat y cada ejecución |
+| Proveedor y modelo de chat | Ambos obligatorios |
+| Esfuerzo | Opcional: **Bajo**, **Medio** o **Alto**; **Por defecto del proveedor** (vacío) deja el valor por defecto del proveedor |
+| Proveedor y modelo de embeddings | Opcional; pon los dos o ninguno. Solo los proveedores compatibles con OpenAI ofrecen embeddings |
+| Directorio asignado | Obligatorio, ruta absoluta. Se guarda limpia. Aquí viven los ficheros y comandos del bot |
+| Toolsets | Casillas, abajo. Un bot solo tiene los que marques |
+| Estado | **Activo** o **Pausado**. Un bot pausado nunca ejecuta sus programaciones |
+
+Toolsets:
+
+| Toolset | Qué activa |
+|---|---|
+| `memory` | Guardar y editar sus propios recuerdos |
+| `session_search` | Buscar en sus conversaciones pasadas |
+| `skill_manage` | Crear y editar sus propias skills markdown |
+| `cronjob_manage` | Crear, listar, editar, pausar, reanudar, lanzar, parar y borrar sus programaciones |
+| `notify` | Enviar una notificación a la app |
+| `http_request` | Peticiones HTTP (ver [Directorio y permisos](#directorio-y-permisos)) |
+| `skills` | Leer sus skills markdown (`skills_list`, `skill_view`) |
+| `skill_scripts` | Ejecutar sus skills de script (`skill_run`) |
+| `fs` | Leer, escribir y editar ficheros en su directorio (`read`, `write`, `edit`) |
+| `bash` | Ejecutar comandos de shell en su directorio |
+| `web` | Buscar en internet y leer páginas (`web_search`, `web_fetch`) |
+
+## Directorio y permisos
+
+Cada bot tiene un directorio asignado, y sus herramientas no pueden salir de él sin tu permiso. La comprobación la hace iworkflow, no el modelo ni el prompt:
+
+- Las herramientas de ficheros (`read`, `write`, `edit`) y `bash` trabajan dentro del directorio. Las rutas se resuelven antes (incluidos los enlaces simbólicos y `..`), así que manda la ubicación real.
+- Cualquier cosa que saldría del directorio **espera tu respuesta** en **Bots → Permisos**. Un chat muestra también las peticiones pendientes de su bot. Elige:
+  - **Permitir una vez**: solo esta petición. En `http_request` cubre solo el mismo cuerpo, `Accept` y `Content-Type`; la pantalla lo muestra, con el cuerpo reducido a su longitud y su huella (nunca su texto). Se gasta al enviar: dos envíos simultáneos no lo usan dos veces, y una conexión cortada no lo devuelve. Un permiso «una vez» guardado antes de que el cuerpo y las cabeceras formaran parte de él cubre cualquier cuerpo y cabeceras del mismo método y URL, una sola vez: vuelve a permitir la petición para atarlo al cuerpo exacto.
+  - **Permitir siempre**: para una ruta, esa ruta y todo lo que hay debajo, hasta que lo revoques. Para un comando, la línea de comando exacta. Para `http_request`, el método y la URL, con cualquier cuerpo y cabeceras.
+  - **Denegar**.
+
+  Sin respuesta, la petición se deniega. Los permisos activos aparecen en la misma pestaña, y **Revocar** hace que el bot vuelva a preguntar. Cada decisión queda registrada.
+- `bash` ejecuta con el directorio del bot como directorio de trabajo. En Linux, con un sandbox **bubblewrap** funcionando, el directorio aparece dentro del sandbox como `/bot`, `HOME` es `/bot`, solo son escribibles ese directorio y `/tmp`, y no hay red salvo que la concedas. Estos comandos se ejecutan sin preguntar.
+- **Sin sandbox del sistema, `bash` nunca corre libre:** cada comando pide permiso antes (ver [Límites](#límites)).
+
+## Lecturas web
+
+El contenido web no es de fiar: una página puede traer instrucciones dirigidas al bot. La regla siguiente limita lo que el bot puede hacer después de haber leído la web.
+
+1. Una conversación que lee contenido web (`web_search`, `web_fetch` o la respuesta de `http_request`) queda **marcada durante toda la conversación** (un chat) o toda la ejecución (una programación).
+2. En una conversación marcada, `http_request` con **POST, PUT, PATCH o DELETE** pide tu permiso antes. Sin respuesta, se deniega.
+3. En una conversación marcada, un **GET o HEAD** (de `http_request` o `web_fetch`) a una dirección que no apareció tal cual en un resultado de búsqueda ni en uno de tus mensajes también pide permiso. En una programación, «tu mensaje» es la instrucción de la programación. Las redirecciones a una dirección no vista vuelven a preguntar. En un GET o HEAD de la misma conversación, si una redirección pide permiso, la petición se detiene sin reenviar la primera dirección: al permitir la nueva, se reenvía la primera una vez y la petición termina. Un servidor que redirige a una dirección distinta en cada intento obtiene un envío por cada permiso que das, y ninguno más. Este cierre automático se guarda solo en memoria, así que termina al reiniciar el servidor. Una petición que cambia datos (POST, PUT, PATCH o DELETE) nunca termina así: en una conversación marcada no se sigue a otra dirección, así que cada envío permitido es un único envío de su cuerpo.
+4. Una programación que el bot crea o edita desde una conversación o ejecución marcada **hereda la marca**: sus ejecuciones empiezan marcadas, y su texto no cuenta como mensaje tuyo. Lo mismo ocurre con las programaciones que usan una skill que la conversación marcada crea, edita o borra.
+
+`web_search`, `write`, `edit`, `bash`, las skills, la memoria, las programaciones y `notify` no se ven afectados por la regla. La protección de directorio sigue igual.
+
+El acceso de red de `web_fetch` y `http_request` está bloqueado por defecto para loopback y redes privadas (`localhost`, `10.x`, `192.168.x`...). Las **excepciones de red** de la página de un bot abren a ese bot un host y un puerto de la red local. La propia máquina nunca está permitida, ni con excepción. `web_fetch` y `http_request` hablan solo HTTP/1.1 y envían cada petición una vez.
+
+La **búsqueda web** (pestaña **Búsqueda web**) elige el proveedor de búsqueda: **SearXNG** (la dirección de tu instancia; sin key), **Brave**, **Tavily** o **Exa** (una API key, guardada en claro como las de los proveedores y nunca mostrada). Desactivarla borra la configuración.
+
+## Memoria
+
+- Cada bot tiene **su propio fichero SQLite**, `<IWF_HOME>/bots/<id del bot>.db`, en una carpeta con modo 0700 y el fichero con modo 0600. Borrar el bot borra su fichero.
+- El fichero guarda los **recuerdos** del bot (hasta 20.000 caracteres cada uno), sus **conversaciones** y los **embeddings** de ambos cuando el bot tiene un modelo de embeddings.
+- Antes de cada respuesta el bot recupera los **5 recuerdos** que más se parecen al mensaje y los añade al prompt. La recuperación se hace cuando el bot tiene el toolset `memory` o un modelo de embeddings. La búsqueda combina la coincidencia de texto completo (FTS5) con la similitud coseno sobre los embeddings cuando existen, y funciona sin ellos. Si fallan los embeddings, el recuerdo se guarda igualmente y solo se encuentra por palabras clave.
+- La pestaña **Memoria** lista, añade, edita y borra recuerdos. Cada cambio queda en el historial de cambios.
+- Con el toolset `session_search`, el bot busca en sus conversaciones pasadas de la misma forma.
+
+## Skills
+
+Hay dos tipos de skill. El nombre es el identificador que usa el modelo: de 1 a 48 caracteres en minúsculas, dígitos, `_` y `-`, empezando por letra o dígito. Un nombre de herramienta integrada se rechaza. El nombre de una skill no cambia: para renombrarla, bórrala y crea otra.
+
+- **Skills markdown**: un nombre, una descripción de una línea (hasta 200 caracteres) e instrucciones (hasta 32 KiB). El modelo las lista y carga las instrucciones solo cuando las necesita. El bot puede crear y editar sus propias skills markdown con `skill_manage`, y tú puedes editarlas en la pestaña **Skills**. Cada cambio queda registrado.
+- **Skills de script**: un comando (hasta 32 argumentos), un esquema de entrada y un tope de tiempo (60 segundos por defecto, hasta 10 minutos). El modelo las ejecuta con `skill_run`, enviando una entrada que cumpla el esquema. El script corre como subproceso en el directorio del bot, con entorno limpio, tope de salida y las mismas reglas de permiso que `bash`. El comando debe ser una ruta dentro del directorio del bot o uno de `sh`, `bash`, `python3` o `node`.
+  - **Las skills de script no se crean desde la pantalla.** Las creas fuera de ella, y la pestaña **Skills** las lista y las borra. Un bot no puede crear ni cambiar una skill de script.
+  - Un permiso cubre la **línea de comando**, no el contenido del fichero del script.
+
+## Programaciones
+
+Las programaciones ejecutan un prompt de un bot con un temporizador, por su cuenta y con las herramientas del bot. Abre la pestaña **Programaciones** para crear una con un nombre, un prompt, **cuándo** y skills opcionales (hasta diez).
+
+**Cuándo** acepta una expresión cron de cinco campos o frases sencillas:
+
+- Recurrentes: «cada día a las 9:00», «cada lunes a las 8», «entre semana a las 7», «cada hora», «cada 15 minutos» (o las formas en inglés «every day at 9am», «every 2 hours»).
+- Una sola vez: «en 10 minutos», «mañana a las 9:00», «2026-12-25 10:00» (o «in 2 hours», «tomorrow at 8:30»).
+
+Los intervalos en minutos deben dividir la hora exacta (1, 2, 3, 4, 5, 6, 10, 12, 15, 20 o 30), y los de horas deben dividir el día (1, 2, 3, 4, 6, 8 o 12). Otros valores se rechazan indicando los válidos. Un bot guarda como máximo 50 programaciones.
+
+Acciones: **crear**, **pausar**, **reanudar**, **editar**, **Ejecutar ya**, **parar** una ejecución en curso y **borrar**. El bot puede hacer lo mismo con la herramienta `cronjob_manage` si tiene el toolset. Un bot pausado no ejecuta sus programaciones.
+
+El **historial de ejecuciones** muestra el inicio, el fin, el estado, la salida y el error de cada ejecución. La pantalla muestra el principio de una salida larga y se actualiza sola; la salida completa queda guardada.
+
+Lo que produce una ejecución no tiene destino fijo. El bot lo decide según el prompt: una notificación en la app (`notify`), una petición HTTP (`http_request`), o solo el historial.
+
+## Historial de cambios y deshacer
+
+Cada cambio en los recuerdos y en las skills markdown de un bot queda registrado en su pestaña **Historial de cambios**: qué cambió, el estado antes y después, quién lo hizo (el bot o tú) y cuándo. Los cambios más nuevos salen primero, y solo se listan los 50 más recientes.
+
+- **Deshacer** pide confirmación y restaura el estado anterior al cambio. El propio deshacer queda registrado.
+- Un cambio solo se puede deshacer una vez. Un deshacer se rechaza si un cambio posterior tocó el mismo recuerdo o la misma skill, así el historial nunca pisa trabajo más nuevo.
+- Para que aprenda, cuando el bot tiene el toolset `memory` o `skill_manage` y han pasado 10 turnos sin ningún cambio, recibe un recordatorio breve: decide si la conversación le enseñó algo que merece guardar, y lo guarda sin preguntar. Esos guardados quedan registrados como cualquier otro cambio.
+
+## Chat
+
+La pestaña **Chat** contiene las conversaciones del bot, las más nuevas primero. Empieza una nueva, o abre una existente y envía un mensaje. La respuesta aparece según se genera, y **Parar respuesta** la termina. **Enter** envía y **Mayús+Enter** añade una línea. Solo se muestran los últimos 200 mensajes de una conversación. Las conversaciones se guardan en el fichero del bot y se pueden buscar con `session_search`.
+
+- Una petición de permiso que lance el bot aparece en el chat, con un enlace a **Permisos**.
+- Una conversación que ha leído contenido web queda marcada hasta que termina (ver [Lecturas web](#lecturas-web)).
+
+## Límites
+
+- **Sandbox en Linux:** `bash` se confina con **bubblewrap** (`bwrap` tiene que estar en el `PATH` y necesita espacios de nombres de usuario sin privilegios). La app lo comprueba con una autoprueba; el resultado se guarda 10 minutos y luego se vuelve a comprobar. Sin un sandbox que funcione, cada comando necesita un permiso de línea de comando exacta.
+- **macOS:** existe el perfil de `sandbox-exec`, pero **no se ha probado en macOS**. Trata macOS como «sin sandbox» hasta que lo verifiques.
+- **Sin sandbox**, un comando aprobado tiene acceso a tus ficheros y a tu red, y un proceso que se separa en una sesión nueva puede sobrevivir al tope de tiempo.
+- **Skills de script:** se crean fuera de la pantalla, y un permiso cubre la línea de comando, no el contenido del script.
+- **Proveedores:** las pruebas automáticas usan un modelo falso compatible con OpenAI. Los endpoints de proveedores reales no están cubiertos por ellas, y las búsquedas con Brave, Tavily y Exa no se han probado contra los servicios reales.
+- **Proveedor Claude Code:** necesita la CLI `claude` en el `PATH`, con sesión iniciada, y usa llamadas a herramientas emuladas.
+- **Búsquedas web (`web_search`):** todavía no usan el transporte solo HTTP/1.1 de `web_fetch` y `http_request`.
+- **Embeddings:** solo los ofrecen los proveedores compatibles con OpenAI. La búsqueda vectorial recorre todos los fragmentos del bot.
+- **Sin pasarela de chat:** el bot no recibe mensajes de Telegram, Discord ni Slack.
+- **Los cambios que el bot hace en un chat** no refrescan un historial de cambios abierto hasta que lo recargas.

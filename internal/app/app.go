@@ -35,6 +35,9 @@ import (
 	agentsettingspages "iworkflow/internal/modules/agent_settings/presentation/pages"
 	agentsfilesdi "iworkflow/internal/modules/agents_files/infrastructure/di"
 	agentsfilespages "iworkflow/internal/modules/agents_files/presentation/pages"
+	botsdi "iworkflow/internal/modules/bots/infrastructure/di"
+	botscomponents "iworkflow/internal/modules/bots/presentation/components"
+	botsstate "iworkflow/internal/modules/bots/presentation/state"
 	codehostingapp "iworkflow/internal/modules/code_hosting/application"
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	codehostingdi "iworkflow/internal/modules/code_hosting/infrastructure/di"
@@ -118,6 +121,7 @@ type App struct {
 	taskHooks     *taskhooksdi.Module
 	codeHosting   *codehostingdi.Module
 	summaries     *summariesdi.Module
+	bots          *botsdi.Module
 	projectTree   *projecttreedi.Module
 	loops         *taskLoops
 	warmRuntimes  func(ctx context.Context)
@@ -385,6 +389,13 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Tasks:      &branchTaskBranches{list: tasks.List},
 	})
 
+	// The bot schedules run in the background loops, which Start opens and Shutdown waits for. The data folder comes from
+	// the config; the module keeps its files under <data folder>/bots. Its screens are built before the dock registry.
+	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil)
+	if err != nil {
+		return nil, fmt.Errorf("compose bots: %w", err)
+	}
+
 	routes := make([]dock.Route, 0, 24)
 	// The board owns the home address, so it precedes the not-migrated catch-alls below.
 	routes = append(routes, tasks.Tabs()...)
@@ -400,6 +411,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	routes = append(routes, terminal.Tabs()...)
 	routes = append(routes, jiraModule.Tabs()...)
 	routes = append(routes, summaries.Tabs()...)
+	routes = append(routes, bots.Tabs()...)
 	routes = append(routes, notMigratedRoutes()...)
 	registry, err := dock.NewRegistry(routes...)
 	if err != nil {
@@ -421,11 +433,12 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		taskHooks:     taskHooks,
 		codeHosting:   codeHosting,
 		summaries:     summaries,
+		bots:          bots,
 		projectTree:   projectTree,
 		loops:         newTaskLoops(),
 		warmRuntimes:  settings.WarmRuntimes,
 		refreshModels: settings.RefreshModelCatalog,
-		modules:       []web.Module{engram, relayNodes, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries},
+		modules:       []web.Module{engram, relayNodes, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries, bots},
 		dock:          dock.NewHandlers(registry, emptyGroup()),
 	}, nil
 }
@@ -625,10 +638,12 @@ func navEntriesOf(group navGroup) []navEntry {
 // navEntries are the migrated top-level destinations, in display order.
 var navEntries = []navEntry{
 	{Href: "/", Icon: "▦", Title: func(ctx context.Context) string { return taskscomponents.BoardTitle(ctx, "") }, Group: navTop},
+	{Href: botsstate.BotsPath, Icon: "✦", Title: botscomponents.BotsTabTitle, Group: navTop},
 	{Href: workspacesPath, Icon: "▤", Title: workspacespages.ListTitle, Group: navProjects},
 	{Href: agentsFilesPath, Icon: "§", Title: agentsfilespages.TabTitle.T, Group: navProjects},
 	{Href: jiraPath, Icon: "◈", Title: func(context.Context) string { return "Jira" }, Group: navDocumentation},
 	{Href: summariesstate.PagePath, Icon: "≡", Title: summariespages.Title, Group: navDocumentation},
+	{Href: botsstate.PermissionsPath, Icon: "⚑", Title: botscomponents.PermissionsTabTitle, Group: navSystem},
 	{Href: taskhooksstate.ScreenPath, Icon: "⚓", Title: taskhookscomponents.TabTitle, Group: navSystem},
 	{Href: terminalsPath, Icon: "❯", Title: terminalpages.TerminalsTitle, Group: navSystem},
 	{Href: agentsettingspages.SettingsPath, Icon: "⚙", Title: agentsettingspages.SettingsTitle, Group: navBottom},

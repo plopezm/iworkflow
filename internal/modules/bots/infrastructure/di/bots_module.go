@@ -1,0 +1,325 @@
+// Package di composes the bots module with constructor injection.
+package di
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"path/filepath"
+	"time"
+
+	"github.com/google/uuid"
+
+	"iworkflow/internal/modules/bots/application"
+	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/cronparser"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
+)
+
+// botsFolder is the folder, under the data folder, that holds one memory file per bot.
+const botsFolder = "bots"
+
+// Explicit timeouts of the outgoing calls to model providers. Reasoning can be slow, so the whole call allows minutes.
+const (
+	providerCallTimeout   = 3 * time.Minute
+	providerHeaderTimeout = 2 * time.Minute
+	providerDialTimeout   = 10 * time.Second
+)
+
+// Module exposes the use cases of the module. The HTTP handlers are added with the screens.
+type Module struct {
+	ListBots       *application.ListBots
+	GetBot         *application.GetBot
+	CreateBot      *application.CreateBot
+	UpdateBot      *application.UpdateBot
+	DeleteBot      *application.DeleteBot
+	ListProviders  *application.ListProviders
+	CreateProvider *application.CreateProvider
+	UpdateProvider *application.UpdateProvider
+	DeleteProvider *application.DeleteProvider
+	SaveMemory     *application.SaveMemory
+	UpdateMemory   *application.UpdateMemory
+	DeleteMemory   *application.DeleteMemory
+	ListMemories   *application.ListMemories
+	SearchMemory   *application.SearchMemory
+	RecordMessage  *application.RecordMessage
+	SearchSessions *application.SearchSessions
+	Schedules      application.ScheduleUseCases
+	Notify         *application.Notify
+	ListNotifies   *application.ListNotifications
+	// Scheduler runs the schedules; Run starts it. It is not started by NewModule.
+	Scheduler   *application.Scheduler
+	ListSkills  *application.ListSkills
+	GetSkill    *application.GetSkill
+	CreateSkill *application.CreateSkill
+	UpdateSkill *application.UpdateSkill
+	DeleteSkill *application.DeleteSkill
+	// ListChanges and RevertChange expose the bot's history of changes to its memory and skills, and the undo of one.
+	ListChanges  *application.ListChanges
+	RevertChange *application.RevertChange
+	RunBot       *application.RunBot
+	// Chats runs the answers of the chat screen: each send starts a turn that Run owns.
+	Chats *application.ChatTurns
+	// The permissions screen: the requests and grants, the user's decisions and revocations.
+	ListPermissions  *application.ListPermissions
+	DecidePermission *application.DecidePermission
+	RevokePermission *application.RevokePermission
+	// The web search configuration and the network exceptions of each bot.
+	GetWebSearch         *application.GetWebSearch
+	SaveWebSearch        *application.SaveWebSearch
+	DeleteWebSearch      *application.DeleteWebSearch
+	ListFetchExceptions  *application.ListFetchExceptions
+	AddFetchException    *application.AddFetchException
+	DeleteFetchException *application.DeleteFetchException
+	handlers             *inbound.Handlers
+}
+
+// Run drives the module's background work until ctx ends: the schedules and the chat answers. It owns the scheduler, the
+// runs it starts and the chat's turns: when ctx ends it cancels what is in progress and returns only after all of it has
+// returned. Call it once, from the application's lifecycle.
+func (m *Module) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	chatDone := make(chan error, 1)
+	go func() { chatDone <- m.Chats.Run(ctx) }()
+	schedulesErr := m.Scheduler.Run(ctx)
+	cancel()
+	chatErr := <-chatDone
+	var errs []error
+	if schedulesErr != nil {
+		errs = append(errs, fmt.Errorf("run schedules: %w", schedulesErr))
+	}
+	if chatErr != nil {
+		errs = append(errs, fmt.Errorf("run chat: %w", chatErr))
+	}
+	return errors.Join(errs...)
+}
+
+// lateRunner hands runs to the run use case. The scheduler and the tools that manage schedules are built before the run use
+// case, which needs the tools; NewModule sets the target once everything exists, before any run can start.
+type lateRunner struct{ target *application.RunBot }
+
+// Execute runs the turn on the run use case.
+func (r *lateRunner) Execute(ctx context.Context, input application.RunInput) (application.RunResult, error) {
+	result, err := r.target.Execute(ctx, input)
+	if err != nil {
+		return result, fmt.Errorf("run turn: %w", err)
+	}
+	return result, nil
+}
+
+type uuidGenerator struct{}
+
+func (uuidGenerator) NewID() string { return uuid.NewString() }
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now() }
+
+// After waits for the duration on the system clock.
+func (systemClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
+
+// NewProviderClient returns the HTTP client of the model providers: explicit timeouts on the whole call, the response
+// headers and the connection. Callers that need another one pass it to NewModule.
+//
+// The no-redirect guarantee of api.NewTransport holds for the client's redirect policy only. An injected Transport (any
+// http.RoundTripper) that follows redirects by itself defeats it. This default Transport is a plain *http.Transport,
+// which never follows a redirect, so the guarantee holds for it.
+func NewProviderClient() *http.Client {
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: providerDialTimeout}).DialContext,
+		TLSHandshakeTimeout:   providerDialTimeout,
+		ResponseHeaderTimeout: providerHeaderTimeout,
+		IdleConnTimeout:       90 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}
+	return &http.Client{Timeout: providerCallTimeout, Transport: transport}
+}
+
+// NewModule builds the repository on the main database, the per-bot memory files under <dataDir>/bots, the adapters
+// of the model providers and the use cases. dataDir must be an absolute path (the IWF_HOME data folder). A nil client
+// gets NewProviderClient. A client with its own Transport must not follow redirects by itself (see NewProviderClient).
+// The options configure web search and the web_fetch exceptions; without them the web tools run with no search and no
+// exception (see ModuleOption).
+func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOption) (*Module, error) {
+	stores, err := persistence.NewMemoryStores(filepath.Join(dataDir, botsFolder))
+	if err != nil {
+		return nil, fmt.Errorf("bot memory stores: %w", err)
+	}
+	if client == nil {
+		client = NewProviderClient()
+	}
+	repository := persistence.NewRepository(db)
+	transport := api.NewTransport(client, nil)
+	settings := newModuleSettings(opts)
+	chat := api.NewChatModels(repository, transport, api.WithClaudeCode(settings.claude))
+	embedders := api.NewEmbedders(repository, transport)
+	ids := uuidGenerator{}
+	memory := application.MemoryDeps{
+		Bots: repository, Stores: stores, Embedders: embedders, Clock: systemClock{}, IDs: ids,
+		Chunking: models.DefaultChunkOptions(),
+	}
+	roots := tools.NewBotRoots(repository)
+	guardian, auditor, permissionStore, err := newGuard(db, roots)
+	if err != nil {
+		return nil, fmt.Errorf("bot guard: %w", err)
+	}
+	executor, err := newCommandExecutor(guardian, auditor)
+	if err != nil {
+		return nil, fmt.Errorf("bot executor: %w", err)
+	}
+	fileAndShellTools, err := tools.NewBotTools(guardian, executor, roots)
+	if err != nil {
+		return nil, fmt.Errorf("bot file and shell tools: %w", err)
+	}
+	// The saved web settings are read on every call, so the screens apply a change without a restart. A static search
+	// option (WithSearch) replaces them; the exceptions source defaults to the saved list.
+	webSettings := persistence.NewWebSettings(db)
+	search, exceptions, err := newWebSources(settings, webSettings)
+	if err != nil {
+		return nil, err
+	}
+	// The web state of the conversations (what they read and the addresses they have seen) is shared by the web tools and
+	// http_request, so both gate a request the same way.
+	webState := application.NewWebState(memory)
+	web, err := tools.NewWebTools(tools.WebConfig{Exceptions: exceptions, Search: search, Guard: guardian, State: webState})
+	if err != nil {
+		return nil, fmt.Errorf("bot web tools: %w", err)
+	}
+	skills := application.SkillDeps{Memory: memory, Paths: tools.ScriptPolicy{}, Schedules: repository}
+	scriptRunner, err := tools.NewScriptRunner(executor)
+	if err != nil {
+		return nil, fmt.Errorf("bot script runner: %w", err)
+	}
+	skillTools, err := tools.NewSkillTools(tools.SkillToolDeps{
+		List: application.NewListSkills(skills), Get: application.NewGetSkill(skills), Roots: roots,
+		Runner: scriptRunner,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bot skill tools: %w", err)
+	}
+	// The scheduler runs a bot's schedules through the run use case, which needs the tools; the tools that manage schedules
+	// need the scheduler. The run use case is therefore set on the late runner once it exists.
+	runner := &lateRunner{}
+	getSkill := application.NewGetSkill(skills)
+	scheduler := application.NewScheduler(application.SchedulerDeps{
+		Schedules: repository, Bots: repository, Skills: getSkill, Runner: runner, Cron: cronparser.New(),
+		Clock: systemClock{}, IDs: ids,
+	})
+	scheduleUses := application.NewScheduleUseCases(application.ScheduleDeps{
+		Schedules: repository, Bots: repository, Skills: getSkill, Cron: cronparser.New(), Clock: systemClock{}, IDs: ids,
+		Scheduler: scheduler,
+	})
+	notifyDeps := application.NotifyDeps{Notifications: repository, Bots: repository, Clock: systemClock{}, IDs: ids}
+	notify := application.NewNotify(notifyDeps)
+	httpTools, err := tools.NewHTTPTools(tools.HTTPConfig{
+		Exceptions: exceptions, Guard: guardian, State: webState,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bot http tools: %w", err)
+	}
+	cronTools, err := tools.NewCronJobTools(scheduleUses, webState)
+	if err != nil {
+		return nil, fmt.Errorf("bot cronjob tools: %w", err)
+	}
+	registry := application.NewToolRegistry(
+		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
+		application.NewSkillManageTools(skills),
+		cronTools, tools.NewNotifyTools(notify), httpTools,
+	)
+	runBot := application.NewRunBot(application.RunDeps{
+		Bots: repository, Chat: chat, Tools: registry, Memory: memory,
+	})
+	runner.target = runBot
+	permissions, err := persistence.NewPermissionBook(permissionStore, guardian)
+	if err != nil {
+		return nil, fmt.Errorf("bot permissions: %w", err)
+	}
+	chats := application.NewChatTurns(application.ChatDeps{
+		Bots: repository, Memory: memory, Runner: runBot, Permissions: permissions,
+	})
+	exceptionVetter := tools.NewExceptionVetter()
+	m := &Module{
+		ListBots:       application.NewListBots(repository),
+		GetBot:         application.NewGetBot(repository),
+		CreateBot:      application.NewCreateBot(repository, repository, ids),
+		UpdateBot:      application.NewUpdateBot(repository, repository),
+		DeleteBot:      application.NewDeleteBot(repository, stores, scheduler, chats),
+		ListProviders:  application.NewListProviders(repository),
+		CreateProvider: application.NewCreateProvider(repository, ids),
+		UpdateProvider: application.NewUpdateProvider(repository, repository),
+		DeleteProvider: application.NewDeleteProvider(repository),
+		SaveMemory:     application.NewSaveMemory(memory),
+		UpdateMemory:   application.NewUpdateMemory(memory),
+		DeleteMemory:   application.NewDeleteMemory(memory),
+		ListMemories:   application.NewListMemories(memory),
+		SearchMemory:   application.NewSearchMemory(memory),
+		RecordMessage:  application.NewRecordMessage(memory),
+		SearchSessions: application.NewSearchSessions(memory),
+		Schedules:      scheduleUses,
+		Notify:         notify,
+		ListNotifies:   application.NewListNotifications(notifyDeps),
+		Scheduler:      scheduler,
+		ListSkills:     application.NewListSkills(skills),
+		GetSkill:       application.NewGetSkill(skills),
+		CreateSkill:    application.NewCreateSkill(skills),
+		UpdateSkill:    application.NewUpdateSkill(skills),
+		DeleteSkill:    application.NewDeleteSkill(skills),
+		ListChanges:    application.NewListChanges(memory),
+		RevertChange:   application.NewRevertChange(memory),
+		RunBot:         runBot,
+		Chats:          chats,
+
+		ListPermissions:      application.NewListPermissions(permissions, repository),
+		DecidePermission:     application.NewDecidePermission(permissions),
+		RevokePermission:     application.NewRevokePermission(permissions),
+		GetWebSearch:         application.NewGetWebSearch(webSettings),
+		SaveWebSearch:        application.NewSaveWebSearch(webSettings),
+		DeleteWebSearch:      application.NewDeleteWebSearch(webSettings),
+		ListFetchExceptions:  application.NewListFetchExceptions(webSettings),
+		AddFetchException:    application.NewAddFetchException(webSettings, repository, exceptionVetter),
+		DeleteFetchException: application.NewDeleteFetchException(webSettings, repository),
+	}
+	m.handlers = inbound.NewHandlers(inbound.UseCases{
+		ListBots:       m.ListBots,
+		GetBot:         m.GetBot,
+		CreateBot:      m.CreateBot,
+		UpdateBot:      m.UpdateBot,
+		DeleteBot:      m.DeleteBot,
+		ListProviders:  m.ListProviders,
+		CreateProvider: m.CreateProvider,
+		UpdateProvider: m.UpdateProvider,
+		DeleteProvider: m.DeleteProvider,
+		ListMemories:   m.ListMemories,
+		SaveMemory:     m.SaveMemory,
+		UpdateMemory:   m.UpdateMemory,
+		DeleteMemory:   m.DeleteMemory,
+		ListSkills:     m.ListSkills,
+		GetSkill:       m.GetSkill,
+		CreateSkill:    m.CreateSkill,
+		UpdateSkill:    m.UpdateSkill,
+		DeleteSkill:    m.DeleteSkill,
+		Schedules:      m.Schedules,
+		ListChanges:    m.ListChanges,
+		RevertChange:   m.RevertChange,
+		Chats:          m.Chats,
+
+		ListPermissions:      m.ListPermissions,
+		DecidePermission:     m.DecidePermission,
+		RevokePermission:     m.RevokePermission,
+		GetWebSearch:         m.GetWebSearch,
+		SaveWebSearch:        m.SaveWebSearch,
+		DeleteWebSearch:      m.DeleteWebSearch,
+		ListFetchExceptions:  m.ListFetchExceptions,
+		AddFetchException:    m.AddFetchException,
+		DeleteFetchException: m.DeleteFetchException,
+	})
+	return m, nil
+}

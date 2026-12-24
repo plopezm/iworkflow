@@ -40,8 +40,8 @@ mkdir -p "$RUN_DIR"
 # copied before the removal so a failing run still leaves its evidence behind.
 finish() {
   local status=$?
-  kill "${SERVER_PID:-}" "${MOCK_PID:-}" "${GITLAB_PID:-}" "${USAGE_PID:-}" 2>/dev/null || true
-  wait "${SERVER_PID:-}" "${MOCK_PID:-}" "${GITLAB_PID:-}" "${USAGE_PID:-}" 2>/dev/null || true
+  kill "${SERVER_PID:-}" "${MOCK_PID:-}" "${GITLAB_PID:-}" "${USAGE_PID:-}" "${MODEL_PID:-}" 2>/dev/null || true
+  wait "${SERVER_PID:-}" "${MOCK_PID:-}" "${GITLAB_PID:-}" "${USAGE_PID:-}" "${MODEL_PID:-}" 2>/dev/null || true
   mkdir -p "$RUN_DIR"
   cp "$WORK"/*.log "$RUN_DIR"/ 2>/dev/null || true
   rm -rf "$WORK"
@@ -169,6 +169,8 @@ GITLAB_MOCK_PORT="$(free_port)"
 ENGRAM_PORT="$(free_port)"
 # Fake Claude usage API (usage_mock.cjs) for the usage bar; the server reads it through IWF_CLAUDE_USAGE_URL.
 USAGE_MOCK_PORT="$(free_port)"
+# Fake OpenAI-compatible chat model (fake_model.cjs) for the bots chat suite: the bots answer from it, never from a real provider.
+FAKE_MODEL_PORT="$(free_port)"
 
 # Server: started from the scratch dir, since the fake agents write to their cwd. exec makes the
 # server the background process itself, so the trap stops it. stdout and stderr both go to server.log.
@@ -213,10 +215,13 @@ GITLAB_MOCK_PORT="$GITLAB_MOCK_PORT" node end2end/gitlab_mock.cjs > "$WORK/gitla
 GITLAB_PID=$!
 USAGE_MOCK_PORT="$USAGE_MOCK_PORT" node end2end/usage_mock.cjs > "$WORK/usage_mock.log" 2>&1 &
 USAGE_PID=$!
+FAKE_MODEL_PORT="$FAKE_MODEL_PORT" node end2end/fake_model.cjs > "$WORK/fake_model.log" 2>&1 &
+MODEL_PID=$!
 for _ in $(seq 1 25); do
   curl -fs "http://127.0.0.1:$JIRA_MOCK_PORT/_health" > /dev/null && \
     curl -fs "http://127.0.0.1:$GITLAB_MOCK_PORT/_health" > /dev/null && \
-    curl -fs "http://127.0.0.1:$USAGE_MOCK_PORT/_health" > /dev/null && break
+    curl -fs "http://127.0.0.1:$USAGE_MOCK_PORT/_health" > /dev/null && \
+    curl -fs "http://127.0.0.1:$FAKE_MODEL_PORT/_health" > /dev/null && break
   sleep 0.1
 done
 
@@ -237,6 +242,8 @@ export IWF_E2E_IRELAY_BIN="$WORK/irelay"
 export SMOKE_SCREENSHOT_DIR="$RUN_DIR/screenshots"
 mkdir -p "$SMOKE_SCREENSHOT_DIR"
 export IWF_E2E_ENGRAM_URL="http://127.0.0.1:$ENGRAM_PORT"
+# The fake chat model the bots suite points its providers at (the server reaches it on the loopback address).
+export IWF_E2E_MODEL_URL="http://127.0.0.1:$FAKE_MODEL_PORT/v1" IWF_E2E_MODEL_CONTROL_URL="http://127.0.0.1:$FAKE_MODEL_PORT"
 # Launches of the fake `engram run -d` (end2end/go/fake_engram), one line each: the Engram settings suite reads it.
 export IWF_E2E_ENGRAM_LAUNCH_LOG="$WORK/fake-engram-launches.log"
 

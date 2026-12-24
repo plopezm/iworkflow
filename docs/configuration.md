@@ -8,12 +8,12 @@ Environment variables (`.env` is supported, see `.env.example`):
 
 | Variable | Default |
 |---|---|
-| `IWF_HOME` | `~/.iworkflow`. Data folder; everything below is derived from it and cannot be set separately: `workspaces.db` (SQLite, automatic migrations), `worktrees/`, `attachments/` (images attached to tasks; deleted when the task ends), `agents-files/` (`AGENTS.md` library), `cursor-sessions/` and `agy-sessions/` (each task's ACP session id, to resume it), `models/` (speech model for voice dictation; `make model` downloads it), `tls/`, `relay/` (the master's certificate that relay nodes pin, see [Relay mode](relay.md)) and `logs/` |
+| `IWF_HOME` | `~/.iworkflow`. Data folder; everything below is derived from it and cannot be set separately: `workspaces.db` (SQLite, automatic migrations), `worktrees/`, `attachments/` (images attached to tasks; deleted when the task ends), `agents-files/` (`AGENTS.md` library), `cursor-sessions/` and `agy-sessions/` (each task's ACP session id, to resume it), `models/` (speech model for voice dictation; `make model` downloads it), `bots/` (one memory file per [bot](bots.md#memory)), `tls/`, `relay/` (the master's certificate that relay nodes pin, see [Relay mode](relay.md)) and `logs/` |
 | `IWF_GENTLE_SHELL_BIN` | `gentle-shell` (launched as `--mode rpc` with `GENTLE_SHELL_INTERACTIVE_HOST=1`) |
 | `IWF_PI_BIN` | `pi` (`pi` runtime, launched as `--mode rpc`) |
 | `PI_CODING_AGENT_DIR` | `~/.pi/agent`. The pi agent directory. The [btw](btw.md) forks of `pi` and `gentle-shell` read the extension of a packaged provider from its `npm` folder |
 | `IWF_PI_BTW_EXTENSIONS` | Empty. Extensions that the [btw](btw.md) forks of `pi` and `gentle-shell` load, separated as in `PATH`. Absolute paths only: a relative one stops the start (`IWF_PI_BTW_EXTENSIONS must hold absolute paths`), since it would resolve inside the worktree. It replaces the extension of the session's provider that is otherwise discovered in the agent directory |
-| `IWF_CLAUDE_BIN` | `claude` (`claude` runtime: Claude Code with `-p` and the stream-json protocol; chosen in the runtime selector of the side menu; accepts file edits, asks for confirmation for the rest and reads the project's `AGENTS.md`) |
+| `IWF_CLAUDE_BIN` | `claude` (`claude` runtime: Claude Code with `-p` and the stream-json protocol; chosen in the runtime selector of the side menu; accepts file edits, asks for confirmation for the rest and reads the project's `AGENTS.md`). The [bots](bots.md#providers) Claude Code provider does not read this variable: it runs `claude` from the `PATH` |
 | `IWF_CURSOR_BIN` | `agent` (`cursor` runtime: Cursor CLI in ACP server mode, `agent acp`; requires having signed in with `agent login`) |
 | `IWF_AGY_BIN` | `agy` (`agy` runtime: Antigravity CLI in ACP server mode, `agy acp`) |
 | `IWF_GENTLE_PI_CONFIG_HOME` | `~/.pi/gentle-ai` (contains `profiles.json` and `models.json`) |

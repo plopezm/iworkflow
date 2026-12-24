@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	botsstate "iworkflow/internal/modules/bots/presentation/state"
 )
 
 // Every destination names a group the sidebar renders, so a new group cannot be forgotten silently.
@@ -28,4 +30,15 @@ func TestSidebarNavigationMarksTopAndBottomEntries(t *testing.T) {
 	assert.Contains(t, html, `aria-label="Navigation"`)
 	html = renderHTML(t, navLinks(navEntriesOf(navBottom), "More", "sidebar-nav-bottom"))
 	assert.Contains(t, html, "sidebar-nav-bottom")
+}
+
+// Bots sits right under the board in the loose top block; its permissions stay under System.
+func TestBotsNavEntryIsListedUnderTheBoard(t *testing.T) {
+	t.Parallel()
+	top := navEntriesOf(navTop)
+	assert.Len(t, top, 2)
+	assert.Equal(t, "/", top[0].Href)
+	assert.Equal(t, botsstate.BotsPath, top[1].Href)
+	system := navEntriesOf(navSystem)
+	assert.True(t, slices.ContainsFunc(system, func(entry navEntry) bool { return entry.Href == botsstate.PermissionsPath }))
 }

@@ -157,10 +157,20 @@ func (a *App) startLoops(ctx context.Context) {
 		a.runEngramStart,
 		a.runRuntimeWarmup,
 		a.runModelsRefreshLoop,
+		a.runBots,
 	}
 	a.loops.wg.Add(len(loops))
 	for _, loop := range loops {
 		go loop(loopCtx)
+	}
+}
+
+// runBots drives the bot schedules until ctx ends. The module cancels the runs it started and returns once they have all
+// returned, so Shutdown, which cancels ctx and waits for the loops, also waits for them.
+func (a *App) runBots(ctx context.Context) {
+	defer a.loops.wg.Done()
+	if err := a.bots.Run(ctx); err != nil {
+		a.logger.Error("the bot schedules stopped with an error", "error", err)
 	}
 }
 
