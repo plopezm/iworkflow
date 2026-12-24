@@ -190,6 +190,16 @@ func Covers(action Action, granted, target string) bool {
 	return strings.HasPrefix(target, prefix)
 }
 
+// GrantCovers reports whether a stored grant allows the action on the target. It is Covers, with one rule for the grants that
+// predate the detail of an http request: a one-time grant stored with only the method and the URL covers no request, so the
+// user answers again. Such a grant would otherwise cover every body and header of its URL.
+func GrantCovers(grant Grant, action Action, target string) bool {
+	if action == ActionHTTPRequest && grant.Once && !strings.Contains(grant.Target, httpDetailSeparator) {
+		return false
+	}
+	return Covers(action, grant.Target, target)
+}
+
 // coversHTTP reports whether a grant on granted allows the http request target. A one-time grant names the request with its
 // detail (see HTTPRequestTarget), so it covers that request only. An always grant names the method and the URL, so it covers
 // every request of them.

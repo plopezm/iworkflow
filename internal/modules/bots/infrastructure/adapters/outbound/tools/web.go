@@ -60,7 +60,7 @@ func NewWebTools(cfg WebConfig, opts ...netguard.Option) (application.ToolProvid
 	if cfg.Guard == nil || cfg.State == nil {
 		return nil, errors.New("the web tools need the guard and the web state of the conversations")
 	}
-	gate := webGate{guard: cfg.Guard, state: cfg.State}
+	gate := webGate{guard: cfg.Guard, state: cfg.State, escrows: newEscrowBook()}
 	fetcher := webFetcher{exceptions: cfg.Exceptions, opts: opts, gate: gate}
 	search := cfg.Search
 	state := cfg.State

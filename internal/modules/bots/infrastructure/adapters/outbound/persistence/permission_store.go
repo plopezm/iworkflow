@@ -48,7 +48,7 @@ func (s *PermissionStore) Find(ctx context.Context, actor string, action guard.A
 	found := false
 	for _, row := range rows {
 		grant := grantFromRow(row)
-		if !guard.Covers(action, grant.Target, target) {
+		if !guard.GrantCovers(grant, action, target) {
 			continue
 		}
 		if !found || (best.Once && !grant.Once) {

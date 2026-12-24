@@ -25,11 +25,13 @@ type WebState interface {
 
 // webGate decides the requests of web_fetch and http_request. A request in a conversation that has read web content needs
 // the user's permission unless it is a GET or HEAD to an address the conversation has seen; a data-changing request always
-// needs it. Permission is bound to the method and the exact URL. A call outside any conversation has no mark, so it is not
-// gated: the tools run only inside a conversation, and the run sets it.
+// needs it. Permission is bound to the method, the exact URL and, for an http request, the body and headers (see
+// guard.HTTPRequestTarget). A call outside any conversation has no mark, so it is not gated: the tools run only inside a
+// conversation, and the run sets it.
 type webGate struct {
-	guard *guard.Guard
-	state WebState
+	guard   *guard.Guard
+	state   WebState
+	escrows *escrowBook
 }
 
 // requestDetail is what a request sends beyond its method and URL. A one-time answer covers all of it: the Accept and
@@ -40,70 +42,40 @@ type requestDetail struct {
 	body        *string
 }
 
-// holdSet collects the one-time grants that reads use, so they are consumed only once the reads are answered (see
-// guard.AuthorizeHeld). A read that stops before its answer leaves them for the retry.
-type holdSet struct {
-	holds []*guard.Hold
-}
-
-// release consumes every grant the set holds.
-func (h *holdSet) release(ctx context.Context) error {
-	if h == nil {
-		return nil
-	}
-	for _, hold := range h.holds {
-		if err := hold.Release(ctx); err != nil {
-			return fmt.Errorf("release the one-time grant: %w", err)
-		}
-	}
-	h.holds = nil
-	return nil
-}
-
-// check decides one request before it is sent. It returns whether the conversation has read web content, and an error
-// when the request must not be sent yet. A check that cannot be made refuses the request. A read (not writesData) that
-// passes with a one-time grant leaves it in holds, when holds is set; it is consumed once the read is answered.
-func (g webGate) check(ctx context.Context, botID string, method string, target *url.URL, detail requestDetail, holds *holdSet) (bool, error) {
+// check decides one request before it is sent. It returns whether the conversation has read web content, and whether this
+// call claimed a one-time answer. An error means the request must not be sent yet; a check that cannot be made refuses it.
+func (g webGate) check(ctx context.Context, botID string, method string, target *url.URL, detail requestDetail) (bool, bool, error) {
 	scope, ok := application.RunScopeOf(ctx)
 	if !ok || scope.SessionID == "" {
-		return false, nil
+		return false, false, nil
 	}
 	request := method + " " + target.String()
 	marked, err := g.state.Marked(ctx, botID, scope.SessionID)
 	if err != nil {
-		return false, refusal{message: fmt.Sprintf("%s was not sent: the conversation cannot be checked", request), cause: err}
+		return false, false, refusal{message: fmt.Sprintf("%s was not sent: the conversation cannot be checked", request), cause: err}
 	}
 	if !marked {
-		return false, nil
+		return false, false, nil
 	}
 	if !writesData(method) {
 		canonical, ok := models.WebAddress(target.String())
 		if !ok {
-			return true, refusal{message: fmt.Sprintf("%s was not sent: its address is not a web address", request)}
+			return true, false, refusal{message: fmt.Sprintf("%s was not sent: its address is not a web address", request)}
 		}
 		seen, err := g.state.Seen(ctx, botID, scope.SessionID, canonical)
 		if err != nil {
-			return true, refusal{message: fmt.Sprintf("%s was not sent: the addresses seen by the conversation cannot be checked", request), cause: err}
+			return true, false, refusal{message: fmt.Sprintf("%s was not sent: the addresses seen by the conversation cannot be checked", request), cause: err}
 		}
 		if seen {
-			return true, nil
+			return true, false, nil
 		}
 	}
 	authTarget := guard.HTTPRequestTarget(method, target.String(), detail.accept, detail.contentType, detail.body)
-	if !writesData(method) && holds != nil {
-		hold, err := g.guard.AuthorizeHeld(ctx, guard.Request{Actor: botID, Action: guard.ActionHTTPRequest, Target: authTarget})
-		if err != nil {
-			return true, writeDenial(err, request)
-		}
-		if hold != nil {
-			holds.holds = append(holds.holds, hold)
-		}
-		return true, nil
+	claimed, err := g.guard.AuthorizeClaim(ctx, hopRequest(botID, authTarget))
+	if err != nil {
+		return true, false, writeDenial(err, request)
 	}
-	if err := g.guard.Authorize(ctx, guard.Request{Actor: botID, Action: guard.ActionHTTPRequest, Target: authTarget}); err != nil {
-		return true, writeDenial(err, request)
-	}
-	return true, nil
+	return true, claimed, nil
 }
 
 // writesData reports whether a method changes data on the server: POST, PUT, PATCH or DELETE.

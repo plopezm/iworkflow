@@ -32,7 +32,7 @@ func (s *MemoryStore) Find(_ context.Context, actor string, action Action, targe
 	var best Grant
 	found := false
 	for _, grant := range s.grants {
-		if grant.Actor != actor || grant.Action != action || !Covers(action, grant.Target, target) {
+		if grant.Actor != actor || grant.Action != action || !GrantCovers(grant, action, target) {
 			continue
 		}
 		if !found || (best.Once && !grant.Once) {

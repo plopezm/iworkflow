@@ -72,7 +72,7 @@ func NewHTTPTools(cfg HTTPConfig, opts ...netguard.Option) (application.ToolProv
 	if cfg.Guard == nil || cfg.State == nil {
 		return nil, errors.New("http_request needs the guard and the web state of the conversations")
 	}
-	gate := webGate{guard: cfg.Guard, state: cfg.State}
+	gate := webGate{guard: cfg.Guard, state: cfg.State, escrows: newEscrowBook()}
 	requester := httpRequester{
 		fetcher: webFetcher{exceptions: cfg.Exceptions, opts: opts, gate: gate},
 		gate:    gate,
@@ -133,10 +133,17 @@ func (r httpRequester) do(ctx context.Context, botID string, args json.RawMessag
 			return "", fmt.Errorf("the body is larger than %d bytes", httpMaxRequestBody)
 		}
 	}
+	named := make(map[string]bool, len(in.Headers))
 	for name, value := range in.Headers {
-		if !httpAllowedHeaders[strings.ToLower(name)] {
+		lower := strings.ToLower(name)
+		if !httpAllowedHeaders[lower] {
 			return "", fmt.Errorf("header %q is not allowed: only Accept and Content-Type can be set", name)
 		}
+		// Names that differ only in case are one header: sent together, the checked value and the sent value could differ.
+		if named[lower] {
+			return "", fmt.Errorf("header %q is given more than once (names differ only in case): give each header once", name)
+		}
+		named[lower] = true
 		if len(value) > httpMaxHeaderValue || strings.ContainsAny(value, "\r\n") {
 			return "", fmt.Errorf("header %q has a value that is too long or holds a line break", name)
 		}
@@ -153,12 +160,11 @@ func (r httpRequester) do(ctx context.Context, botID string, args json.RawMessag
 		contentType: headerValue(in.Headers, "Content-Type"),
 		body:        in.Body,
 	}
-	holds := &holdSet{}
-	marked, err := r.gate.check(ctx, botID, method, target, detail, holds)
+	x, marked, err := r.gate.begin(ctx, botID, method, target, detail)
 	if err != nil {
 		return "", err
 	}
-	return r.send(ctx, botID, method, target, in.Body, in.Headers, limit, marked, holds)
+	return r.send(ctx, botID, method, target, in.Body, in.Headers, limit, marked, x)
 }
 
 // headerValue returns the value of the header the model set under any case, or "" when it set none.
@@ -200,7 +206,8 @@ func checkHTTPURL(raw string) (*url.URL, error) {
 // send makes the request. Redirects are followed through the guard. A redirect that would change the method is not
 // followed: the 3xx is the answer. Otherwise the headers the model set are kept only on a redirect to the same scheme and
 // host, and a body is never resent to another scheme or host.
-func (r httpRequester) send(ctx context.Context, botID string, method string, target *url.URL, body *string, headers map[string]string, limit int, marked bool, holds *holdSet) (string, error) {
+func (r httpRequester) send(ctx context.Context, botID string, method string, target *url.URL, body *string, headers map[string]string, limit int, marked bool, x *exchange) (string, error) {
+	defer x.finish()
 	client := netguard.NewClient(netguard.Policy{Allow: r.fetcher.allowFor(ctx, botID)}, r.fetcher.opts...)
 	defer client.CloseIdleConnections()
 	limitedRedirects := false
@@ -229,7 +236,7 @@ func (r httpRequester) send(ctx context.Context, botID string, method string, ta
 		if req.Body != nil {
 			detail.body = body
 		}
-		if _, err := r.gate.check(req.Context(), botID, req.Method, req.URL, detail, holds); err != nil {
+		if err := x.hop(req.Context(), req, detail); err != nil {
 			return err
 		}
 		if req.Body != nil && !sameOrigin {
@@ -275,9 +282,6 @@ func (r httpRequester) send(ctx context.Context, botID string, method string, ta
 		return "", fetchFailure(err, limitedRedirects)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if err := holds.release(ctx); err != nil {
-		return "", fmt.Errorf("the request was sent, but its permission could not be closed: %w", err)
-	}
 
 	return httpAnswer(resp, method, limit)
 }

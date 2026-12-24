@@ -11,7 +11,6 @@ import (
 )
 
 const (
-	writeTarget  string = "POST https://api.example.com/items"
 	writeOther   string = "POST https://api.example.com/items/2"
 	writeMethod  string = "PUT https://api.example.com/items"
 	writeNetURL  string = "https://api.example.com/items"
@@ -19,6 +18,9 @@ const (
 )
 
 // writeRequest is the request of a data-changing HTTP call by bot1.
+// writeTarget is a data-changing request as the tools name it: the method and URL, then the body and headers it sends.
+var writeTarget string = guard.HTTPRequestTarget("POST", "https://api.example.com/items", "", "", nil)
+
 func writeRequest(target string) guard.Request {
 	return guard.Request{Actor: "bot1", Action: guard.ActionHTTPRequest, Target: target}
 }
