@@ -131,11 +131,11 @@ func (h *Handlers) deleteMemory(w http.ResponseWriter, r *http.Request) {
 	h.renderMemoryAnswer(w, r, botID, screen)
 }
 
-// renderMemoryAnswer answers a change of the memory. The bot's history is refreshed out of band only when the page has it open
-// (state.ChangesOpenHeader): with no history on the page there is no target for the refresh.
+// renderMemoryAnswer answers a change of the memory. The bot's history is refreshed out of band only when the page names this bot
+// in state.ChangesOpenHeader, which it does only while this bot's history is open: otherwise there is no target for the refresh.
 func (h *Handlers) renderMemoryAnswer(w http.ResponseWriter, r *http.Request, botID string, screen state.MemoryScreen) {
 	ctx := r.Context()
-	refresh := r.Header.Get(state.ChangesOpenHeader) == "1"
+	refresh := r.Header.Get(state.ChangesOpenHeader) == botID
 	var changes state.ChangesScreen
 	if refresh {
 		changes = h.changesScreen(ctx, botID, state.ChangesScreen{})

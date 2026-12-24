@@ -55,7 +55,7 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 		return "", err
 	}
 
-	client := netguard.NewClient(netguard.Policy{Allow: f.allowFor(ctx, botID)}, f.opts...)
+	client := netguard.NewClient(netguard.Policy{Allow: f.allowFor(ctx, botID)}, append([]netguard.Option{netguard.WithoutKeepAlives()}, f.opts...)...)
 	defer client.CloseIdleConnections()
 	limitedRedirects := false
 	checkRedirect := client.CheckRedirect

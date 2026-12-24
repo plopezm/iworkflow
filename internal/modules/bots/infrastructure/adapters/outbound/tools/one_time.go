@@ -23,8 +23,8 @@ const maxApprovedHops int = 16
 // escrow is a request that was sent, went through redirects its user approved, and stopped at one that needs its own answer.
 // Its answers wait here, not in the store, and they are usable only by the same request (the escrow is keyed by it).
 type escrow struct {
-	// approved are the redirect targets the request already passed on an answer, in order. A retry passes them again without a
-	// new claim: they were approved for this request, and the retry is that same request.
+	// approved holds one entry per answer the request was given for a redirect target, in order. A retry passes them again
+	// without a new claim: they were approved for this request, and the retry is that same request.
 	approved []string
 	// pending is the redirect the request stopped at. A retry claims its answer before it sends anything.
 	pending string
@@ -92,8 +92,8 @@ type exchange struct {
 	// claim consumed a one-time answer; a permanent answer is never remembered in approved, so a revocation is honoured.
 	preclaimed     string
 	preclaimedOnce bool
-	// usedNow are the redirect targets this send already passed. An approved redirect is passed once per send: a page that
-	// redirects to itself asks again rather than being followed without an answer.
+	// usedNow holds one entry per redirect this send already passed. An answer covers one use: a page that redirects to itself
+	// asks again rather than being followed on an answer that was spent.
 	usedNow []string
 	// stopped says the request stopped at a redirect that needs an answer: its escrow is kept.
 	stopped bool
@@ -153,7 +153,7 @@ func (x *exchange) hop(ctx context.Context, req *http.Request, detail requestDet
 		x.usedNow = append(x.usedNow, authTarget)
 		return nil
 	}
-	if slices.Contains(x.approved, authTarget) && !slices.Contains(x.usedNow, authTarget) {
+	if count(x.approved, authTarget) > count(x.usedNow, authTarget) {
 		x.usedNow = append(x.usedNow, authTarget)
 		return nil
 	}
@@ -172,12 +172,23 @@ func (x *exchange) hop(ctx context.Context, req *http.Request, detail requestDet
 	return nil
 }
 
-// remember records a redirect the request passed on an answer, up to the bound.
+// remember records one answer the request was given for a redirect, up to the bound.
 func (x *exchange) remember(authTarget string) {
-	if slices.Contains(x.approved, authTarget) || len(x.approved) >= maxApprovedHops {
+	if len(x.approved) >= maxApprovedHops {
 		return
 	}
 	x.approved = append(x.approved, authTarget)
+}
+
+// count returns how many entries of list name the target.
+func count(list []string, target string) int {
+	n := 0
+	for _, entry := range list {
+		if entry == target {
+			n++
+		}
+	}
+	return n
 }
 
 // hopRequest is the guard request for a redirect target.

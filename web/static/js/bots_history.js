@@ -1,22 +1,29 @@
 // The change history of a bot refreshes out of band after a memory or skill change, so the answer carries it only where the
-// page has it open. An out-of-band element with no target makes htmx log an error, so the page says in its requests whether
-// its history is on the screen: the header X-Bots-History-Open is sent only while a history section is on the page. The
-// server refreshes the history only for that header (see the bots module).
+// page has that bot's history open. An out-of-band element with no target makes htmx log an error. Each request names its bot
+// in its path (/bots/bot/<id>/...); the page sends the header X-Bots-History-Open with that bot's id, and only while that bot's
+// history section is on the page. The server refreshes the history only when the header names the bot it changes.
 
 export const HISTORY_HEADER = 'X-Bots-History-Open';
-export const HISTORY_SELECTOR = '[data-bot-changes]';
 
-// historyIsOpen reports whether a change history is on the page.
-export function historyIsOpen(doc) {
-  return Boolean(doc?.querySelector?.(HISTORY_SELECTOR));
+// botOfPath returns the bot a request path names, or '' when it names none.
+export function botOfPath(path) {
+  const match = /^\/bots\/bot\/([^/]+)\//.exec(path || '');
+  return match ? decodeURIComponent(match[1]) : '';
 }
 
-// installBotsHistory sends the header with every htmx request made while the history is open. It does nothing on a page
-// without a body.
+// historyIsOpen reports whether the change history of the bot is on the page.
+export function historyIsOpen(doc, botId) {
+  if (!botId) return false;
+  return Boolean(doc?.querySelector?.(`[data-bot-changes][id="bot-changes-${botId}"]`));
+}
+
+// installBotsHistory sends the header with the htmx requests of a bot whose history is open. It does nothing on a page without
+// a body.
 export function installBotsHistory(doc = globalThis.document) {
   if (!doc?.body) return false;
   doc.body.addEventListener('htmx:configRequest', (event) => {
-    if (historyIsOpen(doc) && event.detail?.headers) event.detail.headers[HISTORY_HEADER] = '1';
+    const botId = botOfPath(event.detail?.path);
+    if (event.detail?.headers && historyIsOpen(doc, botId)) event.detail.headers[HISTORY_HEADER] = botId;
   });
   return true;
 }

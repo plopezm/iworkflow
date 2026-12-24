@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,15 +21,15 @@ func loopMux() *http.ServeMux {
 	return mux
 }
 
-// TestUnmarkedWriteFollowsAtMostOneRedirect: a data-changing request in a conversation without web reads is not gated, but it
-// is still a body sent once per address it reaches. A page that redirects to itself gets one follow, not the client's whole
-// redirect budget of body sends.
-func TestUnmarkedWriteFollowsAtMostOneRedirect(t *testing.T) {
+// TestUnmarkedWriteFollowsSameHostRedirectsAsBefore: in a conversation without web reads a data-changing request is not gated, and
+// it follows same-host redirects as it did before the one-redirect cap: a page that redirects to itself is followed up to the
+// client's redirect budget.
+func TestUnmarkedWriteFollowsSameHostRedirectsAsBefore(t *testing.T) {
 	env := newServerEnv(t, &fakeState{marked: map[string]bool{}}, loopMux())
 
 	_, _ = env.call(inSession("s1"), "POST", env.baseURL+"/loop", "payload")
 
-	assert.LessOrEqual(t, countHits(env.log, "POST /loop"), 2, "the body is sent for the request and at most one redirect")
+	assert.GreaterOrEqual(t, countHits(env.log, "POST /loop"), 3, "the unmarked write follows the redirect again, as before")
 }
 
 // TestMarkedWriteNeverFollowsARedirectToItself: in a marked conversation a granted write is never followed, so a page that
@@ -91,4 +92,50 @@ func TestRevokedAlwaysRedirectIsAskedAgainOnRetry(t *testing.T) {
 
 	pendingOf(t, err)
 	assert.Equal(t, hitsBefore, countHits(env.log, "GET /b"), "the revoked redirect was not followed on the retry")
+}
+
+// visitsMux serves /a, which redirects to /b, and /b, which redirects to /a for its first three visits and answers after that:
+// a->b->a->b->a->b then 200. Each visit to /b in one request needs an answer of its own.
+func visitsMux() (*http.ServeMux, *atomic.Int64) {
+	var visits atomic.Int64
+	mux := http.NewServeMux()
+	mux.HandleFunc("/a", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/b", http.StatusTemporaryRedirect) })
+	mux.HandleFunc("/b", func(w http.ResponseWriter, r *http.Request) {
+		if visits.Add(1) < 4 {
+			http.Redirect(w, r, "/a", http.StatusTemporaryRedirect)
+			return
+		}
+		_, _ = w.Write([]byte("end"))
+	})
+	return mux, &visits
+}
+
+// TestEveryApprovalIsUsedOnceEvenWhenTheSameRedirectRepeats: a request that meets the same redirect target twice in one send
+// needs two answers for it, and once they are given the request finishes. Each answer covers one use: the answers are counted
+// per target, not kept as one entry.
+func TestEveryApprovalIsUsedOnceEvenWhenTheSameRedirectRepeats(t *testing.T) {
+	mux, _ := visitsMux()
+	env := newServerEnv(t, &fakeState{marked: map[string]bool{"s1": true}}, mux)
+	ctx := inSession("s1")
+
+	out, asks := answerUntilDone(t, ctx, func() (string, error) {
+		return env.call(ctx, "GET", env.baseURL+"/a", "")
+	}, env.guard, guard.DecisionAllowOnce, 8)
+
+	assert.Contains(t, out, "end")
+	assert.Equal(t, 4, asks, "one answer for the first address, and one for each redirect use the request needs")
+}
+
+// The same count for web_fetch.
+func TestWebFetchEveryApprovalIsUsedOnceEvenWhenTheSameRedirectRepeats(t *testing.T) {
+	mux, _ := visitsMux()
+	env := newWebServerEnv(t, &fakeState{marked: map[string]bool{"s1": true}}, mux)
+	ctx := inSession("s1")
+
+	out, asks := answerUntilDone(t, ctx, func() (string, error) {
+		return env.call(ctx, "web_fetch", map[string]any{"url": env.baseURL + "/a"})
+	}, env.guard, guard.DecisionAllowOnce, 8)
+
+	assert.Contains(t, out, "end")
+	assert.Equal(t, 4, asks)
 }

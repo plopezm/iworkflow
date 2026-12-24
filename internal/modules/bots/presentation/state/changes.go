@@ -2,8 +2,8 @@ package state
 
 import "net/url"
 
-// ChangesOpenHeader is the request header the page sends when its change history is open. An answer to a memory or skill
-// change refreshes the history out of band only then: with no history on the page there is no target for it.
+// ChangesOpenHeader is the request header the page sends with the id of a bot whose change history is open on the page. An
+// answer to a change of that bot's memory or skills refreshes the history out of band only when the header names the bot.
 const ChangesOpenHeader = "X-Bots-History-Open"
 
 // BotChangesPattern is the change history tab of one bot, opened from the bot's page.

@@ -67,7 +67,14 @@ type settings struct {
 	lookup     LookupFunc
 	dial       DialFunc
 	localAddrs LocalAddrsFunc
+	// noKeepAlives gives every request its own connection (see WithoutKeepAlives).
+	noKeepAlives bool
 }
+
+// WithoutKeepAlives makes every request of the client open its own connection, and none reuses an idle one. The transport
+// repeats an idempotent request whose reused connection drops before an answer; with a redirect that is the request to the
+// next address sent again, so a single approval would send it twice. Only the bots' web tools use it.
+func WithoutKeepAlives() Option { return func(s *settings) { s.noKeepAlives = true } }
 
 // WithLocalAddrs replaces the reader of this machine's addresses.
 func WithLocalAddrs(fn LocalAddrsFunc) Option { return func(s *settings) { s.localAddrs = fn } }
@@ -173,6 +180,7 @@ func NewTransport(policy Policy, opts ...Option) *http.Transport {
 	guard := &dialGuard{allow: normalizeAllow(policy.Allow), pinned: normalizeAllow(policy.Pinned), settings: cfg}
 	return &http.Transport{
 		Proxy:                 nil,
+		DisableKeepAlives:     cfg.noKeepAlives,
 		DialContext:           guard.dialContext,
 		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   handshakeTimeout,

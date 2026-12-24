@@ -136,11 +136,11 @@ func (h *Handlers) saveSkill(w http.ResponseWriter, r *http.Request) {
 	h.renderSkillsAnswer(w, r, botID, screen)
 }
 
-// renderSkillsAnswer answers a change of the skills. The bot's history is refreshed out of band only when the page has it open
-// (state.ChangesOpenHeader): with no history on the page there is no target for the refresh.
+// renderSkillsAnswer answers a change of the skills. The bot's history is refreshed out of band only when the page names this bot
+// in state.ChangesOpenHeader, which it does only while this bot's history is open: otherwise there is no target for the refresh.
 func (h *Handlers) renderSkillsAnswer(w http.ResponseWriter, r *http.Request, botID string, screen state.SkillsScreen) {
 	ctx := r.Context()
-	refresh := r.Header.Get(state.ChangesOpenHeader) == "1"
+	refresh := r.Header.Get(state.ChangesOpenHeader) == botID
 	var changes state.ChangesScreen
 	if refresh {
 		changes = h.changesScreen(ctx, botID, state.ChangesScreen{})

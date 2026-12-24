@@ -207,7 +207,7 @@ func checkHTTPURL(raw string) (*url.URL, error) {
 // followed: the 3xx is the answer. Otherwise the headers the model set are kept only on a redirect to the same scheme and
 // host, and a body is never resent to another scheme or host.
 func (r httpRequester) send(ctx context.Context, botID string, method string, target *url.URL, body *string, headers map[string]string, limit int, marked bool, x *exchange) (string, error) {
-	client := netguard.NewClient(netguard.Policy{Allow: r.fetcher.allowFor(ctx, botID)}, r.fetcher.opts...)
+	client := netguard.NewClient(netguard.Policy{Allow: r.fetcher.allowFor(ctx, botID)}, append([]netguard.Option{netguard.WithoutKeepAlives()}, r.fetcher.opts...)...)
 	defer client.CloseIdleConnections()
 	limitedRedirects := false
 	checkRedirect := client.CheckRedirect
@@ -217,11 +217,6 @@ func (r httpRequester) send(ctx context.Context, botID string, method string, ta
 			return err
 		}
 		if req.Method != via[0].Method {
-			return http.ErrUseLastResponse
-		}
-		// A data-changing request follows at most one redirect: its body is sent once per address it reaches, and a page that
-		// redirects to itself would otherwise send it up to the redirect limit.
-		if writesData(via[0].Method) && len(via) > 1 {
 			return http.ErrUseLastResponse
 		}
 		// A data-changing request that the user allowed for one URL is not followed to another: the 3xx is the answer,

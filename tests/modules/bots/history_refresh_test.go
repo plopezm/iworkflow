@@ -12,8 +12,9 @@ import (
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
-// historyHeader is the request header the page sends when its change history is open (bots_history.js). Only then does an
-// answer refresh the history out of band: an out-of-band element with no target makes htmx log an error.
+// historyHeader is the request header the page sends when the change history of the bot it changes is open (bots_history.js),
+// with that bot's id as its value. Only then does an answer refresh the history out of band: an out-of-band element with no
+// target makes htmx log an error.
 const historyHeader string = "X-Bots-History-Open"
 
 // historyRefresh is the out-of-band refresh of the history in an answer. The history section carries the attribute.
@@ -25,7 +26,7 @@ func TestSaveMemoryRefreshesAnOpenHistoryOutOfBand(t *testing.T) {
 	env.addProvider(t, "p1", "Local")
 	env.addBot(t, "b1", "Alpha", "/srv/alpha", false)
 
-	rec := env.do(t, http.MethodPost, state.BotMemorySaveURL("b1"), url.Values{"content": {"Lives in Madrid."}}, historyHeader, "1")
+	rec := env.do(t, http.MethodPost, state.BotMemorySaveURL("b1"), url.Values{"content": {"Lives in Madrid."}}, historyHeader, "b1")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), historyRefresh, "the open history is refreshed")
 	assert.Contains(t, rec.Body.String(), `hx-swap-oob="morph"`, "the refresh morphs the open history")
@@ -53,7 +54,7 @@ func TestDeleteMemoryRefreshesAnOpenHistoryOutOfBand(t *testing.T) {
 	memories := memoryOf(t, env)
 	require.Len(t, memories, 1)
 
-	rec := env.do(t, http.MethodPost, state.BotMemoryDeleteURL("b1", memories[0].ID()), nil, historyHeader, "1")
+	rec := env.do(t, http.MethodPost, state.BotMemoryDeleteURL("b1", memories[0].ID()), nil, historyHeader, "b1")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), historyRefresh)
 	assert.Contains(t, rec.Body.String(), `hx-swap-oob="morph"`)
@@ -67,7 +68,7 @@ func TestSaveSkillRefreshesAnOpenHistoryOutOfBand(t *testing.T) {
 
 	rec := env.do(t, http.MethodPost, state.BotSkillSaveURL("b1"), url.Values{
 		"name": {"triage"}, "description": {"Triage the inbox"}, "instructions": {"Sort by urgency."},
-	}, historyHeader, "1")
+	}, historyHeader, "b1")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), historyRefresh)
 	assert.Contains(t, rec.Body.String(), `hx-swap-oob="morph"`)
@@ -85,4 +86,17 @@ func TestSaveSkillWithoutAnOpenHistorySendsNoHistoryRefresh(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "Skill saved.")
 	assert.False(t, strings.Contains(rec.Body.String(), historyRefresh), "no history refresh goes out to a page that has no history")
+}
+
+// The header names the bot the request changes. Another bot's open history gets no refresh: it has no target on this page.
+func TestSaveMemoryDoesNotRefreshAnotherBotsHistory(t *testing.T) {
+	env := newScreenEnv(t, nil)
+	env.addProvider(t, "p1", "Local")
+	env.addBot(t, "b1", "Alpha", "/srv/alpha", false)
+	env.addBot(t, "b2", "Beta", "/srv/beta", false)
+
+	rec := env.do(t, http.MethodPost, state.BotMemorySaveURL("b1"), url.Values{"content": {"Lives in Madrid."}}, historyHeader, "b2")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), historyRefresh, "the history of another bot is not refreshed")
+	assert.NotContains(t, rec.Body.String(), `hx-swap-oob`)
 }
