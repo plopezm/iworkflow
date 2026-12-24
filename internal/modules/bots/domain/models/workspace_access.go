@@ -48,12 +48,14 @@ func (a WorkspaceAccess) BoundTo(realPath string) (WorkspaceAccess, error) {
 	return a, nil
 }
 
-// GrantedWorkspace is a workspace a bot may see now: its registered name and the real path of its root.
+// GrantedWorkspace is a workspace a bot may see now: its registered name and the real path of its root. Inside says the
+// workspace is the bot's own directory or lies inside it: the bot then has full access there, whatever its mode.
 type GrantedWorkspace struct {
 	WorkspaceID string
 	Name        string
 	Path        string
 	Write       bool
+	Inside      bool
 }
 
 // WorkspacePolicy names the folders no workspace may be: the app data folder, which holds the bots' databases and tokens,

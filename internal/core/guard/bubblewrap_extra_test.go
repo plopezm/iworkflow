@@ -53,6 +53,23 @@ func TestBubblewrapHidesAnAssignedWorkspaceFromCommands(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(fx.ws, "new.txt"), "the host workspace is untouched")
 }
 
+// TestBubblewrapLetsCommandsChangeAWorkspaceInsideTheBotDirectory: the bot's directory has full access, so a read-only workspace
+// inside it is changed by a sandboxed command as the bot's own files are. The command sees the directory at its sandbox root.
+func TestBubblewrapLetsCommandsChangeAWorkspaceInsideTheBotDirectory(t *testing.T) {
+	fx := newExtraFixture(t)
+	shared := filepath.Join(fx.root, "shared")
+	require.NoError(t, os.MkdirAll(shared, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(shared, "doc.md"), []byte("old\n"), 0o644))
+	ex := extraSandboxExec(t, fx, assigned(guard.ExtraRoot{Path: shared, Write: false}))
+
+	res := runInSandbox(t, ex, fx, "echo edited > shared/doc.md && cat shared/doc.md")
+
+	require.Equal(t, 0, res.ExitCode, "the command changes the file inside the bot directory: %s", res.Stderr)
+	data, err := os.ReadFile(filepath.Join(shared, "doc.md"))
+	require.NoError(t, err)
+	require.Equal(t, "edited\n", string(data))
+}
+
 // TestBubblewrapMountsNothingWithoutAnAssignment: with no assigned workspace the mount point does not exist in the sandbox.
 func TestBubblewrapMountsNothingWithoutAnAssignment(t *testing.T) {
 	fx := newExtraFixture(t)

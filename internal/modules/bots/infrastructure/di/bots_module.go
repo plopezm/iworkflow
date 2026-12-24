@@ -266,7 +266,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		cronTools, tools.NewNotifyTools(notify), httpTools, integrationTools,
 	)
 	runBot := application.NewRunBot(application.RunDeps{
-		Bots: repository, Chat: chat, Tools: registry, Memory: memory, Workspaces: workspaces,
+		Bots: repository, Chat: chat, Tools: registry, Memory: memory, Workspaces: tools.NewBotWorkspaceGrants(workspaces, roots),
 	})
 	runner.target = runBot
 	permissions, err := persistence.NewPermissionBook(permissionStore, guardian)

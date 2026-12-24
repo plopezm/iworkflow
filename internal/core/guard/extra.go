@@ -29,9 +29,10 @@ type extraCandidate struct {
 	usable bool
 }
 
-// extraRoot decides the request against the extra roots that hold the target, which is already resolved. The deepest such root
-// decides: its mode, its secret rule and its usability; the actor's own root does not, so a read-only assignment inside the
-// actor's directory stays read-only. Two roots of the same depth decide in favour of the refusal, then of the read-only one.
+// extraRoot decides the request for a target outside the actor's root, against the extra roots that hold the resolved target. The
+// deepest such root decides: its mode, its secret rule and its usability. A target inside the actor's root never reaches it: the
+// actor's directory has full permissions there, whatever an assignment inside it says. Two roots of the same depth decide in
+// favour of the refusal, then of the read-only one.
 //
 // It returns the configured path of the deciding root, with confined true, when that root allows the action. It returns "" with
 // confined true when the deciding root refuses it (read-only for a write, a secret file, or a path that is no longer its own

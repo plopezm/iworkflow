@@ -199,41 +199,94 @@ func TestExtraRootKeepsSecretsBehindAGrant(t *testing.T) {
 		"a config.json outside .docker is not a secret")
 }
 
-// TestReadOnlyWorkspaceInsideTheBotDirectoryIsReadOnly: an assigned workspace inside the bot's directory keeps its own mode for
-// the paths inside it. Read-only there means write and edit ask; the rest of the bot's directory stays writable, and a read-only
-// workspace is confined by itself.
-func TestReadOnlyWorkspaceInsideTheBotDirectoryIsReadOnly(t *testing.T) {
+// TestWorkspaceInsideTheBotDirectoryHasFullAccess: the bot's directory has full permissions, whatever an assigned workspace that
+// is it or lies inside it says. Read-only or writable, read, write and edit change its files without a question, protected-name
+// files included (.env, .git, keys), and the bot's root confines them.
+func TestWorkspaceInsideTheBotDirectoryHasFullAccess(t *testing.T) {
 	fx := newExtraFixture(t)
 	shared := filepath.Join(fx.root, "shared")
 	writeFile(t, filepath.Join(shared, "doc.md"))
+	writeFile(t, filepath.Join(shared, ".env"))
+	writeFile(t, filepath.Join(shared, ".git", "config"))
 	ctx := context.Background()
-	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: shared, Write: false}))
-
-	for _, action := range []guard.Action{guard.ActionWrite, guard.ActionEdit} {
-		err := g.Authorize(ctx, guard.Request{Actor: "bot1", Action: action, Target: filepath.Join(shared, "doc.md")})
-		var required *guard.PermissionRequiredError
-		require.ErrorAs(t, err, &required, "a read-only workspace inside the bot directory asks for %s", action)
+	for name, assignedPath := range map[string]string{"a workspace inside the bot directory": shared, "the bot directory itself": fx.root} {
+		for _, write := range []bool{false, true} {
+			g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: assignedPath, Write: write}))
+			for _, target := range []string{filepath.Join(shared, "doc.md"), filepath.Join(shared, ".env"), filepath.Join(shared, ".git", "config"), filepath.Join(fx.root, "notes.txt")} {
+				for _, action := range []guard.Action{guard.ActionRead, guard.ActionWrite, guard.ActionEdit} {
+					root, err := g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: action, Target: target})
+					require.NoError(t, err, "%s (write=%v): %s of %s is inside the bot directory", name, write, action, target)
+					assert.Equal(t, fx.root, root, "%s (write=%v): the bot root confines %s", name, write, target)
+				}
+			}
+		}
 	}
-	root, err := g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: filepath.Join(shared, "doc.md")})
+}
+
+// TestBotDirectoryInsideAReadOnlyWorkspaceKeepsFullAccess: a bot directory that lies inside a read-only workspace is not read-only.
+// The bot root confines it; the rest of that workspace stays read-only.
+func TestBotDirectoryInsideAReadOnlyWorkspaceKeepsFullAccess(t *testing.T) {
+	fx := newExtraFixture(t)
+	ctx := context.Background()
+	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: fx.base, Write: false}))
+
+	root, err := g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(fx.root, "notes.txt")})
+	require.NoError(t, err, "the bot directory is writable although it lies in a read-only workspace")
+	assert.Equal(t, fx.root, root)
+
+	err = g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(fx.ws, "src", "main.go")})
+	var required *guard.PermissionRequiredError
+	require.ErrorAs(t, err, &required, "the read-only workspace outside the bot directory still asks for a write")
+}
+
+// TestBotDirectoryDoesNotDependOnWorkspaceLookup: the bot's directory is confined by its own root, so a failing lookup of the
+// assignments does not refuse an action inside it.
+func TestBotDirectoryDoesNotDependOnWorkspaceLookup(t *testing.T) {
+	fx := newExtraFixture(t)
+	g := newExtraGuardWith(t, fx, func(context.Context, string) ([]guard.ExtraRoot, error) {
+		return nil, errors.New("assignments unreadable")
+	})
+
+	root, err := g.AuthorizeIn(context.Background(), guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(fx.root, "notes.txt")})
+
 	require.NoError(t, err)
-	assert.Equal(t, shared, root, "the read is confined by the workspace that holds it")
-	root, err = g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(fx.root, "notes.txt")})
-	require.NoError(t, err, "the rest of the bot directory is still writable")
 	assert.Equal(t, fx.root, root)
 }
 
-// TestWritableWorkspaceInsideTheBotDirectoryIsConfinedByItself: a writable workspace inside the bot's directory allows writes
-// there, and the workspace is the root that confines them.
-func TestWritableWorkspaceInsideTheBotDirectoryIsConfinedByItself(t *testing.T) {
+// TestLinkFromTheBotDirectoryIntoAReadOnlyWorkspaceKeepsItsMode: a link inside the bot's directory is judged by its real location.
+// A link into a read-only workspace gets the workspace's mode, not the bot's full access.
+func TestLinkFromTheBotDirectoryIntoAReadOnlyWorkspaceKeepsItsMode(t *testing.T) {
+	fx := newExtraFixture(t)
+	symlink(t, filepath.Join(fx.ws, "src"), filepath.Join(fx.root, "into-ws"))
+	ctx := context.Background()
+	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: fx.ws, Write: false}))
+	target := filepath.Join(fx.root, "into-ws", "main.go")
+
+	err := g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: target})
+	var required *guard.PermissionRequiredError
+	require.ErrorAs(t, err, &required, "a write through a link into a read-only workspace asks the user")
+
+	root, err := g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: target})
+	require.NoError(t, err)
+	assert.Equal(t, fx.ws, root, "the read is confined by the workspace the link leads to")
+}
+
+// TestSwappedWorkspaceInsideTheBotDirectoryGrantsNothingOutside: a workspace inside the bot's directory whose folder is swapped for
+// a link to a directory outside grants nothing there: the file is outside the bot, and the stale assignment does not count.
+func TestSwappedWorkspaceInsideTheBotDirectoryGrantsNothingOutside(t *testing.T) {
 	fx := newExtraFixture(t)
 	shared := filepath.Join(fx.root, "shared")
 	writeFile(t, filepath.Join(shared, "doc.md"))
 	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: shared, Write: true}))
+	ctx := context.Background()
+	require.NoError(t, os.Rename(shared, shared+"-moved"))
+	symlink(t, filepath.Dir(fx.outside), shared)
 
-	root, err := g.AuthorizeIn(context.Background(), guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(shared, "doc.md")})
-
-	require.NoError(t, err)
-	assert.Equal(t, shared, root)
+	for _, action := range []guard.Action{guard.ActionRead, guard.ActionWrite} {
+		err := g.Authorize(ctx, guard.Request{Actor: "bot1", Action: action, Target: filepath.Join(shared, "secret.txt")})
+		var required *guard.PermissionRequiredError
+		require.ErrorAs(t, err, &required, "%s: the swapped folder is outside the bot directory, so it asks", action)
+	}
 }
 
 // TestAStaleExtraRootPathGrantsNothing: a workspace assigned at a real path whose folder is then replaced by a link to a private

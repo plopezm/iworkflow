@@ -163,8 +163,9 @@ type authResult struct {
 }
 
 // Authorize decides one request and records the outcome. It returns nil only when the action is allowed:
-//   - a path inside the actor's root for read, write or edit;
-//   - a path inside an extra root assigned to the actor (for write and edit only when the root is writable);
+//   - a path inside the actor's root for read, write or edit, with full permissions: an assigned workspace that is the root or
+//     lies inside it changes nothing there;
+//   - a path outside the actor's root inside an extra root assigned to the actor (for write and edit only when the root is writable);
 //   - a grant that covers the request (a one-time grant is consumed by this call).
 //
 // Otherwise it returns ErrDenied (the user refused, or the path climbs out of a missing tail),
@@ -236,8 +237,14 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 		return res, err
 	}
 	res.target = resolved
-	// An assigned extra root that holds the target decides for it, even inside the actor's own root: its mode, its secret rule
-	// and its usability apply. The actor's root decides only when no assignment holds the target.
+	// The actor's own directory confines every path inside it, with full permissions: an assigned workspace that is the directory or
+	// lies inside it narrows nothing there, and the assignments are not even read. Only a path outside the directory is judged by
+	// the assigned extra roots that hold it.
+	if within(realRoot, resolved) {
+		res.outcome = OutcomeAllowedInside
+		res.root = root
+		return res, nil
+	}
 	extra, confined, err := g.extraRoot(ctx, req, resolved)
 	if err != nil {
 		return res, err
@@ -249,11 +256,6 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 			return res, nil
 		}
 		return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)
-	}
-	if within(realRoot, resolved) {
-		res.outcome = OutcomeAllowedInside
-		res.root = root
-		return res, nil
 	}
 	return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)
 }

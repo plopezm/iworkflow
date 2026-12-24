@@ -47,6 +47,12 @@ func newWorkspaceFixture(t *testing.T, write bool) wsFixture {
 	require.NoError(t, os.Symlink(outside, filepath.Join(ws, "link.txt")))
 
 	grants := &grantedList{{WorkspaceID: "ws-1", Name: "Main", Path: ws, Write: write}}
+	return wsFixture{root: root, ws: ws, outside: outside, tools: newBotTools(t, root, grants), grants: grants}
+}
+
+// newBotTools builds the file tools of bot b1 whose directory is root, with the workspaces of grants assigned to it.
+func newBotTools(t *testing.T, root string, grants *grantedList) map[string]outbound.Tool {
+	t.Helper()
 	store, err := guard.NewMemoryStore(httpWriteClock{}, &httpWriteIDs{})
 	require.NoError(t, err)
 	g, err := guard.NewGuard(guard.Config{
@@ -70,7 +76,44 @@ func newWorkspaceFixture(t *testing.T, write bool) wsFixture {
 	for _, tool := range provider(bot) {
 		byName[tool.Name()] = tool
 	}
-	return wsFixture{root: root, ws: ws, outside: outside, tools: byName, grants: grants}
+	return byName
+}
+
+// newInsideWorkspaceFixture is a bot b1 whose directory holds an assigned workspace, shared, with a source file and a .env file.
+func newInsideWorkspaceFixture(t *testing.T, write bool) wsFixture {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	root := filepath.Join(base, "bot")
+	ws := filepath.Join(root, "shared")
+	require.NoError(t, os.MkdirAll(filepath.Join(ws, "src"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, "src", "main.go"), []byte("package main\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, ".env"), []byte("TOKEN=1\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes.txt"), []byte("mine\n"), 0o644))
+	grants := &grantedList{{WorkspaceID: "ws-1", Name: "Shared", Path: ws, Write: write}}
+	return wsFixture{root: root, ws: ws, tools: newBotTools(t, root, grants), grants: grants}
+}
+
+// TestWorkspaceInsideTheBotDirectoryHasFullAccess: a read-only workspace that is inside the bot's directory gives the bot full
+// access there: read, write and edit change its files without a question, a protected-name file included, and the bot's own
+// files are changed the same way.
+func TestWorkspaceInsideTheBotDirectoryHasFullAccess(t *testing.T) {
+	f := newInsideWorkspaceFixture(t, false)
+
+	out, err := f.call(t, "read", map[string]any{"path": filepath.Join(f.ws, ".env")})
+	require.NoError(t, err, "a secret-looking file inside the bot directory is read without asking")
+	assert.Contains(t, out, "TOKEN=1")
+
+	_, err = f.call(t, "write", map[string]any{"path": filepath.Join(f.ws, "src", "new.go"), "content": "package new\n"})
+	require.NoError(t, err, "the read-only workspace inside the bot directory is writable")
+	_, err = f.call(t, "edit", map[string]any{"path": filepath.Join(f.ws, "src", "main.go"), "old": "main", "new": "other"})
+	require.NoError(t, err, "an edit inside the bot directory is allowed")
+	edited, err := os.ReadFile(filepath.Join(f.ws, "src", "main.go"))
+	require.NoError(t, err)
+	assert.Equal(t, "package other\n", string(edited))
+
+	_, err = f.call(t, "write", map[string]any{"path": filepath.Join(f.ws, ".env"), "content": "TOKEN=2\n"})
+	require.NoError(t, err, "a protected-name file inside the bot directory is written without asking")
 }
 
 // call runs the named tool with the arguments and returns its output or error.

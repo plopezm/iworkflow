@@ -54,11 +54,29 @@ func TestRunBotTellsTheBotWhichWorkspacesItSeesAndTheTools(t *testing.T) {
 	assert.Contains(t, system, "You are helpful.")
 	assert.Contains(t, system, "Alpha at /home/u/alpha: read only.")
 	assert.Contains(t, system, "Beta at /home/u/beta: read and write.")
-	assert.Contains(t, system, "Only the file tools (read, write, edit) reach them, at these real paths. Sandboxed shell commands never do; "+
+	assert.Contains(t, system, "Outside your directory only the file tools (read, write, edit) reach them, at these real paths: sandboxed shell commands never do; "+
 		"without an OS sandbox, a shell command the user approves is not confined and can reach them.")
 	assert.NotContains(t, system, "/workspaces/", "no sandbox mount point is named")
-	assert.Contains(t, system, "A read-only workspace stays read-only even inside your directory.")
+	assert.Contains(t, system, "Your directory has full access, files and shell, whatever a workspace in it says.")
 	assert.Contains(t, system, "Secret files", "the prompt says what the file tools ask before reading")
+}
+
+// TestRunBotGivesFullAccessToAWorkspaceInsideTheBotDirectory: a workspace that is the bot's directory or lies inside it is not
+// announced as read-only, and not as unreachable by shell: the prompt says it has full access, files and shell.
+func TestRunBotGivesFullAccessToAWorkspaceInsideTheBotDirectory(t *testing.T) {
+	env := newRunEnv(t, application.RunOptions{}, allTools{})
+	addBot(t, env, models.BotSpec{SystemPrompt: "You are helpful.", Toolsets: []models.Toolset{models.ToolFS}})
+	env = runWithGrants(t, env, &fakeGrants{granted: []models.GrantedWorkspace{
+		{WorkspaceID: "ws-a", Name: "Shared", Path: "/home/u/bot/shared", Write: false, Inside: true},
+	}})
+	env.chat.steps = []chatStep{answer("ok")}
+
+	_, err := runOnce(t, env, "hi")
+
+	require.NoError(t, err)
+	system := env.chat.requests[0].Messages[0].Content
+	assert.Contains(t, system, "Shared at /home/u/bot/shared: full access, files and shell, because it is your directory or lies inside it.")
+	assert.NotContains(t, system, "Shared at /home/u/bot/shared: read only", "a workspace inside the bot directory is not announced as read-only")
 }
 
 // TestRunBotDoesNotListWorkspacesWithoutTheFileToolset: only the file tools reach a workspace, so a bot without them is not told

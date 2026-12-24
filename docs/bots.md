@@ -81,13 +81,14 @@ Every bot has an assigned directory, and the bot's tools cannot leave it without
 
 In a bot's settings, **Workspaces it can see** lists the registered workspaces. Tick **See** to let the bot read a workspace, and **Write** as well to let it change files there. Read-only is the default. A workspace that is not ticked stays outside the bot, as before: reaching it waits for your permission.
 
+- A workspace that is the bot's directory or lies inside it has full access, files and shell, whatever its mode. The bullets below are about the workspaces outside the directory.
 - The access applies to chats and to scheduled runs. The prompt tells the bot which workspaces it can see and in which mode.
 - The bot stores the workspace id, not its path. Only the real path recorded at assignment is granted: assign a moved workspace again. A deleted one stops being visible at once.
 - A workspace that is, or contains, the app data folder or your home folder, or that lies inside the app data folder, cannot be given to a bot. The app data folder holds the bots' databases and tokens.
 - The file tools (`read`, `write`, `edit`) judge the real path of each file, with symbolic links and `..` resolved. Write and edit work only in a writable workspace.
 - The file tools always ask you on the Permissions screen before they read a secret file in a workspace, even a writable one. Names are compared without regard to case: `.env*`, `*.env`, anything under `.git`, `.docker/config.json`, `credentials*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc` and `.git-credentials`. Public keys (`*.pub`) are not secret.
-- Only the file tools (`read`, `write`, `edit`) reach an assigned workspace, at its real path (for example `/home/you/projects/app`), as the prompt lists it. Read-only unless Write is on. A read-only workspace inside the bot's directory stays read-only: write and edit there ask you. A bot without the file tools is not told about it.
-- Shell commands (`bash`) do not reach an assigned workspace only when the command runs in the operating-system sandbox. Without a working sandbox, a command you approve is not confined: it can read and write the workspace. Approve a command only if you accept that.
+- Outside the bot's directory, only the file tools (`read`, `write`, `edit`) reach an assigned workspace, at its real path (for example `/home/you/projects/app`), as the prompt lists it. Read-only unless Write is on. A bot without the file tools is not told about it.
+- Outside the bot's directory, shell commands (`bash`) do not reach an assigned workspace only when the command runs in the operating-system sandbox. Without a working sandbox, a command you approve is not confined: it can read and write that workspace. Approve a command only if you accept that.
 - A workspace folder replaced by a link after you assigned it grants nothing: the file tools judge its real path on every action, and only the path recorded at assignment is granted. The check and the open are still two steps, so a link swapped in between them can be followed; that window is short and needs write access to the folder's parent directory. Assign the workspace again after moving or relinking it.
 
 ## Web reads

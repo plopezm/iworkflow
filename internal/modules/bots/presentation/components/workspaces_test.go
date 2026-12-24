@@ -21,18 +21,20 @@ func TestWorkspaceHintSaysOnlyTheFileToolsReachTheWorkspaces(t *testing.T) {
 		text      string
 		fileTools string
 		qualifier string
+		rule      string
 	}{
-		"en": {msgBotWorkspacesHint.En, "read, write, edit", "without an OS sandbox"},
-		"es": {msgBotWorkspacesHint.Es, "leer, escribir, editar", "sin sandbox del sistema"},
-		"zh": {msgBotWorkspacesHint.Zh, "读取、写入、编辑", "没有操作系统沙箱"},
-		"de": {msgBotWorkspacesHint.De, "lesen, schreiben, bearbeiten", "ohne Betriebssystem-Sandbox"},
-		"fr": {msgBotWorkspacesHint.Fr, "lire, écrire, éditer", "sans bac à sable du système"},
+		"en": {msgBotWorkspacesHint.En, "read, write, edit", "without an OS sandbox", "full access"},
+		"es": {msgBotWorkspacesHint.Es, "leer, escribir, editar", "sin sandbox del sistema", "acceso completo"},
+		"zh": {msgBotWorkspacesHint.Zh, "读取、写入、编辑", "没有操作系统沙箱", "完全访问"},
+		"de": {msgBotWorkspacesHint.De, "lesen, schreiben, bearbeiten", "ohne Betriebssystem-Sandbox", "vollen Zugriff"},
+		"fr": {msgBotWorkspacesHint.Fr, "lire, écrire, éditer", "sans bac à sable du système", "accès complet"},
 	}
 	for code, c := range cases {
 		assert.Contains(t, c.text, c.fileTools, "%s: the hint names the file tools that reach the workspaces", code)
 		assert.NotContains(t, strings.ToLower(c.text), "bash", "%s: the hint never names bash", code)
 		assert.NotContains(t, c.text, "/workspaces/", "%s: the hint names no mount point", code)
 		assert.Contains(t, c.text, c.qualifier, "%s: the shell claim says a command without a sandbox is not confined", code)
+		assert.Contains(t, c.text, c.rule, "%s: the hint states that the bot's own directory, or a workspace inside it, has full access", code)
 	}
 }
 
