@@ -4,11 +4,14 @@
 //   - takes the document language, the title and the confirm labels from it,
 //   - morphs the marked regions of the shell (sidebar, prompts) from it, keeping the dock as it is,
 //   - re-fetches the loaded dock panes that are not terminals, morphed, so their text follows the language; the fields the
-//     user changed in a pane (text, checkbox, select) are kept across that morph (requestPaneKeepingFields).
+//     user changed in a pane (text, checkbox, select) are kept across that morph (form_state.js).
 // The dock re-renders its tab titles itself (dock.js listens to the same event). Nothing reloads the page: the window,
 // the open tabs, the terminals and the task stream (SSE) stay as they are.
 
 import { registerMorphNodeHook } from './morph_hooks.js';
+// form_state.js keeps the fields the user changed in a pane across its morph (it wires itself on import).
+import './form_state.js';
+import { requestFrom } from './htmx_source.js';
 
 export const LANGUAGE_CHANGED_EVENT = 'iw:language-changed';
 
@@ -37,93 +40,17 @@ export function paneNeedsRefresh(pane) {
   return Boolean(pane?.dataset?.src) && Boolean(pane.dataset.loaded) && !isTerminalPath(pane.dataset.path);
 }
 
-// The fields the user changed in a pane: a control whose value (or checked state) differs from the one the server rendered.
-// The morph of a refreshed pane rebuilds its fields from the server markup, which clears them, so they are read before the
-// morph and put back after it (restoreDirtyFields). A field is matched by its name and its occurrence among the fields
-// of that name.
-export function dirtyFields(controls) {
-  const occurrences = new Map();
-  const fields = [];
-  for (const control of controls) {
-    if (!control.name) continue;
-    const index = occurrences.get(control.name) ?? 0;
-    occurrences.set(control.name, index + 1);
-    if (control.checkable) {
-      if (control.checked !== control.defaultChecked) fields.push({ name: control.name, index, checked: control.checked });
-    } else if (control.value !== control.defaultValue) {
-      fields.push({ name: control.name, index, value: control.value });
-    }
+// A slot placeholder that loads its content once (hx-trigger="load" with hx-swap="outerHTML": the workspace fields of the create
+// form, the branch select, the agent section) is replaced by the loaded markup. A morph of a pane matches the new placeholder
+// with the element the slot already replaced, keeps that element, and gives it the placeholder's attributes; htmx fires a "load"
+// trigger only on the first processing of an element, so the kept element never loads. Each placeholder of the pane is replaced by
+// a fresh copy, which htmx processes as new, so it loads its content in the new language.
+export function reviveLoadSlots(root) {
+  for (const slot of root.querySelectorAll('[hx-trigger="load"][hx-swap="outerHTML"]')) {
+    const fresh = slot.cloneNode(true);
+    slot.replaceWith(fresh);
+    htmx.process(fresh);
   }
-  return fields;
-}
-
-// restoreDirtyFields puts the captured fields back on the controls of the morphed pane. A field the morph no longer renders
-// is skipped, and a select keeps the server choice when the value it had is not one of its options any more.
-export function restoreDirtyFields(controls, fields) {
-  const occurrences = new Map();
-  const byKey = new Map();
-  for (const control of controls) {
-    if (!control.name) continue;
-    const index = occurrences.get(control.name) ?? 0;
-    occurrences.set(control.name, index + 1);
-    byKey.set(`${control.name}\u0000${index}`, control);
-  }
-  for (const field of fields) {
-    const control = byKey.get(`${field.name}\u0000${field.index}`);
-    if (!control) continue;
-    if ('checked' in field) {
-      if (control.checkable) control.checked = field.checked;
-    } else if (!control.checkable && (!control.hasOption || control.hasOption(field.value))) {
-      control.value = field.value;
-    }
-  }
-}
-
-// The form controls of a pane, described the way dirtyFields and restoreDirtyFields read them: each one reads and writes
-// the element it stands for.
-export function formControlsOf(root) {
-  return [...root.querySelectorAll('input, textarea, select')]
-    .filter((element) => !['hidden', 'file', 'submit', 'button', 'image', 'reset'].includes(element.type))
-    .map(controlView);
-}
-
-function controlView(element) {
-  const select = element.tagName === 'SELECT';
-  return {
-    name: element.name,
-    checkable: element.type === 'checkbox' || element.type === 'radio',
-    get checked() { return element.checked; },
-    set checked(value) { element.checked = value; },
-    get defaultChecked() { return element.defaultChecked; },
-    get value() { return element.value; },
-    set value(value) { element.value = value; },
-    get defaultValue() {
-      if (!select) return element.defaultValue;
-      return Array.from(element.options).find((option) => option.defaultSelected)?.value ?? element.options[0]?.value ?? '';
-    },
-    hasOption: select ? (value) => Array.from(element.options).some((option) => option.value === value) : undefined,
-  };
-}
-
-// requestPaneKeepingFields re-fetches a loaded pane in place, morphed. The fields the user changed in it survive the swap:
-// they are read when the response arrives and put back once the new content is in. The listeners are removed after the
-// swap, or when the request fails before it.
-export function requestPaneKeepingFields(src, pane) {
-  let fields = [];
-  const cleanup = () => {
-    pane.removeEventListener('htmx:beforeSwap', onBeforeSwap);
-    pane.removeEventListener('htmx:afterSwap', onAfterSwap);
-    pane.removeEventListener('htmx:sendError', cleanup);
-  };
-  const onBeforeSwap = () => { fields = dirtyFields(formControlsOf(pane)); };
-  const onAfterSwap = () => {
-    restoreDirtyFields(formControlsOf(pane), fields);
-    cleanup();
-  };
-  pane.addEventListener('htmx:beforeSwap', onBeforeSwap);
-  pane.addEventListener('htmx:afterSwap', onAfterSwap);
-  pane.addEventListener('htmx:sendError', cleanup);
-  htmx.ajax('GET', src, { target: pane, swap: 'morph:innerHTML' });
 }
 
 // applyLanguage re-renders the page in place. The dependencies are injected so the steps can be tested with fakes
@@ -134,7 +61,7 @@ export function requestPaneKeepingFields(src, pane) {
 //   parse:       (html) => a parsed document
 //   morph:       (liveElement, html) => void, morphs the children of the live element to the html
 //   process:     (element) => void, lets htmx bind the triggers of the freshly morphed markup
-//   requestPane: (src, pane) => void, morphs the pane content from its source
+//   requestPane: (src, pane) => void, morphs the pane content from its source (its own request source, see htmx_source.js)
 export async function applyLanguage({ doc, location, fetchPage, parse, morph, process, requestPane }) {
   const fresh = parse(await fetchPage(`${location.pathname}${location.search}`));
 
@@ -181,7 +108,15 @@ if (typeof document !== 'undefined' && typeof htmx !== 'undefined') {
       parse: (html) => new DOMParser().parseFromString(html, 'text/html'),
       morph: (live, html) => globalThis.Idiomorph.morph(live, html, { morphStyle: 'innerHTML' }),
       process: (element) => htmx.process(element),
-      requestPane: (src, pane) => requestPaneKeepingFields(src, pane),
+      requestPane: (src, pane) => {
+        const revive = (event) => {
+          if (event.target !== pane) return;
+          pane.removeEventListener('htmx:afterSettle', revive);
+          reviveLoadSlots(pane);
+        };
+        pane.addEventListener('htmx:afterSettle', revive);
+        requestFrom(pane, 'GET', src, { target: pane, swap: 'morph:innerHTML' });
+      },
     }).catch((error) => console.warn('language: the page could not be re-rendered in place', error));
   });
 }

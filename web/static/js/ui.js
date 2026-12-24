@@ -4,6 +4,7 @@
 // Replaces the signal-based state of src/core/components/*.rs.
 
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
+import { requestFrom } from './htmx_source.js';
 import { isBackdropClick } from './backdrop_click.js';
 import {
   APPEARANCE_STATE_ID,
@@ -178,8 +179,32 @@ function prefersDark() {
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('resize', () => closeMenus());
   document.addEventListener('scroll', (event) => {
-    if (!event.target.closest?.('[data-menu-panel]')) closeMenus();
+    if (!event.target.closest?.('[data-menu-panel]')) followOpenMenus();
   }, true);
+}
+
+// What an open menu does when the page or a panel scrolls: it follows its trigger, which may have moved, and closes only when
+// the trigger is no longer in the viewport. Closing on every scroll also closed the menu a user had just opened, when a late
+// render of the dock scrolled the page under it (the browser's scroll anchoring moves the layout after the render).
+export function menuAfterScroll(triggerRect, viewport) {
+  if (!triggerRect || (triggerRect.width === 0 && triggerRect.height === 0)) return 'close';
+  const outside = triggerRect.bottom <= 0 || triggerRect.right <= 0 || triggerRect.top >= viewport.height || triggerRect.left >= viewport.width;
+  return outside ? 'close' : 'follow';
+}
+
+function followOpenMenus() {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  for (const panel of document.querySelectorAll('[data-menu-panel]')) {
+    if (panel.style.display === 'none') continue;
+    const trigger = panel.parentElement?.querySelector('[data-menu-trigger]');
+    const rect = trigger ? trigger.getBoundingClientRect() : null;
+    if (menuAfterScroll(rect, viewport) === 'follow') {
+      placeMenu(panel, trigger);
+    } else {
+      panel.style.display = 'none';
+      trigger?.setAttribute('aria-expanded', 'false');
+    }
+  }
 }
 
 function closeMenus(except = null) {
@@ -442,7 +467,7 @@ function loadPanes(root) {
   for (const pane of root.querySelectorAll('[data-keep-alive][data-src]')) {
     if (!shouldLoadPane(pane)) continue;
     pane.dataset.loaded = 'true';
-    htmx.ajax('GET', pane.dataset.src, { target: pane, swap: 'innerHTML' });
+    requestFrom(pane, 'GET', pane.dataset.src, { target: pane, swap: 'innerHTML' });
   }
 }
 

@@ -9,6 +9,8 @@
 
 import { registerMorphNodeHook } from './morph_hooks.js';
 import { LANGUAGE_CHANGED_EVENT } from './language.js';
+import './form_state.js';
+import { requestFrom } from './htmx_source.js';
 
 export const LAYOUT_STORAGE_KEY = 'iwf-dock-layout';
 export const NARROW_QUERY = '(max-width: 767px)';
@@ -37,6 +39,15 @@ export function focusesGroup(target) {
 // True when a tab dropped at clientX lands on the right half of its rectangle (insert after it).
 export function dropAfter(clientX, rect) {
   return clientX > rect.left + rect.width / 2;
+}
+
+// The scroll offset of a tab strip that brings a tab inside it, moving as little as possible; the offset stays at or above zero.
+// Only the strip scrolls: the tab is never brought into view with scrollIntoView, which would also scroll every overflow
+// container above it (the app shell, a split). Those moves shift the open menus of the page under the user.
+export function revealOffset(current, strip, tab) {
+  if (tab.left < strip.left) return Math.max(0, current - (strip.left - tab.left));
+  if (tab.right > strip.right) return Math.max(0, current + (tab.right - strip.right));
+  return current;
 }
 
 // Clamps a divider position (0..1) to the allowed range of the first child.
@@ -203,9 +214,14 @@ export function applyScroll(saved) {
 // when the dock has settled, or when a request failed. The layout is read at send time, not at enqueue time.
 const requests = createRequestQueue();
 
+// The element a dock request starts from: the dock itself, so the request has a slot of its own (see htmx_source.js).
+function dockRoot() {
+  return document.getElementById('dock') ?? document.body;
+}
+
 function dockAction(op, values) {
   requests.enqueue(() => {
-    htmx.ajax('POST', `/dock/action/${op}`, {
+    requestFrom(dockRoot(), 'POST', `/dock/action/${op}`, {
       target: '#dock',
       swap: 'morph:outerHTML',
       values: { layout: readLayout(), ...values },
@@ -215,7 +231,7 @@ function dockAction(op, values) {
 
 function restore(boot) {
   requests.enqueue(() => {
-    htmx.ajax('POST', '/dock/layout', {
+    requestFrom(dockRoot(), 'POST', '/dock/layout', {
       target: '#dock',
       swap: 'morph:outerHTML',
       values: { layout: readLayout(), boot: boot || '' },
@@ -408,7 +424,7 @@ function loadActivePanes(dock) {
   for (const pane of dock.querySelectorAll('[data-dock-pane][data-src]')) {
     if (pane.dataset.loaded || pane.classList.contains('hidden')) continue;
     pane.dataset.loaded = 'true';
-    htmx.ajax('GET', pane.dataset.src, { target: pane, swap: 'innerHTML' });
+    requestFrom(pane, 'GET', pane.dataset.src, { target: pane, swap: 'innerHTML' });
   }
 }
 
@@ -440,6 +456,14 @@ export function pruneScrolls(dock, store = scrolls) {
   for (const id of [...store.keys()]) if (!open.has(id)) store.delete(id);
 }
 
+// Scrolls the tab strip of a tab (only that strip) so the tab shows, smoothly.
+function revealTab(tab) {
+  const strip = tab.closest('.dock-tabs');
+  if (!strip) return;
+  const next = revealOffset(strip.scrollLeft, strip.getBoundingClientRect(), tab.getBoundingClientRect());
+  if (next !== strip.scrollLeft) strip.scrollTo({ left: next, behavior: 'smooth' });
+}
+
 function onDockSettled(dock) {
   try {
     pruneScrolls(dock);
@@ -452,9 +476,7 @@ function onDockSettled(dock) {
   const address = addressFor(dock.dataset.focusedPath);
   if (address && address !== location.pathname) history.replaceState(null, '', address);
   const active = dock.querySelector('[data-dock-tab-button][aria-selected="true"]');
-  if (active) {
-    requestAnimationFrame(() => active.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }));
-  }
+  if (active) requestAnimationFrame(() => revealTab(active));
 }
 
 // A response that marks [data-dock-close] only closes its tab (the save of the task edit page).

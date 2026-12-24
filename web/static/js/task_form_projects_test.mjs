@@ -200,7 +200,7 @@ globalThis.htmx = {
   },
 };
 
-const { installTaskFormProjects, syncPicker, setRowMode, modeOfRow, paintRow, clearRow } = await import('./task_form_projects.js');
+const { installTaskFormProjects, syncPicker, setRowMode, modeOfRow, paintRow, clearRow, isStaleBranchAnswer, isStaleBaseAnswer, retargetBranchRequest } = await import('./task_form_projects.js');
 const { syncOwnProject } = await import('./task_form.js');
 
 // A fresh document with the picker listeners installed, and no requests recorded.
@@ -859,4 +859,34 @@ test('a fragment loaded by htmx loads the branch slots it brings', () => {
   doc.dispatch('htmx:load', { target: fragment });
 
   assert.deepEqual(requests.map((r) => r.path), ['/board/tasks/branches/x']);
+});
+
+test('a branch list answered for a workspace the form no longer has is stale: it is not swapped in', () => {
+  // The placeholder of the create form still asks for the workspace it was rendered with (the board's), and its load can answer
+  // after the chosen workspace's list: only the answer for the workspace the form shows now may replace the branch select.
+  assert.equal(isStaleBranchAnswer('board-ws', 'chosen-ws'), true);
+  assert.equal(isStaleBranchAnswer('chosen-ws', 'chosen-ws'), false);
+  assert.equal(isStaleBranchAnswer('', 'chosen-ws'), false, 'a request without a workspace (the first list of the edit page) is not stale');
+  assert.equal(isStaleBranchAnswer('board-ws', ''), false, 'no workspace selected: nothing to compare with');
+});
+
+test('a stale branch request is asked again for the workspace the form shows: its path keeps the rest of the query', () => {
+  const path = '/board/tasks/branches?base_branch=&scope=s1&workspace_id=board-ws&base_branch=';
+  assert.equal(
+    retargetBranchRequest(path, 'chosen-ws'),
+    '/board/tasks/branches?base_branch=&scope=s1&workspace_id=chosen-ws&base_branch=',
+  );
+  assert.equal(retargetBranchRequest('/board/tasks/branches?scope=s1', 'chosen-ws'), '/board/tasks/branches?scope=s1&workspace_id=chosen-ws');
+});
+
+test('a branch list asked with another base branch than the select shows now is stale too, and a retargeted request carries both the workspace and the base branch', () => {
+  // A refresh sent before the user's choice was restored answers with the blank default, and would overwrite the choice.
+  assert.equal(isStaleBaseAnswer('', 'develop'), true);
+  assert.equal(isStaleBaseAnswer('develop', 'develop'), false);
+  assert.equal(isStaleBaseAnswer(undefined, 'develop'), false, 'a request without a base branch is not compared');
+  assert.equal(isStaleBaseAnswer('', undefined), false, 'no select to compare with');
+  assert.equal(
+    retargetBranchRequest('/board/tasks/branches?base_branch=&scope=s1&workspace_id=board-ws&base_branch=', 'chosen-ws', 'develop'),
+    '/board/tasks/branches?base_branch=develop&scope=s1&workspace_id=chosen-ws',
+  );
 });

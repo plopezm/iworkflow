@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LANGUAGE_CHANGED_EVENT, applyLanguage, dirtyFields, isTerminalPath, keepLiveDock, paneNeedsRefresh, restoreDirtyFields } from './language.js';
+import { LANGUAGE_CHANGED_EVENT, applyLanguage, isTerminalPath, keepLiveDock, paneNeedsRefresh, reviveLoadSlots } from './language.js';
+import { dirtyFields, restoreDirtyFields } from './form_state.js';
 
 // A fake element: attributes, a dataset view over them, and the properties the language code reads.
 function element(attrs = {}, extra = {}) {
@@ -82,6 +83,27 @@ test('applying a language updates the document language, title and confirm label
 test('the language change never reloads the page', () => {
   const source = readFileSync(new URL('./language.js', import.meta.url), 'utf8');
   assert.equal(/location\.reload|location\.href\s*=|location\.assign|location\.replace/.test(source), false);
+});
+
+test('a morph keeps a slot that already loaded: each load placeholder of the pane is replaced by a fresh copy and processed once', () => {
+  const processed = [];
+  globalThis.htmx = { process: (el) => processed.push(el) };
+  try {
+    const replaced = [];
+    const placeholder = (name) => ({
+      name,
+      cloneNode() { return placeholder(`${name}-copy`); },
+      replaceWith(node) { replaced.push([name, node.name]); },
+    });
+    const slot = placeholder('workspace-fields');
+    const plain = placeholder('plain');
+    const root = { querySelectorAll: (selector) => (selector === '[hx-trigger="load"][hx-swap="outerHTML"]' ? [slot] : [plain].slice(0, 0)) };
+    reviveLoadSlots(root);
+    assert.deepEqual(replaced, [['workspace-fields', 'workspace-fields-copy']]);
+    assert.deepEqual(processed.map((el) => el.name), ['workspace-fields-copy']);
+  } finally {
+    delete globalThis.htmx;
+  }
 });
 
 // ----- fakes -----------------------------------------------------------------------------------

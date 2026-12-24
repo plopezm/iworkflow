@@ -1,7 +1,7 @@
 // Run with: node --test web/static/js/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openMobilePanels, reopenMobilePanels, shouldArmToast, shouldLoadPane, sidebarIsOpen, sidebarToggleLabel, switchBoardTab, restoreBoardTab, BOARD_TAB_STORAGE_KEY, createAppearanceControls } from './ui.js';
+import { openMobilePanels, reopenMobilePanels, shouldArmToast, shouldLoadPane, sidebarIsOpen, sidebarToggleLabel, switchBoardTab, restoreBoardTab, BOARD_TAB_STORAGE_KEY, createAppearanceControls, menuAfterScroll } from './ui.js';
 import { APPEARANCE_STATE_ID } from './appearance.js';
 
 test('the sidebar is open unless it was explicitly stored closed', () => {
@@ -526,4 +526,19 @@ test('restoreBoardTab finds the selected segment, which has no data-board-tab, a
   globalThis.innerWidth = 400;
   restoreBoardTab(root);
   assert.equal(f.panes.attrs['data-tab'], 'graph', 'the saved graph tab is the second segment');
+});
+
+test('a menu follows its trigger when the page scrolls under it, and closes only when the trigger leaves the viewport', () => {
+  const viewport = { width: 1000, height: 700 };
+  // The trigger moved but is still on screen: the menu is placed again next to it, it stays open.
+  assert.equal(menuAfterScroll({ top: 200, bottom: 230, left: 300, right: 340, width: 40, height: 30 }, viewport), 'follow');
+  // The trigger scrolled above or below the viewport, or to the side: nothing to follow.
+  assert.equal(menuAfterScroll({ top: -50, bottom: -20, left: 300, right: 340, width: 40, height: 30 }, viewport), 'close');
+  assert.equal(menuAfterScroll({ top: 700, bottom: 730, left: 300, right: 340, width: 40, height: 30 }, viewport), 'close');
+  // Partly visible still counts: the menu follows it.
+  assert.equal(menuAfterScroll({ top: 680, bottom: 710, left: 300, right: 340, width: 40, height: 30 }, viewport), 'follow');
+  assert.equal(menuAfterScroll({ top: 100, bottom: 130, left: 1010, right: 1050, width: 40, height: 30 }, viewport), 'close');
+  // A trigger that is no longer rendered has nothing to follow.
+  assert.equal(menuAfterScroll(null, viewport), 'close');
+  assert.equal(menuAfterScroll({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }, viewport), 'close');
 });

@@ -474,7 +474,37 @@ const loginPageTemplate = `<!doctype html><html lang="%[1]s"><head><meta charset
 	`</style></head><body><form method="post" action="%[3]s"><h1>%[2]s</h1>%[4]s` +
 	`<label for="token">%[5]s</label>` +
 	`<input id="token" name="token" type="password" autocomplete="current-password" ` +
-	`autofocus required><button type="submit">%[6]s</button></form></body></html>`
+	`autofocus required><button type="submit">%[6]s</button></form>` + loginScriptBlock + `</body></html>`
+
+// loginScriptBlock upgrades the login form to an in-place sign-in. It is the only script of the page and it is static: it reads
+// no token, touches no storage or cookie, and sends the form to its own action. A wrong token answers 401 with the login page,
+// whose form replaces the current one (the typed token is gone, as after a full reload). A sign-in redirects, and the page
+// follows it with a navigation, because the application needs its own page to load. Any other answer, or no fetch at all,
+// submits the form natively, so the answer is the one a client without script gets.
+const loginScriptBlock = `<script>(function () {` +
+	`if (!window.fetch || !window.DOMParser || !window.URLSearchParams || !window.FormData) return;` +
+	`document.addEventListener('submit', function (event) {` +
+	`var form = event.target;` +
+	`if (!(form instanceof HTMLFormElement) || form.getAttribute('action') !== '/access-login') return;` +
+	`event.preventDefault();` +
+	`var button = form.querySelector('button[type="submit"]');` +
+	`if (button) button.disabled = true;` +
+	`fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)), redirect: 'manual' })` +
+	`.then(function (response) {` +
+	`if (response.type === 'opaqueredirect') { location.assign('/'); return; }` +
+	`if (response.status !== 401) { form.submit(); return; }` +
+	`return response.text().then(function (html) {` +
+	`var next = new DOMParser().parseFromString(html, 'text/html').querySelector('form[action="/access-login"]');` +
+	`if (!next) { form.submit(); return; }` +
+	`var fresh = document.importNode(next, true);` +
+	`form.replaceWith(fresh);` +
+	`var field = fresh.querySelector('input[name="token"]');` +
+	`if (field) field.focus();` +
+	`});` +
+	`})` +
+	`.catch(function () { form.submit(); });` +
+	`});` +
+	`})();</script>`
 
 // loginPage renders the login form in locale; invalid adds the "wrong token" message.
 func loginPage(locale i18n.Locale, invalid bool) string {

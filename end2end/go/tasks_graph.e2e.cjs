@@ -59,6 +59,15 @@ async function showTab(ctx, tab) {
   if ((await button.getAttribute('aria-selected')) !== 'true') await button.click();
 }
 
+// Shows the dashboard tasks of one workspace: the project filter is set to it and the search box is cleared, so no filter
+// left by an earlier page hides the card under test.
+async function showOwnWorkspaceOnDashboard(ctx, wsId) {
+  const project = ctx.page.locator('#dashboard-project-filter');
+  if (await project.count()) await project.selectOption(wsId);
+  const search = ctx.page.locator('#dashboard-search-input');
+  if (await search.count()) await search.fill('');
+}
+
 module.exports = {
   name: 'tasks_graph',
   tests: [
@@ -103,6 +112,10 @@ module.exports = {
         await ctx.page.locator('form:has(select[name=workspace_id]):visible').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
 
         await openDashboard(ctx);
+        // The sub-tab of the dashboard is kept across pages (the graph was the last one an earlier test chose): the cards are in
+        // "Tareas", so the check selects it, as the user would, and shows the task of its own workspace.
+        await showTab(ctx, 'tasks');
+        await showOwnWorkspaceOnDashboard(ctx, wsId);
 
         // The task was created without a position, so it is listed with the "add to graph" action
         const card = ctx.page.locator('[data-dashboard-task]', { hasText: 'Tarea para Grafo' }).first();
