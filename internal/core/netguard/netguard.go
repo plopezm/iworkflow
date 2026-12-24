@@ -7,6 +7,7 @@ package netguard
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -73,7 +74,9 @@ type settings struct {
 
 // WithoutKeepAlives makes every request of the client open its own connection, and none reuses an idle one. The transport
 // repeats an idempotent request whose reused connection drops before an answer; with a redirect that is the request to the
-// next address sent again, so a single approval would send it twice. Only the bots' web tools use it.
+// next address sent again, so a single approval would send it twice. The client also speaks HTTP/1.1 only: an HTTP/2 stream
+// the server refuses is sent again by the client on its own, and the same request would reach the server hundreds of times.
+// Only the bots' web tools use it.
 func WithoutKeepAlives() Option { return func(s *settings) { s.noKeepAlives = true } }
 
 // WithLocalAddrs replaces the reader of this machine's addresses.
@@ -178,7 +181,7 @@ func NewTransport(policy Policy, opts ...Option) *http.Transport {
 		cfg.dial = dialer.DialContext
 	}
 	guard := &dialGuard{allow: normalizeAllow(policy.Allow), pinned: normalizeAllow(policy.Pinned), settings: cfg}
-	return &http.Transport{
+	transport := &http.Transport{
 		Proxy:                 nil,
 		DisableKeepAlives:     cfg.noKeepAlives,
 		DialContext:           guard.dialContext,
@@ -188,6 +191,13 @@ func NewTransport(policy Policy, opts ...Option) *http.Transport {
 		MaxIdleConns:          10,
 		IdleConnTimeout:       30 * time.Second,
 	}
+	if cfg.noKeepAlives {
+		// HTTP/1.1 only (see WithoutKeepAlives). A non-nil empty TLSNextProto keeps the transport from negotiating h2 even
+		// with ForceAttemptHTTP2 set, so the client offers no ALPN protocol and the server answers HTTP/1.1.
+		transport.ForceAttemptHTTP2 = false
+		transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	}
+	return transport
 }
 
 // NewClient returns an HTTP client for untrusted destinations: http and https only, at most five redirects, and
