@@ -59,9 +59,9 @@ func NewSkillManageTools(deps SkillDeps) ToolProviderFunc {
 // run performs one action. The model's input is read into a fixed shape, so any field the schema does not name, such as a
 // kind or a command, is ignored: the skill it makes is always markdown.
 //
-// A change made from a conversation that has read web content marks every schedule that runs the skill: the schedule's
-// runs start with the mark, as the conversation that changed the skill does. The schedules are read before the change, so a
-// change that cannot mark them is refused before it happens.
+// A change made from a conversation that has read web content marks every schedule that attaches the skill, and the marks are
+// stored BEFORE the skill changes: when they cannot be stored, the skill is not changed (fail closed). A schedule attached
+// to a skill that a marked conversation creates, edits or deletes therefore never runs unmarked.
 func (u skillManageUses) run(ctx context.Context, botID string, args json.RawMessage) (string, error) {
 	var in struct {
 		Action       string `json:"action"`
@@ -76,24 +76,24 @@ func (u skillManageUses) run(ctx context.Context, botID string, args json.RawMes
 	if err != nil {
 		return "", err
 	}
-	if marked {
+	if marked && validSkillAction(in.Action) {
 		if u.schedules == nil {
-			return "", errors.New("skill_manage cannot check the schedules of the conversation: no schedule store is configured")
+			return "", errors.New("skill_manage cannot mark the schedules of the conversation: no schedule store is configured")
 		}
-		if _, err := u.schedules.ListSchedules(ctx, botID); err != nil {
-			return "", fmt.Errorf("the schedules that use the skill cannot be checked, so the skill is not changed: %w", err)
+		if err := u.markSchedulesUsing(ctx, botID, in.Name); err != nil {
+			return "", fmt.Errorf("the skill is not changed, because its schedules could not be marked: %w", err)
 		}
 	}
-	name, text, err := u.change(ctx, botID, in.Action, in.Name, in.Description, in.Instructions)
+	_, text, err := u.change(ctx, botID, in.Action, in.Name, in.Description, in.Instructions)
 	if err != nil {
 		return "", err
 	}
-	if marked {
-		if err := u.markSchedulesUsing(ctx, botID, name); err != nil {
-			return "", fmt.Errorf("the skill changed, but its schedules could not be marked: %w", err)
-		}
-	}
 	return text, nil
+}
+
+// validSkillAction reports whether the action is one that changes a skill.
+func validSkillAction(action string) bool {
+	return action == "create" || action == "edit" || action == "delete"
 }
 
 // change performs the action on the skill and returns the name of the skill and the answer for the model.
