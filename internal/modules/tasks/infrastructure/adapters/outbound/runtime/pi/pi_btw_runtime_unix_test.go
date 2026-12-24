@@ -119,17 +119,38 @@ func TestBtwForkAnswersFromTheSessionFileAndCleansUp(t *testing.T) {
 	assert.Equal(t, before, after, "the source session file is never written")
 }
 
-func TestBtwForkOfAGoneSessionStartsNothing(t *testing.T) {
+// pi writes its session file only after the first message, so a session reported before that has no file yet. The question
+// is refused for now and the session is kept: it is not ErrBtwSessionGone, which would make the use case forget it, and pi
+// does not run.
+func TestBtwForkBeforeThePiSessionFileExistsIsRefusedAndRunsNothing(t *testing.T) {
 	program := writeFakePi(t, `touch "$(dirname "$0")/ran"`+"\n"+answeringPi)
 	adapter := newForkTestAdapter(t, program)
-	missing := filepath.Join(t.TempDir(), "gone.jsonl")
+	missing := filepath.Join(t.TempDir(), "not-yet.jsonl")
 
 	events, err := askCollect(t, adapter, t.TempDir(), missing, "¿qué?")
 
-	assert.ErrorIs(t, err, werrors.ErrBtwSessionGone)
-	assert.Empty(t, events, "a gone session sends no terminal event, so the use case can ask again")
+	assert.ErrorIs(t, err, werrors.ErrBtwNotRunnable)
+	assert.NotErrorIs(t, err, werrors.ErrBtwSessionGone, "the session must not be forgotten")
+	assert.Empty(t, events)
 	_, ranErr := os.Stat(filepath.Join(filepath.Dir(program), "ran"))
-	assert.True(t, os.IsNotExist(ranErr), "pi must not run for a session it cannot fork")
+	assert.True(t, os.IsNotExist(ranErr), "pi must not run for a session file that is not there yet")
+}
+
+// Once pi has written the session file, the same session answers the question.
+func TestBtwForkAnswersOnceThePiSessionFileExists(t *testing.T) {
+	adapter := newForkTestAdapter(t, writeFakePi(t, answeringPi))
+	session := filepath.Join(t.TempDir(), "session.jsonl")
+
+	_, err := askCollect(t, adapter, t.TempDir(), session, "¿qué?")
+	require.ErrorIs(t, err, werrors.ErrBtwNotRunnable)
+	require.NoError(t, os.WriteFile(session, []byte(sessionWithModel), 0o600))
+
+	events, err := askCollect(t, adapter, t.TempDir(), session, "¿qué?")
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.BtwEvent{
+		models.NewBtwDelta("Hola "), models.NewBtwDelta("mundo"), models.NewBtwDone(127),
+	}, events)
 }
 
 // A task with no session file to fork cannot be answered here: pi cannot list the sessions of a folder.

@@ -55,15 +55,16 @@ func NewBtwRuntimeAdapter(program string, config BtwConfig) *BtwRuntimeAdapter {
 // Ask forks the session file of the task in cwd and sends it question; the answer streams to sink. Once the fork has
 // started, every outcome (answer, failure or cancellation) ends with exactly one terminal event, which is the last one,
 // and Ask returns nil. Ask returns an error only when no fork was started: the folder or the session is missing, or
-// the launch failed. A session file that is gone returns werrors.ErrBtwSessionGone before pi runs, so the caller can
-// forget it and ask again. A task with no session file has nothing to fork (ErrBtwNotRunnable): pi does not list the
-// sessions of a folder, so the latest one cannot be found.
+// the launch failed. A session file that does not exist yet returns werrors.ErrBtwNotRunnable before pi runs: pi writes its
+// file only after the first message, so the caller keeps the session and a later question forks it. A task with no session
+// file has nothing to fork either (ErrBtwNotRunnable): pi does not list the sessions of a folder, so the latest one cannot
+// be found.
 func (a *BtwRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string, sessionFile string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
 	if cwd == "" || sessionFile == "" || !filepath.IsAbs(sessionFile) {
 		return werrors.ErrBtwNotRunnable
 	}
 	if _, err := os.Stat(sessionFile); errors.Is(err, fs.ErrNotExist) {
-		return werrors.ErrBtwSessionGone
+		return werrors.ErrBtwNotRunnable
 	} else if err != nil {
 		return werrors.Runtime(fmt.Sprintf("no se pudo leer la sesión de %s: %v", a.program, err))
 	}
