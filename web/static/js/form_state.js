@@ -182,8 +182,9 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
     const entry = entryFor(pane);
     const include = (element) => !skip(element) && !isSubmitting(pane, element);
     for (const [key, field] of capture(pane, include)) {
-      // A choice is not written over a held value: what a re-render left in the control does not replace the choice.
-      if (field.base === undefined || !entry.fields.has(key)) entry.fields.set(key, field);
+      // A choice the control no longer shows as changed is not written over a held value: what a re-render left there does not
+      // replace the choice.
+      if (!field.unchanged || !entry.fields.has(key)) entry.fields.set(key, field);
     }
     if (activeElement && include(activeElement)) {
       const index = controls.findIndex((control) => control.element === activeElement);
@@ -261,22 +262,24 @@ export function createFieldKeeper({ controlsOf = formControlsOf, dispatch = disp
     const controls = controlsOf(pane);
     const keys = keysOf(controls);
     const fields = new Map();
-    for (const field of dirtyFields(controls)) {
-      const key = fieldKey(field.name, field.index);
-      const i = keys.indexOf(key);
-      if (i >= 0 && include(controls[i].element)) fields.set(key, field);
-    }
     const picks = chosen.get(pane.dataset.tabId);
     // The choices a tab made on one path are not held for another path that reuses the tab.
     const picked = picks && picks.path === pane.dataset.path ? picks.fields : null;
     if (picks && !picked) chosen.delete(pane.dataset.tabId);
+    for (const field of dirtyFields(controls)) {
+      const key = fieldKey(field.name, field.index);
+      const i = keys.indexOf(key);
+      if (i < 0 || !include(controls[i].element)) continue;
+      // A field the user chose carries the default it was chosen against, so a newer server value wins (movedFromBase).
+      const place = picked?.get(key);
+      fields.set(key, place ? { ...field, base: place.base } : field);
+    }
     if (picked) {
       controls.forEach((control, i) => {
         const place = keys[i] === null ? undefined : picked.get(keys[i]);
         if (!place || fields.has(keys[i]) || !include(control.element)) return;
-        fields.set(keys[i], control.checkable
-          ? { name: place.name, index: place.index, checked: control.checked, base: place.base }
-          : { name: place.name, index: place.index, value: control.value, base: place.base });
+        const current = control.checkable ? { checked: control.checked } : { value: control.value };
+        fields.set(keys[i], { name: place.name, index: place.index, ...current, base: place.base, unchanged: true });
       });
     }
     return fields;

@@ -386,3 +386,14 @@ test('a choice the server has since moved to another default is not written back
   keeper.apply(moved);
   assert.equal(moved.controls[0].value, 'urgent');
 });
+
+test('a pick that differs from the server default is not written back once the server moves that default', () => {
+  const keeper = createFieldKeeper({ controlsOf });
+  const options = ['normal', 'high', 'urgent'];
+  const original = pane('7', '/p', [control('priority', { value: 'high', defaultValue: 'normal', options })]);
+  keeper.touch(original, original.controls[0].element);
+  keeper.hold(original);
+  const moved = pane('7', '/p', [control('priority', { value: 'urgent', defaultValue: 'urgent', options })]);
+  keeper.apply(moved);
+  assert.equal(moved.controls[0].value, 'urgent');
+});
