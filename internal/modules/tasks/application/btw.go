@@ -98,6 +98,22 @@ func NewBtw(lifecycle *TaskLifecycle, runtime outbound.AgentRuntime, btw outboun
 	return useCase
 }
 
+// btwLaunchChecker tells whether the launch recorded for a task has a btw adapter. The agent runtime router satisfies it:
+// the use case asks it for a task that names no runtime, since that task's runtime is only the default it was launched with.
+type btwLaunchChecker interface {
+	BtwAvailable(id models.TaskID) bool
+}
+
+// supportsBtw tells whether the task can be asked a btw question. A task that names a runtime is answered by the capability
+// of that runtime. A task that names none is answered by the launch it recorded, the same answer the page offers it.
+func (u *Btw) supportsBtw(task models.Task) bool {
+	if task.Agent.Runtime != nil {
+		return u.runtime.RuntimeCapabilities(task.Agent.Runtime).Btw
+	}
+	checker, ok := u.runtime.(btwLaunchChecker)
+	return ok && checker.BtwAvailable(task.ID)
+}
+
 // Ask sends a side question about the task and returns the thread with the new turn still streaming. The question is
 // stored before its fork starts, so a question that cannot be stored is refused and nothing is forked. The answer
 // arrives in the background: read it with Snapshot. A question sent while the previous answer streams is rejected.
@@ -122,7 +138,7 @@ func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.Btw
 	if endsTask(task.Status) || task.WorktreePath == "" {
 		return models.BtwThread{}, werrors.ErrBtwNotRunnable
 	}
-	if !u.runtime.RuntimeCapabilities(task.Agent.Runtime).Btw {
+	if !u.supportsBtw(task) {
 		return models.BtwThread{}, werrors.ErrBtwUnsupported
 	}
 

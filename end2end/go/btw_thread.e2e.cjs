@@ -399,11 +399,10 @@ module.exports = {
       },
     },
     {
-      name: 'btw is not offered by runtimes without it: no /btw entry, no btw form, Alt+B does nothing (default agent and pi)',
+      name: 'btw is not offered by runtimes without it: no /btw entry, no btw form, Alt+B does nothing (cursor; pi and gentle-shell offer it, see btw_pi)',
       fn: async (ctx) => {
         const cases = [
-          { label: `btw-none-default-${tag}`, runtime: undefined },
-          { label: `btw-none-pi-${tag}`, runtime: 'pi' },
+          { label: `btw-none-cursor-${tag}`, runtime: 'cursor' },
         ];
         for (const c of cases) {
           await createTask(ctx, c.label, { runtime: c.runtime });

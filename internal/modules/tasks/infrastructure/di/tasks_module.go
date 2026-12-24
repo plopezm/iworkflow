@@ -66,6 +66,10 @@ type RuntimeBinaries struct {
 	Agy string
 	// AgySessionsDir stores each task's agy session id, so that a resume continues it.
 	AgySessionsDir string
+	// PiAgentDir is the agent directory of pi, where the packaged providers keep their extensions for the btw forks.
+	PiAgentDir string
+	// PiBtwExtensions replaces the extensions the btw forks of pi load. Empty keeps the discovery.
+	PiBtwExtensions []string
 }
 
 // Deps are the resources the module needs from the composition root. The fields marked optional may be
@@ -639,14 +643,26 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 	if err != nil {
 		return nil, err
 	}
+	claudeAdapter := claude.NewStreamRuntimeAdapter(binaries.Claude)
 	runtimes := map[models.RuntimeID]outbound.AgentRuntime{
 		gentleShellID: pi.NewRpcRuntimeAdapter(binaries.GentleShell),
 		piID:          pi.NewRpcRuntimeAdapter(binaries.Pi),
-		claudeID:      claude.NewStreamRuntimeAdapter(binaries.Claude),
+		claudeID:      claudeAdapter,
 		cursorID:      cursor.NewCursorAcpRuntimeAdapter(binaries.Cursor, binaries.CursorSessionsDir),
 		agyID:         agy.NewAgyAcpRuntimeAdapter(binaries.Agy, binaries.AgySessionsDir),
 	}
 	router, err := runtime.NewAgentRuntimeRouter(runtimes)
+	if err != nil {
+		return nil, fmt.Errorf("agent runtime router: %w", err)
+	}
+	// Each runtime answers its btw questions with its own adapter. The two pi programs fork their sessions with the same
+	// class, each with its own binary; claude keeps its fork.
+	piBtw := pi.BtwConfig{AgentDir: binaries.PiAgentDir, Extensions: binaries.PiBtwExtensions}
+	router, err = router.WithBtw(map[models.RuntimeID]outbound.BtwRuntime{
+		gentleShellID: pi.NewBtwRuntimeAdapter(binaries.GentleShell, piBtw),
+		piID:          pi.NewBtwRuntimeAdapter(binaries.Pi, piBtw),
+		claudeID:      claudeAdapter,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}

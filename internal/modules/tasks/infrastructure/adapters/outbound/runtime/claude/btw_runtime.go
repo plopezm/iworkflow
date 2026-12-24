@@ -93,22 +93,22 @@ func btwArgs(sessionID string) []string {
 	}
 }
 
-// Ask forks the session of the task (sessionID, or the latest session of the folder when it is empty) in cwd, sends it
+// Ask forks the session of the task (sessionRef, or the latest session of the folder when it is empty) in cwd, sends it
 // question and streams the answer to sink. Once the fork has
 // started, every outcome (answer, failure or cancellation) ends with exactly one terminal event, which is the last
 // one, and Ask returns nil. Ask returns an error only when no fork was started: the folder is empty, or the launch
 // failed. The one exception is a resumed session that claude no longer has, when the fork streamed nothing: Ask then
 // returns werrors.ErrBtwSessionGone and sends no terminal event, so the caller can forget the session and ask again. The fork is not in the process registry of the task, so the main agent is not touched.
-func (a *StreamRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
-	return a.ask(ctx, cwd, sessionID, question, sink, platformForkWait())
+func (a *StreamRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string, sessionRef string, question models.BtwQuestion, sink func(models.BtwEvent)) error {
+	return a.ask(ctx, cwd, sessionRef, question, sink, platformForkWait())
 }
 
 // ask is Ask with the wait given, so the path of a platform without the exit probe can be tested on any platform.
-func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, sessionID string, question models.BtwQuestion, sink func(models.BtwEvent), wait forkWait) error {
+func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, sessionRef string, question models.BtwQuestion, sink func(models.BtwEvent), wait forkWait) error {
 	if cwd == "" {
 		return werrors.ErrBtwNotRunnable
 	}
-	invocation := env.LoginShellInvocation(a.program, btwArgs(sessionID), a.hostEnv())
+	invocation := env.LoginShellInvocation(a.program, btwArgs(sessionRef), a.hostEnv())
 	// The lifetime of the fork is bound to ctx by runFork, which kills its group when ctx is cancelled.
 	cmd := exec.Command(invocation.Shell, invocation.Args...) //nolint:noctx // ctx is honoured by runFork, which kills the group
 	cmd.Env = env.Strings(invocation.Env)
@@ -150,7 +150,7 @@ func (a *StreamRuntimeAdapter) ask(ctx context.Context, cwd string, sessionID st
 	if stderrWriter != nil {
 		closeQuietly(stderrWriter)
 	}
-	return runFork(ctx, cmd, stdout, stderrPipe, stderr, sink, wait, validSessionID(sessionID))
+	return runFork(ctx, cmd, stdout, stderrPipe, stderr, sink, wait, validSessionID(sessionRef))
 }
 
 // runFork streams the answer of a started fork to sink and emits its terminal event last. The reader runs in its own

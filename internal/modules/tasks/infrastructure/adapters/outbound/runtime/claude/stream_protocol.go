@@ -501,7 +501,7 @@ func (p *streamProtocol) sessionChanged(record map[string]any) []models.AgentEve
 		return nil
 	}
 	p.sessionID = id
-	return []models.AgentEvent{models.AgentSessionChanged{SessionID: id}}
+	return []models.AgentEvent{models.AgentSessionChanged{SessionRef: id}}
 }
 
 // decodeSystem reports the working mode that system/init and system/status carry.

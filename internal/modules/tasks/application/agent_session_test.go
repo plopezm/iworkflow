@@ -99,7 +99,7 @@ func TestAgentSessionChangedIsStoredForTheTaskAndNeverRecorded(t *testing.T) {
 	handle := application.NewHandleAgentEvent(lifecycle, clock)
 	handle.SetAgentSessions(sessions)
 
-	require.NoError(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionID: "s-1"}))
+	require.NoError(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionRef: "s-1"}))
 
 	sessionID, ok := sessions.session(task.ID)
 	assert.True(t, ok)
@@ -116,8 +116,8 @@ func TestAgentSessionChangedReplacesTheStoredOne(t *testing.T) {
 	handle := application.NewHandleAgentEvent(lifecycle, clock)
 	handle.SetAgentSessions(sessions)
 
-	require.NoError(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionID: "s-1"}))
-	require.NoError(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionID: "s-2"}))
+	require.NoError(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionRef: "s-1"}))
+	require.NoError(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionRef: "s-2"}))
 
 	sessionID, _ := sessions.session(task.ID)
 	assert.Equal(t, "s-2", sessionID)
@@ -133,7 +133,7 @@ func TestAgentSessionChangedReportsAStoreFailure(t *testing.T) {
 	handle := application.NewHandleAgentEvent(lifecycle, clock)
 	handle.SetAgentSessions(sessions)
 
-	err := handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionID: "s-1"})
+	err := handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionRef: "s-1"})
 
 	require.Error(t, err)
 }
@@ -149,7 +149,7 @@ func TestAgentSessionChangedIsRetriedWhenTheStoreFailsOnce(t *testing.T) {
 	handle := application.NewHandleAgentEvent(lifecycle, clock)
 	handle.SetAgentSessions(sessions)
 
-	require.NoError(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionID: "s-1"}))
+	require.NoError(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionRef: "s-1"}))
 
 	sessionID, ok := sessions.session(task.ID)
 	assert.True(t, ok)
@@ -166,7 +166,7 @@ func TestAgentSessionChangedIsWrittenByTheNextEventWhenEveryAttemptFails(t *test
 	handle := application.NewHandleAgentEvent(lifecycle, clock)
 	handle.SetAgentSessions(sessions)
 
-	require.Error(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionID: "s-1"}))
+	require.Error(t, handle.Execute(context.Background(), task.ID, models.AgentSessionChanged{SessionRef: "s-1"}))
 	require.NoError(t, handle.Execute(context.Background(), task.ID, models.TextDelta{Delta: "hola"}))
 
 	sessionID, ok := sessions.session(task.ID)

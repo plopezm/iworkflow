@@ -13,7 +13,7 @@ func sessionsOf(events []models.AgentEvent) []string {
 	var ids []string
 	for _, event := range events {
 		if changed, ok := event.(models.AgentSessionChanged); ok {
-			ids = append(ids, changed.SessionID)
+			ids = append(ids, changed.SessionRef)
 		}
 	}
 	return ids

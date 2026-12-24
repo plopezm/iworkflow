@@ -135,6 +135,12 @@ type RuntimeCapabilityReader interface {
 	RuntimeCapabilities(runtime *models.RuntimeID) models.AgentCapabilities
 }
 
+// BtwLaunchReader tells whether the launch recorded for a task has a btw adapter: the answer for a task that names no
+// runtime. The agent runtime router satisfies it. A reader that does not answers no btw for such a task.
+type BtwLaunchReader interface {
+	BtwAvailable(taskID models.TaskID) bool
+}
+
 // BtwHandlers serves the btw thread of a task: a question, the thread it is read from, and its discard. The questions
 // go to the fork of the session, never to the main conversation.
 type BtwHandlers struct {

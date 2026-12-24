@@ -48,6 +48,13 @@ func TestPiRpcRuntimeDeclaresTheSubagentsCapability(t *testing.T) {
 	assert.True(t, adapter.RuntimeCapabilities(nil).Subagents)
 }
 
+func TestPiRpcRuntimeDeclaresTheBtwCapability(t *testing.T) {
+	// pi answers btw questions by forking its session, so the capability is on for every task.
+	adapter := NewRpcRuntimeAdapter("pi")
+	assert.True(t, adapter.Capabilities(models.TaskID{}).Btw)
+	assert.True(t, adapter.RuntimeCapabilities(nil).Btw)
+}
+
 func TestPiRpcRuntimeDeclaresNoModes(t *testing.T) {
 	// Go-only triangulation: pi has no modes, so the SetMode command is filtered by capability before it reaches the adapter.
 	adapter := NewRpcRuntimeAdapter("pi")

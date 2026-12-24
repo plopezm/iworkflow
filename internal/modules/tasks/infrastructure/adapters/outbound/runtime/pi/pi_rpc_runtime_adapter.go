@@ -84,10 +84,12 @@ func thinkingArgs(options models.LaunchOptions) []string {
 	return []string{thinkingFlag, *options.Thinking}
 }
 
-// capabilities declares what pi supports: every command and option except modes, which pi does not expose.
+// capabilities declares what pi supports: every command and option except modes, which pi does not expose, and btw,
+// which the btw adapter of each pi program answers by forking the session.
 func capabilities() models.AgentCapabilities {
 	caps := models.FullAgentCapabilities()
 	caps.Modes = false
+	caps.Btw = true
 	return caps
 }
 

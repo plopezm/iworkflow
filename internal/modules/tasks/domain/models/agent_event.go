@@ -157,9 +157,10 @@ type UsageLimitReached struct {
 	Message  string
 }
 
-// AgentSessionChanged is the id of the claude session the agent of the task now runs. The task keeps its last id, so
-// the btw questions fork that session. It is not history: it is stored and never recorded as an event of the task.
-type AgentSessionChanged struct{ SessionID string }
+// AgentSessionChanged is the session the agent of the task now runs: the id of a claude session, or the session file
+// of a pi agent. The task keeps its last one, so the btw questions fork that session. It is not history: it is stored
+// and never recorded as an event of the task.
+type AgentSessionChanged struct{ SessionRef string }
 
 // ProcessExited means the agent process ended.
 type ProcessExited struct {
