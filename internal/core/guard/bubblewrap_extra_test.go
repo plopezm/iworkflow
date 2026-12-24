@@ -22,7 +22,7 @@ func extraSandboxExec(t *testing.T, fx extraFixture, lookup guard.ExtraRootLooku
 	g := newExtraGuardWith(t, fx, lookup)
 	ex, err := guard.NewExecutor(guard.ExecConfig{
 		Guard: g, Auditor: guard.NewMemoryAuditor(), Clock: fixedClock{}, IDs: &seqIDs{},
-		Sandboxes: guard.DefaultSandboxes(), Extra: lookup,
+		Sandboxes: guard.DefaultSandboxes(),
 	})
 	require.NoError(t, err)
 	return ex
@@ -37,31 +37,20 @@ func runInSandbox(t *testing.T, ex *guard.Executor, fx extraFixture, command str
 	return res
 }
 
-// TestBubblewrapReadsAnAssignedWorkspaceAtItsMountPoint: an assigned read-only workspace is readable in the sandbox at
-// /workspaces/1, and a write to it fails without touching the host.
-func TestBubblewrapReadsAnAssignedWorkspaceAtItsMountPoint(t *testing.T) {
+// TestBubblewrapHidesAnAssignedWorkspaceFromCommands: an assigned workspace, even a writable one, is not in the sandbox: a
+// command can neither read nor write it, and the host folder is untouched. The file tools reach it, not the commands.
+func TestBubblewrapHidesAnAssignedWorkspaceFromCommands(t *testing.T) {
 	fx := newExtraFixture(t)
 	require.NoError(t, os.WriteFile(filepath.Join(fx.ws, "data.txt"), []byte("WORKSPACE-DATA\n"), 0o644))
-	ex := extraSandboxExec(t, fx, assigned(guard.ExtraRoot{Path: fx.ws, Write: false}))
-
-	read := runInSandbox(t, ex, fx, "cat /workspaces/1/data.txt")
-	require.Equal(t, 0, read.ExitCode)
-	require.Equal(t, "WORKSPACE-DATA\n", read.Stdout)
-
-	write := runInSandbox(t, ex, fx, "touch /workspaces/1/new.txt")
-	require.NotEqual(t, 0, write.ExitCode, "a read-only workspace is mounted read-only")
-	require.NoFileExists(t, filepath.Join(fx.ws, "new.txt"), "the host workspace is untouched")
-}
-
-// TestBubblewrapWritesAnAssignedWorkspaceOnlyWhenWriteIsOn: with the write flag the same workspace takes the write.
-func TestBubblewrapWritesAnAssignedWorkspaceOnlyWhenWriteIsOn(t *testing.T) {
-	fx := newExtraFixture(t)
 	ex := extraSandboxExec(t, fx, assigned(guard.ExtraRoot{Path: fx.ws, Write: true}))
 
-	write := runInSandbox(t, ex, fx, "touch /workspaces/1/new.txt")
+	read := runInSandbox(t, ex, fx, "cat /workspaces/1/data.txt")
+	require.NotEqual(t, 0, read.ExitCode, "an assigned workspace is not mounted in the sandbox")
+	require.NotContains(t, read.Stdout, "WORKSPACE-DATA")
 
-	require.Equal(t, 0, write.ExitCode)
-	require.FileExists(t, filepath.Join(fx.ws, "new.txt"), "a writable workspace reaches the host folder")
+	write := runInSandbox(t, ex, fx, "touch /workspaces/1/new.txt")
+	require.NotEqual(t, 0, write.ExitCode, "a writable workspace is not mounted either")
+	require.NoFileExists(t, filepath.Join(fx.ws, "new.txt"), "the host workspace is untouched")
 }
 
 // TestBubblewrapMountsNothingWithoutAnAssignment: with no assigned workspace the mount point does not exist in the sandbox.

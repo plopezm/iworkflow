@@ -29,6 +29,11 @@ func newExtraFixture(t *testing.T) extraFixture {
 	writeFile(t, filepath.Join(ws, ".git", "config"))
 	writeFile(t, filepath.Join(ws, "deploy", "key.pem"))
 	writeFile(t, filepath.Join(ws, "id_ed25519"))
+	writeFile(t, filepath.Join(ws, "id_ed25519.pub"))
+	writeFile(t, filepath.Join(ws, ".ENV"))
+	writeFile(t, filepath.Join(ws, "Deploy", "KEY.PEM"))
+	writeFile(t, filepath.Join(ws, "ID_RSA"))
+	writeFile(t, filepath.Join(ws, ".Git", "config"))
 	symlink(t, fx.outside, filepath.Join(ws, "link.txt"))
 	return extraFixture{fixture: fx, ws: ws}
 }
@@ -113,13 +118,17 @@ func TestExtraRootKeepsSecretsBehindAGrant(t *testing.T) {
 	fx := newExtraFixture(t)
 	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: fx.ws, Write: true}))
 	ctx := context.Background()
-	for _, secret := range []string{".env", ".env.local", filepath.Join(".git", "config"), filepath.Join("deploy", "key.pem"), "id_ed25519"} {
+	secrets := []string{".env", ".env.local", filepath.Join(".git", "config"), filepath.Join("deploy", "key.pem"), "id_ed25519",
+		".ENV", filepath.Join(".Git", "config"), filepath.Join("Deploy", "KEY.PEM"), "ID_RSA"}
+	for _, secret := range secrets {
 		err := g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: filepath.Join(fx.ws, secret)})
 		var required *guard.PermissionRequiredError
 		require.ErrorAs(t, err, &required, "%s is a secret: reading it asks the user", secret)
 	}
 	require.NoError(t, g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: filepath.Join(fx.ws, "src", "main.go")}),
 		"an ordinary file of the workspace is read without asking")
+	require.NoError(t, g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: filepath.Join(fx.ws, "id_ed25519.pub")}),
+		"a public key is not a secret")
 }
 
 func TestExtraRootThatIsGoneIsIgnored(t *testing.T) {
@@ -153,9 +162,9 @@ func TestWithoutExtraRootsOutsideTheRootStillAsks(t *testing.T) {
 	require.ErrorAs(t, err, &required, "with no assignment the workspace is outside the root and asks, as before")
 }
 
-// TestSandboxMountsTheAssignedWorkspacesByMode: a sandboxed command receives every extra root, with its write flag and
-// its real location, in the order the lookup gave them.
-func TestSandboxMountsTheAssignedWorkspacesByMode(t *testing.T) {
+// TestSandboxMountsNoAssignedWorkspace: a sandboxed command receives no assigned workspace, read or write. The file tools
+// reach them; the commands do not.
+func TestSandboxMountsNoAssignedWorkspace(t *testing.T) {
 	fx := newExtraFixture(t)
 	ws2 := filepath.Join(fx.base, "ws2")
 	mkdirs(t, ws2)
@@ -164,7 +173,7 @@ func TestSandboxMountsTheAssignedWorkspacesByMode(t *testing.T) {
 	sb := identitySandbox()
 	ex, err := guard.NewExecutor(guard.ExecConfig{
 		Guard: g, Auditor: guard.NewMemoryAuditor(), Clock: fixedClock{}, IDs: &seqIDs{},
-		Sandboxes: []guard.Sandbox{sb}, Extra: lookup,
+		Sandboxes: []guard.Sandbox{sb},
 	})
 	require.NoError(t, err)
 
@@ -174,7 +183,5 @@ func TestSandboxMountsTheAssignedWorkspacesByMode(t *testing.T) {
 	confs := sb.confinements()
 	require.NotEmpty(t, confs)
 	last := confs[len(confs)-1]
-	require.Len(t, last.Extra, 2)
-	assert.Equal(t, guard.Mount{Path: fx.ws, Write: false}, last.Extra[0])
-	assert.Equal(t, guard.Mount{Path: ws2, Write: true}, last.Extra[1])
+	assert.Empty(t, last.Extra, "no assigned workspace is mounted into the sandbox")
 }

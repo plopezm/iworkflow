@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -28,8 +27,8 @@ type Mount struct {
 	Write bool
 }
 
-// WorkspacesRoot is the directory of the sandbox where the extra roots are mounted. The extra root with index i is mounted
-// at MountPoint(i), so a command finds each assigned directory by its position.
+// WorkspacesRoot is the directory of a sandbox where a backend mounts extra roots. The extra root with index i is mounted
+// at MountPoint(i). Commands never get extra roots mounted: the executor passes none.
 const WorkspacesRoot string = "/workspaces"
 
 // MountPoint returns the path inside a sandbox where the extra root with the given index (counted from 0) is mounted.
@@ -79,14 +78,15 @@ func (g *Guard) extraRoot(ctx context.Context, req Request, resolved string) (st
 var secretPatterns = []string{".env*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".netrc", ".npmrc", ".pypirc", ".git-credentials"}
 
 // secretPath reports whether rel, a path inside a workspace, names a secret: any file under a .git directory, or a file
-// that matches secretPatterns. A public key ("*.pub") is not a secret. The rule is conservative: a match only asks the user.
+// that matches secretPatterns, compared case-insensitively. A public key ("*.pub") is not a secret. The rule is conservative:
+// a match only asks the user.
 func secretPath(rel string) bool {
 	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		if part == ".git" {
+		if strings.EqualFold(part, ".git") {
 			return true
 		}
 	}
-	base := filepath.Base(rel)
+	base := strings.ToLower(filepath.Base(rel))
 	if strings.HasSuffix(base, ".pub") {
 		return false
 	}
@@ -96,38 +96,4 @@ func secretPath(rel string) bool {
 		}
 	}
 	return false
-}
-
-// mounts returns the extra roots of actor as sandbox mounts, in the order of the lookup. A lookup error fails the run.
-func (e *Executor) mounts(ctx context.Context, actor string) ([]Mount, error) {
-	if e.extra == nil {
-		return nil, nil
-	}
-	roots, err := e.extra(ctx, actor)
-	if err != nil {
-		return nil, fmt.Errorf("look up extra roots of %s: %w", actor, err)
-	}
-	var mounts []Mount
-	for _, root := range roots {
-		mount, ok, err := mountOf(root)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			mounts = append(mounts, mount)
-		}
-	}
-	return mounts, nil
-}
-
-// mountOf builds the mount of an extra root for a sandbox: its real location. A root that is gone is not mounted.
-func mountOf(root ExtraRoot) (Mount, bool, error) {
-	real, err := filepath.EvalSymlinks(root.Path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Mount{}, false, nil
-	}
-	if err != nil {
-		return Mount{}, false, fmt.Errorf("resolve extra root %s: %w", root.Path, err)
-	}
-	return Mount{Path: real, Write: root.Write}, true, nil
 }
