@@ -97,6 +97,62 @@ func TestExtraRootWriteNeedsTheWriteFlag(t *testing.T) {
 	}
 }
 
+// TestDeepestAssignedRootDecidesTheMode: when assigned workspaces nest, the deepest one that holds the target decides its mode,
+// whatever the order of the assignments. A read-only workspace inside a writable one is not writable.
+func TestDeepestAssignedRootDecidesTheMode(t *testing.T) {
+	fx := newExtraFixture(t)
+	inner := filepath.Join(fx.ws, "docs")
+	target := filepath.Join(inner, "readme.md")
+	writeFile(t, target)
+	outerWrite := guard.ExtraRoot{Path: fx.ws, Write: true}
+	innerRead := guard.ExtraRoot{Path: inner, Write: false}
+	ctx := context.Background()
+	for name, roots := range map[string][]guard.ExtraRoot{
+		"outer first": {outerWrite, innerRead},
+		"inner first": {innerRead, outerWrite},
+	} {
+		g := newExtraGuardWith(t, fx, assigned(roots...))
+
+		err := g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: target})
+		var required *guard.PermissionRequiredError
+		require.ErrorAs(t, err, &required, "%s: the read-only nested workspace decides, so the write asks", name)
+
+		root, err := g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: target})
+		require.NoError(t, err, "%s: the nested workspace is still readable", name)
+		assert.Equal(t, inner, root, "%s: the nested workspace confines its own files", name)
+
+		root, err = g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(fx.ws, "src", "main.go")})
+		require.NoError(t, err, "%s: the writable outer workspace still allows writes outside the nested one", name)
+		assert.Equal(t, fx.ws, root, "%s", name)
+	}
+}
+
+// TestDeepestWritableWorkspaceInsideAReadOnlyOneIsWritable: the same rule the other way round. A writable workspace nested in a
+// read-only one is writable inside itself, and the read-only one still decides outside it.
+func TestDeepestWritableWorkspaceInsideAReadOnlyOneIsWritable(t *testing.T) {
+	fx := newExtraFixture(t)
+	inner := filepath.Join(fx.ws, "docs")
+	target := filepath.Join(inner, "readme.md")
+	writeFile(t, target)
+	outerRead := guard.ExtraRoot{Path: fx.ws, Write: false}
+	innerWrite := guard.ExtraRoot{Path: inner, Write: true}
+	ctx := context.Background()
+	for name, roots := range map[string][]guard.ExtraRoot{
+		"outer first": {outerRead, innerWrite},
+		"inner first": {innerWrite, outerRead},
+	} {
+		g := newExtraGuardWith(t, fx, assigned(roots...))
+
+		root, err := g.AuthorizeIn(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: target})
+		require.NoError(t, err, "%s: the writable nested workspace allows the write", name)
+		assert.Equal(t, inner, root, "%s", name)
+
+		err = g.Authorize(ctx, guard.Request{Actor: "bot1", Action: guard.ActionWrite, Target: filepath.Join(fx.ws, "src", "main.go")})
+		var required *guard.PermissionRequiredError
+		require.ErrorAs(t, err, &required, "%s: outside the nested workspace the read-only one decides, so the write asks", name)
+	}
+}
+
 func TestExtraRootRefusesEscapesThroughLinksAndDotDot(t *testing.T) {
 	fx := newExtraFixture(t)
 	g := newExtraGuardWith(t, fx, assigned(guard.ExtraRoot{Path: fx.ws, Write: true}))
@@ -160,28 +216,4 @@ func TestWithoutExtraRootsOutsideTheRootStillAsks(t *testing.T) {
 
 	var required *guard.PermissionRequiredError
 	require.ErrorAs(t, err, &required, "with no assignment the workspace is outside the root and asks, as before")
-}
-
-// TestSandboxMountsNoAssignedWorkspace: a sandboxed command receives no assigned workspace, read or write. The file tools
-// reach them; the commands do not.
-func TestSandboxMountsNoAssignedWorkspace(t *testing.T) {
-	fx := newExtraFixture(t)
-	ws2 := filepath.Join(fx.base, "ws2")
-	mkdirs(t, ws2)
-	lookup := assigned(guard.ExtraRoot{Path: fx.ws, Write: false}, guard.ExtraRoot{Path: ws2, Write: true})
-	g := newExtraGuardWith(t, fx, lookup)
-	sb := identitySandbox()
-	ex, err := guard.NewExecutor(guard.ExecConfig{
-		Guard: g, Auditor: guard.NewMemoryAuditor(), Clock: fixedClock{}, IDs: &seqIDs{},
-		Sandboxes: []guard.Sandbox{sb},
-	})
-	require.NoError(t, err)
-
-	_, err = ex.Run(context.Background(), guard.Spec{Actor: "bot1", Root: fx.root, Command: "true"})
-	require.NoError(t, err)
-
-	confs := sb.confinements()
-	require.NotEmpty(t, confs)
-	last := confs[len(confs)-1]
-	assert.Empty(t, last.Extra, "no assigned workspace is mounted into the sandbox")
 }

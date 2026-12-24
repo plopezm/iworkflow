@@ -171,8 +171,9 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Chunking: models.DefaultChunkOptions(),
 	}
 	roots := tools.NewBotRoots(repository)
-	// The workspaces the user assigned to a bot are the guard's extra roots, mounted by the sandbox and listed in the prompt. They
-	// are read through their ids on every use, so a moved or deleted workspace follows or grants nothing.
+	// The workspaces the user assigned to a bot are the guard's extra roots, reached by the file tools and listed in the prompt.
+	// They are read through their ids on every use, so a moved or deleted workspace follows or grants nothing. Commands never
+	// reach them.
 	policy, err := workspacePolicy(dataDir)
 	if err != nil {
 		return nil, fmt.Errorf("bot workspaces: %w", err)
@@ -185,7 +186,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot guard: %w", err)
 	}
-	executor, err := newCommandExecutor(guardian, auditor, extraRoots)
+	executor, err := newCommandExecutor(guardian, auditor)
 	if err != nil {
 		return nil, fmt.Errorf("bot executor: %w", err)
 	}

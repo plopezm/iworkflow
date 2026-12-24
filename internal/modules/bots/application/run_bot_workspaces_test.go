@@ -35,9 +35,9 @@ func runWithGrants(t *testing.T, env runEnv, grants application.WorkspaceGrants)
 	return env
 }
 
-// TestRunBotTellsTheBotWhichWorkspacesItSeesAndHowTheyAreMounted: the system prompt lists each granted workspace with its mode
-// and its path, and the in-sandbox mount point of each, in the same order the sandbox mounts them.
-func TestRunBotTellsTheBotWhichWorkspacesItSeesAndHowTheyAreMounted(t *testing.T) {
+// TestRunBotTellsTheBotWhichWorkspacesItSeesAndTheTools: the system prompt lists each granted workspace with its mode and its
+// real path, and says that only the file tools reach them. It names no sandbox mount point: shell commands never see them.
+func TestRunBotTellsTheBotWhichWorkspacesItSeesAndTheTools(t *testing.T) {
 	env := newRunEnv(t, application.RunOptions{}, allTools{})
 	addBot(t, env, models.BotSpec{SystemPrompt: "You are helpful.", Toolsets: []models.Toolset{models.ToolFS}})
 	env = runWithGrants(t, env, &fakeGrants{granted: []models.GrantedWorkspace{
@@ -51,21 +51,31 @@ func TestRunBotTellsTheBotWhichWorkspacesItSeesAndHowTheyAreMounted(t *testing.T
 	require.NoError(t, err)
 	system := env.chat.requests[0].Messages[0].Content
 	assert.Contains(t, system, "You are helpful.")
-	assert.Contains(t, system, "Alpha at /home/u/alpha: read only. In a sandboxed shell it is /workspaces/1, read-only.")
-	assert.Contains(t, system, "Beta at /home/u/beta: read and write. In a sandboxed shell it is /workspaces/2, writable.")
+	assert.Contains(t, system, "Alpha at /home/u/alpha: read only.")
+	assert.Contains(t, system, "Beta at /home/u/beta: read and write.")
+	assert.Contains(t, system, "Only the file tools (read, write, edit) reach them, at these real paths; shell commands never do.")
+	assert.NotContains(t, system, "/workspaces/", "no sandbox mount point is named")
+	assert.NotContains(t, system, "sandbox", "the prompt says nothing about a sandbox for workspaces")
 	assert.Contains(t, system, "Secret files", "the prompt says what the file tools ask before reading")
 }
 
-func TestRunBotDoesNotListWorkspacesWithoutAFileOrShellToolset(t *testing.T) {
-	env := newRunEnv(t, application.RunOptions{}, allTools{})
-	addBot(t, env, models.BotSpec{SystemPrompt: "You are helpful.", Toolsets: []models.Toolset{models.ToolNotify}})
-	env = runWithGrants(t, env, &fakeGrants{granted: []models.GrantedWorkspace{{WorkspaceID: "ws-a", Name: "Alpha", Path: "/home/u/alpha"}}})
-	env.chat.steps = []chatStep{answer("ok")}
+// TestRunBotDoesNotListWorkspacesWithoutTheFileToolset: only the file tools reach a workspace, so a bot without them is not told
+// about it, even when it has the shell.
+func TestRunBotDoesNotListWorkspacesWithoutTheFileToolset(t *testing.T) {
+	for name, toolsets := range map[string][]models.Toolset{
+		"notify only": {models.ToolNotify},
+		"shell only":  {models.ToolBash},
+	} {
+		env := newRunEnv(t, application.RunOptions{}, allTools{})
+		addBot(t, env, models.BotSpec{SystemPrompt: "You are helpful.", Toolsets: toolsets})
+		env = runWithGrants(t, env, &fakeGrants{granted: []models.GrantedWorkspace{{WorkspaceID: "ws-a", Name: "Alpha", Path: "/home/u/alpha"}}})
+		env.chat.steps = []chatStep{answer("ok")}
 
-	_, err := runOnce(t, env, "hi")
+		_, err := runOnce(t, env, "hi")
 
-	require.NoError(t, err)
-	assert.NotContains(t, env.chat.requests[0].Messages[0].Content, "/home/u/alpha", "a bot that cannot reach files is not told about them")
+		require.NoError(t, err, name)
+		assert.NotContains(t, env.chat.requests[0].Messages[0].Content, "/home/u/alpha", "%s: a bot without the file tools is not told about the workspace", name)
+	}
 }
 
 func TestRunBotWithoutGrantsHasNoWorkspaceBlock(t *testing.T) {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -21,24 +20,11 @@ type ExtraRoot struct {
 // action. It returns nil when the actor has none. A lookup error refuses the action: it never falls back to a grant.
 type ExtraRootLookup func(ctx context.Context, actor string) ([]ExtraRoot, error)
 
-// Mount is an extra root as a sandbox binds it: its real location and whether the command may write to it.
-type Mount struct {
-	Path  string
-	Write bool
-}
-
-// WorkspacesRoot is the directory of a sandbox where a backend mounts extra roots. The extra root with index i is mounted
-// at MountPoint(i). Commands never get extra roots mounted: the executor passes none.
-const WorkspacesRoot string = "/workspaces"
-
-// MountPoint returns the path inside a sandbox where the extra root with the given index (counted from 0) is mounted.
-func MountPoint(index int) string {
-	return WorkspacesRoot + "/" + strconv.Itoa(index+1)
-}
-
 // extraRoot returns the configured path of the extra root that confines target, which is already resolved, for the action.
 // It returns "" when no extra root does. A root that is gone is skipped, and so is a root that does not confine the target.
-// A target that names a secret (see secretPath) is never confined by an extra root: it asks the user as before.
+// When several roots confine the target (they nest), the deepest one decides: it alone sets whether the action may write, so
+// a read-only workspace inside a writable one is not writable. Two roots of the same depth decide in favour of the read-only
+// one. A target that names a secret (see secretPath) is never confined by an extra root: it asks the user as before.
 func (g *Guard) extraRoot(ctx context.Context, req Request, resolved string) (string, error) {
 	if g.extra == nil {
 		return "", nil
@@ -47,10 +33,10 @@ func (g *Guard) extraRoot(ctx context.Context, req Request, resolved string) (st
 	if err != nil {
 		return "", fmt.Errorf("look up extra roots of %s: %w", req.Actor, err)
 	}
+	var deepest ExtraRoot
+	var deepestReal string
+	found := false
 	for _, extra := range roots {
-		if req.Action != ActionRead && !extra.Write {
-			continue
-		}
 		realRoot, _, err := resolvePath(extra.Path, resolved)
 		if err != nil {
 			if errors.Is(err, ErrInvalidRoot) {
@@ -61,16 +47,25 @@ func (g *Guard) extraRoot(ctx context.Context, req Request, resolved string) (st
 		if !within(realRoot, resolved) {
 			continue
 		}
-		rel, err := filepath.Rel(realRoot, resolved)
-		if err != nil {
-			return "", fmt.Errorf("relate %s to extra root: %w", resolved, err)
+		// Every root that confines the target lies on the same chain of directories, so the longer real path is the deeper one.
+		if !found || len(realRoot) > len(deepestReal) || (len(realRoot) == len(deepestReal) && !extra.Write) {
+			found, deepest, deepestReal = true, extra, realRoot
 		}
-		if secretPath(rel) {
-			continue
-		}
-		return extra.Path, nil
 	}
-	return "", nil
+	if !found {
+		return "", nil
+	}
+	rel, err := filepath.Rel(deepestReal, resolved)
+	if err != nil {
+		return "", fmt.Errorf("relate %s to extra root: %w", resolved, err)
+	}
+	if secretPath(rel) {
+		return "", nil
+	}
+	if req.Action != ActionRead && !deepest.Write {
+		return "", nil
+	}
+	return deepest.Path, nil
 }
 
 // secretPatterns name the files an extra root never exposes without the user's grant: dotenv files, key and certificate

@@ -145,13 +145,6 @@ func TestRemovedWorkspaceGrantsNothing(t *testing.T) {
 	assert.ErrorContains(t, err, "asked for permission", "an unassigned workspace is outside the bot's directory again")
 }
 
-// TestSandboxMountPointsAreTheOnesTheBotIsTold: the prompt names the mount points of the assigned workspaces in the order the
-// sandbox mounts them, so the guard's layout is pinned here.
-func TestSandboxMountPointsAreTheOnesTheBotIsTold(t *testing.T) {
-	assert.Equal(t, "/workspaces/1", guard.MountPoint(0))
-	assert.Equal(t, "/workspaces/2", guard.MountPoint(1))
-}
-
 // TestAssignedWorkspaceRefusesAHardLinkToAnOutsideFile: a second name of a file outside the workspace cannot be told from a file
 // of the workspace, so the read is refused, as it is inside the bot's directory.
 func TestAssignedWorkspaceRefusesAHardLinkToAnOutsideFile(t *testing.T) {

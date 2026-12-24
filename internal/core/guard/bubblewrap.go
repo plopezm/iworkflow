@@ -50,8 +50,6 @@ func (b Bubblewrap) Wrap(conf Confinement, argv []string) ([]string, error) {
 //   - --proc, --dev: a fresh procfs and minimal devices, so the host's processes and devices stay hidden.
 //   - --tmpfs /tmp: a private scratch directory that is not the host's /tmp.
 //   - --bind Root Root: the only writable path. It is bound after the tmpfs so it still wins when Root lies under /tmp.
-//   - --ro-bind or --bind of each extra root at MountPoint(i): read-only, or writable when its write flag is set. They
-//     come after the tmpfs and the root, so each wins at its own place.
 //   - --chdir Root: the working directory is Root.
 //
 // Anything else on the host is absent from the new root, so reading or writing it fails.
@@ -77,26 +75,11 @@ func bwrapArgv(bin string, conf Confinement, argv []string) []string {
 		"--dev", "/dev",
 		"--tmpfs", "/tmp",
 		"--bind", conf.Root, SandboxRoot,
+		"--chdir", SandboxRoot, "--",
 	)
-	args = append(args, extraBinds(conf.Extra)...)
-	args = append(args, "--chdir", SandboxRoot, "--")
 	// An argument that names the root by its host path, such as a script the policy resolved, is moved to where the
 	// root is mounted: the host path does not exist inside the sandbox.
 	return append(args, remapRoot(argv, conf.Root, SandboxRoot)...)
-}
-
-// extraBinds returns the bwrap flags that mount each extra root at its mount point: read-only, or writable when its write
-// flag is set.
-func extraBinds(extra []Mount) []string {
-	var args []string
-	for i, mount := range extra {
-		flag := "--ro-bind"
-		if mount.Write {
-			flag = "--bind"
-		}
-		args = append(args, flag, mount.Path, MountPoint(i))
-	}
-	return args
 }
 
 // SandboxRoot is where a bot's directory is mounted inside a bubblewrap sandbox, whatever its path on the host. A

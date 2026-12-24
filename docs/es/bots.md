@@ -59,7 +59,7 @@ Toolsets:
 | `http_request` | Peticiones HTTP (ver [Directorio y permisos](#directorio-y-permisos)) |
 | `skills` | Leer sus skills markdown (`skills_list`, `skill_view`) |
 | `skill_scripts` | Ejecutar sus skills de script (`skill_run`) |
-| `fs` | Leer, escribir y editar ficheros en su directorio (`read`, `write`, `edit`) |
+| `fs` | Leer, escribir y editar ficheros en su directorio y en los espacios de trabajo que se le asignen (`read`, `write`, `edit`) |
 | `bash` | Ejecutar comandos de shell en su directorio |
 | `web` | Buscar en internet y leer páginas (`web_search`, `web_fetch`) |
 
@@ -86,7 +86,7 @@ En los ajustes de un bot, **Espacios de trabajo que puede ver** lista los espaci
 - Un espacio que es, o contiene, la carpeta de datos de la app o tu carpeta personal, o que está dentro de la carpeta de datos de la app, no se puede dar a un bot. La carpeta de datos de la app guarda las bases de datos y los tokens de los bots.
 - Las herramientas de ficheros (`read`, `write`, `edit`) juzgan la ruta real de cada fichero, con los enlaces simbólicos y `..` resueltos. Escribir y editar solo funciona en un espacio escribible.
 - Las herramientas de ficheros siempre te preguntan en la pantalla de Permisos antes de leer un fichero secreto de un espacio, incluso uno escribible: `.env*`, cualquier cosa dentro de `.git`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc` y `.git-credentials`. Las claves públicas (`*.pub`) no son secretas.
-- Con un sandbox del sistema, `bash` ve cada espacio asignado en `/workspaces/1`, `/workspaces/2` y así sucesivamente, en solo lectura, o escribible si Escribir está activo. **El sandbox no aplica la regla de ficheros secretos**: un comando ejecutado en el sandbox puede leer los ficheros secretos de un espacio asignado sin preguntar. Sin sandbox, `bash` sigue pidiendo permiso para cada comando, como antes. Los montajes del sandbox se comprobaron en Linux con bubblewrap; el sandbox de macOS usa las mismas reglas, pero no se probó.
+- Solo las herramientas de ficheros (`read`, `write`, `edit`) llegan a un espacio asignado, por su ruta real (por ejemplo `/home/tu/proyectos/app`), tal como la lista el prompt. Solo lectura salvo que Escribir esté activo. `bash` nunca lo ve: un comando de shell no puede leer ni escribir un espacio asignado, y un bot sin las herramientas de ficheros no se entera de él.
 
 ## Lecturas web
 

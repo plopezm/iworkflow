@@ -13,6 +13,26 @@ import (
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
+// The workspace hint says that only the file tools (read, write, edit) reach the workspaces, in every language. It never names
+// bash or a mount point: shell commands do not reach them.
+func TestWorkspaceHintSaysOnlyTheFileToolsReachTheWorkspaces(t *testing.T) {
+	cases := map[string]struct {
+		text      string
+		fileTools string
+	}{
+		"en": {msgBotWorkspacesHint.En, "read, write, edit"},
+		"es": {msgBotWorkspacesHint.Es, "leer, escribir, editar"},
+		"zh": {msgBotWorkspacesHint.Zh, "读取、写入、编辑"},
+		"de": {msgBotWorkspacesHint.De, "lesen, schreiben, bearbeiten"},
+		"fr": {msgBotWorkspacesHint.Fr, "lire, écrire, éditer"},
+	}
+	for code, c := range cases {
+		assert.Contains(t, c.text, c.fileTools, "%s: the hint names the file tools that reach the workspaces", code)
+		assert.NotContains(t, strings.ToLower(c.text), "bash", "%s: the hint never names bash", code)
+		assert.NotContains(t, c.text, "/workspaces/", "%s: the hint names no mount point", code)
+	}
+}
+
 // Every label of the workspace section is written in all five languages, and each translation is its own text.
 func TestWorkspaceLabelsAreTranslatedInEveryLanguage(t *testing.T) {
 	labels := map[string]i18n.Msg{

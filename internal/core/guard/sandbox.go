@@ -20,24 +20,16 @@ type Confinement struct {
 	Root string
 	// AllowNetwork keeps the network reachable; false cuts the command off from it.
 	AllowNetwork bool
-	// Extra are the assigned directories outside Root that the command may read, and write when their flag is set. Each is
-	// mounted at MountPoint(its index).
-	Extra []Mount
 }
 
 // validate refuses roots that cannot be bound or written safely. "/" is refused: making it writable would expose the
-// whole host. Every extra mount must be a clean absolute path too, and not "/".
+// whole host.
 func (c Confinement) validate() error {
 	if !filepath.IsAbs(c.Root) || filepath.Clean(c.Root) != c.Root || strings.ContainsRune(c.Root, 0) {
 		return fmt.Errorf("%w: sandbox root must be a clean absolute path", ErrInvalidRoot)
 	}
 	if c.Root == string(filepath.Separator) {
 		return fmt.Errorf("%w: sandbox root must not be the filesystem root", ErrInvalidRoot)
-	}
-	for _, mount := range c.Extra {
-		if !filepath.IsAbs(mount.Path) || filepath.Clean(mount.Path) != mount.Path || strings.ContainsRune(mount.Path, 0) || mount.Path == string(filepath.Separator) {
-			return fmt.Errorf("%w: extra root %q must be a clean absolute path other than the filesystem root", ErrInvalidRoot, mount.Path)
-		}
 	}
 	return nil
 }

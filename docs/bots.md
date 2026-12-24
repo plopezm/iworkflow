@@ -59,7 +59,7 @@ Toolsets:
 | `http_request` | HTTP requests (see [Directory and permissions](#directory-and-permissions)) |
 | `skills` | Read its markdown skills (`skills_list`, `skill_view`) |
 | `skill_scripts` | Run its script skills (`skill_run`) |
-| `fs` | Read, write and edit files in its directory (`read`, `write`, `edit`) |
+| `fs` | Read, write and edit files in its directory and in the workspaces assigned to it (`read`, `write`, `edit`) |
 | `bash` | Run shell commands in its directory |
 | `web` | Search the internet and fetch pages (`web_search`, `web_fetch`) |
 
@@ -86,7 +86,7 @@ In a bot's settings, **Workspaces it can see** lists the registered workspaces. 
 - A workspace that is, or contains, the app data folder or your home folder, or that lies inside the app data folder, cannot be given to a bot. The app data folder holds the bots' databases and tokens.
 - The file tools (`read`, `write`, `edit`) judge the real path of each file, with symbolic links and `..` resolved. Write and edit work only in a writable workspace.
 - The file tools always ask you on the Permissions screen before they read a secret file in a workspace, even a writable one: `.env*`, anything under `.git`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc` and `.git-credentials`. Public keys (`*.pub`) are not secret.
-- With an OS sandbox, `bash` sees each assigned workspace at `/workspaces/1`, `/workspaces/2` and so on, read-only, or writable when Write is on. **The sandbox does not apply the secret-file rule**: a command run in the sandbox can read the secret files of an assigned workspace without asking. Without a sandbox, `bash` keeps asking for each command, as before. The sandbox mounts were checked on Linux with bubblewrap; the macOS sandbox uses the same rules but was not tested.
+- Only the file tools (`read`, `write`, `edit`) reach an assigned workspace, at its real path (for example `/home/you/projects/app`), as the prompt lists it. Read-only unless Write is on. `bash` never sees it: a shell command cannot read or write an assigned workspace, and a bot without the file tools is not told about it.
 
 ## Web reads
 

@@ -29,15 +29,15 @@ func newGuard(db *sql.DB, roots guard.RootLookup, extra guard.ExtraRootLookup) (
 }
 
 // newCommandExecutor builds the executor that runs the bots' commands on top of g. It uses the operating-system sandboxes
-// this platform has; without one, every command needs a grant from g. A sandboxed command mounts the extra roots of extra.
-func newCommandExecutor(g *guard.Guard, auditor guard.Auditor, extra guard.ExtraRootLookup) (*guard.Executor, error) {
+// this platform has; without one, every command needs a grant from g. A sandboxed command never reaches the workspaces the
+// user assigned: only the file tools do.
+func newCommandExecutor(g *guard.Guard, auditor guard.Auditor) (*guard.Executor, error) {
 	executor, err := guard.NewExecutor(guard.ExecConfig{
 		Guard:     g,
 		Auditor:   auditor,
 		Clock:     systemClock{},
 		IDs:       uuidGenerator{},
 		Sandboxes: guard.DefaultSandboxes(),
-		Extra:     extra,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("command executor: %w", err)
