@@ -61,6 +61,8 @@ Fix all that are fixable (T13); state why for any left out. Append new ones as t
 
 T13 batch 1 done (d63ea874, df07d268): allow-once for agent starts, approval-gate, task-tool and integration findings. Left from it: restore of a spent grant untested on SQLite; old notice may repeat once; stored "always" grants for agent scopes still listed as active; long repo root loses its tail in summaries; start-error escaping untested; Jira "may exist" also on definite rejections.
 
+T13 batch 2 done (f85d9ec0, 925c5107 + correction): knowledge and workspace findings; folder knowledge stores one memory per file. Left from it: labelling failure reaches the automatic recall without untrusted framing; file names in search lines are unquoted and may hold line breaks; up to 201 embedding attempts with a dead endpoint; old folder sources keep one memory until re-added; updateBot failed-read path untested; undo of a folder delete unchecked; byte-cut test, undo web origin, provider locator tests, issue recall quoting, folder ingest refused when the bot directory is inside a repo.
+
 ## Log
 - L1 (user, 2026-12-24): "Quiero que el bot pueda controlar las funciones como por ejemplo crearse un scheduler propio en su bd de perfil o añadirse skills, información RAG nueva, … También tiene acceso a las credenciales de las integraciones, genera algún endpoint que aglutine de forma genéricas estas integraciones conforme se añadan más, como plugins o adapters, como acceso a GitHub o gitlab o jira y esas cosas, así el modelo lo tendrá fácil. Quiero que que puedan crear workspaces o tareas nuevas. No si si tenemos que crear apis MCP o se te ocurre otras opciones. Pregunta dudas para diseñar el plan odd"
 - L2 (decisions): bot only; typed actions; approval for writes; knowledge sources: text, URLs, files and repos, issues and PRs.
@@ -104,3 +106,4 @@ T13 batch 1 done (d63ea874, df07d268): allow-once for agent starts, approval-gat
 - L41 (2026-12-25): verification of 36192e86: S8/S11 unmet, a local MCP server starts in the bot directory, so files the bot writes can run outside the sandbox. Being fixed, together with: grants and read marks must not survive server edits, credentials echoed in tool descriptions, schemas without properties.
 - L40 (2026-12-25): T11B committed; reviews approved. review-b11d164d3364afce stayed escalated; its defect is fixed and reviewed in review-074bf0d4abd756f9.
 - L42 (2026-12-25): T11 done; link-hop escape closed in 9c505021 (review-9b87b1788a693aec). T13 batch 1 committed and reviewed.
+- L43 (2026-12-25): T13 batch 2 committed; reviews review-f6ef9052ae16a515 and review-67c252247864767d approved.
