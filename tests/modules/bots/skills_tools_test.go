@@ -89,7 +89,7 @@ func newSkillFixture(t *testing.T, runner tools.ScriptRunner) skillFixture {
 	provide, err := tools.NewSkillTools(tools.SkillToolDeps{
 		List:   application.NewListSkills(deps),
 		Get:    application.NewGetSkill(deps),
-		Roots:  tools.NewBotRoots(repo),
+		Roots:  tools.NewBotRoots(repo, unusedDataFolder),
 		Runner: runner,
 	})
 	require.NoError(t, err)

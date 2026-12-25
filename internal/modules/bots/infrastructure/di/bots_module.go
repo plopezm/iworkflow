@@ -170,7 +170,6 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Bots: repository, Stores: stores, Embedders: embedders, Clock: systemClock{}, IDs: ids,
 		Chunking: models.DefaultChunkOptions(),
 	}
-	roots := tools.NewBotRoots(repository)
 	// The workspaces the user assigned to a bot are the guard's extra roots, reached by the file tools and listed in the prompt.
 	// They are read through their ids on every use, so a moved or deleted workspace follows or grants nothing. Commands never
 	// reach them.
@@ -182,6 +181,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot directories: %w", err)
 	}
+	roots := tools.NewBotRoots(repository, folders.data)
 	workspaces := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{
 		Access: persistence.NewWorkspaceAccess(db), Catalog: settings.workspaces, Policy: policy,
 	})

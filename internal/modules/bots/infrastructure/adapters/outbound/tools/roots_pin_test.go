@@ -15,6 +15,9 @@ import (
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
+// unusedDataFolder is a data folder no test directory is in or holds, for the tests that do not concern it.
+const unusedDataFolder string = "/nonexistent-iwf-data"
+
 // pinnedBots serves one bot and records its directory on first use, as the repository does. It keeps the record in the bot it
 // serves; refuse makes the record fail.
 type pinnedBots struct {
@@ -69,7 +72,7 @@ func TestBotRootsGrantTheRecordedDirectory(t *testing.T) {
 	dir := realDir(t)
 	bots := newPinnedBot(t, dir, dir)
 
-	root, err := NewBotRoots(bots)(context.Background(), "b1")
+	root, err := NewBotRoots(bots, unusedDataFolder)(context.Background(), "b1")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, root)
@@ -83,7 +86,7 @@ func TestBotRootsFollowALinkSavedAsTheDirectory(t *testing.T) {
 	require.NoError(t, os.Symlink(target, link))
 	bots := newPinnedBot(t, link, target)
 
-	root, err := NewBotRoots(bots)(context.Background(), "b1")
+	root, err := NewBotRoots(bots, unusedDataFolder)(context.Background(), "b1")
 
 	require.NoError(t, err)
 	assert.Equal(t, target, root)
@@ -101,7 +104,7 @@ func TestBotRootsRefuseADirectoryReplacedByALink(t *testing.T) {
 	require.NoError(t, os.Rename(dir, dir+".moved"))
 	require.NoError(t, os.Symlink(other, dir))
 
-	root, err := NewBotRoots(bots)(context.Background(), "b1")
+	root, err := NewBotRoots(bots, unusedDataFolder)(context.Background(), "b1")
 
 	require.ErrorIs(t, err, ErrBotDirectoryChanged)
 	assert.Empty(t, root)
@@ -115,7 +118,7 @@ func TestBotRootsRecordTheDirectoryOfABotWithoutARecordOnFirstUse(t *testing.T) 
 	dir := realDir(t)
 	bots := newPinnedBot(t, dir, "")
 
-	root, err := NewBotRoots(bots)(context.Background(), "b1")
+	root, err := NewBotRoots(bots, unusedDataFolder)(context.Background(), "b1")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, root)
@@ -128,7 +131,7 @@ func TestBotRootsRefuseAMissingDirectory(t *testing.T) {
 	dir := filepath.Join(realDir(t), "missing")
 	bots := newPinnedBot(t, dir, "")
 
-	root, err := NewBotRoots(bots)(context.Background(), "b1")
+	root, err := NewBotRoots(bots, unusedDataFolder)(context.Background(), "b1")
 
 	require.Error(t, err)
 	assert.Empty(t, root)
@@ -143,17 +146,42 @@ func TestBotRootsRefuseWhenTheFirstUseRecordIsNotStored(t *testing.T) {
 	bots := newPinnedBot(t, dir, "")
 	bots.refuse = true
 
-	root, err := NewBotRoots(bots)(context.Background(), "b1")
+	root, err := NewBotRoots(bots, unusedDataFolder)(context.Background(), "b1")
 
 	require.True(t, errors.Is(err, ErrBotDirectoryChanged), "%v", err)
 	assert.Empty(t, root)
+}
+
+// TestBotRootsRefuseADirectoryThatHoldsOrIsInsideTheDataFolder: a directory that holds the data folder, is it or lies inside it grants
+// nothing and records nothing, whether the bot was saved before the folder rule or with a record. The error asks the user to change
+// the directory and save the bot.
+func TestBotRootsRefuseADirectoryThatHoldsOrIsInsideTheDataFolder(t *testing.T) {
+	base := realDir(t)
+	dataDir := filepath.Join(base, "iwf")
+	inside := filepath.Join(dataDir, "bot")
+	require.NoError(t, os.MkdirAll(inside, 0o755))
+	cases := map[string]string{"holds the data folder": base, "is the data folder": dataDir, "is inside the data folder": inside}
+	for name, dir := range cases {
+		for _, record := range []string{"", dir} {
+			t.Run(name, func(t *testing.T) {
+				bots := newPinnedBot(t, dir, record)
+
+				root, err := NewBotRoots(bots, dataDir)(context.Background(), "b1")
+
+				require.ErrorIs(t, err, berrors.ErrInvalidBot)
+				assert.Empty(t, root)
+				assert.Contains(t, err.Error(), "change the bot's directory and save the bot")
+				assert.Equal(t, 0, bots.records, "a refused directory is never recorded")
+			})
+		}
+	}
 }
 
 // TestBotRootsReportAMissingBot: an unknown bot keeps its error.
 func TestBotRootsReportAMissingBot(t *testing.T) {
 	bots := newPinnedBot(t, realDir(t), "")
 
-	_, err := NewBotRoots(bots)(context.Background(), "other")
+	_, err := NewBotRoots(bots, unusedDataFolder)(context.Background(), "other")
 
 	require.ErrorIs(t, err, berrors.ErrBotNotFound)
 }

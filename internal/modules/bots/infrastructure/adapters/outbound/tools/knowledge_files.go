@@ -115,9 +115,9 @@ func readFileSource(ctx context.Context, access fileAccess, path string) (source
 
 // folderReport counts what a folder source left out, and where its reading stopped.
 type folderReport struct {
-	protected, binary, large, other int
-	cutFiles, cutBytes, cutEntries  bool
-	inRepo                          bool
+	protected, binary, large, other, refused int
+	cutFiles, cutBytes, cutEntries           bool
+	inRepo                                   bool
 }
 
 // notes says what the folder left out or cut, in words the model and the user read.
@@ -137,6 +137,9 @@ func (r folderReport) notes() []string {
 	}
 	if r.other > 0 {
 		notes = append(notes, fmt.Sprintf("%d links and special files left out", r.other))
+	}
+	if r.refused > 0 {
+		notes = append(notes, fmt.Sprintf("%d files the guard refused left out", r.refused))
 	}
 	if r.cutFiles {
 		notes = append(notes, fmt.Sprintf("only the first %d files were read", maxKnowledgeFolderFiles))
@@ -194,7 +197,16 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 			report.other++
 			continue
 		}
-		file := target{root: t.root, real: filepath.Join(t.real, name), inside: t.inside}
+		// The guard judges each file on its own, so a file it denies (the data folder, reached through a directory that holds it) is
+		// skipped and never read.
+		file, err := access.allow(ctx, guard.ActionRead, filepath.Join(t.real, name))
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return sourceText{}, fmt.Errorf("read %s: %w", path, ctxErr)
+			}
+			report.refused++
+			continue
+		}
 		text, longer, ok, err := readKnowledgeText(file, maxKnowledgeFileBytes)
 		switch {
 		case err != nil:

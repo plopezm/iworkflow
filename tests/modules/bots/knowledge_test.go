@@ -73,11 +73,11 @@ func buildKnowledgeEnv(t *testing.T, cfg tools.WebConfig, state tools.WebState, 
 	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
 	require.NoError(t, err)
 	ingest, err := guard.NewGuard(guard.Config{
-		Roots: tools.NewBotRoots(env.repo), Store: tools.NoPromptPermissions(store), Auditor: audit, Clock: toolClock{},
+		Roots: tools.NewBotRoots(env.repo, unusedDataFolder), Store: tools.NoPromptPermissions(store), Auditor: audit, Clock: toolClock{},
 		Extra: func(context.Context, string) ([]guard.ExtraRoot, error) { return *workspaces, nil },
 	})
 	require.NoError(t, err)
-	reach := tools.KnowledgeReach{Guard: ingest, Roots: tools.NewBotRoots(env.repo), Integrations: integrations}
+	reach := tools.KnowledgeReach{Guard: ingest, Roots: tools.NewBotRoots(env.repo, unusedDataFolder), Integrations: integrations}
 	knowledge, err := tools.NewKnowledgeTools(cfg, application.NewKnowledgeUses(env.deps.By(models.ActorBot)), reach, append(lanNetwork(), opts...)...)
 	require.NoError(t, err)
 	return knowledgeEnv{

@@ -13,6 +13,7 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/di"
 )
 
@@ -74,6 +75,40 @@ func TestBotDirectoryHoldingTheDataFolderIsRefusedOnSave(t *testing.T) {
 	stored, err := module.ListBots.Execute(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, stored, "a refused bot is never stored")
+}
+
+// A bot saved before the folder rule, whose directory holds the data folder, can still be paused and renamed while its directory is
+// unchanged; setting that directory anew is refused.
+func TestLegacyBotHoldingTheDataFolderIsEditableWhileItsDirectoryIsUnchanged(t *testing.T) {
+	ctx := context.Background()
+	base := realTempDir(t)
+	dataDir := filepath.Join(base, "iwf")
+	require.NoError(t, os.Mkdir(dataDir, 0o755))
+	handle := dbtest.New(t)
+	module, err := di.NewModule(handle, dataDir, nil)
+	require.NoError(t, err)
+	_, err = module.CreateProvider.Execute(ctx, application.ProviderInput{
+		Name: "Local", Kind: models.KindOpenAI, Credential: models.CredentialAPIKey, BaseURL: "http://127.0.0.1:1", Secret: "k",
+	})
+	require.NoError(t, err)
+	providers, err := module.ListProviders.Execute(ctx)
+	require.NoError(t, err)
+	provider := providers[0].ID()
+	legacy, err := models.NewBot("legacy", botSpecIn(provider, base))
+	require.NoError(t, err)
+	require.NoError(t, persistence.NewRepository(handle).SaveBot(ctx, legacy), "a bot saved before the rule has no check")
+
+	paused := botSpecIn(provider, base)
+	paused.Name, paused.Paused = "Renamed", true
+	updated, err := module.UpdateBot.Execute(ctx, legacy.ID(), paused)
+	require.NoError(t, err)
+	assert.True(t, updated.Paused())
+
+	_, err = module.UpdateBot.Execute(ctx, legacy.ID(), botSpecIn(provider, dataDir))
+	require.ErrorIs(t, err, berrors.ErrInvalidBot)
+	kept, err := module.GetBot.Execute(ctx, legacy.ID())
+	require.NoError(t, err)
+	assert.Equal(t, base, kept.Workdir())
 }
 
 // A directory beside the data folder is saved, existing or not; an update to a refused directory keeps the bot's directory.

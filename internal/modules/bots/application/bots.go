@@ -111,7 +111,7 @@ func NewUpdateBot(bots outbound.BotRepository, providers outbound.ProviderReposi
 }
 
 // Execute fails with ErrBotNotFound, ErrInvalidBot (an invalid field, or a directory that is or contains the data folder) or
-// ErrProviderNotFound.
+// ErrProviderNotFound. The directory is judged only when the bot sets it to a different one (see checkDirectory).
 func (u *UpdateBot) Execute(ctx context.Context, id string, input BotInput) (models.Bot, error) {
 	bot, err := models.NewBot(id, input)
 	if err != nil {
@@ -120,13 +120,29 @@ func (u *UpdateBot) Execute(ctx context.Context, id string, input BotInput) (mod
 	if err := checkProviders(ctx, u.providers, bot); err != nil {
 		return models.Bot{}, fmt.Errorf("update bot: %w", err)
 	}
-	if err := u.folders.Check(ctx, bot.Workdir()); err != nil {
+	if err := u.checkDirectory(ctx, id, bot.Workdir()); err != nil {
 		return models.Bot{}, fmt.Errorf("update bot: %w", err)
 	}
 	if err := u.bots.UpdateBot(ctx, bot); err != nil {
 		return models.Bot{}, fmt.Errorf("update bot: %w", err)
 	}
 	return bot, nil
+}
+
+// checkDirectory judges the directory of the bot only when it is set to a different one. A bot saved before the folder rule keeps
+// its directory, so it can still be paused or edited; setting that directory anew is judged like any other.
+func (u *UpdateBot) checkDirectory(ctx context.Context, id string, workdir string) error {
+	stored, err := u.bots.GetBot(ctx, id)
+	if err != nil {
+		return fmt.Errorf("read the bot: %w", err)
+	}
+	if stored.Workdir() == workdir {
+		return nil
+	}
+	if err := u.folders.Check(ctx, workdir); err != nil {
+		return fmt.Errorf("check the bot's directory: %w", err)
+	}
+	return nil
 }
 
 // BotRuns is what DeleteBot needs from the running scheduler: it stops the bot's runs and waits for them, and it wakes

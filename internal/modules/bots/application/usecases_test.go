@@ -120,6 +120,24 @@ func TestCreateBot(t *testing.T) {
 	}
 }
 
+// A bot saved before the folder rule keeps its directory when only its other fields change, even when the rule refuses that
+// directory: the rule judges a directory only when the bot sets it anew.
+func TestUpdateKeepsAnUnchangedDirectoryTheRuleRefuses(t *testing.T) {
+	repo := newFakeRepo()
+	_, claude := seededProviders(t, repo)
+	ctx := context.Background()
+	chat := models.ModelRef{ProviderID: claude.ID(), Model: "c"}
+	bot, err := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}, openFolders{}).Execute(ctx, application.BotInput{Name: "A", Workdir: "/work/data", Chat: chat})
+	require.NoError(t, err)
+
+	updated, err := application.NewUpdateBot(repo, repo, refusingFolders{refused: "/work/data"}).Execute(ctx, bot.ID(), application.BotInput{Name: "A2", Workdir: "/work/data", Chat: chat, Paused: true})
+
+	require.NoError(t, err)
+	assert.True(t, updated.Paused())
+	assert.Equal(t, "/work/data", repo.bots[bot.ID()].Workdir())
+	assert.Equal(t, "A2", repo.bots[bot.ID()].Name())
+}
+
 func TestUpdateAndDeleteBot(t *testing.T) {
 	repo := newFakeRepo()
 	_, claude := seededProviders(t, repo)

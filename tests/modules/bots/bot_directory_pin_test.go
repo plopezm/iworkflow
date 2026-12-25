@@ -89,7 +89,7 @@ func TestLegacyBotRecordsItsDirectoryOnFirstUse(t *testing.T) {
 	_, err := handle.ExecContext(ctx, `UPDATE bots SET workdir_real = '' WHERE id = 'b1'`)
 	require.NoError(t, err)
 
-	root, err := tools.NewBotRoots(repo)(ctx, "b1")
+	root, err := tools.NewBotRoots(repo, unusedDataFolder)(ctx, "b1")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, root)
@@ -113,7 +113,7 @@ func TestMovedBotDirectoryLinkedToReadOnlyWorkspaceCannotBeWritten(t *testing.T)
 	saved, err := repo.GetBot(ctx, "b1")
 	require.NoError(t, err)
 
-	roots := tools.NewBotRoots(repo)
+	roots := tools.NewBotRoots(repo, unusedDataFolder)
 	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
 	require.NoError(t, err)
 	audit := guard.NewMemoryAuditor()

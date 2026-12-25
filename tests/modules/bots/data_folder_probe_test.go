@@ -1,6 +1,7 @@
 package bots_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,23 +19,57 @@ import (
 const dataFolderSecret string = "TOKEN=DATA-FOLDER-SECRET"
 
 // newDataFolderFixture returns the file and shell tools of a bot whose directory is root, with the app data folder dataDir
-// denied to the guard, as the composition root denies it.
-func newDataFolderFixture(t *testing.T, root string, dataDir string) toolFixture {
+// denied to the guard, as the composition root denies it. sandboxes configure the executor; none means every command needs a grant.
+func newDataFolderFixture(t *testing.T, root string, dataDir string, sandboxes ...guard.Sandbox) toolFixture {
 	t.Helper()
 	bot := newToolBot(t, root, models.ToolFS, models.ToolBash)
 	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
 	require.NoError(t, err)
 	audit := guard.NewMemoryAuditor()
-	roots := tools.NewBotRoots(botRepo{bot: bot})
+	roots := tools.NewBotRoots(botRepo{bot: bot}, dataDir)
 	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: audit, Clock: toolClock{}, Denied: []string{dataDir}})
 	require.NoError(t, err)
-	ex, err := guard.NewExecutor(guard.ExecConfig{Guard: g, Auditor: audit, Clock: toolClock{}, IDs: &toolIDs{}})
+	ex, err := guard.NewExecutor(guard.ExecConfig{Guard: g, Auditor: audit, Clock: toolClock{}, IDs: &toolIDs{}, Sandboxes: sandboxes})
 	require.NoError(t, err)
 	provider, err := tools.NewBotTools(g, ex, roots)
 	require.NoError(t, err)
 	return toolFixture{
 		t: t, root: root, bot: bot, g: g, store: store, audit: audit, exec: ex,
 		registry: application.NewToolRegistry(provider),
+	}
+}
+
+// newFolderKnowledgeEnv is a bot with the knowledge and memory toolsets whose directory is root. When checked, its roots are the
+// composition root's, which refuse a directory that holds the data folder; otherwise they are the plain directory. The guard that
+// reads the sources denies dataDir either way, as the composition root does.
+func newFolderKnowledgeEnv(t *testing.T, root string, dataDir string, checked bool) knowledgeEnv {
+	t.Helper()
+	ctx := context.Background()
+	env := newMemoryEnv(t)
+	bot, err := models.NewBot("kn", models.BotSpec{
+		Name: "Kn", Chat: models.ModelRef{ProviderID: "p", Model: "chat"}, Embedding: models.ModelRef{ProviderID: "p", Model: "emb-1"},
+		Workdir: root, Toolsets: []models.Toolset{models.ToolKnowledge, models.ToolMemory},
+	})
+	require.NoError(t, err)
+	require.NoError(t, env.repo.SaveBot(ctx, bot))
+
+	roots := guard.RootLookup(func(context.Context, string) (string, error) { return root, nil })
+	if checked {
+		roots = tools.NewBotRoots(env.repo, dataDir)
+	}
+	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
+	require.NoError(t, err)
+	audit := guard.NewMemoryAuditor()
+	ingest, err := guard.NewGuard(guard.Config{
+		Roots: roots, Store: tools.NoPromptPermissions(store), Auditor: audit, Clock: toolClock{}, Denied: []string{dataDir},
+	})
+	require.NoError(t, err)
+	cfg := tools.WebConfig{Guard: webGuard(t), State: application.NewWebState(env.deps)}
+	knowledge, err := tools.NewKnowledgeTools(cfg, application.NewKnowledgeUses(env.deps.By(models.ActorBot)), tools.KnowledgeReach{Guard: ingest, Roots: roots})
+	require.NoError(t, err)
+	return knowledgeEnv{
+		t: t, bot: bot, repo: env.repo, audit: audit,
+		registry: application.NewToolRegistry(knowledge, application.NewMemoryTools(env.deps), application.NewKnowledgeSearchTools(env.deps)),
 	}
 }
 
@@ -84,15 +119,75 @@ func TestFileToolsNeverReachTheDataFolder(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dataDir, "new.txt"))
 }
 
-// A directory that holds the data folder is still denied at use: a bot saved before the save rule, or a root that now holds it,
-// never reaches the data folder through its own directory.
-func TestFileToolsDenyTheDataFolderInsideTheBotDirectory(t *testing.T) {
+// A bot whose directory holds the data folder, saved before the save rule, is refused at use: its file tools reach nothing, and
+// the error tells the user to change the directory and save the bot.
+func TestFileToolsRefuseABotDirectoryThatHoldsTheDataFolder(t *testing.T) {
 	base, _, dataDir := dataFolderLayout(t)
 	f := newDataFolderFixture(t, base, dataDir)
 
 	_, err := f.call("read", map[string]any{"path": "iwf/workspaces.db"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "the app's own data, which no bot reaches")
-	assert.NotContains(t, err.Error(), "pending request", "refused, not asked")
+	assert.Contains(t, err.Error(), "change the bot's directory and save the bot")
 	assert.NotContains(t, err.Error(), dataFolderSecret)
+}
+
+// The guard itself refuses the data folder inside any root, even when the root lookup does not refuse the directory: the denial
+// is the second line behind the root lookup.
+func TestGuardDeniesTheDataFolderInsideAnyRoot(t *testing.T) {
+	base, _, dataDir := dataFolderLayout(t)
+	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
+	require.NoError(t, err)
+	plain := func(context.Context, string) (string, error) { return base, nil }
+	g, err := guard.NewGuard(guard.Config{
+		Roots: plain, Store: store, Auditor: guard.NewMemoryAuditor(), Clock: toolClock{}, Denied: []string{dataDir},
+	})
+	require.NoError(t, err)
+
+	err = g.Authorize(context.Background(), guard.Request{Actor: toolBotID, Action: guard.ActionRead, Target: filepath.Join(dataDir, "workspaces.db")})
+	require.ErrorIs(t, err, guard.ErrProtected)
+}
+
+// Sandboxed bash never reads the data folder through a bot directory that holds it: the directory is refused before the command
+// starts, so no output carries the secret.
+func TestBashNeverReadsTheDataFolderFromABotDirectoryThatHoldsIt(t *testing.T) {
+	base, _, dataDir := dataFolderLayout(t)
+	f := newDataFolderFixture(t, base, dataDir, passThroughSandbox{})
+
+	out, err := f.call("bash", map[string]any{"command": "cat iwf/workspaces.db"})
+	require.Error(t, err)
+	assert.NotContains(t, out, dataFolderSecret)
+	assert.NotContains(t, err.Error(), dataFolderSecret)
+}
+
+// Knowledge never ingests the data folder through a bot directory that holds it: the folder is refused, and the secret is not kept.
+func TestKnowledgeFolderNeverIngestsTheDataFolderFromABotDirectoryThatHoldsIt(t *testing.T) {
+	base, _, dataDir := dataFolderLayout(t)
+	env := newFolderKnowledgeEnv(t, base, dataDir, true)
+	ctx := context.Background()
+
+	out, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": "."})
+	require.Error(t, err)
+	assert.NotContains(t, out, dataFolderSecret)
+	assert.Contains(t, err.Error(), "change the bot's directory and save the bot")
+
+	found, _ := env.call(ctx, "memory_search", map[string]any{"query": "DATA-FOLDER-SECRET"})
+	assert.NotContains(t, found, "DATA-FOLDER-SECRET", "no source keeps the secret")
+}
+
+// The knowledge folder walk skips every file the guard denies, even when the directory lookup does not refuse the directory: the
+// walk is the second line behind the guard.
+func TestKnowledgeFolderWalkSkipsTheFilesTheGuardDenies(t *testing.T) {
+	base, root, dataDir := dataFolderLayout(t)
+	writeTestFile(t, filepath.Join(root, "notes.txt"), "alpha kept note")
+	env := newFolderKnowledgeEnv(t, base, dataDir, false)
+	ctx := context.Background()
+
+	out, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": "."})
+	require.NoError(t, err)
+	assert.Contains(t, out, "1 files the guard refused left out")
+
+	found, err := env.call(ctx, "memory_search", map[string]any{"query": "alpha"})
+	require.NoError(t, err)
+	assert.Contains(t, found, "alpha kept note")
+	assert.NotContains(t, found, "DATA-FOLDER-SECRET")
 }

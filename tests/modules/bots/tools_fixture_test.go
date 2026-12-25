@@ -19,6 +19,9 @@ import (
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
+// unusedDataFolder is a data folder no test directory is in or holds, for the fixtures that do not concern it.
+const unusedDataFolder string = "/nonexistent-iwf-data"
+
 // toolBotID is the id of the bot the tool fixtures run as. It is also the actor the guard audits.
 const toolBotID string = "bot1"
 
@@ -106,7 +109,7 @@ func newToolFixture(t *testing.T, sandboxes ...guard.Sandbox) toolFixture {
 	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
 	require.NoError(t, err)
 	audit := guard.NewMemoryAuditor()
-	roots := tools.NewBotRoots(botRepo{bot: bot})
+	roots := tools.NewBotRoots(botRepo{bot: bot}, unusedDataFolder)
 	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: audit, Clock: toolClock{}})
 	require.NoError(t, err)
 	ex, err := guard.NewExecutor(guard.ExecConfig{

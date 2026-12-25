@@ -107,7 +107,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	permStore, err := persistence.NewPermissionStore(db, clock, ids)
 	require.NoError(t, err)
 	audit := persistence.NewGuardAudit(db)
-	botGuard, err := guard.NewGuard(guard.Config{Roots: tools.NewBotRoots(repo), Store: permStore, Auditor: audit, Clock: clock})
+	botGuard, err := guard.NewGuard(guard.Config{Roots: tools.NewBotRoots(repo, unusedDataFolder), Store: permStore, Auditor: audit, Clock: clock})
 	require.NoError(t, err)
 	permissions, err := persistence.NewPermissionBook(permStore, botGuard)
 	require.NoError(t, err)
