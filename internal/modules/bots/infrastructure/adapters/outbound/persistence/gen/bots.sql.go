@@ -23,7 +23,7 @@ func (q *Queries) DeleteBot(ctx context.Context, id string) (int64, error) {
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, system_prompt, chat_provider_id, chat_model, effort, embedding_provider_id, embedding_model, workdir, toolsets, paused
+SELECT id, name, system_prompt, chat_provider_id, chat_model, effort, embedding_provider_id, embedding_model, workdir, toolsets, paused, workdir_real
 FROM bots WHERE id = ?
 `
 
@@ -42,13 +42,14 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.Workdir,
 		&i.Toolsets,
 		&i.Paused,
+		&i.WorkdirReal,
 	)
 	return i, err
 }
 
 const insertBot = `-- name: InsertBot :exec
-INSERT INTO bots (id, name, system_prompt, chat_provider_id, chat_model, effort, embedding_provider_id, embedding_model, workdir, toolsets, paused)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO bots (id, name, system_prompt, chat_provider_id, chat_model, effort, embedding_provider_id, embedding_model, workdir, toolsets, paused, workdir_real)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertBotParams struct {
@@ -63,6 +64,7 @@ type InsertBotParams struct {
 	Workdir             string
 	Toolsets            string
 	Paused              int64
+	WorkdirReal         string
 }
 
 func (q *Queries) InsertBot(ctx context.Context, arg InsertBotParams) error {
@@ -78,12 +80,13 @@ func (q *Queries) InsertBot(ctx context.Context, arg InsertBotParams) error {
 		arg.Workdir,
 		arg.Toolsets,
 		arg.Paused,
+		arg.WorkdirReal,
 	)
 	return err
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, system_prompt, chat_provider_id, chat_model, effort, embedding_provider_id, embedding_model, workdir, toolsets, paused
+SELECT id, name, system_prompt, chat_provider_id, chat_model, effort, embedding_provider_id, embedding_model, workdir, toolsets, paused, workdir_real
 FROM bots ORDER BY name COLLATE NOCASE, id
 `
 
@@ -108,6 +111,7 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.Workdir,
 			&i.Toolsets,
 			&i.Paused,
+			&i.WorkdirReal,
 		); err != nil {
 			return nil, err
 		}
@@ -122,9 +126,29 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 	return items, nil
 }
 
+const recordBotDirectory = `-- name: RecordBotDirectory :execrows
+UPDATE bots SET workdir_real = ?1
+WHERE id = ?2 AND workdir = ?3 AND (workdir_real = '' OR workdir_real = ?1)
+`
+
+type RecordBotDirectoryParams struct {
+	RealPath string
+	ID       string
+	Workdir  string
+}
+
+// Stores the real path of the directory only while the bot still has that directory and no other record.
+func (q *Queries) RecordBotDirectory(ctx context.Context, arg RecordBotDirectoryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordBotDirectory, arg.RealPath, arg.ID, arg.Workdir)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateBot = `-- name: UpdateBot :execrows
 UPDATE bots SET name = ?, system_prompt = ?, chat_provider_id = ?, chat_model = ?, effort = ?, embedding_provider_id = ?,
-    embedding_model = ?, workdir = ?, toolsets = ?, paused = ?
+    embedding_model = ?, workdir = ?, workdir_real = ?, toolsets = ?, paused = ?
 WHERE id = ?
 `
 
@@ -137,6 +161,7 @@ type UpdateBotParams struct {
 	EmbeddingProviderID sql.NullString
 	EmbeddingModel      string
 	Workdir             string
+	WorkdirReal         string
 	Toolsets            string
 	Paused              int64
 	ID                  string
@@ -152,6 +177,7 @@ func (q *Queries) UpdateBot(ctx context.Context, arg UpdateBotParams) (int64, er
 		arg.EmbeddingProviderID,
 		arg.EmbeddingModel,
 		arg.Workdir,
+		arg.WorkdirReal,
 		arg.Toolsets,
 		arg.Paused,
 		arg.ID,

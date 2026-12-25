@@ -82,12 +82,17 @@ func resolvedDir(t *testing.T) string {
 	return dir
 }
 
-// newToolBot builds a bot whose directory is root and whose toolsets are given.
+// newToolBot builds a bot whose directory is root and whose toolsets are given. The bot is saved as the repository saves it: it
+// carries the real path root had then.
 func newToolBot(t *testing.T, root string, toolsets ...models.Toolset) models.Bot {
 	t.Helper()
 	bot, err := models.NewBot(toolBotID, models.BotSpec{
 		Name: "Bot", Chat: models.ModelRef{ProviderID: "p", Model: "m"}, Workdir: root, Toolsets: toolsets,
 	})
+	require.NoError(t, err)
+	real, err := filepath.EvalSymlinks(root)
+	require.NoError(t, err)
+	bot, err = bot.WithRealWorkdir(real)
 	require.NoError(t, err)
 	return bot
 }

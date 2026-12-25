@@ -54,6 +54,7 @@ type Bot struct {
 	Workdir             string
 	Toolsets            string
 	Paused              int64
+	WorkdirReal         string
 }
 
 type BotFetchException struct {

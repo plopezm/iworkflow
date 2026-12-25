@@ -62,6 +62,15 @@ func TestProviderRoundTrip(t *testing.T) {
 	require.NoError(t, repo.DeleteProvider(ctx, "p1"))
 }
 
+// storedAs returns the bot as the repository stores it: saving records the real path of its directory. The directories of these
+// tests do not exist, so the record is the configured path.
+func storedAs(t *testing.T, bot models.Bot) models.Bot {
+	t.Helper()
+	recorded, err := bot.WithRealWorkdir(bot.Workdir())
+	require.NoError(t, err)
+	return recorded
+}
+
 func TestBotRoundTripAndProviderRestrict(t *testing.T) {
 	ctx := context.Background()
 	repo := persistence.NewRepository(dbtest.New(t))
@@ -74,7 +83,7 @@ func TestBotRoundTripAndProviderRestrict(t *testing.T) {
 	require.NoError(t, repo.SaveBot(ctx, bot))
 	got, err := repo.GetBot(ctx, "b1")
 	require.NoError(t, err)
-	assert.Equal(t, bot, got, "toolsets, effort, workdir, paused flag and both models survive the round trip")
+	assert.Equal(t, storedAs(t, bot), got, "toolsets, effort, workdir, paused flag and both models survive the round trip")
 	assert.Equal(t, "/work/b1", got.Workdir())
 	assert.Equal(t, models.EffortHigh, got.Effort())
 
@@ -112,7 +121,7 @@ func TestBotRejectsMissingProviderWithoutStoring(t *testing.T) {
 	assert.ErrorIs(t, repo.UpdateBot(ctx, moved), berrors.ErrProviderNotFound)
 	got, err := repo.GetBot(ctx, "b2")
 	require.NoError(t, err)
-	assert.Equal(t, stored, got, "a refused update leaves the bot as stored")
+	assert.Equal(t, storedAs(t, stored), got, "a refused update leaves the bot as stored")
 }
 
 func TestListBotsOrderedByNameAndUpdate(t *testing.T) {
@@ -133,6 +142,6 @@ func TestListBotsOrderedByNameAndUpdate(t *testing.T) {
 	require.NoError(t, repo.UpdateBot(ctx, edited))
 	got, err := repo.GetBot(ctx, "m")
 	require.NoError(t, err)
-	assert.Equal(t, edited, got)
+	assert.Equal(t, storedAs(t, edited), got)
 	assert.ErrorIs(t, repo.UpdateBot(ctx, newBot(t, "none", chat, models.ModelRef{})), berrors.ErrBotNotFound)
 }

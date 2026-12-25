@@ -17,6 +17,9 @@ type BotRepository interface {
 	SaveBot(ctx context.Context, bot models.Bot) error
 	// UpdateBot replaces every editable field. It fails with ErrBotNotFound or ErrProviderNotFound.
 	UpdateBot(ctx context.Context, bot models.Bot) error
+	// RecordDirectory stores real as the real path of the bot's directory, when the bot still has the directory workdir and
+	// has no record or the same one. It reports false when it stored nothing.
+	RecordDirectory(ctx context.Context, id string, workdir string, real string) (bool, error)
 	// DeleteBot removes the bot. It fails with ErrBotNotFound.
 	DeleteBot(ctx context.Context, id string) error
 }

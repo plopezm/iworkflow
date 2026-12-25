@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"modernc.org/sqlite"
 
@@ -124,8 +125,12 @@ func (r *Repository) GetBot(ctx context.Context, id string) (models.Bot, error) 
 	return toBot(gen.Bot(row))
 }
 
-// SaveBot inserts a new bot; a missing provider fails with ErrProviderNotFound.
+// SaveBot inserts a new bot, recording the real path of its directory now; a missing provider fails with ErrProviderNotFound.
 func (r *Repository) SaveBot(ctx context.Context, bot models.Bot) error {
+	bot, err := recordDirectory(bot)
+	if err != nil {
+		return err
+	}
 	toolsets, err := encodeToolsets(bot)
 	if err != nil {
 		return err
@@ -134,7 +139,7 @@ func (r *Repository) SaveBot(ctx context.Context, bot models.Bot) error {
 		ID: bot.ID(), Name: bot.Name(), SystemPrompt: bot.SystemPrompt(),
 		ChatProviderID: bot.Chat().ProviderID, ChatModel: bot.Chat().Model, Effort: string(bot.Effort()),
 		EmbeddingProviderID: optionalText(bot.Embedding().ProviderID), EmbeddingModel: bot.Embedding().Model,
-		Workdir: bot.Workdir(), Toolsets: toolsets, Paused: boolInt(bot.Paused()),
+		Workdir: bot.Workdir(), WorkdirReal: bot.RealWorkdir(), Toolsets: toolsets, Paused: boolInt(bot.Paused()),
 	})
 	if isForeignKey(err) {
 		return berrors.ErrProviderNotFound
@@ -145,8 +150,12 @@ func (r *Repository) SaveBot(ctx context.Context, bot models.Bot) error {
 	return nil
 }
 
-// UpdateBot replaces every editable field.
+// UpdateBot replaces every editable field and records the real path of the directory it is saved with.
 func (r *Repository) UpdateBot(ctx context.Context, bot models.Bot) error {
+	bot, err := recordDirectory(bot)
+	if err != nil {
+		return err
+	}
 	toolsets, err := encodeToolsets(bot)
 	if err != nil {
 		return err
@@ -155,7 +164,7 @@ func (r *Repository) UpdateBot(ctx context.Context, bot models.Bot) error {
 		ID: bot.ID(), Name: bot.Name(), SystemPrompt: bot.SystemPrompt(),
 		ChatProviderID: bot.Chat().ProviderID, ChatModel: bot.Chat().Model, Effort: string(bot.Effort()),
 		EmbeddingProviderID: optionalText(bot.Embedding().ProviderID), EmbeddingModel: bot.Embedding().Model,
-		Workdir: bot.Workdir(), Toolsets: toolsets, Paused: boolInt(bot.Paused()),
+		Workdir: bot.Workdir(), WorkdirReal: bot.RealWorkdir(), Toolsets: toolsets, Paused: boolInt(bot.Paused()),
 	})
 	if isForeignKey(err) {
 		return berrors.ErrProviderNotFound
@@ -163,10 +172,38 @@ func (r *Repository) UpdateBot(ctx context.Context, bot models.Bot) error {
 	return affected(changed, err, berrors.ErrBotNotFound)
 }
 
+// RecordDirectory stores real as the bot's recorded directory when the bot still has the directory workdir and has no record or
+// the same one. It reports false when nothing was stored.
+func (r *Repository) RecordDirectory(ctx context.Context, id string, workdir string, real string) (bool, error) {
+	changed, err := r.queries.RecordBotDirectory(ctx, gen.RecordBotDirectoryParams{RealPath: real, ID: id, Workdir: workdir})
+	if err != nil {
+		return false, repositoryError(err)
+	}
+	return changed > 0, nil
+}
+
 // DeleteBot removes the bot.
 func (r *Repository) DeleteBot(ctx context.Context, id string) error {
 	changed, err := r.queries.DeleteBot(ctx, id)
 	return affected(changed, err, berrors.ErrBotNotFound)
+}
+
+// recordDirectory returns bot with the real path of its directory recorded now (see realDirectory).
+func recordDirectory(bot models.Bot) (models.Bot, error) {
+	recorded, err := bot.WithRealWorkdir(realDirectory(bot.Workdir()))
+	if err != nil {
+		return models.Bot{}, fmt.Errorf("record the directory of bot %s: %w", bot.ID(), err)
+	}
+	return recorded, nil
+}
+
+// realDirectory is the path the directory's configured path leads to, with every link resolved. A directory that does not
+// resolve (it is missing) is recorded as configured: it grants nothing until it resolves to that same path.
+func realDirectory(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
 }
 
 func toProvider(row gen.BotProvider) (models.Provider, error) {
@@ -190,6 +227,10 @@ func toBot(row gen.Bot) (models.Bot, error) {
 	})
 	if err != nil {
 		return models.Bot{}, fmt.Errorf("%w: stored bot %s: %w", berrors.ErrRepository, row.ID, err)
+	}
+	bot, err = bot.WithRealWorkdir(row.WorkdirReal)
+	if err != nil {
+		return models.Bot{}, fmt.Errorf("%w: stored bot %s directory record: %w", berrors.ErrRepository, row.ID, err)
 	}
 	return bot, nil
 }

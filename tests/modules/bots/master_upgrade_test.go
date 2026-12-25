@@ -17,7 +17,7 @@ const masterHighestVersion int64 = 20261224120000
 
 // botsVersions are the bots migrations in the order they run: create_bots, add_claude_code_provider, create_bot_schedules,
 // create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance, bot_tool_approval,
-// bot_permission_detail, create_bot_workspace_access and bot_workspace_real_path.
+// bot_permission_detail, create_bot_workspace_access, bot_workspace_real_path and bot_workdir_real_path.
 var botsVersions = []int64{
 	20261224150000,
 	20261224160000,
@@ -30,6 +30,7 @@ var botsVersions = []int64{
 	20261224230000,
 	20261224240000,
 	20261224250000,
+	20261224260000,
 }
 
 // botsTables are the tables the bots migrations create.
@@ -117,7 +118,13 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The newest bots step is the real path of the workspace access; it reverts alone and leaves the table before it.
+	// The newest bots step is the bot directory record; it reverts alone and leaves the workspace access step before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the bot directory record step reverts alone")
+	assert.Equal(t, 0, columnCount(t, handle, "bots", "workdir_real"), "the bot directory record column goes")
+	assert.Equal(t, 1, columnCount(t, handle, "bot_workspace_access", "real_path"), "the workspace access real path is still applied")
+
+	// Then the workspace access real path step reverts alone and leaves the table before it.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the real path step reverts alone")
 	assert.Equal(t, 0, columnCount(t, handle, "bot_workspace_access", "real_path"), "the real path column goes")

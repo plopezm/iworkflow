@@ -92,8 +92,10 @@ type Bot struct {
 	embedding    ModelRef
 	effort       Effort
 	workdir      string
-	toolsets     []Toolset
-	paused       bool
+	// workdirReal is the real path the directory had when the bot was saved; empty means no record yet.
+	workdirReal string
+	toolsets    []Toolset
+	paused      bool
 }
 
 // NewBot validates the spec and builds the bot. The id must be a safe file name (see ValidateID), because the bot's
@@ -180,6 +182,19 @@ func (b Bot) Effort() Effort { return b.effort }
 
 // Workdir is the absolute directory the bot is confined to; leaving it needs the user's permission.
 func (b Bot) Workdir() string { return b.workdir }
+
+// RealWorkdir is the real path the directory had when the bot was saved, or empty when no record exists yet.
+func (b Bot) RealWorkdir() string { return b.workdirReal }
+
+// WithRealWorkdir returns the bot with real recorded as the real path of its directory. real is empty (no record) or an
+// absolute clean path; the bot itself is not changed.
+func (b Bot) WithRealWorkdir(real string) (Bot, error) {
+	if real != "" && (!filepath.IsAbs(real) || filepath.Clean(real) != real || strings.ContainsRune(real, 0)) {
+		return Bot{}, invalidBot("the recorded directory must be an absolute clean path")
+	}
+	b.workdirReal = real
+	return b, nil
+}
 
 // Toolsets returns a copy of the enabled toolsets, sorted.
 func (b Bot) Toolsets() []Toolset { return append([]Toolset(nil), b.toolsets...) }

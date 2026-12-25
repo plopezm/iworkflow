@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -80,14 +81,44 @@ func within(parent, child string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-// NewBotRoots returns the guard's root lookup for bots: the root of an actor is the directory assigned to the bot
-// with that id, read from the bot repository on every call, so a changed directory applies to the next action.
+// ErrBotDirectoryChanged reports that the bot's directory is not the folder the bot was saved with: it is missing, or its
+// configured path now leads somewhere else. The bot's directory grants nothing until the bot is saved again.
+var ErrBotDirectoryChanged error = errors.New("the bot's directory changed since the bot was saved; save the bot again to use it")
+
+// NewBotRoots returns the guard's root lookup for bots: the root of an actor is the real path of the directory assigned to the
+// bot with that id, read from the bot repository on every call. The directory is used only while its configured path still
+// leads to the real path recorded when the bot was saved (see verifiedDirectory), so the file tools, the bash sandbox, the skill
+// runs and the run prompt all refuse a directory that was replaced by a link, moved or deleted.
 func NewBotRoots(bots outbound.BotRepository) guard.RootLookup {
 	return func(ctx context.Context, actor string) (string, error) {
 		bot, err := bots.GetBot(ctx, actor)
 		if err != nil {
 			return "", fmt.Errorf("read bot %s: %w", actor, err)
 		}
-		return bot.Workdir(), nil
+		return verifiedDirectory(ctx, bots, bot)
 	}
+}
+
+// verifiedDirectory returns the real path of the bot's directory when the configured path still leads to the recorded real path.
+// A bot saved before the record existed has none: its first use records the real path it has now, and the directory is granted.
+// Any other directory is ErrBotDirectoryChanged, and nothing is recorded for it.
+func verifiedDirectory(ctx context.Context, bots outbound.BotRepository, bot models.Bot) (string, error) {
+	current, err := filepath.EvalSymlinks(bot.Workdir())
+	if err != nil {
+		return "", fmt.Errorf("%w: %s cannot be found: %w", ErrBotDirectoryChanged, bot.Workdir(), err)
+	}
+	if recorded := bot.RealWorkdir(); recorded != "" {
+		if current != recorded {
+			return "", fmt.Errorf("%w: %s leads to %s, not to %s saved with the bot", ErrBotDirectoryChanged, bot.Workdir(), current, recorded)
+		}
+		return current, nil
+	}
+	stored, err := bots.RecordDirectory(ctx, bot.ID(), bot.Workdir(), current)
+	if err != nil {
+		return "", fmt.Errorf("record the directory of bot %s: %w", bot.ID(), err)
+	}
+	if !stored {
+		return "", fmt.Errorf("%w: %s changed while it was recorded", ErrBotDirectoryChanged, bot.Workdir())
+	}
+	return current, nil
 }
