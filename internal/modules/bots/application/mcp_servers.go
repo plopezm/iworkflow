@@ -386,8 +386,16 @@ func restoreRedactedQuery(submitted string, stored string) (string, error) {
 			hiddenKeys[queryClass(part)] = true
 		}
 	}
+	hidden := map[string]int{}
+	for _, part := range segments {
+		if isHiddenSegment(part) {
+			hidden[queryClass(part)]++
+		}
+	}
 	for class := range hiddenKeys {
-		if submittedCount[class] < len(storedParts[class]) {
+		// With a different number of values, the hidden ones are unambiguous only when every stored value is kept.
+		changed := submittedCount[class] != len(storedParts[class])
+		if submittedCount[class] < len(storedParts[class]) || (changed && hidden[class] != len(storedParts[class])) {
 			return "", fmt.Errorf("%w: the query key %s has %d values stored and %d submitted: give every value of it again", berrors.ErrInvalidMCPServer, classLabel(class), len(storedParts[class]), submittedCount[class])
 		}
 	}

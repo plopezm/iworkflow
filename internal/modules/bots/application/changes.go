@@ -110,6 +110,12 @@ func restoreSource(ctx context.Context, tx outbound.MemoryChangeStore, memoryID 
 	if err != nil {
 		return fmt.Errorf("restore knowledge source: %w", err)
 	}
+	switch _, err := tx.FindKnowledgeSource(ctx, source.Kind(), source.Locator()); {
+	case err == nil:
+		return fmt.Errorf("%w: %s was added again since it was removed, so there is nothing to restore", berrors.ErrInvalidChange, source.Locator())
+	case !errors.Is(err, berrors.ErrKnowledgeNotFound):
+		return fmt.Errorf("find knowledge source: %w", err)
+	}
 	if err := tx.InsertKnowledgeSource(ctx, source); err != nil {
 		return fmt.Errorf("record knowledge source: %w", err)
 	}

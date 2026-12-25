@@ -105,6 +105,16 @@ func (c *Client) ListTools(ctx context.Context, server models.MCPServer, run out
 	return tools, nil
 }
 
+// refusedBeforeRunning reports whether a JSON-RPC error code means the request was never executed: it could not be parsed, was
+// not a request, named no method or carried invalid parameters.
+func refusedBeforeRunning(code int64) bool {
+	switch code {
+	case jsonrpc.CodeParseError, jsonrpc.CodeInvalidRequest, jsonrpc.CodeMethodNotFound, jsonrpc.CodeInvalidParams:
+		return true
+	}
+	return false
+}
+
 // CallTool connects to the server, calls the tool with the arguments and returns its text, bounded, then closes the connection.
 // A tool that reports an error is an error whose message is the text the tool gave.
 func (c *Client) CallTool(ctx context.Context, server models.MCPServer, run outbound.MCPRun, tool string, args json.RawMessage) (string, error) {
@@ -122,9 +132,9 @@ func (c *Client) CallTool(ctx context.Context, server models.MCPServer, run outb
 	result, err := cn.session.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		cn.close()
-		// A JSON-RPC error answer is the server's refusal of the call: the tool did not run.
+		// Only the protocol's own refusals happen before a tool runs. Any other error answer can follow a side effect.
 		var refused *jsonrpc.Error
-		if errors.As(err, &refused) {
+		if errors.As(err, &refused) && refusedBeforeRunning(refused.Code) {
 			return "", cn.explain(fmt.Errorf("call %s: the server answered with an error, so the tool did not run: %w", tool, err))
 		}
 		// Any other failure comes after the request was sent, so the tool may have run: an answer that is too large or cut is not read.
@@ -185,7 +195,10 @@ func newStderrCapture(secrets []string) *headWriter {
 // stderrText returns the head of a local server's stderr with its secrets removed, bounded to the head size. A secret that the
 // buffer still cuts at its end is removed as well, so no part of a secret is shown.
 func stderrText(w *headWriter, secrets []string) string {
-	text := trimSecretStart(redact(w.text(), secrets), secrets)
+	text := redact(w.text(), secrets)
+	if w.wasCut() {
+		text = trimSecretStart(text, secrets)
+	}
 	if len(text) > stderrHeadBytes {
 		text = text[:stderrHeadBytes]
 	}
@@ -550,19 +563,29 @@ type headWriter struct {
 	mu    sync.Mutex
 	buf   bytes.Buffer
 	limit int
+	// cut says the server wrote more than was kept.
+	cut bool
 }
 
 // Write keeps what fits and reports every byte as written, so the server is never blocked on its stderr.
 func (w *headWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if room := w.limit - w.buf.Len(); room > 0 {
-		if len(p) < room {
-			room = len(p)
-		}
-		w.buf.Write(p[:room])
+	room := max(w.limit-w.buf.Len(), 0)
+	if len(p) > room {
+		w.cut = true
+	} else {
+		room = len(p)
 	}
+	w.buf.Write(p[:room])
 	return len(p), nil
+}
+
+// wasCut reports whether the server wrote more than was kept.
+func (w *headWriter) wasCut() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.cut
 }
 
 // text returns what was kept.
