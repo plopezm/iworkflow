@@ -14,10 +14,10 @@ import (
 // the partial answer alone.
 func TestBtwQuestionCardShowsTheReasonOfAFailedQuestionEvenWhenItHoldsAPartialAnswer(t *testing.T) {
 	t.Parallel()
-	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwQuestionView{{
+	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwConversationView{{
 		ID:      "q1",
 		AskedAt: "2026-12-22 10:15",
-		Turn:    state.BtwTurnView{Question: "¿Uno?", Answer: "Empezó a responder", Status: state.BtwFailed, Error: "Motivo del fallo"},
+		Turns:   []state.BtwTurnView{{Question: "¿Uno?", Answer: "Empezó a responder", Status: state.BtwFailed, Error: "Motivo del fallo"}},
 	}}, true)
 
 	html := renderIn(t, i18n.Es, components.BtwQuestionsList(view, ""))

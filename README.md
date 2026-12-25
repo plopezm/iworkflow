@@ -21,7 +21,7 @@
 - **Task graph**: chain tasks on a board; a task starts by itself once its predecessors are merged.
 - **Usage limits at a glance**: a usage bar shows your Claude and Codex five-hour and weekly windows, and tasks stopped by a limit resume when it renews.
 - **Task hooks**: run scripts or agent prompts before or after a task starts or finishes, per project.
-- **btw side questions**: ask about a task's context in a read-only thread that never enters the agent's conversation (Claude, pi and gentle-shell runtimes). The questions and their answers are kept with the task and listed under Actions → btw questions; [how it works](docs/btw.md).
+- **btw side questions**: ask about a task's context in a read-only window that never enters the agent's conversation (Claude, pi and gentle-shell runtimes). Each window is a conversation: follow-ups go in the same window and see only its own context. The conversations are kept with the task, survive a restart, and are listed under Actions → btw questions; [how it works](docs/btw.md).
 - **Bots**: configurable agents with their own memory (SQLite and RAG), markdown and script skills, schedules, a reversible change history and a chat. They work only inside an assigned directory: leaving it, or a sensitive web action, asks you first; [how it works](docs/bots.md).
 - **Work summaries**: pick two dates and get a concise Markdown report of the tasks finished or in progress, with Jira/MR links, viewable and downloadable as PDF; [how it works](docs/summaries.md).
 - **Integrated**: GitLab / GitHub (MR/PR and CI status), Jira Server / Data Center and Engram memory.
@@ -120,7 +120,7 @@ The limits of this version: remote tasks run in Terminal mode only, and only Cla
 | [Workspace, board and lifecycle](docs/workspace.md) | Tabbed workspace, task graph, task states, [usage limits](docs/workspace.md#usage-limits), [task hooks](docs/workspace.md#task-hooks) |
 | [Multi-project tasks](docs/multi-project.md) | One task across several repositories: when to use it, how to create it, what the agent sees, and how review, merge, GitLab/GitHub and Jira fit in |
 | [Agent modes: Chat and Terminal](docs/agent-modes.md) | How a task shows its agent as a chat or as the agent's own terminal, and how to choose the mode |
-| [btw side questions](docs/btw.md) | Ask about a task without touching its conversation: the `/btw` thread, the list of questions, shortcuts, what is discarded and the limits |
+| [btw side questions](docs/btw.md) | Ask about a task without touching its conversation: the `/btw` window and its follow-ups, the list of conversations, shortcuts, what is deleted and the limits |
 | [Bots](docs/bots.md) | Agents with their own memory, skills and schedules, confined to a directory: providers, permissions, the web-read rule, memory, skills, schedules, change history and undo, chat, and the limits |
 | [Appearance](docs/appearance.md) | Color scheme and themes, panel and window transparency, blur, chat bubbles, accent glow |
 | [Work summaries](docs/summaries.md) | Generate a Markdown report of the tasks finished or in progress between two dates, with Jira/MR links, and view or download it as PDF |

@@ -52,10 +52,12 @@ func TestStartFailsTheBtwQuestionsLeftStreamingByTheLastProcess(t *testing.T) {
 
 	require.NoError(t, application.Start(ctx))
 
-	listed, err := application.tasks.Btw.Questions(ctx, taskID)
+	conversations, err := application.tasks.Btw.Conversations(ctx, taskID)
 	require.NoError(t, err)
-	require.Len(t, listed, 1)
-	assert.Equal(t, tasksmodels.BtwTurnFailed, listed[0].Status)
-	assert.Equal(t, "the answer was interrupted by a restart", listed[0].Error)
-	assert.NotNil(t, listed[0].EndedAt)
+	require.Len(t, conversations, 1)
+	require.Len(t, conversations[0].Turns, 1)
+	listed := conversations[0].Turns[0]
+	assert.Equal(t, tasksmodels.BtwTurnFailed, listed.Status)
+	assert.Equal(t, "the answer was interrupted by a restart", listed.Error)
+	assert.NotNil(t, listed.EndedAt)
 }

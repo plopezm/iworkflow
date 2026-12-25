@@ -73,10 +73,10 @@ func (fx *forgetFixture) btwNotices() int {
 // deletion, and the open lists were told of the change after it.
 func (fx *forgetFixture) assertForgotten(t *testing.T, noticesBefore int) {
 	t.Helper()
-	listed, err := fx.btw.Questions(context.Background(), fx.task.ID)
+	listed, err := fx.store.ListByTask(context.Background(), fx.task.ID)
 	require.NoError(t, err)
 	assert.Empty(t, listed, "the stored questions of the task are deleted")
-	_, live := fx.btw.Snapshot(fx.task.ID)
+	_, live := fx.btw.Live(fx.task.ID)
 	assert.False(t, live, "the composer thread of the task is cleared")
 	select {
 	case <-fx.fork.left:
@@ -89,10 +89,10 @@ func (fx *forgetFixture) assertForgotten(t *testing.T, noticesBefore int) {
 // assertKept checks that nothing was deleted: both questions are listed and the thread still exists.
 func (fx *forgetFixture) assertKept(t *testing.T) {
 	t.Helper()
-	listed, err := fx.btw.Questions(context.Background(), fx.task.ID)
+	listed, err := fx.store.ListByTask(context.Background(), fx.task.ID)
 	require.NoError(t, err)
 	assert.Len(t, listed, 2, "a failed action keeps the stored questions")
-	_, live := fx.btw.Snapshot(fx.task.ID)
+	_, live := fx.btw.Live(fx.task.ID)
 	assert.True(t, live, "a failed action keeps the thread")
 }
 

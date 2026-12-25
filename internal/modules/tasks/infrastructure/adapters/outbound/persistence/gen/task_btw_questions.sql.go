@@ -66,46 +66,25 @@ func (q *Queries) FinishBtwQuestion(ctx context.Context, arg FinishBtwQuestionPa
 	return result.RowsAffected()
 }
 
-const getBtwQuestion = `-- name: GetBtwQuestion :one
-SELECT seq, id, task_id, question, answer, status, error, asked_at, ended_at
-FROM task_btw_questions
-WHERE id = ?1
-`
-
-func (q *Queries) GetBtwQuestion(ctx context.Context, id string) (TaskBtwQuestion, error) {
-	row := q.db.QueryRowContext(ctx, getBtwQuestion, id)
-	var i TaskBtwQuestion
-	err := row.Scan(
-		&i.Seq,
-		&i.ID,
-		&i.TaskID,
-		&i.Question,
-		&i.Answer,
-		&i.Status,
-		&i.Error,
-		&i.AskedAt,
-		&i.EndedAt,
-	)
-	return i, err
-}
-
 const insertBtwQuestion = `-- name: InsertBtwQuestion :exec
-INSERT INTO task_btw_questions (id, task_id, question, answer, status, error, asked_at, ended_at)
-VALUES (?1, ?2, ?3, '', ?4, NULL, ?5, NULL)
+INSERT INTO task_btw_questions (id, task_id, conversation_id, question, answer, status, error, asked_at, ended_at)
+VALUES (?1, ?2, ?3, ?4, '', ?5, NULL, ?6, NULL)
 `
 
 type InsertBtwQuestionParams struct {
-	ID       string
-	TaskID   string
-	Question string
-	Status   string
-	AskedAt  string
+	ID             string
+	TaskID         string
+	ConversationID string
+	Question       string
+	Status         string
+	AskedAt        string
 }
 
 func (q *Queries) InsertBtwQuestion(ctx context.Context, arg InsertBtwQuestionParams) error {
 	_, err := q.db.ExecContext(ctx, insertBtwQuestion,
 		arg.ID,
 		arg.TaskID,
+		arg.ConversationID,
 		arg.Question,
 		arg.Status,
 		arg.AskedAt,
@@ -113,26 +92,99 @@ func (q *Queries) InsertBtwQuestion(ctx context.Context, arg InsertBtwQuestionPa
 	return err
 }
 
+const listBtwQuestionsByConversation = `-- name: ListBtwQuestionsByConversation :many
+SELECT seq, id, task_id, conversation_id, question, answer, status, error, asked_at, ended_at
+FROM task_btw_questions
+WHERE task_id = ?1 AND conversation_id = ?2
+ORDER BY seq ASC
+`
+
+type ListBtwQuestionsByConversationParams struct {
+	TaskID         string
+	ConversationID string
+}
+
+type ListBtwQuestionsByConversationRow struct {
+	Seq            int64
+	ID             string
+	TaskID         string
+	ConversationID string
+	Question       string
+	Answer         string
+	Status         string
+	Error          *string
+	AskedAt        string
+	EndedAt        *string
+}
+
+func (q *Queries) ListBtwQuestionsByConversation(ctx context.Context, arg ListBtwQuestionsByConversationParams) ([]ListBtwQuestionsByConversationRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBtwQuestionsByConversation, arg.TaskID, arg.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBtwQuestionsByConversationRow
+	for rows.Next() {
+		var i ListBtwQuestionsByConversationRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.TaskID,
+			&i.ConversationID,
+			&i.Question,
+			&i.Answer,
+			&i.Status,
+			&i.Error,
+			&i.AskedAt,
+			&i.EndedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBtwQuestionsByTask = `-- name: ListBtwQuestionsByTask :many
-SELECT seq, id, task_id, question, answer, status, error, asked_at, ended_at
+SELECT seq, id, task_id, conversation_id, question, answer, status, error, asked_at, ended_at
 FROM task_btw_questions
 WHERE task_id = ?1
 ORDER BY seq DESC
 `
 
-func (q *Queries) ListBtwQuestionsByTask(ctx context.Context, taskID string) ([]TaskBtwQuestion, error) {
+type ListBtwQuestionsByTaskRow struct {
+	Seq            int64
+	ID             string
+	TaskID         string
+	ConversationID string
+	Question       string
+	Answer         string
+	Status         string
+	Error          *string
+	AskedAt        string
+	EndedAt        *string
+}
+
+func (q *Queries) ListBtwQuestionsByTask(ctx context.Context, taskID string) ([]ListBtwQuestionsByTaskRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBtwQuestionsByTask, taskID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []TaskBtwQuestion
+	var items []ListBtwQuestionsByTaskRow
 	for rows.Next() {
-		var i TaskBtwQuestion
+		var i ListBtwQuestionsByTaskRow
 		if err := rows.Scan(
 			&i.Seq,
 			&i.ID,
 			&i.TaskID,
+			&i.ConversationID,
 			&i.Question,
 			&i.Answer,
 			&i.Status,

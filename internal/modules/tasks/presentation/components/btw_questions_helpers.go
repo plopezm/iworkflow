@@ -28,19 +28,28 @@ func BtwQuestionFallbackTitle(ctx context.Context) string {
 	return msgBtwQuestionFallback.T(ctx)
 }
 
-// btwQuestionAttrs makes the answer tab ask for itself while its answer is written. A question that ended, or that is
-// no longer in the task, carries no refresh.
-func btwQuestionAttrs(page state.BtwQuestionPage) templ.Attributes {
-	if !page.Found || page.Question.Turn.Status != state.BtwStreaming {
-		return templ.Attributes{}
+// btwTurnsAttrs makes the turns of a window refresh: when a btw question is asked or changes, from any tab, and every 600 ms
+// while an answer is written. Each refresh morphs the turns element itself, so the text grows in place.
+func btwTurnsAttrs(page state.BtwQuestionPage) templ.Attributes {
+	trigger := state.BtwQuestionsChangedTrigger + ", " + state.BtwQuestionsStreamTrigger(page.TaskID)
+	if page.Found && page.Conversation.Streaming() {
+		trigger += ", every 600ms"
 	}
 	return templ.Attributes{
-		"hx-get":     state.BtwQuestionBodyPath(page.TaskID, page.Question.ID, page.Scope),
-		"hx-trigger": "every 600ms",
+		"hx-get":     state.BtwQuestionBodyPath(page.TaskID, page.Conversation.ID, page.Scope),
+		"hx-trigger": trigger,
 		"hx-sync":    "this:replace",
 		"hx-target":  "this",
 		"hx-swap":    "morph:outerHTML",
 	}
+}
+
+// btwFirstQuestion is the question that named a conversation: its first turn. It is empty for a conversation without turns.
+func btwFirstQuestion(conversation state.BtwConversationView) string {
+	if len(conversation.Turns) == 0 {
+		return ""
+	}
+	return conversation.Turns[0].Question
 }
 
 // btwEntryAttrs makes the entry ask for itself when a btw question is asked, and every 600 ms while an answer is written.

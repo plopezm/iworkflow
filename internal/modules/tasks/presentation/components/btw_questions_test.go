@@ -11,19 +11,20 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// listQuestion is one question of the list: a finished one answers its text, a streaming one has none yet.
-func listQuestion(id string, text string, status state.BtwStatus, answer string) state.BtwQuestionView {
-	return state.BtwQuestionView{
+// listQuestion is one conversation of the list with a single question: a finished one answers its text, a streaming one has
+// none yet.
+func listQuestion(id string, text string, status state.BtwStatus, answer string) state.BtwConversationView {
+	return state.BtwConversationView{
 		ID:      id,
 		AskedAt: "2026-12-22 10:15",
-		Turn:    state.BtwTurnView{Question: text, Answer: answer, Status: status},
+		Turns:   []state.BtwTurnView{{Question: text, Answer: answer, Status: status}},
 	}
 }
 
 // The list refreshes itself with a morph, so the reader keeps its focus and scroll, and it stays on its scope.
 func TestBtwQuestionsListRefreshesItselfWithAMorphAndKeepsItsScope(t *testing.T) {
 	t.Parallel()
-	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwQuestionView{listQuestion("q1", "¿Qué hace?", state.BtwDone, "Hace X")}, true)
+	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwConversationView{listQuestion("q1", "¿Qué hace?", state.BtwDone, "Hace X")}, true)
 
 	html := renderIn(t, i18n.Es, components.BtwQuestionsList(view, ""))
 
@@ -36,7 +37,7 @@ func TestBtwQuestionsListRefreshesItselfWithAMorphAndKeepsItsScope(t *testing.T)
 
 func TestBtwQuestionsListPollsWhileAnAnswerIsWritten(t *testing.T) {
 	t.Parallel()
-	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwQuestionView{listQuestion("q1", "¿Qué hace?", state.BtwStreaming, "")}, true)
+	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwConversationView{listQuestion("q1", "¿Qué hace?", state.BtwStreaming, "")}, true)
 
 	html := renderIn(t, i18n.Es, components.BtwQuestionsList(view, ""))
 
@@ -47,7 +48,7 @@ func TestBtwQuestionsListPollsWhileAnAnswerIsWritten(t *testing.T) {
 // Each card opens its answer in a tab of its own, and shows the status of the question in words.
 func TestBtwQuestionCardsOpenTheirAnswerInATabAndShowTheirStatus(t *testing.T) {
 	t.Parallel()
-	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwQuestionView{
+	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwConversationView{
 		listQuestion("q1", "¿Uno?", state.BtwStreaming, ""),
 		listQuestion("q2", "¿Dos?", state.BtwDone, "Respuesta dos"),
 		listQuestion("q3", "¿Tres?", state.BtwFailed, ""),
@@ -138,7 +139,7 @@ func TestTaskActionsHidesTheBtwQuestionsEntryWhenItIsNotOffered(t *testing.T) {
 // The answer tab shows the question and its answer in the look of the thread, and names the status of the question.
 func TestBtwQuestionTabShowsTheQuestionAndItsAnswer(t *testing.T) {
 	t.Parallel()
-	page := state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Question: listQuestion("q1", "¿Qué hace?", state.BtwDone, "Hace X"), Found: true}
+	page := state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Conversation: listQuestion("q1", "¿Qué hace?", state.BtwDone, "Hace X"), Found: true}
 
 	html := renderIn(t, i18n.Es, components.BtwQuestionBody(page))
 
@@ -147,14 +148,14 @@ func TestBtwQuestionTabShowsTheQuestionAndItsAnswer(t *testing.T) {
 	assert.Contains(t, html, "Hace X")
 	assert.Contains(t, html, "Respondida")
 	assert.Contains(t, html, `class="btw-q"`, "the question reads as the thread reads it")
-	assert.NotContains(t, html, "hx-get", "an answer that ended does not refresh")
-	assert.NotContains(t, html, "every 600ms")
+	assert.NotContains(t, html, "every 600ms", "an answer that ended does not poll; the window still hears of new turns")
+	assert.Contains(t, html, `hx-trigger="btw-questions-changed from:body`, "a follow-up asked elsewhere refreshes the turns")
 }
 
 // While the answer streams the tab refreshes with a morph, so the text grows in place and the scroll survives.
 func TestBtwQuestionTabRefreshesWithAMorphWhileItsAnswerStreams(t *testing.T) {
 	t.Parallel()
-	page := state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Question: listQuestion("q1", "¿Qué hace?", state.BtwStreaming, "Hace"), Found: true}
+	page := state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Conversation: listQuestion("q1", "¿Qué hace?", state.BtwStreaming, "Hace"), Found: true}
 
 	html := renderIn(t, i18n.Es, components.BtwQuestionBody(page))
 
@@ -168,9 +169,9 @@ func TestBtwQuestionTabRefreshesWithAMorphWhileItsAnswerStreams(t *testing.T) {
 func TestBtwQuestionTabShowsTheReasonOfAFailedAnswer(t *testing.T) {
 	t.Parallel()
 	question := listQuestion("q1", "¿Qué hace?", state.BtwFailed, "")
-	question.Turn.Error = "la respuesta se detuvo"
+	question.Turns[0].Error = "la respuesta se detuvo"
 
-	html := renderIn(t, i18n.Es, components.BtwQuestionBody(state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Question: question, Found: true}))
+	html := renderIn(t, i18n.Es, components.BtwQuestionBody(state.BtwQuestionPage{Scope: "s1", TaskID: editTaskID, Conversation: question, Found: true}))
 
 	assert.Contains(t, html, "la respuesta se detuvo")
 	assert.Contains(t, html, "Fallida")

@@ -2,12 +2,14 @@ package models
 
 import "time"
 
-// StoredBtwQuestion is a btw question of a task as it is kept: the question, its answer or failure, and when it was
-// asked and ended. ID is stable: it names the question in the list, in its answer tab and in the store.
+// StoredBtwQuestion is one turn of a btw conversation as it is kept: the question, its answer or failure, and when it was
+// asked and ended. ID is the turn's own id. ConversationID names the conversation the turn belongs to: the id of its first
+// question, which is also the stable address of the window that shows the conversation.
 type StoredBtwQuestion struct {
-	ID       string
-	TaskID   TaskID
-	Question string
+	ID             string
+	ConversationID string
+	TaskID         TaskID
+	Question       string
 	// Answer holds the text of the answer once it ended; a failed answer keeps the text it had written.
 	Answer string
 	// Status is BtwTurnStreaming while the answer is written, then BtwTurnDone or BtwTurnFailed.

@@ -50,15 +50,14 @@ func TestBtwGoneSessionFallbackKeepsTheSessionReportedMeanwhile(t *testing.T) {
 	_, err := btw.Ask(context.Background(), task.ID, "¿Qué?")
 
 	require.NoError(t, err)
-	thread := awaitIdle(t, btw, task.ID)
+	awaitIdle(t, btw, task.ID)
 	calls := port.asked()
 	require.Len(t, calls, 2)
 	assert.Equal(t, "s-new", calls[1].sessionID, "the retry forks the session the agent reported")
 	stored, found := sessions.session(task.ID)
 	assert.True(t, found)
 	assert.Equal(t, "s-new", stored)
-	require.Len(t, thread.Turns, 1)
-	assert.Equal(t, models.BtwTurnDone, thread.Turns[0].Status)
+	assert.Equal(t, models.BtwTurnDone, lastTurnStatus(t, btw, task.ID))
 }
 
 // A pending mark stored meanwhile (a «Sesión nueva» is under way) refuses the retry: no fork runs over the mark, and the
@@ -76,10 +75,9 @@ func TestBtwGoneSessionFallbackNeverForksOverAPendingMark(t *testing.T) {
 	_, err := btw.Ask(context.Background(), task.ID, "¿Qué?")
 
 	require.NoError(t, err)
-	thread := awaitIdle(t, btw, task.ID)
+	awaitIdle(t, btw, task.ID)
 	assert.Len(t, port.asked(), 1, "no retry runs over a pending session")
-	require.Len(t, thread.Turns, 1)
-	assert.Equal(t, models.BtwTurnFailed, thread.Turns[0].Status)
+	assert.Equal(t, models.BtwTurnFailed, lastTurnStatus(t, btw, task.ID))
 	stored, found := sessions.session(task.ID)
 	assert.True(t, found)
 	assert.Empty(t, stored, "the pending mark is left as it is")
