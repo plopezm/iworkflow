@@ -69,11 +69,11 @@ func (t *integrationsTool) Toolset() models.Toolset { return models.ToolIntegrat
 // Schema is the JSON Schema of the arguments.
 func (t *integrationsTool) Schema() json.RawMessage { return json.RawMessage(integrationsSchema) }
 
-// ReadsExternal reports whether the call is a run: its result comes from outside, also for a write, so the conversation is
-// marked as having read the web. An unknown action is marked too, on the safe side. A call that does not decode runs nothing.
-func (t *integrationsTool) ReadsExternal(args json.RawMessage) bool {
-	in, err := decodeIntegrationsArgs(args)
-	return err == nil && in.Action == "run"
+// ReadsExternal reports that every call reads external content, so the conversation is marked as having read the web. A run's
+// result comes from the service, also for a write. A list asks each MCP server for its tools and their descriptions, which the
+// server writes. A call that does not decode is marked too, on the safe side; it runs nothing.
+func (t *integrationsTool) ReadsExternal(json.RawMessage) bool {
+	return true
 }
 
 // Execute runs list or run. A returned error is shown to the model.
@@ -95,7 +95,7 @@ func (t *integrationsTool) Execute(ctx context.Context, args json.RawMessage) (s
 // list writes the configured integrations and their actions, bounded. only narrows it to one integration: an id that is not
 // registered is an error, and a registered one that is not configured is said so.
 func (t *integrationsTool) list(ctx context.Context, only string) (string, error) {
-	listed, unchecked, err := t.uses.Catalog(ctx, only)
+	listed, unchecked, err := t.uses.Catalog(ctx, t.botID, only)
 	if err != nil {
 		return "", fmt.Errorf("list integrations: %w", err)
 	}

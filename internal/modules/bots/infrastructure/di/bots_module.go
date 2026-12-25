@@ -15,9 +15,11 @@ import (
 
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/cronparser"
+	mcpclient "iworkflow/internal/modules/bots/infrastructure/adapters/outbound/mcp"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
@@ -81,7 +83,13 @@ type Module struct {
 	ListFetchExceptions  *application.ListFetchExceptions
 	AddFetchException    *application.AddFetchException
 	DeleteFetchException *application.DeleteFetchException
-	handlers             *inbound.Handlers
+	// The MCP servers of each bot: the screen's use cases. A server's tools are integrations of the bot (see integrations).
+	ListMCPServers  *application.ListMCPServers
+	AddMCPServer    *application.AddMCPServer
+	EditMCPServer   *application.EditMCPServer
+	RemoveMCPServer *application.RemoveMCPServer
+	TestMCPServer   *application.TestMCPServer
+	handlers        *inbound.Handlers
 }
 
 // Run drives the module's background work until ctx ends: the schedules and the chat answers. It owns the scheduler, the
@@ -265,6 +273,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot integrations: %w", err)
 	}
+	// Each enabled MCP server of a bot is one more integration of that bot, discovered on every call. A local server runs in the
+	// bot's verified directory; a remote one is refused at the app's own addresses.
+	mcpServers := persistence.NewMCPServers(db)
+	mcpClient := mcpclient.NewClient(settings.appAddrs...)
+	mcpDeps := application.MCPServerDeps{Servers: mcpServers, Client: mcpClient, Directory: outbound.BotDirectory(roots)}
+	integrations = integrations.WithBotIntegrations(application.NewMCPIntegrations(mcpServers, mcpClient, mcpDeps.Directory))
 	integrationTools, err := tools.NewIntegrationTools(integrations)
 	if err != nil {
 		return nil, fmt.Errorf("bot integrations tool: %w", err)
@@ -346,6 +360,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListFetchExceptions:  application.NewListFetchExceptions(webSettings),
 		AddFetchException:    application.NewAddFetchException(webSettings, repository, exceptionVetter),
 		DeleteFetchException: application.NewDeleteFetchException(webSettings, repository),
+
+		ListMCPServers:  application.NewListMCPServers(mcpDeps),
+		AddMCPServer:    application.NewAddMCPServer(mcpDeps),
+		EditMCPServer:   application.NewEditMCPServer(mcpDeps),
+		RemoveMCPServer: application.NewRemoveMCPServer(mcpDeps),
+		TestMCPServer:   application.NewTestMCPServer(mcpDeps),
 	}
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:       m.ListBots,

@@ -112,6 +112,16 @@ With the `workspaces` and `tasks` toolsets a bot works with the app's workspaces
 - Titles, prompts, names and paths come from outside: the bot reads them as data, and hidden characters are shown as escapes. Fields the bot does not get (node, images, agent overrides, limits, priority) are refused, and the defaults apply.
 - In a scheduled run, a pending write stays pending and the run goes on (see [Directory and permissions](#directory-and-permissions)).
 
+## MCP servers
+
+A bot can use MCP servers you add to it. Each enabled server is one more integration behind the `integrations` tool (which needs its toolset): `list` shows its tools as read or write, and `run` calls one.
+
+- **Remote:** an `https` address of a streamable HTTP server (plain `http` only for a loopback host). An optional token goes in one header, `Authorization` by default; a bare token is sent as `Bearer <token>`. The app does not reach its own addresses, does not follow redirects, and ends each call at a timeout.
+- **Local:** a command the app starts on this machine, in the bot's directory, without a shell. It gets the app's `PATH` and only the environment values you declare: the app's own variables, and any `IWF_` name, are never given. You confirm it when you add it, and again when you change its command or arguments.
+- **Tools are writes** unless you mark them as read. A write waits for your approval on the Permissions screen, and the approval shows the exact arguments the server receives. Allow always covers that server as it is now: changing its URL or command stops the grant from applying.
+- The token and the environment values are kept in the bot database, in plain text like the other credentials (encryption is planned separately). They never reach the model or an error, and the screen shows only the names of the environment values.
+- Server names, tool names, descriptions and results come from outside: the bot reads them as data, and every call marks the conversation as having read external content. A server that cannot be reached is listed as not available, with its cause, and the other integrations keep working.
+
 ## Web reads
 
 Web content is untrusted: a page can contain instructions aimed at the bot. The rule below limits what the bot can do after it has read the web.

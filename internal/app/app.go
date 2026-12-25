@@ -399,7 +399,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil,
 		botsdi.WithIntegrations(integrations...), botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
 		botsdi.WithTasks(newBotTasks(tasks)),
-		botsdi.WithWorkspaceRegistry(&botWorkspaceRegistry{register: workspaces.Register}))
+		botsdi.WithWorkspaceRegistry(&botWorkspaceRegistry{register: workspaces.Register}),
+		botsdi.WithAppAddresses(botAppAddresses(deps.Listen)...))
 	if err != nil {
 		return nil, fmt.Errorf("compose bots: %w", err)
 	}

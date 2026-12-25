@@ -535,7 +535,7 @@ func TestIntegrationToolMarksOnlyReadCallsAsReadingExternalContent(t *testing.T)
 
 	assert.True(t, reader.ReadsExternal(json.RawMessage(itgListRaw)))
 	assert.True(t, reader.ReadsExternal(json.RawMessage(itgRunArgsRaw("create_issue"))), "the answer of a write comes from outside too")
-	assert.False(t, reader.ReadsExternal(json.RawMessage(`{"action":"list"}`)))
+	assert.True(t, reader.ReadsExternal(json.RawMessage(`{"action":"list"}`)), "a list asks each MCP server for its tools and their descriptions")
 	assert.True(t, reader.ReadsExternal(json.RawMessage(`{"action":"run","integration":"nope","operation":"list_issues"}`)))
 }
 

@@ -112,6 +112,16 @@ Con los toolsets `workspaces` y `tasks` un bot trabaja con los espacios de traba
 - Títulos, prompts, nombres y rutas vienen de fuera: el bot los lee como datos, y los caracteres ocultos se muestran como escapes. Los campos que el bot no recibe (nodo, imágenes, overrides del agente, límites, prioridad) se rechazan, y se aplican los valores por defecto.
 - En una ejecución programada, una escritura pendiente sigue pendiente y la ejecución continúa (ver [Directorio y permisos](#directorio-y-permisos)).
 
+## Servidores MCP
+
+Un bot puede usar los servidores MCP que le añadas. Cada servidor activo es una integración más detrás de la herramienta `integrations` (necesita su conjunto de herramientas): `list` muestra sus herramientas como lectura o escritura, y `run` llama a una.
+
+- **Remoto:** una dirección `https` de un servidor HTTP en streaming (`http` sin cifrar solo para un host de bucle local). Un token opcional va en una cabecera, `Authorization` por defecto; un token suelto se envía como `Bearer <token>`. La app no llega a sus propias direcciones, no sigue redirecciones y corta cada llamada por tiempo.
+- **Local:** un comando que la app arranca en esta máquina, en el directorio del bot, sin shell. Recibe el `PATH` de la app y solo los valores de entorno que declares: las variables propias de la app, y cualquier nombre `IWF_`, nunca se pasan. Lo confirmas al añadirlo, y otra vez al cambiar su comando o sus argumentos.
+- **Las herramientas son escrituras** salvo que las marques como lectura. Una escritura espera tu aprobación en la pantalla de Permisos, y la aprobación muestra los argumentos exactos que recibe el servidor. Permitir siempre cubre ese servidor tal como está: cambiar su URL o su comando hace que el permiso deje de aplicarse.
+- El token y los valores de entorno se guardan en la base de datos del bot, en texto plano como las demás credenciales (el cifrado está previsto aparte). Nunca llegan al modelo ni a un error, y la pantalla solo muestra los nombres de los valores de entorno.
+- Los nombres de los servidores, de las herramientas, las descripciones y los resultados vienen de fuera: el bot los lee como datos, y cada llamada marca la conversación como lectora de contenido externo. Un servidor que no responde aparece como no disponible, con su causa, y las demás integraciones siguen funcionando.
+
 ## Lecturas web
 
 El contenido web no es de fiar: una página puede traer instrucciones dirigidas al bot. La regla siguiente limita lo que el bot puede hacer después de haber leído la web.

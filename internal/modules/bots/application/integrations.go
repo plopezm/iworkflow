@@ -23,8 +23,9 @@ var integrationResource = regexp.MustCompile(`^[A-Za-z0-9._/@+-]{1,128}$`)
 // arguments all come from the same bytes.
 type Integrations struct {
 	list []outbound.Integration
-	byID map[string]outbound.Integration
 	gate *ToolGate
+	// bots adds the integrations of each bot on its own, its MCP servers. Nil when the bots have none.
+	bots outbound.BotIntegrations
 }
 
 // IntegrationListing is one configured integration and its actions, as the model reads them.
@@ -72,24 +73,20 @@ func NewIntegrations(gate *ToolGate, integrations ...outbound.Integration) (*Int
 		}
 		byID[id] = integration
 	}
-	return &Integrations{list: append([]outbound.Integration(nil), integrations...), byID: byID, gate: gate}, nil
+	return &Integrations{list: append([]outbound.Integration(nil), integrations...), gate: gate}, nil
 }
 
 // Catalog lists the configured integrations, in registration order, with their actions. When only is an integration id, the list
 // holds that integration alone; an id that is not registered is an error. An integration whose configuration cannot be checked is
 // left out and named in unchecked, with its cause.
-func (u *Integrations) Catalog(ctx context.Context, only string) ([]IntegrationListing, []UncheckedIntegration, error) {
-	if only != "" {
-		if _, ok := u.byID[only]; !ok {
-			return nil, nil, fmt.Errorf("%w: %q", berrors.ErrUnknownIntegration, only)
-		}
+func (u *Integrations) Catalog(ctx context.Context, botID string, only string) ([]IntegrationListing, []UncheckedIntegration, error) {
+	all, err := u.integrationsOf(ctx, botID, only)
+	if err != nil {
+		return nil, nil, err
 	}
 	var listed []IntegrationListing
 	var unchecked []UncheckedIntegration
-	for _, integration := range u.list {
-		if only != "" && integration.ID() != only {
-			continue
-		}
+	for _, integration := range all {
 		configured, err := integration.Configured(ctx)
 		switch {
 		case err != nil:
@@ -115,7 +112,7 @@ func redactorOf(ctx context.Context, integration outbound.Integration) redactor 
 // the gate with the scope integration:<id>.<action>:<resource>, a summary of its arguments, their full detail and the arguments
 // themselves; it runs only when the gate allows that exact call. A refused or pending call does not run.
 func (u *Integrations) Run(ctx context.Context, botID string, integrationID string, operation string, args json.RawMessage) (string, error) {
-	integration, action, err := u.find(integrationID, operation)
+	integration, action, err := u.find(ctx, botID, integrationID, operation)
 	if err != nil {
 		return "", err
 	}
@@ -199,7 +196,7 @@ func (u *Integrations) ReadSource(ctx context.Context, botID string, integration
 	if kind != want {
 		return IntegrationSource{}, fmt.Errorf("%w: %s.%s reads a %s, not a %s", berrors.ErrInvalidKnowledge, integrationID, operation, kind, want)
 	}
-	integration, action, err := u.find(integrationID, operation)
+	integration, action, err := u.find(ctx, botID, integrationID, operation)
 	if err != nil {
 		return IntegrationSource{}, err
 	}
@@ -234,10 +231,49 @@ func integrationSourceKind(operation string) (models.KnowledgeKind, bool) {
 	return "", false
 }
 
-// find returns the integration and the action named by the model.
-func (u *Integrations) find(integrationID string, operation string) (outbound.Integration, models.IntegrationAction, error) {
-	integration, ok := u.byID[integrationID]
-	if !ok {
+// WithBotIntegrations adds the source of the integrations each bot has on its own (its MCP servers). It is set once, when the
+// module is composed; the registered integrations are unchanged.
+func (u *Integrations) WithBotIntegrations(bots outbound.BotIntegrations) *Integrations {
+	u.bots = bots
+	return u
+}
+
+// integrationsOf returns the integrations a call of the bot sees: the registered ones, then the bot's own. only, when set, narrows
+// the list to that id; an id the bot does not have is ErrUnknownIntegration.
+func (u *Integrations) integrationsOf(ctx context.Context, botID string, only string) ([]outbound.Integration, error) {
+	var out []outbound.Integration
+	for _, integration := range u.list {
+		if only == "" || integration.ID() == only {
+			out = append(out, integration)
+		}
+	}
+	if u.bots != nil {
+		own, err := u.bots.IntegrationsOf(ctx, botID, only)
+		if err != nil {
+			return nil, fmt.Errorf("read the bot's integrations: %w", err)
+		}
+		out = append(out, own...)
+	}
+	if only != "" && len(out) == 0 {
+		return nil, fmt.Errorf("%w: %q", berrors.ErrUnknownIntegration, only)
+	}
+	return out, nil
+}
+
+// find returns the integration and the action named by the model, among the integrations the bot sees.
+func (u *Integrations) find(ctx context.Context, botID string, integrationID string, operation string) (outbound.Integration, models.IntegrationAction, error) {
+	integrations, err := u.integrationsOf(ctx, botID, integrationID)
+	if err != nil {
+		return nil, models.IntegrationAction{}, err
+	}
+	var integration outbound.Integration
+	for _, candidate := range integrations {
+		if candidate.ID() == integrationID {
+			integration = candidate
+			break
+		}
+	}
+	if integration == nil {
 		return nil, models.IntegrationAction{}, fmt.Errorf("%w: %q", berrors.ErrUnknownIntegration, integrationID)
 	}
 	for _, action := range integration.Actions() {

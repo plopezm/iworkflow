@@ -31,13 +31,14 @@ var botsVersions = []int64{
 	20261225130000,
 	20261225140000,
 	20261225150000,
+	20261225160000,
 }
 
 // botsTables are the tables the bots migrations create.
 var botsTables = []string{
 	"bot_providers", "bots", "bot_schedules", "bot_schedule_runs", "bot_notifications",
 	"bot_permission_requests", "bot_permission_grants", "bot_fetch_exceptions", "bot_web_search", "bot_guard_audit",
-	"bot_workspace_access",
+	"bot_workspace_access", "bot_mcp_servers",
 }
 
 // masterTables are tables created by master's migrations. The bots migrations must leave them alone.
@@ -118,7 +119,13 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The newest bots step is the bot directory record; it reverts alone and leaves the workspace access step before it.
+	// The newest bots step is the MCP servers table; it reverts alone and leaves the bot directory record before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the MCP servers step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"bot_mcp_servers"}), "the MCP servers table goes")
+	assert.Equal(t, 1, columnCount(t, handle, "bots", "workdir_real"), "the bot directory record step before it is still applied")
+
+	// Then the bot directory record reverts and leaves the workspace access step before it.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the bot directory record step reverts alone")
 	assert.Equal(t, 0, columnCount(t, handle, "bots", "workdir_real"), "the bot directory record column goes")
