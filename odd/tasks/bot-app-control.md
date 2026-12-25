@@ -38,7 +38,7 @@ Each task: test-first, hexagonal slice, depguard clean (the bots module reaches 
 | T11 | S11, S8 | MCP client adapter and per-bot server management screen (HTTP and local command), migration; runs before T10 | worker | items 1, 2 | |
 | T12 | S12 | Assigned workspaces per bot: settings UI, migration, guard roots for read and optional write (file tools and bash sandbox); before T5 and T8 | worker | items 1, 2 | |
 | T13 | all | Fix every fixable advisory finding listed under `## Findings backlog`; after T11, before T10 | worker | item 2 | |
-| T14 | all | Bump the version to 0.58.1; last, after T10 | inline | item 5 | |
+| T14 | all | Bump the version (0.58.2, done early by user request; was 0.58.1) | inline | item 5 | |
 
 T3 and T4 are independent and can run in parallel after T2.
 
@@ -87,3 +87,4 @@ Fix all that are fixable (T13); state why for any left out. Append new ones as t
 - L29 (2026-12-25): T6 done: leaks through git settings closed (cf7b7ff1, bb551cee, 64481701 and a rename fix), review review-015f0e8bb8cdc975 approved; review-3d7203020e479d41 stayed escalated (its finding is fixed).
 - L30 (2026-12-25): T7 committed a85c4f75 + fix, review review-b38ed741f177c61d approved.
 - L31 (2026-12-25): T7 done, verified at f0fb280b with no blockers. Gap fixed with T8: a bot with only `knowledge` cannot read its sources.
+- L32 (user, 2026-12-25): "Sube versión a 0.58.2". Done now; supersedes L23.
