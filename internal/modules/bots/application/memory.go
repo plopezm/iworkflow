@@ -202,6 +202,10 @@ func (u *DeleteMemory) Execute(ctx context.Context, botID string, memoryID strin
 		if err != nil {
 			return fmt.Errorf("read memory: %w", err)
 		}
+		// A folder source's file memories go with it: each one is deleted, with its change, before the folder.
+		if err := deleteFolderFiles(ctx, tx, u.deps, memoryID); err != nil {
+			return err
+		}
 		if err := tx.DeleteMemory(ctx, memoryID); err != nil {
 			return fmt.Errorf("delete memory: %w", err)
 		}

@@ -164,16 +164,12 @@ func (r knowledgeRun) addURL(ctx context.Context, rawURL string) (string, error)
 	if address == "" {
 		return "", errors.New("url is required")
 	}
-	// The room is checked before the page is requested: a source the bot cannot keep costs no request.
-	if err := r.uses.Ingest.CheckRoom(ctx, r.botID, models.KnowledgeURL, address); err != nil {
-		return "", fmt.Errorf("add the page: %w", err)
-	}
 	page, err := r.fetcher.read(ctx, r.botID, address, webMaxBytes)
 	if err != nil {
 		return "", err
 	}
-	// The source is the page the text came from: after redirects, that is the final address, not the requested one.
-	write, err := r.uses.Ingest.Execute(ctx, r.botID, models.KnowledgeURL, page.URL, page.Text)
+	// The source is the page the text came from: after redirects, that is the final address.
+	write, err := r.uses.Ingest.ExecuteURL(ctx, r.botID, address, page.URL, page.Text)
 	if err != nil {
 		return "", fmt.Errorf("add the page: %w", err)
 	}

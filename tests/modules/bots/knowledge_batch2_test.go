@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,7 @@ import (
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
@@ -61,24 +63,65 @@ func TestKnowledgeURLIsRecordedAtItsFinalAddressAfterRedirects(t *testing.T) {
 	assert.NotContains(t, listed, "/start", "the requested address is not the source")
 }
 
-// The source limit is checked before the page is requested: a refused add never reaches the network.
-func TestKnowledgeAddIsRefusedAtTheSourceLimitBeforeFetching(t *testing.T) {
-	hits := 0
-	srv := webServer(t, func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		webText("alpha")(w, r)
-	})
-	env := newKnowledgeEnv(t, allowServer(t, srv), nil)
+// countingEmbedders embeds with the keyword embedder and counts the texts it embeds.
+type countingEmbedders struct{ texts *int }
+
+func (c countingEmbedders) For(context.Context, models.ModelRef) (outbound.Embedder, error) {
+	return c, nil
+}
+
+func (c countingEmbedders) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	*c.texts += len(texts)
+	return keywordEmbedder{}.Embed(ctx, texts)
+}
+
+// The source limit is checked before anything is embedded: a page the bot has no room for is refused with no embedding.
+func TestKnowledgeAddIsRefusedAtTheSourceLimitBeforeEmbedding(t *testing.T) {
+	srv := webServer(t, webText("alpha"))
+	texts := 0
+	env := buildKnowledgeEnvWith(t, countingEmbedders{texts: &texts}, allowServer(t, srv), nil, nil)
 	ctx := context.Background()
 	for i := 0; i < models.MaxKnowledgeSources; i++ {
 		_, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "text", "name": fmt.Sprintf("note %02d", i), "content": "alpha"})
 		require.NoError(t, err)
 	}
+	before := texts
 
 	_, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "url", "url": lanURL(srv.URL + "/extra")})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, berrors.ErrKnowledgeLimit)
-	assert.Zero(t, hits, "the page is not requested when the bot has no room for it")
+	assert.Equal(t, before, texts, "no text of the refused page is embedded")
+}
+
+// A page redirected after it was stored is replaced in place when it is added again at the limit, not refused.
+func TestKnowledgeRedirectedPageReplacesItsSourceAtTheLimit(t *testing.T) {
+	moved := false
+	srv := webServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if moved && r.URL.Path == "/start" {
+			http.Redirect(w, r, "/final", http.StatusFound)
+			return
+		}
+		webText("alpha "+strings.Trim(r.URL.Path, "/"))(w, r)
+	})
+	env := newKnowledgeEnv(t, allowServer(t, srv), nil)
+	ctx := context.Background()
+	add := map[string]any{"action": "add", "kind": "url", "url": lanURL(srv.URL + "/start")}
+	_, err := env.call(ctx, "knowledge", add)
+	require.NoError(t, err)
+	for i := 1; i < models.MaxKnowledgeSources; i++ {
+		_, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "text", "name": fmt.Sprintf("note %02d", i), "content": "alpha"})
+		require.NoError(t, err)
+	}
+	moved = true
+
+	_, err = env.call(ctx, "knowledge", add)
+	require.NoError(t, err, "a page the bot keeps is replaced at the limit")
+	listed, err := env.call(ctx, "knowledge", map[string]any{"action": "list"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(listed, "url: "), "the page is one source")
+	found, err := env.call(ctx, "memory_search", map[string]any{"query": "alpha final"})
+	require.NoError(t, err)
+	assert.Contains(t, found, "alpha final", "the source holds the text of the final page")
 }
 
 // The cause of a failed embedding is kept in the result, scrubbed of nothing that is not a secret, so the user can act on it.
@@ -128,6 +171,25 @@ func TestKnowledgeFolderRemoveDeletesEveryFile(t *testing.T) {
 	found, err := env.call(ctx, "memory_search", map[string]any{"query": "alpha"})
 	require.NoError(t, err)
 	assert.NotContains(t, found, "alpha", "no file of the removed folder is recalled")
+}
+
+// Deleting a folder's own memory through the memory tool removes every file of the folder with it, as removing the source does.
+func TestKnowledgeFolderMemoryDeleteRemovesEveryFile(t *testing.T) {
+	env := newKnowledgeEnv(t, tools.WebConfig{}, nil)
+	ctx := context.Background()
+	dir := filepath.Join(botDirectory(t, env), "docs")
+	putFile(t, filepath.Join(dir, "a.md"), "alpha first")
+	putFile(t, filepath.Join(dir, "b.md"), "alpha second")
+	_, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": "docs"})
+	require.NoError(t, err)
+	listed, err := env.call(ctx, "knowledge", map[string]any{"action": "list"})
+	require.NoError(t, err)
+
+	_, err = env.call(ctx, "memory", map[string]any{"action": "remove", "id": sourceID(t, listed, "folder: "+dir)})
+	require.NoError(t, err)
+	found, err := env.call(ctx, "memory_search", map[string]any{"query": "alpha"})
+	require.NoError(t, err)
+	assert.NotContains(t, found, "alpha", "no file memory of the removed folder is left")
 }
 
 // A repository in a merge conflict lists the conflicted file once per stage; the folder keeps it once.

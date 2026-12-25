@@ -54,7 +54,7 @@ func (u *IngestKnowledgeFolder) Execute(ctx context.Context, botID string, locat
 		return KnowledgeWrite{}, fmt.Errorf("ingest folder: %w", err)
 	}
 	defer closeStore(store, &err)
-	if err := checkKnowledgeRoom(ctx, store, models.KnowledgeFolder, locator); err != nil {
+	if err := checkKnowledgeRoom(ctx, store, models.KnowledgeFolder, locator, ""); err != nil {
 		return KnowledgeWrite{}, fmt.Errorf("ingest folder: %w", err)
 	}
 

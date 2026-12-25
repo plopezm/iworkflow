@@ -53,9 +53,25 @@ func NewIngestKnowledge(deps MemoryDeps) *IngestKnowledge { return &IngestKnowle
 // ErrInvalidKnowledge (nothing is stored), ErrKnowledgeLimit when the bot keeps MaxKnowledgeSources sources already and
 // this one is new, or ErrMemoryStorage.
 func (u *IngestKnowledge) Execute(ctx context.Context, botID string, kind models.KnowledgeKind, raw string, content string) (write KnowledgeWrite, err error) {
+	return u.ingest(ctx, botID, kind, raw, "", content)
+}
+
+// ExecuteURL stores the text of a page read at final, its address after redirects. A source stored under the requested address
+// before the page moved is replaced in place: it keeps that address. It fails as Execute does.
+func (u *IngestKnowledge) ExecuteURL(ctx context.Context, botID string, requested string, final string, content string) (KnowledgeWrite, error) {
+	return u.ingest(ctx, botID, models.KnowledgeURL, final, requested, content)
+}
+
+// ingest is Execute with the address the page was requested by, or "" when there is none.
+func (u *IngestKnowledge) ingest(ctx context.Context, botID string, kind models.KnowledgeKind, raw string, alias string, content string) (write KnowledgeWrite, err error) {
 	locator, err := models.KnowledgeLocator(kind, raw)
 	if err != nil {
 		return KnowledgeWrite{}, fmt.Errorf("ingest knowledge: %w", err)
+	}
+	if alias != "" {
+		if alias, err = models.KnowledgeLocator(kind, alias); err != nil {
+			return KnowledgeWrite{}, fmt.Errorf("ingest knowledge: %w", err)
+		}
 	}
 	content = strings.TrimSpace(content)
 	if content == "" {
@@ -71,7 +87,7 @@ func (u *IngestKnowledge) Execute(ctx context.Context, botID string, kind models
 	}
 	defer closeStore(store, &err)
 	// The room is checked before the text is embedded, so a refused source costs no embeddings.
-	if err := checkKnowledgeRoom(ctx, store, kind, locator); err != nil {
+	if err := checkKnowledgeRoom(ctx, store, kind, locator, alias); err != nil {
 		return KnowledgeWrite{}, fmt.Errorf("ingest knowledge: %w", err)
 	}
 	// The chunks are computed before the transaction, which only holds the file for the writes.
@@ -81,6 +97,9 @@ func (u *IngestKnowledge) Execute(ctx context.Context, botID string, kind models
 	}
 	err = store.Transact(ctx, func(tx outbound.MemoryChangeStore) error {
 		existing, err := tx.FindKnowledgeSource(ctx, kind, locator)
+		if errors.Is(err, berrors.ErrKnowledgeNotFound) && alias != "" {
+			existing, err = tx.FindKnowledgeSource(ctx, kind, alias)
+		}
 		switch {
 		case err == nil:
 			return u.replaceSource(ctx, tx, existing, content, chunks, &write)
@@ -98,28 +117,12 @@ func (u *IngestKnowledge) Execute(ctx context.Context, botID string, kind models
 	return write, nil
 }
 
-// CheckRoom reports whether the bot has room for the source of the kind and raw locator: a source it already keeps has room, and
-// a new one needs fewer than MaxKnowledgeSources sources. It is checked before anything is fetched, so a refused source is never
-// requested. It fails with ErrBotNotFound, ErrInvalidKnowledge, ErrKnowledgeLimit or ErrMemoryStorage.
-func (u *IngestKnowledge) CheckRoom(ctx context.Context, botID string, kind models.KnowledgeKind, raw string) (err error) {
-	locator, err := models.KnowledgeLocator(kind, raw)
-	if err != nil {
-		return fmt.Errorf("check knowledge: %w", err)
-	}
-	_, store, err := openBotMemory(ctx, u.deps, botID)
-	if err != nil {
-		return fmt.Errorf("check knowledge: %w", err)
-	}
-	defer closeStore(store, &err)
-	if err := checkKnowledgeRoom(ctx, store, kind, locator); err != nil {
-		return fmt.Errorf("check knowledge: %w", err)
-	}
-	return nil
-}
-
-// checkKnowledgeRoom fails with ErrKnowledgeLimit when the source is new and the bot keeps MaxKnowledgeSources already.
-func checkKnowledgeRoom(ctx context.Context, store outbound.MemoryStore, kind models.KnowledgeKind, locator string) error {
+// checkKnowledgeRoom fails with ErrKnowledgeLimit when neither the source nor its alias is kept and the bot keeps MaxKnowledgeSources.
+func checkKnowledgeRoom(ctx context.Context, store outbound.MemoryStore, kind models.KnowledgeKind, locator string, alias string) error {
 	_, err := store.FindKnowledgeSource(ctx, kind, locator)
+	if errors.Is(err, berrors.ErrKnowledgeNotFound) && alias != "" {
+		_, err = store.FindKnowledgeSource(ctx, kind, alias)
+	}
 	if err == nil {
 		return nil
 	}
