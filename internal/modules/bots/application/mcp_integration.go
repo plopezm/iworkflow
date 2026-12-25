@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -132,15 +133,20 @@ var schemaKeywords = map[string]bool{
 	"uniqueItems": true,
 }
 
-// scrubValue is a decoded JSON value with every key and string scrubbed (see scrubSchema). A number is scrubbed as its digits, so a
-// numeric secret in a default or an enum is removed too; the keywords of a schema are not scrubbed as keys (see schemaKeywords).
+// minNumericSecret is the length from which a number of a schema that equals a secret is taken to be that secret.
+const minNumericSecret int = 4
+
+// scrubValue is a decoded JSON value with every key and string scrubbed (see scrubSchema). A numeric
+// secret in a default or an enum is removed too; the keywords of a schema are not scrubbed as keys (see schemaKeywords).
 func scrubValue(scrub redactor, value any) any {
 	switch typed := value.(type) {
 	case string:
 		return scrub.text(typed)
 	case json.Number:
-		if text := scrub.text(string(typed)); text != string(typed) {
-			return text
+		// A number is replaced only when it is a whole secret, long enough to be one: a short value would match ordinary
+		// limits and choices, and leave the schema invalid.
+		if len(typed) >= minNumericSecret && slices.Contains(scrub.secrets, string(typed)) {
+			return redactedText
 		}
 		return typed
 	case []any:

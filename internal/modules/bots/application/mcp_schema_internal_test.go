@@ -67,3 +67,14 @@ func TestShortSecretKeepsTheSchemaKeywords(t *testing.T) {
 	assert.Contains(t, schema, `"required"`)
 	assert.NotContains(t, actions[0].action.Description(), mcpPassThroughNote)
 }
+
+// A short secret leaves the numbers of a schema as they are: only a number that is a whole secret, long enough to be one, goes.
+func TestShortSecretKeepsTheSchemaNumbers(t *testing.T) {
+	tools := []models.MCPTool{{Name: "find", InputSchema: json.RawMessage(`{"type":"object","properties":{"n":{"type":"integer","minimum":1,"maximum":100,"enum":[1,10,100]}}}`)}}
+
+	actions, err := mcpActionsOf(remoteWithToken(t, "1"), tools)
+
+	require.NoError(t, err)
+	require.Len(t, actions, 1)
+	assert.JSONEq(t, `{"type":"object","properties":{"n":{"type":"integer","minimum":1,"maximum":100,"enum":[1,10,100]}}}`, string(actions[0].action.Schema()))
+}
