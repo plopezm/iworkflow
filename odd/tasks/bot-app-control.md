@@ -63,6 +63,8 @@ T13 batch 1 done (d63ea874, df07d268): allow-once for agent starts, approval-gat
 
 T13 batch 2 done (f85d9ec0, 925c5107 + correction): knowledge and workspace findings; folder knowledge stores one memory per file. Left from it: labelling failure reaches the automatic recall without untrusted framing; file names in search lines are unquoted and may hold line breaks; up to 201 embedding attempts with a dead endpoint; old folder sources keep one memory until re-added; updateBot failed-read path untested; undo of a folder delete unchecked; byte-cut test, undo web origin, provider locator tests, issue recall quoting, folder ingest refused when the bot directory is inside a repo.
 
+T13 batch 3 done (3d5a620c + correction, review-93fc185f336214ab approved). Kept as is: data folder moved while the app runs is seen only after restart. Batch 4 takes the fixable leftovers.
+
 ## Log
 - L1 (user, 2026-12-24): "Quiero que el bot pueda controlar las funciones como por ejemplo crearse un scheduler propio en su bd de perfil o añadirse skills, información RAG nueva, … También tiene acceso a las credenciales de las integraciones, genera algún endpoint que aglutine de forma genéricas estas integraciones conforme se añadan más, como plugins o adapters, como acceso a GitHub o gitlab o jira y esas cosas, así el modelo lo tendrá fácil. Quiero que que puedan crear workspaces o tareas nuevas. No si si tenemos que crear apis MCP o se te ocurre otras opciones. Pregunta dudas para diseñar el plan odd"
 - L2 (decisions): bot only; typed actions; approval for writes; knowledge sources: text, URLs, files and repos, issues and PRs.
@@ -107,3 +109,4 @@ T13 batch 2 done (f85d9ec0, 925c5107 + correction): knowledge and workspace find
 - L40 (2026-12-25): T11B committed; reviews approved. review-b11d164d3364afce stayed escalated; its defect is fixed and reviewed in review-074bf0d4abd756f9.
 - L42 (2026-12-25): T11 done; link-hop escape closed in 9c505021 (review-9b87b1788a693aec). T13 batch 1 committed and reviewed.
 - L43 (2026-12-25): T13 batch 2 committed; reviews review-f6ef9052ae16a515 and review-67c252247864767d approved.
+- L44 (2026-12-25): T13 batch 3 committed and reviewed; batch 4 (leftovers) started.
