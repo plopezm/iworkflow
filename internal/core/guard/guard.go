@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -29,6 +30,10 @@ var ErrPermissionRequired error = errors.New("permission required from the user"
 
 // ErrDenied reports that the user refused the request, or that the request was refused without asking the user.
 var ErrDenied error = errors.New("permission denied")
+
+// ErrProtected is wrapped with ErrDenied when a path lies in a denied directory (see Config.Denied): the app's own data, which
+// no path action reaches.
+var ErrProtected error = errors.New("the app's own data is never reached by a bot")
 
 // ErrPendingNotFound reports that no pending request has the given id.
 var ErrPendingNotFound error = errors.New("pending permission request not found")
@@ -130,6 +135,10 @@ type Config struct {
 	Clock   Clock
 	// Extra lists the directories outside the root that the user assigned to an actor (see ExtraRoot).
 	Extra ExtraRootLookup
+	// Denied lists real, absolute directories that no path action reaches, whatever the root, the assignments or the user's
+	// permission: the app's own data folder, which holds the bots' databases and tokens. A path inside one is refused before
+	// any other rule, and nothing is asked.
+	Denied []string
 }
 
 // Guard decides whether an actor may perform an action. It holds no mutable state; concurrent use is safe when its
@@ -140,6 +149,7 @@ type Guard struct {
 	auditor Auditor
 	clock   Clock
 	extra   ExtraRootLookup
+	denied  []string
 }
 
 // NewGuard builds a Guard. It fails with ErrInvalidConfig when a dependency is nil.
@@ -147,7 +157,14 @@ func NewGuard(cfg Config) (*Guard, error) {
 	if cfg.Roots == nil || cfg.Store == nil || cfg.Auditor == nil || cfg.Clock == nil {
 		return nil, fmt.Errorf("%w: roots, store, auditor and clock are required", ErrInvalidConfig)
 	}
-	return &Guard{roots: cfg.Roots, store: cfg.Store, auditor: cfg.Auditor, clock: cfg.Clock, extra: cfg.Extra}, nil
+	denied := make([]string, 0, len(cfg.Denied))
+	for _, dir := range cfg.Denied {
+		if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+			return nil, fmt.Errorf("%w: denied directory %q must be a clean absolute path", ErrInvalidConfig, dir)
+		}
+		denied = append(denied, dir)
+	}
+	return &Guard{roots: cfg.Roots, store: cfg.Store, auditor: cfg.Auditor, clock: cfg.Clock, extra: cfg.Extra, denied: denied}, nil
 }
 
 // authResult carries what the audit event needs out of the decision.
@@ -237,6 +254,13 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 		return res, err
 	}
 	res.target = resolved
+	// A denied directory is refused before any other rule, so neither the actor's root, nor an assignment, nor a grant reaches it.
+	for _, dir := range g.denied {
+		if within(dir, resolved) {
+			res.outcome = OutcomeDenied
+			return res, fmt.Errorf("%w: %w", ErrDenied, ErrProtected)
+		}
+	}
 	// The actor's own directory confines every path inside it, with full permissions: an assigned workspace that is the directory or
 	// lies inside it narrows nothing there, and the assignments are not even read. Only a path outside the directory is judged by
 	// the assigned extra roots that hold it.

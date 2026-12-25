@@ -13,16 +13,16 @@ import (
 // live in the main database (persistence.PermissionStore), so a grant survives a restart and a request stays listed
 // until the user decides it. Its audit trail lives there too (persistence.GuardAudit) and is never pruned, so every
 // decision stays recorded after its request is pruned. extra lists the workspaces the user assigned to each bot; nil
-// assigns none.
+// assigns none. denied lists the directories no path action reaches (see guard.Config.Denied); the data folder is one of them.
 //
 // The store is returned too: the permissions screen reads it, and the decisions it records go through g.
-func newGuard(db *sql.DB, roots guard.RootLookup, extra guard.ExtraRootLookup) (*guard.Guard, guard.Auditor, *persistence.PermissionStore, error) {
+func newGuard(db *sql.DB, roots guard.RootLookup, extra guard.ExtraRootLookup, denied ...string) (*guard.Guard, guard.Auditor, *persistence.PermissionStore, error) {
 	store, err := persistence.NewPermissionStore(db, systemClock{}, uuidGenerator{})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("permission store: %w", err)
 	}
 	auditor := persistence.NewGuardAudit(db)
-	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: auditor, Clock: systemClock{}, Extra: extra})
+	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: auditor, Clock: systemClock{}, Extra: extra, Denied: denied})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("guard: %w", err)
 	}
@@ -32,8 +32,8 @@ func newGuard(db *sql.DB, roots guard.RootLookup, extra guard.ExtraRootLookup) (
 // newIngestGuard builds the guard that reads the files of the knowledge sources. It judges paths by the same roots and assignments as
 // g, but a path it does not allow is refused rather than asked: the store reports no grant and starts no request (see
 // tools.NoPromptPermissions). Its audit trail is the one of g.
-func newIngestGuard(store guard.PermissionStore, roots guard.RootLookup, extra guard.ExtraRootLookup, auditor guard.Auditor) (*guard.Guard, error) {
-	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: tools.NoPromptPermissions(store), Auditor: auditor, Clock: systemClock{}, Extra: extra})
+func newIngestGuard(store guard.PermissionStore, roots guard.RootLookup, extra guard.ExtraRootLookup, auditor guard.Auditor, denied ...string) (*guard.Guard, error) {
+	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: tools.NoPromptPermissions(store), Auditor: auditor, Clock: systemClock{}, Extra: extra, Denied: denied})
 	if err != nil {
 		return nil, fmt.Errorf("ingest guard: %w", err)
 	}

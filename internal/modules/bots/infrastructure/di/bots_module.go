@@ -178,16 +178,20 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot workspaces: %w", err)
 	}
+	folders, err := newBotFolders(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("bot directories: %w", err)
+	}
 	workspaces := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{
 		Access: persistence.NewWorkspaceAccess(db), Catalog: settings.workspaces, Policy: policy,
 	})
 	extraRoots := tools.NewBotExtraRoots(workspaces)
-	guardian, auditor, permissionStore, err := newGuard(db, roots, extraRoots)
+	guardian, auditor, permissionStore, err := newGuard(db, roots, extraRoots, folders.data)
 	if err != nil {
 		return nil, fmt.Errorf("bot guard: %w", err)
 	}
 	// The knowledge sources read files with the same roots, but a path outside them is refused, never asked (see newIngestGuard).
-	ingestGuard, err := newIngestGuard(permissionStore, roots, extraRoots, auditor)
+	ingestGuard, err := newIngestGuard(permissionStore, roots, extraRoots, auditor, folders.data)
 	if err != nil {
 		return nil, fmt.Errorf("bot knowledge guard: %w", err)
 	}
@@ -303,8 +307,8 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	m := &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
-		CreateBot:      application.NewCreateBot(repository, repository, ids),
-		UpdateBot:      application.NewUpdateBot(repository, repository),
+		CreateBot:      application.NewCreateBot(repository, repository, ids, folders),
+		UpdateBot:      application.NewUpdateBot(repository, repository, folders),
 		DeleteBot:      application.NewDeleteBot(repository, stores, scheduler, chats),
 		ListProviders:  application.NewListProviders(repository),
 		CreateProvider: application.NewCreateProvider(repository, ids),

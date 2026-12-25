@@ -61,25 +61,35 @@ func (u *GetBot) Execute(ctx context.Context, id string) (models.Bot, error) {
 	return bot, nil
 }
 
+// BotFolders judges the directory of a bot before the bot is saved. The composition root supplies it, because only it reads the
+// real path of a directory and the data folder. Check returns an error wrapping ErrInvalidBot when the directory is refused.
+type BotFolders interface {
+	Check(ctx context.Context, workdir string) error
+}
+
 // CreateBot adds a bot.
 type CreateBot struct {
 	bots      outbound.BotRepository
 	providers outbound.ProviderRepository
 	ids       outbound.IDGenerator
+	folders   BotFolders
 }
 
-// NewCreateBot builds the use case.
-func NewCreateBot(bots outbound.BotRepository, providers outbound.ProviderRepository, ids outbound.IDGenerator) *CreateBot {
-	return &CreateBot{bots: bots, providers: providers, ids: ids}
+// NewCreateBot builds the use case. folders judges the bot's directory before the bot is saved.
+func NewCreateBot(bots outbound.BotRepository, providers outbound.ProviderRepository, ids outbound.IDGenerator, folders BotFolders) *CreateBot {
+	return &CreateBot{bots: bots, providers: providers, ids: ids, folders: folders}
 }
 
-// Execute fails with ErrInvalidBot or ErrProviderNotFound.
+// Execute fails with ErrInvalidBot (an invalid field, or a directory that is or contains the data folder) or ErrProviderNotFound.
 func (u *CreateBot) Execute(ctx context.Context, input BotInput) (models.Bot, error) {
 	bot, err := models.NewBot(u.ids.NewID(), input)
 	if err != nil {
 		return models.Bot{}, fmt.Errorf("create bot: %w", err)
 	}
 	if err := checkProviders(ctx, u.providers, bot); err != nil {
+		return models.Bot{}, fmt.Errorf("create bot: %w", err)
+	}
+	if err := u.folders.Check(ctx, bot.Workdir()); err != nil {
 		return models.Bot{}, fmt.Errorf("create bot: %w", err)
 	}
 	if err := u.bots.SaveBot(ctx, bot); err != nil {
@@ -92,20 +102,25 @@ func (u *CreateBot) Execute(ctx context.Context, input BotInput) (models.Bot, er
 type UpdateBot struct {
 	bots      outbound.BotRepository
 	providers outbound.ProviderRepository
+	folders   BotFolders
 }
 
-// NewUpdateBot builds the use case.
-func NewUpdateBot(bots outbound.BotRepository, providers outbound.ProviderRepository) *UpdateBot {
-	return &UpdateBot{bots: bots, providers: providers}
+// NewUpdateBot builds the use case. folders judges the bot's directory before the bot is saved.
+func NewUpdateBot(bots outbound.BotRepository, providers outbound.ProviderRepository, folders BotFolders) *UpdateBot {
+	return &UpdateBot{bots: bots, providers: providers, folders: folders}
 }
 
-// Execute fails with ErrBotNotFound, ErrInvalidBot or ErrProviderNotFound.
+// Execute fails with ErrBotNotFound, ErrInvalidBot (an invalid field, or a directory that is or contains the data folder) or
+// ErrProviderNotFound.
 func (u *UpdateBot) Execute(ctx context.Context, id string, input BotInput) (models.Bot, error) {
 	bot, err := models.NewBot(id, input)
 	if err != nil {
 		return models.Bot{}, fmt.Errorf("update bot: %w", err)
 	}
 	if err := checkProviders(ctx, u.providers, bot); err != nil {
+		return models.Bot{}, fmt.Errorf("update bot: %w", err)
+	}
+	if err := u.folders.Check(ctx, bot.Workdir()); err != nil {
 		return models.Bot{}, fmt.Errorf("update bot: %w", err)
 	}
 	if err := u.bots.UpdateBot(ctx, bot); err != nil {

@@ -42,7 +42,7 @@ The bot form has these fields:
 | Chat provider and model | Both required |
 | Effort | Optional: **Low**, **Medium** or **High**; **Provider default** (empty) keeps the provider's default |
 | Embeddings provider and model | Optional; set both or neither. Only OpenAI-compatible providers offer embeddings |
-| Assigned directory | Required, an absolute path. It is saved cleaned. The bot's files and commands live here |
+| Assigned directory | Required, an absolute path. It is saved cleaned. The bot's files and commands live here. It cannot be the app data folder, contain it, or lie inside it: such a bot is not saved |
 | Toolsets | Checkboxes, below. A bot has only the ones checked |
 | Status | **Active** or **Paused**. A paused bot never runs its schedules |
 
@@ -71,6 +71,7 @@ Toolsets:
 Every bot has an assigned directory, and the bot's tools cannot leave it without your permission. The check is made by iworkflow, not by the model or the prompt:
 
 - File tools (`read`, `write`, `edit`) and `bash` work inside the directory. Paths are resolved first (symbolic links and `..` included), so the real location decides.
+- The app data folder is never reached by the file tools or by knowledge sources: a path there is refused, and nothing is asked, even with your permission. The data folder holds the bots' databases and tokens.
 - The directory is pinned to the real path it had when you saved the bot. While its configured path still leads to that folder, the bot works there. A folder replaced by a link, moved or deleted grants nothing: the file tools, `bash`, skill runs and the run prompt all refuse it, and the bot reports that you must save it again. Save the bot again after moving the directory or relinking it. A bot saved before this rule has no record yet; its first use records the folder its path leads to then.
 - Anything that would leave the directory **waits for you** in **Bots → Permissions**. The exception is a workspace you assign to the bot (see [Workspaces](#workspaces)). A chat also shows the pending requests of its bot. Choose:
   - **Allow once**: this request only. For `http_request`, it covers only the same body, `Accept` and `Content-Type`; the screen shows what it covers, with the body reduced to its length and digest (never its text). It is spent when the request is sent: two simultaneous sends cannot both use it, and a dropped connection does not give it back. A one-time answer stored before the body and headers were part of it covers any body and headers of the same method and URL, once: allow the request again to bind it to the exact body.
@@ -78,7 +79,7 @@ Every bot has an assigned directory, and the bot's tools cannot leave it without
   - **Deny**.
 
   Without an answer, the request is denied. Active grants are listed in the same tab, and **Revoke** makes the bot ask again. Every decision is recorded.
-- `bash` runs with the bot's directory as its working directory. On Linux with a working **bubblewrap** sandbox the directory appears inside the sandbox as `/bot`, `HOME` is `/bot`, only that directory and `/tmp` are writable, and there is no network unless you grant it. Such commands run without asking.
+- `bash` runs with the bot's directory as its working directory. On Linux with a working **bubblewrap** sandbox the directory appears inside the sandbox as `/bot`, `HOME` is `/bot`, only that directory and `/tmp` are writable, and there is no network: a sandboxed command shares the machine's network, so it could reach the app itself, and `allow_network` is refused. Use `http_request` for web requests. Such commands run without asking.
 - **Without an OS sandbox, `bash` never runs freely:** each command asks for permission first (see [Limits](#limits)).
 
 ## Workspaces

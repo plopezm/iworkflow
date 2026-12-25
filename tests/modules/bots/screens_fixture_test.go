@@ -45,6 +45,11 @@ type allowAllPaths struct{}
 
 func (allowAllPaths) Check(string, []string) error { return nil }
 
+// openBotFolders accepts every bot directory: the screens test the forms, and the data folder rule is tested where it is wired.
+type openBotFolders struct{}
+
+func (openBotFolders) Check(context.Context, string) error { return nil }
+
 // failingEmbedders stands for an embeddings endpoint that is down.
 type failingEmbedders struct{}
 
@@ -120,8 +125,8 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		DeleteFetchException: application.NewDeleteFetchException(web, repo),
 		ListBots:             application.NewListBots(repo),
 		GetBot:               application.NewGetBot(repo),
-		CreateBot:            application.NewCreateBot(repo, repo, ids),
-		UpdateBot:            application.NewUpdateBot(repo, repo),
+		CreateBot:            application.NewCreateBot(repo, repo, ids, openBotFolders{}),
+		UpdateBot:            application.NewUpdateBot(repo, repo, openBotFolders{}),
 		DeleteBot:            application.NewDeleteBot(repo, stores, nil, nil),
 		ListProviders:        application.NewListProviders(repo),
 		CreateProvider:       application.NewCreateProvider(repo, ids),

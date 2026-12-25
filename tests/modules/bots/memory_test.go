@@ -556,7 +556,7 @@ func TestSearchCountsChunksOfAnotherEmbeddingsModelOnTheRealStore(t *testing.T) 
 
 	chat := models.ModelRef{ProviderID: "p", Model: "chat"}
 	next := models.ModelRef{ProviderID: "p", Model: "emb-2"}
-	_, err = application.NewUpdateBot(env.repo, env.repo).Execute(ctx, "a1", models.BotSpec{Name: "Bot a1", Chat: chat, Embedding: next, Workdir: "/work/a1"})
+	_, err = application.NewUpdateBot(env.repo, env.repo, openBotFolders{}).Execute(ctx, "a1", models.BotSpec{Name: "Bot a1", Chat: chat, Embedding: next, Workdir: "/work/a1"})
 	require.NoError(t, err)
 
 	search, err := application.NewSearchMemory(env.deps).Execute(ctx, "a1", "alpha", 5)

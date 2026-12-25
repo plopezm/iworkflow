@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -56,10 +57,44 @@ func TestUpdateProviderKeepsOrClearsTheKey(t *testing.T) {
 	assert.ErrorIs(t, err, berrors.ErrProviderNotFound)
 }
 
+// refusingFolders refuses one directory, as the composition root refuses a directory that is or contains the data folder.
+type refusingFolders struct{ refused string }
+
+func (f refusingFolders) Check(_ context.Context, workdir string) error {
+	if workdir == f.refused {
+		return fmt.Errorf("%w: the data folder", berrors.ErrInvalidBot)
+	}
+	return nil
+}
+
+// openFolders accepts every directory.
+type openFolders struct{}
+
+func (openFolders) Check(context.Context, string) error { return nil }
+
+// A directory the folder rule refuses is never saved: a create leaves no bot, and an update keeps the bot's directory.
+func TestBotDirectoryTheRuleRefusesIsNeverSaved(t *testing.T) {
+	repo := newFakeRepo()
+	_, claude := seededProviders(t, repo)
+	ctx := context.Background()
+	chat := models.ModelRef{ProviderID: claude.ID(), Model: "c"}
+	rule := refusingFolders{refused: "/work/data"}
+
+	_, err := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}, rule).Execute(ctx, application.BotInput{Name: "A", Workdir: "/work/data", Chat: chat})
+	require.ErrorIs(t, err, berrors.ErrInvalidBot)
+	assert.Empty(t, repo.bots)
+
+	bot, err := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}, openFolders{}).Execute(ctx, application.BotInput{Name: "B", Workdir: "/work/b", Chat: chat})
+	require.NoError(t, err)
+	_, err = application.NewUpdateBot(repo, repo, rule).Execute(ctx, bot.ID(), application.BotInput{Name: "B", Workdir: "/work/data", Chat: chat})
+	require.ErrorIs(t, err, berrors.ErrInvalidBot)
+	assert.Equal(t, "/work/b", repo.bots[bot.ID()].Workdir())
+}
+
 func TestCreateBot(t *testing.T) {
 	repo := newFakeRepo()
 	local, claude := seededProviders(t, repo)
-	create := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100})
+	create := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}, openFolders{})
 	tests := []struct {
 		name    string
 		input   application.BotInput
@@ -90,17 +125,17 @@ func TestUpdateAndDeleteBot(t *testing.T) {
 	_, claude := seededProviders(t, repo)
 	ctx := context.Background()
 	chat := models.ModelRef{ProviderID: claude.ID(), Model: "c"}
-	bot, err := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}).Execute(ctx, application.BotInput{Name: "A", Workdir: "/work/a", Chat: chat})
+	bot, err := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}, openFolders{}).Execute(ctx, application.BotInput{Name: "A", Workdir: "/work/a", Chat: chat})
 	require.NoError(t, err)
 
-	updated, err := application.NewUpdateBot(repo, repo).Execute(ctx, bot.ID(), application.BotInput{Name: "A2", Workdir: "/work/a", Chat: chat, Paused: true, Toolsets: []models.Toolset{models.ToolMemory}})
+	updated, err := application.NewUpdateBot(repo, repo, openFolders{}).Execute(ctx, bot.ID(), application.BotInput{Name: "A2", Workdir: "/work/a", Chat: chat, Paused: true, Toolsets: []models.Toolset{models.ToolMemory}})
 	require.NoError(t, err)
 	assert.True(t, updated.Paused())
 	got, err := application.NewGetBot(repo).Execute(ctx, bot.ID())
 	require.NoError(t, err)
 	assert.Equal(t, "A2", got.Name())
 
-	_, err = application.NewUpdateBot(repo, repo).Execute(ctx, "missing", application.BotInput{Name: "x", Workdir: "/work/a", Chat: chat})
+	_, err = application.NewUpdateBot(repo, repo, openFolders{}).Execute(ctx, "missing", application.BotInput{Name: "x", Workdir: "/work/a", Chat: chat})
 	assert.ErrorIs(t, err, berrors.ErrBotNotFound)
 
 	assert.ErrorIs(t, application.NewDeleteProvider(repo).Execute(ctx, claude.ID()), berrors.ErrProviderInUse)
@@ -123,7 +158,7 @@ func TestUpdateProviderCannotDropEmbeddingsSupportOfAnEmbeddingProvider(t *testi
 	repo := newFakeRepo()
 	local, claude := seededProviders(t, repo)
 	ctx := context.Background()
-	bot, err := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}).Execute(ctx, application.BotInput{
+	bot, err := application.NewCreateBot(repo, repo, &sequenceIDs{n: 100}, openFolders{}).Execute(ctx, application.BotInput{
 		Name: "A", Workdir: "/work/a",
 		Chat:      models.ModelRef{ProviderID: claude.ID(), Model: "c"},
 		Embedding: models.ModelRef{ProviderID: local.ID(), Model: "e"},

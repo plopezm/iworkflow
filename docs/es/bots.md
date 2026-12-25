@@ -42,7 +42,7 @@ El formulario del bot tiene estos campos:
 | Proveedor y modelo de chat | Ambos obligatorios |
 | Esfuerzo | Opcional: **Bajo**, **Medio** o **Alto**; **Por defecto del proveedor** (vacío) deja el valor por defecto del proveedor |
 | Proveedor y modelo de embeddings | Opcional; pon los dos o ninguno. Solo los proveedores compatibles con OpenAI ofrecen embeddings |
-| Directorio asignado | Obligatorio, ruta absoluta. Se guarda limpia. Aquí viven los ficheros y comandos del bot |
+| Directorio asignado | Obligatorio, ruta absoluta. Se guarda limpia. Aquí viven los ficheros y comandos del bot. No puede ser la carpeta de datos de la app, contenerla ni estar dentro de ella: un bot así no se guarda |
 | Toolsets | Casillas, abajo. Un bot solo tiene los que marques |
 | Estado | **Activo** o **Pausado**. Un bot pausado nunca ejecuta sus programaciones |
 
@@ -71,6 +71,7 @@ Toolsets:
 Cada bot tiene un directorio asignado, y sus herramientas no pueden salir de él sin tu permiso. La comprobación la hace iworkflow, no el modelo ni el prompt:
 
 - Las herramientas de ficheros (`read`, `write`, `edit`) y `bash` trabajan dentro del directorio. Las rutas se resuelven antes (incluidos los enlaces simbólicos y `..`), así que manda la ubicación real.
+- La carpeta de datos de la app nunca la alcanzan las herramientas de ficheros ni las fuentes de conocimiento: una ruta allí se rechaza, y no se pregunta, ni con tu permiso. La carpeta de datos guarda las bases de datos y los tokens de los bots.
 - El directorio queda fijado a la ruta real que tenía cuando guardaste el bot. Mientras su ruta configurada siga llevando a esa carpeta, el bot trabaja en ella. Una carpeta sustituida por un enlace, movida o borrada no concede nada: las herramientas de ficheros, `bash`, las ejecuciones de skills y el prompt de la ejecución la rechazan, y el bot lo indica: hay que guardarlo otra vez. Guarda el bot de nuevo después de mover el directorio o cambiar su enlace. Un bot guardado antes de esta regla aún no tiene registro; su primer uso registra la carpeta a la que apunta entonces su ruta.
 - Cualquier cosa que saldría del directorio **espera tu respuesta** en **Bots → Permisos**. La excepción es un espacio de trabajo que asignes al bot (ver [Espacios de trabajo](#espacios-de-trabajo)). Un chat muestra también las peticiones pendientes de su bot. Elige:
   - **Permitir una vez**: solo esta petición. En `http_request` cubre solo el mismo cuerpo, `Accept` y `Content-Type`; la pantalla lo muestra, con el cuerpo reducido a su longitud y su huella (nunca su texto). Se gasta al enviar: dos envíos simultáneos no lo usan dos veces, y una conexión cortada no lo devuelve. Un permiso «una vez» guardado antes de que el cuerpo y las cabeceras formaran parte de él cubre cualquier cuerpo y cabeceras del mismo método y URL, una sola vez: vuelve a permitir la petición para atarlo al cuerpo exacto.
@@ -78,7 +79,7 @@ Cada bot tiene un directorio asignado, y sus herramientas no pueden salir de él
   - **Denegar**.
 
   Sin respuesta, la petición se deniega. Los permisos activos aparecen en la misma pestaña, y **Revocar** hace que el bot vuelva a preguntar. Cada decisión queda registrada.
-- `bash` ejecuta con el directorio del bot como directorio de trabajo. En Linux, con un sandbox **bubblewrap** funcionando, el directorio aparece dentro del sandbox como `/bot`, `HOME` es `/bot`, solo son escribibles ese directorio y `/tmp`, y no hay red salvo que la concedas. Estos comandos se ejecutan sin preguntar.
+- `bash` ejecuta con el directorio del bot como directorio de trabajo. En Linux, con un sandbox **bubblewrap** funcionando, el directorio aparece dentro del sandbox como `/bot`, `HOME` es `/bot`, solo son escribibles ese directorio y `/tmp`, y no hay red: un comando del sandbox comparte la red de la máquina, así que podría alcanzar la propia app, y `allow_network` se rechaza. Para peticiones web usa `http_request`. Estos comandos se ejecutan sin preguntar.
 - **Sin sandbox del sistema, `bash` nunca corre libre:** cada comando pide permiso antes (ver [Límites](#límites)).
 
 ## Espacios de trabajo

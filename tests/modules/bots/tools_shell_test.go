@@ -1,6 +1,8 @@
 package bots_test
 
 import (
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,19 +82,40 @@ func TestBashRejectsTimeoutsAboveTenMinutesAndNegativeOnes(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestBashAllowNetworkNeedsTheUsersPermissionBeforeItRuns(t *testing.T) {
+// A sandboxed command with network shares this machine's network, so it could reach the app's own listener and answer its
+// permission requests. bash therefore has no network access, and no permission is asked for it.
+func TestBashRefusesNetworkBeforeAnyPermissionIsAsked(t *testing.T) {
 	f := newToolFixture(t, passThroughSandbox{})
 
 	_, err := f.call("bash", map[string]any{"command": "touch marker", "allow_network": true})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "network")
-	assert.Contains(t, err.Error(), "pending request")
+	assert.Contains(t, err.Error(), "no network access")
+	assert.Contains(t, err.Error(), "http_request")
+	assert.NotContains(t, err.Error(), "pending request", "no permission is asked for network")
 	assert.NoFileExists(t, filepath.Join(f.root, "marker"))
+	assert.Equal(t, 0, f.runCount(), "the command never started")
+}
 
-	f.allow(guard.ActionNet, "touch marker", guard.DecisionAllowOnce)
-	_, err = f.call("bash", map[string]any{"command": "touch marker", "allow_network": true})
+// The sandbox has its own network namespace without network: a command cannot reach a listener on this machine.
+func TestBashInsideBubblewrapCannotReachAListenerOnTheMachine(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bwrap is not installed; sandboxed bash test skipped")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed; the probe client is missing")
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	assert.FileExists(t, filepath.Join(f.root, "marker"))
+	t.Cleanup(func() { _ = listener.Close() })
+	port := listener.Addr().(*net.TCPAddr).Port
+
+	f := newToolFixture(t, guard.DefaultSandboxes()...)
+	out, err := f.call("bash", map[string]any{"command": fmt.Sprintf("python3 -c \"import socket; socket.create_connection(('127.0.0.1', %d), 2); print('reached')\" 2>/dev/null; echo done", port)})
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "sandboxed: true")
+	assert.Contains(t, out, "done")
+	assert.NotContains(t, out, "reached", "the sandbox shares no network with the machine")
 }
 
 func TestBashInsideBubblewrapRunsWithoutPermissionInItsDirectory(t *testing.T) {

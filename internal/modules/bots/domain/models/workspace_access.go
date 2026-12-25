@@ -86,6 +86,23 @@ func CheckWorkspacePath(path string, policy WorkspacePolicy) error {
 	return nil
 }
 
+// CheckBotFolder reports ErrInvalidBot when real, the real path of a bot's directory, is or contains the data folder or lies
+// inside it: the bot's tools would then sit next to the bots' databases and tokens. Both paths are clean and absolute, and
+// the data folder is read through its links.
+func CheckBotFolder(real string, dataDir string) error {
+	if !filepath.IsAbs(real) || dataDir == "" || !filepath.IsAbs(dataDir) {
+		return fmt.Errorf("%w: the data folder is unknown", berrors.ErrInvalidBot)
+	}
+	data := filepath.Clean(dataDir)
+	switch {
+	case within(data, real):
+		return fmt.Errorf("%w: the bot's directory %s is inside the app data folder", berrors.ErrInvalidBot, real)
+	case within(real, data):
+		return fmt.Errorf("%w: the bot's directory %s contains the app data folder", berrors.ErrInvalidBot, real)
+	}
+	return nil
+}
+
 // within reports whether child equals parent or lies under it. Both are clean absolute paths.
 func within(parent, child string) bool {
 	rel, err := filepath.Rel(parent, child)

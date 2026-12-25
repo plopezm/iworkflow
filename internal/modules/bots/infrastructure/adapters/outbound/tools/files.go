@@ -77,6 +77,9 @@ func pathDenial(err error, path string) error {
 	if errors.As(err, &required) {
 		return fmt.Errorf("%s is outside this bot's directory: the user was asked for permission (pending request %s); do not retry this path in a loop", path, required.PendingID)
 	}
+	if errors.Is(err, guard.ErrProtected) {
+		return fmt.Errorf("access to %s is refused: it is the app's own data, which no bot reaches; do not retry it", path)
+	}
 	if errors.Is(err, guard.ErrDenied) {
 		return fmt.Errorf("access to %s was denied: it is outside this bot's directory and the user refused it, or it cannot be reached; do not retry it", path)
 	}
