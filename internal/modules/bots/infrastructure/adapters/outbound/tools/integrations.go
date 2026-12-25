@@ -69,11 +69,16 @@ func (t *integrationsTool) Toolset() models.Toolset { return models.ToolIntegrat
 // Schema is the JSON Schema of the arguments.
 func (t *integrationsTool) Schema() json.RawMessage { return json.RawMessage(integrationsSchema) }
 
-// ReadsExternal reports that every call reads external content, so the conversation is marked as having read the web. A run's
-// result comes from the service, also for a write. A list asks each MCP server for its tools and their descriptions, which the
-// server writes. A call that does not decode is marked too, on the safe side; it runs nothing.
-func (t *integrationsTool) ReadsExternal(json.RawMessage) bool {
-	return true
+// ReadsExternal reports that a run reads external content, so the conversation is marked as having read the web: a run's result
+// comes from the service, also for a write. A list marks the call only when it shows the content of an MCP server, and the
+// listing notes that itself (application.NoteExternalRead), so the list is not marked here. A call that does not decode is marked
+// too, on the safe side; it runs nothing.
+func (t *integrationsTool) ReadsExternal(args json.RawMessage) bool {
+	in, err := decodeIntegrationsArgs(args)
+	if err != nil {
+		return true
+	}
+	return in.Action != "list"
 }
 
 // Execute runs list or run. A returned error is shown to the model.

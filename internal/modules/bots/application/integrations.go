@@ -87,6 +87,10 @@ func (u *Integrations) Catalog(ctx context.Context, botID string, only string) (
 	var listed []IntegrationListing
 	var unchecked []UncheckedIntegration
 	for _, integration := range all {
+		if _, ok := integration.(*mcpIntegration); ok {
+			// The tools of an MCP server come from outside, listed or not: the call marks the conversation for them only.
+			NoteExternalRead(ctx)
+		}
 		configured, err := integration.Configured(ctx)
 		switch {
 		case err != nil:
@@ -280,6 +284,10 @@ func (u *Integrations) find(ctx context.Context, botID string, integrationID str
 		if action.Name() == operation {
 			return integration, action, nil
 		}
+	}
+	// An integration whose configuration cannot be read has no actions: the cause is the answer, not an unknown action.
+	if _, err := integration.Configured(ctx); err != nil {
+		return nil, models.IntegrationAction{}, fmt.Errorf("%w: %s: %s", berrors.ErrIntegrationUnavailable, integrationID, redactorOf(ctx, integration).cause(err))
 	}
 	return nil, models.IntegrationAction{}, fmt.Errorf("%w: %s.%q", berrors.ErrUnknownIntegrationAction, integrationID, operation)
 }

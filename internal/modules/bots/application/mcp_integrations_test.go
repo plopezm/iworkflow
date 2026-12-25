@@ -191,7 +191,11 @@ func TestToolNamesAreSanitizedWithoutCollisions(t *testing.T) {
 		assert.True(t, models.ValidIntegrationName(action.Name()), action.Name())
 		names = append(names, action.Name())
 	}
-	assert.ElementsMatch(t, []string{"read_file", "read_file_2"}, names)
+	assert.Len(t, names, 2)
+	assert.NotEqual(t, names[0], names[1], "two tools never share an action name")
+	for _, name := range names {
+		assert.True(t, strings.HasPrefix(name, "read_file_"), name)
+	}
 }
 
 func TestAComplexSchemaIsPassedThroughInsteadOfFailingTheServer(t *testing.T) {

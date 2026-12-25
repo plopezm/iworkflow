@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -111,14 +112,16 @@ func (u *AddMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPSe
 }
 
 // EditMCPServer changes a server. The id stays, so the grants on its tools keep applying to the server they were given for, as
-// long as its identity (URL, command, arguments) does not change. A token or an environment value left empty keeps the stored one.
+// long as its identity (URL, command, arguments) does not change. A token or an environment value left empty keeps the stored one,
+// except that a token is not sent to another address: a new address needs the token again, or ClearToken. A new token wins over
+// ClearToken. The URL the screen shows (its query values redacted) keeps the stored URL.
 type EditMCPServer struct{ deps MCPServerDeps }
 
 // NewEditMCPServer builds the use case.
 func NewEditMCPServer(deps MCPServerDeps) *EditMCPServer { return &EditMCPServer{deps: deps} }
 
-// Execute validates the edited definition against the stored one and saves it. Changing a local command or its arguments, or
-// making a server local, needs the confirmation.
+// Execute validates the edited definition against the stored one and saves it. Changing a local command, its arguments or its
+// environment, or making a server local, needs the confirmation.
 func (u *EditMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPServerView, error) {
 	stored, err := u.deps.Servers.GetMCPServer(ctx, input.BotID, input.ID)
 	if err != nil {
@@ -132,15 +135,25 @@ func (u *EditMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPS
 		return MCPServerView{}, err
 	}
 	spec := input.Spec
-	if spec.Kind == models.MCPRemote && stored.Kind() == models.MCPRemote && !input.ClearToken && spec.Token == "" {
-		spec.Token = stored.Token()
-		if spec.AuthHeader == "" {
-			spec.AuthHeader = stored.AuthHeader()
+	if spec.Kind == models.MCPRemote && stored.Kind() == models.MCPRemote {
+		if spec.URL == models.RedactURL(stored.URL()) {
+			spec.URL = stored.URL()
 		}
-	}
-	if input.ClearToken {
-		spec.Token = ""
-		spec.AuthHeader = ""
+		if spec.Token == "" && !input.ClearToken {
+			same := sameOrigin(stored.URL(), spec.URL)
+			if !same && stored.HasToken() {
+				return MCPServerView{}, fmt.Errorf("%w: the address changed, so the stored token is not sent there: give the token again or clear it", berrors.ErrInvalidMCPServer)
+			}
+			if same {
+				spec.Token = stored.Token()
+				if spec.AuthHeader == "" {
+					spec.AuthHeader = stored.AuthHeader()
+				}
+			}
+		}
+		if input.ClearToken && spec.Token == "" {
+			spec.AuthHeader = ""
+		}
 	}
 	if spec.Kind == models.MCPLocal && stored.Kind() == models.MCPLocal {
 		env, err := keepMCPEnvValues(spec.Env, stored.Env())
@@ -149,9 +162,34 @@ func (u *EditMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPS
 		}
 		spec.Env = env
 	}
-	if spec.Kind == models.MCPLocal && commandChanged(stored, spec) && !input.ConfirmLocal {
+	if spec.Kind == models.MCPLocal && (commandChanged(stored, spec) || envChanged(stored.Env(), spec.Env)) && !input.ConfirmLocal {
 		return MCPServerView{}, berrors.ErrMCPLocalNotConfirmed
 	}
+	server, err := models.NewMCPServer(stored.ID(), stored.BotID(), spec)
+	if err != nil {
+		return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
+	}
+	if err := u.deps.Servers.UpdateMCPServer(ctx, server); err != nil {
+		return MCPServerView{}, fmt.Errorf("save MCP server: %w", err)
+	}
+	return viewOf(server), nil
+}
+
+// MarkMCPTools sets which tools of a server the user marked as read. Only the marks change: the definition, the token and the
+// environment values stay as they are, so no confirmation is needed.
+type MarkMCPTools struct{ deps MCPServerDeps }
+
+// NewMarkMCPTools builds the use case.
+func NewMarkMCPTools(deps MCPServerDeps) *MarkMCPTools { return &MarkMCPTools{deps: deps} }
+
+// Execute stores the read marks of the server, the tool names it is given, without duplicates.
+func (u *MarkMCPTools) Execute(ctx context.Context, botID string, id string, readTools []string) (MCPServerView, error) {
+	stored, err := u.deps.Servers.GetMCPServer(ctx, botID, id)
+	if err != nil {
+		return MCPServerView{}, fmt.Errorf("read MCP server: %w", err)
+	}
+	spec := specOf(stored)
+	spec.ReadTools = readTools
 	server, err := models.NewMCPServer(stored.ID(), stored.BotID(), spec)
 	if err != nil {
 		return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
@@ -224,7 +262,7 @@ func viewOf(server models.MCPServer) MCPServerView {
 		Name:       server.Name(),
 		Kind:       server.Kind(),
 		Enabled:    server.Enabled(),
-		URL:        server.URL(),
+		URL:        models.RedactURL(server.URL()),
 		AuthHeader: server.AuthHeader(),
 		HasToken:   server.HasToken(),
 		Command:    server.Command(),
@@ -276,6 +314,41 @@ func keepMCPEnvValues(submitted []models.MCPEnvVar, stored []models.MCPEnvVar) (
 		out = append(out, models.MCPEnvVar{Name: item.Name, Value: value})
 	}
 	return out, nil
+}
+
+// specOf is the definition of a stored server, with its secrets, so a change of one field keeps the rest.
+func specOf(server models.MCPServer) models.MCPServerSpec {
+	return models.MCPServerSpec{
+		Name: server.Name(), Kind: server.Kind(), Enabled: server.Enabled(), URL: server.URL(), AuthHeader: server.AuthHeader(),
+		Token: server.Token(), Command: server.Command(), Args: server.Args(), Env: server.Env(), ReadTools: server.ReadTools(),
+	}
+}
+
+// sameOrigin reports whether two URLs have the same scheme and host, port included: the token goes only to one origin.
+func sameOrigin(a string, b string) bool {
+	parsedA, errA := url.Parse(a)
+	parsedB, errB := url.Parse(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return strings.EqualFold(parsedA.Scheme, parsedB.Scheme) && strings.EqualFold(parsedA.Host, parsedB.Host)
+}
+
+// envChanged reports whether the environment differs from the stored one, in a name or in a value.
+func envChanged(stored []models.MCPEnvVar, submitted []models.MCPEnvVar) bool {
+	if len(stored) != len(submitted) {
+		return true
+	}
+	values := make(map[string]string, len(stored))
+	for _, item := range stored {
+		values[item.Name] = item.Value
+	}
+	for _, item := range submitted {
+		if value, ok := values[item.Name]; !ok || value != item.Value {
+			return true
+		}
+	}
+	return false
 }
 
 // commandChanged reports whether a local server's command or arguments differ from the stored ones, or the server becomes local.

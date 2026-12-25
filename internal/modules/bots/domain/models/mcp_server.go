@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -192,6 +193,10 @@ func (s *MCPServer) setLocal(spec MCPServerSpec) error {
 	if command == "" || len(command) > maxMCPCommandBytes || containsControl(command) {
 		return invalidMCP("the command is required, at most %d bytes, with no line break", maxMCPCommandBytes)
 	}
+	// A relative path would resolve against the bot's directory, so the command is a bare program name or an absolute path.
+	if !filepath.IsAbs(command) && strings.ContainsAny(command, `/\`) {
+		return invalidMCP("the command is a program name or an absolute path, not a relative path")
+	}
 	if len(spec.Args) > maxMCPArgs {
 		return invalidMCP("at most %d arguments", maxMCPArgs)
 	}
@@ -318,9 +323,10 @@ func NewMCPServerID(name string, taken func(string) bool) string {
 	return uniqueIdentifier(mcpIDPrefix+sanitizeIdentifier(name, "server"), taken)
 }
 
-// AssignActionNames gives each tool name a unique action name that is safe in an approval scope; result[i] names names[i].
-// The names are assigned in sorted order of the original names, so a server that lists its tools in another order gets the same
-// names. A tool name that cannot be used as it is gets a suffix; none gets the same name as another.
+// AssignActionNames gives each tool name an action name that is safe in an approval scope; result[i] names names[i]. A name that
+// is already a valid action name keeps itself. Any other name gets its cleaned form and a suffix made of a hash of the original
+// name, so the action name of a tool depends on that tool alone: a server that adds, removes or renames other tools does not move
+// the grants on this one. The sorted order only resolves an unlikely clash between two hashes.
 func AssignActionNames(names []string) []string {
 	order := make([]int, len(names))
 	for i := range order {
@@ -330,16 +336,48 @@ func AssignActionNames(names []string) []string {
 	taken := make(map[string]bool, len(names))
 	out := make([]string, len(names))
 	for _, i := range order {
-		base := sanitizeIdentifier(names[i], "tool")
-		if base[0] >= '0' && base[0] <= '9' {
-			base = "t_" + base
-		}
-		name := uniqueIdentifier(base, func(candidate string) bool { return taken[candidate] })
+		name := uniqueIdentifier(actionNameOf(names[i]), func(candidate string) bool { return taken[candidate] })
 		taken[name] = true
 		out[i] = name
 	}
 	return out
 }
+
+// actionNameOf is the action name of one tool name before any clash is resolved: the name itself when it is valid, otherwise its
+// cleaned form with "_" and eight hexadecimal characters of the hash of the original name, cut to the identifier limit.
+func actionNameOf(name string) string {
+	if ValidIntegrationName(name) {
+		return name
+	}
+	sum := sha256.Sum256([]byte(name))
+	suffix := "_" + hex.EncodeToString(sum[:4])
+	base := sanitizeIdentifier(name, "tool")
+	if base[0] >= '0' && base[0] <= '9' {
+		base = "t_" + base
+	}
+	if limit := maxIdentifierLen - len(suffix); len(base) > limit {
+		base = base[:limit]
+	}
+	return strings.TrimRight(base, "_") + suffix
+}
+
+// RedactURL is a URL with the value of each query parameter replaced, so the screen shows the keys the URL carries and never a
+// value. A URL without a query is returned as it is.
+func RedactURL(raw string) string {
+	base, query, found := strings.Cut(raw, "?")
+	if !found || query == "" {
+		return raw
+	}
+	parts := strings.Split(query, "&")
+	for i, part := range parts {
+		key, _, _ := strings.Cut(part, "=")
+		parts[i] = key + "=" + redactedQueryValue
+	}
+	return base + "?" + strings.Join(parts, "&")
+}
+
+// redactedQueryValue stands for a query value on the screen.
+const redactedQueryValue = "redacted"
 
 // sanitizeIdentifier keeps the lower-case letters and digits of name, joins every other run of characters with one '_', and
 // trims the ends. A name with nothing left becomes fallback.

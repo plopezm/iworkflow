@@ -191,8 +191,9 @@ func (u *RunBot) Execute(ctx context.Context, input RunInput) (RunResult, error)
 			return result, nil
 		}
 		for _, call := range response.ToolCalls {
-			output := u.runTool(ctx, bot, tools, call)
-			if readsWeb(bot, tools, call) {
+			callCtx, noted := WithExternalReads(ctx)
+			output := u.runTool(callCtx, bot, tools, call)
+			if readsWeb(bot, tools, call) || noted() {
 				// The mark is written before the output is recorded and before the next call of the turn. It is written even when
 				// the run's context has ended: a read that may have happened is never forgotten.
 				if err := NewWebState(u.deps.Memory).Mark(context.WithoutCancel(ctx), bot.ID(), sessionID); err != nil {

@@ -310,7 +310,7 @@ func TestTestReportsEachToolAsReadOrWrite(t *testing.T) {
 	}
 	assert.Equal(t, "read", access["search"])
 	assert.Equal(t, "write", access["Delete item"])
-	assert.Equal(t, "delete_item", actions["Delete item"])
+	assert.True(t, strings.HasPrefix(actions["Delete item"], "delete_item_"), "a name that is not valid as it is keeps its cleaned form and a hash of its own name")
 }
 
 func TestTestReportsAFailureWithoutTheSecrets(t *testing.T) {

@@ -141,12 +141,13 @@ func TestAssignActionNamesIsValidUniqueAndKeepsOrder(t *testing.T) {
 		assert.False(t, seen[name], "duplicate %s", name)
 		seen[name] = true
 	}
-	// Sorted by the original name ("2fa", "Read File", "read-file", "read_file"), so the assignment does not depend on the order
-	// the server lists its tools in.
-	assert.Equal(t, "read_file", names[0])
-	assert.Equal(t, "read_file_3", names[1])
-	assert.Equal(t, "t_2fa", names[2])
-	assert.Equal(t, "read_file_2", names[3])
+	// A valid name keeps itself; any other name gets a hash of its own original name, so the names do not depend on the order the
+	// server lists its tools in, nor on the other tools.
+	assert.True(t, strings.HasPrefix(names[0], "read_file_"), names[0])
+	assert.Equal(t, "read_file", names[1])
+	assert.True(t, strings.HasPrefix(names[2], "t_2fa_"), names[2])
+	assert.True(t, strings.HasPrefix(names[3], "read_file_"), names[3])
+	assert.NotEqual(t, names[0], names[3])
 }
 
 func TestMCPServerFingerprintBindsIdentityNotTheToken(t *testing.T) {
