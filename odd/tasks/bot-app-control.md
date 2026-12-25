@@ -38,6 +38,7 @@ Each task: test-first, hexagonal slice, depguard clean (the bots module reaches 
 | T11 | S11, S8 | MCP client adapter and per-bot server management screen (HTTP and local command), migration; runs before T10 | worker | items 1, 2 | |
 | T12 | S12 | Assigned workspaces per bot: settings UI, migration, guard roots for read and optional write (file tools and bash sandbox); before T5 and T8 | worker | items 1, 2 | |
 | T13 | all | Fix every fixable advisory finding listed under `## Findings backlog`; after T11, before T10 | worker | item 2 | |
+| T14 | all | Bump the version to 0.58.1; last, after T10 | inline | item 5 | |
 
 T3 and T4 are independent and can run in parallel after T2.
 
@@ -73,3 +74,4 @@ Fix all that are fixable (T13); state why for any left out. Append new ones as t
 - L20 (user, 2026-12-24): "si el directorio de trabajo del bot es a su vez un workspace el bot tiene todos los permisos sobre ese workspace" (first: "si está dentro de un workspace tiene todos los permisos"). Narrows S12: the bot directory always has full permissions (file tools and bash), whatever the assignment says. Parent's reading, stated to the user: this includes a workspace inside the bot directory.
 - L21 (user, 2026-12-24): "Cuando termines corrige todos los hallazgos corregibles". T13 added.
 - L22 (2026-12-24): verification of 3a7bfa1e: S12 unmet, a bot directory replaced by a link to a read-only workspace grants writes (a link to an unassigned folder did so before this change). Fix: pin the bot directory's real path, as L18.
+- L23 (user, 2026-12-25): "Cuando termines sube versión a 0.58.1". T14 added.
