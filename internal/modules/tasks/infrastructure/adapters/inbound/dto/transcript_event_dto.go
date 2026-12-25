@@ -2,6 +2,7 @@ package dto
 
 import (
 	"fmt"
+	"time"
 
 	"iworkflow/internal/modules/tasks/domain/models"
 )
@@ -13,6 +14,7 @@ const NoticeLevelWarning = "warning"
 // the board notices. Seq is absent for the events that are not persisted. Exactly one of Agent and Status is set.
 type TranscriptEventDTO struct {
 	Seq    *int64
+	At     time.Time
 	Agent  TranscriptAgentEvent
 	Status *TranscriptStatusDTO
 }
@@ -161,10 +163,10 @@ func transcriptEventFromDomain(event models.TaskEvent) (TranscriptEventDTO, bool
 		if err != nil {
 			return TranscriptEventDTO{}, false, err
 		}
-		return TranscriptEventDTO{Seq: event.Seq, Agent: agent}, true, nil
+		return TranscriptEventDTO{Seq: event.Seq, At: event.CreatedAt, Agent: agent}, true, nil
 	case models.StatusEventKind:
 		status := &TranscriptStatusDTO{Status: kind.Status.String(), HasLiveAgent: kind.Status.HasLiveAgent(), Error: kind.Error}
-		return TranscriptEventDTO{Seq: event.Seq, Status: status}, true, nil
+		return TranscriptEventDTO{Seq: event.Seq, At: event.CreatedAt, Status: status}, true, nil
 	case models.ChangedEventKind, models.RemovedEventKind:
 		return TranscriptEventDTO{}, false, nil
 	default:
