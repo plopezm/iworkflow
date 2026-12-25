@@ -203,7 +203,8 @@ func TestTaskStartAsksThenStartsTheApprovedTask(t *testing.T) {
 	assert.Empty(t, tasks.started)
 	require.Len(t, env.approvals.asked, 1)
 	call := env.approvals.asked[0]
-	assert.Equal(t, "tasks:start:"+ctlTaskA, call.Scope)
+	// The scope carries a digest of the approved title and prompt, so an allow-always answer stops matching when they change.
+	assert.True(t, strings.HasPrefix(call.Scope, "tasks:start:"+ctlTaskA+":"), call.Scope)
 	assert.Contains(t, call.Summary, "first")
 	assert.Contains(t, call.Summary, "agent")
 

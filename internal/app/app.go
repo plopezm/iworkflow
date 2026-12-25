@@ -398,7 +398,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The workspaces are the only ones the bots may be given: the bots module reads them through this port, never by import.
 	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil,
 		botsdi.WithIntegrations(integrations...), botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
-		botsdi.WithTasks(&botTasks{list: tasks.List, get: tasks.Get, create: tasks.Create, start: tasks.Start}),
+		botsdi.WithTasks(newBotTasks(tasks)),
 		botsdi.WithWorkspaceRegistry(&botWorkspaceRegistry{register: workspaces.Register}))
 	if err != nil {
 		return nil, fmt.Errorf("compose bots: %w", err)

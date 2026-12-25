@@ -3,6 +3,7 @@ package bots_test
 import (
 	"context"
 	"errors"
+	"iworkflow/internal/core/guard"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -91,6 +92,16 @@ type ctlTasks struct {
 	created    []outbound.BotNewTask
 	started    []string
 	startErr   string
+	// messages are the messages the agent wrote, oldest first; diff is the diff the app returns; sent records each message sent.
+	messages []string
+	diff     outbound.BotTaskDiff
+	sent     []ctlSent
+}
+
+// ctlSent is one message the fake task port received.
+type ctlSent struct {
+	id      string
+	message string
 }
 
 // ListTasks returns the tasks of the workspace, or all of them when the filter is blank.
@@ -138,6 +149,25 @@ func (c *ctlTasks) StartTask(_ context.Context, id string) (outbound.BotTask, er
 		}
 	}
 	return outbound.BotTask{}, errors.New("task not found")
+}
+
+// TaskMessages returns the last limit messages of the agent, oldest first.
+func (c *ctlTasks) TaskMessages(_ context.Context, _ string, limit int) ([]string, error) {
+	if limit >= len(c.messages) {
+		return append([]string(nil), c.messages...), nil
+	}
+	return append([]string(nil), c.messages[len(c.messages)-limit:]...), nil
+}
+
+// TaskDiff returns the diff the fake holds.
+func (c *ctlTasks) TaskDiff(context.Context, string) (outbound.BotTaskDiff, error) {
+	return c.diff, nil
+}
+
+// SendMessage records the message.
+func (c *ctlTasks) SendMessage(_ context.Context, id string, message string) error {
+	c.sent = append(c.sent, ctlSent{id: id, message: message})
+	return nil
 }
 
 // ctlEnv is one bot with one control toolset, over fake ports and the fake approval book.
@@ -196,7 +226,7 @@ func newTaskEnv(t *testing.T, ws *ctlWorkspaces, tasks *ctlTasks) *ctlEnv {
 	f := newSchFixture(t, false)
 	approvals := newItgApprovals()
 	gate := application.NewToolGate(approvals, f.notify)
-	control, err := application.NewTaskControl(application.TaskControlDeps{Catalog: ws, Tasks: tasks, Gate: gate})
+	control, err := application.NewTaskControl(application.TaskControlDeps{Catalog: ws, Tasks: tasks, Gate: gate, Protected: guard.SecretPath})
 	require.NoError(t, err)
 	provider, err := tools.NewTaskTools(control)
 	require.NoError(t, err)

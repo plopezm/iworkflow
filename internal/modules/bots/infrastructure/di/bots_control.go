@@ -2,6 +2,7 @@ package di
 
 import (
 	"fmt"
+	"iworkflow/internal/core/guard"
 
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
@@ -40,7 +41,7 @@ func controlToolProviders(settings moduleSettings, gate *application.ToolGate, p
 	}
 	if settings.workspaces != nil && settings.tasks != nil {
 		control, err := application.NewTaskControl(application.TaskControlDeps{
-			Catalog: settings.workspaces, Tasks: settings.tasks, Gate: gate,
+			Catalog: settings.workspaces, Tasks: settings.tasks, Gate: gate, Protected: guard.SecretPath,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("task control: %w", err)

@@ -74,7 +74,7 @@ func (g *Guard) extraRoot(ctx context.Context, req Request, resolved string) (st
 	if err != nil {
 		return "", false, fmt.Errorf("relate %s to extra root: %w", resolved, err)
 	}
-	if secretPath(rel) {
+	if SecretPath(rel) {
 		return "", true, nil
 	}
 	if req.Action != ActionRead && !deepest.root.Write {
@@ -102,10 +102,10 @@ var secretPatterns = []string{
 	"id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".netrc", ".npmrc", ".pypirc", ".git-credentials", "credentials*",
 }
 
-// secretPath reports whether rel, a path inside a workspace, names a secret: any file under a .git directory, the
+// SecretPath reports whether rel, a path inside a workspace or a repository, names a secret: any file under a .git directory, the
 // .docker/config.json file, or a file that matches secretPatterns, compared case-insensitively. A public key ("*.pub") is not
 // a secret. The rule is conservative: a match only asks the user.
-func secretPath(rel string) bool {
+func SecretPath(rel string) bool {
 	parts := strings.Split(strings.ToLower(filepath.ToSlash(rel)), "/")
 	for _, part := range parts {
 		if part == ".git" {

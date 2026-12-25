@@ -17,6 +17,8 @@ type TaskControlDeps struct {
 	Catalog outbound.WorkspaceCatalog
 	Tasks   outbound.BotTasks
 	Gate    *ToolGate
+	// Protected says whether a path of a diff names a file whose contents a bot never sees.
+	Protected func(path string) bool
 }
 
 // TaskControl lists and reads the tasks, and creates and starts them. Reads run at once. A create and a start are writes: each goes
@@ -25,8 +27,8 @@ type TaskControl struct{ deps TaskControlDeps }
 
 // NewTaskControl builds the use case. It fails when a collaborator is missing.
 func NewTaskControl(deps TaskControlDeps) (*TaskControl, error) {
-	if deps.Catalog == nil || deps.Tasks == nil || deps.Gate == nil {
-		return nil, fmt.Errorf("%w: the task tools need a catalog, the tasks and the tool gate", berrors.ErrInvalidToolCall)
+	if deps.Catalog == nil || deps.Tasks == nil || deps.Gate == nil || deps.Protected == nil {
+		return nil, fmt.Errorf("%w: the task tools need a catalog, the tasks, the tool gate and the protected-file rule", berrors.ErrInvalidToolCall)
 	}
 	return &TaskControl{deps: deps}, nil
 }
@@ -65,9 +67,18 @@ type taskCreateArgs struct {
 	StartNow    bool   `json:"start_now"`
 }
 
-// taskStartArgs are the arguments of a start as the gate describes and the run executes them.
+// taskStartArgs are the arguments of a start as the gate describes and the run executes them. The title and the prompt are the
+// ones the user reads before deciding, so a change to either leaves the approval without a match.
 type taskStartArgs struct {
 	TaskID string `json:"task_id"`
+	Title  string `json:"title"`
+	Prompt string `json:"prompt"`
+}
+
+// taskSendArgs are the arguments of a correction as the gate describes and the run executes them.
+type taskSendArgs struct {
+	TaskID  string `json:"task_id"`
+	Message string `json:"message"`
 }
 
 // Create stores a task in a registered workspace, and starts it when input.StartNow is set. Before it asks, it refuses an unknown
@@ -128,8 +139,54 @@ func (u *TaskControl) Create(ctx context.Context, botID string, input outbound.B
 	return created, nil
 }
 
-// Start starts one task that is in backlog. A task that is not in backlog is refused before asking. The scope is the task, so an
-// allow-always answer covers that task alone.
+// Send sends a correction to a task whose agent is alive, so the agent works on it. It refuses before asking: a task that takes no
+// message, an empty message, and a message too long to show whole (it is never cut). The scope is the task, so an allow-always answer
+// covers that task alone.
+func (u *TaskControl) Send(ctx context.Context, botID string, id string, message string) error {
+	task, err := u.Read(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !task.CanSend {
+		return fmt.Errorf("%w: the task is %s, and only a task with a live agent takes a message", berrors.ErrInvalidToolCall, task.Status)
+	}
+	text := strings.TrimSpace(message)
+	if text == "" {
+		return fmt.Errorf("%w: the message is empty", berrors.ErrInvalidToolCall)
+	}
+	if utf8.RuneCountInString(text) > maxCorrectionRunes {
+		return fmt.Errorf("%w: the message is longer than %d characters; send it in parts", berrors.ErrInvalidToolCall, maxCorrectionRunes)
+	}
+	workspace, err := u.workspaceName(ctx, task.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	canonical, err := json.Marshal(taskSendArgs{TaskID: id, Message: text})
+	if err != nil {
+		return fmt.Errorf("encode the correction: %w", err)
+	}
+	headline := "Send a correction to the task \"" + ReadableText(task.Title) + "\" in the workspace " + workspace +
+		": the agent receives it and works on it"
+	call, err := buildControlCall(botID, "tasks:send:"+id, headline, canonical)
+	if err != nil {
+		return err
+	}
+	_, err = u.deps.Gate.Run(ctx, call, func(ctx context.Context) (string, error) {
+		var executed taskSendArgs
+		if err := json.Unmarshal(canonical, &executed); err != nil {
+			return "", fmt.Errorf("decode the correction: %w", err)
+		}
+		if err := u.deps.Tasks.SendMessage(ctx, executed.TaskID, executed.Message); err != nil {
+			return "", fmt.Errorf("send message: %w", err)
+		}
+		return "", nil
+	})
+	return err
+}
+
+// Start starts one task that is in backlog. A task that is not in backlog is refused before asking. The scope is the task plus a digest
+// of its title and prompt, so an allow-always answer covers the task only as it is now: a change to either ends the match. The
+// arguments hold the title and the prompt too, so a one-time answer ends the same way. The detail holds the whole prompt.
 func (u *TaskControl) Start(ctx context.Context, botID string, id string) (outbound.BotTask, error) {
 	task, err := u.Read(ctx, id)
 	if err != nil {
@@ -142,13 +199,14 @@ func (u *TaskControl) Start(ctx context.Context, botID string, id string) (outbo
 	if err != nil {
 		return outbound.BotTask{}, err
 	}
-	canonical, err := json.Marshal(taskStartArgs{TaskID: id})
+	canonical, err := json.Marshal(taskStartArgs{TaskID: id, Title: task.Title, Prompt: task.Prompt})
 	if err != nil {
 		return outbound.BotTask{}, fmt.Errorf("encode the start: %w", err)
 	}
 	headline := "Start the task \"" + ReadableText(task.Title) + "\" in the workspace " + workspace +
 		": it will create its worktree and run an agent"
-	call, err := buildControlCall(botID, "tasks:start:"+id, headline, canonical)
+	scope := "tasks:start:" + id + ":" + digestScopePart(task.Title+"\x00"+task.Prompt)
+	call, err := buildControlCall(botID, scope, headline, canonical)
 	if err != nil {
 		return outbound.BotTask{}, err
 	}

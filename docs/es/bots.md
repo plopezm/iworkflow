@@ -57,7 +57,7 @@ Toolsets:
 | `notify` | Enviar una notificación a la app |
 | `integrations` | Listar y ejecutar las acciones de las integraciones configuradas. Las lecturas se ejecutan al momento; las escrituras esperan tu aprobación en la pantalla de Permisos. Desactivado por defecto. `list` admite `integration` para ver solo una. La pantalla de Permisos muestra los argumentos completos de una escritura pendiente. Proveedores: GitHub, GitLab y Jira, con las credenciales guardadas en la app |
 | `workspaces` | Listar los espacios de trabajo registrados, y registrar el repositorio git de una carpeta existente como uno. Listar se ejecuta al momento; registrar espera tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
-| `tasks` | Listar las tareas sin terminar y leer el estado de una; crear una tarea, e iniciar una tarea en backlog. Las lecturas se ejecutan al momento; crear e iniciar esperan tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
+| `tasks` | Listar las tareas sin terminar; leer el estado, los últimos mensajes y la diferencia de una; crear una tarea, iniciar una tarea en backlog, y enviar una corrección a una tarea con un agente vivo. Las lecturas se ejecutan al momento; crear, iniciar y enviar esperan tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
 | `http_request` | Peticiones HTTP (ver [Directorio y permisos](#directorio-y-permisos)) |
 | `skills` | Leer sus skills markdown (`skills_list`, `skill_view`) |
 | `skill_scripts` | Ejecutar sus skills de script (`skill_run`) |
@@ -98,13 +98,15 @@ En los ajustes de un bot, **Espacios de trabajo que puede ver** lista los espaci
 
 Con los toolsets `workspaces` y `tasks` un bot trabaja con los espacios de trabajo y las tareas de la app. Ambos están desactivados por defecto.
 
-- **Las lecturas se ejecutan al momento:** los espacios de trabajo registrados, las tareas sin terminar (opcionalmente de un espacio) y el estado de una tarea: título, estado y fallo. Los resultados están acotados.
+- **Las lecturas se ejecutan al momento:** los espacios de trabajo registrados, las tareas sin terminar (opcionalmente de un espacio), el estado de una tarea (título, estado y fallo), sus últimos mensajes del agente (`result`) y su diferencia (`diff`, la diferencia completa o un fichero). Los resultados están acotados y paginados: un texto más largo que una página indica qué página es, y una diferencia que la app cortó lo dice. El contenido de los ficheros protegidos (ficheros dotenv, claves, credenciales) se omite de las diferencias con una nota.
 - **Las escrituras esperan tu respuesta** en la pantalla de Permisos. Cada aprobación cubre una petición exacta:
   - **Registrar una carpeta.** La carpeta debe ser ya un repositorio git. La app registra la raíz de su repositorio, y rechaza antes de preguntar una raíz que es o contiene la carpeta de datos de la app o tu carpeta personal, que está dentro de la carpeta de datos, o que ya está registrada. **Permitir siempre** cubre solo ese repositorio.
   - **Crear una tarea.** **Permitir siempre** cubre solo ese espacio de trabajo, y crear no inicia la tarea.
   - **Crear una tarea y iniciarla.** Una aprobación, mostrada como un inicio que ejecutará un agente. Su detalle muestra el prompt completo. Una respuesta de permitir siempre para crear sin iniciar no lo cubre.
-  - **Iniciar una tarea.** Solo una tarea en backlog. **Permitir siempre** cubre solo esa tarea.
-- Un inicio ejecuta un agente en el worktree propio de la tarea. Ninguna herramienta fusiona, termina, descarta, borra, edita, reinicia ni aborta una tarea, y los resultados y diferencias no se leen desde estos toolsets.
+  - **Iniciar una tarea.** Solo una tarea en backlog. Su detalle muestra el prompt que recibirá el agente. La aprobación deja de coincidir si cambian el título o el prompt, y **permitir siempre** cubre solo esa tarea tal como está ahora.
+  - **Enviar una corrección.** Solo a una tarea con un agente vivo: un agente inactivo la recibe como un nuevo prompt, y uno que trabaja la encola. El detalle muestra el mensaje completo. Un mensaje de más de 4000 caracteres se rechaza, no se corta. **Permitir siempre** cubre solo esa tarea.
+- Un inicio ejecuta un agente en el worktree propio de la tarea, y una corrección hace que el agente vuelva a trabajar. Ninguna herramienta fusiona, termina, descarta, borra, edita, reinicia ni aborta una tarea.
+- Revisar una tarea: el bot lee su resultado y su diferencia, da su veredicto en su propia respuesta, y pide cambios con una corrección. No cierra la tarea.
 - Títulos, prompts, nombres y rutas vienen de fuera: el bot los lee como datos, y los caracteres ocultos se muestran como escapes. Los campos que el bot no recibe (nodo, imágenes, overrides del agente, límites, prioridad) se rechazan, y se aplican los valores por defecto.
 - En una ejecución programada, una escritura pendiente sigue pendiente y la ejecución continúa (ver [Directorio y permisos](#directorio-y-permisos)).
 

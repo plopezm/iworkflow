@@ -5,19 +5,30 @@ import (
 	"time"
 )
 
-// BotTask is a task as the bots see it: its basic state. The prompt, the images, the node, the agent overrides and the limits
-// do not cross this port.
+// BotTask is a task as the bots see it: its basic state. The images, the node, the agent overrides and the limits do not cross
+// this port. The prompt crosses only so a start can show the prompt the agent will receive; the bots never print it otherwise.
 type BotTask struct {
 	ID          string
 	WorkspaceID string
 	Title       string
+	Prompt      string
 	// Status is the status name of the app ("backlog", "running", ...). The bots show it and never interpret it.
 	Status string
 	// Error is the failure message the app keeps for the task, empty when there is none.
 	Error string
 	// CanStart says the task may start now: only a backlog task may.
-	CanStart  bool
+	CanStart bool
+	// CanSend says the task takes a message now: the app's own screen offers a message only while the agent is alive.
+	CanSend   bool
 	UpdatedAt time.Time
+}
+
+// BotTaskDiff is the diff of a task against its base: Stat is the summary of the files, Patch the whole unified diff. Truncated says
+// the app cut the patch.
+type BotTaskDiff struct {
+	Stat      string
+	Patch     string
+	Truncated bool
 }
 
 // BotNewTask is the input of a new task: its workspace, its title (empty lets the app take it from the prompt), its prompt, and
@@ -47,4 +58,11 @@ type BotTasks interface {
 	CreateTask(ctx context.Context, input BotNewTask) (BotCreatedTask, error)
 	// StartTask starts a task in backlog and returns it.
 	StartTask(ctx context.Context, id string) (BotTask, error)
+	// TaskMessages returns the last messages the agent of a task wrote, oldest first, at most limit of them. A message that failed
+	// carries its error after its text.
+	TaskMessages(ctx context.Context, id string, limit int) ([]string, error)
+	// TaskDiff returns the diff of a task against its base.
+	TaskDiff(ctx context.Context, id string) (BotTaskDiff, error)
+	// SendMessage sends a message to the agent of a task: an idle agent takes it as a new prompt, a working one queues it.
+	SendMessage(ctx context.Context, id string, message string) error
 }
