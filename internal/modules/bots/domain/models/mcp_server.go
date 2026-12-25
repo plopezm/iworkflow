@@ -371,13 +371,13 @@ func RedactURL(raw string) string {
 	parts := strings.Split(query, "&")
 	for i, part := range parts {
 		key, _, _ := strings.Cut(part, "=")
-		parts[i] = key + "=" + redactedQueryValue
+		parts[i] = key + "=" + RedactedQueryValue
 	}
 	return base + "?" + strings.Join(parts, "&")
 }
 
-// redactedQueryValue stands for a query value on the screen.
-const redactedQueryValue = "redacted"
+// RedactedQueryValue stands for a query value on the screen.
+const RedactedQueryValue = "redacted"
 
 // sanitizeIdentifier keeps the lower-case letters and digits of name, joins every other run of characters with one '_', and
 // trims the ends. A name with nothing left becomes fallback.

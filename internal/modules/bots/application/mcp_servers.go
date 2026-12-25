@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -92,6 +93,9 @@ func (u *AddMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPSe
 	if input.Spec.Kind == models.MCPLocal && !input.ConfirmLocal {
 		return MCPServerView{}, berrors.ErrMCPLocalNotConfirmed
 	}
+	if _, err := restoreRedactedQuery(input.Spec.URL, ""); err != nil {
+		return MCPServerView{}, err
+	}
 	servers, err := u.deps.Servers.ListMCPServers(ctx, input.BotID)
 	if err != nil {
 		return MCPServerView{}, fmt.Errorf("list MCP servers: %w", err)
@@ -114,7 +118,7 @@ func (u *AddMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPSe
 // EditMCPServer changes a server. The id stays, so the grants on its tools keep applying to the server they were given for, as
 // long as its identity (URL, command, arguments) does not change. A token or an environment value left empty keeps the stored one,
 // except that a token is not sent to another address: a new address needs the token again, or ClearToken. A new token wins over
-// ClearToken. The URL the screen shows (its query values redacted) keeps the stored URL.
+// ClearToken. A query value the screen shows as redacted is restored from the stored URL, or refused when the address changed.
 type EditMCPServer struct{ deps MCPServerDeps }
 
 // NewEditMCPServer builds the use case.
@@ -135,10 +139,10 @@ func (u *EditMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPS
 		return MCPServerView{}, err
 	}
 	spec := input.Spec
+	if spec.URL, err = restoreRedactedQuery(spec.URL, stored.URL()); err != nil {
+		return MCPServerView{}, err
+	}
 	if spec.Kind == models.MCPRemote && stored.Kind() == models.MCPRemote {
-		if spec.URL == models.RedactURL(stored.URL()) {
-			spec.URL = stored.URL()
-		}
 		if spec.Token == "" && !input.ClearToken {
 			same := sameOrigin(stored.URL(), spec.URL)
 			if !same && stored.HasToken() {
@@ -332,6 +336,31 @@ func sameOrigin(a string, b string) bool {
 		return false
 	}
 	return strings.EqualFold(parsedA.Scheme, parsedB.Scheme) && strings.EqualFold(parsedA.Host, parsedB.Host)
+}
+
+// restoreRedactedQuery restores each query value shown as redacted from the stored URL (n-th placeholder of a key, n-th stored value).
+// A placeholder with no stored value left, or any when the origin changed, is refused: never saved, never sent to another origin.
+func restoreRedactedQuery(submitted string, stored string) (string, error) {
+	base, query, found := strings.Cut(submitted, "?")
+	if !found || query == "" {
+		return submitted, nil
+	}
+	_, storedQuery, _ := strings.Cut(stored, "?")
+	storedParts := strings.FieldsFunc(storedQuery, func(r rune) bool { return r == '&' })
+	parts := strings.Split(query, "&")
+	for i, part := range parts {
+		key, value, _ := strings.Cut(part, "=")
+		if value != models.RedactedQueryValue {
+			continue
+		}
+		j := slices.IndexFunc(storedParts, func(old string) bool { return old == key || strings.HasPrefix(old, key+"=") })
+		if j < 0 || !sameOrigin(stored, submitted) {
+			return "", fmt.Errorf("%w: the query value of %s is not stored for this address: give it again", berrors.ErrInvalidMCPServer, key)
+		}
+		parts[i] = storedParts[j]
+		storedParts = slices.Delete(storedParts, j, j+1)
+	}
+	return base + "?" + strings.Join(parts, "&"), nil
 }
 
 // envChanged reports whether the environment differs from the stored one, in a name or in a value.

@@ -149,3 +149,35 @@ func TestMarkMCPToolsChangesOnlyTheReadMarks(t *testing.T) {
 	_, err = application.NewMarkMCPTools(mcpDeps(store, &fakeMCPClient{})).Execute(ctx, "b1", "mcp_nope", nil)
 	assert.ErrorIs(t, err, berrors.ErrMCPServerNotFound)
 }
+
+func TestPlaceholderQueryValuesAreRestoredOrRefused(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeMCPStore("b1")
+	spec := remoteSpec("Docs")
+	spec.URL = "https://mcp.example.com/mcp?api_key=sek-query-789&k=first&room=general&k=second"
+	added, err := application.NewAddMCPServer(mcpDeps(store, &fakeMCPClient{})).Execute(ctx, application.MCPServerInput{BotID: "b1", Spec: spec})
+	require.NoError(t, err)
+	edit := application.NewEditMCPServer(mcpDeps(store, &fakeMCPClient{}))
+	edited := remoteSpec("Docs")
+	edited.URL, edited.Token = "https://mcp.example.com/v2/mcp?api_key=redacted&k=redacted&room=redacted&k=redacted&extra=1", ""
+	_, err = edit.Execute(ctx, application.MCPServerInput{BotID: "b1", ID: added.ID, Spec: edited})
+	require.NoError(t, err)
+	kept, err := store.GetMCPServer(ctx, "b1", added.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "https://mcp.example.com/v2/mcp?api_key=sek-query-789&k=first&room=general&k=second&extra=1", kept.URL())
+	for _, raw := range []string{
+		"https://mcp.example.com/v2/mcp?api_key=redacted&new=redacted",
+		"https://mcp.example.com/v2/mcp?k=redacted&k=redacted&k=redacted",
+		"https://other.example.com/mcp?api_key=redacted",
+	} {
+		refused := remoteSpec("Docs")
+		refused.URL, refused.Token = raw, "tok-new-999"
+		_, err = edit.Execute(ctx, application.MCPServerInput{BotID: "b1", ID: added.ID, Spec: refused})
+		require.ErrorIs(t, err, berrors.ErrInvalidMCPServer, raw)
+	}
+	stored, err := store.GetMCPServer(ctx, "b1", added.ID)
+	require.NoError(t, err)
+	assert.Equal(t, kept.URL(), stored.URL())
+	_, err = application.NewAddMCPServer(mcpDeps(newFakeMCPStore("b1"), &fakeMCPClient{})).Execute(ctx, application.MCPServerInput{BotID: "b1", Spec: models.MCPServerSpec{Name: "Other", Kind: models.MCPRemote, URL: "https://mcp.example.com/mcp?api_key=redacted"}})
+	require.ErrorIs(t, err, berrors.ErrInvalidMCPServer)
+}
