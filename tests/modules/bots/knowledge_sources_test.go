@@ -539,3 +539,38 @@ func TestKnowledgeFolderProtectionIsJudgedOnEachFile(t *testing.T) {
 	assert.Contains(t, found, "alpha setup steps")
 	assert.NotContains(t, found, "alpha git hook")
 }
+
+// A partial clone must not lazy fetch: the fetch would run a program named by the repository's configuration.
+func TestKnowledgeFolderInAPartialCloneRunsNoProgramFromItsConfig(t *testing.T) {
+	env := newKnowledgeEnv(t, tools.WebConfig{}, nil)
+	ctx := context.Background()
+	dir := filepath.Join(botDirectory(t, env), "repo")
+	script, marker := hostileGitProgram(t)
+	putFile(t, filepath.Join(dir, ".gitignore"), "*.log\n")
+	putFile(t, filepath.Join(dir, "keep.md"), "alpha kept note")
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t.invalid"}, args...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-qm", "i")
+	blob := git("rev-parse", "HEAD:.gitignore")
+	git("update-index", "--skip-worktree", ".gitignore")
+	require.NoError(t, os.Remove(filepath.Join(dir, ".gitignore")))
+	require.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", blob[:2], blob[2:])))
+	// git reads the ignore rules, and so the missing blob, only when the folder has untracked files.
+	putFile(t, filepath.Join(dir, "new.md"), "beta untracked note")
+	git("config", "core.repositoryformatversion", "1")
+	git("config", "extensions.partialClone", "origin")
+	git("config", "remote.origin.promisor", "true")
+	git("config", "remote.origin.url", "ext::"+script+" %S")
+	git("config", "protocol.ext.allow", "always")
+
+	for range 2 {
+		// A refusal is acceptable; the program must never run.
+		_, _ = env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": "repo"})
+		assert.NoFileExists(t, marker)
+	}
+}

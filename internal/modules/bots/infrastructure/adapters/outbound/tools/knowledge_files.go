@@ -264,6 +264,8 @@ func listGitFiles(ctx context.Context, gitDir string, dir string) (string, error
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + os.DevNull, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0",
+		// A partial clone must not fetch a missing object: the repository names the programs a fetch runs.
+		"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none",
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
