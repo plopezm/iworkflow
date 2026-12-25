@@ -12,3 +12,13 @@ func TestCutFileNoteFindsAPaddedStatName(t *testing.T) {
 
 	assert.Contains(t, note, "is changed")
 }
+
+func TestCutFileNoteFindsARenamedFileByItsNewName(t *testing.T) {
+	for _, stat := range []string{" old.go => new.go | 2 +-\n", " dir/{old.go => new.go} | 2 +-\n"} {
+		file := "new.go"
+		if stat[1] == 'd' {
+			file = "dir/new.go"
+		}
+		assert.Contains(t, cutFileNote(stat, file), "is changed", stat)
+	}
+}

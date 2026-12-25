@@ -342,12 +342,26 @@ func (u *TaskControl) Diff(ctx context.Context, id string, file string, page int
 func cutFileNote(stat string, file string) string {
 	for _, line := range strings.Split(stat, "\n") {
 		name, _, found := strings.Cut(line, "|")
-		if !found || strings.TrimSpace(name) != file {
+		if !found || statDestination(strings.TrimSpace(name)) != file {
 			continue
 		}
 		return "file " + ReadableText(file) + " is changed, but the part of the diff that shows it is past the cut\n"
 	}
 	return "file " + ReadableText(file) + " is not in the part of the diff shown, and the diffstat does not list it; the diff was cut, so the task may still change it\n"
+}
+
+// statDestination returns the new path of a --stat name. git writes a rename as "old => new" or "dir/{old => new}/file".
+func statDestination(name string) string {
+	before, after, renamed := strings.Cut(name, " => ")
+	if !renamed {
+		return name
+	}
+	prefix, _, braced := strings.Cut(before, "{")
+	if !braced {
+		return after
+	}
+	middle, suffix, _ := strings.Cut(after, "}")
+	return strings.ReplaceAll(prefix+middle+suffix, "//", "/")
 }
 
 // findDiffFile returns the file of the diff with the path name.
