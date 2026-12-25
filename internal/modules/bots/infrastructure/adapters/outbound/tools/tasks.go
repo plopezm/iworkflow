@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"sort"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -173,6 +174,20 @@ func formatTask(task outbound.BotTask) string {
 	return b.String()
 }
 
+// tasksArgsOf lists the arguments an action takes besides action. Any other argument is refused before anything is asked or run.
+func tasksArgsOf(action string) []string {
+	switch action {
+	case "list":
+		return []string{"workspace_id"}
+	case "read", "start":
+		return []string{"task_id"}
+	case "create":
+		return []string{"workspace_id", "title", "prompt", "start_now"}
+	default:
+		return nil
+	}
+}
+
 // decodeTasksArgs reads the arguments the model sent. An unknown key is refused, so a field that is not exposed is an error and never
 // a silent default.
 func decodeTasksArgs(args json.RawMessage) (tasksArgs, error) {
@@ -185,5 +200,32 @@ func decodeTasksArgs(args json.RawMessage) (tasksArgs, error) {
 	if err := decoder.Decode(&in); err != nil {
 		return tasksArgs{}, fmt.Errorf("invalid arguments: %w", err)
 	}
+	if err := refuseForeignArgs(args, in.Action, tasksArgsOf(in.Action)); err != nil {
+		return tasksArgs{}, err
+	}
 	return in, nil
+}
+
+// refuseForeignArgs refuses an argument that the action does not take, naming it, before anything is asked or run. takes lists the
+// arguments the action takes besides action. The keys are read from the raw arguments, so a key sent with an empty value counts.
+func refuseForeignArgs(args json.RawMessage, action string, takes []string) error {
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(args, &sent); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+	allowed := map[string]bool{"action": true}
+	for _, name := range takes {
+		allowed[name] = true
+	}
+	var foreign []string
+	for key := range sent {
+		if !allowed[key] {
+			foreign = append(foreign, fmt.Sprintf("%q", key))
+		}
+	}
+	if len(foreign) == 0 {
+		return nil
+	}
+	sort.Strings(foreign)
+	return fmt.Errorf("invalid arguments: %s does not apply to action %q", strings.Join(foreign, ", "), action)
 }

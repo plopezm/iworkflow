@@ -119,6 +119,14 @@ func (t *workspacesTool) create(ctx context.Context, in workspacesArgs) (string,
 	return fmt.Sprintf("workspace %s registered: %s at %s", ref.ID, application.ReadableText(ref.Name), application.ReadableText(ref.Path)), nil
 }
 
+// workspacesArgsOf lists the arguments an action takes besides action: list takes none, so a path or a name sent with it is refused.
+func workspacesArgsOf(action string) []string {
+	if action == "create" {
+		return []string{"path", "name"}
+	}
+	return nil
+}
+
 // decodeWorkspacesArgs reads the arguments the model sent. An unknown key is refused, so a field that is not exposed is an error.
 func decodeWorkspacesArgs(args json.RawMessage) (workspacesArgs, error) {
 	var in workspacesArgs
@@ -129,6 +137,9 @@ func decodeWorkspacesArgs(args json.RawMessage) (workspacesArgs, error) {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&in); err != nil {
 		return workspacesArgs{}, fmt.Errorf("invalid arguments: %w", err)
+	}
+	if err := refuseForeignArgs(args, in.Action, workspacesArgsOf(in.Action)); err != nil {
+		return workspacesArgs{}, err
 	}
 	return in, nil
 }

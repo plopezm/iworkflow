@@ -322,3 +322,33 @@ func TestWorkspaceAndTaskToolsetsExistAndAreOffByDefault(t *testing.T) {
 	assert.False(t, bot.Has(models.ToolWorkspaces))
 	assert.False(t, bot.Has(models.ToolTasks))
 }
+
+// An argument that the action does not take is refused before anything is asked or run, and the error names it. A key sent with an
+// empty value counts as sent.
+func TestTaskActionRefusesAnArgumentOfAnotherActionBeforeRunning(t *testing.T) {
+	tasks := &ctlTasks{tasks: []outbound.BotTask{backlogTask(ctlTaskA, "first")}}
+	env := newTaskEnv(t, ctlTwoWorkspaces(), tasks)
+	cases := []struct {
+		name string
+		args map[string]any
+		arg  string
+	}{
+		{"start with a new prompt", map[string]any{"action": "start", "task_id": ctlTaskA, "prompt": "new"}, "prompt"},
+		{"start with an empty prompt", map[string]any{"action": "start", "task_id": ctlTaskA, "prompt": ""}, "prompt"},
+		{"start with a workspace", map[string]any{"action": "start", "task_id": ctlTaskA, "workspace_id": ctlWorkspaceA}, "workspace_id"},
+		{"list with a task id", map[string]any{"action": "list", "task_id": ctlTaskA}, "task_id"},
+		{"list with start_now false", map[string]any{"action": "list", "start_now": false}, "start_now"},
+		{"read with a title", map[string]any{"action": "read", "task_id": ctlTaskA, "title": "x"}, "title"},
+		{"create with a task id", map[string]any{"action": "create", "workspace_id": ctlWorkspaceA, "prompt": "p", "task_id": ctlTaskA}, "task_id"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := env.call(tc.args)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.arg)
+		})
+	}
+	assert.Empty(t, env.approvals.asked)
+	assert.Empty(t, tasks.created)
+	assert.Empty(t, tasks.started)
+}

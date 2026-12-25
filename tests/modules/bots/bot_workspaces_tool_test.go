@@ -182,3 +182,26 @@ func TestWorkspaceToolMarksItsCallsAsExternalReads(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, reader.ReadsExternal([]byte(`{"action":"list"}`)))
 }
+
+// A list takes no argument: a path or a name sent with it is refused before anything runs, and the error names it.
+func TestWorkspaceListRefusesAnArgumentOfCreateBeforeRunning(t *testing.T) {
+	ws := ctlTwoWorkspaces()
+	env := newWorkspaceEnv(t, ws)
+	cases := []struct {
+		name string
+		args map[string]any
+		arg  string
+	}{
+		{"list with a path", map[string]any{"action": "list", "path": "/work/app"}, "path"},
+		{"list with an empty name", map[string]any{"action": "list", "name": ""}, "name"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := env.call(tc.args)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.arg)
+		})
+	}
+	assert.Empty(t, env.approvals.asked)
+	assert.Empty(t, ws.registered)
+}
