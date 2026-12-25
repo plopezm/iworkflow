@@ -148,6 +148,11 @@ func parseArgumentSchema(schema json.RawMessage) (argumentSchema, error) {
 	if err != nil {
 		return argumentSchema{}, err
 	}
+	// An object schema that names no property and says nothing about other keys takes any key: JSON Schema accepts what it does not
+	// name when additionalProperties is absent. A schema that declares properties keeps refusing the keys it does not name.
+	if raw.Properties == nil && len(raw.AdditionalProperties) == 0 {
+		allowed, extra = true, nil
+	}
 	return argumentSchema{required: raw.Required, properties: raw.Properties, extraAllowed: allowed, extra: extra}, nil
 }
 

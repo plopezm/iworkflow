@@ -1,6 +1,7 @@
 package application
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,50 +27,67 @@ const (
 	mcpPassThroughNote string = " (the schema is not checked here; the server checks the arguments)"
 )
 
-// mcpAction is one tool of a server as the integration offers it: the action the model calls and the tool the server runs.
+// mcpAction is one tool of a server as the integration offers it: the action the model calls, the tool the server runs, and the
+// name the tool is shown by, scrubbed of the server's secrets.
 type mcpAction struct {
 	tool   string
+	shown  string
 	action models.IntegrationAction
 }
 
-// mcpActionsOf turns the tools of a server into integration actions. A tool the user marked as read is a read; every other tool is
-// a write. The names are made safe and unique (see models.AssignActionNames). A schema this app cannot check is passed through as
-// a schema that accepts any arguments, so one complex tool never fails the whole server.
+// mcpTool is a tool of a server with the name shown for it.
+type mcpTool struct {
+	tool  models.MCPTool
+	label string
+}
+
+// mcpActionsOf turns the tools of a server into integration actions. The names, descriptions and schemas are scrubbed of the
+// server's secrets before the model or the screen sees them; the call still sends the tool's own name. A tool is a read only when
+// the user marked its shown name as read and no other tool shows that name. Every other tool is a write. The action names are made
+// safe and unique (see models.AssignActionNames). A schema this app cannot check is passed through as a schema that accepts any
+// arguments, so one complex tool never fails the whole server.
 func mcpActionsOf(server models.MCPServer, tools []models.MCPTool) ([]mcpAction, error) {
 	if len(tools) > maxMCPToolsPerServer {
 		tools = tools[:maxMCPToolsPerServer]
 	}
-	sorted := append([]models.MCPTool{}, tools...)
-	sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].Name < sorted[b].Name })
-	originals := make([]string, len(sorted))
-	for i, tool := range sorted {
-		originals[i] = tool.Name
+	scrub := newRedactor(server.Secrets())
+	items := make([]mcpTool, 0, len(tools))
+	for _, tool := range tools {
+		items = append(items, mcpTool{tool: tool, label: scrub.text(tool.Name)})
 	}
-	names := models.AssignActionNames(originals)
-	out := make([]mcpAction, 0, len(sorted))
-	for i, tool := range sorted {
+	sort.SliceStable(items, func(a, b int) bool { return items[a].label < items[b].label })
+	labels := make([]string, len(items))
+	shownBy := make(map[string]int, len(items))
+	for i, item := range items {
+		labels[i] = item.label
+		shownBy[item.label]++
+	}
+	names := models.AssignActionNames(labels)
+	out := make([]mcpAction, 0, len(items))
+	for i, item := range items {
 		access := models.AccessWrite
-		if server.IsRead(tool.Name) {
+		if shownBy[item.label] == 1 && server.IsRead(item.label) {
 			access = models.AccessRead
 		}
-		action, err := newMCPAction(names[i], tool, access)
+		action, err := newMCPAction(names[i], item.tool, scrub, access)
 		if err != nil {
 			return nil, fmt.Errorf("tool %s: %w", names[i], err)
 		}
-		out = append(out, mcpAction{tool: tool.Name, action: action})
+		out = append(out, mcpAction{tool: item.tool.Name, shown: item.label, action: action})
 	}
 	return out, nil
 }
 
-// newMCPAction builds the action of one tool. Its description is the server's text, cleaned and cut, or the action name when the
-// server gave none. A schema the action cannot take is replaced by the pass-through schema, with a note in the description.
-func newMCPAction(name string, tool models.MCPTool, access models.IntegrationAccess) (models.IntegrationAction, error) {
-	description := cleanText(tool.Description)
+// newMCPAction builds the action of one tool. Its description is the server's text, scrubbed, cleaned and cut, or the action name
+// when the server gave none. The schema is scrubbed too. A schema the action cannot take is replaced by the pass-through schema,
+// with a note in the description.
+func newMCPAction(name string, tool models.MCPTool, scrub redactor, access models.IntegrationAccess) (models.IntegrationAction, error) {
+	description := cleanText(scrub.text(tool.Description))
 	if description == "" {
 		description = "MCP tool " + name
 	}
 	description = truncateRunes(description, maxMCPDescriptionRunes)
-	action, err := models.NewIntegrationAction(name, description, access, tool.InputSchema)
+	action, err := models.NewIntegrationAction(name, description, access, scrubSchema(scrub, tool.InputSchema))
 	if err == nil {
 		return action, nil
 	}
@@ -80,11 +98,49 @@ func newMCPAction(name string, tool models.MCPTool, access models.IntegrationAcc
 	return action, nil
 }
 
+// scrubSchema returns a schema with every key and string of it scrubbed of the server's secrets, so a value the schema carries (an
+// enum, a default, a description) never reaches the model. It returns nothing when the schema is not JSON, which the action then
+// refuses.
+func scrubSchema(scrub redactor, raw json.RawMessage) json.RawMessage {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil
+	}
+	encoded, err := json.Marshal(scrubValue(scrub, value))
+	if err != nil {
+		return nil
+	}
+	return encoded
+}
+
+// scrubValue is a decoded JSON value with every key and string scrubbed (see scrubSchema).
+func scrubValue(scrub redactor, value any) any {
+	switch typed := value.(type) {
+	case string:
+		return scrub.text(typed)
+	case []any:
+		for i := range typed {
+			typed[i] = scrubValue(scrub, typed[i])
+		}
+		return typed
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, item := range typed {
+			out[scrub.text(key)] = scrubValue(scrub, item)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
 // mcpIntegration is one enabled MCP server of a bot as an integration. Its tools were read when it was built; discoverErr says
 // why they could not be read, and then the server is listed as not configured.
 type mcpIntegration struct {
 	server      models.MCPServer
-	workdir     string
+	run         outbound.MCPRun
 	client      outbound.MCPClient
 	actions     []mcpAction
 	discoverErr error
@@ -132,7 +188,7 @@ func (m *mcpIntegration) Summary(action string, _ json.RawMessage) (string, erro
 func (m *mcpIntegration) Execute(ctx context.Context, action string, args json.RawMessage) (string, error) {
 	for _, item := range m.actions {
 		if item.action.Name() == action {
-			out, err := m.client.CallTool(ctx, m.server, m.workdir, item.tool, args)
+			out, err := m.client.CallTool(ctx, m.server, m.run, item.tool, args)
 			if err != nil {
 				return "", fmt.Errorf("%w: %w", berrors.ErrIntegrationFailed, err)
 			}
@@ -145,16 +201,16 @@ func (m *mcpIntegration) Execute(ctx context.Context, action string, args json.R
 // MCPIntegrations offers the enabled MCP servers of each bot as integrations. Each call reads the bot's servers and discovers their
 // tools, so the list reflects the server as it is now; a server that cannot be reached does not stop the others.
 type MCPIntegrations struct {
-	servers   outbound.MCPServers
-	client    outbound.MCPClient
-	directory outbound.BotDirectory
+	servers outbound.MCPServers
+	client  outbound.MCPClient
+	locate  outbound.MCPLocator
 }
 
 var _ outbound.BotIntegrations = (*MCPIntegrations)(nil)
 
-// NewMCPIntegrations builds the source on the store, the client and the verified bot directory.
-func NewMCPIntegrations(servers outbound.MCPServers, client outbound.MCPClient, directory outbound.BotDirectory) *MCPIntegrations {
-	return &MCPIntegrations{servers: servers, client: client, directory: directory}
+// NewMCPIntegrations builds the source on the store, the client and the locator of the local servers.
+func NewMCPIntegrations(servers outbound.MCPServers, client outbound.MCPClient, locate outbound.MCPLocator) *MCPIntegrations {
+	return &MCPIntegrations{servers: servers, client: client, locate: locate}
 }
 
 // IntegrationsOf returns the enabled servers of the bot as integrations, or only the one only names. An id that is not an MCP id,
@@ -191,14 +247,14 @@ func (m *MCPIntegrations) IntegrationsOf(ctx context.Context, botID string, only
 
 // discover builds the integration of one server from its tools. A failure is kept on the integration, not returned.
 func (m *MCPIntegrations) discover(ctx context.Context, botID string, server models.MCPServer) outbound.Integration {
-	workdir, err := mcpWorkdir(ctx, m.directory, server, botID)
+	run, err := mcpRunOf(ctx, m.locate, server, botID)
 	if err != nil {
 		return &mcpIntegration{server: server, discoverErr: err}
 	}
 	failed := func(cause error) outbound.Integration {
-		return &mcpIntegration{server: server, workdir: workdir, client: m.client, discoverErr: cause}
+		return &mcpIntegration{server: server, run: run, client: m.client, discoverErr: cause}
 	}
-	tools, err := m.client.ListTools(ctx, server, workdir)
+	tools, err := m.client.ListTools(ctx, server, run)
 	if err != nil {
 		return failed(fmt.Errorf("the server's tools cannot be read: %w", err))
 	}
@@ -206,5 +262,5 @@ func (m *MCPIntegrations) discover(ctx context.Context, botID string, server mod
 	if err != nil {
 		return failed(err)
 	}
-	return &mcpIntegration{server: server, workdir: workdir, client: m.client, actions: actions}
+	return &mcpIntegration{server: server, run: run, client: m.client, actions: actions}
 }

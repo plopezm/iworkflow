@@ -53,6 +53,9 @@ var mcpEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 // mcpHeaderName is a legal HTTP header name for the token.
 var mcpHeaderName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
+// mcpRevision is a legal revision: a random token of letters, digits and '-', as the id generator makes them.
+var mcpRevision = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
 // MCPEnvVar is one environment value of a local server. Its value is a secret; its name is not.
 type MCPEnvVar struct {
 	Name  string
@@ -89,6 +92,7 @@ type MCPServer struct {
 	args       []string
 	env        []MCPEnvVar
 	readTools  []string
+	revision   string
 }
 
 // NewMCPServer validates the definition and builds the server. The id must be an MCP server id (see NewMCPServerID). The
@@ -193,7 +197,7 @@ func (s *MCPServer) setLocal(spec MCPServerSpec) error {
 	if command == "" || len(command) > maxMCPCommandBytes || containsControl(command) {
 		return invalidMCP("the command is required, at most %d bytes, with no line break", maxMCPCommandBytes)
 	}
-	// A relative path would resolve against the bot's directory, so the command is a bare program name or an absolute path.
+	// A relative path would resolve against the server's own folder, so the command is a bare program name or an absolute path.
 	if !filepath.IsAbs(command) && strings.ContainsAny(command, `/\`) {
 		return invalidMCP("the command is a program name or an absolute path, not a relative path")
 	}
@@ -270,6 +274,31 @@ func (s MCPServer) Env() []MCPEnvVar { return append([]MCPEnvVar{}, s.env...) }
 // ReadTools are the tool names the user marked as read, sorted.
 func (s MCPServer) ReadTools() []string { return append([]string{}, s.readTools...) }
 
+// Revision is the token that names this definition of the server. It changes whenever the server's identity changes (see
+// WithRevision), so a new definition is a new scope for its grants.
+func (s MCPServer) Revision() string { return s.revision }
+
+// WithRevision returns the server with the revision set. The application gives a new revision to every new server and to every
+// edit that changes what the server is or what it is given; the revision is random and never reused, so an edit that returns to an
+// earlier definition is still a new one. A revision is refused when it is empty or not a plain token.
+func (s MCPServer) WithRevision(revision string) (MCPServer, error) {
+	if !mcpRevision.MatchString(revision) {
+		return MCPServer{}, invalidMCP("the revision is not valid")
+	}
+	s.revision = revision
+	return s, nil
+}
+
+// WithReadTools returns the server with its read marks set to names, checked as NewMCPServer checks them. A changed target clears them.
+func (s MCPServer) WithReadTools(names []string) (MCPServer, error) {
+	readTools, err := cleanReadTools(names)
+	if err != nil {
+		return MCPServer{}, err
+	}
+	s.readTools = readTools
+	return s, nil
+}
+
 // IsRead reports whether the user marked the tool as read; a read tool runs without asking.
 func (s MCPServer) IsRead(tool string) bool {
 	for _, name := range s.readTools {
@@ -303,16 +332,17 @@ func (s MCPServer) Secrets() []string {
 	return values
 }
 
-// Fingerprint identifies the server for the approval scope: its id, kind, URL, auth header name, command, arguments and the
-// names of its environment. Editing any of them changes it, so the grants on the server stop applying. The token and the
-// environment values are left out, so a rotated secret keeps the grants. It uses only hexadecimal characters after "srv-".
+// Fingerprint identifies the server for the approval scope: its id, its revision, and the parts of its identity that name the
+// server, with the values of the URL's query, the token and the environment left out, so no secret reaches a scope. The revision
+// changes with every edit that changes the server's identity (see WithRevision), so an edited server is a new scope. It uses only
+// hexadecimal characters after "srv-".
 func (s MCPServer) Fingerprint() string {
 	names := make([]string, 0, len(s.env))
 	for _, item := range s.env {
 		names = append(names, item.Name)
 	}
 	args, _ := json.Marshal(s.args)
-	parts := []string{s.id, string(s.kind), s.url, s.authHeader, s.command, string(args), strings.Join(names, ",")}
+	parts := []string{s.id, s.revision, string(s.kind), RedactURL(s.url), s.authHeader, s.command, string(args), strings.Join(names, ",")}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return "srv-" + hex.EncodeToString(sum[:12])
 }

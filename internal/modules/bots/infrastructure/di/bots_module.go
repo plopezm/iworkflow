@@ -15,7 +15,6 @@ import (
 
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
-	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/cronparser"
@@ -278,8 +277,9 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	// bot's verified directory; a remote one is refused at the app's own addresses.
 	mcpServers := persistence.NewMCPServers(db)
 	mcpClient := mcpclient.NewClient(settings.appAddrs...)
-	mcpDeps := application.MCPServerDeps{Servers: mcpServers, Client: mcpClient, Directory: outbound.BotDirectory(roots)}
-	integrations = integrations.WithBotIntegrations(application.NewMCPIntegrations(mcpServers, mcpClient, mcpDeps.Directory))
+	mcpLocate := newMCPLocator(folders.data, roots, workspaces)
+	mcpDeps := application.MCPServerDeps{Servers: mcpServers, Client: mcpClient, Locate: mcpLocate, IDs: ids}
+	integrations = integrations.WithBotIntegrations(application.NewMCPIntegrations(mcpServers, mcpClient, mcpLocate))
 	integrationTools, err := tools.NewIntegrationTools(integrations)
 	if err != nil {
 		return nil, fmt.Errorf("bot integrations tool: %w", err)

@@ -48,8 +48,7 @@ func mcpIntegrationsFixture(t *testing.T, approvals *recordingApprovals, client 
 	notify := application.NewNotify(application.NotifyDeps{Notifications: &gateNotes{}, Bots: gateBots{}, Clock: gateClock{}, IDs: gateIDs{}})
 	uses, err := application.NewIntegrations(application.NewToolGate(approvals, notify))
 	require.NoError(t, err)
-	directory := func(context.Context, string) (string, error) { return "/bots/b1", nil }
-	return uses.WithBotIntegrations(application.NewMCPIntegrations(store, client, directory))
+	return uses.WithBotIntegrations(application.NewMCPIntegrations(store, client, fakeLocate))
 }
 
 // docsSpec is a remote server with a token, and one read tool.

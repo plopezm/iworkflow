@@ -165,7 +165,9 @@ func TestBotDirectoryRecordUpgradeKeepsBotsAndRecordsNothing(t *testing.T) {
 	_, err = handle.ExecContext(ctx, `UPDATE bots SET workdir_real = 'relative' WHERE id = 'b1'`)
 	assert.Error(t, err, "the record must be an absolute path")
 
-	// The MCP servers step is newer than the record: it reverts first, and the record reverts after it.
+	// The MCP revision and MCP servers steps are newer than the record: they revert first, and the record reverts after them.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err)
 	_, err = provider.Down(ctx)
 	require.NoError(t, err)
 	_, err = provider.Down(ctx)

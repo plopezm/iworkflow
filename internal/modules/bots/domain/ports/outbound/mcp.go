@@ -21,16 +21,24 @@ type MCPServers interface {
 	DeleteMCPServer(ctx context.Context, botID string, id string) error
 }
 
-// MCPClient reaches an MCP server: it lists the tools the server offers and calls one. workdir is the verified directory of the
-// bot, the working directory of a local server; a remote server ignores it. Every call opens its own connection and closes it
-// before it returns, so nothing outlives the call.
-type MCPClient interface {
-	// ListTools returns the tools of the server, bounded. The names, descriptions and schemas are untrusted text.
-	ListTools(ctx context.Context, server models.MCPServer, workdir string) ([]models.MCPTool, error)
-	// CallTool calls one tool with the arguments as the caller sent them, and returns its text, bounded.
-	CallTool(ctx context.Context, server models.MCPServer, workdir string, tool string, args json.RawMessage) (string, error)
+// MCPRun says where a local MCP server runs: Folder is its own working directory, an app-owned folder under the data folder that
+// the bot cannot write; Refused lists the real directories its command must not come from (the bot's directory and the workspaces
+// the bot can write). A remote server ignores it.
+type MCPRun struct {
+	Folder  string
+	Refused []string
 }
 
-// BotDirectory returns the verified real directory of a bot: the one its file tools use, refused when it was replaced, moved or
-// holds the app's data folder. It is the working directory of a local MCP server.
-type BotDirectory func(ctx context.Context, botID string) (string, error)
+// MCPLocator returns the run of a local server of a bot: its own folder, created when missing, and the directories refused. It
+// fails when the bot's directory cannot be verified, since the refusal then cannot be judged.
+type MCPLocator func(ctx context.Context, botID string, serverID string) (MCPRun, error)
+
+// MCPClient reaches an MCP server: it lists the tools the server offers and calls one. run is where a local server runs (see
+// MCPRun); a remote server ignores it. Every call opens its own connection and closes it before it returns, so nothing outlives the
+// call.
+type MCPClient interface {
+	// ListTools returns the tools of the server, bounded. The names, descriptions and schemas are untrusted text.
+	ListTools(ctx context.Context, server models.MCPServer, run MCPRun) ([]models.MCPTool, error)
+	// CallTool calls one tool with the arguments as the caller sent them, and returns its text, bounded.
+	CallTool(ctx context.Context, server models.MCPServer, run MCPRun, tool string, args json.RawMessage) (string, error)
+}

@@ -20,6 +20,8 @@ func mcpRemote(t *testing.T, id string) models.MCPServer {
 		Token: "tok-123", ReadTools: []string{"search"},
 	})
 	require.NoError(t, err)
+	server, err = server.WithRevision("rev-1")
+	require.NoError(t, err)
 	return server
 }
 
@@ -30,6 +32,8 @@ func mcpLocal(t *testing.T, id string) models.MCPServer {
 		Name: "Files", Kind: models.MCPLocal, Enabled: false, Command: "fs-server", Args: []string{"--root", "docs"},
 		Env: []models.MCPEnvVar{{Name: "API_KEY", Value: "env-456"}},
 	})
+	require.NoError(t, err)
+	server, err = server.WithRevision("rev-2")
 	require.NoError(t, err)
 	return server
 }
@@ -79,6 +83,8 @@ func TestMCPServerUpdateReplacesTheDefinition(t *testing.T) {
 		Name: "Docs v2", Kind: models.MCPRemote, Enabled: true, URL: "https://other.example.com/mcp",
 	})
 	require.NoError(t, err)
+	moved, err = moved.WithRevision("rev-3")
+	require.NoError(t, err)
 	require.NoError(t, store.UpdateMCPServer(ctx, moved))
 
 	got, err := store.GetMCPServer(ctx, "b1", "mcp_docs")
@@ -92,6 +98,8 @@ func TestMCPServerUpdateReplacesTheDefinition(t *testing.T) {
 		Name: "Nope", Kind: models.MCPRemote, Enabled: true, URL: "https://x.example.com/mcp",
 	})
 	require.NoError(t, err)
+	unknown, err = unknown.WithRevision("rev-4")
+	require.NoError(t, err)
 	assert.ErrorIs(t, store.UpdateMCPServer(ctx, unknown), berrors.ErrMCPServerNotFound)
 }
 
@@ -100,6 +108,8 @@ func TestMCPServerInsertForAnUnknownBotChangesNothing(t *testing.T) {
 	stray, err := models.NewMCPServer("mcp_docs", "ghost", models.MCPServerSpec{
 		Name: "Docs", Kind: models.MCPRemote, Enabled: true, URL: "https://mcp.example.com/mcp",
 	})
+	require.NoError(t, err)
+	stray, err = stray.WithRevision("rev-5")
 	require.NoError(t, err)
 	assert.ErrorIs(t, store.InsertMCPServer(ctx, stray), berrors.ErrBotNotFound)
 

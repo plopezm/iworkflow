@@ -12,12 +12,13 @@ import (
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
-// MCPServerDeps are the ports the MCP server use cases need: the store, the client that reaches a server, and the verified
-// directory of a bot, the working directory of a local server.
+// MCPServerDeps are the ports the MCP server use cases need: the store, the client that reaches a server, the locator that says
+// where a local server runs, and the ids that give each definition a new revision.
 type MCPServerDeps struct {
-	Servers   outbound.MCPServers
-	Client    outbound.MCPClient
-	Directory outbound.BotDirectory
+	Servers outbound.MCPServers
+	Client  outbound.MCPClient
+	Locate  outbound.MCPLocator
+	IDs     outbound.IDGenerator
 }
 
 // MCPServerInput is a server the user submits. ID names the server on an edit. An empty Spec.Token keeps the stored token on an
@@ -108,14 +109,20 @@ func (u *AddMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPSe
 	if err != nil {
 		return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
 	}
+	// A new server gets a new revision, so a grant on an earlier server with the same name never applies to it.
+	if server, err = server.WithRevision(u.deps.IDs.NewID()); err != nil {
+		return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
+	}
 	if err := u.deps.Servers.InsertMCPServer(ctx, server); err != nil {
 		return MCPServerView{}, fmt.Errorf("save MCP server: %w", err)
 	}
 	return viewOf(server), nil
 }
 
-// EditMCPServer changes a server. The id stays, so the grants on its tools keep applying to the server they were given for, as
-// long as its identity (URL, command, arguments) does not change. A token or an environment value left empty keeps the stored one,
+// EditMCPServer changes a server. The id stays, but the grants on its tools apply only while its identity does not change: an edit
+// that changes the target, the token, the auth header or an environment value gives the server a new revision, so those grants stop
+// applying. A change of the target (kind, URL, command, arguments or environment) also clears the read marks. A token or an
+// environment value left empty keeps the stored one,
 // except that a token is not sent to another address: a new address needs the token again, or ClearToken. A new token wins over
 // ClearToken. A query value the screen shows as redacted is restored from the stored URL, or refused when the address changed.
 type EditMCPServer struct{ deps MCPServerDeps }
@@ -172,6 +179,21 @@ func (u *EditMCPServer) Execute(ctx context.Context, input MCPServerInput) (MCPS
 	if err != nil {
 		return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
 	}
+	if targetChanged(stored, server) {
+		// The read marks name tools of the target they were given for; a changed target starts with none, so every tool is a write again.
+		if server, err = server.WithReadTools(nil); err != nil {
+			return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
+		}
+	}
+	// Any change of the identity (the target, the token, the auth header or the environment values) is a new revision, so the grants
+	// on the server stop applying; a change of the name, the enabled flag or the read marks keeps the revision.
+	revision := stored.Revision()
+	if identityChanged(stored, server) {
+		revision = u.deps.IDs.NewID()
+	}
+	if server, err = server.WithRevision(revision); err != nil {
+		return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
+	}
 	if err := u.deps.Servers.UpdateMCPServer(ctx, server); err != nil {
 		return MCPServerView{}, fmt.Errorf("save MCP server: %w", err)
 	}
@@ -195,6 +217,9 @@ func (u *MarkMCPTools) Execute(ctx context.Context, botID string, id string, rea
 	spec.ReadTools = readTools
 	server, err := models.NewMCPServer(stored.ID(), stored.BotID(), spec)
 	if err != nil {
+		return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
+	}
+	if server, err = server.WithRevision(stored.Revision()); err != nil {
 		return MCPServerView{}, fmt.Errorf("check MCP server: %w", err)
 	}
 	if err := u.deps.Servers.UpdateMCPServer(ctx, server); err != nil {
@@ -230,11 +255,11 @@ func (u *TestMCPServer) Execute(ctx context.Context, botID string, id string) (M
 	if err != nil {
 		return MCPTestResult{}, fmt.Errorf("read MCP server: %w", err)
 	}
-	workdir, err := mcpWorkdir(ctx, u.deps.Directory, server, botID)
+	run, err := mcpRunOf(ctx, u.deps.Locate, server, botID)
 	if err != nil {
 		return MCPTestResult{Error: newRedactor(server.Secrets()).cause(err)}, nil
 	}
-	tools, err := u.deps.Client.ListTools(ctx, server, workdir)
+	tools, err := u.deps.Client.ListTools(ctx, server, run)
 	if err != nil {
 		return MCPTestResult{Error: newRedactor(server.Secrets()).cause(err)}, nil
 	}
@@ -245,7 +270,7 @@ func (u *TestMCPServer) Execute(ctx context.Context, botID string, id string) (M
 	result := MCPTestResult{Tools: make([]MCPToolView, 0, len(actions))}
 	for _, item := range actions {
 		result.Tools = append(result.Tools, MCPToolView{
-			Tool:        item.tool,
+			Tool:        item.shown,
 			Action:      item.action.Name(),
 			Access:      string(item.action.Access()),
 			Description: item.action.Description(),
@@ -386,6 +411,32 @@ func envChanged(stored []models.MCPEnvVar, submitted []models.MCPEnvVar) bool {
 	return false
 }
 
+// targetChanged reports whether an edit changes where the server runs or what it reaches: its kind, its URL with the values of its
+// query, its command, its arguments or its environment values. A changed target starts with no read marks.
+func targetChanged(stored models.MCPServer, next models.MCPServer) bool {
+	return stored.Kind() != next.Kind() || stored.URL() != next.URL() || stored.Command() != next.Command() ||
+		!sameStrings(stored.Args(), next.Args()) || envChanged(stored.Env(), next.Env())
+}
+
+// identityChanged reports whether an edit changes what the server is or what it is given: its target, its auth header or its token.
+// A change of identity ends the grants on the server, whatever it is (see models.MCPServer.Fingerprint).
+func identityChanged(stored models.MCPServer, next models.MCPServer) bool {
+	return targetChanged(stored, next) || stored.AuthHeader() != next.AuthHeader() || stored.Token() != next.Token()
+}
+
+// sameStrings reports whether two lists hold the same strings in the same order.
+func sameStrings(a []string, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // commandChanged reports whether a local server's command or arguments differ from the stored ones, or the server becomes local.
 func commandChanged(stored models.MCPServer, spec models.MCPServerSpec) bool {
 	if stored.Kind() != models.MCPLocal {
@@ -402,17 +453,17 @@ func commandChanged(stored models.MCPServer, spec models.MCPServerSpec) bool {
 	return false
 }
 
-// mcpWorkdir is the working directory of a server: the verified directory of the bot for a local server, none for a remote one.
-func mcpWorkdir(ctx context.Context, directory outbound.BotDirectory, server models.MCPServer, botID string) (string, error) {
+// mcpRunOf is where a server runs: the locator's run for a local server, none for a remote one.
+func mcpRunOf(ctx context.Context, locate outbound.MCPLocator, server models.MCPServer, botID string) (outbound.MCPRun, error) {
 	if server.Kind() != models.MCPLocal {
-		return "", nil
+		return outbound.MCPRun{}, nil
 	}
-	if directory == nil {
-		return "", errors.New("the bot's directory is unknown")
+	if locate == nil {
+		return outbound.MCPRun{}, errors.New("the server's folder is unknown")
 	}
-	dir, err := directory(ctx, botID)
+	run, err := locate(ctx, botID, server.ID())
 	if err != nil {
-		return "", fmt.Errorf("the bot's directory is not usable: %w", err)
+		return outbound.MCPRun{}, fmt.Errorf("the server cannot run: %w", err)
 	}
-	return dir, nil
+	return run, nil
 }

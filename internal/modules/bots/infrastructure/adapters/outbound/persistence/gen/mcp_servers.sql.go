@@ -27,7 +27,7 @@ func (q *Queries) DeleteBotMCPServer(ctx context.Context, arg DeleteBotMCPServer
 }
 
 const getBotMCPServer = `-- name: GetBotMCPServer :one
-SELECT id, name, kind, enabled, url, auth_header, token, command, args, env, read_tools FROM bot_mcp_servers WHERE bot_id = ? AND id = ?
+SELECT id, name, kind, enabled, url, auth_header, token, command, args, env, read_tools, revision FROM bot_mcp_servers WHERE bot_id = ? AND id = ?
 `
 
 type GetBotMCPServerParams struct {
@@ -47,6 +47,7 @@ type GetBotMCPServerRow struct {
 	Args       string
 	Env        string
 	ReadTools  string
+	Revision   string
 }
 
 func (q *Queries) GetBotMCPServer(ctx context.Context, arg GetBotMCPServerParams) (GetBotMCPServerRow, error) {
@@ -64,12 +65,13 @@ func (q *Queries) GetBotMCPServer(ctx context.Context, arg GetBotMCPServerParams
 		&i.Args,
 		&i.Env,
 		&i.ReadTools,
+		&i.Revision,
 	)
 	return i, err
 }
 
 const insertBotMCPServer = `-- name: InsertBotMCPServer :exec
-INSERT INTO bot_mcp_servers (bot_id, id, name, kind, enabled, url, auth_header, token, command, args, env, read_tools) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO bot_mcp_servers (bot_id, id, name, kind, enabled, url, auth_header, token, command, args, env, read_tools, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertBotMCPServerParams struct {
@@ -85,6 +87,7 @@ type InsertBotMCPServerParams struct {
 	Args       string
 	Env        string
 	ReadTools  string
+	Revision   string
 }
 
 func (q *Queries) InsertBotMCPServer(ctx context.Context, arg InsertBotMCPServerParams) error {
@@ -101,12 +104,13 @@ func (q *Queries) InsertBotMCPServer(ctx context.Context, arg InsertBotMCPServer
 		arg.Args,
 		arg.Env,
 		arg.ReadTools,
+		arg.Revision,
 	)
 	return err
 }
 
 const listBotMCPServers = `-- name: ListBotMCPServers :many
-SELECT id, name, kind, enabled, url, auth_header, token, command, args, env, read_tools FROM bot_mcp_servers WHERE bot_id = ? ORDER BY name, id
+SELECT id, name, kind, enabled, url, auth_header, token, command, args, env, read_tools, revision FROM bot_mcp_servers WHERE bot_id = ? ORDER BY name, id
 `
 
 type ListBotMCPServersRow struct {
@@ -121,6 +125,7 @@ type ListBotMCPServersRow struct {
 	Args       string
 	Env        string
 	ReadTools  string
+	Revision   string
 }
 
 func (q *Queries) ListBotMCPServers(ctx context.Context, botID string) ([]ListBotMCPServersRow, error) {
@@ -144,6 +149,7 @@ func (q *Queries) ListBotMCPServers(ctx context.Context, botID string) ([]ListBo
 			&i.Args,
 			&i.Env,
 			&i.ReadTools,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -159,7 +165,7 @@ func (q *Queries) ListBotMCPServers(ctx context.Context, botID string) ([]ListBo
 }
 
 const updateBotMCPServer = `-- name: UpdateBotMCPServer :execrows
-UPDATE bot_mcp_servers SET name = ?, kind = ?, enabled = ?, url = ?, auth_header = ?, token = ?, command = ?, args = ?, env = ?, read_tools = ? WHERE bot_id = ? AND id = ?
+UPDATE bot_mcp_servers SET name = ?, kind = ?, enabled = ?, url = ?, auth_header = ?, token = ?, command = ?, args = ?, env = ?, read_tools = ?, revision = ? WHERE bot_id = ? AND id = ?
 `
 
 type UpdateBotMCPServerParams struct {
@@ -173,6 +179,7 @@ type UpdateBotMCPServerParams struct {
 	Args       string
 	Env        string
 	ReadTools  string
+	Revision   string
 	BotID      string
 	ID         string
 }
@@ -189,6 +196,7 @@ func (q *Queries) UpdateBotMCPServer(ctx context.Context, arg UpdateBotMCPServer
 		arg.Args,
 		arg.Env,
 		arg.ReadTools,
+		arg.Revision,
 		arg.BotID,
 		arg.ID,
 	)

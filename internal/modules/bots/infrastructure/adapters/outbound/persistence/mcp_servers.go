@@ -29,8 +29,8 @@ func NewMCPServers(db *sql.DB) *MCPServers {
 
 // mcpColumns is the stored form of a server, column by column; the lists and the environment are JSON text.
 type mcpColumns struct {
-	id, name, kind, url, authHeader, token, command, args, env, readTools string
-	enabled                                                               bool
+	id, name, kind, url, authHeader, token, command, args, env, readTools, revision string
+	enabled                                                                         bool
 }
 
 // ListMCPServers returns the servers of the bot in name order.
@@ -43,7 +43,7 @@ func (m *MCPServers) ListMCPServers(ctx context.Context, botID string) ([]models
 	for _, row := range rows {
 		server, err := serverOf(botID, mcpColumns{
 			id: row.ID, name: row.Name, kind: row.Kind, enabled: row.Enabled != 0, url: row.Url, authHeader: row.AuthHeader,
-			token: row.Token, command: row.Command, args: row.Args, env: row.Env, readTools: row.ReadTools,
+			token: row.Token, command: row.Command, args: row.Args, env: row.Env, readTools: row.ReadTools, revision: row.Revision,
 		})
 		if err != nil {
 			return nil, err
@@ -64,7 +64,7 @@ func (m *MCPServers) GetMCPServer(ctx context.Context, botID string, id string) 
 	}
 	return serverOf(botID, mcpColumns{
 		id: row.ID, name: row.Name, kind: row.Kind, enabled: row.Enabled != 0, url: row.Url, authHeader: row.AuthHeader,
-		token: row.Token, command: row.Command, args: row.Args, env: row.Env, readTools: row.ReadTools,
+		token: row.Token, command: row.Command, args: row.Args, env: row.Env, readTools: row.ReadTools, revision: row.Revision,
 	})
 }
 
@@ -88,7 +88,7 @@ func (m *MCPServers) InsertMCPServer(ctx context.Context, server models.MCPServe
 	err = queries.InsertBotMCPServer(ctx, gen.InsertBotMCPServerParams{
 		BotID: server.BotID(), ID: columns.id, Name: columns.name, Kind: columns.kind, Enabled: boolInt(columns.enabled),
 		Url: columns.url, AuthHeader: columns.authHeader, Token: columns.token, Command: columns.command,
-		Args: columns.args, Env: columns.env, ReadTools: columns.readTools,
+		Args: columns.args, Env: columns.env, ReadTools: columns.readTools, Revision: columns.revision,
 	})
 	if err != nil {
 		return repositoryError(err)
@@ -108,7 +108,7 @@ func (m *MCPServers) UpdateMCPServer(ctx context.Context, server models.MCPServe
 	rows, err := m.queries.UpdateBotMCPServer(ctx, gen.UpdateBotMCPServerParams{
 		Name: columns.name, Kind: columns.kind, Enabled: boolInt(columns.enabled), Url: columns.url,
 		AuthHeader: columns.authHeader, Token: columns.token, Command: columns.command, Args: columns.args,
-		Env: columns.env, ReadTools: columns.readTools, BotID: server.BotID(), ID: columns.id,
+		Env: columns.env, ReadTools: columns.readTools, Revision: columns.revision, BotID: server.BotID(), ID: columns.id,
 	})
 	if err != nil {
 		return repositoryError(err)
@@ -133,6 +133,9 @@ func (m *MCPServers) DeleteMCPServer(ctx context.Context, botID string, id strin
 
 // columnsOf is the stored form of a server: its lists and environment as JSON. The lists are never null, so they store as [] and {}.
 func columnsOf(server models.MCPServer) (mcpColumns, error) {
+	if server.Revision() == "" {
+		return mcpColumns{}, fmt.Errorf("%w: the server has no revision, so its grants could not be bound to it", berrors.ErrInvalidMCPServer)
+	}
 	args, err := json.Marshal(server.Args())
 	if err != nil {
 		return mcpColumns{}, fmt.Errorf("encode MCP server arguments: %w", err)
@@ -152,7 +155,7 @@ func columnsOf(server models.MCPServer) (mcpColumns, error) {
 	return mcpColumns{
 		id: server.ID(), name: server.Name(), kind: string(server.Kind()), enabled: server.Enabled(), url: server.URL(),
 		authHeader: server.AuthHeader(), token: server.Token(), command: server.Command(), args: string(args),
-		env: string(encodedEnv), readTools: string(readTools),
+		env: string(encodedEnv), readTools: string(readTools), revision: server.Revision(),
 	}, nil
 }
 
@@ -179,6 +182,9 @@ func serverOf(botID string, c mcpColumns) (models.MCPServer, error) {
 		Command: c.command, Args: args, Env: values, ReadTools: readTools,
 	})
 	if err != nil {
+		return models.MCPServer{}, fmt.Errorf("read MCP server %s of bot %s: %w", c.id, botID, err)
+	}
+	if server, err = server.WithRevision(c.revision); err != nil {
 		return models.MCPServer{}, fmt.Errorf("read MCP server %s of bot %s: %w", c.id, botID, err)
 	}
 	return server, nil

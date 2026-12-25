@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ import (
 
 	"iworkflow/internal/core/netguard"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
 // Limits and timeouts of the calls. A listing and a call each end at their own deadline; the result and the frames a server sends
@@ -47,6 +50,8 @@ var (
 	errOwnAddress = errors.New("the address is this app's own: an MCP server cannot be the app itself")
 	// errRedirect refuses every redirect: the token is sent only to the address the server was given.
 	errRedirect = errors.New("redirects are not followed: the server must answer at the address it was given")
+	// errRefusedCommand refuses a local command whose file lies in a directory no server may run from.
+	errRefusedCommand = errors.New("the command is inside a directory no MCP server may run from: the bot's directory or a workspace it can write")
 )
 
 // Client reaches MCP servers. own lists the app's own addresses (its listen address and its TLS port): a remote server may not
@@ -60,12 +65,11 @@ func NewClient(own ...netip.AddrPort) *Client {
 	return &Client{own: own}
 }
 
-// ListTools connects to the server and returns its tools, bounded, then closes the connection. workdir is the bot's directory,
-// the working directory of a local server.
-func (c *Client) ListTools(ctx context.Context, server models.MCPServer, workdir string) ([]models.MCPTool, error) {
+// ListTools connects to the server and returns its tools, bounded, then closes the connection. run is where a local server runs.
+func (c *Client) ListTools(ctx context.Context, server models.MCPServer, run outbound.MCPRun) ([]models.MCPTool, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	session, stop, err := c.connect(ctx, server, workdir)
+	session, stop, err := c.connect(ctx, server, run)
 	if err != nil {
 		return nil, err
 	}
@@ -100,10 +104,10 @@ func (c *Client) ListTools(ctx context.Context, server models.MCPServer, workdir
 
 // CallTool connects to the server, calls the tool with the arguments and returns its text, bounded, then closes the connection.
 // A tool that reports an error is an error whose message is the text the tool gave.
-func (c *Client) CallTool(ctx context.Context, server models.MCPServer, workdir string, tool string, args json.RawMessage) (string, error) {
+func (c *Client) CallTool(ctx context.Context, server models.MCPServer, run outbound.MCPRun, tool string, args json.RawMessage) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	session, stop, err := c.connect(ctx, server, workdir)
+	session, stop, err := c.connect(ctx, server, run)
 	if err != nil {
 		return "", err
 	}
@@ -128,12 +132,12 @@ func (c *Client) CallTool(ctx context.Context, server models.MCPServer, workdir 
 
 // connect opens a session on the server: a remote one over HTTP, a local one as a process. The returned stop ends the session and
 // everything the server started.
-func (c *Client) connect(ctx context.Context, server models.MCPServer, workdir string) (*sdk.ClientSession, func(), error) {
+func (c *Client) connect(ctx context.Context, server models.MCPServer, run outbound.MCPRun) (*sdk.ClientSession, func(), error) {
 	switch server.Kind() {
 	case models.MCPRemote:
 		return c.connectRemote(ctx, server)
 	case models.MCPLocal:
-		return c.connectLocal(ctx, server, workdir)
+		return c.connectLocal(ctx, server, run)
 	default:
 		return nil, nil, fmt.Errorf("the server kind %q is not known", server.Kind())
 	}
@@ -170,14 +174,19 @@ func (c *Client) connectRemote(ctx context.Context, server models.MCPServer) (*s
 	return session, func() { _ = session.Close() }, nil
 }
 
-// connectLocal starts the server's command in the bot's directory, without a shell, with only the PATH of the app and the values the
-// server declares. The command leads its own process group, and stopping it kills the group, so what it started dies with it.
-func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, workdir string) (*sdk.ClientSession, func(), error) {
-	if workdir == "" {
-		return nil, nil, errors.New("the bot's directory is unknown, so the local server cannot start")
+// connectLocal starts the server's command in the server's own folder (run.Folder), without a shell, with only the PATH of the app and
+// the values the server declares. The command is refused when its file lies in a refused directory (see resolveLocalCommand). The
+// command leads its own process group, and stopping it kills the group, so what it started dies with it.
+func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run outbound.MCPRun) (*sdk.ClientSession, func(), error) {
+	if run.Folder == "" {
+		return nil, nil, errors.New("the server's folder is unknown, so the local server cannot start")
 	}
-	cmd := exec.CommandContext(ctx, server.Command(), server.Args()...)
-	cmd.Dir = workdir
+	program, err := resolveLocalCommand(server.Command(), run.Refused)
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd := exec.CommandContext(ctx, program, server.Args()...)
+	cmd.Dir = run.Folder
 	cmd.Env = minimalEnv(server.Env())
 	stderr := &headWriter{limit: stderrHeadBytes}
 	cmd.Stderr = stderr
@@ -196,6 +205,48 @@ func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, work
 		killGroup(cmd)
 	}
 	return session, stop, nil
+}
+
+// resolveLocalCommand returns the real path of the file a local command runs. A bare name is looked up on the app's PATH; a path is
+// taken as it is. The file is judged by its real path, so a link inside a refused directory to a file outside it is allowed, and a
+// link elsewhere to a file inside one is refused. The process starts from the returned path, so nothing is resolved again after the
+// check. A refused directory that does not exist holds no file and refuses nothing.
+func resolveLocalCommand(command string, refused []string) (string, error) {
+	path := command
+	if !filepath.IsAbs(command) {
+		found, err := exec.LookPath(command)
+		if err != nil {
+			return "", fmt.Errorf("find the command %s: %w", command, err)
+		}
+		path = found
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("find the command %s: %w", command, err)
+	}
+	program, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", fmt.Errorf("find the command %s: %w", command, err)
+	}
+	for _, dir := range refused {
+		real, err := filepath.EvalSymlinks(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("resolve a directory no server may run from: %w", err)
+		}
+		if insideDir(real, program) {
+			return "", fmt.Errorf("%w (%s)", errRefusedCommand, command)
+		}
+	}
+	return program, nil
+}
+
+// insideDir reports whether file lies in dir, at any depth. Both are clean absolute paths.
+func insideDir(dir string, file string) bool {
+	rel, err := filepath.Rel(dir, file)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // connectSession runs the MCP handshake on the transport.

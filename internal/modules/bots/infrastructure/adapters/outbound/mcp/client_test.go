@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
 // localServer is a local server running this test binary as the fake server, in dir.
@@ -83,7 +84,7 @@ func TestRemoteServerListsAndCallsWithTheTokenInTheHeader(t *testing.T) {
 	client := NewClient(netip.MustParseAddrPort("127.0.0.1:1"))
 	server := remoteServer(t, srv.URL+"/mcp", "tok-abc")
 
-	tools, err := client.ListTools(context.Background(), server, "")
+	tools, err := client.ListTools(context.Background(), server, outbound.MCPRun{})
 	require.NoError(t, err)
 	names := map[string]bool{}
 	for _, tool := range tools {
@@ -91,7 +92,7 @@ func TestRemoteServerListsAndCallsWithTheTokenInTheHeader(t *testing.T) {
 	}
 	assert.True(t, names["echo"] && names["spawn"], "the fake server's tools are listed")
 
-	out, err := client.CallTool(context.Background(), server, "", "echo", []byte(`{"text":"hi"}`))
+	out, err := client.CallTool(context.Background(), server, outbound.MCPRun{}, "echo", []byte(`{"text":"hi"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "hi", out)
 	auth, _ := fake.seen()
@@ -104,7 +105,7 @@ func TestRemoteServerRefusesTheAppsOwnAddress(t *testing.T) {
 	t.Cleanup(srv.Close)
 	client := NewClient(ownAt(t, srv))
 
-	_, err := client.ListTools(context.Background(), remoteServer(t, srv.URL+"/mcp", ""), "")
+	_, err := client.ListTools(context.Background(), remoteServer(t, srv.URL+"/mcp", ""), outbound.MCPRun{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "own")
 	_, hits := fake.seen()
@@ -121,7 +122,7 @@ func TestRemoteServerRefusesRedirects(t *testing.T) {
 	t.Cleanup(redirector.Close)
 
 	client := NewClient()
-	_, err := client.ListTools(context.Background(), remoteServer(t, redirector.URL+"/mcp", "tok-abc"), "")
+	_, err := client.ListTools(context.Background(), remoteServer(t, redirector.URL+"/mcp", "tok-abc"), outbound.MCPRun{})
 	require.Error(t, err)
 	_, hits := target.seen()
 	assert.Zero(t, hits, "a redirect to another address is not followed, so the token never goes there")
@@ -136,7 +137,7 @@ func TestRemoteCallEndsAtTheContextDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	_, err := client.CallTool(ctx, remoteServer(t, srv.URL+"/mcp", ""), "", "slow", []byte(`{}`))
+	_, err := client.CallTool(ctx, remoteServer(t, srv.URL+"/mcp", ""), outbound.MCPRun{}, "slow", []byte(`{}`))
 	require.Error(t, err)
 	assert.Less(t, time.Since(started), 6*time.Second)
 }
@@ -145,10 +146,10 @@ func TestLocalServerListsAndCallsTools(t *testing.T) {
 	client := NewClient()
 	server := localServer(t, "mcp_fake")
 
-	tools, err := client.ListTools(context.Background(), server, t.TempDir())
+	tools, err := client.ListTools(context.Background(), server, inFolder(t.TempDir()))
 	require.NoError(t, err)
 	require.NotEmpty(t, tools)
-	out, err := client.CallTool(context.Background(), server, t.TempDir(), "echo", []byte(`{"text":"hello"}`))
+	out, err := client.CallTool(context.Background(), server, inFolder(t.TempDir()), "echo", []byte(`{"text":"hello"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "hello", out)
 }
@@ -158,20 +159,20 @@ func TestLocalServerGetsOnlyItsDeclaredEnvironment(t *testing.T) {
 	client := NewClient()
 	server := localServer(t, "mcp_fake", models.MCPEnvVar{Name: "DECLARED", Value: "yes"})
 
-	out, err := client.CallTool(context.Background(), server, t.TempDir(), "env", []byte(`{}`))
+	out, err := client.CallTool(context.Background(), server, inFolder(t.TempDir()), "env", []byte(`{}`))
 	require.NoError(t, err)
 	assert.NotContains(t, out, "APP_SECRET_FOR_TEST", "the app's environment is not given to a server")
 	assert.NotContains(t, out, "app-secret-789")
 	assert.Contains(t, out, "DECLARED=yes", "the declared values are given")
 }
 
-func TestLocalServerRunsInTheBotDirectory(t *testing.T) {
+func TestLocalServerRunsInItsOwnFolder(t *testing.T) {
 	client := NewClient()
 	dir := t.TempDir()
 	want, err := filepath.EvalSymlinks(dir)
 	require.NoError(t, err)
 
-	out, err := client.CallTool(context.Background(), localServer(t, "mcp_fake"), dir, "cwd", []byte(`{}`))
+	out, err := client.CallTool(context.Background(), localServer(t, "mcp_fake"), inFolder(dir), "cwd", []byte(`{}`))
 	require.NoError(t, err)
 	got, err := filepath.EvalSymlinks(out)
 	require.NoError(t, err)
@@ -185,7 +186,7 @@ func TestLocalArgumentsAreNotInterpretedByAShell(t *testing.T) {
 		Env:  []models.MCPEnvVar{{Name: fakeServerEnv, Value: "stdio"}},
 	})
 	require.NoError(t, err)
-	out, err := NewClient().CallTool(context.Background(), server, t.TempDir(), "argv", []byte(`{}`))
+	out, err := NewClient().CallTool(context.Background(), server, inFolder(t.TempDir()), "argv", []byte(`{}`))
 	require.NoError(t, err)
 	assert.Equal(t, "a;b|$(echo hi)", out, "the arguments reach the command as they are, never through a shell")
 }
@@ -195,7 +196,7 @@ func TestLocalServerIsKilledWithItsProcessGroup(t *testing.T) {
 		t.Skip("the process state is read from /proc")
 	}
 	client := NewClient()
-	out, err := client.CallTool(context.Background(), localServer(t, "mcp_fake"), t.TempDir(), "spawn", []byte(`{}`))
+	out, err := client.CallTool(context.Background(), localServer(t, "mcp_fake"), inFolder(t.TempDir()), "spawn", []byte(`{}`))
 	require.NoError(t, err)
 	pid, err := strconv.Atoi(out)
 	require.NoError(t, err)
@@ -223,20 +224,20 @@ func TestLocalServerCallEndsAtTheContextDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	_, err := NewClient().CallTool(ctx, localServer(t, "mcp_fake"), t.TempDir(), "slow", []byte(`{}`))
+	_, err := NewClient().CallTool(ctx, localServer(t, "mcp_fake"), inFolder(t.TempDir()), "slow", []byte(`{}`))
 	require.Error(t, err)
 	assert.Less(t, time.Since(started), 8*time.Second)
 }
 
 func TestLocalResultIsBounded(t *testing.T) {
-	out, err := NewClient().CallTool(context.Background(), localServer(t, "mcp_fake"), t.TempDir(), "huge", []byte(`{}`))
+	out, err := NewClient().CallTool(context.Background(), localServer(t, "mcp_fake"), inFolder(t.TempDir()), "huge", []byte(`{}`))
 	require.NoError(t, err)
 	assert.Less(t, len(out), 100<<10, "a result of 300 KiB is cut")
 	assert.Contains(t, out, "truncated")
 }
 
 func TestLocalToolErrorIsReported(t *testing.T) {
-	_, err := NewClient().CallTool(context.Background(), localServer(t, "mcp_fake"), t.TempDir(), "fail", []byte(`{}`))
+	_, err := NewClient().CallTool(context.Background(), localServer(t, "mcp_fake"), inFolder(t.TempDir()), "fail", []byte(`{}`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "bad input")
 }
@@ -248,11 +249,6 @@ func TestLocalServerThatCannotStartFailsWithoutHanging(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err = NewClient().ListTools(ctx, server, t.TempDir())
-	require.Error(t, err)
-}
-
-func TestLocalServerWithoutABotDirectoryIsRefused(t *testing.T) {
-	_, err := NewClient().ListTools(context.Background(), localServer(t, "mcp_fake"), "")
+	_, err = NewClient().ListTools(ctx, server, inFolder(t.TempDir()))
 	require.Error(t, err)
 }

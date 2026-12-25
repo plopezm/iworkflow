@@ -118,7 +118,10 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	vetter := tools.NewExceptionVetter(netguard.WithLookup(screenResolver), netguard.WithLocalAddrs(screenLocalAddrs))
 	mcpDeps := application.MCPServerDeps{
 		Servers: persistence.NewMCPServers(db), Client: mcpclient.NewClient(),
-		Directory: func(context.Context, string) (string, error) { return t.TempDir(), nil },
+		Locate: func(context.Context, string, string) (outbound.MCPRun, error) {
+			return outbound.MCPRun{Folder: t.TempDir()}, nil
+		},
+		IDs: &screenRevisions{},
 	}
 	handlers := inbound.NewHandlers(inbound.UseCases{
 		ListPermissions:      application.NewListPermissions(permissions, repo),

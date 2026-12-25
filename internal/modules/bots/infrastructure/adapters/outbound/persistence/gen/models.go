@@ -94,6 +94,7 @@ type BotMcpServer struct {
 	Args       string
 	Env        string
 	ReadTools  string
+	Revision   string
 }
 
 type BotNotification struct {

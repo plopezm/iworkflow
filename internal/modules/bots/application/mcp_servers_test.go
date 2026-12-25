@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
 // fakeMCPStore keeps the MCP servers of the bots it knows. A server of a bot that is not known cannot be inserted.
@@ -89,30 +91,46 @@ type fakeMCPClient struct {
 	listed  []string
 	calls   []string
 	argsOut [][]byte
+	runs    []outbound.MCPRun
 }
 
-func (c *fakeMCPClient) ListTools(_ context.Context, server models.MCPServer, _ string) ([]models.MCPTool, error) {
+func (c *fakeMCPClient) ListTools(_ context.Context, server models.MCPServer, run outbound.MCPRun) ([]models.MCPTool, error) {
 	c.listed = append(c.listed, server.ID())
+	c.runs = append(c.runs, run)
 	if err := c.errs[server.ID()]; err != nil {
 		return nil, err
 	}
 	return c.tools[server.ID()], nil
 }
 
-func (c *fakeMCPClient) CallTool(_ context.Context, _ models.MCPServer, _ string, tool string, args json.RawMessage) (string, error) {
+func (c *fakeMCPClient) CallTool(_ context.Context, _ models.MCPServer, run outbound.MCPRun, tool string, args json.RawMessage) (string, error) {
 	c.calls = append(c.calls, tool)
+	c.runs = append(c.runs, run)
 	c.argsOut = append(c.argsOut, append([]byte(nil), args...))
 	return c.output, nil
 }
 
-// mcpDeps wires the MCP server use cases on the fakes. The bot directory is always /bots/b1.
+// mcpRevisions gives each new identifier the next number, so every revision is new.
+type mcpRevisions struct{ n int }
+
+// NewID returns the next revision.
+func (s *mcpRevisions) NewID() string {
+	s.n++
+	return fmt.Sprintf("rev-%d", s.n)
+}
+
+// fakeLocate places a local server in its own folder under /data, with the bot directory refused.
+func fakeLocate(_ context.Context, _ string, serverID string) (outbound.MCPRun, error) {
+	return outbound.MCPRun{Folder: "/data/mcp-servers/b1/" + serverID, Refused: []string{"/bots/b1"}}, nil
+}
+
+// mcpDeps wires the MCP server use cases on the fakes.
 func mcpDeps(store *fakeMCPStore, client *fakeMCPClient) application.MCPServerDeps {
 	return application.MCPServerDeps{
 		Servers: store,
 		Client:  client,
-		Directory: func(context.Context, string) (string, error) {
-			return "/bots/b1", nil
-		},
+		Locate:  fakeLocate,
+		IDs:     &mcpRevisions{},
 	}
 }
 

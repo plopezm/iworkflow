@@ -14,6 +14,7 @@ import (
 
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/mcp"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
@@ -73,15 +74,19 @@ func TestMCPServerIsAnIntegrationBehindTheIntegrationsTool(t *testing.T) {
 		Name: "Docs", Kind: models.MCPRemote, Enabled: true, URL: url, Token: "tok-never-shown", ReadTools: []string{"search"},
 	})
 	require.NoError(t, err)
+	server, err = server.WithRevision("rev-1")
+	require.NoError(t, err)
 	require.NoError(t, store.InsertMCPServer(ctx, server))
 
 	f := newSchFixture(t, false)
 	approvals := newItgApprovals()
 	client := mcp.NewClient()
-	directory := func(context.Context, string) (string, error) { return dir, nil }
+	locate := func(context.Context, string, string) (outbound.MCPRun, error) {
+		return outbound.MCPRun{Folder: dir}, nil
+	}
 	uses, err := application.NewIntegrations(application.NewToolGate(approvals, f.notify))
 	require.NoError(t, err)
-	uses = uses.WithBotIntegrations(application.NewMCPIntegrations(store, client, directory))
+	uses = uses.WithBotIntegrations(application.NewMCPIntegrations(store, client, locate))
 	provider, err := tools.NewIntegrationTools(uses)
 	require.NoError(t, err)
 	bot, err := models.NewBot("b1", models.BotSpec{
