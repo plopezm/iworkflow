@@ -99,4 +99,5 @@ Fix all that are fixable (T13); state why for any left out. Append new ones as t
 - L37 (2026-12-25): T9 committed; `bash` no longer accepts `allow_network`; data folder denied to path actions even with approval.
 - L38 (2026-12-25): T9 done, re-check at 8d2cc655 passed (review-6cadc0394a7a26aa approved). T11 split: A backend, B screen.
 - L39 (2026-12-25): T11A committed 29730495, 9d28ff16, ae63f48b, all reviews approved; dependency modelcontextprotocol/go-sdk v1.9.1 added. Security advisories on user input are fixed with T11B.
+- L41 (2026-12-25): verification of 36192e86: S8/S11 unmet, a local MCP server starts in the bot directory, so files the bot writes can run outside the sandbox. Being fixed, together with: grants and read marks must not survive server edits, credentials echoed in tool descriptions, schemas without properties.
 - L40 (2026-12-25): T11B committed; reviews approved. review-b11d164d3364afce stayed escalated; its defect is fixed and reviewed in review-074bf0d4abd756f9.
