@@ -1,5 +1,5 @@
 # Bot app control: integrations, workspaces, tasks and knowledge
-Branch `iwf/ajustes-bot-e1347183-9231-4e24-85ff-27ba543ce0fc`. State: planned 2026-12-24, waiting for the user's approval to implement.
+Branch `iwf/ajustes-bot-e1347183-9231-4e24-85ff-27ba543ce0fc`. State: implemented, not pushed (2026-12-26).
 
 ## Specs
 - S1 (mechanism): new tools go into the bot's in-process registry (`application.NewToolRegistry`). No MCP server and no new HTTP API ("Solo el bot"). Each new group is a toolset the user enables per bot. Tools work with every provider kind, including `claude-code`.
@@ -67,6 +67,8 @@ T13 batch 3 done (3d5a620c + correction, review-93fc185f336214ab approved). Kept
 
 T13 done: batch 4 (39416c64 + correction, review-c07d3561c7e7ee20 approved). Left as minor: redo of an undone source removal is untested; a folder-file undo refused after a re-add says the folder was removed; the ignore-rules note names the bot directory even for a workspace; old folder sources keep one memory until re-added; data folder moved while running is seen after restart.
 
+T10 done (45f460b8, review-2adbffb313121282 approved): browser suites for bot app control, 154/154 bot e2e, full go test, vet, lint and gofmt clean at 45f460b8. `make e2e-smoke` has two failures that also happen on origin/master (dock_loading_smoke, diff_tab_state_smoke). Not verified: real GitHub/GitLab/Jira, real model or claude CLI, real MCP servers, scheduled runs by the real timer.
+
 ## Log
 - L1 (user, 2026-12-24): "Quiero que el bot pueda controlar las funciones como por ejemplo crearse un scheduler propio en su bd de perfil o añadirse skills, información RAG nueva, … También tiene acceso a las credenciales de las integraciones, genera algún endpoint que aglutine de forma genéricas estas integraciones conforme se añadan más, como plugins o adapters, como acceso a GitHub o gitlab o jira y esas cosas, así el modelo lo tendrá fácil. Quiero que que puedan crear workspaces o tareas nuevas. No si si tenemos que crear apis MCP o se te ocurre otras opciones. Pregunta dudas para diseñar el plan odd"
 - L2 (decisions): bot only; typed actions; approval for writes; knowledge sources: text, URLs, files and repos, issues and PRs.
@@ -113,3 +115,4 @@ T13 done: batch 4 (39416c64 + correction, review-c07d3561c7e7ee20 approved). Lef
 - L43 (2026-12-25): T13 batch 2 committed; reviews review-f6ef9052ae16a515 and review-67c252247864767d approved.
 - L44 (2026-12-25): T13 batch 3 committed and reviewed; batch 4 (leftovers) started.
 - L45 (2026-12-25): T13 done. T10 started.
+- L46 (2026-12-26): T10 done; all tasks closed. Unfinished review authorities: review-83e4e913a66a8ff5 (correction pending), review-3d7203020e479d41 and review-b11d164d3364afce (escalated); their defects were fixed and reviewed or verified later.
