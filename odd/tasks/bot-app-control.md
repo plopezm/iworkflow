@@ -86,3 +86,4 @@ Fix all that are fixable (T13); state why for any left out. Append new ones as t
 - L28 (2026-12-25): verification of 49bb2ed7: protected file contents leak through the diff with color.ui=always, diff.external or diff.renames=false. Fixing.
 - L29 (2026-12-25): T6 done: leaks through git settings closed (cf7b7ff1, bb551cee, 64481701 and a rename fix), review review-015f0e8bb8cdc975 approved; review-3d7203020e479d41 stayed escalated (its finding is fixed).
 - L30 (2026-12-25): T7 committed a85c4f75 + fix, review review-b38ed741f177c61d approved.
+- L31 (2026-12-25): T7 done, verified at f0fb280b with no blockers. Gap fixed with T8: a bot with only `knowledge` cannot read its sources.
