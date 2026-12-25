@@ -81,6 +81,21 @@ type BotGuardAudit struct {
 	TimedOut      int64
 }
 
+type BotMcpServer struct {
+	BotID      string
+	ID         string
+	Name       string
+	Kind       string
+	Enabled    int64
+	Url        string
+	AuthHeader string
+	Token      string
+	Command    string
+	Args       string
+	Env        string
+	ReadTools  string
+}
+
 type BotNotification struct {
 	ID        string
 	BotID     string
