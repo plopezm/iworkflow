@@ -8,12 +8,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
-	"iworkflow/internal/core/gitx"
 	"iworkflow/internal/core/guard"
 )
 
@@ -169,7 +169,11 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 	if !info.IsDir() {
 		return sourceText{}, fmt.Errorf("%s is not a folder", path)
 	}
-	names, report, err := folderFiles(ctx, t.real)
+	root, err := filepath.EvalSymlinks(t.root)
+	if err != nil {
+		return sourceText{}, fmt.Errorf("resolve the bot's directory of %s: %w", path, err)
+	}
+	names, report, err := folderFiles(ctx, root, t.real)
 	if err != nil {
 		return sourceText{}, fmt.Errorf("list %s: %w", path, err)
 	}
@@ -216,25 +220,76 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 	return sourceText{locator: t.real, text: b.String(), files: included, notes: report.notes()}, nil
 }
 
+// repositoryGitDir finds the .git folder of the repository that holds dir, looking up from dir. It returns "" when dir is in no
+// repository. No repository is read outside root, and no git folder is followed: a .git file, a link, a linked-worktree redirect
+// (commondir) or a repository above root is refused. A .git folder without a HEAD file is no repository, so the lookup goes on.
+func repositoryGitDir(root string, dir string) (string, error) {
+	for d := dir; ; d = filepath.Dir(d) {
+		gitPath := filepath.Join(d, ".git")
+		info, err := os.Lstat(gitPath)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("look for a git repository: %w", err)
+		}
+		if head, headErr := os.Lstat(filepath.Join(gitPath, "HEAD")); err == nil && (!info.IsDir() || (headErr == nil && head.Mode().IsRegular())) {
+			rel, relErr := filepath.Rel(root, d)
+			if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return "", fmt.Errorf("%s is in a git repository above the folders knowledge may read, and that repository is refused", dir)
+			}
+			if !info.IsDir() {
+				return "", fmt.Errorf("%s is not a plain .git folder, and only a plain .git folder is read", gitPath)
+			}
+			if _, err := os.Lstat(filepath.Join(gitPath, "commondir")); err == nil {
+				return "", fmt.Errorf("%s redirects to another git folder, and that redirect is refused", gitPath)
+			}
+			return gitPath, nil
+		}
+		if filepath.Dir(d) == d {
+			return "", nil
+		}
+	}
+}
+
+// listGitFiles lists, relative to dir, the files git tracks or does not ignore. git gets its git folder and work tree explicitly,
+// so it neither discovers nor reads another repository. The environment starts empty, so no GIT_* variable of the host or of the
+// repository applies, and the global and system configuration are off. The settings on the command line beat any configuration
+// the repository holds: core.fsmonitor is off, so no program it names runs, and no exclude file outside the folder is read.
+func listGitFiles(ctx context.Context, gitDir string, dir string) (string, error) {
+	args := []string{
+		"--git-dir=" + gitDir, "--work-tree=" + filepath.Dir(gitDir), "--no-optional-locks",
+		"-c", "core.fsmonitor=false", "-c", "core.excludesFile=" + os.DevNull, "-c", "core.untrackedCache=false",
+		"ls-files", "-z", "--cached", "--others", "--exclude-standard",
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + os.DevNull, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_TERMINAL_PROMPT=0",
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("list the files of the repository: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.String(), nil
+}
+
 // folderFiles lists the files of a folder, relative to it and in order. In a repository these are the files git tracks or does
 // not ignore; elsewhere, every regular file outside .git folders. Links and other special entries are counted, not listed.
-func folderFiles(ctx context.Context, dir string) ([]string, folderReport, error) {
+func folderFiles(ctx context.Context, root string, dir string) ([]string, folderReport, error) {
 	var report folderReport
-	probe, err := gitx.RunRaw(ctx, dir, "rev-parse", "--is-inside-work-tree")
+	gitDir, err := repositoryGitDir(root, dir)
 	if err != nil {
-		return nil, report, fmt.Errorf("look for a git repository: %w", err)
+		return nil, report, err
 	}
-	report.inRepo = probe.Success && strings.TrimSpace(probe.Stdout) == "true"
+	report.inRepo = gitDir != ""
 	var names []string
 	if report.inRepo {
-		listed, err := gitx.RunRaw(ctx, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+		listed, err := listGitFiles(ctx, gitDir, dir)
 		if err != nil {
-			return nil, report, fmt.Errorf("list the files of the repository: %w", err)
+			return nil, report, err
 		}
-		if !listed.Success {
-			return nil, report, fmt.Errorf("list the files of the repository: %s", listed.Stderr)
-		}
-		for _, name := range strings.Split(listed.Stdout, "\x00") {
+		for _, name := range strings.Split(listed, "\x00") {
 			if name == "" || strings.HasSuffix(name, "/") {
 				continue
 			}

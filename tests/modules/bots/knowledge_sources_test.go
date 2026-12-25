@@ -269,6 +269,81 @@ func TestKnowledgeFolderInARepositoryLeavesOutTheIgnoredFiles(t *testing.T) {
 	assert.NotContains(t, found, "alpha ignored log")
 }
 
+// hostileGitProgram is a program that records it ran by creating a marker file. Repository configuration names it to test that
+// folder ingestion never runs it.
+func hostileGitProgram(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	script := filepath.Join(dir, "fsmonitor.sh")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o700))
+	return script, marker
+}
+
+// A repository whose config names a program for core.fsmonitor runs no program when a folder in it is ingested.
+func TestKnowledgeFolderInARepositoryRunsNoProgramFromItsConfig(t *testing.T) {
+	env := newKnowledgeEnv(t, tools.WebConfig{}, nil)
+	ctx := context.Background()
+	dir := filepath.Join(botDirectory(t, env), "repo")
+	script, marker := hostileGitProgram(t)
+	putFile(t, filepath.Join(dir, "keep.md"), "alpha kept note")
+	require.NoError(t, exec.Command("git", "-C", dir, "init", "-q").Run())
+	require.NoError(t, exec.Command("git", "-C", dir, "config", "core.fsmonitor", script).Run())
+
+	_, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": "repo"})
+	require.NoError(t, err)
+	assert.NoFileExists(t, marker, "git must not run a program named by the repository's configuration")
+	found, err := env.call(ctx, "memory_search", map[string]any{"query": "alpha"})
+	require.NoError(t, err)
+	assert.Contains(t, found, "alpha kept note")
+}
+
+// A bare-layout folder and a .git folder whose core.worktree points outside it run no program and read nothing outside.
+func TestKnowledgeFolderWithAForeignGitLayoutRunsNoProgramAndReadsNothingOutside(t *testing.T) {
+	env := newKnowledgeEnv(t, tools.WebConfig{}, nil)
+	ctx := context.Background()
+	root := botDirectory(t, env)
+	script, marker := hostileGitProgram(t)
+	outside := t.TempDir()
+	putFile(t, filepath.Join(outside, "secret.md"), "alpha outside note")
+	bare := filepath.Join(root, "bare")
+	require.NoError(t, exec.Command("git", "init", "--bare", "-q", bare).Run())
+	require.NoError(t, exec.Command("git", "--git-dir", bare, "config", "core.fsmonitor", script).Run())
+	require.NoError(t, exec.Command("git", "--git-dir", bare, "config", "core.worktree", outside).Run())
+	repo := filepath.Join(root, "repo")
+	putFile(t, filepath.Join(repo, "keep.md"), "alpha kept note")
+	require.NoError(t, exec.Command("git", "-C", repo, "init", "-q").Run())
+	require.NoError(t, exec.Command("git", "-C", repo, "config", "core.worktree", root).Run())
+	require.NoError(t, exec.Command("git", "-C", repo, "config", "core.fsmonitor", script).Run())
+
+	// A refusal is an acceptable outcome; the marker and the outside text are what must never appear.
+	for _, path := range []string{"bare", "repo"} {
+		_, _ = env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": path})
+	}
+	assert.NoFileExists(t, marker, "git must not run a program named by a foreign layout's configuration")
+	found, err := env.call(ctx, "memory_search", map[string]any{"query": "outside"})
+	require.NoError(t, err)
+	assert.NotContains(t, found, "alpha outside note", "no file outside the folder is read through core.worktree")
+}
+
+// A .git file that points at another git folder is refused: the folder is not read and that git folder runs no program.
+func TestKnowledgeFolderWithAGitFileIsRefusedAndRunsNoProgram(t *testing.T) {
+	env := newKnowledgeEnv(t, tools.WebConfig{}, nil)
+	ctx := context.Background()
+	script, marker := hostileGitProgram(t)
+	elsewhere := filepath.Join(t.TempDir(), "gitdir")
+	require.NoError(t, exec.Command("git", "init", "--bare", "-q", elsewhere).Run())
+	require.NoError(t, exec.Command("git", "--git-dir", elsewhere, "config", "core.fsmonitor", script).Run())
+	linked := filepath.Join(botDirectory(t, env), "linked")
+	putFile(t, filepath.Join(linked, "keep.md"), "alpha kept note")
+	putFile(t, filepath.Join(linked, ".git"), "gitdir: "+elsewhere+"\n")
+
+	_, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": "linked"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "only a plain .git folder is read")
+	assert.NoFileExists(t, marker, "a .git file is refused before git runs")
+}
+
 func TestKnowledgeFolderReIngestReplacesAndDropsTheRemovedFiles(t *testing.T) {
 	env := newKnowledgeEnv(t, tools.WebConfig{}, nil)
 	ctx := context.Background()
