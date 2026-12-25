@@ -83,7 +83,7 @@ func (fx *endFixture) assertThreadGone(t *testing.T) {
 		t.Fatal("the fork must be cancelled and have left before the task end returns")
 	}
 	assert.True(t, fx.fork.cancelled.Load(), "the fork must see its context cancelled")
-	_, ok := fx.btw.Snapshot(fx.task.ID)
+	_, ok := fx.btw.Live(fx.task.ID)
 	assert.False(t, ok, "the thread must be gone once the task ended")
 }
 
@@ -95,7 +95,7 @@ func (fx *endFixture) assertThreadAlive(t *testing.T) {
 		t.Fatal("the fork must keep running while the task keeps running")
 	default:
 	}
-	_, ok := fx.btw.Snapshot(fx.task.ID)
+	_, ok := fx.btw.Live(fx.task.ID)
 	assert.True(t, ok, "the thread must stay while the task keeps running")
 }
 
@@ -304,7 +304,7 @@ func TestBtwQuestionThatReadTheTaskBeforeItEndedIsDiscardedWithIt(t *testing.T) 
 		t.Fatal("the end must wait for the fork it discards to leave")
 	}
 	assert.True(t, fork.cancelled.Load(), "the fork must see its context cancelled")
-	_, ok := btw.Snapshot(task.ID)
+	_, ok := btw.Live(task.ID)
 	assert.False(t, ok, "the thread must be gone once the task ended")
 
 	_, err := btw.Ask(ctx, task.ID, "otra pregunta")

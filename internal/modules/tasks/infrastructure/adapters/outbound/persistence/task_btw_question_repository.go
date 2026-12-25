@@ -4,7 +4,6 @@ package persistence
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
@@ -32,11 +31,12 @@ func NewTaskBtwQuestionRepository(db *sql.DB) *TaskBtwQuestionRepository {
 // Add stores a new question. The foreign key refuses a question whose task does not exist.
 func (r *TaskBtwQuestionRepository) Add(ctx context.Context, question models.StoredBtwQuestion) error {
 	err := r.queries.InsertBtwQuestion(ctx, gen.InsertBtwQuestionParams{
-		ID:       question.ID,
-		TaskID:   question.TaskID.String(),
-		Question: question.Question,
-		Status:   string(question.Status),
-		AskedAt:  formatTimestamp(question.AskedAt),
+		ID:             question.ID,
+		TaskID:         question.TaskID.String(),
+		ConversationID: question.ConversationID,
+		Question:       question.Question,
+		Status:         string(question.Status),
+		AskedAt:        formatTimestamp(question.AskedAt),
 	})
 	if err != nil {
 		return dbError(err)
@@ -67,7 +67,7 @@ func (r *TaskBtwQuestionRepository) Finish(ctx context.Context, questionID strin
 	return nil
 }
 
-// ListByTask returns the questions of the task, newest first.
+// ListByTask returns the turns of the task, newest first.
 func (r *TaskBtwQuestionRepository) ListByTask(ctx context.Context, taskID models.TaskID) ([]models.StoredBtwQuestion, error) {
 	rows, err := r.queries.ListBtwQuestionsByTask(ctx, taskID.String())
 	if err != nil {
@@ -75,7 +75,10 @@ func (r *TaskBtwQuestionRepository) ListByTask(ctx context.Context, taskID model
 	}
 	questions := make([]models.StoredBtwQuestion, 0, len(rows))
 	for _, row := range rows {
-		question, err := btwQuestionFromRow(row)
+		question, err := btwQuestionFromRow(btwRowFields{
+			ID: row.ID, TaskID: row.TaskID, ConversationID: row.ConversationID, Question: row.Question, Answer: row.Answer,
+			Status: row.Status, Error: row.Error, AskedAt: row.AskedAt, EndedAt: row.EndedAt,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -84,20 +87,27 @@ func (r *TaskBtwQuestionRepository) ListByTask(ctx context.Context, taskID model
 	return questions, nil
 }
 
-// Find returns the question with the id, or nil when there is none.
-func (r *TaskBtwQuestionRepository) Find(ctx context.Context, questionID string) (*models.StoredBtwQuestion, error) {
-	row, err := r.queries.GetBtwQuestion(ctx, questionID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
+// ListByConversation returns the turns of one conversation of the task, oldest first. Another task's conversation is empty.
+func (r *TaskBtwQuestionRepository) ListByConversation(ctx context.Context, taskID models.TaskID, conversationID string) ([]models.StoredBtwQuestion, error) {
+	rows, err := r.queries.ListBtwQuestionsByConversation(ctx, gen.ListBtwQuestionsByConversationParams{
+		TaskID:         taskID.String(),
+		ConversationID: conversationID,
+	})
 	if err != nil {
 		return nil, dbError(err)
 	}
-	question, err := btwQuestionFromRow(row)
-	if err != nil {
-		return nil, err
+	turns := make([]models.StoredBtwQuestion, 0, len(rows))
+	for _, row := range rows {
+		turn, err := btwQuestionFromRow(btwRowFields{
+			ID: row.ID, TaskID: row.TaskID, ConversationID: row.ConversationID, Question: row.Question, Answer: row.Answer,
+			Status: row.Status, Error: row.Error, AskedAt: row.AskedAt, EndedAt: row.EndedAt,
+		})
+		if err != nil {
+			return nil, err
+		}
+		turns = append(turns, turn)
 	}
-	return &question, nil
+	return turns, nil
 }
 
 // FailStreaming ends every streaming question as failed with the message and returns how many it ended.
@@ -121,8 +131,21 @@ func (r *TaskBtwQuestionRepository) DeleteByTask(ctx context.Context, taskID mod
 	return nil
 }
 
+// btwRowFields is the content of a stored turn, whichever query read it.
+type btwRowFields struct {
+	ID             string
+	TaskID         string
+	ConversationID string
+	Question       string
+	Answer         string
+	Status         string
+	Error          *string
+	AskedAt        string
+	EndedAt        *string
+}
+
 // btwQuestionFromRow maps a stored row to the domain. Malformed stored data is a repository error.
-func btwQuestionFromRow(row gen.TaskBtwQuestion) (models.StoredBtwQuestion, error) {
+func btwQuestionFromRow(row btwRowFields) (models.StoredBtwQuestion, error) {
 	taskUUID, err := uuid.Parse(row.TaskID)
 	if err != nil {
 		return models.StoredBtwQuestion{}, werrors.Repository(fmt.Sprintf("identificador de tarea inválido en pregunta btw: %s", row.TaskID))
@@ -136,12 +159,13 @@ func btwQuestionFromRow(row gen.TaskBtwQuestion) (models.StoredBtwQuestion, erro
 		return models.StoredBtwQuestion{}, werrors.Repository(err.Error())
 	}
 	question := models.StoredBtwQuestion{
-		ID:       row.ID,
-		TaskID:   models.TaskIDFromUUID(taskUUID),
-		Question: row.Question,
-		Answer:   row.Answer,
-		Status:   status,
-		AskedAt:  askedAt,
+		ID:             row.ID,
+		ConversationID: row.ConversationID,
+		TaskID:         models.TaskIDFromUUID(taskUUID),
+		Question:       row.Question,
+		Answer:         row.Answer,
+		Status:         status,
+		AskedAt:        askedAt,
 	}
 	if row.Error != nil {
 		question.Error = *row.Error

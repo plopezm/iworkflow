@@ -94,10 +94,10 @@ type DetailUseCases struct {
 	HookStrip outbound.HookStrip
 	// Memory reads the Memory panel of a task: the recent memories of its Engram project. Optional: nil shows no panel.
 	Memory TaskMemoryLister
-	// Capabilities tells whether the runtime of a task answers btw questions, which shows the btw entry of the transcript.
-	// BtwThreads reads the btw thread the page restores on a reload. Both are optional: nil shows no btw.
+	// Capabilities tells whether the runtime of a task answers btw questions, which shows the btw mode of the composer.
+	// BtwLive reads the answer a task is writing, for the window of its conversation. Both are optional: nil shows no btw.
 	Capabilities RuntimeCapabilityReader
-	BtwThreads   BtwThreadReader
+	BtwLive      BtwLiveReader
 	// BtwQuestions reads the stored btw questions of the task: the list, the btw entry of the actions and the answer tabs.
 	// Optional: nil shows no list and the entry only when the runtime answers btw.
 	BtwQuestions BtwQuestionsReader
@@ -166,6 +166,7 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Get("/tasks/{id}/btw-entry", h.btwEntry)
 	r.Get("/tasks/{id}/question-body/{qid}", h.btwQuestionBody)
 	r.Post("/tasks/{id}/questions-ask", h.askBtwQuestion)
+	r.Post("/tasks/{id}/questions/{qid}/ask", h.askBtwFollowUp)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
 }
@@ -210,9 +211,6 @@ func (h *DetailHandlers) page(ctx context.Context, scope string, task models.Tas
 	}
 	view := state.TaskDetailView{Scope: scope, Task: dto.TaskFromDomain(task, h.now()), Notice: notice, CanMessage: task.Status.AcceptsMessages(), ResultPending: task.AwaitsResultSync()}
 	view.CanBtw = h.canBtw(task)
-	if view.CanBtw {
-		view.Btw = h.btwView(ctx, task.ID)
-	}
 	view.BtwList = h.btwListSummary(ctx, task.ID, h.btwListCanOffer(task))
 	transcript, transcriptErr := h.loadTranscript(ctx, task.ID)
 	if transcriptErr != nil {
@@ -264,15 +262,6 @@ func (h *DetailHandlers) canBtw(task models.Task) bool {
 // its reset deleted its questions, so it offers no entry.
 func (h *DetailHandlers) btwListCanOffer(task models.Task) bool {
 	return h.canBtw(task) && task.Status != models.StatusBacklog
-}
-
-// btwView is the btw thread of a task as the page restores it: the empty view when there is none.
-func (h *DetailHandlers) btwView(ctx context.Context, id models.TaskID) state.BtwThreadView {
-	var thread models.BtwThread
-	if h.uc.BtwThreads != nil {
-		thread, _ = h.uc.BtwThreads.Snapshot(id) // no thread leaves the zero thread, the empty view
-	}
-	return btwThreadView(ctx, id, thread)
 }
 
 // workspaceName is the name and palette key of the workspace of a task, or empty when it cannot be read: the header then omits it.

@@ -20,7 +20,7 @@ import (
 )
 
 // beforeBotDirectoryRecord is the last migration before the bot's directory record.
-const beforeBotDirectoryRecord int64 = 20261224250000
+const beforeBotDirectoryRecord int64 = 20261225140000
 
 // pinSetup opens a migrated database, saves the chat provider every bot of these tests uses and returns the repository with
 // the database handle.

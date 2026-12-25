@@ -325,15 +325,16 @@ type TaskAttachment struct {
 }
 
 type TaskBtwQuestion struct {
-	Seq      int64
-	ID       string
-	TaskID   string
-	Question string
-	Answer   string
-	Status   string
-	Error    sql.NullString
-	AskedAt  time.Time
-	EndedAt  sql.NullTime
+	Seq            int64
+	ID             string
+	TaskID         string
+	Question       string
+	Answer         string
+	Status         string
+	Error          sql.NullString
+	AskedAt        time.Time
+	EndedAt        sql.NullTime
+	ConversationID string
 }
 
 type TaskDependency struct {

@@ -54,6 +54,7 @@ type Bot struct {
 	Workdir             string
 	Toolsets            string
 	Paused              int64
+	WorkdirReal         string
 }
 
 type BotFetchException struct {
@@ -324,15 +325,16 @@ type TaskAttachment struct {
 }
 
 type TaskBtwQuestion struct {
-	Seq      int64
-	ID       string
-	TaskID   string
-	Question string
-	Answer   string
-	Status   string
-	Error    *string
-	AskedAt  string
-	EndedAt  *string
+	Seq            int64
+	ID             string
+	TaskID         string
+	Question       string
+	Answer         string
+	Status         string
+	Error          *string
+	AskedAt        string
+	EndedAt        *string
+	ConversationID string
 }
 
 type TaskDependency struct {

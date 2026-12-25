@@ -67,9 +67,9 @@ func TestBtwAskIsRefusedWhenTheSessionCannotBeRead(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Empty(t, port.asked())
-	stored, err := btw.Questions(context.Background(), task.ID)
+	conversations, err := btw.Conversations(context.Background(), task.ID)
 	require.NoError(t, err)
-	assert.Empty(t, stored)
+	assert.Empty(t, conversations)
 }
 
 // While «Sesión nueva» or a start waits for the new agent to report its session, the stored session is the pending mark:
@@ -86,9 +86,9 @@ func TestBtwAskIsRefusedWhileTheNewSessionIsPending(t *testing.T) {
 
 	assert.ErrorIs(t, err, werrors.ErrBtwNotRunnable)
 	assert.Empty(t, port.asked(), "no fork starts while the session is pending")
-	stored, err := btw.Questions(context.Background(), task.ID)
+	conversations, err := btw.Conversations(context.Background(), task.ID)
 	require.NoError(t, err)
-	assert.Empty(t, stored)
+	assert.Empty(t, conversations)
 }
 
 // A stored session that claude no longer has is forgotten, and the question is answered by the latest session of the
@@ -112,13 +112,12 @@ func TestBtwAskFallsBackToContinueWhenTheStoredSessionIsGone(t *testing.T) {
 	_, err := btw.Ask(context.Background(), task.ID, "¿Qué?")
 
 	require.NoError(t, err)
-	thread := awaitIdle(t, btw, task.ID)
+	awaitIdle(t, btw, task.ID)
 	calls := port.asked()
 	require.Len(t, calls, 2)
 	assert.Equal(t, "s-gone", calls[0].sessionID)
 	assert.Empty(t, calls[1].sessionID, "the second fork continues the folder")
-	require.Len(t, thread.Turns, 1)
-	assert.Equal(t, models.BtwTurnDone, thread.Turns[0].Status)
+	assert.Equal(t, models.BtwTurnDone, lastTurnStatus(t, btw, task.ID))
 	_, stillStored := sessions.session(task.ID)
 	assert.False(t, stillStored, "the gone session is forgotten")
 }

@@ -3,7 +3,7 @@
 // message means (a /plan or /agent switches the mode there); this script only edits the text and shows the menus.
 // Events are delegated from the document, so they keep working after htmx replaces the composer body.
 
-import { handleBtwClick, handleBtwInput, handleBtwKeydown, installBtw } from './btw.js';
+import { handleBtwClick, handleBtwInput, handleBtwKeydown, handleBtwSwap, installBtw } from './btw.js';
 
 const COMMAND = 'command';
 const FILE = 'file';
@@ -343,6 +343,7 @@ export function installComposer(doc) {
     if (composer && event.target.matches('[data-image-input]')) refreshSend(composer);
   });
   doc.addEventListener('htmx:afterSwap', (event) => {
+    handleBtwSwap(event);
     const composer = composerOf(event.target);
     if (composer) {
       states.set(composer, { trigger: null, active: 0, dismissed: false });

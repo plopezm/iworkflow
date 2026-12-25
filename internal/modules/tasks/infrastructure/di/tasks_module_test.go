@@ -144,9 +144,9 @@ func TestStopAgentsIsSafeWithoutAnyAgent(t *testing.T) {
 	assert.NotPanics(t, func() { module.StopAgents(context.Background()) })
 }
 
-// Rule from source: /btw asks the side questions through the module. The three routes of the thread must be mounted,
-// and the use case must be exposed, so that the shutdown can stop its forks.
-func TestRoutesMountTheBtwThreadRoutes(t *testing.T) {
+// Rule from source: /btw asks the side questions through the module. The question route must be mounted, the thread
+// is no longer read or discarded over HTTP, and the use case must be exposed, so that the shutdown can stop its forks.
+func TestRoutesMountTheBtwQuestionRoute(t *testing.T) {
 	t.Parallel()
 	module, err := di.NewModule(baseDeps(t))
 	require.NoError(t, err)
@@ -160,8 +160,8 @@ func TestRoutesMountTheBtwThreadRoutes(t *testing.T) {
 		return nil
 	}))
 	assert.True(t, got[http.MethodPost+" /tasks/{id}/btw"], "the question")
-	assert.True(t, got[http.MethodGet+" /tasks/{id}/btw"], "the thread")
-	assert.True(t, got[http.MethodDelete+" /tasks/{id}/btw"], "the discard")
+	assert.False(t, got[http.MethodGet+" /tasks/{id}/btw"], "the thread is not read over HTTP")
+	assert.False(t, got[http.MethodDelete+" /tasks/{id}/btw"], "the thread is not discarded over HTTP")
 	require.NotNil(t, module.Btw)
 	module.CloseBtw()
 }

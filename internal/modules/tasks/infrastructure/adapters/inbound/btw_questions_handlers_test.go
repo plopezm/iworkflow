@@ -26,28 +26,45 @@ type btwQuestionsFake struct {
 	err       error
 }
 
-func (f btwQuestionsFake) Questions(context.Context, models.TaskID) ([]models.StoredBtwQuestion, error) {
-	return f.questions, f.err
+// Conversations groups the stored turns by conversation, the newest conversation first, as the use case does.
+func (f btwQuestionsFake) Conversations(context.Context, models.TaskID) ([]models.BtwConversation, error) {
+	var conversations []models.BtwConversation
+	index := map[string]int{}
+	for _, turn := range f.questions {
+		at, ok := index[turn.ConversationID]
+		if !ok {
+			at = len(conversations)
+			index[turn.ConversationID] = at
+			conversations = append(conversations, models.BtwConversation{ID: turn.ConversationID})
+		}
+		conversations[at].Turns = append([]models.StoredBtwQuestion{turn}, conversations[at].Turns...)
+	}
+	return conversations, f.err
 }
 
-// Question answers the stored question with the id; any other id is not found, as the use case answers it.
-func (f btwQuestionsFake) Question(_ context.Context, _ models.TaskID, questionID string) (models.StoredBtwQuestion, error) {
-	for _, question := range f.questions {
-		if question.ID == questionID {
-			return question, nil
+// Conversation answers the turns of the conversation; a conversation with none is not found, as the use case answers it.
+func (f btwQuestionsFake) Conversation(_ context.Context, _ models.TaskID, conversationID string) (models.BtwConversation, error) {
+	var turns []models.StoredBtwQuestion
+	for _, turn := range f.questions {
+		if turn.ConversationID == conversationID {
+			turns = append([]models.StoredBtwQuestion{turn}, turns...)
 		}
 	}
-	return models.StoredBtwQuestion{}, werrors.ErrBtwQuestionNotFound
+	if len(turns) == 0 {
+		return models.BtwConversation{}, werrors.ErrBtwQuestionNotFound
+	}
+	return models.BtwConversation{ID: conversationID, Turns: turns}, nil
 }
 
 // storedBtwQuestion is a question of the task asked at a fixed time, with the given status.
 func storedBtwQuestion(id string, text string, status models.BtwTurnStatus, answer string) models.StoredBtwQuestion {
 	return models.StoredBtwQuestion{
-		ID:       id,
-		Question: text,
-		Answer:   answer,
-		Status:   status,
-		AskedAt:  time.Date(2026, 12, 22, 10, 15, 0, 0, time.UTC),
+		ID:             id,
+		ConversationID: id,
+		Question:       text,
+		Answer:         answer,
+		Status:         status,
+		AskedAt:        time.Date(2026, 12, 22, 10, 15, 0, 0, time.UTC),
 	}
 }
 
@@ -192,10 +209,8 @@ func TestBtwQuestionBodyShowsTheLiveTextOfAStreamingAnswer(t *testing.T) {
 	store := btwQuestionsFake{questions: []models.StoredBtwQuestion{
 		storedBtwQuestion("q-1", "¿Uno?", models.BtwTurnStreaming, ""),
 	}}
-	threads := btwThreadsFake{ok: true, thread: models.BtwThread{Turns: []models.BtwTurn{
-		{ID: "q-1", Question: "¿Uno?", Answer: "parcial", Status: models.BtwTurnStreaming},
-	}}}
-	h := NewDetailHandlers(DetailUseCases{BtwQuestions: store, BtwThreads: threads}, time.Now)
+	live := btwLiveFake{ok: true, turn: models.StoredBtwQuestion{ID: "q-1", ConversationID: "q-1", Question: "¿Uno?", Answer: "parcial", Status: models.BtwTurnStreaming}}
+	h := NewDetailHandlers(DetailUseCases{BtwQuestions: store, BtwLive: live}, time.Now)
 
 	rec := serveDetailRoute(t, h, i18n.En, "/tasks/"+id+"/question-body/q-1?scope=abc")
 
@@ -226,9 +241,15 @@ type btwAskFake struct {
 	asked []string
 }
 
-func (f *btwAskFake) Ask(_ context.Context, _ models.TaskID, raw string) (models.BtwThread, error) {
+func (f *btwAskFake) Ask(_ context.Context, _ models.TaskID, raw string) (models.StoredBtwQuestion, error) {
 	f.asked = append(f.asked, raw)
-	return models.BtwThread{}, f.err
+	return models.StoredBtwQuestion{}, f.err
+}
+
+// FollowUp refuses or accepts a follow-up the same way the ask box does, and remembers its question.
+func (f *btwAskFake) FollowUp(_ context.Context, _ models.TaskID, _ string, raw string) (models.StoredBtwQuestion, error) {
+	f.asked = append(f.asked, raw)
+	return models.StoredBtwQuestion{}, f.err
 }
 
 // postAskBox posts the ask box of the list to the handlers, in the locale.

@@ -10,7 +10,7 @@ import (
 )
 
 // beforeToolDetail is the last migration before a pending request keeps the full text of what it will run.
-const beforeToolDetail int64 = 20261224220000
+const beforeToolDetail int64 = 20261225110000
 
 // TestToolDetailUpgradeKeepsRowsAndBoundsTheStoredDetail: after the upgrade the old rows keep their values with an empty detail,
 // a detail of the limit is stored, and a detail above the limit is refused by the table itself, in bytes (not characters).

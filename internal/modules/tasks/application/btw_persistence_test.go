@@ -66,8 +66,7 @@ func TestBtwAskStoresTheQuestionThenItsAnswer(t *testing.T) {
 
 	thread, err := fx.btw.Ask(context.Background(), task.ID, "  ¿Qué cambió?  ")
 	require.NoError(t, err)
-	require.Len(t, thread.Turns, 1)
-	turnID := thread.Turns[0].ID
+	turnID := thread.ID
 	require.NotEmpty(t, turnID, "every turn carries a stable id")
 
 	stored := awaitStored(t, store, turnID)
@@ -99,12 +98,12 @@ func TestBtwAskStoresTheQuestionAsStreamingWhileTheForkRuns(t *testing.T) {
 	require.NoError(t, err)
 	stored := store.all()
 	require.Len(t, stored, 1, "the question is stored before the fork answers")
-	assert.Equal(t, thread.Turns[0].ID, stored[0].ID)
+	assert.Equal(t, thread.ID, stored[0].ID)
 	assert.Equal(t, models.BtwTurnStreaming, stored[0].Status)
 	assert.Nil(t, stored[0].EndedAt)
 
 	close(proceed)
-	awaitStored(t, store, thread.Turns[0].ID)
+	awaitStored(t, store, thread.ID)
 }
 
 // A failed or empty answer is stored as failed, with the message the thread shows.
@@ -138,7 +137,7 @@ func TestBtwStoresFailedAndEmptyAnswers(t *testing.T) {
 
 			thread, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué?")
 			require.NoError(t, err)
-			stored := awaitStored(t, store, thread.Turns[0].ID)
+			stored := awaitStored(t, store, thread.ID)
 			assert.Equal(t, models.BtwTurnFailed, stored.Status)
 			assert.Equal(t, tc.wantError, stored.Error)
 			assert.Empty(t, stored.Answer)
@@ -159,12 +158,12 @@ func TestBtwDiscardKeepsTheStoppedQuestionListed(t *testing.T) {
 
 	fx.btw.Discard(task.ID)
 
-	_, live := fx.btw.Snapshot(task.ID)
+	_, live := fx.btw.Live(task.ID)
 	assert.False(t, live, "discard clears the composer thread")
-	listed, err := fx.btw.Questions(context.Background(), task.ID)
+	listed, err := fx.store.ListByTask(context.Background(), task.ID)
 	require.NoError(t, err)
 	require.Len(t, listed, 1, "discard never deletes the stored question")
-	assert.Equal(t, thread.Turns[0].ID, listed[0].ID)
+	assert.Equal(t, thread.ID, listed[0].ID)
 	assert.Equal(t, models.BtwTurnFailed, listed[0].Status)
 	assert.Equal(t, "the answer was stopped", listed[0].Error)
 	assert.NotNil(t, listed[0].EndedAt)
@@ -183,7 +182,7 @@ func TestBtwCloseStoresTheStreamingQuestionAsFailed(t *testing.T) {
 
 	fx.btw.Close()
 
-	stored := awaitStored(t, store, thread.Turns[0].ID)
+	stored := awaitStored(t, store, thread.ID)
 	assert.Equal(t, models.BtwTurnFailed, stored.Status)
 	assert.Equal(t, "the answer was stopped", stored.Error)
 }
@@ -196,21 +195,21 @@ func TestBtwTaskEndKeepsTheStoredQuestions(t *testing.T) {
 
 	thread, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué hiciste?")
 	require.NoError(t, err)
-	awaitStored(t, store, thread.Turns[0].ID)
+	awaitStored(t, store, thread.ID)
 
 	require.NoError(t, fx.lifecycle.Transition(context.Background(), task.ID, models.StatusMerged, nil))
 
-	_, live := fx.btw.Snapshot(task.ID)
+	_, live := fx.btw.Live(task.ID)
 	assert.False(t, live)
-	listed, err := fx.btw.Questions(context.Background(), task.ID)
+	listed, err := fx.store.ListByTask(context.Background(), task.ID)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, "Listo", listed[0].Answer)
 	assert.Equal(t, models.BtwTurnDone, listed[0].Status)
 }
 
-// Questions come back newest first and one is found by its id; a question of another task is not found.
-func TestBtwQuestionsListNewestFirstAndFindOne(t *testing.T) {
+// The stored questions come back newest first, and a conversation is found by its first question; another task's is not found.
+func TestBtwQuestionsListNewestFirstAndFindOneConversation(t *testing.T) {
 	task := newTask(models.StatusIdle)
 	other := newTask(models.StatusIdle)
 	store := newBtwStoreFake()
@@ -218,24 +217,24 @@ func TestBtwQuestionsListNewestFirstAndFindOne(t *testing.T) {
 
 	first, err := fx.btw.Ask(context.Background(), task.ID, "¿Primera?")
 	require.NoError(t, err)
-	awaitStored(t, store, first.Turns[0].ID)
+	awaitStored(t, store, first.ID)
 	second, err := fx.btw.Ask(context.Background(), task.ID, "¿Segunda?")
 	require.NoError(t, err)
-	awaitStored(t, store, second.Turns[1].ID)
+	awaitStored(t, store, second.ID)
 
-	listed, err := fx.btw.Questions(context.Background(), task.ID)
+	listed, err := fx.store.ListByTask(context.Background(), task.ID)
 	require.NoError(t, err)
 	require.Len(t, listed, 2)
-	assert.Equal(t, second.Turns[1].ID, listed[0].ID, "newest first")
-	assert.Equal(t, first.Turns[0].ID, listed[1].ID)
+	assert.Equal(t, second.ID, listed[0].ID, "newest first")
+	assert.Equal(t, first.ID, listed[1].ID)
 
-	one, err := fx.btw.Question(context.Background(), task.ID, first.Turns[0].ID)
+	one, err := fx.btw.Conversation(context.Background(), task.ID, first.ID)
 	require.NoError(t, err)
-	assert.Equal(t, "¿Primera?", one.Question)
+	assert.Equal(t, "¿Primera?", one.Turns[0].Question)
 
-	_, err = fx.btw.Question(context.Background(), task.ID, "no-such-question")
+	_, err = fx.btw.Conversation(context.Background(), task.ID, "no-such-question")
 	require.ErrorIs(t, err, werrors.ErrBtwQuestionNotFound)
-	_, err = fx.btw.Question(context.Background(), other.ID, first.Turns[0].ID)
+	_, err = fx.btw.Conversation(context.Background(), other.ID, first.ID)
 	require.ErrorIs(t, err, werrors.ErrBtwQuestionNotFound, "a question is only found under its own task")
 }
 
@@ -289,12 +288,12 @@ func TestBtwQuestionsSurviveARestart(t *testing.T) {
 	fx := newBtwStoredFixture(t, task, store, answerOK("Persistida"))
 	thread, err := fx.btw.Ask(context.Background(), task.ID, "¿Quedará?")
 	require.NoError(t, err)
-	awaitStored(t, store, thread.Turns[0].ID)
+	awaitStored(t, store, thread.ID)
 	fx.btw.Close()
 
 	restarted := application.NewBtw(fx.lifecycle, btwAgentRuntimeFake{btw: true}, &btwRuntimeFake{}, store, clock, btwUUIDs)
 	t.Cleanup(restarted.Close)
-	listed, err := restarted.Questions(context.Background(), task.ID)
+	listed, err := store.ListByTask(context.Background(), task.ID)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, "Persistida", listed[0].Answer)
@@ -315,7 +314,7 @@ func TestBtwReconcileInterruptedFailsTheStreamingQuestions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, interrupted)
 
-	listed, err := fx.btw.Questions(context.Background(), task.ID)
+	listed, err := fx.store.ListByTask(context.Background(), task.ID)
 	require.NoError(t, err)
 	require.Len(t, listed, 2)
 	assert.Equal(t, models.BtwTurnDone, listed[0].Status, "the answered one keeps its answer")
@@ -333,7 +332,7 @@ func TestBtwRetriesAFailedFinishSoACompletedAnswerIsStored(t *testing.T) {
 
 	thread, err := fx.btw.Ask(context.Background(), task.ID, "¿Se guarda?")
 	require.NoError(t, err)
-	stored := awaitStored(t, store, thread.Turns[0].ID)
+	stored := awaitStored(t, store, thread.ID)
 
 	assert.Equal(t, models.BtwTurnDone, stored.Status)
 	assert.Equal(t, "Completa", stored.Answer)
@@ -373,7 +372,7 @@ func TestBtwGivesUpStoringTheEndAfterItsAttemptsAndLeavesTheQuestionStreaming(t 
 	time.Sleep(20 * time.Millisecond)
 
 	assert.Equal(t, 3, store.finishCalls(), "the writes stop after the last attempt")
-	listed, err := fx.btw.Questions(context.Background(), task.ID)
+	listed, err := fx.store.ListByTask(context.Background(), task.ID)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, models.BtwTurnStreaming, listed[0].Status)

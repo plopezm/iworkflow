@@ -24,12 +24,11 @@ func TestBtwAskOnANodeTaskForksAndStoresNothing(t *testing.T) {
 	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, store, clock, btwUUIDs)
 	t.Cleanup(btw.Close)
 
-	thread, err := btw.Ask(context.Background(), task.ID, "¿Qué?")
+	_, err := btw.Ask(context.Background(), task.ID, "¿Qué?")
 
 	require.ErrorIs(t, err, werrors.NodeBtwUnsupported())
-	assert.Empty(t, thread.Turns)
 	assert.Empty(t, port.asked(), "the fork must not run on this PC")
-	_, ok := btw.Snapshot(task.ID)
+	_, ok := btw.Live(task.ID)
 	assert.False(t, ok, "no thread must be created")
 	stored, err := store.ListByTask(context.Background(), task.ID)
 	require.NoError(t, err)

@@ -26,11 +26,11 @@ var botsVersions = []int64{
 	20261224190000,
 	20261224200000,
 	20261224210000,
-	20261224220000,
-	20261224230000,
-	20261224240000,
-	20261224250000,
-	20261224260000,
+	20261225110000,
+	20261225120000,
+	20261225130000,
+	20261225140000,
+	20261225150000,
 }
 
 // botsTables are the tables the bots migrations create.
@@ -147,6 +147,10 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	require.NoError(t, err, "the tool approval step reverts alone")
 	assert.Equal(t, 0, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`))
 	assert.Equal(t, 2, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`), "the step before it is still applied")
+
+	// Master's /btw conversations step runs between the schedule provenance step and the tool approval one.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "master's /btw step reverts alone")
 
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the schedule provenance step reverts alone")

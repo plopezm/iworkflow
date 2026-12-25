@@ -1,10 +1,7 @@
-// Browser side of the btw thread: the mode of the composer, its keys, the copy of an answer and the move of the last
-// answer into the composer. The questions, the answers and the discard are the server's (htmx requests in the markup);
-// this script never builds the thread and never sends a message on its own.
+// Browser side of the btw mode of the composer: its keys, its exit and the tab of an asked question. The questions and
+// the answers are the server's (htmx requests in the markup); this script never sends a message on its own.
 // composer.js owns the document listeners and hands each event here, so the page keeps one listener per event type.
 // Importing this script installs nothing: installBtw does, once per document, as installComposer does.
-
-import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 
 const MODE = 'btwMode';
 const ON = 'on';
@@ -19,36 +16,9 @@ export function btwRest(text) {
   return match ? text.slice(match[0].length) : null;
 }
 
-/**
- * Keeps the open state of a btw thread through a refresh: the reader opened it or closed it, and the refreshed HTML
- * never carries that choice. Installed on the idiomorph attribute callback (see morph_hooks.js).
- */
-export function keepBtwDetailsOpen(name, node) {
-  if (name === 'open' && node?.tagName === 'DETAILS' && node.matches?.('[data-btw-thread]')) return false;
-  return undefined;
-}
-
-/**
- * Stops a refresh from replacing a thread the reader is selecting text in. The refresh is skipped for that moment and
- * the next poll brings the thread up to date once the selection is gone.
- */
-export function keepBtwSelection(oldNode) {
-  const region = oldNode?.closest?.('[data-btw-region]');
-  if (!region) return undefined;
-  const selection = globalThis.getSelection?.();
-  if (!selection || selection.isCollapsed) return undefined;
-  return region.contains(selection.anchorNode) || region.contains(selection.focusNode) ? false : undefined;
-}
-
 const composerOf = (node) => node?.closest?.(COMPOSER) ?? null;
 const activeComposerOf = (doc) => doc.querySelector(`${COMPOSER}[data-btw-mode="${ON}"]`);
 const isOn = (composer) => composer.dataset[MODE] === ON;
-
-// The answer the thread shows last: the text that copy and move take.
-function lastAnswer(region) {
-  const answers = region?.querySelectorAll('[data-btw-answer]') ?? [];
-  return answers[answers.length - 1]?.dataset.btwSource ?? '';
-}
 
 function setMode(composer, on) {
   composer.dataset[MODE] = on ? ON : OFF;
@@ -106,43 +76,12 @@ export function handleBtwKeydown(event) {
   return false;
 }
 
-/** The clicks of the btw controls: exit, the discard, copy, and the move of the answer. The mode is entered from the keys. */
+/** The click that leaves the btw mode. Leaving cancels nothing: the answers go on in their tabs. */
 export function handleBtwClick(event) {
   const target = event.target;
-  if (!target.closest) return;
-
-  if (target.closest('[data-btw-exit]')) {
-    const composer = composerOf(target);
-    if (composer) setMode(composer, false);
-    return;
-  }
-  // The discard sits in the summary of the thread, which toggles on a click: the button only discards.
-  if (target.closest('[data-btw-discard]')) {
-    event.preventDefault();
-    return;
-  }
-  if (target.closest('[data-btw-copy]')) {
-    const text = lastAnswer(target.closest('[data-btw-region]'));
-    if (text !== '') navigator.clipboard?.writeText(text).catch(() => {});
-    return;
-  }
-  if (target.closest('[data-btw-send]')) moveToComposer(target);
-}
-
-// Copies the last answer into the message box for the user to review and send. It never sends it. Leaving the btw
-// mode discards the thread, as it does for every exit.
-function moveToComposer(from) {
-  const text = lastAnswer(from.closest('[data-btw-region]'));
-  const doc = from.ownerDocument ?? document;
-  const composer = activeComposerOf(doc) ?? doc.querySelector(COMPOSER);
-  if (!composer || text === '') return;
-  const main = composer.querySelector(MAIN_INPUT);
-  if (!main) return;
-  main.value = text;
-  main.dispatchEvent(new Event('input', { bubbles: true }));
-  composer.querySelector('[data-btw-exit]')?.click();
-  main.focus();
-  main.setSelectionRange(text.length, text.length);
+  if (!target.closest?.('[data-btw-exit]')) return;
+  const composer = composerOf(target);
+  if (composer) setMode(composer, false);
 }
 
 /**
@@ -165,15 +104,23 @@ function onAfterRequest(event) {
   if (field) field.value = '';
 }
 
+/**
+ * An accepted question answers with the link of its tab: clicking it opens the tab, as any dock link does. Called from
+ * the htmx:afterSwap listener of composer.js, which owns the document's swap events.
+ */
+export function handleBtwSwap(event) {
+  const target = event.detail?.target;
+  if (!target?.matches?.('[data-btw-result]')) return;
+  target.querySelector('[data-btw-open] a')?.click();
+}
+
 // The documents the btw controls are connected to: a second install on the same document does nothing.
 const installed = new WeakSet();
 
-/** Connects the btw controls of a document and their idiomorph hooks. composer.js calls it with its own document. */
+/** Connects the btw controls of a document. composer.js calls it with its own document. */
 export function installBtw(doc) {
   if (installed.has(doc)) return;
   installed.add(doc);
-  registerMorphHook(keepBtwDetailsOpen);
-  registerMorphNodeHook(keepBtwSelection);
   doc.addEventListener('submit', stopNativeBtwSubmit, true);
   doc.addEventListener('htmx:afterRequest', onAfterRequest);
 }
