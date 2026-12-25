@@ -89,6 +89,7 @@ type Module struct {
 	EditMCPServer   *application.EditMCPServer
 	RemoveMCPServer *application.RemoveMCPServer
 	TestMCPServer   *application.TestMCPServer
+	MarkMCPTools    *application.MarkMCPTools
 	handlers        *inbound.Handlers
 }
 
@@ -366,6 +367,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		EditMCPServer:   application.NewEditMCPServer(mcpDeps),
 		RemoveMCPServer: application.NewRemoveMCPServer(mcpDeps),
 		TestMCPServer:   application.NewTestMCPServer(mcpDeps),
+		MarkMCPTools:    application.NewMarkMCPTools(mcpDeps),
 	}
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:       m.ListBots,
@@ -401,6 +403,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListFetchExceptions:  m.ListFetchExceptions,
 		AddFetchException:    m.AddFetchException,
 		DeleteFetchException: m.DeleteFetchException,
+		ListMCPServers:       m.ListMCPServers,
+		AddMCPServer:         m.AddMCPServer,
+		EditMCPServer:        m.EditMCPServer,
+		RemoveMCPServer:      m.RemoveMCPServer,
+		TestMCPServer:        m.TestMCPServer,
+		MarkMCPTools:         m.MarkMCPTools,
 	})
 	return m, nil
 }

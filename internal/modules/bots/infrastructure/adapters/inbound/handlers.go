@@ -61,6 +61,13 @@ type UseCases struct {
 	ListFetchExceptions  *application.ListFetchExceptions
 	AddFetchException    *application.AddFetchException
 	DeleteFetchException *application.DeleteFetchException
+	// The MCP servers of a bot: the screen's use cases.
+	ListMCPServers  *application.ListMCPServers
+	AddMCPServer    *application.AddMCPServer
+	EditMCPServer   *application.EditMCPServer
+	RemoveMCPServer *application.RemoveMCPServer
+	TestMCPServer   *application.TestMCPServer
+	MarkMCPTools    *application.MarkMCPTools
 }
 
 // Handlers serves the bots screens and their actions.
@@ -77,7 +84,7 @@ func NewHandlers(uc UseCases) *Handlers { return &Handlers{uc: uc} }
 //	POST /bots/providers/save              create the provider, or update it when the form carries an id
 //	POST /bots/providers/{id}/delete       delete the provider (refused while a bot uses it)
 //
-// The bot, memory and skill endpoints are mounted by mountBots, mountMemory and mountSkills (see their files).
+// The bot, memory, skill and MCP server endpoints are mounted by mountBots, mountMemory, mountSkills and mountMCP (see their files).
 func (h *Handlers) Mount(r chi.Router) {
 	r.Get(state.ProviderEditorPath, h.providerEditor)
 	r.Post(state.ProviderSavePath, h.saveProvider)
@@ -90,6 +97,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	h.mountChat(r)
 	h.mountPermissions(r)
 	h.mountWeb(r)
+	h.mountMCP(r)
 }
 
 // ProvidersPage is the providers tab: the list and the editor of a new provider.

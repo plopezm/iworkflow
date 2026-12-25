@@ -25,6 +25,7 @@ import (
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
+	mcpclient "iworkflow/internal/modules/bots/infrastructure/adapters/outbound/mcp"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 	prefsinbound "iworkflow/internal/modules/preferences/infrastructure/adapters/inbound"
@@ -74,6 +75,8 @@ type screenEnv struct {
 	web       *persistence.WebSettings
 	// db is the database under the screens, for the tests that break one table to see the screen report it.
 	db *sql.DB
+	// mcp are the deps of the MCP server use cases, over the same database and the real client.
+	mcp application.MCPServerDeps
 }
 
 // screenResolver answers the names of the exception tests: fileserver.lan is a private host, and any other name does not
@@ -113,6 +116,10 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	require.NoError(t, err)
 	web := persistence.NewWebSettings(db)
 	vetter := tools.NewExceptionVetter(netguard.WithLookup(screenResolver), netguard.WithLocalAddrs(screenLocalAddrs))
+	mcpDeps := application.MCPServerDeps{
+		Servers: persistence.NewMCPServers(db), Client: mcpclient.NewClient(),
+		Directory: func(context.Context, string) (string, error) { return t.TempDir(), nil },
+	}
 	handlers := inbound.NewHandlers(inbound.UseCases{
 		ListPermissions:      application.NewListPermissions(permissions, repo),
 		DecidePermission:     application.NewDecidePermission(permissions),
@@ -142,6 +149,12 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		CreateSkill:          application.NewCreateSkill(skills),
 		UpdateSkill:          application.NewUpdateSkill(skills),
 		DeleteSkill:          application.NewDeleteSkill(skills),
+		ListMCPServers:       application.NewListMCPServers(mcpDeps),
+		AddMCPServer:         application.NewAddMCPServer(mcpDeps),
+		EditMCPServer:        application.NewEditMCPServer(mcpDeps),
+		RemoveMCPServer:      application.NewRemoveMCPServer(mcpDeps),
+		TestMCPServer:        application.NewTestMCPServer(mcpDeps),
+		MarkMCPTools:         application.NewMarkMCPTools(mcpDeps),
 		Workspaces:           application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: persistence.NewWorkspaceAccess(db), Policy: models.WorkspacePolicy{DataDir: t.TempDir(), Home: t.TempDir()}}),
 	})
 	r := chi.NewRouter()
@@ -150,7 +163,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	handlers.Mount(r)
 	return screenEnv{
 		repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r,
-		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db,
+		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db, mcp: mcpDeps,
 	}
 }
 
