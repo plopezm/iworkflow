@@ -6,6 +6,12 @@
 //   [tool]          asks the bot to call read on notas.txt, then answers "Listo, he leído el fichero."
 //   [outside]       asks the bot to call read on /etc/hosts (outside its directory: a permission request), then answers
 //   [slow]          waits for 20 s (or until the client leaves), then answers "Respuesta lenta"; the e2e stops it
+//   [app-control]   schedules a run (cronjob_manage create), saves a skill (skill_manage create) and writes to the MCP server
+//                   named in the message (a write: it waits for approval), then answers with the outcome of the last tool
+//   [start]         starts a task (tasks start), which asks for approval that is allow once only, then answers with the outcome
+//   [echo]          writes once to the MCP server named in the message (integrations run echo), then answers with the outcome
+//   [schedule-toolset] schedules a run whose prompt is [toolset] (cronjob_manage create)
+//   [toolset]       answers with the names of the tools the request offers, so a run shows the toolsets it was given
 //   [error]         answers HTTP 503 with a provider error
 //   [empty]         answers with no text and no tool call
 //   [markup]        answers with raw HTML and Markdown, which the page must show as text, never as markup
@@ -150,6 +156,54 @@ function respond(req, res, body) {
     } else {
       sendJSON(res, 200, textReply(`Turno web terminado: ${lastToolText(messages).slice(0, 160)}`));
     }
+    return;
+  }
+  if (text.includes('[app-control]')) {
+    // The server named in the message is found by its id, as the screen shows it: the test types it into the message.
+    const server = (text.match(/mcp_[a-z0-9_]+/) || [''])[0];
+    const step = toolResultsSinceUser(messages);
+    if (step === 0) {
+      sendJSON(res, 200, toolReply('cronjob_manage', { action: 'create', name: 'Resumen e2e', prompt: 'Resume el día', when: 'cada día a las 9:00' }));
+    } else if (step === 1) {
+      sendJSON(res, 200, toolReply('skill_manage', { action: 'create', name: 'resumen-e2e', description: 'Resume el día', instructions: 'Pasos del resumen.' }));
+    } else if (step === 2 && server) {
+      sendJSON(res, 200, toolReply('integrations', { action: 'run', integration: server, operation: 'echo', arguments: { text: 'hola' } }));
+    } else {
+      sendJSON(res, 200, textReply(`Resultado: ${lastToolText(messages).slice(0, 300)}`));
+    }
+    return;
+  }
+  if (text.includes('[echo]')) {
+    // Writes to the MCP server named in the message once, then answers with what the tool returned (or what it asked for).
+    const server = (text.match(/mcp_[a-z0-9_]+/) || [''])[0];
+    if (toolResultsSinceUser(messages) === 0 && server) {
+      sendJSON(res, 200, toolReply('integrations', { action: 'run', integration: server, operation: 'echo', arguments: { text: 'hola' } }));
+    } else {
+      sendJSON(res, 200, textReply(`Resultado: ${lastToolText(messages).slice(0, 300)}`));
+    }
+    return;
+  }
+  if (text.includes('[schedule-toolset]')) {
+    // Schedules a run whose prompt asks for the tools it is offered (see [toolset]).
+    if (toolResultsSinceUser(messages) === 0) {
+      sendJSON(res, 200, toolReply('cronjob_manage', { action: 'create', name: 'Herramientas programadas', prompt: '[toolset] lista tus herramientas', when: 'cada día a las 9:00' }));
+    } else {
+      sendJSON(res, 200, textReply(`Programado: ${lastToolText(messages).slice(0, 200)}`));
+    }
+    return;
+  }
+  if (text.includes('[toolset]')) {
+    // Answers with the names of the tools the request offers: a scheduled run shows the toolsets it was given.
+    const names = (request.tools || []).map((tool) => tool.function && tool.function.name).filter(Boolean);
+    sendJSON(res, 200, textReply(`Herramientas: ${names.join(', ')}`));
+    return;
+  }
+  if (text.includes('[start]')) {
+    const step = toolResultsSinceUser(messages);
+    // The task is the id the message names (a UUID); the test creates the task before it sends the message.
+    const task = (text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/) || ['00000000-0000-4000-8000-0000000000e2'])[0];
+    if (step === 0) sendJSON(res, 200, toolReply('tasks', { action: 'start', task_id: task }));
+    else sendJSON(res, 200, textReply(`Resultado: ${lastToolText(messages).slice(0, 300)}`));
     return;
   }
   if (text.includes('[slow]')) {
