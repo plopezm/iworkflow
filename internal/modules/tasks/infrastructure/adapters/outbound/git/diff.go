@@ -14,7 +14,7 @@ const maxPatchBytes = 1024 * 1024
 // diffFormat is the format of every diff the app reads. Its flags override the user's git configuration (colours, external and
 // textconv filters, renames, prefixes), so the headers and the contents are the same on every machine. The bot's review reads the
 // headers, so they must be plain.
-var diffFormat = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"}
+var diffFormat = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "-l0"}
 
 // diffArgs is the git command line of a diff in diffFormat, with extra arguments after the format. core.quotePath=false keeps
 // the non-ASCII paths unquoted; git still quotes a path with a control character, a quote or a backslash.

@@ -251,7 +251,7 @@ func (h *GitHandler) diffAgainst(ctx context.Context, folder string, base string
 
 // diffFormat is the format of every diff the node computes, the same as the app's (see internal/modules/tasks/.../git/diff.go):
 // its flags override the user's git configuration, so the master reads plain headers and the contents git writes.
-var diffFormat = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"}
+var diffFormat = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "-l0"}
 
 // diffCommand is the git command line of a diff in diffFormat, with extra arguments after the format. core.quotePath=false keeps
 // the non-ASCII paths unquoted.

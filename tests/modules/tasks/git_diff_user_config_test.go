@@ -92,13 +92,18 @@ func TestDiffsAreFixedFormatWhateverTheUserConfigSays(t *testing.T) {
 // A blank context line keeps its leading space whatever diff.suppressBlankEmpty says: the bot's review tells the lines of a
 // file by their first character.
 func TestDiffKeepsTheSpaceOfBlankContextLines(t *testing.T) {
-	f := newRenameFixture(t)
-	f.commitFile(t, "blank.txt", "a\n\nb\n", "pi: blank")
-	gitCmd(t, f.repo, "config", "diff.suppressBlankEmpty", "true")
-	require.NoError(t, os.WriteFile(filepath.Join(f.worktree, "blank.txt"), []byte("a\n\nc\n"), 0o644))
+	repo := newGitRepository(t)
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "blank.txt"), []byte("a\n\nb\n"), 0o644))
+	gitCmd(t, repo, "add", ".")
+	gitCmd(t, repo, "commit", "-q", "-m", "pi: blank")
+	adapter, _ := newAdapter(t)
+	worktree := adapter.WorktreePath("demo", "1234-feature")
+	require.NoError(t, adapter.Create(bg(), repo, "main", taskBranch, worktree))
+	gitCmd(t, repo, "config", "diff.suppressBlankEmpty", "true")
+	require.NoError(t, os.WriteFile(filepath.Join(worktree, "blank.txt"), []byte("a\n\nc\n"), 0o644))
 
-	diff, err := f.adapter.DiffLive(bg(), f.worktree, "main")
+	diff, err := adapter.DiffLive(bg(), worktree, "main")
 
 	require.NoError(t, err)
-	assert.NotContains(t, diff.Patch, "\n\n")
+	assert.Contains(t, diff.Patch, "\n a\n \n-b")
 }
