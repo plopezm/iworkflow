@@ -12,7 +12,7 @@ A **bot** is an agent you configure once and then talk to. It calls a language m
 2. Open **Bots → New bot**: name, chat provider and model, the directory it may use, and its toolsets.
 3. Open the bot and chat with it. Its **Memory**, **Skills**, **Schedules** and **Change history** tabs show what it keeps and does.
 
-The **Bots** entry sits in the top menu, right below the board. Its list has three tabs: **Providers**, **Permissions** (requests waiting for you, decisions and active grants) and **Web search**. **Permissions** is also in the sidebar's **System** group. A bot's page has five tabs: **Memory**, **Skills**, **Schedules**, **Change history** and **Chat**. Its page also lists the **network exceptions** of the bot.
+The **Bots** entry sits in the top menu, right below the board. Its list has three tabs: **Providers**, **Permissions** (requests waiting for you, decisions and active grants) and **Web search**. **Permissions** is also in the sidebar's **System** group. A bot's page has six tabs: **Memory**, **Skills**, **MCP servers**, **Schedules**, **Change history** and **Chat**. Its page also lists the **network exceptions** of the bot.
 
 ## Providers
 
@@ -117,9 +117,10 @@ With the `workspaces` and `tasks` toolsets a bot works with the app's workspaces
 A bot can use MCP servers you add to it. Each enabled server is one more integration behind the `integrations` tool (which needs its toolset): `list` shows its tools as read or write, and `run` calls one.
 
 - **Remote:** an `https` address of a streamable HTTP server (plain `http` only for a loopback host). An optional token goes in one header, `Authorization` by default; a bare token is sent as `Bearer <token>`. The app does not reach its own addresses, does not follow redirects, and ends each call at a timeout.
-- **Local:** a command the app starts on this machine, in the bot's directory, without a shell. It gets the app's `PATH` and only the environment values you declare: the app's own variables, and any `IWF_` name, are never given. You confirm it when you add it, and again when you change its command or arguments.
+- **Local:** a command the app starts on this machine, in the bot's directory, without a shell. The command is a program name from the `PATH` or an absolute path, never a relative path. The screen shows the whole command and its arguments, and a control confirms it. It gets the app's `PATH` and only the environment values you declare: the app's own variables, and any `IWF_` name, are never given. You confirm it when you add it, and again when you change its command or arguments.
 - **Tools are writes** unless you mark them as read. A write waits for your approval on the Permissions screen, and the approval shows the exact arguments the server receives. Allow always covers that server as it is now: changing its URL or command stops the grant from applying.
-- The token and the environment values are kept in the bot database, in plain text like the other credentials (encryption is planned separately). They never reach the model or an error, and the screen shows only the names of the environment values.
+- You manage them on the bot's **MCP servers** tab: add a server, edit it, disable it, remove it, or **Test connection**. A test lists the server's tools with their access, and you mark the read ones there; the marks survive an edit. A bot whose **Integrations** toolset is off gets none of its servers, and the tab says so.
+- The token and the environment values are kept in the bot database, in plain text like the other credentials (encryption is planned separately). They never reach the model or an error. The screen never shows them: the token field is empty, and a stored value stays until you type a new one. A new address needs the token typed again, or **Remove the stored token**. A query value in a URL is shown as `redacted`; keep the shown URL to keep the stored one. The screen shows only the names of the environment values.
 - Server names, tool names, descriptions and results come from outside: the bot reads them as data, and every call marks the conversation as having read external content. A server that cannot be reached is listed as not available, with its cause, and the other integrations keep working.
 
 ## Web reads
