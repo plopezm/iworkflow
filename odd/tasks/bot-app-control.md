@@ -78,3 +78,4 @@ Fix all that are fixable (T13); state why for any left out. Append new ones as t
 - L23 (user, 2026-12-25): "Cuando termines sube versión a 0.58.1". T14 added.
 - L24 (2026-12-25): T12 done. S12 verified at 453f538e with no blockers (c4bdeda2 review approved).
 - L25 (2026-12-25): T5 committed da238611 + ba077013, review review-2aa2d206655dd054 approved. Told the user agent-starting actions will become allow-once only unless they object.
+- L26 (2026-12-25): T5 done, verified at ba077013 with no blockers. Advisory fixed with T6: the start approval must show the prompt the agent will receive.
