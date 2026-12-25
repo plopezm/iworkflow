@@ -1,6 +1,7 @@
 package models_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,4 +48,13 @@ func statusTurns(statuses []models.BtwTurnStatus) []models.StoredBtwQuestion {
 		turns = append(turns, models.StoredBtwQuestion{ID: "t" + string(rune('0'+i)), ConversationID: "q1", Status: status})
 	}
 	return turns
+}
+
+// The composed prompt carries the history, so only what the user types is capped.
+func TestBtwQuestionLengthCapAppliesOnlyToTypedText(t *testing.T) {
+	long := strings.Repeat("x", models.MaxBtwQuestionRunes+1)
+
+	assert.Equal(t, long, models.BtwQuestionFromPrompt(long).String())
+	_, err := models.NewBtwQuestion(long)
+	assert.Error(t, err)
 }
