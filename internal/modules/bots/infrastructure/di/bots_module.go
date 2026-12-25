@@ -161,6 +161,13 @@ func NewProviderClient() *http.Client {
 // The options configure web search and the web_fetch exceptions; without them the web tools run with no search and no
 // exception (see ModuleOption).
 func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOption) (*Module, error) {
+	// The data folder is judged as an absolute path: a relative one would never be inside a workspace's absolute path, so the
+	// policy would refuse every workspace.
+	absolute, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("data folder: %w", err)
+	}
+	dataDir = absolute
 	stores, err := persistence.NewMemoryStores(filepath.Join(dataDir, botsFolder))
 	if err != nil {
 		return nil, fmt.Errorf("bot memory stores: %w", err)

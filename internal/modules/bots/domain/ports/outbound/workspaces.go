@@ -11,6 +11,8 @@ type WorkspaceRef struct {
 	ID   string
 	Name string
 	Path string
+	// Missing says the folder of the workspace does not exist any more.
+	Missing bool
 }
 
 // WorkspaceCatalog lists the registered workspaces. The bots module never imports the workspaces module: the composition

@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -82,6 +83,8 @@ func (u *WorkspaceAccess) live(ctx context.Context, botID string) ([]models.Work
 	for _, a := range assigned {
 		ref, ok := byID[a.WorkspaceID()]
 		if !ok || !u.stillGrants(a, ref) {
+			// The bot keeps its assignment in the store but cannot use it: the log says why, so the user can assign it again.
+			slog.Warn("bot workspace assignment dropped", "bot", botID, "workspace", a.WorkspaceID(), "reason", dropReason(ok, ref))
 			continue
 		}
 		live = append(live, a)
@@ -89,10 +92,21 @@ func (u *WorkspaceAccess) live(ctx context.Context, botID string) ([]models.Work
 	return live, byID, nil
 }
 
+// dropReason says in words why an assignment no longer grants its workspace.
+func dropReason(registered bool, ref outbound.WorkspaceRef) string {
+	switch {
+	case !registered:
+		return "the workspace is no longer registered"
+	case ref.Missing:
+		return "the workspace folder is missing"
+	}
+	return "the workspace no longer resolves to the path it was assigned at, or may not be given to a bot"
+}
+
 // stillGrants reports whether an assignment grants its workspace now: the workspace resolves to the real path recorded when it
-// was assigned, and that path may still be given to a bot. An assignment with no recorded path grants nothing.
+// was assigned, its folder exists, and that path may still be given to a bot. An assignment with no recorded path grants nothing.
 func (u *WorkspaceAccess) stillGrants(a models.WorkspaceAccess, ref outbound.WorkspaceRef) bool {
-	if a.RealPath() == "" || ref.Path != a.RealPath() {
+	if ref.Missing || a.RealPath() == "" || ref.Path != a.RealPath() {
 		return false
 	}
 	return models.CheckWorkspacePath(ref.Path, u.deps.Policy) == nil
@@ -163,7 +177,8 @@ func (u *WorkspaceAccess) Replace(ctx context.Context, botID string, access []mo
 	return nil
 }
 
-// Choices lists every registered workspace, in catalog order, flagging the ones that cannot be given to a bot.
+// Choices lists every registered workspace, in catalog order, flagging the ones that cannot be given to a bot: the ones whose
+// folder is missing, and the ones the policy refuses.
 func (u *WorkspaceAccess) Choices(ctx context.Context) ([]WorkspaceChoice, error) {
 	refs, err := u.refs(ctx)
 	if err != nil {
@@ -173,7 +188,7 @@ func (u *WorkspaceAccess) Choices(ctx context.Context) ([]WorkspaceChoice, error
 	for _, ref := range refs {
 		choices = append(choices, WorkspaceChoice{
 			ID: ref.ID, Name: ref.Name, Path: ref.Path,
-			Refused: models.CheckWorkspacePath(ref.Path, u.deps.Policy) != nil,
+			Refused: ref.Missing || models.CheckWorkspacePath(ref.Path, u.deps.Policy) != nil,
 		})
 	}
 	return choices, nil

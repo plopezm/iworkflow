@@ -2,6 +2,7 @@ package di_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -68,4 +69,27 @@ func TestTheDataFolderCannotBeGivenToABot(t *testing.T) {
 	granted, err := module.Workspaces.Granted(ctx, botID)
 	require.NoError(t, err)
 	assert.Empty(t, granted)
+}
+
+// A data folder given as a relative path (IWF_HOME set relative) still keeps a workspace outside it assignable.
+func TestARelativeDataFolderStillGivesAWorkspaceOutsideIt(t *testing.T) {
+	ctx := context.Background()
+	workspace := realTempDir(t)
+	dataDir := realTempDir(t)
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	relative, err := filepath.Rel(cwd, dataDir)
+	require.NoError(t, err)
+	catalog := workspaceCatalog{refs: []outbound.WorkspaceRef{{ID: "ws-1", Name: "Main", Path: workspace}}}
+	module, err := di.NewModule(dbtest.New(t), relative, nil, di.WithWorkspaces(catalog))
+	require.NoError(t, err)
+	botID := scheduleBot(t, ctx, module, "http://127.0.0.1:1")
+	access, err := models.NewWorkspaceAccess("ws-1", false)
+	require.NoError(t, err)
+
+	require.NoError(t, module.Workspaces.Replace(ctx, botID, []models.WorkspaceAccess{access}))
+	granted, err := module.Workspaces.Granted(ctx, botID)
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.GrantedWorkspace{{WorkspaceID: "ws-1", Name: "Main", Path: workspace, Write: false}}, granted)
 }

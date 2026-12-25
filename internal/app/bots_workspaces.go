@@ -23,8 +23,8 @@ type botWorkspaces struct {
 var _ botsoutbound.WorkspaceCatalog = (*botWorkspaces)(nil)
 
 // ListWorkspaces returns every registered workspace. Each path is the real location of the workspace root, read now, so the
-// bots judge the folder the guard will open. A path that cannot be resolved (the folder is gone) is kept as registered: the
-// guard then finds nothing there and grants nothing.
+// bots judge the folder the guard will open. A path that cannot be resolved (the folder is gone) is kept as registered and
+// flagged Missing: the bots cannot reach it, and the guard finds nothing there.
 func (b *botWorkspaces) ListWorkspaces(ctx context.Context) ([]botsoutbound.WorkspaceRef, error) {
 	workspaces, err := b.list.Execute(ctx)
 	if err != nil {
@@ -33,10 +33,11 @@ func (b *botWorkspaces) ListWorkspaces(ctx context.Context) ([]botsoutbound.Work
 	refs := make([]botsoutbound.WorkspaceRef, 0, len(workspaces))
 	for _, workspace := range workspaces {
 		path := workspace.Path
-		if real, err := filepath.EvalSymlinks(path); err == nil {
+		real, err := filepath.EvalSymlinks(path)
+		if err == nil {
 			path = real
 		}
-		refs = append(refs, botsoutbound.WorkspaceRef{ID: workspace.ID.String(), Name: workspace.Name, Path: path})
+		refs = append(refs, botsoutbound.WorkspaceRef{ID: workspace.ID.String(), Name: workspace.Name, Path: path, Missing: err != nil})
 	}
 	return refs, nil
 }
