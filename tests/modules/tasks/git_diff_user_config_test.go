@@ -21,6 +21,8 @@ var userDiffConfig = [][2]string{
 	{"diff.renames", "false"},
 	{"diff.noprefix", "true"},
 	{"diff.mnemonicprefix", "true"},
+	{"diff.suppressBlankEmpty", "true"},
+	{"diff.submodule", "log"},
 	{"diff.shout.textconv", "tr a-z A-Z"},
 }
 
@@ -85,4 +87,18 @@ func TestDiffsAreFixedFormatWhateverTheUserConfigSays(t *testing.T) {
 	assertPlainDiff(t, "live", live)
 	assert.Contains(t, live.Patch, "diff --git a/fresh.txt b/fresh.txt", "the new file is plain too")
 	assert.Contains(t, live.Patch, "+++ b/fresh.txt")
+}
+
+// A blank context line keeps its leading space whatever diff.suppressBlankEmpty says: the bot's review tells the lines of a
+// file by their first character.
+func TestDiffKeepsTheSpaceOfBlankContextLines(t *testing.T) {
+	f := newRenameFixture(t)
+	f.commitFile(t, "blank.txt", "a\n\nb\n", "pi: blank")
+	gitCmd(t, f.repo, "config", "diff.suppressBlankEmpty", "true")
+	require.NoError(t, os.WriteFile(filepath.Join(f.worktree, "blank.txt"), []byte("a\n\nc\n"), 0o644))
+
+	diff, err := f.adapter.DiffLive(bg(), f.worktree, "main")
+
+	require.NoError(t, err)
+	assert.NotContains(t, diff.Patch, "\n\n")
 }

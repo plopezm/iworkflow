@@ -340,7 +340,11 @@ func (u *TaskControl) Diff(ctx context.Context, id string, file string, page int
 // cutFileNote says what the diffstat shows of a file that a cut diff does not reach. A file the stat lists is changed; the cut is why
 // its contents are not shown, so it is never reported as unchanged.
 func cutFileNote(stat string, file string) string {
-	if strings.Contains(stat, " "+file+" |") {
+	for _, line := range strings.Split(stat, "\n") {
+		name, _, found := strings.Cut(line, "|")
+		if !found || strings.TrimSpace(name) != file {
+			continue
+		}
 		return "file " + ReadableText(file) + " is changed, but the part of the diff that shows it is past the cut\n"
 	}
 	return "file " + ReadableText(file) + " is not in the part of the diff shown, and the diffstat does not list it; the diff was cut, so the task may still change it\n"
