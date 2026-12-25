@@ -1,0 +1,433 @@
+package models
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	berrors "iworkflow/internal/modules/bots/domain/errors"
+)
+
+// MCPKind tells whether an MCP server is reached over HTTP or started on this machine as a local process.
+type MCPKind string
+
+const (
+	// MCPRemote is a server reached through its streamable HTTP URL.
+	MCPRemote MCPKind = "remote"
+	// MCPLocal is a server started from a command, with its arguments and environment.
+	MCPLocal MCPKind = "local"
+)
+
+// Limits of an MCP server definition. They keep a server from filling the model's context or the disk.
+const (
+	mcpIDPrefix         = "mcp_"
+	maxMCPNameRunes     = 80
+	maxMCPURLBytes      = 2048
+	maxMCPTokenBytes    = 4096
+	maxMCPCommandBytes  = 512
+	maxMCPArgs          = 64
+	maxMCPArgBytes      = 1024
+	maxMCPEnv           = 32
+	maxMCPEnvValueBytes = 4096
+	maxMCPReadTools     = 256
+	maxMCPToolNameBytes = 256
+	// defaultAuthHeader is the header a token is sent in when none is named.
+	defaultAuthHeader = "Authorization"
+	// maxIdentifierLen is the longest safe identifier: a server id or an action name (see ValidIntegrationName).
+	maxIdentifierLen = 48
+)
+
+// mcpEnvName is a legal environment variable name.
+var mcpEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+
+// mcpHeaderName is a legal HTTP header name for the token.
+var mcpHeaderName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+// MCPEnvVar is one environment value of a local server. Its value is a secret; its name is not.
+type MCPEnvVar struct {
+	Name  string
+	Value string
+}
+
+// MCPServerSpec is an MCP server as the user defines it. A remote server takes URL, AuthHeader and Token; a local one takes
+// Command, Args and Env. ReadTools lists the tool names the user marked as read: every other tool is a write.
+type MCPServerSpec struct {
+	Name       string
+	Kind       MCPKind
+	Enabled    bool
+	URL        string
+	AuthHeader string
+	Token      string
+	Command    string
+	Args       []string
+	Env        []MCPEnvVar
+	ReadTools  []string
+}
+
+// MCPServer is a validated MCP server of one bot. Its id is stored and never changes, so renaming keeps the server and the
+// grants on its tools. The token and the environment values are secrets: the model never sees them (see Secrets).
+type MCPServer struct {
+	id         string
+	botID      string
+	name       string
+	kind       MCPKind
+	enabled    bool
+	url        string
+	authHeader string
+	token      string
+	command    string
+	args       []string
+	env        []MCPEnvVar
+	readTools  []string
+}
+
+// NewMCPServer validates the definition and builds the server. The id must be an MCP server id (see NewMCPServerID). The
+// environment is stored sorted by name, and the read tools sorted without duplicates. Errors name the field, never a value.
+func NewMCPServer(id string, botID string, spec MCPServerSpec) (MCPServer, error) {
+	if !strings.HasPrefix(id, mcpIDPrefix) || !ValidIntegrationName(id) {
+		return MCPServer{}, invalidMCP("the id %q is not an MCP server id", id)
+	}
+	if err := ValidateID(botID); err != nil {
+		return MCPServer{}, fmt.Errorf("%w: %w", berrors.ErrInvalidMCPServer, err)
+	}
+	name := strings.TrimSpace(spec.Name)
+	switch {
+	case name == "":
+		return MCPServer{}, invalidMCP("the name is required")
+	case utf8.RuneCountInString(name) > maxMCPNameRunes:
+		return MCPServer{}, invalidMCP("the name is longer than %d characters", maxMCPNameRunes)
+	case containsControl(name):
+		return MCPServer{}, invalidMCP("the name has a control character")
+	}
+	readTools, err := cleanReadTools(spec.ReadTools)
+	if err != nil {
+		return MCPServer{}, err
+	}
+	server := MCPServer{id: id, botID: botID, name: name, kind: spec.Kind, enabled: spec.Enabled, readTools: readTools}
+	switch spec.Kind {
+	case MCPRemote:
+		if spec.Command != "" || len(spec.Args) > 0 || len(spec.Env) > 0 {
+			return MCPServer{}, invalidMCP("a remote server takes no command, arguments or environment")
+		}
+		err = server.setRemote(spec)
+	case MCPLocal:
+		if spec.URL != "" || spec.AuthHeader != "" || spec.Token != "" {
+			return MCPServer{}, invalidMCP("a local server takes no URL or token")
+		}
+		err = server.setLocal(spec)
+	default:
+		return MCPServer{}, invalidMCP("the kind must be remote or local")
+	}
+	if err != nil {
+		return MCPServer{}, err
+	}
+	return server, nil
+}
+
+// setRemote checks the URL and the token of a remote server. The URL is https, or http to a loopback host; it has no user
+// information and no fragment. A token is printable ASCII and is sent in AuthHeader (Authorization by default).
+func (s *MCPServer) setRemote(spec MCPServerSpec) error {
+	raw := strings.TrimSpace(spec.URL)
+	if raw == "" || len(raw) > maxMCPURLBytes || containsControl(raw) {
+		return invalidMCP("the URL is required, at most %d bytes, with no line break", maxMCPURLBytes)
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return invalidMCP("the URL cannot be read")
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "https":
+	case "http":
+		if !isLoopbackHost(parsed.Hostname()) {
+			return invalidMCP("use https; plain http is allowed only for a loopback host")
+		}
+	default:
+		return invalidMCP("the URL must be http or https")
+	}
+	if parsed.Hostname() == "" {
+		return invalidMCP("the URL has no host")
+	}
+	if parsed.User != nil {
+		return invalidMCP("the URL must not carry user information; put the token in the token field")
+	}
+	if parsed.Fragment != "" || parsed.RawFragment != "" {
+		return invalidMCP("the URL must not have a fragment")
+	}
+	s.url = raw
+	token := strings.TrimSpace(spec.Token)
+	header := strings.TrimSpace(spec.AuthHeader)
+	if token == "" {
+		if header != "" {
+			return invalidMCP("an auth header needs a token")
+		}
+		return nil
+	}
+	if len(token) > maxMCPTokenBytes || !printableASCII(token) {
+		return invalidMCP("the token must be printable ASCII, at most %d bytes", maxMCPTokenBytes)
+	}
+	if header == "" {
+		header = defaultAuthHeader
+	}
+	if !mcpHeaderName.MatchString(header) {
+		return invalidMCP("the auth header name is not valid")
+	}
+	s.token = token
+	s.authHeader = header
+	return nil
+}
+
+// setLocal checks the command, its arguments and its environment. The command is run without a shell, so it is one program
+// name or path. An environment name is never one the app owns (IWF_...), and every value is required and on one line.
+func (s *MCPServer) setLocal(spec MCPServerSpec) error {
+	command := strings.TrimSpace(spec.Command)
+	if command == "" || len(command) > maxMCPCommandBytes || containsControl(command) {
+		return invalidMCP("the command is required, at most %d bytes, with no line break", maxMCPCommandBytes)
+	}
+	if len(spec.Args) > maxMCPArgs {
+		return invalidMCP("at most %d arguments", maxMCPArgs)
+	}
+	for i, arg := range spec.Args {
+		if len(arg) > maxMCPArgBytes || strings.ContainsAny(arg, "\x00\n\r") {
+			return invalidMCP("argument %d is not valid: at most %d bytes, on one line", i+1, maxMCPArgBytes)
+		}
+	}
+	if len(spec.Env) > maxMCPEnv {
+		return invalidMCP("at most %d environment values", maxMCPEnv)
+	}
+	env := make([]MCPEnvVar, 0, len(spec.Env))
+	seen := make(map[string]bool, len(spec.Env))
+	for _, item := range spec.Env {
+		switch {
+		case !mcpEnvName.MatchString(item.Name):
+			return invalidMCP("the environment name %q is not valid", item.Name)
+		case strings.HasPrefix(strings.ToUpper(item.Name), "IWF_"):
+			return invalidMCP("the IWF_ names belong to the app and are never given to a server")
+		case seen[item.Name]:
+			return invalidMCP("the environment name %q is given twice", item.Name)
+		case item.Value == "" || len(item.Value) > maxMCPEnvValueBytes || strings.ContainsAny(item.Value, "\x00\n\r"):
+			return invalidMCP("the value of %s is required, at most %d bytes, on one line", item.Name, maxMCPEnvValueBytes)
+		}
+		seen[item.Name] = true
+		env = append(env, item)
+	}
+	sort.Slice(env, func(a, b int) bool { return env[a].Name < env[b].Name })
+	s.command = command
+	s.args = append([]string{}, spec.Args...)
+	s.env = env
+	return nil
+}
+
+// ID is the stored id of the server, the name the model uses for its integration.
+func (s MCPServer) ID() string { return s.id }
+
+// BotID is the bot the server belongs to.
+func (s MCPServer) BotID() string { return s.botID }
+
+// Name is the label the user gave the server.
+func (s MCPServer) Name() string { return s.name }
+
+// Kind tells whether the server is remote or local.
+func (s MCPServer) Kind() MCPKind { return s.kind }
+
+// Enabled reports whether the bot uses the server.
+func (s MCPServer) Enabled() bool { return s.enabled }
+
+// URL is the address of a remote server.
+func (s MCPServer) URL() string { return s.url }
+
+// AuthHeader is the header the token is sent in; empty when there is no token.
+func (s MCPServer) AuthHeader() string { return s.authHeader }
+
+// Token is the secret of a remote server. It is for the client adapter only; it is never shown to the model or the user.
+func (s MCPServer) Token() string { return s.token }
+
+// HasToken reports whether a token is stored, without revealing it.
+func (s MCPServer) HasToken() bool { return s.token != "" }
+
+// Command is the program a local server runs; it is never run through a shell.
+func (s MCPServer) Command() string { return s.command }
+
+// Args are the arguments of a local server, in order.
+func (s MCPServer) Args() []string { return append([]string{}, s.args...) }
+
+// Env is the environment of a local server, sorted by name. The values are secrets.
+func (s MCPServer) Env() []MCPEnvVar { return append([]MCPEnvVar{}, s.env...) }
+
+// ReadTools are the tool names the user marked as read, sorted.
+func (s MCPServer) ReadTools() []string { return append([]string{}, s.readTools...) }
+
+// IsRead reports whether the user marked the tool as read; a read tool runs without asking.
+func (s MCPServer) IsRead(tool string) bool {
+	for _, name := range s.readTools {
+		if name == tool {
+			return true
+		}
+	}
+	return false
+}
+
+// Secrets returns every value that must never reach the model or the user: the token, each environment value and, for a URL
+// with a query, the whole URL and each query value (a key in the query is echoed alone as often as in the URL).
+func (s MCPServer) Secrets() []string {
+	var values []string
+	if s.token != "" {
+		values = append(values, s.token)
+	}
+	for _, item := range s.env {
+		values = append(values, item.Value)
+	}
+	if parsed, err := url.Parse(s.url); err == nil && parsed.RawQuery != "" {
+		values = append(values, s.url)
+		for _, queryValues := range parsed.Query() {
+			for _, value := range queryValues {
+				if value != "" {
+					values = append(values, value)
+				}
+			}
+		}
+	}
+	return values
+}
+
+// Fingerprint identifies the server for the approval scope: its id, kind, URL, auth header name, command, arguments and the
+// names of its environment. Editing any of them changes it, so the grants on the server stop applying. The token and the
+// environment values are left out, so a rotated secret keeps the grants. It uses only hexadecimal characters after "srv-".
+func (s MCPServer) Fingerprint() string {
+	names := make([]string, 0, len(s.env))
+	for _, item := range s.env {
+		names = append(names, item.Name)
+	}
+	args, _ := json.Marshal(s.args)
+	parts := []string{s.id, string(s.kind), s.url, s.authHeader, s.command, string(args), strings.Join(names, ",")}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return "srv-" + hex.EncodeToString(sum[:12])
+}
+
+// NewMCPServerID returns the id of a new server named name: "mcp_" and the name made of lower-case letters, digits and '_',
+// made unique among the ids taken (a suffix _2, _3... is added when needed).
+func NewMCPServerID(name string, taken func(string) bool) string {
+	return uniqueIdentifier(mcpIDPrefix+sanitizeIdentifier(name, "server"), taken)
+}
+
+// AssignActionNames gives each tool name a unique action name that is safe in an approval scope; result[i] names names[i].
+// The names are assigned in sorted order of the original names, so a server that lists its tools in another order gets the same
+// names. A tool name that cannot be used as it is gets a suffix; none gets the same name as another.
+func AssignActionNames(names []string) []string {
+	order := make([]int, len(names))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return names[order[a]] < names[order[b]] })
+	taken := make(map[string]bool, len(names))
+	out := make([]string, len(names))
+	for _, i := range order {
+		base := sanitizeIdentifier(names[i], "tool")
+		if base[0] >= '0' && base[0] <= '9' {
+			base = "t_" + base
+		}
+		name := uniqueIdentifier(base, func(candidate string) bool { return taken[candidate] })
+		taken[name] = true
+		out[i] = name
+	}
+	return out
+}
+
+// sanitizeIdentifier keeps the lower-case letters and digits of name, joins every other run of characters with one '_', and
+// trims the ends. A name with nothing left becomes fallback.
+func sanitizeIdentifier(name string, fallback string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			continue
+		}
+		if b.Len() > 0 && !strings.HasSuffix(b.String(), "_") {
+			b.WriteByte('_')
+		}
+	}
+	out := strings.TrimRight(b.String(), "_")
+	if out == "" {
+		return fallback
+	}
+	return out
+}
+
+// uniqueIdentifier returns base, cut to the identifier limit, or base with the first free suffix _2, _3... when taken reports it.
+func uniqueIdentifier(base string, taken func(string) bool) string {
+	if len(base) > maxIdentifierLen {
+		base = base[:maxIdentifierLen]
+	}
+	candidate := base
+	for n := 2; taken != nil && taken(candidate); n++ {
+		suffix := "_" + strconv.Itoa(n)
+		cut := base
+		if len(cut)+len(suffix) > maxIdentifierLen {
+			cut = cut[:maxIdentifierLen-len(suffix)]
+		}
+		candidate = cut + suffix
+	}
+	return candidate
+}
+
+// cleanReadTools checks the read tool names: each non-empty, on one line and bounded; the list is sorted without duplicates.
+func cleanReadTools(names []string) ([]string, error) {
+	if len(names) > maxMCPReadTools {
+		return nil, invalidMCP("at most %d read tools", maxMCPReadTools)
+	}
+	seen := make(map[string]bool, len(names))
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if name == "" || len(name) > maxMCPToolNameBytes || containsControl(name) {
+			return nil, invalidMCP("a read tool name is not valid")
+		}
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// invalidMCP is the error of a definition that breaks an invariant, with the reason.
+func invalidMCP(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", berrors.ErrInvalidMCPServer, fmt.Sprintf(format, args...))
+}
+
+// containsControl reports whether s has a control character (a line break, a tab or a non-printing rune).
+func containsControl(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// printableASCII reports whether every byte of s is a printable ASCII character or a space.
+func printableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// isLoopbackHost reports whether host is localhost or a loopback address.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}

@@ -39,3 +39,10 @@ type Integration interface {
 	// schema of the action. A write runs only with the arguments the user approved.
 	Execute(ctx context.Context, action string, args json.RawMessage) (string, error)
 }
+
+// BotIntegrations lists the integrations one bot adds on its own: its enabled MCP servers. A call reads the bot's servers and
+// discovers their tools. A server whose tools cannot be read is returned as an integration that is not configured, with the
+// cause, so the others still work. only, when set, limits the list to that integration id.
+type BotIntegrations interface {
+	IntegrationsOf(ctx context.Context, botID string, only string) ([]Integration, error)
+}
