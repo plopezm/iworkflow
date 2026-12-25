@@ -30,6 +30,12 @@ var (
 	ErrInvalidMemory = errors.New("invalid memory")
 	// ErrMemoryNotFound means the bot has no memory with the requested id.
 	ErrMemoryNotFound = errors.New("memory not found")
+	// ErrInvalidKnowledge means a knowledge source breaks an invariant: its kind, name, address or content.
+	ErrInvalidKnowledge = errors.New("invalid knowledge")
+	// ErrKnowledgeNotFound means the bot has no knowledge source with the requested id.
+	ErrKnowledgeNotFound = errors.New("knowledge source not found")
+	// ErrKnowledgeLimit means the bot keeps the most knowledge sources it can; one must be removed before another is added.
+	ErrKnowledgeLimit = errors.New("knowledge source limit reached")
 	// ErrInvalidSession means a session, a message or its role or kind breaks an invariant.
 	ErrInvalidSession = errors.New("invalid session")
 	// ErrSessionNotFound means the bot has no session with the requested id.

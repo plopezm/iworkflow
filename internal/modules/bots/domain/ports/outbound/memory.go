@@ -33,6 +33,7 @@ type MemoryStores interface {
 
 // MemoryIndex is the memory of a bot: what it remembered, and the chunks searched to recall it.
 type MemoryIndex interface {
+	KnowledgeLog
 	// CreateMemory stores a new memory with its chunks in one transaction.
 	CreateMemory(ctx context.Context, memory models.Memory, chunks []models.Chunk) error
 	// ReplaceMemory stores the new content of a memory and replaces its chunks. It fails with ErrMemoryNotFound.

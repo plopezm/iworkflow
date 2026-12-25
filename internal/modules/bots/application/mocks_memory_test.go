@@ -133,6 +133,8 @@ type fakeMemoryStore struct {
 	failWebRead error
 	// seenURLs are the addresses each session has seen, keyed by session and address.
 	seenURLs map[string]bool
+	// knowledge are the sources, keyed by the id of their memory.
+	knowledge map[string]models.KnowledgeSource
 }
 
 func newFakeMemoryStore() *fakeMemoryStore {
@@ -143,6 +145,7 @@ func newFakeMemoryStore() *fakeMemoryStore {
 		sessions:       map[string]models.Session{},
 		webReads:       map[string]bool{},
 		seenURLs:       map[string]bool{},
+		knowledge:      map[string]models.KnowledgeSource{},
 	}
 }
 
@@ -225,7 +228,58 @@ func (s *fakeMemoryStore) DeleteMemory(_ context.Context, id string) error {
 	}
 	delete(s.memories, id)
 	delete(s.chunks, id)
+	delete(s.knowledge, id)
 	return nil
+}
+
+// InsertKnowledgeSource implements outbound.MemoryStore. The table's rules: one source per memory and per kind and locator.
+func (s *fakeMemoryStore) InsertKnowledgeSource(_ context.Context, source models.KnowledgeSource) error {
+	if s.failWrite != nil {
+		return s.failWrite
+	}
+	if _, ok := s.knowledge[source.ID()]; ok {
+		return berrors.ErrMemoryStorage
+	}
+	for _, other := range s.knowledge {
+		if other.Kind() == source.Kind() && other.Locator() == source.Locator() {
+			return berrors.ErrMemoryStorage
+		}
+	}
+	s.knowledge[source.ID()] = source
+	return nil
+}
+
+// FindKnowledgeSource implements outbound.MemoryStore.
+func (s *fakeMemoryStore) FindKnowledgeSource(_ context.Context, kind models.KnowledgeKind, locator string) (models.KnowledgeSource, error) {
+	for _, source := range s.knowledge {
+		if source.Kind() == kind && source.Locator() == locator {
+			return source, nil
+		}
+	}
+	return models.KnowledgeSource{}, berrors.ErrKnowledgeNotFound
+}
+
+// GetKnowledgeSource implements outbound.MemoryStore.
+func (s *fakeMemoryStore) GetKnowledgeSource(_ context.Context, id string) (models.KnowledgeSource, error) {
+	source, ok := s.knowledge[id]
+	if !ok {
+		return models.KnowledgeSource{}, berrors.ErrKnowledgeNotFound
+	}
+	return source, nil
+}
+
+// ListKnowledgeSources implements outbound.MemoryStore.
+func (s *fakeMemoryStore) ListKnowledgeSources(_ context.Context) ([]models.KnowledgeSource, error) {
+	out := make([]models.KnowledgeSource, 0, len(s.knowledge))
+	for _, source := range s.knowledge {
+		out = append(out, source)
+	}
+	return out, nil
+}
+
+// CountKnowledgeSources implements outbound.MemoryStore.
+func (s *fakeMemoryStore) CountKnowledgeSources(_ context.Context) (int, error) {
+	return len(s.knowledge), nil
 }
 
 func (s *fakeMemoryStore) IndexedChunks(_ context.Context, model string) ([]models.IndexedChunk, error) {

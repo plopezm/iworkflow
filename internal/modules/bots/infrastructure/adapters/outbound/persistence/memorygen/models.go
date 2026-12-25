@@ -32,6 +32,12 @@ type ChunksFt struct {
 	Text string
 }
 
+type KnowledgeSource struct {
+	MemoryID string
+	Kind     string
+	Locator  string
+}
+
 type LearningState struct {
 	ID               int64
 	TurnsSinceChange int64

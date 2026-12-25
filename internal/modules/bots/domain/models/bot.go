@@ -45,9 +45,12 @@ const (
 	ToolWorkspaces Toolset = "workspaces"
 	// ToolTasks lists and reads the tasks, and creates and starts them (tasks). Creating and starting ask first.
 	ToolTasks Toolset = "tasks"
+	// ToolKnowledge adds text and web pages as the bot's knowledge sources, lists them and removes one (knowledge). It is off
+	// by default, and a web page goes through the same guarded fetch as web_fetch.
+	ToolKnowledge Toolset = "knowledge"
 )
 
-var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb, ToolIntegrations, ToolWorkspaces, ToolTasks}
+var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb, ToolIntegrations, ToolWorkspaces, ToolTasks, ToolKnowledge}
 
 // Toolsets returns every known toolset, in display order.
 func Toolsets() []Toolset { return append([]Toolset(nil), allToolsets[:]...) }

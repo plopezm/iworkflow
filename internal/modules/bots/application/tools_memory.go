@@ -69,6 +69,10 @@ func NewMemoryTools(deps MemoryDeps) ToolProviderFunc {
 					var b strings.Builder
 					fmt.Fprintf(&b, "mode: %s\n", found.Mode)
 					for _, hit := range found.Hits {
+						if label := hit.Source.Label(); label != "" {
+							fmt.Fprintf(&b, "- [%s#%d] (%s) %s\n", hit.MemoryID, hit.Index, label, hit.Text)
+							continue
+						}
 						fmt.Fprintf(&b, "- [%s#%d] %s\n", hit.MemoryID, hit.Index, hit.Text)
 					}
 					return strings.TrimRight(b.String(), "\n"), nil

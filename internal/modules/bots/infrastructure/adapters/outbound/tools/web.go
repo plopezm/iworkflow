@@ -60,8 +60,7 @@ func NewWebTools(cfg WebConfig, opts ...netguard.Option) (application.ToolProvid
 	if cfg.Guard == nil || cfg.State == nil {
 		return nil, errors.New("the web tools need the guard and the web state of the conversations")
 	}
-	gate := webGate{guard: cfg.Guard, state: cfg.State, escrows: newEscrowBook()}
-	fetcher := webFetcher{exceptions: cfg.Exceptions, opts: opts, gate: gate}
+	fetcher := newWebFetcher(cfg, opts)
 	search := cfg.Search
 	state := cfg.State
 	return func(bot models.Bot) []outbound.Tool {
@@ -112,6 +111,12 @@ func newWebFetchTool(fetcher webFetcher, botID string, hasSearch bool) *botTool 
 			return fetcher.fetch(ctx, botID, rawURL, limit)
 		},
 	}
+}
+
+// newWebFetcher builds the page reader of a set of web tools. Each set keeps its own escrow book, as http_request does.
+func newWebFetcher(cfg WebConfig, opts []netguard.Option) webFetcher {
+	gate := webGate{guard: cfg.Guard, state: cfg.State, escrows: newEscrowBook()}
+	return webFetcher{exceptions: cfg.Exceptions, opts: opts, gate: gate}
 }
 
 // newWebSearchTool offers web_search: the results of the provider as plain text, inside the untrusted wrapper.

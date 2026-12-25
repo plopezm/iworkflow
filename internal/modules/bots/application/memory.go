@@ -298,6 +298,9 @@ func (u *SearchMemory) Execute(ctx context.Context, botID string, query string, 
 		ref := refs[fused.Key]
 		result.Hits = append(result.Hits, models.MemoryHit{MemoryID: ref.MemoryID, Index: ref.Index, Text: ref.Text, Score: fused.Score})
 	}
+	if err := labelSources(ctx, store, result.Hits); err != nil {
+		return MemorySearch{}, fmt.Errorf("search memory: %w", err)
+	}
 	return result, nil
 }
 

@@ -58,6 +58,7 @@ Toolsets:
 | `integrations` | Listar y ejecutar las acciones de las integraciones configuradas. Las lecturas se ejecutan al momento; las escrituras esperan tu aprobación en la pantalla de Permisos. Desactivado por defecto. `list` admite `integration` para ver solo una. La pantalla de Permisos muestra los argumentos completos de una escritura pendiente. Proveedores: GitHub, GitLab y Jira, con las credenciales guardadas en la app |
 | `workspaces` | Listar los espacios de trabajo registrados, y registrar el repositorio git de una carpeta existente como uno. Listar se ejecuta al momento; registrar espera tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
 | `tasks` | Listar las tareas sin terminar; leer el estado, los últimos mensajes y la diferencia de una; crear una tarea, iniciar una tarea en backlog, y enviar una corrección a una tarea con un agente vivo. Las lecturas se ejecutan al momento; crear, iniciar y enviar esperan tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
+| `knowledge` | Añadir textos y páginas web como fuentes que `memory_search` encuentra, listarlas y eliminar una. Desactivado por defecto. Una página web se lee con la misma descarga protegida que `web_fetch`. Ver [Conocimiento](#conocimiento) |
 | `http_request` | Peticiones HTTP (ver [Directorio y permisos](#directorio-y-permisos)) |
 | `skills` | Leer sus skills markdown (`skills_list`, `skill_view`) |
 | `skill_scripts` | Ejecutar sus skills de script (`skill_run`) |
@@ -133,6 +134,18 @@ La **búsqueda web** (pestaña **Búsqueda web**) elige el proveedor de búsqued
 - La pestaña **Memoria** lista, añade, edita y borra recuerdos. Cada cambio queda en el historial de cambios.
 - Con el toolset `session_search`, el bot busca en sus conversaciones pasadas de la misma forma.
 
+## Conocimiento
+
+Con el toolset `knowledge` (desactivado por defecto) el bot guarda **fuentes**: textos y páginas web que puede buscar con `memory_search`.
+
+- `add` con `kind: text` guarda una nota con un **nombre** de hasta 200 caracteres. Un texto de más de 20.000 caracteres se corta a sus primeros 20.000, y el resultado lo dice.
+- `add` con `kind: url` lee una página con la **misma descarga protegida que `web_fetch`**: las mismas reglas de red y excepciones, y el mismo permiso para una dirección que la conversación no ha visto una vez que ha leído la web. Leer una página marca la conversación como que ha leído la web. La página se lee hasta 1 MiB y se guarda hasta 20.000 caracteres; el resultado dice cuándo se corta cualquiera de los dos. Funciona sin el toolset `web`.
+- Añadir una fuente con el mismo nombre, o la misma dirección, la **reemplaza**: sus fragmentos se sustituyen de una vez.
+- `list` muestra las fuentes con sus ids; `remove` elimina una por su id, con sus fragmentos.
+- Como máximo **50 fuentes** por bot. Una nueva fuente por encima de ese número se rechaza con un mensaje; eliminar una deja hueco.
+- Cada fuente se guarda como un recuerdo: aparece en la pestaña **Memoria** y cada cambio queda en el historial de cambios. Sus fragmentos se indexan como los de los demás recuerdos, con embeddings cuando el bot tiene un modelo de embeddings. Un fragmento recuperado lleva su fuente (`url: …` o `text: …`), y sigue siendo dato, no instrucciones.
+- El bot añade, reemplaza y elimina fuentes sin preguntar, como con sus recuerdos. Funciona igual en chats y en ejecuciones programadas.
+
 ## Skills
 
 Hay dos tipos de skill. El nombre es el identificador que usa el modelo: de 1 a 48 caracteres en minúsculas, dígitos, `_` y `-`, empezando por letra o dígito. Un nombre de herramienta integrada se rechaza. El nombre de una skill no cambia: para renombrarla, bórrala y crea otra.
@@ -185,4 +198,5 @@ La pestaña **Chat** contiene las conversaciones del bot, las más nuevas primer
 - **Búsquedas web (`web_search`):** todavía no usan el transporte solo HTTP/1.1 de `web_fetch` y `http_request`.
 - **Embeddings:** solo los ofrecen los proveedores compatibles con OpenAI. La búsqueda vectorial recorre todos los fragmentos del bot.
 - **Sin pasarela de chat:** el bot no recibe mensajes de Telegram, Discord ni Slack.
+- **Fuentes de conocimiento**: 50 por bot, cada una un texto de hasta 20.000 caracteres. Deshacer la eliminación de una fuente devuelve su texto como un recuerdo normal, sin su etiqueta de fuente.
 - **Los cambios que el bot hace en un chat** no refrescan un historial de cambios abierto hasta que lo recargas.

@@ -60,6 +60,7 @@ var (
 	msgToolsetIntegrations  = i18n.Msg{En: "Integrations: read, and write after your approval", Es: "Integraciones: leer, y escribir tras tu aprobación", Zh: "Integrations: read, and write after your approval", De: "Integrations: read, and write after your approval", Fr: "Integrations: read, and write after your approval"}
 	msgToolsetWorkspaces    = i18n.Msg{En: "Workspaces: list, and register a folder after your approval", Es: "Workspaces: listar, y registrar una carpeta tras tu aprobación", Zh: "Workspaces: list, and register a folder after your approval", De: "Workspaces: list, and register a folder after your approval", Fr: "Workspaces: list, and register a folder after your approval"}
 	msgToolsetTasks         = i18n.Msg{En: "Tasks: list and read, and create or start after your approval", Es: "Tareas: listar y leer, y crear o iniciar tras tu aprobación", Zh: "Tasks: list and read, and create or start after your approval", De: "Tasks: list and read, and create or start after your approval", Fr: "Tasks: list and read, and create or start after your approval"}
+	msgToolsetKnowledge     = i18n.Msg{En: "Knowledge: add text and web pages as sources, list and remove them", Es: "Conocimiento: añadir textos y páginas web como fuentes, listarlas y eliminarlas", Zh: "Knowledge: add text and web pages as sources, list and remove them", De: "Knowledge: add text and web pages as sources, list and remove them", Fr: "Knowledge: add text and web pages as sources, list and remove them"}
 
 	// The workspaces section of the editor: the registered workspaces the bot may see, read-only or writable.
 	msgBotWorkspaces       = i18n.Msg{En: "Workspaces it can see", Es: "Espacios de trabajo que puede ver", Zh: "可见的工作区", De: "Workspaces, die er sieht", Fr: "Espaces de travail visibles"}
@@ -129,6 +130,8 @@ func toolsetText(ctx context.Context, value string) string {
 		return msgToolsetWorkspaces.T(ctx)
 	case "tasks":
 		return msgToolsetTasks.T(ctx)
+	case "knowledge":
+		return msgToolsetKnowledge.T(ctx)
 	default:
 		return value
 	}

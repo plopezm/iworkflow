@@ -58,6 +58,7 @@ Toolsets:
 | `integrations` | List and run the actions of the configured integrations. Reads run at once; writes wait for your approval on the Permissions screen. Off by default. `list` accepts `integration` to show one. The Permissions screen shows the full arguments of a pending write. Providers: GitHub, GitLab and Jira, with the credentials saved in the app |
 | `workspaces` | List the registered workspaces, and register the git repository of an existing folder as one. Listing runs at once; registering waits for your approval. Off by default. See [Creating workspaces and tasks](#creating-workspaces-and-tasks) |
 | `tasks` | List the unfinished tasks; read the state, the last messages and the diff of one; create a task, start a task in backlog, and send a correction to a task with a live agent. Reads run at once; creating, starting and sending wait for your approval. Off by default. See [Creating workspaces and tasks](#creating-workspaces-and-tasks) |
+| `knowledge` | Add texts and web pages as sources that `memory_search` finds, list them and remove one. Off by default. A web page is read with the same guarded fetch as `web_fetch`. See [Knowledge](#knowledge) |
 | `http_request` | HTTP requests (see [Directory and permissions](#directory-and-permissions)) |
 | `skills` | Read its markdown skills (`skills_list`, `skill_view`) |
 | `skill_scripts` | Run its script skills (`skill_run`) |
@@ -133,6 +134,18 @@ Network access of `web_fetch` and `http_request` is blocked by default for loopb
 - The **Memory** tab lists, adds, edits and deletes memories. Every change is recorded in the change history.
 - With the `session_search` toolset, the bot searches its past conversations the same way.
 
+## Knowledge
+
+With the `knowledge` toolset (off by default) the bot keeps **sources**: texts and web pages it can search with `memory_search`.
+
+- `add` with `kind: text` stores a note under a **name** of up to 200 characters. A text longer than 20,000 characters is cut to its first 20,000, and the result says so.
+- `add` with `kind: url` reads a page with the **same guarded fetch as `web_fetch`**: the same network rules and exceptions, and the same permission for an address the conversation has not seen once it has read the web. Reading a page marks the conversation as having read the web. The page is read up to 1 MiB and kept up to 20,000 characters; the result says when either is cut. This works without the `web` toolset.
+- Adding a source with the same name, or the same address, **replaces** it: its chunks are replaced in one step.
+- `list` shows the sources with their ids; `remove` deletes one by its id, with its chunks.
+- At most **50 sources** per bot. A new source beyond that is refused with a message; removing one makes room.
+- Each source is stored as a memory: it appears in the **Memory** tab, and every change is recorded in the change history. Its chunks are indexed as the other memories are, with embeddings when the bot has an embeddings model. A recalled chunk carries its source (`url: …` or `text: …`), and it is still data, not instructions.
+- The bot adds, replaces and removes sources without asking, as with its memories. It works the same in chats and in scheduled runs.
+
 ## Skills
 
 There are two kinds of skill. The name is the identifier the model uses: 1 to 48 characters of lower-case letters, digits, `_` and `-`, starting with a letter or a digit. A built-in tool name is refused. A skill's name cannot change: to rename one, delete it and create another.
@@ -186,3 +199,4 @@ The **Chat** tab holds the bot's conversations, the newest first. Start a new on
 - **Embeddings** are only offered by OpenAI-compatible providers. Vector search scans all the bot's chunks.
 - **No chat gateway**: the bot does not receive messages from Telegram, Discord or Slack.
 - **Changes the bot makes in a chat** do not refresh an open change history until you reload it.
+- **Knowledge sources**: 50 per bot, each a text of up to 20,000 characters. Undoing the removal of a source brings its text back as a plain memory, without its source label.

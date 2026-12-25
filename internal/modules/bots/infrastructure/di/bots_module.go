@@ -265,10 +265,18 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot control tools: %w", err)
 	}
+	// The knowledge tool stores texts and web pages as the bot's sources. A page goes through the same guarded fetch as web_fetch.
+	knowledge, err := tools.NewKnowledgeTools(
+		tools.WebConfig{Exceptions: exceptions, Guard: guardian, State: webState},
+		application.NewKnowledgeUses(memory.By(models.ActorBot)),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("bot knowledge tools: %w", err)
+	}
 	providers := []application.ToolProviderFunc{
 		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
 		application.NewSkillManageTools(skills),
-		cronTools, tools.NewNotifyTools(notify), httpTools, integrationTools,
+		cronTools, tools.NewNotifyTools(notify), httpTools, integrationTools, knowledge,
 	}
 	registry := application.NewToolRegistry(append(providers, controlTools...)...)
 	runBot := application.NewRunBot(application.RunDeps{
