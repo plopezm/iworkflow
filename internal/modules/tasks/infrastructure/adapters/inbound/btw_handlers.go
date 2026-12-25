@@ -4,11 +4,9 @@ package inbound
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 
-	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 
 	shared "iworkflow/internal/core/components"
@@ -121,11 +119,9 @@ var (
 // BtwUseCase is the btw use case as the handlers use it. *application.Btw satisfies it.
 type BtwUseCase interface {
 	Ask(ctx context.Context, id models.TaskID, raw string) (models.BtwThread, error)
-	Snapshot(id models.TaskID) (models.BtwThread, bool)
-	Discard(id models.TaskID)
 }
 
-// BtwThreadReader reads the btw thread of a task. The detail page restores the thread from it on a reload.
+// BtwThreadReader reads the btw thread of a task. The tab of a question shows its live answer from it.
 type BtwThreadReader interface {
 	Snapshot(id models.TaskID) (models.BtwThread, bool)
 }
@@ -141,8 +137,8 @@ type BtwLaunchReader interface {
 	BtwAvailable(taskID models.TaskID) bool
 }
 
-// BtwHandlers serves the btw thread of a task: a question, the thread it is read from, and its discard. The questions
-// go to the fork of the session, never to the main conversation.
+// BtwHandlers takes the btw questions of the composer. They go to the fork of the session, never to the main
+// conversation, and their answers are read in the tab of each question.
 type BtwHandlers struct {
 	uc BtwUseCase
 }
@@ -152,15 +148,12 @@ func NewBtwHandlers(uc BtwUseCase) *BtwHandlers {
 	return &BtwHandlers{uc: uc}
 }
 
-// Mount registers the three routes of the thread.
+// Mount registers the route of the questions.
 func (h *BtwHandlers) Mount(r chi.Router) {
 	r.Post("/tasks/{id}/btw", h.ask)
-	r.Get("/tasks/{id}/btw", h.thread)
-	r.Delete("/tasks/{id}/btw", h.discard)
 }
 
-// ask sends the question and answers with the thread, the new turn still streaming. A refused question answers with
-// its status and the thread as it stands, so an error never takes a streaming answer off the page.
+// ask sends the question and answers with the link of its tab. A refused question answers with its status and its text.
 func (h *BtwHandlers) ask(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
@@ -171,58 +164,19 @@ func (h *BtwHandlers) ask(w http.ResponseWriter, r *http.Request) {
 	question, err := dto.ParseBtwQuestion(w, r)
 	if err != nil {
 		slog.Warn("could not read the btw question", "task_id", id.String(), "error", err)
-		h.answerWithError(w, r, id, http.StatusBadRequest, msgBtwForm.T(ctx))
+		web.Render(w, r, http.StatusBadRequest, shared.ErrorText(msgBtwForm.T(ctx)))
 		return
 	}
 	thread, err := h.uc.Ask(ctx, id, question)
 	if err != nil {
 		status, text := btwRefusal(ctx, id, err)
-		h.answerWithError(w, r, id, status, text)
+		web.Render(w, r, status, shared.ErrorText(text))
 		return
 	}
 	// The list of the questions and the btw entry of the actions learn of the new question from the event.
 	w.Header().Set("HX-Trigger", state.BtwQuestionsChangedEvent)
-	web.Render(w, r, http.StatusOK, components.BtwSlot(id.String(), btwThreadView(ctx, id, thread)))
-}
-
-// thread answers the thread of the task as it stands: the placeholder when there is none.
-func (h *BtwHandlers) thread(w http.ResponseWriter, r *http.Request) {
-	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
-	if err != nil {
-		web.Render(w, r, http.StatusBadRequest, shared.ErrorText(msgInvalidTask.T(r.Context())))
-		return
-	}
-	web.Render(w, r, http.StatusOK, components.BtwSlot(id.String(), h.view(r.Context(), id)))
-}
-
-// discard drops the thread of the task, stopping its fork, and answers the empty placeholder.
-func (h *BtwHandlers) discard(w http.ResponseWriter, r *http.Request) {
-	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
-	if err != nil {
-		web.Render(w, r, http.StatusBadRequest, shared.ErrorText(msgInvalidTask.T(r.Context())))
-		return
-	}
-	h.uc.Discard(id)
-	web.Render(w, r, http.StatusOK, components.BtwSlot(id.String(), h.view(r.Context(), id)))
-}
-
-// view is the thread of the task as the page draws it. A task without a thread has the empty view.
-func (h *BtwHandlers) view(ctx context.Context, id models.TaskID) state.BtwThreadView {
-	thread, _ := h.uc.Snapshot(id) // a task without a thread has the zero thread, which is the empty view
-	return btwThreadView(ctx, id, thread)
-}
-
-// answerWithError answers the thread of the task followed by the error. The thread is swapped with the answer, so
-// the answer carries it again, streaming or not, and the error sits beside it.
-func (h *BtwHandlers) answerWithError(w http.ResponseWriter, r *http.Request, id models.TaskID, status int, text string) {
-	slot := components.BtwSlot(id.String(), h.view(r.Context(), id))
-	notice := shared.ErrorText(text)
-	web.Render(w, r, status, templ.ComponentFunc(func(ctx context.Context, out io.Writer) error {
-		if err := slot.Render(ctx, out); err != nil {
-			return err
-		}
-		return notice.Render(ctx, out)
-	}))
+	asked := thread.Turns[len(thread.Turns)-1]
+	web.Render(w, r, http.StatusOK, components.BtwOpened(id.String(), asked.ID, asked.Question))
 }
 
 // btwRefusal maps the error of a question to its status and its text. An unexpected error is logged and answered
@@ -245,31 +199,6 @@ func btwRefusal(ctx context.Context, id models.TaskID, err error) (int, string) 
 		slog.Error("could not answer the btw question", "task_id", id.String(), "error", err)
 		return http.StatusInternalServerError, msgBtwInternal.T(ctx)
 	}
-}
-
-// btwThreadView maps the btw thread of a task to the view the page draws. The fork time is shown in the server's local
-// time; a thread that was never forked has no time.
-func btwThreadView(ctx context.Context, id models.TaskID, thread models.BtwThread) state.BtwThreadView {
-	view := state.BtwThreadView{
-		TaskID:      id.String(),
-		Streaming:   thread.Streaming(),
-		Tokens:      thread.Tokens,
-		AskPath:     state.BtwPath(id.String()),
-		PollPath:    state.BtwPath(id.String()),
-		DiscardPath: state.BtwPath(id.String()),
-	}
-	if !thread.ForkedAt.IsZero() {
-		view.ForkedAt = thread.ForkedAt.Local().Format("15:04")
-	}
-	for _, turn := range thread.Turns {
-		view.Turns = append(view.Turns, state.BtwTurnView{
-			Question: turn.Question,
-			Answer:   turn.Answer,
-			Status:   btwStatus(turn.Status),
-			Error:    btwTurnError(ctx, turn.Error),
-		})
-	}
-	return view
 }
 
 // btwStatus maps the status of a turn to the page's. A turn that is neither streaming nor done is shown as failed,

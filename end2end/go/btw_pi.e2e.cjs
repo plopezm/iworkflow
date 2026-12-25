@@ -3,8 +3,8 @@
 // pi task. The fake pi (end2end/go/fake_pi.py) reports the session file at start, as pi does, and answers a fork with a
 // fixed answer, slowly, in pi's JSON records. It logs every fork and every prompt of the main agent in $HOME/fake-pi-calls.log:
 // the suite reads that log to prove that the question reaches the fork with the read-only tools and never the main agent.
-// Each test creates its own workspace and task. Spanish UI. Covers `/btw ` (S1), the streamed answer with its token usage
-// (S3), Actions → Preguntas btw with the answer tab (S1), and a task that names no agent, on the default agent pi (S7).
+// Each test creates its own workspace and task. Spanish UI. Covers `/btw ` (S1), the streamed answer in its own tab (S3),
+// Actions → Preguntas btw with the answer tab (S1), and a task that names no agent, on the default agent pi (S7).
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
@@ -16,7 +16,6 @@ const BASE = process.env.SMOKE_BASE_URL;
 
 // Fixed by end2end/go/fake_pi.py (FORK_CHUNKS) and its usage (900 input + 300 output tokens).
 const ANSWER = 'Respuesta btw de prueba del fork.';
-const TOKENS_LABEL = /Solo lectura · 1,2k tokens aparte/;
 // The runner stores gentle-shell as the default agent (run_go.sh); the default test changes it and puts it back.
 const RESTORED_DEFAULT = 'gentle-shell';
 
@@ -28,7 +27,7 @@ const LIST = '[id^="btw-questions-list"]';
 const BTW_FORM = '[data-btw-form]';
 const BTW_INPUT = '[data-btw-input]';
 const BTW_EXIT = '[data-btw-exit]';
-const REGION = '[data-btw-region]';
+const QUESTION_BODY = '[id^="btw-question-body"]';
 const DOCK_TAB = '[data-dock-tab-button]';
 
 // The calls the fake pi logged: forks (role "fork") and the prompts of the main agent (role "main").
@@ -132,16 +131,18 @@ async function askFromComposer(ctx, question) {
   ctx.assert(response.status() === 200, `POST /btw respondió ${response.status()}`);
 }
 
-// Waits until the answer is complete: the text is there, the caret is gone and the thread no longer polls.
+// Waits until the answer in the question's tab is complete: the text is there and the caret is gone.
 async function waitAnswerDone(ctx) {
-  const region = ctx.page.locator(REGION);
-  await region.locator('[data-btw-answer]', { hasText: ANSWER }).waitFor({ timeout: 20000 });
-  await region.locator('.btw-caret').waitFor({ state: 'detached', timeout: 10000 });
-  await ctx.page.waitForFunction(
-    () => !document.querySelector('[data-btw-region]')?.hasAttribute('hx-trigger'),
-    null,
-    { timeout: 5000 },
-  );
+  const body = ctx.page.locator(QUESTION_BODY).filter({ visible: true }).first();
+  await body.getByText(ANSWER).first().waitFor({ timeout: 20000 });
+  await body.locator('.btw-caret').waitFor({ state: 'detached', timeout: 10000 });
+}
+
+// An open question tab takes the page while it is shown. The task's own tab brings the task page back: its composer and
+// its Actions panel. The task tab is found by the start of its prompt, which the dock truncates the same way.
+async function backToTaskPage(ctx, task) {
+  await ctx.page.locator(DOCK_TAB).filter({ hasText: task.prompt.slice(0, 25) }).first().click();
+  await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
 }
 
 // Opens the list of the questions from the Actions entry, and waits until it shows.
@@ -150,7 +151,8 @@ async function openList(ctx) {
   await ctx.page.locator(LIST).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 15000 });
 }
 
-const cardOf = (ctx, question) => ctx.page.locator('a[data-dock-path*="/questions/"]').filter({ hasText: question }).first();
+// Only a visible card counts: the composer keeps a hidden link to the same question in its result.
+const cardOf = (ctx, question) => ctx.page.locator('a[data-dock-path*="/questions/"]').filter({ hasText: question }).filter({ visible: true }).first();
 
 // Sets the default agent: the one a task that names no agent runs. It is the value of the agent bar.
 async function setDefaultAgent(ctx, runtime) {
@@ -176,10 +178,10 @@ module.exports = {
         const question = `¿Qué cambió en pi ${tag}?`;
         await openBtw(ctx);
         await askFromComposer(ctx, question);
-        // The answer streams: its caret is visible while the text grows, then the answer is complete.
-        await ctx.page.locator(REGION).locator('.btw-caret').waitFor({ state: 'visible', timeout: 10000 });
+        // The answer streams in its tab: its caret is visible while the text grows, then the answer is complete.
+        await ctx.page.locator(QUESTION_BODY).filter({ visible: true }).first().locator('.btw-caret').waitFor({ state: 'visible', timeout: 10000 });
         await waitAnswerDone(ctx);
-        await ctx.page.getByText(TOKENS_LABEL).first().waitFor({ state: 'visible', timeout: 5000 });
+        await ctx.page.locator(QUESTION_BODY).filter({ visible: true }).first().getByText('Respondida').waitFor({ state: 'visible', timeout: 5000 });
 
         const forks = forkCalls(question);
         ctx.assert(forks.length === 1, `debe haber un fork con la pregunta: ${forks.length}`);
@@ -197,20 +199,23 @@ module.exports = {
     {
       name: 'btw pi: Acciones → Preguntas btw lista la pregunta respondida y su pestaña muestra la respuesta',
       fn: async (ctx) => {
-        await piTaskPage(ctx, `btw-pi-list-${tag}`, { runtime: 'pi' });
+        const task = await piTaskPage(ctx, `btw-pi-list-${tag}`, { runtime: 'pi' });
         const question = `¿Lista de pi ${tag}?`;
         await openBtw(ctx);
+        const before = await ctx.page.locator(DOCK_TAB).count();
         await askFromComposer(ctx, question);
         await waitAnswerDone(ctx);
-
-        await openList(ctx);
-        await cardOf(ctx, question).getByText('Respondida').first().waitFor({ timeout: 10000 });
-        const before = await ctx.page.locator(DOCK_TAB).count();
-        await cardOf(ctx, question).click();
-        const body = ctx.page.locator('[id^="btw-question-body"]').filter({ visible: true }).first();
-        await body.getByText(ANSWER).first().waitFor({ timeout: 10000 });
         ctx.assert(await ctx.page.locator(DOCK_TAB).count() === before + 1, 'debe abrirse exactamente una pestaña nueva con la respuesta');
         await shot(ctx, 'btw-pi-2-answer-tab');
+
+        await backToTaskPage(ctx, task);
+        await openList(ctx);
+        const afterList = await ctx.page.locator(DOCK_TAB).count();
+        await cardOf(ctx, question).getByText('Respondida').first().waitFor({ timeout: 10000 });
+        await cardOf(ctx, question).click();
+        const body = ctx.page.locator(QUESTION_BODY).filter({ visible: true }).first();
+        await body.getByText(ANSWER).first().waitFor({ timeout: 10000 });
+        ctx.assert(await ctx.page.locator(DOCK_TAB).count() === afterList, 'la pregunta ya tiene su pestaña: no debe duplicarse');
       },
     },
     {

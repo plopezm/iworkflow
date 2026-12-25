@@ -1,10 +1,12 @@
 // end2end/go/btw_thread.e2e.cjs
-// The btw thread ("hilo fantasma", odd/tasks/btw.md T6): a read-only side question forked from the session of a claude
-// task. The fake claude (tests/fixtures/fake_claude.py) answers a fork with a fixed stream-json answer, slowly, and logs
-// every fork and every message the main agent receives in $HOME/fake-claude-calls.log: the suite reads that log to prove
-// that a question never reaches the main agent. Each test creates its own workspace and task. Spanish UI.
-// Covers S3 (touch targets, mobile), S4 (look and texts of the thread), S5 (composer mode: entries, Salir, Esc),
-// S7 (ephemeral thread: discard, reload, send to agent only fills the composer), S8 (no entry for runtimes without btw).
+// The btw side questions of a claude task (odd/tasks/btw.md): a read-only question forked from the session of the task.
+// The fake claude (tests/fixtures/fake_claude.py) answers a fork with a fixed stream-json answer, slowly, and logs every
+// fork and every message the main agent receives in $HOME/fake-claude-calls.log: the suite reads that log to prove that a
+// question never reaches the main agent. Each question opens its answer in a tab of its own (the dock), so the chat never
+// shows a btw thread. Each test creates its own workspace and task. Spanish UI.
+// Covers the composer's btw mode (entries, Salir, Esc), the answer tab (streamed, then polling stops), the isolation from
+// the main conversation, that leaving the mode cancels nothing, that a reload keeps the question, that the answer tab has
+// no copy or send buttons, that a runtime without btw is not offered it, and the mobile layout.
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
@@ -13,9 +15,8 @@ const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
 const SHOTS = process.env.SMOKE_SCREENSHOT_DIR || path.join(TMP, `btw-shots-${tag}`);
 
-// Fixed by tests/fixtures/fake_claude.py (FORK_CHUNKS) and its usage (900 input + 300 output tokens).
+// Fixed by tests/fixtures/fake_claude.py (FORK_CHUNKS).
 const ANSWER = 'Respuesta btw de prueba del fork.';
-const TOKENS_LABEL = /Solo lectura · 1,2k tokens aparte/;
 
 const CREATE = 'form:has(select[name=workspace_id]):visible';
 const COMPOSER = '[data-composer]';
@@ -29,11 +30,15 @@ const BTW_FORM = '[data-btw-form]';
 const BTW_INPUT = '[data-btw-input]';
 const BTW_ASK = '[data-btw-form] button[type=submit]';
 const BTW_EXIT = '[data-btw-exit]';
-const REGION = '[data-btw-region]';
-const DISCARD = '[data-btw-discard]';
-const SEND = '[data-btw-send]';
-const COPY = '[data-btw-copy]';
-
+// The composer's own result: a hidden link to the tab of the question, never the answer.
+const RESULT = '[data-btw-result]';
+// The inline thread the chat used to show: no element of it may exist any more.
+const REGION_THREAD = '[data-btw-region], .btw-thread, [data-btw-slot]';
+const DOCK_TAB = '[data-dock-tab-button]';
+const QUESTION_BODY = '[id^="btw-question-body"]';
+const LIST_ENTRY = 'a[data-dock-path$="/questions"]';
+const LIST = '[id^="btw-questions-list"]';
+const CARD = 'a[data-dock-path*="/questions/"]';
 
 // The calls the fake agent logged: forks (role "fork") and the messages of the main agent (role "main").
 function calls() {
@@ -43,6 +48,13 @@ function calls() {
 }
 const mainCalls = (marker) => calls().filter((c) => c.role === 'main' && c.message.includes(marker));
 const forkCalls = (marker) => calls().filter((c) => c.role === 'fork' && c.message.includes(marker));
+
+// The dock truncates a question title at 40 runes: a prefix of the question finds its tab and its card.
+const titleOf = (question) => question.slice(0, 25);
+const tabOf = (ctx, question) => ctx.page.locator(DOCK_TAB).filter({ hasText: titleOf(question) }).first();
+const cardOf = (ctx, question) => ctx.page.locator(CARD).filter({ hasText: titleOf(question) }).first();
+// The answer of the question that shows: the body of the active tab.
+const visibleBody = (ctx) => ctx.page.locator(QUESTION_BODY).filter({ visible: true }).first();
 
 // A real git repo with README.md on main, for a workspace of its own.
 function uniqueGitRepo(prefix) {
@@ -110,12 +122,19 @@ async function createTask(ctx, name, { runtime } = {}) {
   return { id, prompt };
 }
 
-// A claude task whose first answer is in the transcript: the main agent is up and the btw entry shows.
+// A claude task whose first answer is in the transcript: the main agent is up and the composer offers btw.
 async function claudeTaskPage(ctx, name) {
   const task = await createTask(ctx, name, { runtime: 'claude' });
   await ctx.page.locator('.transcript').getByText(`eco: ${task.prompt}`).waitFor({ timeout: 20000 });
   await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
   return task;
+}
+
+// The question's tab takes the page while it is shown. The task's own tab brings back its composer, found by the start of
+// the prompt, which the dock truncates the same way.
+async function backToTaskPage(ctx, task) {
+  await ctx.page.locator(DOCK_TAB).filter({ hasText: task.prompt.slice(0, 25) }).first().click();
+  await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
 }
 
 const modeOf = (ctx) => ctx.page.locator(COMPOSER).first().getAttribute('data-btw-mode');
@@ -128,7 +147,7 @@ async function waitMode(ctx, value) {
   );
 }
 
-// Enters the btw mode the way the composer offers it now: a "/btw " typed alone at the start of the message box.
+// Enters the btw mode the way the composer offers it: a "/btw " typed alone at the start of the message box.
 async function openBtw(ctx) {
   const input = ctx.page.locator(MAIN_INPUT).first();
   await input.fill('');
@@ -136,7 +155,7 @@ async function openBtw(ctx) {
   await ctx.page.locator(BTW_FORM).waitFor({ state: 'visible', timeout: 5000 });
 }
 
-// Sends a question from the btw field with Enter and waits for the POST answer (the thread, still streaming).
+// Sends a question from the btw field with Enter. The answer of the POST is a link that opens the question's tab.
 async function ask(ctx, question) {
   await ctx.page.locator(BTW_INPUT).fill(question);
   const [response] = await Promise.all([
@@ -146,26 +165,25 @@ async function ask(ctx, question) {
   ctx.assert(response.status() === 200, `POST /btw respondió ${response.status()}`);
 }
 
-// Waits until the answer is complete, the caret is gone and the thread no longer polls.
+// Waits until the answer in the question's tab is complete: the text is there and the caret is gone.
 async function waitAnswerDone(ctx) {
-  const region = ctx.page.locator(REGION);
-  await region.locator('[data-btw-answer]', { hasText: ANSWER }).waitFor({ timeout: 20000 });
-  await region.locator('.btw-caret').waitFor({ state: 'detached', timeout: 10000 });
-  await ctx.page.waitForFunction(
-    () => !document.querySelector('[data-btw-region]')?.hasAttribute('hx-trigger'),
-    null,
-    { timeout: 5000 },
-  );
+  const body = visibleBody(ctx);
+  await body.getByText(ANSWER).first().waitFor({ timeout: 20000 });
+  await body.locator('.btw-caret').waitFor({ state: 'detached', timeout: 10000 });
 }
 
-// Counts the GET requests the page makes for the thread of a task: the polls of a streaming answer.
-function trackPolls(ctx, taskId) {
+// Counts the GET requests the tab makes for the answer of a question: the polls of a streaming answer.
+function trackPolls(ctx) {
   let count = 0;
-  const pathname = `/tasks/${taskId}/btw`;
   ctx.page.on('request', (r) => {
-    if (r.method() === 'GET' && new URL(r.url()).pathname === pathname) count += 1;
+    if (r.method() === 'GET' && new URL(r.url()).pathname.includes('/question-body/')) count += 1;
   });
   return () => count;
+}
+
+async function openList(ctx) {
+  await ctx.page.locator(LIST_ENTRY).first().click();
+  await ctx.page.locator(LIST).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 15000 });
 }
 
 async function box(locator) {
@@ -223,53 +241,50 @@ module.exports = {
       },
     },
     {
-      name: 'btw thread: a question shows the dashed thread with its badge, streams the answer and polling stops when done',
+      name: 'btw question: opens its own tab, the answer streams there, polling stops when done, and the chat shows no thread',
       fn: async (ctx) => {
-        // A controllable clock, installed before the page loads, lets the test run the poll timers without waiting.
-        await ctx.page.clock.install();
-        const task = await claudeTaskPage(ctx, `btw-thread-${tag}`);
-        const polls = trackPolls(ctx, task.id);
+        const task = await claudeTaskPage(ctx, `btw-tab-${tag}`);
+        const polls = trackPolls(ctx);
+        const transcript = ctx.page.locator('.transcript');
         await openBtw(ctx);
         const question = `¿Qué archivos toca esta tarea? ${tag}`;
+        const tabsBefore = await ctx.page.locator(DOCK_TAB).count();
         await ask(ctx, question);
 
-        const region = ctx.page.locator(REGION);
-        await region.locator('.btw-badge', { hasText: 'btw · fuera del chat' }).waitFor({ state: 'visible', timeout: 5000 });
-        await ctx.page.getByText(/^btw · bifurcado a las \d{2}:\d{2}$/).waitFor({ state: 'visible', timeout: 5000 });
-        // The thread is a dashed block with a striped background.
-        const look = await region.locator('.btw-thread').evaluate((el) => ({
-          border: getComputedStyle(el).borderTopStyle,
-          background: getComputedStyle(el).backgroundImage,
-        }));
-        ctx.assert(look.border === 'dashed', `el hilo no tiene borde discontinuo: ${look.border}`);
-        ctx.assert(look.background.includes('gradient'), `el hilo no tiene fondo rayado: ${look.background}`);
-        // The question is the right-aligned message of the thread.
-        ctx.assert((await region.locator('.btw-q').textContent()).trim() === question, 'la pregunta no aparece en el hilo');
+        // The answer link of the composer opens the tab of the question, and only that tab is added.
+        await tabOf(ctx, question).waitFor({ state: 'visible', timeout: 10000 });
+        ctx.assert(await ctx.page.locator(DOCK_TAB).count() === tabsBefore + 1, 'la pregunta debe abrir exactamente una pestaña nueva');
+        const body = visibleBody(ctx);
+        ctx.assert((await body.locator('.btw-q').textContent()).trim() === question, 'la pregunta no aparece en su pestaña');
 
-        // The answer streams: the caret shows while it is written and the poll runs.
-        await region.locator('.btw-caret').waitFor({ state: 'visible', timeout: 5000 });
+        // The answer streams in the tab: the caret shows while it is written, and the tab polls for it.
+        await body.locator('.btw-caret').waitFor({ state: 'visible', timeout: 5000 });
         await waitAnswerDone(ctx);
-        ctx.assert(polls() > 0, 'el hilo no sondeó mientras streameaba la respuesta');
-        await region.getByText(TOKENS_LABEL).waitFor({ state: 'visible', timeout: 5000 });
-        await region.getByRole('button', { name: 'Copiar' }).waitFor({ state: 'visible' });
-        await region.getByRole('button', { name: 'Enviar al agente…' }).waitFor({ state: 'visible' });
+        await body.getByText('Respondida').first().waitFor({ state: 'visible', timeout: 5000 });
+        ctx.assert(polls() > 0, 'la pestaña no sondeó mientras streameaba la respuesta');
 
-        // Polling stops: no further GET of the thread once the answer is done.
+        // Polling stops once the answer is done.
+        await ctx.page.waitForTimeout(2500);
         const settled = polls();
-        await ctx.page.clock.runFor(5000);
-        ctx.assert(polls() === settled, `el hilo sigue sondeando tras terminar (${settled} → ${polls()})`);
-        await shot(ctx, 'btw-thread-desktop');
+        await ctx.page.waitForTimeout(2500);
+        ctx.assert(polls() === settled, `la pestaña sigue sondeando tras terminar (${settled} → ${polls()})`);
+
+        // The chat and the composer show no thread: the answer lives in its tab.
+        ctx.assert(await ctx.page.locator(REGION_THREAD).count() === 0, 'la conversación muestra un hilo btw');
+        ctx.assert(!(await transcript.textContent()).includes(question), 'la pregunta btw aparece en la conversación');
+        ctx.assert(!(await transcript.textContent()).includes(ANSWER), 'la respuesta btw aparece en la conversación');
+        ctx.assert(await ctx.page.locator(RESULT).getByText(ANSWER).count() === 0, 'la respuesta se muestra en la caja del composer');
+        ctx.assert(task.id, 'la tarea existe');
+        await shot(ctx, 'btw-tab-desktop');
       },
     },
     {
-      name: 'btw stays out of the main conversation: the transcript and the main agent never get the question or the answer, and the answer survives a transcript refresh',
+      name: 'btw isolation: the fork gets the question with its session, the main agent never does',
       fn: async (ctx) => {
-        const task = await claudeTaskPage(ctx, `btw-isolated-${tag}`);
-        const transcript = ctx.page.locator('.transcript');
+        await claudeTaskPage(ctx, `btw-isolated-${tag}`);
         await openBtw(ctx);
         const question = `pregunta secreta ${tag}`;
         await ask(ctx, question);
-        await ctx.page.locator(REGION).locator('[data-btw-answer]', { hasText: ANSWER }).waitFor({ timeout: 20000 });
         await waitAnswerDone(ctx);
         // The fork answered the question, and the main agent was not sent it.
         ctx.assert(forkCalls(question).length >= 1, 'el fork no recibió la pregunta');
@@ -277,19 +292,7 @@ module.exports = {
         const argvs = forkCalls(question).map((c) => c.argv);
         ctx.assert(argvs.some((argv) => argv.includes('--resume=s1') && argv.includes('--fork-session')), `el fork no reanudó la sesión de la tarea: ${JSON.stringify(argvs)}`);
         ctx.assert(mainCalls(question).length === 0, 'el agente principal recibió la pregunta btw');
-        ctx.assert(!(await transcript.innerText()).includes(question), 'la pregunta btw aparece en la conversación principal');
-        ctx.assert(!(await transcript.innerText()).includes(ANSWER), 'la respuesta btw aparece en la conversación principal');
-
-        // A message to the main agent refreshes the transcript; the btw answer stays where it was.
-        await ctx.page.locator(BTW_EXIT).click();
-        await waitMode(ctx, 'off');
-        const mainText = `principal ${tag}`;
-        await ctx.page.locator(MAIN_INPUT).fill(mainText);
-        await ctx.page.locator(MAIN_SEND).click();
-        await transcript.getByText(`eco: ${mainText}`).waitFor({ timeout: 20000 });
-        ctx.assert(mainCalls(mainText).length === 1, 'el agente principal no recibió exactamente el mensaje principal');
-        ctx.assert(mainCalls(question).length === 0, 'el agente principal recibió la pregunta btw tras el refresco');
-        ctx.assert(!(await transcript.innerText()).includes(question), 'la pregunta btw llegó a la conversación con el refresco');
+        ctx.assert(mainCalls(ANSWER).length === 0, 'la respuesta btw llegó al agente principal');
       },
     },
     {
@@ -320,48 +323,37 @@ module.exports = {
       },
     },
     {
-      name: 'btw discard: Salir leaves the btw mode and drops the thread',
+      name: 'btw leaving: Salir leaves the btw mode and cancels nothing: the question tab stays',
       fn: async (ctx) => {
-        await claudeTaskPage(ctx, `btw-salir-${tag}`);
+        const task = await claudeTaskPage(ctx, `btw-salir-${tag}`);
         await openBtw(ctx);
-        await ask(ctx, `pregunta salir ${tag}`);
+        const question = `pregunta salir ${tag}`;
+        await ask(ctx, question);
         await waitAnswerDone(ctx);
+        await backToTaskPage(ctx, task);
         await ctx.page.locator(BTW_EXIT).click();
         await waitMode(ctx, 'off');
-        await ctx.page.locator(REGION).waitFor({ state: 'detached', timeout: 5000 });
-        ctx.assert(await ctx.page.locator('[data-btw-slot]').count() === 1, 'no queda el hueco del hilo btw');
+        ctx.assert(await ctx.page.locator(BTW_FORM).first().isHidden(), 'el formulario btw sigue visible fuera del modo');
+        await tabOf(ctx, question).waitFor({ state: 'visible', timeout: 5000 });
       },
     },
     {
-      name: 'btw discard: Esc leaves the btw mode and drops the thread',
+      name: 'btw leaving: Esc leaves the btw mode and cancels nothing: the question tab stays',
       fn: async (ctx) => {
-        await claudeTaskPage(ctx, `btw-esc-${tag}`);
+        const task = await claudeTaskPage(ctx, `btw-esc-${tag}`);
         await openBtw(ctx);
-        await ask(ctx, `pregunta esc ${tag}`);
+        const question = `pregunta esc ${tag}`;
+        await ask(ctx, question);
         await waitAnswerDone(ctx);
+        await backToTaskPage(ctx, task);
         await ctx.page.locator(BTW_INPUT).focus();
         await ctx.page.keyboard.press('Escape');
         await waitMode(ctx, 'off');
-        await ctx.page.locator(REGION).waitFor({ state: 'detached', timeout: 5000 });
+        await tabOf(ctx, question).waitFor({ state: 'visible', timeout: 5000 });
       },
     },
     {
-      name: 'btw discard: the ✕ drops the thread and a reload shows no thread',
-      fn: async (ctx) => {
-        const task = await claudeTaskPage(ctx, `btw-x-${tag}`);
-        await openBtw(ctx);
-        await ask(ctx, `pregunta descartar ${tag}`);
-        await waitAnswerDone(ctx);
-        await ctx.page.locator(REGION).locator(DISCARD).click();
-        await ctx.page.locator(REGION).waitFor({ state: 'detached', timeout: 5000 });
-        await ctx.goto(`/tasks/${task.id}`);
-        await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
-        ctx.assert(await ctx.page.locator(REGION).count() === 0, 'tras recargar sigue el hilo descartado');
-        ctx.assert(await ctx.page.locator(`text=${ANSWER}`).count() === 0, 'la respuesta descartada reaparece tras recargar');
-      },
-    },
-    {
-      name: 'btw thread is kept on reload until it is discarded: a reload before the ✕ restores the thread',
+      name: 'btw reload: after a reload the chat shows no thread, and the question is still listed with its answer',
       fn: async (ctx) => {
         const task = await claudeTaskPage(ctx, `btw-reload-${tag}`);
         await openBtw(ctx);
@@ -370,54 +362,44 @@ module.exports = {
         await waitAnswerDone(ctx);
         await ctx.goto(`/tasks/${task.id}`);
         await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
-        await ctx.page.locator(REGION).locator('[data-btw-answer]', { hasText: ANSWER }).waitFor({ timeout: 10000 });
-        ctx.assert((await ctx.page.locator(REGION).locator('.btw-q').textContent()).trim() === question, 'la pregunta no se restauró tras recargar');
+        ctx.assert(await ctx.page.locator(REGION_THREAD).count() === 0, 'tras recargar la conversación muestra un hilo btw');
+        ctx.assert(await ctx.page.locator(RESULT).getByText(ANSWER).count() === 0, 'tras recargar la respuesta aparece en la caja del composer');
+        await openList(ctx);
+        await cardOf(ctx, question).getByText('Respondida').first().waitFor({ timeout: 10000 });
       },
     },
     {
-      name: 'btw send to agent: Enviar al agente… only fills the main composer, nothing is sent',
+      name: 'btw answer tab: no copy and no send-to-agent buttons; the answer is only read there',
       fn: async (ctx) => {
-        await claudeTaskPage(ctx, `btw-send-${tag}`);
+        await claudeTaskPage(ctx, `btw-buttons-${tag}`);
         await openBtw(ctx);
-        await ask(ctx, `pregunta enviar ${tag}`);
+        const question = `pregunta sin botones ${tag}`;
+        await ask(ctx, question);
         await waitAnswerDone(ctx);
-        const before = calls().length;
-        // Anything the button sent would be a POST made by its click handler, so it is recorded by the time the mode is off.
-        const posts = [];
-        ctx.page.on('request', (r) => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
-        await ctx.page.locator(REGION).locator(SEND).click();
-        await ctx.page.waitForFunction(
-          (text) => document.querySelector('[data-composer-input]')?.value === text,
-          ANSWER,
-          { timeout: 5000 },
-        );
-        await waitMode(ctx, 'off');
-        ctx.assert(posts.every((p) => p.endsWith('/btw/discard')), `Enviar al agente… envió algo: ${posts}`);
-        ctx.assert(calls().length === before, 'Enviar al agente… envió algo al agente');
-        ctx.assert(mainCalls(ANSWER).length === 0, 'la respuesta btw llegó al agente principal');
-        ctx.assert(!(await ctx.page.locator('.transcript').innerText()).includes(ANSWER), 'la respuesta btw llegó a la conversación');
+        const body = visibleBody(ctx);
+        ctx.assert(await body.getByRole('button', { name: 'Copiar' }).count() === 0, 'la pestaña de la respuesta tiene un botón Copiar');
+        ctx.assert(await body.getByRole('button', { name: 'Enviar al agente…' }).count() === 0, 'la pestaña de la respuesta tiene un botón Enviar al agente');
+        ctx.assert(await ctx.page.locator('[data-btw-discard], [data-btw-copy], [data-btw-send]').count() === 0, 'quedan botones del hilo retirado');
+        // Sending nothing: the answer tab sends no message to the main agent or to the fork.
+        ctx.assert(mainCalls(ANSWER).length === 0, 'la respuesta llegó al agente principal');
       },
     },
     {
       name: 'btw is not offered by runtimes without it: no /btw entry, no btw form, Alt+B does nothing (cursor; pi and gentle-shell offer it, see btw_pi)',
       fn: async (ctx) => {
-        const cases = [
-          { label: `btw-none-cursor-${tag}`, runtime: 'cursor' },
-        ];
-        for (const c of cases) {
-          await createTask(ctx, c.label, { runtime: c.runtime });
-          await ctx.page.locator(COMPOSER).first().waitFor({ state: 'attached', timeout: 20000 });
-          ctx.assert(await ctx.page.locator(ENTRY).count() === 0, `${c.label}: aparece el botón /btw`);
-          ctx.assert(await ctx.page.locator(BTW_FORM).count() === 0, `${c.label}: aparece el formulario btw`);
-          ctx.assert((await ctx.page.locator(COMPOSER).first().getAttribute('data-btw-mode')) === null, `${c.label}: el composer tiene modo btw`);
-          await ctx.page.locator(MAIN_INPUT).focus();
-          await ctx.page.keyboard.press('Alt+KeyB');
-          ctx.assert(await ctx.page.locator(BTW_FORM).count() === 0, `${c.label}: Alt+B abre el modo btw`);
-        }
+        const label = `btw-none-cursor-${tag}`;
+        await createTask(ctx, label, { runtime: 'cursor' });
+        await ctx.page.locator(COMPOSER).first().waitFor({ state: 'attached', timeout: 20000 });
+        ctx.assert(await ctx.page.locator(ENTRY).count() === 0, `${label}: aparece el botón /btw`);
+        ctx.assert(await ctx.page.locator(BTW_FORM).count() === 0, `${label}: aparece el formulario btw`);
+        ctx.assert((await ctx.page.locator(COMPOSER).first().getAttribute('data-btw-mode')) === null, `${label}: el composer tiene modo btw`);
+        await ctx.page.locator(MAIN_INPUT).focus();
+        await ctx.page.keyboard.press('Alt+KeyB');
+        ctx.assert(await ctx.page.locator(BTW_FORM).count() === 0, `${label}: Alt+B abre el modo btw`);
       },
     },
     {
-      name: 'btw on mobile (390x844): touch targets are at least 44px and nothing overflows horizontally',
+      name: 'btw on mobile (390x844): touch targets are at least 44px, the answer tab fits and nothing overflows horizontally',
       fn: async (ctx) => {
         // The task is created on the desktop viewport; the mobile one is set for the page that is tested.
         const task = await createTask(ctx, `btw-mobile-${tag}`, { runtime: 'claude' });
@@ -433,22 +415,18 @@ module.exports = {
         await waitMode(ctx, 'on');
         await assertTouch(ctx, ctx.page.locator(BTW_EXIT), 'el botón Salir');
         await assertTouch(ctx, ctx.page.locator(BTW_ASK), 'el botón Preguntar');
-        await ask(ctx, `pregunta movil ${tag}`);
+        const question = `pregunta movil ${tag}`;
+        await ask(ctx, question);
         await waitAnswerDone(ctx);
-        const region = ctx.page.locator(REGION);
-        await assertTouch(ctx, region.locator(DISCARD), 'el botón ✕ del hilo');
-        await assertTouch(ctx, region.locator('.btw-thread > summary'), 'la cabecera del hilo');
-        await assertTouch(ctx, region.locator(COPY), 'el botón Copiar');
-        await assertTouch(ctx, region.locator(SEND), 'el botón Enviar al agente…');
 
         const overflow = await ctx.page.evaluate(() => ({
           scroll: document.documentElement.scrollWidth,
           client: document.documentElement.clientWidth,
         }));
         ctx.assert(overflow.scroll <= overflow.client, `la página se desborda en horizontal: ${overflow.scroll}px > ${overflow.client}px`);
-        const regionBox = await box(region);
-        ctx.assert(regionBox.x >= 0 && regionBox.x + regionBox.width <= 390.5, `el hilo se sale del móvil: x=${regionBox.x}, ancho=${regionBox.width}`);
-        await shot(ctx, 'btw-thread-mobile');
+        const bodyBox = await box(visibleBody(ctx));
+        ctx.assert(bodyBox.x >= 0 && bodyBox.x + bodyBox.width <= 390.5, `la pestaña de la respuesta se sale del móvil: x=${bodyBox.x}, ancho=${bodyBox.width}`);
+        await shot(ctx, 'btw-tab-mobile');
       },
     },
   ],

@@ -1,18 +1,21 @@
 package components
 
-import "iworkflow/internal/modules/tasks/presentation/state"
+import (
+	"iworkflow/internal/core/dock/link"
+	"iworkflow/internal/modules/tasks/presentation/state"
+)
 
 // BtwModeForm is the btw mode of the composer: the read-only bar and a field of its own. It is a separate form from the
 // message form and only shows while the composer is in btw mode (the stylesheet decides, from data-btw-mode). Its
-// question goes to the thread, never to the agent; Salir discards the thread and leaves the mode.
+// question goes to the fork, never to the agent, and the answer opens the tab of the question; Salir only leaves the mode.
 templ BtwModeForm(view state.ComposerView) {
 	<form
 		class="btw-mode stack gap-2"
 		data-btw-only
 		data-btw-form
 		hx-post={ state.BtwPath(view.TaskID) }
-		hx-target={ "#" + state.BtwThreadID(view.TaskID) }
-		hx-swap="outerHTML"
+		hx-target={ "#" + state.Scoped("btw-result-"+view.TaskID, view.Scope) }
+		hx-swap="morph:innerHTML"
 		hx-disabled-elt="find button[type=submit]"
 	>
 		<div class="btw-bar">
@@ -21,10 +24,6 @@ templ BtwModeForm(view state.ComposerView) {
 			<button
 				type="button"
 				class="btn-secondary btw-exit"
-				hx-delete={ state.BtwPath(view.TaskID) }
-				hx-target={ "#" + state.BtwThreadID(view.TaskID) }
-				hx-swap="outerHTML"
-				hx-disinherit="hx-swap"
 				data-btw-exit
 			>{ msgBtwExit.T(ctx) } <kbd class="btw-kbd">Esc</kbd></button>
 		</div>
@@ -39,5 +38,15 @@ templ BtwModeForm(view state.ComposerView) {
 			></textarea>
 			<button type="submit" class="btn-primary btw-ask">{ msgBtwAsk.T(ctx) }</button>
 		</div>
+		<div id={ state.Scoped("btw-result-"+view.TaskID, view.Scope) } data-btw-result></div>
 	</form>
+}
+
+// BtwOpened is the answer to an accepted question of the composer: a hidden link to its tab, which the page clicks.
+templ BtwOpened(taskID string, questionID string, question string) {
+	<span hidden data-btw-open>
+		@link.Tab(link.Props{Href: state.BtwQuestionTabPath(taskID, questionID), Title: state.BtwQuestionTitle(question)}) {
+			{ state.BtwQuestionTitle(question) }
+		}
+	</span>
 }

@@ -46,9 +46,9 @@ func TestTaskThatNamesNoRuntimeOffersBtwOnlyWhenItsLaunchAnswersIt(t *testing.T)
 			questionsLink := `href="/tasks/` + task.ID.String() + `/questions"`
 			if tc.offered {
 				assert.Contains(t, body, `data-btw-form`, "the composer offers btw")
-				assert.Contains(t, body, `id="btw-thread-`+task.ID.String()+`"`)
-				assert.Contains(t, body, "Launch question")
 				assert.Contains(t, body, questionsLink, "the btw entry is offered")
+				assert.NotContains(t, body, "btw-thread-", "the chat shows no btw thread")
+				assert.NotContains(t, body, "Launch question", "the answer is read in its tab, not in the chat")
 				return
 			}
 			assert.NotContains(t, body, `data-btw-form`, "the composer offers no btw")

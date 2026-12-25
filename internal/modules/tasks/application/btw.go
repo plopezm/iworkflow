@@ -272,7 +272,7 @@ func (u *Btw) ReconcileInterrupted(ctx context.Context) (int, error) {
 }
 
 // Discard cancels the fork of the task, waits for it to leave and removes the thread. Discarding a task without a
-// thread does nothing. The user's ✕ and the end of the task both come here. The stored questions stay.
+// thread does nothing. The end of the task comes here through the lifecycle. The stored questions stay.
 func (u *Btw) Discard(id models.TaskID) {
 	u.askMu.Lock()
 	session := u.detach(id)

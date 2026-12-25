@@ -2,7 +2,6 @@ package inbound
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/tasks/application"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
@@ -232,32 +230,31 @@ func threadTurns(h *btwHarness, t *testing.T) int {
 	return len(thread.Turns)
 }
 
-const btwStreamingPoll = `hx-trigger="every 600ms"`
-
-func TestBtwPostAnswersWithTheStreamingThread(t *testing.T) {
+// A question asked from the composer answers the link of its tab, which the page opens: no thread goes to the chat.
+func TestBtwPostAnswersWithTheLinkOfTheQuestionTab(t *testing.T) {
 	t.Parallel()
 	fork := &btwForkDouble{answer: "Half done", release: make(chan struct{})}
 	h := newBtwHarness(t, fork, true, runningBtwTask(t))
+	t.Cleanup(func() { close(fork.release) })
 
 	recorder := h.serve(http.MethodPost, btwTarget(t), btwQuestion("What is left?"))
 
 	require.Equal(t, http.StatusOK, recorder.Code)
+	thread, ok := h.btw.Snapshot(taskID(t))
+	require.True(t, ok)
+	require.Len(t, thread.Turns, 1)
 	body := recorder.Body.String()
-	assert.Contains(t, body, `id="btw-thread-`+taskID(t).String()+`"`)
-	assert.Contains(t, body, "What is left?")
-	assert.Contains(t, body, btwStreamingPoll, "a streaming thread polls itself")
-	assert.Contains(t, body, `hx-swap="morph:outerHTML"`)
+	assert.Contains(t, body, "data-btw-open")
+	assert.Contains(t, body, `href="`+state.BtwQuestionTabPath(taskID(t).String(), thread.Turns[0].ID)+`"`)
+	assert.Contains(t, body, "data-dock-link")
+	assert.Contains(t, body, `data-dock-title="What is left?"`)
+	assert.NotContains(t, body, "btw-thread")
+	assert.NotContains(t, body, "Half done", "the answer is read in its tab")
 	assert.Equal(t, int32(0), h.agent.sends.Load(), "a btw question never reaches the main agent")
 	assert.Equal(t, int32(0), h.agent.starts.Load())
-
-	close(fork.release)
-	require.Eventually(t, func() bool {
-		thread, ok := h.btw.Snapshot(taskID(t))
-		return ok && !thread.Streaming()
-	}, 2*time.Second, 5*time.Millisecond)
 }
 
-func TestBtwPostRefusesTheQuestionWithItsStatusAndKeepsTheThread(t *testing.T) {
+func TestBtwPostRefusesTheQuestionWithItsStatusAndAsksNothing(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
 		target     string
@@ -318,7 +315,7 @@ func TestBtwPostRefusesTheQuestionWithItsStatusAndKeepsTheThread(t *testing.T) {
 	}
 }
 
-func TestBtwPostWhileAnAnswerStreamsIsBusyAndAnswersWithTheStreamingThread(t *testing.T) {
+func TestBtwPostWhileAnAnswerStreamsIsBusyAndOpensNoTab(t *testing.T) {
 	t.Parallel()
 	fork := &btwForkDouble{answer: "Half", release: make(chan struct{})}
 	h := newBtwHarness(t, fork, true, runningBtwTask(t))
@@ -329,148 +326,18 @@ func TestBtwPostWhileAnAnswerStreamsIsBusyAndAnswersWithTheStreamingThread(t *te
 	assert.Equal(t, http.StatusConflict, recorder.Code)
 	body := recorder.Body.String()
 	assert.Contains(t, body, "A btw answer is still being written.")
-	assert.Contains(t, body, "first", "the error does not replace the streaming thread")
-	assert.Contains(t, body, btwStreamingPoll)
+	assert.NotContains(t, body, "data-btw-open")
 	assert.Equal(t, 1, threadTurns(h, t))
 	close(fork.release)
 }
 
-func TestBtwGetWithoutThreadRendersTheEmptyPlaceholder(t *testing.T) {
+// The thread is no longer read or discarded over HTTP: leaving the btw mode cancels nothing.
+func TestBtwOnlyTakesQuestions(t *testing.T) {
 	t.Parallel()
 	h := newBtwHarness(t, &btwForkDouble{}, true, runningBtwTask(t))
 
-	recorder := h.serve(http.MethodGet, btwTarget(t), nil)
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-	body := recorder.Body.String()
-	assert.Contains(t, body, `id="btw-thread-`+taskID(t).String()+`"`)
-	assert.NotContains(t, body, btwStreamingPoll)
-	assert.NotContains(t, body, "btw · outside the chat", "the placeholder carries no thread")
-}
-
-func TestBtwGetPollsWhileStreamingAndStopsPollingWhenDone(t *testing.T) {
-	t.Parallel()
-	fork := &btwForkDouble{answer: "The answer", release: make(chan struct{})}
-	h := newBtwHarness(t, fork, true, runningBtwTask(t))
-	require.Equal(t, http.StatusOK, h.serve(http.MethodPost, btwTarget(t), btwQuestion("What?")).Code)
-
-	streaming := h.serve(http.MethodGet, btwTarget(t), nil)
-	assert.Contains(t, streaming.Body.String(), btwStreamingPoll)
-
-	close(fork.release)
-	require.Eventually(t, func() bool {
-		thread, ok := h.btw.Snapshot(taskID(t))
-		return ok && !thread.Streaming()
-	}, 2*time.Second, 5*time.Millisecond)
-
-	done := h.serve(http.MethodGet, btwTarget(t), nil)
-	require.Equal(t, http.StatusOK, done.Code)
-	assert.NotContains(t, done.Body.String(), btwStreamingPoll, "a finished thread does not poll")
-	assert.Contains(t, done.Body.String(), "The answer")
-}
-
-func TestBtwFailedTurnRendersInTheThreadNotAsAnHTTPError(t *testing.T) {
-	t.Parallel()
-	cases := map[string]struct {
-		fork     *btwForkDouble
-		wantText string
-	}{
-		"the fork fails":      {fork: &btwForkDouble{err: errors.New("the agent crashed")}, wantText: "the agent crashed"},
-		"the fork ends empty": {fork: &btwForkDouble{}, wantText: "The agent sent no answer."},
-		"the fork times out":  {fork: &btwForkDouble{err: context.DeadlineExceeded}, wantText: "The answer took too long."},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newBtwHarness(t, tc.fork, true, runningBtwTask(t))
-			require.Equal(t, http.StatusOK, h.serve(http.MethodPost, btwTarget(t), btwQuestion("What?")).Code)
-			require.Eventually(t, func() bool {
-				thread, ok := h.btw.Snapshot(taskID(t))
-				return ok && !thread.Streaming()
-			}, 2*time.Second, 5*time.Millisecond)
-
-			recorder := h.serve(http.MethodGet, btwTarget(t), nil)
-
-			assert.Equal(t, http.StatusOK, recorder.Code)
-			assert.Contains(t, recorder.Body.String(), tc.wantText)
-			assert.NotContains(t, recorder.Body.String(), btwStreamingPoll)
-		})
-	}
-}
-
-func TestBtwDeleteDiscardsTheStreamingThreadAndRendersThePlaceholder(t *testing.T) {
-	t.Parallel()
-	fork := &btwForkDouble{answer: "Half", release: make(chan struct{})}
-	h := newBtwHarness(t, fork, true, runningBtwTask(t))
-	require.Equal(t, http.StatusOK, h.serve(http.MethodPost, btwTarget(t), btwQuestion("Secret question")).Code)
-
-	recorder := h.serve(http.MethodDelete, btwTarget(t), nil)
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-	body := recorder.Body.String()
-	assert.Contains(t, body, `id="btw-thread-`+taskID(t).String()+`"`)
-	assert.NotContains(t, body, "Secret question")
-	assert.NotContains(t, body, btwStreamingPoll)
-	_, ok := h.btw.Snapshot(taskID(t))
-	assert.False(t, ok, "the thread is gone from the server")
-
-	after := h.serve(http.MethodGet, btwTarget(t), nil)
-	assert.NotContains(t, after.Body.String(), "Secret question")
-}
-
-func TestBtwRoutesNeverStartOrSendTheMainAgent(t *testing.T) {
-	t.Parallel()
-	fork := &btwForkDouble{answer: "Read-only answer"}
-	h := newBtwHarness(t, fork, true, runningBtwTask(t))
-
-	require.Equal(t, http.StatusOK, h.serve(http.MethodPost, btwTarget(t), btwQuestion("Look at the diff")).Code)
-	require.Eventually(t, func() bool {
-		thread, ok := h.btw.Snapshot(taskID(t))
-		return ok && !thread.Streaming()
-	}, 2*time.Second, 5*time.Millisecond)
-	require.Equal(t, http.StatusOK, h.serve(http.MethodGet, btwTarget(t), nil).Code)
-	require.Equal(t, http.StatusOK, h.serve(http.MethodDelete, btwTarget(t), nil).Code)
-
-	assert.Equal(t, int32(0), h.agent.sends.Load(), "Send is the main conversation: btw must not call it")
-	assert.Equal(t, int32(0), h.agent.starts.Load(), "Start is the main conversation: btw must not call it")
-}
-
-func TestBtwThreadViewMapsTheThreadForTheTemplates(t *testing.T) {
-	t.Parallel()
-	id := taskID(t)
-	forked := time.Date(2026, 12, 19, 14, 32, 0, 0, time.UTC)
-	ctx := inLanguage(i18n.En)
-	cases := map[string]struct {
-		thread models.BtwThread
-		want   state.BtwThreadView
-	}{
-		"no thread": {
-			thread: models.BtwThread{},
-			want:   state.BtwThreadView{TaskID: id.String(), AskPath: btwTarget(t), PollPath: btwTarget(t), DiscardPath: btwTarget(t)},
-		},
-		"streaming, done and failed turns": {
-			thread: models.BtwThread{ForkedAt: forked, Tokens: 1200, Turns: []models.BtwTurn{
-				{Question: "one", Answer: "1", Status: models.BtwTurnDone},
-				{Question: "two", Answer: "2", Status: models.BtwTurnFailed, Error: "boom"},
-				{Question: "three", Answer: "3", Status: models.BtwTurnStreaming},
-			}},
-			want: state.BtwThreadView{
-				TaskID: id.String(), ForkedAt: forked.Local().Format("15:04"), Tokens: 1200, Streaming: true,
-				Turns: []state.BtwTurnView{
-					{Question: "one", Answer: "1", Status: state.BtwDone},
-					{Question: "two", Answer: "2", Status: state.BtwFailed, Error: "boom"},
-					{Question: "three", Answer: "3", Status: state.BtwStreaming},
-				},
-				AskPath: btwTarget(t), PollPath: btwTarget(t), DiscardPath: btwTarget(t),
-			},
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			got := btwThreadView(ctx, id, tc.thread)
-			assert.Equal(t, tc.want, got)
-		})
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		assert.Equal(t, http.StatusMethodNotAllowed, h.serve(method, btwTarget(t), nil).Code, method)
 	}
 }
 
