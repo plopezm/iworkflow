@@ -145,6 +145,18 @@ func (s *btwStoreDouble) ListByTask(_ context.Context, taskID models.TaskID) ([]
 	return listed, nil
 }
 
+func (s *btwStoreDouble) ListByConversation(_ context.Context, taskID models.TaskID, conversationID string) ([]models.StoredBtwQuestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var turns []models.StoredBtwQuestion
+	for _, row := range s.rows {
+		if row.TaskID == taskID && row.ConversationID == conversationID {
+			turns = append(turns, row)
+		}
+	}
+	return turns, nil
+}
+
 func (s *btwStoreDouble) Find(_ context.Context, id string) (*models.StoredBtwQuestion, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -220,14 +232,16 @@ func btwQuestion(text string) url.Values {
 	return url.Values{"message": {text}}
 }
 
-// threadTurns is the number of turns the use case holds for the task.
+// threadTurns is the number of turns the use case stores for the task.
 func threadTurns(h *btwHarness, t *testing.T) int {
 	t.Helper()
-	thread, ok := h.btw.Snapshot(taskID(t))
-	if !ok {
-		return 0
+	conversations, err := h.btw.Conversations(context.Background(), taskID(t))
+	require.NoError(t, err)
+	count := 0
+	for _, conversation := range conversations {
+		count += len(conversation.Turns)
 	}
-	return len(thread.Turns)
+	return count
 }
 
 // A question asked from the composer answers the link of its tab, which the page opens: no thread goes to the chat.
@@ -240,12 +254,13 @@ func TestBtwPostAnswersWithTheLinkOfTheQuestionTab(t *testing.T) {
 	recorder := h.serve(http.MethodPost, btwTarget(t), btwQuestion("What is left?"))
 
 	require.Equal(t, http.StatusOK, recorder.Code)
-	thread, ok := h.btw.Snapshot(taskID(t))
-	require.True(t, ok)
-	require.Len(t, thread.Turns, 1)
+	conversations, err := h.btw.Conversations(context.Background(), taskID(t))
+	require.NoError(t, err)
+	require.Len(t, conversations, 1)
+	require.Len(t, conversations[0].Turns, 1)
 	body := recorder.Body.String()
 	assert.Contains(t, body, "data-btw-open")
-	assert.Contains(t, body, `href="`+state.BtwQuestionTabPath(taskID(t).String(), thread.Turns[0].ID)+`"`)
+	assert.Contains(t, body, `href="`+state.BtwQuestionTabPath(taskID(t).String(), conversations[0].ID)+`"`)
 	assert.Contains(t, body, "data-dock-link")
 	assert.Contains(t, body, `data-dock-title="What is left?"`)
 	assert.NotContains(t, body, "btw-thread")

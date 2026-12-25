@@ -95,9 +95,9 @@ type DetailUseCases struct {
 	// Memory reads the Memory panel of a task: the recent memories of its Engram project. Optional: nil shows no panel.
 	Memory TaskMemoryLister
 	// Capabilities tells whether the runtime of a task answers btw questions, which shows the btw mode of the composer.
-	// BtwThreads reads the live answer of a question for its tab. Both are optional: nil shows no btw.
+	// BtwLive reads the answer a task is writing, for the window of its conversation. Both are optional: nil shows no btw.
 	Capabilities RuntimeCapabilityReader
-	BtwThreads   BtwThreadReader
+	BtwLive      BtwLiveReader
 	// BtwQuestions reads the stored btw questions of the task: the list, the btw entry of the actions and the answer tabs.
 	// Optional: nil shows no list and the entry only when the runtime answers btw.
 	BtwQuestions BtwQuestionsReader
@@ -166,6 +166,7 @@ func (h *DetailHandlers) Mount(r chi.Router) {
 	r.Get("/tasks/{id}/btw-entry", h.btwEntry)
 	r.Get("/tasks/{id}/question-body/{qid}", h.btwQuestionBody)
 	r.Post("/tasks/{id}/questions-ask", h.askBtwQuestion)
+	r.Post("/tasks/{id}/questions/{qid}/ask", h.askBtwFollowUp)
 	r.Get("/tasks/{id}/tabs/{tab}", h.tab)
 	r.Get("/tasks/{id}/changes/{sub}", h.changesSub)
 }

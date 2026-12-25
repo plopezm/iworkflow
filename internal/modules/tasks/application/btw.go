@@ -20,7 +20,7 @@ const (
 	// btwPromptHeader opens every prompt sent to the fork: it frames the question as a side conversation and keeps
 	// the answer read-only.
 	btwPromptHeader = "This is a side conversation about the task, outside its main conversation. Answer with the context of the task. The answer must stay read-only: do not edit files, run commands that change anything, or write to the repository."
-	// btwHistoryTurns bounds how many earlier answered turns are sent with a follow-up.
+	// btwHistoryTurns bounds how many earlier answered turns of the conversation are sent with a follow-up.
 	btwHistoryTurns = 6
 	// btwHistoryAnswerRunes bounds each earlier answer sent with a follow-up.
 	btwHistoryAnswerRunes = 2000
@@ -45,22 +45,24 @@ const (
 	btwFinishBackoff = 100 * time.Millisecond
 )
 
-// btwSession is the thread of one task, held in memory only. cancel and done belong to the fork that runs (or ran)
-// last: cancel stops it and done is closed when it leaves.
+// btwSession is the btw state of one task, held in memory only: the answer being written, and the fork that writes it.
+// live is that answer, nil when none is written; it grows as the fork streams and is stored when it ends. cancel and done
+// belong to the fork that runs (or ran) last: cancel stops it and done is closed when it leaves.
 type btwSession struct {
-	thread models.BtwThread
+	live   *models.StoredBtwQuestion
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
 // Btw answers side questions about a task by forking its session. The forks are owned by the use case: each one
-// runs in its own goroutine, Discard stops the fork of a task and forgets its thread, and Close stops every fork and
-// waits for them. A thread ends with its task: NewBtw registers Discard on the lifecycle, so a finished, merged,
-// discarded, reset or removed task drops its thread too.
+// runs in its own goroutine, Discard stops the fork of a task and forgets the answer it writes, and Close stops every fork
+// and waits for them. A task's btw session ends with the task: NewBtw registers Discard on the lifecycle, so a finished,
+// merged, discarded, reset or removed task drops it too.
 //
-// The thread is the follow-up context of the composer and lives in memory. Every question is also stored when it is
-// asked, and its answer or failure when it ends: the stored questions outlive the thread and the end of the task, and
-// leave the store when the task starts over or is deleted (see Questions and forget).
+// A question is a turn of a conversation, and every turn is stored when it is asked and its answer or failure when it
+// ends. The conversation is the follow-up context: a follow-up is sent with the answered turns of its conversation, read
+// from the store, so it survives a restart. The stored turns leave the store when the task starts over or is deleted (see
+// Conversations and forget).
 type Btw struct {
 	lifecycle *TaskLifecycle
 	runtime   outbound.AgentRuntime
@@ -75,7 +77,7 @@ type Btw struct {
 	stop          context.CancelFunc
 	runs          sync.WaitGroup
 	// askMu orders a question against the end of its task. Ask reads the task and starts its fork under it, and Discard
-	// detaches the thread under it, so a question that read the task before it ended is discarded with the rest, and one
+	// detaches the session under it, so a question that read the task before it ended is discarded with the rest, and one
 	// that reads it after is refused. It is always taken before mu, and never held while a fork is waited for.
 	askMu    sync.Mutex
 	mu       sync.Mutex
@@ -86,7 +88,7 @@ type Btw struct {
 
 // NewBtw builds the use case over the task lifecycle, the agent runtime that declares the capabilities, the btw
 // port that forks the session, the store of the questions, the clock and the generator of question ids. It registers
-// its discard on the lifecycle, so the thread ends with the task.
+// its discard on the lifecycle, so the session ends with the task.
 func NewBtw(lifecycle *TaskLifecycle, runtime outbound.AgentRuntime, btw outbound.BtwRuntime, questions outbound.BtwQuestionRepository, clock Clock, newUUID UUIDGenerator) *Btw {
 	base, stop := context.WithCancel(context.Background())
 	useCase := &Btw{
@@ -114,74 +116,103 @@ func (u *Btw) supportsBtw(task models.Task) bool {
 	return ok && checker.BtwAvailable(task.ID)
 }
 
-// Ask sends a side question about the task and returns the thread with the new turn still streaming. The question is
-// stored before its fork starts, so a question that cannot be stored is refused and nothing is forked. The answer
-// arrives in the background: read it with Snapshot. A question sent while the previous answer streams is rejected.
+// Ask starts a new conversation with the question: it has no earlier turns, so the fork gets only this question. It returns
+// the stored first turn, still streaming; the answer arrives in the background and is read with Live or Conversation.
+// A question sent while an answer streams is rejected.
+func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.StoredBtwQuestion, error) {
+	return u.ask(ctx, id, "", raw)
+}
+
+// FollowUp asks a question in the conversation of the task that its first question names. The fork receives the answered
+// turns of the conversation, read from the store, and nothing of the other conversations. A conversation the task does not
+// have is ErrBtwQuestionNotFound.
+func (u *Btw) FollowUp(ctx context.Context, id models.TaskID, conversationID string, raw string) (models.StoredBtwQuestion, error) {
+	if conversationID == "" {
+		return models.StoredBtwQuestion{}, werrors.ErrBtwQuestionNotFound
+	}
+	return u.ask(ctx, id, conversationID, raw)
+}
+
+// ask stores the question as a turn of conversationID, or of a new conversation when it is empty, and starts its fork. The
+// question is stored before its fork starts, so a question that cannot be stored is refused and nothing is forked.
 //
 //nolint:contextcheck // The fork outlives the request that starts it: it is owned by the use case base context, not by ctx.
-func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.BtwThread, error) {
+func (u *Btw) ask(ctx context.Context, id models.TaskID, conversationID string, raw string) (models.StoredBtwQuestion, error) {
 	question, err := models.NewBtwQuestion(raw)
 	if err != nil {
-		return models.BtwThread{}, err
+		return models.StoredBtwQuestion{}, err
 	}
 	u.askMu.Lock()
 	defer u.askMu.Unlock()
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
-		return models.BtwThread{}, fmt.Errorf("load the task of the btw question: %w", err)
+		return models.StoredBtwQuestion{}, fmt.Errorf("load the task of the btw question: %w", err)
 	}
 	// A task on an irelay node has its worktree there: a fork here would run on this PC, so it is refused before anything forks.
 	if task.IsRemote() {
-		return models.BtwThread{}, werrors.NodeBtwUnsupported()
+		return models.StoredBtwQuestion{}, werrors.NodeBtwUnsupported()
 	}
-	// A backlog task has no session, and an ended task has no thread to continue.
+	// A backlog task has no session, and an ended task has no conversation to continue.
 	if endsTask(task.Status) || task.WorktreePath == "" {
-		return models.BtwThread{}, werrors.ErrBtwNotRunnable
+		return models.StoredBtwQuestion{}, werrors.ErrBtwNotRunnable
 	}
 	if !u.supportsBtw(task) {
-		return models.BtwThread{}, werrors.ErrBtwUnsupported
+		return models.StoredBtwQuestion{}, werrors.ErrBtwUnsupported
 	}
-
-	key := id.String()
-	if u.busy(key) {
-		return models.BtwThread{}, werrors.ErrBtwBusy
+	if u.busy(id.String()) {
+		return models.StoredBtwQuestion{}, werrors.ErrBtwBusy
+	}
+	// The history is read before the new turn is stored, so the turn never answers itself.
+	var history []models.StoredBtwQuestion
+	if conversationID != "" {
+		turns, err := u.questions.ListByConversation(ctx, id, conversationID)
+		if err != nil {
+			return models.StoredBtwQuestion{}, fmt.Errorf("load the btw conversation: %w", err)
+		}
+		if len(turns) == 0 {
+			return models.StoredBtwQuestion{}, werrors.ErrBtwQuestionNotFound
+		}
+		history = turns
 	}
 	sessionID, err := u.forkSession(ctx, id)
 	if err != nil {
-		return models.BtwThread{}, err
+		return models.StoredBtwQuestion{}, err
 	}
 	questionID, err := u.newUUID()
 	if err != nil {
-		return models.BtwThread{}, fmt.Errorf("new id of the btw question: %w", err)
+		return models.StoredBtwQuestion{}, fmt.Errorf("new id of the btw question: %w", err)
+	}
+	turnConversation := conversationID
+	if turnConversation == "" {
+		turnConversation = questionID.String()
 	}
 	stored := models.StoredBtwQuestion{
-		ID:       questionID.String(),
-		TaskID:   id,
-		Question: question.String(),
-		Status:   models.BtwTurnStreaming,
-		AskedAt:  u.clock(),
+		ID:             questionID.String(),
+		ConversationID: turnConversation,
+		TaskID:         id,
+		Question:       question.String(),
+		Status:         models.BtwTurnStreaming,
+		AskedAt:        u.clock(),
 	}
 	if err := u.questions.Add(ctx, stored); err != nil {
-		return models.BtwThread{}, fmt.Errorf("store the btw question: %w", err)
+		return models.StoredBtwQuestion{}, fmt.Errorf("store the btw question: %w", err)
 	}
 	u.announce(ctx, id)
 
+	prompt := btwPrompt(history, question.String())
+	key := id.String()
 	u.mu.Lock()
 	session, existing := u.sessions[key]
 	if !existing {
-		session = &btwSession{thread: models.BtwThread{ForkedAt: u.clock()}}
+		session = &btwSession{}
+		u.sessions[key] = session
 	}
-	prompt := btwPrompt(session.thread.Turns, question.String())
-	session.thread.Turns = append(session.thread.Turns, models.BtwTurn{ID: stored.ID, Question: question.String(), Status: models.BtwTurnStreaming})
-	turn := len(session.thread.Turns) - 1
+	live := stored
+	session.live = &live
 	forkCtx, cancel := context.WithCancel(u.base)
 	done := make(chan struct{})
 	session.cancel = cancel
 	session.done = done
-	if !existing {
-		u.sessions[key] = session
-	}
-	snapshot := copyBtwThread(session.thread)
 	u.runs.Add(1)
 	u.mu.Unlock()
 
@@ -189,9 +220,9 @@ func (u *Btw) Ask(ctx context.Context, id models.TaskID, raw string) (models.Btw
 		defer u.runs.Done()
 		defer close(done)
 		defer cancel()
-		u.run(forkCtx, session, turn, id, task.WorktreePath, sessionID, models.BtwQuestionFromPrompt(prompt))
+		u.run(forkCtx, session, id, task.WorktreePath, sessionID, models.BtwQuestionFromPrompt(prompt))
 	}()
-	return snapshot, nil
+	return stored, nil
 }
 
 // SetAgentSessions makes the forks resume the session the task's main agent reports, instead of the latest one of the folder.
@@ -219,46 +250,64 @@ func (u *Btw) forkSession(ctx context.Context, id models.TaskID) (string, error)
 	return sessionID, nil
 }
 
-// busy reports whether the thread of the task is still writing an answer.
+// busy reports whether an answer of the task is still being written.
 func (u *Btw) busy(key string) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	session, ok := u.sessions[key]
-	return ok && session.thread.Streaming()
+	return ok && session.live != nil
 }
 
-// Snapshot returns a copy of the thread of the task, or false when it has none. Changing the copy changes nothing.
-func (u *Btw) Snapshot(id models.TaskID) (models.BtwThread, bool) {
+// Live returns a copy of the answer the task is writing, or false when none is. Changing the copy changes nothing.
+func (u *Btw) Live(id models.TaskID) (models.StoredBtwQuestion, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	session, ok := u.sessions[id.String()]
-	if !ok {
-		return models.BtwThread{}, false
+	if !ok || session.live == nil {
+		return models.StoredBtwQuestion{}, false
 	}
-	return copyBtwThread(session.thread), true
+	return *session.live, true
 }
 
-// Questions returns the stored questions of the task, newest first. They are kept when the task finishes or merges; a
-// discard, a reset to backlog or a new session deletes them (see forget), and so does deleting the task.
-func (u *Btw) Questions(ctx context.Context, id models.TaskID) ([]models.StoredBtwQuestion, error) {
-	questions, err := u.questions.ListByTask(ctx, id)
+// Conversations returns the stored conversations of the task, the one with the newest turn first; each one holds its
+// turns oldest first. They are kept when the task finishes or merges; a discard, a reset to backlog or a new session deletes
+// them (see forget), and so does deleting the task.
+func (u *Btw) Conversations(ctx context.Context, id models.TaskID) ([]models.BtwConversation, error) {
+	rows, err := u.questions.ListByTask(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("list the btw questions: %w", err)
 	}
-	return questions, nil
+	var conversations []models.BtwConversation
+	index := map[string]int{}
+	for _, row := range rows { // newest first
+		at, ok := index[row.ConversationID]
+		if !ok {
+			at = len(conversations)
+			index[row.ConversationID] = at
+			conversations = append(conversations, models.BtwConversation{ID: row.ConversationID, TaskID: id})
+		}
+		conversations[at].Turns = append(conversations[at].Turns, row)
+	}
+	for i := range conversations {
+		turns := conversations[i].Turns
+		for left, right := 0, len(turns)-1; left < right; left, right = left+1, right-1 {
+			turns[left], turns[right] = turns[right], turns[left]
+		}
+	}
+	return conversations, nil
 }
 
-// Question returns one stored question of the task. A question that does not exist, or that belongs to another
-// task, is ErrBtwQuestionNotFound.
-func (u *Btw) Question(ctx context.Context, id models.TaskID, questionID string) (models.StoredBtwQuestion, error) {
-	found, err := u.questions.Find(ctx, questionID)
+// Conversation returns one conversation of the task, its turns oldest first. A conversation the task does not have, or
+// that belongs to another task, is ErrBtwQuestionNotFound.
+func (u *Btw) Conversation(ctx context.Context, id models.TaskID, conversationID string) (models.BtwConversation, error) {
+	turns, err := u.questions.ListByConversation(ctx, id, conversationID)
 	if err != nil {
-		return models.StoredBtwQuestion{}, fmt.Errorf("find the btw question: %w", err)
+		return models.BtwConversation{}, fmt.Errorf("load the btw conversation: %w", err)
 	}
-	if found == nil || found.TaskID != id {
-		return models.StoredBtwQuestion{}, werrors.ErrBtwQuestionNotFound
+	if len(turns) == 0 {
+		return models.BtwConversation{}, werrors.ErrBtwQuestionNotFound
 	}
-	return *found, nil
+	return models.BtwConversation{ID: conversationID, TaskID: id, Turns: turns}, nil
 }
 
 // ReconcileInterrupted runs once at start-up, before any question is asked: no fork survives a restart, so every
@@ -271,8 +320,8 @@ func (u *Btw) ReconcileInterrupted(ctx context.Context) (int, error) {
 	return failed, nil
 }
 
-// Discard cancels the fork of the task, waits for it to leave and removes the thread. Discarding a task without a
-// thread does nothing. The end of the task comes here through the lifecycle. The stored questions stay.
+// Discard cancels the fork of the task, waits for it to leave and forgets its answer in progress. Discarding a task without
+// one does nothing. The end of the task comes here through the lifecycle. The stored questions stay.
 func (u *Btw) Discard(id models.TaskID) {
 	u.askMu.Lock()
 	session := u.detach(id)
@@ -294,7 +343,7 @@ func (u *Btw) forget(ctx context.Context, id models.TaskID) {
 	u.announce(ctx, id)
 }
 
-// detach removes the thread of the task and returns its session, or nil when it has none.
+// detach removes the btw session of the task and returns it, or nil when it has none.
 func (u *Btw) detach(id models.TaskID) *btwSession {
 	key := id.String()
 	u.mu.Lock()
@@ -324,11 +373,11 @@ func (u *Btw) Close() {
 
 // run asks the fork and ends the turn exactly once: the port's terminal event wins; without one, an error fails the
 // turn with its first line, and a clean return without any answer fails it as an empty answer.
-func (u *Btw) run(ctx context.Context, session *btwSession, turn int, id models.TaskID, cwd string, sessionID string, question models.BtwQuestion) {
+func (u *Btw) run(ctx context.Context, session *btwSession, id models.TaskID, cwd string, sessionID string, question models.BtwQuestion) {
 	callCtx, cancel := context.WithTimeout(ctx, u.callTimeout)
 	defer cancel()
 	sink := func(event models.BtwEvent) {
-		u.apply(ctx, id, session, turn, event)
+		u.apply(ctx, id, session, event)
 	}
 	err := u.btw.Ask(callCtx, id, cwd, sessionID, question, sink)
 	if errors.Is(err, werrors.ErrBtwSessionGone) && sessionID != "" {
@@ -344,10 +393,10 @@ func (u *Btw) run(ctx context.Context, session *btwSession, turn int, id models.
 		}
 	}
 	if err != nil {
-		u.apply(ctx, id, session, turn, models.NewBtwFailed(failureOf(err)))
+		u.apply(ctx, id, session, models.NewBtwFailed(failureOf(err)))
 		return
 	}
-	u.apply(ctx, id, session, turn, models.NewBtwFailed(btwEmptyAnswer))
+	u.apply(ctx, id, session, models.NewBtwFailed(btwEmptyAnswer))
 }
 
 // announce tells the open lists of the task that its btw questions changed. The notice is live only: when it cannot be sent
@@ -358,13 +407,13 @@ func (u *Btw) announce(ctx context.Context, id models.TaskID) {
 	}
 }
 
-// apply folds one event into the turn. Events for a turn that already ended are ignored. The end of the turn is
-// stored once it is in the thread; a write that keeps failing is only logged, and the question then stays streaming
+// apply folds one event into the answer being written. Events that arrive when no answer is written are ignored. The end of
+// the answer is stored once it is complete; a write that keeps failing is only logged, and the question then stays streaming
 // until the next start marks it failed.
-func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, turn int, event models.BtwEvent) {
+func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, event models.BtwEvent) {
 	u.mu.Lock()
-	current := &session.thread.Turns[turn]
-	if current.Status != models.BtwTurnStreaming {
+	current := session.live
+	if current == nil {
 		u.mu.Unlock()
 		return
 	}
@@ -374,7 +423,6 @@ func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, 
 		u.mu.Unlock()
 		return
 	case models.BtwDone:
-		session.thread.Tokens += event.Tokens
 		if strings.TrimSpace(current.Answer) == "" {
 			current.Status = models.BtwTurnFailed
 			current.Error = btwEmptyAnswer
@@ -389,6 +437,7 @@ func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, 
 		return
 	}
 	ended := *current
+	session.live = nil
 	u.mu.Unlock()
 	u.save(ctx, id, ended)
 }
@@ -396,7 +445,7 @@ func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, 
 // save stores the end of a turn. The fork may have been cancelled, and the end must still be stored, so the write keeps
 // the values of ctx but not its cancellation, and has its own bound. A failed write is retried after a pause that doubles,
 // up to btwFinishAttempts writes; the pauses stop when the bound ends. A stored end is announced to the open lists.
-func (u *Btw) save(ctx context.Context, id models.TaskID, turn models.BtwTurn) {
+func (u *Btw) save(ctx context.Context, id models.TaskID, turn models.StoredBtwQuestion) {
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), btwStoreTimeout)
 	defer cancel()
 	backoff := btwFinishBackoff
@@ -433,7 +482,7 @@ func failureOf(err error) string {
 	return failureMessage(err.Error())
 }
 
-// failureMessage keeps the first line of a failure, so a stack trace never reaches the thread.
+// failureMessage keeps the first line of a failure, so a stack trace never reaches the page.
 func failureMessage(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	line = strings.TrimSpace(line)
@@ -443,15 +492,11 @@ func failureMessage(text string) string {
 	return btwCapRunes(line, btwErrorRunes)
 }
 
-// btwPrompt is the text the fork receives: the header, then the answered turns of the thread as earlier side
-// questions (the last few, answers cut), then the question. Turns that failed are not history.
-func btwPrompt(turns []models.BtwTurn, question string) string {
-	var answered []models.BtwTurn
-	for _, turn := range turns {
-		if turn.Status == models.BtwTurnDone {
-			answered = append(answered, turn)
-		}
-	}
+// btwPrompt is the text the fork receives: the header, then the answered turns of the conversation as earlier side
+// questions (the last few, answers cut), then the question. Turns that failed are not history. A question that starts a
+// conversation has no history, so the fork gets the question alone.
+func btwPrompt(history []models.StoredBtwQuestion, question string) string {
+	answered := models.BtwConversation{Turns: history}.Answered()
 	if len(answered) > btwHistoryTurns {
 		answered = answered[len(answered)-btwHistoryTurns:]
 	}
@@ -479,10 +524,4 @@ func btwCapRunes(text string, limit int) string {
 		return text
 	}
 	return string([]rune(text)[:limit]) + "…"
-}
-
-// copyBtwThread copies the turns, so a reader never shares the slice the fork writes.
-func copyBtwThread(thread models.BtwThread) models.BtwThread {
-	thread.Turns = append([]models.BtwTurn(nil), thread.Turns...)
-	return thread
 }

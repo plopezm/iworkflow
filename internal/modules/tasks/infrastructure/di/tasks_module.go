@@ -258,7 +258,7 @@ type Module struct {
 	Diff *httpinbound.DiffHandlers
 	// Composer serves the message box of the detail page: the message, the mode switch and the file suggestions.
 	Composer *httpinbound.ComposerHandlers
-	// Btw asks the read-only side questions of a task by forking its session; BtwHandlers serves its thread. The forks
+	// Btw asks the read-only side questions of a task by forking its session; BtwHandlers serves its conversations. The forks
 	// are stopped by CloseBtw.
 	Btw         *application.Btw
 	BtwHandlers *httpinbound.BtwHandlers
@@ -491,7 +491,7 @@ func NewModule(deps Deps) (*Module, error) {
 		HookStrip:           deps.HookStrip,
 		Memory:              memory,
 		Capabilities:        agentRuntime,
-		BtwThreads:          btw,
+		BtwLive:             btw,
 		BtwQuestions:        btw,
 		BtwAsk:              btw,
 	}, clock)

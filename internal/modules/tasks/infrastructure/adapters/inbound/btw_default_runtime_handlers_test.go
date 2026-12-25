@@ -27,14 +27,14 @@ func TestTaskThatNamesNoRuntimeOffersBtwOnlyWhenItsLaunchAnswersIt(t *testing.T)
 			t.Parallel()
 			task := newRunningTaskForTabs(t)
 			require.Nil(t, task.Agent.Runtime, "the task names no runtime")
-			thread := models.BtwThread{Turns: []models.BtwTurn{{Question: "Launch question", Answer: "Launch answer", Status: models.BtwTurnDone}}}
+			live := models.StoredBtwQuestion{ID: "q-launch", ConversationID: "q-launch", Question: "Launch question", Answer: "Launch answer", Status: models.BtwTurnDone}
 			caps := &capabilitiesFake{launched: tc.launched}
 			h := NewDetailHandlers(DetailUseCases{
 				Get:             &tabsTaskFake{task: task},
 				Events:          tabsHistoryFake{},
 				ListAttachments: tabsAttachmentsFake{},
 				Capabilities:    caps,
-				BtwThreads:      btwThreadsFake{thread: thread, ok: true},
+				BtwLive:         btwLiveFake{turn: live, ok: true},
 				BtwQuestions:    btwQuestionsFake{},
 			}, time.Now)
 

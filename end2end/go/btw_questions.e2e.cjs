@@ -177,6 +177,36 @@ async function dockTabs(ctx) {
   return ctx.page.locator(DOCK_TAB).count();
 }
 
+// The fork calls the fake claude logged in $HOME/fake-claude-calls.log (see tests/fixtures/fake_claude.py): the forks, role
+// "fork", whose prompt carries the marker. The suite reads them to prove what a follow-up receives.
+function forkCalls(marker) {
+  const file = path.join(process.env.HOME || '', 'fake-claude-calls.log');
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    .filter((call) => call.role === 'fork' && String(call.message).includes(marker));
+}
+
+// Sends a follow-up from the box of the open window with Enter and returns the response of its POST. The box of the list is
+// not this one: its form posts to /questions-ask, the follow-up to /questions/<conversation>/ask.
+async function followUpFromWindow(ctx, question) {
+  const input = ctx.page.locator('form[hx-post*="/ask"] [data-btw-input]').filter({ visible: true }).first();
+  await input.fill(question);
+  const [response] = await Promise.all([
+    ctx.page.waitForResponse((r) => r.request().method() === 'POST' && /\/questions\/[^/]+\/ask$/.test(new URL(r.url()).pathname)),
+    input.press('Enter'),
+  ]);
+  return response;
+}
+
+// Waits until the locator matches at least n elements: the window grows while its answers stream.
+async function waitCount(ctx, locator, n) {
+  for (let i = 0; i < 100; i += 1) {
+    if (await locator.count() >= n) return;
+    await ctx.page.waitForTimeout(100);
+  }
+  ctx.assert(false, `se esperaban ${n} apariciones y hay ${await locator.count()}`);
+}
+
 async function shot(ctx, name) {
   fs.mkdirSync(SHOTS, { recursive: true });
   const file = path.join(SHOTS, `${name}.png`);
@@ -376,6 +406,57 @@ module.exports = {
 
         await openList(ctx);
         ctx.assert(await cardOf(ctx, question).count() === 0, 'una sesión nueva debe borrar la pregunta de la tarea');
+      },
+    },
+    {
+      name: 'btw questions: un seguimiento se responde en la misma ventana y lleva solo la conversación de su pregunta',
+      fn: async (ctx) => {
+        const task = await claudeTaskPage(ctx, `btw-followup-${tag}`);
+        const first = `¿Primera de la ventana ${tag}?`;
+        const followUp = `¿Seguimiento de la ventana ${tag}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, first);
+        await waitComposerAnswerDone(ctx);
+        const windowBody = ctx.page.locator('[id^="btw-question-body"]').filter({ visible: true }).first();
+        await windowBody.getByText(ANSWER).first().waitFor({ timeout: 10000 });
+
+        const response = await followUpFromWindow(ctx, followUp);
+        ctx.assert(response.status() === 200, `el seguimiento respondió ${response.status()}`);
+        await windowBody.getByText(followUp).first().waitFor({ timeout: 10000 });
+        await waitCount(ctx, windowBody.getByText(ANSWER), 2);
+
+        const forks = forkCalls(followUp);
+        ctx.assert(forks.length === 1, `debe haber un fork con el seguimiento: ${forks.length}`);
+        ctx.assert(forks[0].message.includes(`Question: ${first}\nAnswer: ${ANSWER}`),
+          'el seguimiento lleva la pregunta y la respuesta de su ventana');
+        ctx.assert(task.id, 'la tarea existe');
+        await shot(ctx, 'btw-followup-window');
+      },
+    },
+    {
+      name: 'btw questions: un seguimiento rechazado muestra su error en la ventana y conserva el texto escrito',
+      fn: async (ctx) => {
+        const task = await claudeTaskPage(ctx, `btw-refused-${tag}`);
+        const first = `¿Primera rechazada ${tag}?`;
+        const busy = `¿Seguimiento en curso ${tag}?`;
+        const refused = `¿Seguimiento rechazado ${tag}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, first);
+        await waitComposerAnswerDone(ctx);
+        const windowBody = ctx.page.locator('[id^="btw-question-body"]').filter({ visible: true }).first();
+        await windowBody.getByText(ANSWER).first().waitFor({ timeout: 10000 });
+
+        // The first follow-up streams for a few seconds: the second one meets the busy rule and is refused.
+        ctx.assert((await followUpFromWindow(ctx, busy)).status() === 200, 'el seguimiento en curso debe aceptarse');
+        const response = await followUpFromWindow(ctx, refused);
+        ctx.assert(response.status() === 409, `el seguimiento rechazado respondió ${response.status()}, debe ser 409`);
+        const notice = ctx.page.locator('[id^="btw-notice"]').filter({ visible: true }).first();
+        await notice.getByText('Todavía se está escribiendo una respuesta btw.').waitFor({ timeout: 5000 });
+        const box = ctx.page.locator('form[hx-post*="/ask"] [data-btw-input]').filter({ visible: true }).first();
+        ctx.assert(await box.inputValue() === refused, 'la caja conserva el texto del seguimiento rechazado');
+        ctx.assert(forkCalls(refused).length === 0, 'una pregunta rechazada no llega al fork');
+        ctx.assert(task.id, 'la tarea existe');
+        await shot(ctx, 'btw-followup-refused');
       },
     },
   ],

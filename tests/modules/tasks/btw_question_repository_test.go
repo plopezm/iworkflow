@@ -12,15 +12,40 @@ import (
 )
 
 // storedBtwQuestion is a streaming btw question of the task, asked at the given instant.
+// storedBtwQuestion is the first question of a new conversation: its id names the conversation too.
 func storedBtwQuestion(t *testing.T, taskID models.TaskID, question string, asked time.Time) models.StoredBtwQuestion {
 	t.Helper()
+	id := uuid.NewString()
 	return models.StoredBtwQuestion{
-		ID:       uuid.NewString(),
-		TaskID:   taskID,
-		Question: question,
-		Status:   models.BtwTurnStreaming,
-		AskedAt:  asked,
+		ID:             id,
+		ConversationID: id,
+		TaskID:         taskID,
+		Question:       question,
+		Status:         models.BtwTurnStreaming,
+		AskedAt:        asked,
 	}
+}
+
+// followUpBtwQuestion is a turn asked in the conversation of the first question.
+func followUpBtwQuestion(t *testing.T, taskID models.TaskID, conversationID string, question string, asked time.Time) models.StoredBtwQuestion {
+	t.Helper()
+	turn := storedBtwQuestion(t, taskID, question, asked)
+	turn.ConversationID = conversationID
+	return turn
+}
+
+// findTurn returns the stored turn of the task with the id, or nil when the task holds none.
+func findTurn(repo *Repo, taskID models.TaskID, id string) (*models.StoredBtwQuestion, error) {
+	listed, err := repo.BtwQuestions.ListByTask(bg(), taskID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range listed {
+		if listed[i].ID == id {
+			return &listed[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // addBtwQuestion stores the question and fails the test on error.
@@ -55,7 +80,7 @@ func TestBtwQuestionsListNewestFirstAndFindById(t *testing.T) {
 	assert.Equal(t, second.ID, listed[0].ID, "the newest question comes first, even when both share an instant")
 	assert.Equal(t, first.ID, listed[1].ID)
 
-	found, err := repo.BtwQuestions.Find(bg(), first.ID)
+	found, err := findTurn(repo, task.ID, first.ID)
 	require.NoError(t, err)
 	require.NotNil(t, found)
 	assert.Equal(t, first.ID, found.ID)
@@ -66,7 +91,7 @@ func TestBtwQuestionsListNewestFirstAndFindById(t *testing.T) {
 	assert.Nil(t, found.EndedAt)
 	assert.True(t, found.AskedAt.Equal(fixedClock), "asked at %s", found.AskedAt)
 
-	missing, err := repo.BtwQuestions.Find(bg(), uuid.NewString())
+	missing, err := findTurn(repo, task.ID, uuid.NewString())
 	require.NoError(t, err)
 	assert.Nil(t, missing)
 }
@@ -84,7 +109,7 @@ func TestBtwQuestionFinishStoresTheEndOnce(t *testing.T) {
 	require.NoError(t, repo.BtwQuestions.Finish(bg(), question.ID, models.BtwTurnDone, "Hola mundo", "", endedAt))
 	require.NoError(t, repo.BtwQuestions.Finish(bg(), question.ID, models.BtwTurnFailed, "", "tarde", endedAt.Add(time.Hour)))
 
-	found, err := repo.BtwQuestions.Find(bg(), question.ID)
+	found, err := findTurn(repo, task.ID, question.ID)
 	require.NoError(t, err)
 	require.NotNil(t, found)
 	assert.Equal(t, models.BtwTurnDone, found.Status)
@@ -108,14 +133,14 @@ func TestBtwQuestionsFailTheStreamingOnesAfterARestart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, failed, "only the streaming question is failed")
 
-	interrupted, err := repo.BtwQuestions.Find(bg(), streaming.ID)
+	interrupted, err := findTurn(repo, task.ID, streaming.ID)
 	require.NoError(t, err)
 	require.NotNil(t, interrupted)
 	assert.Equal(t, models.BtwTurnFailed, interrupted.Status)
 	assert.Equal(t, "the answer was interrupted by a restart", interrupted.Error)
 	require.NotNil(t, interrupted.EndedAt)
 
-	kept, err := repo.BtwQuestions.Find(bg(), answered.ID)
+	kept, err := findTurn(repo, task.ID, answered.ID)
 	require.NoError(t, err)
 	require.NotNil(t, kept)
 	assert.Equal(t, models.BtwTurnDone, kept.Status)
@@ -228,7 +253,7 @@ func TestDeleteByTaskRemovesOnlyThatTasksQuestionsAndNeverWritesThemBack(t *test
 	require.NoError(t, err)
 	assert.Empty(t, gone, "the questions of the deleted task are removed")
 	require.NoError(t, repo.BtwQuestions.Finish(bg(), streaming.ID, models.BtwTurnFailed, "", "the answer was stopped", fixedClock))
-	found, err := repo.BtwQuestions.Find(bg(), streaming.ID)
+	found, err := findTurn(repo, doomed.ID, streaming.ID)
 	require.NoError(t, err)
 	assert.Nil(t, found, "a question that ends after its deletion is not written back")
 	stays, err := repo.BtwQuestions.ListByTask(bg(), kept.ID)
@@ -243,4 +268,42 @@ func mustTaskID(t *testing.T) models.TaskID {
 	id, err := models.NewTaskID()
 	require.NoError(t, err)
 	return id
+}
+
+// A conversation is read on its own: its turns come oldest first, the turns of other conversations and of other tasks
+// stay out, and a conversation that does not exist is empty. Each turn keeps the id of its conversation.
+func TestBtwConversationTurnsAreReadTogetherOldestFirst(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	workspaceID := insertWorkspace(t, repo.DB, "/repos/conversation")
+	task := newTask(t, workspaceID, "uno", models.StatusIdle)
+	other := newTask(t, workspaceID, "dos", models.StatusIdle)
+	insertTask(t, repo, task)
+	insertTask(t, repo, other)
+
+	first := answeredBtwQuestion(t, repo, task.ID, "¿Qué cambió?")
+	otherFirst := answeredBtwQuestion(t, repo, task.ID, "¿Y en otra ventana?")
+	followUp := followUpBtwQuestion(t, task.ID, first.ID, "¿Y los tests?", fixedClock.Add(2*time.Minute))
+	addBtwQuestion(t, repo, followUp)
+
+	turns, err := repo.BtwQuestions.ListByConversation(bg(), task.ID, first.ID)
+	require.NoError(t, err)
+	require.Len(t, turns, 2, "the conversation holds its first question and its follow-up, and no other")
+	assert.Equal(t, first.ID, turns[0].ID, "the first question comes first")
+	assert.Equal(t, followUp.ID, turns[1].ID, "the follow-up comes after it")
+	assert.Equal(t, first.ID, turns[1].ConversationID, "a follow-up keeps the conversation of its first question")
+	assert.Equal(t, models.BtwTurnStreaming, turns[1].Status)
+
+	own, err := repo.BtwQuestions.ListByConversation(bg(), task.ID, otherFirst.ID)
+	require.NoError(t, err)
+	require.Len(t, own, 1)
+	assert.Equal(t, otherFirst.ID, own[0].ID)
+
+	missing, err := repo.BtwQuestions.ListByConversation(bg(), task.ID, uuid.NewString())
+	require.NoError(t, err)
+	assert.Empty(t, missing, "a conversation that does not exist has no turns")
+
+	foreign, err := repo.BtwQuestions.ListByConversation(bg(), other.ID, first.ID)
+	require.NoError(t, err)
+	assert.Empty(t, foreign, "a conversation is read only through its own task")
 }

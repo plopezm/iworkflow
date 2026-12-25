@@ -63,6 +63,13 @@ var (
 		De: "Eine btw-Antwort wird noch geschrieben.",
 		Fr: "Une réponse btw est encore en cours d’écriture.",
 	}
+	msgBtwConversationGone = i18n.Msg{
+		En: "The btw conversation does not exist.",
+		Es: "La conversación btw no existe.",
+		Zh: "btw 对话不存在。",
+		De: "Die btw-Unterhaltung existiert nicht.",
+		Fr: "La conversation btw n’existe pas.",
+	}
 	msgBtwTaskNotFound = i18n.Msg{
 		En: "The task does not exist.",
 		Es: "La tarea no existe.",
@@ -118,12 +125,13 @@ var (
 
 // BtwUseCase is the btw use case as the handlers use it. *application.Btw satisfies it.
 type BtwUseCase interface {
-	Ask(ctx context.Context, id models.TaskID, raw string) (models.BtwThread, error)
+	Ask(ctx context.Context, id models.TaskID, raw string) (models.StoredBtwQuestion, error)
+	FollowUp(ctx context.Context, id models.TaskID, conversationID string, raw string) (models.StoredBtwQuestion, error)
 }
 
-// BtwThreadReader reads the btw thread of a task. The tab of a question shows its live answer from it.
-type BtwThreadReader interface {
-	Snapshot(id models.TaskID) (models.BtwThread, bool)
+// BtwLiveReader reads the answer a task is writing. The window of a conversation shows its live text from it.
+type BtwLiveReader interface {
+	Live(id models.TaskID) (models.StoredBtwQuestion, bool)
 }
 
 // RuntimeCapabilityReader tells what the runtime of a task can do. The agent runtime router satisfies it.
@@ -138,7 +146,7 @@ type BtwLaunchReader interface {
 }
 
 // BtwHandlers takes the btw questions of the composer. They go to the fork of the session, never to the main
-// conversation, and their answers are read in the tab of each question.
+// conversation, and their answers are read in the window of their conversation.
 type BtwHandlers struct {
 	uc BtwUseCase
 }
@@ -167,7 +175,7 @@ func (h *BtwHandlers) ask(w http.ResponseWriter, r *http.Request) {
 		web.Render(w, r, http.StatusBadRequest, shared.ErrorText(msgBtwForm.T(ctx)))
 		return
 	}
-	thread, err := h.uc.Ask(ctx, id, question)
+	asked, err := h.uc.Ask(ctx, id, question)
 	if err != nil {
 		status, text := btwRefusal(ctx, id, err)
 		web.Render(w, r, status, shared.ErrorText(text))
@@ -175,8 +183,7 @@ func (h *BtwHandlers) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	// The list of the questions and the btw entry of the actions learn of the new question from the event.
 	w.Header().Set("HX-Trigger", state.BtwQuestionsChangedEvent)
-	asked := thread.Turns[len(thread.Turns)-1]
-	web.Render(w, r, http.StatusOK, components.BtwOpened(id.String(), asked.ID, asked.Question))
+	web.Render(w, r, http.StatusOK, components.BtwOpened(id.String(), asked.ConversationID, asked.Question))
 }
 
 // btwRefusal maps the error of a question to its status and its text. An unexpected error is logged and answered
@@ -193,6 +200,8 @@ func btwRefusal(ctx context.Context, id models.TaskID, err error) (int, string) 
 		return http.StatusConflict, msgBtwNotRunnable.T(ctx)
 	case errors.Is(err, werrors.ErrBtwBusy):
 		return http.StatusConflict, msgBtwBusy.T(ctx)
+	case errors.Is(err, werrors.ErrBtwQuestionNotFound):
+		return http.StatusNotFound, msgBtwConversationGone.T(ctx)
 	case errors.Is(err, werrors.NotFound("")):
 		return http.StatusNotFound, msgBtwTaskNotFound.T(ctx)
 	default:

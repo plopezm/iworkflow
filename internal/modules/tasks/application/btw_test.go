@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,30 +23,31 @@ const btwHeader = "This is a side conversation about the task, outside its main 
 type btwAsk func(ctx context.Context, sink func(models.BtwEvent)) error
 
 type btwFixture struct {
-	btw  *application.Btw
-	port *btwRuntimeFake
-	task models.Task
+	btw   *application.Btw
+	port  *btwRuntimeFake
+	store *btwStoreFake
+	task  models.Task
 }
 
-// newBtwFixture wires the use case over a repository holding task, a runtime that declares btw as capable and a
-// fake fork. The use case is closed when the test ends.
+// newBtwFixture wires the use case over a store, a task, a runtime that declares btw as capable (or not) and a fake fork.
+// The use case is closed when the test ends.
 func newBtwFixture(t *testing.T, task models.Task, capable bool, ask btwAsk) btwFixture {
 	t.Helper()
 	lifecycle, _ := newLifecycle(newFakeRepository(task))
 	port := &btwRuntimeFake{ask: ask}
-	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: capable}, port, newBtwStoreFake(), clock, btwUUIDs)
+	store := newBtwStoreFake()
+	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: capable}, port, store, clock, btwUUIDs)
 	t.Cleanup(btw.Close)
-	return btwFixture{btw: btw, port: port, task: task}
+	return btwFixture{btw: btw, port: port, store: store, task: task}
 }
 
-// awaitIdle waits until the last turn of the thread is no longer streaming and returns the thread.
-func awaitIdle(t *testing.T, btw *application.Btw, id models.TaskID) models.BtwThread {
+// awaitIdle waits until no answer of the task is written any more.
+func awaitIdle(t *testing.T, btw *application.Btw, id models.TaskID) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		current, ok := btw.Snapshot(id)
-		if ok && !current.Streaming() {
-			return current
+		if _, live := btw.Live(id); !live {
+			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("the btw answer did not end")
@@ -69,7 +69,7 @@ func awaitAsks(t *testing.T, port *btwRuntimeFake, n int) {
 	}
 }
 
-// historyPrompt builds the prompt the tests expect when the thread has earlier pairs.
+// historyPrompt builds the prompt the tests expect when the conversation has earlier answered turns.
 func historyPrompt(pairs [][2]string, current string) string {
 	var b strings.Builder
 	b.WriteString(btwHeader + "\n\nEarlier side questions and their answers:\n\n")
@@ -78,6 +78,21 @@ func historyPrompt(pairs [][2]string, current string) string {
 	}
 	b.WriteString("Current question:\n" + current)
 	return b.String()
+}
+
+// answerEach returns a fork that answers the i-th question with answers[i]; a turn listed in failed fails instead.
+func answerEach(answers []string, failed map[int]bool) (btwAsk, *atomic.Int64) {
+	var call atomic.Int64
+	ask := func(_ context.Context, sink func(models.BtwEvent)) error {
+		index := int(call.Add(1) - 1)
+		if failed[index] {
+			return errors.New("fallo")
+		}
+		sink(models.NewBtwDelta(answers[index]))
+		sink(models.NewBtwDone(0))
+		return nil
+	}
+	return ask, &call
 }
 
 func TestBtwAskStreamsDeltasThenDone(t *testing.T) {
@@ -95,23 +110,24 @@ func TestBtwAskStreamsDeltasThenDone(t *testing.T) {
 		return nil
 	})
 
-	thread, err := fx.btw.Ask(context.Background(), task.ID, "  ¿Qué cambió?  ")
+	asked, err := fx.btw.Ask(context.Background(), task.ID, "  ¿Qué cambió?  ")
 	require.NoError(t, err)
-	assert.Equal(t, fixedNow, thread.ForkedAt)
-	require.Len(t, thread.Turns, 1)
-	assert.Equal(t, "¿Qué cambió?", thread.Turns[0].Question)
-	assert.Equal(t, models.BtwTurnStreaming, thread.Turns[0].Status)
-	assert.Empty(t, thread.Turns[0].Answer)
-	assert.True(t, thread.Streaming())
+	assert.Equal(t, "¿Qué cambió?", asked.Question)
+	assert.Equal(t, models.BtwTurnStreaming, asked.Status)
+	assert.Equal(t, asked.ID, asked.ConversationID, "the first question names its conversation")
+
+	live, ok := fx.btw.Live(task.ID)
+	require.True(t, ok)
+	assert.Equal(t, asked.ID, live.ID)
+	assert.Empty(t, live.Answer)
 
 	close(proceed)
-	finished := awaitIdle(t, fx.btw, task.ID)
-	require.Len(t, finished.Turns, 1)
-	assert.Equal(t, "Hola mundo", finished.Turns[0].Answer)
-	assert.Equal(t, models.BtwTurnDone, finished.Turns[0].Status)
-	assert.Empty(t, finished.Turns[0].Error)
-	assert.Equal(t, 120, finished.Tokens)
-	assert.Equal(t, fixedNow, finished.ForkedAt)
+	awaitIdle(t, fx.btw, task.ID)
+	stored := fx.store.all()
+	require.Len(t, stored, 1)
+	assert.Equal(t, "Hola mundo", stored[0].Answer)
+	assert.Equal(t, models.BtwTurnDone, stored[0].Status)
+	assert.Empty(t, stored[0].Error)
 
 	calls := fx.port.asked()
 	require.Len(t, calls, 1)
@@ -139,12 +155,12 @@ func TestBtwAskRejectsBeforeForking(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newBtwFixture(t, tc.task, tc.capable, nil)
-			thread, err := fx.btw.Ask(context.Background(), tc.task.ID, tc.question)
+			_, err := fx.btw.Ask(context.Background(), tc.task.ID, tc.question)
 			require.ErrorIs(t, err, tc.wantErr)
-			assert.Empty(t, thread.Turns)
 			assert.Empty(t, fx.port.asked(), "the fork must not start")
-			_, ok := fx.btw.Snapshot(tc.task.ID)
-			assert.False(t, ok, "no thread must be created")
+			assert.Empty(t, fx.store.all(), "a refused question is not stored")
+			_, live := fx.btw.Live(tc.task.ID)
+			assert.False(t, live, "no answer must be written")
 		})
 	}
 }
@@ -164,6 +180,8 @@ func withoutWorktree(task models.Task) models.Task {
 	return task
 }
 
+// One streaming answer per task: a question sent while one streams is refused and nothing of it is stored or forked.
+// The next question, once the answer ended, is a follow-up of the same conversation.
 func TestBtwAskIsBusyWhileTheAnswerStreams(t *testing.T) {
 	task := newTask(models.StatusRunning)
 	release := make(chan struct{})
@@ -178,27 +196,27 @@ func TestBtwAskIsBusyWhileTheAnswerStreams(t *testing.T) {
 		return nil
 	})
 
-	_, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué?")
+	first, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué?")
 	require.NoError(t, err)
 	awaitAsks(t, fx.port, 1)
 
 	_, err = fx.btw.Ask(context.Background(), task.ID, "otra")
 	require.ErrorIs(t, err, werrors.ErrBtwBusy)
+	_, err = fx.btw.FollowUp(context.Background(), task.ID, first.ID, "otra")
+	require.ErrorIs(t, err, werrors.ErrBtwBusy, "a follow-up waits for the answer too")
 	assert.Len(t, fx.port.asked(), 1, "a rejected question must not reach the fork")
-	during, ok := fx.btw.Snapshot(task.ID)
-	require.True(t, ok)
-	assert.Len(t, during.Turns, 1, "a rejected question must not be appended")
+	assert.Len(t, fx.store.all(), 1, "a rejected question must not be stored")
 
 	close(release)
-	first := awaitIdle(t, fx.btw, task.ID)
-	assert.Equal(t, "ok", first.Turns[0].Answer)
-
-	_, err = fx.btw.Ask(context.Background(), task.ID, "¿Y ahora?")
+	awaitIdle(t, fx.btw, task.ID)
+	_, err = fx.btw.FollowUp(context.Background(), task.ID, first.ID, "¿Y ahora?")
 	require.NoError(t, err, "a finished answer must allow the next question")
-	second := awaitIdle(t, fx.btw, task.ID)
-	require.Len(t, second.Turns, 2)
-	assert.Equal(t, "¿Y ahora?", second.Turns[1].Question)
-	assert.Equal(t, models.BtwTurnDone, second.Turns[1].Status)
+	awaitIdle(t, fx.btw, task.ID)
+	conversation, err := fx.btw.Conversation(context.Background(), task.ID, first.ID)
+	require.NoError(t, err)
+	require.Len(t, conversation.Turns, 2)
+	assert.Equal(t, "¿Y ahora?", conversation.Turns[1].Question)
+	assert.Equal(t, models.BtwTurnDone, conversation.Turns[1].Status)
 }
 
 func TestBtwEachTurnEndsExactlyOnce(t *testing.T) {
@@ -208,7 +226,6 @@ func TestBtwEachTurnEndsExactlyOnce(t *testing.T) {
 		wantStatus models.BtwTurnStatus
 		wantAnswer string
 		wantError  string
-		wantTokens int
 	}{
 		{
 			name:       "error without events fails with its message",
@@ -242,7 +259,7 @@ func TestBtwEachTurnEndsExactlyOnce(t *testing.T) {
 				sink(models.NewBtwDone(10))
 				return nil
 			},
-			wantStatus: models.BtwTurnFailed, wantError: "empty answer", wantTokens: 10,
+			wantStatus: models.BtwTurnFailed, wantError: "empty answer",
 		},
 		{
 			name: "an error keeps only its first line",
@@ -258,7 +275,7 @@ func TestBtwEachTurnEndsExactlyOnce(t *testing.T) {
 				sink(models.NewBtwDone(5))
 				return errors.New("tarde")
 			},
-			wantStatus: models.BtwTurnDone, wantAnswer: "hola", wantTokens: 5,
+			wantStatus: models.BtwTurnDone, wantAnswer: "hola",
 		},
 		{
 			name: "events after the terminal one are ignored",
@@ -269,7 +286,7 @@ func TestBtwEachTurnEndsExactlyOnce(t *testing.T) {
 				sink(models.NewBtwDone(9))
 				return nil
 			},
-			wantStatus: models.BtwTurnFailed, wantAnswer: "a", wantError: "x", wantTokens: 0,
+			wantStatus: models.BtwTurnFailed, wantAnswer: "a", wantError: "x",
 		},
 	}
 	for _, tc := range tests {
@@ -279,17 +296,17 @@ func TestBtwEachTurnEndsExactlyOnce(t *testing.T) {
 			_, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué?")
 			require.NoError(t, err)
 
-			thread := awaitIdle(t, fx.btw, task.ID)
-			require.Len(t, thread.Turns, 1)
-			turn := thread.Turns[0]
-			assert.Equal(t, tc.wantStatus, turn.Status)
-			assert.Equal(t, tc.wantAnswer, turn.Answer)
-			assert.Equal(t, tc.wantError, turn.Error)
-			assert.Equal(t, tc.wantTokens, thread.Tokens)
+			awaitIdle(t, fx.btw, task.ID)
+			stored := fx.store.all()
+			require.Len(t, stored, 1)
+			assert.Equal(t, tc.wantStatus, stored[0].Status)
+			assert.Equal(t, tc.wantAnswer, stored[0].Answer)
+			assert.Equal(t, tc.wantError, stored[0].Error)
 		})
 	}
 }
 
+// A follow-up carries the answered turns of its own conversation, read from the store, and nothing else.
 func TestBtwFollowUpPromptCarriesTheHistory(t *testing.T) {
 	long := strings.Repeat("é", 2500)
 	capped := strings.Repeat("é", 2000) + "…"
@@ -341,18 +358,14 @@ func TestBtwFollowUpPromptCarriesTheHistory(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			task := newTask(models.StatusIdle)
-			var call atomic.Int64
-			fx := newBtwFixture(t, task, true, func(_ context.Context, sink func(models.BtwEvent)) error {
-				index := int(call.Add(1) - 1)
-				if tc.failed[index] {
-					return errors.New("fallo")
-				}
-				sink(models.NewBtwDelta(tc.answers[index]))
-				sink(models.NewBtwDone(0))
-				return nil
-			})
-			for _, question := range tc.questions {
-				_, err := fx.btw.Ask(context.Background(), task.ID, question)
+			ask, _ := answerEach(tc.answers, tc.failed)
+			fx := newBtwFixture(t, task, true, ask)
+
+			root, err := fx.btw.Ask(context.Background(), task.ID, tc.questions[0])
+			require.NoError(t, err)
+			awaitIdle(t, fx.btw, task.ID)
+			for _, question := range tc.questions[1:] {
+				_, err := fx.btw.FollowUp(context.Background(), task.ID, root.ID, question)
 				require.NoError(t, err)
 				awaitIdle(t, fx.btw, task.ID)
 			}
@@ -364,10 +377,135 @@ func TestBtwFollowUpPromptCarriesTheHistory(t *testing.T) {
 	}
 }
 
+// A question asked as a new conversation has no earlier turns, even when another conversation of the task has answers.
+func TestBtwNewConversationCarriesNoHistory(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	ask, _ := answerEach([]string{"Se añadió el login.", "Otra ventana."}, nil)
+	fx := newBtwFixture(t, task, true, ask)
+	_, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué cambió?")
+	require.NoError(t, err)
+	awaitIdle(t, fx.btw, task.ID)
+
+	other, err := fx.btw.Ask(context.Background(), task.ID, "¿Y en otra ventana?")
+	require.NoError(t, err)
+	awaitIdle(t, fx.btw, task.ID)
+
+	calls := fx.port.asked()
+	require.Len(t, calls, 2)
+	assert.Equal(t, btwHeader+"\n\nQuestion:\n¿Y en otra ventana?", calls[1].prompt)
+	assert.Equal(t, other.ID, other.ConversationID, "a new conversation is named by its own first question")
+}
+
+// The history of a follow-up is read from the store, so a conversation answered by an earlier process still carries its
+// context after a restart.
+func TestBtwFollowUpAfterARestartCarriesTheStoredHistory(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	store := newBtwStoreFake()
+	before := newBtwStoredFixture(t, task, store, answerOK("Se añadió el login."))
+	root, err := before.btw.Ask(context.Background(), task.ID, "¿Qué cambió?")
+	require.NoError(t, err)
+	awaitIdle(t, before.btw, task.ID)
+	before.btw.Close()
+
+	after := newBtwStoredFixture(t, task, store, answerOK("Sí, con tests."))
+	_, err = after.btw.FollowUp(context.Background(), task.ID, root.ID, "¿Y los tests?")
+	require.NoError(t, err)
+	awaitIdle(t, after.btw, task.ID)
+
+	calls := after.port.asked()
+	require.Len(t, calls, 1)
+	assert.Equal(t, historyPrompt([][2]string{{"¿Qué cambió?", "Se añadió el login."}}, "¿Y los tests?"), calls[0].prompt)
+}
+
+// A follow-up names a conversation of its own task. Another task's conversation, or one that does not exist, is not found and
+// forks nothing.
+func TestBtwFollowUpOfAnotherTasksConversationIsNotFound(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	other := newTask(models.StatusIdle)
+	lifecycle, _ := newLifecycle(newFakeRepository(task, other))
+	port := &btwRuntimeFake{ask: answerOK("hola")}
+	store := newBtwStoreFake()
+	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, store, clock, btwUUIDs)
+	t.Cleanup(btw.Close)
+	fx := btwFixture{btw: btw, port: port, store: store, task: task}
+	root, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué?")
+	require.NoError(t, err)
+	awaitIdle(t, fx.btw, task.ID)
+
+	_, err = fx.btw.FollowUp(context.Background(), other.ID, root.ID, "¿Y?")
+	assert.ErrorIs(t, err, werrors.ErrBtwQuestionNotFound)
+	_, err = fx.btw.FollowUp(context.Background(), task.ID, "no-such-conversation", "¿Y?")
+	assert.ErrorIs(t, err, werrors.ErrBtwQuestionNotFound)
+	_, err = fx.btw.FollowUp(context.Background(), task.ID, "", "¿Y?")
+	assert.ErrorIs(t, err, werrors.ErrBtwQuestionNotFound)
+	assert.Len(t, fx.port.asked(), 1, "a refused follow-up forks nothing")
+	assert.Len(t, store.all(), 1, "a refused follow-up stores nothing")
+}
+
+// Each conversation is one entry of the list, newest first, and its turns come oldest first.
+func TestBtwConversationsGroupTheTurnsOfEachWindow(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	ask, _ := answerEach([]string{"a1", "a2", "a3"}, nil)
+	fx := newBtwFixture(t, task, true, ask)
+	first, err := fx.btw.Ask(context.Background(), task.ID, "q1")
+	require.NoError(t, err)
+	awaitIdle(t, fx.btw, task.ID)
+	second, err := fx.btw.Ask(context.Background(), task.ID, "q2")
+	require.NoError(t, err)
+	awaitIdle(t, fx.btw, task.ID)
+	followUp, err := fx.btw.FollowUp(context.Background(), task.ID, first.ID, "q3")
+	require.NoError(t, err)
+	awaitIdle(t, fx.btw, task.ID)
+
+	conversations, err := fx.btw.Conversations(context.Background(), task.ID)
+	require.NoError(t, err)
+	require.Len(t, conversations, 2)
+	assert.Equal(t, first.ID, conversations[0].ID, "the conversation with the newest turn comes first")
+	require.Len(t, conversations[0].Turns, 2)
+	assert.Equal(t, first.ID, conversations[0].Turns[0].ID, "the first question comes first")
+	assert.Equal(t, followUp.ID, conversations[0].Turns[1].ID)
+	assert.Equal(t, second.ID, conversations[1].ID)
+	assert.Len(t, conversations[1].Turns, 1)
+}
+
+// Live is a copy of the answer being written: changing it changes nothing.
+func TestBtwLiveIsACopy(t *testing.T) {
+	task := newTask(models.StatusIdle)
+	proceed := make(chan struct{})
+	fx := newBtwFixture(t, task, true, func(ctx context.Context, sink func(models.BtwEvent)) error {
+		sink(models.NewBtwDelta("uno"))
+		select {
+		case <-proceed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		sink(models.NewBtwDone(3))
+		return nil
+	})
+	_, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué?")
+	require.NoError(t, err)
+	awaitAsks(t, fx.port, 1)
+	require.Eventually(t, func() bool {
+		live, ok := fx.btw.Live(task.ID)
+		return ok && live.Answer == "uno"
+	}, 5*time.Second, time.Millisecond)
+
+	first, ok := fx.btw.Live(task.ID)
+	require.True(t, ok)
+	first.Answer = "mutado"
+	first.Question = "mutado"
+
+	second, ok := fx.btw.Live(task.ID)
+	require.True(t, ok)
+	assert.Equal(t, "uno", second.Answer)
+	assert.Equal(t, "¿Qué?", second.Question)
+	close(proceed)
+}
+
 func TestBtwDiscardCancelsTheBlockedForkAndLeavesNothing(t *testing.T) {
 	task := newTask(models.StatusIdle)
-	returned := make(chan struct{})
 	var sawCancel atomic.Bool
+	returned := make(chan struct{})
 	fx := newBtwFixture(t, task, true, func(ctx context.Context, _ func(models.BtwEvent)) error {
 		defer close(returned)
 		<-ctx.Done()
@@ -385,39 +523,12 @@ func TestBtwDiscardCancelsTheBlockedForkAndLeavesNothing(t *testing.T) {
 		t.Fatal("Discard returned before the fork left")
 	}
 	assert.True(t, sawCancel.Load(), "the fork must see its context cancelled")
-	_, ok := fx.btw.Snapshot(task.ID)
-	assert.False(t, ok, "the thread must be gone")
+	_, ok := fx.btw.Live(task.ID)
+	assert.False(t, ok, "the answer in progress must be gone")
 
 	fx.btw.Discard(task.ID)
-	_, ok = fx.btw.Snapshot(task.ID)
+	_, ok = fx.btw.Live(task.ID)
 	assert.False(t, ok, "a second discard changes nothing")
-}
-
-// TestBtwWritesNothingToStorage proves the thread is in memory only: a full question, its answer and the discard
-// leave no row, no task event and no status change behind.
-func TestBtwWritesNothingToStorage(t *testing.T) {
-	task := newTask(models.StatusIdle)
-	repo := newFakeRepository(task)
-	lifecycle, publisher := newLifecycle(repo)
-	port := &btwRuntimeFake{ask: func(_ context.Context, sink func(models.BtwEvent)) error {
-		sink(models.NewBtwDelta("respuesta"))
-		sink(models.NewBtwDone(7))
-		return nil
-	}}
-	btw := application.NewBtw(lifecycle, btwAgentRuntimeFake{btw: true}, port, newBtwStoreFake(), clock, btwUUIDs)
-	t.Cleanup(btw.Close)
-
-	_, err := btw.Ask(context.Background(), task.ID, "¿Qué?")
-	require.NoError(t, err)
-	awaitIdle(t, btw, task.ID)
-	btw.Discard(task.ID)
-
-	assert.Empty(t, repo.events, "no task event may be appended")
-	assert.Empty(t, repo.statuses, "the status must not change")
-	assert.Zero(t, repo.insertCalls, "no task may be inserted")
-	for _, event := range publisher.published {
-		assert.IsType(t, models.BtwQuestionsChangedEventKind{}, event.Kind, "the only notice the thread sends to the task stream is the btw one")
-	}
 }
 
 func TestBtwCloseCancelsAndWaitsForTheForks(t *testing.T) {
@@ -460,68 +571,19 @@ func TestBtwForkOutlivesTheRequestThatStartedIt(t *testing.T) {
 	cancel()
 	close(proceed)
 
-	thread := awaitIdle(t, fx.btw, task.ID)
-	assert.Equal(t, models.BtwTurnDone, thread.Turns[0].Status)
-	assert.Equal(t, "sigue", thread.Turns[0].Answer)
-}
-
-func TestBtwSnapshotIsACopy(t *testing.T) {
-	task := newTask(models.StatusIdle)
-	fx := newBtwFixture(t, task, true, func(_ context.Context, sink func(models.BtwEvent)) error {
-		sink(models.NewBtwDelta("uno"))
-		sink(models.NewBtwDone(3))
-		return nil
-	})
-	_, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué?")
-	require.NoError(t, err)
 	awaitIdle(t, fx.btw, task.ID)
-
-	first, ok := fx.btw.Snapshot(task.ID)
-	require.True(t, ok)
-	first.Turns[0].Answer = "mutado"
-	first.Turns[0].Question = "mutado"
-	first.Turns = append(first.Turns, models.BtwTurn{Question: "fantasma"})
-	first.Tokens = 999
-
-	second, ok := fx.btw.Snapshot(task.ID)
-	require.True(t, ok)
-	require.Len(t, second.Turns, 1)
-	assert.Equal(t, "uno", second.Turns[0].Answer)
-	assert.Equal(t, "¿Qué?", second.Turns[0].Question)
-	assert.Equal(t, 3, second.Tokens)
+	stored := fx.store.all()
+	require.Len(t, stored, 1)
+	assert.Equal(t, models.BtwTurnDone, stored[0].Status)
+	assert.Equal(t, "sigue", stored[0].Answer)
 }
 
-func TestBtwSnapshotWhileStreamingIsSafe(t *testing.T) {
-	task := newTask(models.StatusIdle)
-	proceed := make(chan struct{})
-	fx := newBtwFixture(t, task, true, func(_ context.Context, sink func(models.BtwEvent)) error {
-		<-proceed
-		for range 200 {
-			sink(models.NewBtwDelta("x"))
-		}
-		sink(models.NewBtwDone(1))
-		return nil
-	})
-	_, err := fx.btw.Ask(context.Background(), task.ID, "¿Qué?")
+// lastTurnStatus returns the status of the newest stored turn of the task, or fails the test when there is none.
+func lastTurnStatus(t *testing.T, btw *application.Btw, id models.TaskID) models.BtwTurnStatus {
+	t.Helper()
+	conversations, err := btw.Conversations(context.Background(), id)
 	require.NoError(t, err)
-
-	var readers sync.WaitGroup
-	for range 4 {
-		readers.Add(1)
-		go func() {
-			defer readers.Done()
-			for range 200 {
-				copied, ok := fx.btw.Snapshot(task.ID)
-				if ok {
-					copied.Turns[0].Answer += "y"
-					copied.Turns = copied.Turns[:0]
-				}
-			}
-		}()
-	}
-	close(proceed)
-	readers.Wait()
-
-	thread := awaitIdle(t, fx.btw, task.ID)
-	assert.Equal(t, strings.Repeat("x", 200), thread.Turns[0].Answer, "mutating snapshots must not reach the job")
+	require.NotEmpty(t, conversations, "the task has no btw question")
+	turns := conversations[0].Turns
+	return turns[len(turns)-1].Status
 }

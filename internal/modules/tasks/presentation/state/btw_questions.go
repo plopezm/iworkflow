@@ -6,23 +6,42 @@ import (
 	"unicode/utf8"
 )
 
-// BtwQuestionView is one stored btw question of a task as the list and the answer tab draw it: its turn (question,
-// answer, status and error) and the local time it was asked. ID names it in the list, in its tab and in the store.
-type BtwQuestionView struct {
+// BtwConversationView is one btw conversation of a task as the list and the window draw it: its turns, oldest first, and
+// when its first question was asked. ID names it in the list and is the address of its window; it is the id of the first
+// question, which does not change when a follow-up is asked.
+type BtwConversationView struct {
 	ID      string
 	AskedAt string
-	Turn    BtwTurnView
+	Turns   []BtwTurnView
 }
 
-// BtwQuestionsView is the list of the btw questions of a task: one card per question, newest first, and how many answers
-// are still being written. CanAsk says the task takes new questions, which is when the list offers the ask box. Scope is
-// the page instance the list answers to.
+// Streaming reports whether a turn of the conversation is still being written.
+func (c BtwConversationView) Streaming() bool {
+	for _, turn := range c.Turns {
+		if turn.Status == BtwStreaming {
+			return true
+		}
+	}
+	return false
+}
+
+// Last is the newest turn of the conversation: the one the card of the list shows. It is zero when there is no turn.
+func (c BtwConversationView) Last() BtwTurnView {
+	if len(c.Turns) == 0 {
+		return BtwTurnView{}
+	}
+	return c.Turns[len(c.Turns)-1]
+}
+
+// BtwQuestionsView is the list of the btw conversations of a task: one card per conversation, the one with the newest turn
+// first, and how many answers are still being written. CanAsk says the task takes new questions, which is when the list offers
+// the ask box. Scope is the page instance the list answers to.
 type BtwQuestionsView struct {
-	Scope     string
-	TaskID    string
-	Questions []BtwQuestionView
-	Answering int
-	CanAsk    bool
+	Scope         string
+	TaskID        string
+	Conversations []BtwConversationView
+	Answering     int
+	CanAsk        bool
 }
 
 // BtwListSummary is what the actions tab needs of the list: whether it offers the entry, and how many answers are being
@@ -32,37 +51,41 @@ type BtwListSummary struct {
 	Answering int
 }
 
-// BtwQuestionPage is the answer tab of one question. Found is false when the question is not one of the task.
+// BtwQuestionPage is the window of one conversation. Found is false when the task has no such conversation. CanAsk says the
+// window offers its box for a follow-up, the same rule as the list's box.
 type BtwQuestionPage struct {
-	Scope    string
-	TaskID   string
-	Question BtwQuestionView
-	Found    bool
+	Scope        string
+	TaskID       string
+	Conversation BtwConversationView
+	Found        bool
+	CanAsk       bool
 }
 
-// NewBtwQuestionsView builds the list of a task from its questions, in the order they are given.
-func NewBtwQuestionsView(scope string, taskID string, questions []BtwQuestionView, canAsk bool) BtwQuestionsView {
+// NewBtwQuestionsView builds the list of a task from its conversations, in the order they are given.
+func NewBtwQuestionsView(scope string, taskID string, conversations []BtwConversationView, canAsk bool) BtwQuestionsView {
 	return BtwQuestionsView{
-		Scope:     scope,
-		TaskID:    taskID,
-		Questions: questions,
-		Answering: countAnswering(questions),
-		CanAsk:    canAsk,
+		Scope:         scope,
+		TaskID:        taskID,
+		Conversations: conversations,
+		Answering:     countAnswering(conversations),
+		CanAsk:        canAsk,
 	}
 }
 
 // NewBtwListSummary tells what the entry of the list offers: the entry shows when the runtime answers btw questions, or
-// when the task has questions to consult, which a finished task keeps.
-func NewBtwListSummary(canBtw bool, questions []BtwQuestionView) BtwListSummary {
-	return BtwListSummary{Offered: canBtw || len(questions) > 0, Answering: countAnswering(questions)}
+// when the task has conversations to consult, which a finished task keeps.
+func NewBtwListSummary(canBtw bool, conversations []BtwConversationView) BtwListSummary {
+	return BtwListSummary{Offered: canBtw || len(conversations) > 0, Answering: countAnswering(conversations)}
 }
 
-// countAnswering is the number of questions whose answer is still being written.
-func countAnswering(questions []BtwQuestionView) int {
+// countAnswering is the number of turns, in all the conversations, whose answer is still being written.
+func countAnswering(conversations []BtwConversationView) int {
 	count := 0
-	for _, question := range questions {
-		if question.Turn.Status == BtwStreaming {
-			count++
+	for _, conversation := range conversations {
+		for _, turn := range conversation.Turns {
+			if turn.Status == BtwStreaming {
+				count++
+			}
 		}
 	}
 	return count
@@ -105,9 +128,14 @@ func BtwQuestionTabPath(taskID string, questionID string) string {
 	return TaskPath(taskID) + "/questions/" + url.PathEscape(questionID)
 }
 
-// BtwQuestionBodyPath is the address of the answer alone: what the answer tab asks for when it refreshes.
+// BtwQuestionBodyPath is the address of the turns of a conversation alone: what its window asks for when they refresh.
 func BtwQuestionBodyPath(taskID string, questionID string, scope string) string {
 	return ScopedPath(TaskPath(taskID)+"/question-body/"+url.PathEscape(questionID), scope)
+}
+
+// BtwFollowUpPath is the address the box of a window posts its follow-up to. The answer is the notice of the box.
+func BtwFollowUpPath(taskID string, questionID string, scope string) string {
+	return ScopedPath(TaskPath(taskID)+"/questions/"+url.PathEscape(questionID)+"/ask", scope)
 }
 
 // BtwQuestionsAskPath is the address the ask box of the list posts its question to. The answer is the list again.
@@ -131,15 +159,27 @@ func BtwQuestionsListID(scope string) string {
 	return Scoped("btw-questions-list", scope)
 }
 
-// BtwQuestionBodyID is the id of the answer tab of a question in a scope.
+// BtwQuestionBodyID is the id of the window of a conversation in a scope.
 func BtwQuestionBodyID(scope string) string {
 	return Scoped("btw-question-body", scope)
+}
+
+// BtwTurnsID is the id of the turns of a window in a scope: the element that refreshes while its answer is written. The box
+// of the window is outside it, so a refresh never clears what the reader types.
+func BtwTurnsID(scope string) string {
+	return Scoped("btw-turns", scope)
+}
+
+// BtwNoticeID is the id of the notice of the box of a window in a scope: where a refused follow-up shows why.
+func BtwNoticeID(scope string) string {
+	return Scoped("btw-notice", scope)
 }
 
 // btwQuestionTitleRunes is the longest title a question takes in its tab, the ellipsis included.
 const btwQuestionTitleRunes = 40
 
-// BtwQuestionTitle is the title of the tab of a question: its text on one line, cut with an ellipsis when it is long.
+// BtwQuestionTitle is the title of the tab of a conversation: the text of its first question on one line, cut with an
+// ellipsis when it is long.
 func BtwQuestionTitle(question string) string {
 	line := strings.Join(strings.Fields(question), " ")
 	if utf8.RuneCountInString(line) <= btwQuestionTitleRunes {

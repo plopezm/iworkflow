@@ -20,15 +20,17 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// BtwQuestionsReader reads the stored btw questions of a task. *application.Btw satisfies it.
+// BtwQuestionsReader reads the stored btw conversations of a task. *application.Btw satisfies it.
 type BtwQuestionsReader interface {
-	Questions(ctx context.Context, id models.TaskID) ([]models.StoredBtwQuestion, error)
-	Question(ctx context.Context, id models.TaskID, questionID string) (models.StoredBtwQuestion, error)
+	Conversations(ctx context.Context, id models.TaskID) ([]models.BtwConversation, error)
+	Conversation(ctx context.Context, id models.TaskID, conversationID string) (models.BtwConversation, error)
 }
 
-// BtwAsker asks a btw question about a task. *application.Btw satisfies it.
+// BtwAsker asks the btw questions of a task: a new conversation from the list's box, or a follow-up in a window. *application.Btw
+// satisfies it.
 type BtwAsker interface {
-	Ask(ctx context.Context, id models.TaskID, raw string) (models.BtwThread, error)
+	Ask(ctx context.Context, id models.TaskID, raw string) (models.StoredBtwQuestion, error)
+	FollowUp(ctx context.Context, id models.TaskID, conversationID string, raw string) (models.StoredBtwQuestion, error)
 }
 
 // TaskBtwQuestionsRouteName is the dock route name of the list of the btw questions of a task.
@@ -66,34 +68,36 @@ func (h *DetailHandlers) btwQuestionRoutes() []dock.Route {
 	}}
 }
 
-// btwQuestionTab is the answer tab of one question of a task. An address that is not a task identifier shows the error.
-func (h *DetailHandlers) btwQuestionTab(ctx context.Context, rawID string, questionID string) templ.Component {
+// btwQuestionTab is the window of one conversation of a task. An address that is not a task identifier shows the error.
+func (h *DetailHandlers) btwQuestionTab(ctx context.Context, rawID string, conversationID string) templ.Component {
 	id, err := models.ParseTaskID(rawID)
 	if err != nil {
 		return shared.ErrorText(err.Error())
 	}
-	page, err := h.btwQuestionPage(ctx, id, questionID, newScope())
+	page, err := h.btwQuestionPage(ctx, id, conversationID, newScope())
 	if err != nil {
 		return shared.ErrorText(err.Error())
 	}
+	page.CanAsk = h.btwAskable(ctx, id)
 	return components.BtwQuestionBody(page)
 }
 
-// btwQuestionTitle is the title of the answer tab: its question on one line, or the plain name when it cannot be read.
-func (h *DetailHandlers) btwQuestionTitle(ctx context.Context, rawID string, questionID string) string {
+// btwQuestionTitle is the title of the window: the first question of its conversation on one line, or the plain name when
+// it cannot be read.
+func (h *DetailHandlers) btwQuestionTitle(ctx context.Context, rawID string, conversationID string) string {
 	id, err := models.ParseTaskID(rawID)
 	if err != nil {
 		return components.BtwQuestionFallbackTitle(ctx)
 	}
-	page, err := h.btwQuestionPage(ctx, id, questionID, "")
+	page, err := h.btwQuestionPage(ctx, id, conversationID, "")
 	if err != nil || !page.Found {
 		return components.BtwQuestionFallbackTitle(ctx)
 	}
-	return state.BtwQuestionTitle(page.Question.Turn.Question)
+	return state.BtwQuestionTitle(page.Conversation.Turns[0].Question)
 }
 
-// btwQuestionBody answers the answer tab of a question again while its answer is written. A failed read is shown in its
-// place.
+// btwQuestionBody answers the turns of a conversation again while its answer is written. A failed read is shown in their
+// place. Only the turns are answered: the box of the window is outside them and keeps what was typed.
 func (h *DetailHandlers) btwQuestionBody(w http.ResponseWriter, r *http.Request) {
 	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
 	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
@@ -106,17 +110,17 @@ func (h *DetailHandlers) btwQuestionBody(w http.ResponseWriter, r *http.Request)
 		web.Render(w, r, http.StatusOK, shared.ErrorText(err.Error()))
 		return
 	}
-	web.Render(w, r, http.StatusOK, components.BtwQuestionBody(page))
+	web.Render(w, r, http.StatusOK, components.BtwConversationTurns(page))
 }
 
-// btwQuestionPage reads the answer of one question of a task. A question that is not one of the task is not found. The
-// answer of a question still streaming is the live text of its thread: the store keeps the answer only when it ends.
-func (h *DetailHandlers) btwQuestionPage(ctx context.Context, id models.TaskID, questionID string, scope string) (state.BtwQuestionPage, error) {
+// btwQuestionPage reads one conversation of a task as its window shows it. A conversation that the task does not have is not
+// found. The answer being written is its live text: the store keeps the answer only when it ends.
+func (h *DetailHandlers) btwQuestionPage(ctx context.Context, id models.TaskID, conversationID string, scope string) (state.BtwQuestionPage, error) {
 	page := state.BtwQuestionPage{Scope: scope, TaskID: id.String()}
 	if h.uc.BtwQuestions == nil {
 		return page, nil
 	}
-	stored, err := h.uc.BtwQuestions.Question(ctx, id, questionID)
+	conversation, err := h.uc.BtwQuestions.Conversation(ctx, id, conversationID)
 	if errors.Is(err, werrors.ErrBtwQuestionNotFound) {
 		return page, nil
 	}
@@ -124,28 +128,20 @@ func (h *DetailHandlers) btwQuestionPage(ctx context.Context, id models.TaskID, 
 		return page, err //nolint:wrapcheck // the read error is the text shown in place
 	}
 	page.Found = true
-	page.Question = btwQuestionView(ctx, stored)
-	page.Question.Turn = h.liveTurn(ctx, id, questionID, page.Question.Turn)
+	page.Conversation = btwConversationView(ctx, conversation, h.liveAnswer(id))
 	return page, nil
 }
 
-// liveTurn is the turn of a question as its thread holds it, when the thread still does; otherwise the stored turn.
-func (h *DetailHandlers) liveTurn(ctx context.Context, id models.TaskID, questionID string, stored state.BtwTurnView) state.BtwTurnView {
-	if h.uc.BtwThreads == nil {
-		return stored
+// liveAnswer is the answer the task is writing, or nil when none is. The reader is optional.
+func (h *DetailHandlers) liveAnswer(id models.TaskID) *models.StoredBtwQuestion {
+	if h.uc.BtwLive == nil {
+		return nil
 	}
-	thread, _ := h.uc.BtwThreads.Snapshot(id) // no thread leaves the zero thread, which holds no turn
-	for _, turn := range thread.Turns {
-		if turn.ID == questionID {
-			return state.BtwTurnView{
-				Question: turn.Question,
-				Answer:   turn.Answer,
-				Status:   btwStatus(turn.Status),
-				Error:    btwTurnError(ctx, turn.Error),
-			}
-		}
+	live, ok := h.uc.BtwLive.Live(id)
+	if !ok {
+		return nil
 	}
-	return stored
+	return &live
 }
 
 // btwQuestionsTab is the list tab of a task. An address that is not a task identifier shows the error.
@@ -246,52 +242,91 @@ func (h *DetailHandlers) btwEntry(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.BtwEntry(scope, id.String(), summary)) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }
 
-// btwQuestionsView reads the list of a task as the page shows it: its questions, in the order the store gives them.
+// btwQuestionsView reads the list of a task as the page shows it: its conversations, newest first.
 func (h *DetailHandlers) btwQuestionsView(ctx context.Context, id models.TaskID, scope string) (state.BtwQuestionsView, error) {
-	questions, err := h.btwQuestionViews(ctx, id)
+	conversations, err := h.btwConversationViews(ctx, id)
 	if err != nil {
 		return state.BtwQuestionsView{}, err
 	}
-	return state.NewBtwQuestionsView(scope, id.String(), questions, false), nil
+	return state.NewBtwQuestionsView(scope, id.String(), conversations, false), nil
 }
 
 // btwListSummary is what the entry of the actions shows: whether it is offered, and the answers being written. A failed
 // read is logged, and the entry is offered by the runtime alone.
 func (h *DetailHandlers) btwListSummary(ctx context.Context, id models.TaskID, canBtw bool) state.BtwListSummary {
-	questions, err := h.btwQuestionViews(ctx, id)
+	conversations, err := h.btwConversationViews(ctx, id)
 	if err != nil {
 		web.LogError(ctx, "could not read the btw questions of the actions", err, "task_id", id.String())
-		questions = nil
+		conversations = nil
 	}
-	return state.NewBtwListSummary(canBtw, questions)
+	return state.NewBtwListSummary(canBtw, conversations)
 }
 
-// btwQuestionViews reads the stored questions of a task as views. A page without the store has none.
-func (h *DetailHandlers) btwQuestionViews(ctx context.Context, id models.TaskID) ([]state.BtwQuestionView, error) {
+// btwConversationViews reads the conversations of a task as views, newest first. A page without the store has none.
+func (h *DetailHandlers) btwConversationViews(ctx context.Context, id models.TaskID) ([]state.BtwConversationView, error) {
 	if h.uc.BtwQuestions == nil {
 		return nil, nil
 	}
-	stored, err := h.uc.BtwQuestions.Questions(ctx, id)
+	conversations, err := h.uc.BtwQuestions.Conversations(ctx, id)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the read error is the text shown in place
 	}
-	views := make([]state.BtwQuestionView, 0, len(stored))
-	for _, question := range stored {
-		views = append(views, btwQuestionView(ctx, question))
+	live := h.liveAnswer(id)
+	views := make([]state.BtwConversationView, 0, len(conversations))
+	for _, conversation := range conversations {
+		views = append(views, btwConversationView(ctx, conversation, live))
 	}
 	return views, nil
 }
 
-// btwQuestionView maps a stored question to the view the page draws: its turn, translated, and the time it was asked.
-func btwQuestionView(ctx context.Context, question models.StoredBtwQuestion) state.BtwQuestionView {
-	return state.BtwQuestionView{
-		ID:      question.ID,
-		AskedAt: question.AskedAt.Local().Format(btwTimeLayout),
-		Turn: state.BtwTurnView{
-			Question: question.Question,
-			Answer:   question.Answer,
-			Status:   btwStatus(question.Status),
-			Error:    btwTurnError(ctx, question.Error),
-		},
+// btwConversationView maps a stored conversation to the view the page draws: its turns oldest first, each translated, and
+// the time its first question was asked. A turn that is being written shows its live text.
+func btwConversationView(ctx context.Context, conversation models.BtwConversation, live *models.StoredBtwQuestion) state.BtwConversationView {
+	view := state.BtwConversationView{ID: conversation.ID}
+	for _, stored := range conversation.Turns {
+		turn := stored
+		if live != nil && live.ID == stored.ID {
+			turn = *live
+		}
+		view.Turns = append(view.Turns, state.BtwTurnView{
+			Question: turn.Question,
+			Answer:   turn.Answer,
+			Status:   btwStatus(turn.Status),
+			Error:    btwTurnError(ctx, turn.Error),
+		})
 	}
+	if len(conversation.Turns) > 0 {
+		view.AskedAt = conversation.Turns[0].AskedAt.Local().Format(btwTimeLayout)
+	}
+	return view
+}
+
+// askBtwFollowUp asks the follow-up of a window: its question goes to the fork with the answered turns of the conversation.
+// The answer is the notice of the box, so a refused question shows why and keeps the text the reader typed.
+func (h *DetailHandlers) askBtwFollowUp(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
+	id, err := models.ParseTaskID(chi.URLParam(r, "id"))
+	if err != nil {
+		web.Render(w, r, http.StatusBadRequest, components.BtwFollowUpNotice(scope, msgInvalidTask.T(ctx)))
+		return
+	}
+	question, err := dto.ParseBtwQuestion(w, r)
+	if err != nil {
+		slog.Warn("could not read the btw follow-up", "task_id", id.String(), "error", err)
+		web.Render(w, r, http.StatusBadRequest, components.BtwFollowUpNotice(scope, msgBtwForm.T(ctx)))
+		return
+	}
+	if h.uc.BtwAsk == nil {
+		web.Render(w, r, http.StatusConflict, components.BtwFollowUpNotice(scope, msgBtwUnsupported.T(ctx)))
+		return
+	}
+	if _, err := h.uc.BtwAsk.FollowUp(ctx, id, chi.URLParam(r, "qid"), question); err != nil {
+		status, text := btwRefusal(ctx, id, err)
+		web.Render(w, r, status, components.BtwFollowUpNotice(scope, text))
+		return
+	}
+	// The window and the list learn of the new turn from the event; the box has nothing to say.
+	w.Header().Set("HX-Trigger", state.BtwQuestionsChangedEvent)
+	web.Render(w, r, http.StatusOK, components.BtwFollowUpNotice(scope, ""))
 }

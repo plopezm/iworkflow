@@ -19,7 +19,8 @@ var btwUUIDs = application.UUIDGenerator(uuid.NewRandom)
 // errBtwStoreDown is the error the store fake returns when it is told to refuse a write.
 var errBtwStoreDown = errors.New("the btw store is down")
 
-// btwStoreFake is the BtwQuestionRepository port. Rows keep their insertion order; addErr makes Add fail, and
+// btwStoreFake is the BtwQuestionRepository port. Rows keep their insertion order, which is the order they were asked in;
+// addErr makes Add fail, and
 // finishFailures makes the first Finish calls fail before one writes. finishCalls counts every Finish call.
 type btwStoreFake struct {
 	mu             sync.Mutex
@@ -74,16 +75,17 @@ func (s *btwStoreFake) ListByTask(_ context.Context, taskID models.TaskID) ([]mo
 	return listed, nil
 }
 
-func (s *btwStoreFake) Find(_ context.Context, id string) (*models.StoredBtwQuestion, error) {
+// ListByConversation returns the turns of the conversation of the task, oldest first, as the store does.
+func (s *btwStoreFake) ListByConversation(_ context.Context, taskID models.TaskID, conversationID string) ([]models.StoredBtwQuestion, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.rows {
-		if s.rows[i].ID == id {
-			found := s.rows[i]
-			return &found, nil
+	var turns []models.StoredBtwQuestion
+	for _, row := range s.rows {
+		if row.TaskID == taskID && row.ConversationID == conversationID {
+			turns = append(turns, row)
 		}
 	}
-	return nil, nil
+	return turns, nil
 }
 
 func (s *btwStoreFake) FailStreaming(_ context.Context, message string, endedAt time.Time) (int, error) {

@@ -113,6 +113,27 @@ async function piTaskPage(ctx, name, options) {
   return task;
 }
 
+// Sends a follow-up from the box of the open window with Enter and returns the response of its POST. The list's box posts to
+// /questions-ask; a follow-up posts to /questions/<conversation>/ask.
+async function followUpFromWindow(ctx, question) {
+  const input = ctx.page.locator('form[hx-post*="/ask"] [data-btw-input]').filter({ visible: true }).first();
+  await input.fill(question);
+  const [response] = await Promise.all([
+    ctx.page.waitForResponse((r) => r.request().method() === 'POST' && /\/questions\/[^/]+\/ask$/.test(new URL(r.url()).pathname)),
+    input.press('Enter'),
+  ]);
+  return response;
+}
+
+// Waits until the locator matches at least n elements: the window grows while its answers stream.
+async function waitCount(ctx, locator, n) {
+  for (let i = 0; i < 100; i += 1) {
+    if (await locator.count() >= n) return;
+    await ctx.page.waitForTimeout(100);
+  }
+  ctx.assert(false, `se esperaban ${n} apariciones y hay ${await locator.count()}`);
+}
+
 // Enters the btw mode by typing "/btw " alone at the start of the message box.
 async function openBtw(ctx) {
   const input = ctx.page.locator(MAIN_INPUT).first();
@@ -236,6 +257,31 @@ module.exports = {
         } finally {
           await setDefaultAgent(ctx, RESTORED_DEFAULT);
         }
+      },
+    },
+    {
+      name: 'btw pi: un seguimiento se responde en la misma ventana y pi recibe solo la conversación de su pregunta',
+      fn: async (ctx) => {
+        const task = await piTaskPage(ctx, `btw-pi-followup-${tag}`, { runtime: 'pi' });
+        const first = `¿Primera de pi ${tag}?`;
+        const followUp = `¿Seguimiento de pi ${tag}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, first);
+        await waitAnswerDone(ctx);
+        const windowBody = ctx.page.locator(QUESTION_BODY).filter({ visible: true }).first();
+
+        const response = await followUpFromWindow(ctx, followUp);
+        ctx.assert(response.status() === 200, `el seguimiento respondió ${response.status()}`);
+        await windowBody.getByText(followUp).first().waitFor({ timeout: 10000 });
+        await waitCount(ctx, windowBody.getByText(ANSWER), 2);
+
+        const forks = forkCalls(followUp);
+        ctx.assert(forks.length === 1, `debe haber un fork con el seguimiento de pi: ${forks.length}`);
+        ctx.assert(forks[0].message.includes(`Question: ${first}\nAnswer: ${ANSWER}`),
+          'el fork de pi recibe la pregunta y la respuesta de su ventana');
+        ctx.assert(calls().every((c) => c.role !== 'main' || !c.message.includes(followUp)), 'el seguimiento no llega al agente principal');
+        ctx.assert(task.id, 'la tarea existe');
+        await shot(ctx, 'btw-pi-followup-window');
       },
     },
   ],

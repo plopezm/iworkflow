@@ -157,10 +157,10 @@ async function openBtw(ctx) {
 
 // Sends a question from the btw field with Enter. The answer of the POST is a link that opens the question's tab.
 async function ask(ctx, question) {
-  await ctx.page.locator(BTW_INPUT).fill(question);
+  await ctx.page.locator(`${COMPOSER} ${BTW_INPUT}`).fill(question);
   const [response] = await Promise.all([
     ctx.page.waitForResponse((r) => r.request().method() === 'POST' && /\/tasks\/[^/]+\/btw$/.test(new URL(r.url()).pathname)),
-    ctx.page.locator(BTW_INPUT).press('Enter'),
+    ctx.page.locator(`${COMPOSER} ${BTW_INPUT}`).press('Enter'),
   ]);
   ctx.assert(response.status() === 200, `POST /btw respondió ${response.status()}`);
 }
@@ -226,7 +226,7 @@ module.exports = {
         // 2. Typing "/btw " in the message box moves the rest of the text to the btw field.
         await ctx.page.locator(MAIN_INPUT).fill('/btw ¿Qué toca el fichero?');
         await waitMode(ctx, 'on');
-        ctx.assert((await ctx.page.locator(BTW_INPUT).inputValue()) === '¿Qué toca el fichero?', 'el texto tras /btw no llegó al campo btw');
+        ctx.assert((await ctx.page.locator(`${COMPOSER} ${BTW_INPUT}`).inputValue()) === '¿Qué toca el fichero?', 'el texto tras /btw no llegó al campo btw');
         ctx.assert((await ctx.page.locator(MAIN_INPUT).inputValue()) === '', 'el mensaje principal conserva el /btw');
         await ctx.page.keyboard.press('Escape');
         await waitMode(ctx, 'off');
@@ -308,17 +308,17 @@ module.exports = {
         });
         const question = `pregunta sin htmx ${tag}`;
         const before = ctx.page.url();
-        await ctx.page.locator(BTW_INPUT).fill(question);
+        await ctx.page.locator(`${COMPOSER} ${BTW_INPUT}`).fill(question);
         // A native submit starts only when nothing cancels the event, so the event itself tells whether the page navigates.
         await ctx.page.evaluate(() => {
           window.addEventListener('submit', (e) => { window.__submitCancelled = e.defaultPrevented; });
         });
-        await ctx.page.locator(BTW_INPUT).press('Enter');
+        await ctx.page.locator(`${COMPOSER} ${BTW_INPUT}`).press('Enter');
         await ctx.page.waitForFunction(() => window.__submitCancelled !== undefined);
         ctx.assert(await ctx.page.evaluate(() => window.__submitCancelled), 'el envío nativo no se canceló');
         ctx.assert(ctx.page.url() === before, `Enter cambió la dirección a ${ctx.page.url()}`);
         ctx.assert(!ctx.page.url().includes('message='), 'la pregunta llegó a la dirección de la página');
-        ctx.assert(await ctx.page.locator(BTW_INPUT).inputValue() === question, 'la pregunta debe seguir en la caja');
+        ctx.assert(await ctx.page.locator(`${COMPOSER} ${BTW_INPUT}`).inputValue() === question, 'la pregunta debe seguir en la caja');
         ctx.assert(forkCalls(question).length === 0, 'el fork no debe recibir una pregunta que no se envió');
       },
     },
@@ -346,7 +346,7 @@ module.exports = {
         await ask(ctx, question);
         await waitAnswerDone(ctx);
         await backToTaskPage(ctx, task);
-        await ctx.page.locator(BTW_INPUT).focus();
+        await ctx.page.locator(`${COMPOSER} ${BTW_INPUT}`).focus();
         await ctx.page.keyboard.press('Escape');
         await waitMode(ctx, 'off');
         await tabOf(ctx, question).waitFor({ state: 'visible', timeout: 5000 });

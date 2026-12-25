@@ -11,14 +11,14 @@ import (
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
-// btwThreadsFake is the btw thread of a task as the detail page reads it.
-type btwThreadsFake struct {
-	thread models.BtwThread
-	ok     bool
+// btwLiveFake is the answer a task is writing, as the detail page reads it.
+type btwLiveFake struct {
+	turn models.StoredBtwQuestion
+	ok   bool
 }
 
-func (f btwThreadsFake) Snapshot(models.TaskID) (models.BtwThread, bool) {
-	return f.thread, f.ok
+func (f btwLiveFake) Live(models.TaskID) (models.StoredBtwQuestion, bool) {
+	return f.turn, f.ok
 }
 
 // capabilitiesFake answers the btw capability and remembers which runtime the page asked about.
@@ -48,26 +48,23 @@ func btwDetailTask(t *testing.T) models.Task {
 	return task
 }
 
-func btwDetailHandlers(task models.Task, caps RuntimeCapabilityReader, threads BtwThreadReader) *DetailHandlers {
+func btwDetailHandlers(task models.Task, caps RuntimeCapabilityReader, live BtwLiveReader) *DetailHandlers {
 	return NewDetailHandlers(DetailUseCases{
 		Get:             &tabsTaskFake{task: task},
 		Events:          tabsHistoryFake{},
 		ListAttachments: tabsAttachmentsFake{},
 		Capabilities:    caps,
-		BtwThreads:      threads,
+		BtwLive:         live,
 	}, time.Now)
 }
 
-// The chat never shows a btw thread: the answers live in their tabs, so a reload restores none of them into the page.
-func TestDetailPageShowsNoBtwThreadInTheChatEvenWhenItHasOne(t *testing.T) {
+// The chat never shows a btw answer: the answers live in their windows, so a reload restores none of them into the page.
+func TestDetailPageShowsNoBtwAnswerInTheChatEvenWhenOneIsWritten(t *testing.T) {
 	t.Parallel()
 	task := btwDetailTask(t)
 	caps := &capabilitiesFake{btw: true}
-	thread := models.BtwThread{
-		ForkedAt: time.Date(2026, 12, 19, 14, 32, 0, 0, time.UTC),
-		Turns:    []models.BtwTurn{{Question: "Restored question", Answer: "Restored answer", Status: models.BtwTurnDone}},
-	}
-	h := btwDetailHandlers(task, caps, btwThreadsFake{thread: thread, ok: true})
+	live := models.StoredBtwQuestion{ID: "q-live", ConversationID: "q-live", Question: "Restored question", Answer: "Restored answer", Status: models.BtwTurnDone, AskedAt: time.Date(2026, 12, 19, 14, 32, 0, 0, time.UTC)}
+	h := btwDetailHandlers(task, caps, btwLiveFake{turn: live, ok: true})
 
 	recorder := serveDetailPageForTest(t, h, task.ID.String())
 
@@ -95,8 +92,8 @@ func TestDetailPageOffersBtwOnlyWhenTheRuntimeAnswersIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			task := btwDetailTask(t)
-			thread := models.BtwThread{Turns: []models.BtwTurn{{Question: "Hidden question", Answer: "Hidden answer", Status: models.BtwTurnDone}}}
-			h := btwDetailHandlers(task, tc.caps, btwThreadsFake{thread: thread, ok: true})
+			live := models.StoredBtwQuestion{ID: "q-hidden", ConversationID: "q-hidden", Question: "Hidden question", Answer: "Hidden answer", Status: models.BtwTurnDone}
+			h := btwDetailHandlers(task, tc.caps, btwLiveFake{turn: live, ok: true})
 
 			recorder := serveDetailPageForTest(t, h, task.ID.String())
 
@@ -116,7 +113,7 @@ func TestDetailPageOffersBtwOnlyWhenTheRuntimeAnswersIt(t *testing.T) {
 func TestDetailPageShowsNoBtwPlaceholderInTheChatWhenNoThreadExists(t *testing.T) {
 	t.Parallel()
 	task := btwDetailTask(t)
-	h := btwDetailHandlers(task, &capabilitiesFake{btw: true}, btwThreadsFake{ok: false})
+	h := btwDetailHandlers(task, &capabilitiesFake{btw: true}, btwLiveFake{ok: false})
 
 	recorder := serveDetailPageForTest(t, h, task.ID.String())
 

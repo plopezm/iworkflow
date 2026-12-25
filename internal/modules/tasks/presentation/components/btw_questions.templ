@@ -46,7 +46,7 @@ templ BtwQuestionsAsk(view state.BtwQuestionsView) {
 	</form>
 }
 
-// BtwQuestionsList is the list of the questions: one card each, or the note that there is none, with a notice on top
+// BtwQuestionsList is the list of the conversations: one card each, or the note that there is none, with a notice on top
 // when the last ask was refused. It refreshes itself with the task stream, and polls while an answer is written, so the
 // cards and the status follow the answer. Each refresh morphs the list, so the focus and the scroll survive it.
 templ BtwQuestionsList(view state.BtwQuestionsView, notice string) {
@@ -63,13 +63,13 @@ templ BtwQuestionsList(view state.BtwQuestionsView, notice string) {
 		if notice != "" {
 			@shared.ErrorText(notice)
 		}
-		if len(view.Questions) == 0 {
+		if len(view.Conversations) == 0 {
 			<p class="muted">{ msgBtwQuestionsEmpty.T(ctx) }</p>
 		} else {
 			<ul class="grid content-start gap-2" aria-label={ msgBtwQuestions.T(ctx) }>
-				for _, question := range view.Questions {
-					<li class="contents" id={ state.Scoped("btw-question-"+question.ID, view.Scope) }>
-						@BtwQuestionCard(view, question)
+				for _, conversation := range view.Conversations {
+					<li class="contents" id={ state.Scoped("btw-question-"+conversation.ID, view.Scope) }>
+						@BtwQuestionCard(view, conversation)
 					</li>
 				}
 			</ul>
@@ -77,42 +77,90 @@ templ BtwQuestionsList(view state.BtwQuestionsView, notice string) {
 	</div>
 }
 
-// BtwQuestionCard is one question of the list: its text, its status and the start of its answer or its failure. Pressing
-// it opens the answer in a tab of its own, or brings that tab forward when it is already open.
-templ BtwQuestionCard(view state.BtwQuestionsView, question state.BtwQuestionView) {
-	@link.Tab(link.Props{Href: state.BtwQuestionTabPath(view.TaskID, question.ID), Title: state.BtwQuestionTitle(question.Turn.Question), Class: "stack min-h-14 w-full gap-2 rounded-lg border border-border bg-bg p-3 text-left transition-colors hover:bg-surface"}) {
+// BtwQuestionCard is one conversation of the list: its first question, the status of its newest turn and the start of that
+// turn's answer or its failure. Pressing it opens the window of the conversation, or brings that tab forward when it is open.
+templ BtwQuestionCard(view state.BtwQuestionsView, conversation state.BtwConversationView) {
+	@link.Tab(link.Props{Href: state.BtwQuestionTabPath(view.TaskID, conversation.ID), Title: state.BtwQuestionTitle(btwFirstQuestion(conversation)), Class: "stack min-h-14 w-full gap-2 rounded-lg border border-border bg-bg p-3 text-left transition-colors hover:bg-surface"}) {
 		<div class="row justify-between gap-2">
-			<span class="truncate text-sm font-semibold">{ question.Turn.Question }</span>
-			@shared.Badge(btwQuestionStatusLabel(ctx, question.Turn.Status), btwQuestionStatusVariant(question.Turn.Status))
+			<span class="truncate text-sm font-semibold">{ btwFirstQuestion(conversation) }</span>
+			@shared.Badge(btwQuestionStatusLabel(ctx, conversation.Last().Status), btwQuestionStatusVariant(conversation.Last().Status))
 		</div>
 		// A failed question shows its reason even when a stopped answer left a partial text: the reason is what the reader needs.
-		if question.Turn.Status == state.BtwFailed {
-			<span class="truncate text-xs text-error">{ btwFailureText(ctx, question.Turn.Error) }</span>
-		} else if question.Turn.Answer != "" {
-			<span class="truncate text-xs text-muted">{ question.Turn.Answer }</span>
+		if conversation.Last().Status == state.BtwFailed {
+			<span class="truncate text-xs text-error">{ btwFailureText(ctx, conversation.Last().Error) }</span>
+		} else if conversation.Last().Answer != "" {
+			<span class="truncate text-xs text-muted">{ conversation.Last().Answer }</span>
 		}
-		<span class="text-[11px] text-muted">{ question.AskedAt }</span>
+		<span class="text-[11px] text-muted">{ conversation.AskedAt }</span>
 	}
 }
 
-// BtwQuestionBody is the answer tab of a question: the question and its answer in the look of the btw thread, with the
-// status of the question. While the answer is written the tab asks for itself and morphs, so the text grows in place.
+// BtwQuestionBody is the window of a conversation: its turns, then the box that asks a follow-up when the task takes btw
+// questions. The turns refresh by themselves while an answer is written; the box is outside them, so what the reader types
+// stays, and its notice shows why a follow-up was refused.
 templ BtwQuestionBody(page state.BtwQuestionPage) {
-	<div
-		id={ state.BtwQuestionBodyID(page.Scope) }
-		class="stack h-full min-h-0 gap-3 overflow-y-auto p-3"
-		{ btwQuestionAttrs(page)... }
+	<div id={ state.BtwQuestionBodyID(page.Scope) } class="stack h-full min-h-0 gap-3 overflow-y-auto p-3">
+		@BtwConversationTurns(page)
+		if page.Found && page.CanAsk {
+			@BtwFollowUp(page)
+		} else if page.Found {
+			<p class="muted">{ msgBtwAskClosed.T(ctx) }</p>
+		}
+	</div>
+}
+
+// BtwConversationTurns is the turns of a window: each question with its answer, oldest first. It refreshes when a btw question
+// changes, and every 600 ms while an answer is written, so the text grows in place (see btwTurnsAttrs).
+templ BtwConversationTurns(page state.BtwQuestionPage) {
+	<section
+		id={ state.BtwTurnsID(page.Scope) }
+		class="stack gap-3"
+		aria-label={ msgBtwQuestions.T(ctx) }
+		{ btwTurnsAttrs(page)... }
 	>
 		if !page.Found {
 			<p class="muted">{ msgBtwQuestionGone.T(ctx) }</p>
 		} else {
-			<section class="card stack gap-2" aria-label={ msgBtwQuestions.T(ctx) }>
-				<div class="row justify-between gap-2">
-					<span class="text-[11px] text-muted">{ page.Question.AskedAt }</span>
-					@shared.Badge(btwQuestionStatusLabel(ctx, page.Question.Turn.Status), btwQuestionStatusVariant(page.Question.Turn.Status))
+			for _, turn := range page.Conversation.Turns {
+				<div class="stack gap-2">
+					@btwTurn(turn)
 				</div>
-				@btwTurn(page.Question.Turn)
-			</section>
+			}
+		}
+	</section>
+}
+
+// BtwFollowUp is the box of a window: it asks a follow-up in the conversation. The notice under it is where a refused question
+// shows its reason; a question that is accepted clears the box and the notice.
+templ BtwFollowUp(page state.BtwQuestionPage) {
+	<form
+		class="stack gap-2"
+		data-btw-form
+		hx-post={ state.BtwFollowUpPath(page.TaskID, page.Conversation.ID, page.Scope) }
+		hx-target={ "#" + state.BtwNoticeID(page.Scope) }
+		hx-swap="morph:outerHTML"
+		hx-disabled-elt="find button[type=submit]"
+	>
+		<div class="btw-field">
+			<textarea
+				name="message"
+				rows="1"
+				class="btw-input"
+				placeholder={ msgBtwFollowUpPlaceholder.T(ctx) }
+				aria-label={ msgBtwInputLabel.T(ctx) }
+				data-btw-input
+			></textarea>
+			<button type="submit" class="btn-primary btw-ask">{ msgBtwAsk.T(ctx) }</button>
+		</div>
+		@BtwFollowUpNotice(page.Scope, "")
+	</form>
+}
+
+// BtwFollowUpNotice is the notice of the box of a window: the reason a follow-up was refused, or nothing when it was accepted.
+templ BtwFollowUpNotice(scope string, notice string) {
+	<div id={ state.BtwNoticeID(scope) }>
+		if notice != "" {
+			@shared.ErrorText(notice)
 		}
 	</div>
 }
@@ -131,10 +179,13 @@ templ BtwEntry(scope string, taskID string, summary state.BtwListSummary) {
 	</div>
 }
 
-// btwTurn is one question, right-aligned, and its answer. The answer carries the caret while it streams and the reason
-// when it failed.
+// btwTurn is one question of a window, its status and its answer. The answer carries the caret while it streams and the
+// reason when it failed.
 templ btwTurn(turn state.BtwTurnView) {
-	<p class="btw-q">{ turn.Question }</p>
+	<div class="row justify-between gap-2">
+		<p class="btw-q">{ turn.Question }</p>
+		@shared.Badge(btwQuestionStatusLabel(ctx, turn.Status), btwQuestionStatusVariant(turn.Status))
+	</div>
 	<div class="btw-a">
 		if turn.Answer != "" {
 			<div class="btw-a-text markdown">@templ.Raw(markdownHTML(turn.Answer))</div>
