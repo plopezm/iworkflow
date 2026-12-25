@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -63,6 +64,8 @@ func KnowledgeLocator(kind KnowledgeKind, raw string) (string, error) {
 			return "", invalidKnowledge("the name of a text source is required")
 		case utf8.RuneCountInString(name) > maxKnowledgeNameLength:
 			return "", invalidKnowledge(fmt.Sprintf("the name is longer than %d characters", maxKnowledgeNameLength))
+		case strings.IndexFunc(name, unicode.IsControl) >= 0:
+			return "", invalidKnowledge("the name cannot contain control characters, such as a line break")
 		}
 		return name, nil
 	case KnowledgeURL:
@@ -72,8 +75,8 @@ func KnowledgeLocator(kind KnowledgeKind, raw string) (string, error) {
 		}
 		return canonical, nil
 	case KnowledgeFile, KnowledgeFolder:
-		if raw == "" || strings.ContainsRune(raw, 0) || !filepath.IsAbs(raw) || filepath.Clean(raw) != raw {
-			return "", invalidKnowledge("the path must be the clean absolute path of the file or folder")
+		if raw == "" || strings.IndexFunc(raw, unicode.IsControl) >= 0 || !filepath.IsAbs(raw) || filepath.Clean(raw) != raw {
+			return "", invalidKnowledge("the path must be the clean absolute path of the file or folder, without control characters")
 		}
 		return raw, nil
 	case KnowledgeIssue, KnowledgePR:
@@ -128,4 +131,16 @@ func (s KnowledgeSource) Label() string {
 
 func invalidKnowledge(reason string) error {
 	return fmt.Errorf("%w: %s", berrors.ErrInvalidKnowledge, reason)
+}
+
+// FolderFile is one file of a folder source: the memory that holds its text and its name under the folder.
+type FolderFile struct {
+	MemoryID string
+	Name     string
+}
+
+// FolderMember says which folder source a file memory belongs to, and the name of the file under the folder.
+type FolderMember struct {
+	FolderID string
+	Name     string
 }

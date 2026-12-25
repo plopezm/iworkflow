@@ -32,6 +32,12 @@ type ChunksFt struct {
 	Text string
 }
 
+type KnowledgeFolderFile struct {
+	MemoryID string
+	FolderID string
+	File     string
+}
+
 type KnowledgeSource struct {
 	MemoryID string
 	Kind     string

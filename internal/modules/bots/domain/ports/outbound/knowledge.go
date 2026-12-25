@@ -19,4 +19,12 @@ type KnowledgeLog interface {
 	ListKnowledgeSources(ctx context.Context) ([]models.KnowledgeSource, error)
 	// CountKnowledgeSources returns how many sources the bot keeps.
 	CountKnowledgeSources(ctx context.Context) (int, error)
+	// InsertKnowledgeFolderFile links the memory of a file to its folder source, under the name of the file. A file name
+	// that the folder already holds is refused by the table.
+	InsertKnowledgeFolderFile(ctx context.Context, folderID string, file models.FolderFile) error
+	// ListKnowledgeFolderFiles returns the files of a folder source, ordered by name.
+	ListKnowledgeFolderFiles(ctx context.Context, folderID string) ([]models.FolderFile, error)
+	// GetKnowledgeFolderFile returns the folder a file memory belongs to. It fails with ErrKnowledgeNotFound when the memory
+	// is no file of a folder.
+	GetKnowledgeFolderFile(ctx context.Context, memoryID string) (models.FolderMember, error)
 }

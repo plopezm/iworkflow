@@ -9,6 +9,7 @@ import (
 
 	"iworkflow/internal/core/guard"
 	"iworkflow/internal/core/netguard"
+	"iworkflow/internal/core/redact"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
@@ -163,11 +164,16 @@ func (r knowledgeRun) addURL(ctx context.Context, rawURL string) (string, error)
 	if address == "" {
 		return "", errors.New("url is required")
 	}
+	// The room is checked before the page is requested: a source the bot cannot keep costs no request.
+	if err := r.uses.Ingest.CheckRoom(ctx, r.botID, models.KnowledgeURL, address); err != nil {
+		return "", fmt.Errorf("add the page: %w", err)
+	}
 	page, err := r.fetcher.read(ctx, r.botID, address, webMaxBytes)
 	if err != nil {
 		return "", err
 	}
-	write, err := r.uses.Ingest.Execute(ctx, r.botID, models.KnowledgeURL, address, page.Text)
+	// The source is the page the text came from: after redirects, that is the final address, not the requested one.
+	write, err := r.uses.Ingest.Execute(ctx, r.botID, models.KnowledgeURL, page.URL, page.Text)
 	if err != nil {
 		return "", fmt.Errorf("add the page: %w", err)
 	}
@@ -198,15 +204,23 @@ func (r knowledgeRun) addLocal(ctx context.Context, in knowledgeArgs) (string, e
 	if err != nil {
 		return "", err
 	}
-	write, err := r.uses.Ingest.Execute(ctx, r.botID, kind, source.locator, source.text)
+	if kind == models.KnowledgeFile {
+		write, err := r.uses.Ingest.Execute(ctx, r.botID, kind, source.locator, source.text)
+		if err != nil {
+			return "", fmt.Errorf("add the %s: %w", in.Kind, err)
+		}
+		return describeKnowledge(write, "", source.notes), nil
+	}
+	// A folder keeps one memory per file; the result counts the files it kept, not the ones it read.
+	write, err := r.uses.Folder.Execute(ctx, r.botID, source.locator, source.items)
 	if err != nil {
 		return "", fmt.Errorf("add the %s: %w", in.Kind, err)
 	}
-	detail := ""
-	if kind == models.KnowledgeFolder {
-		detail = fmt.Sprintf("%d files", source.files)
+	notes := source.notes
+	if write.CutFiles > 0 {
+		notes = append(notes, fmt.Sprintf("%d files cut to their first %d characters", write.CutFiles, models.MaxKnowledgeLength))
 	}
-	return describeKnowledge(write, detail, source.notes), nil
+	return describeKnowledge(write, fmt.Sprintf("%d files", write.Files), notes), nil
 }
 
 // addIntegration reads an issue or a pull request through the integration's read action, and ingests its text. It needs the
@@ -240,7 +254,7 @@ func describeKnowledge(write application.KnowledgeWrite, detail string, notes []
 	if !write.Embedded {
 		search = "keyword search only"
 		if write.EmbedError != nil {
-			search += ": the embeddings failed"
+			search += ": the embeddings failed: " + embedCause(write.EmbedError)
 		}
 	}
 	parts := []string{write.Source.Label()}
@@ -256,6 +270,17 @@ func describeKnowledge(write application.KnowledgeWrite, detail string, notes []
 		out += fmt.Sprintf("; the text was cut to its first %d characters", models.MaxKnowledgeLength)
 	}
 	return out
+}
+
+// embedCause is the cause of a failed embedding as the result shows it: scrubbed of credentials and of anything that could end the
+// line, and cut to a short length.
+func embedCause(err error) string {
+	const maxCause int = 200
+	text := strings.Join(strings.Fields(redact.RemoteText(err.Error())), " ")
+	if runes := []rune(text); len(runes) > maxCause {
+		text = string(runes[:maxCause]) + "..."
+	}
+	return text
 }
 
 // argsOrEmpty returns the arguments, or an empty object when there are none.

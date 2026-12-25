@@ -370,6 +370,9 @@ func (u *RunBot) recalledPrompt(ctx context.Context, bot models.Bot, query strin
 	if found.EmbedError != nil {
 		warnings = append(warnings, fmt.Sprintf("memories recalled by keyword only: %v", found.EmbedError))
 	}
+	if found.LabelError != nil {
+		warnings = append(warnings, fmt.Sprintf("memories recalled without their sources: %v", found.LabelError))
+	}
 	if len(found.Hits) == 0 {
 		return prompt, warnings
 	}

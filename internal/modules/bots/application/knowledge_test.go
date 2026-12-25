@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -181,4 +182,18 @@ func TestUndoingTheRemovalOfASourceBringsItsTextBackAsAPlainMemory(t *testing.T)
 	listed, err := uses.List.Execute(ctx, "vec")
 	require.NoError(t, err)
 	assert.Empty(t, listed, "without its source row it is a plain memory")
+}
+
+// A source that cannot be named does not fail the search: the hits are still returned, flagged with why they carry no source.
+func TestSearchMemoryKeepsItsHitsWhenTheSourcesCannotBeRead(t *testing.T) {
+	f := newMemFixture(t, 40)
+	ctx := context.Background()
+	_, err := newKnowledgeUses(f).Ingest.Execute(ctx, "lex", models.KnowledgeURL, "https://docs.example.com/guide", "alpha guide")
+	require.NoError(t, err)
+	f.stores.stores["lex"].listSourcesErr = errors.New("sources unreadable")
+
+	found, err := application.NewSearchMemory(f.deps.By(models.ActorBot)).Execute(ctx, "lex", "alpha", 5)
+	require.NoError(t, err, "a labelling failure does not fail the search")
+	assert.NotEmpty(t, found.Hits, "the matching text is still returned")
+	assert.ErrorContains(t, found.LabelError, "sources unreadable")
 }

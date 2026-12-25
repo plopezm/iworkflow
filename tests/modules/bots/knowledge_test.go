@@ -49,8 +49,17 @@ func newKnowledgeEnv(t *testing.T, cfg tools.WebConfig, state tools.WebState, op
 // workspaces.
 func buildKnowledgeEnv(t *testing.T, cfg tools.WebConfig, state tools.WebState, integrations *application.Integrations, opts ...netguard.Option) knowledgeEnv {
 	t.Helper()
+	return buildKnowledgeEnvWith(t, nil, cfg, state, integrations, opts...)
+}
+
+// buildKnowledgeEnvWith is buildKnowledgeEnv with the embeddings given; nil keeps the keyword embedder of the memory tests.
+func buildKnowledgeEnvWith(t *testing.T, embedders outbound.Embedders, cfg tools.WebConfig, state tools.WebState, integrations *application.Integrations, opts ...netguard.Option) knowledgeEnv {
+	t.Helper()
 	ctx := context.Background()
 	env := newMemoryEnv(t)
+	if embedders != nil {
+		env.deps.Embedders = embedders
+	}
 	toolsets := []models.Toolset{models.ToolKnowledge, models.ToolMemory}
 	if integrations != nil {
 		toolsets = append(toolsets, models.ToolIntegrations)

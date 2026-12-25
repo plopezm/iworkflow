@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"iworkflow/internal/core/guard"
+	"iworkflow/internal/modules/bots/application"
 )
 
 const (
@@ -58,11 +59,12 @@ func NoPromptPermissions(store guard.PermissionStore) guard.PermissionStore {
 	return noPromptStore{PermissionStore: store}
 }
 
-// sourceText is the text of a file or a folder source, with its locator and what was left out or cut, in words.
+// sourceText is the text of a file or a folder source, with its locator and what was left out or cut, in words. A file has
+// its text; a folder has one item per file it keeps.
 type sourceText struct {
 	locator string
 	text    string
-	files   int
+	items   []application.FolderFileText
 	notes   []string
 }
 
@@ -106,7 +108,7 @@ func readFileSource(ctx context.Context, access fileAccess, path string) (source
 	if !ok {
 		return sourceText{}, fmt.Errorf("%s is binary or not UTF-8 text", path)
 	}
-	source := sourceText{locator: t.real, text: text, files: 1}
+	source := sourceText{locator: t.real, text: text}
 	if longer {
 		source.notes = append(source.notes, fmt.Sprintf("the file was cut: only the first %d KiB were read", maxKnowledgeFileBytes>>10))
 	}
@@ -116,6 +118,8 @@ func readFileSource(ctx context.Context, access fileAccess, path string) (source
 // folderReport counts what a folder source left out, and where its reading stopped.
 type folderReport struct {
 	protected, binary, large, other, refused int
+	missing, unreadable, unreadableDirs      int
+	empty                                    int
 	cutFiles, cutBytes, cutEntries           bool
 	inRepo                                   bool
 }
@@ -135,11 +139,23 @@ func (r folderReport) notes() []string {
 	if r.large > 0 {
 		notes = append(notes, fmt.Sprintf("%d files over %d KiB left out", r.large, maxKnowledgeFileBytes>>10))
 	}
+	if r.empty > 0 {
+		notes = append(notes, fmt.Sprintf("%d empty files left out", r.empty))
+	}
+	if r.missing > 0 {
+		notes = append(notes, fmt.Sprintf("%d tracked files missing from the folder left out", r.missing))
+	}
 	if r.other > 0 {
 		notes = append(notes, fmt.Sprintf("%d links and special files left out", r.other))
 	}
 	if r.refused > 0 {
 		notes = append(notes, fmt.Sprintf("%d files the guard refused left out", r.refused))
+	}
+	if r.unreadable > 0 {
+		notes = append(notes, fmt.Sprintf("%d files that could not be read left out", r.unreadable))
+	}
+	if r.unreadableDirs > 0 {
+		notes = append(notes, fmt.Sprintf("%d folders that could not be read left out", r.unreadableDirs))
 	}
 	if r.cutFiles {
 		notes = append(notes, fmt.Sprintf("only the first %d files were read", maxKnowledgeFolderFiles))
@@ -180,12 +196,22 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 	if err != nil {
 		return sourceText{}, fmt.Errorf("list %s: %w", path, err)
 	}
-	var b strings.Builder
+	var items []application.FolderFileText
 	var total int64
-	included := 0
+	examined := 0
 	for _, name := range names {
-		if included == maxKnowledgeFolderFiles {
+		// A cancelled run stops reading the folder at once, even when the files it skips are the ones left.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return sourceText{}, fmt.Errorf("read %s: %w", path, ctxErr)
+		}
+		if len(items) == maxKnowledgeFolderFiles {
 			report.cutFiles = true
+			break
+		}
+		// Skipped files count too, so a folder full of them stops at the same bound as a folder full of text.
+		examined++
+		if examined > maxKnowledgeFolderEntries {
+			report.cutEntries = true
 			break
 		}
 		// The protection is judged on the path from the root, so a folder inside .git is protected through its files too.
@@ -195,6 +221,22 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 		}
 		if strings.ContainsAny(name, "\r\n") {
 			report.other++
+			continue
+		}
+		// The file is also judged where it resolves: a tracked folder replaced by a link to .git names files inside .git, which
+		// the name alone does not show. A file that resolves outside the folder is refused.
+		resolved, err := filepath.EvalSymlinks(filepath.Join(t.real, name))
+		if err != nil {
+			report.other++
+			continue
+		}
+		inside, err := filepath.Rel(t.real, resolved)
+		if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
+			report.refused++
+			continue
+		}
+		if guard.SecretPath(inside) {
+			report.protected++
 			continue
 		}
 		// The guard judges each file on its own, so a file it denies (the data folder, reached through a directory that holds it) is
@@ -210,12 +252,20 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 		text, longer, ok, err := readKnowledgeText(file, maxKnowledgeFileBytes)
 		switch {
 		case err != nil:
-			return sourceText{}, fmt.Errorf("read %s: %w", name, err)
+			// One file that cannot be read (a hard link, here) is skipped and counted; the rest of the folder is still kept.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return sourceText{}, fmt.Errorf("read %s: %w", path, ctxErr)
+			}
+			report.unreadable++
+			continue
 		case longer:
 			report.large++
 			continue
 		case !ok:
 			report.binary++
+			continue
+		case strings.TrimSpace(text) == "":
+			report.empty++
 			continue
 		}
 		if total+int64(len(text)) > maxKnowledgeFolderBytes {
@@ -223,13 +273,12 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 			break
 		}
 		total += int64(len(text))
-		included++
-		fmt.Fprintf(&b, "=== %s ===\n%s\n\n", name, text)
+		items = append(items, application.FolderFileText{Name: name, Content: text})
 	}
-	if included == 0 {
+	if len(items) == 0 {
 		return sourceText{}, fmt.Errorf("%s holds no text file a source can keep", path)
 	}
-	return sourceText{locator: t.real, text: b.String(), files: included, notes: report.notes()}, nil
+	return sourceText{locator: t.real, items: items, notes: report.notes()}, nil
 }
 
 // repositoryGitDir finds the .git folder of the repository that holds dir, looking up from dir. It returns "" when dir is in no
@@ -303,16 +352,24 @@ func folderFiles(ctx context.Context, root string, dir string) ([]string, folder
 		if err != nil {
 			return nil, report, err
 		}
+		// A file in a merge conflict is listed once per stage, so each name is kept once.
+		seen := map[string]bool{}
 		for _, name := range strings.Split(listed, "\x00") {
-			if name == "" || strings.HasSuffix(name, "/") {
+			if name == "" || strings.HasSuffix(name, "/") || seen[name] {
 				continue
 			}
+			seen[name] = true
 			if len(names) == maxKnowledgeFolderEntries {
 				report.cutEntries = true
 				break
 			}
 			info, err := os.Lstat(filepath.Join(dir, name))
-			if err != nil || !info.Mode().IsRegular() {
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				// A tracked file deleted from the work tree is not a link: it is missing.
+				report.missing++
+				continue
+			case err != nil || !info.Mode().IsRegular():
 				report.other++
 				continue
 			}
@@ -325,7 +382,12 @@ func folderFiles(ctx context.Context, root string, dir string) ([]string, folder
 				return err
 			}
 			if err != nil {
-				report.other++
+				// A subfolder that cannot be listed is an unreadable folder; its files are not in the source.
+				if entry != nil && entry.IsDir() {
+					report.unreadableDirs++
+				} else {
+					report.other++
+				}
 				return nil
 			}
 			visited++

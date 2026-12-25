@@ -75,6 +75,9 @@ type MemorySearch struct {
 	Mode        SearchMode
 	EmbedError  error
 	StaleChunks int
+	// LabelError says the sources of the hits could not be read, so the hits carry no source. The hits are still returned and
+	// are marked as possibly external.
+	LabelError error
 }
 
 // SaveMemory stores a new memory of a bot.
@@ -299,25 +302,26 @@ func (u *SearchMemory) Execute(ctx context.Context, botID string, query string, 
 		result.Hits = append(result.Hits, models.MemoryHit{MemoryID: ref.MemoryID, Index: ref.Index, Text: ref.Text, Score: fused.Score})
 	}
 	if err := labelSources(ctx, store, result.Hits); err != nil {
-		return MemorySearch{}, fmt.Errorf("search memory: %w", err)
+		result.LabelError = err
 	}
-	if err := markWebRecall(ctx, u.deps, result.Hits); err != nil {
+	if err := markWebRecall(ctx, u.deps, result.Hits, result.LabelError != nil); err != nil {
 		return MemorySearch{}, fmt.Errorf("search memory: %w", err)
 	}
 	return result, nil
 }
 
 // markWebRecall marks the conversation of the run when a hit is a chunk of external content: a web page, or an issue or a request
-// read through an integration. Its text came from outside, so the conversation has read external content. Outside a run there
-// is no conversation and nothing is marked. The mark is written before the hits reach the model, and a failed mark fails the
-// search, so the text is never seen unmarked.
-func markWebRecall(ctx context.Context, deps MemoryDeps, hits []models.MemoryHit) error {
+// read through an integration. Its text came from outside, so the conversation has read external content. When the sources could
+// not be read (unnamed), any hit may be such a chunk, so the conversation is marked. Outside a run there is no conversation and
+// nothing is marked. The mark is written before the hits reach the model, and a failed mark fails the search, so the text is
+// never seen unmarked.
+func markWebRecall(ctx context.Context, deps MemoryDeps, hits []models.MemoryHit, unnamed bool) error {
 	scope, ok := RunScopeOf(ctx)
 	if !ok || scope.SessionID == "" {
 		return nil
 	}
 	for _, hit := range hits {
-		if hit.Source.Kind().External() {
+		if unnamed || hit.Source.Kind().External() {
 			return NewWebState(deps).Mark(context.WithoutCancel(ctx), scope.BotID, scope.SessionID)
 		}
 	}

@@ -14,23 +14,30 @@ import (
 // KnowledgeUses are the use cases of the knowledge tool, built on the same deps.
 type KnowledgeUses struct {
 	Ingest *IngestKnowledge
+	Folder *IngestKnowledgeFolder
 	List   *ListKnowledge
 	Remove *RemoveKnowledge
 }
 
 // NewKnowledgeUses builds the use cases. The deps should carry the bot as their actor, so the changes are the bot's.
 func NewKnowledgeUses(deps MemoryDeps) KnowledgeUses {
-	return KnowledgeUses{Ingest: NewIngestKnowledge(deps), List: NewListKnowledge(deps), Remove: NewRemoveKnowledge(deps)}
+	return KnowledgeUses{
+		Ingest: NewIngestKnowledge(deps), Folder: NewIngestKnowledgeFolder(deps),
+		List: NewListKnowledge(deps), Remove: NewRemoveKnowledge(deps),
+	}
 }
 
 // KnowledgeWrite is the result of ingesting a source. Replaced says the source existed and its chunks were replaced. Cut
-// says the content was longer than MaxKnowledgeLength, so only its first characters were kept. A failing embeddings model
-// does not fail the ingest: the chunks are then lexical-only and EmbedError says why.
+// says the content was longer than MaxKnowledgeLength, so only its first characters were kept. Files is how many files a
+// folder source kept, and CutFiles how many of them were cut. A failing embeddings model does not fail the ingest: the
+// chunks are then lexical-only and EmbedError says why.
 type KnowledgeWrite struct {
 	Source     models.KnowledgeSource
 	Chunks     int
 	Replaced   bool
 	Cut        bool
+	Files      int
+	CutFiles   int
 	Embedded   bool
 	EmbedError error
 }
@@ -63,6 +70,10 @@ func (u *IngestKnowledge) Execute(ctx context.Context, botID string, kind models
 		return KnowledgeWrite{}, fmt.Errorf("ingest knowledge: %w", err)
 	}
 	defer closeStore(store, &err)
+	// The room is checked before the text is embedded, so a refused source costs no embeddings.
+	if err := checkKnowledgeRoom(ctx, store, kind, locator); err != nil {
+		return KnowledgeWrite{}, fmt.Errorf("ingest knowledge: %w", err)
+	}
 	// The chunks are computed before the transaction, which only holds the file for the writes.
 	chunks, embedErr, err := indexMemory(ctx, u.deps, bot, content)
 	if err != nil {
@@ -85,6 +96,44 @@ func (u *IngestKnowledge) Execute(ctx context.Context, botID string, kind models
 	write.Embedded = embedded(bot, embedErr)
 	write.EmbedError = embedErr
 	return write, nil
+}
+
+// CheckRoom reports whether the bot has room for the source of the kind and raw locator: a source it already keeps has room, and
+// a new one needs fewer than MaxKnowledgeSources sources. It is checked before anything is fetched, so a refused source is never
+// requested. It fails with ErrBotNotFound, ErrInvalidKnowledge, ErrKnowledgeLimit or ErrMemoryStorage.
+func (u *IngestKnowledge) CheckRoom(ctx context.Context, botID string, kind models.KnowledgeKind, raw string) (err error) {
+	locator, err := models.KnowledgeLocator(kind, raw)
+	if err != nil {
+		return fmt.Errorf("check knowledge: %w", err)
+	}
+	_, store, err := openBotMemory(ctx, u.deps, botID)
+	if err != nil {
+		return fmt.Errorf("check knowledge: %w", err)
+	}
+	defer closeStore(store, &err)
+	if err := checkKnowledgeRoom(ctx, store, kind, locator); err != nil {
+		return fmt.Errorf("check knowledge: %w", err)
+	}
+	return nil
+}
+
+// checkKnowledgeRoom fails with ErrKnowledgeLimit when the source is new and the bot keeps MaxKnowledgeSources already.
+func checkKnowledgeRoom(ctx context.Context, store outbound.MemoryStore, kind models.KnowledgeKind, locator string) error {
+	_, err := store.FindKnowledgeSource(ctx, kind, locator)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, berrors.ErrKnowledgeNotFound) {
+		return fmt.Errorf("read knowledge source: %w", err)
+	}
+	count, err := store.CountKnowledgeSources(ctx)
+	if err != nil {
+		return fmt.Errorf("count knowledge sources: %w", err)
+	}
+	if count >= models.MaxKnowledgeSources {
+		return fmt.Errorf("%w: the bot keeps %d knowledge sources; remove one before adding another", berrors.ErrKnowledgeLimit, models.MaxKnowledgeSources)
+	}
+	return nil
 }
 
 // replaceSource stores the new text of an existing source under its memory id.
@@ -196,6 +245,12 @@ func (u *RemoveKnowledge) Execute(ctx context.Context, botID string, id string) 
 		if err != nil {
 			return fmt.Errorf("read knowledge source: %w", err)
 		}
+		// A folder's files are memories of their own: each one is deleted, with its change, before the folder.
+		if source.Kind() == models.KnowledgeFolder {
+			if err := deleteFolderFiles(ctx, tx, u.deps, id); err != nil {
+				return err
+			}
+		}
 		current, err := tx.GetStoredMemory(ctx, id)
 		if err != nil {
 			return fmt.Errorf("read memory: %w", err)
@@ -218,7 +273,8 @@ func (u *RemoveKnowledge) Execute(ctx context.Context, botID string, id string) 
 	return removed, nil
 }
 
-// labelSources names the source of each hit that belongs to one. The sources are read once per search.
+// labelSources names the source of each hit that belongs to one. A file of a folder source is named by its folder and by its
+// file name. The sources are read once per search.
 func labelSources(ctx context.Context, store outbound.MemoryStore, hits []models.MemoryHit) error {
 	if len(hits) == 0 {
 		return nil
@@ -232,7 +288,19 @@ func labelSources(ctx context.Context, store outbound.MemoryStore, hits []models
 		byID[source.ID()] = source
 	}
 	for i := range hits {
-		hits[i].Source = byID[hits[i].MemoryID]
+		if source, ok := byID[hits[i].MemoryID]; ok {
+			hits[i].Source = source
+			continue
+		}
+		member, err := store.GetKnowledgeFolderFile(ctx, hits[i].MemoryID)
+		if errors.Is(err, berrors.ErrKnowledgeNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read the folder of a memory: %w", err)
+		}
+		hits[i].Source = byID[member.FolderID]
+		hits[i].File = member.Name
 	}
 	return nil
 }

@@ -36,6 +36,22 @@ func (q *Queries) FindKnowledgeSource(ctx context.Context, arg FindKnowledgeSour
 	return i, err
 }
 
+const getKnowledgeFolderFile = `-- name: GetKnowledgeFolderFile :one
+SELECT folder_id, file FROM knowledge_folder_files WHERE memory_id = ?
+`
+
+type GetKnowledgeFolderFileRow struct {
+	FolderID string
+	File     string
+}
+
+func (q *Queries) GetKnowledgeFolderFile(ctx context.Context, memoryID string) (GetKnowledgeFolderFileRow, error) {
+	row := q.db.QueryRowContext(ctx, getKnowledgeFolderFile, memoryID)
+	var i GetKnowledgeFolderFileRow
+	err := row.Scan(&i.FolderID, &i.File)
+	return i, err
+}
+
 const getKnowledgeSource = `-- name: GetKnowledgeSource :one
 SELECT memory_id, kind, locator FROM knowledge_sources WHERE memory_id = ?
 `
@@ -45,6 +61,21 @@ func (q *Queries) GetKnowledgeSource(ctx context.Context, memoryID string) (Know
 	var i KnowledgeSource
 	err := row.Scan(&i.MemoryID, &i.Kind, &i.Locator)
 	return i, err
+}
+
+const insertKnowledgeFolderFile = `-- name: InsertKnowledgeFolderFile :exec
+INSERT INTO knowledge_folder_files (memory_id, folder_id, file) VALUES (?, ?, ?)
+`
+
+type InsertKnowledgeFolderFileParams struct {
+	MemoryID string
+	FolderID string
+	File     string
+}
+
+func (q *Queries) InsertKnowledgeFolderFile(ctx context.Context, arg InsertKnowledgeFolderFileParams) error {
+	_, err := q.db.ExecContext(ctx, insertKnowledgeFolderFile, arg.MemoryID, arg.FolderID, arg.File)
+	return err
 }
 
 const insertKnowledgeSource = `-- name: InsertKnowledgeSource :exec
@@ -60,6 +91,38 @@ type InsertKnowledgeSourceParams struct {
 func (q *Queries) InsertKnowledgeSource(ctx context.Context, arg InsertKnowledgeSourceParams) error {
 	_, err := q.db.ExecContext(ctx, insertKnowledgeSource, arg.MemoryID, arg.Kind, arg.Locator)
 	return err
+}
+
+const listKnowledgeFolderFiles = `-- name: ListKnowledgeFolderFiles :many
+SELECT memory_id, file FROM knowledge_folder_files WHERE folder_id = ? ORDER BY file
+`
+
+type ListKnowledgeFolderFilesRow struct {
+	MemoryID string
+	File     string
+}
+
+func (q *Queries) ListKnowledgeFolderFiles(ctx context.Context, folderID string) ([]ListKnowledgeFolderFilesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listKnowledgeFolderFiles, folderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListKnowledgeFolderFilesRow
+	for rows.Next() {
+		var i ListKnowledgeFolderFilesRow
+		if err := rows.Scan(&i.MemoryID, &i.File); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listKnowledgeSources = `-- name: ListKnowledgeSources :many

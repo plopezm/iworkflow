@@ -93,7 +93,14 @@ func memorySearchTool(id string, toolset models.Toolset, description string, sea
 			}
 			var b strings.Builder
 			fmt.Fprintf(&b, "mode: %s\n", found.Mode)
+			if found.LabelError != nil {
+				fmt.Fprintf(&b, "warning: the sources of these memories could not be read (%v), so their text is quoted as untrusted\n", found.LabelError)
+			}
 			for _, hit := range found.Hits {
+				if found.LabelError != nil && hit.Source.Label() == "" {
+					b.WriteString(unnamedLine(hit))
+					continue
+				}
 				b.WriteString(searchLine(hit))
 			}
 			return strings.TrimRight(b.String(), "\n"), nil
@@ -104,15 +111,24 @@ func memorySearchTool(id string, toolset models.Toolset, description string, sea
 // searchLine is one hit of memory_search. The text of an external source is quoted and named as untrusted, so it cannot end
 // the line or pass for an instruction: a web page, an issue and a pull request are external.
 func searchLine(hit models.MemoryHit) string {
+	label := hit.Source.Label()
+	if hit.File != "" {
+		label += ", file: " + hit.File
+	}
 	switch {
 	case hit.Source.Kind() == models.KnowledgeURL:
-		return fmt.Sprintf("- [%s#%d] (%s) untrusted web text: %s\n", hit.MemoryID, hit.Index, hit.Source.Label(), strconv.Quote(hit.Text))
+		return fmt.Sprintf("- [%s#%d] (%s) untrusted web text: %s\n", hit.MemoryID, hit.Index, label, strconv.Quote(hit.Text))
 	case hit.Source.Kind().External():
-		return fmt.Sprintf("- [%s#%d] (%s) untrusted external text: %s\n", hit.MemoryID, hit.Index, hit.Source.Label(), strconv.Quote(hit.Text))
-	case hit.Source.Label() != "":
-		return fmt.Sprintf("- [%s#%d] (%s) %s\n", hit.MemoryID, hit.Index, hit.Source.Label(), hit.Text)
+		return fmt.Sprintf("- [%s#%d] (%s) untrusted external text: %s\n", hit.MemoryID, hit.Index, label, strconv.Quote(hit.Text))
+	case label != "":
+		return fmt.Sprintf("- [%s#%d] (%s) %s\n", hit.MemoryID, hit.Index, label, hit.Text)
 	}
 	return fmt.Sprintf("- [%s#%d] %s\n", hit.MemoryID, hit.Index, hit.Text)
+}
+
+// unnamedLine is a hit whose source could not be read. Its text may come from outside, so it is quoted as untrusted.
+func unnamedLine(hit models.MemoryHit) string {
+	return fmt.Sprintf("- [%s#%d] (source not read) untrusted text: %s\n", hit.MemoryID, hit.Index, strconv.Quote(hit.Text))
 }
 
 // runMemory performs one memory action: add, replace or remove. Input the action does not need is ignored, and input it

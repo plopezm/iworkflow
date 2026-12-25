@@ -80,3 +80,40 @@ func toKnowledgeSource(row memorygen.KnowledgeSource) (models.KnowledgeSource, e
 	}
 	return source, nil
 }
+
+// InsertKnowledgeFolderFile links the memory of a file to its folder source. The table refuses a second file of one name in
+// the folder.
+func (s *memoryStore) InsertKnowledgeFolderFile(ctx context.Context, folderID string, file models.FolderFile) error {
+	err := s.queries.InsertKnowledgeFolderFile(ctx, memorygen.InsertKnowledgeFolderFileParams{
+		MemoryID: file.MemoryID, FolderID: folderID, File: file.Name,
+	})
+	if err != nil {
+		return storageError(err)
+	}
+	return nil
+}
+
+// ListKnowledgeFolderFiles returns the files of a folder source, ordered by name.
+func (s *memoryStore) ListKnowledgeFolderFiles(ctx context.Context, folderID string) ([]models.FolderFile, error) {
+	rows, err := s.queries.ListKnowledgeFolderFiles(ctx, folderID)
+	if err != nil {
+		return nil, storageError(err)
+	}
+	files := make([]models.FolderFile, 0, len(rows))
+	for _, row := range rows {
+		files = append(files, models.FolderFile{MemoryID: row.MemoryID, Name: row.File})
+	}
+	return files, nil
+}
+
+// GetKnowledgeFolderFile returns the folder of a file memory, or ErrKnowledgeNotFound.
+func (s *memoryStore) GetKnowledgeFolderFile(ctx context.Context, memoryID string) (models.FolderMember, error) {
+	row, err := s.queries.GetKnowledgeFolderFile(ctx, memoryID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.FolderMember{}, berrors.ErrKnowledgeNotFound
+	}
+	if err != nil {
+		return models.FolderMember{}, storageError(err)
+	}
+	return models.FolderMember{FolderID: row.FolderID, Name: row.File}, nil
+}
