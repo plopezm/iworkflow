@@ -122,13 +122,17 @@ type folderReport struct {
 	empty                                    int
 	cutFiles, cutBytes, cutEntries           bool
 	inRepo                                   bool
+	aboveRoot                                bool
 }
 
 // notes says what the folder left out or cut, in words the model and the user read.
 func (r folderReport) notes() []string {
 	var notes []string
-	if r.inRepo {
+	if r.inRepo || r.aboveRoot {
 		notes = append(notes, "files ignored by git are not read")
+	}
+	if r.aboveRoot {
+		notes = append(notes, "a git repository above the bot's directory is not read: only the .gitignore files inside the bot's directory apply")
 	}
 	if r.protected > 0 {
 		notes = append(notes, fmt.Sprintf("%d protected files left out", r.protected))
@@ -282,30 +286,31 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 }
 
 // repositoryGitDir finds the .git folder of the repository that holds dir, looking up from dir. It returns "" when dir is in no
-// repository. No repository is read outside root, and no git folder is followed: a .git file, a link, a linked-worktree redirect
-// (commondir) or a repository above root is refused. A .git folder without a HEAD file is no repository, so the lookup goes on.
-func repositoryGitDir(root string, dir string) (string, error) {
+// repository. No repository is read outside root: a repository above root is not read, and aboveRoot says so, so the folder is listed
+// as a plain folder. No git folder is followed: a .git file, a link or a linked-worktree redirect (commondir) is refused. A .git folder
+// without a HEAD file is no repository, so the lookup goes on.
+func repositoryGitDir(root string, dir string) (gitDir string, aboveRoot bool, err error) {
 	for d := dir; ; d = filepath.Dir(d) {
 		gitPath := filepath.Join(d, ".git")
 		info, err := os.Lstat(gitPath)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("look for a git repository: %w", err)
+			return "", false, fmt.Errorf("look for a git repository: %w", err)
 		}
 		if head, headErr := os.Lstat(filepath.Join(gitPath, "HEAD")); err == nil && (!info.IsDir() || (headErr == nil && head.Mode().IsRegular())) {
 			rel, relErr := filepath.Rel(root, d)
 			if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				return "", fmt.Errorf("%s is in a git repository above the folders knowledge may read, and that repository is refused", dir)
+				return "", true, nil
 			}
 			if !info.IsDir() {
-				return "", fmt.Errorf("%s is not a plain .git folder, and only a plain .git folder is read", gitPath)
+				return "", false, fmt.Errorf("%s is not a plain .git folder, and only a plain .git folder is read", gitPath)
 			}
 			if _, err := os.Lstat(filepath.Join(gitPath, "commondir")); err == nil {
-				return "", fmt.Errorf("%s redirects to another git folder, and that redirect is refused", gitPath)
+				return "", false, fmt.Errorf("%s redirects to another git folder, and that redirect is refused", gitPath)
 			}
-			return gitPath, nil
+			return gitPath, false, nil
 		}
 		if filepath.Dir(d) == d {
-			return "", nil
+			return "", false, nil
 		}
 	}
 }
@@ -314,9 +319,9 @@ func repositoryGitDir(root string, dir string) (string, error) {
 // so it neither discovers nor reads another repository. The environment starts empty, so no GIT_* variable of the host or of the
 // repository applies, and the global and system configuration are off. The settings on the command line beat any configuration
 // the repository holds: core.fsmonitor is off, so no program it names runs, and no exclude file outside the folder is read.
-func listGitFiles(ctx context.Context, gitDir string, dir string) (string, error) {
+func listGitFiles(ctx context.Context, gitDir string, workTree string, dir string) (string, error) {
 	args := []string{
-		"--git-dir=" + gitDir, "--work-tree=" + filepath.Dir(gitDir), "--no-optional-locks",
+		"--git-dir=" + gitDir, "--work-tree=" + workTree, "--no-optional-locks",
 		"-c", "core.fsmonitor=false", "-c", "core.excludesFile=" + os.DevNull, "-c", "core.untrackedCache=false",
 		"ls-files", "-z", "--cached", "--others", "--exclude-standard",
 	}
@@ -337,18 +342,50 @@ func listGitFiles(ctx context.Context, gitDir string, dir string) (string, error
 	return stdout.String(), nil
 }
 
+// emptyGitDir makes a git folder of its own, with no commit and no configuration, so git applies the .gitignore files of a work
+// tree without reading any repository. The caller removes it.
+func emptyGitDir() (string, error) {
+	gitDir, err := os.MkdirTemp("", "knowledge-git-*")
+	if err != nil {
+		return "", fmt.Errorf("make a git folder for the ignore rules: %w", err)
+	}
+	for _, sub := range []string{"objects", "refs"} {
+		if err := os.Mkdir(filepath.Join(gitDir, sub), 0o700); err != nil {
+			return gitDir, fmt.Errorf("make a git folder for the ignore rules: %w", err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		return gitDir, fmt.Errorf("make a git folder for the ignore rules: %w", err)
+	}
+	return gitDir, nil
+}
+
 // folderFiles lists the files of a folder, relative to it and in order. In a repository these are the files git tracks or does
 // not ignore; elsewhere, every regular file outside .git folders. Links and other special entries are counted, not listed.
-func folderFiles(ctx context.Context, root string, dir string) ([]string, folderReport, error) {
-	var report folderReport
-	gitDir, err := repositoryGitDir(root, dir)
+func folderFiles(ctx context.Context, root string, dir string) (names []string, report folderReport, err error) {
+	gitDir, aboveRoot, err := repositoryGitDir(root, dir)
 	if err != nil {
 		return nil, report, err
 	}
+	report.aboveRoot = aboveRoot
 	report.inRepo = gitDir != ""
-	var names []string
-	if report.inRepo {
-		listed, err := listGitFiles(ctx, gitDir, dir)
+	workTree := filepath.Dir(gitDir)
+	if aboveRoot {
+		own, ownErr := emptyGitDir()
+		if own != "" {
+			defer func() {
+				if removeErr := os.RemoveAll(own); removeErr != nil && err == nil {
+					err = fmt.Errorf("remove the git folder of the ignore rules: %w", removeErr)
+				}
+			}()
+		}
+		if ownErr != nil {
+			return nil, report, ownErr
+		}
+		gitDir, workTree = own, root
+	}
+	if gitDir != "" {
+		listed, err := listGitFiles(ctx, gitDir, workTree, dir)
 		if err != nil {
 			return nil, report, err
 		}

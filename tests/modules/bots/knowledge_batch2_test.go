@@ -317,3 +317,68 @@ func TestKnowledgeFolderLeavesOutTheEmptyFiles(t *testing.T) {
 	assert.Contains(t, out, "1 files")
 	assert.Contains(t, out, "1 empty files left out")
 }
+
+// countingFailingEmbedders stands for an embeddings endpoint that is down, and counts the times it is asked for a vector.
+type countingFailingEmbedders struct{ calls *int }
+
+func (c countingFailingEmbedders) For(context.Context, models.ModelRef) (outbound.Embedder, error) {
+	*c.calls++
+	return nil, errors.New("embeddings endpoint down")
+}
+
+// A folder whose embeddings endpoint is down asks it once: after the first failure the rest of the folder is stored lexical-only,
+// and the folder is still searchable by its words.
+func TestKnowledgeFolderStopsEmbeddingAfterTheFirstEndpointFailure(t *testing.T) {
+	calls := 0
+	env := buildKnowledgeEnvWith(t, countingFailingEmbedders{calls: &calls}, tools.WebConfig{}, nil, nil)
+	ctx := context.Background()
+	dir := filepath.Join(botDirectory(t, env), "docs")
+	putFile(t, filepath.Join(dir, "a.md"), "alpha first")
+	putFile(t, filepath.Join(dir, "b.md"), "alpha second")
+	putFile(t, filepath.Join(dir, "c.md"), "alpha third")
+
+	out, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": "docs"})
+	require.NoError(t, err, "a failing endpoint does not fail the folder")
+	assert.Equal(t, 1, calls, "the endpoint is asked once for the folder, not once per file")
+	assert.Contains(t, out, "keyword search only", "the result says the folder is searched by its words")
+
+	found, err := env.call(ctx, "memory_search", map[string]any{"query": "alpha third"})
+	require.NoError(t, err)
+	assert.Contains(t, found, "c.md", "the last file is still searchable by its words")
+}
+
+// A bot directory inside a git repository ingests its folders. The repository above is not read, so the folder is listed as a folder
+// of its own, and the result says so.
+func TestKnowledgeFolderIngestWorksWhenTheBotDirectoryIsInsideARepository(t *testing.T) {
+	env := newKnowledgeEnv(t, tools.WebConfig{}, nil)
+	ctx := context.Background()
+	bot := botDirectory(t, env)
+	gitIn(t, filepath.Dir(bot), "init", "-q", ".")
+	dir := filepath.Join(bot, "docs")
+	putFile(t, filepath.Join(dir, "a.md"), "alpha inside")
+	putFile(t, filepath.Join(bot, ".gitignore"), "local.cfg\n")
+	putFile(t, filepath.Join(dir, "local.cfg"), "alpha ignored setting")
+
+	out, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "folder", "path": "docs"})
+	require.NoError(t, err, "a folder inside a bot directory that is inside a repository is ingested")
+	assert.Contains(t, out, "repository above", "the result says the repository above is not read")
+
+	found, err := env.call(ctx, "memory_search", map[string]any{"query": "alpha inside"})
+	require.NoError(t, err)
+	assert.Contains(t, found, "a.md", "the file of the folder is searchable")
+	assert.NotContains(t, found, "ignored setting", "the .gitignore files inside the bot directory still apply")
+}
+
+// A file source longer than the file limit is cut to its first bytes, and the result says so.
+func TestKnowledgeFileOverTheByteLimitIsCutAndSaysSo(t *testing.T) {
+	env := newKnowledgeEnv(t, tools.WebConfig{}, nil)
+	ctx := context.Background()
+	putFile(t, filepath.Join(botDirectory(t, env), "big.md"), "alpha "+strings.Repeat("x", 70<<10))
+
+	out, err := env.call(ctx, "knowledge", map[string]any{"action": "add", "kind": "file", "path": "big.md"})
+	require.NoError(t, err)
+	assert.Contains(t, out, "the file was cut: only the first 64 KiB were read", "the cut is said, not silent")
+	found, err := env.call(ctx, "memory_search", map[string]any{"query": "alpha"})
+	require.NoError(t, err)
+	assert.Contains(t, found, "alpha", "the kept part is searchable")
+}

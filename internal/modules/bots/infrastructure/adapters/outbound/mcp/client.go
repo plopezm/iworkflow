@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"iworkflow/internal/core/netguard"
@@ -109,6 +110,10 @@ func (c *Client) ListTools(ctx context.Context, server models.MCPServer, run out
 func (c *Client) CallTool(ctx context.Context, server models.MCPServer, run outbound.MCPRun, tool string, args json.RawMessage) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
+	// Arguments that are not JSON cannot be sent: the call is refused before a server is started.
+	if len(args) > 0 && !json.Valid(args) {
+		return "", fmt.Errorf("call %s: the arguments are not JSON, so the call was not sent", tool)
+	}
 	cn, err := c.connect(ctx, server, run)
 	if err != nil {
 		return "", err
@@ -116,8 +121,13 @@ func (c *Client) CallTool(ctx context.Context, server models.MCPServer, run outb
 	defer cn.close()
 	result, err := cn.session.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		// The request was sent before this error, so the tool may have run: an answer that is too large or cut is not read.
 		cn.close()
+		// A JSON-RPC error answer is the server's refusal of the call: the tool did not run.
+		var refused *jsonrpc.Error
+		if errors.As(err, &refused) {
+			return "", cn.explain(fmt.Errorf("call %s: the server answered with an error, so the tool did not run: %w", tool, err))
+		}
+		// Any other failure comes after the request was sent, so the tool may have run: an answer that is too large or cut is not read.
 		return "", cn.explain(fmt.Errorf("call %s: the request was sent, so the tool may have run, but its answer was not read: %w", tool, err))
 	}
 	text := contentText(result.Content)
@@ -155,11 +165,44 @@ func (c *serverConn) explain(err error) error {
 	if c.stderr == nil {
 		return err
 	}
-	text := redact(c.stderr.text(), c.server.Secrets())
+	text := stderrText(c.stderr, c.server.Secrets())
 	if text == "" {
 		return err
 	}
 	return fmt.Errorf("%w; the server wrote: %s", err, boundText(text))
+}
+
+// newStderrCapture returns the buffer of a local server's stderr. It keeps the head plus the length of the longest secret, so a secret
+// that starts in the head is whole in the buffer when it is redacted (see stderrText).
+func newStderrCapture(secrets []string) *headWriter {
+	longest := 0
+	for _, secret := range secrets {
+		longest = max(longest, len(secret))
+	}
+	return &headWriter{limit: stderrHeadBytes + longest}
+}
+
+// stderrText returns the head of a local server's stderr with its secrets removed, bounded to the head size. A secret that the
+// buffer still cuts at its end is removed as well, so no part of a secret is shown.
+func stderrText(w *headWriter, secrets []string) string {
+	text := trimSecretStart(redact(w.text(), secrets), secrets)
+	if len(text) > stderrHeadBytes {
+		text = text[:stderrHeadBytes]
+	}
+	return text
+}
+
+// trimSecretStart removes from the end of text the longest start of each value, which is what the buffer cut off of a secret.
+func trimSecretStart(text string, values []string) string {
+	for _, value := range values {
+		for k := len(value) - 1; k > 0; k-- {
+			if strings.HasSuffix(text, value[:k]) {
+				text = text[:len(text)-k]
+				break
+			}
+		}
+	}
+	return text
 }
 
 // redact removes each of the values from text, longest first, so a value that holds another one is removed whole.
@@ -232,7 +275,7 @@ func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run 
 	cmd := exec.CommandContext(ctx, program, server.Args()...)
 	cmd.Dir = run.Folder
 	cmd.Env = minimalEnv(server.Env())
-	stderr := &headWriter{limit: stderrHeadBytes}
+	stderr := newStderrCapture(server.Secrets())
 	cmd.Stderr = stderr
 	setProcessGroup(cmd)
 	// WaitDelay bounds the wait for the server's output once the server has exited, so a child that keeps the stderr open cannot
@@ -242,7 +285,7 @@ func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run 
 	session, err := connectSession(ctx, transport)
 	if err != nil {
 		killGroup(cmd)
-		if text := redact(stderr.text(), server.Secrets()); text != "" {
+		if text := stderrText(stderr, server.Secrets()); text != "" {
 			return nil, fmt.Errorf("start the server: %w: %s", err, boundText(text))
 		}
 		return nil, fmt.Errorf("start the server: %w", err)
@@ -259,6 +302,10 @@ func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run 
 // refused when any folder, link or file it goes through lies in a refused directory, where the bot could change it. A refused
 // directory that does not exist holds no file and refuses nothing.
 func resolveLocalCommand(command string, refused []string) (string, error) {
+	// A relative path would resolve against the server's own folder, so it is refused: a stored command of that kind is listed, not run.
+	if !filepath.IsAbs(command) && strings.ContainsAny(command, `/\`) {
+		return "", fmt.Errorf("the command %s is a relative path: the server's command must be a program name or an absolute path", command)
+	}
 	path := command
 	if !filepath.IsAbs(command) {
 		found, err := exec.LookPath(command)

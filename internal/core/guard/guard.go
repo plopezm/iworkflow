@@ -223,7 +223,11 @@ func (g *Guard) AuthorizeIn(ctx context.Context, req Request) (string, error) {
 // caller that stops after the claim has spent it.
 func (g *Guard) AuthorizeClaim(ctx context.Context, req Request) (bool, error) {
 	res, err := g.authorizeAndAudit(ctx, req)
-	return res.claimed, err
+	if err != nil {
+		// A failed call keeps no claim: when its record could not be written, the grant it spent was put back.
+		return false, err
+	}
+	return res.claimed, nil
 }
 
 // authorizeAndAudit decides the request and records its outcome.

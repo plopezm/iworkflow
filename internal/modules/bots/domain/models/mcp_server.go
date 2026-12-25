@@ -99,6 +99,17 @@ type MCPServer struct {
 // NewMCPServer validates the definition and builds the server. The id must be an MCP server id (see NewMCPServerID). The
 // environment is stored sorted by name, and the read tools sorted without duplicates. Errors name the field, never a value.
 func NewMCPServer(id string, botID string, spec MCPServerSpec) (MCPServer, error) {
+	return newMCPServer(id, botID, spec, false)
+}
+
+// RebuildMCPServer rebuilds a server stored before the rules of NewMCPServer, so that it still lists and loads. The only rule it skips
+// is the one against a relative command: such a command is kept as stored and is refused when the server would run (see the MCP
+// client). Every other rule applies.
+func RebuildMCPServer(id string, botID string, spec MCPServerSpec) (MCPServer, error) {
+	return newMCPServer(id, botID, spec, true)
+}
+
+func newMCPServer(id string, botID string, spec MCPServerSpec, stored bool) (MCPServer, error) {
 	if !strings.HasPrefix(id, mcpIDPrefix) || !ValidIntegrationName(id) {
 		return MCPServer{}, invalidMCP("the id %q is not an MCP server id", id)
 	}
@@ -129,7 +140,7 @@ func NewMCPServer(id string, botID string, spec MCPServerSpec) (MCPServer, error
 		if spec.URL != "" || spec.AuthHeader != "" || spec.Token != "" {
 			return MCPServer{}, invalidMCP("a local server takes no URL or token")
 		}
-		err = server.setLocal(spec)
+		err = server.setLocal(spec, stored)
 	default:
 		return MCPServer{}, invalidMCP("the kind must be remote or local")
 	}
@@ -193,13 +204,13 @@ func (s *MCPServer) setRemote(spec MCPServerSpec) error {
 
 // setLocal checks the command, its arguments and its environment. The command is run without a shell, so it is one program
 // name or path. An environment name is never one the app owns (IWF_...), and every value is required and on one line.
-func (s *MCPServer) setLocal(spec MCPServerSpec) error {
+func (s *MCPServer) setLocal(spec MCPServerSpec, stored bool) error {
 	command := strings.TrimSpace(spec.Command)
 	if command == "" || len(command) > maxMCPCommandBytes || containsControl(command) {
 		return invalidMCP("the command is required, at most %d bytes, with no line break", maxMCPCommandBytes)
 	}
 	// A relative path would resolve against the server's own folder, so the command is a bare program name or an absolute path.
-	if !filepath.IsAbs(command) && strings.ContainsAny(command, `/\`) {
+	if !stored && !filepath.IsAbs(command) && strings.ContainsAny(command, `/\`) {
 		return invalidMCP("the command is a program name or an absolute path, not a relative path")
 	}
 	if len(spec.Args) > maxMCPArgs {
@@ -349,7 +360,7 @@ func (s MCPServer) Fingerprint() string {
 		names = append(names, item.Name)
 	}
 	args, _ := json.Marshal(s.args)
-	parts := []string{s.id, s.revision, string(s.kind), RedactURL(s.url), s.authHeader, s.command, string(args), strings.Join(names, ",")}
+	parts := []string{s.id, s.revision, string(s.kind), fingerprintURL(s.url), s.authHeader, s.command, string(args), strings.Join(names, ",")}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return "srv-" + hex.EncodeToString(sum[:12])
 }
@@ -399,8 +410,31 @@ func actionNameOf(name string) string {
 }
 
 // RedactURL is a URL with the value of each query parameter replaced, so the screen shows the keys the URL carries and never a
-// value. A URL without a query is returned as it is.
+// value. A segment with no '=' is a value on its own, so it is replaced as a whole; an empty segment holds nothing and stays as it is.
+// A URL without a query is returned as it is.
 func RedactURL(raw string) string {
+	base, query, found := strings.Cut(raw, "?")
+	if !found || query == "" {
+		return raw
+	}
+	parts := strings.Split(query, "&")
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		key, _, hasValue := strings.Cut(part, "=")
+		if !hasValue {
+			parts[i] = RedactedQueryValue
+			continue
+		}
+		parts[i] = key + "=" + RedactedQueryValue
+	}
+	return base + "?" + strings.Join(parts, "&")
+}
+
+// fingerprintURL is the URL as the fingerprint of a server has always read it: a bare query segment keeps its text. It is kept so
+// the grants of an existing server do not move when the screen changes how it shows a URL.
+func fingerprintURL(raw string) string {
 	base, query, found := strings.Cut(raw, "?")
 	if !found || query == "" {
 		return raw

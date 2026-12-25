@@ -92,6 +92,8 @@ type ctlTasks struct {
 	created    []outbound.BotNewTask
 	started    []string
 	startErr   string
+	// startFail, when set, makes StartTask fail with this text.
+	startFail string
 	// messages are the messages the agent wrote, oldest first; diff is the diff the app returns; sent records each message sent.
 	messages []string
 	diff     outbound.BotTaskDiff
@@ -141,6 +143,9 @@ func (c *ctlTasks) CreateTask(_ context.Context, input outbound.BotNewTask) (out
 // StartTask records the start and marks the task running.
 func (c *ctlTasks) StartTask(_ context.Context, id string) (outbound.BotTask, error) {
 	c.started = append(c.started, id)
+	if c.startFail != "" {
+		return outbound.BotTask{}, errors.New(c.startFail)
+	}
 	for i := range c.tasks {
 		if c.tasks[i].ID == id {
 			c.tasks[i].Status = "running"

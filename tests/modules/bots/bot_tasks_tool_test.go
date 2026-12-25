@@ -288,6 +288,25 @@ func TestTaskCreateReportsAStartThatFailedAfterTheTaskWasCreated(t *testing.T) {
 	assert.Contains(t, out, "the agent could not start")
 }
 
+// A failed start reaches the model readable: a hidden character, a line break and an escape sequence in the error are shown as
+// escapes or spaces, never as the characters themselves.
+func TestTaskStartFailureIsShownReadable(t *testing.T) {
+	tasks := &ctlTasks{tasks: []outbound.BotTask{backlogTask(ctlTaskA, "first")}, startFail: "agent\u200b stopped\nat\x1b[31m boot"}
+	env := newTaskEnv(t, ctlTwoWorkspaces(), tasks)
+	args := map[string]any{"action": "start", "task_id": ctlTaskA}
+
+	_, err := env.call(args)
+	env.approvals.allowOnce(t, itgPending(t, err))
+	_, err = env.call(args)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "start task: ")
+	assert.Contains(t, err.Error(), "agent")
+	assert.NotContains(t, err.Error(), "\u200b", "a format character is not shown as itself")
+	assert.NotContains(t, err.Error(), "\x1b", "an escape character is not shown as itself")
+	assert.NotContains(t, err.Error(), "\n", "a line break does not split the failure")
+}
+
 // The list is bounded, and says so.
 func TestTaskListIsBoundedAndSaysSo(t *testing.T) {
 	tasks := &ctlTasks{}

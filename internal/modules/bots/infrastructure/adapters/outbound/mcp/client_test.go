@@ -284,3 +284,27 @@ func TestLocalCallFailureReportsTheStderrWithoutSecrets(t *testing.T) {
 	assert.Contains(t, err.Error(), "[redacted]")
 	assert.NotContains(t, err.Error(), "s3cret-value-789")
 }
+
+// A secret that starts in the kept head of a local server's stderr and is cut at the head limit is not shown in part.
+func TestLocalCallFailureDoesNotShowASecretCutAtTheStderrLimit(t *testing.T) {
+	server := localServer(t, "mcp_fake", models.MCPEnvVar{Name: "FAKE_TOKEN", Value: "s3cret-value-789"})
+	_, err := NewClient().CallTool(context.Background(), server, inFolder(t.TempDir()), "pad-crash", []byte(`{}`))
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "s3cret", "no part of the secret is shown, even when the server cut it at the head limit")
+}
+
+// A server that answers a call with a JSON-RPC error did not run the tool, and the error says so.
+func TestLocalCallAnsweredWithAnErrorSaysTheToolDidNotRun(t *testing.T) {
+	_, err := NewClient().CallTool(context.Background(), localServer(t, "mcp_fake"), inFolder(t.TempDir()), "no-such-tool", []byte(`{}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "did not run")
+	assert.NotContains(t, err.Error(), "may have run")
+}
+
+// Arguments that are not JSON are refused before the server is started or the request is sent.
+func TestLocalCallWithArgumentsThatAreNotJSONIsNotSent(t *testing.T) {
+	_, err := NewClient().CallTool(context.Background(), localServer(t, "mcp_fake"), inFolder(t.TempDir()), "echo", []byte(`{"text":`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not sent")
+	assert.NotContains(t, err.Error(), "may have run")
+}

@@ -177,7 +177,7 @@ func serverOf(botID string, c mcpColumns) (models.MCPServer, error) {
 	for name, value := range env {
 		values = append(values, models.MCPEnvVar{Name: name, Value: value})
 	}
-	server, err := models.NewMCPServer(c.id, botID, models.MCPServerSpec{
+	server, err := models.RebuildMCPServer(c.id, botID, models.MCPServerSpec{
 		Name: c.name, Kind: models.MCPKind(c.kind), Enabled: c.enabled, URL: c.url, AuthHeader: c.authHeader, Token: c.token,
 		Command: c.command, Args: args, Env: values, ReadTools: readTools,
 	})

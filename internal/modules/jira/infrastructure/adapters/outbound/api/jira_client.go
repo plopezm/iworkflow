@@ -162,17 +162,35 @@ func (c *JiraClient) CreateIssue(ctx context.Context, connection models.Connecti
 	}
 	body, err := c.send(ctx, connection, http.MethodPost, "issue", nil, payload, "")
 	if err != nil {
-		return "", fmt.Errorf("%w; %s", err, issueMayExist)
+		return "", withIssueNote(err)
 	}
 	doc, err := decodeDocument(body)
 	if err != nil {
-		return "", fmt.Errorf("%w; %s", err, issueMayExist)
+		return "", withIssueNote(err)
 	}
 	key := textAt(doc, "/key")
 	if key == nil || *key == "" {
 		return "", jiraerrors.Remote("la respuesta no indica la clave de la incidencia creada; " + issueMayExist)
 	}
 	return *key, nil
+}
+
+// refusedError marks an error answered with a 4xx status: Jira refused the request, so nothing was applied. It keeps the
+// message and the kind of the error it wraps.
+type refusedError struct{ err error }
+
+func (e refusedError) Error() string { return e.err.Error() }
+
+func (e refusedError) Unwrap() error { return e.err }
+
+// withIssueNote adds the may-exist note unless Jira refused the request. A transport failure, a server error or an
+// unreadable answer may come after Jira applied the creation, so those keep the note.
+func withIssueNote(err error) error {
+	var refused refusedError
+	if errors.As(err, &refused) {
+		return err
+	}
+	return fmt.Errorf("%w; %s", err, issueMayExist)
 }
 
 // inheritParentEpics gives the subtasks without an Epic the Epic of their parent task, so they show
@@ -427,16 +445,24 @@ func (c *JiraClient) send(
 		return body, nil
 	}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return nil, jiraerrors.Unauthorized()
+		return nil, refused(status, jiraerrors.Unauthorized())
 	}
 	if status == http.StatusNotFound && notFoundKey != "" {
-		return nil, jiraerrors.IssueNotFound(notFoundKey)
+		return nil, refused(status, jiraerrors.IssueNotFound(notFoundKey))
 	}
 	detail := errorMessage(body)
 	if detail == "" {
 		detail = statusText(status)
 	}
-	return nil, jiraerrors.Remote(fmt.Sprintf("HTTP %d: %s", status, detail))
+	return nil, refused(status, jiraerrors.Remote(fmt.Sprintf("HTTP %d: %s", status, detail)))
+}
+
+// refused marks an error as a definite refusal when the status is a 4xx; other statuses are returned as they are.
+func refused(status int, err error) error {
+	if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+		return refusedError{err: err}
+	}
+	return err
 }
 
 func (c *JiraClient) clientFor(connection models.Connection) *http.Client {

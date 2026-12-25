@@ -77,6 +77,19 @@ type screenEnv struct {
 	db *sql.DB
 	// mcp are the deps of the MCP server use cases, over the same database and the real client.
 	mcp application.MCPServerDeps
+	// catalog lists the workspaces of the editor; a test sets fail to make the list unreadable.
+	catalog *switchCatalog
+}
+
+// switchCatalog lists no workspace, or fails with fail when it is set.
+type switchCatalog struct{ fail error }
+
+// ListWorkspaces implements outbound.WorkspaceCatalog.
+func (c *switchCatalog) ListWorkspaces(context.Context) ([]outbound.WorkspaceRef, error) {
+	if c.fail != nil {
+		return nil, c.fail
+	}
+	return nil, nil
 }
 
 // screenResolver answers the names of the exception tests: fileserver.lan is a private host, and any other name does not
@@ -123,6 +136,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		},
 		IDs: &screenRevisions{},
 	}
+	catalog := &switchCatalog{}
 	handlers := inbound.NewHandlers(inbound.UseCases{
 		ListPermissions:      application.NewListPermissions(permissions, repo),
 		DecidePermission:     application.NewDecidePermission(permissions),
@@ -158,7 +172,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		RemoveMCPServer:      application.NewRemoveMCPServer(mcpDeps),
 		TestMCPServer:        application.NewTestMCPServer(mcpDeps),
 		MarkMCPTools:         application.NewMarkMCPTools(mcpDeps),
-		Workspaces:           application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: persistence.NewWorkspaceAccess(db), Policy: models.WorkspacePolicy{DataDir: t.TempDir(), Home: t.TempDir()}}),
+		Workspaces:           application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: persistence.NewWorkspaceAccess(db), Catalog: catalog, Policy: models.WorkspacePolicy{DataDir: t.TempDir(), Home: t.TempDir()}}),
 	})
 	r := chi.NewRouter()
 	// The same guard the app puts in front of every route: a cross-site write never reaches the handlers.
@@ -166,7 +180,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	handlers.Mount(r)
 	return screenEnv{
 		repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r,
-		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db, mcp: mcpDeps,
+		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db, mcp: mcpDeps, catalog: catalog,
 	}
 }
 

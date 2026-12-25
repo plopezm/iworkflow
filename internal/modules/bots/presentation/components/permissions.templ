@@ -160,6 +160,9 @@ templ permissionGrant(grant state.GrantRow) {
 		if grant.OnceScope != "" {
 			<span class="text-xs text-muted break-all" data-permission-once-scope>{ permissionOnceScopeText(ctx, grant.Action) } { grant.OnceScope }</span>
 		}
+		if grant.Ignored {
+			<p class="text-xs text-muted w-full" data-permission-grant-ignored={ grant.ID }>{ msgGrantIgnored.T(ctx) }</p>
+		}
 		<div class="row justify-between gap-2 flex-wrap">
 			<span class="text-xs text-muted">{ msgColDecidedBy.T(ctx) }: { grant.DecidedBy } · { grant.CreatedAt }</span>
 			<button id={ "permission-grant-" + grant.ID + "-revoke" } type="button" class="btn-ghost" hx-post={ state.PermissionRevokePath(grant.ID) } hx-confirm={ msgConfirmRevoke.T(ctx) } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgRevoke.T(ctx) }</button>

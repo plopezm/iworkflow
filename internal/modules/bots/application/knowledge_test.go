@@ -163,8 +163,22 @@ func TestSearchMemoryNamesTheSourceOfAKnowledgeHit(t *testing.T) {
 	assert.Equal(t, "", labels[note.Memory.ID()], "a plain memory has no source")
 }
 
-// Undoing the removal of a source restores its text as a plain memory: the source row is not part of the change.
-func TestUndoingTheRemovalOfASourceBringsItsTextBackAsAPlainMemory(t *testing.T) {
+// A source that cannot be named does not fail the search: the hits are still returned, flagged with why they carry no source.
+func TestSearchMemoryKeepsItsHitsWhenTheSourcesCannotBeRead(t *testing.T) {
+	f := newMemFixture(t, 40)
+	ctx := context.Background()
+	_, err := newKnowledgeUses(f).Ingest.Execute(ctx, "lex", models.KnowledgeURL, "https://docs.example.com/guide", "alpha guide")
+	require.NoError(t, err)
+	f.stores.stores["lex"].listSourcesErr = errors.New("sources unreadable")
+
+	found, err := application.NewSearchMemory(f.deps.By(models.ActorBot)).Execute(ctx, "lex", "alpha", 5)
+	require.NoError(t, err, "a labelling failure does not fail the search")
+	assert.NotEmpty(t, found.Hits, "the matching text is still returned")
+	assert.ErrorContains(t, found.LabelError, "sources unreadable")
+}
+
+// Undoing the removal of a source brings the source back with its kind and its locator, not only its text.
+func TestUndoingTheRemovalOfASourceBringsItBackWithItsKind(t *testing.T) {
 	f := newMemFixture(t, 40)
 	ctx := context.Background()
 	uses := newKnowledgeUses(f)
@@ -181,19 +195,61 @@ func TestUndoingTheRemovalOfASourceBringsItsTextBackAsAPlainMemory(t *testing.T)
 	assert.Equal(t, "alpha note", store.memories[write.Source.ID()].Content(), "the text comes back")
 	listed, err := uses.List.Execute(ctx, "vec")
 	require.NoError(t, err)
-	assert.Empty(t, listed, "without its source row it is a plain memory")
+	require.Len(t, listed, 1, "the source comes back")
+	assert.Equal(t, write.Source.ID(), listed[0].ID())
+	assert.Equal(t, models.KnowledgeText, listed[0].Kind())
 }
 
-// A source that cannot be named does not fail the search: the hits are still returned, flagged with why they carry no source.
-func TestSearchMemoryKeepsItsHitsWhenTheSourcesCannotBeRead(t *testing.T) {
+// Undoing the removal of a web source keeps its web origin: the address it was read from is the source again.
+func TestUndoingTheRemovalOfAWebSourceKeepsItsWebOrigin(t *testing.T) {
 	f := newMemFixture(t, 40)
 	ctx := context.Background()
-	_, err := newKnowledgeUses(f).Ingest.Execute(ctx, "lex", models.KnowledgeURL, "https://docs.example.com/guide", "alpha guide")
+	uses := newKnowledgeUses(f)
+	const address = "https://docs.example.com/guide"
+	write, err := uses.Ingest.Execute(ctx, "vec", models.KnowledgeURL, address, "alpha guide")
 	require.NoError(t, err)
-	f.stores.stores["lex"].listSourcesErr = errors.New("sources unreadable")
+	_, err = uses.Remove.Execute(ctx, "vec", write.Source.ID())
+	require.NoError(t, err)
+	store := f.stores.stores["vec"]
+	removal := store.changes[len(store.changes)-1]
 
-	found, err := application.NewSearchMemory(f.deps.By(models.ActorBot)).Execute(ctx, "lex", "alpha", 5)
-	require.NoError(t, err, "a labelling failure does not fail the search")
-	assert.NotEmpty(t, found.Hits, "the matching text is still returned")
-	assert.ErrorContains(t, found.LabelError, "sources unreadable")
+	_, err = application.NewRevertChange(f.deps.By(models.ActorUser)).Execute(ctx, "vec", removal.ID())
+	require.NoError(t, err)
+
+	listed, err := uses.List.Execute(ctx, "vec")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, models.KnowledgeURL, listed[0].Kind(), "the web origin is kept")
+	assert.Equal(t, address, listed[0].Locator(), "the address the page was read from is kept")
+}
+
+// A folder is removed for good: its files are not restored one by one, so an undo of its removal is refused and restores nothing.
+func TestUndoingTheRemovalOfAFolderIsRefusedAndRestoresNothing(t *testing.T) {
+	f := newMemFixture(t, 40)
+	ctx := context.Background()
+	uses := newKnowledgeUses(f)
+	folder, err := uses.Folder.Execute(ctx, "vec", "/work/vec/docs", []application.FolderFileText{{Name: "a.md", Content: "alpha first"}})
+	require.NoError(t, err)
+	_, err = uses.Remove.Execute(ctx, "vec", folder.Source.ID())
+	require.NoError(t, err)
+	store := f.stores.stores["vec"]
+	changes := store.changes
+	memoriesAfterRemoval := len(store.memories)
+	// The removal recorded the folder's own memory as a delete (this fake keeps no folder files, so no file delete is recorded here).
+	var removals []models.Change
+	for _, change := range changes {
+		if change.Action() == models.ActionDelete {
+			removals = append(removals, change)
+		}
+	}
+	require.NotEmpty(t, removals, "the removal is recorded")
+
+	for _, change := range removals {
+		_, err = application.NewRevertChange(f.deps.By(models.ActorUser)).Execute(ctx, "vec", change.ID())
+		require.ErrorIs(t, err, berrors.ErrInvalidChange, "the undo of change %s is refused", change.ID())
+	}
+	assert.Len(t, store.memories, memoriesAfterRemoval, "the refused undo writes nothing")
+	listed, err := uses.List.Execute(ctx, "vec")
+	require.NoError(t, err)
+	assert.Empty(t, listed)
 }

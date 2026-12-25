@@ -69,6 +69,8 @@ type GrantRow struct {
 	// OnceScope is what a one-time grant covers beyond its target (see PermissionRow.OnceScope).
 	OnceScope string
 	Once      bool
+	// Ignored is true for an always grant that covers nothing (an agent start, see guard.IgnoredGrant). It stays listed to be revoked.
+	Ignored   bool
 	DecidedBy string
 	CreatedAt string
 }

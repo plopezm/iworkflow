@@ -133,3 +133,15 @@ func TestLocalCommandPassingThroughARefusedDirectoryIsNotStarted(t *testing.T) {
 		assert.ErrorIs(t, err, errRefusedCommand, command)
 	}
 }
+
+// A relative command is never run, even when a file of that name is an executable in the app's working directory. A stored server
+// with such a command is listed, and its launch is refused here.
+func TestRelativeCommandIsRefusedEvenWhenItExists(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "server"), []byte("#!/bin/sh\n"), 0o700))
+	t.Chdir(dir)
+
+	_, err := resolveLocalCommand("./server", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "relative")
+}

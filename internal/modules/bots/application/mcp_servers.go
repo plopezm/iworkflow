@@ -362,52 +362,76 @@ func sameOrigin(a string, b string) bool {
 	return strings.EqualFold(parsedA.Scheme, parsedB.Scheme) && strings.EqualFold(parsedA.Host, parsedB.Host)
 }
 
-// restoreRedactedQuery restores each query value shown as redacted from the stored URL (n-th placeholder of a key, n-th stored value).
-// A placeholder with no stored value left, or any when the origin changed, is refused: never saved, never sent to another origin.
+// restoreRedactedQuery restores each query value shown as redacted from the stored URL. The nth segment of a key stands for the nth
+// stored segment of that key, so a value typed as it is can be added next to a hidden one. Two cases are refused, since the intent
+// is ambiguous: a key with a hidden value that has fewer segments than stored (a value was removed, and which one is unknown), and a
+// hidden value whose position has no stored segment. A refusal is also made when the origin changed.
 func restoreRedactedQuery(submitted string, stored string) (string, error) {
 	base, query, found := strings.Cut(submitted, "?")
 	if !found || query == "" {
 		return submitted, nil
 	}
 	_, storedQuery, _ := strings.Cut(stored, "?")
-	// The stored segments of each key, in order: the nth submitted segment of a key stands for the nth stored one. Empty
-	// segments count too, so a shown URL submitted unchanged is always the stored one.
+	// The stored segments of each key, in order. Empty segments count too, so a shown URL submitted unchanged is always the stored one.
 	storedParts := map[string][]string{}
 	for _, part := range strings.Split(storedQuery, "&") {
-		key, _, _ := strings.Cut(part, "=")
-		storedParts[key] = append(storedParts[key], part)
+		storedParts[queryClass(part)] = append(storedParts[queryClass(part)], part)
 	}
-	// A key with a shown value must come back with every one of its values: a removed value would otherwise be replaced by the stored
-	// value of another position of the same key.
-	counts := map[string]int{}
-	shownKeys := map[string]bool{}
-	for _, part := range strings.Split(query, "&") {
-		key, value, _ := strings.Cut(part, "=")
-		counts[key]++
-		if value == models.RedactedQueryValue {
-			shownKeys[key] = true
+	segments := strings.Split(query, "&")
+	submittedCount := map[string]int{}
+	hiddenKeys := map[string]bool{}
+	for _, part := range segments {
+		submittedCount[queryClass(part)]++
+		if isHiddenSegment(part) {
+			hiddenKeys[queryClass(part)] = true
 		}
 	}
-	for key := range shownKeys {
-		if counts[key] != len(storedParts[key]) {
-			return "", fmt.Errorf("%w: the query key %s has %d values stored and %d submitted: give every value of it again", berrors.ErrInvalidMCPServer, key, len(storedParts[key]), counts[key])
+	for class := range hiddenKeys {
+		if submittedCount[class] < len(storedParts[class]) {
+			return "", fmt.Errorf("%w: the query key %s has %d values stored and %d submitted: give every value of it again", berrors.ErrInvalidMCPServer, classLabel(class), len(storedParts[class]), submittedCount[class])
 		}
 	}
 	seen := map[string]int{}
-	parts := strings.Split(query, "&")
-	for i, part := range parts {
-		key, value, _ := strings.Cut(part, "=")
-		n := seen[key]
-		seen[key]++
-		if value != models.RedactedQueryValue {
+	for i, part := range segments {
+		class := queryClass(part)
+		n := seen[class]
+		seen[class]++
+		if !isHiddenSegment(part) {
 			continue
 		}
-		if n >= len(storedParts[key]) || !sameOrigin(stored, submitted) {
-			return "", fmt.Errorf("%w: the query value of %s is not stored for this address: give it again", berrors.ErrInvalidMCPServer, key)
+		if n >= len(storedParts[class]) || !sameOrigin(stored, submitted) {
+			return "", fmt.Errorf("%w: the query value of %s is not stored for this address: give it again", berrors.ErrInvalidMCPServer, classLabel(class))
 		}
-		parts[i] = storedParts[key][n]
+		segments[i] = storedParts[class][n]
 	}
-	return base + "?" + strings.Join(parts, "&"), nil
+	return base + "?" + strings.Join(segments, "&"), nil
+}
+
+// queryClass is the key of a query segment. A segment with no '=' has no key: its value is the whole segment, and the segments with no
+// key are one class.
+func queryClass(part string) string {
+	key, _, hasValue := strings.Cut(part, "=")
+	if !hasValue {
+		return ""
+	}
+	return key
+}
+
+// isHiddenSegment reports whether a query segment shows its value as redacted: `key=redacted`, or `redacted` on its own.
+func isHiddenSegment(part string) bool {
+	_, value, hasValue := strings.Cut(part, "=")
+	if !hasValue {
+		return part == models.RedactedQueryValue
+	}
+	return value == models.RedactedQueryValue
+}
+
+// classLabel names a query class for a message.
+func classLabel(class string) string {
+	if class == "" {
+		return "without a key"
+	}
+	return class
 }
 
 // envChanged reports whether the environment differs from the stored one, in a name or in a value.

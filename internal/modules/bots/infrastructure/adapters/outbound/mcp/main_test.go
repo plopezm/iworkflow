@@ -85,6 +85,11 @@ func fakeServer() *sdk.Server {
 		os.Exit(3)
 		return nil, nil
 	})
+	server.AddTool(&sdk.Tool{Name: "pad-crash", Description: "Fill the head of stderr so the secret is cut at its limit, and exit", InputSchema: noInput}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		fmt.Fprint(os.Stderr, strings.Repeat("x", stderrHeadBytes-7)+os.Getenv("FAKE_TOKEN"))
+		os.Exit(3)
+		return nil, nil
+	})
 	return server
 }
 

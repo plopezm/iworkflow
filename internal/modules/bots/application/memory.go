@@ -376,6 +376,23 @@ func indexMemory(ctx context.Context, deps MemoryDeps, bot models.Bot, content s
 	return chunks, embedErr, nil
 }
 
+// indexFolderText indexes one text of a folder. Once the embeddings endpoint failed for an earlier text of the same ingest (endpointDown),
+// the text is stored lexical-only without asking the endpoint again: a folder of many files does not wait for each file to fail.
+func indexFolderText(ctx context.Context, deps MemoryDeps, bot models.Bot, content string, endpointDown bool) (chunks []models.Chunk, embedErr error, err error) {
+	if !endpointDown {
+		return indexMemory(ctx, deps, bot, content)
+	}
+	texts, err := models.ChunkText(content, chunkOptions(deps))
+	if err != nil {
+		return nil, nil, fmt.Errorf("chunk memory: %w", err)
+	}
+	chunks = make([]models.Chunk, 0, len(texts))
+	for i, text := range texts {
+		chunks = append(chunks, models.Chunk{Index: i, Text: text})
+	}
+	return chunks, nil, nil
+}
+
 // embedTexts returns one vector per text, computed with the bot's embeddings model. A bot without one gets nil and
 // no error.
 func embedTexts(ctx context.Context, deps MemoryDeps, bot models.Bot, texts []string) ([][]float32, error) {

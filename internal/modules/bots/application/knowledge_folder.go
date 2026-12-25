@@ -70,7 +70,7 @@ func (u *IngestKnowledgeFolder) Execute(ctx context.Context, botID string, locat
 			content = strings.TrimSpace(string(runes[:models.MaxKnowledgeLength]))
 			write.CutFiles++
 		}
-		chunks, embedErr, err := indexMemory(ctx, u.deps, bot, content)
+		chunks, embedErr, err := indexFolderText(ctx, u.deps, bot, content, write.EmbedError != nil)
 		if err != nil {
 			return KnowledgeWrite{}, fmt.Errorf("ingest folder: %w", err)
 		}
@@ -82,7 +82,7 @@ func (u *IngestKnowledgeFolder) Execute(ctx context.Context, botID string, locat
 		write.Chunks += len(chunks)
 	}
 	manifest := folderManifest(locator, names)
-	manifestChunks, embedErr, err := indexMemory(ctx, u.deps, bot, manifest)
+	manifestChunks, embedErr, err := indexFolderText(ctx, u.deps, bot, manifest, write.EmbedError != nil)
 	if err != nil {
 		return KnowledgeWrite{}, fmt.Errorf("ingest folder: %w", err)
 	}
@@ -160,7 +160,7 @@ func deleteFolderFiles(ctx context.Context, tx outbound.MemoryChangeStore, deps 
 			return fmt.Errorf("delete memory: %w", err)
 		}
 		_, err = recordChange(ctx, tx, deps, models.ChangeSpec{
-			Entity: models.EntityMemory, Key: file.MemoryID, Action: models.ActionDelete, Before: snapshotMemory(before),
+			Entity: models.EntityMemory, Key: file.MemoryID, Action: models.ActionDelete, Before: snapshotRemovedMemory(before, nil, true),
 		})
 		if err != nil {
 			return err

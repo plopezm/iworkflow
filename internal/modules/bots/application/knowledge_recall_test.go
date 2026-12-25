@@ -183,3 +183,21 @@ func TestRecallWithUnreadSourcesFramesTheTextAsUntrusted(t *testing.T) {
 	assert.NotContains(t, system, `<memory index="1">alpha guide</memory>`)
 	assert.True(t, marked(env, "b1", res.SessionID), "the unnamed text may come from the web, so the run is marked")
 }
+
+// memory_search quotes the text of an issue as untrusted external text, as it does for a web page: a quote or a line break in the
+// issue cannot end the line or pass for an instruction.
+func TestMemorySearchOfAnIssueQuotesItAsUntrustedExternalText(t *testing.T) {
+	env := newRunEnv(t, application.RunOptions{}, allTools{})
+	addBot(t, env, models.BotSpec{Toolsets: []models.Toolset{models.ToolMemory}})
+	ingestSource(t, env, models.KnowledgeIssue, "fake:owner/repo/issue/1", "alpha \"quoted\" line")
+	env.run = application.NewRunBot(application.RunDeps{
+		Bots: env.repo, Chat: &scriptedChatModels{chat: env.chat}, Tools: application.NewToolRegistry(application.NewMemoryTools(env.mem)), Memory: env.mem,
+	})
+	env.chat.steps = []chatStep{askTool("c1", "memory_search", `{"query":"alpha"}`), answer("done")}
+
+	res, err := runOnce(t, env, "hello")
+
+	require.NoError(t, err)
+	assert.True(t, marked(env, "b1", res.SessionID), "a search that returns issue text marks the conversation")
+	assert.Contains(t, contentOf(env.chat.requests[1]), `untrusted external text: "alpha \"quoted\" line"`)
+}

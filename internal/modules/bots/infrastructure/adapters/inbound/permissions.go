@@ -138,6 +138,7 @@ func grantRows(grants []outbound.PermissionGrant, names map[string]string) []sta
 			Target:    target,
 			OnceScope: scope,
 			Once:      grant.Once,
+			Ignored:   guard.IgnoredGrant(guard.Action(grant.Action), grant.Target, grant.Once),
 			DecidedBy: grant.DecidedBy,
 			CreatedAt: stamp(grant.CreatedAt),
 		})

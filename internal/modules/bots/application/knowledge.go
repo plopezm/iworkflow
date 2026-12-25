@@ -262,7 +262,7 @@ func (u *RemoveKnowledge) Execute(ctx context.Context, botID string, id string) 
 			return fmt.Errorf("delete memory: %w", err)
 		}
 		_, err = recordChange(ctx, tx, u.deps, models.ChangeSpec{
-			Entity: models.EntityMemory, Key: id, Action: models.ActionDelete, Before: snapshotMemory(current),
+			Entity: models.EntityMemory, Key: id, Action: models.ActionDelete, Before: snapshotRemovedMemory(current, &source, false),
 		})
 		if err != nil {
 			return err

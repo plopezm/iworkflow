@@ -120,6 +120,12 @@ func OnceOnlyRequest(action Action, target string) bool {
 	return onceOnlyScope(ToolScopeOf(target))
 }
 
+// IgnoredGrant reports whether a stored grant covers nothing: an always grant for an agent-starting scope. Such grants predate the
+// rule that those scopes take one-time answers only; they are kept (the user can revoke them) but never allow an action.
+func IgnoredGrant(action Action, target string, once bool) bool {
+	return action == ActionTool && !once && onceOnlyScope(target)
+}
+
 // onceOnlyScope reports whether a scope (with or without its arguments digest) is one of the once-only scopes.
 func onceOnlyScope(scope string) bool {
 	parts := strings.Split(scope, ":")
