@@ -51,7 +51,7 @@ func (c *GitHubClient) do(ctx context.Context, settings models.CodeHostSettings,
 	if err != nil {
 		return nil, err
 	}
-	return send(c.clients.Client(settings.InsecureTLS), models.GitHub, request)
+	return send(c.clients.Client(settings.InsecureTLS), models.GitHub, request, settings.Token())
 }
 
 // repoPath is `/repos/{owner}/{repo}`: each segment is encoded and the separating slash is kept.

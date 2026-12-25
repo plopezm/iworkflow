@@ -141,6 +141,10 @@ func (c *JiraClient) SearchPage(ctx context.Context, connection models.Connectio
 	return models.SearchPage{Issues: issues, StartAt: startAt, Total: total, NextStartAt: next}, nil
 }
 
+// issueMayExist is the note an error of a creation carries once the request was sent: a failed or unreadable answer does not prove
+// that the issue was not created, so the user checks Jira before a retry.
+const issueMayExist = "the issue may exist: check Jira before creating it again"
+
 // CreateIssue creates an issue in the draft's project and returns its key. An answer without a key is an error: the caller
 // could not tell which issue was created.
 func (c *JiraClient) CreateIssue(ctx context.Context, connection models.Connection, draft models.IssueDraft) (string, error) {
@@ -158,15 +162,15 @@ func (c *JiraClient) CreateIssue(ctx context.Context, connection models.Connecti
 	}
 	body, err := c.send(ctx, connection, http.MethodPost, "issue", nil, payload, "")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w; %s", err, issueMayExist)
 	}
 	doc, err := decodeDocument(body)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w; %s", err, issueMayExist)
 	}
 	key := textAt(doc, "/key")
 	if key == nil || *key == "" {
-		return "", jiraerrors.Remote("la respuesta no indica la clave de la incidencia creada")
+		return "", jiraerrors.Remote("la respuesta no indica la clave de la incidencia creada; " + issueMayExist)
 	}
 	return *key, nil
 }

@@ -15,9 +15,10 @@ import (
 	codehostdi "iworkflow/internal/modules/code_hosting/infrastructure/di"
 )
 
-// maxCodeHostResourceBytes bounds the resource of a write. The gate scope is "integration:<id>.<action>:<resource>" and is
-// capped at 256 bytes, so the longest prefix (a 20-letter action on the GitLab adapter) leaves 200 bytes for the resource.
-const maxCodeHostResourceBytes int = 200
+// maxCodeHostResourceBytes bounds the resource of a write. It is the same bound the bots apply to every write's resource (the
+// integrations' resource grammar allows 128 bytes), so a resource is refused here, before it is asked, and never after the user
+// has decided.
+const maxCodeHostResourceBytes int = 128
 
 // errCodeHostUnknownAction is returned for an action the adapter does not declare.
 var errCodeHostUnknownAction = errors.New("unknown integration action")

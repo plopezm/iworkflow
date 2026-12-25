@@ -30,7 +30,11 @@ func (r *botWorkspaceRegistry) ResolveRoot(ctx context.Context, path string) (st
 		return "", fmt.Errorf("the folder %s does not exist", path)
 	}
 	root, err := gitx.Run(ctx, path, "rev-parse", "--show-toplevel")
-	if err != nil || root == "" {
+	if err != nil {
+		// git's own error is kept: its cause (for example "not a git repository") is what the user needs to fix.
+		return "", fmt.Errorf("%s is not inside a git repository; create the repository in the app first: %w", path, err)
+	}
+	if root == "" {
 		return "", fmt.Errorf("%s is not inside a git repository; create the repository in the app first", path)
 	}
 	resolved, err := filepath.EvalSymlinks(root)

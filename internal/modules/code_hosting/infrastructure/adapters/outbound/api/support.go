@@ -72,8 +72,9 @@ func newRequest(ctx context.Context, method string, target string, headers map[s
 }
 
 // send performs the request. A 2xx answer returns its body; a redirect is reported as Redirected and
-// never followed; any other status is an Api error carrying the message of the provider.
-func send(client *http.Client, provider models.HostingProvider, request *http.Request) ([]byte, error) {
+// never followed; any other status is an Api error carrying the message of the provider. The secrets (the token) are removed
+// from that message before it is cut.
+func send(client *http.Client, provider models.HostingProvider, request *http.Request, secrets ...string) ([]byte, error) {
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, codeerrors.Network(networkMessage(err))
@@ -90,7 +91,7 @@ func send(client *http.Client, provider models.HostingProvider, request *http.Re
 	case status >= 300 && status < 400:
 		return nil, codeerrors.Redirected(provider, status)
 	default:
-		return nil, codeerrors.API(provider, status, errorMessage(string(body), status))
+		return nil, codeerrors.API(provider, status, errorMessage(string(body), status, secrets...))
 	}
 }
 
@@ -115,7 +116,9 @@ func networkMessage(err error) string {
 // errorMessage extracts the human message of a provider error body. GitLab answers with `message`
 // (text, list or object) or `error`; GitHub with `message` plus `errors`, where the real reason of a
 // 422 lives. Without a JSON message the text of the body is used, and without that the status text.
-func errorMessage(body string, status int) string {
+func errorMessage(body string, status int, secrets ...string) string {
+	// The secrets go before anything else: a cut that ran first could leave the start of a token in the message.
+	body = removeSecrets(body, secrets)
 	var parsed map[string]any
 	if err := json.Unmarshal([]byte(body), &parsed); err == nil {
 		if field, found := messageField(parsed); found {
@@ -138,6 +141,16 @@ func errorMessage(body string, status int) string {
 		runes = runes[:maxErrorBodyRunes]
 	}
 	return string(runes)
+}
+
+// removeSecrets replaces each non-empty secret in text with a fixed mark. An empty secret is not removed: it would match everywhere.
+func removeSecrets(text string, secrets []string) string {
+	for _, secret := range secrets {
+		if secret != "" {
+			text = strings.ReplaceAll(text, secret, "[redacted]")
+		}
+	}
+	return text
 }
 
 // messageField returns `message`, or `error` when there is no `message` key at all.

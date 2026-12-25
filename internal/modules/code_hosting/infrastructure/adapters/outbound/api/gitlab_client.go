@@ -36,7 +36,7 @@ func (c *GitLabClient) do(ctx context.Context, settings models.CodeHostSettings,
 	if err != nil {
 		return nil, err
 	}
-	return send(c.clients.Client(settings.InsecureTLS), models.GitLab, request)
+	return send(c.clients.Client(settings.InsecureTLS), models.GitLab, request, settings.Token())
 }
 
 // gitLabMergeRequestJSON is the part of a GitLab merge request this module reads.
