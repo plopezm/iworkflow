@@ -75,3 +75,4 @@ Fix all that are fixable (T13); state why for any left out. Append new ones as t
 - L21 (user, 2026-12-24): "Cuando termines corrige todos los hallazgos corregibles". T13 added.
 - L22 (2026-12-24): verification of 3a7bfa1e: S12 unmet, a bot directory replaced by a link to a read-only workspace grants writes (a link to an unassigned folder did so before this change). Fix: pin the bot directory's real path, as L18.
 - L23 (user, 2026-12-25): "Cuando termines sube versión a 0.58.1". T14 added.
+- L24 (2026-12-25): T12 done. S12 verified at 453f538e with no blockers (c4bdeda2 review approved).
