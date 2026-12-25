@@ -84,15 +84,29 @@ func TestLocalCommandFoundOnThePathInsideARefusedDirectoryIsNotStarted(t *testin
 	require.ErrorIs(t, err, errRefusedCommand)
 }
 
-func TestLocalCommandLinkedFromARefusedDirectoryToAnOutsideBinaryStarts(t *testing.T) {
+// The bot could point a link of its own at any program, so a command named by a link in a refused directory is not started.
+func TestLocalCommandLinkedFromARefusedDirectoryIsNotStarted(t *testing.T) {
 	refused := realDir(t, t.TempDir())
 	link := filepath.Join(refused, "fake-mcp")
 	require.NoError(t, os.Symlink(os.Args[0], link))
 	run := outbound.MCPRun{Folder: t.TempDir(), Refused: []string{refused}}
 
-	out, err := NewClient().CallTool(context.Background(), fakeCommandServer(t, link), run, "echo", []byte(`{"text":"hi"}`))
+	_, err := NewClient().ListTools(context.Background(), fakeCommandServer(t, link), run)
+	require.ErrorIs(t, err, errRefusedCommand)
+}
+
+// A link elsewhere is started by its own path, not by its target: a Python environment's interpreter is such a link.
+func TestLocalCommandStartsFromThePathItIsNamedBy(t *testing.T) {
+	link := filepath.Join(realDir(t, t.TempDir()), "python")
+	require.NoError(t, os.Symlink(os.Args[0], link))
+
+	program, err := resolveLocalCommand(link, []string{t.TempDir()})
 	require.NoError(t, err)
-	assert.Equal(t, "hi", out, "a file the bot cannot change, reached through a link it made, is not the bot's code")
+	assert.Equal(t, link, program)
+
+	out, err := NewClient().CallTool(context.Background(), fakeCommandServer(t, link), outbound.MCPRun{Folder: t.TempDir()}, "echo", []byte(`{"text":"hi"}`))
+	require.NoError(t, err)
+	assert.Equal(t, "hi", out)
 }
 
 func TestLocalServerWithoutItsFolderIsNotStarted(t *testing.T) {

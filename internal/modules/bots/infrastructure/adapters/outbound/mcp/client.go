@@ -207,10 +207,10 @@ func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run 
 	return session, stop, nil
 }
 
-// resolveLocalCommand returns the real path of the file a local command runs. A bare name is looked up on the app's PATH; a path is
-// taken as it is. The file is judged by its real path, so a link inside a refused directory to a file outside it is allowed, and a
-// link elsewhere to a file inside one is refused. The process starts from the returned path, so nothing is resolved again after the
-// check. A refused directory that does not exist holds no file and refuses nothing.
+// resolveLocalCommand returns the path a local command starts from. A bare name is looked up on the app's PATH; a path is taken as
+// it is, links included: a program may choose what to do from the path it is started with, as a Python environment does. It is
+// refused when the file it runs, or the link that names it, lies in a refused directory, where the bot could change it. A refused
+// directory that does not exist holds no file and refuses nothing.
 func resolveLocalCommand(command string, refused []string) (string, error) {
 	path := command
 	if !filepath.IsAbs(command) {
@@ -228,6 +228,11 @@ func resolveLocalCommand(command string, refused []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("find the command %s: %w", command, err)
 	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(absolute))
+	if err != nil {
+		return "", fmt.Errorf("find the command %s: %w", command, err)
+	}
+	named := filepath.Join(parent, filepath.Base(absolute))
 	for _, dir := range refused {
 		real, err := filepath.EvalSymlinks(dir)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -236,11 +241,11 @@ func resolveLocalCommand(command string, refused []string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("resolve a directory no server may run from: %w", err)
 		}
-		if insideDir(real, program) {
+		if insideDir(real, program) || insideDir(real, named) {
 			return "", fmt.Errorf("%w (%s)", errRefusedCommand, command)
 		}
 	}
-	return program, nil
+	return absolute, nil
 }
 
 // insideDir reports whether file lies in dir, at any depth. Both are clean absolute paths.
