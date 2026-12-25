@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -81,17 +82,25 @@ func mcpRow(view application.MCPServerView) state.MCPRow {
 	return row
 }
 
-// commandLine is a command and its arguments as one line. An argument with a space, or an empty one, is quoted, so the line
-// shows exactly what runs.
+// commandLine is a command and its arguments as one line, so the line shows exactly what runs. A word is quoted unless it is made
+// only of plain characters: a space, a quote, a tab, a control character or an empty word would otherwise read as another line.
 func commandLine(command string, args []string) string {
-	parts := []string{command}
+	parts := []string{quoteWord(command)}
 	for _, arg := range args {
-		if arg == "" || strings.ContainsAny(arg, " \t") {
-			arg = strconv.Quote(arg)
-		}
-		parts = append(parts, arg)
+		parts = append(parts, quoteWord(arg))
 	}
 	return strings.Join(parts, " ")
+}
+
+// plainWord matches a word that reads the same quoted or not: no space, quote, backslash or control character.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:=@%+,-]+$`)
+
+// quoteWord returns the word as it is when it is plain, and quoted otherwise.
+func quoteWord(word string) string {
+	if plainWord.MatchString(word) {
+		return word
+	}
+	return strconv.Quote(word)
 }
 
 // mcpServerView finds a server of the bot by its id. A missing one is not an error.

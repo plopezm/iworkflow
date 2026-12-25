@@ -196,9 +196,9 @@ func renderDiffFile(file diffFile) string {
 }
 
 // readableDiffText makes diff text safe for the model: credentials are scrubbed, and each character a reader cannot see is shown as
-// an escape. Line breaks stay.
+// an escape. Line breaks and tabs stay, so tab-indented code reads as it is.
 func readableDiffText(text string) string {
-	return showHidden(ScrubResult(nil, text), true)
+	return showHiddenKeeping(ScrubResult(nil, text), true, true)
 }
 
 // fileList names the changed files, one per line, with a note on the protected ones, bounded.

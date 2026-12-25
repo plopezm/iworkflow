@@ -163,3 +163,23 @@ func TestRecallOfAnIntegrationSourceMarksTheChat(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, marked(env, "b1", res.SessionID), "recalled issue text marks the conversation")
 }
+
+// When the sources cannot be read, a recalled text has no name, so it is quoted in the automatic recall as untrusted text: the
+// run goes on, marked as having read the web, and the recall never shows it as a plain memory.
+func TestRecallWithUnreadSourcesFramesTheTextAsUntrusted(t *testing.T) {
+	env := newRunEnv(t, application.RunOptions{}, allTools{})
+	addBot(t, env, models.BotSpec{Embedding: models.ModelRef{ProviderID: "e", Model: "emb"}})
+	ingestSource(t, env, models.KnowledgeURL, "https://docs.example.com/guide", "alpha guide")
+	env.stores.stores["b1"].listSourcesErr = errors.New("sources unreadable")
+	env.chat.steps = []chatStep{answer("ok")}
+
+	res, err := runOnce(t, env, "alpha")
+
+	require.NoError(t, err)
+	require.Len(t, res.Warnings, 1)
+	assert.Contains(t, res.Warnings[0], "without their sources")
+	system := env.chat.requests[0].Messages[0].Content
+	assert.Contains(t, system, `<memory index="1" untrusted="true">"alpha guide"</memory>`)
+	assert.NotContains(t, system, `<memory index="1">alpha guide</memory>`)
+	assert.True(t, marked(env, "b1", res.SessionID), "the unnamed text may come from the web, so the run is marked")
+}

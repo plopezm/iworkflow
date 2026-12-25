@@ -247,16 +247,21 @@ func cleanText(s string) string {
 }
 
 // showHidden writes s with each character a reader cannot see as itself replaced by an escape: \uXXXX (\UXXXXXXXX above the basic
-// plane), and each byte that is not UTF-8 by \xXX. A line break stays when keepLineBreaks is set. The plain space is never
-// escaped.
+// plane), and each byte that is not UTF-8 by \xXX. A line break stays when keepLineBreaks is set. The plain space is never escaped.
 func showHidden(s string, keepLineBreaks bool) string {
+	return showHiddenKeeping(s, keepLineBreaks, false)
+}
+
+// showHiddenKeeping is showHidden, and a tab stays too when keepTabs is set: the text of a diff is code, whose indentation must read
+// as tabs. Other text, such as the arguments of a write that the user approves, keeps its tabs escaped.
+func showHiddenKeeping(s string, keepLineBreaks bool, keepTabs bool) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		switch {
 		case r == utf8.RuneError && size == 1:
 			fmt.Fprintf(&b, "\\x%02x", s[i])
-		case keepLineBreaks && r == '\n', !hidden(r):
+		case keepLineBreaks && r == '\n', keepTabs && r == '\t', !hidden(r):
 			b.WriteString(s[i : i+size])
 		case r <= 0xFFFF:
 			fmt.Fprintf(&b, "\\u%04x", r)

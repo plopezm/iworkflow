@@ -74,15 +74,18 @@ func (f MCPServerForm) Input(botID string) application.MCPServerInput {
 	return application.MCPServerInput{BotID: botID, ID: f.ID, Spec: spec, ClearToken: f.ClearToken, ConfirmLocal: f.ConfirmLocal}
 }
 
-// splitMCPLines reads one argument per line, without the empty lines.
+// splitMCPLines reads one argument per line, as typed: spaces stay part of an argument and an empty line inside the list is an empty
+// argument. The line breaks at the end of the text, and their empty lines, are not arguments.
 func splitMCPLines(text string) []string {
-	var out []string
-	for _, line := range strings.Split(text, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			out = append(out, line)
-		}
+	text = strings.TrimRight(text, "\r\n")
+	if text == "" {
+		return nil
 	}
-	return out
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimSuffix(line, "\r")
+	}
+	return lines
 }
 
 // parseMCPEnv reads one NAME=VALUE per line. A line without "=" is a name with no value, which keeps the stored value.

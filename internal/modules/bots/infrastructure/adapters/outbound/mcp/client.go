@@ -70,17 +70,18 @@ func NewClient(own ...netip.AddrPort) *Client {
 func (c *Client) ListTools(ctx context.Context, server models.MCPServer, run outbound.MCPRun) ([]models.MCPTool, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	session, stop, err := c.connect(ctx, server, run)
+	cn, err := c.connect(ctx, server, run)
 	if err != nil {
 		return nil, err
 	}
-	defer stop()
+	defer cn.close()
 	var tools []models.MCPTool
 	cursor := ""
 	for page := 0; page < maxListPages; page++ {
-		listed, err := session.ListTools(ctx, &sdk.ListToolsParams{Cursor: cursor})
+		listed, err := cn.session.ListTools(ctx, &sdk.ListToolsParams{Cursor: cursor})
 		if err != nil {
-			return nil, fmt.Errorf("list tools: %w", err)
+			cn.close()
+			return nil, cn.explain(fmt.Errorf("list tools: %w", err))
 		}
 		for _, tool := range listed.Tools {
 			if tool == nil {
@@ -108,14 +109,16 @@ func (c *Client) ListTools(ctx context.Context, server models.MCPServer, run out
 func (c *Client) CallTool(ctx context.Context, server models.MCPServer, run outbound.MCPRun, tool string, args json.RawMessage) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	session, stop, err := c.connect(ctx, server, run)
+	cn, err := c.connect(ctx, server, run)
 	if err != nil {
 		return "", err
 	}
-	defer stop()
-	result, err := session.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: args})
+	defer cn.close()
+	result, err := cn.session.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		return "", fmt.Errorf("call %s: %w", tool, err)
+		// The request was sent before this error, so the tool may have run: an answer that is too large or cut is not read.
+		cn.close()
+		return "", cn.explain(fmt.Errorf("call %s: the request was sent, so the tool may have run, but its answer was not read: %w", tool, err))
 	}
 	text := contentText(result.Content)
 	if result.IsError {
@@ -131,26 +134,66 @@ func (c *Client) CallTool(ctx context.Context, server models.MCPServer, run outb
 	return boundText(text), nil
 }
 
-// connect opens a session on the server: a remote one over HTTP, a local one as a process. The returned stop ends the session and
-// everything the server started.
-func (c *Client) connect(ctx context.Context, server models.MCPServer, run outbound.MCPRun) (*sdk.ClientSession, func(), error) {
+// serverConn is an open session on a server and the way to end it. close ends the session and everything the server started; it
+// runs once. stderr is what a local server wrote, kept for the cause of a failure; a remote server has none.
+type serverConn struct {
+	session *sdk.ClientSession
+	server  models.MCPServer
+	stderr  *headWriter
+	once    sync.Once
+	stop    func()
+}
+
+// close ends the session. It is safe to call more than once.
+func (c *serverConn) close() {
+	c.once.Do(c.stop)
+}
+
+// explain adds what a local server wrote to its stderr to err, with the server's values of the secret kind removed. It is called
+// after close, when the output is complete.
+func (c *serverConn) explain(err error) error {
+	if c.stderr == nil {
+		return err
+	}
+	text := redact(c.stderr.text(), c.server.Secrets())
+	if text == "" {
+		return err
+	}
+	return fmt.Errorf("%w; the server wrote: %s", err, boundText(text))
+}
+
+// redact removes each of the values from text, longest first, so a value that holds another one is removed whole.
+func redact(text string, values []string) string {
+	ordered := slices.Clone(values)
+	slices.SortFunc(ordered, func(a, b string) int { return len(b) - len(a) })
+	for _, value := range ordered {
+		if value != "" {
+			text = strings.ReplaceAll(text, value, "[redacted]")
+		}
+	}
+	return text
+}
+
+// connect opens a session on the server: a remote one over HTTP, a local one as a process. The returned connection ends the
+// session and everything the server started.
+func (c *Client) connect(ctx context.Context, server models.MCPServer, run outbound.MCPRun) (*serverConn, error) {
 	switch server.Kind() {
 	case models.MCPRemote:
 		return c.connectRemote(ctx, server)
 	case models.MCPLocal:
 		return c.connectLocal(ctx, server, run)
 	default:
-		return nil, nil, fmt.Errorf("the server kind %q is not known", server.Kind())
+		return nil, fmt.Errorf("the server kind %q is not known", server.Kind())
 	}
 }
 
 // connectRemote opens a streamable HTTP session. The server's address is pinned: it may be any address, loopback included, since
 // the user gave it, but no other address is reached, the app's own addresses are refused at dial time, redirects are refused, and
 // the token goes in one header on every request. Standalone server pushes are off, so no stream outlives the call.
-func (c *Client) connectRemote(ctx context.Context, server models.MCPServer) (*sdk.ClientSession, func(), error) {
+func (c *Client) connectRemote(ctx context.Context, server models.MCPServer) (*serverConn, error) {
 	parsed, err := url.Parse(server.URL())
 	if err != nil {
-		return nil, nil, fmt.Errorf("the server's URL cannot be read")
+		return nil, fmt.Errorf("the server's URL cannot be read")
 	}
 	policy := netguard.Policy{Pinned: []netguard.Allow{{Host: parsed.Hostname(), Port: portOf(parsed)}}}
 	httpClient := netguard.NewClient(policy, netguard.WithDialer(c.dial))
@@ -170,21 +213,21 @@ func (c *Client) connectRemote(ctx context.Context, server models.MCPServer) (*s
 	}
 	session, err := connectSession(ctx, transport)
 	if err != nil {
-		return nil, nil, fmt.Errorf("connect to the server: %w", err)
+		return nil, fmt.Errorf("connect to the server: %w", err)
 	}
-	return session, func() { _ = session.Close() }, nil
+	return &serverConn{session: session, server: server, stop: func() { _ = session.Close() }}, nil
 }
 
 // connectLocal starts the server's command in the server's own folder (run.Folder), without a shell, with only the PATH of the app and
 // the values the server declares. The command is refused when its file lies in a refused directory (see resolveLocalCommand). The
 // command leads its own process group, and stopping it kills the group, so what it started dies with it.
-func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run outbound.MCPRun) (*sdk.ClientSession, func(), error) {
+func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run outbound.MCPRun) (*serverConn, error) {
 	if run.Folder == "" {
-		return nil, nil, errors.New("the server's folder is unknown, so the local server cannot start")
+		return nil, errors.New("the server's folder is unknown, so the local server cannot start")
 	}
 	program, err := resolveLocalCommand(server.Command(), run.Refused)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, program, server.Args()...)
 	cmd.Dir = run.Folder
@@ -192,20 +235,23 @@ func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run 
 	stderr := &headWriter{limit: stderrHeadBytes}
 	cmd.Stderr = stderr
 	setProcessGroup(cmd)
+	// WaitDelay bounds the wait for the server's output once the server has exited, so a child that keeps the stderr open cannot
+	// hold the teardown.
+	cmd.WaitDelay = closeWait
 	transport := &sdk.CommandTransport{Command: cmd, MaxLineLength: maxFrameBytes, TerminateDuration: terminateWait}
 	session, err := connectSession(ctx, transport)
 	if err != nil {
 		killGroup(cmd)
-		if text := stderr.text(); text != "" {
-			return nil, nil, fmt.Errorf("start the server: %w: %s", err, boundText(text))
+		if text := redact(stderr.text(), server.Secrets()); text != "" {
+			return nil, fmt.Errorf("start the server: %w: %s", err, boundText(text))
 		}
-		return nil, nil, fmt.Errorf("start the server: %w", err)
+		return nil, fmt.Errorf("start the server: %w", err)
 	}
 	stop := func() {
 		_ = session.Close()
 		killGroup(cmd)
 	}
-	return session, stop, nil
+	return &serverConn{session: session, server: server, stderr: stderr, stop: stop}, nil
 }
 
 // resolveLocalCommand returns the path a local command starts from. A bare name is looked up on the app's PATH; a path is taken as

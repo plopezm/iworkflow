@@ -254,6 +254,18 @@ func boundedName(s string, limit int) string {
 	return truncateRunes(ReadableText(s), limit)
 }
 
+// boundedPath is a repository root of a summary: readable, and within limit characters. A long root keeps its tail, where the
+// repository's own name is, and says in front what was left out.
+func boundedPath(s string, limit int) string {
+	text := ReadableText(s)
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	keep := limit - len([]rune("..."))
+	return "..." + string(runes[len(runes)-keep:])
+}
+
 // workspaceRef returns a registered workspace as the summary shows it. A workspace that is not registered is
 // berrors.ErrWorkspaceNotFound.
 func (u *TaskControl) workspaceRef(ctx context.Context, id string) (workspaceView, error) {
@@ -263,7 +275,7 @@ func (u *TaskControl) workspaceRef(ctx context.Context, id string) (workspaceVie
 	}
 	for _, ref := range refs {
 		if ref.ID == id {
-			return workspaceView{Name: boundedName(ref.Name, maxSummaryNameRunes), Root: boundedName(ref.Path, maxSummaryPathRunes)}, nil
+			return workspaceView{Name: boundedName(ref.Name, maxSummaryNameRunes), Root: boundedPath(ref.Path, maxSummaryPathRunes)}, nil
 		}
 	}
 	return workspaceView{}, fmt.Errorf("%w: %s", berrors.ErrWorkspaceNotFound, id)

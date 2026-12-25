@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -326,6 +327,12 @@ func (s MCPServer) Secrets() []string {
 				if value != "" {
 					values = append(values, value)
 				}
+			}
+		}
+		// The values as they are written too: a server may echo the URL with a value still percent-encoded.
+		for _, part := range strings.Split(parsed.RawQuery, "&") {
+			if _, raw, found := strings.Cut(part, "="); found && raw != "" && !slices.Contains(values, raw) {
+				values = append(values, raw)
 			}
 		}
 	}

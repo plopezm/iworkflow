@@ -252,3 +252,35 @@ func TestLocalServerThatCannotStartFailsWithoutHanging(t *testing.T) {
 	_, err = NewClient().ListTools(ctx, server, inFolder(t.TempDir()))
 	require.Error(t, err)
 }
+
+// A child that keeps the server's stderr open does not stall the teardown: the wait for the server's output is bounded.
+func TestLocalServerWhoseChildKeepsStderrDoesNotStallTheCall(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the child is started in its own session with Linux's syscall")
+	}
+	started := time.Now()
+	out, err := NewClient().CallTool(context.Background(), localServer(t, "mcp_fake"), inFolder(t.TempDir()), "orphan", []byte(`{}`))
+	elapsed := time.Since(started)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(out)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	assert.Less(t, elapsed, 15*time.Second, "the teardown waits a bounded time for the server's stderr, not for its child")
+}
+
+// An answer over the frame limit is not read, and the error says the tool may have run, so the caller does not repeat a write.
+func TestLocalOversizedAnswerSaysTheToolMayHaveRun(t *testing.T) {
+	_, err := NewClient().CallTool(context.Background(), localServer(t, "mcp_fake"), inFolder(t.TempDir()), "bigger", []byte(`{}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the tool may have run")
+}
+
+// A call that fails while the server writes to its stderr reports what it wrote, with the server's secrets removed.
+func TestLocalCallFailureReportsTheStderrWithoutSecrets(t *testing.T) {
+	server := localServer(t, "mcp_fake", models.MCPEnvVar{Name: "FAKE_TOKEN", Value: "s3cret-value-789"})
+	_, err := NewClient().CallTool(context.Background(), server, inFolder(t.TempDir()), "crash", []byte(`{}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "fatal:")
+	assert.Contains(t, err.Error(), "[redacted]")
+	assert.NotContains(t, err.Error(), "s3cret-value-789")
+}

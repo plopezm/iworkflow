@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -66,6 +67,23 @@ func fakeServer() *sdk.Server {
 	}))
 	server.AddTool(&sdk.Tool{Name: "fail", Description: "Report an error", InputSchema: noInput}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: "bad input"}}}, nil
+	})
+	server.AddTool(&sdk.Tool{Name: "orphan", Description: "Start a child that keeps the server's stderr", InputSchema: noInput}, textTool(func(map[string]any) (string, error) {
+		child := exec.Command("sleep", "30")
+		child.Stderr = os.Stderr
+		child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := child.Start(); err != nil {
+			return "", err
+		}
+		return fmt.Sprint(child.Process.Pid), nil
+	}))
+	server.AddTool(&sdk.Tool{Name: "bigger", Description: "An answer over the frame limit", InputSchema: noInput}, textTool(func(map[string]any) (string, error) {
+		return strings.Repeat("b", 2<<20), nil
+	}))
+	server.AddTool(&sdk.Tool{Name: "crash", Description: "Write to stderr and exit", InputSchema: noInput}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		fmt.Fprint(os.Stderr, "fatal: "+os.Getenv("FAKE_TOKEN"))
+		os.Exit(3)
+		return nil, nil
 	})
 	return server
 }

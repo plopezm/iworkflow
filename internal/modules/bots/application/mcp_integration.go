@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
@@ -20,6 +21,9 @@ const (
 	maxMCPToolsPerServer int = 128
 	// maxMCPDescriptionRunes caps a tool's description. The part that remains room for a note stays under the action limit.
 	maxMCPDescriptionRunes int = 240
+	// mcpDiscoverBudget bounds the discovery of all the servers of one bot in one listing: a server that does not answer does not
+	// make the next ones wait their own full time.
+	mcpDiscoverBudget time.Duration = 60 * time.Second
 	// mcpPassThroughSchema accepts any arguments: the server checks them. It is used when the schema of a tool is not one this app
 	// can check, so the server is still listed and its other tools still work.
 	mcpPassThroughSchema string = `{"type":"object","additionalProperties":true}`
@@ -47,15 +51,16 @@ type mcpTool struct {
 // safe and unique (see models.AssignActionNames). A schema this app cannot check is passed through as a schema that accepts any
 // arguments, so one complex tool never fails the whole server.
 func mcpActionsOf(server models.MCPServer, tools []models.MCPTool) ([]mcpAction, error) {
-	if len(tools) > maxMCPToolsPerServer {
-		tools = tools[:maxMCPToolsPerServer]
-	}
 	scrub := newRedactor(server.Secrets())
 	items := make([]mcpTool, 0, len(tools))
 	for _, tool := range tools {
 		items = append(items, mcpTool{tool: tool, label: scrub.text(tool.Name)})
 	}
 	sort.SliceStable(items, func(a, b int) bool { return items[a].label < items[b].label })
+	// The cap applies after the sort, so the tools kept do not depend on the order the server listed them in.
+	if len(items) > maxMCPToolsPerServer {
+		items = items[:maxMCPToolsPerServer]
+	}
 	labels := make([]string, len(items))
 	shownBy := make(map[string]int, len(items))
 	for i, item := range items {
@@ -115,11 +120,29 @@ func scrubSchema(scrub redactor, raw json.RawMessage) json.RawMessage {
 	return encoded
 }
 
-// scrubValue is a decoded JSON value with every key and string scrubbed (see scrubSchema).
+// schemaKeywords are the keys a JSON Schema uses for its own structure. They are kept as they are: a short secret that is part of
+// one of them would otherwise corrupt the schema, and the keywords name no secret.
+var schemaKeywords = map[string]bool{
+	"$defs": true, "$ref": true, "$schema": true, "additionalProperties": true, "allOf": true, "anyOf": true, "const": true,
+	"contains": true, "default": true, "definitions": true, "dependentRequired": true, "description": true, "enum": true,
+	"examples": true, "exclusiveMaximum": true, "exclusiveMinimum": true, "format": true, "items": true, "maxItems": true,
+	"maxLength": true, "maxProperties": true, "maximum": true, "minItems": true, "minLength": true, "minProperties": true,
+	"minimum": true, "multipleOf": true, "not": true, "nullable": true, "oneOf": true, "pattern": true,
+	"patternProperties": true, "prefixItems": true, "properties": true, "required": true, "title": true, "type": true,
+	"uniqueItems": true,
+}
+
+// scrubValue is a decoded JSON value with every key and string scrubbed (see scrubSchema). A number is scrubbed as its digits, so a
+// numeric secret in a default or an enum is removed too; the keywords of a schema are not scrubbed as keys (see schemaKeywords).
 func scrubValue(scrub redactor, value any) any {
 	switch typed := value.(type) {
 	case string:
 		return scrub.text(typed)
+	case json.Number:
+		if text := scrub.text(string(typed)); text != string(typed) {
+			return text
+		}
+		return typed
 	case []any:
 		for i := range typed {
 			typed[i] = scrubValue(scrub, typed[i])
@@ -128,7 +151,11 @@ func scrubValue(scrub redactor, value any) any {
 	case map[string]any:
 		out := make(map[string]any, len(typed))
 		for key, item := range typed {
-			out[scrub.text(key)] = scrubValue(scrub, item)
+			name := key
+			if !schemaKeywords[key] {
+				name = scrub.text(key)
+			}
+			out[name] = scrubValue(scrub, item)
 		}
 		return out
 	default:
@@ -236,6 +263,9 @@ func (m *MCPIntegrations) IntegrationsOf(ctx context.Context, botID string, only
 		}
 		servers = listed
 	}
+	// One budget covers the discovery of every server in this listing.
+	ctx, cancel := context.WithTimeout(ctx, mcpDiscoverBudget)
+	defer cancel()
 	out := make([]outbound.Integration, 0, len(servers))
 	for _, server := range servers {
 		if server.Enabled() {
@@ -247,6 +277,9 @@ func (m *MCPIntegrations) IntegrationsOf(ctx context.Context, botID string, only
 
 // discover builds the integration of one server from its tools. A failure is kept on the integration, not returned.
 func (m *MCPIntegrations) discover(ctx context.Context, botID string, server models.MCPServer) outbound.Integration {
+	if err := ctx.Err(); err != nil {
+		return &mcpIntegration{server: server, discoverErr: fmt.Errorf("the server's tools were not asked for, the time to read them is spent: %w", err)}
+	}
 	run, err := mcpRunOf(ctx, m.locate, server, botID)
 	if err != nil {
 		return &mcpIntegration{server: server, discoverErr: err}

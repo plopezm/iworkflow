@@ -377,6 +377,22 @@ func restoreRedactedQuery(submitted string, stored string) (string, error) {
 		key, _, _ := strings.Cut(part, "=")
 		storedParts[key] = append(storedParts[key], part)
 	}
+	// A key with a shown value must come back with every one of its values: a removed value would otherwise be replaced by the stored
+	// value of another position of the same key.
+	counts := map[string]int{}
+	shownKeys := map[string]bool{}
+	for _, part := range strings.Split(query, "&") {
+		key, value, _ := strings.Cut(part, "=")
+		counts[key]++
+		if value == models.RedactedQueryValue {
+			shownKeys[key] = true
+		}
+	}
+	for key := range shownKeys {
+		if counts[key] != len(storedParts[key]) {
+			return "", fmt.Errorf("%w: the query key %s has %d values stored and %d submitted: give every value of it again", berrors.ErrInvalidMCPServer, key, len(storedParts[key]), counts[key])
+		}
+	}
 	seen := map[string]int{}
 	parts := strings.Split(query, "&")
 	for i, part := range parts {

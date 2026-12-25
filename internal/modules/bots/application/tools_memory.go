@@ -113,7 +113,8 @@ func memorySearchTool(id string, toolset models.Toolset, description string, sea
 func searchLine(hit models.MemoryHit) string {
 	label := hit.Source.Label()
 	if hit.File != "" {
-		label += ", file: " + hit.File
+		// A file name is quoted: a name with a line break or a quote could otherwise end the line or forge another.
+		label += ", file: " + strconv.Quote(hit.File)
 	}
 	switch {
 	case hit.Source.Kind() == models.KnowledgeURL:
