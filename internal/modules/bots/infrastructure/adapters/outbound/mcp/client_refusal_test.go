@@ -113,3 +113,23 @@ func TestLocalServerWithoutItsFolderIsNotStarted(t *testing.T) {
 	_, err := NewClient().ListTools(context.Background(), localServer(t, "mcp_fake"), outbound.MCPRun{})
 	require.Error(t, err)
 }
+
+// A folder link or a link hop inside a refused directory is the bot's to change, wherever it ends.
+func TestLocalCommandPassingThroughARefusedDirectoryIsNotStarted(t *testing.T) {
+	refused := realDir(t, t.TempDir())
+	outside := realDir(t, t.TempDir())
+	binary := copyTestBinary(t, outside, "fake-mcp")
+	require.NoError(t, os.Symlink(outside, filepath.Join(refused, "tools")))
+	require.NoError(t, os.Symlink(binary, filepath.Join(refused, "hop")))
+	require.NoError(t, os.Symlink(filepath.Join(refused, "hop"), filepath.Join(outside, "chain")))
+	require.NoError(t, os.Symlink(filepath.Join(refused, "tools", "fake-mcp"), filepath.Join(outside, "through")))
+
+	for _, command := range []string{
+		filepath.Join(refused, "tools", "fake-mcp"),
+		filepath.Join(outside, "chain"),
+		filepath.Join(outside, "through"),
+	} {
+		_, err := resolveLocalCommand(command, []string{refused})
+		assert.ErrorIs(t, err, errRefusedCommand, command)
+	}
+}

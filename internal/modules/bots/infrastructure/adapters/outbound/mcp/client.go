@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -209,7 +210,7 @@ func (c *Client) connectLocal(ctx context.Context, server models.MCPServer, run 
 
 // resolveLocalCommand returns the path a local command starts from. A bare name is looked up on the app's PATH; a path is taken as
 // it is, links included: a program may choose what to do from the path it is started with, as a Python environment does. It is
-// refused when the file it runs, or the link that names it, lies in a refused directory, where the bot could change it. A refused
+// refused when any folder, link or file it goes through lies in a refused directory, where the bot could change it. A refused
 // directory that does not exist holds no file and refuses nothing.
 func resolveLocalCommand(command string, refused []string) (string, error) {
 	path := command
@@ -224,15 +225,10 @@ func resolveLocalCommand(command string, refused []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("find the command %s: %w", command, err)
 	}
-	program, err := filepath.EvalSymlinks(absolute)
+	passed, err := pathsPassed(absolute)
 	if err != nil {
 		return "", fmt.Errorf("find the command %s: %w", command, err)
 	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(absolute))
-	if err != nil {
-		return "", fmt.Errorf("find the command %s: %w", command, err)
-	}
-	named := filepath.Join(parent, filepath.Base(absolute))
 	for _, dir := range refused {
 		real, err := filepath.EvalSymlinks(dir)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -241,11 +237,49 @@ func resolveLocalCommand(command string, refused []string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("resolve a directory no server may run from: %w", err)
 		}
-		if insideDir(real, program) || insideDir(real, named) {
+		if slices.ContainsFunc(passed, func(path string) bool { return insideDir(real, path) }) {
 			return "", fmt.Errorf("%w (%s)", errRefusedCommand, command)
 		}
 	}
 	return absolute, nil
+}
+
+// maxLinkHops bounds the links followed to find a command, as the system does.
+const maxLinkHops int = 40
+
+// pathsPassed lists every path that resolving an absolute path goes through: each folder, each link and the file, with the folders
+// before them resolved. Whoever can change any of them chooses the program that runs.
+func pathsPassed(path string) ([]string, error) {
+	root := filepath.VolumeName(path) + string(filepath.Separator)
+	split := func(p string) []string {
+		return strings.Split(strings.TrimPrefix(filepath.ToSlash(p[len(filepath.VolumeName(p)):]), "/"), "/")
+	}
+	at, pending, passed, hops := root, split(path), []string{}, 0
+	for len(pending) > 0 {
+		next := filepath.Join(at, pending[0])
+		pending = pending[1:]
+		passed = append(passed, next)
+		info, err := os.Lstat(next)
+		if err != nil {
+			return nil, fmt.Errorf("read the path: %w", err)
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			at = next
+			continue
+		}
+		if hops++; hops > maxLinkHops {
+			return nil, errors.New("too many links")
+		}
+		target, err := os.Readlink(next)
+		if err != nil {
+			return nil, fmt.Errorf("read the link: %w", err)
+		}
+		if filepath.IsAbs(target) {
+			at = root
+		}
+		pending = append(split(target), pending...)
+	}
+	return passed, nil
 }
 
 // insideDir reports whether file lies in dir, at any depth. Both are clean absolute paths.
