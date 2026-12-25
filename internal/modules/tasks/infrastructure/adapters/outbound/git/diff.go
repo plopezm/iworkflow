@@ -11,17 +11,30 @@ import (
 // maxPatchBytes is the largest patch returned to the client. Longer patches are cut and marked.
 const maxPatchBytes = 1024 * 1024
 
-// buildDiff runs `git diff --stat spec`, `git diff spec` and `git log --oneline logRange`.
+// diffFormat is the format of every diff the app reads. Its flags override the user's git configuration (colours, external and
+// textconv filters, renames, prefixes), so the headers and the contents are the same on every machine. The bot's review reads the
+// headers, so they must be plain.
+var diffFormat = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/"}
+
+// diffArgs is the git command line of a diff in diffFormat, with extra arguments after the format. core.quotePath=false keeps
+// the non-ASCII paths unquoted; git still quotes a path with a control character, a quote or a backslash.
+func diffArgs(extra ...string) []string {
+	args := []string{"-c", "core.quotePath=false", "diff"}
+	args = append(args, diffFormat...)
+	return append(args, extra...)
+}
+
+// buildDiff runs the diff of spec with its stat, and `git log --oneline --no-color logRange`.
 func buildDiff(ctx context.Context, repo string, spec string, logRange string) (models.TaskDiff, error) {
-	stat, err := git(ctx, repo, "diff", "--stat", spec)
+	stat, err := git(ctx, repo, diffArgs("--stat", spec)...)
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	patch, err := git(ctx, repo, "diff", spec)
+	patch, err := git(ctx, repo, diffArgs(spec)...)
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	log, err := git(ctx, repo, "log", "--oneline", logRange)
+	log, err := git(ctx, repo, "log", "--oneline", "--no-color", logRange)
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
@@ -52,11 +65,11 @@ func (a *WorktreeAdapter) DiffLive(ctx context.Context, worktree string, baseBra
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	stat, err := git(ctx, worktree, "diff", "--stat", mergeBase)
+	stat, err := git(ctx, worktree, diffArgs("--stat", mergeBase)...)
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
-	patch, err := git(ctx, worktree, "diff", mergeBase)
+	patch, err := git(ctx, worktree, diffArgs(mergeBase)...)
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
@@ -86,7 +99,7 @@ func (a *WorktreeAdapter) DiffLive(ctx context.Context, worktree string, baseBra
 		patch += filePatch
 		stat += fileStat
 	}
-	log, err := git(ctx, worktree, "log", "--oneline", mergeBase+"..HEAD")
+	log, err := git(ctx, worktree, "log", "--oneline", "--no-color", mergeBase+"..HEAD")
 	if err != nil {
 		return models.TaskDiff{}, err
 	}
@@ -109,8 +122,7 @@ func (a *WorktreeAdapter) DiffCommitted(ctx context.Context, worktree string, ba
 // untrackedPatch is the diff of a file that is not tracked, as if it were added. `git diff --no-index`
 // exits with 1 when the files differ, so its exit status is not an error: only its output is used.
 func untrackedPatch(ctx context.Context, worktree string, file string, extra []string) (string, error) {
-	args := append([]string{"diff", "--no-index"}, extra...)
-	args = append(args, "--", "/dev/null", file)
+	args := append(diffArgs(append([]string{"--no-index"}, extra...)...), "--", "/dev/null", file)
 	out, err := runRaw(ctx, worktree, args...)
 	if err != nil {
 		return "", err

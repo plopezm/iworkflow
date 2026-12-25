@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -25,62 +24,175 @@ const (
 	diffHeaderPrefix string = "diff --git "
 )
 
-// diffHeader reads "diff --git a/<old> b/<new>". A path that git quotes does not match, and its file is then left out.
-var diffHeader = regexp.MustCompile(`^diff --git a/(.+) b/(.+)$`)
+// patchLinePrefixes start the lines git writes inside one file of a plain unified diff. Any other line is not attributable to a file.
+var patchLinePrefixes = []string{
+	"index ", "--- ", "+++ ", "@@", "+", "-", " ", "\\", "new file mode ", "deleted file mode ", "old mode ", "new mode ",
+	"similarity index ", "dissimilarity index ", "rename from ", "rename to ", "copy from ", "copy to ", "Binary files ",
+}
 
 // diffFile is one file of a unified diff. Name is its new path (raw, not escaped); Protected says its contents are left out;
-// Body is its text, header included. A file whose header cannot be read is Protected, so nothing unreadable is shown.
+// Body is its text, header included. Text that no readable header names has an empty Name and is Protected, so nothing unreadable
+// is shown.
 type diffFile struct {
 	Name      string
 	Protected bool
 	Body      string
 }
 
-// splitDiff splits a unified diff into its files, in order. Text before the first header is kept as a file without a name.
+// splitDiff splits a unified diff into its files, in order. Text that no readable header names is a file with an empty Name and is
+// Protected: the text before the first header, and every line git would not write inside a file (a colour code, say), up to the
+// next header. So an unattributable line never joins the file before it.
 func splitDiff(patch string, protected func(string) bool) []diffFile {
-	type chunk struct {
-		header string
-		body   strings.Builder
+	var files []diffFile
+	var body strings.Builder
+	current := diffFile{Protected: true}
+	flush := func() {
+		current.Body = body.String()
+		body.Reset()
+		if current.Body != "" {
+			files = append(files, current)
+		}
 	}
-	var chunks []*chunk
 	for _, line := range strings.SplitAfter(patch, "\n") {
-		if strings.HasPrefix(line, diffHeaderPrefix) {
-			chunks = append(chunks, &chunk{header: strings.TrimRight(line, "\r\n")})
-		} else if len(chunks) == 0 {
-			if line == "" {
-				continue
-			}
-			chunks = append(chunks, &chunk{})
+		if line == "" {
+			continue
 		}
-		chunks[len(chunks)-1].body.WriteString(line)
-	}
-	files := make([]diffFile, 0, len(chunks))
-	for _, c := range chunks {
-		file := diffFile{Body: c.body.String()}
-		if c.header != "" {
-			file.Name, file.Protected = readDiffHeader(c.header, protected)
+		switch {
+		case strings.HasPrefix(line, diffHeaderPrefix):
+			flush()
+			name, isProtected := readDiffHeader(strings.TrimRight(line, "\r\n"), protected)
+			current = diffFile{Name: name, Protected: isProtected}
+		case !attributable(line) && (current.Name != "" || !current.Protected):
+			flush()
+			current = diffFile{Protected: true}
 		}
-		files = append(files, file)
+		body.WriteString(line)
 	}
+	flush()
 	return files
 }
 
-// readDiffHeader returns the new path of a file and whether its contents are protected. A header that cannot be read names the
-// whole line and is protected.
-func readDiffHeader(header string, protected func(string) bool) (string, bool) {
-	match := diffHeader.FindStringSubmatch(header)
-	if match == nil {
-		return header, true
+// attributable reports whether git writes the line inside a file of a plain unified diff.
+func attributable(line string) bool {
+	for _, prefix := range patchLinePrefixes {
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
 	}
-	return match[2], protected(match[1]) || protected(match[2])
+	return false
 }
 
-// renderDiffFile returns the text a diff shows for one file: its body, or a note when its contents are protected.
-func renderDiffFile(file diffFile) string {
-	if file.Protected {
-		return "[contents of " + ReadableText(file.Name) + " omitted: protected file]\n"
+// readDiffHeader returns the new path of the file a "diff --git" header names, and whether its contents are protected. A header
+// that names no path is unreadable: it names no file and is protected. A path that git quotes is unquoted first. An unquoted path
+// may contain " b/", so the header has several readings, and the file is protected when any reading is.
+func readDiffHeader(header string, protected func(string) bool) (string, bool) {
+	readings := headerPaths(strings.TrimPrefix(header, diffHeaderPrefix))
+	if len(readings) == 0 {
+		return "", true
 	}
-	return file.Body
+	name := ""
+	isProtected := false
+	for _, reading := range readings {
+		name = reading[1]
+		isProtected = isProtected || protected(reading[0]) || protected(reading[1])
+	}
+	return name, isProtected
+}
+
+// headerPaths returns each reading of the two paths of a header, without their a/ and b/ prefixes. Every space is a possible split.
+func headerPaths(rest string) [][2]string {
+	var readings [][2]string
+	for i := 0; i < len(rest); i++ {
+		if rest[i] != ' ' {
+			continue
+		}
+		oldPath, okOld := sidePath(rest[:i], "a/")
+		newPath, okNew := sidePath(rest[i+1:], "b/")
+		if okOld && okNew {
+			readings = append(readings, [2]string{oldPath, newPath})
+		}
+	}
+	return readings
+}
+
+// sidePath returns the path of one side of a header, without its prefix. A side is a plain path, or a quoted one that takes the
+// whole side.
+func sidePath(side string, prefix string) (string, bool) {
+	path := side
+	if strings.HasPrefix(side, `"`) {
+		unquoted, end, ok := unquoteC(side)
+		if !ok || end != len(side) {
+			return "", false
+		}
+		path = unquoted
+	}
+	if !strings.HasPrefix(path, prefix) {
+		return "", false
+	}
+	return path[len(prefix):], true
+}
+
+// unquoteC reads the C-style quoted string at the start of s, as git writes a path. It returns the text, the index just past the
+// closing quote, and whether the quoting is valid.
+func unquoteC(s string) (string, int, bool) {
+	var b strings.Builder
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if c == '"' {
+			return b.String(), i + 1, true
+		}
+		if c != '\\' {
+			b.WriteByte(c)
+			continue
+		}
+		i++
+		if i >= len(s) {
+			return "", 0, false
+		}
+		switch e := s[i]; e {
+		case 'a':
+			b.WriteByte('\a')
+		case 'b':
+			b.WriteByte('\b')
+		case 'f':
+			b.WriteByte('\f')
+		case 'n':
+			b.WriteByte('\n')
+		case 'r':
+			b.WriteByte('\r')
+		case 't':
+			b.WriteByte('\t')
+		case 'v':
+			b.WriteByte('\v')
+		case '"', '\\':
+			b.WriteByte(e)
+		default:
+			// An octal escape is three digits, the first at most 3: one byte.
+			if i+2 >= len(s) || s[i] < '0' || s[i] > '3' || !isOctal(s[i+1]) || !isOctal(s[i+2]) {
+				return "", 0, false
+			}
+			b.WriteByte((s[i]-'0')*64 + (s[i+1]-'0')*8 + (s[i+2] - '0'))
+			i += 2
+		}
+	}
+	return "", 0, false
+}
+
+// isOctal reports whether c is an octal digit.
+func isOctal(c byte) bool {
+	return c >= '0' && c <= '7'
+}
+
+// renderDiffFile returns the text a diff shows for one file: its body, or a note when its contents are protected or no header
+// names them.
+func renderDiffFile(file diffFile) string {
+	if !file.Protected {
+		return file.Body
+	}
+	if file.Name == "" {
+		return "[text that no file header names omitted]\n"
+	}
+	return "[contents of " + ReadableText(file.Name) + " omitted: protected file]\n"
 }
 
 // readableDiffText makes diff text safe for the model: credentials are scrubbed, and each character a reader cannot see is shown as
@@ -182,7 +294,7 @@ func (u *TaskControl) Messages(ctx context.Context, id string, page int) (string
 }
 
 // Diff returns one page of the diff of a task against its base. With file empty it starts with the list of the changed files, then
-// the whole diff; with file it is that file only, and a file the task does not change is an error. The contents of a protected file
+// the whole diff; with file it is that file only, and a file the task does not change is an error, unless the app cut the diff. The contents of a protected file
 // are never in it.
 func (u *TaskControl) Diff(ctx context.Context, id string, file string, page int) (string, error) {
 	if !validControlID(id) {
@@ -203,6 +315,9 @@ func (u *TaskControl) Diff(ctx context.Context, id string, file string, page int
 	if file != "" {
 		chosen, ok := findDiffFile(files, file)
 		if !ok {
+			if diff.Truncated {
+				return cutNote + cutFileNote(diff.Stat, file), nil
+			}
 			return "", fmt.Errorf("%w: the task changes no file named %s", berrors.ErrInvalidToolCall, ReadableText(file))
 		}
 		chunk, _, err := pageOf(readableDiffText(renderDiffFile(chosen)), page)
@@ -220,6 +335,15 @@ func (u *TaskControl) Diff(ctx context.Context, id string, file string, page int
 		return "", err
 	}
 	return cutNote + "files changed:\n" + fileList(files) + "\n\ndiff:\n" + chunk, nil
+}
+
+// cutFileNote says what the diffstat shows of a file that a cut diff does not reach. A file the stat lists is changed; the cut is why
+// its contents are not shown, so it is never reported as unchanged.
+func cutFileNote(stat string, file string) string {
+	if strings.Contains(stat, " "+file+" |") {
+		return "file " + ReadableText(file) + " is changed, but the part of the diff that shows it is past the cut\n"
+	}
+	return "file " + ReadableText(file) + " is not in the part of the diff shown, and the diffstat does not list it; the diff was cut, so the task may still change it\n"
 }
 
 // findDiffFile returns the file of the diff with the path name.

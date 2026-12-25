@@ -225,7 +225,7 @@ func (h *GitHandler) diffAgainst(ctx context.Context, folder string, base string
 	if err != nil {
 		return relayproto.WorktreeDiffResult{}, err
 	}
-	log, err := runGit(ctx, timeout, folder, "log", "--oneline", mergeBase+"..HEAD")
+	log, err := runGit(ctx, timeout, folder, "log", "--oneline", "--no-color", mergeBase+"..HEAD")
 	if err != nil {
 		return relayproto.WorktreeDiffResult{}, err
 	}
@@ -249,10 +249,22 @@ func (h *GitHandler) diffAgainst(ctx context.Context, folder string, base string
 	return relayproto.WorktreeDiffResult{Stat: statText, Patch: patchText, Truncated: truncated || statCut || patchCut, Commits: commits}, nil
 }
 
+// diffFormat is the format of every diff the node computes, the same as the app's (see internal/modules/tasks/.../git/diff.go):
+// its flags override the user's git configuration, so the master reads plain headers and the contents git writes.
+var diffFormat = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/"}
+
+// diffCommand is the git command line of a diff in diffFormat, with extra arguments after the format. core.quotePath=false keeps
+// the non-ASCII paths unquoted.
+func diffCommand(extra ...string) []string {
+	args := []string{"-c", "core.quotePath=false", "diff"}
+	args = append(args, diffFormat...)
+	return append(args, extra...)
+}
+
 // diffArgs is the git diff of a mode against mergeBase. A live diff compares the working tree with the merge base; a
 // committed one compares the committed tip of the branch.
 func diffArgs(mode relayproto.DiffMode, mergeBase string, extra ...string) []string {
-	args := append([]string{"diff"}, extra...)
+	args := diffCommand(extra...)
 	args = append(args, mergeBase)
 	if mode == relayproto.DiffCommitted {
 		args = append(args, "HEAD")
@@ -360,7 +372,7 @@ func (h *GitHandler) newFileDiff(ctx context.Context, folder string, name string
 	if info.Size() > maxUntrackedFileBytes {
 		return untrackedFile{skip: fmt.Sprintf("it is larger than %d bytes", maxUntrackedFileBytes)}, nil
 	}
-	stat, err := gitBounded(ctx, timeout, folder, statLeft, "diff", "--no-index", "--stat", "--", "/dev/null", name)
+	stat, err := gitBounded(ctx, timeout, folder, statLeft, append(diffCommand("--no-index", "--stat"), "--", "/dev/null", name)...)
 	if err != nil {
 		return untrackedFile{}, err
 	}
@@ -370,7 +382,7 @@ func (h *GitHandler) newFileDiff(ctx context.Context, folder string, name string
 	if reason := noIndexFailure(stat); reason != "" {
 		return untrackedFile{skip: reason}, nil
 	}
-	patch, err := gitBounded(ctx, timeout, folder, patchLeft, "diff", "--no-index", "--", "/dev/null", name)
+	patch, err := gitBounded(ctx, timeout, folder, patchLeft, append(diffCommand("--no-index"), "--", "/dev/null", name)...)
 	if err != nil {
 		return untrackedFile{}, err
 	}
