@@ -81,3 +81,4 @@ Fix all that are fixable (T13); state why for any left out. Append new ones as t
 - L25 (2026-12-25): T5 committed da238611 + ba077013, review review-2aa2d206655dd054 approved. Told the user agent-starting actions will become allow-once only unless they object.
 - L26 (2026-12-25): T5 done, verified at ba077013 with no blockers. Advisory fixed with T6: the start approval must show the prompt the agent will receive.
 - L27 (2026-12-25): T6 committed 49bb2ed7, review approved; diffs use guard.SecretPath.
+- L28 (2026-12-25): verification of 49bb2ed7: protected file contents leak through the diff with color.ui=always, diff.external or diff.renames=false. Fixing.
