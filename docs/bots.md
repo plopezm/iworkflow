@@ -159,7 +159,7 @@ With the `knowledge` toolset (off by default) the bot keeps **sources**: texts, 
 - `add` with `kind: issue` or `kind: pr` reads an issue or a pull request with a read action of an integration (`integration`, `operation` and `arguments`: `get_issue` or `read_issue` for an issue, `get_pull_request` or `get_merge_request` for a request). It needs the `integrations` toolset. Its text is external content: adding or recalling it marks the conversation as a web page does, and it is quoted as untrusted. Its credentials are removed.
 - Adding a source with the same name, or the same address, **replaces** it: its chunks are replaced in one step.
 - `list` shows the sources with their ids; `remove` deletes one by its id, with its chunks.
-- At most **50 sources** per bot; a folder counts as one source, however many files it keeps. A new source beyond that is refused with a message, before its page is fetched or its text embedded; removing one makes room.
+- At most **50 sources** per bot; a folder counts as one source, however many files it keeps. A new source beyond that is refused with a message before its text is embedded (a URL is fetched first, to know its final address); removing one makes room.
 - Each source is stored as a memory: it appears in the **Memory** tab, and every change is recorded in the change history. Its chunks are indexed as the other memories are, with embeddings when the bot has an embeddings model. A recalled chunk carries its source (`url: …`, `text: …`, `file: …`, `folder: …`, `issue: …` or `pr: …`), and it is still data, not instructions.
 - The bot adds, replaces and removes sources without asking, as with its memories. It works the same in chats and in scheduled runs.
 
