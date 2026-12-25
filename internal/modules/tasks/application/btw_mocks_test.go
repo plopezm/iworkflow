@@ -28,6 +28,7 @@ type btwStoreFake struct {
 	addErr         error
 	finishFailures int
 	finishTotal    int
+	beforeFinish   func()
 }
 
 func newBtwStoreFake() *btwStoreFake {
@@ -45,6 +46,9 @@ func (s *btwStoreFake) Add(_ context.Context, question models.StoredBtwQuestion)
 }
 
 func (s *btwStoreFake) Finish(_ context.Context, id string, status models.BtwTurnStatus, answer string, errText string, endedAt time.Time) error {
+	if s.beforeFinish != nil {
+		s.beforeFinish()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.finishTotal++

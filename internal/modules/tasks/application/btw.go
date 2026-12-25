@@ -49,9 +49,11 @@ const (
 // live is that answer, nil when none is written; it grows as the fork streams and is stored when it ends. cancel and done
 // belong to the fork that runs (or ran) last: cancel stops it and done is closed when it leaves.
 type btwSession struct {
-	live   *models.StoredBtwQuestion
-	cancel context.CancelFunc
-	done   chan struct{}
+	live *models.StoredBtwQuestion
+	// unsaved holds, by id, the ended turns the store refused: they stay part of their conversation's history.
+	unsaved map[string]models.StoredBtwQuestion
+	cancel  context.CancelFunc
+	done    chan struct{}
 }
 
 // Btw answers side questions about a task by forking its session. The forks are owned by the use case: each one
@@ -199,7 +201,6 @@ func (u *Btw) ask(ctx context.Context, id models.TaskID, conversationID string, 
 	}
 	u.announce(ctx, id)
 
-	prompt := btwPrompt(history, question.String())
 	key := id.String()
 	u.mu.Lock()
 	session, existing := u.sessions[key]
@@ -207,6 +208,12 @@ func (u *Btw) ask(ctx context.Context, id models.TaskID, conversationID string, 
 		session = &btwSession{}
 		u.sessions[key] = session
 	}
+	for i, turn := range history {
+		if ended, ok := session.unsaved[turn.ID]; ok {
+			history[i] = ended
+		}
+	}
+	prompt := btwPrompt(history, question.String())
 	live := stored
 	session.live = &live
 	forkCtx, cancel := context.WithCancel(u.base)
@@ -220,7 +227,7 @@ func (u *Btw) ask(ctx context.Context, id models.TaskID, conversationID string, 
 		defer u.runs.Done()
 		defer close(done)
 		defer cancel()
-		u.run(forkCtx, session, id, task.WorktreePath, sessionID, models.BtwQuestionFromPrompt(prompt))
+		u.run(forkCtx, session, &live, id, task.WorktreePath, sessionID, models.BtwQuestionFromPrompt(prompt))
 	}()
 	return stored, nil
 }
@@ -373,11 +380,11 @@ func (u *Btw) Close() {
 
 // run asks the fork and ends the turn exactly once: the port's terminal event wins; without one, an error fails the
 // turn with its first line, and a clean return without any answer fails it as an empty answer.
-func (u *Btw) run(ctx context.Context, session *btwSession, id models.TaskID, cwd string, sessionID string, question models.BtwQuestion) {
+func (u *Btw) run(ctx context.Context, session *btwSession, turn *models.StoredBtwQuestion, id models.TaskID, cwd string, sessionID string, question models.BtwQuestion) {
 	callCtx, cancel := context.WithTimeout(ctx, u.callTimeout)
 	defer cancel()
 	sink := func(event models.BtwEvent) {
-		u.apply(ctx, id, session, event)
+		u.apply(ctx, id, session, turn, event)
 	}
 	err := u.btw.Ask(callCtx, id, cwd, sessionID, question, sink)
 	if errors.Is(err, werrors.ErrBtwSessionGone) && sessionID != "" {
@@ -393,10 +400,10 @@ func (u *Btw) run(ctx context.Context, session *btwSession, id models.TaskID, cw
 		}
 	}
 	if err != nil {
-		u.apply(ctx, id, session, models.NewBtwFailed(failureOf(err)))
+		u.apply(ctx, id, session, turn, models.NewBtwFailed(failureOf(err)))
 		return
 	}
-	u.apply(ctx, id, session, models.NewBtwFailed(btwEmptyAnswer))
+	u.apply(ctx, id, session, turn, models.NewBtwFailed(btwEmptyAnswer))
 }
 
 // announce tells the open lists of the task that its btw questions changed. The notice is live only: when it cannot be sent
@@ -407,13 +414,13 @@ func (u *Btw) announce(ctx context.Context, id models.TaskID) {
 	}
 }
 
-// apply folds one event into the answer being written. Events that arrive when no answer is written are ignored. The end of
+// apply folds one event into the turn of one fork. Events for a turn that ended, or that is no longer the one being written,
+// are ignored. The turn stays live, so the task stays busy, until its end is stored. The end of
 // the answer is stored once it is complete; a write that keeps failing is only logged, and the question then stays streaming
 // until the next start marks it failed.
-func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, event models.BtwEvent) {
+func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, current *models.StoredBtwQuestion, event models.BtwEvent) {
 	u.mu.Lock()
-	current := session.live
-	if current == nil {
+	if session.live != current || current.Status != models.BtwTurnStreaming {
 		u.mu.Unlock()
 		return
 	}
@@ -437,34 +444,46 @@ func (u *Btw) apply(ctx context.Context, id models.TaskID, session *btwSession, 
 		return
 	}
 	ended := *current
-	session.live = nil
 	u.mu.Unlock()
-	u.save(ctx, id, ended)
+	saved := u.save(ctx, ended)
+	u.mu.Lock()
+	if !saved {
+		if session.unsaved == nil {
+			session.unsaved = map[string]models.StoredBtwQuestion{}
+		}
+		session.unsaved[ended.ID] = ended
+	}
+	if session.live == current {
+		session.live = nil
+	}
+	u.mu.Unlock()
+	if saved {
+		u.announce(context.WithoutCancel(ctx), id)
+	}
 }
 
 // save stores the end of a turn. The fork may have been cancelled, and the end must still be stored, so the write keeps
 // the values of ctx but not its cancellation, and has its own bound. A failed write is retried after a pause that doubles,
-// up to btwFinishAttempts writes; the pauses stop when the bound ends. A stored end is announced to the open lists.
-func (u *Btw) save(ctx context.Context, id models.TaskID, turn models.StoredBtwQuestion) {
+// up to btwFinishAttempts writes; the pauses stop when the bound ends. It reports whether the end was stored.
+func (u *Btw) save(ctx context.Context, turn models.StoredBtwQuestion) bool {
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), btwStoreTimeout)
 	defer cancel()
 	backoff := btwFinishBackoff
 	for attempt := 1; ; attempt++ {
 		err := u.questions.Finish(storeCtx, turn.ID, turn.Status, turn.Answer, turn.Error, u.clock())
 		if err == nil {
-			u.announce(storeCtx, id)
-			return
+			return true
 		}
 		if attempt >= btwFinishAttempts {
 			slog.Warn("cannot store the end of a btw answer", "question_id", turn.ID, "attempts", attempt, "error", err)
-			return
+			return false
 		}
 		timer := time.NewTimer(backoff)
 		select {
 		case <-storeCtx.Done():
 			timer.Stop()
 			slog.Warn("cannot store the end of a btw answer", "question_id", turn.ID, "attempts", attempt, "error", err)
-			return
+			return false
 		case <-timer.C:
 		}
 		backoff *= 2
