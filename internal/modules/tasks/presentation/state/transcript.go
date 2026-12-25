@@ -2,6 +2,7 @@ package state
 
 import (
 	"math"
+	"time"
 
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
 )
@@ -11,10 +12,18 @@ type TranscriptItem interface {
 	isTranscriptItem()
 }
 
+// MessageItem is an item someone said: the only ones that show when they happened.
+type MessageItem interface {
+	TranscriptItem
+	// Time is when the event that added the item happened; zero when unknown.
+	Time() time.Time
+}
+
 // UserItem is a message of the user, with the number of images attached to it.
 type UserItem struct {
 	Text   string
 	Images uint32
+	At     time.Time
 }
 
 // AssistantItem is a complete message of the agent.
@@ -22,6 +31,7 @@ type AssistantItem struct {
 	Text     string
 	Thinking *string
 	Error    *string
+	At       time.Time
 }
 
 // ToolItem is one tool call. IsError is nil while the tool is still running.
@@ -31,18 +41,21 @@ type ToolItem struct {
 	Args    string
 	Output  string
 	IsError *bool
+	At      time.Time
 }
 
 // NoticeItem is a message for the user.
 type NoticeItem struct {
 	Level   string
 	Message string
+	At      time.Time
 }
 
 // StatusItem is a change of the status of the task.
 type StatusItem struct {
 	Status string
 	Error  *string
+	At     time.Time
 }
 
 // DialogItem is a dialog the agent opened. Resolved is true once it was answered or closed. ClosedByTurn is true when
@@ -51,11 +64,13 @@ type DialogItem struct {
 	Request      dto.TranscriptDialog
 	Resolved     bool
 	ClosedByTurn bool
+	At           time.Time
 }
 
 // ExitItem records that the agent process ended. Code is nil when the process had no exit code.
 type ExitItem struct {
 	Code *int32
+	At   time.Time
 }
 
 func (UserItem) isTranscriptItem()      {}
@@ -65,6 +80,15 @@ func (NoticeItem) isTranscriptItem()    {}
 func (StatusItem) isTranscriptItem()    {}
 func (DialogItem) isTranscriptItem()    {}
 func (ExitItem) isTranscriptItem()      {}
+
+// Time implements MessageItem.
+func (i UserItem) Time() time.Time { return i.At }
+
+// Time implements MessageItem.
+func (i AssistantItem) Time() time.Time { return i.At }
+
+// Time implements MessageItem.
+func (i DialogItem) Time() time.Time { return i.At }
 
 // Transcript is the conversation of a task, folded from its events: the closed items, the message being streamed,
 // the extension statuses and widgets, the queued messages and the subagents. It is the Go counterpart of the Rust
@@ -89,15 +113,15 @@ type Transcript struct {
 // Apply folds one event into the transcript. Board notices carry no transcript entry and never reach it.
 func (t *Transcript) Apply(event dto.TranscriptEventDTO) {
 	if event.Status != nil {
-		t.applyStatus(*event.Status)
+		t.applyStatus(*event.Status, event.At)
 		return
 	}
 	if event.Agent != nil {
-		t.applyAgent(event.Agent)
+		t.applyAgent(event.Agent, event.At)
 	}
 }
 
-func (t *Transcript) applyStatus(status dto.TranscriptStatusDTO) {
+func (t *Transcript) applyStatus(status dto.TranscriptStatusDTO, at time.Time) {
 	// Without a live agent nobody can answer: a server restarted does not emit ProcessExited, so the status change
 	// closes the dialogs left open.
 	if !status.HasLiveAgent {
@@ -106,18 +130,18 @@ func (t *Transcript) applyStatus(status dto.TranscriptStatusDTO) {
 	t.Items = append(t.Items, StatusItem{Status: status.Status, Error: status.Error})
 }
 
-func (t *Transcript) applyAgent(event dto.TranscriptAgentEvent) {
+func (t *Transcript) applyAgent(event dto.TranscriptAgentEvent, at time.Time) {
 	switch typed := event.(type) {
 	case dto.TranscriptRunStarted:
 	case dto.TranscriptRunSettled:
 		t.clearStreaming()
 	case dto.TranscriptUserMessage:
 		t.CloseTurn()
-		t.Items = append(t.Items, UserItem{Text: typed.Text, Images: typed.Images})
+		t.Items = append(t.Items, UserItem{Text: typed.Text, Images: typed.Images, At: at})
 	case dto.TranscriptAssistantMessage:
 		t.clearStreaming()
 		t.CloseTurn()
-		t.Items = append(t.Items, AssistantItem{Text: typed.Text, Thinking: typed.Thinking, Error: typed.Error})
+		t.Items = append(t.Items, AssistantItem{Text: typed.Text, Thinking: typed.Thinking, Error: typed.Error, At: at})
 	case dto.TranscriptTextDelta:
 		t.StreamingText += typed.Delta
 	case dto.TranscriptThinkingDelta:
@@ -144,7 +168,7 @@ func (t *Transcript) applyAgent(event dto.TranscriptAgentEvent) {
 		t.QueuedSteering = typed.Steering
 		t.QueuedFollowUp = typed.FollowUp
 	case dto.TranscriptDialogRequested:
-		t.Items = append(t.Items, DialogItem{Request: typed.Request})
+		t.Items = append(t.Items, DialogItem{Request: typed.Request, At: at})
 	case dto.TranscriptDialogResolved:
 		t.resolveDialog(typed.DialogID)
 	case dto.TranscriptNotice:
