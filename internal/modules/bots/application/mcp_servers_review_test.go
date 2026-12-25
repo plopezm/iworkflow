@@ -181,3 +181,27 @@ func TestPlaceholderQueryValuesAreRestoredOrRefused(t *testing.T) {
 	_, err = application.NewAddMCPServer(mcpDeps(newFakeMCPStore("b1"), &fakeMCPClient{})).Execute(ctx, application.MCPServerInput{BotID: "b1", Spec: models.MCPServerSpec{Name: "Other", Kind: models.MCPRemote, URL: "https://mcp.example.com/mcp?api_key=redacted"}})
 	require.ErrorIs(t, err, berrors.ErrInvalidMCPServer)
 }
+
+// A shown URL submitted unchanged keeps the stored one, empty segments included, and a new value of a repeated key does not
+// take the place of the other one.
+func TestPlaceholderQueryValuesFollowTheirPosition(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeMCPStore("b1")
+	spec := remoteSpec("Docs")
+	spec.URL = "https://mcp.example.com/mcp?api_key=sek-1&&k=first&k=second&"
+	added, err := application.NewAddMCPServer(mcpDeps(store, &fakeMCPClient{})).Execute(ctx, application.MCPServerInput{BotID: "b1", Spec: spec})
+	require.NoError(t, err)
+	edit := application.NewEditMCPServer(mcpDeps(store, &fakeMCPClient{}))
+	submit := func(url string) string {
+		edited := remoteSpec("Docs")
+		edited.URL, edited.Token = url, ""
+		_, editErr := edit.Execute(ctx, application.MCPServerInput{BotID: "b1", ID: added.ID, Spec: edited})
+		require.NoError(t, editErr)
+		kept, getErr := store.GetMCPServer(ctx, "b1", added.ID)
+		require.NoError(t, getErr)
+		return kept.URL()
+	}
+
+	assert.Equal(t, spec.URL, submit(models.RedactURL(spec.URL)))
+	assert.Equal(t, "https://mcp.example.com/mcp?k=new&k=second", submit("https://mcp.example.com/mcp?k=new&k=redacted"))
+}

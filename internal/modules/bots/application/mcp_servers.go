@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
@@ -346,19 +345,26 @@ func restoreRedactedQuery(submitted string, stored string) (string, error) {
 		return submitted, nil
 	}
 	_, storedQuery, _ := strings.Cut(stored, "?")
-	storedParts := strings.FieldsFunc(storedQuery, func(r rune) bool { return r == '&' })
+	// The stored segments of each key, in order: the nth submitted segment of a key stands for the nth stored one. Empty
+	// segments count too, so a shown URL submitted unchanged is always the stored one.
+	storedParts := map[string][]string{}
+	for _, part := range strings.Split(storedQuery, "&") {
+		key, _, _ := strings.Cut(part, "=")
+		storedParts[key] = append(storedParts[key], part)
+	}
+	seen := map[string]int{}
 	parts := strings.Split(query, "&")
 	for i, part := range parts {
 		key, value, _ := strings.Cut(part, "=")
+		n := seen[key]
+		seen[key]++
 		if value != models.RedactedQueryValue {
 			continue
 		}
-		j := slices.IndexFunc(storedParts, func(old string) bool { return old == key || strings.HasPrefix(old, key+"=") })
-		if j < 0 || !sameOrigin(stored, submitted) {
+		if n >= len(storedParts[key]) || !sameOrigin(stored, submitted) {
 			return "", fmt.Errorf("%w: the query value of %s is not stored for this address: give it again", berrors.ErrInvalidMCPServer, key)
 		}
-		parts[i] = storedParts[j]
-		storedParts = slices.Delete(storedParts, j, j+1)
+		parts[i] = storedParts[key][n]
 	}
 	return base + "?" + strings.Join(parts, "&"), nil
 }
