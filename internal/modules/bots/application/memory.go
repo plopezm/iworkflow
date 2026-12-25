@@ -301,7 +301,26 @@ func (u *SearchMemory) Execute(ctx context.Context, botID string, query string, 
 	if err := labelSources(ctx, store, result.Hits); err != nil {
 		return MemorySearch{}, fmt.Errorf("search memory: %w", err)
 	}
+	if err := markWebRecall(ctx, u.deps, result.Hits); err != nil {
+		return MemorySearch{}, fmt.Errorf("search memory: %w", err)
+	}
 	return result, nil
+}
+
+// markWebRecall marks the conversation of the run when a hit is a chunk of a web page: its text came from the web, so the
+// conversation has read web content. Outside a run there is no conversation and nothing is marked. The mark is written
+// before the hits reach the model, and a failed mark fails the search, so the text is never seen unmarked.
+func markWebRecall(ctx context.Context, deps MemoryDeps, hits []models.MemoryHit) error {
+	scope, ok := RunScopeOf(ctx)
+	if !ok || scope.SessionID == "" {
+		return nil
+	}
+	for _, hit := range hits {
+		if hit.Source.Kind() == models.KnowledgeURL {
+			return NewWebState(deps).Mark(context.WithoutCancel(ctx), scope.BotID, scope.SessionID)
+		}
+	}
+	return nil
 }
 
 // openBotMemory reads the bot first, so an unknown id never reaches the filesystem, and then opens its file. The
