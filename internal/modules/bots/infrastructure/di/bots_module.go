@@ -186,6 +186,11 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot guard: %w", err)
 	}
+	// The knowledge sources read files with the same roots, but a path outside them is refused, never asked (see newIngestGuard).
+	ingestGuard, err := newIngestGuard(permissionStore, roots, extraRoots, auditor)
+	if err != nil {
+		return nil, fmt.Errorf("bot knowledge guard: %w", err)
+	}
 	executor, err := newCommandExecutor(guardian, auditor)
 	if err != nil {
 		return nil, fmt.Errorf("bot executor: %w", err)
@@ -265,10 +270,13 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot control tools: %w", err)
 	}
-	// The knowledge tool stores texts and web pages as the bot's sources. A page goes through the same guarded fetch as web_fetch.
+	// The knowledge tool stores texts, web pages, files, folders, issues and pull requests as the bot's sources. A page goes through
+	// the same guarded fetch as web_fetch; a file or a folder through the guard that refuses outside paths; an issue or a pull
+	// request through the integrations' read actions.
 	knowledge, err := tools.NewKnowledgeTools(
 		tools.WebConfig{Exceptions: exceptions, Guard: guardian, State: webState},
 		application.NewKnowledgeUses(memory.By(models.ActorBot)),
+		tools.KnowledgeReach{Guard: ingestGuard, Roots: roots, Integrations: integrations},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("bot knowledge tools: %w", err)
@@ -277,6 +285,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
 		application.NewSkillManageTools(skills),
 		cronTools, tools.NewNotifyTools(notify), httpTools, integrationTools, knowledge,
+		application.NewKnowledgeSearchTools(memory),
 	}
 	registry := application.NewToolRegistry(append(providers, controlTools...)...)
 	runBot := application.NewRunBot(application.RunDeps{

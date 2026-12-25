@@ -58,7 +58,7 @@ Toolsets:
 | `integrations` | List and run the actions of the configured integrations. Reads run at once; writes wait for your approval on the Permissions screen. Off by default. `list` accepts `integration` to show one. The Permissions screen shows the full arguments of a pending write. Providers: GitHub, GitLab and Jira, with the credentials saved in the app |
 | `workspaces` | List the registered workspaces, and register the git repository of an existing folder as one. Listing runs at once; registering waits for your approval. Off by default. See [Creating workspaces and tasks](#creating-workspaces-and-tasks) |
 | `tasks` | List the unfinished tasks; read the state, the last messages and the diff of one; create a task, start a task in backlog, and send a correction to a task with a live agent. Reads run at once; creating, starting and sending wait for your approval. Off by default. See [Creating workspaces and tasks](#creating-workspaces-and-tasks) |
-| `knowledge` | Add texts and web pages as sources that `memory_search` finds, list them and remove one. Off by default. A web page is read with the same guarded fetch as `web_fetch`. See [Knowledge](#knowledge) |
+| `knowledge` | Add texts, web pages, files and folders of its directory or of its assigned workspaces, and issues and pull requests read through the integrations, as sources that `memory_search` finds; list them and remove one. Off by default. A web page is read with the same guarded fetch as `web_fetch`. See [Knowledge](#knowledge) |
 | `http_request` | HTTP requests (see [Directory and permissions](#directory-and-permissions)) |
 | `skills` | Read its markdown skills (`skills_list`, `skill_view`) |
 | `skill_scripts` | Run its script skills (`skill_run`) |
@@ -130,20 +130,22 @@ Network access of `web_fetch` and `http_request` is blocked by default for loopb
 
 - Each bot has **its own SQLite file**, `<IWF_HOME>/bots/<bot id>.db`, in a folder with mode 0700 and the file with mode 0600. Deleting the bot deletes its file.
 - The file holds the bot's **memories** (up to 20,000 characters each), its **conversations** and the **embeddings** of both when the bot has an embeddings model.
-- Before each answer the bot recalls the **5 memories** that best match the message and adds them to the prompt. Recall runs when the bot has the `memory` toolset or an embeddings model. Search combines full-text matching (FTS5) with cosine similarity over the embeddings when they exist, and works without them. If the embeddings fail, the memory is still saved and is then found by keywords only.
+- Before each answer the bot recalls the **5 memories** that best match the message and adds them to the prompt. Recall runs when the bot has the `memory` or the `knowledge` toolset, or an embeddings model. Search combines full-text matching (FTS5) with cosine similarity over the embeddings when they exist, and works without them. If the embeddings fail, the memory is still saved and is then found by keywords only.
 - The **Memory** tab lists, adds, edits and deletes memories. Every change is recorded in the change history.
 - With the `session_search` toolset, the bot searches its past conversations the same way.
 
 ## Knowledge
 
-With the `knowledge` toolset (off by default) the bot keeps **sources**: texts and web pages it can search with `memory_search`.
+With the `knowledge` toolset (off by default) the bot keeps **sources**: texts, web pages, files, folders, issues and pull requests. It searches them with `memory_search`, also when it has no `memory` toolset, and they are recalled before each answer.
 
 - `add` with `kind: text` stores a note under a **name** of up to 200 characters. A text longer than 20,000 characters is cut to its first 20,000, and the result says so.
 - `add` with `kind: url` reads a page with the **same guarded fetch as `web_fetch`**: the same network rules and exceptions, and the same permission for an address the conversation has not seen once it has read the web. Reading a page marks the conversation as having read the web. The page is read up to 1 MiB and kept up to 20,000 characters; the result says when either is cut. This works without the `web` toolset.
+- `add` with `kind: file` or `kind: folder` reads a file, or the text files of a folder, **inside the bot's directory or in a workspace assigned to it** (`path`, relative or absolute). It never asks: a path outside is refused, and so is a `..` or a link that leads out. A protected file (`.env`, keys, `.git`) is never read. A folder skips binary files, links and, inside a git repository, the files git ignores. A folder reads up to 200 files, 64 KiB per file and 1 MiB in all; the result counts what it left out and what it cut. Its source is the real path, and adding it again replaces it, so a file removed from the folder disappears.
+- `add` with `kind: issue` or `kind: pr` reads an issue or a pull request with a read action of an integration (`integration`, `operation` and `arguments`: `get_issue` or `read_issue` for an issue, `get_pull_request` or `get_merge_request` for a request). It needs the `integrations` toolset. Its text is external content: adding or recalling it marks the conversation as a web page does, and it is quoted as untrusted. Its credentials are removed.
 - Adding a source with the same name, or the same address, **replaces** it: its chunks are replaced in one step.
 - `list` shows the sources with their ids; `remove` deletes one by its id, with its chunks.
 - At most **50 sources** per bot. A new source beyond that is refused with a message; removing one makes room.
-- Each source is stored as a memory: it appears in the **Memory** tab, and every change is recorded in the change history. Its chunks are indexed as the other memories are, with embeddings when the bot has an embeddings model. A recalled chunk carries its source (`url: …` or `text: …`), and it is still data, not instructions.
+- Each source is stored as a memory: it appears in the **Memory** tab, and every change is recorded in the change history. Its chunks are indexed as the other memories are, with embeddings when the bot has an embeddings model. A recalled chunk carries its source (`url: …`, `text: …`, `file: …`, `folder: …`, `issue: …` or `pr: …`), and it is still data, not instructions.
 - The bot adds, replaces and removes sources without asking, as with its memories. It works the same in chats and in scheduled runs.
 
 ## Skills
@@ -199,4 +201,4 @@ The **Chat** tab holds the bot's conversations, the newest first. Start a new on
 - **Embeddings** are only offered by OpenAI-compatible providers. Vector search scans all the bot's chunks.
 - **No chat gateway**: the bot does not receive messages from Telegram, Discord or Slack.
 - **Changes the bot makes in a chat** do not refresh an open change history until you reload it.
-- **Knowledge sources**: 50 per bot, each a text of up to 20,000 characters. Undoing the removal of a source brings its text back as a plain memory, without its source label.
+- **Knowledge sources**: 50 per bot. Each source keeps up to 20,000 characters, so a folder is cut to that: the result says what it left out. Undoing the removal of a source brings its text back as a plain memory, without its source label.

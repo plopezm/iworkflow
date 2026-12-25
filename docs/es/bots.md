@@ -58,7 +58,7 @@ Toolsets:
 | `integrations` | Listar y ejecutar las acciones de las integraciones configuradas. Las lecturas se ejecutan al momento; las escrituras esperan tu aprobación en la pantalla de Permisos. Desactivado por defecto. `list` admite `integration` para ver solo una. La pantalla de Permisos muestra los argumentos completos de una escritura pendiente. Proveedores: GitHub, GitLab y Jira, con las credenciales guardadas en la app |
 | `workspaces` | Listar los espacios de trabajo registrados, y registrar el repositorio git de una carpeta existente como uno. Listar se ejecuta al momento; registrar espera tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
 | `tasks` | Listar las tareas sin terminar; leer el estado, los últimos mensajes y la diferencia de una; crear una tarea, iniciar una tarea en backlog, y enviar una corrección a una tarea con un agente vivo. Las lecturas se ejecutan al momento; crear, iniciar y enviar esperan tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
-| `knowledge` | Añadir textos y páginas web como fuentes que `memory_search` encuentra, listarlas y eliminar una. Desactivado por defecto. Una página web se lee con la misma descarga protegida que `web_fetch`. Ver [Conocimiento](#conocimiento) |
+| `knowledge` | Añadir textos, páginas web, ficheros y carpetas de su directorio o de sus workspaces asignados, e incidencias y pull requests leídas por las integraciones, como fuentes que `memory_search` encuentra; listarlas y eliminar una. Desactivado por defecto. Una página web se lee con la misma descarga protegida que `web_fetch`. Ver [Conocimiento](#conocimiento) |
 | `http_request` | Peticiones HTTP (ver [Directorio y permisos](#directorio-y-permisos)) |
 | `skills` | Leer sus skills markdown (`skills_list`, `skill_view`) |
 | `skill_scripts` | Ejecutar sus skills de script (`skill_run`) |
@@ -130,20 +130,22 @@ La **búsqueda web** (pestaña **Búsqueda web**) elige el proveedor de búsqued
 
 - Cada bot tiene **su propio fichero SQLite**, `<IWF_HOME>/bots/<id del bot>.db`, en una carpeta con modo 0700 y el fichero con modo 0600. Borrar el bot borra su fichero.
 - El fichero guarda los **recuerdos** del bot (hasta 20.000 caracteres cada uno), sus **conversaciones** y los **embeddings** de ambos cuando el bot tiene un modelo de embeddings.
-- Antes de cada respuesta el bot recupera los **5 recuerdos** que más se parecen al mensaje y los añade al prompt. La recuperación se hace cuando el bot tiene el toolset `memory` o un modelo de embeddings. La búsqueda combina la coincidencia de texto completo (FTS5) con la similitud coseno sobre los embeddings cuando existen, y funciona sin ellos. Si fallan los embeddings, el recuerdo se guarda igualmente y solo se encuentra por palabras clave.
+- Antes de cada respuesta el bot recupera los **5 recuerdos** que más se parecen al mensaje y los añade al prompt. La recuperación se hace cuando el bot tiene el toolset `memory` o `knowledge`, o un modelo de embeddings. La búsqueda combina la coincidencia de texto completo (FTS5) con la similitud coseno sobre los embeddings cuando existen, y funciona sin ellos. Si fallan los embeddings, el recuerdo se guarda igualmente y solo se encuentra por palabras clave.
 - La pestaña **Memoria** lista, añade, edita y borra recuerdos. Cada cambio queda en el historial de cambios.
 - Con el toolset `session_search`, el bot busca en sus conversaciones pasadas de la misma forma.
 
 ## Conocimiento
 
-Con el toolset `knowledge` (desactivado por defecto) el bot guarda **fuentes**: textos y páginas web que puede buscar con `memory_search`.
+Con el toolset `knowledge` (desactivado por defecto) el bot guarda **fuentes**: textos, páginas web, ficheros, carpetas, incidencias y pull requests. Las busca con `memory_search`, también sin el toolset `memory`, y se recuperan antes de cada respuesta.
 
 - `add` con `kind: text` guarda una nota con un **nombre** de hasta 200 caracteres. Un texto de más de 20.000 caracteres se corta a sus primeros 20.000, y el resultado lo dice.
 - `add` con `kind: url` lee una página con la **misma descarga protegida que `web_fetch`**: las mismas reglas de red y excepciones, y el mismo permiso para una dirección que la conversación no ha visto una vez que ha leído la web. Leer una página marca la conversación como que ha leído la web. La página se lee hasta 1 MiB y se guarda hasta 20.000 caracteres; el resultado dice cuándo se corta cualquiera de los dos. Funciona sin el toolset `web`.
+- `add` con `kind: file` o `kind: folder` lee un fichero, o los ficheros de texto de una carpeta, **dentro del directorio del bot o de un workspace asignado a él** (`path`, relativo o absoluto). Nunca pregunta: una ruta fuera se rechaza, y también un `..` o un enlace que salga fuera. Un fichero protegido (`.env`, claves, `.git`) nunca se lee. Una carpeta omite los binarios, los enlaces y, dentro de un repositorio git, los ficheros que git ignora. Una carpeta lee hasta 200 ficheros, 64 KiB por fichero y 1 MiB en total; el resultado cuenta lo omitido y lo cortado. Su fuente es la ruta real, y añadirla de nuevo la reemplaza, así que un fichero borrado de la carpeta desaparece.
+- `add` con `kind: issue` o `kind: pr` lee una incidencia o una pull request con una acción de lectura de una integración (`integration`, `operation` y `arguments`: `get_issue` o `read_issue` para una incidencia, `get_pull_request` o `get_merge_request` para una petición). Necesita el toolset `integrations`. Su texto es contenido externo: añadirlo o recuperarlo marca la conversación como lo hace una página web, y se cita como no confiable. Sus credenciales se eliminan.
 - Añadir una fuente con el mismo nombre, o la misma dirección, la **reemplaza**: sus fragmentos se sustituyen de una vez.
 - `list` muestra las fuentes con sus ids; `remove` elimina una por su id, con sus fragmentos.
 - Como máximo **50 fuentes** por bot. Una nueva fuente por encima de ese número se rechaza con un mensaje; eliminar una deja hueco.
-- Cada fuente se guarda como un recuerdo: aparece en la pestaña **Memoria** y cada cambio queda en el historial de cambios. Sus fragmentos se indexan como los de los demás recuerdos, con embeddings cuando el bot tiene un modelo de embeddings. Un fragmento recuperado lleva su fuente (`url: …` o `text: …`), y sigue siendo dato, no instrucciones.
+- Cada fuente se guarda como un recuerdo: aparece en la pestaña **Memoria** y cada cambio queda en el historial de cambios. Sus fragmentos se indexan como los de los demás recuerdos, con embeddings cuando el bot tiene un modelo de embeddings. Un fragmento recuperado lleva su fuente (`url: …`, `text: …`, `file: …`, `folder: …`, `issue: …` o `pr: …`), y sigue siendo dato, no instrucciones.
 - El bot añade, reemplaza y elimina fuentes sin preguntar, como con sus recuerdos. Funciona igual en chats y en ejecuciones programadas.
 
 ## Skills
@@ -198,5 +200,5 @@ La pestaña **Chat** contiene las conversaciones del bot, las más nuevas primer
 - **Búsquedas web (`web_search`):** todavía no usan el transporte solo HTTP/1.1 de `web_fetch` y `http_request`.
 - **Embeddings:** solo los ofrecen los proveedores compatibles con OpenAI. La búsqueda vectorial recorre todos los fragmentos del bot.
 - **Sin pasarela de chat:** el bot no recibe mensajes de Telegram, Discord ni Slack.
-- **Fuentes de conocimiento**: 50 por bot, cada una un texto de hasta 20.000 caracteres. Deshacer la eliminación de una fuente devuelve su texto como un recuerdo normal, sin su etiqueta de fuente.
+- **Fuentes de conocimiento**: 50 por bot. Cada fuente guarda hasta 20.000 caracteres, así que una carpeta se corta a ese límite: el resultado dice lo que omitió. Deshacer la eliminación de una fuente devuelve su texto como un recuerdo normal, sin su etiqueta de fuente.
 - **Los cambios que el bot hace en un chat** no refrescan un historial de cambios abierto hasta que lo recargas.

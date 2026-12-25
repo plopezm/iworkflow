@@ -15,6 +15,11 @@ import (
 const (
 	memoryToolSchema   = `{"type":"object","properties":{"action":{"type":"string","enum":["add","replace","remove"],"description":"add stores a new memory; replace changes the memory with the given id; remove deletes it."},"id":{"type":"string","description":"The memory id, as returned by add or memory_search (replace, remove)."},"content":{"type":"string","description":"The fact to remember, in plain text (add, replace)."}},"required":["action"]}`
 	memorySearchSchema = `{"type":"object","properties":{"query":{"type":"string","description":"What to look for."},"top_k":{"type":"integer","minimum":1,"maximum":50}},"required":["query"]}`
+	// memorySearchDescription is the description of memory_search for a bot that has the memory toolset.
+	memorySearchDescription = "Search the memories saved for this bot and return the best matches."
+	// knowledgeSearchDescription is the description of memory_search for a bot that has the knowledge toolset, which keeps
+	// its sources in the same file as its memories.
+	knowledgeSearchDescription = "Search the knowledge sources and memories of this bot and return the best matches. A match names its source."
 )
 
 // memoryTools are the use cases behind the memory tool, already bound to the bot as their actor.
@@ -47,45 +52,67 @@ func NewMemoryTools(deps MemoryDeps) ToolProviderFunc {
 					return uses.runMemory(ctx, id, args)
 				},
 			},
-			&funcTool{
-				name:        "memory_search",
-				description: "Search the memories saved for this bot and return the best matches.",
-				toolset:     models.ToolMemory,
-				schema:      json.RawMessage(memorySearchSchema),
-				run: func(ctx context.Context, args json.RawMessage) (string, error) {
-					var in struct {
-						Query string `json:"query"`
-						TopK  int    `json:"top_k"`
-					}
-					if err := decodeArgs(args, &in); err != nil {
-						return "", err
-					}
-					found, err := uses.search.Execute(ctx, id, in.Query, in.TopK)
-					if err != nil {
-						return "", err
-					}
-					if len(found.Hits) == 0 {
-						return "no matching memories", nil
-					}
-					var b strings.Builder
-					fmt.Fprintf(&b, "mode: %s\n", found.Mode)
-					for _, hit := range found.Hits {
-						if hit.Source.Kind() == models.KnowledgeURL {
-							// The text of a web page is untrusted: it is quoted, so it cannot end the line or pass for an instruction.
-							fmt.Fprintf(&b, "- [%s#%d] (%s) untrusted web text: %s\n", hit.MemoryID, hit.Index, hit.Source.Label(), strconv.Quote(hit.Text))
-							continue
-						}
-						if label := hit.Source.Label(); label != "" {
-							fmt.Fprintf(&b, "- [%s#%d] (%s) %s\n", hit.MemoryID, hit.Index, label, hit.Text)
-							continue
-						}
-						fmt.Fprintf(&b, "- [%s#%d] %s\n", hit.MemoryID, hit.Index, hit.Text)
-					}
-					return strings.TrimRight(b.String(), "\n"), nil
-				},
-			},
+			memorySearchTool(id, models.ToolMemory, memorySearchDescription, uses.search),
 		}
 	}
+}
+
+// NewKnowledgeSearchTools offers memory_search to a bot that has the knowledge toolset but not the memory one, so the sources it
+// keeps can be searched. A bot with the memory toolset is offered memory_search by NewMemoryTools, and only by it.
+func NewKnowledgeSearchTools(deps MemoryDeps) ToolProviderFunc {
+	search := NewSearchMemory(deps.By(models.ActorBot))
+	return func(bot models.Bot) []outbound.Tool {
+		if bot.Has(models.ToolMemory) {
+			return nil
+		}
+		return []outbound.Tool{memorySearchTool(bot.ID(), models.ToolKnowledge, knowledgeSearchDescription, search)}
+	}
+}
+
+// memorySearchTool is memory_search for the bot id, offered under the toolset given.
+func memorySearchTool(id string, toolset models.Toolset, description string, search *SearchMemory) outbound.Tool {
+	return &funcTool{
+		name:        "memory_search",
+		description: description,
+		toolset:     toolset,
+		schema:      json.RawMessage(memorySearchSchema),
+		run: func(ctx context.Context, args json.RawMessage) (string, error) {
+			var in struct {
+				Query string `json:"query"`
+				TopK  int    `json:"top_k"`
+			}
+			if err := decodeArgs(args, &in); err != nil {
+				return "", err
+			}
+			found, err := search.Execute(ctx, id, in.Query, in.TopK)
+			if err != nil {
+				return "", err
+			}
+			if len(found.Hits) == 0 {
+				return "no matching memories", nil
+			}
+			var b strings.Builder
+			fmt.Fprintf(&b, "mode: %s\n", found.Mode)
+			for _, hit := range found.Hits {
+				b.WriteString(searchLine(hit))
+			}
+			return strings.TrimRight(b.String(), "\n"), nil
+		},
+	}
+}
+
+// searchLine is one hit of memory_search. The text of an external source is quoted and named as untrusted, so it cannot end
+// the line or pass for an instruction: a web page, an issue and a pull request are external.
+func searchLine(hit models.MemoryHit) string {
+	switch {
+	case hit.Source.Kind() == models.KnowledgeURL:
+		return fmt.Sprintf("- [%s#%d] (%s) untrusted web text: %s\n", hit.MemoryID, hit.Index, hit.Source.Label(), strconv.Quote(hit.Text))
+	case hit.Source.Kind().External():
+		return fmt.Sprintf("- [%s#%d] (%s) untrusted external text: %s\n", hit.MemoryID, hit.Index, hit.Source.Label(), strconv.Quote(hit.Text))
+	case hit.Source.Label() != "":
+		return fmt.Sprintf("- [%s#%d] (%s) %s\n", hit.MemoryID, hit.Index, hit.Source.Label(), hit.Text)
+	}
+	return fmt.Sprintf("- [%s#%d] %s\n", hit.MemoryID, hit.Index, hit.Text)
 }
 
 // runMemory performs one memory action: add, replace or remove. Input the action does not need is ignored, and input it

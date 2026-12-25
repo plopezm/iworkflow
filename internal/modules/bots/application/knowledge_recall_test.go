@@ -137,3 +137,29 @@ func TestRecallFailsClosedWhenTheWebMarkCannotBeWritten(t *testing.T) {
 	assert.Contains(t, res.Warnings[0], "memories not recalled")
 	assert.NotContains(t, contentOf(env.chat.requests[0]), "alpha guide")
 }
+
+// L31: a bot with the knowledge toolset and no memory tools recalls its sources in the run prompt, with their source.
+func TestRunBotRecallsTheSourcesOfAKnowledgeOnlyBot(t *testing.T) {
+	env := newRunEnv(t, application.RunOptions{}, allTools{})
+	addBot(t, env, models.BotSpec{Toolsets: []models.Toolset{models.ToolKnowledge}})
+	ingestSource(t, env, models.KnowledgeText, "Release notes", "alpha release plan")
+	env.chat.steps = []chatStep{answer("ok")}
+
+	_, err := runOnce(t, env, "alpha")
+
+	require.NoError(t, err)
+	assert.Contains(t, env.chat.requests[0].Messages[0].Content, `<memory index="1" source="text: Release notes">alpha release plan</memory>`)
+}
+
+// An issue or a pull request recalled into a chat marks the conversation, as a web page does.
+func TestRecallOfAnIntegrationSourceMarksTheChat(t *testing.T) {
+	env := newRunEnv(t, application.RunOptions{}, allTools{})
+	addBot(t, env, models.BotSpec{Toolsets: []models.Toolset{models.ToolKnowledge}})
+	ingestSource(t, env, models.KnowledgeIssue, "fake:owner/repo/issue/1", "alpha issue")
+	env.chat.steps = []chatStep{answer("ok")}
+
+	res, err := runOnce(t, env, "alpha")
+
+	require.NoError(t, err)
+	assert.True(t, marked(env, "b1", res.SessionID), "recalled issue text marks the conversation")
+}

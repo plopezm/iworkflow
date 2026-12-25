@@ -307,16 +307,17 @@ func (u *SearchMemory) Execute(ctx context.Context, botID string, query string, 
 	return result, nil
 }
 
-// markWebRecall marks the conversation of the run when a hit is a chunk of a web page: its text came from the web, so the
-// conversation has read web content. Outside a run there is no conversation and nothing is marked. The mark is written
-// before the hits reach the model, and a failed mark fails the search, so the text is never seen unmarked.
+// markWebRecall marks the conversation of the run when a hit is a chunk of external content: a web page, or an issue or a request
+// read through an integration. Its text came from outside, so the conversation has read external content. Outside a run there
+// is no conversation and nothing is marked. The mark is written before the hits reach the model, and a failed mark fails the
+// search, so the text is never seen unmarked.
 func markWebRecall(ctx context.Context, deps MemoryDeps, hits []models.MemoryHit) error {
 	scope, ok := RunScopeOf(ctx)
 	if !ok || scope.SessionID == "" {
 		return nil
 	}
 	for _, hit := range hits {
-		if hit.Source.Kind() == models.KnowledgeURL {
+		if hit.Source.Kind().External() {
 			return NewWebState(deps).Mark(context.WithoutCancel(ctx), scope.BotID, scope.SessionID)
 		}
 	}

@@ -180,6 +180,60 @@ func (u *Integrations) Run(ctx context.Context, botID string, integrationID stri
 	})
 }
 
+// IntegrationSource is the text of an issue or a request read through an integration, with the source it is kept under.
+type IntegrationSource struct {
+	Kind    models.KnowledgeKind
+	Locator string
+	Text    string
+}
+
+// ReadSource runs the read of an issue or a pull request and names the source it is kept under: the integration and the resource
+// the read is of. Only the reads integrationSourceKind lists are accepted, and only those of the kind asked for; any other
+// operation, any write and a kind mismatch are refused before anything runs. The text is the result of Run, so it holds no
+// credential and is cut like any result.
+func (u *Integrations) ReadSource(ctx context.Context, botID string, integrationID string, operation string, args json.RawMessage, want models.KnowledgeKind) (IntegrationSource, error) {
+	kind, ok := integrationSourceKind(operation)
+	if !ok {
+		return IntegrationSource{}, fmt.Errorf("%w: %s.%s is not a read of an issue or a pull request", berrors.ErrInvalidKnowledge, integrationID, operation)
+	}
+	if kind != want {
+		return IntegrationSource{}, fmt.Errorf("%w: %s.%s reads a %s, not a %s", berrors.ErrInvalidKnowledge, integrationID, operation, kind, want)
+	}
+	integration, action, err := u.find(integrationID, operation)
+	if err != nil {
+		return IntegrationSource{}, err
+	}
+	if action.Access() != models.AccessRead {
+		return IntegrationSource{}, fmt.Errorf("%w: %s.%s is a write", berrors.ErrInvalidKnowledge, integrationID, operation)
+	}
+	args = normalizeArguments(args)
+	resource, err := integration.Resource(operation, args)
+	if err != nil {
+		return IntegrationSource{}, fmt.Errorf("%s.%s: %s", integrationID, operation, redactorOf(ctx, integration).cause(err))
+	}
+	locator, err := models.KnowledgeLocator(kind, integrationID+":"+resource)
+	if err != nil {
+		return IntegrationSource{}, fmt.Errorf("%s.%s: %w", integrationID, operation, err)
+	}
+	text, err := u.Run(ctx, botID, integrationID, operation, args)
+	if err != nil {
+		return IntegrationSource{}, err
+	}
+	return IntegrationSource{Kind: kind, Locator: locator, Text: text}, nil
+}
+
+// integrationSourceKind returns the kind of the source a read action fetches. Only the read actions of the integrations for an
+// issue or a request count; every other action is not a source.
+func integrationSourceKind(operation string) (models.KnowledgeKind, bool) {
+	switch operation {
+	case "get_issue", "read_issue":
+		return models.KnowledgeIssue, true
+	case "get_pull_request", "get_merge_request":
+		return models.KnowledgePR, true
+	}
+	return "", false
+}
+
 // find returns the integration and the action named by the model.
 func (u *Integrations) find(integrationID string, operation string) (outbound.Integration, models.IntegrationAction, error) {
 	integration, ok := u.byID[integrationID]

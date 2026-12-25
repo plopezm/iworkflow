@@ -349,16 +349,16 @@ func learningReminder(bot models.Bot) string {
 
 // recalledPrompt is the bot's instructions, followed by the memories that match the message.
 //
-// The rule for recall: memories are recalled when the bot has the memory toolset OR an embeddings model configured. The
-// embeddings model is what makes recall semantic (RAG), so a bot with one recalls even with its memory tools disabled.
-// A bot with neither gets no recall at all.
+// The rule for recall: memories are recalled when the bot has the memory or the knowledge toolset (its sources are recalled too)
+// OR an embeddings model configured. The embeddings model is what makes recall semantic (RAG), so a bot with one recalls even
+// with its memory tools disabled. A bot with none of them gets no recall at all.
 //
 // The memories are data, delimited and labelled as such. A recall that fails does not stop the run: the prompt is built
 // without memories and the failure is returned as a warning, so it is never hidden. The warnings carry the text of
 // errors the adapters have already scrubbed of provider secrets.
 func (u *RunBot) recalledPrompt(ctx context.Context, bot models.Bot, query string) (string, []string) {
 	prompt := bot.SystemPrompt()
-	if !bot.Has(models.ToolMemory) && bot.Embedding().IsZero() {
+	if !bot.Has(models.ToolMemory) && !bot.Has(models.ToolKnowledge) && bot.Embedding().IsZero() {
 		return prompt, nil
 	}
 	found, err := NewSearchMemory(u.deps.Memory).Execute(ctx, bot.ID(), query, u.deps.Options.MemoryTopK)

@@ -10,18 +10,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/guard"
 	"iworkflow/internal/core/netguard"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
-// knowledgeEnv is a bot with the knowledge and memory toolsets, on a real bot file with embeddings.
+// knowledgeEnv is a bot with the knowledge and memory toolsets, on a real bot file with embeddings. audit records the guard
+// that reads files for the sources, and workspaces is the set of workspaces assigned to the bot.
 type knowledgeEnv struct {
-	t        *testing.T
-	bot      models.Bot
-	registry *application.ToolRegistry
+	t          *testing.T
+	bot        models.Bot
+	registry   *application.ToolRegistry
+	repo       *persistence.Repository
+	audit      *guard.MemoryAuditor
+	workspaces *[]guard.ExtraRoot
 }
 
 // markedWebState says every conversation has read the web, and that no address was seen.
@@ -35,11 +41,23 @@ func (markedWebState) RecordSeen(context.Context, string, string, []string) erro
 
 func newKnowledgeEnv(t *testing.T, cfg tools.WebConfig, state tools.WebState, opts ...netguard.Option) knowledgeEnv {
 	t.Helper()
+	return buildKnowledgeEnv(t, cfg, state, nil, opts...)
+}
+
+// buildKnowledgeEnv builds the knowledge env. The bot has the integrations toolset only when integrations is given. The files
+// of the sources are read by a guard that refuses, and never asks, for a path outside the bot's directory and the assigned
+// workspaces.
+func buildKnowledgeEnv(t *testing.T, cfg tools.WebConfig, state tools.WebState, integrations *application.Integrations, opts ...netguard.Option) knowledgeEnv {
+	t.Helper()
 	ctx := context.Background()
 	env := newMemoryEnv(t)
+	toolsets := []models.Toolset{models.ToolKnowledge, models.ToolMemory}
+	if integrations != nil {
+		toolsets = append(toolsets, models.ToolIntegrations)
+	}
 	bot, err := models.NewBot("kn", models.BotSpec{
 		Name: "Kn", Chat: models.ModelRef{ProviderID: "p", Model: "chat"}, Embedding: models.ModelRef{ProviderID: "p", Model: "emb-1"},
-		Workdir: t.TempDir(), Toolsets: []models.Toolset{models.ToolKnowledge, models.ToolMemory},
+		Workdir: t.TempDir(), Toolsets: toolsets,
 	})
 	require.NoError(t, err)
 	require.NoError(t, env.repo.SaveBot(ctx, bot))
@@ -49,11 +67,22 @@ func newKnowledgeEnv(t *testing.T, cfg tools.WebConfig, state tools.WebState, op
 		state = application.NewWebState(env.deps)
 	}
 	cfg.State = state
-	knowledge, err := tools.NewKnowledgeTools(cfg, application.NewKnowledgeUses(env.deps.By(models.ActorBot)), append(lanNetwork(), opts...)...)
+
+	workspaces := &[]guard.ExtraRoot{}
+	audit := guard.NewMemoryAuditor()
+	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
+	require.NoError(t, err)
+	ingest, err := guard.NewGuard(guard.Config{
+		Roots: tools.NewBotRoots(env.repo), Store: tools.NoPromptPermissions(store), Auditor: audit, Clock: toolClock{},
+		Extra: func(context.Context, string) ([]guard.ExtraRoot, error) { return *workspaces, nil },
+	})
+	require.NoError(t, err)
+	reach := tools.KnowledgeReach{Guard: ingest, Roots: tools.NewBotRoots(env.repo), Integrations: integrations}
+	knowledge, err := tools.NewKnowledgeTools(cfg, application.NewKnowledgeUses(env.deps.By(models.ActorBot)), reach, append(lanNetwork(), opts...)...)
 	require.NoError(t, err)
 	return knowledgeEnv{
-		t: t, bot: bot,
-		registry: application.NewToolRegistry(knowledge, application.NewMemoryTools(env.deps)),
+		t: t, bot: bot, repo: env.repo, audit: audit, workspaces: workspaces,
+		registry: application.NewToolRegistry(knowledge, application.NewMemoryTools(env.deps), application.NewKnowledgeSearchTools(env.deps)),
 	}
 }
 

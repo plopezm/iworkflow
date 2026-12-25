@@ -57,3 +57,38 @@ func TestNewKnowledgeSourceChecksKindAndIDAndLabelsItsSource(t *testing.T) {
 	assert.Equal(t, "text: Notas", source.Label())
 	assert.Equal(t, "", models.KnowledgeSource{}.Label(), "the zero source is no source")
 }
+
+func TestKnowledgeLocatorOfAFileOrFolderIsItsCleanAbsolutePath(t *testing.T) {
+	for _, kind := range []models.KnowledgeKind{models.KnowledgeFile, models.KnowledgeFolder} {
+		got, err := models.KnowledgeLocator(kind, "/home/u/bot/notes/a.md")
+		require.NoError(t, err)
+		assert.Equal(t, "/home/u/bot/notes/a.md", got)
+
+		for _, raw := range []string{"", "notes/a.md", "/home/u/../u/a.md", "/home/u/a.md/", "/home/u/a\x00.md"} {
+			_, err := models.KnowledgeLocator(kind, raw)
+			assert.ErrorIs(t, err, berrors.ErrInvalidKnowledge, raw)
+		}
+	}
+}
+
+func TestKnowledgeLocatorOfAnIssueOrRequestIsIntegrationAndResource(t *testing.T) {
+	for _, kind := range []models.KnowledgeKind{models.KnowledgeIssue, models.KnowledgePR} {
+		got, err := models.KnowledgeLocator(kind, "github:owner/repo/issue/7")
+		require.NoError(t, err)
+		assert.Equal(t, "github:owner/repo/issue/7", got)
+
+		for _, raw := range []string{"", "owner/repo/issue/7", "GitHub:owner/repo", "github:", "github:owner repo#7", "github:" + strings.Repeat("a", 300)} {
+			_, err := models.KnowledgeLocator(kind, raw)
+			assert.ErrorIs(t, err, berrors.ErrInvalidKnowledge, raw)
+		}
+	}
+}
+
+func TestOnlyWebAndIntegrationKindsAreExternal(t *testing.T) {
+	assert.True(t, models.KnowledgeURL.External())
+	assert.True(t, models.KnowledgeIssue.External())
+	assert.True(t, models.KnowledgePR.External())
+	assert.False(t, models.KnowledgeText.External())
+	assert.False(t, models.KnowledgeFile.External())
+	assert.False(t, models.KnowledgeFolder.External())
+}

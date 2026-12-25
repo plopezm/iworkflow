@@ -6,6 +6,7 @@ import (
 
 	"iworkflow/internal/core/guard"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
 // newGuard builds the guard that authorizes the file and command actions of the bots. Its grants and pending requests
@@ -26,6 +27,17 @@ func newGuard(db *sql.DB, roots guard.RootLookup, extra guard.ExtraRootLookup) (
 		return nil, nil, nil, fmt.Errorf("guard: %w", err)
 	}
 	return g, auditor, store, nil
+}
+
+// newIngestGuard builds the guard that reads the files of the knowledge sources. It judges paths by the same roots and assignments as
+// g, but a path it does not allow is refused rather than asked: the store reports no grant and starts no request (see
+// tools.NoPromptPermissions). Its audit trail is the one of g.
+func newIngestGuard(store guard.PermissionStore, roots guard.RootLookup, extra guard.ExtraRootLookup, auditor guard.Auditor) (*guard.Guard, error) {
+	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: tools.NoPromptPermissions(store), Auditor: auditor, Clock: systemClock{}, Extra: extra})
+	if err != nil {
+		return nil, fmt.Errorf("ingest guard: %w", err)
+	}
+	return g, nil
 }
 
 // newCommandExecutor builds the executor that runs the bots' commands on top of g. It uses the operating-system sandboxes

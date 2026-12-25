@@ -2,6 +2,8 @@ package models
 
 import (
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -17,7 +19,15 @@ const MaxKnowledgeLength int = maxMemoryLength
 // maxKnowledgeNameLength is the longest name of a text source, in characters.
 const maxKnowledgeNameLength int = 200
 
-// KnowledgeKind is how a source was given: as text the bot or the user wrote, or as a web page.
+// maxKnowledgeIntegrationLength is the longest locator of an issue or a request, in bytes.
+const maxKnowledgeIntegrationLength int = 256
+
+// integrationLocator is an integration id, a colon, and the resource the integration names for the object (see
+// outbound.Integration.Resource): letters, digits and ._/@+- only.
+var integrationLocator = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}:[A-Za-z0-9._/@+-]+$`)
+
+// KnowledgeKind is how a source was given: as text the bot or the user wrote, as a web page, as a file or a folder of the
+// bot's directory or an assigned workspace, or as an issue or a pull request read through an integration.
 type KnowledgeKind string
 
 const (
@@ -25,10 +35,25 @@ const (
 	KnowledgeText KnowledgeKind = "text"
 	// KnowledgeURL is a web page, identified by its canonical address.
 	KnowledgeURL KnowledgeKind = "url"
+	// KnowledgeFile is one file, identified by its real path.
+	KnowledgeFile KnowledgeKind = "file"
+	// KnowledgeFolder is a folder of files, identified by its real path.
+	KnowledgeFolder KnowledgeKind = "folder"
+	// KnowledgeIssue is an issue read through an integration, identified by the integration and the resource it names.
+	KnowledgeIssue KnowledgeKind = "issue"
+	// KnowledgePR is a pull or merge request read through an integration, identified like an issue.
+	KnowledgePR KnowledgeKind = "pr"
 )
 
-// KnowledgeLocator returns the locator of a source of the kind: the trimmed name of a text, or the canonical address of a
-// web page. Two sources of one kind with the same locator are the same source. It fails with ErrInvalidKnowledge.
+// External reports whether the text of the kind comes from outside the bot: a web page, or an issue or a request read
+// through an integration. Such a source marks the conversation that adds or recalls it as having read external content.
+func (k KnowledgeKind) External() bool {
+	return k == KnowledgeURL || k == KnowledgeIssue || k == KnowledgePR
+}
+
+// KnowledgeLocator returns the locator of a source of the kind: the trimmed name of a text, the canonical address of a web
+// page, the real absolute path of a file or a folder, or "integration:resource" for an issue or a request. Two sources of one
+// kind with the same locator are the same source. It fails with ErrInvalidKnowledge.
 func KnowledgeLocator(kind KnowledgeKind, raw string) (string, error) {
 	switch kind {
 	case KnowledgeText:
@@ -46,11 +71,22 @@ func KnowledgeLocator(kind KnowledgeKind, raw string) (string, error) {
 			return "", invalidKnowledge("the address must be an absolute http or https address without credentials")
 		}
 		return canonical, nil
+	case KnowledgeFile, KnowledgeFolder:
+		if raw == "" || strings.ContainsRune(raw, 0) || !filepath.IsAbs(raw) || filepath.Clean(raw) != raw {
+			return "", invalidKnowledge("the path must be the clean absolute path of the file or folder")
+		}
+		return raw, nil
+	case KnowledgeIssue, KnowledgePR:
+		if len(raw) > maxKnowledgeIntegrationLength || !integrationLocator.MatchString(raw) {
+			return "", invalidKnowledge("the locator must be the integration and the resource of the issue or request")
+		}
+		return raw, nil
 	}
 	return "", invalidKnowledge(fmt.Sprintf("%q is not a kind of source", kind))
 }
 
-// KnowledgeSource is a text or a web page the bot ingested. Its id is the id of the memory that holds its text.
+// KnowledgeSource is a text, a web page, a file, a folder, an issue or a request the bot ingested. Its id is the id of the
+// memory that holds its text.
 type KnowledgeSource struct {
 	id      string
 	kind    KnowledgeKind
@@ -78,7 +114,8 @@ func (s KnowledgeSource) ID() string { return s.id }
 // Kind says how the source was given.
 func (s KnowledgeSource) Kind() KnowledgeKind { return s.kind }
 
-// Locator is the name of a text source or the canonical address of a web page.
+// Locator is the name of a text, the canonical address of a web page, the real path of a file or a folder, or the integration
+// and resource of an issue or a request.
 func (s KnowledgeSource) Locator() string { return s.locator }
 
 // Label names the source for the model and the user: its kind and its locator. The zero source has no label.

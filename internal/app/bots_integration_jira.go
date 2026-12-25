@@ -106,11 +106,12 @@ func (j *jiraBotIntegration) Secrets(ctx context.Context) ([]string, error) {
 }
 
 // Resource names the issue or project a write touches: the issue key for a comment or a transition, the normalised project
-// key for a new issue. The gate then grants an "always" answer for that target only.
+// key for a new issue. The gate then grants an "always" answer for that target only. A read of an issue names it by its key too,
+// which is the locator of the issue when it is kept as knowledge.
 func (j *jiraBotIntegration) Resource(action string, args json.RawMessage) (string, error) {
 	var resource string
 	switch action {
-	case jiraBotActionComment, jiraBotActionTransition:
+	case jiraBotActionRead, jiraBotActionComment, jiraBotActionTransition:
 		key, err := jiraBotIssueKey(args)
 		if err != nil {
 			return "", err
