@@ -56,6 +56,8 @@ Toolsets:
 | `cronjob_manage` | Create, list, edit, pause, resume, run, stop and delete its schedules |
 | `notify` | Send a notification to the app |
 | `integrations` | List and run the actions of the configured integrations. Reads run at once; writes wait for your approval on the Permissions screen. Off by default. `list` accepts `integration` to show one. The Permissions screen shows the full arguments of a pending write. Providers: GitHub, GitLab and Jira, with the credentials saved in the app |
+| `workspaces` | List the registered workspaces, and register the git repository of an existing folder as one. Listing runs at once; registering waits for your approval. Off by default. See [Creating workspaces and tasks](#creating-workspaces-and-tasks) |
+| `tasks` | List the unfinished tasks and read the state of one; create a task, and start a task in backlog. Reads run at once; creating and starting wait for your approval. Off by default. See [Creating workspaces and tasks](#creating-workspaces-and-tasks) |
 | `http_request` | HTTP requests (see [Directory and permissions](#directory-and-permissions)) |
 | `skills` | Read its markdown skills (`skills_list`, `skill_view`) |
 | `skill_scripts` | Run its script skills (`skill_run`) |
@@ -91,6 +93,20 @@ In a bot's settings, **Workspaces it can see** lists the registered workspaces. 
 - Outside the bot's directory, only the file tools (`read`, `write`, `edit`) reach an assigned workspace, at its real path (for example `/home/you/projects/app`), as the prompt lists it. Read-only unless Write is on. A bot without the file tools is not told about it.
 - Outside the bot's directory, shell commands (`bash`) do not reach an assigned workspace only when the command runs in the operating-system sandbox. Without a working sandbox, a command you approve is not confined: it can read and write that workspace. Approve a command only if you accept that.
 - A workspace folder replaced by a link after you assigned it grants nothing: the file tools judge its real path on every action, and only the path recorded at assignment is granted. The check and the open are still two steps, so a link swapped in between them can be followed; that window is short and needs write access to the folder's parent directory. Assign the workspace again after moving or relinking it.
+
+## Creating workspaces and tasks
+
+With the `workspaces` and `tasks` toolsets a bot works with the app's workspaces and tasks. Both are off by default.
+
+- **Reads run at once:** the registered workspaces, the unfinished tasks (optionally of one workspace), and the state of one task: title, status and failure. Results are bounded.
+- **Writes wait for you** on the Permissions screen. Each approval covers one exact request:
+  - **Registering a folder.** The folder must already be a git repository. The app registers its repository root, and refuses before asking a root that is or contains the app data folder or your home folder, that lies inside the data folder, or that is registered already. **Allow always** covers only that repository.
+  - **Creating a task.** **Allow always** covers only that workspace, and creating does not start the task.
+  - **Creating a task and starting it.** One approval, shown as a start that will run an agent. Its detail shows the whole prompt. An allow-always answer for a plain create does not cover it.
+  - **Starting a task.** Only a task in backlog. **Allow always** covers only that task.
+- A start runs an agent in the task's own worktree. No tool merges, finishes, discards, deletes, edits, resets or aborts a task, and results and diffs are not readable from these toolsets.
+- Titles, prompts, names and paths come from outside: the bot reads them as data, and hidden characters are shown as escapes. Fields the bot does not get (node, images, agent overrides, limits, priority) are refused, and the defaults apply.
+- In a scheduled run, a pending write stays pending and the run goes on (see [Directory and permissions](#directory-and-permissions)).
 
 ## Web reads
 

@@ -58,6 +58,8 @@ var (
 	msgToolsetBash          = i18n.Msg{En: "Shell (bash) in its directory", Es: "Shell (bash) en su directorio", Zh: "Shell (bash) in its directory", De: "Shell (bash) in its directory", Fr: "Shell (bash) in its directory"}
 	msgToolsetWeb           = i18n.Msg{En: "Internet: search and fetch", Es: "Internet: buscar y leer", Zh: "Internet: search and fetch", De: "Internet: search and fetch", Fr: "Internet: search and fetch"}
 	msgToolsetIntegrations  = i18n.Msg{En: "Integrations: read, and write after your approval", Es: "Integraciones: leer, y escribir tras tu aprobación", Zh: "Integrations: read, and write after your approval", De: "Integrations: read, and write after your approval", Fr: "Integrations: read, and write after your approval"}
+	msgToolsetWorkspaces    = i18n.Msg{En: "Workspaces: list, and register a folder after your approval", Es: "Workspaces: listar, y registrar una carpeta tras tu aprobación", Zh: "Workspaces: list, and register a folder after your approval", De: "Workspaces: list, and register a folder after your approval", Fr: "Workspaces: list, and register a folder after your approval"}
+	msgToolsetTasks         = i18n.Msg{En: "Tasks: list and read, and create or start after your approval", Es: "Tareas: listar y leer, y crear o iniciar tras tu aprobación", Zh: "Tasks: list and read, and create or start after your approval", De: "Tasks: list and read, and create or start after your approval", Fr: "Tasks: list and read, and create or start after your approval"}
 
 	// The workspaces section of the editor: the registered workspaces the bot may see, read-only or writable.
 	msgBotWorkspaces       = i18n.Msg{En: "Workspaces it can see", Es: "Espacios de trabajo que puede ver", Zh: "可见的工作区", De: "Workspaces, die er sieht", Fr: "Espaces de travail visibles"}
@@ -123,6 +125,10 @@ func toolsetText(ctx context.Context, value string) string {
 		return msgToolsetWeb.T(ctx)
 	case "integrations":
 		return msgToolsetIntegrations.T(ctx)
+	case "workspaces":
+		return msgToolsetWorkspaces.T(ctx)
+	case "tasks":
+		return msgToolsetTasks.T(ctx)
 	default:
 		return value
 	}

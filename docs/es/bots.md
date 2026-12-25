@@ -56,6 +56,8 @@ Toolsets:
 | `cronjob_manage` | Crear, listar, editar, pausar, reanudar, lanzar, parar y borrar sus programaciones |
 | `notify` | Enviar una notificación a la app |
 | `integrations` | Listar y ejecutar las acciones de las integraciones configuradas. Las lecturas se ejecutan al momento; las escrituras esperan tu aprobación en la pantalla de Permisos. Desactivado por defecto. `list` admite `integration` para ver solo una. La pantalla de Permisos muestra los argumentos completos de una escritura pendiente. Proveedores: GitHub, GitLab y Jira, con las credenciales guardadas en la app |
+| `workspaces` | Listar los espacios de trabajo registrados, y registrar el repositorio git de una carpeta existente como uno. Listar se ejecuta al momento; registrar espera tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
+| `tasks` | Listar las tareas sin terminar y leer el estado de una; crear una tarea, e iniciar una tarea en backlog. Las lecturas se ejecutan al momento; crear e iniciar esperan tu aprobación. Desactivado por defecto. Ver [Crear espacios de trabajo y tareas](#crear-espacios-de-trabajo-y-tareas) |
 | `http_request` | Peticiones HTTP (ver [Directorio y permisos](#directorio-y-permisos)) |
 | `skills` | Leer sus skills markdown (`skills_list`, `skill_view`) |
 | `skill_scripts` | Ejecutar sus skills de script (`skill_run`) |
@@ -91,6 +93,20 @@ En los ajustes de un bot, **Espacios de trabajo que puede ver** lista los espaci
 - Fuera del directorio del bot, solo las herramientas de ficheros (`read`, `write`, `edit`) llegan a un espacio asignado, por su ruta real (por ejemplo `/home/tu/proyectos/app`), tal como la lista el prompt. Solo lectura salvo que Escribir esté activo. Un bot sin las herramientas de ficheros no se entera de él.
 - Fuera del directorio del bot, los comandos de shell (`bash`) no llegan a un espacio asignado solo cuando el comando se ejecuta en el sandbox del sistema operativo. Sin un sandbox que funcione, un comando que apruebas no está confinado: puede leer y escribir ese espacio. Apruébalo solo si lo aceptas.
 - Un espacio cuya carpeta se sustituye por un enlace después de asignarlo no concede nada: las herramientas de ficheros juzgan su ruta real en cada acción, y solo se concede la ruta registrada al asignarlo. La comprobación y el uso siguen siendo dos pasos, así que un enlace cambiado entre ambos puede seguirse; esa ventana es corta y necesita permiso de escritura en la carpeta padre. Asigna el espacio otra vez si lo mueves o cambias su enlace.
+
+## Crear espacios de trabajo y tareas
+
+Con los toolsets `workspaces` y `tasks` un bot trabaja con los espacios de trabajo y las tareas de la app. Ambos están desactivados por defecto.
+
+- **Las lecturas se ejecutan al momento:** los espacios de trabajo registrados, las tareas sin terminar (opcionalmente de un espacio) y el estado de una tarea: título, estado y fallo. Los resultados están acotados.
+- **Las escrituras esperan tu respuesta** en la pantalla de Permisos. Cada aprobación cubre una petición exacta:
+  - **Registrar una carpeta.** La carpeta debe ser ya un repositorio git. La app registra la raíz de su repositorio, y rechaza antes de preguntar una raíz que es o contiene la carpeta de datos de la app o tu carpeta personal, que está dentro de la carpeta de datos, o que ya está registrada. **Permitir siempre** cubre solo ese repositorio.
+  - **Crear una tarea.** **Permitir siempre** cubre solo ese espacio de trabajo, y crear no inicia la tarea.
+  - **Crear una tarea y iniciarla.** Una aprobación, mostrada como un inicio que ejecutará un agente. Su detalle muestra el prompt completo. Una respuesta de permitir siempre para crear sin iniciar no lo cubre.
+  - **Iniciar una tarea.** Solo una tarea en backlog. **Permitir siempre** cubre solo esa tarea.
+- Un inicio ejecuta un agente en el worktree propio de la tarea. Ninguna herramienta fusiona, termina, descarta, borra, edita, reinicia ni aborta una tarea, y los resultados y diferencias no se leen desde estos toolsets.
+- Títulos, prompts, nombres y rutas vienen de fuera: el bot los lee como datos, y los caracteres ocultos se muestran como escapes. Los campos que el bot no recibe (nodo, imágenes, overrides del agente, límites, prioridad) se rechazan, y se aplican los valores por defecto.
+- En una ejecución programada, una escritura pendiente sigue pendiente y la ejecución continúa (ver [Directorio y permisos](#directorio-y-permisos)).
 
 ## Lecturas web
 

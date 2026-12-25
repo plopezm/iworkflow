@@ -260,11 +260,17 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot integrations tool: %w", err)
 	}
-	registry := application.NewToolRegistry(
+	// The workspaces and tasks tools are offered only when the composition root gave their ports (see WithTasks).
+	controlTools, err := controlToolProviders(settings, toolGate, policy)
+	if err != nil {
+		return nil, fmt.Errorf("bot control tools: %w", err)
+	}
+	providers := []application.ToolProviderFunc{
 		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
 		application.NewSkillManageTools(skills),
 		cronTools, tools.NewNotifyTools(notify), httpTools, integrationTools,
-	)
+	}
+	registry := application.NewToolRegistry(append(providers, controlTools...)...)
 	runBot := application.NewRunBot(application.RunDeps{
 		Bots: repository, Chat: chat, Tools: registry, Memory: memory, Workspaces: tools.NewBotWorkspaceGrants(workspaces, roots),
 	})

@@ -41,9 +41,13 @@ const (
 	ToolWeb Toolset = "web"
 	// ToolIntegrations lists and runs the actions of the external integrations (integrations). Reads run freely; writes ask first.
 	ToolIntegrations Toolset = "integrations"
+	// ToolWorkspaces lists the registered workspaces and registers a folder as one (workspaces). Registering asks first.
+	ToolWorkspaces Toolset = "workspaces"
+	// ToolTasks lists and reads the tasks, and creates and starts them (tasks). Creating and starting ask first.
+	ToolTasks Toolset = "tasks"
 )
 
-var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb, ToolIntegrations}
+var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb, ToolIntegrations, ToolWorkspaces, ToolTasks}
 
 // Toolsets returns every known toolset, in display order.
 func Toolsets() []Toolset { return append([]Toolset(nil), allToolsets[:]...) }

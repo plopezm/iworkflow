@@ -21,6 +21,8 @@ type moduleSettings struct {
 	claude          api.ClaudeCodeConfig
 	integrations    []outbound.Integration
 	workspaces      outbound.WorkspaceCatalog
+	tasks           outbound.BotTasks
+	registry        outbound.WorkspaceRegistry
 }
 
 // WithSearch fixes the web search provider and its credentials instead of the saved ones. The zero config keeps the saved
