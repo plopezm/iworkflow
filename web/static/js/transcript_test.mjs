@@ -150,3 +150,17 @@ test('a cancelled entrance (pane hidden mid-animation) also drops msg-enter, so 
   msg.listeners.animationcancel({ target: msg });
   assert.ok(!msg.classes.has('msg-enter'));
 });
+
+test('timeLabel always shows the day, and the year when it is not this one', () => {
+  const now = new Date(2026, 11, 25, 12, 0);
+  assert.equal(mod.timeLabel(new Date(2026, 11, 25, 9, 5), now, 'es'), '25 dic · 09:05');
+  assert.equal(mod.timeLabel(new Date(2026, 11, 24, 19, 52), now, 'es'), '24 dic · 19:52');
+  assert.equal(mod.timeLabel(new Date(2025, 11, 24, 19, 52), now, 'es'), '24 dic 2025 · 19:52');
+});
+
+test('localizeTimes rewrites every posit under the root', () => {
+  const posit = { dateTime: new Date().toISOString(), textContent: '', title: '' };
+  mod.localizeTimes({ querySelectorAll: (sel) => (sel === 'time.posit' ? [posit] : []) });
+  assert.match(posit.textContent, / · \d{2}:\d{2}$/);
+  assert.notEqual(posit.title, '');
+});

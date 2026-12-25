@@ -101,6 +101,26 @@ export function markNewBubbles(body) {
   seenItems.set(body, current);
 }
 
+// timeLabel is the text of the date of a message: the day and the hour, plus the year when it is not this one.
+export function timeLabel(date, now, lang) {
+  const hour = date.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const options = { day: 'numeric', month: 'short' };
+  if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric';
+  return `${date.toLocaleDateString(lang, options)} · ${hour}`;
+}
+
+// localizeTimes writes the dates under root in the reader's time zone; the server renders them in its own.
+export function localizeTimes(root) {
+  const lang = globalThis.document?.documentElement?.lang || undefined;
+  const now = new Date();
+  for (const time of root?.querySelectorAll?.('time.posit') ?? []) {
+    const date = new Date(time.dateTime);
+    if (Number.isNaN(date.getTime())) continue;
+    time.textContent = timeLabel(date, now, lang);
+    time.title = date.toLocaleString(lang);
+  }
+}
+
 // pin follows the bottom of every transcript under root.
 export function pin(root) {
   if (!root) return;
@@ -136,6 +156,7 @@ if (typeof document !== 'undefined') {
   // Marked right after the swap, before the browser paints, so a new bubble never shows once without its animation.
   document.body?.addEventListener?.('htmx:afterSwap', (event) => {
     const target = event.target;
+    localizeTimes(target);
     if (target?.matches?.('[data-follow-bottom]')) markNewBubbles(target);
     // A container swapped in whole (task or tab switch) mounts its transcripts: record their history silently.
     for (const body of target?.querySelectorAll?.('[data-follow-bottom]') ?? []) markNewBubbles(body);
@@ -148,6 +169,7 @@ if (typeof document !== 'undefined') {
     pin(target);
   });
   const start = () => {
+    localizeTimes(document);
     for (const body of document.querySelectorAll('[data-follow-bottom]')) markNewBubbles(body);
     pin(document);
     onDockPanes(document);

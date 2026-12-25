@@ -849,6 +849,28 @@ form[data-md-mode="rendered"] [data-md-hide] {
 .markdown td {
   @apply border border-border px-2 py-1;
 }
+/* Each transcript item and, under a message, the sticky note with its date, riding on the bottom right edge. */
+.tr-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.posit {
+  position: relative;
+  z-index: 1;
+  align-self: flex-end;
+  margin: -0.45rem 0.4rem -0.3rem 0;
+  padding: 0 0.35rem;
+  transform: rotate(-2deg);
+  border-radius: 2px;
+  background: #fde68a;
+  color: #422006;
+  box-shadow: 0 1px 3px color-mix(in srgb, black 35%, transparent);
+  font-size: 9px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .tool {
   @apply relative shrink-0 overflow-hidden rounded-md border border-border bg-surface p-2.5 text-sm;
 }
