@@ -26,10 +26,6 @@ func (r *recordingApprovals) Authorize(_ context.Context, call outbound.ToolCall
 	return r.authErr
 }
 
-func (r *recordingApprovals) ClaimNotice(context.Context, string) (bool, error) { return true, nil }
-
-func (r *recordingApprovals) ReleaseNotice(context.Context, string) error { return nil }
-
 // mcpServer builds a stored server with the id and the definition, or fails the test.
 func mcpServer(t *testing.T, id string, spec models.MCPServerSpec) models.MCPServer {
 	t.Helper()

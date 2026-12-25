@@ -15,30 +15,17 @@ import (
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
-// gateApprovals answers Authorize with authErr, and the notice claims with claimed and claimErr.
+// gateApprovals answers Authorize with authErr.
 type gateApprovals struct {
-	authErr  error
-	claimed  bool
-	claimErr error
-	claims   int
-	released []string
+	authErr error
 }
 
 func (a *gateApprovals) Authorize(context.Context, outbound.ToolCall) error { return a.authErr }
 
-func (a *gateApprovals) ClaimNotice(context.Context, string) (bool, error) {
-	a.claims++
-	return a.claimed, a.claimErr
-}
-
-func (a *gateApprovals) ReleaseNotice(_ context.Context, id string) error {
-	a.released = append(a.released, id)
-	return nil
-}
-
-// gateNotes keeps the saved notifications; saveErr makes every save fail.
+// gateNotes keeps the saved notifications by id, as the table does: a second save of an id is berrors.ErrNotificationExists.
+// saveErr makes every save fail.
 type gateNotes struct {
-	saved   []models.Notification
+	saved   map[string]models.Notification
 	saveErr error
 }
 
@@ -46,12 +33,22 @@ func (n *gateNotes) SaveNotification(_ context.Context, note models.Notification
 	if n.saveErr != nil {
 		return n.saveErr
 	}
-	n.saved = append(n.saved, note)
+	if n.saved == nil {
+		n.saved = map[string]models.Notification{}
+	}
+	if _, dup := n.saved[note.ID()]; dup {
+		return berrors.ErrNotificationExists
+	}
+	n.saved[note.ID()] = note
 	return nil
 }
 
 func (n *gateNotes) ListNotifications(context.Context, string, int) ([]models.Notification, error) {
-	return n.saved, nil
+	var out []models.Notification
+	for _, note := range n.saved {
+		out = append(out, note)
+	}
+	return out, nil
 }
 
 // gateBots knows every bot.
@@ -64,6 +61,7 @@ type gateClock struct{}
 func (gateClock) Now() time.Time                       { return time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC) }
 func (gateClock) After(time.Duration) <-chan time.Time { return nil }
 
+// gateIDs gives every notification the same id: a notice is stored under the id the gate chooses, so this id is never used for one.
 type gateIDs struct{}
 
 func (gateIDs) NewID() string { return "note-1" }
@@ -89,6 +87,9 @@ func (f *gateFixture) run(ctx context.Context) (string, error) {
 		})
 }
 
+// pendingFor is the answer of a gate whose call waits for request id.
+func pendingFor(id string) error { return &berrors.ApprovalPendingError{RequestID: id} }
+
 // An allowed call runs and notifies nothing.
 func TestToolGateRunsAllowedActionWithoutNotifying(t *testing.T) {
 	f := newGateFixture(&gateApprovals{}, &gateNotes{})
@@ -99,47 +100,67 @@ func TestToolGateRunsAllowedActionWithoutNotifying(t *testing.T) {
 	assert.Empty(t, f.notes.saved)
 }
 
-// A pending call is not run, and the user is notified once: the notice is claimed before it is saved.
+// A pending call is not run, and the user is notified once, however many calls wait for the same request.
 func TestToolGateKeepsPendingActionAndNotifiesOnce(t *testing.T) {
-	f := newGateFixture(&gateApprovals{authErr: &berrors.ApprovalPendingError{RequestID: "r1"}, claimed: true}, &gateNotes{})
-	_, err := f.run(context.Background())
-	require.ErrorIs(t, err, berrors.ErrApprovalPending)
-	assert.Contains(t, err.Error(), "r1")
+	f := newGateFixture(&gateApprovals{authErr: pendingFor("r1")}, &gateNotes{})
+	ctx := context.Background()
+	for range 3 {
+		_, err := f.run(ctx)
+		require.ErrorIs(t, err, berrors.ErrApprovalPending)
+		assert.Contains(t, err.Error(), "r1")
+	}
 	assert.Equal(t, 0, f.ran)
 	require.Len(t, f.notes.saved, 1)
-	assert.Contains(t, f.notes.saved[0].Body(), "r1")
-	assert.Empty(t, f.approvals.released)
+	for _, note := range f.notes.saved {
+		assert.Contains(t, note.Body(), "r1")
+	}
 }
 
-// When another call already claimed the notice of the request, nothing is notified again; the call is still pending.
-func TestToolGateDoesNotNotifyAgainWhenTheNoticeWasClaimed(t *testing.T) {
-	f := newGateFixture(&gateApprovals{authErr: &berrors.ApprovalPendingError{RequestID: "r1"}, claimed: false}, &gateNotes{})
-	_, err := f.run(context.Background())
-	require.ErrorIs(t, err, berrors.ErrApprovalPending)
-	assert.Equal(t, 0, f.ran)
-	assert.Empty(t, f.notes.saved)
-}
-
-// A notification that cannot be saved is reported, the claim is released so the next call notifies again, and the action
-// still does not run.
-func TestToolGateReportsNotifyFailureAndKeepsActionPending(t *testing.T) {
+// A notice that the store does not save, because the write fails, is reported as a failed write. It is not "bot not found", and the
+// action still does not run.
+func TestToolGateReportsNotifyFailureAsAFailedWriteAndKeepsActionPending(t *testing.T) {
 	boom := errors.New("disk full")
-	f := newGateFixture(&gateApprovals{authErr: &berrors.ApprovalPendingError{RequestID: "r1"}, claimed: true}, &gateNotes{saveErr: boom})
+	f := newGateFixture(&gateApprovals{authErr: pendingFor("r1")}, &gateNotes{saveErr: boom})
 	_, err := f.run(context.Background())
 	require.ErrorIs(t, err, berrors.ErrApprovalPending)
 	require.ErrorIs(t, err, boom, "the notification failure is not swallowed")
+	assert.NotErrorIs(t, err, berrors.ErrBotNotFound)
 	assert.Equal(t, 0, f.ran)
-	assert.Equal(t, []string{"r1"}, f.approvals.released)
 }
 
-// A refused call is reported as refused, runs nothing and notifies nothing.
+// A notice whose save failed is saved by the next call, so a failed or interrupted announcement is never lost: nothing is marked
+// as announced before it is saved.
+func TestToolGateSavesTheNoticeOnTheNextCallAfterAFailedSave(t *testing.T) {
+	notes := &gateNotes{saveErr: errors.New("disk full")}
+	f := newGateFixture(&gateApprovals{authErr: pendingFor("r1")}, notes)
+	ctx := context.Background()
+	_, err := f.run(ctx)
+	require.Error(t, err)
+
+	notes.saveErr = nil
+	_, err = f.run(ctx)
+	require.ErrorIs(t, err, berrors.ErrApprovalPending)
+	assert.Len(t, notes.saved, 1, "the notice is saved once the store accepts it")
+}
+
+// The audit failure of a pending call is returned with the pending request, not dropped.
+func TestToolGateKeepsTheAuditFailureOfAPendingCall(t *testing.T) {
+	audit := errors.New("record audit event: sink down")
+	f := newGateFixture(&gateApprovals{authErr: errors.Join(pendingFor("r1"), audit)}, &gateNotes{})
+	_, err := f.run(context.Background())
+	require.ErrorIs(t, err, berrors.ErrApprovalPending)
+	assert.ErrorContains(t, err, "sink down")
+}
+
+// A refused call is reported as refused, with the audit failure it had, runs nothing and notifies nothing.
 func TestToolGateReportsDeniedWithoutRunning(t *testing.T) {
-	f := newGateFixture(&gateApprovals{authErr: berrors.ErrApprovalDenied}, &gateNotes{})
+	audit := errors.New("record audit event: sink down")
+	f := newGateFixture(&gateApprovals{authErr: errors.Join(berrors.ErrApprovalDenied, audit)}, &gateNotes{})
 	_, err := f.run(context.Background())
 	require.ErrorIs(t, err, berrors.ErrApprovalDenied)
+	assert.ErrorContains(t, err, "sink down")
 	assert.Equal(t, 0, f.ran)
 	assert.Empty(t, f.notes.saved)
-	assert.Equal(t, 0, f.approvals.claims)
 }
 
 // A permission that cannot be checked runs nothing and notifies nothing.
@@ -148,17 +169,6 @@ func TestToolGateFailsClosedWhenTheCheckFails(t *testing.T) {
 	f := newGateFixture(&gateApprovals{authErr: boom}, &gateNotes{})
 	_, err := f.run(context.Background())
 	require.ErrorIs(t, err, boom)
-	assert.Equal(t, 0, f.ran)
-	assert.Empty(t, f.notes.saved)
-}
-
-// A notice that cannot be claimed runs nothing and notifies nothing; the error reaches the caller.
-func TestToolGateFailsClosedWhenTheNoticeCannotBeClaimed(t *testing.T) {
-	boom := errors.New("write failed")
-	f := newGateFixture(&gateApprovals{authErr: &berrors.ApprovalPendingError{RequestID: "r1"}, claimErr: boom}, &gateNotes{})
-	_, err := f.run(context.Background())
-	require.ErrorIs(t, err, boom)
-	require.ErrorIs(t, err, berrors.ErrApprovalPending)
 	assert.Equal(t, 0, f.ran)
 	assert.Empty(t, f.notes.saved)
 }

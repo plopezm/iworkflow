@@ -9,23 +9,6 @@ import (
 	"context"
 )
 
-const claimRequestNotice = `-- name: ClaimRequestNotice :execrows
-UPDATE bot_permission_requests SET notified_at = ? WHERE id = ? AND decision = '' AND notified_at = 0
-`
-
-type ClaimRequestNoticeParams struct {
-	NotifiedAt int64
-	ID         string
-}
-
-func (q *Queries) ClaimRequestNotice(ctx context.Context, arg ClaimRequestNoticeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimRequestNotice, arg.NotifiedAt, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const deleteGrant = `-- name: DeleteGrant :execrows
 DELETE FROM bot_permission_grants WHERE id = ?
 `
@@ -378,15 +361,6 @@ DELETE FROM bot_permission_requests WHERE decision <> '' AND id NOT IN (SELECT i
 
 func (q *Queries) PruneDecidedRequestsOverCap(ctx context.Context, limit int64) error {
 	_, err := q.db.ExecContext(ctx, pruneDecidedRequestsOverCap, limit)
-	return err
-}
-
-const releaseRequestNotice = `-- name: ReleaseRequestNotice :exec
-UPDATE bot_permission_requests SET notified_at = 0 WHERE id = ?
-`
-
-func (q *Queries) ReleaseRequestNotice(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, releaseRequestNotice, id)
 	return err
 }
 

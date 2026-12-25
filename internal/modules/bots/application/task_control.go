@@ -11,6 +11,14 @@ import (
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
+// Bounds of the names an approval summary shows. The summary starts with the statement that an agent runs and with the repository
+// root; the names come after, cut to these sizes, so a long title or path never pushes the statement out of view.
+const (
+	maxSummaryTitleRunes int = 60
+	maxSummaryNameRunes  int = 40
+	maxSummaryPathRunes  int = 100
+)
+
 // TaskControlDeps are the collaborators of the tasks tool. Catalog names the workspaces, Tasks is the app's tasks, and Gate asks for
 // each write.
 type TaskControlDeps struct {
@@ -36,7 +44,7 @@ func NewTaskControl(deps TaskControlDeps) (*TaskControl, error) {
 // List returns the unfinished tasks, optionally of one workspace. A workspace that is not registered is an error.
 func (u *TaskControl) List(ctx context.Context, workspaceID string) ([]outbound.BotTask, error) {
 	if workspaceID != "" {
-		if _, err := u.workspaceName(ctx, workspaceID); err != nil {
+		if _, err := u.workspaceRef(ctx, workspaceID); err != nil {
 			return nil, err
 		}
 	}
@@ -88,7 +96,7 @@ func (u *TaskControl) Create(ctx context.Context, botID string, input outbound.B
 	if !validControlID(input.WorkspaceID) {
 		return outbound.BotCreatedTask{}, fmt.Errorf("%w: the workspace id must be a UUID", berrors.ErrInvalidToolCall)
 	}
-	workspace, err := u.workspaceName(ctx, input.WorkspaceID)
+	workspace, err := u.workspaceRef(ctx, input.WorkspaceID)
 	if err != nil {
 		return outbound.BotCreatedTask{}, err
 	}
@@ -104,15 +112,15 @@ func (u *TaskControl) Create(ctx context.Context, botID string, input outbound.B
 	if err != nil {
 		return outbound.BotCreatedTask{}, fmt.Errorf("encode the task: %w", err)
 	}
-	shown := title
+	shown := boundedName(title, maxSummaryTitleRunes)
 	if shown == "" {
 		shown = "(title taken from the prompt)"
 	}
 	scope := "tasks:create:" + input.WorkspaceID
-	headline := "Create the task \"" + shown + "\" in the workspace " + workspace
+	headline := "Create a task in " + workspace.Root + ": \"" + shown + "\" (workspace " + workspace.Name + ")"
 	if input.StartNow {
 		scope = "tasks:launch:" + input.WorkspaceID
-		headline = "Create the task \"" + shown + "\" in the workspace " + workspace + " and start it: it will start and run an agent"
+		headline = agentLead(workspace.Root) + ": create the task \"" + shown + "\" (workspace " + workspace.Name + ") and start it: it will start and run an agent"
 	}
 	call, err := buildControlCall(botID, scope, headline, canonical)
 	if err != nil {
@@ -148,7 +156,7 @@ func (u *TaskControl) Send(ctx context.Context, botID string, id string, message
 		return err
 	}
 	if !task.CanSend {
-		return fmt.Errorf("%w: the task is %s, and only a task with a live agent takes a message", berrors.ErrInvalidToolCall, task.Status)
+		return fmt.Errorf("%w: the task is %s, and only a task with a live agent takes a message", berrors.ErrInvalidToolCall, ReadableText(task.Status))
 	}
 	text := strings.TrimSpace(message)
 	if text == "" {
@@ -157,7 +165,7 @@ func (u *TaskControl) Send(ctx context.Context, botID string, id string, message
 	if utf8.RuneCountInString(text) > maxCorrectionRunes {
 		return fmt.Errorf("%w: the message is longer than %d characters; send it in parts", berrors.ErrInvalidToolCall, maxCorrectionRunes)
 	}
-	workspace, err := u.workspaceName(ctx, task.WorkspaceID)
+	workspace, err := u.workspaceRef(ctx, task.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -165,8 +173,8 @@ func (u *TaskControl) Send(ctx context.Context, botID string, id string, message
 	if err != nil {
 		return fmt.Errorf("encode the correction: %w", err)
 	}
-	headline := "Send a correction to the task \"" + ReadableText(task.Title) + "\" in the workspace " + workspace +
-		": the agent receives it and works on it"
+	headline := agentLead(workspace.Root) + ": send a correction to the task \"" + boundedName(task.Title, maxSummaryTitleRunes) +
+		"\" (workspace " + workspace.Name + "); the agent receives it and works on it"
 	call, err := buildControlCall(botID, "tasks:send:"+id, headline, canonical)
 	if err != nil {
 		return err
@@ -193,9 +201,9 @@ func (u *TaskControl) Start(ctx context.Context, botID string, id string) (outbo
 		return outbound.BotTask{}, err
 	}
 	if !task.CanStart {
-		return outbound.BotTask{}, fmt.Errorf("%w: the task is %s, and only a task in backlog starts", berrors.ErrInvalidToolCall, task.Status)
+		return outbound.BotTask{}, fmt.Errorf("%w: the task is %s, and only a task in backlog starts", berrors.ErrInvalidToolCall, ReadableText(task.Status))
 	}
-	workspace, err := u.workspaceName(ctx, task.WorkspaceID)
+	workspace, err := u.workspaceRef(ctx, task.WorkspaceID)
 	if err != nil {
 		return outbound.BotTask{}, err
 	}
@@ -203,8 +211,8 @@ func (u *TaskControl) Start(ctx context.Context, botID string, id string) (outbo
 	if err != nil {
 		return outbound.BotTask{}, fmt.Errorf("encode the start: %w", err)
 	}
-	headline := "Start the task \"" + ReadableText(task.Title) + "\" in the workspace " + workspace +
-		": it will create its worktree and run an agent"
+	headline := agentLead(workspace.Root) + ": start the task \"" + boundedName(task.Title, maxSummaryTitleRunes) +
+		"\" (workspace " + workspace.Name + "); it creates its worktree first"
 	scope := "tasks:start:" + id + ":" + digestScopePart(task.Title+"\x00"+task.Prompt)
 	call, err := buildControlCall(botID, scope, headline, canonical)
 	if err != nil {
@@ -229,16 +237,34 @@ func (u *TaskControl) Start(ctx context.Context, botID string, id string) (outbo
 	return started, nil
 }
 
-// workspaceName returns the name of a registered workspace. A workspace that is not registered is berrors.ErrWorkspaceNotFound.
-func (u *TaskControl) workspaceName(ctx context.Context, id string) (string, error) {
+// workspaceView is a registered workspace as an approval summary shows it: its name, and the root of its repository, both readable
+// and bounded.
+type workspaceView struct {
+	Name string
+	Root string
+}
+
+// agentLead is the first clause of the summary of every action that runs an agent: the statement, then the repository root.
+func agentLead(root string) string {
+	return "Will run an agent in " + root
+}
+
+// boundedName is a name of a summary: readable, and cut to limit characters, saying what was left out.
+func boundedName(s string, limit int) string {
+	return truncateRunes(ReadableText(s), limit)
+}
+
+// workspaceRef returns a registered workspace as the summary shows it. A workspace that is not registered is
+// berrors.ErrWorkspaceNotFound.
+func (u *TaskControl) workspaceRef(ctx context.Context, id string) (workspaceView, error) {
 	refs, err := u.deps.Catalog.ListWorkspaces(ctx)
 	if err != nil {
-		return "", fmt.Errorf("list workspaces: %w", err)
+		return workspaceView{}, fmt.Errorf("list workspaces: %w", err)
 	}
 	for _, ref := range refs {
 		if ref.ID == id {
-			return ReadableText(ref.Name), nil
+			return workspaceView{Name: boundedName(ref.Name, maxSummaryNameRunes), Root: boundedName(ref.Path, maxSummaryPathRunes)}, nil
 		}
 	}
-	return "", fmt.Errorf("%w: %s", berrors.ErrWorkspaceNotFound, id)
+	return workspaceView{}, fmt.Errorf("%w: %s", berrors.ErrWorkspaceNotFound, id)
 }

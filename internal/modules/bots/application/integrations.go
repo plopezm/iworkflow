@@ -121,7 +121,15 @@ func (u *Integrations) Run(ctx context.Context, botID string, integrationID stri
 		return "", err
 	}
 	args = normalizeArguments(args)
-	// The credentials are read first, so every error of the call, the schema's included, is scrubbed of them: an argument name that
+	// The configuration is checked first: an integration that is not configured reads as such, whatever its credentials would say.
+	configured, err := integration.Configured(ctx)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s: %s", berrors.ErrIntegrationUnavailable, integrationID, redactorOf(ctx, integration).cause(err))
+	}
+	if !configured {
+		return "", fmt.Errorf("%w: %s", berrors.ErrIntegrationNotConfigured, integrationID)
+	}
+	// The credentials are read next, so every error of the call, the schema's included, is scrubbed of them: an argument name that
 	// is a credential is never echoed back.
 	secrets, err := integration.Secrets(ctx)
 	if err != nil {
@@ -130,13 +138,6 @@ func (u *Integrations) Run(ctx context.Context, botID string, integrationID stri
 	scrub := newRedactor(secrets)
 	if err := models.ValidateActionArguments(action.Schema(), args); err != nil {
 		return "", scrub.failure(fmt.Errorf("%s.%s: %w", integrationID, operation, err))
-	}
-	configured, err := integration.Configured(ctx)
-	if err != nil {
-		return "", fmt.Errorf("%w: %s: %s", berrors.ErrIntegrationUnavailable, integrationID, scrub.cause(err))
-	}
-	if !configured {
-		return "", fmt.Errorf("%w: %s", berrors.ErrIntegrationNotConfigured, integrationID)
 	}
 	if action.Access() == models.AccessRead {
 		output, err := integration.Execute(ctx, operation, args)

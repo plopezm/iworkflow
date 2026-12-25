@@ -106,7 +106,11 @@ templ permissionRequest(row state.PermissionRow) {
 		@permissionDetail(row)
 		<div id={ "permission-actions-" + row.ID } class="row gap-2 flex-wrap">
 			<button id={ "permission-allow-once-" + row.ID } type="button" class="btn-primary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_once") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowOnce.T(ctx) }</button>
-			<button id={ "permission-allow-always-" + row.ID } type="button" class="btn-secondary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_always") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowAlways.T(ctx) }</button>
+			if row.AlwaysOffered {
+				<button id={ "permission-allow-always-" + row.ID } type="button" class="btn-secondary" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("allow_always") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgAllowAlways.T(ctx) }</button>
+			} else {
+				<p class="muted text-xs w-full" data-permission-always-note>{ msgAlwaysNotOffered.T(ctx) }</p>
+			}
 			<button id={ "permission-deny-" + row.ID } type="button" class="btn-ghost" hx-post={ state.PermissionDecisionPath(row.ID) } hx-vals={ decisionVals("deny") } hx-swap="none" hx-sync={ permissionsActionSync } hx-disinherit="hx-swap">{ msgDenyRequest.T(ctx) }</button>
 		</div>
 	</div>

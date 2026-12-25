@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -165,6 +166,9 @@ func buildSummary(headline string, args json.RawMessage, scrubHeadline func(stri
 // line break shows as an escape) and every character a reader cannot see shown as an escape. Nothing is cut. A text above the guard's
 // limit is refused instead, so the user never decides on part of the call.
 func buildDetail(args json.RawMessage) (string, error) {
+	if err := rejectRepeatedKeys(args); err != nil {
+		return "", err
+	}
 	var indented bytes.Buffer
 	if err := json.Indent(&indented, args, "", "  "); err != nil {
 		return "", fmt.Errorf("%w: the arguments are not JSON", berrors.ErrInvalidIntegrationArguments)
@@ -270,7 +274,75 @@ func hidden(r rune) bool {
 	if r == ' ' {
 		return false
 	}
-	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Co, unicode.Cs, unicode.Zl, unicode.Zp, unicode.Zs)
+	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Co, unicode.Cs, unicode.Zl, unicode.Zp, unicode.Zs) || invisibleMark(r)
+}
+
+// invisibleMark reports the characters that draw nothing although their category is a letter, a mark or a symbol: the variation
+// selectors (also the Mongolian ones and the supplement), the Hangul fillers, the combining grapheme joiner, the Khmer vowels that
+// are ignorable, and the braille blank. They are shown as escapes like the format characters.
+func invisibleMark(r rune) bool {
+	switch {
+	case r >= 0xFE00 && r <= 0xFE0F, r >= 0xE0100 && r <= 0xE01EF:
+		return true
+	case r >= 0x180B && r <= 0x180D, r == 0x180F:
+		return true
+	case r == 0x115F, r == 0x1160, r == 0x3164, r == 0xFFA0:
+		return true
+	case r == 0x034F, r == 0x17B4, r == 0x17B5, r == 0x2800:
+		return true
+	}
+	return false
+}
+
+// rejectRepeatedKeys refuses arguments that repeat a key of an object, at any depth. A write would show both values while only one of
+// them is sent, so the user decides on text that does not match the call; the call is refused instead.
+func rejectRepeatedKeys(args json.RawMessage) error {
+	type frame struct {
+		object    bool
+		keys      map[string]bool
+		expectKey bool
+	}
+	var stack []*frame
+	decoder := json.NewDecoder(bytes.NewReader(args))
+	valueDone := func() {
+		if n := len(stack); n > 0 && stack[n-1].object {
+			stack[n-1].expectKey = true
+		}
+	}
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("%w: the arguments are not JSON", berrors.ErrInvalidIntegrationArguments)
+		}
+		switch v := token.(type) {
+		case json.Delim:
+			switch v {
+			case '{':
+				stack = append(stack, &frame{object: true, keys: map[string]bool{}, expectKey: true})
+			case '[':
+				stack = append(stack, &frame{})
+			default:
+				stack = stack[:len(stack)-1]
+				valueDone()
+			}
+		case string:
+			if n := len(stack); n > 0 && stack[n-1].object && stack[n-1].expectKey {
+				top := stack[n-1]
+				if top.keys[v] {
+					return fmt.Errorf("%w: the arguments repeat the key %q: send each key once", berrors.ErrInvalidIntegrationArguments, v)
+				}
+				top.keys[v] = true
+				top.expectKey = false
+				continue
+			}
+			valueDone()
+		default:
+			valueDone()
+		}
+	}
 }
 
 // truncateRunes cuts s to at most limit characters, and says how many were left out.

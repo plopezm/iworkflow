@@ -51,10 +51,13 @@ type PermissionRow struct {
 	// OnceScope says what a one-time answer covers beyond the target: the Accept and Content-Type values and the body, by
 	// its length and digest. It is empty for an action whose one-time answer covers its target alone.
 	OnceScope string
-	Decision  string
-	DecidedBy string
-	CreatedAt string
-	DecidedAt string
+	// AlwaysOffered says the open request offers allow always. It is false for an action that takes one-time answers only: an
+	// agent start (see guard.OnceOnlyRequest), whose screen says why.
+	AlwaysOffered bool
+	Decision      string
+	DecidedBy     string
+	CreatedAt     string
+	DecidedAt     string
 }
 
 // GrantRow is one allowance the user gave.

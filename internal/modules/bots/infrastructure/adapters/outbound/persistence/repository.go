@@ -21,6 +21,7 @@ import (
 // refuses to delete a parent still referenced (raised as a constraint trigger).
 const (
 	sqliteConstraintForeignKey = 787
+	sqliteConstraintPrimaryKey = 1555
 	sqliteConstraintTrigger    = 1811
 )
 
@@ -241,6 +242,12 @@ func encodeToolsets(bot models.Bot) (string, error) {
 		return "", repositoryError(err)
 	}
 	return string(encoded), nil
+}
+
+// isPrimaryKey reports whether err is a primary key clash: a row with the same id is stored already.
+func isPrimaryKey(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqliteConstraintPrimaryKey
 }
 
 func isForeignKey(err error) bool {

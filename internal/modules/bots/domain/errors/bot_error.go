@@ -100,6 +100,8 @@ var (
 	ErrExecutionNotRunning = errors.New("execution is not running")
 	// ErrInvalidNotification means a notification's title or body breaks an invariant.
 	ErrInvalidNotification = errors.New("invalid notification")
+	// ErrNotificationExists means a notification with the id is already stored, so the notice it carries was given before.
+	ErrNotificationExists = errors.New("notification already stored")
 	// ErrInvalidChange means a change of the history breaks an invariant: its entity, action, actor, states or id.
 	ErrInvalidChange = errors.New("invalid change")
 	// ErrChangeNotFound means the bot has no change in its history with the requested id.

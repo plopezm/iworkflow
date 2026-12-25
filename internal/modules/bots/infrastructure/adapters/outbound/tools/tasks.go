@@ -178,11 +178,11 @@ func (t *tasksTool) create(ctx context.Context, in tasksArgs) (string, error) {
 		WorkspaceID: in.WorkspaceID, Title: in.Title, Prompt: in.Prompt, StartNow: in.StartNow,
 	})
 	if err != nil {
-		return "", fmt.Errorf("create task: %w", err)
+		return "", readableError{text: "create task: " + application.ReadableText(err.Error()), err: err}
 	}
 	switch {
 	case created.StartError != "":
-		return fmt.Sprintf("task %s created in backlog; its start failed: %s", created.Task.ID, created.StartError), nil
+		return fmt.Sprintf("task %s created in backlog; its start failed: %s", created.Task.ID, application.ReadableText(created.StartError)), nil
 	case in.StartNow:
 		return fmt.Sprintf("task %s created and started: status %s", created.Task.ID, created.Task.Status), nil
 	default:
@@ -194,7 +194,8 @@ func (t *tasksTool) create(ctx context.Context, in tasksArgs) (string, error) {
 func (t *tasksTool) start(ctx context.Context, id string) (string, error) {
 	task, err := t.control.Start(ctx, t.botID, id)
 	if err != nil {
-		return "", fmt.Errorf("start task: %w", err)
+		// The text of a failed start is shown to the model, so it is readable: no hidden characters, no line breaks.
+		return "", readableError{text: "start task: " + application.ReadableText(err.Error()), err: err}
 	}
 	return fmt.Sprintf("task %s started: status %s", task.ID, task.Status), nil
 }
@@ -290,3 +291,16 @@ func refuseForeignArgs(args json.RawMessage, action string, takes []string) erro
 	sort.Strings(foreign)
 	return fmt.Errorf("invalid arguments: %s does not apply to action %q", strings.Join(foreign, ", "), action)
 }
+
+// readableError is a failure whose text is readable (see application.ReadableText), and which keeps the failure it came from, so
+// callers still match it with errors.Is and errors.As.
+type readableError struct {
+	text string
+	err  error
+}
+
+// Error returns the readable text.
+func (e readableError) Error() string { return e.text }
+
+// Unwrap returns the failure the text was made from.
+func (e readableError) Unwrap() error { return e.err }

@@ -201,24 +201,6 @@ func (s *PermissionStore) Resolve(ctx context.Context, id guard.PendingID, decis
 	return resolved, nil
 }
 
-// ClaimNotice marks an open request as announced to the user. It reports true only to the one caller that marked it: a request
-// is announced once, however many calls wait for it. A decided request is never marked.
-func (s *PermissionStore) ClaimNotice(ctx context.Context, id guard.PendingID) (bool, error) {
-	n, err := s.queries.ClaimRequestNotice(ctx, gen.ClaimRequestNoticeParams{NotifiedAt: s.clock.Now().UnixNano(), ID: string(id)})
-	if err != nil {
-		return false, fmt.Errorf("claim notice of %s: %w", id, err)
-	}
-	return n == 1, nil
-}
-
-// ReleaseNotice clears the announcement of a request, so the next call announces it again.
-func (s *PermissionStore) ReleaseNotice(ctx context.Context, id guard.PendingID) error {
-	if err := s.queries.ReleaseRequestNotice(ctx, string(id)); err != nil {
-		return fmt.Errorf("release notice of %s: %w", id, err)
-	}
-	return nil
-}
-
 // ListOpen returns the requests awaiting the user, oldest first.
 func (s *PermissionStore) ListOpen(ctx context.Context, limit int) ([]guard.PendingRequest, error) {
 	rows, err := s.queries.ListOpenRequests(ctx, int64(clampLimit(limit)))

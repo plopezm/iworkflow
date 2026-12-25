@@ -21,10 +21,4 @@ type ToolApprovals interface {
 	// an *ApprovalPendingError carrying the pending request, berrors.ErrApprovalDenied when the user refused the call, or
 	// berrors.ErrInvalidToolCall when the call cannot be described.
 	Authorize(ctx context.Context, call ToolCall) error
-	// ClaimNotice marks the pending request as announced, and reports true only to the one caller that marked it, so each
-	// request is announced once however many calls wait for it.
-	ClaimNotice(ctx context.Context, requestID string) (bool, error)
-	// ReleaseNotice clears the announcement of a request, so the next call announces it again. It is used when the
-	// announcement could not be saved.
-	ReleaseNotice(ctx context.Context, requestID string) error
 }

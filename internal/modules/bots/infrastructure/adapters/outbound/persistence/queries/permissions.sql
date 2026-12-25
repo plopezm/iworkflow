@@ -28,12 +28,6 @@ SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, 
 -- name: ResolveRequest :execrows
 UPDATE bot_permission_requests SET decision = ?, decided_by = ?, decided_at = ? WHERE id = ? AND decision = '';
 
--- name: ClaimRequestNotice :execrows
-UPDATE bot_permission_requests SET notified_at = ? WHERE id = ? AND decision = '' AND notified_at = 0;
-
--- name: ReleaseRequestNotice :exec
-UPDATE bot_permission_requests SET notified_at = 0 WHERE id = ?;
-
 -- name: ListOpenRequests :many
 SELECT id, actor, action, target, decision, decided_by, created_at, decided_at, summary, notified_at, detail FROM bot_permission_requests WHERE decision = '' ORDER BY created_at, id LIMIT ?;
 

@@ -100,17 +100,18 @@ func permissionRows(requests []outbound.PermissionRequest, names map[string]stri
 	for _, request := range requests {
 		target, scope := requestTarget(request.Action, request.Target)
 		rows = append(rows, state.PermissionRow{
-			ID:        request.ID,
-			BotName:   botName(names, request.Actor),
-			Action:    request.Action,
-			Target:    target,
-			Summary:   request.Summary,
-			Detail:    request.Detail,
-			OnceScope: scope,
-			Decision:  string(request.Decision),
-			DecidedBy: request.DecidedBy,
-			CreatedAt: stamp(request.CreatedAt),
-			DecidedAt: stamp(request.DecidedAt),
+			ID:            request.ID,
+			BotName:       botName(names, request.Actor),
+			Action:        request.Action,
+			Target:        target,
+			Summary:       request.Summary,
+			Detail:        request.Detail,
+			OnceScope:     scope,
+			AlwaysOffered: !guard.OnceOnlyRequest(guard.Action(request.Action), request.Target),
+			Decision:      string(request.Decision),
+			DecidedBy:     request.DecidedBy,
+			CreatedAt:     stamp(request.CreatedAt),
+			DecidedAt:     stamp(request.DecidedAt),
 		})
 	}
 	return rows

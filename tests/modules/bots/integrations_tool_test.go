@@ -105,16 +105,15 @@ func itgMust(action models.IntegrationAction, err error) models.IntegrationActio
 
 // itgApprovals is the approval book of the tests: a call waits as a pending request until the test allows it once or always.
 type itgApprovals struct {
-	asked     []outbound.ToolCall
-	pending   map[string]outbound.ToolCall
-	once      map[string]bool
-	always    map[string]bool
-	announced map[string]bool
+	asked   []outbound.ToolCall
+	pending map[string]outbound.ToolCall
+	once    map[string]bool
+	always  map[string]bool
 }
 
 func newItgApprovals() *itgApprovals {
 	return &itgApprovals{
-		pending: map[string]outbound.ToolCall{}, once: map[string]bool{}, always: map[string]bool{}, announced: map[string]bool{},
+		pending: map[string]outbound.ToolCall{}, once: map[string]bool{}, always: map[string]bool{},
 	}
 }
 
@@ -138,21 +137,6 @@ func (a *itgApprovals) Authorize(_ context.Context, call outbound.ToolCall) erro
 	id := fmt.Sprintf("req-%d", len(a.pending)+1)
 	a.pending[id] = call
 	return &berrors.ApprovalPendingError{RequestID: id}
-}
-
-// ClaimNotice implements outbound.ToolApprovals.
-func (a *itgApprovals) ClaimNotice(_ context.Context, requestID string) (bool, error) {
-	if a.announced[requestID] {
-		return false, nil
-	}
-	a.announced[requestID] = true
-	return true, nil
-}
-
-// ReleaseNotice implements outbound.ToolApprovals.
-func (a *itgApprovals) ReleaseNotice(_ context.Context, requestID string) error {
-	delete(a.announced, requestID)
-	return nil
 }
 
 // allowOnce answers the pending request with one-time approval of its exact call.

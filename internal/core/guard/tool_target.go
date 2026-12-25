@@ -106,3 +106,31 @@ func isToolScopeRune(r rune) bool {
 	}
 	return false
 }
+
+// onceOnlyToolScopes are the scopes of the actions that start or drive an agent. A bot's answer to them is one time only: no always
+// grant covers them, and an always answer to them is refused.
+var onceOnlyToolScopes = []string{"tasks:launch", "tasks:start", "tasks:send"}
+
+// OnceOnlyRequest reports whether a request of action on target may be allowed one time only: a tool request whose scope starts or
+// drives an agent. The screen offers no allow-always answer for it.
+func OnceOnlyRequest(action Action, target string) bool {
+	if action != ActionTool || !validToolTarget(target) {
+		return false
+	}
+	return onceOnlyScope(ToolScopeOf(target))
+}
+
+// onceOnlyScope reports whether a scope (with or without its arguments digest) is one of the once-only scopes.
+func onceOnlyScope(scope string) bool {
+	parts := strings.Split(scope, ":")
+	if len(parts) < 2 {
+		return false
+	}
+	prefix := parts[0] + ":" + parts[1]
+	for _, once := range onceOnlyToolScopes {
+		if prefix == once {
+			return true
+		}
+	}
+	return false
+}

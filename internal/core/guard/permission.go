@@ -242,6 +242,10 @@ func GrantCovers(grant Grant, action Action, target string) bool {
 	if action == ActionTool && grant.Once && !strings.Contains(grant.Target, httpDetailSeparator) {
 		return false
 	}
+	// A stored always grant for an agent-starting scope covers nothing: those scopes take one-time answers only.
+	if action == ActionTool && !grant.Once && onceOnlyScope(grant.Target) {
+		return false
+	}
 	return Covers(action, grant.Target, target)
 }
 

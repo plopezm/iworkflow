@@ -12,20 +12,20 @@ import (
 )
 
 // ToolApprovalBook is the outbound.ToolApprovals of the bots. It asks the guard whether a tool call may run, so a call the user
-// has not allowed becomes a pending request with its summary, and it marks the requests the user has been told about.
+// has not allowed becomes a pending request with its summary.
 type ToolApprovalBook struct {
-	store *PermissionStore
 	guard *guard.Guard
 }
 
 var _ outbound.ToolApprovals = (*ToolApprovalBook)(nil)
 
-// NewToolApprovalBook builds the book on the store and the guard that decides the calls. It fails when either is nil.
+// NewToolApprovalBook builds the book on the guard that decides the calls. The store is the one the guard keeps its requests in; the
+// book needs it too, so it fails when either is nil.
 func NewToolApprovalBook(store *PermissionStore, g *guard.Guard) (*ToolApprovalBook, error) {
 	if store == nil || g == nil {
 		return nil, errors.New("tool approvals need a store and a guard")
 	}
-	return &ToolApprovalBook{store: store, guard: g}, nil
+	return &ToolApprovalBook{guard: g}, nil
 }
 
 // Authorize implements outbound.ToolApprovals. The call is described by its scope and the digest of its arguments (see
@@ -48,9 +48,9 @@ func (b *ToolApprovalBook) Authorize(ctx context.Context, call outbound.ToolCall
 	case err == nil:
 		return nil
 	case errors.As(err, &required):
-		return &berrors.ApprovalPendingError{RequestID: string(required.PendingID)}
+		return keepAuditFailure(&berrors.ApprovalPendingError{RequestID: string(required.PendingID)}, err)
 	case errors.Is(err, guard.ErrDenied):
-		return berrors.ErrApprovalDenied
+		return keepAuditFailure(berrors.ErrApprovalDenied, err)
 	case errors.Is(err, guard.ErrInvalidRequest):
 		return fmt.Errorf("%w: %w", berrors.ErrInvalidToolCall, err)
 	default:
@@ -58,12 +58,12 @@ func (b *ToolApprovalBook) Authorize(ctx context.Context, call outbound.ToolCall
 	}
 }
 
-// ClaimNotice implements outbound.ToolApprovals.
-func (b *ToolApprovalBook) ClaimNotice(ctx context.Context, requestID string) (bool, error) {
-	return b.store.ClaimNotice(ctx, guard.PendingID(requestID))
-}
-
-// ReleaseNotice implements outbound.ToolApprovals.
-func (b *ToolApprovalBook) ReleaseNotice(ctx context.Context, requestID string) error {
-	return b.store.ReleaseNotice(ctx, guard.PendingID(requestID))
+// keepAuditFailure returns outcome with the audit failure of err, when there is one: an answer whose record was not written says so,
+// so the caller does not take the record for written.
+func keepAuditFailure(outcome error, err error) error {
+	var audit *guard.AuditError
+	if errors.As(err, &audit) {
+		return errors.Join(outcome, audit)
+	}
+	return outcome
 }

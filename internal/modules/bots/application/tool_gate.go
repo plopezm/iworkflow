@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -35,33 +37,30 @@ func (g *ToolGate) Run(ctx context.Context, call outbound.ToolCall, action func(
 	if err := g.approvals.Authorize(ctx, call); err != nil {
 		var pending *berrors.ApprovalPendingError
 		if errors.As(err, &pending) {
-			return "", g.announce(ctx, call, pending)
+			return "", g.announce(ctx, call, err, pending)
 		}
 		return "", fmt.Errorf("authorize %s: %w", call.Scope, err)
 	}
 	return action(ctx)
 }
 
-// announce tells the user about a new pending request, once, and returns the error the model reads. A notice that cannot be
-// saved releases its claim, so the next call tries again, and the error says so: nothing is silently dropped.
-func (g *ToolGate) announce(ctx context.Context, call outbound.ToolCall, pending *berrors.ApprovalPendingError) error {
-	claimed, err := g.approvals.ClaimNotice(ctx, pending.RequestID)
+// announce stores the notice of a pending request and returns the error the model reads: cause, which says the action did not run.
+// The notice is stored under an id that depends on the request only, so it is stored once however many calls wait for it, and a
+// notice that was not stored is stored by the next call. Nothing is marked before the notice is stored, so a crash never loses it.
+// A notice that cannot be stored is reported beside cause.
+func (g *ToolGate) announce(ctx context.Context, call outbound.ToolCall, cause error, pending *berrors.ApprovalPendingError) error {
+	err := g.notify.Announce(ctx, call.BotID, noticeID(pending.RequestID), approvalTitle, approvalBody(call.Summary, pending.RequestID))
 	if err != nil {
-		return errors.Join(pending, fmt.Errorf("mark the notice of request %s: %w", pending.RequestID, err))
+		return errors.Join(cause, fmt.Errorf("notify the user about request %s: %w", pending.RequestID, err))
 	}
-	if !claimed {
-		return pending
-	}
-	_, err = g.notify.Execute(ctx, call.BotID, approvalTitle, approvalBody(call.Summary, pending.RequestID))
-	if err == nil {
-		return pending
-	}
-	noticeErr := fmt.Errorf("notify the user about request %s: %w", pending.RequestID, err)
-	// The claim is released even when the run was cancelled meanwhile: otherwise the request would stay marked as announced.
-	if releaseErr := g.approvals.ReleaseNotice(context.WithoutCancel(ctx), pending.RequestID); releaseErr != nil {
-		noticeErr = errors.Join(noticeErr, fmt.Errorf("release the notice of request %s: %w", pending.RequestID, releaseErr))
-	}
-	return errors.Join(pending, noticeErr)
+	return cause
+}
+
+// noticeID is the id of the notice of a request. It is a digest of the request id, so it is safe as an id and the same for every call
+// that waits for the request.
+func noticeID(requestID string) string {
+	sum := sha256.Sum256([]byte(requestID))
+	return "approval-" + hex.EncodeToString(sum[:16])
 }
 
 // approvalBody is the text of the notice: what waits for the user, and where to decide it. Control characters of the summary

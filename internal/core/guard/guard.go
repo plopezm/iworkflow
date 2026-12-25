@@ -44,6 +44,18 @@ var ErrGrantNotFound error = errors.New("grant not found")
 // ErrAlreadyDecided reports an attempt to decide a request that already has a decision.
 var ErrAlreadyDecided error = errors.New("permission request already decided")
 
+// AuditError reports that the audit record of a decision could not be written. It is returned beside the decision it records, so a
+// caller that reports a pending or refused answer reports this failure too.
+type AuditError struct {
+	Err error
+}
+
+// Error names the failed record.
+func (e *AuditError) Error() string { return "record audit event: " + e.Err.Error() }
+
+// Unwrap returns the error of the audit sink.
+func (e *AuditError) Unwrap() error { return e.Err }
+
 // PermissionRequiredError reports the pending request that must be decided. It unwraps to ErrPermissionRequired.
 type PermissionRequiredError struct {
 	PendingID PendingID
@@ -174,6 +186,8 @@ type authResult struct {
 	pending PendingID
 	// claimed says a one-time grant covered the request and this call consumed it.
 	claimed bool
+	// spent is the one-time grant this call consumed, so it can be put back when the call's record cannot be written.
+	spent *Grant
 	// root is the configured root that confines the target: the actor's root or an extra root. It is empty when a grant
 	// covers the target, or when the request is denied.
 	root string
@@ -225,7 +239,15 @@ func (g *Guard) authorizeAndAudit(ctx context.Context, req Request) (authResult,
 		Err:       err,
 	}
 	if auditErr := g.auditor.Record(ctx, event); auditErr != nil {
-		return res, errors.Join(err, fmt.Errorf("record audit event: %w", auditErr))
+		// A one-time grant this call consumed is put back: a call whose record was not written has not used the answer.
+		if res.spent != nil {
+			restoreCtx, cancel := afterTheFact(ctx)
+			defer cancel()
+			if restoreErr := g.store.Save(restoreCtx, *res.spent); restoreErr != nil {
+				return res, errors.Join(err, &AuditError{Err: auditErr}, fmt.Errorf("restore one-time grant %s: %w", res.spent.ID, restoreErr))
+			}
+		}
+		return res, errors.Join(err, &AuditError{Err: auditErr})
 	}
 	return res, err
 }
@@ -287,6 +309,15 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 // authorizeGrant handles a request outside the root (or any exec or net request): it looks for a grant, then for the
 // user's earlier decision, and otherwise asks the user. req.Target is already the real path for path actions.
 func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult) (authResult, error) {
+	// An exact deny the user gave earlier comes before every grant: an allow-always answer for a wider scope never reopens it.
+	latest, decided, err := g.store.Pending(ctx, req.Actor, req.Action, req.Target)
+	if err != nil {
+		return res, fmt.Errorf("look up pending request: %w", err)
+	}
+	if decided && latest.Decision == DecisionDeny {
+		res.outcome = OutcomeDenied
+		return res, ErrDenied
+	}
 	grant, found, err := g.store.Find(ctx, req.Actor, req.Action, req.Target)
 	if err != nil {
 		return res, fmt.Errorf("find grant: %w", err)
@@ -303,17 +334,10 @@ func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult)
 		if consumed {
 			res.outcome = OutcomeGrantedUse
 			res.claimed = true
+			res.spent = &grant
 			return res, nil
 		}
 		// Another call consumed this one-time grant first; treat the request as having no grant.
-	}
-	latest, decided, err := g.store.Pending(ctx, req.Actor, req.Action, req.Target)
-	if err != nil {
-		return res, fmt.Errorf("look up pending request: %w", err)
-	}
-	if decided && latest.Decision == DecisionDeny {
-		res.outcome = OutcomeDenied
-		return res, ErrDenied
 	}
 	id, err := g.store.RequestPermission(ctx, req)
 	if err != nil {
@@ -362,6 +386,9 @@ func (g *Guard) openRequest(ctx context.Context, id PendingID, decision Decision
 	}
 	if !pending.Open() {
 		return PendingRequest{}, fmt.Errorf("resolve %s: %w", id, ErrAlreadyDecided)
+	}
+	if decision == DecisionAllowAlways && OnceOnlyRequest(pending.Request.Action, pending.Request.Target) {
+		return PendingRequest{}, fmt.Errorf("%w: resolve %s: this action takes a one-time answer only", ErrInvalidRequest, id)
 	}
 	return pending, nil
 }
