@@ -58,27 +58,43 @@ func TestInstallStopsWithTheContextAndInstallsNothing(t *testing.T) {
 	assert.NoDirExists(t, r.root)
 }
 
-func TestFindPythonsTriesEachVersionOnce(t *testing.T) {
+// link is a second name for a python, as python3 and python3.14 are.
+func link(t *testing.T, python string) string {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), "python3.14")
+	require.NoError(t, os.Symlink(python, name))
+	return name
+}
+
+func TestFindPythonsTriesEachInterpreterOnce(t *testing.T) {
 	r := testEngine(t, "true", release)
-	r.setVersion(t, "Python 3.14.10")
-	r.pythons = []string{r.python, secondPython(t, "Python 3.14.10")}
+	r.pythons = []string{r.python, link(t, r.python)}
 
 	pythons, err := r.findPythons(context.Background())
 
 	require.NoError(t, err)
-	require.Len(t, pythons, 1, "python3 and python3.14 report the same version: the first one is kept")
+	require.Len(t, pythons, 1, "two names of one interpreter: the first one is kept")
 	assert.Equal(t, r.python, pythons[0].path)
 }
 
-func TestInstallDoesNotRetryTheSameVersionWithAnotherPython(t *testing.T) {
+func TestInstallDoesNotRetryTheSameInterpreter(t *testing.T) {
 	r := testEngine(t, "true", release)
 	r.setVersion(t, "Python 3.14.10")
 	r.setPipFails(t, true)
-	// The second python would install fine; it reports the same version, so it is not tried.
-	r.pythons = []string{r.python, secondPython(t, "Python 3.14.10")}
+	r.pythons = []string{r.python, link(t, r.python)}
 
 	err := r.Install(context.Background())
 
 	require.ErrorContains(t, err, "install the requirements")
 	assert.Equal(t, 1, strings.Count(err.Error(), "with Python 3.14.10"), err.Error())
+}
+
+func TestInstallTriesAnotherInterpreterOfTheSameVersion(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.setVersion(t, "Python 3.14.10")
+	r.setPipFails(t, true)
+	// A separate installation with the same version: it may have what the first one lacks.
+	r.pythons = []string{r.python, secondPython(t, "Python 3.14.10")}
+
+	require.NoError(t, r.Install(context.Background()))
 }

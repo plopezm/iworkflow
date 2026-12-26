@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,6 +40,24 @@ func TestInstallSucceedsWhenAnOlderInstallCannotBeRemoved(t *testing.T) {
 	assert.Contains(t, logs.String(), "older installation")
 }
 
+// age makes folder look untouched since long before any build still running could have started.
+func age(t *testing.T, folder string) {
+	t.Helper()
+	old := time.Now().Add(-2 * installTimeout)
+	require.NoError(t, os.Chtimes(folder, old, old))
+}
+
+// Another app sharing the root may be building right now: a fresh unmarked folder is left alone.
+func TestInstallKeepsABuildThatMayStillBeRunning(t *testing.T) {
+	r := testEngine(t, "true", release)
+	building := filepath.Join(r.root, "aaaaaaaaaaaa-bbbbbbbbbbbb")
+	write(t, filepath.Join(building, watchdogFile), "x")
+
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.DirExists(t, building)
+}
+
 func TestInstallRemovesInterruptedBuildsWithOurNames(t *testing.T) {
 	r := testEngine(t, "true", release)
 	// A build killed before its marker: a folder under our name that holds our files, for an older python or lock.
@@ -47,6 +66,8 @@ func TestInstallRemovesInterruptedBuildsWithOurNames(t *testing.T) {
 	write(t, filepath.Join(interrupted, "src", "searx", "webapp.py"), "x")
 	lockOnly := filepath.Join(r.root, "cccccccccccc-dddddddddddd")
 	write(t, filepath.Join(lockOnly, lockFile), "x")
+	age(t, interrupted)
+	age(t, lockOnly)
 
 	require.NoError(t, r.Install(context.Background()))
 

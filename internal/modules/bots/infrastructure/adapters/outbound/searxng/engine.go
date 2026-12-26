@@ -195,11 +195,16 @@ func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
 			problems = append(problems, output+" at "+path+" is too old")
 			continue
 		}
-		// Candidates that report the same version (python3 and python3.14, say) are one choice: the first one is kept.
-		if seen[output] {
+		// Names of one interpreter (python3 and python3.14, say) are one choice: the first one is kept. Another interpreter
+		// with the same version stays, as it may have the venv or pip support the first one lacks.
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			real = path
+		}
+		if seen[real] {
 			continue
 		}
-		seen[output] = true
+		seen[real] = true
 		usable = append(usable, pythonCandidate{path: path, version: output})
 	}
 	if len(usable) == 0 {
@@ -324,10 +329,13 @@ func marked(folder string) bool {
 }
 
 // interrupted reports whether an unmarked folder is a build killed before its marker: it is named like ours and holds one of
-// our files. Only one supervisor builds, so no build runs in another folder of ours (the caller excludes the one being
-// installed). Links are not followed, and anything else is never matched.
+// our files. Another app may share the root and be building now, so a folder younger than the longest build is left alone.
+// Links are not followed, and anything else is never matched.
 func interrupted(folder string, name string) bool {
 	if !folderName.MatchString(name) {
+		return false
+	}
+	if info, err := os.Lstat(folder); err != nil || time.Since(info.ModTime()) < installTimeout {
 		return false
 	}
 	for _, ours := range []string{watchdogFile, lockFile, "src"} {
