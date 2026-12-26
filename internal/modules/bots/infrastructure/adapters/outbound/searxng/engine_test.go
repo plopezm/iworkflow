@@ -417,7 +417,7 @@ func TestInstallRefusesAPythonOlderThanSearxng(t *testing.T) {
 	assert.Zero(t, r.callCount(t, " venv "))
 }
 
-func TestInstallPrefersTheNewestPython(t *testing.T) {
+func TestInstallSkipsAnOldPythonForANewerOne(t *testing.T) {
 	r := testEngine(t, "true", release)
 	r.setVersion(t, "Python 3.9.18")
 	newerDir := t.TempDir()
@@ -428,6 +428,41 @@ func TestInstallPrefersTheNewestPython(t *testing.T) {
 	require.NoError(t, r.Install(context.Background()))
 
 	assert.Equal(t, "Python 3.12.4", r.install(t).version)
+}
+
+// secondPython is another usable python next to the rig's own, with the given version.
+func secondPython(t *testing.T, version string) string {
+	t.Helper()
+	dir := t.TempDir()
+	python := fakePython(t, dir, "true")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "version"), []byte(version+"\n"), 0o600))
+	return python
+}
+
+func TestInstallKeepsPython3OverANewerOne(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.setVersion(t, "Python 3.12.4")
+	r.pythons = []string{r.python, secondPython(t, "Python 3.13.1")}
+
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.Equal(t, "Python 3.12.4", r.install(t).version)
+}
+
+func TestInstallFallsBackWhenAPythonCannotInstall(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.setVersion(t, "Python 3.13.1")
+	require.NoError(t, os.WriteFile(filepath.Join(r.dir, "fail-pip"), []byte("yes"), 0o600))
+	r.pythons = []string{r.python, secondPython(t, "Python 3.12.4")}
+
+	require.NoError(t, r.Install(context.Background()))
+
+	// The installation that worked is the one found afterwards, and it is not built again.
+	inst := r.install(t)
+	assert.Equal(t, "Python 3.12.4", inst.version)
+	assert.True(t, inst.ready())
+	require.NoError(t, r.Install(context.Background()))
+	assert.Equal(t, 1, r.callCount(t, " pip "))
 }
 
 func TestRunningInstanceLogsItsTail(t *testing.T) {

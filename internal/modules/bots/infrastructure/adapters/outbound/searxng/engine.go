@@ -67,9 +67,10 @@ func New(root string) *Engine {
 	}
 }
 
-// pythonCandidates are the commands tried to find a python; the newest that runs and is 3.10 or newer is used. Windows has no
-// python3 by default: it has python or the py launcher, and a python3 that is only the Store alias, which fails to run and
-// is skipped. The versioned names let a newer python be found when python3 is older than SearXNG needs.
+// pythonCandidates are the commands tried to find a python, in order of preference: those that run and are 3.10 or newer are
+// used, the first that installs winning. Windows has no python3 by default: it has python or the py launcher, and a python3
+// that is only the Store alias, which fails to run and is skipped. The versioned names find a newer python when python3 is
+// older than SearXNG needs or cannot install it.
 func pythonCandidates(goos string) []string {
 	if goos == "windows" {
 		return []string{"python3", "python", "py"}
@@ -86,8 +87,6 @@ var pythonVersion = regexp.MustCompile(`^Python (\d+)\.(\d+)`)
 type pythonCandidate struct {
 	path    string
 	version string
-	major   int
-	minor   int
 }
 
 // venvPythonPath is the python inside a venv: Scripts on Windows, bin elsewhere.
@@ -121,27 +120,45 @@ func (i install) ready() bool {
 	return err == nil
 }
 
-// locate finds a python that runs and the installation it owns. The folder is named after the release, the lock and the
-// python version, so another python or another lock is another folder, and a working installation is never rebuilt in place.
+// locate returns the installation that is ready, of the pythons in order of preference, or else the one the preferred
+// python would build. A folder is named after the release, the lock and the python version, so another python or another
+// lock is another folder, and a working installation is never rebuilt in place.
 func (e *Engine) locate(ctx context.Context) (install, error) {
-	python, version, err := e.findPython(ctx)
+	installs, err := e.installs(ctx)
 	if err != nil {
 		return install{}, err
 	}
-	sum := sha256.New()
-	for _, part := range []string{pinnedCommit, pinnedChecksum, string(requirementsLock), version} {
-		_, _ = sum.Write([]byte(part)) // A hash never fails to write.
-		_, _ = sum.Write([]byte{0})
+	for _, inst := range installs {
+		if inst.ready() {
+			return inst, nil
+		}
 	}
-	name := pinnedCommit[:12] + "-" + hex.EncodeToString(sum.Sum(nil))[:12]
-	return install{folder: filepath.Join(e.root, name), python: python, version: version}, nil
+	return installs[0], nil
 }
 
-// findPython returns the newest candidate that runs and is 3.10 or newer, with its version. A candidate that is missing,
-// fails to run, reports no version or is too old is skipped, and the reasons are reported when none is usable.
-func (e *Engine) findPython(ctx context.Context) (string, string, error) {
-	var best pythonCandidate
-	found := false
+// installs are the installations of the usable pythons, in order of preference. It is never empty without an error.
+func (e *Engine) installs(ctx context.Context) ([]install, error) {
+	pythons, err := e.findPythons(ctx)
+	if err != nil {
+		return nil, err
+	}
+	installs := make([]install, 0, len(pythons))
+	for _, python := range pythons {
+		sum := sha256.New()
+		for _, part := range []string{pinnedCommit, pinnedChecksum, string(requirementsLock), python.version} {
+			_, _ = sum.Write([]byte(part)) // A hash never fails to write.
+			_, _ = sum.Write([]byte{0})
+		}
+		name := pinnedCommit[:12] + "-" + hex.EncodeToString(sum.Sum(nil))[:12]
+		installs = append(installs, install{folder: filepath.Join(e.root, name), python: python.path, version: python.version})
+	}
+	return installs, nil
+}
+
+// findPythons returns the candidates that run and are 3.10 or newer, in order. A candidate that is missing, fails to run,
+// reports no version or is too old is skipped, and the reasons are reported when none is usable.
+func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
+	var usable []pythonCandidate
 	var problems []string
 	for _, name := range e.pythons {
 		path, err := exec.LookPath(name)
@@ -169,15 +186,12 @@ func (e *Engine) findPython(ctx context.Context) (string, string, error) {
 			problems = append(problems, output+" at "+path+" is too old")
 			continue
 		}
-		if !found || major > best.major || (major == best.major && minor > best.minor) {
-			best = pythonCandidate{path: path, version: output, major: major, minor: minor}
-			found = true
-		}
+		usable = append(usable, pythonCandidate{path: path, version: output})
 	}
-	if !found {
-		return "", "", fmt.Errorf("python3 is needed to install SearXNG (3.10 or newer): %s", strings.Join(problems, "; "))
+	if len(usable) == 0 {
+		return nil, fmt.Errorf("python3 is needed to install SearXNG (3.10 or newer): %s", strings.Join(problems, "; "))
 	}
-	return best.path, best.version, nil
+	return usable, nil
 }
 
 // Install downloads the pinned source, checks it and installs its hashed requirements in a venv. The marker is written last,
@@ -186,16 +200,28 @@ func (e *Engine) findPython(ctx context.Context) (string, string, error) {
 func (e *Engine) Install(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
-	inst, err := e.locate(ctx)
+	installs, err := e.installs(ctx)
 	if err != nil {
 		return err
 	}
-	if !inst.ready() {
-		if err := e.build(ctx, inst); err != nil {
-			return err
+	for _, inst := range installs {
+		if inst.ready() {
+			return e.removeOthers(inst)
 		}
 	}
-	return e.removeOthers(inst)
+	// A python can run and still be unable to install (no venv module, no wheel for it), so the next one is tried.
+	var failures []error
+	for _, inst := range installs {
+		err := e.build(ctx, inst)
+		if err == nil {
+			return e.removeOthers(inst)
+		}
+		failures = append(failures, fmt.Errorf("with %s: %w", inst.version, err))
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // build makes the installation in its own folder. A folder that is not ready is partial or broken, so it is started over;
