@@ -9,7 +9,33 @@ const (
 	WebPath       = "/bots/web"
 	WebSavePath   = "/bots/web/save"
 	WebDeletePath = "/bots/web/delete"
+	// WebStatusPath answers the state of the managed search instance: the content of WebInstanceID, refreshed by the tab.
+	WebStatusPath = "/bots/web/status"
 )
+
+// WebInstanceID is the element that shows the managed search instance. It listens for the refresh and keeps its place: only
+// its content is morphed.
+const WebInstanceID = "bots-web-instance"
+
+// SearchPhase is where the managed search instance stands, as the tab shows it. It mirrors the phases the app reports.
+type SearchPhase string
+
+// The phases the web search tab shows.
+const (
+	SearchOff        SearchPhase = "off"
+	SearchDisabled   SearchPhase = "disabled"
+	SearchInstalling SearchPhase = "installing"
+	SearchStarting   SearchPhase = "starting"
+	SearchRunning    SearchPhase = "running"
+	SearchFailed     SearchPhase = "failed"
+)
+
+// SearchInstance is the managed search instance on the screen. URL is set while it runs; Detail only after a failure.
+type SearchInstance struct {
+	Phase  SearchPhase
+	URL    string
+	Detail string
+}
 
 // Notices of the web search screen and of the network exceptions.
 const (
@@ -33,9 +59,10 @@ type WebSearchForm struct {
 	ClearKey   bool
 }
 
-// WebScreen is the web search screen with the outcome of the last action.
+// WebScreen is the web search screen with the outcome of the last action and the managed search instance.
 type WebScreen struct {
 	Settings WebSearchForm
+	Instance SearchInstance
 	Notice   Notice
 	Failure  string
 }

@@ -79,10 +79,18 @@ type screenEnv struct {
 	mcp application.MCPServerDeps
 	// catalog lists the workspaces of the editor; a test sets fail to make the list unreadable.
 	catalog *switchCatalog
+	// search is the managed search instance the web tab shows; a test sets its status. It starts disabled, as with IWF_SEARXNG=off.
+	search *switchSearch
 }
 
 // switchCatalog lists no workspace, or fails with fail when it is set.
 type switchCatalog struct{ fail error }
+
+// switchSearch is the managed search instance of the screens: it reports the status a test sets.
+type switchSearch struct{ status outbound.LocalSearchStatus }
+
+// Status implements outbound.LocalSearchState.
+func (s *switchSearch) Status() outbound.LocalSearchStatus { return s.status }
 
 // ListWorkspaces implements outbound.WorkspaceCatalog.
 func (c *switchCatalog) ListWorkspaces(context.Context) ([]outbound.WorkspaceRef, error) {
@@ -137,7 +145,9 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		IDs: &screenRevisions{},
 	}
 	catalog := &switchCatalog{}
+	search := &switchSearch{status: outbound.LocalSearchStatus{Phase: outbound.LocalSearchDisabled}}
 	handlers := inbound.NewHandlers(inbound.UseCases{
+		LocalSearch:          search,
 		ListPermissions:      application.NewListPermissions(permissions, repo),
 		DecidePermission:     application.NewDecidePermission(permissions),
 		RevokePermission:     application.NewRevokePermission(permissions),
@@ -180,7 +190,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	handlers.Mount(r)
 	return screenEnv{
 		repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r,
-		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db, mcp: mcpDeps, catalog: catalog,
+		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db, mcp: mcpDeps, catalog: catalog, search: search,
 	}
 }
 

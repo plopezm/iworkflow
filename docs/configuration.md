@@ -8,7 +8,7 @@ Environment variables (`.env` is supported, see `.env.example`):
 
 | Variable | Default |
 |---|---|
-| `IWF_HOME` | `~/.iworkflow`. Data folder; everything below is derived from it and cannot be set separately: `workspaces.db` (SQLite, automatic migrations), `worktrees/`, `attachments/` (images attached to tasks; deleted when the task ends), `agents-files/` (`AGENTS.md` library), `cursor-sessions/` and `agy-sessions/` (each task's ACP session id, to resume it), `models/` (speech model for voice dictation; `make model` downloads it), `bots/` (one memory file per [bot](bots.md#memory)), `tls/`, `relay/` (the master's certificate that relay nodes pin, see [Relay mode](relay.md)) and `logs/` |
+| `IWF_HOME` | `~/.iworkflow`. Data folder; everything below is derived from it and cannot be set separately: `workspaces.db` (SQLite, automatic migrations), `worktrees/`, `attachments/` (images attached to tasks; deleted when the task ends), `agents-files/` (`AGENTS.md` library), `cursor-sessions/` and `agy-sessions/` (each task's ACP session id, to resume it), `models/` (speech model for voice dictation; `make model` downloads it), `bots/` (one memory file per [bot](bots.md#memory)), `searxng/` (the managed search instance, see [Web reads](bots.md#web-reads)), `tls/`, `relay/` (the master's certificate that relay nodes pin, see [Relay mode](relay.md)) and `logs/` |
 | `IWF_GENTLE_SHELL_BIN` | `gentle-shell` (launched as `--mode rpc` with `GENTLE_SHELL_INTERACTIVE_HOST=1`) |
 | `IWF_PI_BIN` | `pi` (`pi` runtime, launched as `--mode rpc`) |
 | `PI_CODING_AGENT_DIR` | `~/.pi/agent`. The pi agent directory. The [btw](btw.md) forks of `pi` and `gentle-shell` read the extension of a packaged provider from its `npm` folder |
@@ -21,6 +21,7 @@ Environment variables (`.env` is supported, see `.env.example`):
 | `IWF_TLS_PORT` | unset: the usual listen port. Overrides the listen port (1024–65535); HTTPS is served there, e.g. `9000` → `https://host:9000` |
 | `IWF_TLS_CERT` / `IWF_TLS_KEY` | PEM files of your own certificate and key, used instead of the self-signed one; set both or neither |
 | `IWF_ENGRAM_URL` | unset: off. Base URL of the local Engram HTTP API, for example `http://127.0.0.1:7437`. When set to a valid http or https URL, it turns on the Engram memory of each workspace (see [Engram memory](integrations.md#engram-memory)). An invalid value keeps it off and logs one warning at startup |
+| `IWF_SEARXNG` | unset: on. `off` (any case) turns off the managed SearXNG that serves the [bots](bots.md#web-reads) web search while no provider is saved: nothing is downloaded, installed or started, and the web search tab shows it as disabled. Any other value keeps it on |
 | `IWF_CLAUDE_CREDENTIALS` | `~/.claude/.credentials.json`. OAuth credentials of Claude Code, read by the [usage bar](workspace.md#usage-limits) |
 | `IWF_CLAUDE_USAGE_URL` | unset: the real Anthropic usage endpoint. Overrides the Claude subscription usage endpoint |
 | `IWF_CODEX_SESSIONS_DIR` | `~/.codex/sessions`. Where Codex writes its session files, read for the Codex limits |

@@ -139,7 +139,12 @@ Web content is untrusted: a page can contain instructions aimed at the bot. The 
 
 Network access of `web_fetch` and `http_request` is blocked by default for loopback addresses and private networks (`localhost`, `10.x`, `192.168.x`...). The **network exceptions** on a bot's page open one host and port of the local network to that bot. The machine itself is never allowed, even with an exception. `web_fetch` and `http_request` speak HTTP/1.1 only and send each request once.
 
-**Web search** (the **Web search** tab) chooses the search provider: **SearXNG** (the address of your instance; no key), **Brave**, **Tavily** or **Exa** (an API key, stored in clear text like the providers' keys and never shown). Turning it off deletes the configuration.
+**Web search** (the **Web search** tab) works in one of two ways:
+
+- **Automatic, when no provider is saved.** iWorkflow runs its own SearXNG for the bots. It is installed the first time a bot needs it, under the data folder (`<data folder>/searxng`, which is `~/.iworkflow` by default), from a pinned commit whose checksum is verified. The install makes a Python venv with `python3`, so `python3` with `venv` must be on the machine, and the first install needs network access. While it runs it takes about 170 MB of disk and about 95 MB of RAM. It runs while at least one bot that is not paused has the `web` toolset and no provider is saved, and it stops when none is left or when iWorkflow closes. It listens on the loopback address only, but **other local users of the machine can still reach its port**. It is not available on Windows. Its log is `<data folder>/searxng/<commit>/server.log`. After a failed install or start, it waits 10 minutes before it tries again. The tab shows its state: off, installing, starting, running with its address, or failed with the reason. `IWF_SEARXNG=off` turns it off (see [Configuration](configuration.md#environment-variables)).
+- **Your provider.** Choose **SearXNG** (the address of your instance; no key), **Brave**, **Tavily** or **Exa** (an API key, stored in clear text like the providers' keys and never shown). A saved provider takes precedence: the automatic instance is not started, and searches go to the provider. The tab says so.
+
+The button at the bottom of the tab removes the saved provider. With the automatic search on, it returns to the automatic search. With `IWF_SEARXNG=off` there is no automatic search, so it turns web search off.
 
 ## Memory
 

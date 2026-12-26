@@ -139,7 +139,12 @@ El contenido web no es de fiar: una página puede traer instrucciones dirigidas 
 
 El acceso de red de `web_fetch` y `http_request` está bloqueado por defecto para loopback y redes privadas (`localhost`, `10.x`, `192.168.x`...). Las **excepciones de red** de la página de un bot abren a ese bot un host y un puerto de la red local. La propia máquina nunca está permitida, ni con excepción. `web_fetch` y `http_request` hablan solo HTTP/1.1 y envían cada petición una vez.
 
-La **búsqueda web** (pestaña **Búsqueda web**) elige el proveedor de búsqueda: **SearXNG** (la dirección de tu instancia; sin key), **Brave**, **Tavily** o **Exa** (una API key, guardada en claro como las de los proveedores y nunca mostrada). Desactivarla borra la configuración.
+La **búsqueda web** (pestaña **Búsqueda web**) funciona de una de estas dos formas:
+
+- **Automática, cuando no hay proveedor guardado.** iWorkflow ejecuta su propia SearXNG para los bots. Se instala la primera vez que un bot la necesita, en la carpeta de datos (`<carpeta de datos>/searxng`, que por defecto es `~/.iworkflow`), desde un commit fijado cuya suma de comprobación se verifica. La instalación crea un venv de Python con `python3`, así que la máquina necesita `python3` con `venv`, y la primera instalación necesita acceso a la red. Mientras corre ocupa unos 170 MB de disco y unos 95 MB de RAM. Corre mientras al menos un bot no pausado tenga el toolset `web` y no haya un proveedor guardado, y se detiene cuando no queda ninguno o cuando se cierra iWorkflow. Escucha solo en la dirección de loopback, pero **otros usuarios locales de la máquina pueden alcanzar su puerto**. No está disponible en Windows. Su log es `<carpeta de datos>/searxng/<commit>/server.log`. Tras un fallo de instalación o de arranque, espera 10 minutos antes de volver a intentarlo. La pestaña muestra su estado: parada, instalando, arrancando, en marcha con su dirección, o fallida con el motivo. `IWF_SEARXNG=off` la desactiva (ver [Configuración](configuration.md#variables-de-entorno)).
+- **Tu proveedor.** Elige **SearXNG** (la dirección de tu instancia; sin key), **Brave**, **Tavily** o **Exa** (una API key, guardada en claro como las de los proveedores y nunca mostrada). Un proveedor guardado tiene prioridad: la instancia automática no se arranca y las búsquedas van al proveedor. La pestaña lo indica.
+
+El botón de la parte inferior de la pestaña quita el proveedor guardado. Con la búsqueda automática activa, vuelve a la búsqueda automática. Con `IWF_SEARXNG=off` no hay búsqueda automática, así que desactiva la búsqueda web.
 
 ## Memoria
 

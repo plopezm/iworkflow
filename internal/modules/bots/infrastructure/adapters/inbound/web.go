@@ -13,6 +13,7 @@ import (
 
 	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/bots/application"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/bots/presentation/components"
 	"iworkflow/internal/modules/bots/presentation/state"
@@ -22,6 +23,7 @@ import (
 func (h *Handlers) mountWeb(r chi.Router) {
 	r.Post(state.WebSavePath, h.saveWebSearch)
 	r.Post(state.WebDeletePath, h.deleteWebSearch)
+	r.Get(state.WebStatusPath, h.webStatus)
 	r.Post("/bots/bot/{id}/exceptions/add", h.addException)
 	r.Post("/bots/bot/{id}/exceptions/delete", h.deleteException)
 }
@@ -38,6 +40,7 @@ func (h *Handlers) webScreen(ctx context.Context, screen state.WebScreen, typed 
 	if err != nil {
 		screen.Failure = firstFailure(screen.Failure, err)
 	}
+	screen.Instance = h.searchInstance()
 	screen.Settings = state.WebSearchForm{Configured: view.Configured, Provider: view.Provider, BaseURL: view.BaseURL, HasKey: view.HasKey}
 	if typed != nil {
 		screen.Settings.Provider = typed.Provider
@@ -45,6 +48,39 @@ func (h *Handlers) webScreen(ctx context.Context, screen state.WebScreen, typed 
 		screen.Settings.ClearKey = typed.ClearKey
 	}
 	return screen
+}
+
+// webStatus answers the state of the managed search instance: the content of the element that the tab refreshes. Only that
+// content is rendered, so the form of the screen is never replaced by a refresh.
+func (h *Handlers) webStatus(w http.ResponseWriter, r *http.Request) {
+	web.Render(w, r, http.StatusOK, components.WebInstanceStatus(h.searchInstance()))
+}
+
+// searchInstance is the managed search instance as the web search tab shows it. Without one wired, it is disabled.
+func (h *Handlers) searchInstance() state.SearchInstance {
+	if h.uc.LocalSearch == nil {
+		return state.SearchInstance{Phase: state.SearchDisabled}
+	}
+	status := h.uc.LocalSearch.Status()
+	return state.SearchInstance{Phase: searchPhase(status.Phase), URL: status.URL, Detail: status.Detail}
+}
+
+// searchPhase maps the phase the app reports to the one the screen shows. An unknown phase reads as off.
+func searchPhase(phase outbound.LocalSearchPhase) state.SearchPhase {
+	switch phase {
+	case outbound.LocalSearchDisabled:
+		return state.SearchDisabled
+	case outbound.LocalSearchInstalling:
+		return state.SearchInstalling
+	case outbound.LocalSearchStarting:
+		return state.SearchStarting
+	case outbound.LocalSearchRunning:
+		return state.SearchRunning
+	case outbound.LocalSearchFailed:
+		return state.SearchFailed
+	default:
+		return state.SearchOff
+	}
 }
 
 // saveWebSearch stores the configuration and answers with the whole screen. A refused save keeps the form open.

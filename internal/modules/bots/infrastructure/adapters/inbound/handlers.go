@@ -17,6 +17,7 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/bots/presentation/components"
 	"iworkflow/internal/modules/bots/presentation/state"
@@ -54,7 +55,9 @@ type UseCases struct {
 	DecidePermission *application.DecidePermission
 	RevokePermission *application.RevokePermission
 	// Workspaces are the workspaces the user assigns to a bot in its settings.
-	Workspaces           *application.WorkspaceAccess
+	Workspaces *application.WorkspaceAccess
+	// LocalSearch is the managed search instance the web search tab shows and refreshes.
+	LocalSearch          outbound.LocalSearchState
 	GetWebSearch         *application.GetWebSearch
 	SaveWebSearch        *application.SaveWebSearch
 	DeleteWebSearch      *application.DeleteWebSearch

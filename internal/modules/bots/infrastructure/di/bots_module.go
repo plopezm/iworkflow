@@ -417,6 +417,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		DecidePermission:     m.DecidePermission,
 		RevokePermission:     m.RevokePermission,
 		Workspaces:           m.Workspaces,
+		LocalSearch:          m.LocalSearch,
 		GetWebSearch:         m.GetWebSearch,
 		SaveWebSearch:        m.SaveWebSearch,
 		DeleteWebSearch:      m.DeleteWebSearch,
