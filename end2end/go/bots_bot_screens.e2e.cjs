@@ -47,19 +47,19 @@ module.exports = {
         await ensureProvider(ctx);
         await openBotList(ctx);
         await markDocument(ctx);
-        await visible(ctx, '[data-bots-links] a[href="/bots/providers"]').click();
+        await visible(ctx, '[data-bots-section="providers"]').click();
         await visible(ctx, '[data-bots-providers]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'pestaña Proveedores');
-        // The tabs of the list are hidden while another tab is open: the sidebar's Bots entry brings the list back.
-        await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
+        // The section row of the list answers the same tab (S3): "Mis bots" brings the list back.
+        await visible(ctx, '[data-bots-section="bots"]').click();
         await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'volver a la lista desde Proveedores');
-        await visible(ctx, '[data-bots-links] a[href="/bots/permissions"]').click();
+        await visible(ctx, '[data-bots-section="permissions"]').click();
         await visible(ctx, '[data-bots-permissions]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'pestaña Permisos');
-        await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
+        await visible(ctx, '[data-bots-section="bots"]').click();
         await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
-        await visible(ctx, '[data-bots-links] a[href="/bots/web"]').click();
+        await visible(ctx, '[data-bots-section="web"]').click();
         await visible(ctx, '[data-bots-web]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'pestaña Búsqueda web');
       },
@@ -71,11 +71,11 @@ module.exports = {
         const cancelled = `Bot cancelado ${TAG}`;
         await openBotList(ctx);
         await markDocument(ctx);
-        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
         const form = await fillBotEditor(ctx, { name: cancelled, prompt: 'No se guarda.', provider: PROVIDER, workdir: WORKDIR });
         await checkStep(ctx, 'escribir el alta');
         await form.getByRole('button', { name: 'Cancelar', exact: true }).click();
-        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).waitFor({ timeout: 10000 });
+        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().waitFor({ timeout: 10000 });
         await checkStep(ctx, 'cancelar el alta');
         ctx.assert((await visible(ctx, '[data-bot-editor]').count()) === 0, 'el editor sigue abierto tras cancelar');
         ctx.assert((await visible(ctx, '[data-bot]').filter({ hasText: cancelled }).count()) === 0, 'el bot cancelado se guardó');
@@ -89,12 +89,12 @@ module.exports = {
         await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR });
         await openBot(ctx, name);
         await markDocument(ctx);
-        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).click();
         await editor(ctx).waitFor({ timeout: 10000 });
         await fillBotEditor(ctx, { status: 'paused' });
         await editor(ctx).getByRole('button', { name: 'Guardar', exact: true }).click();
         await waitNotice(ctx, 'Bot guardado.');
-        await detail(ctx).locator('[data-bot-summary]').getByText('Pausado', { exact: true }).waitFor({ timeout: 10000 });
+        // The settings tab is the form: the saved status is its select (S8).
+        ctx.assert((await editor(ctx).locator('select[name="status"]').inputValue()) === 'paused', 'el editor no muestra Pausado tras guardar');
         await checkStep(ctx, 'pausar desde el editor');
 
         await openBotList(ctx);
@@ -113,28 +113,25 @@ module.exports = {
         await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR, effort: 'low' });
         await openBot(ctx, name);
         await markDocument(ctx);
-        const summary = detail(ctx).locator('[data-bot-summary]');
-        ctx.assert((await summary.innerText()).includes('Bajo'), 'el detalle no muestra el esfuerzo elegido');
-        ctx.assert((await summary.innerText()).includes('Ninguno (solo búsqueda por palabras)'), 'sin embeddings el detalle no lo dice');
+        ctx.assert((await editor(ctx).locator('select[name="effort"]').inputValue()) === 'low', 'el editor no muestra el esfuerzo elegido');
+        ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).includes('Ninguno (solo búsqueda por palabras)'), 'sin embeddings el editor no lo dice');
         await checkStep(ctx, 'detalle antes de editar embeddings');
 
-        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).click();
         await editor(ctx).waitFor({ timeout: 10000 });
         await fillBotEditor(ctx, { effort: 'high', embeddingProvider: PROVIDER, embeddingModel: 'nomic-embed' });
         await editor(ctx).getByRole('button', { name: 'Guardar', exact: true }).click();
         await waitNotice(ctx, 'Bot guardado.');
-        const saved = await detail(ctx).locator('[data-bot-summary]').innerText();
-        ctx.assert(saved.includes('Alto'), 'el esfuerzo editado no se muestra');
-        ctx.assert(saved.includes(`${PROVIDER} · nomic-embed`), `el modelo de embeddings no se muestra: ${saved}`);
+        ctx.assert((await editor(ctx).locator('select[name="effort"]').inputValue()) === 'high', 'el esfuerzo editado no se muestra');
+        ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).trim() === PROVIDER, 'el proveedor de embeddings no se muestra');
+        ctx.assert((await editor(ctx).locator('input[name="embedding_model"]').inputValue()) === 'nomic-embed', 'el modelo de embeddings no se muestra');
         await checkStep(ctx, 'guardar esfuerzo y embeddings');
 
-        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).click();
         await editor(ctx).waitFor({ timeout: 10000 });
         // The domain keeps the provider and the model together: both are cleared.
         await fillBotEditor(ctx, { embeddingProvider: '', embeddingModel: '' });
         await editor(ctx).getByRole('button', { name: 'Guardar', exact: true }).click();
         await waitNotice(ctx, 'Bot guardado.');
-        ctx.assert((await detail(ctx).locator('[data-bot-summary]').innerText()).includes('Ninguno (solo búsqueda por palabras)'), 'al quitar embeddings no vuelve el aviso');
+        ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).includes('Ninguno (solo búsqueda por palabras)'), 'al quitar embeddings no vuelve el aviso');
         await checkStep(ctx, 'quitar embeddings');
       },
     },
@@ -146,36 +143,34 @@ module.exports = {
         await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR });
         await openBot(ctx, name);
         await markDocument(ctx);
-        const summary = () => detail(ctx).locator('[data-bot-summary]').innerText();
-        ctx.assert((await summary()).includes('Memoria: guardar y editar sus recuerdos'), 'el toolset memory debía estar activo');
-        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).click();
+        const toolset = (value) => editor(ctx).locator(`input[name="toolsets"][value="${value}"]`);
+        ctx.assert(await toolset('memory').isChecked(), 'el toolset memory debía estar activo');
         await editor(ctx).waitFor({ timeout: 10000 });
         await fillBotEditor(ctx, { toolsets: [{ value: 'memory', on: false }, { value: 'web', on: true }] });
         await editor(ctx).getByRole('button', { name: 'Guardar', exact: true }).click();
         await waitNotice(ctx, 'Bot guardado.');
-        const text = await summary();
-        ctx.assert(text.includes('Internet: buscar y leer'), 'el toolset web activado no se muestra');
-        ctx.assert(!text.includes('Memoria: guardar y editar sus recuerdos'), 'el toolset memory desactivado sigue en el detalle');
+        ctx.assert(await toolset('web').isChecked(), 'el toolset web activado no se muestra');
+        ctx.assert(!(await toolset('memory').isChecked()), 'el toolset memory desactivado sigue en el editor');
         await checkStep(ctx, 'cambiar toolsets');
       },
     },
     {
-      name: 'detalle: Cancelar en la edición vuelve a la página y no guarda lo escrito',
+      name: 'detalle: Cancelar en la edición vuelve a la lista y no guarda lo escrito',
       fn: async (ctx) => {
         await ensureProvider(ctx);
         const name = `${BOT} cancelar`;
         await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR });
         await openBot(ctx, name);
         await markDocument(ctx);
-        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).click();
         await editor(ctx).waitFor({ timeout: 10000 });
         await fillBotEditor(ctx, { name: `${name} escrito` });
+        // Cancel goes back to the list, where the saved name is still the one shown (S8, L4).
         await editor(ctx).getByRole('button', { name: 'Cancelar', exact: true }).click();
-        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).waitFor({ timeout: 10000 });
+        await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'cancelar la edición');
-        const heading = await detail(ctx).locator('h2').first().innerText();
-        ctx.assert(heading === name, `la página muestra "${heading}" tras cancelar, no "${name}"`);
-        ctx.assert((await detail(ctx).innerText()).includes(name), 'el nombre guardado no está en la página');
+        ctx.assert((await visible(ctx, '[data-bot-editor]').count()) === 0, 'el editor sigue abierto tras cancelar');
+        ctx.assert((await visible(ctx, '[data-bot]').filter({ has: ctx.page.getByRole('link', { name, exact: true }) }).count()) === 1, 'el nombre guardado no está en la lista');
+        ctx.assert((await visible(ctx, '[data-bot]').filter({ hasText: `${name} escrito` }).count()) === 0, 'el nombre escrito se guardó');
       },
     },
     {
@@ -193,20 +188,21 @@ module.exports = {
           await setConfirm(ctx, 'accept');
         }
         await checkStep(ctx, 'cancelar el borrado');
-        ctx.assert((await detail(ctx).innerText()).includes(BOT_DELETE), 'el bot desapareció de su página tras cancelar');
-        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).waitFor({ timeout: 10000 });
+        ctx.assert((await visible(ctx, '[data-bot-header]').innerText()).includes(BOT_DELETE), 'el bot desapareció de su página tras cancelar');
+        await detail(ctx).getByRole('button', { name: 'Eliminar', exact: true }).waitFor({ timeout: 10000 });
         await openBotList(ctx);
         ctx.assert((await visible(ctx, '[data-bot]').filter({ hasText: BOT_DELETE }).count()) === 1, 'el bot no está en la lista tras cancelar');
       },
     },
     {
+      // A bot that does not exist is opened from its page's address: the page says so, and its back link opens the list.
       name: 'detalle: un bot que no existe dice que no se encontró y Volver a los bots lleva a la lista sin recargar',
       fn: async (ctx) => {
         await ctx.goto('/bots/bot/no-existe-pantalla');
-        await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
+        await visible(ctx, '[data-bot-chat]').waitFor({ timeout: 10000 });
         await markDocument(ctx);
-        ctx.assert((await detail(ctx).innerText()).includes('Este bot no existe.'), 'el bot inexistente no se dice');
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Volver a los bots', exact: true }).click();
+        ctx.assert((await visible(ctx, '[data-bot-chat]').innerText()).includes('No se encontró este bot.'), 'el bot inexistente no se dice');
+        await visible(ctx, '[data-bot-chat]').getByRole('button', { name: 'Volver a los bots', exact: true }).click();
         await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'volver a los bots desde un bot inexistente');
       },
@@ -220,7 +216,6 @@ module.exports = {
         await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR });
         const id = await openBot(ctx, name);
         await markDocument(ctx);
-        await detail(ctx).getByRole('button', { name: 'Editar', exact: true }).click();
         await fillBotEditor(ctx, { name: renamed });
         await editor(ctx).getByRole('button', { name: 'Guardar', exact: true }).click();
         await waitNotice(ctx, 'Bot guardado.');
@@ -258,24 +253,24 @@ module.exports = {
         const name = `${BOT} historial abierto`;
         const memory = `Recuerdo historial ${TAG}`;
         const id = await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR }).then(() => openBot(ctx, name));
-        await openBotTab(ctx, 'Historial de cambios', '[data-bot-changes]');
+        await openBotTab(ctx, 'Historial', '[data-bot-changes]');
         await markDocument(ctx);
         // The history stays open while the memory changes in its own tab, and comes back by the sidebar, the list and the page.
         const backToPage = async () => {
           await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
           await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
           await visible(ctx, `[data-bot] a[href="/bots/bot/${id}"]`).click();
-          await detail(ctx).waitFor({ timeout: 10000 });
+          await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
         };
         await backToPage();
-        await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-memory]');
         await visible(ctx, '[data-bot-memory]').getByRole('button', { name: 'Nuevo recuerdo', exact: true }).click();
         await visible(ctx, '[data-memory-editor]').locator('textarea[name="content"]').fill(memory);
         await visible(ctx, '[data-memory-editor]').getByRole('button', { name: 'Guardar', exact: true }).click();
         await waitNotice(ctx, 'Recuerdo guardado.');
         await checkStep(ctx, 'guardar el recuerdo en Memoria');
         await backToPage();
-        await openBotTab(ctx, 'Historial de cambios', '[data-bot-changes]');
+        await openBotTab(ctx, 'Historial', '[data-bot-changes]');
         await checkStep(ctx, 'volver al historial');
         await visible(ctx, '[data-bot-changes]').getByText(memory, { exact: false }).first().waitFor({ timeout: 10000 });
       },
@@ -290,14 +285,14 @@ module.exports = {
           await openBotList(ctx);
           await markDocument(ctx);
           await checkFit(ctx, 'lista en 360 px', '[data-bots-list]');
-          await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+          await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
           await editor(ctx).waitFor({ timeout: 10000 });
           await checkFit(ctx, 'alta en 360 px', '[data-bot-editor]');
           await visible(ctx, '[data-bot-editor]').getByRole('button', { name: 'Cancelar', exact: true }).click();
-          await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).waitFor({ timeout: 10000 });
+          await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().waitFor({ timeout: 10000 });
           await botLink(ctx, BOT_PHONE).click();
-          await detail(ctx).waitFor({ timeout: 10000 });
-          await checkFit(ctx, 'página del bot en 360 px', '[data-bot-detail]');
+          await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
+          await checkFit(ctx, 'página del bot en 360 px', '[data-bot-panel]');
           await checkStep(ctx, 'recorrido en 360 px');
           await helpers.shot(ctx, 'bots-screens-bot-360.png');
         } finally {

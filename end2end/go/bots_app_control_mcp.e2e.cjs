@@ -39,7 +39,7 @@ async function setUp(ctx, label, toolsets = [{ value: 'integrations', on: true }
 async function openMCP(ctx, name) {
   await openBot(ctx, name);
   await markDocument(ctx);
-  await openBotTab(ctx, 'Servidores MCP', '[data-bot-mcp]');
+  await openBotTab(ctx, 'Conexiones', '[data-bot-mcp]');
   await checkStep(ctx, 'abrir la pestaña Servidores MCP');
 }
 

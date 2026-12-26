@@ -61,10 +61,11 @@ async function fillBot(ctx, values) {
   return editor;
 }
 
-// Opens the detail tab of a bot from the list.
+// Opens the settings tab of a bot from the list: its name opens its page (S5), and the settings tab is the form (S8).
 async function openBotFromList(ctx, name) {
   await openList(ctx);
   await visible(ctx, '[data-bot]').filter({ hasText: name }).getByRole('link', { name, exact: true }).click();
+  await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
   await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
 }
 
@@ -84,7 +85,7 @@ module.exports = {
       name: 'lista: crea un bot con sus campos y la lista lo muestra con su modelo y su directorio',
       fn: async (ctx) => {
         await openList(ctx);
-        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
         const editor = await fillBot(ctx, { name: BOT, prompt: 'Responde breve.', workdir: WORKDIR });
         await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
         await ctx.page.getByText('Bot creado.').first().waitFor({ timeout: 10000 });
@@ -101,7 +102,7 @@ module.exports = {
       fn: async (ctx) => {
         const typed = `Typed ${TAG}`;
         await openList(ctx);
-        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
         const editor = await fillBot(ctx, { name: typed, prompt: 'Conserva esto.', workdir: 'relative/dir' });
         await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
         await ctx.page.getByText('the directory must be an absolute path').first().waitFor({ timeout: 10000 });
@@ -118,25 +119,26 @@ module.exports = {
       fn: async (ctx) => {
         await openBotFromList(ctx, BOT);
         const detail = visible(ctx, '[data-bot-detail]');
-        const summary = await detail.innerText();
-        ctx.assert(summary.includes(WORKDIR), 'el detalle no muestra el directorio');
-        ctx.assert(summary.includes('Responde breve.'), 'el detalle no muestra el prompt');
+        // The settings tab is the bot form with the stored values (S8): they are read from its fields.
+        const form = visible(ctx, '[data-bot-editor]');
+        ctx.assert((await form.locator('input[name="workdir"]').inputValue()) === WORKDIR, 'el detalle no muestra el directorio');
+        ctx.assert((await form.locator('textarea[name="system_prompt"]').inputValue()) === 'Responde breve.', 'el detalle no muestra el prompt');
         await shot(ctx, 'bots-2-detail.png');
 
-        await detail.getByRole('button', { name: 'Editar', exact: true }).click();
+        // The settings tab opens the bot form itself (no Editar step, S8).
         const editor = await fillBot(ctx, { name: BOT_EDITED, prompt: 'Responde breve y con ejemplos.', workdir: WORKDIR });
         await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
         await ctx.page.getByText('Bot guardado.').first().waitFor({ timeout: 10000 });
-        const saved = await visible(ctx, '[data-bot-detail]').innerText();
-        ctx.assert(saved.includes(BOT_EDITED), 'el nombre editado no se muestra');
-        ctx.assert(saved.includes('Responde breve y con ejemplos.'), 'el prompt editado no se muestra');
+        const saved = visible(ctx, '[data-bot-editor]');
+        ctx.assert((await saved.locator('input[name="name"]').inputValue()) === BOT_EDITED, 'el nombre editado no se muestra');
+        ctx.assert((await saved.locator('textarea[name="system_prompt"]').inputValue()) === 'Responde breve y con ejemplos.', 'el prompt editado no se muestra');
       },
     },
     {
       name: 'memoria: añade, edita y borra un recuerdo del bot',
       fn: async (ctx) => {
         await openBotFromList(ctx, BOT_EDITED);
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Memoria', exact: true }).click();
+        await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Conocimiento', exact: true }).click();
         const memory = visible(ctx, '[data-bot-memory]');
         await memory.waitFor({ timeout: 10000 });
 
@@ -164,7 +166,7 @@ module.exports = {
       name: 'skills: crea, edita y borra una skill markdown; su nombre no cambia al editarla',
       fn: async (ctx) => {
         await openBotFromList(ctx, BOT_EDITED);
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Skills', exact: true }).click();
+        await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Conocimiento', exact: true }).click();
         const skills = visible(ctx, '[data-bot-skills]');
         await skills.waitFor({ timeout: 10000 });
 

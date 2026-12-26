@@ -24,17 +24,19 @@ module.exports = {
         await createBot(ctx, { name: BOT, provider: PROVIDER, workdir: WORKDIR });
         await openBot(ctx, BOT);
         await markDocument(ctx);
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Chat', exact: true }).click();
+        await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Chat', exact: true }).click();
         const chat = visible(ctx, '[data-bot-chat]');
         await chat.waitFor({ timeout: 10000 });
         await checkStep(ctx, 'abrir el chat desde la página del bot');
 
+        // The bot's page is its shell (header and tab row, S5); its default tab is the chat, so the link returns to that page.
         await chat.getByRole('link', { name: 'Volver al bot', exact: true }).click();
-        await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
+        await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'volver al bot desde el chat');
-        const heading = await visible(ctx, '[data-bot-detail]').locator('h2').first().innerText();
+        const heading = await visible(ctx, '[data-bot-header]').locator('h1').first().innerText();
         ctx.assert(heading === BOT, `la página muestra "${heading}" tras volver, no "${BOT}"`);
-        ctx.assert((await visible(ctx, '[data-bot-chat]').count()) === 0, 'el chat sigue visible tras volver al bot');
+        ctx.assert((await visible(ctx, '[data-bot-tabs] [data-bot-tab="chat"]').getAttribute('aria-current')) === 'true', 'la pestaña Chat no queda abierta tras volver al bot');
+        await visible(ctx, '[data-bot-chat]').waitFor({ timeout: 10000 });
       },
     },
   ],
