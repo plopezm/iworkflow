@@ -80,7 +80,8 @@ func (h *Handlers) botPanel(ctx context.Context, id string, tab state.BotTab, se
 	case state.BotTabHistory:
 		return h.ChangesPage(ctx, id)
 	case state.BotTabSettings:
-		return components.BotDetail(h.botDetail(ctx, id, state.BotDetail{ID: id}))
+		// The settings tab is the bot form, open with the stored values; its network exceptions and deletion are under it.
+		return components.BotDetail(h.withStoredEditor(ctx, id, h.botDetail(ctx, id, state.BotDetail{ID: id})))
 	default:
 		return h.ChatPage(ctx, id, session)
 	}

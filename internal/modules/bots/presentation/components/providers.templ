@@ -5,12 +5,11 @@ import (
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
-// Providers is the providers screen: the list of providers and the editor of one. Every action replaces the host with
-// the screen again, so the outcome shows where the user is looking. The secret is never rendered: the editor's field
-// starts empty and the screen only says whether a key is stored.
+// Providers is the providers screen: the list of providers in a card, and the editor of one in a card beside it on a desktop
+// (S8). Every action replaces the host with the screen again, so the outcome shows where the user is looking. The secret is never
+// rendered: the editor's field starts empty and the screen only says whether a key is stored.
 templ Providers(view state.ProvidersScreen) {
 	<section id={ state.ProvidersHostID } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bots-providers>
-		<h2 class="text-base font-semibold text-fg">{ msgProvidersTitle.T(ctx) }</h2>
 		<p class="muted text-sm">{ msgProvidersIntro.T(ctx) }</p>
 		if view.Notice != state.NoticeNone {
 			@ui.Badge(noticeText(ctx, view.Notice), "ok")
@@ -18,26 +17,28 @@ templ Providers(view state.ProvidersScreen) {
 		if view.Failure != "" {
 			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
 		}
-		<div class="stack gap-3" data-providers-list>
-			<div class="row justify-between gap-2">
-				<span class="text-sm font-medium text-fg">{ msgTabProviders.T(ctx) }</span>
-				<button type="button" class="btn-primary" hx-get={ state.ProviderEditorURL("") } hx-target="#bots-provider-editor" hx-swap="morph:outerHTML">{ msgNewProvider.T(ctx) }</button>
+		<div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_22rem] md:items-start" data-providers-split>
+			<div class="min-w-0">
+				@listCard(domID("providers-title", ""), msgProvidersTitle.T(ctx), newAction(msgNewProvider.T(ctx), state.ProviderEditorURL(""), "#bots-provider-editor", nil), templ.Attributes{"data-providers-list": ""}) {
+					if len(view.Rows) == 0 {
+						<p class="muted px-3 py-3 text-sm">{ msgNoProviders.T(ctx) }</p>
+					}
+					<div class="divide-y divide-border">
+						for _, row := range view.Rows {
+							@providerRow(row)
+						}
+					</div>
+				}
 			</div>
-			if len(view.Rows) == 0 {
-				<p class="muted text-sm">{ msgNoProviders.T(ctx) }</p>
-			}
-			for _, row := range view.Rows {
-				@providerRow(row)
-			}
+			@ProviderEditor(view.Editor)
 		</div>
-		@ProviderEditor(view.Editor)
 	</section>
 }
 
 // providerRow is one provider: its protocol, whether a key is stored (never the key), and its actions. A provider in
 // use by a bot cannot be deleted, so its delete is disabled.
 templ providerRow(row state.ProviderRow) {
-	<div id={ domID("provider-row", row.ID) } class="stack gap-1.5 rounded-xl border border-border/60 p-3" data-provider={ row.ID }>
+	<div id={ domID("provider-row", row.ID) } class="stack gap-1.5 px-3 py-2.5" data-provider={ row.ID }>
 		<div class="row justify-between gap-2 flex-wrap">
 			<div class="stack gap-1 min-w-0">
 				<span class="row gap-1.5 flex-wrap">
@@ -69,42 +70,48 @@ templ providerRow(row state.ProviderRow) {
 	</div>
 }
 
-// ProviderEditor is the form of one provider. It is also the answer of the editor endpoint, so it carries its own id.
+// ProviderEditor is the form of one provider, in its card. It is also the answer of the editor endpoint, so it carries its own id.
 templ ProviderEditor(form state.ProviderForm) {
-	<div id="bots-provider-editor" class="stack gap-3 rounded-xl border border-border/60 p-3" data-provider-editor>
-		if form.ID == "" {
-			<h3 class="text-sm font-semibold text-fg">{ msgNewProvider.T(ctx) }</h3>
-		} else {
-			<h3 class="text-sm font-semibold text-fg">{ msgEditProvider.T(ctx) }</h3>
-		}
-		if form.Failure != "" {
-			@ui.ErrorText(msgActionFailed.T(ctx) + " " + form.Failure)
-		}
-		<form id={ domID("provider-form", form.ID) } class="stack gap-3" hx-post={ state.ProviderSavePath } hx-target={ providersTarget } hx-swap="morph:outerHTML" data-provider-form>
-			<input type="hidden" name="id" value={ form.ID }/>
-			@ui.TextField(ui.FieldProps{Label: msgProviderName.T(ctx), Name: "name", Value: form.Name, Required: true})
-			@ui.SelectField(ui.SelectFieldProps{Label: msgProviderKind.T(ctx), Name: "kind", Value: form.Kind, Options: kindOptions(ctx)})
-			@ui.SelectField(ui.SelectFieldProps{Label: msgProviderCredential.T(ctx), Name: "credential", Value: form.Credential, Options: credentialOptions(ctx)})
-			@ui.TextField(ui.FieldProps{Label: msgProviderBaseURL.T(ctx), Name: "base_url", Value: form.BaseURL, Placeholder: "https://api.example.com/v1"})
-			<label class="stack gap-1.5">
-				<span class="text-sm font-medium text-fg">{ msgProviderSecret.T(ctx) }</span>
-				<input type="password" name="secret" class="input" autocomplete="new-password" value=""/>
-			</label>
-			if form.HasSecret {
-				<p class="muted text-xs">{ msgSecretStored.T(ctx) }</p>
-				<label class="row gap-2 text-sm">
-					<input type="checkbox" name="clear_secret" value="1" checked?={ form.ClearSecret }/>
-					<span>{ msgClearSecret.T(ctx) }</span>
-				</label>
-			} else {
-				<p class="muted text-xs">{ msgSecretNone.T(ctx) }</p>
-			}
-			<div class="row gap-2">
-				<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
-				if form.ID != "" {
-					<button type="button" class="btn-ghost" hx-get={ state.ProviderEditorURL("") } hx-target="#bots-provider-editor" hx-swap="morph:outerHTML">{ msgCancel.T(ctx) }</button>
+	<section class="sidebar-card" id="bots-provider-editor" aria-labelledby={ domID("provider-editor-title", form.ID) } data-provider-editor>
+		<header class="sidebar-card-head flex items-center px-3">
+			<h3 id={ domID("provider-editor-title", form.ID) } class="min-w-0 break-words py-2 text-[13px] font-semibold text-fg">
+				if form.ID == "" {
+					{ msgNewProvider.T(ctx) }
+				} else {
+					{ msgEditProvider.T(ctx) }
 				}
-			</div>
-		</form>
-	</div>
+			</h3>
+		</header>
+		<div class="stack gap-3 border-t border-border p-3">
+			if form.Failure != "" {
+				@ui.ErrorText(msgActionFailed.T(ctx) + " " + form.Failure)
+			}
+			<form id={ domID("provider-form", form.ID) } class="stack gap-3" hx-post={ state.ProviderSavePath } hx-target={ providersTarget } hx-swap="morph:outerHTML" data-provider-form>
+				<input type="hidden" name="id" value={ form.ID }/>
+				@ui.TextField(ui.FieldProps{Label: msgProviderName.T(ctx), Name: "name", Value: form.Name, Required: true})
+				@ui.SelectField(ui.SelectFieldProps{Label: msgProviderKind.T(ctx), Name: "kind", Value: form.Kind, Options: kindOptions(ctx)})
+				@ui.SelectField(ui.SelectFieldProps{Label: msgProviderCredential.T(ctx), Name: "credential", Value: form.Credential, Options: credentialOptions(ctx)})
+				@ui.TextField(ui.FieldProps{Label: msgProviderBaseURL.T(ctx), Name: "base_url", Value: form.BaseURL, Placeholder: "https://api.example.com/v1"})
+				<label class="stack gap-1.5">
+					<span class="text-sm font-medium text-fg">{ msgProviderSecret.T(ctx) }</span>
+					<input type="password" name="secret" class="input" autocomplete="new-password" value=""/>
+				</label>
+				if form.HasSecret {
+					<p class="muted text-xs">{ msgSecretStored.T(ctx) }</p>
+					<label class="row gap-2 text-sm">
+						<input type="checkbox" name="clear_secret" value="1" checked?={ form.ClearSecret }/>
+						<span>{ msgClearSecret.T(ctx) }</span>
+					</label>
+				} else {
+					<p class="muted text-xs">{ msgSecretNone.T(ctx) }</p>
+				}
+				<div class="row gap-2">
+					<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
+					if form.ID != "" {
+						<button type="button" class="btn-ghost" hx-get={ state.ProviderEditorURL("") } hx-target="#bots-provider-editor" hx-swap="morph:outerHTML">{ msgCancel.T(ctx) }</button>
+					}
+				</div>
+			</form>
+		</div>
+	</section>
 }

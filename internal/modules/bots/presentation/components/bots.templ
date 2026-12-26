@@ -17,7 +17,7 @@ templ Bots(view state.BotsScreen) {
 			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
 		}
 		if view.Editor != nil {
-			@BotEditor(*view.Editor, view.Providers, state.BotSavePath, botsListTarget, state.BotsScreenPath, "")
+			@BotEditor(*view.Editor, view.Providers, state.BotSavePath, botsListTarget, state.BotsScreenPath, botsListTarget, "")
 		} else {
 			<div class="row flex-wrap items-center justify-between gap-3">
 				<p class="muted min-w-0 max-w-prose text-sm">{ msgBotsIntro.T(ctx) }</p>
@@ -112,8 +112,9 @@ templ botRow(bot state.BotView) {
 	</article>
 }
 
-// BotDetail is the settings tab of one bot: its summary, or its editor, with the outcome of the last action. Its actions replace
-// the detail host, so the settings tab is the one that answers.
+// BotDetail is the settings tab of one bot: the bot form open, with the outcome of the last action, then the network exceptions
+// and the deletion, each in its card. A bot whose form is not open (its summary, from the screen route) keeps its edit button.
+// The form's actions replace the detail host, so the settings tab is the one that answers.
 templ BotDetail(view state.BotDetail) {
 	<section id={ state.BotDetailHostID(view.ID) } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bot-detail>
 		if view.Notice != state.NoticeNone {
@@ -128,20 +129,30 @@ templ BotDetail(view state.BotDetail) {
 			@ui.ErrorText(msgBotNotFound.T(ctx))
 			@botsBackButton()
 		} else {
-			if view.Editor == nil {
+			if view.Editor != nil {
+				@BotEditor(*view.Editor, view.Providers, state.BotSaveURL(view.ID), detailHost(view.ID), state.SectionPath(state.SectionBots), "closest [data-bots-shell]", view.ID)
+			} else {
 				<div class="row justify-end gap-2 flex-wrap">
 					<button type="button" class="btn-ghost" hx-get={ state.BotEditorURL(view.ID) } hx-target={ detailHost(view.ID) } hx-swap="morph:outerHTML">{ msgEdit.T(ctx) }</button>
-					<button type="button" class="btn-ghost" hx-post={ state.BotDeleteURL(view.ID) } hx-confirm={ msgConfirmDeleteBot.T(ctx) } hx-target={ detailHost(view.ID) } hx-swap="morph:outerHTML">{ msgDelete.T(ctx) }</button>
 				</div>
-			}
-			if view.Editor != nil {
-				@BotEditor(*view.Editor, view.Providers, state.BotSaveURL(view.ID), detailHost(view.ID), state.BotScreenURL(view.ID), view.ID)
-			} else {
 				@botSummary(view.Bot)
-				@BotExceptions(view)
 			}
+			@BotExceptions(view)
+			@botDeleteCard(view.ID)
 		}
 	</section>
+}
+
+// botDeleteCard is the deletion of the bot, in its own card (S8). Its action asks first, and it answers the detail host.
+templ botDeleteCard(id string) {
+	@listCard(domID("bot-delete-title", id), msgDeleteBotTitle.T(ctx), botDeleteAction(id), templ.Attributes{"data-bot-delete": ""}) {
+		<p class="muted px-3 py-3 text-sm">{ msgDeleteBotHint.T(ctx) }</p>
+	}
+}
+
+// botDeleteAction is the deletion's button, in the head of its card: the one destructive action of the settings tab.
+templ botDeleteAction(id string) {
+	<button type="button" class="btn-secondary my-1.5 min-h-11 text-error md:min-h-0" hx-post={ state.BotDeleteURL(id) } hx-confirm={ msgConfirmDeleteBot.T(ctx) } hx-target={ detailHost(id) } hx-swap="morph:outerHTML">{ msgDelete.T(ctx) }</button>
 }
 
 // botsBackButton returns to the list of bots, in the same shell.
@@ -201,63 +212,69 @@ templ botSummary(bot state.BotView) {
 	</div>
 }
 
-// BotEditor is the form of a bot, for a new one or a stored one. The action sends it, target is the screen it replaces and
-// cancel is the screen it returns to. A refused save keeps every value that was typed, the toolsets included.
-templ BotEditor(form state.BotForm, providers []state.ProviderOption, action string, target string, cancel string, key string) {
-	<form id={ domID("bot-editor", key) } class="stack gap-3 rounded-xl border border-border/60 p-3" hx-post={ action } hx-target={ target } hx-swap="morph:outerHTML" data-bot-editor>
-		if form.Existing {
-			<h3 class="text-sm font-semibold text-fg">{ msgEditBotTitle.T(ctx) }</h3>
-		} else {
-			<h3 class="text-sm font-semibold text-fg">{ msgNewBotTitle.T(ctx) }</h3>
-		}
-		@ui.TextField(ui.FieldProps{Label: msgBotName.T(ctx), Name: "name", Value: form.Name, Required: true})
-		@ui.TextArea(ui.FieldProps{Label: msgBotPrompt.T(ctx), Name: "system_prompt", Value: form.SystemPrompt, Large: true})
-		@ui.SelectField(ui.SelectFieldProps{Label: msgBotChatProvider.T(ctx), Name: "chat_provider", Value: form.ChatProviderID, Placeholder: msgChooseProvider.T(ctx), Required: true, Options: providerChoices(providers)})
-		@ui.TextField(ui.FieldProps{Label: msgBotChatModel.T(ctx), Name: "chat_model", Value: form.ChatModel, Required: true})
-		@ui.SelectField(ui.SelectFieldProps{Label: msgBotEffort.T(ctx), Name: "effort", Value: form.Effort, Placeholder: msgEffortDefault.T(ctx), Options: effortChoices(ctx)})
-		@ui.SelectField(ui.SelectFieldProps{Label: msgBotEmbeddingProvider.T(ctx), Name: "embedding_provider", Value: form.EmbeddingProviderID, Placeholder: msgNoEmbeddings.T(ctx), Options: providerChoices(providers)})
-		@ui.TextField(ui.FieldProps{Label: msgBotEmbeddingModel.T(ctx), Name: "embedding_model", Value: form.EmbeddingModel})
-		@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true})
-		<p class="muted text-xs">{ msgBotWorkdirHint.T(ctx) }</p>
-		<fieldset class="stack gap-1.5">
-			<legend class="text-sm font-medium text-fg">{ msgBotToolsets.T(ctx) }</legend>
-			for _, toolset := range form.Toolsets {
-				<label class="row gap-2 text-sm">
-					<input type="checkbox" name="toolsets" value={ toolset.Value } checked?={ toolset.Checked }/>
-					<span>{ toolsetText(ctx, toolset.Value) }</span>
-				</label>
-			}
-		</fieldset>
-		if form.Existing {
-			<fieldset class="stack gap-1.5" data-bot-workspaces>
-				<legend class="text-sm font-medium text-fg">{ msgBotWorkspaces.T(ctx) }</legend>
-				<p class="muted text-xs">{ msgBotWorkspacesHint.T(ctx) }</p>
-				if len(form.Workspaces) == 0 {
-					<p class="muted text-sm">{ msgNoWorkspaces.T(ctx) }</p>
-				}
-				for _, workspace := range form.Workspaces {
-					<div class="stack gap-0.5 text-sm">
-						<span class="break-all">{ workspace.Name }: { workspace.Path }</span>
-						if workspace.Refused {
-							<span class="muted text-xs">{ msgWorkspaceRefused.T(ctx) }</span>
-						} else {
-							<label class="row gap-2">
-								<input type="checkbox" name="workspace" value={ workspace.ID } checked?={ workspace.Visible }/>
-								<span>{ msgWorkspaceSee.T(ctx) }</span>
-							</label>
-							<label class="row gap-2">
-								<input type="checkbox" name="workspace_write" value={ workspace.ID } checked?={ workspace.Write }/>
-								<span>{ msgWorkspaceWrite.T(ctx) }</span>
-							</label>
-						}
-					</div>
+// BotEditor is the form of a bot, for a new one or a stored one, in its card. The action sends it, target is the screen it
+// replaces and cancel is the screen the cancel button goes to, swapped into cancelTarget. The status sits next to the name, and the
+// other fields are in two columns on a desktop. A refused save keeps every value that was typed, the toolsets included.
+templ BotEditor(form state.BotForm, providers []state.ProviderOption, action string, target string, cancel string, cancelTarget string, key string) {
+	@formCard(domID("bot-editor-title", key), pick(form.Existing, msgEditBotTitle.T(ctx), msgNewBotTitle.T(ctx))) {
+		<form id={ domID("bot-editor", key) } class="stack gap-4" hx-post={ action } hx-target={ target } hx-swap="morph:outerHTML" data-bot-editor>
+			<div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem] md:items-end" data-bot-editor-head>
+				@ui.TextField(ui.FieldProps{Label: msgBotName.T(ctx), Name: "name", Value: form.Name, Required: true})
+				@ui.SelectField(ui.SelectFieldProps{Label: msgBotStatus.T(ctx), Name: "status", Value: statusValue(form.Paused), Options: statusChoices(ctx)})
+			</div>
+			<div class="grid gap-3 md:grid-cols-2" data-bot-editor-fields>
+				<div class="md:col-span-2">
+					@ui.TextArea(ui.FieldProps{Label: msgBotPrompt.T(ctx), Name: "system_prompt", Value: form.SystemPrompt, Large: true})
+				</div>
+				@ui.SelectField(ui.SelectFieldProps{Label: msgBotChatProvider.T(ctx), Name: "chat_provider", Value: form.ChatProviderID, Placeholder: msgChooseProvider.T(ctx), Required: true, Options: providerChoices(providers)})
+				@ui.TextField(ui.FieldProps{Label: msgBotChatModel.T(ctx), Name: "chat_model", Value: form.ChatModel, Required: true})
+				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEffort.T(ctx), Name: "effort", Value: form.Effort, Placeholder: msgEffortDefault.T(ctx), Options: effortChoices(ctx)})
+				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEmbeddingProvider.T(ctx), Name: "embedding_provider", Value: form.EmbeddingProviderID, Placeholder: msgNoEmbeddings.T(ctx), Options: providerChoices(providers)})
+				@ui.TextField(ui.FieldProps{Label: msgBotEmbeddingModel.T(ctx), Name: "embedding_model", Value: form.EmbeddingModel})
+				<div class="md:col-span-2 stack gap-1">
+					@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true})
+					<p class="muted text-xs">{ msgBotWorkdirHint.T(ctx) }</p>
+				</div>
+			</div>
+			<fieldset class="stack gap-1.5">
+				<legend class="text-sm font-medium text-fg">{ msgBotToolsets.T(ctx) }</legend>
+				for _, toolset := range form.Toolsets {
+					<label class="row gap-2 text-sm">
+						<input type="checkbox" name="toolsets" value={ toolset.Value } checked?={ toolset.Checked }/>
+						<span>{ toolsetText(ctx, toolset.Value) }</span>
+					</label>
 				}
 			</fieldset>
-		}
-		@ui.SelectField(ui.SelectFieldProps{Label: msgBotStatus.T(ctx), Name: "status", Value: statusValue(form.Paused), Options: statusChoices(ctx)})
-		<div class="row gap-2">
-			<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
-			<button type="button" class="btn-ghost" hx-get={ cancel } hx-target={ target } hx-swap="morph:outerHTML">{ msgCancel.T(ctx) }</button>
-		</div>
-	</form>
+			if form.Existing {
+				<fieldset class="stack gap-1.5" data-bot-workspaces>
+					<legend class="text-sm font-medium text-fg">{ msgBotWorkspaces.T(ctx) }</legend>
+					<p class="muted text-xs">{ msgBotWorkspacesHint.T(ctx) }</p>
+					if len(form.Workspaces) == 0 {
+						<p class="muted text-sm">{ msgNoWorkspaces.T(ctx) }</p>
+					}
+					for _, workspace := range form.Workspaces {
+						<div class="stack gap-0.5 text-sm">
+							<span class="break-all">{ workspace.Name }: { workspace.Path }</span>
+							if workspace.Refused {
+								<span class="muted text-xs">{ msgWorkspaceRefused.T(ctx) }</span>
+							} else {
+								<label class="row gap-2">
+									<input type="checkbox" name="workspace" value={ workspace.ID } checked?={ workspace.Visible }/>
+									<span>{ msgWorkspaceSee.T(ctx) }</span>
+								</label>
+								<label class="row gap-2">
+									<input type="checkbox" name="workspace_write" value={ workspace.ID } checked?={ workspace.Write }/>
+									<span>{ msgWorkspaceWrite.T(ctx) }</span>
+								</label>
+							}
+						</div>
+					}
+				</fieldset>
+			}
+			<div class="row gap-2">
+				<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
+				<button type="button" class="btn-ghost" hx-get={ cancel } hx-target={ cancelTarget } hx-swap="morph:outerHTML" data-bot-editor-cancel>{ msgCancel.T(ctx) }</button>
+			</div>
+		</form>
+	}
 }

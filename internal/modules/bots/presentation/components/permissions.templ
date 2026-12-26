@@ -42,37 +42,41 @@ templ PermissionsAnswer(view state.PermissionsScreen) {
 	@PermissionsBody(view)
 }
 
-// PermissionsBody is the part of the permissions screen that the poll refreshes: the lists, without the notice.
+// PermissionsBody is the part of the permissions screen that the poll refreshes: the title, then three cards, the requests
+// waiting for the user, the allowances in force and the requests decided. It does not carry the notice.
 templ PermissionsBody(view state.PermissionsScreen) {
 	<h2 class="text-base font-semibold text-fg">{ msgPermissionsTitle.T(ctx) }</h2>
 	<p class="muted text-sm">{ msgPermissionsIntro.T(ctx) }</p>
-	<div class="stack gap-2" data-permissions-open>
-		<span class="text-sm font-medium text-fg">{ msgOpenRequests.T(ctx) }</span>
+	@listCard("permissions-open-title", msgOpenRequests.T(ctx), nil, templ.Attributes{"data-permissions-open": ""}) {
 		if len(view.Open) == 0 {
-			<p class="muted text-sm">{ msgNoOpenRequests.T(ctx) }</p>
+			<p class="muted px-3 py-3 text-sm">{ msgNoOpenRequests.T(ctx) }</p>
 		}
-		for _, row := range view.Open {
-			@permissionRequest(row)
-		}
-	</div>
-	<div class="stack gap-2" data-permissions-grants>
-		<span class="text-sm font-medium text-fg">{ msgGrantsTitle.T(ctx) }</span>
+		<div class="divide-y divide-border">
+			for _, row := range view.Open {
+				@permissionRequest(row)
+			}
+		</div>
+	}
+	@listCard("permissions-grants-title", msgGrantsTitle.T(ctx), nil, templ.Attributes{"data-permissions-grants": ""}) {
 		if len(view.Grants) == 0 {
-			<p class="muted text-sm">{ msgNoGrants.T(ctx) }</p>
+			<p class="muted px-3 py-3 text-sm">{ msgNoGrants.T(ctx) }</p>
 		}
-		for _, grant := range view.Grants {
-			@permissionGrant(grant)
-		}
-	</div>
-	<div class="stack gap-2" data-permissions-decided>
-		<span class="text-sm font-medium text-fg">{ msgDecidedRequests.T(ctx) }</span>
+		<div class="divide-y divide-border">
+			for _, grant := range view.Grants {
+				@permissionGrant(grant)
+			}
+		</div>
+	}
+	@listCard("permissions-decided-title", msgDecidedRequests.T(ctx), nil, templ.Attributes{"data-permissions-decided": ""}) {
 		if len(view.Decided) == 0 {
-			<p class="muted text-sm">{ msgNoDecidedRequests.T(ctx) }</p>
+			<p class="muted px-3 py-3 text-sm">{ msgNoDecidedRequests.T(ctx) }</p>
 		}
-		for _, row := range view.Decided {
-			@decidedRequest(row)
-		}
-	</div>
+		<div class="divide-y divide-border">
+			for _, row := range view.Decided {
+				@decidedRequest(row)
+			}
+		</div>
+	}
 }
 
 templ permissionsNotice(view state.PermissionsScreen) {
@@ -90,7 +94,7 @@ templ permissionsNotice(view state.PermissionsScreen) {
 // its own request: the decision travels with its button (hx-vals), not with an enclosing form, so the answer still sends
 // its decision after its button has lost the focus.
 templ permissionRequest(row state.PermissionRow) {
-	<div id={ "permission-request-" + row.ID } class="stack gap-2 rounded-xl border border-border/60 p-3" data-permission-request={ row.ID }>
+	<div id={ "permission-request-" + row.ID } class="stack gap-2 px-3 py-3" data-permission-request={ row.ID }>
 		<div class="row justify-between gap-2 flex-wrap">
 			<span class="text-sm font-semibold">{ row.BotName }</span>
 			<span class="text-xs text-muted">{ msgColRequested.T(ctx) } { row.CreatedAt }</span>
@@ -130,7 +134,7 @@ templ permissionDetail(row state.PermissionRow) {
 
 // decidedRequest is a request the user has answered, with who answered and when.
 templ decidedRequest(row state.PermissionRow) {
-	<div id={ "permission-decided-" + row.ID } class="stack gap-1 rounded-xl border border-border/60 p-3" data-permission-decided={ row.ID }>
+	<div id={ "permission-decided-" + row.ID } class="stack gap-1 px-3 py-3" data-permission-decided={ row.ID }>
 		<div class="row justify-between gap-2 flex-wrap">
 			<span class="text-sm font-semibold">{ row.BotName }</span>
 			<span class="badge badge-muted">{ decisionText(ctx, row.Decision) }</span>
@@ -150,7 +154,7 @@ templ decidedRequest(row state.PermissionRow) {
 
 // permissionGrant is an allowance in force, with the button that revokes it. The revoke asks first.
 templ permissionGrant(grant state.GrantRow) {
-	<div id={ "permission-grant-" + grant.ID } class="stack gap-1.5 rounded-xl border border-border/60 p-3" data-permission-grant={ grant.ID }>
+	<div id={ "permission-grant-" + grant.ID } class="stack gap-1.5 px-3 py-3" data-permission-grant={ grant.ID }>
 		<div class="row justify-between gap-2 flex-wrap">
 			<span class="text-sm font-semibold">{ grant.BotName }</span>
 			<span class="badge badge-muted">{ grantKindText(ctx, grant.Once) }</span>
