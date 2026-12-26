@@ -11,10 +11,13 @@ import (
 
 var (
 	msgTabBots              = i18n.Msg{En: "Bots", Es: "Bots", Zh: "Bots", De: "Bots", Fr: "Bots"}
-	msgBotsTitle            = i18n.Msg{En: "Bots", Es: "Bots", Zh: "Bots", De: "Bots", Fr: "Bots"}
 	msgBotsIntro            = i18n.Msg{En: "Each bot has its own memory and skills and works only inside its assigned directory. It answers with the model of its chat provider.", Es: "Cada bot tiene su propia memoria y sus skills, y solo trabaja dentro de su directorio asignado. Responde con el modelo de su proveedor de chat.", Zh: "Each bot has its own memory and skills and works only inside its assigned directory. It answers with the model of its chat provider.", De: "Each bot has its own memory and skills and works only inside its assigned directory. It answers with the model of its chat provider.", Fr: "Each bot has its own memory and skills and works only inside its assigned directory. It answers with the model of its chat provider."}
 	msgNewBot               = i18n.Msg{En: "New bot", Es: "Nuevo bot", Zh: "New bot", De: "New bot", Fr: "New bot"}
-	msgNoBots               = i18n.Msg{En: "No bots yet.", Es: "Aún no hay bots.", Zh: "No bots yet.", De: "No bots yet.", Fr: "No bots yet."}
+	msgNoBots               = i18n.Msg{En: "No bots yet", Es: "Aún no hay bots", Zh: "No bots yet", De: "No bots yet", Fr: "No bots yet"}
+	msgNoBotsHint           = bilingual("Create a bot and give it a working directory.", "Crea un bot y asígnale un directorio de trabajo.")
+	msgNoBotsNeedsProvider  = bilingual("You need a chat provider first.", "Antes necesitas un proveedor de chat.")
+	msgConfigureProviders   = bilingual("Configure providers", "Configurar proveedores")
+	msgBotConfigure         = bilingual("Configure", "Configurar")
 	msgBotNotFound          = i18n.Msg{En: "This bot does not exist.", Es: "Este bot no existe.", Zh: "This bot does not exist.", De: "This bot does not exist.", Fr: "This bot does not exist."}
 	msgBackToBots           = i18n.Msg{En: "Back to bots", Es: "Volver a los bots", Zh: "Back to bots", De: "Back to bots", Fr: "Back to bots"}
 	msgNewBotTitle          = i18n.Msg{En: "New bot", Es: "Nuevo bot", Zh: "New bot", De: "New bot", Fr: "New bot"}

@@ -25,5 +25,5 @@ func TestDeleteOfTheLastBotShowsTheEmptyListMessage(t *testing.T) {
 	body := rec.Body.String()
 	at := strings.Index(body, state.BotsRowsID)
 	require.GreaterOrEqual(t, at, 0, "the list's rows are refreshed out of band")
-	assert.Contains(t, body[at:], "No bots yet.", "the refreshed list with no bots says it is empty")
+	assert.Contains(t, body[at:], "No bots yet", "the refreshed list with no bots says it is empty")
 }
