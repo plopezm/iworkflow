@@ -3181,6 +3181,12 @@ form[data-task-finish].htmx-request > .submit-progress {
   background: color-mix(in srgb, var(--c-accent) 9%, var(--c-surface-2));
 }
 
+/* The open conversation is a card that fills the panel: its log scrolls inside it, so the card does not grow past the panel. */
+[data-chat-main] > .sidebar-card {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 /* The knowledge tab stacks the memory and the skills screens. Each sizes to its content, and the tab scrolls them together:
    without it, each would take half the height and leave a gap between them. */
 [data-bot-knowledge] > section {
