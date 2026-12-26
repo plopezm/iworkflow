@@ -10,7 +10,9 @@ const (
 	// LocalSearchOff: nothing needs it (no active bot with the web toolset, or a provider is saved).
 	LocalSearchOff LocalSearchPhase = "off"
 	// LocalSearchDisabled: the app was started with the managed instance turned off.
-	LocalSearchDisabled   LocalSearchPhase = "disabled"
+	LocalSearchDisabled LocalSearchPhase = "disabled"
+	// LocalSearchNotEnabled: nothing is installed or started because the user has not said yes (unanswered or declined).
+	LocalSearchNotEnabled LocalSearchPhase = "not_enabled"
 	LocalSearchInstalling LocalSearchPhase = "installing"
 	LocalSearchStarting   LocalSearchPhase = "starting"
 	LocalSearchRunning    LocalSearchPhase = "running"
@@ -28,6 +30,25 @@ type LocalSearchStatus struct {
 // LocalSearchState reports the managed instance.
 type LocalSearchState interface {
 	Status() LocalSearchStatus
+}
+
+// SearchConsentStore keeps the answer to the first-run question about the managed search instance. Nothing is installed
+// or started without a yes.
+type SearchConsentStore interface {
+	// GetSearchConsent returns the stored answer; answered is false while nobody has answered.
+	GetSearchConsent(ctx context.Context) (enabled bool, answered bool, err error)
+	// SaveSearchConsent stores the answer, replacing an earlier one (the web search tab).
+	SaveSearchConsent(ctx context.Context, enabled bool) error
+	// ChooseSearchConsent stores the answer only when none is stored (the first-run dialog). It reports whether it stored it.
+	ChooseSearchConsent(ctx context.Context, enabled bool) (bool, error)
+}
+
+// LocalSearchLog receives the failures of the managed instance, once per occurrence. The app writes them to its log.
+type LocalSearchLog interface {
+	// Failed reports an installation or start that failed.
+	Failed(err error)
+	// Exited reports an instance that exited by itself.
+	Exited(err error)
 }
 
 // LocalSearchEngine installs and launches the managed search instance.

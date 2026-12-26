@@ -11,6 +11,9 @@ const (
 	WebDeletePath = "/bots/web/delete"
 	// WebStatusPath answers the state of the managed search instance: the content of WebInstanceID, refreshed by the tab.
 	WebStatusPath = "/bots/web/status"
+	// WebLocalEnablePath and WebLocalDisablePath turn the managed search instance on and off from the tab.
+	WebLocalEnablePath  = "/bots/web/local/enable"
+	WebLocalDisablePath = "/bots/web/local/disable"
 )
 
 // WebInstanceID is the element that shows the managed search instance. It listens for the refresh and keeps its place: only
@@ -24,6 +27,7 @@ type SearchPhase string
 const (
 	SearchOff        SearchPhase = "off"
 	SearchDisabled   SearchPhase = "disabled"
+	SearchNotEnabled SearchPhase = "not_enabled"
 	SearchInstalling SearchPhase = "installing"
 	SearchStarting   SearchPhase = "starting"
 	SearchRunning    SearchPhase = "running"
@@ -47,6 +51,10 @@ const (
 	NoticeExceptionAdded Notice = "exception_added"
 	// NoticeExceptionDeleted confirms a removed network exception.
 	NoticeExceptionDeleted Notice = "exception_deleted"
+	// NoticeLocalEnabled confirms that the managed search instance is turned on; it installs when a bot needs it.
+	NoticeLocalEnabled Notice = "local_enabled"
+	// NoticeLocalDisabled confirms that the managed search instance is turned off.
+	NoticeLocalDisabled Notice = "local_disabled"
 )
 
 // WebSearchForm is the web search form. The key is never part of it: the field starts empty and HasKey says whether one

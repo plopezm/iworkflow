@@ -49,6 +49,8 @@ func (s *StoredSearch) localSettings() (outbound.SearchSettings, error) {
 		return outbound.SearchSettings{}, ErrSearchNotConfigured
 	case outbound.LocalSearchFailed:
 		return outbound.SearchSettings{}, fmt.Errorf("%w: the local search failed (%s)", ErrLocalSearchUnavailable, status.Detail)
+	case outbound.LocalSearchNotEnabled:
+		return outbound.SearchSettings{}, fmt.Errorf("%w: the local search is not enabled: turn it on in the bots' web search, or save a provider there", ErrLocalSearchUnavailable)
 	default:
 		// Off means the demand of this very run has not been noticed yet.
 		return outbound.SearchSettings{}, fmt.Errorf("%w: it is still being installed or started, try again in a few minutes", ErrLocalSearchUnavailable)

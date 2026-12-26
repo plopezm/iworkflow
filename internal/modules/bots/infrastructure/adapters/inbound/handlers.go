@@ -8,6 +8,7 @@ package inbound
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -58,6 +59,7 @@ type UseCases struct {
 	Workspaces *application.WorkspaceAccess
 	// LocalSearch is the managed search instance the web search tab shows and refreshes.
 	LocalSearch          outbound.LocalSearchState
+	SetLocalSearch       *application.SetLocalSearch
 	GetWebSearch         *application.GetWebSearch
 	SaveWebSearch        *application.SaveWebSearch
 	DeleteWebSearch      *application.DeleteWebSearch
@@ -71,6 +73,19 @@ type UseCases struct {
 	RemoveMCPServer *application.RemoveMCPServer
 	TestMCPServer   *application.TestMCPServer
 	MarkMCPTools    *application.MarkMCPTools
+	// The first-run dialog of the managed search instance: the stored answer, and the store of the answer of the dialog.
+	GetSearchConsent    *application.GetLocalSearchConsent
+	ChooseSearchConsent *application.ChooseLocalSearch
+	// FirstRunGate tells whether the questions asked before the search dialog are settled. Nil asks no earlier question.
+	FirstRunGate FirstRunGate
+	// Logger reports the reads of the dialog that fail. Nil uses the default logger.
+	Logger *slog.Logger
+}
+
+// FirstRunGate tells whether the first-run questions asked before the search dialog are settled: the mode is chosen, and the
+// agent question is settled. The composition root answers it from the other modules, so this module never imports them.
+type FirstRunGate interface {
+	EarlierQuestionsSettled(ctx context.Context) (bool, error)
 }
 
 // Handlers serves the bots screens and their actions.
@@ -100,6 +115,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	h.mountChat(r)
 	h.mountPermissions(r)
 	h.mountWeb(r)
+	h.mountSearchConsent(r)
 	h.mountMCP(r)
 }
 

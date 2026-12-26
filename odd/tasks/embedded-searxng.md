@@ -19,8 +19,8 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - [x] T1 (S2, S3) managed instance adapter: install, start, stop
 - [x] T2 (S3, S4) supervisor use case, search fallback, wiring, config
 - [ ] T3 (S5) status on the web search tab, docs, e2e environment
-- [ ] T4 (S6, S9) consent dialog, web tab toggle, supervisor gating, cancel and logging
-- [ ] T5 (S7, S8) engine: lock with hashes, parent watchdog, Windows, safe replacement, listener check
+- [x] T4 (S6, S9) consent dialog, web tab toggle, supervisor gating, cancel and logging
+- [x] T5 (S7, S8) engine: lock with hashes, parent watchdog, Windows, safe replacement, listener check
 
 ## Log
 
@@ -33,3 +33,4 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - L7: native review review-eda0f6f49896bfbf approved and acknowledged (7 non-blocking findings R1-001..R4-003, left as later work). Nothing pushed.
 - L8: "Corríge los que tenga sentido, el R4-003 debe gestionarse en windows y macOS también, aunque sea con un handler al cerrar sino se puede como en Linux. Como se instalan paquetes de pip, el instalador debe ser opcional y ser preguntado al iniciar la app sin nunca se ha configurado o preguntado de configurar, igual que el idioma, agentes, …"
 - L9: R3-001 not fixed: paused bots are refused by chat, scheduler and run_bot, so the message cannot be reached that way.
+- L10: T4 and T5 implemented. Linux verified (real install, app killed, no child left); Windows and macOS only cross-compiled. T4 tests were mostly written after the code (no RED evidence).

@@ -12,7 +12,7 @@ templ WebSearch(view state.WebScreen) {
 		<h2 class="text-base font-semibold text-fg">{ msgWebTitle.T(ctx) }</h2>
 		<p class="muted text-sm">{ msgWebIntro.T(ctx) }</p>
 		if view.Notice != state.NoticeNone {
-			@ui.Badge(webTabNotice(ctx, view.Notice, managedOn(view.Instance)), "ok")
+			@ui.Badge(webTabNotice(ctx, view.Notice, autoOn(view.Instance)), "ok")
 		}
 		if view.Failure != "" {
 			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
@@ -22,12 +22,21 @@ templ WebSearch(view state.WebScreen) {
 			if managedOn(view.Instance) {
 				<p class="muted text-xs">{ msgWebManagedUnused.T(ctx) }</p>
 			}
-		} else if managedOn(view.Instance) {
+		} else if managedOn(view.Instance) && view.Instance.Phase != state.SearchNotEnabled {
 			<p class="muted text-sm">{ msgWebStatusAuto.T(ctx) }</p>
 		} else {
 			<p class="muted text-sm">{ msgWebStatusOff.T(ctx) }</p>
 		}
 		@WebInstance(view.Instance)
+		if managedOn(view.Instance) {
+			<div class="row gap-2">
+				if view.Instance.Phase == state.SearchNotEnabled {
+					<button type="button" class="btn-secondary" hx-post={ state.WebLocalEnablePath } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-local-toggle>{ localToggle(ctx, view.Instance) }</button>
+				} else {
+					<button type="button" class="btn-ghost" hx-post={ state.WebLocalDisablePath } hx-confirm={ msgWebConfirmLocalOff.T(ctx) } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-local-toggle>{ localToggle(ctx, view.Instance) }</button>
+				}
+			</div>
+		}
 		<form class="stack gap-3" hx-post={ state.WebSavePath } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-form>
 			@ui.SelectField(ui.SelectFieldProps{Label: msgWebProvider.T(ctx), Name: "provider", Value: view.Settings.Provider, Options: webProviderOptions(ctx)})
 			@ui.TextField(ui.FieldProps{Label: msgWebAddress.T(ctx), Name: "base_url", Value: view.Settings.BaseURL, Placeholder: "https://search.example.com"})
@@ -51,7 +60,7 @@ templ WebSearch(view state.WebScreen) {
 		</form>
 		if view.Settings.Configured {
 			<div class="row">
-				<button type="button" class="btn-ghost" hx-post={ state.WebDeletePath } hx-confirm={ turnOffConfirm(ctx, managedOn(view.Instance)) } hx-target={ webTarget } hx-swap="morph:outerHTML">{ turnOffLabel(ctx, managedOn(view.Instance)) }</button>
+				<button type="button" class="btn-ghost" hx-post={ state.WebDeletePath } hx-confirm={ turnOffConfirm(ctx, autoOn(view.Instance)) } hx-target={ webTarget } hx-swap="morph:outerHTML">{ turnOffLabel(ctx, autoOn(view.Instance)) }</button>
 			</div>
 		}
 	</section>

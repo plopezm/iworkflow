@@ -400,11 +400,14 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	if deps.Config.ManagedSearch {
 		managedSearch = botsdi.WithManagedSearch()
 	}
+	// The managed search dialog waits for the mode and agent questions, which are the preferences' and agent settings'.
+	searchGate := &searchConsentGate{mode: prefs.IsDefaultAgentModeChosen, agent: agentChoice}
 	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil, managedSearch,
 		botsdi.WithIntegrations(integrations...), botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
 		botsdi.WithTasks(newBotTasks(tasks)),
 		botsdi.WithWorkspaceRegistry(&botWorkspaceRegistry{register: workspaces.Register}),
-		botsdi.WithAppAddresses(botAppAddresses(deps.Listen)...))
+		botsdi.WithAppAddresses(botAppAddresses(deps.Listen)...),
+		botsdi.WithFirstRunGate(searchGate), botsdi.WithLogger(deps.Logger))
 	if err != nil {
 		return nil, fmt.Errorf("compose bots: %w", err)
 	}

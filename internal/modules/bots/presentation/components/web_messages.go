@@ -22,6 +22,12 @@ var (
 	msgWebAddress           = i18n.Msg{En: "Address", Es: "Dirección", Zh: "Address", De: "Address", Fr: "Address"}
 	msgWebAddressHint       = i18n.Msg{En: "Required for SearXNG: it replaces the local instance. Optional for the hosted providers.", Es: "Obligatoria en SearXNG: sustituye a la instancia local. Opcional en los proveedores en la nube.", Zh: "Required for SearXNG: it replaces the local instance. Optional for the hosted providers.", De: "Required for SearXNG: it replaces the local instance. Optional for the hosted providers.", Fr: "Required for SearXNG: it replaces the local instance. Optional for the hosted providers."}
 	msgInstanceOff          = i18n.Msg{En: "Local SearXNG: not running. It runs only while a bot has web search and no provider is saved.", Es: "SearXNG local: parada. Solo funciona mientras un bot tenga búsqueda web y no haya un proveedor guardado.", Zh: "Local SearXNG: not running. It runs only while a bot has web search and no provider is saved.", De: "Local SearXNG: not running. It runs only while a bot has web search and no provider is saved.", Fr: "Local SearXNG: not running. It runs only while a bot has web search and no provider is saved."}
+	msgInstanceNotEnabled   = i18n.Msg{En: "Local SearXNG: not enabled. It is installed only after you turn it on; then it runs while a bot has web search and no provider is saved.", Es: "SearXNG local: no activada. Solo se instala si la activas; después corre mientras un bot tenga búsqueda web y no haya un proveedor guardado.", Zh: "Local SearXNG: not enabled. It is installed only after you turn it on; then it runs while a bot has web search and no provider is saved.", De: "Local SearXNG: not enabled. It is installed only after you turn it on; then it runs while a bot has web search and no provider is saved.", Fr: "Local SearXNG: not enabled. It is installed only after you turn it on; then it runs while a bot has web search and no provider is saved."}
+	msgWebLocalOn           = i18n.Msg{En: "Turn on the local search", Es: "Activar la búsqueda local", Zh: "Turn on the local search", De: "Turn on the local search", Fr: "Turn on the local search"}
+	msgWebLocalOff          = i18n.Msg{En: "Turn off the local search", Es: "Desactivar la búsqueda local", Zh: "Turn off the local search", De: "Turn off the local search", Fr: "Turn off the local search"}
+	msgWebConfirmLocalOff   = i18n.Msg{En: "Turn off the local search? The bots cannot search the web until you turn it on again. A running install or instance stops.", Es: "¿Desactivar la búsqueda local? Los bots no podrán buscar en la web hasta que la vuelvas a activar. Una instalación o instancia en curso se detiene.", Zh: "Turn off the local search? The bots cannot search the web until you turn it on again. A running install or instance stops.", De: "Turn off the local search? The bots cannot search the web until you turn it on again. A running install or instance stops.", Fr: "Turn off the local search? The bots cannot search the web until you turn it on again. A running install or instance stops."}
+	msgWebLocalEnabled      = i18n.Msg{En: "Local search turned on. It installs the first time a bot needs it.", Es: "Búsqueda local activada. Se instala la primera vez que un bot la necesite.", Zh: "Local search turned on. It installs the first time a bot needs it.", De: "Local search turned on. It installs the first time a bot needs it.", Fr: "Local search turned on. It installs the first time a bot needs it."}
+	msgWebLocalDisabled     = i18n.Msg{En: "Local search turned off.", Es: "Búsqueda local desactivada.", Zh: "Local search turned off.", De: "Local search turned off.", Fr: "Local search turned off."}
 	msgInstanceDisabled     = i18n.Msg{En: "Local SearXNG: disabled, because IWF_SEARXNG is set to off.", Es: "SearXNG local: desactivada, porque IWF_SEARXNG está en off.", Zh: "Local SearXNG: disabled, because IWF_SEARXNG is set to off.", De: "Local SearXNG: disabled, because IWF_SEARXNG is set to off.", Fr: "Local SearXNG: disabled, because IWF_SEARXNG is set to off."}
 	msgInstanceInstalling   = i18n.Msg{En: "Local SearXNG: installing. The first time, it downloads its pinned release.", Es: "SearXNG local: instalando. La primera vez descarga su versión fijada.", Zh: "Local SearXNG: installing. The first time, it downloads its pinned release.", De: "Local SearXNG: installing. The first time, it downloads its pinned release.", Fr: "Local SearXNG: installing. The first time, it downloads its pinned release."}
 	msgInstanceStarting     = i18n.Msg{En: "Local SearXNG: starting.", Es: "SearXNG local: arrancando.", Zh: "Local SearXNG: starting.", De: "Local SearXNG: starting.", Fr: "Local SearXNG: starting."}
@@ -85,9 +91,25 @@ func instanceLabel(ctx context.Context, instance state.SearchInstance) string {
 		return msgInstanceFailed.Fmt(ctx, map[string]string{"detail": instance.Detail})
 	case state.SearchDisabled:
 		return msgInstanceDisabled.T(ctx)
+	case state.SearchNotEnabled:
+		return msgInstanceNotEnabled.T(ctx)
 	default:
 		return msgInstanceOff.T(ctx)
 	}
+}
+
+// autoOn reports whether the automatic search is in use: the managed instance is there and the user has said yes. Without the
+// yes nothing runs, so going back to the automatic search means nothing.
+func autoOn(instance state.SearchInstance) bool {
+	return managedOn(instance) && instance.Phase != state.SearchNotEnabled
+}
+
+// localToggle is the button that turns the managed search instance on when it is not enabled, and off otherwise.
+func localToggle(ctx context.Context, instance state.SearchInstance) string {
+	if instance.Phase == state.SearchNotEnabled {
+		return msgWebLocalOn.T(ctx)
+	}
+	return msgWebLocalOff.T(ctx)
 }
 
 // turnOffLabel is the button that ends the saved provider: with the managed instance on it goes back to the automatic
@@ -127,6 +149,10 @@ func webNotice(ctx context.Context, notice state.Notice) string {
 		return msgExceptionAdded.T(ctx)
 	case state.NoticeExceptionDeleted:
 		return msgExceptionDeleted.T(ctx)
+	case state.NoticeLocalEnabled:
+		return msgWebLocalEnabled.T(ctx)
+	case state.NoticeLocalDisabled:
+		return msgWebLocalDisabled.T(ctx)
 	default:
 		return ""
 	}

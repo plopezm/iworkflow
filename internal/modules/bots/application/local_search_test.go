@@ -15,13 +15,12 @@ import (
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
-// searchClock hands every wait to the test: a poll happens only when the test sends a tick.
+// searchClock hands every wait to the test. A wait ends when the test fires the waits registered so far; the supervisor
+// and the watcher of a running step may both be waiting.
 type searchClock struct {
-	mu    sync.Mutex
-	now   time.Time
-	ticks chan time.Time
-	// waiting receives each time the supervisor is about to wait, which is when a round is over.
-	waiting chan struct{}
+	mu      sync.Mutex
+	now     time.Time
+	waiters []chan time.Time
 }
 
 func (c *searchClock) Now() time.Time {
@@ -37,8 +36,29 @@ func (c *searchClock) advance(d time.Duration) {
 }
 
 func (c *searchClock) After(time.Duration) <-chan time.Time {
-	c.waiting <- struct{}{}
-	return c.ticks
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ch := make(chan time.Time, 1)
+	c.waiters = append(c.waiters, ch)
+	return ch
+}
+
+// fire ends every wait registered so far and reports whether there was one.
+func (c *searchClock) fire() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, ch := range c.waiters {
+		ch <- time.Time{}
+	}
+	fired := len(c.waiters) > 0
+	c.waiters = nil
+	return fired
+}
+
+func (c *searchClock) waiting() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.waiters) > 0
 }
 
 type searchProcess struct {
@@ -51,75 +71,169 @@ func (p *searchProcess) Done() <-chan struct{} { return p.done }
 func (p *searchProcess) Stop()                 { p.once.Do(func() { close(p.done) }) }
 
 type searchEngine struct {
+	mu         sync.Mutex
 	installErr error
 	installs   int
 	processes  []*searchProcess
+	// block makes Install or Start wait for its context, as a long download or a slow start does.
+	blockInstall bool
+	blockStart   bool
+	// cancelled counts the steps that ended because their context was cancelled.
+	cancelled int
 	// onInstall and onStart run inside the call, where a test can change the demand.
 	onInstall func()
 	onStart   func()
 }
 
-func (e *searchEngine) Install(context.Context) error {
+func (e *searchEngine) Install(ctx context.Context) error {
+	e.mu.Lock()
 	e.installs++
-	if e.onInstall != nil {
-		e.onInstall()
+	onInstall, block, err := e.onInstall, e.blockInstall, e.installErr
+	e.mu.Unlock()
+	if onInstall != nil {
+		onInstall()
 	}
-	return e.installErr
+	if block {
+		<-ctx.Done()
+		e.cancel()
+		return ctx.Err()
+	}
+	return err
 }
 
-func (e *searchEngine) Start(context.Context) (outbound.LocalSearchProcess, error) {
+func (e *searchEngine) Start(ctx context.Context) (outbound.LocalSearchProcess, error) {
 	if e.onStart != nil {
 		e.onStart()
 	}
+	if e.blockStart {
+		<-ctx.Done()
+		e.cancel()
+		return nil, ctx.Err()
+	}
 	process := &searchProcess{done: make(chan struct{})}
+	e.mu.Lock()
 	e.processes = append(e.processes, process)
+	e.mu.Unlock()
 	return process, nil
 }
 
-type searchFixture struct {
-	repo   *fakeRepo
-	store  *webStore
-	engine *searchEngine
-	clock  *searchClock
-	search *application.LocalSearch
+func (e *searchEngine) cancel() {
+	e.mu.Lock()
+	e.cancelled++
+	e.mu.Unlock()
 }
 
-// run starts the supervisor and returns after its first round. poll performs one more round; stop ends Run. Reading and
-// changing the fixture is safe between those calls.
-func run(t *testing.T, f *searchFixture) (poll func(), stop func()) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- f.search.Run(ctx) }()
-	<-f.clock.waiting
-	var once sync.Once
-	stop = func() {
-		once.Do(func() {
-			cancel()
-			for {
-				select {
-				case <-f.clock.waiting:
-				case err := <-done:
-					require.NoError(t, err)
-					return
-				}
-			}
-		})
+// started returns how many instances were launched.
+func (e *searchEngine) started() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.processes)
+}
+
+// consentStore is the answer to the first-run question.
+type consentStore struct {
+	answered bool
+	enabled  bool
+}
+
+func (c *consentStore) GetSearchConsent(context.Context) (bool, bool, error) {
+	return c.enabled, c.answered, nil
+}
+
+func (c *consentStore) SaveSearchConsent(_ context.Context, enabled bool) error {
+	c.answered, c.enabled = true, enabled
+	return nil
+}
+
+func (c *consentStore) ChooseSearchConsent(_ context.Context, enabled bool) (bool, error) {
+	if c.answered {
+		return false, nil
 	}
-	t.Cleanup(stop)
-	return func() {
-		f.clock.ticks <- time.Time{}
-		<-f.clock.waiting
-	}, stop
+	c.answered, c.enabled = true, enabled
+	return true, nil
+}
+
+// searchLog records what the supervisor reports.
+type searchLog struct {
+	failed []error
+	exited []error
+}
+
+func (l *searchLog) Failed(err error) { l.failed = append(l.failed, err) }
+func (l *searchLog) Exited(err error) { l.exited = append(l.exited, err) }
+
+type searchFixture struct {
+	repo    *fakeRepo
+	store   *webStore
+	consent *consentStore
+	engine  *searchEngine
+	clock   *searchClock
+	log     *searchLog
+	search  *application.LocalSearch
 }
 
 func newSearchFixture() *searchFixture {
 	f := &searchFixture{
-		repo: newFakeRepo(), store: newWebStore(), engine: &searchEngine{},
-		clock: &searchClock{ticks: make(chan time.Time), waiting: make(chan struct{})},
+		repo: newFakeRepo(), store: newWebStore(), engine: &searchEngine{}, consent: &consentStore{answered: true, enabled: true},
+		clock: &searchClock{}, log: &searchLog{},
 	}
-	f.search = application.NewLocalSearch(application.LocalSearchDeps{Engine: f.engine, Bots: f.repo, Settings: f.store, Clock: f.clock})
+	f.search = application.NewLocalSearch(application.LocalSearchDeps{
+		Engine: f.engine, Bots: f.repo, Settings: f.store, Consent: f.consent, Clock: f.clock, Log: f.log,
+	})
 	return f
+}
+
+// start runs the supervisor in its own goroutine. The returned stop cancels it and waits until Run has returned, which is
+// when no instance and no step is left running.
+func start(t *testing.T, f *searchFixture) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- f.search.Run(ctx) }()
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			select {
+			case err := <-done:
+				require.NoError(t, err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the supervisor did not return after its context ended")
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+// parked waits until the supervisor waits for its next poll, with its phase settled.
+func parked(t *testing.T, f *searchFixture) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		phase := f.search.Status().Phase
+		return f.clock.waiting() && phase != outbound.LocalSearchInstalling && phase != outbound.LocalSearchStarting
+	}, 5*time.Second, time.Millisecond)
+}
+
+// pollUntil makes the supervisor read the demand until check holds. A poll that lands while a step runs is not lost: it is
+// repeated, and each poll is idempotent.
+func pollUntil(t *testing.T, f *searchFixture, check func() bool) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		if check() {
+			return true
+		}
+		f.clock.fire()
+		return false
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+// pollOnce makes the supervisor read the demand once and waits until it is parked again.
+func pollOnce(t *testing.T, f *searchFixture) {
+	t.Helper()
+	parked(t, f)
+	f.clock.fire()
+	parked(t, f)
 }
 
 func searchBot(t *testing.T, paused bool, toolsets ...models.Toolset) models.Bot {
@@ -154,8 +268,8 @@ func TestLocalSearchRunsOnlyForAnActiveWebBot(t *testing.T) {
 			f := newSearchFixture()
 			addSearchBot(t, f, tc.paused, tc.toolset)
 			f.store.searchSet = tc.saved
-			poll, _ := run(t, f)
-			poll()
+			start(t, f)
+			parked(t, f)
 
 			status := f.search.Status()
 			if !tc.running {
@@ -169,21 +283,59 @@ func TestLocalSearchRunsOnlyForAnActiveWebBot(t *testing.T) {
 	}
 }
 
+func TestLocalSearchNothingRunsWithoutAYes(t *testing.T) {
+	cases := map[string]outbound.SearchConsentStore{
+		"never answered": &consentStore{},
+		"declined":       &consentStore{answered: true, enabled: false},
+	}
+	for name, consent := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newSearchFixture()
+			f.search = application.NewLocalSearch(application.LocalSearchDeps{
+				Engine: f.engine, Bots: f.repo, Settings: f.store, Consent: consent, Clock: f.clock, Log: f.log,
+			})
+			addSearchBot(t, f, false, models.ToolWeb)
+			start(t, f)
+			parked(t, f)
+
+			assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchNotEnabled}, f.search.Status())
+			assert.Zero(t, f.engine.installs, "nothing is downloaded without a yes")
+			assert.Empty(t, f.engine.processes)
+		})
+	}
+}
+
+func TestLocalSearchStartsAfterTheYesAndStopsOnTheNo(t *testing.T) {
+	f := newSearchFixture()
+	f.consent.answered, f.consent.enabled = false, false
+	addSearchBot(t, f, false, models.ToolWeb)
+	stop := start(t, f)
+	parked(t, f)
+	require.Equal(t, outbound.LocalSearchNotEnabled, f.search.Status().Phase)
+
+	require.NoError(t, f.consent.SaveSearchConsent(context.Background(), true))
+	pollUntil(t, f, func() bool { return f.search.Status().Phase == outbound.LocalSearchRunning })
+	require.Len(t, f.engine.processes, 1)
+
+	require.NoError(t, f.consent.SaveSearchConsent(context.Background(), false))
+	pollUntil(t, f, func() bool { return f.search.Status().Phase == outbound.LocalSearchNotEnabled })
+	assertStopped(t, f.engine.processes[0])
+	stop()
+}
+
 func TestLocalSearchStopsWhenTheDemandEndsAndOnShutdown(t *testing.T) {
 	f := newSearchFixture()
 	addSearchBot(t, f, false, models.ToolWeb)
-	poll, stop := run(t, f)
+	stop := start(t, f)
+	parked(t, f)
 
-	// The supervisor is waiting here, so the repository can change.
 	addSearchBot(t, f, true, models.ToolWeb)
-	poll()
-	assert.Equal(t, outbound.LocalSearchOff, f.search.Status().Phase)
+	pollUntil(t, f, func() bool { return f.search.Status().Phase == outbound.LocalSearchOff })
 	assertStopped(t, f.engine.processes[0])
 
 	addSearchBot(t, f, false, models.ToolWeb)
-	poll()
+	pollUntil(t, f, func() bool { return f.engine.started() == 2 })
 	stop()
-	require.Len(t, f.engine.processes, 2)
 	assertStopped(t, f.engine.processes[1])
 }
 
@@ -192,7 +344,8 @@ func TestLocalSearchDoesNotStartWhenTheProviderIsSavedDuringInstall(t *testing.T
 	addSearchBot(t, f, false, models.ToolWeb)
 	f.engine.onInstall = func() { f.store.searchSet = true }
 
-	run(t, f)
+	start(t, f)
+	parked(t, f)
 
 	assertNotStarted(t, f)
 }
@@ -203,7 +356,8 @@ func TestLocalSearchDoesNotStartWhenTheBotIsPausedDuringInstall(t *testing.T) {
 	paused := searchBot(t, true, models.ToolWeb)
 	f.engine.onInstall = func() { f.repo.bots[paused.ID()] = paused }
 
-	run(t, f)
+	start(t, f)
+	parked(t, f)
 
 	assertNotStarted(t, f)
 }
@@ -213,46 +367,80 @@ func TestLocalSearchStopsWhenTheDemandEndsDuringStart(t *testing.T) {
 	addSearchBot(t, f, false, models.ToolWeb)
 	f.engine.onStart = func() { f.store.searchSet = true }
 
-	run(t, f)
+	start(t, f)
+	parked(t, f)
 
 	assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchOff}, f.search.Status())
 	require.Len(t, f.engine.processes, 1)
 	assertStopped(t, f.engine.processes[0])
 }
 
-func assertNotStarted(t *testing.T, f *searchFixture) {
-	t.Helper()
-	assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchOff}, f.search.Status())
-	assert.Equal(t, 1, f.engine.installs)
-	assert.Empty(t, f.engine.processes, "no instance is started once the demand is gone")
+// The install waits for its context. A demand that ends while it runs cancels it, without a failure or a log line.
+func TestLocalSearchCancelsAnInstallWhenTheDemandEnds(t *testing.T) {
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	f.engine.blockInstall = true
+	stop := start(t, f)
+	require.Eventually(t, func() bool { return f.search.Status().Phase == outbound.LocalSearchInstalling }, 5*time.Second, time.Millisecond)
+
+	f.store.searchSet = true
+	pollUntil(t, f, func() bool { return f.search.Status().Phase == outbound.LocalSearchOff })
+	assert.Equal(t, 1, f.engine.cancelled)
+	assert.Empty(t, f.engine.processes)
+	assert.Empty(t, f.log.failed, "a cancelled install is not a failure")
+	stop()
 }
 
-func TestLocalSearchWaitsAfterAFailure(t *testing.T) {
+// The start waits for its context. A demand that ends while it runs cancels it and no instance is left.
+func TestLocalSearchCancelsAStartWhenTheDemandEnds(t *testing.T) {
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	f.engine.blockStart = true
+	stop := start(t, f)
+	require.Eventually(t, func() bool { return f.search.Status().Phase == outbound.LocalSearchStarting }, 5*time.Second, time.Millisecond)
+
+	addSearchBot(t, f, true, models.ToolWeb)
+	pollUntil(t, f, func() bool { return f.search.Status().Phase == outbound.LocalSearchOff })
+	assert.Equal(t, 1, f.engine.cancelled)
+	assert.Empty(t, f.engine.processes)
+	stop()
+}
+
+func TestLocalSearchWaitsAfterAFailureAndLogsItOnce(t *testing.T) {
 	f := newSearchFixture()
 	addSearchBot(t, f, false, models.ToolWeb)
 	f.engine.installErr = errors.New("no network")
-	poll, _ := run(t, f)
+	stop := start(t, f)
+	parked(t, f)
 
 	assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchFailed, Detail: "no network"}, f.search.Status())
 	assert.Equal(t, 1, f.engine.installs)
+	assert.Equal(t, []error{f.engine.installErr}, f.log.failed)
 
+	// A poll inside the pause does not try again; the one after it does.
+	pollOnce(t, f)
+	assert.Equal(t, 1, f.engine.installs)
 	f.engine.installErr = nil
 	f.clock.advance(11 * time.Minute)
-	poll()
-	assert.Equal(t, outbound.LocalSearchRunning, f.search.Status().Phase)
+	pollUntil(t, f, func() bool { return f.search.Status().Phase == outbound.LocalSearchRunning })
+	assert.Len(t, f.log.failed, 1, "logged once per occurrence")
+	stop()
 }
 
-func TestLocalSearchReportsAnUnexpectedExit(t *testing.T) {
+func TestLocalSearchReportsAnUnexpectedExitOnce(t *testing.T) {
 	f := newSearchFixture()
 	addSearchBot(t, f, false, models.ToolWeb)
-	poll, _ := run(t, f)
+	stop := start(t, f)
+	parked(t, f)
 
 	f.engine.processes[0].Stop()
-	<-f.clock.waiting // the exit wakes the supervisor by itself
-	poll()
+	require.Eventually(t, func() bool { return f.search.Status().Phase == outbound.LocalSearchFailed }, 5*time.Second, time.Millisecond)
 
-	assert.Equal(t, outbound.LocalSearchFailed, f.search.Status().Phase)
-	assert.Len(t, f.engine.processes, 1, "no restart before the pause ends")
+	assert.Equal(t, []error{errors.New("the instance exited unexpectedly")}, f.log.exited)
+	assert.Empty(t, f.log.failed)
+	pollOnce(t, f)
+	assert.Equal(t, 1, f.engine.started(), "no restart before the pause ends")
+	stop()
 }
 
 func TestLocalSearchWithoutEngineIsDisabled(t *testing.T) {
@@ -260,6 +448,13 @@ func TestLocalSearchWithoutEngineIsDisabled(t *testing.T) {
 
 	require.NoError(t, search.Run(context.Background()))
 	assert.Equal(t, outbound.LocalSearchDisabled, search.Status().Phase)
+}
+
+func assertNotStarted(t *testing.T, f *searchFixture) {
+	t.Helper()
+	assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchOff}, f.search.Status())
+	assert.Equal(t, 1, f.engine.installs)
+	assert.Empty(t, f.engine.processes, "no instance is started once the demand is gone")
 }
 
 func assertStopped(t *testing.T, process *searchProcess) {

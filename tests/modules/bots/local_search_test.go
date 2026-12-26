@@ -51,6 +51,7 @@ func TestSearchSaysWhyTheManagedInstanceCannotAnswer(t *testing.T) {
 		outbound.LocalSearchInstalling: "try again in a few minutes",
 		outbound.LocalSearchStarting:   "try again in a few minutes",
 		outbound.LocalSearchFailed:     "the local search failed (no network)",
+		outbound.LocalSearchNotEnabled: "the local search is not enabled",
 		outbound.LocalSearchDisabled:   "a provider must be chosen",
 	}
 	for phase, want := range cases {

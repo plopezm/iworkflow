@@ -81,6 +81,8 @@ type screenEnv struct {
 	catalog *switchCatalog
 	// search is the managed search instance the web tab shows; a test sets its status. It starts disabled, as with IWF_SEARXNG=off.
 	search *switchSearch
+	// consent is the stored answer to the first-run question about the managed search.
+	consent *persistence.SearchConsent
 }
 
 // switchCatalog lists no workspace, or fails with fail when it is set.
@@ -146,8 +148,12 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	}
 	catalog := &switchCatalog{}
 	search := &switchSearch{status: outbound.LocalSearchStatus{Phase: outbound.LocalSearchDisabled}}
+	consent := persistence.NewSearchConsent(db)
 	handlers := inbound.NewHandlers(inbound.UseCases{
 		LocalSearch:          search,
+		SetLocalSearch:       application.NewSetLocalSearch(consent),
+		GetSearchConsent:     application.NewGetLocalSearchConsent(consent),
+		ChooseSearchConsent:  application.NewChooseLocalSearch(consent),
 		ListPermissions:      application.NewListPermissions(permissions, repo),
 		DecidePermission:     application.NewDecidePermission(permissions),
 		RevokePermission:     application.NewRevokePermission(permissions),
@@ -191,6 +197,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	return screenEnv{
 		repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r,
 		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db, mcp: mcpDeps, catalog: catalog, search: search,
+		consent: consent,
 	}
 }
 

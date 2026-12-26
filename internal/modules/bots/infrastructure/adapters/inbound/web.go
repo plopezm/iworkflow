@@ -24,6 +24,8 @@ func (h *Handlers) mountWeb(r chi.Router) {
 	r.Post(state.WebSavePath, h.saveWebSearch)
 	r.Post(state.WebDeletePath, h.deleteWebSearch)
 	r.Get(state.WebStatusPath, h.webStatus)
+	r.Post(state.WebLocalEnablePath, h.enableLocalSearch)
+	r.Post(state.WebLocalDisablePath, h.disableLocalSearch)
 	r.Post("/bots/bot/{id}/exceptions/add", h.addException)
 	r.Post("/bots/bot/{id}/exceptions/delete", h.deleteException)
 }
@@ -70,6 +72,8 @@ func searchPhase(phase outbound.LocalSearchPhase) state.SearchPhase {
 	switch phase {
 	case outbound.LocalSearchDisabled:
 		return state.SearchDisabled
+	case outbound.LocalSearchNotEnabled:
+		return state.SearchNotEnabled
 	case outbound.LocalSearchInstalling:
 		return state.SearchInstalling
 	case outbound.LocalSearchStarting:
@@ -100,6 +104,32 @@ func (h *Handlers) saveWebSearch(w http.ResponseWriter, r *http.Request) {
 		screen = h.webScreen(ctx, state.WebScreen{Notice: state.NoticeWebSaved}, nil)
 	}
 	web.Render(w, r, http.StatusOK, components.WebSearch(screen))
+}
+
+// enableLocalSearch turns the managed search instance on. It installs the first time a bot needs it; the screen shows its state
+// as the supervisor reports it.
+func (h *Handlers) enableLocalSearch(w http.ResponseWriter, r *http.Request) {
+	h.setLocalSearch(w, r, true)
+}
+
+// disableLocalSearch turns the managed search instance off: it stops, or its install is cancelled.
+func (h *Handlers) disableLocalSearch(w http.ResponseWriter, r *http.Request) {
+	h.setLocalSearch(w, r, false)
+}
+
+// setLocalSearch stores the answer of the web search tab and answers with the whole screen.
+func (h *Handlers) setLocalSearch(w http.ResponseWriter, r *http.Request, enabled bool) {
+	ctx := r.Context()
+	var screen state.WebScreen
+	switch err := h.uc.SetLocalSearch.Execute(ctx, enabled); {
+	case err != nil:
+		screen = state.WebScreen{Failure: err.Error()}
+	case enabled:
+		screen = state.WebScreen{Notice: state.NoticeLocalEnabled}
+	default:
+		screen = state.WebScreen{Notice: state.NoticeLocalDisabled}
+	}
+	web.Render(w, r, http.StatusOK, components.WebSearch(h.webScreen(ctx, screen, nil)))
 }
 
 // deleteWebSearch turns web search off and answers with the whole screen.
