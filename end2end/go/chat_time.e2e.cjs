@@ -37,6 +37,7 @@ async function assertNotesInside(ctx, view) {
       && b.note.top >= b.bubble.top && b.note.bottom <= b.bubble.bottom;
     ctx.assert(inside, `${which}: la hora se sale del bocadillo ${JSON.stringify([b.note, b.bubble])}`);
     ctx.assert(b.bubble.right - b.note.right < 24, `${which}: la hora no está a la derecha del bocadillo`);
+    ctx.assert(b.bubble.bottom - b.note.bottom < 24, `${which}: la hora no está abajo del bocadillo`);
   }
   const loose = await ctx.page.locator('.transcript .tr-item > time').count();
   ctx.assert(loose === 0, `${view}: hay ${loose} horas fuera de su bocadillo`);
