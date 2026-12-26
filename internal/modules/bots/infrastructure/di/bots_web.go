@@ -3,10 +3,13 @@ package di
 import (
 	"fmt"
 	"net/netip"
+	"path/filepath"
 
+	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/searxng"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
@@ -25,12 +28,19 @@ type moduleSettings struct {
 	tasks           outbound.BotTasks
 	registry        outbound.WorkspaceRegistry
 	appAddrs        []netip.AddrPort
+	managedSearch   bool
 }
 
 // WithSearch fixes the web search provider and its credentials instead of the saved ones. The zero config keeps the saved
 // settings. Nothing is read from the environment here; the composition root that needs a source reads it and passes this value.
 func WithSearch(cfg tools.SearchConfig) ModuleOption {
 	return func(s *moduleSettings) { s.search = cfg }
+}
+
+// WithManagedSearch installs and runs a local SearXNG while a bot needs web search and no provider is saved. Without it
+// nothing is downloaded or launched.
+func WithManagedSearch() ModuleOption {
+	return func(s *moduleSettings) { s.managedSearch = true }
 }
 
 // WithClaudeCode sets how the claude CLI is found and run for claude-code providers: the binary (default `claude` on the
@@ -47,8 +57,8 @@ func WithFetchExceptions(exceptions outbound.FetchExceptions) ModuleOption {
 // newWebSources returns what the web tools read: the search provider and the fetch exceptions. A static search option
 // replaces the saved search settings; a nil exceptions source keeps the saved per-bot exceptions. The saved reads happen
 // on every call, so a change made in the screens applies without a restart.
-func newWebSources(settings moduleSettings, saved *persistence.WebSettings) (outbound.SearchProvider, outbound.FetchExceptions, error) {
-	var search outbound.SearchProvider = tools.NewStoredSearch(saved)
+func newWebSources(settings moduleSettings, saved *persistence.WebSettings, local outbound.LocalSearchState) (outbound.SearchProvider, outbound.FetchExceptions, error) {
+	var search outbound.SearchProvider = tools.NewStoredSearch(saved).WithLocal(local)
 	if settings.search.Provider != "" {
 		static, err := tools.NewSearchProvider(settings.search)
 		if err != nil {
@@ -61,6 +71,15 @@ func newWebSources(settings moduleSettings, saved *persistence.WebSettings) (out
 		exceptions = saved
 	}
 	return search, exceptions, nil
+}
+
+// newLocalSearch supervises the managed instance. A fixed search provider (WithSearch) leaves it nothing to do.
+func newLocalSearch(settings moduleSettings, dataDir string, bots outbound.BotRepository, saved outbound.WebSettingsStore) *application.LocalSearch {
+	deps := application.LocalSearchDeps{Bots: bots, Settings: saved, Clock: systemClock{}}
+	if settings.managedSearch && settings.search.Provider == "" {
+		deps.Engine = searxng.New(filepath.Join(dataDir, searchFolder))
+	}
+	return application.NewLocalSearch(deps)
 }
 
 // newModuleSettings applies the options over the defaults.

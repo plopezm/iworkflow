@@ -10,5 +10,5 @@ import (
 func isolate(*exec.Cmd) {}
 
 func kill(command *exec.Cmd) error {
-	return coreprocess.KillTree(uint32(command.Process.Pid)) //nolint:gosec // a pid is never negative
+	return coreprocess.KillTree(uint32(command.Process.Pid)) //nolint:gosec,wrapcheck // a pid is never negative; done confirms the kill
 }

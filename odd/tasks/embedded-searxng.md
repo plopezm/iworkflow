@@ -13,7 +13,7 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 ## Tasks
 
 - [x] T1 (S2, S3) managed instance adapter: install, start, stop
-- [ ] T2 (S3, S4) supervisor use case, search fallback, wiring, config
+- [x] T2 (S3, S4) supervisor use case, search fallback, wiring, config
 - [ ] T3 (S5) status on the web search tab, docs, e2e environment
 
 ## Log
@@ -21,3 +21,4 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - L1: "Embeber SearXNG dentro de iWorkflow, via API o via lanzando instancia secundaria, siempre y cuando haya un bot activo. La idea es que tenga búsquedas de forma automática"
 - L2: user chose "Instalación automática en venv" and "Haya un bot no pausado con web".
 - L3: exploration: a SearXNG URL can already be saved on the web search tab; no docker/podman/uv on this machine, Python 3.14.10.
+- L4: T1 verified against the real release (install 8 s, start < 1 s, JSON results); commit 118685a0, first review slice (~720 lines). Trial: venv 148 MB, ~95 MB RSS.

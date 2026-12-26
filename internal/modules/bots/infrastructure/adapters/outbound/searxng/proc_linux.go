@@ -14,5 +14,5 @@ func isolate(command *exec.Cmd) {
 }
 
 func kill(command *exec.Cmd) error {
-	return coreprocess.KillGroup(command.Process.Pid)
+	return coreprocess.KillGroup(command.Process.Pid) //nolint:wrapcheck // The caller only tries to kill; done confirms it.
 }

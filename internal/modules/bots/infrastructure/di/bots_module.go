@@ -26,6 +26,9 @@ import (
 // botsFolder is the folder, under the data folder, that holds one memory file per bot.
 const botsFolder = "bots"
 
+// searchFolder is the folder, under the data folder, of the managed search instance.
+const searchFolder = "searxng"
+
 // Explicit timeouts of the outgoing calls to model providers. Reasoning can be slow, so the whole call allows minutes.
 const (
 	providerCallTimeout   = 3 * time.Minute
@@ -65,6 +68,8 @@ type Module struct {
 	ListChanges  *application.ListChanges
 	RevertChange *application.RevertChange
 	RunBot       *application.RunBot
+	// LocalSearch is the managed search instance; Run drives it.
+	LocalSearch *application.LocalSearch
 	// Chats runs the answers of the chat screen: each send starts a turn that Run owns.
 	Chats *application.ChatTurns
 	// The permissions screen: the requests and grants, the user's decisions and revocations.
@@ -92,23 +97,29 @@ type Module struct {
 	handlers        *inbound.Handlers
 }
 
-// Run drives the module's background work until ctx ends: the schedules and the chat answers. It owns the scheduler, the
-// runs it starts and the chat's turns: when ctx ends it cancels what is in progress and returns only after all of it has
-// returned. Call it once, from the application's lifecycle.
+// Run drives the module's background work until ctx ends: the schedules, the chat answers and the managed search
+// instance. It owns the scheduler, the runs it starts, the chat's turns and the instance: when ctx ends it cancels what is
+// in progress and returns only after all of it has returned. Call it once, from the application's lifecycle.
 func (m *Module) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	chatDone := make(chan error, 1)
 	go func() { chatDone <- m.Chats.Run(ctx) }()
+	searchDone := make(chan error, 1)
+	go func() { searchDone <- m.LocalSearch.Run(ctx) }()
 	schedulesErr := m.Scheduler.Run(ctx)
 	cancel()
 	chatErr := <-chatDone
+	searchErr := <-searchDone
 	var errs []error
 	if schedulesErr != nil {
 		errs = append(errs, fmt.Errorf("run schedules: %w", schedulesErr))
 	}
 	if chatErr != nil {
 		errs = append(errs, fmt.Errorf("run chat: %w", chatErr))
+	}
+	if searchErr != nil {
+		errs = append(errs, fmt.Errorf("run local search: %w", searchErr))
 	}
 	return errors.Join(errs...)
 }
@@ -221,7 +232,8 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	// The saved web settings are read on every call, so the screens apply a change without a restart. A static search
 	// option (WithSearch) replaces them; the exceptions source defaults to the saved list.
 	webSettings := persistence.NewWebSettings(db)
-	search, exceptions, err := newWebSources(settings, webSettings)
+	localSearch := newLocalSearch(settings, dataDir, repository, webSettings)
+	search, exceptions, err := newWebSources(settings, webSettings, localSearch)
 	if err != nil {
 		return nil, err
 	}
@@ -355,6 +367,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListChanges:    application.NewListChanges(memory),
 		RevertChange:   application.NewRevertChange(memory),
 		RunBot:         runBot,
+		LocalSearch:    localSearch,
 		Chats:          chats,
 
 		ListPermissions:      application.NewListPermissions(permissions, repository),

@@ -242,3 +242,12 @@ func TestPiBtwExtensionsRejectRelativePaths(t *testing.T) {
 		})
 	}
 }
+
+func TestFromEnvManagedSearch(t *testing.T) {
+	for value, want := range map[string]bool{"": true, "on": true, "off": false, " OFF ": false} {
+		values := map[string]string{"HOME": t.TempDir(), "IWF_HOME": t.TempDir(), "IWF_SEARXNG": value}
+		cfg, err := config.FromEnv(env(values))
+		require.NoError(t, err)
+		require.Equal(t, want, cfg.ManagedSearch, "IWF_SEARXNG=%q", value)
+	}
+}

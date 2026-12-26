@@ -17,7 +17,12 @@ var ErrSearchNotConfigured = errors.New("web search is not configured: a provide
 type StoredSearch struct {
 	settings outbound.WebSettingsStore
 	opts     []netguard.Option
+	// local is the instance the app manages, used while no provider is saved; nil when there is none.
+	local outbound.LocalSearchState
 }
+
+// ErrLocalSearchUnavailable reports a web search while the managed instance cannot answer.
+var ErrLocalSearchUnavailable = errors.New("the local web search is not available")
 
 var _ outbound.SearchProvider = (*StoredSearch)(nil)
 
@@ -26,14 +31,41 @@ func NewStoredSearch(settings outbound.WebSettingsStore, opts ...netguard.Option
 	return &StoredSearch{settings: settings, opts: opts}
 }
 
-// Search implements outbound.SearchProvider. Without a saved provider it fails with ErrSearchNotConfigured.
+// WithLocal sets the managed instance that answers while no provider is saved.
+func (s *StoredSearch) WithLocal(local outbound.LocalSearchState) *StoredSearch {
+	s.local = local
+	return s
+}
+
+// localSettings are the settings of the managed instance, or why it cannot be used.
+func (s *StoredSearch) localSettings() (outbound.SearchSettings, error) {
+	if s.local == nil {
+		return outbound.SearchSettings{}, ErrSearchNotConfigured
+	}
+	switch status := s.local.Status(); status.Phase {
+	case outbound.LocalSearchRunning:
+		return outbound.SearchSettings{Provider: "searxng", BaseURL: status.URL}, nil
+	case outbound.LocalSearchDisabled:
+		return outbound.SearchSettings{}, ErrSearchNotConfigured
+	case outbound.LocalSearchFailed:
+		return outbound.SearchSettings{}, fmt.Errorf("%w: the local search failed (%s)", ErrLocalSearchUnavailable, status.Detail)
+	default:
+		// Off means the demand of this very run has not been noticed yet.
+		return outbound.SearchSettings{}, fmt.Errorf("%w: it is still being installed or started, try again in a few minutes", ErrLocalSearchUnavailable)
+	}
+}
+
+// Search implements outbound.SearchProvider. Without a saved provider it uses the managed instance; without one it fails
+// with ErrSearchNotConfigured.
 func (s *StoredSearch) Search(ctx context.Context, query string, limit int) ([]outbound.SearchResult, error) {
 	stored, found, err := s.settings.GetSearchSettings(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the web search settings: %w", err)
 	}
 	if !found {
-		return nil, ErrSearchNotConfigured
+		if stored, err = s.localSettings(); err != nil {
+			return nil, err
+		}
 	}
 	provider, err := NewSearchProvider(SearchConfig{Provider: stored.Provider, BaseURL: stored.BaseURL, APIKey: stored.APIKey}, s.opts...)
 	if err != nil {
