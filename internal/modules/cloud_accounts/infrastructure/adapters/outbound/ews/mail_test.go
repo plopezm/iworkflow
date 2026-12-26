@@ -1,0 +1,358 @@
+package ews
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
+	"iworkflow/internal/modules/cloud_accounts/domain/models"
+)
+
+func respondFind(items string) responder {
+	return func(*xmlNode) (int, string) { return http.StatusOK, findResponse(items) }
+}
+
+func TestSearchMapsItemsNewestFirst(t *testing.T) {
+	t.Parallel()
+	items := messageXML("AAMk-old", "Plan &amp; más", "old@contoso.com", "bob@contoso.com", "2026-12-20T10:00:00Z") +
+		messageXML("AAMk-new", "Reunión", "new@contoso.com", "bob@contoso.com", "2026-12-26T09:30:00Z")
+	f := newEWS(t, respondFind(items), nil)
+
+	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "reunión", 10)
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "AAMk-new", got[0].ID)
+	assert.Equal(t, "Reunión", got[0].Subject)
+	assert.Equal(t, "Bob <new@contoso.com>", got[0].From)
+	assert.Equal(t, []string{"bob@contoso.com"}, got[0].To)
+	assert.Equal(t, "vista previa", got[0].Snippet)
+	assert.Equal(t, "AAMk-old", got[1].ID)
+	assert.Equal(t, "Plan & más", got[1].Subject)
+	assert.Equal(t, 2026, got[1].Date.Year())
+}
+
+func TestSearchBuildsFindItemRequestWithQuery(t *testing.T) {
+	t.Parallel()
+	f := newEWS(t, respondFind(""), nil)
+
+	_, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "from:ana", 5)
+
+	require.NoError(t, err)
+	reqs := f.rec.all()
+	require.Len(t, reqs, 1)
+	doc := mustParse(t, reqs[0].Body)
+	assert.Equal(t, "Exchange2016", doc.find("RequestServerVersion").Attr["Version"])
+	require.NotNil(t, doc.find("FindItem"))
+	assert.Equal(t, "5", doc.find("IndexedPageItemView").Attr["MaxEntriesReturned"])
+	assert.Equal(t, "IdOnly", doc.find("BaseShape").Text)
+	assert.Equal(t, "from:ana", doc.find("QueryString").Text)
+	assert.Equal(t, "msgfolderroot", doc.find("DistinguishedFolderId").Attr["Id"])
+}
+
+func TestSearchWithEmptyQueryListsNewestOfTheMailbox(t *testing.T) {
+	t.Parallel()
+	f := newEWS(t, respondFind(""), nil)
+
+	_, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 3)
+
+	require.NoError(t, err)
+	doc := mustParse(t, f.rec.all()[0].Body)
+	assert.Nil(t, doc.find("QueryString"))
+	require.NotNil(t, doc.find("SortOrder"))
+	assert.Equal(t, "Descending", doc.find("FieldOrder").Attr["Order"])
+	assert.Equal(t, "item:DateTimeReceived", doc.find("SortOrder").find("FieldURI").Attr["FieldURI"])
+}
+
+func TestSearchClampsLimitToOneAndMaxResults(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		limit int
+		want  string
+	}{
+		{"zero becomes one", 0, "1"},
+		{"negative becomes one", -3, "1"},
+		{"inside the range is kept", 7, "7"},
+		{"above the maximum becomes the maximum", 1000, "50"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newEWS(t, respondFind(""), nil)
+
+			_, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", tc.limit)
+
+			require.NoError(t, err)
+			doc := mustParse(t, f.rec.all()[0].Body)
+			assert.Equal(t, tc.want, doc.find("IndexedPageItemView").Attr["MaxEntriesReturned"])
+		})
+	}
+}
+
+func TestSearchEscapesQueryAgainstXMLInjection(t *testing.T) {
+	t.Parallel()
+	f := newEWS(t, respondFind(""), nil)
+	hostile := `</m:QueryString><m:Evil/><m:QueryString>`
+
+	_, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), hostile, 5)
+
+	require.NoError(t, err)
+	doc := mustParse(t, f.rec.all()[0].Body)
+	assert.Nil(t, doc.find("Evil"), "user input must not create elements")
+	assert.Equal(t, hostile, doc.find("QueryString").Text)
+}
+
+func TestReadReturnsTextBodyAndRecipients(t *testing.T) {
+	t.Parallel()
+	item := `<m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items>` +
+		`<t:Message><t:ItemId Id="AAMk1" ChangeKey="1"/><t:Subject>Asunto</t:Subject>` +
+		`<t:From><t:Mailbox><t:EmailAddress>ana@contoso.com</t:EmailAddress></t:Mailbox></t:From>` +
+		`<t:ToRecipients><t:Mailbox><t:EmailAddress>bob@contoso.com</t:EmailAddress></t:Mailbox></t:ToRecipients>` +
+		`<t:CcRecipients><t:Mailbox><t:EmailAddress>carol@contoso.com</t:EmailAddress></t:Mailbox></t:CcRecipients>` +
+		`<t:DateTimeReceived>2026-12-26T09:30:00Z</t:DateTimeReceived>` +
+		`<t:Body BodyType="Text">Hola &amp; adiós</t:Body></t:Message>` +
+		`</m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse>`
+	f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, envelope(item) }, nil)
+
+	got, err := NewMail(f.srv.Client(), f.endpoint()).Read(context.Background(), "AAMk1")
+
+	require.NoError(t, err)
+	assert.Equal(t, "AAMk1", got.ID)
+	assert.Equal(t, "Hola & adiós", got.Body)
+	assert.Equal(t, []string{"carol@contoso.com"}, got.Cc)
+	assert.Equal(t, []string{"bob@contoso.com"}, got.To)
+	assert.Equal(t, "ana@contoso.com", got.From)
+	doc := mustParse(t, f.rec.all()[0].Body)
+	assert.Equal(t, "Text", doc.find("BodyType").Text)
+	assert.Equal(t, "AAMk1", doc.find("ItemId").Attr["Id"])
+}
+
+func TestReadRejectsBodyAboveTheLimit(t *testing.T) {
+	t.Parallel()
+	huge := strings.Repeat("a", models.MaxTextBytes+1)
+	item := `<m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items>` +
+		`<t:Message><t:ItemId Id="AAMk1" ChangeKey="1"/><t:Body BodyType="Text">` + huge + `</t:Body></t:Message>` +
+		`</m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse>`
+	f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, envelope(item) }, nil)
+
+	_, err := NewMail(f.srv.Client(), f.endpoint()).Read(context.Background(), "AAMk1")
+
+	assert.ErrorIs(t, err, cerrors.ErrTooLarge)
+}
+
+func TestReadMissingItemIsNotFound(t *testing.T) {
+	t.Parallel()
+	f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, errorResponse("GetItem", "ErrorItemNotFound") }, nil)
+
+	_, err := NewMail(f.srv.Client(), f.endpoint()).Read(context.Background(), "gone")
+
+	assert.ErrorIs(t, err, cerrors.ErrNotFound)
+}
+
+func TestReadEmptyIDIsNotFoundWithoutRequest(t *testing.T) {
+	t.Parallel()
+	f := newEWS(t, respondFind(""), nil)
+
+	_, err := NewMail(f.srv.Client(), f.endpoint()).Read(context.Background(), "")
+
+	assert.ErrorIs(t, err, cerrors.ErrNotFound)
+	assert.Empty(t, f.rec.all())
+}
+
+func TestCreateDraftUsesSaveOnlyInDrafts(t *testing.T) {
+	t.Parallel()
+	draft := `<m:CreateItemResponse><m:ResponseMessages><m:CreateItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:Message><t:ItemId Id="AAMkDraft" ChangeKey="1"/></t:Message></m:Items></m:CreateItemResponseMessage></m:ResponseMessages></m:CreateItemResponse>`
+	f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, envelope(draft) }, nil)
+	msg := outgoing(t)
+
+	id, err := NewMail(f.srv.Client(), f.endpoint()).CreateDraft(context.Background(), msg)
+
+	require.NoError(t, err)
+	assert.Equal(t, "AAMkDraft", id)
+	doc := mustParse(t, f.rec.all()[0].Body)
+	create := doc.find("CreateItem")
+	require.NotNil(t, create)
+	assert.Equal(t, "SaveOnly", create.Attr["MessageDisposition"])
+	assert.Equal(t, "drafts", doc.find("DistinguishedFolderId").Attr["Id"])
+	assertMessageFields(t, doc)
+}
+
+func TestSendUsesSendAndSaveCopyInSentItems(t *testing.T) {
+	t.Parallel()
+	sent := `<m:CreateItemResponse><m:ResponseMessages><m:CreateItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode></m:CreateItemResponseMessage></m:ResponseMessages></m:CreateItemResponse>`
+	f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, envelope(sent) }, nil)
+
+	err := NewMail(f.srv.Client(), f.endpoint()).Send(context.Background(), outgoing(t))
+
+	require.NoError(t, err)
+	doc := mustParse(t, f.rec.all()[0].Body)
+	assert.Equal(t, "SendAndSaveCopy", doc.find("CreateItem").Attr["MessageDisposition"])
+	assert.Equal(t, "sentitems", doc.find("DistinguishedFolderId").Attr["Id"])
+	assertMessageFields(t, doc)
+}
+
+func TestCreateDraftOverNTLMReplaysTheBody(t *testing.T) {
+	t.Parallel()
+	draft := `<m:CreateItemResponse><m:ResponseMessages><m:CreateItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:Message><t:ItemId Id="AAMkNTLM" ChangeKey="1"/></t:Message></m:Items></m:CreateItemResponseMessage></m:ResponseMessages></m:CreateItemResponse>`
+	f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, envelope(draft) }, func(h http.Handler) http.Handler {
+		return newNTLMServer(h)
+	})
+	client := passwordClient(f.srv, fakeDomain+`\`+fakeUser, fakePassword)
+
+	id, err := NewMail(client, f.endpoint()).CreateDraft(context.Background(), outgoing(t))
+
+	require.NoError(t, err)
+	assert.Equal(t, "AAMkNTLM", id)
+	reqs := f.rec.all()
+	require.Len(t, reqs, 1, "only the authenticated attempt reaches the EWS handler")
+	assert.True(t, strings.HasPrefix(reqs[0].Authorization, "NTLM "))
+	assertMessageFields(t, mustParse(t, reqs[0].Body))
+}
+
+func TestSearchOverBasicAuthenticates(t *testing.T) {
+	t.Parallel()
+	f := newEWS(t, respondFind(messageXML("AAMkB", "Hola", "a@contoso.com", "b@contoso.com", "2026-12-26T09:30:00Z")), basicAuth)
+	client := passwordClient(f.srv, fakeUser, fakePassword)
+
+	got, err := NewMail(client, f.endpoint()).Search(context.Background(), "", 5)
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "Hola", got[0].Subject)
+}
+
+func TestErrorMappingNeverLeaksResponseText(t *testing.T) {
+	t.Parallel()
+	fault := envelope(`<s:Fault><faultcode>s:Server</faultcode><faultstring>SECRET-TEXT</faultstring></s:Fault>`)
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"HTTP 401 is unauthorized", http.StatusUnauthorized, "SECRET-TEXT", cerrors.ErrUnauthorized},
+		{"HTTP 403 is unauthorized", http.StatusForbidden, "SECRET-TEXT", cerrors.ErrUnauthorized},
+		{"access denied is unauthorized", http.StatusOK, errorResponse("FindItem", "ErrorAccessDenied"), cerrors.ErrUnauthorized},
+		{"impersonation denied is unauthorized", http.StatusOK, errorResponse("FindItem", "ErrorImpersonateUserDenied"), cerrors.ErrUnauthorized},
+		{"item not found is not found", http.StatusOK, errorResponse("FindItem", "ErrorItemNotFound"), cerrors.ErrNotFound},
+		{"other response code is provider", http.StatusOK, errorResponse("FindItem", "ErrorInternalServerError"), cerrors.ErrProvider},
+		{"SOAP fault is provider", http.StatusInternalServerError, fault, cerrors.ErrProvider},
+		{"HTTP 404 is provider, not a missing item", http.StatusNotFound, "SECRET-TEXT", cerrors.ErrProvider},
+		{"unreadable body is provider", http.StatusOK, "<html>SECRET-TEXT</html>", cerrors.ErrProvider},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newEWS(t, func(*xmlNode) (int, string) { return tc.status, tc.body }, nil)
+
+			_, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 5)
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tc.want)
+			assert.NotContains(t, err.Error(), "SECRET-TEXT", "response text must never reach the error")
+		})
+	}
+}
+
+func TestResponseBodyIsBounded(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		chunk := bytes.Repeat([]byte("a"), 64<<10)
+		for i := 0; i < 160; i++ { // 10 MiB, above the envelope cap
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := NewMail(srv.Client(), srv.URL+"/EWS/Exchange.asmx").Search(context.Background(), "", 5)
+
+	assert.ErrorIs(t, err, cerrors.ErrProvider)
+}
+
+func TestNewMailRefusesEndpointsThatAreNotPlainHTTPS(t *testing.T) {
+	t.Parallel()
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("the adapter must not send a request to %s", r.URL)
+	}))
+	t.Cleanup(plain.Close)
+	cases := map[string]string{
+		"plain http":    plain.URL + "/EWS/Exchange.asmx",
+		"user info":     "https://ana:" + fakePassword + "@exchange.contoso.com/EWS/Exchange.asmx",
+		"no host":       "https:///EWS/Exchange.asmx",
+		"not a url":     "://bad",
+		"unknown":       "ftp://exchange.contoso.com/EWS",
+		"with fragment": "https://exchange.contoso.com/EWS#x",
+	}
+	for name, endpoint := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mail := NewMail(plain.Client(), endpoint)
+
+			_, err := mail.Search(context.Background(), "", 5)
+
+			assert.ErrorIs(t, err, cerrors.ErrProvider)
+			assert.NotContains(t, err.Error(), fakePassword)
+		})
+	}
+}
+
+func TestNewMailRefusesCrossHostRedirectWithoutSendingCredentials(t *testing.T) {
+	t.Parallel()
+	target := newEWS(t, respondFind(""), basicAuth)
+	redirect := httptest.NewTLSServer(basicAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		drain(r)
+		http.Redirect(w, r, target.endpoint(), http.StatusFound)
+	})))
+	t.Cleanup(redirect.Close)
+	client := passwordClient(redirect, fakeUser, fakePassword)
+
+	_, err := NewMail(client, redirect.URL+"/EWS/Exchange.asmx").Search(context.Background(), "", 5)
+
+	assert.ErrorIs(t, err, cerrors.ErrProvider)
+	assert.Empty(t, target.rec.all(), "the other host must receive no request, so no credential")
+}
+
+func TestNewMailRefusesClientBoundToAnotherHost(t *testing.T) {
+	t.Parallel()
+	first := newEWS(t, respondFind(""), nil)
+	second := newEWS(t, respondFind(""), nil)
+	client := passwordClient(first.srv, fakeUser, fakePassword)
+	_, err := NewMail(client, first.endpoint()).Search(context.Background(), "", 5)
+	require.NoError(t, err)
+
+	_, err = NewMail(client, second.endpoint()).Search(context.Background(), "", 5)
+
+	assert.ErrorIs(t, err, cerrors.ErrProvider)
+	assert.Empty(t, second.rec.all())
+}
+
+func outgoing(t *testing.T) models.OutgoingMail {
+	t.Helper()
+	msg, err := models.NewOutgoingMail([]string{"bob@contoso.com"}, []string{"carol@contoso.com"}, []string{"dan@contoso.com"}, "Plan & más", "Hola <b>&amp;</b>")
+	require.NoError(t, err)
+	return msg
+}
+
+func assertMessageFields(t *testing.T, doc *xmlNode) {
+	t.Helper()
+	msg := doc.find("Message")
+	require.NotNil(t, msg)
+	assert.Equal(t, "Plan & más", msg.find("Subject").Text)
+	assert.Equal(t, "Hola <b>&amp;</b>", msg.find("Body").Text)
+	assert.Equal(t, "Text", msg.find("Body").Attr["BodyType"])
+	assert.Equal(t, "bob@contoso.com", msg.find("ToRecipients").find("EmailAddress").Text)
+	assert.Equal(t, "carol@contoso.com", msg.find("CcRecipients").find("EmailAddress").Text)
+	assert.Equal(t, "dan@contoso.com", msg.find("BccRecipients").find("EmailAddress").Text)
+}
