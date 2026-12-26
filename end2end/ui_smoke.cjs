@@ -116,6 +116,49 @@ let page;
   await page.getByRole('tab', { name: 'Acciones' }).click();
   step('las pestañas del panel de la tarea conservan su estado');
 
+  // Ida y vuelta por Archivos, Cambios y PR / MR: cada pestaña conserva su DOM (el nodo marcado sigue vivo tras volver), el
+  // panel de PR / MR no vuelve a su placeholder «Cargando…» al volver, y la pestaña que se abre se pide otra vez (se refresca).
+  const requested = [];
+  page.on('request', r => { if (/\/tasks\/[^/]+\/tabs\/(changes|code-host)(\?|$)/.test(r.url())) requested.push(new URL(r.url()).pathname); });
+  const markKept = (i) => panes().nth(i).locator('> *').first().evaluate(el => { el.__smokeKept = true; });
+  const keptSurvives = (i) => panes().nth(i).evaluate(pane => [...pane.children].some(child => child.__smokeKept === true));
+
+  // Cambios: se abre, se marca su contenido y se vuelve a Acciones y de nuevo.
+  await page.getByRole('tab', { name: 'Cambios' }).click();
+  await page.waitForFunction((suffix) => { const p = [...document.querySelectorAll('[data-tab-owner]')].find(x => !x.hidden && x.id.endsWith(suffix)); return p && p.children.length > 0; }, '-changes');
+  await page.waitForLoadState('networkidle');
+  await markKept(2);
+  await page.getByRole('tab', { name: 'Acciones' }).click();
+  await page.getByRole('tab', { name: 'Cambios' }).click();
+  await page.waitForLoadState('networkidle');
+  if (!(await keptSurvives(2))) throw new Error('la pestaña Cambios se reconstruye al volver a ella');
+  step('Cambios conserva su contenido al volver a la pestaña');
+
+  // PR / MR: se espera a que cargue, se instala un observador de placeholders y se marca el contenido.
+  await page.getByRole('tab', { name: 'PR / MR' }).click();
+  await page.waitForFunction((suffix) => { const p = [...document.querySelectorAll('[data-tab-owner]')].find(x => !x.hidden && x.id.endsWith(suffix)); return p && p.children.length > 0 && !p.querySelector('.spinner'); }, '-code-host', { timeout: 15000 });
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => {
+    const pane = [...document.querySelectorAll('[data-tab-owner]')].find(x => x.id.endsWith('-code-host'));
+    window.__mrPlaceholderSeen = false;
+    new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node.nodeType === 1 && (node.matches('.spinner') || node.querySelector('.spinner'))) window.__mrPlaceholderSeen = true;
+      }
+    }).observe(pane, { childList: true, subtree: true });
+  });
+  await markKept(3);
+  requested.length = 0;
+  await page.getByRole('tab', { name: 'Acciones' }).click();
+  await page.getByRole('tab', { name: 'PR / MR' }).click();
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(300);
+  if (!(await keptSurvives(3))) throw new Error('el panel de PR / MR se reconstruye al volver a la pestaña');
+  if (await page.evaluate(() => window.__mrPlaceholderSeen)) throw new Error('el panel de PR / MR vuelve a su placeholder al cambiar de pestaña');
+  if (!requested.some(p => p.endsWith('/tabs/code-host'))) throw new Error('la pestaña PR / MR no se refresca al abrirla');
+  step('PR / MR conserva su contenido, no vuelve al placeholder y se refresca al abrirla');
+  await page.getByRole('tab', { name: 'Acciones' }).click();
+
   await page.getByRole('button', { name: 'Finalizar' }).click();
   // The button opens the dialog of the finish; its own Finalizar confirms it (534c41f2).
   await page.locator('[data-task-finish] button[type="submit"]').click();

@@ -108,3 +108,16 @@ func TestTaskDetailPageStripFollowsTheJiraConnection(t *testing.T) {
 	assert.Zero(t, strings.Count(withoutConnection, ">Jira"))
 	assert.Equal(t, 1, strings.Count(withConnection, `role="tab"`)-strings.Count(withoutConnection, `role="tab"`))
 }
+
+// The Jira pane stays lazy while another tab is served: its body is not built, and the pane is kept for the browser.
+func TestJiraPaneStaysLazyWhileAnotherTabIsServed(t *testing.T) {
+	t.Parallel()
+	task := newRunningTaskForTabs(t)
+	h := newJiraTabsHandlers(task, jiraPanelFake{visible: true})
+
+	body := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/tabs/changes?scope=s1").Body.String()
+
+	assert.NotContains(t, body, "jira panel of", "the Jira body is not built while Changes is active")
+	assert.Contains(t, body, `id="task-tabs-s1-jira"`)
+	assert.Contains(t, body, "data-keep-pane")
+}
