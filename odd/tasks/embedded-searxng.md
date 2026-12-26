@@ -13,6 +13,7 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - S7 (R4-003): "el R4-003 debe gestionarse en windows y macOS también, aunque sea con un handler al cerrar sino se puede como en Linux". No SearXNG (or pip) process survives the app on Linux, macOS or Windows, also when the app is killed: the child exits when the pipe from the app closes. The managed instance runs on Windows too.
 - S8 (R1-001, R1-002, R4-001): requirements installed with `--require-hashes` from an embedded lock; a working installation is removed only after its replacement succeeded; the health check confirms the listener is the launched child.
 - S9 (R3-002, R4-002): an install is cancelled when the demand ends; failures and unexpected exits are written to the app log with the server log tail.
+- S10: "corrige todos los hallazgos": every review finding still open. Engine: context errors stay matchable (fa96 R3-003), a cleanup failure does not fail Install (fa96 R4-001), interrupted build folders are removed (fa96 R4-002), no PID-reuse kills on Windows and tests for the descendant walk (a1e8 R1-001, R3-002), identical python versions tried once. Rest: honest web_search message while off (first review R3-001), a failing consent read installs nothing (1fc2 R3-002), Start's context does not own the process (844804 R4-002), no personal path in e2e launchers (a1e8 R3-003).
 
 ## Tasks
 
@@ -21,6 +22,7 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - [ ] T3 (S5) status on the web search tab, docs, e2e environment
 - [x] T4 (S6, S9) consent dialog, web tab toggle, supervisor gating, cancel and logging
 - [x] T5 (S7, S8) engine: lock with hashes, parent watchdog, Windows, safe replacement, listener check
+- [ ] T6 (S10) open review findings
 
 ## Log
 
@@ -36,3 +38,4 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - L10: T4 and T5 implemented. Linux verified (real install, app killed, no child left); Windows and macOS only cross-compiled. T4 tests were mostly written after the code (no RED evidence).
 - L11: second verify found: stale toggle, venv outside the watchdog, exit log without tail, Windows stdin hang risk. Fixed. 10 s shutdown with a page open is pre-existing (SSE), not changed.
 - L12: follow-ups reviewed and approved in slices (review-fa96cb8452c6d6e3, review-1fc2e969b39b14ef, review-844804681dadb216, review-a1e8afdc3f96f56e; python3 preference fixed in f1c00eb3). Final verify of f1c00eb3 passed on Linux; Windows/macOS not run. Left: identical python versions try a failing install twice; advisory findings. Nothing pushed.
+- L13: "corrige todos los hallazgos"
