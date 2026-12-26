@@ -17,11 +17,12 @@ Implement artboard `design/bots-shell/01-bots.html` in the Go/templ/htmx stack. 
 - T1 (S2, S3, S5, S10): shared page surface, section row and bot header/tabs, morph navigation. Route: worker. Commit: debd01c5
 - T2 (S4): bot list cards and empty state. Route: worker. Commit: 373d6f3c
 - T3 (S6): chat panel. Route: worker. Commit: 02d7d5fb
-- T4 (S7): knowledge, automations, connections, history panels. Route: worker. Commit:
-- T5 (S8): settings, providers, permissions, web search. Route: worker. Commit:
+- T4 (S7): knowledge, automations, connections, history panels. Route: worker. Commit: 0602b953
+- T5 (S8): settings, providers, permissions, web search. Route: worker. Commit: 1517299a
 - T6 (S1-S10): Playwright `end2end/bots-ui.spec.*`, regression and visual comparison with the artboard. Route: verify. Commit:
 
 ## Log
 - L1: "Implement the design artboard design/bots-shell/01-bots.html ... Title: Superficie opaca y una fila de pestañas. Tradeoff: Fiel a la app actual; la zona de bots deja de ser translúcida ... This handoff itself commits nothing." Earlier requests: "Quiero hacer un rediseño de la UI de bots, maximizando el UX y la elegancia de la interfaz, manteniendo el morphing."; "No me gustan ninguna, no se adecua al diseño actual pero mejorándolo para que sea mejor mira el actual. No se ve bien con las transparencias y la organización es pésima".
 - L2: Decisions: bots have no description field, so the card line is the system prompt's first line (no schema change). Chosen artboard is `design/bots-shell/01-bots.html`; `design/bots-workspace/` was rejected. Progress is reported with `gentle_design` handoff on `bots-shell/01-bots.html`.
 - L3: T1-T3 committed (debd01c5, 373d6f3c, 02d7d5fb); slice boundary: slice 1 = T1-T3, slice 2 = T4-T6. "Ver permisos" replaces "Revisar permisos": e2e in end2end/go (bots_chat, bots_s15, bots_app_control_chat) still use the old name; T6 updates them.
+- L4: T4 0602b953, T5 1517299a. Accepted per artboard: Ajustes opens the form (no summary/Editar), Cancel returns to the list, save keeps the form. e2e/go breaks: "Editar" in [data-bot-detail] (bots, bots_app_control_settings), cancel return in bots_bot_screens, "Programaciones" in bots_app_control_chat.
