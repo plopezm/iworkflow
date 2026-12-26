@@ -5,10 +5,10 @@ import (
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
-// Changes is the change history of one bot: what the bot changed in its memory and skills, newest first. Each change shows
-// its summary and who made it; its before and after states open on request, and an undo asks first. Every action replaces
-// the whole history, so the outcome shows where the user is looking. The stored text is escaped by the templates: nothing
-// here is rendered as markup.
+// Changes is the change history of one bot, in its card: what the bot changed in its memory and skills, newest first. Each change
+// shows its summary and who made it; its before and after states open on request, and an undo asks first. Every action replaces
+// the whole history, so the outcome shows where the user is looking. The stored text is escaped by the templates: nothing here is
+// rendered as markup.
 templ Changes(view state.ChangesScreen) {
 	@changesSection(view, false)
 }
@@ -19,7 +19,8 @@ templ ChangesRefresh(view state.ChangesScreen) {
 	@changesSection(view, true)
 }
 
-// changesSection is the history, marked out of band when refresh is set.
+// changesSection is the history, marked out of band when refresh is set. Its card names it in the head: the heading takes the
+// focus when the tab opens, so it stays the focus target of the history.
 templ changesSection(view state.ChangesScreen, refresh bool) {
 	<section id={ state.BotChangesHostID(view.BotID) } class="stack h-full min-h-0 gap-5 overflow-y-auto p-4" data-bot-changes data-keep-details { changesAttrs(refresh)... }>
 		<div id={ state.BotChangesStatusID(view.BotID) } class="stack gap-2" role="status" aria-live="polite" data-changes-status>
@@ -33,33 +34,37 @@ templ changesSection(view state.ChangesScreen, refresh bool) {
 				@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
 			}
 		</div>
-		<div class="stack gap-1">
-			<h2 id={ changesHeadingID(view.BotID) } tabindex="-1" class="text-base font-semibold text-fg outline-none" data-changes-heading>{ msgChangesTitle.T(ctx) }</h2>
-			<p class="muted text-sm">{ msgChangesIntro.T(ctx) }</p>
-			if view.Limited {
-				<p class="muted text-xs">{ msgChangesLimited.T(ctx) }</p>
-			}
-		</div>
-		if view.ListFailure != "" {
-			@ui.ErrorText(msgChangesUnreadable.T(ctx) + " " + view.ListFailure)
-		} else if len(view.Rows) == 0 {
-			<div class="stack gap-1 rounded-xl border border-dashed border-border p-4">
-				<p class="text-sm text-fg">{ msgNoChanges.T(ctx) }</p>
-			</div>
-		} else {
-			<ol class="stack gap-3" data-change-rows>
-				for _, row := range view.Rows {
-					@changeRow(view.BotID, row)
+		<section class="sidebar-card" aria-labelledby={ changesHeadingID(view.BotID) }>
+			<header class="sidebar-card-head flex items-center px-3">
+				<h2 id={ changesHeadingID(view.BotID) } tabindex="-1" class="min-w-0 break-words py-2 text-[13px] font-semibold text-fg outline-none" data-changes-heading>{ msgChangesTitle.T(ctx) }</h2>
+			</header>
+			<div class="border-t border-border">
+				<p class="muted px-3 pt-3 text-sm">{ msgChangesIntro.T(ctx) }</p>
+				if view.Limited {
+					<p class="muted px-3 pt-1 text-xs">{ msgChangesLimited.T(ctx) }</p>
 				}
-			</ol>
-		}
+				if view.ListFailure != "" {
+					<div class="px-3 py-3">
+						@ui.ErrorText(msgChangesUnreadable.T(ctx) + " " + view.ListFailure)
+					</div>
+				} else if len(view.Rows) == 0 {
+					<p class="muted px-3 py-3 text-sm">{ msgNoChanges.T(ctx) }</p>
+				} else {
+					<ol class="divide-y divide-border" data-change-rows>
+						for _, row := range view.Rows {
+							@changeRow(view.BotID, row)
+						}
+					</ol>
+				}
+			</div>
+		</section>
 	</section>
 }
 
 // changeRow is one change: what it was and who made it, when, and its undo. The before and after states stay folded until the
 // reader opens them.
 templ changeRow(botID string, row state.ChangeRow) {
-	<li id={ domID("change-row", row.ID) } class="stack gap-2 rounded-xl border border-border/60 p-3" data-change={ row.ID } data-change-entity={ row.Entity }>
+	<li id={ domID("change-row", row.ID) } class="stack gap-2 px-3 py-3" data-change={ row.ID } data-change-entity={ row.Entity }>
 		<div class="row justify-between gap-2 flex-wrap">
 			<div class="stack min-w-0 gap-0.5">
 				<span class="text-xs muted">{ entityText(ctx, row.Entity) } · { actionText(ctx, row.Action) } · { actorText(ctx, row.Actor) }</span>
@@ -110,7 +115,7 @@ templ changeConfirm(botID string, row state.ChangeRow) {
 
 // changeState is one side of a change: the stored text of each part, or a line saying there was nothing.
 templ changeState(heading string, none string, fields []state.ChangeField) {
-	<section class="stack min-w-0 gap-1.5 rounded-lg bg-surface p-3">
+	<div class="stack min-w-0 gap-1.5 rounded-lg bg-surface p-3">
 		<h4 class="text-xs font-semibold uppercase tracking-wide muted">{ heading }</h4>
 		if len(fields) == 0 {
 			<p class="muted text-sm">{ none }</p>
@@ -123,5 +128,5 @@ templ changeState(heading string, none string, fields []state.ChangeField) {
 				</div>
 			}
 		</dl>
-	</section>
+	</div>
 }

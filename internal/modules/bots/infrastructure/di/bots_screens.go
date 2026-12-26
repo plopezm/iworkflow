@@ -86,7 +86,7 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.MemoryTabTitle(ctx, params["id"])
 			},
 			Render: func(ctx context.Context, params dock.Params) templ.Component {
-				return m.handlers.MemoryPage(ctx, params["id"])
+				return m.handlers.BotTabPage(ctx, params["id"], state.BotTabKnowledge, "")
 			},
 		},
 		{
@@ -97,7 +97,7 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.SkillsTabTitle(ctx, params["id"])
 			},
 			Render: func(ctx context.Context, params dock.Params) templ.Component {
-				return m.handlers.SkillsPage(ctx, params["id"])
+				return m.handlers.BotTabPage(ctx, params["id"], state.BotTabKnowledge, "")
 			},
 		},
 		{
@@ -108,7 +108,7 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.MCPTabTitle(ctx, params["id"])
 			},
 			Render: func(ctx context.Context, params dock.Params) templ.Component {
-				return m.handlers.MCPPage(ctx, params["id"])
+				return m.handlers.BotTabPage(ctx, params["id"], state.BotTabConnections, "")
 			},
 		},
 		{
@@ -119,7 +119,7 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.SchedulesTabTitle(ctx, params["id"])
 			},
 			Render: func(ctx context.Context, params dock.Params) templ.Component {
-				return m.handlers.SchedulesPage(ctx, params["id"])
+				return m.handlers.BotTabPage(ctx, params["id"], state.BotTabAutomations, "")
 			},
 		},
 		{
@@ -130,7 +130,7 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.ChatTabTitle(ctx, params["id"])
 			},
 			Render: func(ctx context.Context, params dock.Params) templ.Component {
-				return m.handlers.ChatPage(ctx, params["id"], "")
+				return m.handlers.BotTabPage(ctx, params["id"], state.BotTabChat, "")
 			},
 		},
 		{
@@ -141,7 +141,7 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.ChatTabTitle(ctx, params["id"])
 			},
 			Render: func(ctx context.Context, params dock.Params) templ.Component {
-				return m.handlers.ChatPage(ctx, params["id"], params["session"])
+				return m.handlers.BotTabPage(ctx, params["id"], state.BotTabChat, params["session"])
 			},
 		},
 		{
@@ -152,7 +152,7 @@ func (m *Module) Tabs() []dock.Route {
 				return m.handlers.ChangesTabTitle(ctx, params["id"])
 			},
 			Render: func(ctx context.Context, params dock.Params) templ.Component {
-				return m.handlers.ChangesPage(ctx, params["id"])
+				return m.handlers.BotTabPage(ctx, params["id"], state.BotTabHistory, "")
 			},
 		},
 	}

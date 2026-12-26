@@ -224,3 +224,17 @@ func (e screenEnv) addBot(t *testing.T, id string, name string, workdir string, 
 	require.NoError(t, err)
 	require.NoError(t, e.repo.SaveBot(context.Background(), bot))
 }
+
+// screenPermissionBook is the permission book of a fixture over db, wired as the app wires it, so a screen whose section row
+// counts the open requests reads a real book.
+func screenPermissionBook(t *testing.T, db *sql.DB, repo *persistence.Repository) *persistence.PermissionBook {
+	t.Helper()
+	clock := screenClock{at: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)}
+	store, err := persistence.NewPermissionStore(db, clock, &screenIDs{})
+	require.NoError(t, err)
+	botGuard, err := guard.NewGuard(guard.Config{Roots: tools.NewBotRoots(repo, unusedDataFolder), Store: store, Auditor: persistence.NewGuardAudit(db), Clock: clock})
+	require.NoError(t, err)
+	book, err := persistence.NewPermissionBook(store, botGuard)
+	require.NoError(t, err)
+	return book
+}

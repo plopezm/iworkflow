@@ -5,11 +5,10 @@ import (
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
-// Skills is the skills tab of one bot: its skills, or the editor of a markdown one. Script skills are listed with their
-// command and can only be deleted here. Every action replaces the skills host with the screen again.
+// Skills is the skills tab of one bot: its skills in a card, or the editor of a markdown one in a card. Script skills are listed
+// with their command and can only be deleted here. Every action replaces the skills host with the screen again.
 templ Skills(view state.SkillsScreen) {
 	<section id={ state.BotSkillsHostID(view.BotID) } class="stack h-full min-h-0 gap-4 overflow-y-auto p-4" data-bot-skills>
-		<h2 class="text-base font-semibold text-fg">{ msgSkillsTitle.T(ctx) }</h2>
 		<p class="muted text-sm">{ msgSkillsIntro.T(ctx) }</p>
 		if view.Notice != state.NoticeNone {
 			@ui.Badge(noticeText(ctx, view.Notice), "ok")
@@ -23,20 +22,18 @@ templ Skills(view state.SkillsScreen) {
 		if view.Editor != nil {
 			@skillEditor(*view.Editor, view.BotID)
 		} else {
-			<div class="row justify-between gap-2">
-				<span class="text-sm font-medium text-fg">{ view.BotName }</span>
-				<button type="button" class="btn-primary" hx-get={ state.BotSkillEditorURL(view.BotID, "") } hx-target={ skillsHost(view.BotID) } hx-swap="morph:outerHTML">{ msgNewSkill.T(ctx) }</button>
-			</div>
-			if len(view.Rows) == 0 {
-				<p class="muted text-sm">{ msgNoSkills.T(ctx) }</p>
-			}
-			<div class="stack gap-3" data-skill-rows>
-				for _, row := range view.Rows {
-					@skillRow(view.BotID, row)
+			@listCard(domID("skills-title", view.BotID), msgSkillsTitle.T(ctx), newAction(msgNewSkill.T(ctx), state.BotSkillEditorURL(view.BotID, ""), skillsHost(view.BotID), nil), nil) {
+				if len(view.Rows) == 0 {
+					<p class="muted px-3 py-3 text-sm">{ msgNoSkills.T(ctx) }</p>
 				}
-			</div>
-			if len(view.Unavailable) > 0 {
-				<p class="muted text-xs break-words">{ msgSkillsUnavailable.T(ctx) + " " + joinNames(view.Unavailable) }</p>
+				<div class="divide-y divide-border" data-skill-rows>
+					for _, row := range view.Rows {
+						@skillRow(view.BotID, row)
+					}
+				</div>
+				if len(view.Unavailable) > 0 {
+					<p class="muted border-t border-border px-3 py-2 text-xs break-words">{ msgSkillsUnavailable.T(ctx) + " " + joinNames(view.Unavailable) }</p>
+				}
 			}
 		}
 	</section>
@@ -54,7 +51,7 @@ templ SkillsAnswer(view state.SkillsScreen, changes state.ChangesScreen, refresh
 // skillRow is one skill: its kind, what it is for, and its actions. A script shows its command instead of its
 // instructions and has no editor.
 templ skillRow(botID string, row state.SkillRow) {
-	<div id={ domID("skill-row", row.Name) } class="stack gap-1.5 rounded-xl border border-border/60 p-3" data-skill={ row.Name }>
+	<div id={ domID("skill-row", row.Name) } class="stack gap-1.5 px-3 py-2.5" data-skill={ row.Name }>
 		<div class="row justify-between gap-2 flex-wrap">
 			<span class="row gap-1.5 flex-wrap">
 				<span class="text-sm font-semibold">{ row.Name }</span>
@@ -82,24 +79,23 @@ templ skillRow(botID string, row state.SkillRow) {
 	</div>
 }
 
-// skillEditor is the form of a markdown skill. A stored skill keeps its name: the field is read-only.
+// skillEditor is the form of a markdown skill, in its card. A stored skill keeps its name: the field is read-only.
 templ skillEditor(form state.SkillForm, botID string) {
-	<form id={ domID("skill-editor", form.Original) } class="stack gap-3 rounded-xl border border-border/60 p-3" hx-post={ state.BotSkillSaveURL(botID) } hx-target={ skillsHost(botID) } hx-swap="morph:outerHTML" data-skill-editor>
-		if form.Original == "" {
-			<h3 class="text-sm font-semibold text-fg">{ msgNewSkill.T(ctx) }</h3>
-		} else {
-			<h3 class="text-sm font-semibold text-fg">{ msgEditSkill.T(ctx) }</h3>
-			<input type="hidden" name="original" value={ form.Original }/>
-		}
-		@ui.TextField(ui.FieldProps{Label: msgSkillName.T(ctx), Name: "name", Value: form.Name, Required: true, Attrs: skillNameAttrs(form)})
-		if form.Original != "" {
-			<p class="muted text-xs">{ msgSkillNameHint.T(ctx) }</p>
-		}
-		@ui.TextField(ui.FieldProps{Label: msgSkillDescription.T(ctx), Name: "description", Value: form.Description, Required: true})
-		@ui.TextArea(ui.FieldProps{Label: msgSkillInstructions.T(ctx), Name: "instructions", Value: form.Instructions, Required: true, Large: true})
-		<div class="row gap-2">
-			<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
-			<button type="button" class="btn-ghost" hx-get={ state.BotSkillsScreenURL(botID) } hx-target={ skillsHost(botID) } hx-swap="morph:outerHTML">{ msgCancel.T(ctx) }</button>
-		</div>
-	</form>
+	@formCard(domID("skill-editor-title", form.Original), pick(form.Original == "", msgNewSkill.T(ctx), msgEditSkill.T(ctx))) {
+		<form id={ domID("skill-editor", form.Original) } class="stack gap-3" hx-post={ state.BotSkillSaveURL(botID) } hx-target={ skillsHost(botID) } hx-swap="morph:outerHTML" data-skill-editor>
+			if form.Original != "" {
+				<input type="hidden" name="original" value={ form.Original }/>
+			}
+			@ui.TextField(ui.FieldProps{Label: msgSkillName.T(ctx), Name: "name", Value: form.Name, Required: true, Attrs: skillNameAttrs(form)})
+			if form.Original != "" {
+				<p class="muted text-xs">{ msgSkillNameHint.T(ctx) }</p>
+			}
+			@ui.TextField(ui.FieldProps{Label: msgSkillDescription.T(ctx), Name: "description", Value: form.Description, Required: true})
+			@ui.TextArea(ui.FieldProps{Label: msgSkillInstructions.T(ctx), Name: "instructions", Value: form.Instructions, Required: true, Large: true})
+			<div class="row gap-2">
+				<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
+				<button type="button" class="btn-ghost" hx-get={ state.BotSkillsScreenURL(botID) } hx-target={ skillsHost(botID) } hx-swap="morph:outerHTML">{ msgCancel.T(ctx) }</button>
+			</div>
+		</form>
+	}
 }

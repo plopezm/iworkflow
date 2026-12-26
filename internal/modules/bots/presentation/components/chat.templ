@@ -26,14 +26,19 @@ templ Chat(view state.ChatScreen) {
 	</section>
 }
 
-// chatSidebar lists the conversations, the newest first, and starts a new one. On a phone the list scrolls sideways.
+// chatSidebar is the card of the conversations, the newest first, with the button that starts a new one in its head. On a
+// phone the list scrolls sideways.
 templ chatSidebar(view state.ChatScreen) {
-	<aside class="flex min-h-0 shrink-0 flex-col gap-2 md:overflow-y-auto md:pr-1" aria-labelledby={ chatSidebarID(view.BotID) } data-chat-sidebar>
-		<div class="row justify-between gap-2">
-			<h3 id={ chatSidebarID(view.BotID) } class="text-sm font-semibold text-fg">{ msgChatSessionsTitle.T(ctx) }</h3>
-			<button type="button" id={ domID("chat-new", view.BotID) } class="btn-secondary min-h-11 md:min-h-0" hx-get={ state.BotChatScreenURL(view.BotID, "") } hx-target={ chatHost(view.BotID) } hx-swap="morph:outerHTML" data-chat-new>{ msgChatNewConversation.T(ctx) }</button>
-		</div>
-		@ChatSessions(view)
+	<aside class="flex min-h-0 shrink-0 flex-col gap-2 md:overflow-y-auto md:pr-1" data-chat-sidebar>
+		<section class="sidebar-card" aria-labelledby={ chatSidebarID(view.BotID) }>
+			<div class="sidebar-card-head flex items-center justify-between gap-2 px-3">
+				<h3 id={ chatSidebarID(view.BotID) } class="py-2 text-[13px] font-semibold text-fg">{ msgChatSessionsTitle.T(ctx) }</h3>
+				<button type="button" id={ domID("chat-new", view.BotID) } class="btn-secondary my-1.5 min-h-11 md:min-h-0" aria-label={ msgChatNewConversation.T(ctx) } hx-get={ state.BotChatScreenURL(view.BotID, "") } hx-target={ chatHost(view.BotID) } hx-swap="morph:outerHTML" data-chat-new><span aria-hidden="true">+ </span>{ msgChatNewShort.T(ctx) }</button>
+			</div>
+			<div class="border-t border-border p-2">
+				@ChatSessions(view)
+			</div>
+		</section>
 	</aside>
 }
 
@@ -84,33 +89,36 @@ templ chatSessionLink(botID string, row state.ChatSessionRow) {
 	</li>
 }
 
-// chatMain is the open conversation: its heading, what the pending permissions ask, the outcome of the last action, the log
-// and the composer.
+// chatMain is the open conversation as a card: its head names the conversation, and its body holds the outcome of the last
+// action, the log and the composer. The bot's name is in the shell's header, so the head shows the conversation.
 templ chatMain(view state.ChatScreen) {
 	<div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 md:h-full" data-chat-main>
-		<header class="row flex-wrap items-start justify-between gap-2">
-			<div class="min-w-0">
-				<h2 id={ chatHeadingID(view.BotID) } tabindex="-1" class="break-words text-base font-semibold text-fg" data-chat-heading>{ view.BotName }</h2>
-				<p class="muted break-words text-xs">
-					if view.SessionTitle == "" {
-						{ msgChatNewConversation.T(ctx) }
-					} else {
-						{ view.SessionTitle }
+		<section class="sidebar-card flex min-h-0 flex-1 flex-col" aria-labelledby={ chatHeadingID(view.BotID) }>
+			<header class="sidebar-card-head flex flex-wrap items-center justify-between gap-2 px-3">
+				<div class="min-w-0 py-2">
+					<h2 id={ chatHeadingID(view.BotID) } tabindex="-1" class="break-words text-[13px] font-semibold text-fg" data-chat-heading>
+						if view.SessionTitle == "" {
+							{ msgChatNewConversation.T(ctx) }
+						} else {
+							{ view.SessionTitle }
+						}
+					</h2>
+				</div>
+				<div class="row gap-2 py-1.5">
+					if view.BotPaused {
+						<span class="badge badge-muted">{ msgChatBotPausedNotice.T(ctx) }</span>
 					}
-				</p>
+					@link.Tab(link.Props{Href: state.BotURL(view.BotID), Class: "btn-ghost min-h-11 md:min-h-0"}) {
+						{ msgChatBack.T(ctx) }
+					}
+				</div>
+			</header>
+			<div class="flex min-h-0 flex-1 flex-col gap-3 border-t border-border p-3 md:p-4">
+				@chatStatus(view)
+				@ChatLive(view)
+				@chatComposer(view)
 			</div>
-			<div class="row gap-2">
-				if view.BotPaused {
-					<span class="badge badge-muted">{ msgChatBotPausedNotice.T(ctx) }</span>
-				}
-				@link.Tab(link.Props{Href: state.BotURL(view.BotID), Class: "btn-ghost min-h-11 md:min-h-0"}) {
-					{ msgChatBack.T(ctx) }
-				}
-			</div>
-		</header>
-		@chatStatus(view)
-		@ChatLive(view)
-		@chatComposer(view)
+		</section>
 	</div>
 }
 
@@ -182,7 +190,7 @@ templ chatPending(view state.ChatScreen) {
 templ ChatLive(view state.ChatScreen) {
 	<section
 		id={ state.BotChatLogID(view.BotID) }
-		class="flex min-h-[12rem] flex-1 flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border/60 bg-surface/50 p-3 md:p-4"
+		class="flex min-h-[12rem] flex-1 flex-col gap-3 overflow-y-auto overscroll-contain"
 		role="log"
 		aria-label={ msgChatLogLabel.T(ctx) }
 		aria-relevant="additions"
@@ -206,7 +214,7 @@ templ ChatLive(view state.ChatScreen) {
 			</div>
 		}
 		if len(view.Messages) > 0 {
-			<ol class="flex flex-col gap-3" data-chat-messages>
+			<ol class="transcript" data-chat-messages>
 				for _, row := range view.Messages {
 					@chatMessage(view.BotName, row)
 				}
@@ -236,32 +244,31 @@ templ ChatLive(view state.ChatScreen) {
 templ chatMessage(botName string, row state.ChatMessageRow) {
 	switch row.Role {
 		case state.ChatRoleUser:
-			<li class="flex justify-end" data-chat-message="user">
-				<div class="max-w-[85%] rounded-2xl rounded-br-md bg-accent/10 px-3.5 py-2 text-sm text-fg md:max-w-[70%]">
-					<span class="sr-only">{ msgChatYou.T(ctx) }:</span>
+			<li data-chat-message="user">
+				<div class="msg msg-user">
+					<span class="msg-role">{ msgChatYou.T(ctx) }</span>
 					<p class="whitespace-pre-wrap break-words">{ row.Text }</p>
 				</div>
 			</li>
 		case state.ChatRoleAssistant:
-			<li class="flex justify-start" data-chat-message="assistant">
-				<div class="max-w-[92%] rounded-2xl rounded-bl-md border border-border/60 bg-bg px-3.5 py-2 text-sm text-fg md:max-w-[78%]">
-					<span class="sr-only">{ botName }:</span>
-					<div class="markdown break-words">
+			<li data-chat-message="assistant">
+				<div class="msg msg-assistant">
+					<span class="msg-role">{ botName }</span>
+					<div class="markdown">
 						@ui.MarkdownBody(markdown.HTMLNoImages(row.Text))
 					</div>
 				</div>
 			</li>
 		case state.ChatRoleTool:
-			<li class="flex justify-start" data-chat-message="tool">
-				<details class="group w-full max-w-[92%] rounded-lg border border-border/60 bg-surface px-3 py-1 text-xs md:max-w-[78%]">
-					<summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 text-fg">
-						<span aria-hidden="true" class="inline-block text-muted transition-transform group-open:rotate-90">▸</span>
+			<li data-chat-message="tool">
+				<details class={ chatToolClass(row.ToolStatus) }>
+					<summary class="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2">
 						<span class="muted">{ msgChatToolUsed.T(ctx) }</span>
 						<code class="break-all font-mono">{ row.Tool }</code>
 						@ui.Badge(toolStatusText(ctx, row.ToolStatus), toolStatusVariant(row.ToolStatus))
 						<span class="sr-only">{ msgChatShowOutput.T(ctx) }</span>
 					</summary>
-					<pre class="max-h-60 overflow-auto whitespace-pre-wrap break-words pb-2 font-mono text-xs">{ row.Text }</pre>
+					<pre class="tool-output whitespace-pre-wrap break-words">{ row.Text }</pre>
 				</details>
 			</li>
 		case state.ChatRoleNote:

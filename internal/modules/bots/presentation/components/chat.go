@@ -48,3 +48,14 @@ func chatHintID(botID string) string { return state.BotChatHostID(botID) + "-hin
 
 // intText is a count as text.
 func intText(n int) string { return strconv.Itoa(n) }
+
+// chatToolClass is the class of a tool's bubble: the app's tool bubble, marked with the status the tool output records.
+func chatToolClass(status string) string {
+	switch status {
+	case "ok":
+		return "tool tool-ok"
+	case "error":
+		return "tool tool-error"
+	}
+	return "tool"
+}

@@ -3164,3 +3164,30 @@ form[data-task-finish].htmx-request > .submit-progress {
     min-height: 3rem;
   }
 }
+
+/* Bots screens: a solid page and solid bubbles, whatever the glass look is (--glass-n). The shell paints the page; the bubbles
+   of a bot's chat are not translucent, so no text sits on a see-through panel. Specificity matches the glass bubble rules. */
+.bots-shell {
+  background: var(--c-bg);
+}
+:root .bots-shell .msg {
+  background: var(--c-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root .bots-shell .msg-user {
+  background: color-mix(in srgb, var(--c-accent) 9%, var(--c-surface-2));
+}
+
+/* The open conversation is a card that fills the panel: its log scrolls inside it, so the card does not grow past the panel. */
+[data-chat-main] > .sidebar-card {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* The knowledge tab stacks the memory and the skills screens. Each sizes to its content, and the tab scrolls them together:
+   without it, each would take half the height and leave a gap between them. */
+[data-bot-knowledge] > section {
+  flex: none;
+  height: auto;
+}
