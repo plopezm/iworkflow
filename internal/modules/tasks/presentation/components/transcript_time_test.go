@@ -20,10 +20,13 @@ func TestTranscriptBodyShowsTheTimeOfMessagesOnly(t *testing.T) {
 		state.UserItem{Text: "hi", At: at},
 		state.AssistantItem{Text: "hello", At: at},
 		state.ToolItem{Name: "bash"},
+		state.DialogItem{Resolved: true, At: at},
 		state.UserItem{Text: "without time"},
 	}}).Render(context.Background(), &html))
 
-	assert.Equal(t, 2, strings.Count(html.String(), `<time class="posit" datetime="`+at.Format(time.RFC3339)+`">24/12 19:52</time>`))
-	assert.Equal(t, 2, strings.Count(html.String(), "<time"))
-	assert.Equal(t, 4, strings.Count(html.String(), `class="tr-item"`))
+	assert.Equal(t, 3, strings.Count(html.String(), `<time class="posit" datetime="`+at.Format(time.RFC3339)+`">24/12 19:52</time>`))
+	assert.Equal(t, 3, strings.Count(html.String(), "<time"))
+	// Each note closes its bubble, which then closes its transcript item.
+	assert.Equal(t, 3, strings.Count(html.String(), "</time></div></div>"))
+	assert.Equal(t, 5, strings.Count(html.String(), `class="tr-item"`))
 }
