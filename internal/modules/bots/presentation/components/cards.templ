@@ -1,0 +1,37 @@
+package components
+
+// listCard is the card of a bots panel that lists things, in the language of the sidebar cards (S2, S7): its title and its
+// action in the head, a hairline, then the body with the rows. The title names the card for assistive technology. The attributes
+// go on the card, for the hooks a panel keeps.
+templ listCard(titleID string, title string, action templ.Component, attrs templ.Attributes) {
+	<section class="sidebar-card" aria-labelledby={ titleID } { attrs... }>
+		<header class="sidebar-card-head flex flex-wrap items-center justify-between gap-2 px-3">
+			<h2 id={ titleID } class="min-w-0 break-words py-2 text-[13px] font-semibold text-fg">{ title }</h2>
+			if action != nil {
+				@action
+			}
+		</header>
+		<div class="border-t border-border">
+			{ children... }
+		</div>
+	</section>
+}
+
+// formCard is the card of an editor: its title in the head, then the form in the body. The form keeps its own hooks and
+// its own morph, so the card only frames it.
+templ formCard(titleID string, title string) {
+	<section class="sidebar-card" aria-labelledby={ titleID }>
+		<header class="sidebar-card-head flex items-center px-3">
+			<h3 id={ titleID } class="min-w-0 break-words py-2 text-[13px] font-semibold text-fg">{ title }</h3>
+		</header>
+		<div class="border-t border-border p-3">
+			{ children... }
+		</div>
+	</section>
+}
+
+// newAction is the card's button in its head: the way to a new item of the list. It opens the editor in the card's host, as
+// the list's own buttons did before the cards.
+templ newAction(label string, get string, target string, attrs templ.Attributes) {
+	<button type="button" class="btn-secondary my-1.5 min-h-11 md:min-h-0" hx-get={ get } hx-target={ target } hx-swap="morph:outerHTML" { attrs... }><span aria-hidden="true">+ </span>{ label }</button>
+}

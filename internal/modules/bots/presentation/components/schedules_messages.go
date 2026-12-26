@@ -17,7 +17,7 @@ var (
 	msgSchedulesTitle          = bilingual("Schedules", "Programaciones")
 	msgSchedulesIntro          = bilingual("Instructions the bot runs on its own, once or on a timetable. Every run is kept in the history below.", "Instrucciones que el bot ejecuta por su cuenta, una vez o según un horario. Cada ejecución queda en el historial de abajo.")
 	msgBotPausedNotice         = bilingual("This bot is paused, so its schedules do not fire. Resume the bot to run them.", "Este bot está pausado, así que sus programaciones no se disparan. Reanúdalo para que se ejecuten.")
-	msgScheduleListTitle       = bilingual("Scheduled", "Programadas")
+	msgScheduleListTitle       = bilingual("Scheduled tasks", "Tareas programadas")
 	msgNewSchedule             = bilingual("New schedule", "Nueva programación")
 	msgEditSchedule            = bilingual("Edit schedule", "Editar programación")
 	msgNoSchedules             = bilingual("No schedules yet. Create one to have the bot work at a set time, even when you are away.", "Aún no hay programaciones. Crea una para que el bot trabaje a una hora fija, aunque no estés.")
