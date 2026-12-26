@@ -67,8 +67,8 @@ func TestJiraTabIsServedWithAConnectionAndSelectedAlone(t *testing.T) {
 	assert.Contains(t, body, "jira panel of "+task.ID.String())
 	assert.Contains(t, body, `id="task-tabs-s1"`)
 	assert.Contains(t, body, `id="task-tabs-s1-jira"`)
-	assert.Equal(t, 5, strings.Count(body, `role="tab"`))
-	assert.Equal(t, 1, strings.Count(body, `aria-selected="true"`))
+	assert.Equal(t, 5, strings.Count(tabStrip(t, body), `role="tab"`))
+	assert.Equal(t, 1, strings.Count(tabStrip(t, body), `aria-selected="true"`))
 }
 
 func TestTaskTabStripOffersTheJiraTabOnlyWithAConnection(t *testing.T) {
@@ -79,9 +79,9 @@ func TestTaskTabStripOffersTheJiraTabOnlyWithAConnection(t *testing.T) {
 	with := serveTabs(t, newJiraTabsHandlers(task, jiraPanelFake{visible: true}), i18n.En, target).Body.String()
 	without := serveTabs(t, newJiraTabsHandlers(task, jiraPanelFake{visible: false}), i18n.En, target).Body.String()
 
-	assert.Equal(t, 5, strings.Count(with, `role="tab"`))
+	assert.Equal(t, 5, strings.Count(tabStrip(t, with), `role="tab"`))
 	assert.Contains(t, with, `hx-get="/tasks/`+task.ID.String()+`/tabs/jira?scope=s1"`)
-	assert.Equal(t, 4, strings.Count(without, `role="tab"`))
+	assert.Equal(t, 4, strings.Count(tabStrip(t, without), `role="tab"`))
 	assert.NotContains(t, without, "/tabs/jira")
 }
 

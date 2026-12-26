@@ -29,6 +29,9 @@ let page;
   const step = (s) => console.log('✔', s);
   // Los smokes comparten BD: se abre el tablero de este workspace, no el primero de la lista.
   const showDemoBoard = () => page.locator('aside').getByRole('link', { name: /ui-demo/ }).first().click();
+  // The pane that is shown now: a pane being hidden (the dashboard, after a board opens) must not be clicked.
+  const activePane = () => page.locator('[data-dock-pane]:not(.hidden)');
+  const newTask = () => activePane().getByRole('button', { name: 'Nueva tarea' });
 
   await page.goto(BASE + '/workspaces/new');
   await page.waitForLoadState('networkidle');
@@ -51,10 +54,10 @@ let page;
   step('agente pi seleccionado y persistido (perfil visible)');
 
   await showDemoBoard();
-  await page.getByRole('button', { name: 'Nueva tarea' }).waitFor();
+  await activePane().getByText('Mostrar terminadas').waitFor();
 
   // Edición en pantalla propia (no en diálogo): crear en Backlog, editar, guardar y volver.
-  await page.getByRole('button', { name: 'Nueva tarea' }).click();
+  await newTask().click();
   await page.getByLabel(/^Workspace/).selectOption({ label: 'ui-demo (main)' });
   await page.getByLabel('Prompt').fill('Tarea en backlog');
   await page.getByRole('button', { name: 'Crear tarea' }).click();
@@ -72,7 +75,7 @@ let page;
   await page.getByText('Tarea en backlog editada').locator('visible=true').first().waitFor();
   step('edición en pantalla propia: precarga, guardado y vuelta');
 
-  await page.getByRole('button', { name: 'Nueva tarea' }).click();
+  await newTask().click();
   await page.getByLabel(/^Workspace/).selectOption({ label: 'ui-demo (main)' });
   await page.getByLabel('Prompt').fill('Tarea desde el navegador');
   await page.getByLabel('Iniciar ahora').check();
@@ -104,15 +107,18 @@ let page;
   await panes().nth(1).locator('> *').first().waitFor();
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(500);
-  await panes().nth(1).locator('> *').first().evaluate(el => { el.dataset.keep = '1'; });
+  // A JS property marks this node's identity without touching its markup, so a rebuilt node cannot carry it.
+  await panes().nth(1).locator('> *').first().evaluate(el => { el.__smokeKept = true; });
   await page.getByRole('tab', { name: 'Acciones' }).click();
   if (!(await page.locator('details.prompt').evaluate(el => el.open))) throw new Error('la pestaña Acciones pierde su estado al cambiar');
   await page.getByRole('tab', { name: 'Archivos' }).click();
-  if ((await panes().nth(1).locator('> [data-keep="1"]').count()) !== 1) throw new Error('la pestaña Archivos se reconstruye al cambiar');
+  if (!(await panes().nth(1).evaluate(pane => [...pane.children].some(child => child.__smokeKept === true)))) throw new Error('la pestaña Archivos se reconstruye al cambiar');
   await page.getByRole('tab', { name: 'Acciones' }).click();
   step('las pestañas del panel de la tarea conservan su estado');
 
   await page.getByRole('button', { name: 'Finalizar' }).click();
+  // The button opens the dialog of the finish; its own Finalizar confirms it (534c41f2).
+  await page.locator('[data-task-finish] button[type="submit"]').click();
   await page.getByText('Pendiente de revisión').first().waitFor();
   step('finalizada: pendiente de revisión');
 
@@ -138,6 +144,8 @@ let page;
 
   await page.getByText('Acciones', { exact: true }).click();
   await page.getByRole('button', { name: 'Merge' }).click();
+  // Merge asks first (hx-confirm, the shared confirm dialog); its Confirmar integrates the branch.
+  await page.locator('dialog[data-confirm-dialog][open]').getByRole('button', { name: 'Confirmar' }).click();
   await page.getByText('Integrada en la rama base.').waitFor();
   step('merge desde la UI');
 

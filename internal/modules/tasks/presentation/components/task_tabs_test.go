@@ -30,6 +30,19 @@ func TestTaskTabRegionShowsTheFourTabsAndTheActiveBody(t *testing.T) {
 	assert.Contains(t, html, "<p>cuerpo-visible</p>")
 }
 
+// Switching the tab morphs the region instead of replacing it, so the kept panes keep their DOM (ui_smoke pins it).
+func TestTaskTabRegionSwitchesTabsByMorphingTheRegion(t *testing.T) {
+	t.Parallel()
+	tabs := state.TaskTabs{Scope: "s1", TaskID: editTaskID, Active: state.TaskTabActions}
+
+	html := renderIn(t, i18n.Es, components.TaskTabRegion(tabs, templ.Raw(""), nil, nil, nil, nil))
+
+	assert.Contains(t, html, `hx-get="/tasks/`+editTaskID+`/tabs/files?scope=s1"`)
+	assert.Contains(t, html, `hx-swap="morph:outerHTML"`)
+	assert.Contains(t, html, `hx-target="#task-tabs-s1"`)
+	assert.NotContains(t, html, `hx-swap="outerHTML"`)
+}
+
 func TestTaskTabRegionNamesTheActionsTabInEnglish(t *testing.T) {
 	t.Parallel()
 	tabs := state.TaskTabs{TaskID: editTaskID, Active: state.TaskTabActions}

@@ -17,7 +17,8 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   await page.route('**/dock/pane**', async (route) => { await gate; await route.continue(); });
-  const nav = (name) => page.getByRole('navigation', { name: 'Navegación' }).getByRole('link', { name });
+  // The sidebar accordions (Proyectos, Documentación, Sistema) are separate <nav> landmarks next to "Navegación", so the links are looked up in the aside, as in dock_smoke.cjs.
+  const nav = (name) => page.locator('aside').getByRole('link', { name });
 
   await page.goto(BASE + '/');
   await page.waitForLoadState('networkidle');
@@ -43,6 +44,9 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   let fail = true;
   await page.unroute('**/dock/pane**');
   await page.route('**/dock/pane**', (route) => (fail ? route.abort('failed') : route.continue()));
+  // The navigation accordions start closed (sidebar_groups.js; "Hooks" lives in Sistema), so open the closed ones first, as dock_smoke.cjs does.
+  const closed = page.locator('aside [data-nav-key] [data-section-toggle][aria-expanded="false"]');
+  while ((await closed.count()) > 0) await closed.first().click();
   await nav('Hooks').click();
   await page.locator('[data-dock-pane]:not(.hidden) [data-pane-error]:not(.hidden)').waitFor({ state: 'visible' });
   assert((await page.locator('[data-dock-pane]:not(.hidden) [data-pane-loading]:not(.hidden)').count()) === 0, 'no spinner after a failure');

@@ -181,15 +181,13 @@ func (h *DetailHandlers) tab(w http.ResponseWriter, r *http.Request) {
 	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
 	page := h.page(ctx, scope, task, "")
 	tabs := state.TaskTabs{Scope: scope, TaskID: id.String(), Active: tab, JiraVisible: jiraVisible}
-	var filesBody, changesBody, codeHostBody, jiraBody templ.Component
-	switch tab {
-	case state.TaskTabFiles:
-		filesBody = h.tabBody(ctx, scope, task, state.TaskTabFiles)
-	case state.TaskTabChanges:
-		changesBody = h.tabBody(ctx, scope, task, state.TaskTabChanges)
-	case state.TaskTabCodeHost:
-		codeHostBody = h.tabBody(ctx, scope, task, state.TaskTabCodeHost)
-	case state.TaskTabJira:
+	// Every kept pane is rendered on each answer, as detailPage does, so switching tabs keeps the panes mounted (their DOM
+	// and state) instead of emptying the ones that are not active. The Jira pane stays lazy: only its own tab carries it.
+	filesBody := h.tabBody(ctx, scope, task, state.TaskTabFiles)
+	changesBody := h.tabBody(ctx, scope, task, state.TaskTabChanges)
+	codeHostBody := h.tabBody(ctx, scope, task, state.TaskTabCodeHost)
+	var jiraBody templ.Component
+	if tab == state.TaskTabJira {
 		jiraBody = jiraPanel
 	}
 	web.Render(w, r, http.StatusOK, components.TaskTabRegion(

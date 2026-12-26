@@ -126,7 +126,18 @@ func TestTaskTabsServeTheFilesOfTheTaskWorktree(t *testing.T) {
 	body := recorder.Body.String()
 	assert.Contains(t, body, "files of task:"+task.ID.String())
 	assert.Contains(t, body, `id="task-tabs-s1"`)
-	assert.Equal(t, 1, strings.Count(body, `aria-selected="true"`))
+	assert.Equal(t, 1, strings.Count(tabStrip(t, body), `aria-selected="true"`))
+}
+
+// tabStrip is the tab strip of the region: its tablist, which the region renders before its panes. The panes carry their
+// own tab bars (the Changes sub-tabs), so the strip is counted on its own.
+func tabStrip(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `role="tablist"`)
+	require.GreaterOrEqual(t, start, 0, "the region renders its tab strip")
+	end := strings.Index(body[start:], "</div>")
+	require.GreaterOrEqual(t, end, 0, "the tab strip closes")
+	return body[start : start+end]
 }
 
 func TestTaskTabsServeTheChangesOfTheTaskWorktree(t *testing.T) {
@@ -232,7 +243,20 @@ func TestTaskTabsServeTheActionsOfTheTask(t *testing.T) {
 
 	body := recorder.Body.String()
 	assert.Contains(t, body, "/tasks/"+task.ID.String()+"/abort", "a running task offers to abort")
-	assert.NotContains(t, body, "files of task:")
+	assert.Contains(t, body, `id="task-tabs-files" class="hidden"`, "the Files pane is kept, hidden while Actions is active")
+	assert.Contains(t, body, "files of task:"+task.ID.String(), "the kept Files pane still carries its tree")
+}
+
+// Switching to another tab keeps the Files pane mounted with its body, so its state survives the switch.
+func TestTaskTabsKeepEveryPaneWhenTheTabSwitches(t *testing.T) {
+	t.Parallel()
+	task := newRunningTaskForTabs(t)
+	h := newTabsDetailForTest(task, nil, tabsPanelsFake{})
+
+	body := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/tabs/changes?scope=s1").Body.String()
+
+	assert.Contains(t, body, `id="task-tabs-s1-files" class="hidden"`, "the Files pane is kept, hidden while Changes is active")
+	assert.Contains(t, body, "files of task:"+task.ID.String(), "the kept Files pane still carries its tree")
 }
 
 func TestTaskTabsRefuseATabTheStripDoesNotShow(t *testing.T) {

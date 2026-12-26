@@ -46,7 +46,8 @@ func taskTabItems(ctx context.Context, tabs state.TaskTabs) []coreui.TabItem {
 			Attrs: templ.Attributes{
 				"hx-get":    tabs.Path(tab.id),
 				"hx-target": "#" + tabs.RegionID(),
-				"hx-swap":   "outerHTML",
+				"hx-swap":   "morph:outerHTML",
+				// Morph keeps the panes' DOM (open menus, scroll, focus) when the strip switches the active tab.
 			},
 		})
 	}
