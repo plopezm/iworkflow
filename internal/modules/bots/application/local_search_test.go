@@ -93,6 +93,8 @@ type searchEngine struct {
 	// onInstall and onStart run inside the call, where a test can change the demand.
 	onInstall func()
 	onStart   func()
+	// startCtx is the context the last Start call received.
+	startCtx context.Context
 }
 
 func (e *searchEngine) Install(ctx context.Context) error {
@@ -112,6 +114,9 @@ func (e *searchEngine) Install(ctx context.Context) error {
 }
 
 func (e *searchEngine) Start(ctx context.Context) (outbound.LocalSearchProcess, error) {
+	e.mu.Lock()
+	e.startCtx = ctx
+	e.mu.Unlock()
 	if e.onStart != nil {
 		e.onStart()
 	}
@@ -137,6 +142,13 @@ func (e *searchEngine) cancel() {
 	e.mu.Unlock()
 }
 
+// startContext returns the context the last Start call received.
+func (e *searchEngine) startContext() context.Context {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.startCtx
+}
+
 // started returns how many instances were launched.
 func (e *searchEngine) started() int {
 	e.mu.Lock()
@@ -148,9 +160,14 @@ func (e *searchEngine) started() int {
 type consentStore struct {
 	answered bool
 	enabled  bool
+	// err makes the read fail, as a database error does.
+	err error
 }
 
 func (c *consentStore) GetSearchConsent(context.Context) (bool, bool, error) {
+	if c.err != nil {
+		return false, false, c.err
+	}
 	return c.enabled, c.answered, nil
 }
 
@@ -545,6 +562,69 @@ func TestLocalSearchTurningOffCancelsAnInstallAtOnce(t *testing.T) {
 	stop()
 }
 
+// A failing read of the consent is not an answer. With nothing running, nothing is installed or started; with an instance
+// running, the instance is left as it is.
+func TestLocalSearchFailingConsentReadChangesNothing(t *testing.T) {
+	t.Run("nothing running: nothing is installed or started", func(t *testing.T) {
+		f := newSearchFixture()
+		addSearchBot(t, f, false, models.ToolWeb)
+		f.consent.err = errors.New("database is locked")
+		start(t, f)
+		parked(t, f)
+		pollOnce(t, f)
+
+		assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchOff}, f.search.Status())
+		assert.Zero(t, f.engine.installs)
+		assert.Empty(t, f.engine.processes)
+		assert.Empty(t, f.log.failed)
+	})
+
+	t.Run("running instance: it is left as it is", func(t *testing.T) {
+		f := newSearchFixture()
+		addSearchBot(t, f, false, models.ToolWeb)
+		stop := start(t, f)
+		parked(t, f)
+		require.Equal(t, outbound.LocalSearchRunning, f.search.Status().Phase)
+		require.Len(t, f.engine.processes, 1)
+
+		f.consent.err = errors.New("database is locked")
+		pollOnce(t, f)
+		pollOnce(t, f)
+
+		assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchRunning, URL: "http://127.0.0.1:4000"}, f.search.Status())
+		assert.Equal(t, 1, f.engine.installs)
+		assert.Equal(t, 1, f.engine.started())
+		assertRunning(t, f.engine.processes[0])
+		assert.Empty(t, f.log.failed)
+		stop()
+		assertStopped(t, f.engine.processes[0])
+	})
+}
+
+// The context Start receives only bounds the wait for the instance to answer. Once the step ends that context is done, and
+// the instance keeps running through later polls.
+func TestLocalSearchInstanceOutlivesTheStartContext(t *testing.T) {
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	stop := start(t, f)
+	parked(t, f)
+	require.Equal(t, outbound.LocalSearchRunning, f.search.Status().Phase)
+	require.Len(t, f.engine.processes, 1)
+
+	startCtx := f.engine.startContext()
+	require.NotNil(t, startCtx)
+	require.Error(t, startCtx.Err(), "the step has ended, so the context Start received is done")
+
+	for i := 0; i < 3; i++ {
+		pollOnce(t, f)
+	}
+	assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchRunning, URL: "http://127.0.0.1:4000"}, f.search.Status())
+	assert.Equal(t, 1, f.engine.started(), "one instance, however many polls")
+	assertRunning(t, f.engine.processes[0])
+	stop()
+	assertStopped(t, f.engine.processes[0])
+}
+
 func assertNotStarted(t *testing.T, f *searchFixture) {
 	t.Helper()
 	assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchOff}, f.search.Status())
@@ -558,5 +638,14 @@ func assertStopped(t *testing.T, process *searchProcess) {
 	case <-process.done:
 	default:
 		t.Error("the instance was left running")
+	}
+}
+
+func assertRunning(t *testing.T, process *searchProcess) {
+	t.Helper()
+	select {
+	case <-process.done:
+		t.Error("the instance stopped")
+	default:
 	}
 }

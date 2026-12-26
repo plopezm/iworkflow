@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -160,7 +161,12 @@ func (e *Engine) installs(ctx context.Context) ([]install, error) {
 func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
 	var usable []pythonCandidate
 	var problems []string
+	seen := map[string]bool{}
 	for _, name := range e.pythons {
+		// A cancelled or expired context is the reason for finding nothing, not a missing python.
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("find a python: %w", err)
+		}
 		path, err := exec.LookPath(name)
 		if err != nil {
 			problems = append(problems, name+" is not installed")
@@ -168,6 +174,9 @@ func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
 		}
 		output, err := run(ctx, "", path, "--version")
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, fmt.Errorf("find a python: %w", ctxErr)
+			}
 			problems = append(problems, name+" does not run")
 			continue
 		}
@@ -186,6 +195,11 @@ func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
 			problems = append(problems, output+" at "+path+" is too old")
 			continue
 		}
+		// Candidates that report the same version (python3 and python3.14, say) are one choice: the first one is kept.
+		if seen[output] {
+			continue
+		}
+		seen[output] = true
 		usable = append(usable, pythonCandidate{path: path, version: output})
 	}
 	if len(usable) == 0 {
@@ -206,7 +220,8 @@ func (e *Engine) Install(ctx context.Context) error {
 	}
 	for _, inst := range installs {
 		if inst.ready() {
-			return e.removeOthers(inst)
+			e.cleanup(inst)
+			return nil
 		}
 	}
 	// A python can run and still be unable to install (no venv module, no wheel for it), so the next one is tried.
@@ -214,7 +229,8 @@ func (e *Engine) Install(ctx context.Context) error {
 	for _, inst := range installs {
 		err := e.build(ctx, inst)
 		if err == nil {
-			return e.removeOthers(inst)
+			e.cleanup(inst)
+			return nil
 		}
 		failures = append(failures, fmt.Errorf("with %s: %w", inst.version, err))
 		if ctx.Err() != nil {
@@ -264,8 +280,20 @@ func (e *Engine) build(ctx context.Context, inst install) (err error) {
 	return nil
 }
 
-// removeOthers removes the installations of other releases and pythons. Only folders holding our marker are removed;
-// anything else under root is the user's and stays.
+// cleanup removes the other installations once inst is ready. inst works either way, so a failure is logged and not returned;
+// the next install removes what is left.
+func (e *Engine) cleanup(inst install) {
+	if err := e.removeOthers(inst); err != nil {
+		slog.Warn("searxng: an older installation was not removed", "error", err)
+	}
+}
+
+// folderName is the name of an installation folder: the first 12 hex digits of the pinned commit, then of a hash.
+var folderName = regexp.MustCompile(`^[0-9a-f]{12}-[0-9a-f]{12}$`)
+
+// removeOthers removes the installations of other releases and pythons, and the builds killed before their marker.
+// Only folders holding our marker, or named like ours and holding our files, are removed; anything else under root is the
+// user's and stays.
 func (e *Engine) removeOthers(inst install) error {
 	entries, err := os.ReadDir(e.root)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -279,7 +307,7 @@ func (e *Engine) removeOthers(inst install) error {
 		if !entry.IsDir() || folder == inst.folder {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(folder, markerFile)); err != nil {
+		if !marked(folder) && !interrupted(folder, entry.Name()) {
 			continue
 		}
 		if err := os.RemoveAll(folder); err != nil {
@@ -287,6 +315,27 @@ func (e *Engine) removeOthers(inst install) error {
 		}
 	}
 	return nil
+}
+
+// marked reports whether folder holds the marker of a finished installation.
+func marked(folder string) bool {
+	_, err := os.Stat(filepath.Join(folder, markerFile))
+	return err == nil
+}
+
+// interrupted reports whether an unmarked folder is a build killed before its marker: it is named like ours and holds one of
+// our files. Only one supervisor builds, so no build runs in another folder of ours (the caller excludes the one being
+// installed). Links are not followed, and anything else is never matched.
+func interrupted(folder string, name string) bool {
+	if !folderName.MatchString(name) {
+		return false
+	}
+	for _, ours := range []string{watchdogFile, lockFile, "src"} {
+		if _, err := os.Lstat(filepath.Join(folder, ours)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // fetchSource downloads the archive, verifies its checksum and only then unpacks it.

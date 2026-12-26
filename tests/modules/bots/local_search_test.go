@@ -47,7 +47,7 @@ func TestSearchUsesTheManagedInstanceUntilAProviderIsSaved(t *testing.T) {
 func TestSearchSaysWhyTheManagedInstanceCannotAnswer(t *testing.T) {
 	web := persistence.NewWebSettings(dbtest.New(t))
 	cases := map[outbound.LocalSearchPhase]string{
-		outbound.LocalSearchOff:        "try again in a few minutes",
+		outbound.LocalSearchOff:        "the local search is not running yet: it starts a few seconds after a bot needs it",
 		outbound.LocalSearchInstalling: "try again in a few minutes",
 		outbound.LocalSearchStarting:   "try again in a few minutes",
 		outbound.LocalSearchFailed:     "the local search failed (no network)",

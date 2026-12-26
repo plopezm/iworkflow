@@ -101,11 +101,14 @@ def windows_api():
     kernel32.Process32FirstW.restype = wintypes.BOOL
     kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
     kernel32.Process32NextW.restype = wintypes.BOOL
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
     return kernel32, ProcessEntry
 
 
 SYNCHRONIZE = 0x00100000
 PROCESS_TERMINATE = 0x0001
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 INFINITE = 0xFFFFFFFF
 TH32CS_SNAPPROCESS = 0x00000002
 
@@ -120,56 +123,105 @@ def wait_for_parent(pid):
     kernel32.CloseHandle(handle)
 
 
-def descendants_of(parents, root):
-    """The pids below root in the parent map, root excluded. A cycle in the map cannot loop: each pid is visited once."""
+def descendants_of(processes, root):
+    """The pids below root, root excluded. processes maps each pid to its parent pid and its creation time.
+
+    A process is a descendant only when its parent is root or a descendant of root, and it was not created before that
+    parent. Windows does not reparent orphans, so a dead creator's pid can be reused by a newer process; the orphans it left
+    would then look like its children, but they are older than it. A root that is not in the map has no descendants, since
+    nothing can be checked against it. A cycle in the map cannot loop: each pid is visited once.
+    """
+    if root not in processes:
+        return []
     children = {}
-    for pid, parent in parents.items():
+    for pid, (parent, _) in processes.items():
         children.setdefault(parent, []).append(pid)
-    seen = {root}
+    accepted = {root: processes[root][1]}
     queue = [root]
     found = []
     while queue:
         pid = queue.pop(0)
         for child in children.get(pid, []):
-            if child not in seen:
-                seen.add(child)
-                found.append(child)
-                queue.append(child)
+            if child in accepted:
+                continue
+            created = processes[child][1]
+            if created < accepted[pid]:
+                continue
+            accepted[child] = created
+            found.append(child)
+            queue.append(child)
     return found
 
 
-def process_parents():
-    """Maps every process to its parent, from one snapshot of the process table."""
+def creation_time(kernel32, handle):
+    """The creation time of the process behind handle, in 100-nanosecond ticks, or None when it cannot be read."""
+    import ctypes
+    from ctypes import wintypes
+
+    created = wintypes.FILETIME()
+    exited = wintypes.FILETIME()
+    kernel = wintypes.FILETIME()
+    user = wintypes.FILETIME()
+    times = [ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel), ctypes.byref(user)]
+    if not kernel32.GetProcessTimes(handle, *times):
+        return None
+    return (created.dwHighDateTime << 32) | created.dwLowDateTime
+
+
+def process_table():
+    """Maps each process to its parent pid and creation time, from one snapshot of the process table.
+
+    A process that cannot be opened has no creation time to check, so it is left out: it is never taken for a descendant.
+    """
     import ctypes
 
     kernel32, entry_type = windows_api()
     snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if snapshot in (None, 0, ctypes.c_void_p(-1).value):
         raise OSError("the process table cannot be read")
-    parents = {}
+    entries = []
     try:
         entry = entry_type()
         entry.dwSize = ctypes.sizeof(entry_type)
         more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
         while more:
-            parents[entry.th32ProcessID] = entry.th32ParentProcessID
+            entries.append((entry.th32ProcessID, entry.th32ParentProcessID))
             more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snapshot)
-    return parents
+    processes = {}
+    for pid, parent in entries:
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            continue
+        try:
+            created = creation_time(kernel32, handle)
+        finally:
+            kernel32.CloseHandle(handle)
+        if created is not None:
+            processes[pid] = (parent, created)
+    return processes
 
 
 def kill_descendants():
-    """Terminates every process below this one. This process itself is left alone: it decides its own exit code."""
+    """Terminates every process below this one. This process itself is left alone: it decides its own exit code.
+
+    A pid is terminated only when the process that holds it now was created at the time the table recorded: a pid reused
+    since the snapshot is another process, and it is left alone.
+    """
     try:
-        parents = process_parents()
+        processes = process_table()
     except OSError:
         return
     kernel32, _ = windows_api()
-    for pid in descendants_of(parents, os.getpid()):
-        handle = kernel32.OpenProcess(PROCESS_TERMINATE, False, pid)
-        if handle:
-            kernel32.TerminateProcess(handle, 1)
+    for pid in descendants_of(processes, os.getpid()):
+        handle = kernel32.OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            continue
+        try:
+            if creation_time(kernel32, handle) == processes[pid][1]:
+                kernel32.TerminateProcess(handle, 1)
+        finally:
             kernel32.CloseHandle(handle)
 
 
