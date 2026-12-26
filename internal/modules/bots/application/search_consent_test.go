@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,7 +60,7 @@ func TestChooseLocalSearchNeverOverwritesAnAnswer(t *testing.T) {
 
 func TestSetLocalSearchReplacesTheAnswer(t *testing.T) {
 	store := &consentStore{answered: true, enabled: true}
-	set := application.NewSetLocalSearch(store)
+	set := application.NewSetLocalSearch(store, nil)
 
 	require.NoError(t, set.Execute(context.Background(), false))
 	assert.True(t, store.answered)
@@ -67,6 +68,43 @@ func TestSetLocalSearchReplacesTheAnswer(t *testing.T) {
 
 	require.NoError(t, set.Execute(context.Background(), true))
 	assert.True(t, store.enabled)
+}
+
+// fakeNudger answers Apply with the channel it is given, and counts the calls.
+type fakeNudger struct {
+	calls int
+	ack   <-chan struct{}
+}
+
+func (n *fakeNudger) Apply() <-chan struct{} {
+	n.calls++
+	return n.ack
+}
+
+// Turning the search on or off waits until the supervisor has read the answer, so the screen that follows shows the phase
+// of the answer.
+func TestSetLocalSearchWaitsForTheSupervisorToReadTheAnswer(t *testing.T) {
+	store := &consentStore{}
+	ack := make(chan struct{})
+	close(ack)
+	nudger := &fakeNudger{ack: ack}
+
+	require.NoError(t, application.NewSetLocalSearch(store, nudger).Execute(context.Background(), true))
+
+	assert.Equal(t, 1, nudger.calls)
+	assert.True(t, store.enabled)
+}
+
+// A supervisor that does not answer does not hold the request forever.
+func TestSetLocalSearchDoesNotWaitForeverForTheSupervisor(t *testing.T) {
+	store := &consentStore{}
+	nudger := &fakeNudger{ack: make(chan struct{})}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	started := time.Now()
+	require.NoError(t, application.NewSetLocalSearch(store, nudger).Execute(ctx, false))
+	assert.Less(t, time.Since(started), 2*time.Second)
 }
 
 func TestSearchConsentUseCasesReportStoreFailures(t *testing.T) {
@@ -78,6 +116,6 @@ func TestSearchConsentUseCasesReportStoreFailures(t *testing.T) {
 	_, err = application.NewChooseLocalSearch(failingConsent{}).Execute(ctx, true)
 	require.ErrorIs(t, err, errConsentStore)
 
-	err = application.NewSetLocalSearch(failingConsent{}).Execute(ctx, false)
+	err = application.NewSetLocalSearch(failingConsent{}, nil).Execute(ctx, false)
 	require.ErrorIs(t, err, errConsentStore)
 }

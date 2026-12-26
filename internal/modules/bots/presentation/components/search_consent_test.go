@@ -77,7 +77,8 @@ func TestWebSearchTabTogglesTheLocalSearch(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			html := renderComponent(t, WebSearch(state.WebScreen{Instance: tc.instance}))
+			// The answer is what the toggle shows: yes for every phase but not enabled.
+			html := renderComponent(t, WebSearch(state.WebScreen{Instance: tc.instance, LocalOn: tc.instance.Phase != state.SearchNotEnabled}))
 			assertMorphSwaps(t, html)
 			assert.Contains(t, html, `hx-post="`+tc.post+`"`)
 			assert.Contains(t, html, tc.label)
@@ -93,6 +94,17 @@ func TestWebSearchTabOffersTurningOffWhenNoAutomaticSearchIsOn(t *testing.T) {
 	}))
 	assert.Contains(t, html, "Turn web search off")
 	assert.NotContains(t, html, "Use the automatic local search")
+}
+
+// The toggle shows the stored answer: while the supervisor has not read a new answer yet, the phase still says the old state.
+func TestWebSearchTabTogglesFromTheStoredAnswerNotThePhase(t *testing.T) {
+	on := renderComponent(t, WebSearch(state.WebScreen{LocalOn: true, Instance: state.SearchInstance{Phase: state.SearchNotEnabled}}))
+	assert.Contains(t, on, `hx-post="/bots/web/local/disable"`)
+	assert.Contains(t, on, "Turn off the local search")
+
+	off := renderComponent(t, WebSearch(state.WebScreen{LocalOn: false, Instance: runningInstance}))
+	assert.Contains(t, off, `hx-post="/bots/web/local/enable"`)
+	assert.Contains(t, off, "Turn on the local search")
 }
 
 func TestWebSearchTabHasNoLocalToggleWhenTheInstanceIsDisabled(t *testing.T) {

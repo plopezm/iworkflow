@@ -3,9 +3,14 @@ package application
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
+
+// applyWait bounds how long a change from the web search tab waits for the supervisor to read it. The answer is stored
+// either way; the screen then shows what the supervisor reports at that moment.
+const applyWait = 3 * time.Second
 
 // SearchConsentAnswer is the stored answer to the first-run question. Answered is false while nobody has answered; Enabled is
 // the answer when there is one.
@@ -49,19 +54,37 @@ func (u *ChooseLocalSearch) Execute(ctx context.Context, enabled bool) (bool, er
 	return stored, nil
 }
 
-// SetLocalSearch turns the managed search instance on or off from the web search tab. Turning it off stops it, or cancels
-// its install, once the supervisor reads the answer.
-type SetLocalSearch struct{ store outbound.SearchConsentStore }
-
-// NewSetLocalSearch builds the use case.
-func NewSetLocalSearch(store outbound.SearchConsentStore) *SetLocalSearch {
-	return &SetLocalSearch{store: store}
+// LocalSearchNudger is the supervisor as the use cases see it: told that the answer changed, it reads the answer again
+// and closes the channel once it has.
+type LocalSearchNudger interface {
+	Apply() <-chan struct{}
 }
 
-// Execute replaces the stored answer.
+// SetLocalSearch turns the managed search instance on or off from the web search tab. Turning it off stops it, or cancels
+// its install, once the supervisor reads the answer.
+type SetLocalSearch struct {
+	store  outbound.SearchConsentStore
+	nudger LocalSearchNudger
+}
+
+// NewSetLocalSearch builds the use case. A nil nudger does not wait for the supervisor.
+func NewSetLocalSearch(store outbound.SearchConsentStore, nudger LocalSearchNudger) *SetLocalSearch {
+	return &SetLocalSearch{store: store, nudger: nudger}
+}
+
+// Execute replaces the stored answer, then waits, up to applyWait, for the supervisor to read it: the phase the screen shows
+// next follows the answer.
 func (u *SetLocalSearch) Execute(ctx context.Context, enabled bool) error {
 	if err := u.store.SaveSearchConsent(ctx, enabled); err != nil {
 		return fmt.Errorf("save the search consent: %w", err)
+	}
+	if u.nudger == nil {
+		return nil
+	}
+	select {
+	case <-u.nudger.Apply():
+	case <-ctx.Done():
+	case <-time.After(applyWait):
 	}
 	return nil
 }

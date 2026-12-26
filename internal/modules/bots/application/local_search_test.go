@@ -70,8 +70,18 @@ func (p *searchProcess) URL() string           { return "http://127.0.0.1:4000" 
 func (p *searchProcess) Done() <-chan struct{} { return p.done }
 func (p *searchProcess) Stop()                 { p.once.Do(func() { close(p.done) }) }
 
+// tailedProcess is an instance that keeps its server log, as the real one does.
+type tailedProcess struct {
+	*searchProcess
+	tail string
+}
+
+func (p *tailedProcess) LogTail() string { return p.tail }
+
 type searchEngine struct {
-	mu         sync.Mutex
+	mu sync.Mutex
+	// tail is the server log an instance launched from now on keeps; empty means the instance keeps none.
+	tail       string
 	installErr error
 	installs   int
 	processes  []*searchProcess
@@ -113,7 +123,11 @@ func (e *searchEngine) Start(ctx context.Context) (outbound.LocalSearchProcess, 
 	process := &searchProcess{done: make(chan struct{})}
 	e.mu.Lock()
 	e.processes = append(e.processes, process)
+	tail := e.tail
 	e.mu.Unlock()
+	if tail != "" {
+		return &tailedProcess{searchProcess: process, tail: tail}, nil
+	}
 	return process, nil
 }
 
@@ -448,6 +462,87 @@ func TestLocalSearchWithoutEngineIsDisabled(t *testing.T) {
 
 	require.NoError(t, search.Run(context.Background()))
 	assert.Equal(t, outbound.LocalSearchDisabled, search.Status().Phase)
+}
+
+// waitApplied waits for the supervisor to read the answer. A supervisor that never reads it fails the test.
+func waitApplied(t *testing.T, applied <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-applied:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the supervisor did not read the answer")
+	}
+}
+
+// The exit of an instance is logged with the tail of its server log, so the cause is in the log.
+func TestLocalSearchExitLogsTheServerLogTail(t *testing.T) {
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	f.engine.tail = "ImportError: no module named searx"
+	stop := start(t, f)
+	parked(t, f)
+
+	f.engine.processes[0].Stop()
+	require.Eventually(t, func() bool { return f.search.Status().Phase == outbound.LocalSearchFailed }, 5*time.Second, time.Millisecond)
+
+	require.Len(t, f.log.exited, 1)
+	assert.ErrorContains(t, f.log.exited[0], "the instance exited unexpectedly")
+	assert.ErrorContains(t, f.log.exited[0], "ImportError: no module named searx")
+	stop()
+}
+
+// Turning the search off and on between two rounds is one change of the answer: the pause after a failure does not hold it.
+func TestLocalSearchAChangeMadeAfterAFailureRetriesAtOnce(t *testing.T) {
+	ctx := context.Background()
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	f.engine.installErr = errors.New("no network")
+	stop := start(t, f)
+	parked(t, f)
+	require.Equal(t, outbound.LocalSearchFailed, f.search.Status().Phase)
+
+	f.engine.installErr = nil
+	require.NoError(t, f.consent.SaveSearchConsent(ctx, false))
+	require.NoError(t, f.consent.SaveSearchConsent(ctx, true))
+	waitApplied(t, f.search.Apply())
+
+	require.Eventually(t, func() bool { return f.search.Status().Phase == outbound.LocalSearchRunning }, 2*time.Second, time.Millisecond)
+	assert.Equal(t, 2, f.engine.installs, "retried without waiting the ten minutes")
+	stop()
+}
+
+// Once Apply has answered, the phase already follows the answer: the screens do not show the old state until the next poll.
+func TestLocalSearchApplyAnswersWithThePhaseOfTheAnswer(t *testing.T) {
+	ctx := context.Background()
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	stop := start(t, f)
+	parked(t, f)
+	require.Equal(t, outbound.LocalSearchRunning, f.search.Status().Phase)
+
+	require.NoError(t, f.consent.SaveSearchConsent(ctx, false))
+	waitApplied(t, f.search.Apply())
+
+	assert.Equal(t, outbound.LocalSearchNotEnabled, f.search.Status().Phase)
+	assertStopped(t, f.engine.processes[0])
+	stop()
+}
+
+// Turning the search off while it installs cancels the install at once, not at the next poll.
+func TestLocalSearchTurningOffCancelsAnInstallAtOnce(t *testing.T) {
+	ctx := context.Background()
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	f.engine.blockInstall = true
+	stop := start(t, f)
+	require.Eventually(t, func() bool { return f.search.Status().Phase == outbound.LocalSearchInstalling }, 5*time.Second, time.Millisecond)
+
+	require.NoError(t, f.consent.SaveSearchConsent(ctx, false))
+	waitApplied(t, f.search.Apply())
+
+	assert.Equal(t, outbound.LocalSearchNotEnabled, f.search.Status().Phase)
+	assert.Equal(t, 1, f.engine.cancelled)
+	stop()
 }
 
 func assertNotStarted(t *testing.T, f *searchFixture) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +41,15 @@ type LocalSearch struct {
 
 	mu     sync.Mutex
 	status outbound.LocalSearchStatus
+	// acks are the nudges waiting for the supervisor to read the answer; resetRetry is set by a nudge, which ends the pause
+	// after a failure. Both are guarded by mu.
+	acks       []chan struct{}
+	resetRetry bool
+
+	// wake ends the wait of Run and stepWake ends the watch of a running install or start: a nudge sends to both, so
+	// neither misses it.
+	wake     chan struct{}
+	stepWake chan struct{}
 
 	// process and retryAt belong to Run.
 	process outbound.LocalSearchProcess
@@ -54,7 +64,10 @@ func NewLocalSearch(deps LocalSearchDeps) *LocalSearch {
 	if deps.Engine == nil {
 		phase = outbound.LocalSearchDisabled
 	}
-	return &LocalSearch{deps: deps, status: outbound.LocalSearchStatus{Phase: phase}}
+	return &LocalSearch{
+		deps: deps, status: outbound.LocalSearchStatus{Phase: phase},
+		wake: make(chan struct{}, 1), stepWake: make(chan struct{}, 1),
+	}
 }
 
 // Status returns where the instance stands.
@@ -84,10 +97,12 @@ func (s *LocalSearch) Run(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
+		case <-s.wake:
 		case <-exited:
+			logged := exitError(s.process)
 			s.process.Stop()
 			s.process = nil
-			s.logExited(errLocalSearchExited)
+			s.logExited(logged)
 			s.failed(errLocalSearchExited)
 		case <-s.deps.Clock.After(localSearchPoll):
 		}
@@ -95,8 +110,58 @@ func (s *LocalSearch) Run(ctx context.Context) error {
 	return nil
 }
 
+// Apply asks the supervisor to read the answer now, and returns a channel closed once it has read it, so the phase it
+// reports then follows the answer. A nudge also ends the pause after a failure: a change the user makes is tried at once.
+// Without an engine there is nothing to read, and the channel is closed at once.
+func (s *LocalSearch) Apply() <-chan struct{} {
+	done := make(chan struct{})
+	if s.deps.Engine == nil {
+		close(done)
+		return done
+	}
+	s.mu.Lock()
+	s.acks = append(s.acks, done)
+	s.resetRetry = true
+	s.mu.Unlock()
+	signal(s.wake)
+	signal(s.stepWake)
+	return done
+}
+
+// signal sends without blocking: one pending signal is enough, as the receiver reads the state anyway.
+func signal(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// takeNudges returns the nudges waiting for a read, and whether one of them ends the retry pause.
+func (s *LocalSearch) takeNudges() (acks []chan struct{}, reset bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acks, reset = s.acks, s.resetRetry
+	s.acks, s.resetRetry = nil, false
+	return acks, reset
+}
+
 // reconcile brings the instance in line with the demand. Installing and starting block it; the demand is read while they run.
+// The nudges taken here are answered once the phase follows the demand: before a blocking step, or on return.
 func (s *LocalSearch) reconcile(ctx context.Context) {
+	acks, reset := s.takeNudges()
+	answered := false
+	answer := func() {
+		if !answered {
+			answered = true
+			for _, ack := range acks {
+				close(ack)
+			}
+		}
+	}
+	defer answer()
+	if reset {
+		s.retryAt = time.Time{}
+	}
 	demand, err := s.demand(ctx)
 	if err != nil {
 		// The demand is unknown: leave things as they are and read it again on the next poll.
@@ -110,6 +175,7 @@ func (s *LocalSearch) reconcile(ctx context.Context) {
 		return
 	}
 	s.set(outbound.LocalSearchStatus{Phase: outbound.LocalSearchInstalling})
+	answer()
 	ended, err := s.step(ctx, s.deps.Engine.Install)
 	if ctx.Err() != nil {
 		return
@@ -164,12 +230,13 @@ func (s *LocalSearch) step(ctx context.Context, run func(context.Context) error)
 			select {
 			case <-stepCtx.Done():
 				return
+			case <-s.stepWake:
 			case <-s.deps.Clock.After(localSearchPoll):
-				if s.unwanted(stepCtx) {
-					gone = true
-					cancel()
-					return
-				}
+			}
+			if s.unwanted(stepCtx) {
+				gone = true
+				cancel()
+				return
 			}
 		}
 	}()
@@ -235,6 +302,19 @@ func (s *LocalSearch) endIdle(ctx context.Context) {
 		phase = demand.idle()
 	}
 	s.halt(phase)
+}
+
+// exitError is the failure an exit is logged with: the server log tail when the process keeps one, so the cause is in the log.
+func exitError(process outbound.LocalSearchProcess) error {
+	tailer, ok := process.(outbound.LocalSearchLogTailer)
+	if !ok {
+		return errLocalSearchExited
+	}
+	tail := strings.TrimSpace(tailer.LogTail())
+	if tail == "" {
+		return errLocalSearchExited
+	}
+	return fmt.Errorf("%w; server log: %s", errLocalSearchExited, tail)
 }
 
 // fail records a failed installation or start and logs it once. The log is written before the phase changes, so a reader

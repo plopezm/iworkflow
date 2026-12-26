@@ -42,6 +42,14 @@ func (h *Handlers) webScreen(ctx context.Context, screen state.WebScreen, typed 
 	if err != nil {
 		screen.Failure = firstFailure(screen.Failure, err)
 	}
+	// The toggle shows the stored answer, not the phase the supervisor reports, which lags the answer by a round.
+	if h.uc.GetSearchConsent != nil {
+		answer, err := h.uc.GetSearchConsent.Execute(ctx)
+		if err != nil {
+			screen.Failure = firstFailure(screen.Failure, err)
+		}
+		screen.LocalOn = answer.Enabled
+	}
 	screen.Instance = h.searchInstance()
 	screen.Settings = state.WebSearchForm{Configured: view.Configured, Provider: view.Provider, BaseURL: view.BaseURL, HasKey: view.HasKey}
 	if typed != nil {

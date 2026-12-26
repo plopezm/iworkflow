@@ -30,10 +30,10 @@ templ WebSearch(view state.WebScreen) {
 		@WebInstance(view.Instance)
 		if managedOn(view.Instance) {
 			<div class="row gap-2">
-				if view.Instance.Phase == state.SearchNotEnabled {
-					<button type="button" class="btn-secondary" hx-post={ state.WebLocalEnablePath } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-local-toggle>{ localToggle(ctx, view.Instance) }</button>
+				if view.LocalOn {
+					<button type="button" class="btn-ghost" hx-post={ state.WebLocalDisablePath } hx-confirm={ msgWebConfirmLocalOff.T(ctx) } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-local-toggle>{ localToggle(ctx, view.LocalOn) }</button>
 				} else {
-					<button type="button" class="btn-ghost" hx-post={ state.WebLocalDisablePath } hx-confirm={ msgWebConfirmLocalOff.T(ctx) } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-local-toggle>{ localToggle(ctx, view.Instance) }</button>
+					<button type="button" class="btn-secondary" hx-post={ state.WebLocalEnablePath } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-local-toggle>{ localToggle(ctx, view.LocalOn) }</button>
 				}
 			</div>
 		}

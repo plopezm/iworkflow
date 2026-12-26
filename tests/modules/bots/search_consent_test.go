@@ -37,7 +37,7 @@ func searchConsentRouter(t *testing.T, env screenEnv, gate inbound.FirstRunGate,
 	t.Helper()
 	handlers := inbound.NewHandlers(inbound.UseCases{
 		LocalSearch:         instance,
-		SetLocalSearch:      application.NewSetLocalSearch(env.consent),
+		SetLocalSearch:      application.NewSetLocalSearch(env.consent, nil),
 		GetSearchConsent:    application.NewGetLocalSearchConsent(env.consent),
 		ChooseSearchConsent: application.NewChooseLocalSearch(env.consent),
 		GetWebSearch:        application.NewGetWebSearch(env.web),
@@ -167,6 +167,8 @@ func TestWebSearchTabTurnsTheLocalSearchOnAndOff(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "Local search turned on.")
 	assert.Contains(t, rec.Body.String(), `morph:outerHTML`)
+	// The fixture's instance still reports not enabled: the toggle follows the stored answer, so it flips at once.
+	assert.Contains(t, rec.Body.String(), "Turn off the local search")
 	enabled, answered, err := env.consent.GetSearchConsent(ctx)
 	require.NoError(t, err)
 	assert.True(t, answered)

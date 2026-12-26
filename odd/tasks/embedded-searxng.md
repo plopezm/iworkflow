@@ -34,3 +34,4 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - L8: "Corríge los que tenga sentido, el R4-003 debe gestionarse en windows y macOS también, aunque sea con un handler al cerrar sino se puede como en Linux. Como se instalan paquetes de pip, el instalador debe ser opcional y ser preguntado al iniciar la app sin nunca se ha configurado o preguntado de configurar, igual que el idioma, agentes, …"
 - L9: R3-001 not fixed: paused bots are refused by chat, scheduler and run_bot, so the message cannot be reached that way.
 - L10: T4 and T5 implemented. Linux verified (real install, app killed, no child left); Windows and macOS only cross-compiled. T4 tests were mostly written after the code (no RED evidence).
+- L11: second verify found: stale toggle, venv outside the watchdog, exit log without tail, Windows stdin hang risk. Fixed. 10 s shutdown with a page open is pre-existing (SSE), not changed.

@@ -104,12 +104,12 @@ func autoOn(instance state.SearchInstance) bool {
 	return managedOn(instance) && instance.Phase != state.SearchNotEnabled
 }
 
-// localToggle is the button that turns the managed search instance on when it is not enabled, and off otherwise.
-func localToggle(ctx context.Context, instance state.SearchInstance) string {
-	if instance.Phase == state.SearchNotEnabled {
-		return msgWebLocalOn.T(ctx)
+// localToggle is the button that turns the managed search instance on when the answer is no, and off when it is yes.
+func localToggle(ctx context.Context, on bool) string {
+	if on {
+		return msgWebLocalOff.T(ctx)
 	}
-	return msgWebLocalOff.T(ctx)
+	return msgWebLocalOn.T(ctx)
 }
 
 // turnOffLabel is the button that ends the saved provider: with the managed instance on it goes back to the automatic

@@ -51,6 +51,12 @@ type LocalSearchLog interface {
 	Exited(err error)
 }
 
+// LocalSearchLogTailer is implemented by a process that keeps its server log. The tail of that log says why the instance
+// exited, so the failure that is logged carries it. A process without it is logged with its exit alone.
+type LocalSearchLogTailer interface {
+	LogTail() string
+}
+
 // LocalSearchEngine installs and launches the managed search instance.
 type LocalSearchEngine interface {
 	// Install makes the instance available on disk; with it already there it does nothing.

@@ -151,7 +151,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	consent := persistence.NewSearchConsent(db)
 	handlers := inbound.NewHandlers(inbound.UseCases{
 		LocalSearch:          search,
-		SetLocalSearch:       application.NewSetLocalSearch(consent),
+		SetLocalSearch:       application.NewSetLocalSearch(consent, nil),
 		GetSearchConsent:     application.NewGetLocalSearchConsent(consent),
 		ChooseSearchConsent:  application.NewChooseLocalSearch(consent),
 		ListPermissions:      application.NewListPermissions(permissions, repo),

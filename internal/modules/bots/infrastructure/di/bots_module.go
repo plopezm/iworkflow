@@ -372,7 +372,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		RevertChange:        application.NewRevertChange(memory),
 		RunBot:              runBot,
 		LocalSearch:         localSearch,
-		SetLocalSearch:      application.NewSetLocalSearch(consent),
+		SetLocalSearch:      application.NewSetLocalSearch(consent, localSearch),
 		GetSearchConsent:    application.NewGetLocalSearchConsent(consent),
 		ChooseSearchConsent: application.NewChooseLocalSearch(consent),
 		Chats:               chats,

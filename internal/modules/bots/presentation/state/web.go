@@ -67,10 +67,12 @@ type WebSearchForm struct {
 	ClearKey   bool
 }
 
-// WebScreen is the web search screen with the outcome of the last action and the managed search instance.
+// WebScreen is the web search screen with the outcome of the last action and the managed search instance. LocalOn is the
+// stored answer to the managed search: the toggle shows it, so it does not wait for the supervisor to read the answer.
 type WebScreen struct {
 	Settings WebSearchForm
 	Instance SearchInstance
+	LocalOn  bool
 	Notice   Notice
 	Failure  string
 }
