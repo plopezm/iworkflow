@@ -849,19 +849,17 @@ form[data-md-mode="rendered"] [data-md-hide] {
 .markdown td {
   @apply border border-border px-2 py-1;
 }
-/* Each transcript item and, under a message, the sticky note with its date, riding on the bottom right edge. */
+/* Each transcript item. A message carries the sticky note with its date in the bottom right corner of its bubble. */
 .tr-item {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 .posit {
-  position: relative;
-  z-index: 1;
-  align-self: flex-end;
-  margin: -0.45rem 0.4rem -0.3rem 0;
+  display: block;
+  width: max-content;
+  margin: 0.35rem 0 0 auto;
   padding: 0 0.35rem;
-  transform: rotate(-2deg);
   border-radius: 2px;
   background: #fde68a;
   color: #422006;

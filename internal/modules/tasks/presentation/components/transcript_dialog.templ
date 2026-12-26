@@ -12,7 +12,10 @@ import (
 // answer again.
 templ TranscriptDialog(taskID string, item state.DialogItem, notice string) {
 	if item.Resolved {
-		<div class="notice notice-info" data-dialog>{ dialogText(ctx, item) }</div>
+		<div class="notice notice-info" data-dialog>
+			{ dialogText(ctx, item) }
+			@transcriptTime(item.At)
+		</div>
 	} else {
 		<section class="card dialog-panel stack gap-2" data-dialog>
 			<h3 class="card-title whitespace-pre-wrap break-words">{ "❓ " + item.Request.Title }</h3>
@@ -26,6 +29,7 @@ templ TranscriptDialog(taskID string, item state.DialogItem, notice string) {
 			<div class="row">
 				<button type="button" class="btn-secondary" { answerAttrs(taskID, item.Request.ID, cancelAnswer())... }>{ msgDialogCancel.T(ctx) }</button>
 			</div>
+			@transcriptTime(item.At)
 		</section>
 	}
 }
