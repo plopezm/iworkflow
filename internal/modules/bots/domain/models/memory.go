@@ -97,12 +97,16 @@ type IndexedChunk struct {
 	Embedding []float32
 }
 
-// MemoryHit is a chunk returned by memory search, with its fused score.
+// MemoryHit is a chunk returned by memory search, with its fused score. Source is the knowledge source the chunk belongs to;
+// the zero source means the chunk is a plain memory.
 type MemoryHit struct {
 	MemoryID string
 	Index    int
 	Text     string
 	Score    float64
+	Source   KnowledgeSource
+	// File is the name of the file, under the folder, that holds the hit, when the source is a folder.
+	File string
 }
 
 // ModelRef.Key identifies a model served by one provider; it tags the vectors computed with it.

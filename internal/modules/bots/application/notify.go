@@ -2,8 +2,10 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
@@ -36,6 +38,25 @@ func (u *Notify) Execute(ctx context.Context, botID string, title string, body s
 		return models.Notification{}, fmt.Errorf("notify: %w", err)
 	}
 	return notification, nil
+}
+
+// Announce stores a notification under id, unless one is stored under that id already: the notice of a request is stored once,
+// however many calls wait for the request. A missing bot is ErrBotNotFound; a failed write is reported as it is.
+func (u *Notify) Announce(ctx context.Context, botID string, id string, title string, body string) error {
+	if _, err := u.deps.Bots.GetBot(ctx, botID); err != nil {
+		return fmt.Errorf("notify: %w", err)
+	}
+	notification, err := models.NewNotification(id, botID, title, body, u.deps.Clock.Now())
+	if err != nil {
+		return fmt.Errorf("notify: %w", err)
+	}
+	if err := u.deps.Notifications.SaveNotification(ctx, notification); err != nil {
+		if errors.Is(err, berrors.ErrNotificationExists) {
+			return nil
+		}
+		return fmt.Errorf("notify: %w", err)
+	}
+	return nil
 }
 
 // ListNotifications returns the newest notifications of the bot.

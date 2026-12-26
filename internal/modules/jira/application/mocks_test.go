@@ -270,6 +270,17 @@ type fakeClient struct {
 	postedLinks      []string
 	addRemoteLinkErr error
 	postedWorklogs   []string
+	searchPageFn     func(request fakePageRequest) (models.SearchPage, error)
+	pageRequests     []fakePageRequest
+	createIssueFn    func(draft models.IssueDraft) (string, error)
+	createdDrafts    []models.IssueDraft
+}
+
+// fakePageRequest is one window of a search the use case asked the client for.
+type fakePageRequest struct {
+	jql        string
+	startAt    int
+	maxResults int
 }
 
 var _ outbound.JiraClient = (*fakeClient)(nil)
@@ -359,6 +370,25 @@ func (f *fakeClient) Transition(_ context.Context, _ models.Connection, key stri
 		return f.transitionFn(key, transitionID)
 	}
 	return nil
+}
+
+func (f *fakeClient) SearchPage(_ context.Context, _ models.Connection, jql string, startAt int, maxResults int) (models.SearchPage, error) {
+	f.count("search_page")
+	request := fakePageRequest{jql: jql, startAt: startAt, maxResults: maxResults}
+	f.pageRequests = append(f.pageRequests, request)
+	if f.searchPageFn != nil {
+		return f.searchPageFn(request)
+	}
+	return models.SearchPage{}, nil
+}
+
+func (f *fakeClient) CreateIssue(_ context.Context, _ models.Connection, draft models.IssueDraft) (string, error) {
+	f.count("create_issue")
+	f.createdDrafts = append(f.createdDrafts, draft)
+	if f.createIssueFn != nil {
+		return f.createIssueFn(draft)
+	}
+	return "PROJ-1", nil
 }
 
 // fakeTasks records the task creations and answers with the configured outcome.

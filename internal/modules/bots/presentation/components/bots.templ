@@ -135,6 +135,9 @@ templ BotDetail(view state.BotDetail) {
 					@link.Tab(link.Props{Href: state.BotSkillsURL(view.ID), Class: "btn-secondary", Role: "button"}) {
 						{ msgLinkSkills.T(ctx) }
 					}
+					@link.Tab(link.Props{Href: state.BotMCPURL(view.ID), Class: "btn-secondary", Role: "button"}) {
+						{ msgLinkMCP.T(ctx) }
+					}
 					@link.Tab(link.Props{Href: state.BotSchedulesURL(view.ID), Class: "btn-secondary", Role: "button"}) {
 						{ msgLinkSchedules.T(ctx) }
 					}
@@ -227,6 +230,32 @@ templ BotEditor(form state.BotForm, providers []state.ProviderOption, action str
 				</label>
 			}
 		</fieldset>
+		if form.Existing {
+			<fieldset class="stack gap-1.5" data-bot-workspaces>
+				<legend class="text-sm font-medium text-fg">{ msgBotWorkspaces.T(ctx) }</legend>
+				<p class="muted text-xs">{ msgBotWorkspacesHint.T(ctx) }</p>
+				if len(form.Workspaces) == 0 {
+					<p class="muted text-sm">{ msgNoWorkspaces.T(ctx) }</p>
+				}
+				for _, workspace := range form.Workspaces {
+					<div class="stack gap-0.5 text-sm">
+						<span class="break-all">{ workspace.Name }: { workspace.Path }</span>
+						if workspace.Refused {
+							<span class="muted text-xs">{ msgWorkspaceRefused.T(ctx) }</span>
+						} else {
+							<label class="row gap-2">
+								<input type="checkbox" name="workspace" value={ workspace.ID } checked?={ workspace.Visible }/>
+								<span>{ msgWorkspaceSee.T(ctx) }</span>
+							</label>
+							<label class="row gap-2">
+								<input type="checkbox" name="workspace_write" value={ workspace.ID } checked?={ workspace.Write }/>
+								<span>{ msgWorkspaceWrite.T(ctx) }</span>
+							</label>
+						}
+					</div>
+				}
+			</fieldset>
+		}
 		@ui.SelectField(ui.SelectFieldProps{Label: msgBotStatus.T(ctx), Name: "status", Value: statusValue(form.Paused), Options: statusChoices(ctx)})
 		<div class="row gap-2">
 			<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>

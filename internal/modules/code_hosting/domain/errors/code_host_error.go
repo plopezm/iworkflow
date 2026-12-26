@@ -39,6 +39,7 @@ const (
 	kindNetwork
 	kindGit
 	kindRepository
+	kindInvalidInput
 )
 
 // Error is a business failure. Two errors match with errors.Is when they have the same kind, so
@@ -98,6 +99,8 @@ func (e Error) Error() string {
 		return "error de git: " + e.detail
 	case kindRepository:
 		return "error de persistencia: " + e.detail
+	case kindInvalidInput:
+		return "entrada no válida: " + e.detail
 	default:
 		return "error desconocido: " + e.detail
 	}
@@ -200,6 +203,10 @@ func Git(detail string) Error { return Error{kind: kindGit, detail: detail} }
 
 // Repository means the settings store failed.
 func Repository(detail string) Error { return Error{kind: kindRepository, detail: detail} }
+
+// InvalidInput means an argument of a collaboration request is out of its bounds. The detail names the argument, never a
+// secret.
+func InvalidInput(detail string) Error { return Error{kind: kindInvalidInput, detail: detail} }
 
 // IsAPIStatus reports whether err is an Api error with the given HTTP status.
 func IsAPIStatus(err error, status int) bool {

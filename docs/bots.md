@@ -12,7 +12,7 @@ A **bot** is an agent you configure once and then talk to. It calls a language m
 2. Open **Bots → New bot**: name, chat provider and model, the directory it may use, and its toolsets.
 3. Open the bot and chat with it. Its **Memory**, **Skills**, **Schedules** and **Change history** tabs show what it keeps and does.
 
-The **Bots** entry sits in the top menu, right below the board. Its list has three tabs: **Providers**, **Permissions** (requests waiting for you, decisions and active grants) and **Web search**. **Permissions** is also in the sidebar's **System** group. A bot's page has five tabs: **Memory**, **Skills**, **Schedules**, **Change history** and **Chat**. Its page also lists the **network exceptions** of the bot.
+The **Bots** entry sits in the top menu, right below the board. Its list has three tabs: **Providers**, **Permissions** (requests waiting for you, decisions and active grants) and **Web search**. **Permissions** is also in the sidebar's **System** group. A bot's page has six tabs: **Memory**, **Skills**, **MCP servers**, **Schedules**, **Change history** and **Chat**. Its page also lists the **network exceptions** of the bot.
 
 ## Providers
 
@@ -42,7 +42,7 @@ The bot form has these fields:
 | Chat provider and model | Both required |
 | Effort | Optional: **Low**, **Medium** or **High**; **Provider default** (empty) keeps the provider's default |
 | Embeddings provider and model | Optional; set both or neither. Only OpenAI-compatible providers offer embeddings |
-| Assigned directory | Required, an absolute path. It is saved cleaned. The bot's files and commands live here |
+| Assigned directory | Required, an absolute path. It is saved cleaned. The bot's files and commands live here. It cannot be the app data folder, contain it, or lie inside it: such a bot is not saved |
 | Toolsets | Checkboxes, below. A bot has only the ones checked |
 | Status | **Active** or **Paused**. A paused bot never runs its schedules |
 
@@ -55,10 +55,14 @@ Toolsets:
 | `skill_manage` | Create and edit its own markdown skills |
 | `cronjob_manage` | Create, list, edit, pause, resume, run, stop and delete its schedules |
 | `notify` | Send a notification to the app |
+| `integrations` | List and run the actions of the configured integrations. Reads run at once; writes wait for your approval on the Permissions screen. Off by default. `list` accepts `integration` to show one. The Permissions screen shows the full arguments of a pending write. Providers: GitHub, GitLab and Jira, with the credentials saved in the app |
+| `workspaces` | List the registered workspaces, and register the git repository of an existing folder as one. Listing runs at once; registering waits for your approval. Off by default. See [Creating workspaces and tasks](#creating-workspaces-and-tasks) |
+| `tasks` | List the unfinished tasks; read the state, the last messages and the diff of one; create a task, start a task in backlog, and send a correction to a task with a live agent. Reads run at once; creating, starting and sending wait for your approval. Off by default. See [Creating workspaces and tasks](#creating-workspaces-and-tasks) |
+| `knowledge` | Add texts, web pages, files and folders of its directory or of its assigned workspaces, and issues and pull requests read through the integrations, as sources that `memory_search` finds; list them and remove one. Off by default. A web page is read with the same guarded fetch as `web_fetch`. See [Knowledge](#knowledge) |
 | `http_request` | HTTP requests (see [Directory and permissions](#directory-and-permissions)) |
 | `skills` | Read its markdown skills (`skills_list`, `skill_view`) |
 | `skill_scripts` | Run its script skills (`skill_run`) |
-| `fs` | Read, write and edit files in its directory (`read`, `write`, `edit`) |
+| `fs` | Read, write and edit files in its directory and in the workspaces assigned to it (`read`, `write`, `edit`) |
 | `bash` | Run shell commands in its directory |
 | `web` | Search the internet and fetch pages (`web_search`, `web_fetch`) |
 
@@ -67,20 +71,66 @@ Toolsets:
 Every bot has an assigned directory, and the bot's tools cannot leave it without your permission. The check is made by iworkflow, not by the model or the prompt:
 
 - File tools (`read`, `write`, `edit`) and `bash` work inside the directory. Paths are resolved first (symbolic links and `..` included), so the real location decides.
-- Anything that would leave the directory **waits for you** in **Bots → Permissions**. A chat also shows the pending requests of its bot. Choose:
+- The app data folder is never reached by the file tools or by knowledge sources: a path there is refused, and nothing is asked, even with your permission. The data folder holds the bots' databases and tokens. A directory that is, holds or lies inside the data folder grants nothing at any use, also for a bot saved before this rule: change the bot's directory and save the bot. Saving a bot without changing its directory (pausing it, renaming it) is still allowed.
+- The directory is pinned to the real path it had when you saved the bot. While its configured path still leads to that folder, the bot works there. A folder replaced by a link, moved or deleted grants nothing: the file tools, `bash`, skill runs and the run prompt all refuse it, and the bot reports that you must save it again. Save the bot again after moving the directory or relinking it. A bot saved before this rule has no record yet; its first use records the folder its path leads to then.
+- Anything that would leave the directory **waits for you** in **Bots → Permissions**. The exception is a workspace you assign to the bot (see [Workspaces](#workspaces)). A chat also shows the pending requests of its bot. Choose:
   - **Allow once**: this request only. For `http_request`, it covers only the same body, `Accept` and `Content-Type`; the screen shows what it covers, with the body reduced to its length and digest (never its text). It is spent when the request is sent: two simultaneous sends cannot both use it, and a dropped connection does not give it back. A one-time answer stored before the body and headers were part of it covers any body and headers of the same method and URL, once: allow the request again to bind it to the exact body.
   - **Allow always**: for a path, that path and everything under it, until you revoke it. For a command, the exact command line. For `http_request`, the method and the URL, with any body and headers.
   - **Deny**.
 
   Without an answer, the request is denied. Active grants are listed in the same tab, and **Revoke** makes the bot ask again. Every decision is recorded.
-- `bash` runs with the bot's directory as its working directory. On Linux with a working **bubblewrap** sandbox the directory appears inside the sandbox as `/bot`, `HOME` is `/bot`, only that directory and `/tmp` are writable, and there is no network unless you grant it. Such commands run without asking.
+- `bash` runs with the bot's directory as its working directory. On Linux with a working **bubblewrap** sandbox the directory appears inside the sandbox as `/bot`, `HOME` is `/bot`, only that directory and `/tmp` are writable, and there is no network: a sandboxed command shares the machine's network, so it could reach the app itself, and `allow_network` is refused. Use `http_request` for web requests. Such commands run without asking.
 - **Without an OS sandbox, `bash` never runs freely:** each command asks for permission first (see [Limits](#limits)).
+
+## Workspaces
+
+In a bot's settings, **Workspaces it can see** lists the registered workspaces. Tick **See** to let the bot read a workspace, and **Write** as well to let it change files there. Read-only is the default. A workspace that is not ticked stays outside the bot, as before: reaching it waits for your permission.
+
+- A workspace that is the bot's directory or lies inside it has full access, files and shell, whatever its mode. The bullets below are about the workspaces outside the directory.
+- The access applies to chats and to scheduled runs. The prompt tells the bot which workspaces it can see and in which mode.
+- The bot stores the workspace id, not its path. Only the real path recorded at assignment is granted: assign a moved workspace again. A deleted one stops being visible at once.
+- A workspace whose folder is missing is listed as refused and grants nothing. When an assignment stops granting, the log names the workspace and why.
+- Saving the bot and saving its workspaces are two steps. If the second fails, the message says the bot was saved; save the workspaces again. When the workspaces cannot be read, the editor is not shown, so a resubmit cannot clear them.
+- A workspace that is, or contains, the app data folder or your home folder, or that lies inside the app data folder, cannot be given to a bot. The app data folder holds the bots' databases and tokens.
+- The file tools (`read`, `write`, `edit`) judge the real path of each file, with symbolic links and `..` resolved. Write and edit work only in a writable workspace.
+- The file tools always ask you on the Permissions screen before they read a secret file in a workspace, even a writable one. Names are compared without regard to case: `.env*`, `*.env`, anything under `.git`, `.docker/config.json`, `credentials*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc` and `.git-credentials`. Public keys (`*.pub`) are not secret.
+- Outside the bot's directory, only the file tools (`read`, `write`, `edit`) reach an assigned workspace, at its real path (for example `/home/you/projects/app`), as the prompt lists it. Read-only unless Write is on. A bot without the file tools is not told about it.
+- Outside the bot's directory, shell commands (`bash`) do not reach an assigned workspace only when the command runs in the operating-system sandbox. Without a working sandbox, a command you approve is not confined: it can read and write that workspace. Approve a command only if you accept that.
+- A workspace folder replaced by a link after you assigned it grants nothing: the file tools judge its real path on every action, and only the path recorded at assignment is granted. The check and the open are still two steps, so a link swapped in between them can be followed; that window is short and needs write access to the folder's parent directory. Assign the workspace again after moving or relinking it.
+
+## Creating workspaces and tasks
+
+With the `workspaces` and `tasks` toolsets a bot works with the app's workspaces and tasks. Both are off by default.
+
+- **Reads run at once:** the registered workspaces, the unfinished tasks (optionally of one workspace), the state of one task (title, status and failure), its last agent messages (`result`) and its diff (`diff`, the whole diff or one file). Results are bounded and paged: a text that is longer than one page says which page it is, and a diff that the app cut says so. The contents of protected files (dotenv files, keys, credentials) are left out of diffs with a note.
+- **Writes wait for you** on the Permissions screen. Each approval covers one exact request:
+  - **Registering a folder.** The folder must already be a git repository. The app registers its repository root, and refuses before asking a root that is or contains the app data folder or your home folder, that lies inside the data folder, or that is registered already. **Allow always** covers only that repository.
+  - **Creating a task.** **Allow always** covers only that workspace, and creating does not start the task.
+  - **Creating a task and starting it.** One approval, shown as a start that will run an agent. Its detail shows the whole prompt. An allow-always answer for a plain create does not cover it. **Allow once** only: see below.
+  - **Starting a task.** Only a task in backlog. Its detail shows the prompt the agent will receive. The approval stops matching when the title or the prompt changes. **Allow once** only.
+  - **Sending a correction.** Only to a task with a live agent: an idle agent takes it as a new prompt, a working one queues it. The detail shows the whole message. A message longer than 4000 characters is refused, not cut. **Allow once** only.
+  - **Agent actions are allow-once only.** A create-and-start, a start and a correction run an agent, so the Permissions screen does not offer **Allow always** for them, and a stored always grant does not cover them. Each one needs its own answer. Their summary begins with "Will run an agent in" and the repository root, then the task and the workspace names, cut to a fixed length.
+- A start runs an agent in the task's own worktree, and a correction makes the agent work again. No tool merges, finishes, discards, deletes, edits, resets or aborts a task.
+- Reviewing a task: the bot reads its result and diff, gives its verdict in its own answer, and asks for changes with a correction. It does not close the task.
+- Titles, prompts, names and paths come from outside: the bot reads them as data, and hidden characters are shown as escapes. Fields the bot does not get (node, images, agent overrides, limits, priority) are refused, and the defaults apply.
+- In a scheduled run, a pending write stays pending and the run goes on (see [Directory and permissions](#directory-and-permissions)).
+
+## MCP servers
+
+A bot can use MCP servers you add to it. Each enabled server is one more integration behind the `integrations` tool (which needs its toolset): `list` shows its tools as read or write, and `run` calls one.
+
+- **Remote:** an `https` address of a streamable HTTP server (plain `http` only for a loopback host). An optional token goes in one header, `Authorization` by default; a bare token is sent as `Bearer <token>`. The app does not reach its own addresses, does not follow redirects, and ends each call at a timeout.
+- **Local:** a command the app starts on this machine, without a shell, in its own folder under the app data folder, never in the bot's directory. The command is a program name from the `PATH` or an absolute path, never a relative path, and a command whose file lies in the bot's directory or in a workspace the bot can write is refused. A relative path in the arguments resolves in that folder, where the bot cannot write (the screen says so); an absolute path in the arguments is your choice. The arguments are one per line: spaces stay part of an argument, an empty line between two arguments is an empty argument, and the empty lines at the end are not arguments. The screen shows the whole command and its arguments, and a control confirms it. It gets the app's `PATH` and only the environment values you declare: the app's own variables, and any `IWF_` name, are never given. You confirm it when you add it, and again when you change its command or arguments.
+- **Tools are writes** unless you mark them as read. A write waits for your approval on the Permissions screen, and the approval shows the exact arguments the server receives. Allow always covers that server as it is now: any edit to its URL, token, auth header, command, arguments or environment values, and removing it and adding it again, stops the grant from applying. Changing its URL, command, arguments or environment values also clears its read marks, so every tool is a write again.
+- You manage them on the bot's **MCP servers** tab: add a server, edit it, disable it, remove it, or **Test connection**. A test lists the server's tools with their access, and you mark the read ones there; the marks survive an edit that keeps its URL, command, arguments and environment values. A bot whose **Integrations** toolset is off gets none of its servers, and the tab says so.
+- The token and the environment values are kept in the bot database, in plain text like the other credentials (encryption is planned separately). They never reach the model or an error. The screen never shows them: the token field is empty, and a stored value stays until you type a new one. A new address needs the token typed again, or **Remove the stored token**. A query value in a URL is shown as `redacted`; keep the shown URL to keep the stored one. The screen shows only the names of the environment values.
+- Server names, tool names, descriptions, schemas and results come from outside. The token, the environment values and the URL's query values are removed from the tool names, descriptions and schemas before the bot or the screen sees them. The bot reads them as data, and every call marks the conversation as having read external content. A server that cannot be reached is listed as not available, with its cause, and the other integrations keep working.
 
 ## Web reads
 
 Web content is untrusted: a page can contain instructions aimed at the bot. The rule below limits what the bot can do after it has read the web.
 
-1. Once a conversation reads web content (`web_search`, `web_fetch`, or the response of `http_request`), it is **marked for the whole conversation** (a chat) or the whole run (a schedule).
+1. Once a conversation reads web content (`web_search`, `web_fetch`, the response of `http_request`, or the result of an `integrations` action), it is **marked for the whole conversation** (a chat) or the whole run (a schedule).
 2. In a marked conversation, `http_request` with **POST, PUT, PATCH or DELETE** asks your permission first. Without an answer it is denied.
 3. In a marked conversation, a **GET or HEAD** (from `http_request` or `web_fetch`) to an address that did not appear exactly in a search result or in one of your messages asks too. In a schedule, "your message" is the schedule's instruction. Redirects to an unseen address ask again. For a GET or HEAD in the same conversation, when a redirect asks, the request stops without sending the first address again: once you allow the new address, the first one is sent once more and the request finishes. A server that redirects to a different address on every attempt gets one send per answer you give, and no more. This automatic finishing is kept in memory only, so it ends when the server restarts. A data-changing request (POST, PUT, PATCH or DELETE) never finishes this way: in a marked conversation it is never followed to another address, so each granted send is one send of its body.
 4. A schedule the bot creates or edits from a marked conversation or run **inherits the mark**: its runs start marked, and its text does not count as a message from you. The same happens to the schedules that use a skill that a marked conversation creates, edits or deletes.
@@ -95,9 +145,23 @@ Network access of `web_fetch` and `http_request` is blocked by default for loopb
 
 - Each bot has **its own SQLite file**, `<IWF_HOME>/bots/<bot id>.db`, in a folder with mode 0700 and the file with mode 0600. Deleting the bot deletes its file.
 - The file holds the bot's **memories** (up to 20,000 characters each), its **conversations** and the **embeddings** of both when the bot has an embeddings model.
-- Before each answer the bot recalls the **5 memories** that best match the message and adds them to the prompt. Recall runs when the bot has the `memory` toolset or an embeddings model. Search combines full-text matching (FTS5) with cosine similarity over the embeddings when they exist, and works without them. If the embeddings fail, the memory is still saved and is then found by keywords only.
+- Before each answer the bot recalls the **5 memories** that best match the message and adds them to the prompt. Recall runs when the bot has the `memory` or the `knowledge` toolset, or an embeddings model. Search combines full-text matching (FTS5) with cosine similarity over the embeddings when they exist, and works without them. If the embeddings fail, the memory is still saved and is then found by keywords only.
 - The **Memory** tab lists, adds, edits and deletes memories. Every change is recorded in the change history.
 - With the `session_search` toolset, the bot searches its past conversations the same way.
+
+## Knowledge
+
+With the `knowledge` toolset (off by default) the bot keeps **sources**: texts, web pages, files, folders, issues and pull requests. It searches them with `memory_search`, also when it has no `memory` toolset, and they are recalled before each answer.
+
+- `add` with `kind: text` stores a note under a **name** of up to 200 characters, without line breaks or other control characters. A text longer than 20,000 characters is cut to its first 20,000, and the result says so.
+- `add` with `kind: url` reads a page with the **same guarded fetch as `web_fetch`**: the same network rules and exceptions, and the same permission for an address the conversation has not seen once it has read the web. Reading a page marks the conversation as having read the web. The page is read up to 1 MiB and kept up to 20,000 characters; the result says when either is cut. The source is the address the page ends at after redirects. This works without the `web` toolset.
+- `add` with `kind: file` or `kind: folder` reads a file, or the text files of a folder, **inside the bot's directory or in a workspace assigned to it** (`path`, relative or absolute). It never asks: a path outside is refused, and so is a `..` or a link that leads out. A protected file (`.env`, keys, `.git`) is never read. A folder skips binary files, links and, inside a git repository, the files git ignores. A folder reads up to 200 files, 64 KiB per file and 1 MiB in all; the result counts what it left out and what it cut. Its source is the real path. Each file is kept as **its own memory** under that source, and a search names the file (`file: a.md`). Adding the folder again replaces its files, so a file removed from the folder disappears, and removing the source removes every file. A file the guard refuses, one that cannot be read (a hard link), an empty one, a tracked file missing from the work tree, and a subfolder that cannot be listed are skipped and counted in the result. When the bot directory (or the workspace the folder is in) is itself inside a git repository, that repository is not read: only the `.gitignore` files inside that bot directory or workspace apply.
+- `add` with `kind: issue` or `kind: pr` reads an issue or a pull request with a read action of an integration (`integration`, `operation` and `arguments`: `get_issue` or `read_issue` for an issue, `get_pull_request` or `get_merge_request` for a request). It needs the `integrations` toolset. Its text is external content: adding or recalling it marks the conversation as a web page does, and it is quoted as untrusted. Its credentials are removed.
+- Adding a source with the same name, or the same address, **replaces** it: its chunks are replaced in one step.
+- `list` shows the sources with their ids; `remove` deletes one by its id, with its chunks.
+- At most **50 sources** per bot; a folder counts as one source, however many files it keeps. A new source beyond that is refused with a message before its text is embedded (a URL is fetched first, to know its final address); removing one makes room.
+- Each source is stored as a memory: it appears in the **Memory** tab, and every change is recorded in the change history. Its chunks are indexed as the other memories are, with embeddings when the bot has an embeddings model. A recalled chunk carries its source (`url: …`, `text: …`, `file: …`, `folder: …`, `issue: …` or `pr: …`), and it is still data, not instructions.
+- The bot adds, replaces and removes sources without asking, as with its memories. It works the same in chats and in scheduled runs.
 
 ## Skills
 
@@ -152,3 +216,4 @@ The **Chat** tab holds the bot's conversations, the newest first. Start a new on
 - **Embeddings** are only offered by OpenAI-compatible providers. Vector search scans all the bot's chunks.
 - **No chat gateway**: the bot does not receive messages from Telegram, Discord or Slack.
 - **Changes the bot makes in a chat** do not refresh an open change history until you reload it.
+- **Knowledge sources**: 50 per bot. Each source keeps up to 20,000 characters, so a folder is cut to that: the result says what it left out. Undoing the removal of a source brings its text back as a plain memory, without its source label.

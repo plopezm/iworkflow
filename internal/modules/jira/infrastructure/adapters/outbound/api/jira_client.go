@@ -117,6 +117,82 @@ func (c *JiraClient) Search(ctx context.Context, connection models.Connection, j
 	return models.SearchResult{Issues: all, Truncated: truncated}, nil
 }
 
+// SearchPage returns one window of a JQL search. The window is sent as asked, so the caller bounds what Jira returns.
+func (c *JiraClient) SearchPage(ctx context.Context, connection models.Connection, jql string, startAt int, maxResults int) (models.SearchPage, error) {
+	epicField := c.epicField(ctx, connection)
+	query := url.Values{}
+	query.Set("jql", jql)
+	query.Set("fields", fieldList(epicField))
+	query.Set("startAt", strconv.Itoa(startAt))
+	query.Set("maxResults", strconv.Itoa(maxResults))
+	body, err := c.send(ctx, connection, http.MethodGet, "search", query, nil, "")
+	if err != nil {
+		return models.SearchPage{}, err
+	}
+	doc, err := decodeDocument(body)
+	if err != nil {
+		return models.SearchPage{}, err
+	}
+	issues, next, total, err := searchPageFromJSON(connection, c.now, epicField, doc)
+	if err != nil {
+		return models.SearchPage{}, err
+	}
+	c.inheritParentEpics(ctx, connection, issues)
+	return models.SearchPage{Issues: issues, StartAt: startAt, Total: total, NextStartAt: next}, nil
+}
+
+// issueMayExist is the note an error of a creation carries once the request was sent: a failed or unreadable answer does not prove
+// that the issue was not created, so the user checks Jira before a retry.
+const issueMayExist = "the issue may exist: check Jira before creating it again"
+
+// CreateIssue creates an issue in the draft's project and returns its key. An answer without a key is an error: the caller
+// could not tell which issue was created.
+func (c *JiraClient) CreateIssue(ctx context.Context, connection models.Connection, draft models.IssueDraft) (string, error) {
+	fields := map[string]any{
+		"project":   map[string]any{"key": draft.ProjectKey()},
+		"issuetype": map[string]any{"name": draft.IssueType()},
+		"summary":   draft.Summary(),
+	}
+	if draft.Description() != "" {
+		fields["description"] = draft.Description()
+	}
+	payload, err := encodePayload(map[string]any{"fields": fields})
+	if err != nil {
+		return "", err
+	}
+	body, err := c.send(ctx, connection, http.MethodPost, "issue", nil, payload, "")
+	if err != nil {
+		return "", withIssueNote(err)
+	}
+	doc, err := decodeDocument(body)
+	if err != nil {
+		return "", withIssueNote(err)
+	}
+	key := textAt(doc, "/key")
+	if key == nil || *key == "" {
+		return "", jiraerrors.Remote("la respuesta no indica la clave de la incidencia creada; " + issueMayExist)
+	}
+	return *key, nil
+}
+
+// refusedError marks an error answered with a 4xx status: Jira refused the request, so nothing was applied. It keeps the
+// message and the kind of the error it wraps.
+type refusedError struct{ err error }
+
+func (e refusedError) Error() string { return e.err.Error() }
+
+func (e refusedError) Unwrap() error { return e.err }
+
+// withIssueNote adds the may-exist note unless Jira refused the request. A transport failure, a server error or an
+// unreadable answer may come after Jira applied the creation, so those keep the note.
+func withIssueNote(err error) error {
+	var refused refusedError
+	if errors.As(err, &refused) {
+		return err
+	}
+	return fmt.Errorf("%w; %s", err, issueMayExist)
+}
+
 // inheritParentEpics gives the subtasks without an Epic the Epic of their parent task, so they show
 // up inside it. The parent comes from the same result when present, else it is read from Jira; a
 // failed read leaves the subtask without Epic.
@@ -369,16 +445,24 @@ func (c *JiraClient) send(
 		return body, nil
 	}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return nil, jiraerrors.Unauthorized()
+		return nil, refused(status, jiraerrors.Unauthorized())
 	}
 	if status == http.StatusNotFound && notFoundKey != "" {
-		return nil, jiraerrors.IssueNotFound(notFoundKey)
+		return nil, refused(status, jiraerrors.IssueNotFound(notFoundKey))
 	}
 	detail := errorMessage(body)
 	if detail == "" {
 		detail = statusText(status)
 	}
-	return nil, jiraerrors.Remote(fmt.Sprintf("HTTP %d: %s", status, detail))
+	return nil, refused(status, jiraerrors.Remote(fmt.Sprintf("HTTP %d: %s", status, detail)))
+}
+
+// refused marks an error as a definite refusal when the status is a 4xx; other statuses are returned as they are.
+func refused(status int, err error) error {
+	if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+		return refusedError{err: err}
+	}
+	return err
 }
 
 func (c *JiraClient) clientFor(connection models.Connection) *http.Client {
@@ -399,7 +483,7 @@ func issuePath(key string, suffix string) (string, error) {
 
 // newHTTPClient applies the timeouts and the redirect policy. A redirect is followed like the Rust
 // client did, but the Authorization header is dropped as soon as the origin changes: the token is
-// never handed to another server.
+// never handed to another server. A write is never redirected to another origin: its body would be sent again.
 func newHTTPClient(acceptInvalidCerts bool) *http.Client {
 	transport := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
@@ -420,11 +504,20 @@ func newHTTPClient(acceptInvalidCerts bool) *http.Client {
 				return errors.New("cannot follow redirect that downgrades POST to " + request.Method)
 			}
 			if !sameOrigin(request.URL, via[0].URL) {
+				// A write carries its approved body: it is never sent to another server, so the redirect is not followed.
+				if !isReadMethod(via[0].Method) {
+					return http.ErrUseLastResponse
+				}
 				request.Header.Del("Authorization")
 			}
 			return nil
 		},
 	}
+}
+
+// isReadMethod reports whether a request method carries no body, so a redirect has nothing of the caller's to send again.
+func isReadMethod(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
 }
 
 // sameOrigin compares scheme and host (port included).

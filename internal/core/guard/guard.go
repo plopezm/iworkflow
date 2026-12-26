@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -30,6 +31,10 @@ var ErrPermissionRequired error = errors.New("permission required from the user"
 // ErrDenied reports that the user refused the request, or that the request was refused without asking the user.
 var ErrDenied error = errors.New("permission denied")
 
+// ErrProtected is wrapped with ErrDenied when a path lies in a denied directory (see Config.Denied): the app's own data, which
+// no path action reaches.
+var ErrProtected error = errors.New("the app's own data is never reached by a bot")
+
 // ErrPendingNotFound reports that no pending request has the given id.
 var ErrPendingNotFound error = errors.New("pending permission request not found")
 
@@ -38,6 +43,18 @@ var ErrGrantNotFound error = errors.New("grant not found")
 
 // ErrAlreadyDecided reports an attempt to decide a request that already has a decision.
 var ErrAlreadyDecided error = errors.New("permission request already decided")
+
+// AuditError reports that the audit record of a decision could not be written. It is returned beside the decision it records, so a
+// caller that reports a pending or refused answer reports this failure too.
+type AuditError struct {
+	Err error
+}
+
+// Error names the failed record.
+func (e *AuditError) Error() string { return "record audit event: " + e.Err.Error() }
+
+// Unwrap returns the error of the audit sink.
+func (e *AuditError) Unwrap() error { return e.Err }
 
 // PermissionRequiredError reports the pending request that must be decided. It unwraps to ErrPermissionRequired.
 type PermissionRequiredError struct {
@@ -78,6 +95,8 @@ type Outcome string
 const (
 	// OutcomeAllowedInside means the path was inside the actor's root.
 	OutcomeAllowedInside Outcome = "allowed_inside_root"
+	// OutcomeAllowedExtra means the path was inside an extra root assigned to the actor, for the action it allows.
+	OutcomeAllowedExtra Outcome = "allowed_extra_root"
 	// OutcomeRequested means a pending request was created or already awaited the user.
 	OutcomeRequested Outcome = "permission_requested"
 	// OutcomeGrantedUse means an existing grant allowed the action.
@@ -119,12 +138,19 @@ type Event struct {
 	TimedOut  bool
 }
 
-// Config holds the dependencies of a Guard. All fields are required.
+// Config holds the dependencies of a Guard. Roots, Store, Auditor and Clock are required. Extra is optional: without it
+// the actor has only its root and its grants.
 type Config struct {
 	Roots   RootLookup
 	Store   PermissionStore
 	Auditor Auditor
 	Clock   Clock
+	// Extra lists the directories outside the root that the user assigned to an actor (see ExtraRoot).
+	Extra ExtraRootLookup
+	// Denied lists real, absolute directories that no path action reaches, whatever the root, the assignments or the user's
+	// permission: the app's own data folder, which holds the bots' databases and tokens. A path inside one is refused before
+	// any other rule, and nothing is asked.
+	Denied []string
 }
 
 // Guard decides whether an actor may perform an action. It holds no mutable state; concurrent use is safe when its
@@ -134,6 +160,8 @@ type Guard struct {
 	store   PermissionStore
 	auditor Auditor
 	clock   Clock
+	extra   ExtraRootLookup
+	denied  []string
 }
 
 // NewGuard builds a Guard. It fails with ErrInvalidConfig when a dependency is nil.
@@ -141,7 +169,14 @@ func NewGuard(cfg Config) (*Guard, error) {
 	if cfg.Roots == nil || cfg.Store == nil || cfg.Auditor == nil || cfg.Clock == nil {
 		return nil, fmt.Errorf("%w: roots, store, auditor and clock are required", ErrInvalidConfig)
 	}
-	return &Guard{roots: cfg.Roots, store: cfg.Store, auditor: cfg.Auditor, clock: cfg.Clock}, nil
+	denied := make([]string, 0, len(cfg.Denied))
+	for _, dir := range cfg.Denied {
+		if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+			return nil, fmt.Errorf("%w: denied directory %q must be a clean absolute path", ErrInvalidConfig, dir)
+		}
+		denied = append(denied, dir)
+	}
+	return &Guard{roots: cfg.Roots, store: cfg.Store, auditor: cfg.Auditor, clock: cfg.Clock, extra: cfg.Extra, denied: denied}, nil
 }
 
 // authResult carries what the audit event needs out of the decision.
@@ -151,10 +186,17 @@ type authResult struct {
 	pending PendingID
 	// claimed says a one-time grant covered the request and this call consumed it.
 	claimed bool
+	// spent is the one-time grant this call consumed, so it can be put back when the call's record cannot be written.
+	spent *Grant
+	// root is the configured root that confines the target: the actor's root or an extra root. It is empty when a grant
+	// covers the target, or when the request is denied.
+	root string
 }
 
 // Authorize decides one request and records the outcome. It returns nil only when the action is allowed:
-//   - a path inside the actor's root for read, write or edit;
+//   - a path inside the actor's root for read, write or edit, with full permissions: an assigned workspace that is the root or
+//     lies inside it changes nothing there;
+//   - a path outside the actor's root inside an extra root assigned to the actor (for write and edit only when the root is writable);
 //   - a grant that covers the request (a one-time grant is consumed by this call).
 //
 // Otherwise it returns ErrDenied (the user refused, or the path climbs out of a missing tail),
@@ -164,12 +206,28 @@ func (g *Guard) Authorize(ctx context.Context, req Request) error {
 	return err
 }
 
+// AuthorizeIn is Authorize that also returns the configured root that confines the target: the actor's root or the extra root
+// it lies in. It returns "" when a grant covers the target. The caller opens the file with that root, so the decision and
+// the access use the same one.
+func (g *Guard) AuthorizeIn(ctx context.Context, req Request) (string, error) {
+	res, err := g.authorizeAndAudit(ctx, req)
+	if err != nil {
+		// A refusal, or an allow whose audit record failed, grants no root: the caller must not open anything.
+		return "", err
+	}
+	return res.root, nil
+}
+
 // AuthorizeClaim is Authorize that also says whether a one-time grant covered the request and this call consumed it. Only one
 // of several concurrent calls under the same one-time grant gets true: the grant is claimed before anything is sent, and a
 // caller that stops after the claim has spent it.
 func (g *Guard) AuthorizeClaim(ctx context.Context, req Request) (bool, error) {
 	res, err := g.authorizeAndAudit(ctx, req)
-	return res.claimed, err
+	if err != nil {
+		// A failed call keeps no claim: when its record could not be written, the grant it spent was put back.
+		return false, err
+	}
+	return res.claimed, nil
 }
 
 // authorizeAndAudit decides the request and records its outcome.
@@ -185,7 +243,15 @@ func (g *Guard) authorizeAndAudit(ctx context.Context, req Request) (authResult,
 		Err:       err,
 	}
 	if auditErr := g.auditor.Record(ctx, event); auditErr != nil {
-		return res, errors.Join(err, fmt.Errorf("record audit event: %w", auditErr))
+		// A one-time grant this call consumed is put back: a call whose record was not written has not used the answer.
+		if res.spent != nil {
+			restoreCtx, cancel := afterTheFact(ctx)
+			defer cancel()
+			if restoreErr := g.store.Save(restoreCtx, *res.spent); restoreErr != nil {
+				return res, errors.Join(err, &AuditError{Err: auditErr}, fmt.Errorf("restore one-time grant %s: %w", res.spent.ID, restoreErr))
+			}
+		}
+		return res, errors.Join(err, &AuditError{Err: auditErr})
 	}
 	return res, err
 }
@@ -214,9 +280,32 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 		return res, err
 	}
 	res.target = resolved
+	// A denied directory is refused before any other rule, so neither the actor's root, nor an assignment, nor a grant reaches it.
+	for _, dir := range g.denied {
+		if within(dir, resolved) {
+			res.outcome = OutcomeDenied
+			return res, fmt.Errorf("%w: %w", ErrDenied, ErrProtected)
+		}
+	}
+	// The actor's own directory confines every path inside it, with full permissions: an assigned workspace that is the directory or
+	// lies inside it narrows nothing there, and the assignments are not even read. Only a path outside the directory is judged by
+	// the assigned extra roots that hold it.
 	if within(realRoot, resolved) {
 		res.outcome = OutcomeAllowedInside
+		res.root = root
 		return res, nil
+	}
+	extra, confined, err := g.extraRoot(ctx, req, resolved)
+	if err != nil {
+		return res, err
+	}
+	if confined {
+		if extra != "" {
+			res.outcome = OutcomeAllowedExtra
+			res.root = extra
+			return res, nil
+		}
+		return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)
 	}
 	return g.authorizeGrant(ctx, Request{Actor: req.Actor, Action: req.Action, Target: resolved}, res)
 }
@@ -224,6 +313,15 @@ func (g *Guard) authorize(ctx context.Context, req Request) (authResult, error) 
 // authorizeGrant handles a request outside the root (or any exec or net request): it looks for a grant, then for the
 // user's earlier decision, and otherwise asks the user. req.Target is already the real path for path actions.
 func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult) (authResult, error) {
+	// An exact deny the user gave earlier comes before every grant: an allow-always answer for a wider scope never reopens it.
+	latest, decided, err := g.store.Pending(ctx, req.Actor, req.Action, req.Target)
+	if err != nil {
+		return res, fmt.Errorf("look up pending request: %w", err)
+	}
+	if decided && latest.Decision == DecisionDeny {
+		res.outcome = OutcomeDenied
+		return res, ErrDenied
+	}
 	grant, found, err := g.store.Find(ctx, req.Actor, req.Action, req.Target)
 	if err != nil {
 		return res, fmt.Errorf("find grant: %w", err)
@@ -240,17 +338,10 @@ func (g *Guard) authorizeGrant(ctx context.Context, req Request, res authResult)
 		if consumed {
 			res.outcome = OutcomeGrantedUse
 			res.claimed = true
+			res.spent = &grant
 			return res, nil
 		}
 		// Another call consumed this one-time grant first; treat the request as having no grant.
-	}
-	latest, decided, err := g.store.Pending(ctx, req.Actor, req.Action, req.Target)
-	if err != nil {
-		return res, fmt.Errorf("look up pending request: %w", err)
-	}
-	if decided && latest.Decision == DecisionDeny {
-		res.outcome = OutcomeDenied
-		return res, ErrDenied
 	}
 	id, err := g.store.RequestPermission(ctx, req)
 	if err != nil {
@@ -299,6 +390,9 @@ func (g *Guard) openRequest(ctx context.Context, id PendingID, decision Decision
 	}
 	if !pending.Open() {
 		return PendingRequest{}, fmt.Errorf("resolve %s: %w", id, ErrAlreadyDecided)
+	}
+	if decision == DecisionAllowAlways && OnceOnlyRequest(pending.Request.Action, pending.Request.Target) {
+		return PendingRequest{}, fmt.Errorf("%w: resolve %s: this action takes a one-time answer only", ErrInvalidRequest, id)
 	}
 	return pending, nil
 }

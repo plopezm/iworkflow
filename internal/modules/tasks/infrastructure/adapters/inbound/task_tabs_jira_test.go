@@ -67,8 +67,8 @@ func TestJiraTabIsServedWithAConnectionAndSelectedAlone(t *testing.T) {
 	assert.Contains(t, body, "jira panel of "+task.ID.String())
 	assert.Contains(t, body, `id="task-tabs-s1"`)
 	assert.Contains(t, body, `id="task-tabs-s1-jira"`)
-	assert.Equal(t, 5, strings.Count(body, `role="tab"`))
-	assert.Equal(t, 1, strings.Count(body, `aria-selected="true"`))
+	assert.Equal(t, 5, strings.Count(tabStrip(t, body), `role="tab"`))
+	assert.Equal(t, 1, strings.Count(tabStrip(t, body), `aria-selected="true"`))
 }
 
 func TestTaskTabStripOffersTheJiraTabOnlyWithAConnection(t *testing.T) {
@@ -79,9 +79,9 @@ func TestTaskTabStripOffersTheJiraTabOnlyWithAConnection(t *testing.T) {
 	with := serveTabs(t, newJiraTabsHandlers(task, jiraPanelFake{visible: true}), i18n.En, target).Body.String()
 	without := serveTabs(t, newJiraTabsHandlers(task, jiraPanelFake{visible: false}), i18n.En, target).Body.String()
 
-	assert.Equal(t, 5, strings.Count(with, `role="tab"`))
+	assert.Equal(t, 5, strings.Count(tabStrip(t, with), `role="tab"`))
 	assert.Contains(t, with, `hx-get="/tasks/`+task.ID.String()+`/tabs/jira?scope=s1"`)
-	assert.Equal(t, 4, strings.Count(without, `role="tab"`))
+	assert.Equal(t, 4, strings.Count(tabStrip(t, without), `role="tab"`))
 	assert.NotContains(t, without, "/tabs/jira")
 }
 
@@ -107,4 +107,17 @@ func TestTaskDetailPageStripFollowsTheJiraConnection(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(withConnection, ">Jira"))
 	assert.Zero(t, strings.Count(withoutConnection, ">Jira"))
 	assert.Equal(t, 1, strings.Count(withConnection, `role="tab"`)-strings.Count(withoutConnection, `role="tab"`))
+}
+
+// The Jira pane stays lazy while another tab is served: its body is not built, and the pane is kept for the browser.
+func TestJiraPaneStaysLazyWhileAnotherTabIsServed(t *testing.T) {
+	t.Parallel()
+	task := newRunningTaskForTabs(t)
+	h := newJiraTabsHandlers(task, jiraPanelFake{visible: true})
+
+	body := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/tabs/changes?scope=s1").Body.String()
+
+	assert.NotContains(t, body, "jira panel of", "the Jira body is not built while Changes is active")
+	assert.Contains(t, body, `id="task-tabs-s1-jira"`)
+	assert.Contains(t, body, "data-keep-pane")
 }

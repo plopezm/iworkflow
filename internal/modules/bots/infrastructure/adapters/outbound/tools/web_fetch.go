@@ -33,26 +33,48 @@ type webFetcher struct {
 	gate       webGate
 }
 
+// page is a page read through the guard: its address after redirects, its text (HTML converted to readable text), and
+// whether its body was cut at the byte limit.
+type page struct {
+	URL       string
+	Text      string
+	Truncated bool
+}
+
 // fetch GETs rawURL for the bot and returns the page as text inside the untrusted wrapper. limit is the most body bytes
 // read; a longer body is cut and the result says so.
 func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limit int) (string, error) {
+	p, err := f.read(ctx, botID, rawURL, limit)
+	if err != nil {
+		return "", err
+	}
+	out := wrapUntrusted(p.URL, p.Text)
+	if p.Truncated {
+		out += fmt.Sprintf("\n[truncated: the page has more than %d bytes and only the first %d are shown; pass a larger max_bytes, up to %d, to read more]", limit, limit, webMaxBytes)
+	}
+	return out, nil
+}
+
+// read is the guarded GET behind fetch: every check of the request, its redirects and its body happens here, and the page
+// comes back unwrapped. Knowledge ingestion reads its web pages through it too, so both paths keep the same protections.
+func (f webFetcher) read(ctx context.Context, botID string, rawURL string, limit int) (page, error) {
 	target, err := url.Parse(rawURL)
 	if err != nil {
-		return "", fmt.Errorf("the URL is not valid: %w", err)
+		return page{}, fmt.Errorf("the URL is not valid: %w", err)
 	}
 	if scheme := strings.ToLower(target.Scheme); scheme != "http" && scheme != "https" {
-		return "", fmt.Errorf("only http and https URLs can be fetched, not %q", target.Scheme)
+		return page{}, fmt.Errorf("only http and https URLs can be fetched, not %q", target.Scheme)
 	}
 	if target.Host == "" {
-		return "", errors.New("the URL has no host")
+		return page{}, errors.New("the URL has no host")
 	}
 	if target.User != nil {
 		// Go would turn userinfo into a Basic Authorization header, and the page would never be asked for it.
-		return "", errors.New("URLs with embedded credentials are not allowed")
+		return page{}, errors.New("URLs with embedded credentials are not allowed")
 	}
 	x, _, err := f.gate.begin(ctx, botID, http.MethodGet, target, requestDetail{accept: webAccept})
 	if err != nil {
-		return "", err
+		return page{}, err
 	}
 
 	client := netguard.NewClient(netguard.Policy{Allow: f.allowFor(ctx, botID)}, append([]netguard.Option{netguard.WithoutKeepAlives()}, f.opts...)...)
@@ -73,7 +95,7 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return "", fmt.Errorf("build the request: %w", err)
+		return page{}, fmt.Errorf("build the request: %w", err)
 	}
 	req.Header.Set("User-Agent", webUserAgent)
 	req.Header.Set("Accept", webAccept)
@@ -81,22 +103,22 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 	if err != nil {
 		var refused refusal
 		if errors.As(err, &refused) {
-			return "", refused
+			return page{}, refused
 		}
-		return "", fetchFailure(err, limitedRedirects)
+		return page{}, fetchFailure(err, limitedRedirects)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return "", statusFailure(resp)
+		return page{}, statusFailure(resp)
 	}
 	mediaType, err := textMediaType(resp.Header.Get("Content-Type"))
 	if err != nil {
-		return "", err
+		return page{}, err
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
-		return "", errors.New("the page body could not be read")
+		return page{}, errors.New("the page body could not be read")
 	}
 	truncated := len(data) > limit
 	if truncated {
@@ -107,11 +129,7 @@ func (f webFetcher) fetch(ctx context.Context, botID string, rawURL string, limi
 	if mediaType == "text/html" || mediaType == "application/xhtml+xml" {
 		text = htmlToText(text, finalURL)
 	}
-	out := wrapUntrusted(finalURL, text)
-	if truncated {
-		out += fmt.Sprintf("\n[truncated: the page has more than %d bytes and only the first %d are shown; pass a larger max_bytes, up to %d, to read more]", limit, limit, webMaxBytes)
-	}
-	return out, nil
+	return page{URL: finalURL, Text: text, Truncated: truncated}, nil
 }
 
 // allowFor returns the network guard's exceptions for the bot. A bot without a list gets none.

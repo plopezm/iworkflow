@@ -40,8 +40,8 @@ mkdir -p "$RUN_DIR"
 # copied before the removal so a failing run still leaves its evidence behind.
 finish() {
   local status=$?
-  kill "${SERVER_PID:-}" "${MOCK_PID:-}" "${GITLAB_PID:-}" "${USAGE_PID:-}" "${MODEL_PID:-}" 2>/dev/null || true
-  wait "${SERVER_PID:-}" "${MOCK_PID:-}" "${GITLAB_PID:-}" "${USAGE_PID:-}" "${MODEL_PID:-}" 2>/dev/null || true
+  kill "${SERVER_PID:-}" "${MOCK_PID:-}" "${GITLAB_PID:-}" "${USAGE_PID:-}" "${MODEL_PID:-}" "${MCP_PID:-}" 2>/dev/null || true
+  wait "${SERVER_PID:-}" "${MOCK_PID:-}" "${GITLAB_PID:-}" "${USAGE_PID:-}" "${MODEL_PID:-}" "${MCP_PID:-}" 2>/dev/null || true
   mkdir -p "$RUN_DIR"
   cp "$WORK"/*.log "$RUN_DIR"/ 2>/dev/null || true
   rm -rf "$WORK"
@@ -149,6 +149,8 @@ REPO="$WORK/repo"
 make_repo "$REPO"
 REPO_GIT_CHANGES="$WORK/git-changes/project";   make_repo "$REPO_GIT_CHANGES"
 REPO_TAB_STATE="$WORK/tab-state/project";       make_repo "$REPO_TAB_STATE"
+REPO_DIFF_TAB_STATE="$WORK/diff-tab-state/project"; make_repo "$REPO_DIFF_TAB_STATE"
+REPO_TASK_TABS="$WORK/task-tabs/project"; make_repo "$REPO_TASK_TABS"
 REPO_BG_JOBS="$WORK/bg-jobs/project";           make_repo "$REPO_BG_JOBS"
 REPO_TERMINAL="$WORK/terminal/project";         make_repo "$REPO_TERMINAL"
 # One repo per standalone smoke that registers a workspace: the server refuses a second workspace on the same root.
@@ -171,6 +173,9 @@ ENGRAM_PORT="$(free_port)"
 USAGE_MOCK_PORT="$(free_port)"
 # Fake OpenAI-compatible chat model (fake_model.cjs) for the bots chat suite: the bots answer from it, never from a real provider.
 FAKE_MODEL_PORT="$(free_port)"
+# Fake remote MCP server (fake_mcp.cjs) for the bots MCP suites: the servers tab and the chat reach it over HTTP. A local one
+# is the same script run with --stdio, so it needs no port.
+FAKE_MCP_PORT="$(free_port)"
 
 # Server: started from the scratch dir, since the fake agents write to their cwd. exec makes the
 # server the background process itself, so the trap stops it. stdout and stderr both go to server.log.
@@ -217,11 +222,13 @@ USAGE_MOCK_PORT="$USAGE_MOCK_PORT" node end2end/usage_mock.cjs > "$WORK/usage_mo
 USAGE_PID=$!
 FAKE_MODEL_PORT="$FAKE_MODEL_PORT" node end2end/fake_model.cjs > "$WORK/fake_model.log" 2>&1 &
 MODEL_PID=$!
+FAKE_MCP_PORT="$FAKE_MCP_PORT" node end2end/fake_mcp.cjs > "$WORK/fake_mcp.log" 2>&1 &
+MCP_PID=$!
 for _ in $(seq 1 25); do
   curl -fs "http://127.0.0.1:$JIRA_MOCK_PORT/_health" > /dev/null && \
     curl -fs "http://127.0.0.1:$GITLAB_MOCK_PORT/_health" > /dev/null && \
     curl -fs "http://127.0.0.1:$USAGE_MOCK_PORT/_health" > /dev/null && \
-    curl -fs "http://127.0.0.1:$FAKE_MODEL_PORT/_health" > /dev/null && break
+    curl -fs "http://127.0.0.1:$FAKE_MODEL_PORT/_health" > /dev/null && curl -fs "http://127.0.0.1:$FAKE_MCP_PORT/_health" > /dev/null && break
   sleep 0.1
 done
 
@@ -231,7 +238,7 @@ export WORK_TMP_DIR="$WORK/tmp" SMOKE_TMP_DIR="$WORK/tmp" PROOF_REPO="$REPO"
 export SMOKE_WORKTREES="$WORKTREES_DIR"
 export JIRA_MOCK_URL="http://127.0.0.1:$JIRA_MOCK_PORT" JIRA_MOCK_PORT
 export GITLAB_MOCK_URL="http://127.0.0.1:$GITLAB_MOCK_PORT" GITLAB_MOCK_PORT
-export REPO_GIT_CHANGES REPO_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_STALE_DIALOG REPO_TERMINAL_KEYS REPO_TERMINAL_RECONNECT REPO_WORKSPACE_COLORS
+export REPO_GIT_CHANGES REPO_TASK_TABS REPO_TAB_STATE REPO_DIFF_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_STALE_DIALOG REPO_TERMINAL_KEYS REPO_TERMINAL_RECONNECT REPO_WORKSPACE_COLORS
 export IWF_E2E_TARGET=go IWF_ASR_MODEL_DIR="$ASR_MODEL_DIR"
 # The SQLite file of the server (IWF_HOME/workspaces.db): suites that reset a stored preference read it from here.
 export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"
@@ -244,6 +251,8 @@ mkdir -p "$SMOKE_SCREENSHOT_DIR"
 export IWF_E2E_ENGRAM_URL="http://127.0.0.1:$ENGRAM_PORT"
 # The fake chat model the bots suite points its providers at (the server reaches it on the loopback address).
 export IWF_E2E_MODEL_URL="http://127.0.0.1:$FAKE_MODEL_PORT/v1" IWF_E2E_MODEL_CONTROL_URL="http://127.0.0.1:$FAKE_MODEL_PORT"
+# The fake MCP server: its remote address and its control address (the count of tool calls it served).
+export IWF_E2E_MCP_URL="http://127.0.0.1:$FAKE_MCP_PORT/mcp" IWF_E2E_MCP_CONTROL_URL="http://127.0.0.1:$FAKE_MCP_PORT"
 # Launches of the fake `engram run -d` (end2end/go/fake_engram), one line each: the Engram settings suite reads it.
 export IWF_E2E_ENGRAM_LAUNCH_LOG="$WORK/fake-engram-launches.log"
 
@@ -255,6 +264,7 @@ run_node() { env HOME="$WORK/home" node "$@"; }
 repo_for_script() {
   case "$1" in
     *git_changes*)     echo "$REPO_GIT_CHANGES" ;;
+    *diff_tab_state*)  echo "$REPO_DIFF_TAB_STATE" ;;
     *tab_state*)       echo "$REPO_TAB_STATE" ;;
     *background_jobs*) echo "$REPO_BG_JOBS" ;;
     *ui_smoke*)        echo "$REPO_UI" ;;

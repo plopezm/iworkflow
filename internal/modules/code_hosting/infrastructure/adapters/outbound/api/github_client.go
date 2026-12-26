@@ -51,7 +51,7 @@ func (c *GitHubClient) do(ctx context.Context, settings models.CodeHostSettings,
 	if err != nil {
 		return nil, err
 	}
-	return send(c.clients.Client(settings.InsecureTLS), models.GitHub, request)
+	return send(c.clients.Client(settings.InsecureTLS), models.GitHub, request, settings.Token())
 }
 
 // repoPath is `/repos/{owner}/{repo}`: each segment is encoded and the separating slash is kept.
@@ -141,6 +141,7 @@ type refJSON struct {
 type pullJSON struct {
 	Number         uint64  `json:"number"`
 	Title          string  `json:"title"`
+	Body           *string `json:"body"`
 	State          string  `json:"state"`
 	HTMLURL        string  `json:"html_url"`
 	Merged         *bool   `json:"merged"`
@@ -155,6 +156,7 @@ func (p pullJSON) toDomain() models.MergeRequest {
 	return models.MergeRequest{
 		IID:          p.Number,
 		Title:        p.Title,
+		Description:  stringOrEmpty(p.Body),
 		State:        mapPullState(p.State, merged),
 		SourceBranch: p.Head.Name,
 		TargetBranch: p.Base.Name,

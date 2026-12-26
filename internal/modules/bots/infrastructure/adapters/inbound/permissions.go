@@ -100,24 +100,27 @@ func permissionRows(requests []outbound.PermissionRequest, names map[string]stri
 	for _, request := range requests {
 		target, scope := requestTarget(request.Action, request.Target)
 		rows = append(rows, state.PermissionRow{
-			ID:        request.ID,
-			BotName:   botName(names, request.Actor),
-			Action:    request.Action,
-			Target:    target,
-			OnceScope: scope,
-			Decision:  string(request.Decision),
-			DecidedBy: request.DecidedBy,
-			CreatedAt: stamp(request.CreatedAt),
-			DecidedAt: stamp(request.DecidedAt),
+			ID:            request.ID,
+			BotName:       botName(names, request.Actor),
+			Action:        request.Action,
+			Target:        target,
+			Summary:       request.Summary,
+			Detail:        request.Detail,
+			OnceScope:     scope,
+			AlwaysOffered: !guard.OnceOnlyRequest(guard.Action(request.Action), request.Target),
+			Decision:      string(request.Decision),
+			DecidedBy:     request.DecidedBy,
+			CreatedAt:     stamp(request.CreatedAt),
+			DecidedAt:     stamp(request.DecidedAt),
 		})
 	}
 	return rows
 }
 
 // requestTarget splits the target of a request for the screen: the request itself, and what a one-time answer covers beyond
-// it. Only an http request has more than its target (see guard.HTTPRequestTarget).
+// it. An http request and a tool call have more than their target (see guard.HTTPRequestTarget and guard.ToolRequestTarget).
 func requestTarget(action string, target string) (string, string) {
-	if action != string(guard.ActionHTTPRequest) {
+	if action != string(guard.ActionHTTPRequest) && action != string(guard.ActionTool) {
 		return target, ""
 	}
 	return guard.HTTPRequestBase(target), guard.HTTPRequestDetail(target)
@@ -135,6 +138,7 @@ func grantRows(grants []outbound.PermissionGrant, names map[string]string) []sta
 			Target:    target,
 			OnceScope: scope,
 			Once:      grant.Once,
+			Ignored:   guard.IgnoredGrant(guard.Action(grant.Action), grant.Target, grant.Once),
 			DecidedBy: grant.DecidedBy,
 			CreatedAt: stamp(grant.CreatedAt),
 		})

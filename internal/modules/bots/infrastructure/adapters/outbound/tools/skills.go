@@ -239,7 +239,7 @@ func runScriptSkill(ctx context.Context, deps SkillToolDeps, actor string, args 
 	}
 	res, err := deps.Runner.RunScript(ctx, ScriptRun{Actor: actor, Root: root, Argv: argv, Input: input, Timeout: skill.Timeout()})
 	if err != nil {
-		return "", commandDenial(err, false)
+		return "", commandDenial(err)
 	}
 	return wrapSkillOutput(skillOutputTag, skillOutputNotice, "skill "+in.Name, formatResult(res)), nil
 }

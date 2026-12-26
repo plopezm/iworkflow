@@ -2,6 +2,7 @@ package bots_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -200,4 +201,25 @@ func TestCrossSiteWriteNeverReachesTheBotScreens(t *testing.T) {
 	bots, err := env.repo.ListBots(context.Background())
 	require.NoError(t, err)
 	assert.Empty(t, bots, "the cross-site write stores nothing")
+}
+
+// A refused save whose workspace boxes cannot be read shows the failure and no editor: an editor without its boxes would send an
+// empty assignment on resubmit, and that would clear the bot's workspaces.
+func TestRefusedSaveWhoseWorkspacesCannotBeReadShowsNoEditor(t *testing.T) {
+	env := newScreenEnv(t, nil)
+	env.addProvider(t, "p1", "Local")
+	env.addBot(t, "b1", "Alpha", "/srv/alpha", false)
+	env.catalog.fail = errors.New("the workspace registry is unreadable")
+
+	rec := env.do(t, http.MethodPost, state.BotSaveURL("b1"), url.Values{
+		"name": {"Renamed"}, "chat_provider": {"p1"}, "chat_model": {"qwen"}, "workdir": {"../escape"}, "status": {"active"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, "the directory must be an absolute path", "the refusal is shown")
+	assert.NotContains(t, body, `data-bot-editor`, "no editor is shown when its workspace boxes cannot be read")
+	assert.NotContains(t, body, "Edit bot", "the editor title is not shown either")
+	stored, err := env.repo.GetBot(context.Background(), "b1")
+	require.NoError(t, err)
+	assert.Equal(t, "Alpha", stored.Name(), "the refused save stores nothing")
 }

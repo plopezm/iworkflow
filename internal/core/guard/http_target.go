@@ -34,6 +34,9 @@ func GrantTargetFor(action Action, decision Decision, target string) string {
 	if action == ActionHTTPRequest && decision == DecisionAllowAlways {
 		return HTTPRequestBase(target)
 	}
+	if action == ActionTool && decision == DecisionAllowAlways {
+		return ToolScopeOf(target)
+	}
 	return target
 }
 

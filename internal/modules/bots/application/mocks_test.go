@@ -64,6 +64,23 @@ func (f *fakeRepo) UpdateBot(_ context.Context, bot models.Bot) error {
 	return nil
 }
 
+// RecordDirectory stores real when the bot still has the directory workdir and has no record or the same one, as the repository does.
+func (f *fakeRepo) RecordDirectory(_ context.Context, id string, workdir string, real string) (bool, error) {
+	if f.failWith != nil {
+		return false, f.failWith
+	}
+	bot, ok := f.bots[id]
+	if !ok || bot.Workdir() != workdir || (bot.RealWorkdir() != "" && bot.RealWorkdir() != real) {
+		return false, nil
+	}
+	recorded, err := bot.WithRealWorkdir(real)
+	if err != nil {
+		return false, err
+	}
+	f.bots[id] = recorded
+	return true, nil
+}
+
 func (f *fakeRepo) DeleteBot(_ context.Context, id string) error {
 	if f.failWith != nil {
 		return f.failWith

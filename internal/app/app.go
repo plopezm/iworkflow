@@ -391,7 +391,16 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 
 	// The bot schedules run in the background loops, which Start opens and Shutdown waits for. The data folder comes from
 	// the config; the module keeps its files under <data folder>/bots. Its screens are built before the dock registry.
-	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil)
+	integrations, err := botIntegrations(codeHosting, jiraModule)
+	if err != nil {
+		return nil, fmt.Errorf("compose bot integrations: %w", err)
+	}
+	// The workspaces are the only ones the bots may be given: the bots module reads them through this port, never by import.
+	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil,
+		botsdi.WithIntegrations(integrations...), botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
+		botsdi.WithTasks(newBotTasks(tasks)),
+		botsdi.WithWorkspaceRegistry(&botWorkspaceRegistry{register: workspaces.Register}),
+		botsdi.WithAppAddresses(botAppAddresses(deps.Listen)...))
 	if err != nil {
 		return nil, fmt.Errorf("compose bots: %w", err)
 	}

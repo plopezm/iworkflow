@@ -179,10 +179,13 @@ func (h *DetailHandlers) tab(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := state.SanitizeScope(r.URL.Query().Get("scope"))
-	page := h.page(ctx, scope, task, "")
 	tabs := state.TaskTabs{Scope: scope, TaskID: id.String(), Active: tab, JiraVisible: jiraVisible}
-	var filesBody, changesBody, codeHostBody, jiraBody templ.Component
+	// Only the body of the tab this answer serves is built. The other panes are not carried: the browser keeps their DOM
+	// (see TaskTabRegion), and the Jira body stays lazy.
+	var actionsBody, filesBody, changesBody, codeHostBody, jiraBody templ.Component
 	switch tab {
+	case state.TaskTabActions:
+		actionsBody = h.tabBody(ctx, scope, task, state.TaskTabActions)
 	case state.TaskTabFiles:
 		filesBody = h.tabBody(ctx, scope, task, state.TaskTabFiles)
 	case state.TaskTabChanges:
@@ -194,7 +197,7 @@ func (h *DetailHandlers) tab(w http.ResponseWriter, r *http.Request) {
 	}
 	web.Render(w, r, http.StatusOK, components.TaskTabRegion(
 		tabs,
-		components.TaskActionsBody(page),
+		actionsBody,
 		filesBody,
 		changesBody,
 		codeHostBody,

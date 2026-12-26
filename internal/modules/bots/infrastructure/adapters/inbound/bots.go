@@ -147,7 +147,15 @@ func (h *Handlers) editBot(w http.ResponseWriter, r *http.Request) {
 	view := h.botDetail(ctx, id, state.BotDetail{})
 	if !view.Missing && view.Failure == "" {
 		editor := botFormOfView(view.Bot)
-		view.Editor = &editor
+		assigned, err := h.uc.Workspaces.Assigned(ctx, id)
+		if err == nil {
+			err = h.editorWorkspaces(ctx, &editor, assigned)
+		}
+		if err != nil {
+			view.Failure = firstFailure(view.Failure, err)
+		} else {
+			view.Editor = &editor
+		}
 	}
 	web.Render(w, r, http.StatusOK, components.BotDetail(view))
 }
@@ -162,14 +170,69 @@ func (h *Handlers) updateBot(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	var view state.BotDetail
-	if _, err := h.uc.UpdateBot.Execute(ctx, id, form.Input()); err != nil {
+	access, err := form.WorkspaceAccess()
+	if err == nil {
+		// The workspaces are checked before the bot is saved, so a refused one changes nothing.
+		err = h.uc.Workspaces.Check(ctx, access)
+	}
+	saved := false
+	if err == nil {
+		_, err = h.uc.UpdateBot.Execute(ctx, id, form.Input())
+		saved = err == nil
+	}
+	if err == nil {
+		err = h.uc.Workspaces.Replace(ctx, id, access)
+	}
+	if err != nil {
+		view.Failure = failureOfSave(saved, err)
 		editor := botFormOf(form, true)
-		view.Editor = &editor
-		view.Failure = err.Error()
+		if werr := h.failedSaveEditor(ctx, &editor, access); werr != nil {
+			view.Failure = firstFailure(view.Failure, werr)
+		} else {
+			view.Editor = &editor
+		}
 	} else {
 		view.Notice = state.NoticeBotSaved
 	}
 	h.renderBotChange(w, r, id, view)
+}
+
+// failedSaveEditor fills the workspace boxes of the editor of a refused save. When they cannot be read it fails, and the editor
+// must not be shown: a form without the boxes would send an empty assignment on resubmit, and that would clear the bot's
+// workspaces.
+func (h *Handlers) failedSaveEditor(ctx context.Context, editor *state.BotForm, access []models.WorkspaceAccess) error {
+	return h.editorWorkspaces(ctx, editor, access)
+}
+
+// failureOfSave is the failure of a refused save. The bot update and the workspace assignment are two writes: when the bot was
+// saved and its workspaces were not, the failure says so, so the user saves the workspaces again.
+func failureOfSave(saved bool, err error) string {
+	if saved {
+		return "the bot was saved, but its workspaces were not saved: " + err.Error()
+	}
+	return err.Error()
+}
+
+// editorWorkspaces fills the workspace boxes of the editor: every registered workspace, ticked as the assignment says. A
+// refused save passes the assignment the user sent, so the boxes keep what was ticked.
+func (h *Handlers) editorWorkspaces(ctx context.Context, editor *state.BotForm, assigned []models.WorkspaceAccess) error {
+	choices, err := h.uc.Workspaces.Choices(ctx)
+	if err != nil {
+		return fmt.Errorf("read the workspaces of the editor: %w", err)
+	}
+	on := make(map[string]models.WorkspaceAccess, len(assigned))
+	for _, item := range assigned {
+		on[item.WorkspaceID()] = item
+	}
+	editor.Workspaces = make([]state.WorkspaceOption, 0, len(choices))
+	for _, choice := range choices {
+		item, visible := on[choice.ID]
+		editor.Workspaces = append(editor.Workspaces, state.WorkspaceOption{
+			ID: choice.ID, Name: choice.Name, Path: choice.Path,
+			Visible: visible, Write: visible && item.Write(), Refused: choice.Refused,
+		})
+	}
+	return nil
 }
 
 // deleteBot removes the bot with its memory and schedules. A refused one shows the bot again with the reason.

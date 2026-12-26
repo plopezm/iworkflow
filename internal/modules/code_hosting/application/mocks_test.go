@@ -172,6 +172,17 @@ type fakeClient struct {
 	pipelineErr error
 	pipelines   int
 	events      *[]string
+	// collaboration answers and what the use cases asked for, in order
+	calls     []string
+	collabErr error
+	repos     []models.Repository
+	repo      models.Repository
+	issues    []models.Issue
+	issue     models.Issue
+	changes   []models.MergeRequest
+	comment   models.Comment
+	drafts    []models.NewIssue
+	comments  []string
 }
 
 func (c *fakeClient) CurrentUser(_ context.Context, _ models.CodeHostSettings) (string, error) {
@@ -218,6 +229,43 @@ func (c *fakeClient) MergeMergeRequest(_ context.Context, _ models.CodeHostSetti
 		c.onMerge()
 	}
 	return c.mergedMR, c.mergeErr
+}
+
+func (c *fakeClient) ListRepositories(_ context.Context, _ models.CodeHostSettings, page models.Page) ([]models.Repository, error) {
+	c.calls = append(c.calls, fmt.Sprintf("ListRepositories %d/%d", page.Number(), page.Size()))
+	return c.repos, c.collabErr
+}
+
+func (c *fakeClient) GetRepository(_ context.Context, _ models.CodeHostSettings, project string) (models.Repository, error) {
+	c.calls = append(c.calls, "GetRepository "+project)
+	return c.repo, c.collabErr
+}
+
+func (c *fakeClient) ListIssues(_ context.Context, _ models.CodeHostSettings, project string, state models.ListState, page models.Page) ([]models.Issue, error) {
+	c.calls = append(c.calls, fmt.Sprintf("ListIssues %s %s %d/%d", project, state, page.Number(), page.Size()))
+	return c.issues, c.collabErr
+}
+
+func (c *fakeClient) GetIssue(_ context.Context, _ models.CodeHostSettings, project string, number uint64) (models.Issue, error) {
+	c.calls = append(c.calls, fmt.Sprintf("GetIssue %s %d", project, number))
+	return c.issue, c.collabErr
+}
+
+func (c *fakeClient) CreateIssue(_ context.Context, _ models.CodeHostSettings, project string, draft models.NewIssue) (models.Issue, error) {
+	c.calls = append(c.calls, "CreateIssue "+project)
+	c.drafts = append(c.drafts, draft)
+	return c.issue, c.collabErr
+}
+
+func (c *fakeClient) ListMergeRequests(_ context.Context, _ models.CodeHostSettings, project string, state models.ListState, page models.Page) ([]models.MergeRequest, error) {
+	c.calls = append(c.calls, fmt.Sprintf("ListMergeRequests %s %s %d/%d", project, state, page.Number(), page.Size()))
+	return c.changes, c.collabErr
+}
+
+func (c *fakeClient) CreateComment(_ context.Context, _ models.CodeHostSettings, project string, kind models.ThreadKind, number uint64, body string) (models.Comment, error) {
+	c.calls = append(c.calls, fmt.Sprintf("CreateComment %s %s %d", project, kind, number))
+	c.comments = append(c.comments, body)
+	return c.comment, c.collabErr
 }
 
 // fakeClientFactory hands out the client of each provider, or the fallback when there is none.

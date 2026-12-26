@@ -28,6 +28,8 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   const nav = (name) => page.getByRole('navigation', { name: 'Navegación' }).getByRole('link', { name });
   // Un solo panel visible a la vez: los demás siguen montados pero ocultos.
   const visible = (loc) => loc.locator('visible=true').first();
+  // The pane that is shown now. A pane that is being hidden is not clicked: Playwright does not re-resolve a locator whose element turned invisible.
+  const activePane = () => page.locator('[data-dock-pane]:not(.hidden)');
 
   await page.goto(BASE + '/workspaces/new');
   await page.waitForLoadState('networkidle');
@@ -51,8 +53,9 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   // Tarea en backlog para editarla.
   await tab('Tablero').click();
   await page.locator('aside').getByRole('link', { name: /tab-state-demo/ }).first().click();
-  await page.getByRole('button', { name: 'Nueva tarea' }).click();
-  await page.getByLabel(/^Workspace/).selectOption({ label: 'tab-state-demo (main)' });
+  await activePane().getByText('Mostrar terminadas').waitFor();
+  await activePane().getByRole('button', { name: 'Nueva tarea' }).click();
+  await visible(page.getByLabel(/^Workspace/)).selectOption({ label: 'tab-state-demo (main)' });
   await page.getByLabel('Prompt').fill('Prompt original');
   await page.getByRole('button', { name: 'Crear tarea' }).click();
   await page.getByText('Prompt original').locator('visible=true').first().waitFor();
@@ -68,7 +71,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   // Ida y vuelta entre pestañas sin guardar, varias veces.
   for (let i = 0; i < 3; i++) {
     await tab('Tablero').click();
-    await page.getByRole('button', { name: 'Nueva tarea' }).waitFor();
+    await visible(page.getByRole('button', { name: 'Nueva tarea' })).waitFor();
     await tab('Editar tarea').click();
     await page.getByRole('heading', { name: 'Editar tarea' }).waitFor();
   }
@@ -81,13 +84,14 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   await tab('Tablero').click();
   // El agente es global y la BD se comparte entre smokes: setAgentRuntime espera el guardado aunque ya sea pi.
   await setAgentRuntime(page, 'pi');
-  await page.getByRole('button', { name: 'Nueva tarea' }).click();
+  await visible(page.getByRole('button', { name: 'Nueva tarea' })).click();
   await visible(page.getByLabel(/^Workspace/)).selectOption({ label: 'tab-state-demo (main)' });
   await visible(page.getByLabel('Prompt')).fill('Tarea del smoke de pestañas');
   await visible(page.getByLabel('Iniciar ahora')).check();
   await page.getByRole('button', { name: 'Crear tarea' }).click();
   await page.locator('aside').getByRole('link', { name: /tab-state-demo/ }).first().click();
-  await page.getByRole('link', { name: /Tarea del smoke de pestañas/ }).first().click();
+  // The task opens from the sidebar ("Requieren atención"): on the board it is only text next to its dialog, not a link.
+  await page.locator('aside').getByRole('link', { name: /Tarea del smoke de pestañas/ }).first().click();
   await page.waitForURL(/\/tasks\/[^/]+$/);
   await page.getByText('eco: Tarea del smoke de pestañas').waitFor();
   const composer = () => visible(page.getByPlaceholder(/Escribe un mensaje/));

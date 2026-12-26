@@ -12,34 +12,36 @@ func taskPaneClass(active bool) string {
 	return "hidden"
 }
 
-// TaskTabRegion is the strip of the detail tabs of a task and its kept tab panes. The Jira pane exists only when the
-// strip shows the Jira tab.
+// TaskTabRegion is the strip of the detail tabs of a task and its panes. An answer carries the body of the tab it serves
+// only: a pane without a body is kept, empty and marked with data-keep-pane, and the browser keeps its DOM across the
+// morph (web/static/js/task_panes.js). Every pane names its owner, the task and scope it was rendered for. The Jira pane
+// exists only when the strip shows the Jira tab.
 templ TaskTabRegion(tabs state.TaskTabs, actionsBody, filesBody, changesBody, codeHostBody, jiraBody templ.Component) {
 	<div id={ tabs.RegionID() } class="flex min-h-0 flex-1 flex-col">
 		@coreui.TabBar(taskTabItems(ctx, tabs), tabs.Active)
 		<div class="flex min-h-0 flex-1 flex-col">
-			<div class={ taskPaneClass(tabs.Active == state.TaskTabActions) } hidden?={ tabs.Active != state.TaskTabActions }>
+			<div id={ tabs.RegionID() + "-actions" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ actionsBody == nil } class={ taskPaneClass(tabs.Active == state.TaskTabActions) } hidden?={ tabs.Active != state.TaskTabActions }>
 				if actionsBody != nil {
 					@actionsBody
 				}
 			</div>
-			<div id={ tabs.RegionID() + "-files" } class={ taskPaneClass(tabs.Active == state.TaskTabFiles) } hidden?={ tabs.Active != state.TaskTabFiles }>
+			<div id={ tabs.RegionID() + "-files" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ filesBody == nil } class={ taskPaneClass(tabs.Active == state.TaskTabFiles) } hidden?={ tabs.Active != state.TaskTabFiles }>
 				if filesBody != nil {
 					@filesBody
 				}
 			</div>
-			<div id={ tabs.RegionID() + "-changes" } class={ taskPaneClass(tabs.Active == state.TaskTabChanges) } hidden?={ tabs.Active != state.TaskTabChanges }>
+			<div id={ tabs.RegionID() + "-changes" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ changesBody == nil } data-keep-typed="" class={ taskPaneClass(tabs.Active == state.TaskTabChanges) } hidden?={ tabs.Active != state.TaskTabChanges }>
 				if changesBody != nil {
 					@changesBody
 				}
 			</div>
-			<div id={ tabs.RegionID() + "-code-host" } class={ taskPaneClass(tabs.Active == state.TaskTabCodeHost) } hidden?={ tabs.Active != state.TaskTabCodeHost }>
+			<div id={ tabs.RegionID() + "-code-host" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ codeHostBody == nil } class={ taskPaneClass(tabs.Active == state.TaskTabCodeHost) } hidden?={ tabs.Active != state.TaskTabCodeHost }>
 				if codeHostBody != nil {
 					@codeHostBody
 				}
 			</div>
 			if tabs.JiraVisible {
-				<div id={ tabs.RegionID() + "-jira" } class={ taskPaneClass(tabs.Active == state.TaskTabJira) } hidden?={ tabs.Active != state.TaskTabJira }>
+				<div id={ tabs.RegionID() + "-jira" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ jiraBody == nil } data-keep-typed="" class={ taskPaneClass(tabs.Active == state.TaskTabJira) } hidden?={ tabs.Active != state.TaskTabJira }>
 					if jiraBody != nil {
 						@jiraBody
 					}

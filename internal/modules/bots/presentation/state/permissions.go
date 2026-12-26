@@ -44,13 +44,20 @@ type PermissionRow struct {
 	BotName string
 	Action  string
 	Target  string
+	// Summary is what the request asks for, in words (a tool call); empty for the other actions.
+	Summary string
+	// Detail is the full text of what the request will run, shown in full in a collapsible block; empty when there is none.
+	Detail string
 	// OnceScope says what a one-time answer covers beyond the target: the Accept and Content-Type values and the body, by
 	// its length and digest. It is empty for an action whose one-time answer covers its target alone.
 	OnceScope string
-	Decision  string
-	DecidedBy string
-	CreatedAt string
-	DecidedAt string
+	// AlwaysOffered says the open request offers allow always. It is false for an action that takes one-time answers only: an
+	// agent start (see guard.OnceOnlyRequest), whose screen says why.
+	AlwaysOffered bool
+	Decision      string
+	DecidedBy     string
+	CreatedAt     string
+	DecidedAt     string
 }
 
 // GrantRow is one allowance the user gave.
@@ -62,6 +69,8 @@ type GrantRow struct {
 	// OnceScope is what a one-time grant covers beyond its target (see PermissionRow.OnceScope).
 	OnceScope string
 	Once      bool
+	// Ignored is true for an always grant that covers nothing (an agent start, see guard.IgnoredGrant). It stays listed to be revoked.
+	Ignored   bool
 	DecidedBy string
 	CreatedAt string
 }

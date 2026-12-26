@@ -16,7 +16,8 @@ import (
 const masterHighestVersion int64 = 20261224120000
 
 // botsVersions are the bots migrations in the order they run: create_bots, add_claude_code_provider, create_bot_schedules,
-// create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request and schedule_provenance.
+// create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance, bot_tool_approval,
+// bot_permission_detail, create_bot_workspace_access, bot_workspace_real_path and bot_workdir_real_path.
 var botsVersions = []int64{
 	20261224150000,
 	20261224160000,
@@ -25,12 +26,19 @@ var botsVersions = []int64{
 	20261224190000,
 	20261224200000,
 	20261224210000,
+	20261225110000,
+	20261225120000,
+	20261225130000,
+	20261225140000,
+	20261225150000,
+	20261225160000,
 }
 
 // botsTables are the tables the bots migrations create.
 var botsTables = []string{
 	"bot_providers", "bots", "bot_schedules", "bot_schedule_runs", "bot_notifications",
 	"bot_permission_requests", "bot_permission_grants", "bot_fetch_exceptions", "bot_web_search", "bot_guard_audit",
+	"bot_workspace_access", "bot_mcp_servers",
 }
 
 // masterTables are tables created by master's migrations. The bots migrations must leave them alone.
@@ -111,12 +119,60 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
+	// The newest bots step is the MCP revision column; it reverts alone and leaves the MCP servers table before it.
 	_, err = provider.Down(ctx)
-	require.NoError(t, err, "the newest bots step reverts alone")
+	require.NoError(t, err, "the MCP revision step reverts alone")
+	assert.Equal(t, 0, columnCount(t, handle, "bot_mcp_servers", "revision"), "the MCP revision column goes")
+	assert.Equal(t, 1, tablesPresent(t, handle, []string{"bot_mcp_servers"}), "the MCP servers table stays")
+
+	// Then the MCP servers step reverts alone and leaves the bot directory record before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the MCP servers step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"bot_mcp_servers"}), "the MCP servers table goes")
+	assert.Equal(t, 1, columnCount(t, handle, "bots", "workdir_real"), "the bot directory record step before it is still applied")
+
+	// Then the bot directory record reverts and leaves the workspace access step before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the bot directory record step reverts alone")
+	assert.Equal(t, 0, columnCount(t, handle, "bots", "workdir_real"), "the bot directory record column goes")
+	assert.Equal(t, 1, columnCount(t, handle, "bot_workspace_access", "real_path"), "the workspace access real path is still applied")
+
+	// Then the workspace access real path step reverts alone and leaves the table before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the real path step reverts alone")
+	assert.Equal(t, 0, columnCount(t, handle, "bot_workspace_access", "real_path"), "the real path column goes")
+	assert.Equal(t, 1, tablesPresent(t, handle, []string{"bot_workspace_access"}), "the workspace access table stays")
+
+	// Then the workspace access step reverts alone and leaves the pending request detail step before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the workspace access step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"bot_workspace_access"}), "the workspace access table goes")
+	assert.Equal(t, 1, columnCount(t, handle, "bot_permission_requests", "detail"), "the detail step before it is still applied")
+
+	// Then the pending request detail step, the newest one left, reverts alone and leaves the tool approval step before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the pending request detail step reverts alone")
+	assert.Equal(t, 0, columnCount(t, handle, "bot_permission_requests", "detail"), "the detail step reverted")
+	assert.Equal(t, 1, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`), "the tool approval step before it is still applied")
+
+	// The tool approval step reverts alone and leaves the schedule columns of the step before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the tool approval step reverts alone")
+	assert.Equal(t, 0, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`))
+	assert.Equal(t, 2, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`), "the step before it is still applied")
+
+	// Master's /btw conversations step runs between the schedule provenance step and the tool approval one.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "master's /btw step reverts alone")
+
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the schedule provenance step reverts alone")
 	assert.Equal(t, 0, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
 
 	_, err = provider.Up(ctx)
-	require.NoError(t, err, "redo of the newest bots step")
+	require.NoError(t, err, "redo of the three newest bots steps")
 	assert.Equal(t, 2, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
+	assert.Equal(t, 1, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`))
+	assert.Equal(t, 1, columnCount(t, handle, "bot_permission_requests", "detail"))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 }

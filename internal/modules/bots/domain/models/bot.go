@@ -39,9 +39,18 @@ const (
 	ToolBash Toolset = "bash"
 	// ToolWeb reaches the internet (web_search, web_fetch).
 	ToolWeb Toolset = "web"
+	// ToolIntegrations lists and runs the actions of the external integrations (integrations). Reads run freely; writes ask first.
+	ToolIntegrations Toolset = "integrations"
+	// ToolWorkspaces lists the registered workspaces and registers a folder as one (workspaces). Registering asks first.
+	ToolWorkspaces Toolset = "workspaces"
+	// ToolTasks lists and reads the tasks, and creates and starts them (tasks). Creating and starting ask first.
+	ToolTasks Toolset = "tasks"
+	// ToolKnowledge adds text and web pages as the bot's knowledge sources, lists them and removes one (knowledge). It is off
+	// by default, and a web page goes through the same guarded fetch as web_fetch.
+	ToolKnowledge Toolset = "knowledge"
 )
 
-var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb}
+var allToolsets = [...]Toolset{ToolMemory, ToolSessionSearch, ToolSkillManage, ToolCronJobs, ToolNotify, ToolHTTP, ToolSkills, ToolSkillScripts, ToolFS, ToolBash, ToolWeb, ToolIntegrations, ToolWorkspaces, ToolTasks, ToolKnowledge}
 
 // Toolsets returns every known toolset, in display order.
 func Toolsets() []Toolset { return append([]Toolset(nil), allToolsets[:]...) }
@@ -90,8 +99,10 @@ type Bot struct {
 	embedding    ModelRef
 	effort       Effort
 	workdir      string
-	toolsets     []Toolset
-	paused       bool
+	// workdirReal is the real path the directory had when the bot was saved; empty means no record yet.
+	workdirReal string
+	toolsets    []Toolset
+	paused      bool
 }
 
 // NewBot validates the spec and builds the bot. The id must be a safe file name (see ValidateID), because the bot's
@@ -178,6 +189,19 @@ func (b Bot) Effort() Effort { return b.effort }
 
 // Workdir is the absolute directory the bot is confined to; leaving it needs the user's permission.
 func (b Bot) Workdir() string { return b.workdir }
+
+// RealWorkdir is the real path the directory had when the bot was saved, or empty when no record exists yet.
+func (b Bot) RealWorkdir() string { return b.workdirReal }
+
+// WithRealWorkdir returns the bot with real recorded as the real path of its directory. real is empty (no record) or an
+// absolute clean path; the bot itself is not changed.
+func (b Bot) WithRealWorkdir(real string) (Bot, error) {
+	if real != "" && (!filepath.IsAbs(real) || filepath.Clean(real) != real || strings.ContainsRune(real, 0)) {
+		return Bot{}, invalidBot("the recorded directory must be an absolute clean path")
+	}
+	b.workdirReal = real
+	return b, nil
+}
 
 // Toolsets returns a copy of the enabled toolsets, sorted.
 func (b Bot) Toolsets() []Toolset { return append([]Toolset(nil), b.toolsets...) }

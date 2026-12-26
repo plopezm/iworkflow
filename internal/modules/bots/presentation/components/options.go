@@ -78,6 +78,12 @@ func noticeText(ctx context.Context, notice state.Notice) string {
 		return msgSkillSaved.T(ctx)
 	case state.NoticeSkillDeleted:
 		return msgSkillDeleted.T(ctx)
+	case state.NoticeMCPSaved:
+		return msgMCPSaved.T(ctx)
+	case state.NoticeMCPRemoved:
+		return msgMCPRemoved.T(ctx)
+	case state.NoticeMCPMarksSaved:
+		return msgMCPMarksSaved.T(ctx)
 	default:
 		return ""
 	}

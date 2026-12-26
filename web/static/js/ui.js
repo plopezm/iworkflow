@@ -4,6 +4,8 @@
 // Replaces the signal-based state of src/core/components/*.rs.
 
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
+import { keepTaskPane } from './task_panes.js';
+import { installActiveTabGuard } from './active_tab_guard.js';
 import { requestFrom } from './htmx_source.js';
 import { isBackdropClick } from './backdrop_click.js';
 import { installPermissionsGuard } from './permissions_guard.js';
@@ -747,9 +749,16 @@ export function keepsOpenPanels(oldNode) {
 
 registerMorphNodeHook(keepsOpenPanels);
 
+// The detail tabs of a task keep the panes their answer does not carry (task_panes.js).
+registerMorphNodeHook(keepTaskPane);
+
 // The permissions screen holds a click on a card that just moved under the cursor (see permissions_guard.js). It does nothing
 // on a page without that screen.
 installPermissionsGuard();
 
 // Each bot page tells the server whether its change history is open, so a memory or skill change refreshes it only then.
 installBotsHistory();
+
+// A click on the tab that is already active does nothing; the listener left on it must not answer the strip again
+// (active_tab_guard.js).
+installActiveTabGuard();

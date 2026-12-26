@@ -36,13 +36,14 @@ func (c *GitLabClient) do(ctx context.Context, settings models.CodeHostSettings,
 	if err != nil {
 		return nil, err
 	}
-	return send(c.clients.Client(settings.InsecureTLS), models.GitLab, request)
+	return send(c.clients.Client(settings.InsecureTLS), models.GitLab, request, settings.Token())
 }
 
 // gitLabMergeRequestJSON is the part of a GitLab merge request this module reads.
 type gitLabMergeRequestJSON struct {
 	IID                 uint64  `json:"iid"`
 	Title               string  `json:"title"`
+	Description         *string `json:"description"`
 	State               string  `json:"state"`
 	SourceBranch        string  `json:"source_branch"`
 	TargetBranch        string  `json:"target_branch"`
@@ -65,6 +66,7 @@ func (j gitLabMergeRequestJSON) toDomain() models.MergeRequest {
 	return models.MergeRequest{
 		IID:          j.IID,
 		Title:        j.Title,
+		Description:  stringOrEmpty(j.Description),
 		State:        j.State,
 		SourceBranch: j.SourceBranch,
 		TargetBranch: j.TargetBranch,

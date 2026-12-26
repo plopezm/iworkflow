@@ -37,6 +37,7 @@ const (
 	kindTaskNotLinked
 	kindTaskAlreadyLinked
 	kindDuplicateWorklog
+	kindInvalidInput
 )
 
 // Error is a business failure. Two errors match with errors.Is when they have the same kind, so
@@ -98,6 +99,8 @@ func (e Error) Error() string {
 		return "carril no encontrado: " + e.detail
 	case kindDefaultLaneImmutable:
 		return "el carril «Mis tareas» no se puede editar ni eliminar"
+	case kindInvalidInput:
+		return "dato no válido: " + e.detail
 	case kindRepository:
 		return "error de persistencia: " + e.detail
 	default:
@@ -158,6 +161,9 @@ func DuplicateWorklog() error { return Error{kind: kindDuplicateWorklog} }
 
 // TaskNotLinked means the task has no Jira issue to log time on.
 func TaskNotLinked() error { return Error{kind: kindTaskNotLinked} }
+
+// InvalidInput means a value given to a bot action is not usable. The detail says which value and why, never a credential.
+func InvalidInput(detail string) error { return Error{kind: kindInvalidInput, detail: detail} }
 
 // EmptyComment means the comment has no text.
 func EmptyComment() error { return Error{kind: kindEmptyComment} }

@@ -54,6 +54,7 @@ type Bot struct {
 	Workdir             string
 	Toolsets            string
 	Paused              int64
+	WorkdirReal         string
 }
 
 type BotFetchException struct {
@@ -80,6 +81,22 @@ type BotGuardAudit struct {
 	TimedOut      int64
 }
 
+type BotMcpServer struct {
+	BotID      string
+	ID         string
+	Name       string
+	Kind       string
+	Enabled    int64
+	Url        string
+	AuthHeader string
+	Token      string
+	Command    string
+	Args       string
+	Env        string
+	ReadTools  string
+	Revision   string
+}
+
 type BotNotification struct {
 	ID        string
 	BotID     string
@@ -99,14 +116,17 @@ type BotPermissionGrant struct {
 }
 
 type BotPermissionRequest struct {
-	ID        string
-	Actor     string
-	Action    string
-	Target    string
-	Decision  string
-	DecidedBy string
-	CreatedAt int64
-	DecidedAt int64
+	ID         string
+	Actor      string
+	Action     string
+	Target     string
+	Decision   string
+	DecidedBy  string
+	CreatedAt  int64
+	DecidedAt  int64
+	Summary    string
+	NotifiedAt int64
+	Detail     string
 }
 
 type BotProvider struct {
@@ -154,6 +174,13 @@ type BotWebSearch struct {
 	Provider string
 	BaseUrl  string
 	ApiKey   string
+}
+
+type BotWorkspaceAccess struct {
+	BotID       string
+	WorkspaceID string
+	Write       int64
+	RealPath    string
 }
 
 type CodeHostSetting struct {

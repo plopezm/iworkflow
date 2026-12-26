@@ -18,6 +18,7 @@ import (
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/cronparser"
+	mcpclient "iworkflow/internal/modules/bots/infrastructure/adapters/outbound/mcp"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
@@ -70,6 +71,10 @@ type Module struct {
 	ListPermissions  *application.ListPermissions
 	DecidePermission *application.DecidePermission
 	RevokePermission *application.RevokePermission
+	// ToolGate runs the bot tool actions that write outside the profile, only when the user allows them.
+	ToolGate *application.ToolGate
+	// Workspaces are the registered workspaces each bot may see, read-only or writable, as the user assigned them.
+	Workspaces *application.WorkspaceAccess
 	// The web search configuration and the network exceptions of each bot.
 	GetWebSearch         *application.GetWebSearch
 	SaveWebSearch        *application.SaveWebSearch
@@ -77,7 +82,14 @@ type Module struct {
 	ListFetchExceptions  *application.ListFetchExceptions
 	AddFetchException    *application.AddFetchException
 	DeleteFetchException *application.DeleteFetchException
-	handlers             *inbound.Handlers
+	// The MCP servers of each bot: the screen's use cases. A server's tools are integrations of the bot (see integrations).
+	ListMCPServers  *application.ListMCPServers
+	AddMCPServer    *application.AddMCPServer
+	EditMCPServer   *application.EditMCPServer
+	RemoveMCPServer *application.RemoveMCPServer
+	TestMCPServer   *application.TestMCPServer
+	MarkMCPTools    *application.MarkMCPTools
+	handlers        *inbound.Handlers
 }
 
 // Run drives the module's background work until ctx ends: the schedules and the chat answers. It owns the scheduler, the
@@ -149,6 +161,13 @@ func NewProviderClient() *http.Client {
 // The options configure web search and the web_fetch exceptions; without them the web tools run with no search and no
 // exception (see ModuleOption).
 func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOption) (*Module, error) {
+	// The data folder is judged as an absolute path: a relative one would never be inside a workspace's absolute path, so the
+	// policy would refuse every workspace.
+	absolute, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("data folder: %w", err)
+	}
+	dataDir = absolute
 	stores, err := persistence.NewMemoryStores(filepath.Join(dataDir, botsFolder))
 	if err != nil {
 		return nil, fmt.Errorf("bot memory stores: %w", err)
@@ -166,10 +185,30 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Bots: repository, Stores: stores, Embedders: embedders, Clock: systemClock{}, IDs: ids,
 		Chunking: models.DefaultChunkOptions(),
 	}
-	roots := tools.NewBotRoots(repository)
-	guardian, auditor, permissionStore, err := newGuard(db, roots)
+	// The workspaces the user assigned to a bot are the guard's extra roots, reached by the file tools and listed in the prompt.
+	// They are read through their ids on every use, so a moved or deleted workspace follows or grants nothing. Commands never
+	// reach them.
+	policy, err := workspacePolicy(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("bot workspaces: %w", err)
+	}
+	folders, err := newBotFolders(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("bot directories: %w", err)
+	}
+	roots := tools.NewBotRoots(repository, folders.data)
+	workspaces := application.NewWorkspaceAccess(application.WorkspaceAccessDeps{
+		Access: persistence.NewWorkspaceAccess(db), Catalog: settings.workspaces, Policy: policy,
+	})
+	extraRoots := tools.NewBotExtraRoots(workspaces)
+	guardian, auditor, permissionStore, err := newGuard(db, roots, extraRoots, folders.data)
 	if err != nil {
 		return nil, fmt.Errorf("bot guard: %w", err)
+	}
+	// The knowledge sources read files with the same roots, but a path outside them is refused, never asked (see newIngestGuard).
+	ingestGuard, err := newIngestGuard(permissionStore, roots, extraRoots, auditor, folders.data)
+	if err != nil {
+		return nil, fmt.Errorf("bot knowledge guard: %w", err)
 	}
 	executor, err := newCommandExecutor(guardian, auditor)
 	if err != nil {
@@ -229,13 +268,54 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	if err != nil {
 		return nil, fmt.Errorf("bot cronjob tools: %w", err)
 	}
-	registry := application.NewToolRegistry(
+	// The tool actions that write outside the profile pass the same guard and permission book; a pending one is announced with
+	// the notifications, so an unattended run surfaces it. The gate is built before the tools that use it.
+	toolApprovals, err := persistence.NewToolApprovalBook(permissionStore, guardian)
+	if err != nil {
+		return nil, fmt.Errorf("bot tool approvals: %w", err)
+	}
+	toolGate := application.NewToolGate(toolApprovals, notify)
+	// The integrations are registered by the composition root; the tool runs their reads at once and their writes through the gate.
+	integrations, err := application.NewIntegrations(toolGate, settings.integrations...)
+	if err != nil {
+		return nil, fmt.Errorf("bot integrations: %w", err)
+	}
+	// Each enabled MCP server of a bot is one more integration of that bot, discovered on every call. A local server runs in the
+	// bot's verified directory; a remote one is refused at the app's own addresses.
+	mcpServers := persistence.NewMCPServers(db)
+	mcpClient := mcpclient.NewClient(settings.appAddrs...)
+	mcpLocate := newMCPLocator(folders.data, roots, workspaces)
+	mcpDeps := application.MCPServerDeps{Servers: mcpServers, Client: mcpClient, Locate: mcpLocate, IDs: ids}
+	integrations = integrations.WithBotIntegrations(application.NewMCPIntegrations(mcpServers, mcpClient, mcpLocate))
+	integrationTools, err := tools.NewIntegrationTools(integrations)
+	if err != nil {
+		return nil, fmt.Errorf("bot integrations tool: %w", err)
+	}
+	// The workspaces and tasks tools are offered only when the composition root gave their ports (see WithTasks).
+	controlTools, err := controlToolProviders(settings, toolGate, policy)
+	if err != nil {
+		return nil, fmt.Errorf("bot control tools: %w", err)
+	}
+	// The knowledge tool stores texts, web pages, files, folders, issues and pull requests as the bot's sources. A page goes through
+	// the same guarded fetch as web_fetch; a file or a folder through the guard that refuses outside paths; an issue or a pull
+	// request through the integrations' read actions.
+	knowledge, err := tools.NewKnowledgeTools(
+		tools.WebConfig{Exceptions: exceptions, Guard: guardian, State: webState},
+		application.NewKnowledgeUses(memory.By(models.ActorBot)),
+		tools.KnowledgeReach{Guard: ingestGuard, Roots: roots, Integrations: integrations},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("bot knowledge tools: %w", err)
+	}
+	providers := []application.ToolProviderFunc{
 		application.NewMemoryTools(memory), application.NewSessionTools(memory), fileAndShellTools, web, skillTools,
 		application.NewSkillManageTools(skills),
-		cronTools, tools.NewNotifyTools(notify), httpTools,
-	)
+		cronTools, tools.NewNotifyTools(notify), httpTools, integrationTools, knowledge,
+		application.NewKnowledgeSearchTools(memory),
+	}
+	registry := application.NewToolRegistry(append(providers, controlTools...)...)
 	runBot := application.NewRunBot(application.RunDeps{
-		Bots: repository, Chat: chat, Tools: registry, Memory: memory,
+		Bots: repository, Chat: chat, Tools: registry, Memory: memory, Workspaces: tools.NewBotWorkspaceGrants(workspaces, roots),
 	})
 	runner.target = runBot
 	permissions, err := persistence.NewPermissionBook(permissionStore, guardian)
@@ -249,8 +329,8 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	m := &Module{
 		ListBots:       application.NewListBots(repository),
 		GetBot:         application.NewGetBot(repository),
-		CreateBot:      application.NewCreateBot(repository, repository, ids),
-		UpdateBot:      application.NewUpdateBot(repository, repository),
+		CreateBot:      application.NewCreateBot(repository, repository, ids, folders),
+		UpdateBot:      application.NewUpdateBot(repository, repository, folders),
 		DeleteBot:      application.NewDeleteBot(repository, stores, scheduler, chats),
 		ListProviders:  application.NewListProviders(repository),
 		CreateProvider: application.NewCreateProvider(repository, ids),
@@ -280,12 +360,21 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListPermissions:      application.NewListPermissions(permissions, repository),
 		DecidePermission:     application.NewDecidePermission(permissions),
 		RevokePermission:     application.NewRevokePermission(permissions),
+		ToolGate:             toolGate,
+		Workspaces:           workspaces,
 		GetWebSearch:         application.NewGetWebSearch(webSettings),
 		SaveWebSearch:        application.NewSaveWebSearch(webSettings),
 		DeleteWebSearch:      application.NewDeleteWebSearch(webSettings),
 		ListFetchExceptions:  application.NewListFetchExceptions(webSettings),
 		AddFetchException:    application.NewAddFetchException(webSettings, repository, exceptionVetter),
 		DeleteFetchException: application.NewDeleteFetchException(webSettings, repository),
+
+		ListMCPServers:  application.NewListMCPServers(mcpDeps),
+		AddMCPServer:    application.NewAddMCPServer(mcpDeps),
+		EditMCPServer:   application.NewEditMCPServer(mcpDeps),
+		RemoveMCPServer: application.NewRemoveMCPServer(mcpDeps),
+		TestMCPServer:   application.NewTestMCPServer(mcpDeps),
+		MarkMCPTools:    application.NewMarkMCPTools(mcpDeps),
 	}
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:       m.ListBots,
@@ -314,12 +403,19 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		ListPermissions:      m.ListPermissions,
 		DecidePermission:     m.DecidePermission,
 		RevokePermission:     m.RevokePermission,
+		Workspaces:           m.Workspaces,
 		GetWebSearch:         m.GetWebSearch,
 		SaveWebSearch:        m.SaveWebSearch,
 		DeleteWebSearch:      m.DeleteWebSearch,
 		ListFetchExceptions:  m.ListFetchExceptions,
 		AddFetchException:    m.AddFetchException,
 		DeleteFetchException: m.DeleteFetchException,
+		ListMCPServers:       m.ListMCPServers,
+		AddMCPServer:         m.AddMCPServer,
+		EditMCPServer:        m.EditMCPServer,
+		RemoveMCPServer:      m.RemoveMCPServer,
+		TestMCPServer:        m.TestMCPServer,
+		MarkMCPTools:         m.MarkMCPTools,
 	})
 	return m, nil
 }

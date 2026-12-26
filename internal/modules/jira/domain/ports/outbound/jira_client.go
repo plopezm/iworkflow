@@ -14,6 +14,11 @@ type JiraClient interface {
 	Verify(ctx context.Context, connection models.Connection) (string, error)
 	// Search returns the issues of one JQL query, bounded by the adapter's import limit.
 	Search(ctx context.Context, connection models.Connection, jql string) (models.SearchResult, error)
+	// SearchPage returns one window of a JQL search: startAt and maxResults bound what is read, and the answer says how many
+	// issues match. Unlike Search it does not follow the pages by itself.
+	SearchPage(ctx context.Context, connection models.Connection, jql string, startAt int, maxResults int) (models.SearchPage, error)
+	// CreateIssue creates the issue and returns the key Jira gave it.
+	CreateIssue(ctx context.Context, connection models.Connection, draft models.IssueDraft) (string, error)
 	GetIssue(ctx context.Context, connection models.Connection, key string) (models.RemoteIssue, error)
 	Comments(ctx context.Context, connection models.Connection, key string) ([]models.Comment, error)
 	AddComment(ctx context.Context, connection models.Connection, key string, body string) error

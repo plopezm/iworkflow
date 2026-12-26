@@ -101,6 +101,17 @@ func (m *Module) Tabs() []dock.Route {
 			},
 		},
 		{
+			Name:    "bot-mcp",
+			Pattern: state.BotMCPPattern,
+			Icon:    botTabIcon,
+			Title: func(ctx context.Context, params dock.Params) string {
+				return m.handlers.MCPTabTitle(ctx, params["id"])
+			},
+			Render: func(ctx context.Context, params dock.Params) templ.Component {
+				return m.handlers.MCPPage(ctx, params["id"])
+			},
+		},
+		{
 			Name:    "bot-schedules",
 			Pattern: state.BotSchedulesPattern,
 			Icon:    botTabIcon,

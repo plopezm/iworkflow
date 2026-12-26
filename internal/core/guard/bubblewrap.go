@@ -75,8 +75,7 @@ func bwrapArgv(bin string, conf Confinement, argv []string) []string {
 		"--dev", "/dev",
 		"--tmpfs", "/tmp",
 		"--bind", conf.Root, SandboxRoot,
-		"--chdir", SandboxRoot,
-		"--",
+		"--chdir", SandboxRoot, "--",
 	)
 	// An argument that names the root by its host path, such as a script the policy resolved, is moved to where the
 	// root is mounted: the host path does not exist inside the sandbox.

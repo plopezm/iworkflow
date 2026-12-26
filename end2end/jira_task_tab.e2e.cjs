@@ -152,6 +152,28 @@ module.exports = {
       },
     },
     {
+      name: 'jira_tab_return: volver a la pestaña Jira conserva el tiempo y la descripción escritos sin registrar',
+      fn: async (ctx) => {
+        await connectAndSync(ctx, { fresh: true });
+        await finishedTask(ctx, 'tab-i');
+        await linkIssue(ctx, ISSUE);
+        await panel(ctx).getByLabel('Tiempo', { exact: true }).waitFor({ timeout: 15000 });
+        await panel(ctx).getByLabel('Tiempo', { exact: true }).fill('45m');
+        await panel(ctx).locator('label', { hasText: 'Descripción' }).last().click();
+        await panel(ctx).locator('textarea[name="description"]').fill('nota a medias');
+        await panel(ctx).locator('label', { hasText: 'Descripción' }).last().click();
+        await ctx.page.getByRole('tab', { name: 'Acciones', exact: true }).first().click();
+        await sleep(500);
+        // A linked issue shows no link form: the tab is back when its time field is.
+        await ctx.page.getByRole('tab', { name: 'Jira', exact: true }).first().click();
+        await panel(ctx).getByLabel('Tiempo', { exact: true }).waitFor({ timeout: 15000 });
+        const time = await panel(ctx).getByLabel('Tiempo', { exact: true }).inputValue();
+        ctx.assert(time === '45m', `el tiempo escrito se perdió al volver a Jira: «${time}»`);
+        const description = await panel(ctx).locator('textarea[name="description"]').inputValue();
+        ctx.assert(description === 'nota a medias', `la descripción escrita se perdió al volver a Jira: «${description}»`);
+      },
+    },
+    {
       name: 'log_worklog_submit: registrar con tiempo editado "15m" muestra "Registrado: 15m" y envía 900 s',
       fn: async (ctx) => {
         await connectAndSync(ctx, { fresh: true });

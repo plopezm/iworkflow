@@ -19,6 +19,9 @@ import (
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
+// unusedDataFolder is a data folder no test directory is in or holds, for the fixtures that do not concern it.
+const unusedDataFolder string = "/nonexistent-iwf-data"
+
 // toolBotID is the id of the bot the tool fixtures run as. It is also the actor the guard audits.
 const toolBotID string = "bot1"
 
@@ -82,12 +85,17 @@ func resolvedDir(t *testing.T) string {
 	return dir
 }
 
-// newToolBot builds a bot whose directory is root and whose toolsets are given.
+// newToolBot builds a bot whose directory is root and whose toolsets are given. The bot is saved as the repository saves it: it
+// carries the real path root had then.
 func newToolBot(t *testing.T, root string, toolsets ...models.Toolset) models.Bot {
 	t.Helper()
 	bot, err := models.NewBot(toolBotID, models.BotSpec{
 		Name: "Bot", Chat: models.ModelRef{ProviderID: "p", Model: "m"}, Workdir: root, Toolsets: toolsets,
 	})
+	require.NoError(t, err)
+	real, err := filepath.EvalSymlinks(root)
+	require.NoError(t, err)
+	bot, err = bot.WithRealWorkdir(real)
 	require.NoError(t, err)
 	return bot
 }
@@ -101,7 +109,7 @@ func newToolFixture(t *testing.T, sandboxes ...guard.Sandbox) toolFixture {
 	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
 	require.NoError(t, err)
 	audit := guard.NewMemoryAuditor()
-	roots := tools.NewBotRoots(botRepo{bot: bot})
+	roots := tools.NewBotRoots(botRepo{bot: bot}, unusedDataFolder)
 	g, err := guard.NewGuard(guard.Config{Roots: roots, Store: store, Auditor: audit, Clock: toolClock{}})
 	require.NoError(t, err)
 	ex, err := guard.NewExecutor(guard.ExecConfig{

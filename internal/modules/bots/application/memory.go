@@ -75,6 +75,9 @@ type MemorySearch struct {
 	Mode        SearchMode
 	EmbedError  error
 	StaleChunks int
+	// LabelError says the sources of the hits could not be read, so the hits carry no source. The hits are still returned and
+	// are marked as possibly external.
+	LabelError error
 }
 
 // SaveMemory stores a new memory of a bot.
@@ -199,6 +202,10 @@ func (u *DeleteMemory) Execute(ctx context.Context, botID string, memoryID strin
 		if err != nil {
 			return fmt.Errorf("read memory: %w", err)
 		}
+		// A folder source's file memories go with it: each one is deleted, with its change, before the folder.
+		if err := deleteFolderFiles(ctx, tx, u.deps, memoryID); err != nil {
+			return err
+		}
 		if err := tx.DeleteMemory(ctx, memoryID); err != nil {
 			return fmt.Errorf("delete memory: %w", err)
 		}
@@ -298,7 +305,31 @@ func (u *SearchMemory) Execute(ctx context.Context, botID string, query string, 
 		ref := refs[fused.Key]
 		result.Hits = append(result.Hits, models.MemoryHit{MemoryID: ref.MemoryID, Index: ref.Index, Text: ref.Text, Score: fused.Score})
 	}
+	if err := labelSources(ctx, store, result.Hits); err != nil {
+		result.LabelError = err
+	}
+	if err := markWebRecall(ctx, u.deps, result.Hits, result.LabelError != nil); err != nil {
+		return MemorySearch{}, fmt.Errorf("search memory: %w", err)
+	}
 	return result, nil
+}
+
+// markWebRecall marks the conversation of the run when a hit is a chunk of external content: a web page, or an issue or a request
+// read through an integration. Its text came from outside, so the conversation has read external content. When the sources could
+// not be read (unnamed), any hit may be such a chunk, so the conversation is marked. Outside a run there is no conversation and
+// nothing is marked. The mark is written before the hits reach the model, and a failed mark fails the search, so the text is
+// never seen unmarked.
+func markWebRecall(ctx context.Context, deps MemoryDeps, hits []models.MemoryHit, unnamed bool) error {
+	scope, ok := RunScopeOf(ctx)
+	if !ok || scope.SessionID == "" {
+		return nil
+	}
+	for _, hit := range hits {
+		if unnamed || hit.Source.Kind().External() {
+			return NewWebState(deps).Mark(context.WithoutCancel(ctx), scope.BotID, scope.SessionID)
+		}
+	}
+	return nil
 }
 
 // openBotMemory reads the bot first, so an unknown id never reaches the filesystem, and then opens its file. The
@@ -343,6 +374,23 @@ func indexMemory(ctx context.Context, deps MemoryDeps, bot models.Bot, content s
 		chunks = append(chunks, chunk)
 	}
 	return chunks, embedErr, nil
+}
+
+// indexFolderText indexes one text of a folder. Once the embeddings endpoint failed for an earlier text of the same ingest (endpointDown),
+// the text is stored lexical-only without asking the endpoint again: a folder of many files does not wait for each file to fail.
+func indexFolderText(ctx context.Context, deps MemoryDeps, bot models.Bot, content string, endpointDown bool) (chunks []models.Chunk, embedErr error, err error) {
+	if !endpointDown {
+		return indexMemory(ctx, deps, bot, content)
+	}
+	texts, err := models.ChunkText(content, chunkOptions(deps))
+	if err != nil {
+		return nil, nil, fmt.Errorf("chunk memory: %w", err)
+	}
+	chunks = make([]models.Chunk, 0, len(texts))
+	for i, text := range texts {
+		chunks = append(chunks, models.Chunk{Index: i, Text: text})
+	}
+	return chunks, nil, nil
 }
 
 // embedTexts returns one vector per text, computed with the bot's embeddings model. A bot without one gets nil and

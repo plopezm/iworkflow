@@ -6,8 +6,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"iworkflow/internal/core/guard"
@@ -121,7 +119,7 @@ func (s *PermissionStore) RequestPermission(ctx context.Context, req guard.Reque
 		if err := q.PruneDecidedRequestsForKey(ctx, gen.PruneDecidedRequestsForKeyParams{Actor: req.Actor, Action: string(req.Action), Target: req.Target}); err != nil {
 			return fmt.Errorf("prune decided requests: %w", err)
 		}
-		if err := q.InsertRequest(ctx, gen.InsertRequestParams{ID: newID, Actor: req.Actor, Action: string(req.Action), Target: req.Target, CreatedAt: s.clock.Now().UnixNano()}); err != nil {
+		if err := q.InsertRequest(ctx, gen.InsertRequestParams{ID: newID, Actor: req.Actor, Action: string(req.Action), Target: req.Target, CreatedAt: s.clock.Now().UnixNano(), Summary: req.Summary, Detail: req.Detail}); err != nil {
 			return fmt.Errorf("insert request: %w", err)
 		}
 		if err := q.PruneDecidedRequestsOverCap(ctx, maxDecidedRequests); err != nil {
@@ -325,7 +323,7 @@ func grantFromRow(row gen.BotPermissionGrant) guard.Grant {
 func pendingFromRow(row gen.BotPermissionRequest) guard.PendingRequest {
 	return guard.PendingRequest{
 		ID:        guard.PendingID(row.ID),
-		Request:   guard.Request{Actor: row.Actor, Action: guard.Action(row.Action), Target: row.Target},
+		Request:   guard.Request{Actor: row.Actor, Action: guard.Action(row.Action), Target: row.Target, Summary: row.Summary, Detail: row.Detail},
 		Decision:  guard.Decision(row.Decision),
 		DecidedBy: row.DecidedBy,
 		CreatedAt: timeOf(row.CreatedAt),
@@ -341,43 +339,18 @@ func pendingList(rows []gen.BotPermissionRequest) []guard.PendingRequest {
 	return out
 }
 
-// validateRequest mirrors the checks of the guard: an actor, a known action and a target without a NUL byte.
+// validateRequest checks a request with the guard's own rules, so the store never keeps what the guard would refuse.
 func validateRequest(req guard.Request) error {
-	if strings.TrimSpace(req.Actor) == "" {
-		return fmt.Errorf("%w: actor is empty", guard.ErrInvalidRequest)
-	}
-	if !validAction(req.Action) {
-		return fmt.Errorf("%w: unknown action %q", guard.ErrInvalidRequest, req.Action)
-	}
-	if req.Target == "" || strings.ContainsRune(req.Target, 0) {
-		return fmt.Errorf("%w: target is empty or contains a NUL byte", guard.ErrInvalidRequest)
+	if err := guard.ValidateRequest(req); err != nil {
+		return fmt.Errorf("invalid permission request: %w", err)
 	}
 	return nil
 }
 
-// validateGrant mirrors the checks of the guard for a grant: an id, an actor, a known action, and a clean absolute path
-// for the path actions (a grant never covers a relative or unclean path).
+// validateGrant checks a grant with the guard's own rules, so the store never keeps what the guard would refuse.
 func validateGrant(g guard.Grant) error {
-	if g.ID == "" || strings.TrimSpace(g.Actor) == "" || !validAction(g.Action) {
-		return fmt.Errorf("%w: grant needs an id, an actor and a known action", guard.ErrInvalidRequest)
-	}
-	switch g.Action {
-	case guard.ActionRead, guard.ActionWrite, guard.ActionEdit:
-		if !filepath.IsAbs(g.Target) || filepath.Clean(g.Target) != g.Target {
-			return fmt.Errorf("%w: path grant must be a clean absolute path", guard.ErrInvalidRequest)
-		}
-	default:
-		if g.Target == "" || strings.ContainsRune(g.Target, 0) {
-			return fmt.Errorf("%w: grant target is empty or contains a NUL byte", guard.ErrInvalidRequest)
-		}
+	if err := guard.ValidateGrant(g); err != nil {
+		return fmt.Errorf("invalid permission grant: %w", err)
 	}
 	return nil
-}
-
-func validAction(a guard.Action) bool {
-	switch a {
-	case guard.ActionRead, guard.ActionWrite, guard.ActionEdit, guard.ActionExec, guard.ActionNet, guard.ActionHTTPRequest:
-		return true
-	}
-	return false
 }

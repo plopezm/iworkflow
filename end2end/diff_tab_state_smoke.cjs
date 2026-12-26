@@ -52,7 +52,8 @@ function findWorktree(root, marker, depth = 4) {
   await page.getByLabel('Iniciar ahora').check();
   await page.getByRole('button', { name: 'Crear tarea' }).click();
   await page.locator('aside').getByRole('link', { name: /diff-state-demo/ }).first().click();
-  await page.getByRole('link', { name: /Estado del diff/ }).first().click();
+  // The task opens from the sidebar ("Requieren atención"): on the board it is only text next to its dialog, not a link.
+  await page.locator('aside').getByRole('link', { name: /Estado del diff/ }).first().click();
   await page.waitForURL(/\/tasks\//);
   await page.getByText('eco: Estado del diff').waitFor();
   const wt = findWorktree(WORKTREES, 'CAMBIO.md');

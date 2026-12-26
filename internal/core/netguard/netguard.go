@@ -142,6 +142,21 @@ func embeddedIPv4(addr netip.Addr) (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
+// ipv4Compatible returns the IPv4 address that a deprecated IPv4-compatible address (::/96, such as ::127.0.0.1) carries. It is
+// judged by that address as well, so an exception on the compatible form never reaches what the IPv4 address does not.
+func ipv4Compatible(addr netip.Addr) (netip.Addr, bool) {
+	if !addr.Is6() {
+		return netip.Addr{}, false
+	}
+	raw := addr.As16()
+	for _, b := range raw[:12] {
+		if b != 0 {
+			return netip.Addr{}, false
+		}
+	}
+	return netip.AddrFrom4([4]byte{raw[12], raw[13], raw[14], raw[15]}), true
+}
+
 func mustPrefixes(values ...string) []netip.Prefix {
 	out := make([]netip.Prefix, 0, len(values))
 	for _, value := range values {
@@ -352,6 +367,9 @@ func (g *dialGuard) checkAll(pinned bool, excepted bool, host string, addrs []ne
 func check(addr netip.Addr, excepted bool, local []netip.Addr) error {
 	compared := addr.Unmap().WithZone("")
 	if hardBlocked(compared, local) {
+		return ErrBlockedDestination
+	}
+	if v4, ok := ipv4Compatible(compared); ok && hardBlocked(v4, local) {
 		return ErrBlockedDestination
 	}
 	if v4, ok := embeddedIPv4(compared); ok {

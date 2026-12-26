@@ -67,6 +67,41 @@ func (tabsPanelsFake) MergeRequestPanel(_ context.Context, taskID string) templ.
 	return templ.Raw("merge-request of task:" + taskID)
 }
 
+// countingPanelsFake answers every panel like tabsPanelsFake and counts the bodies a tab answer builds, so a test can tell
+// which tabs the server built.
+type countingPanelsFake struct {
+	calls map[string]int
+}
+
+func newCountingPanelsFake() *countingPanelsFake {
+	return &countingPanelsFake{calls: map[string]int{}}
+}
+
+func (f *countingPanelsFake) RenderTree(_ context.Context, scope string) templ.Component {
+	f.calls["tree"]++
+	return templ.Raw("tree of " + scope)
+}
+
+func (f *countingPanelsFake) TreePanel(_ context.Context, scope string) templ.Component {
+	f.calls["files"]++
+	return templ.Raw("files of " + scope)
+}
+
+func (f *countingPanelsFake) ChangesPanel(_ context.Context, scope string) templ.Component {
+	f.calls["changes"]++
+	return templ.Raw("changes of " + scope)
+}
+
+func (f *countingPanelsFake) RenderFile(_ context.Context, scope string, path string) templ.Component {
+	f.calls["file"]++
+	return templ.Raw("file " + path + " of " + scope)
+}
+
+func (f *countingPanelsFake) MergeRequestPanel(_ context.Context, taskID string) templ.Component {
+	f.calls["code-host"]++
+	return templ.Raw("merge-request of task:" + taskID)
+}
+
 // newTabsDetailForTest builds the detail handlers over fakes, with the project panels injected as the composition
 // root injects them.
 func newTabsDetailForTest(task models.Task, getErr error, panels ProjectPanels) *DetailHandlers {
@@ -126,7 +161,18 @@ func TestTaskTabsServeTheFilesOfTheTaskWorktree(t *testing.T) {
 	body := recorder.Body.String()
 	assert.Contains(t, body, "files of task:"+task.ID.String())
 	assert.Contains(t, body, `id="task-tabs-s1"`)
-	assert.Equal(t, 1, strings.Count(body, `aria-selected="true"`))
+	assert.Equal(t, 1, strings.Count(tabStrip(t, body), `aria-selected="true"`))
+}
+
+// tabStrip is the tab strip of the region: its tablist, which the region renders before its panes. The panes carry their
+// own tab bars (the Changes sub-tabs), so the strip is counted on its own.
+func tabStrip(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `role="tablist"`)
+	require.GreaterOrEqual(t, start, 0, "the region renders its tab strip")
+	end := strings.Index(body[start:], "</div>")
+	require.GreaterOrEqual(t, end, 0, "the tab strip closes")
+	return body[start : start+end]
 }
 
 func TestTaskTabsServeTheChangesOfTheTaskWorktree(t *testing.T) {
@@ -233,6 +279,72 @@ func TestTaskTabsServeTheActionsOfTheTask(t *testing.T) {
 	body := recorder.Body.String()
 	assert.Contains(t, body, "/tasks/"+task.ID.String()+"/abort", "a running task offers to abort")
 	assert.NotContains(t, body, "files of task:")
+	assert.NotContains(t, body, "changes of task:")
+	assert.NotContains(t, body, "merge-request of task:")
+}
+
+// The answer builds only the body of the tab it serves: the other panes stay in the browser, marked as kept and empty.
+func TestTaskTabsBuildOnlyTheRequestedBody(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		tab   string
+		built []string
+	}{
+		{tab: "files", built: []string{"files"}},
+		{tab: "changes", built: []string{"changes"}},
+		{tab: "code-host", built: []string{"code-host"}},
+		{tab: "actions", built: nil},
+	}
+	for _, c := range cases {
+		t.Run(c.tab, func(t *testing.T) {
+			t.Parallel()
+			task := newRunningTaskForTabs(t)
+			panels := newCountingPanelsFake()
+			h := newTabsDetailForTest(task, nil, panels)
+
+			recorder := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/tabs/"+c.tab+"?scope=s1")
+
+			require.Equal(t, http.StatusOK, recorder.Code)
+			want := map[string]int{}
+			for _, name := range c.built {
+				want[name] = 1
+			}
+			assert.Equal(t, want, panels.calls, "only the requested tab builds its panel body")
+		})
+	}
+}
+
+// The panes the answer does not carry are empty and marked for the browser, which keeps their DOM; each names its task
+// and scope, so the browser never keeps a pane of another task or scope.
+func TestTaskTabsMarkTheOtherPanesAsKeptAndEmpty(t *testing.T) {
+	t.Parallel()
+	task := newRunningTaskForTabs(t)
+	h := newTabsDetailForTest(task, nil, tabsPanelsFake{})
+
+	body := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/tabs/changes?scope=s1").Body.String()
+
+	assert.Contains(t, body, `id="task-tabs-s1-files"`)
+	assert.Contains(t, body, `id="task-tabs-s1-code-host"`)
+	assert.Contains(t, body, `data-tab-owner="`+task.ID.String()+`:s1"`)
+	assert.NotContains(t, body, "files of task:", "the Files body is not built while Changes is active")
+	assert.NotContains(t, body, "merge-request of task:", "the PR/MR body is not built while Changes is active")
+	assert.Equal(t, 3, strings.Count(body, "data-keep-pane"), "Actions, Files and PR/MR are kept; Changes is carried")
+
+	// On the Files tab the Changes and PR/MR panes come back empty: the browser keeps what they showed.
+	files := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/tabs/files?scope=s1").Body.String()
+	assert.True(t, keptPane(files, "task-tabs-s1-changes"), "the Changes pane is kept")
+	assert.True(t, keptPane(files, "task-tabs-s1-code-host"), "the PR/MR pane is kept")
+	assert.False(t, keptPane(files, "task-tabs-s1-files"), "the Files pane is carried")
+}
+
+// keptPane says whether the pane with the id is marked as kept in the body.
+func keptPane(body string, id string) bool {
+	start := strings.Index(body, `id="`+id+`"`)
+	if start < 0 {
+		return false
+	}
+	end := strings.Index(body[start:], ">")
+	return end >= 0 && strings.Contains(body[start:start+end], "data-keep-pane")
 }
 
 func TestTaskTabsRefuseATabTheStripDoesNotShow(t *testing.T) {

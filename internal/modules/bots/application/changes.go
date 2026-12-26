@@ -25,6 +25,15 @@ type memorySnapshot struct {
 	Content   string `json:"content"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+	// Source is the knowledge source the memory was, when a removal keeps it; FolderFile marks a file of a folder source.
+	Source     *sourceSnapshot `json:"source,omitempty"`
+	FolderFile bool            `json:"folder_file,omitempty"`
+}
+
+// sourceSnapshot is the kind and the locator of a knowledge source, as a removal keeps them: a web source keeps its address.
+type sourceSnapshot struct {
+	Kind    string `json:"kind"`
+	Locator string `json:"locator"`
 }
 
 // skillSnapshot is the state of a skill kept in the history. The timeout is in whole seconds, as the file stores it.
@@ -43,6 +52,79 @@ type skillSnapshot struct {
 // read from the file, not rebuilt from the domain, so a snapshot compares equal to the row it describes.
 func snapshotMemory(row outbound.StoredMemory) string {
 	return encodeSnapshot(memorySnapshot{ID: row.ID, Content: row.Content, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt})
+}
+
+// snapshotRemovedMemory encodes a memory that is removed with its source (see snapshotMemory). The source keeps its kind and locator;
+// folderFile marks a file of a folder, whose link to the folder is not part of the snapshot.
+func snapshotRemovedMemory(row outbound.StoredMemory, source *models.KnowledgeSource, folderFile bool) string {
+	snapshot := memorySnapshot{ID: row.ID, Content: row.Content, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, FolderFile: folderFile}
+	if source != nil {
+		snapshot.Source = &sourceSnapshot{Kind: string(source.Kind()), Locator: source.Locator()}
+	}
+	return encodeSnapshot(snapshot)
+}
+
+// decodeMemorySnapshot reads a memory snapshot as the history keeps it.
+func decodeMemorySnapshot(state string) (memorySnapshot, error) {
+	var snapshot memorySnapshot
+	if err := json.Unmarshal([]byte(state), &snapshot); err != nil {
+		return memorySnapshot{}, fmt.Errorf("%w: memory snapshot: %w", berrors.ErrMemoryStorage, err)
+	}
+	return snapshot, nil
+}
+
+// refuseFolderUndo refuses the undo of a folder's removal. The files of a folder are linked to it, and that link is not part of a
+// memory's snapshot, so the files would come back unlinked. The folder is added again instead.
+func refuseFolderUndo(target models.Change, plan revertPlan) error {
+	if target.Entity() != models.EntityMemory || target.Action() != models.ActionDelete || plan.desired == "" {
+		return nil
+	}
+	snapshot, err := decodeMemorySnapshot(plan.desired)
+	if err != nil {
+		return err
+	}
+	if snapshot.Source != nil && snapshot.Source.Kind == string(models.KnowledgeFolder) {
+		return fmt.Errorf("%w: a folder is removed for good, so its removal cannot be undone: add the folder again", berrors.ErrInvalidChange)
+	}
+	// A file of a folder is not restored on its own, whether its folder was removed or added again: the folder's current
+	// files are the ones the bot reads, so the refusal does not claim that the folder was removed.
+	if snapshot.FolderFile {
+		return fmt.Errorf("%w: a file of a folder cannot be restored on its own; the folder's current files are the ones the bot reads", berrors.ErrInvalidChange)
+	}
+	return nil
+}
+
+// restoreSource records again the knowledge source a restored memory was, when its snapshot names one. The bot keeps a limited number
+// of sources, so an undo that would pass the limit is refused.
+func restoreSource(ctx context.Context, tx outbound.MemoryChangeStore, memoryID string, state string) error {
+	snapshot, err := decodeMemorySnapshot(state)
+	if err != nil {
+		return err
+	}
+	if snapshot.Source == nil {
+		return nil
+	}
+	count, err := tx.CountKnowledgeSources(ctx)
+	if err != nil {
+		return fmt.Errorf("count knowledge sources: %w", err)
+	}
+	if count >= models.MaxKnowledgeSources {
+		return fmt.Errorf("%w: the bot keeps %d knowledge sources; remove one before undoing this removal", berrors.ErrKnowledgeLimit, models.MaxKnowledgeSources)
+	}
+	source, err := models.NewKnowledgeSource(memoryID, models.KnowledgeKind(snapshot.Source.Kind), snapshot.Source.Locator)
+	if err != nil {
+		return fmt.Errorf("restore knowledge source: %w", err)
+	}
+	switch _, err := tx.FindKnowledgeSource(ctx, source.Kind(), source.Locator()); {
+	case err == nil:
+		return fmt.Errorf("%w: %s was added again since it was removed, so there is nothing to restore", berrors.ErrInvalidChange, source.Locator())
+	case !errors.Is(err, berrors.ErrKnowledgeNotFound):
+		return fmt.Errorf("find knowledge source: %w", err)
+	}
+	if err := tx.InsertKnowledgeSource(ctx, source); err != nil {
+		return fmt.Errorf("record knowledge source: %w", err)
+	}
+	return nil
 }
 
 // restoreMemory decodes a memory snapshot through the domain constructor. A snapshot that breaks a rule the domain
@@ -153,6 +235,8 @@ func canonicalState(entity models.ChangeEntity, state string) (string, error) {
 			return "", err
 		}
 		snapshot.CreatedAt, snapshot.UpdatedAt = createdAt.UTC().Format(storedTimeLayout), updatedAt.UTC().Format(storedTimeLayout)
+		// The source is the link of the memory, not its text: a revert compares the text and keeps the link it records.
+		snapshot.Source = nil
 		return encodeSnapshot(snapshot), nil
 	case models.EntitySkill:
 		var snapshot skillSnapshot
@@ -246,6 +330,9 @@ func (u *RevertChange) Execute(ctx context.Context, botID string, changeID strin
 	if err != nil {
 		return models.Change{}, fmt.Errorf("revert change: %w", err)
 	}
+	if err := refuseFolderUndo(target, plan); err != nil {
+		return models.Change{}, fmt.Errorf("revert change: %w", err)
+	}
 	// The chunks of a restored memory are computed before the transaction, which only holds the file for the writes.
 	var chunks []models.Chunk
 	if target.Entity() == models.EntityMemory && plan.desired != "" {
@@ -337,7 +424,17 @@ func currentState(ctx context.Context, tx outbound.MemoryChangeStore, entity mod
 		if err != nil {
 			return "", fmt.Errorf("read memory: %w", err)
 		}
-		return snapshotMemory(row), nil
+		// A memory that is a knowledge source keeps the source in its state, so a removal the revert records (a redo) keeps the
+		// kind and the address of the source for the next undo.
+		source, err := tx.GetKnowledgeSource(ctx, key)
+		switch {
+		case err == nil:
+			return snapshotRemovedMemory(row, &source, false), nil
+		case errors.Is(err, berrors.ErrKnowledgeNotFound):
+			return snapshotMemory(row), nil
+		default:
+			return "", fmt.Errorf("read knowledge source: %w", err)
+		}
 	case models.EntitySkill:
 		row, err := tx.GetStoredSkill(ctx, key)
 		if errors.Is(err, berrors.ErrSkillNotFound) {
@@ -375,7 +472,7 @@ func applyState(ctx context.Context, tx outbound.MemoryChangeStore, entity model
 		if err := tx.CreateMemory(ctx, memory, chunks); err != nil {
 			return fmt.Errorf("create memory: %w", err)
 		}
-		return nil
+		return restoreSource(ctx, tx, memory.ID(), desired)
 	case models.EntitySkill:
 		if desired == "" {
 			if err := tx.DeleteSkill(ctx, key); err != nil {

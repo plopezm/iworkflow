@@ -22,6 +22,9 @@ type BotForm struct {
 	Workdir             string
 	Toolsets            []string
 	Status              string
+	// Workspaces are the ids of the workspaces ticked as visible; WorkspacesWrite are those ticked as writable.
+	Workspaces      []string
+	WorkspacesWrite []string
 }
 
 // DecodeBotForm reads the bot form of the request. A malformed body and an unknown status are the only errors: every
@@ -46,12 +49,49 @@ func DecodeBotForm(r *http.Request) (BotForm, error) {
 			form.Toolsets = append(form.Toolsets, value)
 		}
 	}
+	form.Workspaces = trimmedValues(r.PostForm["workspace"])
+	form.WorkspacesWrite = trimmedValues(r.PostForm["workspace_write"])
 	switch form.Status {
 	case "", "active", "paused":
 	default:
 		return BotForm{}, fmt.Errorf("the status %q is neither active nor paused", form.Status)
 	}
 	return form, nil
+}
+
+// WorkspaceAccess is the assignment the form asks for: each workspace ticked as visible or as writable, writable when its
+// write box is ticked. Write implies See: a workspace ticked only as writable is assigned as writable too.
+func (f BotForm) WorkspaceAccess() ([]models.WorkspaceAccess, error) {
+	writable := make(map[string]bool, len(f.WorkspacesWrite))
+	for _, id := range f.WorkspacesWrite {
+		writable[id] = true
+	}
+	ids := append(append([]string(nil), f.Workspaces...), f.WorkspacesWrite...)
+	seen := make(map[string]bool, len(ids))
+	access := make([]models.WorkspaceAccess, 0, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		item, err := models.NewWorkspaceAccess(id, writable[id])
+		if err != nil {
+			return nil, fmt.Errorf("read the workspace form: %w", err)
+		}
+		access = append(access, item)
+	}
+	return access, nil
+}
+
+// trimmedValues returns the values without the blank ones, trimmed.
+func trimmedValues(values []string) []string {
+	var out []string
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 // Input is the use case input of the form.

@@ -2,6 +2,7 @@ package di
 
 import (
 	"fmt"
+	"net/netip"
 
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
@@ -19,6 +20,11 @@ type moduleSettings struct {
 	search          tools.SearchConfig
 	fetchExceptions outbound.FetchExceptions
 	claude          api.ClaudeCodeConfig
+	integrations    []outbound.Integration
+	workspaces      outbound.WorkspaceCatalog
+	tasks           outbound.BotTasks
+	registry        outbound.WorkspaceRegistry
+	appAddrs        []netip.AddrPort
 }
 
 // WithSearch fixes the web search provider and its credentials instead of the saved ones. The zero config keeps the saved

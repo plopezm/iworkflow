@@ -30,6 +30,12 @@ var (
 	ErrInvalidMemory = errors.New("invalid memory")
 	// ErrMemoryNotFound means the bot has no memory with the requested id.
 	ErrMemoryNotFound = errors.New("memory not found")
+	// ErrInvalidKnowledge means a knowledge source breaks an invariant: its kind, name, address or content.
+	ErrInvalidKnowledge = errors.New("invalid knowledge")
+	// ErrKnowledgeNotFound means the bot has no knowledge source with the requested id.
+	ErrKnowledgeNotFound = errors.New("knowledge source not found")
+	// ErrKnowledgeLimit means the bot keeps the most knowledge sources it can; one must be removed before another is added.
+	ErrKnowledgeLimit = errors.New("knowledge source limit reached")
 	// ErrInvalidSession means a session, a message or its role or kind breaks an invariant.
 	ErrInvalidSession = errors.New("invalid session")
 	// ErrSessionNotFound means the bot has no session with the requested id.
@@ -94,6 +100,8 @@ var (
 	ErrExecutionNotRunning = errors.New("execution is not running")
 	// ErrInvalidNotification means a notification's title or body breaks an invariant.
 	ErrInvalidNotification = errors.New("invalid notification")
+	// ErrNotificationExists means a notification with the id is already stored, so the notice it carries was given before.
+	ErrNotificationExists = errors.New("notification already stored")
 	// ErrInvalidChange means a change of the history breaks an invariant: its entity, action, actor, states or id.
 	ErrInvalidChange = errors.New("invalid change")
 	// ErrChangeNotFound means the bot has no change in its history with the requested id.
@@ -122,6 +130,14 @@ var (
 
 	// ErrInvalidPermissionDecision means the decision is not allow once, allow always or deny.
 	ErrInvalidPermissionDecision = errors.New("invalid permission decision")
+
+	// ErrInvalidWorkspaceAccess means a workspace assignment breaks an invariant: its workspace id is blank or not valid text.
+	ErrInvalidWorkspaceAccess = errors.New("invalid workspace access")
+	// ErrWorkspaceNotFound means no registered workspace has the id, so it cannot be assigned to the bot.
+	ErrWorkspaceNotFound = errors.New("workspace not found")
+	// ErrWorkspaceRefused means a workspace cannot be assigned to a bot: its path is or contains the app data folder or the
+	// home folder, or it lies inside the data folder, where the bots' databases and tokens are.
+	ErrWorkspaceRefused = errors.New("workspace cannot be given to a bot")
 )
 
 // ProviderStatusError is a non-2xx answer of a model provider. Message is the provider's own text, truncated and with

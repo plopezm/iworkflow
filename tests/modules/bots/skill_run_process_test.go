@@ -52,7 +52,7 @@ func newProcessSkillFixture(t *testing.T, sandboxes ...guard.Sandbox) processSki
 		Memory: application.MemoryDeps{Bots: repo, Stores: stores, Clock: toolClock{}, IDs: &toolIDs{}},
 		Paths:  tools.ScriptPolicy{},
 	}
-	roots := tools.NewBotRoots(repo)
+	roots := tools.NewBotRoots(repo, unusedDataFolder)
 	store, err := guard.NewMemoryStore(toolClock{}, &toolIDs{})
 	require.NoError(t, err)
 	audit := guard.NewMemoryAuditor()

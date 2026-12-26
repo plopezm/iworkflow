@@ -112,12 +112,14 @@ func (f *fakeMemoryStores) Delete(_ context.Context, botID string) error {
 // enough for the use case tests; the real FTS5 ranking is covered by the integration tests.
 type fakeMemoryStore struct {
 	*fakeSkillStore
-	memories  map[string]models.Memory
-	chunks    map[string][]models.IndexedChunk
-	sessions  map[string]models.Session
-	messages  []models.MessageHit
-	stored    []models.Message
-	failWrite error
+	// listSourcesErr, when set, is what ListKnowledgeSources fails with.
+	listSourcesErr error
+	memories       map[string]models.Memory
+	chunks         map[string][]models.IndexedChunk
+	sessions       map[string]models.Session
+	messages       []models.MessageHit
+	stored         []models.Message
+	failWrite      error
 	// afterAppend runs after each stored message, so a test can act between two steps of a send.
 	afterAppend func(models.Message)
 	// changes is the history, oldest first; turns is the learning counter.
@@ -133,6 +135,8 @@ type fakeMemoryStore struct {
 	failWebRead error
 	// seenURLs are the addresses each session has seen, keyed by session and address.
 	seenURLs map[string]bool
+	// knowledge are the sources, keyed by the id of their memory.
+	knowledge map[string]models.KnowledgeSource
 }
 
 func newFakeMemoryStore() *fakeMemoryStore {
@@ -143,6 +147,7 @@ func newFakeMemoryStore() *fakeMemoryStore {
 		sessions:       map[string]models.Session{},
 		webReads:       map[string]bool{},
 		seenURLs:       map[string]bool{},
+		knowledge:      map[string]models.KnowledgeSource{},
 	}
 }
 
@@ -225,7 +230,76 @@ func (s *fakeMemoryStore) DeleteMemory(_ context.Context, id string) error {
 	}
 	delete(s.memories, id)
 	delete(s.chunks, id)
+	delete(s.knowledge, id)
 	return nil
+}
+
+// InsertKnowledgeSource implements outbound.MemoryStore. The table's rules: one source per memory and per kind and locator.
+func (s *fakeMemoryStore) InsertKnowledgeSource(_ context.Context, source models.KnowledgeSource) error {
+	if s.failWrite != nil {
+		return s.failWrite
+	}
+	if _, ok := s.knowledge[source.ID()]; ok {
+		return berrors.ErrMemoryStorage
+	}
+	for _, other := range s.knowledge {
+		if other.Kind() == source.Kind() && other.Locator() == source.Locator() {
+			return berrors.ErrMemoryStorage
+		}
+	}
+	s.knowledge[source.ID()] = source
+	return nil
+}
+
+// FindKnowledgeSource implements outbound.MemoryStore.
+func (s *fakeMemoryStore) FindKnowledgeSource(_ context.Context, kind models.KnowledgeKind, locator string) (models.KnowledgeSource, error) {
+	for _, source := range s.knowledge {
+		if source.Kind() == kind && source.Locator() == locator {
+			return source, nil
+		}
+	}
+	return models.KnowledgeSource{}, berrors.ErrKnowledgeNotFound
+}
+
+// GetKnowledgeSource implements outbound.MemoryStore.
+func (s *fakeMemoryStore) GetKnowledgeSource(_ context.Context, id string) (models.KnowledgeSource, error) {
+	source, ok := s.knowledge[id]
+	if !ok {
+		return models.KnowledgeSource{}, berrors.ErrKnowledgeNotFound
+	}
+	return source, nil
+}
+
+// ListKnowledgeSources implements outbound.MemoryStore.
+func (s *fakeMemoryStore) ListKnowledgeSources(_ context.Context) ([]models.KnowledgeSource, error) {
+	if s.listSourcesErr != nil {
+		return nil, s.listSourcesErr
+	}
+	out := make([]models.KnowledgeSource, 0, len(s.knowledge))
+	for _, source := range s.knowledge {
+		out = append(out, source)
+	}
+	return out, nil
+}
+
+// CountKnowledgeSources implements outbound.MemoryStore.
+func (s *fakeMemoryStore) CountKnowledgeSources(_ context.Context) (int, error) {
+	return len(s.knowledge), nil
+}
+
+// InsertKnowledgeFolderFile implements outbound.MemoryStore. The fake keeps no folder files.
+func (s *fakeMemoryStore) InsertKnowledgeFolderFile(_ context.Context, _ string, _ models.FolderFile) error {
+	return nil
+}
+
+// ListKnowledgeFolderFiles implements outbound.MemoryStore. The fake keeps no folder files.
+func (s *fakeMemoryStore) ListKnowledgeFolderFiles(_ context.Context, _ string) ([]models.FolderFile, error) {
+	return nil, nil
+}
+
+// GetKnowledgeFolderFile implements outbound.MemoryStore. The fake keeps no folder files, so no memory is one.
+func (s *fakeMemoryStore) GetKnowledgeFolderFile(_ context.Context, _ string) (models.FolderMember, error) {
+	return models.FolderMember{}, berrors.ErrKnowledgeNotFound
 }
 
 func (s *fakeMemoryStore) IndexedChunks(_ context.Context, model string) ([]models.IndexedChunk, error) {

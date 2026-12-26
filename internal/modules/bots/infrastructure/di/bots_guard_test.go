@@ -25,7 +25,7 @@ func TestNewGuardKeepsItsRequestsGrantsAndTrailInTheDatabase(t *testing.T) {
 	require.NoError(t, os.WriteFile(outside, []byte("x"), 0o600))
 	req := guard.Request{Actor: "bot1", Action: guard.ActionRead, Target: outside}
 
-	first, _, _, err := newGuard(handle, roots)
+	first, _, _, err := newGuard(handle, roots, nil)
 	require.NoError(t, err)
 	var required *guard.PermissionRequiredError
 	require.ErrorAs(t, first.Authorize(ctx, req), &required, "an outside path asks the user first")
@@ -35,7 +35,7 @@ func TestNewGuardKeepsItsRequestsGrantsAndTrailInTheDatabase(t *testing.T) {
 
 	require.NoError(t, first.Resolve(ctx, required.PendingID, guard.DecisionAllowAlways, "user"))
 
-	restarted, _, _, err := newGuard(handle, roots)
+	restarted, _, _, err := newGuard(handle, roots, nil)
 	require.NoError(t, err)
 	require.NoError(t, restarted.Authorize(ctx, req), "the permanent grant survives the restart")
 	assertCount(t, handle, "SELECT COUNT(*) FROM bot_guard_audit WHERE outcome = 'resolved' AND decided_by = 'user'", 1)

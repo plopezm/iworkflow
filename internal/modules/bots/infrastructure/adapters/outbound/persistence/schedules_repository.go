@@ -204,19 +204,24 @@ func (r *Repository) FailInterruptedExecutions(ctx context.Context, now time.Tim
 	return int(changed), nil
 }
 
-// SaveNotification stores a notification. A missing bot fails with ErrBotNotFound.
+// SaveNotification stores a notification. A missing bot fails with ErrBotNotFound, and an id already stored with
+// ErrNotificationExists. Any other failure is a failed write, and is not reported as a missing bot.
 func (r *Repository) SaveNotification(ctx context.Context, notification models.Notification) error {
 	err := r.queries.InsertNotification(ctx, gen.InsertNotificationParams{
 		ID: notification.ID(), BotID: notification.BotID(), Title: notification.Title(), Body: notification.Body(),
 		CreatedAt: formatTime(notification.CreatedAt()),
 	})
-	if isForeignKey(err) {
-		return berrors.ErrBotNotFound
+	switch {
+	case err == nil:
+		return nil
+	case isPrimaryKey(err):
+		return berrors.ErrNotificationExists
+	case isForeignKey(err):
+		if _, getErr := r.GetBot(ctx, notification.BotID()); errors.Is(getErr, berrors.ErrBotNotFound) {
+			return berrors.ErrBotNotFound
+		}
 	}
-	if err != nil {
-		return repositoryError(err)
-	}
-	return nil
+	return repositoryError(err)
 }
 
 // ListNotifications returns the newest notifications of the bot first.

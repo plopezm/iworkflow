@@ -373,3 +373,50 @@ func TestTooManyEmulatedToolCallsIsAResponseError(t *testing.T) {
 
 	require.ErrorIs(t, err, berrors.ErrProviderResponse)
 }
+
+// TestNewControlToolsRoundTripThroughTheTextProtocol checks that the tools of the bot control surface (cronjob_manage, skill_manage,
+// integrations, tasks) reach the claude-code prompt with their schemas, that a call to one of them comes back as a tool call with
+// its arguments, and that a call to a tool the bot was not offered is dropped (the reply stays text).
+func TestNewControlToolsRoundTripThroughTheTextProtocol(t *testing.T) {
+	cronSchema := `{"type":"object","properties":{"action":{"type":"string","enum":["list","create","edit","pause","resume","run_now","stop","delete"]},` +
+		`"skills":{"type":"array","items":{"type":"string"},"maxItems":10}},"required":["action"]}`
+	integrationsSchema := `{"type":"object","properties":{"action":{"type":"string","enum":["list","run"]},"integration":{"type":"string"},` +
+		`"operation":{"type":"string"},"arguments":{"type":"object"}},"required":["action"]}`
+	tools := []models.ToolDefinition{
+		{Name: "cronjob_manage", Description: "Schedules", Schema: json.RawMessage(cronSchema)},
+		{Name: "skill_manage", Description: "Skills", Schema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["create","edit","delete"]}},"required":["action","name"]}`)},
+		{Name: "integrations", Description: "Integrations", Schema: json.RawMessage(integrationsSchema)},
+		{Name: "tasks", Description: "Tasks", Schema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string"},"task_id":{"type":"string"}},"required":["action"]}`)},
+	}
+	fake := newFakeClaude(t, fakeConfig{Replies: []string{
+		envelope(t, `{"tool_calls":[{"name":"integrations","arguments":{"action":"run","integration":"mcp_x","operation":"echo","arguments":{"text":"hola"}}}]}`, false),
+		envelope(t, `{"tool_calls":[{"name":"knowledge","arguments":{"action":"list"}}]}`, false),
+		envelope(t, "Listo", false),
+	}})
+	model := claudeCodeModel(t, api.ClaudeCodeConfig{Binary: fake.path}, "sonnet")
+	ctx := context.Background()
+
+	first, err := model.Complete(ctx, models.ChatRequest{Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "escribe"}}, Tools: tools})
+	require.NoError(t, err)
+	require.Len(t, first.ToolCalls, 1)
+	assert.Equal(t, "integrations", first.ToolCalls[0].Name)
+	assert.JSONEq(t, `{"action":"run","integration":"mcp_x","operation":"echo","arguments":{"text":"hola"}}`, string(first.ToolCalls[0].Arguments))
+	assert.Equal(t, models.StopToolUse, first.Stop)
+
+	// knowledge is not offered to this bot: the call is dropped and the reply is text, nothing runs.
+	dropped, err := model.Complete(ctx, models.ChatRequest{Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "lista"}}, Tools: tools})
+	require.NoError(t, err)
+	assert.Empty(t, dropped.ToolCalls, "a call to a tool that is not offered must never run")
+
+	final, err := model.Complete(ctx, models.ChatRequest{Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "fin"}}, Tools: tools})
+	require.NoError(t, err)
+	assert.Equal(t, "Listo", final.Text)
+
+	calls := fake.calls(t)
+	require.Len(t, calls, 3)
+	for _, name := range []string{"cronjob_manage", "skill_manage", "integrations", "tasks"} {
+		assert.Contains(t, calls[0].Stdin, `"name":"`+name+`"`, "the prompt offers "+name)
+	}
+	assert.Contains(t, calls[0].Stdin, `"enum":["list","create","edit","pause","resume","run_now","stop","delete"]`, "the schema of cronjob_manage reaches the model unchanged")
+	assert.Contains(t, calls[0].Stdin, `"maxItems":10`)
+}

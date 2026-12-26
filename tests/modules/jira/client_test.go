@@ -388,6 +388,60 @@ func TestSameOriginRedirectKeepsTheToken(t *testing.T) {
 	assert.Equal(t, "Ana", name)
 }
 
+// A write is never sent again to another origin: a redirect of a comment to another server stops the request, and the approved
+// body does not reach that server.
+func TestAWriteIsNotResentToAnotherOrigin(t *testing.T) {
+	var mu sync.Mutex
+	var targetBodies []string
+	target := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		raw, _ := io.ReadAll(request.Body)
+		mu.Lock()
+		targetBodies = append(targetBodies, string(raw))
+		mu.Unlock()
+		writer.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(target.Close)
+	redirector := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Redirect(writer, request, target.URL+request.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirector.Close)
+
+	err := newClient().AddComment(context.Background(), connectionTo(t, redirector.URL, testToken), "PAR-1", "texto aprobado")
+
+	require.Error(t, err, "a redirect of a write is not followed to another origin")
+	assert.NotContains(t, err.Error(), testToken)
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Empty(t, targetBodies, "the approved body never reaches another origin")
+}
+
+// A write redirected within its own origin is still sent with its body: the redirect target gets the approved text.
+func TestASameOriginRedirectOfAWriteStillSendsTheBody(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		raw, _ := io.ReadAll(request.Body)
+		mu.Lock()
+		bodies = append(bodies, string(raw))
+		mu.Unlock()
+		if request.URL.Path == "/rest/api/2/issue/PAR-1/comment" {
+			http.Redirect(writer, request, server.URL+"/rest/api/2/issue/PAR-1/comment-moved", http.StatusTemporaryRedirect)
+			return
+		}
+		writer.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(server.Close)
+
+	err := newClient().AddComment(context.Background(), connectionTo(t, server.URL, testToken), "PAR-1", "texto aprobado")
+
+	require.NoError(t, err)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, bodies, 2, "the write is sent again to the redirect target of its own origin")
+	assert.Contains(t, bodies[1], "texto aprobado")
+}
+
 func TestAJSONNonAnswerIsAnInvalidAnswer(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		_, _ = writer.Write([]byte("<html>"))

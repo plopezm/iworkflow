@@ -39,6 +39,12 @@ func (t TaskTabs) RegionID() string {
 	return Scoped("task-tabs", t.Scope)
 }
 
+// Owner names the task and the scope a region is rendered for. Every pane carries it, and the browser keeps a pane only
+// for the same owner, so no pane of another task or scope is kept into this one.
+func (t TaskTabs) Owner() string {
+	return t.TaskID + ":" + t.Scope
+}
+
 // Path is the address that answers the region with the given tab active. It carries the scope of the instance, so the
 // answer swaps the page that asked.
 func (t TaskTabs) Path(tab string) string {
