@@ -14,7 +14,6 @@ func bilingual(en string, es string) i18n.Msg {
 }
 
 var (
-	msgLinkSchedules           = bilingual("Schedules", "Programaciones")
 	msgSchedulesTitle          = bilingual("Schedules", "Programaciones")
 	msgSchedulesIntro          = bilingual("Instructions the bot runs on its own, once or on a timetable. Every run is kept in the history below.", "Instrucciones que el bot ejecuta por su cuenta, una vez o según un horario. Cada ejecución queda en el historial de abajo.")
 	msgBotPausedNotice         = bilingual("This bot is paused, so its schedules do not fire. Resume the bot to run them.", "Este bot está pausado, así que sus programaciones no se disparan. Reanúdalo para que se ejecuten.")

@@ -107,9 +107,9 @@ func TestMCPTabIsLinkedFromTheBotPage(t *testing.T) {
 	env.addProvider(t, "p1", "Local")
 	env.addBot(t, "b1", "Alpha", "/srv/alpha", false)
 
-	page := env.render(t, env.handlers.BotPage(context.Background(), "b1"))
-	assert.Contains(t, page, state.BotMCPURL("b1"))
-	assert.Contains(t, page, "MCP servers", "the bot page names the tab")
+	page := env.render(t, env.handlers.BotTabPage(context.Background(), "b1", state.BotTabSettings, ""))
+	assert.Contains(t, page, state.BotTabURL("b1", state.BotTabConnections))
+	assert.Contains(t, page, "Connections", "the bot page names the tab")
 }
 
 func TestAddRemoteServerThroughTheScreenStoresItAndSwapsWithMorph(t *testing.T) {

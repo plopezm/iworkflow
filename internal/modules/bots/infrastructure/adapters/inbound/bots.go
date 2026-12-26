@@ -37,14 +37,14 @@ func (h *Handlers) mountBots(r chi.Router) {
 	r.Post("/bots/bot/{id}/delete", h.deleteBot)
 }
 
-// BotsPage is the bots tab: the list of bots.
+// BotsPage is the bots tab: the shell with the list of bots open.
 func (h *Handlers) BotsPage(ctx context.Context) templ.Component {
-	return components.Bots(h.botsScreen(ctx, state.BotsScreen{}))
+	return h.sectionPage(ctx, state.SectionBots)
 }
 
-// BotPage is the detail tab of one bot.
+// BotPage is the tab of one bot as the dock opens it: its shell with the chat open, the first tab of the bot.
 func (h *Handlers) BotPage(ctx context.Context, id string) templ.Component {
-	return components.BotDetail(h.botDetail(ctx, id, state.BotDetail{ID: id}))
+	return h.BotTabPage(ctx, id, state.BotTabChat, "")
 }
 
 // BotTabTitle is the title of the detail tab of one bot: its name, or the generic title when it cannot be read.

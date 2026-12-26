@@ -34,26 +34,30 @@ func (s *providerTestIDs) NewID() string { return fmt.Sprintf("id%d", s.n.Add(1)
 
 // providerFixture is the providers screen over a migrated database, with the real use cases.
 type providerFixture struct {
-	repo   *persistence.Repository
-	router chi.Router
+	repo        *persistence.Repository
+	permissions *persistence.PermissionBook
+	router      chi.Router
 }
 
 func newProviderFixture(t *testing.T) providerFixture {
 	t.Helper()
-	repo := persistence.NewRepository(dbtest.New(t))
+	db := dbtest.New(t)
+	repo := persistence.NewRepository(db)
 	ids := &providerTestIDs{}
+	permissions := screenPermissionBook(t, db, repo)
 	handlers := inbound.NewHandlers(inbound.UseCases{
-		ListBots:       application.NewListBots(repo),
-		ListProviders:  application.NewListProviders(repo),
-		CreateProvider: application.NewCreateProvider(repo, ids),
-		UpdateProvider: application.NewUpdateProvider(repo, repo),
-		DeleteProvider: application.NewDeleteProvider(repo),
+		ListBots:        application.NewListBots(repo),
+		ListPermissions: application.NewListPermissions(permissions, repo),
+		ListProviders:   application.NewListProviders(repo),
+		CreateProvider:  application.NewCreateProvider(repo, ids),
+		UpdateProvider:  application.NewUpdateProvider(repo, repo),
+		DeleteProvider:  application.NewDeleteProvider(repo),
 	})
 	r := chi.NewRouter()
 	// The same guard the app puts in front of every route: a cross-site write never reaches the handlers.
 	r.Use(prefsinbound.RejectCrossSiteWrites)
 	handlers.Mount(r)
-	return providerFixture{repo: repo, router: r}
+	return providerFixture{repo: repo, permissions: permissions, router: r}
 }
 
 // do sends a form to the router. The Host header is the test server's, so a request without an Origin is same-site.
@@ -75,7 +79,8 @@ func renderPage(t *testing.T, f providerFixture) string {
 	t.Helper()
 	handlers := inbound.NewHandlers(inbound.UseCases{
 		ListBots: application.NewListBots(f.repo), ListProviders: application.NewListProviders(f.repo),
-		CreateProvider: application.NewCreateProvider(f.repo, &providerTestIDs{}), UpdateProvider: application.NewUpdateProvider(f.repo, f.repo),
+		ListPermissions: application.NewListPermissions(f.permissions, f.repo),
+		CreateProvider:  application.NewCreateProvider(f.repo, &providerTestIDs{}), UpdateProvider: application.NewUpdateProvider(f.repo, f.repo),
 		DeleteProvider: application.NewDeleteProvider(f.repo),
 	})
 	var buf bytes.Buffer

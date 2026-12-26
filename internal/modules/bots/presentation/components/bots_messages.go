@@ -44,8 +44,6 @@ var (
 	msgStatusActive         = i18n.Msg{En: "Active", Es: "Activo", Zh: "Active", De: "Active", Fr: "Active"}
 	msgStatusPaused         = i18n.Msg{En: "Paused", Es: "Pausado", Zh: "Paused", De: "Paused", Fr: "Paused"}
 	msgNoToolsets           = i18n.Msg{En: "No toolsets enabled.", Es: "Ningún toolset activo.", Zh: "No toolsets enabled.", De: "No toolsets enabled.", Fr: "No toolsets enabled."}
-	msgLinkMemory           = i18n.Msg{En: "Memory", Es: "Memoria", Zh: "Memory", De: "Memory", Fr: "Memory"}
-	msgLinkSkills           = i18n.Msg{En: "Skills", Es: "Skills", Zh: "Skills", De: "Skills", Fr: "Skills"}
 	msgToolsetMemory        = i18n.Msg{En: "Memory: save and edit its own memories", Es: "Memoria: guardar y editar sus recuerdos", Zh: "Memory: save and edit its own memories", De: "Memory: save and edit its own memories", Fr: "Memory: save and edit its own memories"}
 	msgToolsetSessionSearch = i18n.Msg{En: "Past conversations", Es: "Conversaciones pasadas", Zh: "Past conversations", De: "Past conversations", Fr: "Past conversations"}
 	msgToolsetSkillManage   = i18n.Msg{En: "Skill editing (its own skills)", Es: "Editar skills (las suyas)", Zh: "Skill editing (its own skills)", De: "Skill editing (its own skills)", Fr: "Skill editing (its own skills)"}

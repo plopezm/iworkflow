@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-bots.html",
+  "handoffs": {
+    "01-bots.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-26T21:13:10.694Z",
+      "startedAt": "2026-12-26T21:13:20.888Z",
+      "implementedAt": null,
+      "note": "Planificando por partes como feature ODD"
+    }
+  }
+}

@@ -18,6 +18,7 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/infrastructure/di"
+	"iworkflow/internal/modules/bots/presentation/state"
 )
 
 // answerServer is an OpenAI-compatible provider that answers text to every request. It stands for the model of a bot, so a
@@ -210,8 +211,8 @@ func TestBotSchedulesEscapeStoredTextAndSayWhenThereIsNoHistory(t *testing.T) {
 	assert.Contains(t, page, "&lt;img src=x", "the name is shown as text")
 }
 
-// The bot's page still links to its memory and skills tabs beside the new schedules tab, and both screens still answer.
-func TestBotPageKeepsItsMemoryAndSkillsTabsBesideSchedules(t *testing.T) {
+// The bot's shell lists its knowledge and automations tabs beside the others, and each tab answers with its panel.
+func TestBotShellListsItsKnowledgeAndAutomationsTabs(t *testing.T) {
 	ctx := context.Background()
 	module, err := di.NewModule(dbtest.New(t), t.TempDir(), nil)
 	require.NoError(t, err)
@@ -219,10 +220,10 @@ func TestBotPageKeepsItsMemoryAndSkillsTabsBesideSchedules(t *testing.T) {
 	r := chi.NewRouter()
 	module.Routes(r)
 
-	page := serve(t, r, http.MethodGet, "/bots/bot/"+botID+"/screen", nil)
-	assert.Contains(t, page, "/bots/bot/"+botID+"/memory")
-	assert.Contains(t, page, "/bots/bot/"+botID+"/skills")
-	assert.Contains(t, page, "/bots/bot/"+botID+"/schedules")
-	assert.Contains(t, serve(t, r, http.MethodGet, "/bots/bot/"+botID+"/memory/screen", nil), "data-bot-memory")
-	assert.Contains(t, serve(t, r, http.MethodGet, "/bots/bot/"+botID+"/skills/screen", nil), "data-bot-skills")
+	shell := serve(t, r, http.MethodGet, state.BotTabURL(botID, state.BotTabSettings), nil)
+	assert.Contains(t, shell, state.BotTabURL(botID, state.BotTabKnowledge))
+	assert.Contains(t, shell, state.BotTabURL(botID, state.BotTabAutomations))
+	assert.Contains(t, serve(t, r, http.MethodGet, state.BotTabURL(botID, state.BotTabKnowledge), nil), "data-bot-memory")
+	assert.Contains(t, serve(t, r, http.MethodGet, state.BotTabURL(botID, state.BotTabKnowledge), nil), "data-bot-skills")
+	assert.Contains(t, serve(t, r, http.MethodGet, state.BotTabURL(botID, state.BotTabAutomations), nil), "data-bot-schedules")
 }

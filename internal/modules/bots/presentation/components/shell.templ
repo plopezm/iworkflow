@@ -1,0 +1,82 @@
+package components
+
+import (
+	"iworkflow/internal/core/dock/link"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// SectionScreen is the shell of the global sections: the section row, and the panel of the section open. Every row button
+// answers the whole shell, which replaces this element by morph: the row and the panel keep their elements and only the
+// panel's content changes.
+templ SectionScreen(row state.SectionRow, panel templ.Component) {
+	<div class="bots-shell flex h-full min-h-0 flex-col" data-bots-shell>
+		<div class="px-4 pt-4">
+			@sectionRow(row)
+		</div>
+		<div class="flex min-h-0 flex-1 flex-col" data-bots-panel>
+			@panel
+		</div>
+	</div>
+}
+
+// sectionRow is the global section row. Its selected button is the open section; a pending count shows only when it is
+// not zero.
+templ sectionRow(row state.SectionRow) {
+	<nav class="flex flex-wrap gap-1" aria-label={ msgSectionsLabel.T(ctx) } data-bots-section-row>
+		for _, section := range state.SectionOrder() {
+			<button type="button" class={ tabClass(section == row.Active) } aria-current={ ariaCurrent(section == row.Active) } hx-get={ state.SectionPath(section) } hx-target="closest [data-bots-shell]" hx-swap="morph:outerHTML" data-bots-section={ string(section) }>{ sectionLabel(ctx, section, row.Pending) }</button>
+		}
+	</nav>
+}
+
+// BotScreen is the shell of one bot's screens: the header with the way back to the bots, and the tab row, above the panel
+// of the tab open. The tab buttons answer the whole shell, as the section row does.
+templ BotScreen(header state.BotHeader, panel templ.Component) {
+	<div class="bots-shell flex h-full min-h-0 flex-col" data-bots-shell>
+		<div class="flex flex-col gap-2 px-4 pt-4">
+			@botHeaderBar(header, false)
+			@botTabRow(header)
+		</div>
+		<div class="flex min-h-0 flex-1 flex-col" data-bot-panel>
+			@panel
+		</div>
+	</div>
+}
+
+// botHeaderBar is the header of a bot: the way back to the bots, its name, its status and its model. An answer that changes the
+// bot sends it out of band (oob), so the header shows the saved name.
+templ botHeaderBar(header state.BotHeader, oob bool) {
+	<header id={ state.BotHeaderID(header.ID) } class="flex flex-wrap items-center gap-2" data-bot-header { botHeaderAttrs(oob)... }>
+		@link.Tab(link.Props{Href: state.BotsPath, Class: "btn-ghost", Role: "button", Reuse: "bots"}) {
+			{ msgBackToBotsTab.T(ctx) }
+		}
+		if header.Name != "" {
+			<h1 class="text-base font-semibold text-fg">{ header.Name }</h1>
+		}
+		if header.Paused {
+			<span class="badge badge-muted">{ msgStatusPaused.T(ctx) }</span>
+		} else {
+			<span class="badge badge-ok">{ msgStatusActive.T(ctx) }</span>
+		}
+		if header.ChatModel != "" {
+			<span class="text-xs text-muted break-all">{ modelLabel(header.ChatProvider, header.ChatModel) }</span>
+		}
+	</header>
+}
+
+// botTabRow is the tab row of one bot: its tabs in order, the open one selected.
+templ botTabRow(header state.BotHeader) {
+	<nav class="flex flex-wrap gap-1" aria-label={ msgBotTabsLabel.T(ctx) } data-bot-tabs>
+		for _, tab := range state.BotTabOrder() {
+			<button type="button" class={ tabClass(tab == header.Active) } aria-current={ ariaCurrent(tab == header.Active) } hx-get={ state.BotTabURL(header.ID, tab) } hx-target="closest [data-bots-shell]" hx-swap="morph:outerHTML" data-bot-tab={ string(tab) }>{ botTabLabel(ctx, tab) }</button>
+		}
+	</nav>
+}
+
+// BotKnowledge is the knowledge tab: the memory and the skills of the bot, one under the other. Each keeps its own editors.
+templ BotKnowledge(memory templ.Component, skills templ.Component) {
+	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto" data-bot-knowledge>
+		@memory
+		@skills
+	</div>
+}
