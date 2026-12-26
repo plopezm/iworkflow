@@ -9,12 +9,18 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - S3: The instance runs while there is at least one bot that is not paused and has the `web` toolset ("Haya un bot no pausado con web"), and stops when none is left or the app shuts down. It listens on `127.0.0.1` only, on a free port, with JSON enabled and a random secret key.
 - S4: A saved provider (SearXNG URL, Brave, Tavily, Exa) takes precedence: the managed instance is not started and searches go to the saved one. With none saved, `web_search` uses the managed instance; while it is not ready the error says why.
 - S5: The web search tab shows the state of the managed instance (off, installing, starting, running, failed) and refreshes it with morph. `IWF_SEARXNG=off` disables it. Tests never download or launch it. English and Spanish texts and docs.
+- S6 (optional install): "Como se instalan paquetes de pip, el instalador debe ser opcional y ser preguntado al iniciar la app sin nunca se ha configurado o preguntado de configurar, igual que el idioma, agentes, …". A startup dialog after language, agent and mode, only when never answered, no search provider saved and IWF_SEARXNG is not off. Nothing is downloaded without a yes. The answer is persisted and can be changed on the web search tab. S2/S3 apply only after a yes; the install still happens when a bot first needs it, and the dialog says so.
+- S7 (R4-003): "el R4-003 debe gestionarse en windows y macOS también, aunque sea con un handler al cerrar sino se puede como en Linux". No SearXNG (or pip) process survives the app on Linux, macOS or Windows, also when the app is killed: the child exits when the pipe from the app closes. The managed instance runs on Windows too.
+- S8 (R1-001, R1-002, R4-001): requirements installed with `--require-hashes` from an embedded lock; a working installation is removed only after its replacement succeeded; the health check confirms the listener is the launched child.
+- S9 (R3-002, R4-002): an install is cancelled when the demand ends; failures and unexpected exits are written to the app log with the server log tail.
 
 ## Tasks
 
 - [x] T1 (S2, S3) managed instance adapter: install, start, stop
 - [x] T2 (S3, S4) supervisor use case, search fallback, wiring, config
 - [ ] T3 (S5) status on the web search tab, docs, e2e environment
+- [ ] T4 (S6, S9) consent dialog, web tab toggle, supervisor gating, cancel and logging
+- [ ] T5 (S7, S8) engine: lock with hashes, parent watchdog, Windows, safe replacement, listener check
 
 ## Log
 
@@ -25,3 +31,5 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - L5: T2 (5ec21c7f) and T3 verified: go test -race on bots, tests/modules/bots, app, config ok; e2e bots_settings_screens 21/21; real smoke through the module (bot with web -> running -> results, no process left). Not covered: the sample environment file does not list IWF_SEARXNG (access blocked by the safety policy).
 - L6: independent verify found: demand not re-read after install/start; broken venv trusted; RemoveAll of the whole searxng folder; surviving grandchild; Pdeathsig without thread lock. All fixed. Accepted limits: requirements are version-pinned but without hashes; no health check after start.
 - L7: native review review-eda0f6f49896bfbf approved and acknowledged (7 non-blocking findings R1-001..R4-003, left as later work). Nothing pushed.
+- L8: "Corríge los que tenga sentido, el R4-003 debe gestionarse en windows y macOS también, aunque sea con un handler al cerrar sino se puede como en Linux. Como se instalan paquetes de pip, el instalador debe ser opcional y ser preguntado al iniciar la app sin nunca se ha configurado o preguntado de configurar, igual que el idioma, agentes, …"
+- L9: R3-001 not fixed: paused bots are refused by chat, scheduler and run_bot, so the message cannot be reached that way.
