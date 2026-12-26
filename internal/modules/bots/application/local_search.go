@@ -105,10 +105,21 @@ func (s *LocalSearch) reconcile(ctx context.Context) {
 		s.fail(err)
 		return
 	}
+	// Installing takes minutes: the demand may have ended meanwhile. An unknown demand is read again on the next poll.
+	if wanted, err := s.wanted(ctx); err == nil && !wanted {
+		s.stop()
+		return
+	}
 	s.set(outbound.LocalSearchStatus{Phase: outbound.LocalSearchStarting})
 	process, err := s.deps.Engine.Start(ctx)
 	if err != nil {
 		s.fail(err)
+		return
+	}
+	// Starting waits for the instance to answer, which also takes time: stop it if the demand ended meanwhile.
+	if wanted, err := s.wanted(ctx); err == nil && !wanted {
+		process.Stop()
+		s.stop()
 		return
 	}
 	s.process = process

@@ -54,14 +54,23 @@ type searchEngine struct {
 	installErr error
 	installs   int
 	processes  []*searchProcess
+	// onInstall and onStart run inside the call, where a test can change the demand.
+	onInstall func()
+	onStart   func()
 }
 
 func (e *searchEngine) Install(context.Context) error {
 	e.installs++
+	if e.onInstall != nil {
+		e.onInstall()
+	}
 	return e.installErr
 }
 
 func (e *searchEngine) Start(context.Context) (outbound.LocalSearchProcess, error) {
+	if e.onStart != nil {
+		e.onStart()
+	}
 	process := &searchProcess{done: make(chan struct{})}
 	e.processes = append(e.processes, process)
 	return process, nil
@@ -113,12 +122,18 @@ func newSearchFixture() *searchFixture {
 	return f
 }
 
-func addSearchBot(t *testing.T, f *searchFixture, paused bool, toolsets ...models.Toolset) {
+func searchBot(t *testing.T, paused bool, toolsets ...models.Toolset) models.Bot {
 	t.Helper()
 	bot, err := models.NewBot("b1", models.BotSpec{
 		Name: "b1", Chat: models.ModelRef{ProviderID: "p", Model: "m"}, Workdir: t.TempDir(), Toolsets: toolsets, Paused: paused,
 	})
 	require.NoError(t, err)
+	return bot
+}
+
+func addSearchBot(t *testing.T, f *searchFixture, paused bool, toolsets ...models.Toolset) {
+	t.Helper()
+	bot := searchBot(t, paused, toolsets...)
 	f.repo.bots[bot.ID()] = bot
 }
 
@@ -170,6 +185,46 @@ func TestLocalSearchStopsWhenTheDemandEndsAndOnShutdown(t *testing.T) {
 	stop()
 	require.Len(t, f.engine.processes, 2)
 	assertStopped(t, f.engine.processes[1])
+}
+
+func TestLocalSearchDoesNotStartWhenTheProviderIsSavedDuringInstall(t *testing.T) {
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	f.engine.onInstall = func() { f.store.searchSet = true }
+
+	run(t, f)
+
+	assertNotStarted(t, f)
+}
+
+func TestLocalSearchDoesNotStartWhenTheBotIsPausedDuringInstall(t *testing.T) {
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	paused := searchBot(t, true, models.ToolWeb)
+	f.engine.onInstall = func() { f.repo.bots[paused.ID()] = paused }
+
+	run(t, f)
+
+	assertNotStarted(t, f)
+}
+
+func TestLocalSearchStopsWhenTheDemandEndsDuringStart(t *testing.T) {
+	f := newSearchFixture()
+	addSearchBot(t, f, false, models.ToolWeb)
+	f.engine.onStart = func() { f.store.searchSet = true }
+
+	run(t, f)
+
+	assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchOff}, f.search.Status())
+	require.Len(t, f.engine.processes, 1)
+	assertStopped(t, f.engine.processes[0])
+}
+
+func assertNotStarted(t *testing.T, f *searchFixture) {
+	t.Helper()
+	assert.Equal(t, outbound.LocalSearchStatus{Phase: outbound.LocalSearchOff}, f.search.Status())
+	assert.Equal(t, 1, f.engine.installs)
+	assert.Empty(t, f.engine.processes, "no instance is started once the demand is gone")
 }
 
 func TestLocalSearchWaitsAfterAFailure(t *testing.T) {

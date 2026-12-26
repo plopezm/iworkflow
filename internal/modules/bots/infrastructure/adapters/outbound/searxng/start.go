@@ -92,6 +92,8 @@ func (e *Engine) Start(ctx context.Context) (outbound.LocalSearchProcess, error)
 		started <- err
 		if err == nil {
 			_ = command.Wait() // The exit is reported by done; the reason is in the log.
+			// The webapp may have left children in its group; they must not outlive it. Kill is a no-op when none are left.
+			_ = kill(command)
 		}
 	}()
 	if err := <-started; err != nil {

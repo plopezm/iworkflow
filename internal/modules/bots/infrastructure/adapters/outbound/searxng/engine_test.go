@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,7 +17,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -138,6 +141,55 @@ func TestInstallKeepsFilesInside(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(filepath.Dir(engine.root), "escape"))
 }
 
+func TestInstallRedoesAVenvThatIsGone(t *testing.T) {
+	cases := map[string]func(t *testing.T, engine *Engine){
+		"venv removed": func(t *testing.T, engine *Engine) {
+			require.NoError(t, os.RemoveAll(engine.venvDir()))
+		},
+		"python link broken": func(t *testing.T, engine *Engine) {
+			require.NoError(t, os.Remove(engine.venvPython()))
+			require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "gone"), engine.venvPython()))
+		},
+	}
+	for name, damage := range cases {
+		t.Run(name, func(t *testing.T) {
+			engine, calls := testEngine(t, "true", release)
+			require.NoError(t, engine.Install(context.Background()))
+			damage(t, engine)
+
+			require.NoError(t, engine.Install(context.Background()))
+
+			assert.Equal(t, 2, callCount(t, calls, "-m pip install"), "the venv is installed again")
+			_, err := os.Stat(engine.venvPython())
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestInstallKeepsWhatIsNotOurs(t *testing.T) {
+	engine, _ := testEngine(t, "true", release)
+	// The user's own folder under the data folder is named like ours, with a file of theirs in it.
+	write(t, filepath.Join(engine.root, "notes.txt"), "mine")
+	write(t, filepath.Join(engine.root, "my-folder", "keep.txt"), "mine")
+	// An older release of ours, which the install removes.
+	old := filepath.Join(engine.root, "0123456789ab")
+	write(t, filepath.Join(old, markerFile), "Python 3.1")
+	write(t, filepath.Join(old, "venv", "bin", "python"), "old")
+
+	require.NoError(t, engine.Install(context.Background()))
+
+	assert.FileExists(t, filepath.Join(engine.root, "notes.txt"))
+	assert.FileExists(t, filepath.Join(engine.root, "my-folder", "keep.txt"))
+	assert.NoDirExists(t, old)
+	assert.FileExists(t, filepath.Join(engine.dir(), markerFile))
+}
+
+func write(t *testing.T, name string, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o700))
+	require.NoError(t, os.WriteFile(name, []byte(content), 0o600))
+}
+
 func TestInstallWithoutPython(t *testing.T) {
 	engine := New(t.TempDir())
 	engine.python = filepath.Join(t.TempDir(), "missing")
@@ -182,4 +234,29 @@ func TestStartReportsAnExit(t *testing.T) {
 
 	require.ErrorContains(t, err, "it exited")
 	assert.Contains(t, err.Error(), "boom")
+}
+
+func TestStartKillsWhatTheWebappLeftWhenItExits(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	engine, _ := testEngine(t, fmt.Sprintf("sleep 60 & echo $! > %q; exit 3", pidFile), release)
+	require.NoError(t, engine.Install(context.Background()))
+
+	_, err := engine.Start(context.Background())
+
+	require.ErrorContains(t, err, "it exited")
+	content, err := os.ReadFile(pidFile)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(content)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	assert.Eventually(t, func() bool { return gone(pid) }, 5*time.Second, 10*time.Millisecond, "the child outlived the webapp")
+}
+
+// gone reports whether pid has exited. A killed child stays a zombie until its parent reaps it, which is not gone.
+func gone(pid int) bool {
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		return true
+	}
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	return err == nil && strings.Contains(string(stat), ") Z")
 }

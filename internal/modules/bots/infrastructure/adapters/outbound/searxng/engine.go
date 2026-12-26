@@ -85,13 +85,15 @@ func (e *Engine) Install(ctx context.Context) error {
 		return err
 	}
 	marker := filepath.Join(e.dir(), markerFile)
-	if installed, readErr := os.ReadFile(marker); readErr == nil && string(installed) == version {
-		return nil
-	} else if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+	installed, readErr := os.ReadFile(marker)
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
 		return fmt.Errorf("read the installation marker: %w", readErr)
 	}
-	// Whatever is there is partial or belongs to another python or release.
-	if err := os.RemoveAll(e.root); err != nil {
+	if readErr == nil && string(installed) == version && e.venvReady() {
+		return nil
+	}
+	// Whatever is there is partial, broken or belongs to another python or release.
+	if err := e.removeOwn(); err != nil {
 		return fmt.Errorf("remove the old installation: %w", err)
 	}
 	if err := os.MkdirAll(e.sourceDir(), 0o700); err != nil {
@@ -109,6 +111,42 @@ func (e *Engine) Install(ctx context.Context) error {
 	}
 	if err := os.WriteFile(marker, []byte(version), 0o600); err != nil {
 		return fmt.Errorf("write the installation marker: %w", err)
+	}
+	return nil
+}
+
+// venvReady reports whether the venv still has a python to run. The marker outlives a venv that was deleted or whose python
+// link is broken, so it is not enough on its own.
+func (e *Engine) venvReady() bool {
+	_, err := os.Stat(e.venvPython())
+	return err == nil
+}
+
+// removeOwn removes this release's folder and the folders of older releases of ours, which are the ones holding the
+// marker. Anything else under root is the user's and stays.
+func (e *Engine) removeOwn() error {
+	if err := os.RemoveAll(e.dir()); err != nil {
+		return fmt.Errorf("remove %s: %w", e.dir(), err)
+	}
+	entries, err := os.ReadDir(e.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", e.root, err)
+	}
+	current := filepath.Base(e.dir())
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == current {
+			continue
+		}
+		folder := filepath.Join(e.root, entry.Name())
+		if _, err := os.Stat(filepath.Join(folder, markerFile)); err != nil {
+			continue
+		}
+		if err := os.RemoveAll(folder); err != nil {
+			return fmt.Errorf("remove %s: %w", folder, err)
+		}
 	}
 	return nil
 }
@@ -217,6 +255,9 @@ func childEnv(extra ...string) []string {
 
 // run executes one installation command and returns its output; a failure carries the end of it.
 func run(ctx context.Context, dir string, name string, args ...string) (string, error) {
+	// Linux ends the child with the thread that started it (see isolate), so the thread is kept until the child is done.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	command := exec.CommandContext(ctx, name, args...) //nolint:gosec // fixed commands over paths the engine owns
 	command.Dir = dir
 	command.Env = childEnv()
