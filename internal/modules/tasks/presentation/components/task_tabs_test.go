@@ -144,3 +144,18 @@ func TestTaskTabRegionKeepsTheJiraPaneOnlyWhenItIsVisible(t *testing.T) {
 	assert.Contains(t, paneTag(t, html, "task-tabs-s1-jira"), "data-keep-pane")
 	assert.NotContains(t, paneTag(t, html, "task-tabs-s1-actions"), "data-keep-pane")
 }
+
+// The Changes and Jira panes are marked to keep the text typed and the boxes ticked in them across a refresh (task_panes.js),
+// so a tab switch does not erase a half-written commit message or an unsent worklog. The other panes are not marked.
+func TestTaskTabRegionMarksOnlyTheChangesAndJiraPanesAsKeepingTypedState(t *testing.T) {
+	t.Parallel()
+	tabs := state.TaskTabs{Scope: "s1", TaskID: editTaskID, Active: state.TaskTabChanges, JiraVisible: true}
+
+	html := renderIn(t, i18n.Es, components.TaskTabRegion(tabs, nil, nil, templ.Raw("<p>cambios</p>"), nil, templ.Raw("<p>jira</p>")))
+
+	assert.Contains(t, paneTag(t, html, "task-tabs-s1-changes"), "data-keep-typed")
+	assert.Contains(t, paneTag(t, html, "task-tabs-s1-jira"), "data-keep-typed")
+	assert.NotContains(t, paneTag(t, html, "task-tabs-s1-files"), "data-keep-typed")
+	assert.NotContains(t, paneTag(t, html, "task-tabs-s1-code-host"), "data-keep-typed")
+	assert.NotContains(t, paneTag(t, html, "task-tabs-s1-actions"), "data-keep-typed")
+}

@@ -83,8 +83,13 @@ func refuseFolderUndo(target models.Change, plan revertPlan) error {
 	if err != nil {
 		return err
 	}
-	if snapshot.FolderFile || (snapshot.Source != nil && snapshot.Source.Kind == string(models.KnowledgeFolder)) {
+	if snapshot.Source != nil && snapshot.Source.Kind == string(models.KnowledgeFolder) {
 		return fmt.Errorf("%w: a folder is removed for good, so its removal cannot be undone: add the folder again", berrors.ErrInvalidChange)
+	}
+	// A file of a folder is not restored on its own, whether its folder was removed or added again: the folder's current
+	// files are the ones the bot reads, so the refusal does not claim that the folder was removed.
+	if snapshot.FolderFile {
+		return fmt.Errorf("%w: a file of a folder cannot be restored on its own; the folder's current files are the ones the bot reads", berrors.ErrInvalidChange)
 	}
 	return nil
 }
@@ -230,6 +235,8 @@ func canonicalState(entity models.ChangeEntity, state string) (string, error) {
 			return "", err
 		}
 		snapshot.CreatedAt, snapshot.UpdatedAt = createdAt.UTC().Format(storedTimeLayout), updatedAt.UTC().Format(storedTimeLayout)
+		// The source is the link of the memory, not its text: a revert compares the text and keeps the link it records.
+		snapshot.Source = nil
 		return encodeSnapshot(snapshot), nil
 	case models.EntitySkill:
 		var snapshot skillSnapshot
@@ -417,7 +424,17 @@ func currentState(ctx context.Context, tx outbound.MemoryChangeStore, entity mod
 		if err != nil {
 			return "", fmt.Errorf("read memory: %w", err)
 		}
-		return snapshotMemory(row), nil
+		// A memory that is a knowledge source keeps the source in its state, so a removal the revert records (a redo) keeps the
+		// kind and the address of the source for the next undo.
+		source, err := tx.GetKnowledgeSource(ctx, key)
+		switch {
+		case err == nil:
+			return snapshotRemovedMemory(row, &source, false), nil
+		case errors.Is(err, berrors.ErrKnowledgeNotFound):
+			return snapshotMemory(row), nil
+		default:
+			return "", fmt.Errorf("read knowledge source: %w", err)
+		}
 	case models.EntitySkill:
 		row, err := tx.GetStoredSkill(ctx, key)
 		if errors.Is(err, berrors.ErrSkillNotFound) {

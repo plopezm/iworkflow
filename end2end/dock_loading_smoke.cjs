@@ -46,7 +46,8 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   await page.route('**/dock/pane**', (route) => (fail ? route.abort('failed') : route.continue()));
   // The navigation accordions start closed (sidebar_groups.js; "Hooks" lives in Sistema), so open the closed ones first, as dock_smoke.cjs does.
   const closed = page.locator('aside [data-nav-key] [data-section-toggle][aria-expanded="false"]');
-  while ((await closed.count()) > 0) await closed.first().click();
+  for (let i = 0; i < 20 && (await closed.count()) > 0; i++) await closed.first().click();
+  assert((await closed.count()) === 0, 'the navigation accordions did not open');
   await nav('Hooks').click();
   await page.locator('[data-dock-pane]:not(.hidden) [data-pane-error]:not(.hidden)').waitFor({ state: 'visible' });
   assert((await page.locator('[data-dock-pane]:not(.hidden) [data-pane-loading]:not(.hidden)').count()) === 0, 'no spinner after a failure');

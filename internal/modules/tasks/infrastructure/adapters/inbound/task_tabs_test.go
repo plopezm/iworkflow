@@ -329,6 +329,22 @@ func TestTaskTabsMarkTheOtherPanesAsKeptAndEmpty(t *testing.T) {
 	assert.NotContains(t, body, "files of task:", "the Files body is not built while Changes is active")
 	assert.NotContains(t, body, "merge-request of task:", "the PR/MR body is not built while Changes is active")
 	assert.Equal(t, 3, strings.Count(body, "data-keep-pane"), "Actions, Files and PR/MR are kept; Changes is carried")
+
+	// On the Files tab the Changes and PR/MR panes come back empty: the browser keeps what they showed.
+	files := serveTabs(t, h, i18n.En, "/tasks/"+task.ID.String()+"/tabs/files?scope=s1").Body.String()
+	assert.True(t, keptPane(files, "task-tabs-s1-changes"), "the Changes pane is kept")
+	assert.True(t, keptPane(files, "task-tabs-s1-code-host"), "the PR/MR pane is kept")
+	assert.False(t, keptPane(files, "task-tabs-s1-files"), "the Files pane is carried")
+}
+
+// keptPane says whether the pane with the id is marked as kept in the body.
+func keptPane(body string, id string) bool {
+	start := strings.Index(body, `id="`+id+`"`)
+	if start < 0 {
+		return false
+	}
+	end := strings.Index(body[start:], ">")
+	return end >= 0 && strings.Contains(body[start:start+end], "data-keep-pane")
 }
 
 func TestTaskTabsRefuseATabTheStripDoesNotShow(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -85,6 +86,10 @@ func within(parent, child string) bool {
 // configured path now leads somewhere else. The bot's directory grants nothing until the bot is saved again.
 var ErrBotDirectoryChanged error = errors.New("the bot's directory changed since the bot was saved; save the bot again to use it")
 
+// ErrBotDirectoryMissing reports that the bot's directory does not exist any more. It is not a change of the directory: the
+// folder is gone, and the bot grants nothing until the folder is back or the bot is saved with another one.
+var ErrBotDirectoryMissing error = errors.New("the bot's directory is missing")
+
 // NewBotRoots returns the guard's root lookup for bots: the root of an actor is the real path of the directory assigned to the
 // bot with that id, read from the bot repository on every call. The directory is used only while its configured path still
 // leads to the real path recorded when the bot was saved (see verifiedDirectory), so the file tools, the bash sandbox, the skill
@@ -106,6 +111,9 @@ func NewBotRoots(bots outbound.BotRepository, dataDir string) guard.RootLookup {
 // folder is refused before the record is read or written.
 func verifiedDirectory(ctx context.Context, bots outbound.BotRepository, bot models.Bot, dataDir string) (string, error) {
 	current, err := filepath.EvalSymlinks(bot.Workdir())
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("%w: %s does not exist; put the folder back or save the bot with a folder that exists: %w", ErrBotDirectoryMissing, bot.Workdir(), err)
+	}
 	if err != nil {
 		return "", fmt.Errorf("%w: %s cannot be found: %w", ErrBotDirectoryChanged, bot.Workdir(), err)
 	}

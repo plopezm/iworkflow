@@ -2,6 +2,8 @@
 // Recorre: alta de workspace, selección del agente `pi`, tarea en vivo, diálogo, mensaje,
 // finalizar, diff (con la marca del binario `pi`) y merge.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const os = require('node:os');
+const path = require('node:path');
 const { RUNTIME_SELECT, setAgentRuntime } = require('./agent_settings_runtime.cjs');
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:3000';
 let page;
@@ -172,7 +174,7 @@ let page;
   if (new URL(page.url()).pathname.endsWith('/diff') === false) throw new Error('el diff debe abrirse en su propia pestaña');
   await page.getByText('cambio del agente pi').waitFor();
   step('diff visible (lo escribió el binario pi)');
-  await page.screenshot({ path: process.env.SMOKE_SCREENSHOT || 'ui-review.png', fullPage: true });
+  await page.screenshot({ path: process.env.SMOKE_SCREENSHOT || path.join(process.env.SMOKE_TMP_DIR || os.tmpdir(), 'ui-review.png'), fullPage: true });
   await page.locator('.dock-tab[title="Tarea desde el navegador"]').click();
 
   await page.getByText('Acciones', { exact: true }).click();

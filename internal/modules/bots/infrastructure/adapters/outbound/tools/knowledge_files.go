@@ -123,6 +123,8 @@ type folderReport struct {
 	cutFiles, cutBytes, cutEntries           bool
 	inRepo                                   bool
 	aboveRoot                                bool
+	// rootName names the root that confines the folder, for the notes: the bot's directory or a workspace.
+	rootName string
 }
 
 // notes says what the folder left out or cut, in words the model and the user read.
@@ -132,7 +134,7 @@ func (r folderReport) notes() []string {
 		notes = append(notes, "files ignored by git are not read")
 	}
 	if r.aboveRoot {
-		notes = append(notes, "a git repository above the bot's directory is not read: only the .gitignore files inside the bot's directory apply")
+		notes = append(notes, "a git repository above "+r.rootName+" is not read: only the .gitignore files inside "+r.rootName+" apply")
 	}
 	if r.protected > 0 {
 		notes = append(notes, fmt.Sprintf("%d protected files left out", r.protected))
@@ -196,7 +198,7 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 	if err != nil {
 		return sourceText{}, fmt.Errorf("resolve the bot's directory of %s: %w", path, err)
 	}
-	names, report, err := folderFiles(ctx, root, t.real)
+	names, report, err := folderFiles(ctx, root, t.real, folderRootName(ctx, access, root))
 	if err != nil {
 		return sourceText{}, fmt.Errorf("list %s: %w", path, err)
 	}
@@ -360,14 +362,24 @@ func emptyGitDir() (string, error) {
 	return gitDir, nil
 }
 
+// folderRootName names the root that confines a folder for the notes: the bot's directory, or the workspace the folder lies in.
+func folderRootName(ctx context.Context, access fileAccess, root string) string {
+	botRoot, err := access.roots(ctx, access.actor)
+	if err != nil || filepath.Clean(botRoot) == filepath.Clean(root) {
+		return "the bot's directory"
+	}
+	return "the workspace"
+}
+
 // folderFiles lists the files of a folder, relative to it and in order. In a repository these are the files git tracks or does
 // not ignore; elsewhere, every regular file outside .git folders. Links and other special entries are counted, not listed.
-func folderFiles(ctx context.Context, root string, dir string) (names []string, report folderReport, err error) {
+func folderFiles(ctx context.Context, root string, dir string, rootName string) (names []string, report folderReport, err error) {
 	gitDir, aboveRoot, err := repositoryGitDir(root, dir)
 	if err != nil {
 		return nil, report, err
 	}
 	report.aboveRoot = aboveRoot
+	report.rootName = rootName
 	report.inRepo = gitDir != ""
 	workTree := filepath.Dir(gitDir)
 	if aboveRoot {

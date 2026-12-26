@@ -68,6 +68,23 @@ test('a lazy PR/MR container over a loaded card refreshes the card in place inst
   assert.deepEqual(calls, [['GET', '/tasks/t/merge-request', { target: card, source: card, swap: 'morph:outerHTML' }]]);
 });
 
+test('the project containers of a multi-project task refresh their own cards, each from its own address', () => {
+  const calls = [];
+  const request = (...args) => calls.push(args);
+  const lazyOf = (id, url) => fakeNode(id, 'task:s1', {
+    attrs: { ...carried, 'hx-trigger': 'load', 'hx-get': url },
+    children: 1,
+  });
+  const primary = fakeNode('code-host-mr-t1', 'task:s1', { attrs: carried, children: 2 });
+  const extra = fakeNode('code-host-mr-t1-w2', 'task:s1', { attrs: carried, children: 2 });
+  assert.equal(keepTaskPane(primary, lazyOf('code-host-mr-t1', '/tasks/t/merge-request'), request), false);
+  assert.equal(keepTaskPane(extra, lazyOf('code-host-mr-t1-w2', '/tasks/t/merge-request?workspace=w2'), request), false);
+  assert.deepEqual(calls, [
+    ['GET', '/tasks/t/merge-request', { target: primary, source: primary, swap: 'morph:outerHTML' }],
+    ['GET', '/tasks/t/merge-request?workspace=w2', { target: extra, source: extra, swap: 'morph:outerHTML' }],
+  ], 'each card is refreshed once, from its own container');
+});
+
 test('a lazy container over a placeholder that never loaded is left to load by itself', () => {
   const calls = [];
   const placeholder = fakeNode('mr-panel-1', 'task:s1', {
@@ -85,4 +102,69 @@ test('a lazy container over a placeholder that never loaded is left to load by i
 test('text and other non-element nodes are not decided here', () => {
   assert.equal(keepTaskPane('text-old', 'text-new'), undefined);
   assert.equal(keepTaskPane(null, null), undefined);
+});
+
+// A pane's typed state: the controls it holds, and the parent a folder's toggle sits in when the answer is a folder's rows.
+const control = (id, { type = 'textarea', value = '', checked = false } = {}) => ({
+  id,
+  type,
+  tagName: type === 'textarea' ? 'TEXTAREA' : 'INPUT',
+  value,
+  checked,
+  setAttribute() {},
+  toggleAttribute() {},
+});
+const withControls = (node, controls) => ({ ...node, querySelectorAll: () => controls });
+const changesPane = (id, owner, { children = 0, controls = [] } = {}) =>
+  withControls(pane(id, owner, { attrs: { 'data-keep-typed': '' }, children }), controls);
+
+test('the Changes pane of a fresh answer keeps the message typed and the boxes ticked in the pane it replaces', () => {
+  const old = changesPane('task-tabs-s1-changes', 'task:s1', {
+    children: 2,
+    controls: [control('git-message', { value: 'half written' }), control('stage-a', { type: 'checkbox', checked: true })],
+  });
+  const fresh = changesPane('task-tabs-s1-changes', 'task:s1', {
+    children: 1,
+    controls: [control('git-message'), control('stage-a', { type: 'checkbox' })],
+  });
+  assert.equal(keepTaskPane(old, fresh), undefined, 'the pane is morphed, not kept');
+  assert.equal(fresh.querySelectorAll()[0].value, 'half written', 'the typed message is carried');
+  assert.equal(fresh.querySelectorAll()[1].checked, true, 'the ticked box is carried');
+});
+
+test('a pane without the typed-state marker is morphed as it is: its textarea is not carried', () => {
+  const old = withControls(pane('composer-pane', 'task:s1', { children: 1 }), [control('prompt', { value: 'typed' })]);
+  const fresh = withControls(pane('composer-pane', 'task:s1', { children: 1 }), [control('prompt')]);
+  keepTaskPane(old, fresh);
+  assert.equal(fresh.querySelectorAll()[0].value, '');
+});
+
+test('a folder that stays loaded is refreshed from its own toggle, not left stale, and kept open', () => {
+  const calls = [];
+  const toggle = { getAttribute: (name) => (name === 'hx-get' ? '/tasks/t/files/dir?path=a' : null) };
+  const parent = { querySelector: (query) => (query === '[data-section-toggle]' ? toggle : null) };
+  const old = fakeNode(undefined, 'task:s1', { selector: '[data-section-body]', children: 4 });
+  const fresh = { ...fakeNode(undefined, 'task:s1', { selector: '[data-section-body]', children: 0 }), parentElement: parent };
+  assert.equal(keepTaskPane(old, fresh, (...args) => calls.push(args)), false, 'the rows are not morphed in');
+  assert.deepEqual(calls, [['GET', '/tasks/t/files/dir?path=a', { target: old, source: old, swap: 'morph:innerHTML' }]]);
+});
+
+test('a folder inside a refreshed folder, which comes without a pane, is refreshed for the owner of the folder it replaces', () => {
+  const calls = [];
+  const toggle = { getAttribute: (name) => (name === 'hx-get' ? '/tasks/t/files/nested' : null) };
+  const parent = { querySelector: (query) => (query === '[data-section-toggle]' ? toggle : null) };
+  const old = fakeNode(undefined, 'task:s1', { selector: '[data-section-body]', children: 3 });
+  const detached = { ...fakeNode(undefined, null, { selector: '[data-section-body]', children: 0 }), parentElement: parent };
+  assert.equal(keepTaskPane(old, detached, (...args) => calls.push(args)), false);
+  assert.equal(calls.length, 1, 'the nested folder is refreshed too');
+  assert.equal(calls[0][1], '/tasks/t/files/nested');
+});
+
+test('controls without an id are matched by name, so the worklog fields of the Jira pane keep what was typed', () => {
+  const named = (name, value) => ({ id: '', name, type: 'text', tagName: 'INPUT', value, checked: false, setAttribute() {}, toggleAttribute() {} });
+  const old = changesPane('task-tabs-s1-jira', 'task:s1', { children: 2, controls: [named('time', '45m'), named('description', 'nota a medias')] });
+  const fresh = changesPane('task-tabs-s1-jira', 'task:s1', { children: 1, controls: [named('time', '5m'), named('description', '')] });
+  keepTaskPane(old, fresh);
+  assert.equal(fresh.querySelectorAll()[0].value, '45m');
+  assert.equal(fresh.querySelectorAll()[1].value, 'nota a medias');
 });

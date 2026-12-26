@@ -135,7 +135,9 @@ func TestBotRootsRefuseAMissingDirectory(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Empty(t, root)
-	assert.Contains(t, err.Error(), "save the bot again")
+	assert.Contains(t, err.Error(), "is missing", "a missing directory says so")
+	assert.NotContains(t, err.Error(), "changed since", "a missing directory did not change: it is gone")
+	assert.ErrorIs(t, err, ErrBotDirectoryMissing)
 	assert.Equal(t, 0, bots.records)
 }
 

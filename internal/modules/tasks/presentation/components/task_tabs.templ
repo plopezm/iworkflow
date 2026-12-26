@@ -30,7 +30,7 @@ templ TaskTabRegion(tabs state.TaskTabs, actionsBody, filesBody, changesBody, co
 					@filesBody
 				}
 			</div>
-			<div id={ tabs.RegionID() + "-changes" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ changesBody == nil } class={ taskPaneClass(tabs.Active == state.TaskTabChanges) } hidden?={ tabs.Active != state.TaskTabChanges }>
+			<div id={ tabs.RegionID() + "-changes" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ changesBody == nil } data-keep-typed="" class={ taskPaneClass(tabs.Active == state.TaskTabChanges) } hidden?={ tabs.Active != state.TaskTabChanges }>
 				if changesBody != nil {
 					@changesBody
 				}
@@ -41,7 +41,7 @@ templ TaskTabRegion(tabs state.TaskTabs, actionsBody, filesBody, changesBody, co
 				}
 			</div>
 			if tabs.JiraVisible {
-				<div id={ tabs.RegionID() + "-jira" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ jiraBody == nil } class={ taskPaneClass(tabs.Active == state.TaskTabJira) } hidden?={ tabs.Active != state.TaskTabJira }>
+				<div id={ tabs.RegionID() + "-jira" } data-tab-owner={ tabs.Owner() } data-keep-pane?={ jiraBody == nil } data-keep-typed="" class={ taskPaneClass(tabs.Active == state.TaskTabJira) } hidden?={ tabs.Active != state.TaskTabJira }>
 					if jiraBody != nil {
 						@jiraBody
 					}

@@ -150,6 +150,7 @@ make_repo "$REPO"
 REPO_GIT_CHANGES="$WORK/git-changes/project";   make_repo "$REPO_GIT_CHANGES"
 REPO_TAB_STATE="$WORK/tab-state/project";       make_repo "$REPO_TAB_STATE"
 REPO_DIFF_TAB_STATE="$WORK/diff-tab-state/project"; make_repo "$REPO_DIFF_TAB_STATE"
+REPO_TASK_TABS="$WORK/task-tabs/project"; make_repo "$REPO_TASK_TABS"
 REPO_BG_JOBS="$WORK/bg-jobs/project";           make_repo "$REPO_BG_JOBS"
 REPO_TERMINAL="$WORK/terminal/project";         make_repo "$REPO_TERMINAL"
 # One repo per standalone smoke that registers a workspace: the server refuses a second workspace on the same root.
@@ -237,7 +238,7 @@ export WORK_TMP_DIR="$WORK/tmp" SMOKE_TMP_DIR="$WORK/tmp" PROOF_REPO="$REPO"
 export SMOKE_WORKTREES="$WORKTREES_DIR"
 export JIRA_MOCK_URL="http://127.0.0.1:$JIRA_MOCK_PORT" JIRA_MOCK_PORT
 export GITLAB_MOCK_URL="http://127.0.0.1:$GITLAB_MOCK_PORT" GITLAB_MOCK_PORT
-export REPO_GIT_CHANGES REPO_TAB_STATE REPO_DIFF_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_STALE_DIALOG REPO_TERMINAL_KEYS REPO_TERMINAL_RECONNECT REPO_WORKSPACE_COLORS
+export REPO_GIT_CHANGES REPO_TASK_TABS REPO_TAB_STATE REPO_DIFF_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_STALE_DIALOG REPO_TERMINAL_KEYS REPO_TERMINAL_RECONNECT REPO_WORKSPACE_COLORS
 export IWF_E2E_TARGET=go IWF_ASR_MODEL_DIR="$ASR_MODEL_DIR"
 # The SQLite file of the server (IWF_HOME/workspaces.db): suites that reset a stored preference read it from here.
 export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"

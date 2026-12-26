@@ -182,6 +182,8 @@ module.exports = {
         await saveServer(ctx);
         await visible(ctx, '[data-mcp-editor]').waitFor({ timeout: 10000 });
         await checkStep(ctx, 'guardar sin confirmar el comando');
+        // The refusal is the answer of the save: wait for it before counting rows, or the count could pass before the save answers.
+        await mcpHost(ctx).getByText('confirm it to save the server').first().waitFor({ timeout: 10000 });
         ctx.assert((await rowOf(ctx, name).count()) === 0, 'un comando local se guardó sin confirmarlo');
 
         await fillServer(ctx, { confirm: true });
