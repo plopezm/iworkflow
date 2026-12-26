@@ -1,0 +1,23 @@
+# Embedded SearXNG
+
+iWorkflow runs its own SearXNG so bots can search the web with no setup.
+
+## Specs
+
+- S1: "Embeber SearXNG dentro de iWorkflow, via API o via lanzando instancia secundaria, siempre y cuando haya un bot activo. La idea es que tenga búsquedas de forma automática".
+- S2: Automatic install ("Instalación automática en venv"): the first time it is needed, a pinned SearXNG is downloaded into `IWF_HOME` (checksum verified) and installed in a venv made with `python3`. A failure is reported, not retried in a tight loop.
+- S3: The instance runs while there is at least one bot that is not paused and has the `web` toolset ("Haya un bot no pausado con web"), and stops when none is left or the app shuts down. It listens on `127.0.0.1` only, on a free port, with JSON enabled and a random secret key.
+- S4: A saved provider (SearXNG URL, Brave, Tavily, Exa) takes precedence: the managed instance is not started and searches go to the saved one. With none saved, `web_search` uses the managed instance; while it is not ready the error says why.
+- S5: The web search tab shows the state of the managed instance (off, installing, starting, running, failed) and refreshes it with morph. `IWF_SEARXNG=off` disables it. Tests never download or launch it. English and Spanish texts and docs.
+
+## Tasks
+
+- [x] T1 (S2, S3) managed instance adapter: install, start, stop
+- [ ] T2 (S3, S4) supervisor use case, search fallback, wiring, config
+- [ ] T3 (S5) status on the web search tab, docs, e2e environment
+
+## Log
+
+- L1: "Embeber SearXNG dentro de iWorkflow, via API o via lanzando instancia secundaria, siempre y cuando haya un bot activo. La idea es que tenga búsquedas de forma automática"
+- L2: user chose "Instalación automática en venv" and "Haya un bot no pausado con web".
+- L3: exploration: a SearXNG URL can already be saved on the web search tab; no docker/podman/uv on this machine, Python 3.14.10.
