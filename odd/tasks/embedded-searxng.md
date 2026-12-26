@@ -35,3 +35,4 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - L9: R3-001 not fixed: paused bots are refused by chat, scheduler and run_bot, so the message cannot be reached that way.
 - L10: T4 and T5 implemented. Linux verified (real install, app killed, no child left); Windows and macOS only cross-compiled. T4 tests were mostly written after the code (no RED evidence).
 - L11: second verify found: stale toggle, venv outside the watchdog, exit log without tail, Windows stdin hang risk. Fixed. 10 s shutdown with a page open is pre-existing (SSE), not changed.
+- L12: follow-ups reviewed and approved in slices (review-fa96cb8452c6d6e3, review-1fc2e969b39b14ef, review-844804681dadb216, review-a1e8afdc3f96f56e; python3 preference fixed in f1c00eb3). Final verify of f1c00eb3 passed on Linux; Windows/macOS not run. Left: identical python versions try a failing install twice; advisory findings. Nothing pushed.
