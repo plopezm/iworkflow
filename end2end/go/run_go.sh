@@ -177,6 +177,7 @@ FAKE_MODEL_PORT="$(free_port)"
 # is the same script run with --stdio, so it needs no port.
 FAKE_MCP_PORT="$(free_port)"
 
+# IWF_SEARXNG=off: no test downloads, installs or starts the managed SearXNG (the bots' local web search).
 # Server: started from the scratch dir, since the fake agents write to their cwd. exec makes the
 # server the background process itself, so the trap stops it. stdout and stderr both go to server.log.
 (
@@ -186,6 +187,7 @@ FAKE_MCP_PORT="$(free_port)"
     GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@localhost \
     IWF_HOME="$IWF_HOME_DIR" \
     IWF_TLS=off \
+    IWF_SEARXNG=off \
     IWF_ENGRAM_URL="http://127.0.0.1:$ENGRAM_PORT" \
     IWF_CLAUDE_CREDENTIALS="$WORK/home/.claude/.credentials.json" \
     IWF_CLAUDE_USAGE_URL="http://127.0.0.1:$USAGE_MOCK_PORT/api/oauth/usage" \

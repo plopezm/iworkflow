@@ -2,11 +2,16 @@ package di
 
 import (
 	"fmt"
+	"log/slog"
 	"net/netip"
+	"path/filepath"
 
+	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/searxng"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
 )
 
@@ -25,12 +30,33 @@ type moduleSettings struct {
 	tasks           outbound.BotTasks
 	registry        outbound.WorkspaceRegistry
 	appAddrs        []netip.AddrPort
+	managedSearch   bool
+	logger          *slog.Logger
+	firstRunGate    inbound.FirstRunGate
 }
 
 // WithSearch fixes the web search provider and its credentials instead of the saved ones. The zero config keeps the saved
 // settings. Nothing is read from the environment here; the composition root that needs a source reads it and passes this value.
 func WithSearch(cfg tools.SearchConfig) ModuleOption {
 	return func(s *moduleSettings) { s.search = cfg }
+}
+
+// WithManagedSearch installs and runs a local SearXNG while a bot needs web search and no provider is saved. Without it
+// nothing is downloaded or launched.
+func WithManagedSearch() ModuleOption {
+	return func(s *moduleSettings) { s.managedSearch = true }
+}
+
+// WithLogger sends the failures of the managed search instance and the reads of its first-run dialog that fail to the app log.
+// Without it they are not logged.
+func WithLogger(logger *slog.Logger) ModuleOption {
+	return func(s *moduleSettings) { s.logger = logger }
+}
+
+// WithFirstRunGate answers whether the first-run questions asked before the managed search dialog are settled (the mode and
+// the agent). Without it the dialog does not wait for them.
+func WithFirstRunGate(gate inbound.FirstRunGate) ModuleOption {
+	return func(s *moduleSettings) { s.firstRunGate = gate }
 }
 
 // WithClaudeCode sets how the claude CLI is found and run for claude-code providers: the binary (default `claude` on the
@@ -47,8 +73,8 @@ func WithFetchExceptions(exceptions outbound.FetchExceptions) ModuleOption {
 // newWebSources returns what the web tools read: the search provider and the fetch exceptions. A static search option
 // replaces the saved search settings; a nil exceptions source keeps the saved per-bot exceptions. The saved reads happen
 // on every call, so a change made in the screens applies without a restart.
-func newWebSources(settings moduleSettings, saved *persistence.WebSettings) (outbound.SearchProvider, outbound.FetchExceptions, error) {
-	var search outbound.SearchProvider = tools.NewStoredSearch(saved)
+func newWebSources(settings moduleSettings, saved *persistence.WebSettings, local outbound.LocalSearchState) (outbound.SearchProvider, outbound.FetchExceptions, error) {
+	var search outbound.SearchProvider = tools.NewStoredSearch(saved).WithLocal(local)
 	if settings.search.Provider != "" {
 		static, err := tools.NewSearchProvider(settings.search)
 		if err != nil {
@@ -61,6 +87,37 @@ func newWebSources(settings moduleSettings, saved *persistence.WebSettings) (out
 		exceptions = saved
 	}
 	return search, exceptions, nil
+}
+
+// newLocalSearch supervises the managed instance. A fixed search provider (WithSearch) leaves it nothing to do. Nothing is
+// installed or started until the user has said yes: the consent store holds that answer.
+func newLocalSearch(settings moduleSettings, dataDir string, bots outbound.BotRepository, saved outbound.WebSettingsStore, consent outbound.SearchConsentStore) *application.LocalSearch {
+	folder := filepath.Join(dataDir, searchFolder)
+	deps := application.LocalSearchDeps{Bots: bots, Settings: saved, Consent: consent, Clock: systemClock{}}
+	if settings.logger != nil {
+		deps.Log = searchLog{logger: settings.logger, folder: folder}
+	}
+	if settings.managedSearch && settings.search.Provider == "" {
+		deps.Engine = searxng.New(folder)
+	}
+	return application.NewLocalSearch(deps)
+}
+
+// searchLog writes the failures and the unexpected exits of the managed instance to the app log, once per occurrence. The
+// server log of a start failure is in the error; an exit has none, so the folder of the instance is named instead.
+type searchLog struct {
+	logger *slog.Logger
+	folder string
+}
+
+var _ outbound.LocalSearchLog = searchLog{}
+
+func (l searchLog) Failed(err error) {
+	l.logger.Warn("the managed SearXNG failed; it is tried again later", "error", err)
+}
+
+func (l searchLog) Exited(err error) {
+	l.logger.Warn("the managed SearXNG exited unexpectedly; its server.log is in its folder", "error", err, "folder", l.folder)
 }
 
 // newModuleSettings applies the options over the defaults.

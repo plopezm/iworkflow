@@ -12,15 +12,30 @@ templ WebSearch(view state.WebScreen) {
 		<h2 class="text-base font-semibold text-fg">{ msgWebTitle.T(ctx) }</h2>
 		<p class="muted text-sm">{ msgWebIntro.T(ctx) }</p>
 		if view.Notice != state.NoticeNone {
-			@ui.Badge(webNotice(ctx, view.Notice), "ok")
+			@ui.Badge(webTabNotice(ctx, view.Notice, autoOn(view.Instance)), "ok")
 		}
 		if view.Failure != "" {
 			@ui.ErrorText(msgActionFailed.T(ctx) + " " + view.Failure)
 		}
 		if view.Settings.Configured {
 			<p class="text-sm">{ msgWebStatusOn.T(ctx) } · { providerLabel(ctx, view.Settings.Provider) }</p>
+			if managedOn(view.Instance) {
+				<p class="muted text-xs">{ msgWebManagedUnused.T(ctx) }</p>
+			}
+		} else if managedOn(view.Instance) && view.Instance.Phase != state.SearchNotEnabled {
+			<p class="muted text-sm">{ msgWebStatusAuto.T(ctx) }</p>
 		} else {
 			<p class="muted text-sm">{ msgWebStatusOff.T(ctx) }</p>
+		}
+		@WebInstance(view.Instance)
+		if managedOn(view.Instance) {
+			<div class="row gap-2">
+				if view.LocalOn {
+					<button type="button" class="btn-ghost" hx-post={ state.WebLocalDisablePath } hx-confirm={ msgWebConfirmLocalOff.T(ctx) } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-local-toggle>{ localToggle(ctx, view.LocalOn) }</button>
+				} else {
+					<button type="button" class="btn-secondary" hx-post={ state.WebLocalEnablePath } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-local-toggle>{ localToggle(ctx, view.LocalOn) }</button>
+				}
+			</div>
 		}
 		<form class="stack gap-3" hx-post={ state.WebSavePath } hx-target={ webTarget } hx-swap="morph:outerHTML" data-web-form>
 			@ui.SelectField(ui.SelectFieldProps{Label: msgWebProvider.T(ctx), Name: "provider", Value: view.Settings.Provider, Options: webProviderOptions(ctx)})
@@ -45,10 +60,23 @@ templ WebSearch(view state.WebScreen) {
 		</form>
 		if view.Settings.Configured {
 			<div class="row">
-				<button type="button" class="btn-ghost" hx-post={ state.WebDeletePath } hx-confirm={ msgWebConfirmOff.T(ctx) } hx-target={ webTarget } hx-swap="morph:outerHTML">{ msgWebTurnOff.T(ctx) }</button>
+				<button type="button" class="btn-ghost" hx-post={ state.WebDeletePath } hx-confirm={ turnOffConfirm(ctx, autoOn(view.Instance)) } hx-target={ webTarget } hx-swap="morph:outerHTML">{ turnOffLabel(ctx, autoOn(view.Instance)) }</button>
 			</div>
 		}
 	</section>
+}
+
+// WebInstance is the managed search instance. The element asks WebStatusPath every 3 seconds and only its content is morphed,
+// so the form beside it is not rendered again and keeps what the user typed.
+templ WebInstance(view state.SearchInstance) {
+	<div id={ state.WebInstanceID } class="stack gap-1" data-web-instance hx-get={ state.WebStatusPath } hx-trigger="every 3s" hx-swap="morph:innerHTML" hx-sync="this:replace">
+		@WebInstanceStatus(view)
+	</div>
+}
+
+// WebInstanceStatus is the content of WebInstance: the refresh answers it, and nothing else of the screen.
+templ WebInstanceStatus(view state.SearchInstance) {
+	<p class="muted text-sm" data-web-phase={ string(view.Phase) }>{ instanceLabel(ctx, view) }</p>
 }
 
 // BotExceptions is the network exceptions section of a bot. An exception lets web_fetch and http_request reach one host of

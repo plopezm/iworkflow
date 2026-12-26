@@ -17,7 +17,8 @@ const masterHighestVersion int64 = 20261224120000
 
 // botsVersions are the bots migrations in the order they run: create_bots, add_claude_code_provider, create_bot_schedules,
 // create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance, bot_tool_approval,
-// bot_permission_detail, create_bot_workspace_access, bot_workspace_real_path and bot_workdir_real_path.
+// bot_permission_detail, create_bot_workspace_access, bot_workspace_real_path, bot_workdir_real_path, create_bot_mcp_servers,
+// bot_mcp_revision and create_bot_search_consent.
 var botsVersions = []int64{
 	20261224150000,
 	20261224160000,
@@ -32,13 +33,15 @@ var botsVersions = []int64{
 	20261225140000,
 	20261225150000,
 	20261225160000,
+	20261225170000,
+	20261226100000,
 }
 
 // botsTables are the tables the bots migrations create.
 var botsTables = []string{
 	"bot_providers", "bots", "bot_schedules", "bot_schedule_runs", "bot_notifications",
 	"bot_permission_requests", "bot_permission_grants", "bot_fetch_exceptions", "bot_web_search", "bot_guard_audit",
-	"bot_workspace_access", "bot_mcp_servers",
+	"bot_workspace_access", "bot_mcp_servers", "bot_search_consent",
 }
 
 // masterTables are tables created by master's migrations. The bots migrations must leave them alone.
@@ -119,7 +122,13 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The newest bots step is the MCP revision column; it reverts alone and leaves the MCP servers table before it.
+	// The newest bots step is the search consent table; it reverts alone and leaves the MCP revision column before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the search consent step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"bot_search_consent"}), "the search consent table goes")
+	assert.Equal(t, 1, columnCount(t, handle, "bot_mcp_servers", "revision"), "the MCP revision step before it is still applied")
+
+	// Then the MCP revision column reverts alone and leaves the MCP servers table before it.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the MCP revision step reverts alone")
 	assert.Equal(t, 0, columnCount(t, handle, "bot_mcp_servers", "revision"), "the MCP revision column goes")

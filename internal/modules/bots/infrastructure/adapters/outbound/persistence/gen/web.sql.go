@@ -39,6 +39,17 @@ func (q *Queries) DeleteWebSearch(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
+const getSearchConsent = `-- name: GetSearchConsent :one
+SELECT enabled FROM bot_search_consent WHERE id = 1
+`
+
+func (q *Queries) GetSearchConsent(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getSearchConsent)
+	var enabled int64
+	err := row.Scan(&enabled)
+	return enabled, err
+}
+
 const getWebSearch = `-- name: GetWebSearch :one
 SELECT provider, base_url, api_key FROM bot_web_search WHERE id = 1
 `
@@ -73,6 +84,20 @@ func (q *Queries) InsertFetchException(ctx context.Context, arg InsertFetchExcep
 	return err
 }
 
+const insertSearchConsent = `-- name: InsertSearchConsent :execrows
+INSERT INTO bot_search_consent (id, enabled) VALUES (1, ?)
+ON CONFLICT(id) DO NOTHING
+`
+
+// Stores the answer only when none is stored: the first-run dialog must not overwrite a choice made meanwhile.
+func (q *Queries) InsertSearchConsent(ctx context.Context, enabled int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertSearchConsent, enabled)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const listFetchExceptions = `-- name: ListFetchExceptions :many
 SELECT host, port FROM bot_fetch_exceptions WHERE bot_id = ? ORDER BY host, port
 `
@@ -103,6 +128,16 @@ func (q *Queries) ListFetchExceptions(ctx context.Context, botID string) ([]List
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertSearchConsent = `-- name: UpsertSearchConsent :exec
+INSERT INTO bot_search_consent (id, enabled) VALUES (1, ?)
+ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled
+`
+
+func (q *Queries) UpsertSearchConsent(ctx context.Context, enabled int64) error {
+	_, err := q.db.ExecContext(ctx, upsertSearchConsent, enabled)
+	return err
 }
 
 const upsertWebSearch = `-- name: UpsertWebSearch :exec

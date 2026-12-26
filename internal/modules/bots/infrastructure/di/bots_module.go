@@ -26,6 +26,9 @@ import (
 // botsFolder is the folder, under the data folder, that holds one memory file per bot.
 const botsFolder = "bots"
 
+// searchFolder is the folder, under the data folder, of the managed search instance.
+const searchFolder = "searxng"
+
 // Explicit timeouts of the outgoing calls to model providers. Reasoning can be slow, so the whole call allows minutes.
 const (
 	providerCallTimeout   = 3 * time.Minute
@@ -65,6 +68,11 @@ type Module struct {
 	ListChanges  *application.ListChanges
 	RevertChange *application.RevertChange
 	RunBot       *application.RunBot
+	// LocalSearch is the managed search instance; Run drives it. SetLocalSearch and the two dialog uses cases store its answer.
+	LocalSearch         *application.LocalSearch
+	SetLocalSearch      *application.SetLocalSearch
+	GetSearchConsent    *application.GetLocalSearchConsent
+	ChooseSearchConsent *application.ChooseLocalSearch
 	// Chats runs the answers of the chat screen: each send starts a turn that Run owns.
 	Chats *application.ChatTurns
 	// The permissions screen: the requests and grants, the user's decisions and revocations.
@@ -92,23 +100,29 @@ type Module struct {
 	handlers        *inbound.Handlers
 }
 
-// Run drives the module's background work until ctx ends: the schedules and the chat answers. It owns the scheduler, the
-// runs it starts and the chat's turns: when ctx ends it cancels what is in progress and returns only after all of it has
-// returned. Call it once, from the application's lifecycle.
+// Run drives the module's background work until ctx ends: the schedules, the chat answers and the managed search
+// instance. It owns the scheduler, the runs it starts, the chat's turns and the instance: when ctx ends it cancels what is
+// in progress and returns only after all of it has returned. Call it once, from the application's lifecycle.
 func (m *Module) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	chatDone := make(chan error, 1)
 	go func() { chatDone <- m.Chats.Run(ctx) }()
+	searchDone := make(chan error, 1)
+	go func() { searchDone <- m.LocalSearch.Run(ctx) }()
 	schedulesErr := m.Scheduler.Run(ctx)
 	cancel()
 	chatErr := <-chatDone
+	searchErr := <-searchDone
 	var errs []error
 	if schedulesErr != nil {
 		errs = append(errs, fmt.Errorf("run schedules: %w", schedulesErr))
 	}
 	if chatErr != nil {
 		errs = append(errs, fmt.Errorf("run chat: %w", chatErr))
+	}
+	if searchErr != nil {
+		errs = append(errs, fmt.Errorf("run local search: %w", searchErr))
 	}
 	return errors.Join(errs...)
 }
@@ -221,7 +235,9 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	// The saved web settings are read on every call, so the screens apply a change without a restart. A static search
 	// option (WithSearch) replaces them; the exceptions source defaults to the saved list.
 	webSettings := persistence.NewWebSettings(db)
-	search, exceptions, err := newWebSources(settings, webSettings)
+	consent := persistence.NewSearchConsent(db)
+	localSearch := newLocalSearch(settings, dataDir, repository, webSettings, consent)
+	search, exceptions, err := newWebSources(settings, webSettings, localSearch)
 	if err != nil {
 		return nil, err
 	}
@@ -327,35 +343,39 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	})
 	exceptionVetter := tools.NewExceptionVetter()
 	m := &Module{
-		ListBots:       application.NewListBots(repository),
-		GetBot:         application.NewGetBot(repository),
-		CreateBot:      application.NewCreateBot(repository, repository, ids, folders),
-		UpdateBot:      application.NewUpdateBot(repository, repository, folders),
-		DeleteBot:      application.NewDeleteBot(repository, stores, scheduler, chats),
-		ListProviders:  application.NewListProviders(repository),
-		CreateProvider: application.NewCreateProvider(repository, ids),
-		UpdateProvider: application.NewUpdateProvider(repository, repository),
-		DeleteProvider: application.NewDeleteProvider(repository),
-		SaveMemory:     application.NewSaveMemory(memory),
-		UpdateMemory:   application.NewUpdateMemory(memory),
-		DeleteMemory:   application.NewDeleteMemory(memory),
-		ListMemories:   application.NewListMemories(memory),
-		SearchMemory:   application.NewSearchMemory(memory),
-		RecordMessage:  application.NewRecordMessage(memory),
-		SearchSessions: application.NewSearchSessions(memory),
-		Schedules:      scheduleUses,
-		Notify:         notify,
-		ListNotifies:   application.NewListNotifications(notifyDeps),
-		Scheduler:      scheduler,
-		ListSkills:     application.NewListSkills(skills),
-		GetSkill:       application.NewGetSkill(skills),
-		CreateSkill:    application.NewCreateSkill(skills),
-		UpdateSkill:    application.NewUpdateSkill(skills),
-		DeleteSkill:    application.NewDeleteSkill(skills),
-		ListChanges:    application.NewListChanges(memory),
-		RevertChange:   application.NewRevertChange(memory),
-		RunBot:         runBot,
-		Chats:          chats,
+		ListBots:            application.NewListBots(repository),
+		GetBot:              application.NewGetBot(repository),
+		CreateBot:           application.NewCreateBot(repository, repository, ids, folders),
+		UpdateBot:           application.NewUpdateBot(repository, repository, folders),
+		DeleteBot:           application.NewDeleteBot(repository, stores, scheduler, chats),
+		ListProviders:       application.NewListProviders(repository),
+		CreateProvider:      application.NewCreateProvider(repository, ids),
+		UpdateProvider:      application.NewUpdateProvider(repository, repository),
+		DeleteProvider:      application.NewDeleteProvider(repository),
+		SaveMemory:          application.NewSaveMemory(memory),
+		UpdateMemory:        application.NewUpdateMemory(memory),
+		DeleteMemory:        application.NewDeleteMemory(memory),
+		ListMemories:        application.NewListMemories(memory),
+		SearchMemory:        application.NewSearchMemory(memory),
+		RecordMessage:       application.NewRecordMessage(memory),
+		SearchSessions:      application.NewSearchSessions(memory),
+		Schedules:           scheduleUses,
+		Notify:              notify,
+		ListNotifies:        application.NewListNotifications(notifyDeps),
+		Scheduler:           scheduler,
+		ListSkills:          application.NewListSkills(skills),
+		GetSkill:            application.NewGetSkill(skills),
+		CreateSkill:         application.NewCreateSkill(skills),
+		UpdateSkill:         application.NewUpdateSkill(skills),
+		DeleteSkill:         application.NewDeleteSkill(skills),
+		ListChanges:         application.NewListChanges(memory),
+		RevertChange:        application.NewRevertChange(memory),
+		RunBot:              runBot,
+		LocalSearch:         localSearch,
+		SetLocalSearch:      application.NewSetLocalSearch(consent, localSearch),
+		GetSearchConsent:    application.NewGetLocalSearchConsent(consent),
+		ChooseSearchConsent: application.NewChooseLocalSearch(consent),
+		Chats:               chats,
 
 		ListPermissions:      application.NewListPermissions(permissions, repository),
 		DecidePermission:     application.NewDecidePermission(permissions),
@@ -404,6 +424,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		DecidePermission:     m.DecidePermission,
 		RevokePermission:     m.RevokePermission,
 		Workspaces:           m.Workspaces,
+		LocalSearch:          m.LocalSearch,
+		SetLocalSearch:       m.SetLocalSearch,
+		GetSearchConsent:     m.GetSearchConsent,
+		ChooseSearchConsent:  m.ChooseSearchConsent,
+		FirstRunGate:         settings.firstRunGate,
+		Logger:               settings.logger,
 		GetWebSearch:         m.GetWebSearch,
 		SaveWebSearch:        m.SaveWebSearch,
 		DeleteWebSearch:      m.DeleteWebSearch,
