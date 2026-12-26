@@ -168,3 +168,20 @@ test('controls without an id are matched by name, so the worklog fields of the J
   assert.equal(fresh.querySelectorAll()[0].value, '45m');
   assert.equal(fresh.querySelectorAll()[1].value, 'nota a medias');
 });
+
+test('a control the user did not touch takes the value the server sends now', () => {
+  const named = (name, value, defaultValue) => ({ id: '', name, type: 'text', tagName: 'INPUT', value, defaultValue, checked: false, hasAttribute: () => false, setAttribute() {}, toggleAttribute() {} });
+  const old = changesPane('task-tabs-s1-jira', 'task:s1', { children: 1, controls: [named('time', '5m', '5m')] });
+  const fresh = changesPane('task-tabs-s1-jira', 'task:s1', { children: 1, controls: [named('time', '30m', '30m')] });
+  keepTaskPane(old, fresh);
+  assert.equal(fresh.querySelectorAll()[0].value, '30m');
+});
+
+test('what was carried once is carried again, although the markup now holds it as its default', () => {
+  const typed = { id: '', name: 'time', type: 'text', tagName: 'INPUT', value: '45m', defaultValue: '45m', checked: false, hasAttribute: (a) => a === 'data-typed', setAttribute() {}, toggleAttribute() {} };
+  const next = { ...typed, value: '5m', defaultValue: '5m', hasAttribute: () => false };
+  const old = changesPane('task-tabs-s1-jira', 'task:s1', { children: 1, controls: [typed] });
+  const fresh = changesPane('task-tabs-s1-jira', 'task:s1', { children: 1, controls: [next] });
+  keepTaskPane(old, fresh);
+  assert.equal(fresh.querySelectorAll()[0].value, '45m');
+});

@@ -44,6 +44,16 @@ function syncVisibility(oldNode, newNode) {
 // keyOf names a control for the carry: its id, or its name when it has none.
 const keyOf = (el) => (el.id ? `#${el.id}` : el.name ? `name:${el.name}` : '');
 
+// TYPED marks a control whose state was carried: the carry writes it into the markup, where it no longer differs from the default.
+const TYPED = 'data-typed';
+
+// wasEdited reports whether the user changed a control. An untouched one shows what the server sent, and takes the fresh value.
+function wasEdited(el) {
+  if (el.hasAttribute?.(TYPED)) return true;
+  if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+  return el.value !== el.defaultValue;
+}
+
 // carryTypedState sets the text typed and the boxes ticked in the old pane onto the fresh controls with the same key (keyOf);
 // repeated names pair up in order. Idiomorph copies the fresh values back into the old controls, so the typed values have to
 // be on the fresh ones first.
@@ -52,9 +62,10 @@ function carryTypedState(oldNode, newNode) {
   const fresh = Array.from(newNode.querySelectorAll(CONTROLS));
   for (const control of olds) {
     const key = keyOf(control);
-    if (!key || SKIPPED_TYPES.has(control.type)) continue;
+    if (!key || SKIPPED_TYPES.has(control.type) || !wasEdited(control)) continue;
     const next = fresh.filter((el) => keyOf(el) === key)[olds.filter((el) => keyOf(el) === key).indexOf(control)];
     if (!next || SKIPPED_TYPES.has(next.type)) continue;
+    next.setAttribute?.(TYPED, '');
     if (control.type === 'checkbox' || control.type === 'radio') {
       next.checked = control.checked;
       next.toggleAttribute('checked', control.checked);
