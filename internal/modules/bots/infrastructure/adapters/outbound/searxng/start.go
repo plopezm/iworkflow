@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"time"
 
@@ -45,13 +44,17 @@ search:
 
 // process is a launched instance.
 type process struct {
-	url  string
-	done chan struct{}
-	stop func()
+	url     string
+	done    chan struct{}
+	stop    func()
+	logTail func() string
 }
 
 func (p *process) URL() string           { return p.url }
 func (p *process) Done() <-chan struct{} { return p.done }
+
+// LogTail is the end of the instance's log on one line, bounded. The app logs it when the instance exits unexpectedly.
+func (p *process) LogTail() string { return p.logTail() }
 
 // Stop kills the instance and waits until it is gone.
 func (p *process) Stop() {
@@ -92,7 +95,7 @@ func (e *Engine) Start(ctx context.Context) (outbound.LocalSearchProcess, error)
 	if err != nil {
 		return nil, fmt.Errorf("open the SearXNG log: %w", err)
 	}
-	command := exec.Command(inst.venvPython(), script, "searx.webapp") //nolint:gosec,noctx // a path the engine owns; Stop ends the process, not a context
+	command := exec.Command(inst.venvPython(), watchedArgs(script, "searx.webapp")...) //nolint:gosec,noctx // a path the engine owns; Stop ends the process, not a context
 	command.Dir = inst.sourceDir()
 	command.Env = childEnv("SEARXNG_SETTINGS_PATH=" + settings)
 	command.Stdout = log
@@ -107,20 +110,21 @@ func (e *Engine) Start(ctx context.Context) (outbound.LocalSearchProcess, error)
 		return nil, fmt.Errorf("start SearXNG: %w", err)
 	}
 
-	instance := &process{url: "http://127.0.0.1:" + strconv.Itoa(port), done: make(chan struct{})}
+	instance := &process{
+		url:     "http://127.0.0.1:" + strconv.Itoa(port),
+		done:    make(chan struct{}),
+		logTail: func() string { return readLogTail(inst.folder) },
+	}
 	started := make(chan error, 1)
 	go func() {
 		defer close(instance.done)
 		defer func() { _ = log.Close() }() // The child holds its own descriptor; nothing is buffered here.
-		// Linux ends the child with the thread that started it (see isolate), so this goroutine keeps its thread.
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
 		err := command.Start()
 		started <- err
 		if err == nil {
 			_ = command.Wait() // The exit is reported by done; the reason is in the log.
-			// The webapp may have left children in its group; they must not outlive it. Kill is a no-op when none are left.
-			_ = kill(command)
+			// The webapp may have left children behind; they must not outlive it (see killLeftovers).
+			killLeftovers(command)
 		}
 	}()
 	if err := <-started; err != nil {
@@ -137,7 +141,7 @@ func (e *Engine) Start(ctx context.Context) (outbound.LocalSearchProcess, error)
 	}
 	if err := waitHealthy(ctx, instance, token, e.startTimeout); err != nil {
 		instance.Stop()
-		return nil, fmt.Errorf("start SearXNG: %w: %s", err, logTail(inst.folder))
+		return nil, fmt.Errorf("start SearXNG: %w: %s", err, readLogTail(inst.folder))
 	}
 	return instance, nil
 }
@@ -190,7 +194,7 @@ func probe(ctx context.Context, client *http.Client, base string, token string) 
 	return nil
 }
 
-func logTail(folder string) string {
+func readLogTail(folder string) string {
 	content, err := os.ReadFile(filepath.Join(folder, logFile))
 	if err != nil {
 		return ""

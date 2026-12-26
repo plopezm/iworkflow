@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 )
 
 // watchdogFile is the python that runs SearXNG and pip: it ends them when the app's pipe closes (see watchdog.py).
@@ -29,4 +30,10 @@ func writeWatchdog(folder string) (string, error) {
 		return "", fmt.Errorf("write the watchdog: %w", err)
 	}
 	return script, nil
+}
+
+// watchedArgs is a command run under the watchdog: the script, then the app's pid, which the watchdog waits on where it
+// cannot read the pipe (Windows), then the command itself.
+func watchedArgs(script string, args ...string) []string {
+	return append([]string{script, "--parent", strconv.Itoa(os.Getpid())}, args...)
 }

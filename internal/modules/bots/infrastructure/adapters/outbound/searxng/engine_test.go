@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -63,13 +64,11 @@ case "$1" in
 --version)
 	cat %[2]q
 	;;
--m)
-	if [ "$2" = venv ]; then
-		mkdir -p "$3/bin" && cp %[3]q "$3/bin/python"
-	fi
-	;;
 *watchdog.py)
-	case "$2" in
+	case "$4" in
+	venv)
+		mkdir -p "$5/bin" && cp %[3]q "$5/bin/python"
+		;;
 	pip)
 		if [ "$(cat %[4]q)" = yes ]; then
 			echo "pip failed" >&2
@@ -199,6 +198,9 @@ func TestInstallRequiresTheLock(t *testing.T) {
 
 	lines := r.callLines(t)
 	require.Len(t, lines, 3, "the version check, the venv and pip")
+	venv := lines[1]
+	assert.Contains(t, venv, "watchdog.py", "the venv is made under the watchdog too")
+	assert.Contains(t, venv, " venv ")
 	pip := lines[2]
 	inst := r.install(t)
 	assert.Contains(t, pip, "pip install")
@@ -214,7 +216,7 @@ func TestInstallRefusesAnotherArchive(t *testing.T) {
 	r.checksum = strings.Repeat("0", 64)
 
 	require.ErrorContains(t, r.Install(context.Background()), "checksum mismatch")
-	assert.Zero(t, r.callCount(t, "-m venv"))
+	assert.Zero(t, r.callCount(t, " venv "))
 	assert.Zero(t, r.callCount(t, "pip install"))
 	assert.NoFileExists(t, filepath.Join(r.install(t).sourceDir(), "requirements.txt"))
 }
@@ -405,6 +407,42 @@ func TestStartKillsWhatTheWebappLeftWhenItExits(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 	assert.Eventually(t, func() bool { return gone(pid) }, 5*time.Second, 10*time.Millisecond, "the child outlived the webapp")
+}
+
+func TestInstallRefusesAPythonOlderThanSearxng(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.setVersion(t, "Python 3.9.18")
+
+	require.ErrorContains(t, r.Install(context.Background()), "3.10 or newer")
+	assert.Zero(t, r.callCount(t, " venv "))
+}
+
+func TestInstallPrefersTheNewestPython(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.setVersion(t, "Python 3.9.18")
+	newerDir := t.TempDir()
+	newer := fakePython(t, newerDir, "true")
+	require.NoError(t, os.WriteFile(filepath.Join(newerDir, "version"), []byte("Python 3.12.4\n"), 0o600))
+	r.pythons = []string{r.python, newer}
+
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.Equal(t, "Python 3.12.4", r.install(t).version)
+}
+
+func TestRunningInstanceLogsItsTail(t *testing.T) {
+	r := testEngine(t, "printf 'one\\ntwo\\n' >&2; "+serveWebapp(t, false), release)
+	require.NoError(t, r.Install(context.Background()))
+	instance, err := r.Start(context.Background())
+	require.NoError(t, err)
+	t.Cleanup(instance.Stop)
+
+	logged, ok := instance.(interface{ LogTail() string })
+	require.True(t, ok, "the running instance reports its log tail")
+	logTailText := logged.LogTail()
+	assert.Contains(t, logTailText, "one two")
+	assert.NotContains(t, logTailText, "\n")
+	assert.LessOrEqual(t, utf8.RuneCountInString(logTailText), 300)
 }
 
 // gone reports whether pid has exited. A killed child stays a zombie until its parent reaps it, which is not gone.

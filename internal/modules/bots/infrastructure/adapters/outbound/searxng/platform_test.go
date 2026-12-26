@@ -16,8 +16,8 @@ func TestVenvPythonFollowsTheOS(t *testing.T) {
 }
 
 func TestPythonCandidatesFollowTheOS(t *testing.T) {
-	assert.Equal(t, []string{"python3"}, pythonCandidates("linux"))
-	assert.Equal(t, []string{"python3"}, pythonCandidates("darwin"))
+	assert.Equal(t, []string{"python3", "python3.14", "python3.13", "python3.12", "python3.11", "python3.10"}, pythonCandidates("linux"))
+	assert.Equal(t, []string{"python3", "python3.14", "python3.13", "python3.12", "python3.11", "python3.10"}, pythonCandidates("darwin"))
 	assert.Equal(t, []string{"python3", "python", "py"}, pythonCandidates("windows"))
 }
 

@@ -3,12 +3,12 @@
 package searxng
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -144,7 +144,57 @@ func TestHelperParent(t *testing.T) {
 	require.NoError(t, command.Start())
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "child.pid"), []byte(strconv.Itoa(command.Process.Pid)), 0o600))
 	time.Sleep(time.Hour)
-	runtime.KeepAlive(stdin)
+	_ = stdin
+}
+
+// TestHelperRun is not a test: it is the app that the run kill test kills. It runs a watched command with run, the way the
+// installer runs the venv and pip, and waits there.
+func TestHelperRun(t *testing.T) {
+	dir := os.Getenv("IWF_TEST_RUN_DIR")
+	if dir == "" {
+		return
+	}
+	script, err := writeWatchdog(dir)
+	require.NoError(t, err)
+	_, _ = run(context.Background(), dir, os.Getenv("IWF_TEST_PYTHON"), script, "--parent", strconv.Itoa(os.Getpid()), "grandparent")
+}
+
+// TestKillingTheAppLeavesNoGrandchild: the app is killed while a watched command runs; the grandchild the command started
+// must not outlive it. The grandchild sleeps for ten minutes, so a survivor is unambiguous.
+func TestKillingTheAppLeavesNoGrandchild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("kills a process tree")
+	}
+	python := requirePython(t)
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "grandchild.pid")
+	writeModule(t, dir, "grandparent", fmt.Sprintf(`import subprocess, time
+grandchild = subprocess.Popen(["sleep", "600"])
+open(%q, "w").write(str(grandchild.pid))
+time.sleep(600)
+`, pidFile))
+	binary, err := os.Executable()
+	require.NoError(t, err)
+	helper := exec.Command(binary, "-test.run=^TestHelperRun$")
+	helper.Env = append(os.Environ(), "IWF_TEST_RUN_DIR="+dir, "IWF_TEST_PYTHON="+python)
+	require.NoError(t, helper.Start())
+	helperDone := waitInBackground(helper)
+	t.Cleanup(func() { _ = helper.Process.Kill() })
+
+	require.Eventually(t, func() bool { _, err := os.Stat(pidFile); return err == nil }, 20*time.Second, 20*time.Millisecond)
+	content, err := os.ReadFile(pidFile)
+	require.NoError(t, err)
+	grandchild, err := strconv.Atoi(strings.TrimSpace(string(content)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(grandchild, syscall.SIGKILL) })
+
+	require.NoError(t, helper.Process.Signal(syscall.SIGKILL))
+	select {
+	case <-helperDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the app did not die")
+	}
+	assert.Eventually(t, func() bool { return gone(grandchild) }, 10*time.Second, 10*time.Millisecond, "the grandchild outlived the killed app")
 }
 
 func TestWatchdogProvidesPwdWhenThePlatformHasNone(t *testing.T) {
@@ -167,8 +217,21 @@ print(kind, bool(entry.pw_name), entry.pw_uid == os.getuid())
 	stdin, err := command.StdinPipe()
 	require.NoError(t, err)
 	output, err := command.CombinedOutput()
-	runtime.KeepAlive(stdin)
+	_ = stdin
 
 	require.NoError(t, err, string(output))
 	assert.Equal(t, "stub True True", strings.TrimSpace(string(output)))
+}
+
+func TestWatchdogAcceptsTheParentOption(t *testing.T) {
+	python := requirePython(t)
+	dir := t.TempDir()
+	writeModule(t, dir, "probe", "import sys\nprint('ran', sys.argv[1:])\n")
+	script, err := writeWatchdog(dir)
+	require.NoError(t, err)
+
+	output, err := run(context.Background(), dir, python, script, "--parent", "999999", "probe", "x")
+
+	require.NoError(t, err)
+	assert.Equal(t, "ran ['x']", output)
 }

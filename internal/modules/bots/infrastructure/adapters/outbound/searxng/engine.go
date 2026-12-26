@@ -17,7 +17,9 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,13 +67,27 @@ func New(root string) *Engine {
 	}
 }
 
-// pythonCandidates are the commands tried, in order, to find a python. Windows has no python3 by default: it has python
-// or the py launcher, and a python3 that is only the Store alias, which fails to run and is skipped.
+// pythonCandidates are the commands tried to find a python; the newest that runs and is 3.10 or newer is used. Windows has no
+// python3 by default: it has python or the py launcher, and a python3 that is only the Store alias, which fails to run and
+// is skipped. The versioned names let a newer python be found when python3 is older than SearXNG needs.
 func pythonCandidates(goos string) []string {
 	if goos == "windows" {
 		return []string{"python3", "python", "py"}
 	}
-	return []string{"python3"}
+	return []string{"python3", "python3.14", "python3.13", "python3.12", "python3.11", "python3.10"}
+}
+
+// minPython is the oldest python SearXNG's requirements install on (its setup.py asks for 3.10 or newer).
+var minPython = [2]int{3, 10}
+
+var pythonVersion = regexp.MustCompile(`^Python (\d+)\.(\d+)`)
+
+// pythonCandidate is a python that runs and is new enough.
+type pythonCandidate struct {
+	path    string
+	version string
+	major   int
+	minor   int
 }
 
 // venvPythonPath is the python inside a venv: Scripts on Windows, bin elsewhere.
@@ -121,23 +137,47 @@ func (e *Engine) locate(ctx context.Context) (install, error) {
 	return install{folder: filepath.Join(e.root, name), python: python, version: version}, nil
 }
 
-// findPython returns the first candidate that runs, with its version. A candidate that is missing or fails to run is skipped.
+// findPython returns the newest candidate that runs and is 3.10 or newer, with its version. A candidate that is missing,
+// fails to run, reports no version or is too old is skipped, and the reasons are reported when none is usable.
 func (e *Engine) findPython(ctx context.Context) (string, string, error) {
+	var best pythonCandidate
+	found := false
 	var problems []string
 	for _, name := range e.pythons {
-		python, err := exec.LookPath(name)
+		path, err := exec.LookPath(name)
 		if err != nil {
-			problems = append(problems, err.Error())
+			problems = append(problems, name+" is not installed")
 			continue
 		}
-		version, err := run(ctx, "", python, "--version")
+		output, err := run(ctx, "", path, "--version")
 		if err != nil {
-			problems = append(problems, err.Error())
+			problems = append(problems, name+" does not run")
 			continue
 		}
-		return python, version, nil
+		match := pythonVersion.FindStringSubmatch(output)
+		if match == nil {
+			problems = append(problems, name+" reports "+strconv.Quote(output))
+			continue
+		}
+		major, errMajor := strconv.Atoi(match[1])
+		minor, errMinor := strconv.Atoi(match[2])
+		if errMajor != nil || errMinor != nil {
+			problems = append(problems, name+" reports "+strconv.Quote(output))
+			continue
+		}
+		if major < minPython[0] || (major == minPython[0] && minor < minPython[1]) {
+			problems = append(problems, output+" at "+path+" is too old")
+			continue
+		}
+		if !found || major > best.major || (major == best.major && minor > best.minor) {
+			best = pythonCandidate{path: path, version: output, major: major, minor: minor}
+			found = true
+		}
 	}
-	return "", "", fmt.Errorf("python3 is needed to install SearXNG: %s", strings.Join(problems, "; "))
+	if !found {
+		return "", "", fmt.Errorf("python3 is needed to install SearXNG (3.10 or newer): %s", strings.Join(problems, "; "))
+	}
+	return best.path, best.version, nil
 }
 
 // Install downloads the pinned source, checks it and installs its hashed requirements in a venv. The marker is written last,
@@ -175,19 +215,20 @@ func (e *Engine) build(ctx context.Context, inst install) (err error) {
 	if err := e.fetchSource(ctx, inst); err != nil {
 		return err
 	}
-	if _, err := run(ctx, inst.folder, inst.python, "-m", "venv", inst.venvDir()); err != nil {
+	script, err := writeWatchdog(inst.folder)
+	if err != nil {
+		return err
+	}
+	// The venv and pip run under the watchdog: a kill of the app ends their whole tree, ensurepip and pip included.
+	if _, err := run(ctx, inst.folder, inst.python, watchedArgs(script, "venv", inst.venvDir())...); err != nil {
 		return fmt.Errorf("create the virtual environment (is the python venv module installed?): %w", err)
 	}
 	lock := filepath.Join(inst.folder, lockFile)
 	if err := os.WriteFile(lock, requirementsLock, 0o600); err != nil {
 		return fmt.Errorf("write the requirements lock: %w", err)
 	}
-	script, err := writeWatchdog(inst.folder)
-	if err != nil {
-		return err
-	}
-	// The watchdog ends pip with this process, as it does SearXNG; --require-hashes refuses anything not in the lock.
-	pip := []string{script, "pip", "install", "--disable-pip-version-check", "-q", "--require-hashes", "-r", lock}
+	// --require-hashes refuses anything that is not in the lock.
+	pip := watchedArgs(script, "pip", "install", "--disable-pip-version-check", "-q", "--require-hashes", "-r", lock)
 	if _, err := run(ctx, inst.folder, inst.venvPython(), pip...); err != nil {
 		return fmt.Errorf("install the requirements: %w", err)
 	}
@@ -326,12 +367,9 @@ func childEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
-// run executes one command with the watchdog's pipe: its stdin is a pipe the app holds until the command exits, so the
-// command ends with the app. It returns the output; a failure carries the end of it.
+// run executes one command and returns its output; a failure carries the end of it. Its stdin is a pipe the app holds until
+// the command exits: a command run under the watchdog reads it and ends with the app (see watchdog.py).
 func run(ctx context.Context, dir string, name string, args ...string) (string, error) {
-	// Linux ends the child with the thread that started it (see isolate), so the thread is kept until the child is done.
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	command := exec.CommandContext(ctx, name, args...) //nolint:gosec // fixed commands over paths the engine owns
 	command.Dir = dir
 	command.Env = childEnv()
