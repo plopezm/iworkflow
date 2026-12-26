@@ -2,6 +2,7 @@ package searxng
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,14 +19,18 @@ import (
 )
 
 const (
-	healthPath     = "/healthz"
+	// healthPath answers with the instance name, which is the token of this launch.
+	healthPath     = "/config"
 	healthInterval = 200 * time.Millisecond
 	logFile        = "server.log"
+	settingsFile   = "settings.yml"
 )
 
 // settingsTemplate keeps the defaults of the release and changes only what the app needs: loopback, JSON answers, no rate
-// limiter (the only client is the app).
+// limiter (the only client is the app). The instance name is the launch's token, which the health check reads back.
 const settingsTemplate = `use_default_settings: true
+general:
+  instance_name: "%s"
 server:
   bind_address: "127.0.0.1"
   port: %d
@@ -54,31 +59,53 @@ func (p *process) Stop() {
 	<-p.done
 }
 
-// Start launches the installed instance on a free loopback port and waits until it answers.
+// Start launches the installed instance on a free loopback port and waits until it answers with its token.
 func (e *Engine) Start(ctx context.Context) (outbound.LocalSearchProcess, error) {
+	inst, err := e.locate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !inst.ready() {
+		return nil, errors.New("SearXNG is not installed: install it first")
+	}
 	port, err := freePort(ctx)
 	if err != nil {
 		return nil, err
 	}
-	key, err := secretKey()
+	key, err := randomToken()
 	if err != nil {
 		return nil, err
 	}
-	settings := filepath.Join(e.dir(), "settings.yml")
-	if err := os.WriteFile(settings, fmt.Appendf(nil, settingsTemplate, port, key), 0o600); err != nil {
+	token, err := randomToken()
+	if err != nil {
+		return nil, err
+	}
+	settings := filepath.Join(inst.folder, settingsFile)
+	if err := os.WriteFile(settings, fmt.Appendf(nil, settingsTemplate, token, port, key), 0o600); err != nil {
 		return nil, fmt.Errorf("write the SearXNG settings: %w", err)
 	}
-	log, err := os.OpenFile(filepath.Join(e.dir(), logFile), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	script, err := writeWatchdog(inst.folder)
+	if err != nil {
+		return nil, err
+	}
+	log, err := os.OpenFile(filepath.Join(inst.folder, logFile), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open the SearXNG log: %w", err)
 	}
-	command := exec.Command(e.venvPython(), "-m", "searx.webapp") //nolint:gosec,noctx // a path the engine owns; Stop ends the process, not a context
-	command.Dir = e.sourceDir()
+	command := exec.Command(inst.venvPython(), script, "searx.webapp") //nolint:gosec,noctx // a path the engine owns; Stop ends the process, not a context
+	command.Dir = inst.sourceDir()
 	command.Env = childEnv("SEARXNG_SETTINGS_PATH=" + settings)
 	command.Stdout = log
 	command.Stderr = log
 	command.WaitDelay = 2 * time.Second
 	isolate(command)
+	// The app keeps this pipe's write end open for the whole life of the instance: when the app exits, the watchdog sees
+	// end of file and ends SearXNG. Wait closes the pipe once the instance is gone.
+	stdin, err := command.StdinPipe()
+	if err != nil {
+		_ = log.Close()
+		return nil, fmt.Errorf("start SearXNG: %w", err)
+	}
 
 	instance := &process{url: "http://127.0.0.1:" + strconv.Itoa(port), done: make(chan struct{})}
 	started := make(chan error, 1)
@@ -98,6 +125,7 @@ func (e *Engine) Start(ctx context.Context) (outbound.LocalSearchProcess, error)
 	}()
 	if err := <-started; err != nil {
 		<-instance.done
+		_ = stdin.Close()
 		return nil, fmt.Errorf("start SearXNG: %w", err)
 	}
 	instance.stop = func() {
@@ -107,31 +135,24 @@ func (e *Engine) Start(ctx context.Context) (outbound.LocalSearchProcess, error)
 			_ = kill(command) // It may have just exited; done is what confirms it.
 		}
 	}
-	if err := e.waitHealthy(ctx, instance); err != nil {
+	if err := waitHealthy(ctx, instance, token, e.startTimeout); err != nil {
 		instance.Stop()
-		return nil, fmt.Errorf("start SearXNG: %w: %s", err, e.logTail())
+		return nil, fmt.Errorf("start SearXNG: %w: %s", err, logTail(inst.folder))
 	}
 	return instance, nil
 }
 
-// waitHealthy returns once the instance answers, or fails when it exits or takes too long.
-func (e *Engine) waitHealthy(ctx context.Context, instance *process) error {
-	ctx, cancel := context.WithTimeout(ctx, e.startTimeout)
+// waitHealthy returns once the launched instance answers with its token, or fails when it exits or takes too long. Another
+// listener on the port answers with another name, so it is not accepted.
+func waitHealthy(ctx context.Context, instance *process, token string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
 	ticker := time.NewTicker(healthInterval)
 	defer ticker.Stop()
 	for {
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, instance.url+healthPath, nil)
-		if err != nil {
-			return fmt.Errorf("health check: %w", err)
-		}
-		if response, err := client.Do(request); err == nil {
-			_, _ = io.Copy(io.Discard, response.Body) // Only the status matters.
-			_ = response.Body.Close()
-			if response.StatusCode == http.StatusOK {
-				return nil
-			}
+		if err := probe(ctx, client, instance.url, token); err == nil {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
@@ -143,8 +164,34 @@ func (e *Engine) waitHealthy(ctx context.Context, instance *process) error {
 	}
 }
 
-func (e *Engine) logTail() string {
-	content, err := os.ReadFile(filepath.Join(e.dir(), logFile))
+// probe asks the instance for its name and accepts it only when the name is this launch's token.
+func probe(ctx context.Context, client *http.Client, base string, token string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+healthPath, nil)
+	if err != nil {
+		return fmt.Errorf("health check: %w", err)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("health check: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("health check: status %d", response.StatusCode)
+	}
+	var config struct {
+		InstanceName string `json:"instance_name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&config); err != nil {
+		return fmt.Errorf("health check: %w", err)
+	}
+	if config.InstanceName != token {
+		return errors.New("health check: another instance answers")
+	}
+	return nil
+}
+
+func logTail(folder string) string {
+	content, err := os.ReadFile(filepath.Join(folder, logFile))
 	if err != nil {
 		return ""
 	}

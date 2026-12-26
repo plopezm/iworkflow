@@ -11,7 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,7 +27,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestHelperWebapp is not a test: it is the webapp the fake python runs, serving the port of the settings file.
+// TestHelperWebapp is not a test: it is the webapp the fake python runs. It answers /config with the instance name of its
+// settings, as SearXNG does, or with another name when the test makes it a foreign listener.
 func TestHelperWebapp(t *testing.T) {
 	settings := os.Getenv("SEARXNG_SETTINGS_PATH")
 	if settings == "" {
@@ -36,29 +37,54 @@ func TestHelperWebapp(t *testing.T) {
 	content, err := os.ReadFile(settings)
 	require.NoError(t, err)
 	port := regexp.MustCompile(`port: (\d+)`).FindSubmatch(content)[1]
+	name := string(regexp.MustCompile(`instance_name: "([^"]+)"`).FindSubmatch(content)[1])
+	if os.Getenv("IWF_TEST_FOREIGN") != "" {
+		name = "someone-else"
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "OK") })
+	mux.HandleFunc("/config", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"instance_name":%q}`, name)
+	})
 	server := &http.Server{Addr: "127.0.0.1:" + string(port), Handler: mux, ReadHeaderTimeout: time.Second}
 	require.NoError(t, server.ListenAndServe())
 }
 
-// fakePython writes a python that logs its calls, creates venvs by copying itself and runs webapp as told.
-func fakePython(t *testing.T, webapp string) (python string, calls string) {
+// fakePython writes a python that logs its calls, answers --version with the version file, creates venvs by copying
+// itself, fails pip while the fail-pip file says yes, and runs webapp as the searx.webapp module.
+func fakePython(t *testing.T, dir string, webapp string) string {
 	t.Helper()
-	dir := t.TempDir()
-	calls = filepath.Join(dir, "calls")
-	python = filepath.Join(dir, "python3")
+	python := filepath.Join(dir, "python3")
+	for name, content := range map[string]string{"version": "Python 3.99.0\n", "fail-pip": "no"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
 	script := fmt.Sprintf(`#!/bin/sh
-echo "$*" >> %q
-case "$*" in
---version) echo "Python 3.99.0" ;;
-"-m venv "*) mkdir -p "$3/bin" && cp %q "$3/bin/python" ;;
-"-m pip "*) ;;
-"-m searx.webapp") %s ;;
+echo "$*" >> %[1]q
+case "$1" in
+--version)
+	cat %[2]q
+	;;
+-m)
+	if [ "$2" = venv ]; then
+		mkdir -p "$3/bin" && cp %[3]q "$3/bin/python"
+	fi
+	;;
+*watchdog.py)
+	case "$2" in
+	pip)
+		if [ "$(cat %[4]q)" = yes ]; then
+			echo "pip failed" >&2
+			exit 1
+		fi
+		;;
+	searx.webapp)
+		%[5]s
+		;;
+	esac
+	;;
 esac
-`, calls, python, webapp)
+`, filepath.Join(dir, "calls"), filepath.Join(dir, "version"), python, filepath.Join(dir, "fail-pip"), webapp)
 	require.NoError(t, os.WriteFile(python, []byte(script), 0o700))
-	return python, calls
+	return python
 }
 
 func archive(t *testing.T, files map[string]string) []byte {
@@ -76,112 +102,208 @@ func archive(t *testing.T, files map[string]string) []byte {
 	return buffer.Bytes()
 }
 
+// rig is an engine over a fake python, a local archive server, and the folder holding the fake's files.
+type rig struct {
+	*Engine
+	dir    string
+	python string
+}
+
 // testEngine builds an engine over a fake python and a local archive server.
-func testEngine(t *testing.T, webapp string, files map[string]string) (*Engine, string) {
+func testEngine(t *testing.T, webapp string, files map[string]string) rig {
 	t.Helper()
-	python, calls := fakePython(t, webapp)
+	dir := t.TempDir()
+	python := fakePython(t, dir, webapp)
 	content := archive(t, files)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(content) }))
 	t.Cleanup(server.Close)
 	sum := sha256.Sum256(content)
 	engine := New(filepath.Join(t.TempDir(), "searxng"))
-	engine.python, engine.url, engine.checksum = python, server.URL, hex.EncodeToString(sum[:])
+	engine.pythons, engine.url, engine.checksum = []string{python}, server.URL, hex.EncodeToString(sum[:])
 	engine.startTimeout = 10 * time.Second
-	return engine, calls
+	return rig{Engine: engine, dir: dir, python: python}
 }
 
-func serveWebapp(t *testing.T) string {
+// install is where the engine keeps the installation for the fake python's current version.
+func (r rig) install(t *testing.T) install {
 	t.Helper()
-	binary, err := os.Executable()
+	inst, err := r.locate(context.Background())
 	require.NoError(t, err)
-	return fmt.Sprintf("exec %q -test.run='^TestHelperWebapp$'", binary)
+	return inst
 }
 
-var release = map[string]string{"searxng-abc/requirements.txt": "flask\n", "searxng-abc/searx/webapp.py": "x"}
-
-func callCount(t *testing.T, calls string, prefix string) int {
+// callLines returns the calls the fake python received, one per line.
+func (r rig) callLines(t *testing.T) []string {
 	t.Helper()
-	content, err := os.ReadFile(calls)
+	content, err := os.ReadFile(filepath.Join(r.dir, "calls"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	require.NoError(t, err)
+	return strings.Split(strings.TrimSpace(string(content)), "\n")
+}
+
+func (r rig) callCount(t *testing.T, fragment string) int {
+	t.Helper()
 	count := 0
-	for line := range strings.Lines(string(content)) {
-		if strings.HasPrefix(line, prefix) {
+	for _, line := range r.callLines(t) {
+		if strings.Contains(line, fragment) {
 			count++
 		}
 	}
 	return count
 }
 
-func TestInstallOnce(t *testing.T) {
-	engine, calls := testEngine(t, "true", release)
-	require.NoError(t, engine.Install(context.Background()))
-	require.NoError(t, engine.Install(context.Background()))
+func (r rig) setVersion(t *testing.T, version string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(r.dir, "version"), []byte(version+"\n"), 0o600))
+}
 
-	assert.Equal(t, 1, callCount(t, calls, "-m pip install"))
-	content, err := os.ReadFile(filepath.Join(engine.sourceDir(), "searx", "webapp.py"))
+func (r rig) setPipFails(t *testing.T, fails bool) {
+	t.Helper()
+	answer := "no"
+	if fails {
+		answer = "yes"
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(r.dir, "fail-pip"), []byte(answer), 0o600))
+}
+
+// serveWebapp is the command the fake python runs as searx.webapp: the test binary as a webapp, optionally as a foreign listener.
+func serveWebapp(t *testing.T, foreign bool) string {
+	t.Helper()
+	binary, err := os.Executable()
+	require.NoError(t, err)
+	env := ""
+	if foreign {
+		env = "IWF_TEST_FOREIGN=1 "
+	}
+	return fmt.Sprintf("%sexec %q -test.run='^TestHelperWebapp$'", env, binary)
+}
+
+var release = map[string]string{"searxng-abc/requirements.txt": "flask\n", "searxng-abc/searx/webapp.py": "x"}
+
+func TestInstallOnce(t *testing.T) {
+	r := testEngine(t, "true", release)
+	require.NoError(t, r.Install(context.Background()))
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.Equal(t, 1, r.callCount(t, "pip install"))
+	content, err := os.ReadFile(filepath.Join(r.install(t).sourceDir(), "searx", "webapp.py"))
 	require.NoError(t, err)
 	assert.Equal(t, "x", string(content))
 }
 
-func TestInstallRefusesAnotherArchive(t *testing.T) {
-	engine, calls := testEngine(t, "true", release)
-	engine.checksum = strings.Repeat("0", 64)
+func TestInstallRequiresTheLock(t *testing.T) {
+	r := testEngine(t, "true", release)
+	require.NoError(t, r.Install(context.Background()))
 
-	require.ErrorContains(t, engine.Install(context.Background()), "checksum mismatch")
-	assert.Zero(t, callCount(t, calls, "-m"))
-	assert.NoFileExists(t, filepath.Join(engine.sourceDir(), "requirements.txt"))
+	lines := r.callLines(t)
+	require.Len(t, lines, 3, "the version check, the venv and pip")
+	pip := lines[2]
+	inst := r.install(t)
+	assert.Contains(t, pip, "pip install")
+	assert.Contains(t, pip, "--require-hashes")
+	assert.Contains(t, pip, "-r "+filepath.Join(inst.folder, lockFile))
+	lock, err := os.ReadFile(filepath.Join(inst.folder, lockFile))
+	require.NoError(t, err)
+	assert.Equal(t, requirementsLock, lock)
+}
+
+func TestInstallRefusesAnotherArchive(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.checksum = strings.Repeat("0", 64)
+
+	require.ErrorContains(t, r.Install(context.Background()), "checksum mismatch")
+	assert.Zero(t, r.callCount(t, "-m venv"))
+	assert.Zero(t, r.callCount(t, "pip install"))
+	assert.NoFileExists(t, filepath.Join(r.install(t).sourceDir(), "requirements.txt"))
 }
 
 func TestInstallKeepsFilesInside(t *testing.T) {
-	engine, _ := testEngine(t, "true", map[string]string{"top/../../escape": "x", "top/a/../../../escape": "x"})
+	r := testEngine(t, "true", map[string]string{"top/../../escape": "x", "top/a/../../../escape": "x"})
 	// The cleaned names leave the top folder; whatever is left of them stays under the source folder.
-	_ = engine.Install(context.Background())
+	_ = r.Install(context.Background())
 
-	assert.NoFileExists(t, filepath.Join(engine.root, "escape"))
-	assert.NoFileExists(t, filepath.Join(filepath.Dir(engine.root), "escape"))
+	assert.NoFileExists(t, filepath.Join(r.root, "escape"))
+	assert.NoFileExists(t, filepath.Join(filepath.Dir(r.root), "escape"))
+}
+
+func TestInstallSkipsNamesThatWindowsCannotStore(t *testing.T) {
+	r := testEngine(t, "true", map[string]string{
+		"searxng-abc/requirements.txt":                    "flask\n",
+		"searxng-abc/searx/webapp.py":                     "x",
+		"searxng-abc/utils/templates/searxng.conf:socket": "template",
+	})
+	require.NoError(t, r.Install(context.Background()))
+
+	source := r.install(t).sourceDir()
+	assert.FileExists(t, filepath.Join(source, "searx", "webapp.py"))
+	assert.NoFileExists(t, filepath.Join(source, "utils", "templates", "searxng.conf:socket"))
 }
 
 func TestInstallRedoesAVenvThatIsGone(t *testing.T) {
-	cases := map[string]func(t *testing.T, engine *Engine){
-		"venv removed": func(t *testing.T, engine *Engine) {
-			require.NoError(t, os.RemoveAll(engine.venvDir()))
+	cases := map[string]func(t *testing.T, inst install){
+		"venv removed": func(t *testing.T, inst install) {
+			require.NoError(t, os.RemoveAll(inst.venvDir()))
 		},
-		"python link broken": func(t *testing.T, engine *Engine) {
-			require.NoError(t, os.Remove(engine.venvPython()))
-			require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "gone"), engine.venvPython()))
+		"python link broken": func(t *testing.T, inst install) {
+			require.NoError(t, os.Remove(inst.venvPython()))
+			require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "gone"), inst.venvPython()))
 		},
 	}
 	for name, damage := range cases {
 		t.Run(name, func(t *testing.T) {
-			engine, calls := testEngine(t, "true", release)
-			require.NoError(t, engine.Install(context.Background()))
-			damage(t, engine)
+			r := testEngine(t, "true", release)
+			require.NoError(t, r.Install(context.Background()))
+			damage(t, r.install(t))
 
-			require.NoError(t, engine.Install(context.Background()))
+			require.NoError(t, r.Install(context.Background()))
 
-			assert.Equal(t, 2, callCount(t, calls, "-m pip install"), "the venv is installed again")
-			_, err := os.Stat(engine.venvPython())
+			assert.Equal(t, 2, r.callCount(t, "pip install"), "the venv is installed again")
+			_, err := os.Stat(r.install(t).venvPython())
 			require.NoError(t, err)
 		})
 	}
 }
 
+func TestInstallKeepsTheWorkingInstallWhenTheReplacementFails(t *testing.T) {
+	r := testEngine(t, "true", release)
+	ctx := context.Background()
+	require.NoError(t, r.Install(ctx))
+	working := r.install(t)
+
+	r.setVersion(t, "Python 3.98.0")
+	replacement := r.install(t)
+	require.NotEqual(t, working.folder, replacement.folder, "another python makes another installation")
+	r.setPipFails(t, true)
+	require.ErrorContains(t, r.Install(ctx), "install the requirements")
+
+	assert.FileExists(t, filepath.Join(working.folder, markerFile), "the working installation is kept")
+	assert.FileExists(t, working.venvPython())
+	assert.NoDirExists(t, replacement.folder, "the failed replacement is removed")
+
+	r.setPipFails(t, false)
+	require.NoError(t, r.Install(ctx))
+	assert.NoDirExists(t, working.folder, "the old installation goes once the new one works")
+	assert.FileExists(t, filepath.Join(replacement.folder, markerFile))
+}
+
 func TestInstallKeepsWhatIsNotOurs(t *testing.T) {
-	engine, _ := testEngine(t, "true", release)
+	r := testEngine(t, "true", release)
 	// The user's own folder under the data folder is named like ours, with a file of theirs in it.
-	write(t, filepath.Join(engine.root, "notes.txt"), "mine")
-	write(t, filepath.Join(engine.root, "my-folder", "keep.txt"), "mine")
+	write(t, filepath.Join(r.root, "notes.txt"), "mine")
+	write(t, filepath.Join(r.root, "my-folder", "keep.txt"), "mine")
 	// An older release of ours, which the install removes.
-	old := filepath.Join(engine.root, "0123456789ab")
+	old := filepath.Join(r.root, "0123456789ab")
 	write(t, filepath.Join(old, markerFile), "Python 3.1")
 	write(t, filepath.Join(old, "venv", "bin", "python"), "old")
 
-	require.NoError(t, engine.Install(context.Background()))
+	require.NoError(t, r.Install(context.Background()))
 
-	assert.FileExists(t, filepath.Join(engine.root, "notes.txt"))
-	assert.FileExists(t, filepath.Join(engine.root, "my-folder", "keep.txt"))
+	assert.FileExists(t, filepath.Join(r.root, "notes.txt"))
+	assert.FileExists(t, filepath.Join(r.root, "my-folder", "keep.txt"))
 	assert.NoDirExists(t, old)
-	assert.FileExists(t, filepath.Join(engine.dir(), markerFile))
+	assert.FileExists(t, filepath.Join(r.install(t).folder, markerFile))
 }
 
 func write(t *testing.T, name string, content string) {
@@ -190,26 +312,40 @@ func write(t *testing.T, name string, content string) {
 	require.NoError(t, os.WriteFile(name, []byte(content), 0o600))
 }
 
-func TestInstallWithoutPython(t *testing.T) {
-	engine := New(t.TempDir())
-	engine.python = filepath.Join(t.TempDir(), "missing")
+func TestInstallSkipsAPythonThatDoesNotRun(t *testing.T) {
+	r := testEngine(t, "true", release)
+	// The Windows Store alias fails to run; the next candidate is used.
+	alias := filepath.Join(r.dir, "python-alias")
+	write(t, alias, "#!/bin/sh\necho 'Python was not found' >&2\nexit 9009\n")
+	require.NoError(t, os.Chmod(alias, 0o700))
+	r.pythons = []string{alias, r.python}
 
-	require.ErrorContains(t, engine.Install(context.Background()), "python3 is needed")
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.Equal(t, "Python 3.99.0", r.install(t).version)
+}
+
+func TestInstallWithoutPython(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = []string{filepath.Join(t.TempDir(), "missing")}
+
+	require.ErrorContains(t, r.Install(context.Background()), "python3 is needed")
 }
 
 func TestStartServesOnLoopbackAndStops(t *testing.T) {
-	engine, _ := testEngine(t, serveWebapp(t), release)
-	require.NoError(t, engine.Install(context.Background()))
+	r := testEngine(t, serveWebapp(t, false), release)
+	require.NoError(t, r.Install(context.Background()))
 
-	instance, err := engine.Start(context.Background())
+	instance, err := r.Start(context.Background())
 	require.NoError(t, err)
 	t.Cleanup(instance.Stop)
 
 	assert.True(t, strings.HasPrefix(instance.URL(), "http://127.0.0.1:"))
-	settings, err := os.ReadFile(filepath.Join(engine.dir(), "settings.yml"))
+	settings, err := os.ReadFile(filepath.Join(r.install(t).folder, "settings.yml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(settings), `bind_address: "127.0.0.1"`)
 	assert.Contains(t, string(settings), "- json")
+	assert.Contains(t, string(settings), `instance_name: "`)
 
 	instance.Stop()
 	select {
@@ -217,7 +353,7 @@ func TestStartServesOnLoopbackAndStops(t *testing.T) {
 	default:
 		t.Fatal("Stop returned before the process was gone")
 	}
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, instance.URL()+"/healthz", nil)
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, instance.URL()+healthPath, nil)
 	require.NoError(t, err)
 	response, err := http.DefaultClient.Do(request)
 	if err == nil {
@@ -226,11 +362,30 @@ func TestStartServesOnLoopbackAndStops(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestStartReportsAnExit(t *testing.T) {
-	engine, _ := testEngine(t, "echo boom >&2; exit 3", release)
-	require.NoError(t, engine.Install(context.Background()))
+func TestStartRefusesWhenNotInstalled(t *testing.T) {
+	r := testEngine(t, serveWebapp(t, false), release)
 
-	_, err := engine.Start(context.Background())
+	_, err := r.Start(context.Background())
+
+	require.ErrorContains(t, err, "not installed")
+}
+
+func TestStartRefusesAnotherListener(t *testing.T) {
+	r := testEngine(t, serveWebapp(t, true), release)
+	r.startTimeout = 2 * time.Second
+	require.NoError(t, r.Install(context.Background()))
+
+	_, err := r.Start(context.Background())
+
+	// The child answers, but with another instance name: it is not the process launched here.
+	require.ErrorContains(t, err, "did not answer")
+}
+
+func TestStartReportsAnExit(t *testing.T) {
+	r := testEngine(t, "echo boom >&2; exit 3", release)
+	require.NoError(t, r.Install(context.Background()))
+
+	_, err := r.Start(context.Background())
 
 	require.ErrorContains(t, err, "it exited")
 	assert.Contains(t, err.Error(), "boom")
@@ -238,10 +393,10 @@ func TestStartReportsAnExit(t *testing.T) {
 
 func TestStartKillsWhatTheWebappLeftWhenItExits(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	engine, _ := testEngine(t, fmt.Sprintf("sleep 60 & echo $! > %q; exit 3", pidFile), release)
-	require.NoError(t, engine.Install(context.Background()))
+	r := testEngine(t, fmt.Sprintf("sleep 60 & echo $! > %q; exit 3", pidFile), release)
+	require.NoError(t, r.Install(context.Background()))
 
-	_, err := engine.Start(context.Background())
+	_, err := r.Start(context.Background())
 
 	require.ErrorContains(t, err, "it exited")
 	content, err := os.ReadFile(pidFile)

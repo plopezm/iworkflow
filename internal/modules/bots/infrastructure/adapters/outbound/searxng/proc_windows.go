@@ -6,7 +6,8 @@ import (
 	coreprocess "iworkflow/internal/core/process"
 )
 
-// isolate does nothing: the managed instance is not installed on Windows.
+// isolate does nothing: Windows has no process group to join here. The watchdog ends the child when the app's pipe closes,
+// and kill takes the whole tree.
 func isolate(*exec.Cmd) {}
 
 func kill(command *exec.Cmd) error {

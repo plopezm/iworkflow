@@ -38,12 +38,16 @@ const (
 	maxArchiveBytes  = 64 << 20
 	maxUnpackedBytes = 256 << 20
 	markerFile       = ".installed"
+	// windowsUnsafe are the characters a Windows file name cannot hold. The release ships a few server templates with them
+	// under utils/templates; the app never runs those, so they are left out on every OS, which keeps installs alike.
+	windowsUnsafe = `<>:"|?*`
 )
 
 // Engine implements outbound.LocalSearchEngine under one folder of the data folder.
 type Engine struct {
-	root     string
-	python   string
+	root string
+	// pythons are the commands that may run the install, in order of preference.
+	pythons  []string
 	url      string
 	checksum string
 	client   *http.Client
@@ -56,78 +60,146 @@ var _ outbound.LocalSearchEngine = (*Engine)(nil)
 // New builds the engine. root is the folder it owns, usually <data folder>/searxng.
 func New(root string) *Engine {
 	return &Engine{
-		root: root, python: "python3", url: pinnedArchive, checksum: pinnedChecksum,
+		root: root, pythons: pythonCandidates(runtime.GOOS), url: pinnedArchive, checksum: pinnedChecksum,
 		client: &http.Client{Timeout: downloadTimeout}, startTimeout: time.Minute,
 	}
 }
 
-func (e *Engine) dir() string       { return filepath.Join(e.root, pinnedCommit[:12]) }
-func (e *Engine) sourceDir() string { return filepath.Join(e.dir(), "src") }
-func (e *Engine) venvDir() string   { return filepath.Join(e.dir(), "venv") }
-func (e *Engine) venvPython() string {
-	return filepath.Join(e.venvDir(), "bin", "python")
+// pythonCandidates are the commands tried, in order, to find a python. Windows has no python3 by default: it has python
+// or the py launcher, and a python3 that is only the Store alias, which fails to run and is skipped.
+func pythonCandidates(goos string) []string {
+	if goos == "windows" {
+		return []string{"python3", "python", "py"}
+	}
+	return []string{"python3"}
 }
 
-// Install downloads the pinned source, checks it and installs its requirements in a venv. The marker is written last, so
-// an interrupted installation is started over. It is redone when the system python changes, which breaks a venv.
-func (e *Engine) Install(ctx context.Context) error {
-	if runtime.GOOS == "windows" {
-		return errors.New("the managed SearXNG does not run on Windows: save the address of an instance instead")
+// venvPythonPath is the python inside a venv: Scripts on Windows, bin elsewhere.
+func venvPythonPath(goos string, venv string) string {
+	if goos == "windows" {
+		return filepath.Join(venv, "Scripts", "python.exe")
 	}
-	python, err := exec.LookPath(e.python)
+	return filepath.Join(venv, "bin", "python")
+}
+
+// install is one installation: its folder, the python that made it and that python's version.
+type install struct {
+	folder  string
+	python  string
+	version string
+}
+
+func (i install) sourceDir() string  { return filepath.Join(i.folder, "src") }
+func (i install) venvDir() string    { return filepath.Join(i.folder, "venv") }
+func (i install) venvPython() string { return venvPythonPath(runtime.GOOS, i.venvDir()) }
+func (i install) marker() string     { return filepath.Join(i.folder, markerFile) }
+
+// ready reports whether the installation finished: its marker names this python and its venv still has a python to run.
+// The marker outlives a venv that was deleted or whose python link is broken, so it is not enough on its own.
+func (i install) ready() bool {
+	installed, err := os.ReadFile(i.marker())
+	if err != nil || string(installed) != i.version {
+		return false
+	}
+	_, err = os.Stat(i.venvPython())
+	return err == nil
+}
+
+// locate finds a python that runs and the installation it owns. The folder is named after the release, the lock and the
+// python version, so another python or another lock is another folder, and a working installation is never rebuilt in place.
+func (e *Engine) locate(ctx context.Context) (install, error) {
+	python, version, err := e.findPython(ctx)
 	if err != nil {
-		return fmt.Errorf("python3 is needed to install SearXNG: %w", err)
+		return install{}, err
 	}
+	sum := sha256.New()
+	for _, part := range []string{pinnedCommit, pinnedChecksum, string(requirementsLock), version} {
+		_, _ = sum.Write([]byte(part)) // A hash never fails to write.
+		_, _ = sum.Write([]byte{0})
+	}
+	name := pinnedCommit[:12] + "-" + hex.EncodeToString(sum.Sum(nil))[:12]
+	return install{folder: filepath.Join(e.root, name), python: python, version: version}, nil
+}
+
+// findPython returns the first candidate that runs, with its version. A candidate that is missing or fails to run is skipped.
+func (e *Engine) findPython(ctx context.Context) (string, string, error) {
+	var problems []string
+	for _, name := range e.pythons {
+		python, err := exec.LookPath(name)
+		if err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
+		version, err := run(ctx, "", python, "--version")
+		if err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
+		return python, version, nil
+	}
+	return "", "", fmt.Errorf("python3 is needed to install SearXNG: %s", strings.Join(problems, "; "))
+}
+
+// Install downloads the pinned source, checks it and installs its hashed requirements in a venv. The marker is written last,
+// so an interrupted installation is started over. A working installation of another release or python stays until this one
+// has been installed.
+func (e *Engine) Install(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
-	version, err := run(ctx, "", python, "--version")
+	inst, err := e.locate(ctx)
 	if err != nil {
 		return err
 	}
-	marker := filepath.Join(e.dir(), markerFile)
-	installed, readErr := os.ReadFile(marker)
-	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
-		return fmt.Errorf("read the installation marker: %w", readErr)
+	if !inst.ready() {
+		if err := e.build(ctx, inst); err != nil {
+			return err
+		}
 	}
-	if readErr == nil && string(installed) == version && e.venvReady() {
-		return nil
+	return e.removeOthers(inst)
+}
+
+// build makes the installation in its own folder. A folder that is not ready is partial or broken, so it is started over;
+// a failed build removes its partial folder and leaves the other installations alone.
+func (e *Engine) build(ctx context.Context, inst install) (err error) {
+	if err := os.RemoveAll(inst.folder); err != nil {
+		return fmt.Errorf("remove the broken installation: %w", err)
 	}
-	// Whatever is there is partial, broken or belongs to another python or release.
-	if err := e.removeOwn(); err != nil {
-		return fmt.Errorf("remove the old installation: %w", err)
-	}
-	if err := os.MkdirAll(e.sourceDir(), 0o700); err != nil {
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.RemoveAll(inst.folder))
+		}
+	}()
+	if err := os.MkdirAll(inst.sourceDir(), 0o700); err != nil {
 		return fmt.Errorf("create the installation folder: %w", err)
 	}
-	if err := e.fetchSource(ctx); err != nil {
+	if err := e.fetchSource(ctx, inst); err != nil {
 		return err
 	}
-	if _, err := run(ctx, e.dir(), python, "-m", "venv", e.venvDir()); err != nil {
+	if _, err := run(ctx, inst.folder, inst.python, "-m", "venv", inst.venvDir()); err != nil {
 		return fmt.Errorf("create the virtual environment (is the python venv module installed?): %w", err)
 	}
-	requirements := filepath.Join(e.sourceDir(), "requirements.txt")
-	if _, err := run(ctx, e.dir(), e.venvPython(), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", requirements); err != nil {
+	lock := filepath.Join(inst.folder, lockFile)
+	if err := os.WriteFile(lock, requirementsLock, 0o600); err != nil {
+		return fmt.Errorf("write the requirements lock: %w", err)
+	}
+	script, err := writeWatchdog(inst.folder)
+	if err != nil {
+		return err
+	}
+	// The watchdog ends pip with this process, as it does SearXNG; --require-hashes refuses anything not in the lock.
+	pip := []string{script, "pip", "install", "--disable-pip-version-check", "-q", "--require-hashes", "-r", lock}
+	if _, err := run(ctx, inst.folder, inst.venvPython(), pip...); err != nil {
 		return fmt.Errorf("install the requirements: %w", err)
 	}
-	if err := os.WriteFile(marker, []byte(version), 0o600); err != nil {
+	if err := os.WriteFile(inst.marker(), []byte(inst.version), 0o600); err != nil {
 		return fmt.Errorf("write the installation marker: %w", err)
 	}
 	return nil
 }
 
-// venvReady reports whether the venv still has a python to run. The marker outlives a venv that was deleted or whose python
-// link is broken, so it is not enough on its own.
-func (e *Engine) venvReady() bool {
-	_, err := os.Stat(e.venvPython())
-	return err == nil
-}
-
-// removeOwn removes this release's folder and the folders of older releases of ours, which are the ones holding the
-// marker. Anything else under root is the user's and stays.
-func (e *Engine) removeOwn() error {
-	if err := os.RemoveAll(e.dir()); err != nil {
-		return fmt.Errorf("remove %s: %w", e.dir(), err)
-	}
+// removeOthers removes the installations of other releases and pythons. Only folders holding our marker are removed;
+// anything else under root is the user's and stays.
+func (e *Engine) removeOthers(inst install) error {
 	entries, err := os.ReadDir(e.root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -135,12 +207,11 @@ func (e *Engine) removeOwn() error {
 	if err != nil {
 		return fmt.Errorf("read %s: %w", e.root, err)
 	}
-	current := filepath.Base(e.dir())
 	for _, entry := range entries {
-		if !entry.IsDir() || entry.Name() == current {
+		folder := filepath.Join(e.root, entry.Name())
+		if !entry.IsDir() || folder == inst.folder {
 			continue
 		}
-		folder := filepath.Join(e.root, entry.Name())
 		if _, err := os.Stat(filepath.Join(folder, markerFile)); err != nil {
 			continue
 		}
@@ -152,7 +223,7 @@ func (e *Engine) removeOwn() error {
 }
 
 // fetchSource downloads the archive, verifies its checksum and only then unpacks it.
-func (e *Engine) fetchSource(ctx context.Context) (err error) {
+func (e *Engine) fetchSource(ctx context.Context, inst install) (err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, e.url, nil)
 	if err != nil {
 		return fmt.Errorf("download SearXNG: %w", err)
@@ -165,7 +236,7 @@ func (e *Engine) fetchSource(ctx context.Context) (err error) {
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("download SearXNG: status %d", response.StatusCode)
 	}
-	archive, err := os.CreateTemp(e.dir(), "source-*.tar.gz")
+	archive, err := os.CreateTemp(inst.folder, "source-*.tar.gz")
 	if err != nil {
 		return fmt.Errorf("download SearXNG: %w", err)
 	}
@@ -180,14 +251,15 @@ func (e *Engine) fetchSource(ctx context.Context) (err error) {
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("unpack SearXNG: %w", err)
 	}
-	if err := unpack(archive, e.sourceDir()); err != nil {
+	if err := unpack(archive, inst.sourceDir()); err != nil {
 		return fmt.Errorf("unpack SearXNG: %w", err)
 	}
 	return nil
 }
 
 // unpack extracts the folders and regular files of the archive, dropping its top folder. os.Root keeps every path inside
-// dest; links are skipped (the release has one, in its server templates, which is not needed to run).
+// dest; links are skipped (the release has one, in its server templates, which is not needed to run), and so are names
+// that a Windows file system cannot hold.
 func unpack(archive io.Reader, dest string) (err error) {
 	compressed, err := gzip.NewReader(archive)
 	if err != nil {
@@ -208,7 +280,7 @@ func unpack(archive io.Reader, dest string) (err error) {
 			return fmt.Errorf("read the archive: %w", err)
 		}
 		_, name, found := strings.Cut(path.Clean(header.Name), "/")
-		if !found {
+		if !found || strings.ContainsAny(name, windowsUnsafe) {
 			continue
 		}
 		switch header.Typeflag {
@@ -237,12 +309,13 @@ func writeFile(root *os.Root, name string, content io.Reader) (err error) {
 	return err //nolint:wrapcheck // The caller names the file.
 }
 
-// childEnv is the environment of python: what it needs to run and to reach the network, never the app's own settings or
-// credentials.
+// childEnv is the environment of python: what it needs to run and to reach the network, and on Windows what the system
+// libraries read from the environment. Never the app's own settings or credentials.
 func childEnv(extra ...string) []string {
 	names := []string{
 		"PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "PIP_INDEX_URL",
 		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+		"SystemRoot", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "PATHEXT", "ComSpec",
 	}
 	env := make([]string, 0, len(names)+len(extra))
 	for _, name := range names {
@@ -253,7 +326,8 @@ func childEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
-// run executes one installation command and returns its output; a failure carries the end of it.
+// run executes one command with the watchdog's pipe: its stdin is a pipe the app holds until the command exits, so the
+// command ends with the app. It returns the output; a failure carries the end of it.
 func run(ctx context.Context, dir string, name string, args ...string) (string, error) {
 	// Linux ends the child with the thread that started it (see isolate), so the thread is kept until the child is done.
 	runtime.LockOSThread()
@@ -264,7 +338,12 @@ func run(ctx context.Context, dir string, name string, args ...string) (string, 
 	command.WaitDelay = 5 * time.Second
 	isolate(command)
 	command.Cancel = func() error { return kill(command) }
+	stdin, err := command.StdinPipe()
+	if err != nil {
+		return "", fmt.Errorf("run %s: %w", filepath.Base(name), err)
+	}
 	output, err := command.CombinedOutput()
+	_ = stdin.Close() // The child has exited and Wait closed the pipe already; closing it again is harmless.
 	if err != nil {
 		return "", fmt.Errorf("run %s: %w: %s", filepath.Base(name), err, tail(output))
 	}
@@ -281,11 +360,11 @@ func tail(output []byte) string {
 	return string(text)
 }
 
-// secretKey is a fresh key for each launch: SearXNG refuses to start with its default one.
-func secretKey() (string, error) {
+// randomToken is a fresh hex token: the secret key SearXNG refuses to run without, and the name each launch answers with.
+func randomToken() (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("generate the secret key: %w", err)
+		return "", fmt.Errorf("generate a token: %w", err)
 	}
 	return hex.EncodeToString(raw), nil
 }
