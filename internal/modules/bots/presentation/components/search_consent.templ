@@ -1,0 +1,32 @@
+package components
+
+import "iworkflow/internal/modules/bots/presentation/state"
+
+// SearchConsentPlaceholder is where the first-run dialog of the managed search loads. It asks for the dialog once the page is
+// shown; the answer replaces it, and an empty answer removes it.
+templ SearchConsentPlaceholder() {
+	<div id={ state.SearchConsentSlotID } hx-get={ state.SearchConsentPromptPath } hx-trigger="load" hx-swap="outerHTML"></div>
+}
+
+// SearchConsentWaiting holds the slot while an earlier first-run question is open. The answer to that question sends an event
+// to the body, and the slot asks for the dialog then. Until that, nothing is shown.
+templ SearchConsentWaiting() {
+	<div id={ state.SearchConsentSlotID } hx-get={ state.SearchConsentPromptPath } hx-trigger={ searchConsentWaitTrigger } hx-swap="outerHTML"></div>
+}
+
+// SearchConsentPrompt is the first-run dialog that asks whether the managed search instance may be installed. Both buttons
+// store the answer and remove the dialog: nothing is installed without a yes.
+templ SearchConsentPrompt() {
+	<div id={ state.SearchConsentID } class="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">
+		<div class="stack w-full max-h-[90dvh] overflow-y-auto rounded-3xl border border-border/60 bg-surface/95 p-6 animate-scale-in sm:max-w-md" role="dialog" aria-modal="true" aria-labelledby="bots-search-consent-title">
+			<h2 id="bots-search-consent-title" class="text-lg font-semibold text-fg">{ msgSearchConsentTitle.T(ctx) }</h2>
+			<p class="muted text-sm">{ msgSearchConsentIntro.T(ctx) }</p>
+			<p class="muted text-sm">{ msgSearchConsentDetails.T(ctx) }</p>
+			<div class="row flex-wrap justify-end gap-2">
+				<button type="button" class="btn-secondary" { searchConsentAnswerAttrs(false)... }>{ msgSearchConsentNo.T(ctx) }</button>
+				<button type="button" class="btn-primary" { searchConsentAnswerAttrs(true)... }>{ msgSearchConsentYes.T(ctx) }</button>
+			</div>
+			<p class="muted text-xs">{ msgSearchConsentFooter.T(ctx) }</p>
+		</div>
+	</div>
+}

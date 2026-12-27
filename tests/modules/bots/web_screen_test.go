@@ -96,3 +96,75 @@ func TestUnknownSearchProviderIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, found)
 }
+
+// The route of the managed instance answers only its own content: the form is not rendered again by the refresh.
+func TestWebStatusRouteAnswersOnlyTheInstance(t *testing.T) {
+	env := screenSetup(t)
+	env.search.status = outbound.LocalSearchStatus{Phase: outbound.LocalSearchRunning, URL: "http://127.0.0.1:4100"}
+
+	rec := env.do(t, http.MethodGet, "/bots/web/status", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, "running at http://127.0.0.1:4100")
+	assert.Contains(t, body, `data-web-phase="running"`)
+	assert.NotContains(t, body, "<section", "the refresh answers the instance, not the screen")
+	assert.NotContains(t, body, "<form")
+	assert.NotContains(t, body, "api_key")
+}
+
+// Each phase of the managed instance is said in words on the route the tab refreshes.
+func TestWebStatusRouteShowsEachPhase(t *testing.T) {
+	cases := []struct {
+		status outbound.LocalSearchStatus
+		want   string
+	}{
+		{outbound.LocalSearchStatus{Phase: outbound.LocalSearchOff}, "not running"},
+		{outbound.LocalSearchStatus{Phase: outbound.LocalSearchDisabled}, "IWF_SEARXNG"},
+		{outbound.LocalSearchStatus{Phase: outbound.LocalSearchInstalling}, "installing"},
+		{outbound.LocalSearchStatus{Phase: outbound.LocalSearchStarting}, "starting"},
+		{outbound.LocalSearchStatus{Phase: outbound.LocalSearchFailed, Detail: "no network"}, "failed: no network"},
+	}
+	for _, tc := range cases {
+		env := screenSetup(t)
+		env.search.status = tc.status
+		rec := env.do(t, http.MethodGet, "/bots/web/status", nil)
+		require.Equal(t, http.StatusOK, rec.Code, "phase %s", tc.status.Phase)
+		assert.Contains(t, rec.Body.String(), tc.want, "phase %s", tc.status.Phase)
+	}
+}
+
+// With the managed instance on, Turn off returns to the automatic search: the provider goes, the instance does not stop
+// being offered, and the notice says so.
+func TestTurningWebSearchOffReturnsToTheAutomaticSearch(t *testing.T) {
+	env := screenSetup(t)
+	ctx := context.Background()
+	env.search.status = outbound.LocalSearchStatus{Phase: outbound.LocalSearchRunning, URL: "http://127.0.0.1:4100"}
+	require.NoError(t, env.web.SaveSearchSettings(ctx, outbound.SearchSettings{Provider: "exa", APIKey: webTypedKey}))
+
+	rec := env.do(t, http.MethodPost, "/bots/web/delete", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "Back to the automatic local search.")
+	assert.NotContains(t, rec.Body.String(), "Web search is off.")
+	_, found, err := env.web.GetSearchSettings(ctx)
+	require.NoError(t, err)
+	assert.False(t, found, "the provider and its key are removed")
+
+	page := env.render(t, env.handlers.WebPage(ctx))
+	assert.Contains(t, page, "Automatic:")
+	assert.NotContains(t, page, webTypedKey, "the key is not shown")
+}
+
+// A saved provider takes precedence, and the screen says the managed instance is not used; with it off there is nothing to say.
+func TestSavedProviderSaysTheManagedInstanceIsNotUsed(t *testing.T) {
+	const note = "is not used while a provider is saved"
+	ctx := context.Background()
+
+	env := screenSetup(t)
+	env.search.status = outbound.LocalSearchStatus{Phase: outbound.LocalSearchRunning, URL: "http://127.0.0.1:4100"}
+	require.NoError(t, env.web.SaveSearchSettings(ctx, outbound.SearchSettings{Provider: "brave", APIKey: webTypedKey}))
+	assert.Contains(t, env.render(t, env.handlers.WebPage(ctx)), note)
+
+	off := screenSetup(t)
+	require.NoError(t, off.web.SaveSearchSettings(ctx, outbound.SearchSettings{Provider: "brave", APIKey: webTypedKey}))
+	assert.NotContains(t, off.render(t, off.handlers.WebPage(ctx)), note)
+}

@@ -16,6 +16,7 @@ import (
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/core/web"
 	agentsettingscomponents "iworkflow/internal/modules/agent_settings/presentation/components"
+	botscomponents "iworkflow/internal/modules/bots/presentation/components"
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
 	usagelimitscomponents "iworkflow/internal/modules/usage_limits/presentation/components"
 )
@@ -109,7 +110,11 @@ func shellPage(boardSidebar templ.Component, version string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</div><script type=\"module\" src=\"/static/js/ui.js\"></script> <script type=\"module\" src=\"/static/js/schedules_focus.js\"></script> <script type=\"module\" src=\"/static/js/changes_focus.js\"></script> <script type=\"module\" src=\"/static/js/chat_screen.js\"></script> <script type=\"module\" src=\"/static/js/language.js\"></script> <script type=\"module\" src=\"/static/js/panel_resize.js\"></script> <script type=\"module\" src=\"/static/js/diff_resize.js\"></script> <script type=\"module\" src=\"/static/js/diff_project_memory.js\"></script> <script type=\"module\" src=\"/static/js/notifications.js\"></script> <script type=\"module\" src=\"/static/js/dock.js\"></script> <script type=\"module\" src=\"/static/js/transcript.js\"></script> <script type=\"module\" src=\"/static/js/image_zoom.js\"></script> <script type=\"module\" src=\"/static/js/file_links.js\"></script> <script type=\"module\" src=\"/static/js/color_picker.js\"></script> <script type=\"module\" src=\"/static/js/task_form.js\"></script> <script type=\"module\" src=\"/static/js/graph.js\"></script> <script type=\"module\" src=\"/static/js/code.js\"></script> <script type=\"module\" src=\"/static/js/md_view.js\"></script> <script type=\"module\" src=\"/static/js/sidebar_active.js\"></script> <script type=\"module\" src=\"/static/js/sidebar_groups.js\"></script> <script type=\"module\" src=\"/static/js/group_prompt.js\"></script> <script type=\"module\" src=\"/static/js/confirm_dialog.js\"></script> <script type=\"module\" src=\"/static/js/group_manager.js\"></script> <script type=\"module\" src=\"/static/js/sidebar_search.js\"></script> <script type=\"module\" src=\"/static/js/searchable_select.js\"></script> <script type=\"module\" src=\"/static/js/branch_select_all.js\"></script> <script type=\"module\" src=\"/static/js/file_search.js\"></script> <script type=\"module\" src=\"/static/js/keep_scroll.js\"></script>")
+			templ_7745c5c3_Err = botscomponents.SearchConsentPlaceholder().Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</div><script type=\"module\" src=\"/static/js/ui.js\"></script> <script type=\"module\" src=\"/static/js/schedules_focus.js\"></script> <script type=\"module\" src=\"/static/js/changes_focus.js\"></script> <script type=\"module\" src=\"/static/js/chat_screen.js\"></script> <script type=\"module\" src=\"/static/js/language.js\"></script> <script type=\"module\" src=\"/static/js/first_run.js\"></script> <script type=\"module\" src=\"/static/js/panel_resize.js\"></script> <script type=\"module\" src=\"/static/js/diff_resize.js\"></script> <script type=\"module\" src=\"/static/js/diff_project_memory.js\"></script> <script type=\"module\" src=\"/static/js/notifications.js\"></script> <script type=\"module\" src=\"/static/js/dock.js\"></script> <script type=\"module\" src=\"/static/js/transcript.js\"></script> <script type=\"module\" src=\"/static/js/image_zoom.js\"></script> <script type=\"module\" src=\"/static/js/file_links.js\"></script> <script type=\"module\" src=\"/static/js/color_picker.js\"></script> <script type=\"module\" src=\"/static/js/task_form.js\"></script> <script type=\"module\" src=\"/static/js/graph.js\"></script> <script type=\"module\" src=\"/static/js/code.js\"></script> <script type=\"module\" src=\"/static/js/md_view.js\"></script> <script type=\"module\" src=\"/static/js/sidebar_active.js\"></script> <script type=\"module\" src=\"/static/js/sidebar_groups.js\"></script> <script type=\"module\" src=\"/static/js/group_prompt.js\"></script> <script type=\"module\" src=\"/static/js/confirm_dialog.js\"></script> <script type=\"module\" src=\"/static/js/group_manager.js\"></script> <script type=\"module\" src=\"/static/js/sidebar_search.js\"></script> <script type=\"module\" src=\"/static/js/searchable_select.js\"></script> <script type=\"module\" src=\"/static/js/branch_select_all.js\"></script> <script type=\"module\" src=\"/static/js/file_search.js\"></script> <script type=\"module\" src=\"/static/js/keep_scroll.js\"></script>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -148,7 +153,7 @@ func sidebar(boardSidebar templ.Component, version string) templ.Component {
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(msgBrand.T(ctx))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 74, Col: 20}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 77, Col: 20}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 		if templ_7745c5c3_Err != nil {
@@ -166,7 +171,7 @@ func sidebar(boardSidebar templ.Component, version string) templ.Component {
 			var templ_7745c5c3_Var6 string
 			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(version)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 76, Col: 96}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 79, Col: 96}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 			if templ_7745c5c3_Err != nil {
@@ -293,7 +298,7 @@ func navLinks(entries []navEntry, label string, class string) templ.Component {
 				var templ_7745c5c3_Var11 string
 				templ_7745c5c3_Var11, templ_7745c5c3_Err = templruntime.NewAttributeExpression(label).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 100, Col: 66}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 103, Col: 66}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
 				if templ_7745c5c3_Err != nil {
@@ -337,7 +342,7 @@ func navLinks(entries []navEntry, label string, class string) templ.Component {
 					var templ_7745c5c3_Var13 string
 					templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Icon)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 103, Col: 67}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 106, Col: 67}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 					if templ_7745c5c3_Err != nil {
@@ -350,7 +355,7 @@ func navLinks(entries []navEntry, label string, class string) templ.Component {
 					var templ_7745c5c3_Var14 string
 					templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Title(ctx))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 104, Col: 23}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 107, Col: 23}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 					if templ_7745c5c3_Err != nil {
@@ -410,7 +415,7 @@ func emptyGroupEntries() templ.Component {
 				var templ_7745c5c3_Var17 string
 				templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Icon)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 115, Col: 93}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 118, Col: 93}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var17))
 				if templ_7745c5c3_Err != nil {
@@ -423,7 +428,7 @@ func emptyGroupEntries() templ.Component {
 				var templ_7745c5c3_Var18 string
 				templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Title(ctx))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 116, Col: 21}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 119, Col: 21}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 				if templ_7745c5c3_Err != nil {
@@ -465,7 +470,7 @@ func emptyGroupBody() templ.Component {
 		var templ_7745c5c3_Var20 string
 		templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(msgEmptyGroup.T(ctx))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 124, Col: 54}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 127, Col: 54}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
 		if templ_7745c5c3_Err != nil {
@@ -512,7 +517,7 @@ func notMigratedPane() templ.Component {
 		var templ_7745c5c3_Var22 string
 		templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(msgNotMigrated.T(ctx))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 134, Col: 55}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/app/shell.templ`, Line: 137, Col: 55}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
 		if templ_7745c5c3_Err != nil {

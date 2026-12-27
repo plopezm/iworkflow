@@ -9,7 +9,37 @@ const (
 	WebPath       = "/bots/web"
 	WebSavePath   = "/bots/web/save"
 	WebDeletePath = "/bots/web/delete"
+	// WebStatusPath answers the state of the managed search instance: the content of WebInstanceID, refreshed by the tab.
+	WebStatusPath = "/bots/web/status"
+	// WebLocalEnablePath and WebLocalDisablePath turn the managed search instance on and off from the tab.
+	WebLocalEnablePath  = "/bots/web/local/enable"
+	WebLocalDisablePath = "/bots/web/local/disable"
 )
+
+// WebInstanceID is the element that shows the managed search instance. It listens for the refresh and keeps its place: only
+// its content is morphed.
+const WebInstanceID = "bots-web-instance"
+
+// SearchPhase is where the managed search instance stands, as the tab shows it. It mirrors the phases the app reports.
+type SearchPhase string
+
+// The phases the web search tab shows.
+const (
+	SearchOff        SearchPhase = "off"
+	SearchDisabled   SearchPhase = "disabled"
+	SearchNotEnabled SearchPhase = "not_enabled"
+	SearchInstalling SearchPhase = "installing"
+	SearchStarting   SearchPhase = "starting"
+	SearchRunning    SearchPhase = "running"
+	SearchFailed     SearchPhase = "failed"
+)
+
+// SearchInstance is the managed search instance on the screen. URL is set while it runs; Detail only after a failure.
+type SearchInstance struct {
+	Phase  SearchPhase
+	URL    string
+	Detail string
+}
 
 // Notices of the web search screen and of the network exceptions.
 const (
@@ -21,6 +51,10 @@ const (
 	NoticeExceptionAdded Notice = "exception_added"
 	// NoticeExceptionDeleted confirms a removed network exception.
 	NoticeExceptionDeleted Notice = "exception_deleted"
+	// NoticeLocalEnabled confirms that the managed search instance is turned on; it installs when a bot needs it.
+	NoticeLocalEnabled Notice = "local_enabled"
+	// NoticeLocalDisabled confirms that the managed search instance is turned off.
+	NoticeLocalDisabled Notice = "local_disabled"
 )
 
 // WebSearchForm is the web search form. The key is never part of it: the field starts empty and HasKey says whether one
@@ -33,9 +67,12 @@ type WebSearchForm struct {
 	ClearKey   bool
 }
 
-// WebScreen is the web search screen with the outcome of the last action.
+// WebScreen is the web search screen with the outcome of the last action and the managed search instance. LocalOn is the
+// stored answer to the managed search: the toggle shows it, so it does not wait for the supervisor to read the answer.
 type WebScreen struct {
 	Settings WebSearchForm
+	Instance SearchInstance
+	LocalOn  bool
 	Notice   Notice
 	Failure  string
 }

@@ -72,6 +72,7 @@ PORT="$(free_port)"
     GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@localhost \
     IWF_HOME="$IWF_HOME_DIR" \
     IWF_TLS=off \
+    IWF_SEARXNG=off \
     IWF_GENTLE_SHELL_BIN="$PI_BIN" \
     IWF_LOG_LEVEL=debug \
     IWF_PI_BIN="$PI_BIN" \

@@ -14,6 +14,7 @@
 //   skills     Nueva skill -> Cancelar; Editar -> Cancelar; duplicate name   -> "skills: Cancelar..." / "skills: un nombre repetido..."
 //   skills     instructions fold (summary, open and close)                   -> "skills: las instrucciones..."
 //   web        tab from the list; SearXNG without address refused            -> "búsqueda web: ..."
+//   web        instancia local con IWF_SEARXNG=off: desactivada              -> "búsqueda web: la instancia local..."
 //   web        Desactivar la búsqueda web (confirm cancelled / confirmed)    -> "búsqueda web: Desactivar..."
 //   web        Quitar la clave guardada                                      -> "búsqueda web: Quitar la clave..."
 //   every screen at 360 px (no sideways scroll, 44 px controls)              -> "...en 360 px"
@@ -376,6 +377,20 @@ module.exports = {
         await ctx.page.getByText('SearXNG needs the address', { exact: false }).first().waitFor({ timeout: 10000 });
         await checkStep(ctx, 'SearXNG sin dirección');
         ctx.assert((await webForm(ctx).locator('select[name="provider"]').inputValue()) === 'searxng', 'el proveedor elegido no se conserva tras el rechazo');
+      },
+    },
+    {
+      name: 'búsqueda web: la instancia local aparece desactivada con IWF_SEARXNG=off y nunca se instala ni arranca',
+      fn: async (ctx) => {
+        // The suite runs the server with IWF_SEARXNG=off (end2end/go/run_go.sh): the tab must say so, and never show an install.
+        await openWebFromList(ctx);
+        await checkStep(ctx, 'abrir Búsqueda web con la instancia local desactivada');
+        const instance = webScreen(ctx).locator('[data-web-instance]');
+        await instance.locator('[data-web-phase="disabled"]').waitFor({ timeout: 10000 });
+        const text = await instance.innerText();
+        ctx.assert(text.includes('IWF_SEARXNG'), `la instancia local no dice que IWF_SEARXNG la desactiva: ${text}`);
+        ctx.assert(!/instalando|arrancando|en marcha/.test(text), `la instancia local muestra una instalación o un arranque: ${text}`);
+        await checkStep(ctx, 'instancia local desactivada');
       },
     },
     {
