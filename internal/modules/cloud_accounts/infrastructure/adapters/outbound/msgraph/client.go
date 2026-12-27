@@ -47,6 +47,7 @@ type call struct {
 	query    url.Values
 	body     []byte
 	header   http.Header
+	next     string // server-given absolute URL replacing path and query; the caller validates it
 	conflict error
 	out      any
 }
@@ -94,9 +95,12 @@ func (a api) exec(ctx context.Context, c call) error {
 
 // send builds the request from escaped path segments and an encoded query, so user input cannot change its shape.
 func (a api) send(ctx context.Context, client *http.Client, c call) (*http.Response, error) {
-	target := a.base + c.path
-	if len(c.query) > 0 {
-		target += "?" + c.query.Encode()
+	target := c.next
+	if target == "" {
+		target = a.base + c.path
+		if len(c.query) > 0 {
+			target += "?" + c.query.Encode()
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, c.method, target, bytes.NewReader(c.body))
 	if err != nil {

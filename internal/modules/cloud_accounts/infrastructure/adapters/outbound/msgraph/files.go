@@ -16,6 +16,7 @@ import (
 )
 
 const driveFields = "id,name,file,size,lastModifiedDateTime"
+const maxSearchPages = 5 // bounds the pages one search requests, so folders cannot crawl a whole drive
 
 // files implements outbound.Files over the OneDrive API of Microsoft Graph.
 type files struct {
@@ -74,20 +75,47 @@ func (f files) Search(ctx context.Context, query string, limit int) ([]models.Fi
 		values.Set("$orderby", "lastModifiedDateTime desc")
 	}
 
-	var page struct {
-		Value []driveItem `json:"value"`
-	}
-	if err := f.api.exec(ctx, call{method: http.MethodGet, path: path, query: values, out: &page}); err != nil {
-		return nil, err
-	}
-	out := make([]models.FileSummary, 0, len(page.Value))
-	for _, item := range page.Value {
-		if item.File == nil {
-			continue // folders are not files
+	want := clampLimit(limit)
+	out := make([]models.FileSummary, 0, want)
+	c := call{method: http.MethodGet, path: path, query: values}
+	for range maxSearchPages {
+		var page struct {
+			Value    []driveItem `json:"value"`
+			NextLink string      `json:"@odata.nextLink"`
 		}
-		out = append(out, item.summary())
+		c.out = &page
+		if err := f.api.exec(ctx, c); err != nil {
+			return nil, err
+		}
+		for _, item := range page.Value {
+			if item.File == nil {
+				continue // folders are not files
+			}
+			out = append(out, item.summary())
+			if len(out) == want {
+				return out, nil
+			}
+		}
+		if page.NextLink == "" {
+			break
+		}
+		next, err := f.api.nextPage(page.NextLink)
+		if err != nil {
+			return nil, err
+		}
+		c = call{method: http.MethodGet, next: next}
 	}
 	return out, nil
+}
+
+// nextPage accepts a server-given next link only when it is https on the configured Graph host (it gets the credential).
+func (a api) nextPage(link string) (string, error) {
+	base, baseErr := url.Parse(a.base)
+	next, linkErr := url.Parse(link)
+	if baseErr != nil || linkErr != nil || next.Scheme != "https" || !strings.EqualFold(next.Host, base.Host) || next.User != nil {
+		return "", fmt.Errorf("%w: the next page is not on the Graph host", cerrors.ErrProvider)
+	}
+	return next.String(), nil
 }
 
 func (f files) ReadText(ctx context.Context, id string) (models.FileContent, error) {

@@ -228,3 +228,42 @@ func TestFilesUploadConflictIsRefusedNotOverwritten(t *testing.T) {
 	assert.NotContains(t, err.Error(), "body-secret")
 	assert.NotContains(t, err.Error(), "hdr-secret")
 }
+
+func TestFilesSearchFollowsNextPageUntilLimitIsFilled(t *testing.T) {
+	rec := &recorder{}
+	srv, client := newGraph(t, rec, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("$skiptoken") == "" {
+			next := "https://" + r.Host + "/v1.0/me/drive/root/children?$skiptoken=s1"
+			writeJSON(w, http.StatusOK, `{"value":[{"id":"d1","name":"A","folder":{}},{"id":"f1","name":"a.txt","file":{}}],"@odata.nextLink":"`+next+`"}`)
+			return
+		}
+		writeJSON(w, http.StatusOK, `{"value":[{"id":"d2","name":"B","folder":{}},{"id":"f2","name":"b.txt","file":{}},{"id":"f3","name":"c.txt","file":{}}]}`)
+	})
+
+	list, err := msgraph.NewFiles(client, srv.URL+"/v1.0").Search(context.Background(), "", 2)
+	require.NoError(t, err)
+
+	require.Len(t, list, 2)
+	assert.Equal(t, "f1", list[0].ID)
+	assert.Equal(t, "f2", list[1].ID)
+	require.Len(t, rec.all(), 2, "the second page is requested only while the limit is not filled")
+}
+
+func TestFilesSearchRefusesNextLinkOutsideGraphHTTPS(t *testing.T) {
+	cases := map[string]string{
+		"other host": "https://evil.example.com/v1.0/me/drive/root/children?$skiptoken=s1",
+		"plain http": "http://GRAPH_HOST/v1.0/me/drive/root/children?$skiptoken=s1",
+	}
+	for name, link := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := &recorder{}
+			srv, client := newGraph(t, rec, func(w http.ResponseWriter, r *http.Request) {
+				next := strings.Replace(link, "GRAPH_HOST", r.Host, 1)
+				writeJSON(w, http.StatusOK, `{"value":[{"id":"d1","name":"A","folder":{}}],"@odata.nextLink":"`+next+`"}`)
+			})
+			_, err := msgraph.NewFiles(client, srv.URL+"/v1.0").Search(context.Background(), "", 1)
+			require.ErrorIs(t, err, cerrors.ErrProvider)
+			assert.Len(t, rec.all(), 1, "a refused next link is never requested")
+		})
+	}
+}
