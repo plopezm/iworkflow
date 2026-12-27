@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/modules/bots/application"
+	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
@@ -89,19 +90,87 @@ func TestBotSourcesRouteAnIdOnlyToTheSourceThatHasIt(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestBotSourcesReportAFailingSourceAndSkipNilOnes(t *testing.T) {
+// A failing source does not hide the healthy ones: the listing names it as not configured, with its cause, and skips nil sources.
+func TestBotSourcesKeepTheHealthySourcesWhenOneFails(t *testing.T) {
 	failing := stubSource{err: errors.New("store is down")}
-	composite := application.NewBotSources(nil, failing)
+	composite := application.NewBotSources(nil, failing, stubSource{list: []outbound.Integration{stubIntegration{id: "mail_work"}}})
 	uses := integrationsOver(t, &recordingApprovals{}, composite)
 
-	_, _, err := uses.Catalog(context.Background(), "b1", "")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "store is down")
-
-	healthy := application.NewBotSources(nil, stubSource{list: []outbound.Integration{stubIntegration{id: "mail_work"}}})
-	listed, _, err := integrationsOver(t, &recordingApprovals{}, healthy).Catalog(context.Background(), "b1", "")
+	listed, unchecked, err := uses.Catalog(context.Background(), "b1", "")
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
+	assert.Equal(t, "mail_work", listed[0].ID)
+	require.Len(t, unchecked, 1)
+	assert.Contains(t, unchecked[0].Cause, "store is down")
+}
+
+// An id that a healthy source has resolves, whichever source fails.
+func TestBotSourcesResolveAnIdOfAHealthySourceWhenAnotherFails(t *testing.T) {
+	composite := application.NewBotSources(stubSource{err: errors.New("store is down")}, stubSource{list: []outbound.Integration{stubIntegration{id: "mail_work"}}})
+	uses := integrationsOver(t, &recordingApprovals{}, composite)
+
+	listed, _, err := uses.Catalog(context.Background(), "b1", "mail_work")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+
+	out, err := uses.Run(context.Background(), "b1", "mail_work", "list_items", json.RawMessage(`{}`))
+	require.NoError(t, err)
+	assert.Equal(t, "ok", out)
+}
+
+// An id that only the failed source could hold is answered with the cause, not with "unknown integration".
+func TestBotSourcesReturnTheCauseForAnIdOnlyTheFailedSourceCouldHold(t *testing.T) {
+	composite := application.NewBotSources(stubSource{err: errors.New("store is down")})
+	uses := integrationsOver(t, &recordingApprovals{}, composite)
+
+	_, _, err := uses.Catalog(context.Background(), "b1", "mail_work")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, berrors.ErrIntegrationUnavailable)
+	assert.NotErrorIs(t, err, berrors.ErrUnknownIntegration)
+	assert.Contains(t, err.Error(), "store is down")
+
+	_, err = uses.Run(context.Background(), "b1", "mail_work", "list_items", json.RawMessage(`{}`))
+	require.Error(t, err)
+	assert.ErrorIs(t, err, berrors.ErrIntegrationUnavailable)
+	assert.NotErrorIs(t, err, berrors.ErrUnknownIntegration)
+}
+
+// A registered integration still resolves by id when the bot's own source fails.
+func TestRegisteredIntegrationResolvesWhenTheBotSourceFails(t *testing.T) {
+	gate := application.NewToolGate(&recordingApprovals{}, application.NewNotify(application.NotifyDeps{Notifications: &gateNotes{}, Bots: gateBots{}, Clock: gateClock{}, IDs: gateIDs{}}))
+	uses, err := application.NewIntegrations(gate, stubIntegration{id: "github"})
+	require.NoError(t, err)
+	uses = uses.WithBotIntegrations(application.NewBotSources(stubSource{err: errors.New("store is down")}))
+
+	out, err := uses.Run(context.Background(), "b1", "github", "list_items", json.RawMessage(`{}`))
+	require.NoError(t, err)
+	assert.Equal(t, "ok", out)
+}
+
+// A cancelled context propagates through the join instead of becoming a listed failure.
+func TestBotSourcesPropagateCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	composite := application.NewBotSources(stubSource{err: context.Canceled}, stubSource{list: []outbound.Integration{stubIntegration{id: "mail_work"}}})
+	uses := integrationsOver(t, &recordingApprovals{}, composite)
+
+	_, _, err := uses.Catalog(ctx, "b1", "")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// The cause of a failing source holds no credential.
+func TestBotSourcesScrubTheCredentialsOfACause(t *testing.T) {
+	composite := application.NewBotSources(stubSource{err: errors.New("store rejected Bearer abcdefgh12345678 for the bot")}, stubSource{list: []outbound.Integration{stubIntegration{id: "mail_work"}}})
+	uses := integrationsOver(t, &recordingApprovals{}, composite)
+
+	_, unchecked, err := uses.Catalog(context.Background(), "b1", "")
+	require.NoError(t, err)
+	require.Len(t, unchecked, 1)
+	assert.NotContains(t, unchecked[0].Cause, "abcdefgh12345678")
+
+	_, _, err = uses.Catalog(context.Background(), "b1", "mail_work")
+	require.NoError(t, err)
 }
 
 // integrationsOver is the integrations use case of a bot whose own integrations come from source.

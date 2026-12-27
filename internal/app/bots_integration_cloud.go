@@ -23,9 +23,12 @@ type cloudAccess struct {
 }
 
 // cloudBotSource lists the cloud accounts a bot is assigned as its own integrations: one per account, whose id is the alias
-// of the account. A bot with no account sees none; an account is never shown to a bot it is not assigned to.
+// of the account. A bot with no account sees none; an account is never shown to a bot it is not assigned to. An account whose
+// integration cannot be built is listed as not configured, with its cause, so the other accounts still work.
 type cloudBotSource struct {
 	access cloudAccess
+	// build makes the integration of one account. Nil builds it with newCloudIntegration.
+	build func(account cloudmodels.Account, access cloudAccess) (*cloudIntegration, error)
 }
 
 var _ botsoutbound.BotIntegrations = cloudBotSource{}
@@ -36,18 +39,66 @@ func (s cloudBotSource) IntegrationsOf(ctx context.Context, botID string, only s
 	if err != nil {
 		return nil, fmt.Errorf("read the cloud accounts of the bot: %w", err)
 	}
+	build := s.build
+	if build == nil {
+		build = newCloudIntegration
+	}
 	out := make([]botsoutbound.Integration, 0, len(accounts))
 	for _, account := range accounts {
 		if only != "" && account.Alias() != only {
 			continue
 		}
-		integration, err := newCloudIntegration(account, s.access)
+		integration, err := build(account, s.access)
 		if err != nil {
-			return nil, fmt.Errorf("cloud account %s: %w", account.Alias(), err)
+			out = append(out, unavailableCloudAccount{account: account, cause: fmt.Errorf("cloud account %s: %w", account.Alias(), err)})
+			continue
 		}
 		out = append(out, integration)
 	}
 	return out, nil
+}
+
+// unavailableCloudAccount is an account whose integration could not be built. It is listed as not configured with its cause and
+// runs nothing, so the other accounts and the other sources of the bot are unaffected.
+type unavailableCloudAccount struct {
+	account cloudmodels.Account
+	cause   error
+}
+
+var _ botsoutbound.Integration = unavailableCloudAccount{}
+
+// ID is the alias of the account, the name the model uses.
+func (u unavailableCloudAccount) ID() string { return u.account.Alias() }
+
+// Name is the label the user reads.
+func (u unavailableCloudAccount) Name() string {
+	return cloudKindLabel(u.account.Kind()) + " (" + u.account.Alias() + ")"
+}
+
+// Configured reports the failure: the account's integration could not be built, so it is not configured.
+func (u unavailableCloudAccount) Configured(context.Context) (bool, error) {
+	return false, u.cause
+}
+
+// Actions is empty: the account has no action to run.
+func (u unavailableCloudAccount) Actions() []botsmodels.IntegrationAction { return nil }
+
+// Secrets is empty: the account holds no credential the tool can see.
+func (u unavailableCloudAccount) Secrets(context.Context) ([]string, error) { return nil, nil }
+
+// Resource refuses: the account cannot run anything.
+func (u unavailableCloudAccount) Resource(string, json.RawMessage) (string, error) {
+	return "", fmt.Errorf("%w: %w", berrors.ErrIntegrationUnavailable, u.cause)
+}
+
+// Summary refuses: the account cannot run anything.
+func (u unavailableCloudAccount) Summary(string, json.RawMessage) (string, error) {
+	return "", fmt.Errorf("%w: %w", berrors.ErrIntegrationUnavailable, u.cause)
+}
+
+// Execute refuses: the account cannot run anything.
+func (u unavailableCloudAccount) Execute(context.Context, string, json.RawMessage) (string, error) {
+	return "", fmt.Errorf("%w: %w", berrors.ErrIntegrationUnavailable, u.cause)
 }
 
 // cloudIntegration is one cloud account seen by the bots' integrations tool. It maps each typed action to the mail or the drive
