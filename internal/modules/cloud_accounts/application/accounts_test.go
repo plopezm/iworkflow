@@ -256,6 +256,27 @@ func TestSetExchangePasswordRefusesOtherAccountsAndEmptyPasswords(t *testing.T) 
 	assert.Equal(t, 0, vault.puts)
 }
 
+func TestSetClientSecretReplacesTheSecretAndRefusesOtherAccounts(t *testing.T) {
+	store, vault := newFakeStore(), newFakeVault()
+	ctx := context.Background()
+	ids := sequenceIDs()
+	oauth, err := application.NewCreateAccount(store, vault, ids).Execute(ctx, googleInput("g"))
+	require.NoError(t, err)
+	password, err := application.NewCreateAccount(store, vault, ids).Execute(ctx, exchangePasswordInput("ex"))
+	require.NoError(t, err)
+	adfs, err := application.NewCreateAccount(store, vault, ids).Execute(ctx, adfsInput("adfs"))
+	require.NoError(t, err)
+	set := application.NewSetClientSecret(store, vault, passwordBook(store, vault))
+
+	require.NoError(t, set.Execute(ctx, oauth.ID(), "first"))
+	require.NoError(t, set.Execute(ctx, oauth.ID(), "second"))
+	assert.Equal(t, "second", vault.items[vaultKey(oauth.ID(), outbound.SecretClientSecret)], "a second write replaces the first")
+	assert.ErrorIs(t, set.Execute(ctx, password.ID(), "s"), cerrors.ErrWrongAuth)
+	assert.ErrorIs(t, set.Execute(ctx, adfs.ID(), "s"), cerrors.ErrWrongAuth)
+	assert.ErrorIs(t, set.Execute(ctx, oauth.ID(), "  "), cerrors.ErrInvalidAccount)
+	assert.Equal(t, 2, vault.puts, "refused secrets are never stored")
+}
+
 func TestPasswordCredentialsReturnTheStoredPairAndHideThePassword(t *testing.T) {
 	store, vault := newFakeStore(), newFakeVault()
 	ctx := context.Background()

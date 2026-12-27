@@ -17,6 +17,7 @@ type Notice string
 const (
 	NoticeAccountAdded  Notice = "account_added"
 	NoticePasswordSaved Notice = "password_saved"
+	NoticeSecretSaved   Notice = "secret_saved"
 	NoticeBotsSaved     Notice = "bots_saved"
 	NoticeSignInStarted Notice = "sign_in_started"
 	NoticeDisconnected  Notice = "disconnected"
@@ -104,6 +105,8 @@ type Card struct {
 	NoBots      bool
 	CanConnect  bool
 	CanPassword bool
+
+	CanClientSecret bool
 }
 
 // KindsOf lists the provider kinds in the order the form shows them.
@@ -203,6 +206,7 @@ func CardOf(account cloudmodels.Account, bots []outbound.BotRef) Card {
 		CanConnect:  account.Auth() != cloudmodels.AuthPassword,
 		CanPassword: account.Auth() == cloudmodels.AuthPassword,
 	}
+	card.CanClientSecret = account.Auth() == cloudmodels.AuthOAuth
 	assigned := map[string]bool{}
 	for _, id := range account.BotIDs() {
 		assigned[id] = true

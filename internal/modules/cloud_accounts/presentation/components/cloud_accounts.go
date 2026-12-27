@@ -40,6 +40,9 @@ func ConnectURL(accountID string) string { return CardURL(accountID) + "/connect
 // PasswordURL is the route that stores the password of an Exchange password account.
 func PasswordURL(accountID string) string { return CardURL(accountID) + "/password" }
 
+// ClientSecretURL is the route that stores or replaces the client secret of an OAuth account.
+func ClientSecretURL(accountID string) string { return CardURL(accountID) + "/client-secret" }
+
 // BotsURL is the route that assigns the bots of an account.
 func BotsURL(accountID string) string { return CardURL(accountID) + "/bots" }
 
@@ -138,6 +141,8 @@ func noticeText(notice state.Notice) i18n.Msg {
 		return msgNoticeAdded
 	case state.NoticePasswordSaved:
 		return msgNoticePassword
+	case state.NoticeSecretSaved:
+		return msgNoticeSecret
 	case state.NoticeBotsSaved:
 		return msgNoticeBots
 	case state.NoticeSignInStarted:

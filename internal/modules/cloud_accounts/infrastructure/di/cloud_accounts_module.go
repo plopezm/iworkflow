@@ -44,6 +44,7 @@ type Module struct {
 	CreateAccount   *application.CreateAccount
 	StartConnect    *application.StartConnect
 	SetPassword     *application.SetExchangePassword
+	SetClientSecret *application.SetClientSecret
 	AssignBots      *application.AssignBots
 	DeleteAccount   *application.DeleteAccount
 	ListBotAccounts *application.ListBotAccounts
@@ -94,6 +95,7 @@ func NewModule(deps Deps) (*Module, error) {
 		CreateAccount:   application.NewCreateAccount(store, deps.Vault, newID),
 		StartConnect:    application.NewStartConnect(store, deps.Vault, tokens, oauthClient),
 		SetPassword:     application.NewSetExchangePassword(store, deps.Vault, tokens),
+		SetClientSecret: application.NewSetClientSecret(store, deps.Vault, tokens),
 		AssignBots:      application.NewAssignBots(store),
 		DeleteAccount:   application.NewDeleteAccount(store, deps.Vault, tokens),
 		ListBotAccounts: application.NewListBotAccounts(store),
@@ -107,6 +109,7 @@ func NewModule(deps Deps) (*Module, error) {
 		Create:   module.CreateAccount,
 		Connect:  module.StartConnect,
 		Password: module.SetPassword,
+		Secret:   module.SetClientSecret,
 		Assign:   module.AssignBots,
 		Remove:   module.DeleteAccount,
 		Bots:     deps.Bots,

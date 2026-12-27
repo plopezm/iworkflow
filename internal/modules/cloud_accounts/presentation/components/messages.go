@@ -56,6 +56,7 @@ var (
 	msgPending       = i18n.Msg{En: "Waiting for the browser sign-in. Complete it in the browser that opened on this machine.", Es: "Esperando el inicio de sesión en el navegador. Complétalo en el navegador que se ha abierto en esta máquina.", Zh: "正在等待浏览器登录。请在本机打开的浏览器中完成登录。", De: "Warte auf die Anmeldung im Browser. Schließen Sie sie im Browser auf diesem Rechner ab.", Fr: "En attente de la connexion dans le navigateur. Terminez-la dans le navigateur ouvert sur cette machine."}
 	msgOpenLink      = i18n.Msg{En: "Open the sign-in page", Es: "Abrir la página de inicio de sesión", Zh: "打开登录页面", De: "Anmeldeseite öffnen", Fr: "Ouvrir la page de connexion"}
 	msgSavePassword  = i18n.Msg{En: "Save password", Es: "Guardar contraseña", Zh: "保存密码", De: "Passwort speichern", Fr: "Enregistrer le mot de passe"}
+	msgSaveSecret    = i18n.Msg{En: "Save client secret", Es: "Guardar secreto de cliente", Zh: "保存客户端密钥", De: "Client-Geheimnis speichern", Fr: "Enregistrer le secret client"}
 	msgBotsTitle     = i18n.Msg{En: "Bots that may use this account", Es: "Bots que pueden usar esta cuenta", Zh: "可使用此账户的机器人", De: "Bots, die dieses Konto nutzen dürfen", Fr: "Bots autorisés à utiliser ce compte"}
 	msgSaveBots      = i18n.Msg{En: "Save bots", Es: "Guardar bots", Zh: "保存机器人", De: "Bots speichern", Fr: "Enregistrer les bots"}
 	msgDisconnect    = i18n.Msg{En: "Disconnect", Es: "Desconectar", Zh: "断开连接", De: "Trennen", Fr: "Déconnecter"}
@@ -64,6 +65,7 @@ var (
 
 	msgNoticeAdded        = i18n.Msg{En: "Account added. Connect it or set its password.", Es: "Cuenta añadida. Conéctala o define su contraseña.", Zh: "账户已添加。请连接它或设置密码。", De: "Konto hinzugefügt. Verbinden Sie es oder legen Sie das Passwort fest.", Fr: "Compte ajouté. Connectez-le ou définissez son mot de passe."}
 	msgNoticePassword     = i18n.Msg{En: "Password saved.", Es: "Contraseña guardada.", Zh: "密码已保存。", De: "Passwort gespeichert.", Fr: "Mot de passe enregistré."}
+	msgNoticeSecret       = i18n.Msg{En: "Client secret saved.", Es: "Secreto de cliente guardado.", Zh: "客户端密钥已保存。", De: "Client-Geheimnis gespeichert.", Fr: "Secret client enregistré."}
 	msgNoticeBots         = i18n.Msg{En: "Bots saved.", Es: "Bots guardados.", Zh: "机器人已保存。", De: "Bots gespeichert.", Fr: "Bots enregistrés."}
 	msgNoticeSignIn       = i18n.Msg{En: "Sign-in started.", Es: "Inicio de sesión iniciado.", Zh: "登录已开始。", De: "Anmeldung gestartet.", Fr: "Connexion démarrée."}
 	msgNoticeDisconnected = i18n.Msg{En: "Account disconnected.", Es: "Cuenta desconectada.", Zh: "账户已断开。", De: "Konto getrennt.", Fr: "Compte déconnecté."}

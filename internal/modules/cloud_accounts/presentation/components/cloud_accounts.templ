@@ -196,6 +196,12 @@ templ CloudAccountCard(c state.Card) {
 					</div>
 				}
 			</form>
+			if c.CanClientSecret {
+				<form hx-post={ ClientSecretURL(c.ID) } hx-target={ "#" + CardID(c.ID) } hx-swap="morph:outerHTML" class="row flex-wrap items-end gap-2">
+					<label class="stack gap-1.5"><span class="text-sm font-medium text-fg">{ msgSecretLabel.T(ctx) }</span><input type="password" name="client_secret" class="input" autocomplete="off" required/></label>
+					<button type="submit" class="btn-secondary">{ msgSaveSecret.T(ctx) }</button>
+				</form>
+			}
 		}
 	</div>
 }

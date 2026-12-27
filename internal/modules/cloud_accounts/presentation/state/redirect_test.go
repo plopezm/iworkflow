@@ -4,9 +4,20 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/modules/cloud_accounts/domain/models"
 	"iworkflow/internal/modules/cloud_accounts/presentation/state"
 )
+
+func TestOnlyAnOAuthCardOffersTheClientSecretForm(t *testing.T) {
+	google, err := models.NewAccount("a1", "g", models.KindGoogle, models.AuthOAuth, models.Settings{ClientID: "id"})
+	require.NoError(t, err)
+	password, err := models.NewAccount("a2", "ex", models.KindExchange, models.AuthPassword, models.Settings{EWSURL: "https://mail.example.com/EWS/Exchange.asmx", UserName: "u"})
+	require.NoError(t, err)
+	assert.True(t, state.CardOf(google, nil).CanClientSecret)
+	assert.False(t, state.CardOf(password, nil).CanClientSecret)
+}
 
 // The shown redirect URIs must be the ones the OAuth client sends: the loopback host and the /callback path, with the port the
 // listener picks (Google and Microsoft) or the port the user enters (AD FS).

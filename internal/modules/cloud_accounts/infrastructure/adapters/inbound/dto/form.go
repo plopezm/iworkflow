@@ -65,6 +65,11 @@ func PasswordFromForm(form url.Values) string {
 	return form.Get("password")
 }
 
+// ClientSecretFromForm reads the client secret of an OAuth account, exactly as typed: a secret is never trimmed.
+func ClientSecretFromForm(form url.Values) string {
+	return form.Get("client_secret")
+}
+
 // BotIDsFromForm reads the bots an account is assigned to: the checked boxes, blank values dropped.
 func BotIDsFromForm(form url.Values) []string {
 	var ids []string

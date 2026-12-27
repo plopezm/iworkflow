@@ -37,6 +37,7 @@ type Deps struct {
 	Create   *application.CreateAccount
 	Connect  *application.StartConnect
 	Password *application.SetExchangePassword
+	Secret   *application.SetClientSecret
 	Assign   *application.AssignBots
 	Remove   *application.DeleteAccount
 	Bots     outbound.BotCatalog
@@ -62,6 +63,7 @@ func NewHandlers(deps Deps) *Handlers {
 //	GET  /cloud-accounts/accounts/{id}                   the card of an account (?confirm=disconnect asks first)
 //	POST /cloud-accounts/accounts/{id}/connect           start the browser sign-in
 //	POST /cloud-accounts/accounts/{id}/password          store the password of a password account
+//	POST /cloud-accounts/accounts/{id}/client-secret     store the client secret of an OAuth account
 //	POST /cloud-accounts/accounts/{id}/bots              assign the bots of an account
 //	POST /cloud-accounts/accounts/{id}/disconnect        remove the account and its secrets
 func (h *Handlers) Mount(r chi.Router) {
@@ -70,6 +72,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Get("/cloud-accounts/accounts/{id}", h.showCard)
 	r.Post("/cloud-accounts/accounts/{id}/connect", h.connectAccount)
 	r.Post("/cloud-accounts/accounts/{id}/password", h.setPassword)
+	r.Post("/cloud-accounts/accounts/{id}/client-secret", h.setClientSecret)
 	r.Post("/cloud-accounts/accounts/{id}/bots", h.assignBots)
 	r.Post("/cloud-accounts/accounts/{id}/disconnect", h.disconnectAccount)
 }
@@ -164,6 +167,23 @@ func (h *Handlers) setPassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		card.Notice = state.NoticePasswordSaved
+	})
+}
+
+// setClientSecret stores or replaces the client secret of an OAuth account.
+func (h *Handlers) setClientSecret(w http.ResponseWriter, r *http.Request) {
+	accountID := chi.URLParam(r, "id")
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	err := h.deps.Secret.Execute(r.Context(), accountID, dto.ClientSecretFromForm(r.PostForm))
+	h.renderCard(w, r, accountID, func(card *state.Card) {
+		if err != nil {
+			card.Error = err.Error()
+			return
+		}
+		card.Notice = state.NoticeSecretSaved
 	})
 }
 
