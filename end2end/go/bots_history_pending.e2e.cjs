@@ -1,8 +1,8 @@
 // end2end/go/bots_history_pending.e2e.cjs
-// Go-mode e2e of the undo question of a bot's history (odd/tasks/bots.md, T9a; S5, S7, S9, S14). The bot's memory, skills and
-// history are panels of one page (S5): a panel change replaces the panel's content, so an undo question open on the history is
-// gone when the user goes to Conocimiento and back. The question is then asked again on purpose, and the history it returns to
-// shows what was saved meanwhile. The dock keeps one tab per bot, so the change is made from the page's own tabs, never from a
+// Go-mode e2e of the undo question of a bot's history (odd/tasks/bots.md, T9a; S5, S7, S9, S14; odd/tasks/bots-ui-redesign.md,
+// T7 and S11). The bot's memory, skills and history are tabs of one page: an undo question open on the history stays open when
+// the user goes to Conocimiento and back (S11), and the history it returns to shows what was saved meanwhile, through a morph of
+// the same panel (no reload). The dock keeps one tab per bot, so the change is made from the page's own tabs, never from a
 // second tab of the same bot. Every step checks that the document was not reloaded and that the swaps are morphs (see
 // _bots_helpers.cjs). Run it alone with `end2end/go/run_go.sh bots_history_pending`.
 const os = require('os');
@@ -58,7 +58,7 @@ module.exports = {
   name: 'bots_history_pending',
   tests: [
     {
-      name: 'historial: cambiar a Conocimiento y guardar un recuerdo cierra la pregunta de deshacer; al volver, el historial muestra el cambio',
+      name: 'historial: con la pregunta de deshacer abierta, guardar un recuerdo en Conocimiento deja la pregunta abierta y al volver el historial muestra el cambio',
       fn: async (ctx) => {
         await openUndoQuestion(ctx, BOT_MEMORY);
         await openBotTab(ctx, 'Conocimiento', '[data-bot-memory]');
@@ -67,12 +67,12 @@ module.exports = {
 
         await openBotTab(ctx, 'Historial', '[data-bot-changes]');
         await checkStep(ctx, 'volver al historial tras guardar el recuerdo');
-        ctx.assert((await confirmBox(ctx).count()) === 0, 'la pregunta de deshacer sigue abierta tras cambiar de pestaña');
+        ctx.assert((await confirmBox(ctx).count()) === 1, 'la pregunta de deshacer no sigue abierta al volver al historial');
         ctx.assert((await changeRow(ctx, SECOND).count()) === 1, 'el historial no muestra el recuerdo guardado al volver');
       },
     },
     {
-      name: 'historial: cambiar a Conocimiento y guardar una skill cierra la pregunta de deshacer; al volver, el historial sigue al día',
+      name: 'historial: con la pregunta de deshacer abierta, guardar una skill en Conocimiento deja la pregunta abierta y al volver el historial sigue al día',
       fn: async (ctx) => {
         await openUndoQuestion(ctx, BOT_SKILL);
         await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
@@ -87,7 +87,7 @@ module.exports = {
 
         await openBotTab(ctx, 'Historial', '[data-bot-changes]');
         await checkStep(ctx, 'volver al historial tras guardar la skill');
-        ctx.assert((await confirmBox(ctx).count()) === 0, 'la pregunta de deshacer sigue abierta tras cambiar de pestaña');
+        ctx.assert((await confirmBox(ctx).count()) === 1, 'la pregunta de deshacer no sigue abierta al volver al historial');
         ctx.assert((await history(ctx).innerText()).includes(SKILL), 'el historial no muestra la skill guardada al volver');
       },
     },

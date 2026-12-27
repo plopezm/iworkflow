@@ -37,7 +37,7 @@ templ BotScreen(header state.BotHeader, panel templ.Component) {
 			@botHeaderBar(header, false)
 			@botTabRow(header)
 		</div>
-		<div class="flex min-h-0 flex-1 flex-col" data-bot-panel>
+		<div id={ state.BotPanelID(header.ID, header.Active) } class="flex min-h-0 flex-1 flex-col" data-bot-panel data-bot-panel-tab={ string(header.Active) } data-keep-details>
 			@panel
 		</div>
 	</div>
@@ -46,7 +46,7 @@ templ BotScreen(header state.BotHeader, panel templ.Component) {
 // botHeaderBar is the header of a bot: the way back to the bots, its name, its status and its model. An answer that changes the
 // bot sends it out of band (oob), so the header shows the saved name.
 templ botHeaderBar(header state.BotHeader, oob bool) {
-	<header id={ state.BotHeaderID(header.ID) } class="flex flex-wrap items-center gap-2" data-bot-header { botHeaderAttrs(oob)... }>
+	<header id={ state.BotHeaderID(header.ID) } class="flex flex-wrap items-center gap-2" data-bot-header data-bot-id={ header.ID } { botHeaderAttrs(oob)... }>
 		@link.Tab(link.Props{Href: state.BotsPath, Class: "btn-ghost", Role: "button", Reuse: "bots"}) {
 			{ msgBackToBotsTab.T(ctx) }
 		}

@@ -62,7 +62,7 @@ templ memoryRow(botID string, row state.MemoryRow) {
 // memoryEditor is the form of one memory, in its card. An empty ID is a new memory; a refused save keeps the text that was typed.
 templ memoryEditor(form state.MemoryForm, botID string) {
 	@formCard(domID("memory-editor-title", form.ID), pick(form.ID == "", msgNewMemory.T(ctx), msgEditMemory.T(ctx))) {
-		<form id={ domID("memory-editor", form.ID) } class="stack gap-3" hx-post={ state.BotMemorySaveURL(botID) } hx-target={ memoryHost(botID) } hx-swap="morph:outerHTML" data-memory-editor>
+		<form id={ domID("memory-editor", form.ID) } class="stack gap-3" hx-post={ state.BotMemorySaveURL(botID) } hx-target={ memoryHost(botID) } hx-swap="morph:outerHTML" data-memory-editor data-keep-open>
 			if form.ID != "" {
 				<input type="hidden" name="memory_id" value={ form.ID }/>
 			}

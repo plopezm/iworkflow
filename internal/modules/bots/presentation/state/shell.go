@@ -71,6 +71,12 @@ func ParseBotTab(key string) (BotTab, bool) {
 // BotTabURL is the endpoint of one tab of a bot: the whole shell, with that tab open.
 func BotTabURL(id string, tab BotTab) string { return botURL(id, "/tab/"+url.PathEscape(string(tab))) }
 
+// BotPanelID is the id of the panel of one tab of a bot. The panel keeps it from one screen to the next, so a tab that the user
+// left stays the same element when the user comes back to it, and the answer morphs it (S11).
+func BotPanelID(id string, tab BotTab) string {
+	return screenHostID("bot-panel", id) + "-" + string(tab)
+}
+
 // SectionRow is the global section row: the open section, and the number of open permission requests. A count of zero is
 // not shown.
 type SectionRow struct {

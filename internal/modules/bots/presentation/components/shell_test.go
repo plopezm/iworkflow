@@ -120,3 +120,55 @@ func TestBotShellMorphsItsHeaderAndTabsKeepingIDs(t *testing.T) {
 	assert.Contains(t, html, `data-bots-shell`, "the shell carries the target of its navigation")
 	assert.Contains(t, html, `id="bot-header-atlas"`, "the header has a stable id for the answers that change it")
 }
+
+// elementWith returns the opening tag that holds needle, so a test can read the attributes of one element.
+func elementWith(t *testing.T, html string, needle string) string {
+	t.Helper()
+	at := strings.Index(html, needle)
+	require.GreaterOrEqual(t, at, 0, "the markup has no %s", needle)
+	start := strings.LastIndex(html[:at], "<")
+	end := strings.Index(html[at:], ">")
+	require.GreaterOrEqual(t, end, 0)
+	return html[start : at+end+1]
+}
+
+// The panel of a bot's tab keeps its own id, so a tab switch can keep the panel the user left and morph it back into place
+// (S11). Each tab has a different id, and the header carries the bot id the client reads to know which bot the screen shows.
+func TestBotPanelKeepsAStableIDPerTab(t *testing.T) {
+	seen := map[string]state.BotTab{}
+	for _, tab := range state.BotTabOrder() {
+		html := renderES(t, BotScreen(state.BotHeader{ID: "atlas", Name: "Atlas", Active: tab}, templ.NopComponent))
+		panel := elementWith(t, html, `id="`+state.BotPanelID("atlas", tab)+`"`)
+		assert.Contains(t, panel, "data-bot-panel", "the panel of %s is the panel the client keeps", tab)
+		assert.Contains(t, panel, `data-bot-panel-tab="`+string(tab)+`"`, "the panel of %s names its tab", tab)
+		other, dup := seen[state.BotPanelID("atlas", tab)]
+		assert.False(t, dup, "the panel id of %s repeats the one of %v", tab, other)
+		seen[state.BotPanelID("atlas", tab)] = tab
+	}
+	html := renderES(t, BotScreen(state.BotHeader{ID: "atlas", Name: "Atlas", Active: state.BotTabChat}, templ.NopComponent))
+	assert.Contains(t, elementWith(t, html, `data-bot-header`), `data-bot-id="atlas"`, "the header names its bot")
+}
+
+// The expanded details of a bot's tab stay open when the tab comes back (S11): the panel is marked for the details hook, and the
+// editors and the undo confirmation the user opened carry the mark that keeps them through that morph.
+func TestBotPanelKeepsItsDetailsOpen(t *testing.T) {
+	html := renderES(t, BotScreen(state.BotHeader{ID: "atlas", Name: "Atlas", Active: state.BotTabHistory}, templ.NopComponent))
+	panel := elementWith(t, html, `id="`+state.BotPanelID("atlas", state.BotTabHistory)+`"`)
+	assert.Contains(t, panel, "data-keep-details", "the details of the tab keep their state through a morph")
+}
+
+// The editors and the undo confirmation are client state: the server does not render them on a return, so each carries the mark
+// that keeps it through that morph (S11).
+func TestOpenEditorsAndTheUndoConfirmationCarryTheKeepMark(t *testing.T) {
+	cases := map[string]templ.Component{
+		"memory editor":     memoryEditor(state.MemoryForm{}, "atlas"),
+		"skill editor":      skillEditor(state.SkillForm{}, "atlas"),
+		"schedule editor":   scheduleEditor(state.ScheduleForm{}, "atlas"),
+		"mcp editor":        mcpEditor(state.MCPForm{}, "atlas"),
+		"undo confirmation": changeConfirm("atlas", state.ChangeRow{ID: "c1"}),
+	}
+	for name, component := range cases {
+		html := renderES(t, component)
+		assert.Contains(t, html, "data-keep-open", "the %s is client state the morph keeps", name)
+	}
+}

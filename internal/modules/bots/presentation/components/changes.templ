@@ -102,7 +102,7 @@ templ changeRow(botID string, row state.ChangeRow) {
 // changeConfirm is the question an undo asks before it rewrites anything. Its heading takes the focus when it opens, so a
 // screen reader reads the question; the undo is its own button, and cancelling only returns to the list.
 templ changeConfirm(botID string, row state.ChangeRow) {
-	<div role="region" aria-labelledby={ changeQuestionID(row.ID) } class="stack gap-2 rounded-xl border border-border/60 bg-surface p-3" data-change-confirm>
+	<div role="region" aria-labelledby={ changeQuestionID(row.ID) } class="stack gap-2 rounded-xl border border-border/60 bg-surface p-3" data-change-confirm data-keep-open>
 		<h4 id={ changeQuestionID(row.ID) } tabindex="-1" class="text-sm font-semibold text-fg outline-none" data-change-confirm-question>{ msgConfirmQuestion.T(ctx) }</h4>
 		<p class="text-sm text-fg">{ effectText(ctx, row.Action) }</p>
 		<p class="muted text-xs">{ msgEffectNote.T(ctx) }</p>

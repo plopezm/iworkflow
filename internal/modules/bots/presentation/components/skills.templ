@@ -82,7 +82,7 @@ templ skillRow(botID string, row state.SkillRow) {
 // skillEditor is the form of a markdown skill, in its card. A stored skill keeps its name: the field is read-only.
 templ skillEditor(form state.SkillForm, botID string) {
 	@formCard(domID("skill-editor-title", form.Original), pick(form.Original == "", msgNewSkill.T(ctx), msgEditSkill.T(ctx))) {
-		<form id={ domID("skill-editor", form.Original) } class="stack gap-3" hx-post={ state.BotSkillSaveURL(botID) } hx-target={ skillsHost(botID) } hx-swap="morph:outerHTML" data-skill-editor>
+		<form id={ domID("skill-editor", form.Original) } class="stack gap-3" hx-post={ state.BotSkillSaveURL(botID) } hx-target={ skillsHost(botID) } hx-swap="morph:outerHTML" data-skill-editor data-keep-open>
 			if form.Original != "" {
 				<input type="hidden" name="original" value={ form.Original }/>
 			}

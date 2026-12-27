@@ -118,7 +118,7 @@ templ scheduleCard(botID string, row state.ScheduleRow) {
 // it, so the field takes no autofocus.
 templ scheduleEditor(form state.ScheduleForm, botID string) {
 	@formCard(domID("schedule-editor-title", form.ID), pick(form.ID == "", msgNewSchedule.T(ctx), msgEditSchedule.T(ctx))) {
-		<form id={ domID("schedule-editor", form.ID) } class="stack gap-4" hx-post={ state.BotScheduleSaveURL(botID) } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML" data-schedule-editor>
+		<form id={ domID("schedule-editor", form.ID) } class="stack gap-4" hx-post={ state.BotScheduleSaveURL(botID) } hx-target={ schedulesHost(botID) } hx-swap="morph:outerHTML" data-schedule-editor data-keep-open>
 			if form.ID != "" {
 				<input type="hidden" name="schedule_id" value={ form.ID }/>
 			}

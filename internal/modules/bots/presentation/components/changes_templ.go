@@ -601,7 +601,7 @@ func changeConfirm(botID string, row state.ChangeRow) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "\" class=\"stack gap-2 rounded-xl border border-border/60 bg-surface p-3\" data-change-confirm><h4 id=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "\" class=\"stack gap-2 rounded-xl border border-border/60 bg-surface p-3\" data-change-confirm data-keep-open><h4 id=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

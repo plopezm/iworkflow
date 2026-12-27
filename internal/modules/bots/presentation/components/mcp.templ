@@ -119,7 +119,7 @@ templ mcpTestPanel(botID string, test state.MCPTestPanel) {
 // moves the visible fields when the kind changes.
 templ mcpEditor(form state.MCPForm, botID string) {
 	@formCard(domID("mcp-editor-title", form.ID), pick(form.ID == "", msgMCPNewTitle.T(ctx), msgMCPEditTitle.T(ctx))) {
-		<form id={ domID("mcp-editor", form.ID) } class="stack gap-3" hx-post={ state.BotMCPSaveURL(botID) } hx-target={ mcpHost(botID) } hx-swap="morph:outerHTML" data-mcp-editor>
+		<form id={ domID("mcp-editor", form.ID) } class="stack gap-3" hx-post={ state.BotMCPSaveURL(botID) } hx-target={ mcpHost(botID) } hx-swap="morph:outerHTML" data-mcp-editor data-keep-open>
 			if form.ID != "" {
 				<input type="hidden" name="id" value={ form.ID }/>
 				for _, tool := range form.ReadTools {
