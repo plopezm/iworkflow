@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { kindIsSubscription, applyProviderKind } from './bots_provider_kind.js';
 
-test('only the claude-code kind is a subscription kind', () => {
+test('the claude-code and codex kinds are the subscription kinds', () => {
   assert.equal(kindIsSubscription('claude-code'), true);
+  assert.equal(kindIsSubscription('codex'), true);
   assert.equal(kindIsSubscription('openai'), false);
   assert.equal(kindIsSubscription('anthropic'), false);
 });

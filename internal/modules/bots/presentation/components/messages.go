@@ -20,6 +20,7 @@ var (
 	msgProviderKind          = i18n.Msg{En: "Protocol", Es: "Protocolo", Zh: "Protocol", De: "Protocol", Fr: "Protocol"}
 	msgKindOpenAI            = i18n.Msg{En: "OpenAI-compatible (OpenAI, Ollama, LM Studio)", Es: "Compatible con OpenAI (OpenAI, Ollama, LM Studio)", Zh: "OpenAI-compatible (OpenAI, Ollama, LM Studio)", De: "OpenAI-compatible (OpenAI, Ollama, LM Studio)", Fr: "OpenAI-compatible (OpenAI, Ollama, LM Studio)"}
 	msgKindAnthropic         = i18n.Msg{En: "Anthropic API", Es: "API de Anthropic", Zh: "Anthropic API", De: "Anthropic API", Fr: "Anthropic API"}
+	msgKindCodex             = i18n.Msg{En: "Codex on this machine (your own login)", Es: "Codex en este equipo (tu propio inicio de sesión)", Zh: "Codex on this machine (your own login)", De: "Codex on this machine (your own login)", Fr: "Codex on this machine (your own login)"}
 	msgKindClaudeCode        = i18n.Msg{En: "Claude Code on this machine (your own login)", Es: "Claude Code en este equipo (tu propio inicio de sesión)", Zh: "Claude Code on this machine (your own login)", De: "Claude Code on this machine (your own login)", Fr: "Claude Code on this machine (your own login)"}
 	msgProviderCredential    = i18n.Msg{En: "Credential", Es: "Credencial", Zh: "Credential", De: "Credential", Fr: "Credential"}
 	msgCredAPIKey            = i18n.Msg{En: "API key", Es: "Clave de API", Zh: "API key", De: "API key", Fr: "API key"}
@@ -64,6 +65,8 @@ func kindText(ctx context.Context, kind string) string {
 		return msgKindAnthropic.T(ctx)
 	case "claude-code":
 		return msgKindClaudeCode.T(ctx)
+	case "codex":
+		return msgKindCodex.T(ctx)
 	default:
 		return msgKindOpenAI.T(ctx)
 	}

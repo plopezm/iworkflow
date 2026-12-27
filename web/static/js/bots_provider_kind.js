@@ -1,10 +1,10 @@
 // The editor of a provider shows the credential, base URL and key fields only for the kinds that take them. A subscription
-// kind (claude-code) signs in through its CLI, so its fieldset is hidden; the fields stay in the form, so the server still
+// kind (claude-code, codex) signs in through its CLI, so its fieldset is hidden; the fields stay in the form, so the server still
 // sees what was chosen. The server renders the chosen kind already; this moves the fieldset when the select changes.
 
 // kindIsSubscription says the kind signs in through a CLI.
 export function kindIsSubscription(kind) {
-  return kind === 'claude-code';
+  return kind === 'claude-code' || kind === 'codex';
 }
 
 // applyProviderKind hides the API fields of the editor for a subscription kind, and shows them otherwise. The values are

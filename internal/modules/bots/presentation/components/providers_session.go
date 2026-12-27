@@ -21,9 +21,10 @@ func sessionTarget(providerID string) string {
 // itself never changes, so the timer is not lost between answers.
 const sessionPollTrigger = "every 2s [this.querySelector('.session-signing-in') !== null]"
 
-// providerIsSubscription says the kind signs in through a CLI, so the editor offers no credential field for it.
+// providerIsSubscription says the kind signs in through a CLI (claude-code, codex), so the editor offers no credential field
+// for it and its row shows no key.
 func providerIsSubscription(kind string) bool {
-	return kind == "claude-code"
+	return kind == "claude-code" || kind == "codex"
 }
 
 // sessionText is the label of a session state.

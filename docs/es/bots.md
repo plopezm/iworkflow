@@ -8,7 +8,7 @@ Un **bot** es un agente que configuras una vez y con el que luego hablas. Llama 
 
 ## Ruta rápida
 
-1. Abre **Bots → Proveedores** y añade un proveedor: una API key, un servidor local o tu login de Claude Code.
+1. Abre **Bots → Proveedores** y añade un proveedor: una API key, un servidor local o tu login de Claude Code o de Codex.
 2. Abre **Bots → Nuevo bot**: nombre, proveedor y modelo de chat, el directorio que puede usar y sus toolsets.
 3. Abre el bot y habla con él. Sus pestañas **Memoria**, **Skills**, **Programaciones** e **Historial de cambios** muestran lo que guarda y lo que hace.
 
@@ -23,6 +23,7 @@ Un proveedor es una conexión a un modelo. Un bot elige de él un proveedor y un
 | **Compatible con OpenAI** (OpenAI, Ollama, LM Studio, cualquier servidor con esa API) | sí | sí | API key o token opcional, enviado como `Authorization: Bearer` |
 | **API de Anthropic** | sí | no | API key (si no das URL base se usa la API pública) |
 | **Claude Code en este equipo** (tu propio inicio de sesión) | sí | no | ninguno: la CLI guarda tu login |
+| **Codex en este equipo** (tu propio inicio de sesión) | sí | no | ninguno: la CLI guarda tu login |
 
 Notas:
 
@@ -30,6 +31,8 @@ Notas:
 - Un **token de suscripción de Anthropic está retirado**: ya no se envía, y un bot con un proveedor así no puede chatear. Para usar tu suscripción de Anthropic, usa un proveedor **Claude Code**.
 - **Claude Code** ejecuta la CLI `claude` que encuentre en el `PATH`, en modo impresión y con el login que ya tenga. Sus herramientas, servidores MCP y hooks están desactivados, y las llamadas a herramientas del bot se emulan con un prompt en JSON, lo que es menos fiable que las llamadas nativas. Cada llamada tiene un tope de 5 minutos y como máximo dos corren a la vez. El módulo de bots busca siempre `claude` en el `PATH`; `IWF_CLAUDE_BIN` no lo cambia (ver [Configuración](configuration.md#variables-de-entorno)).
 - **El inicio de sesión de un proveedor Claude Code es automático.** Al guardar un proveedor Claude Code mientras la CLI `claude` no tenga sesión, se lanza `claude auth login --claudeai` en el equipo que ejecuta iworkflow: el navegador se abre allí, y la fila del proveedor muestra el enlace que imprime la CLI. Si la CLI pide un código, aparece un campo para pegar el código que muestra el navegador. La fila muestra uno de estos estados: *Sesión iniciada*, *Sin sesión iniciada*, *Iniciando sesión…*, *El inicio de sesión falló o caducó* (con opción de volver a intentarlo) o *El CLI no está instalado en este equipo*. Una CLI con sesión no inicia nada. Un inicio de sesión termina a los 5 minutos, al cancelarlo o al cerrar iworkflow. Solo corre un inicio de sesión por CLI a la vez. iworkflow nunca lee, guarda ni envía el token de suscripción: lo guarda la CLI, y el enlace, el código y el correo de la cuenta no se registran ni se muestran.
+- **Codex** ejecuta la CLI `codex` que encuentre en el `PATH` sin interacción (`codex exec`, sandbox de solo lectura, efímero, en una carpeta vacía) con el login que ya tenga (`codex login`). Sus herramientas están desactivadas con las marcas de funcionalidad `--disable`: shell, unified exec, apps, plugins, hooks, navegador, uso del equipo, generación de imágenes, ver imágenes, goals y sleep. Su búsqueda web está desactivada, y se ignoran su configuración de usuario y sus reglas de execpolicy, así que no se carga ningún servidor MCP de `config.toml`. Las API keys (`OPENAI_API_KEY`, `CODEX_API_KEY`, cambios de endpoint) se quitan de su entorno; se conserva `CODEX_HOME` para encontrar el login. Cada llamada tiene el mismo tope de 5 minutos y el mismo límite de dos a la vez que Claude Code, y las llamadas a herramientas se emulan igual, con un prompt en JSON. **No verificado:** los nombres de las funcionalidades se comprobaron contra `codex features list` (CLI 0.180.0), pero no se hizo ninguna llamada al modelo que muestre que las desactivaciones surten efecto. Las skills que se leen de `CODEX_HOME` y las instrucciones integradas de la CLI no se desactivan con ninguna funcionalidad, y la CLI no informa del uso de tokens en este modo, así que el uso no se cuenta.
+- **El inicio de sesión de un proveedor Codex también es automático.** Al guardar un proveedor Codex mientras la CLI `codex` no tenga sesión, se lanza `codex login` en el equipo que ejecuta iworkflow: el navegador se abre allí, y la fila del proveedor muestra el enlace que imprime la CLI. La CLI no acepta código pegado, así que no aparece ningún campo de código. Los estados de sesión, el límite de 5 minutos, la cancelación y la regla de un inicio de sesión por CLI son los mismos que en Claude Code.
 - La CLI se busca en el `PATH` tanto para las llamadas de chat como para el inicio de sesión. El tipo de suscripción no tiene campo de clave, credencial ni URL base.
 - Las credenciales se guardan **en claro** en la base de datos, como compromiso para que se puedan usar. Nunca se muestran en las pantallas ni se escriben en los logs. Un campo de secreto vacío conserva el guardado, **salvo que cambies la URL base**: la key guardada nunca se envía a otra dirección, así que hay que volver a escribirla.
 
@@ -214,6 +217,7 @@ La pestaña **Chat** contiene las conversaciones del bot, las más nuevas primer
 - **Skills de script:** se crean fuera de la pantalla, y un permiso cubre la línea de comando, no el contenido del script.
 - **Proveedores:** las pruebas automáticas usan un modelo falso compatible con OpenAI. Los endpoints de proveedores reales no están cubiertos por ellas, y las búsquedas con Brave, Tavily y Exa no se han probado contra los servicios reales.
 - **Proveedor Claude Code:** necesita la CLI `claude` en el `PATH`, con sesión iniciada, y usa llamadas a herramientas emuladas.
+- **Proveedor Codex:** necesita la CLI `codex` en el `PATH`, con sesión iniciada, y usa llamadas a herramientas emuladas. Sus desactivaciones de herramientas no están verificadas con una llamada al modelo (ver arriba).
 - **Búsquedas web (`web_search`):** todavía no usan el transporte solo HTTP/1.1 de `web_fetch` y `http_request`.
 - **Embeddings:** solo los ofrecen los proveedores compatibles con OpenAI. La búsqueda vectorial recorre todos los fragmentos del bot.
 - **Sin pasarela de chat:** el bot no recibe mensajes de Telegram, Discord ni Slack.

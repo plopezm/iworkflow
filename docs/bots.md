@@ -8,7 +8,7 @@ A **bot** is an agent you configure once and then talk to. It calls a language m
 
 ## Quick path
 
-1. Open **Bots → Providers** and add a provider: an API key, a local server or your Claude Code login.
+1. Open **Bots → Providers** and add a provider: an API key, a local server or your Claude Code or Codex login.
 2. Open **Bots → New bot**: name, chat provider and model, the directory it may use, and its toolsets.
 3. Open the bot and chat with it. Its **Memory**, **Skills**, **Schedules** and **Change history** tabs show what it keeps and does.
 
@@ -23,6 +23,7 @@ A provider is a connection to a model. A bot picks a chat provider and a model f
 | **OpenAI-compatible** (OpenAI, Ollama, LM Studio, any server with that API) | yes | yes | optional API key or token, sent as `Authorization: Bearer` |
 | **Anthropic API** | yes | no | API key (the public API is used when no base URL is given) |
 | **Claude Code on this machine** (your own login) | yes | no | none: the CLI keeps your login |
+| **Codex on this machine** (your own login) | yes | no | none: the CLI keeps your login |
 
 Notes:
 
@@ -30,6 +31,8 @@ Notes:
 - A **subscription token of Anthropic is retired**: it is no longer sent, and a bot that uses such a provider cannot chat. Use a **Claude Code** provider to run on your Anthropic subscription.
 - **Claude Code** runs the `claude` CLI found on the `PATH` in print mode, with the login it already has. Its tools, MCP servers and hooks are disabled, and the tool calls of the bot are emulated through a JSON prompt, which is less reliable than native tool calling. Each call has a 5-minute timeout and at most two run at once. The bots module always looks for `claude` on the `PATH`; `IWF_CLAUDE_BIN` does not change it (see [Configuration](configuration.md#environment-variables)).
 - **Signing in to a Claude Code provider is automatic.** Saving a Claude Code provider while the `claude` CLI has no login starts `claude auth login --claudeai` on the machine that runs iworkflow: the browser opens there, and the provider row shows the link the CLI printed. If the CLI asks for a code, a field appears to paste the code the browser shows. The row shows one of these session states: *Signed in*, *Not signed in*, *Signing in…*, *Sign-in failed or timed out* (offered again), or *The CLI is not installed on this machine*. A signed-in CLI starts nothing. A sign-in stops after 5 minutes, when you cancel it, or when iworkflow shuts down. Only one sign-in runs per CLI at a time. iworkflow never reads, stores or sends the subscription token: the CLI keeps it, and the link, the code and the account email are never logged or shown.
+- **Codex** runs the `codex` CLI found on the `PATH` non-interactively (`codex exec`, read-only sandbox, ephemeral, in an empty folder) with the login it already has (`codex login`). Its tools are switched off with `--disable` feature flags: shell, unified exec, apps, plugins, hooks, browser, computer use, image generation, view image, goals and sleep. Its web search is disabled, and its user config and execpolicy rules are ignored, so no MCP server from `config.toml` is loaded. API keys (`OPENAI_API_KEY`, `CODEX_API_KEY`, endpoint overrides) are removed from its environment; `CODEX_HOME` is kept so the login is found. Each call has the same 5-minute timeout and the same two-at-a-time limit as Claude Code, and tool calls are emulated through a JSON prompt in the same way. **Not verified:** the feature names were checked against `codex features list` (CLI 0.180.0), but no model call was made to see the switches take effect. Skills read from `CODEX_HOME` and the built-in instructions of the CLI are not switched off by any feature, and the CLI reports no token usage in this mode, so usage is not counted.
+- **Signing in to a Codex provider is automatic too.** Saving a Codex provider while the `codex` CLI has no login starts `codex login` on the machine that runs iworkflow: the browser opens there, and the provider row shows the link the CLI printed. The CLI takes no pasted code, so no code field appears. The session states, the 5-minute limit, the cancel and the one-sign-in-per-CLI rule are the same as for Claude Code.
 - The CLI is looked up on the `PATH` for both the chat calls and the sign-in, as above. The subscription kind has no key, credential or base URL field.
 - Credentials are stored **in clear text** in the database, as the trade-off for keeping them usable. They are never shown in the screens or written to the logs. An empty secret field keeps the stored one, **unless you change the base URL**: the stored key is never sent to a different address, so you must type it again.
 
@@ -214,6 +217,7 @@ The **Chat** tab holds the bot's conversations, the newest first. Start a new on
 - **Script skills** are created outside the screen, and a permission covers the command line, not the content of the script.
 - **Providers**: the automated tests use a fake OpenAI-compatible model. Real provider endpoints are not covered by them, and Brave, Tavily and Exa web search have not been tested against the live services.
 - **Claude Code provider**: it needs the `claude` CLI on the `PATH`, logged in, and it uses emulated tool calls.
+- **Codex provider**: it needs the `codex` CLI on the `PATH`, logged in, and it uses emulated tool calls. Its tool switches are not verified against a model call (see above).
 - **Web search requests** (`web_search`) do not use the HTTP/1.1-only transport of `web_fetch` and `http_request` yet.
 - **Embeddings** are only offered by OpenAI-compatible providers. Vector search scans all the bot's chunks.
 - **No chat gateway**: the bot does not receive messages from Telegram, Discord or Slack.

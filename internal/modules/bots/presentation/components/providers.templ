@@ -44,7 +44,7 @@ templ providerRow(row state.ProviderRow) {
 				<span class="row gap-1.5 flex-wrap">
 					<span class="text-sm font-semibold">{ row.Name }</span>
 					<span class="badge badge-muted">{ kindText(ctx, row.Kind) }</span>
-					if row.Kind != "claude-code" {
+					if !providerIsSubscription(row.Kind) {
 						if row.HasSecret {
 							<span class="badge badge-muted">{ msgKeySet.T(ctx) }</span>
 						} else {

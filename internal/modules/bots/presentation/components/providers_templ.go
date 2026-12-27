@@ -222,7 +222,7 @@ func providerRow(row state.ProviderRow) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if row.Kind != "claude-code" {
+		if !providerIsSubscription(row.Kind) {
 			if row.HasSecret {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<span class=\"badge badge-muted\">")
 				if templ_7745c5c3_Err != nil {

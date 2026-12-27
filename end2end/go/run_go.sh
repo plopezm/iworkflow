@@ -100,6 +100,8 @@ mkdir -p "$WORK/home/.config/gentle-pi" "$WORK/tmp"
 # suite signs it out and back in itself. tests/fixtures/fake_claude_login.sh explains its states.
 mkdir -p "$WORK/cli-bin"
 ln -sf "$ROOT/tests/fixtures/fake_claude_login.sh" "$WORK/cli-bin/claude"
+# The codex kind looks `codex` up the same way; tests/fixtures/fake_codex.sh stands in for the login and the exec of the CLI.
+ln -sf "$ROOT/tests/fixtures/fake_codex.sh" "$WORK/cli-bin/codex"
 # Fake subscription logins for the usage bar: a Claude OAuth credentials file (read by the usage mock, which accepts
 # any token) and one Codex rollout whose rate_limits give the bar its warn (75 %) and critical (95 %) levels.
 python3 -I - "$WORK/home" <<'PY'
