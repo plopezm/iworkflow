@@ -89,6 +89,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Get(state.ProviderEditorPath, h.providerEditor)
 	r.Post(state.ProviderSavePath, h.saveProvider)
 	r.Post("/bots/providers/{id}/delete", h.deleteProvider)
+	h.mountShell(r)
 	h.mountBots(r)
 	h.mountMemory(r)
 	h.mountSkills(r)
@@ -100,9 +101,9 @@ func (h *Handlers) Mount(r chi.Router) {
 	h.mountMCP(r)
 }
 
-// ProvidersPage is the providers tab: the list and the editor of a new provider.
+// ProvidersPage is the providers tab: the shell with the providers section open.
 func (h *Handlers) ProvidersPage(ctx context.Context) templ.Component {
-	return components.Providers(h.providersScreen(ctx, state.ProvidersScreen{}))
+	return h.sectionPage(ctx, state.SectionProviders)
 }
 
 // providersScreen loads the list. A failure to read a list is shown in the screen, which keeps the other parts.

@@ -1,6 +1,6 @@
 # Design system: iworkflow
 
-Source of truth: `web/tailwind.css` (Tailwind v4 `@theme` and `:root`). `web/static/app.css` is the built output of the same file (2 lines, minified); no values were taken from it. Only values found in the sources below are recorded. Re-synced 2026-12-18: the extra colors, the dark theme and the palettes are now recorded below.
+Source of truth: `web/tailwind.css` (Tailwind v4 `@theme` and `:root`). `web/static/app.css` is the built output of the same file (2 lines, minified); no values were taken from it. Only values found in the sources below are recorded. Re-synced 2026-12-18: the extra colors, the dark theme and the palettes are now recorded below. Re-synced 2026-12-26: no token changes; new component rules `.posit` and tab rows (see Component rules).
 
 ## Colors
 
@@ -121,6 +121,8 @@ Reduced motion: `web/tailwind.css` global `@media (prefers-reduced-motion: reduc
 - `.input`: bg fill, border, focus ring `0 0 0 3px` accent at 22%.
 - `.badge`: pill, 11px semibold, dot marker. Variants: `badge-ok`, `badge-warn`, `badge-error`, `badge-info`, `badge-muted`.
 - Focus: `2px` solid accent, offset `2px`.
+- `.posit`: 9px message date note, `#fde68a` background, `#422006` text, rotated -2deg (`web/tailwind.css`).
+- `.board-tabs`: sub-tabs at every width, one pane visible at a time (`web/tailwind.css`).
 - Icon buttons: `.icon-btn`, 28px, muted glyph, 36px on coarse pointers in the app.
 
 Proposed in `design/push-changes/` only (not project tokens): the sync strip, the count pill (`count`), the status line, and the tooltip. They reuse the tokens above and are not yet in `web/tailwind.css`.

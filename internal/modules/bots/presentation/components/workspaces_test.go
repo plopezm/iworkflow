@@ -72,7 +72,7 @@ func TestBotEditorOffersTheWorkspacesWithTheirModes(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
-	require.NoError(t, BotEditor(form, nil, "/save", "#target", "/cancel", "k").Render(ctx, &out))
+	require.NoError(t, BotEditor(form, nil, "/save", "#target", "/cancel", "#target", "k").Render(ctx, &out))
 	html := out.String()
 
 	assert.Equal(t, 2, strings.Count(html, `name="workspace"`), "one See box per workspace that can be given")
@@ -85,6 +85,6 @@ func TestBotEditorOffersTheWorkspacesWithTheirModes(t *testing.T) {
 	fresh := form
 	fresh.Existing = false
 	out.Reset()
-	require.NoError(t, BotEditor(fresh, nil, "/save", "#target", "/cancel", "k").Render(ctx, &out))
+	require.NoError(t, BotEditor(fresh, nil, "/save", "#target", "/cancel", "#target", "k").Render(ctx, &out))
 	assert.NotContains(t, out.String(), `name="workspace"`, "the editor of a new bot assigns no workspace")
 }

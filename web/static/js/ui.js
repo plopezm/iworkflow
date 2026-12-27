@@ -10,6 +10,8 @@ import { requestFrom } from './htmx_source.js';
 import { isBackdropClick } from './backdrop_click.js';
 import { installPermissionsGuard } from './permissions_guard.js';
 import { installBotsHistory } from './bots_history.js';
+import { installBotsTabs } from './bots_tabs.js';
+import { installMcpKind } from './bots_mcp_kind.js';
 import {
   APPEARANCE_STATE_ID,
   applyAppearance,
@@ -758,6 +760,12 @@ installPermissionsGuard();
 
 // Each bot page tells the server whether its change history is open, so a memory or skill change refreshes it only then.
 installBotsHistory();
+
+// A bot's page keeps the tab the user leaves, hidden, so coming back shows the same panel (bots_tabs.js, S11).
+installBotsTabs();
+
+// The editor of an MCP server shows the fields of the kind chosen (bots_mcp_kind.js). It does nothing without that editor.
+installMcpKind();
 
 // A click on the tab that is already active does nothing; the listener left on it must not answer the strip again
 // (active_tab_guard.js).

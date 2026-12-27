@@ -64,7 +64,7 @@ const webForm = (ctx) => visible(ctx, '[data-web-form]');
 async function openWebFromList(ctx) {
   await openBotList(ctx);
   await markDocument(ctx);
-  await visible(ctx, '[data-bots-links] a[href="/bots/web"]').click();
+  await visible(ctx, '[data-bots-section="web"]').click();
   await webScreen(ctx).waitFor({ timeout: 10000 });
 }
 
@@ -241,7 +241,7 @@ module.exports = {
       fn: async (ctx) => {
         await createBot(ctx, { name: BOT_MEMORY, provider: RENAMED, workdir: WORKDIR });
         await openBot(ctx, BOT_MEMORY);
-        await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-memory]');
         await markDocument(ctx);
         await visible(ctx, '[data-bot-memory]').getByRole('button', { name: 'Nuevo recuerdo', exact: true }).click();
         await memoryEditor(ctx).locator('textarea[name="content"]').fill(`No se guarda ${TAG}`);
@@ -258,7 +258,7 @@ module.exports = {
         await setViewport(ctx, PHONE);
         try {
           await openBot(ctx, BOT_MEMORY);
-          await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
+          await openBotTab(ctx, 'Conocimiento', '[data-bot-memory]');
           await markDocument(ctx);
           await checkFit(ctx, 'memoria en 360 px', '[data-bot-memory]');
           await visible(ctx, '[data-bot-memory]').getByRole('button', { name: 'Nuevo recuerdo', exact: true }).click();
@@ -274,7 +274,7 @@ module.exports = {
       name: 'skills: Cancelar en el alta no crea la skill y vuelve a la lista sin recargar la página',
       fn: async (ctx) => {
         await openBot(ctx, BOT_MEMORY);
-        await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
         await markDocument(ctx);
         const name = `cancelada-${TAG}`;
         await visible(ctx, '[data-bot-skills]').getByRole('button', { name: 'Nueva skill', exact: true }).click();
@@ -292,7 +292,7 @@ module.exports = {
       fn: async (ctx) => {
         const name = `repetida-${TAG}`;
         await openBot(ctx, BOT_MEMORY);
-        await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
         await createSkill(ctx, name, 'Primera.', 'Instrucciones de la primera.');
         await markDocument(ctx);
         await visible(ctx, '[data-bot-skills]').getByRole('button', { name: 'Nueva skill', exact: true }).click();
@@ -316,7 +316,7 @@ module.exports = {
       fn: async (ctx) => {
         const name = `plegada-${TAG}`;
         await openBot(ctx, BOT_MEMORY);
-        await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
         await createSkill(ctx, name, 'Con instrucciones.', 'Paso uno: leer el fichero.');
         await markDocument(ctx);
         const details = visible(ctx, `[data-skill="${name}"] details`);
@@ -335,7 +335,7 @@ module.exports = {
       fn: async (ctx) => {
         const name = `editada-${TAG}`;
         await openBot(ctx, BOT_MEMORY);
-        await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
         await createSkill(ctx, name, 'Original.', 'Texto original.');
         await markDocument(ctx);
         await skillRow(ctx, name).getByRole('button', { name: 'Editar', exact: true }).click();
@@ -353,7 +353,7 @@ module.exports = {
         await setViewport(ctx, PHONE);
         try {
           await openBot(ctx, BOT_MEMORY);
-          await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+          await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
           await markDocument(ctx);
           await checkFit(ctx, 'skills en 360 px', '[data-bot-skills]');
           await visible(ctx, '[data-bot-skills]').getByRole('button', { name: 'Nueva skill', exact: true }).click();

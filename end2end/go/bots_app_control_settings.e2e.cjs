@@ -41,11 +41,10 @@ async function registerWorkspace(ctx, name, dir) {
   await ctx.page.locator('article.card', { hasText: name }).first().waitFor({ timeout: 12000 });
 }
 
-// openEditor opens a bot's editor from its page (the page is opened from the list, by its link).
+// openEditor opens a bot's editor from its page: the settings tab is the form itself (S8), so there is no Editar step.
 async function openEditor(ctx, name) {
   await openBot(ctx, name);
   await markDocument(ctx);
-  await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Editar', exact: true }).click();
   await visible(ctx, '[data-bot-editor]').waitFor({ timeout: 10000 });
   await checkStep(ctx, 'abrir el editor del bot');
 }
@@ -72,28 +71,21 @@ module.exports = {
         await createBot(ctx, { name, provider: PROVIDER, workdir: WORKDIR, toolsets: [...NEW_TOOLSETS, { value: 'memory', on: false }] });
         await openBot(ctx, name);
         await markDocument(ctx);
-        let text = await visible(ctx, '[data-bot-detail]').innerText();
-        ctx.assert(text.includes('Integraciones: leer'), `el toolset integraciones activo no aparece en el detalle: ${text}`);
-        ctx.assert(text.includes('Workspaces: listar'), `el toolset workspaces activo no aparece en el detalle: ${text}`);
-        ctx.assert(text.includes('Tareas: listar y leer'), `el toolset tareas activo no aparece en el detalle: ${text}`);
-        ctx.assert(text.includes('Conocimiento: añadir'), `el toolset conocimiento activo no aparece en el detalle: ${text}`);
-        ctx.assert(!text.includes('Memoria: guardar'), 'el toolset memoria desactivado aparece en el detalle');
-        await checkStep(ctx, 'detalle con los toolsets nuevos');
-
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Editar', exact: true }).click();
-        const editor = visible(ctx, '[data-bot-editor]');
-        await editor.waitFor({ timeout: 10000 });
+        // The settings tab is the form: the toolsets are its checkboxes (S8).
+        const toolset = (value) => visible(ctx, '[data-bot-editor]').locator(`input[name="toolsets"][value="${value}"]`);
+        await visible(ctx, '[data-bot-editor]').waitFor({ timeout: 10000 });
         for (const value of ['integrations', 'workspaces', 'tasks', 'knowledge']) {
-          ctx.assert(await editor.locator(`input[name="toolsets"][value="${value}"]`).isChecked(), `el editor no muestra ${value} activo`);
+          ctx.assert(await toolset(value).isChecked(), `el toolset ${value} activo no aparece en el editor`);
         }
-        await editor.locator('input[name="toolsets"][value="knowledge"]').uncheck();
+        ctx.assert(!(await toolset('memory').isChecked()), 'el toolset memoria desactivado aparece en el editor');
+        await checkStep(ctx, 'editor con los toolsets nuevos');
+
+        await visible(ctx, '[data-bot-editor]').locator('input[name="toolsets"][value="knowledge"]').uncheck();
         await saveEditor(ctx);
         await checkStep(ctx, 'guardar el editor sin conocimiento');
-        text = await visible(ctx, '[data-bot-detail]').innerText();
-        ctx.assert(!text.includes('Conocimiento: añadir'), `el toolset conocimiento desactivado sigue en el detalle: ${text}`);
-        ctx.assert(text.includes('Integraciones: leer'), 'el toolset integraciones se perdió al guardar otro toolset');
+        ctx.assert(!(await toolset('knowledge').isChecked()), 'el toolset conocimiento desactivado sigue marcado tras guardar');
+        ctx.assert(await toolset('integrations').isChecked(), 'el toolset integraciones se perdió al guardar otro toolset');
 
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Editar', exact: true }).click();
         await visible(ctx, '[data-bot-editor]').waitFor({ timeout: 10000 });
         ctx.assert(!(await visible(ctx, '[data-bot-editor]').locator('input[name="toolsets"][value="knowledge"]').isChecked()), 'el editor vuelve a mostrar knowledge activo');
         await checkStep(ctx, 'reabrir el editor');

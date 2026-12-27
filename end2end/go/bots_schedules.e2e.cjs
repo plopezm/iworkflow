@@ -91,7 +91,7 @@ async function createProvider(ctx, name, baseURL) {
 async function createBot(ctx, name, provider) {
   await ctx.goto('/bots');
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
-  await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+  await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
   const editor = visible(ctx, '[data-bot-editor]');
   await editor.locator('input[name="name"]').fill(name);
   await editor.locator('textarea[name="system_prompt"]').fill('Responde breve.');
@@ -107,9 +107,9 @@ async function openSchedules(ctx, name) {
   await ctx.goto('/bots');
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
   await visible(ctx, '[data-bot]').filter({ hasText: name }).getByRole('link', { name, exact: true }).click();
-  await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
   // The tabs of the bot's page are links that carry role=button, as the memory and skills tabs do.
-  await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Programaciones', exact: true }).click();
+  await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Automatizaciones', exact: true }).click();
   await screen(ctx).waitFor({ timeout: 10000 });
 }
 

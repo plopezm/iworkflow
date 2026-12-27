@@ -37,14 +37,14 @@ func (h *Handlers) mountBots(r chi.Router) {
 	r.Post("/bots/bot/{id}/delete", h.deleteBot)
 }
 
-// BotsPage is the bots tab: the list of bots.
+// BotsPage is the bots tab: the shell with the list of bots open.
 func (h *Handlers) BotsPage(ctx context.Context) templ.Component {
-	return components.Bots(h.botsScreen(ctx, state.BotsScreen{}))
+	return h.sectionPage(ctx, state.SectionBots)
 }
 
-// BotPage is the detail tab of one bot.
+// BotPage is the tab of one bot as the dock opens it: its shell with the chat open, the first tab of the bot.
 func (h *Handlers) BotPage(ctx context.Context, id string) templ.Component {
-	return components.BotDetail(h.botDetail(ctx, id, state.BotDetail{ID: id}))
+	return h.BotTabPage(ctx, id, state.BotTabChat, "")
 }
 
 // BotTabTitle is the title of the detail tab of one bot: its name, or the generic title when it cannot be read.
@@ -144,20 +144,28 @@ func (h *Handlers) botScreenRoute(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) editBot(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	ctx := r.Context()
-	view := h.botDetail(ctx, id, state.BotDetail{})
-	if !view.Missing && view.Failure == "" {
-		editor := botFormOfView(view.Bot)
-		assigned, err := h.uc.Workspaces.Assigned(ctx, id)
-		if err == nil {
-			err = h.editorWorkspaces(ctx, &editor, assigned)
-		}
-		if err != nil {
-			view.Failure = firstFailure(view.Failure, err)
-		} else {
-			view.Editor = &editor
-		}
-	}
+	view := h.withStoredEditor(ctx, id, h.botDetail(ctx, id, state.BotDetail{}))
 	web.Render(w, r, http.StatusOK, components.BotDetail(view))
+}
+
+// withStoredEditor opens the editor of the stored bot in the view, with the values the bot stores. The view is kept as it is when
+// the bot is missing or cannot be read, and a failure to read its workspaces becomes its failure. The view must already carry the
+// stored bot (botDetail).
+func (h *Handlers) withStoredEditor(ctx context.Context, id string, view state.BotDetail) state.BotDetail {
+	if view.Missing || view.Deleted || view.Failure != "" {
+		return view
+	}
+	editor := botFormOfView(view.Bot)
+	assigned, err := h.uc.Workspaces.Assigned(ctx, id)
+	if err == nil {
+		err = h.editorWorkspaces(ctx, &editor, assigned)
+	}
+	if err != nil {
+		view.Failure = firstFailure(view.Failure, err)
+		return view
+	}
+	view.Editor = &editor
+	return view
 }
 
 // updateBot saves the edited bot. A refused save keeps the editor open with what was typed.
@@ -193,6 +201,8 @@ func (h *Handlers) updateBot(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		view.Notice = state.NoticeBotSaved
+		// The form stays open with what was stored: the settings tab is the form, not a summary of it.
+		view = h.withStoredEditor(ctx, id, h.botDetail(ctx, id, view))
 	}
 	h.renderBotChange(w, r, id, view)
 }

@@ -26,9 +26,9 @@ func (h *Handlers) mountWeb(r chi.Router) {
 	r.Post("/bots/bot/{id}/exceptions/delete", h.deleteException)
 }
 
-// WebPage is the web search tab.
+// WebPage is the web search tab: the shell with the web search section open.
 func (h *Handlers) WebPage(ctx context.Context) templ.Component {
-	return components.WebSearch(h.webScreen(ctx, state.WebScreen{}, nil))
+	return h.sectionPage(ctx, state.SectionWeb)
 }
 
 // webScreen loads the saved configuration, without its key. A refused save keeps what was typed in the form (typed), so

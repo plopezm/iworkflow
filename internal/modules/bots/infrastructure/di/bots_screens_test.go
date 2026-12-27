@@ -49,7 +49,7 @@ func TestModuleTabsRegisterTheBotScreens(t *testing.T) {
 		"bots-permissions": "data-bots-permissions",
 		"bots-web":         "data-bots-web",
 		"bots":             "data-bots-list",
-		"bot":              "data-bot-detail",
+		"bot":              "data-bot-chat",
 		"bot-memory":       "data-bot-memory",
 		"bot-skills":       "data-bot-skills",
 		"bot-mcp":          "data-bot-mcp",
