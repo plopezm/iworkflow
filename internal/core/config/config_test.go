@@ -27,6 +27,7 @@ func TestDefaultsLiveUnderTheDataFolderInHome(t *testing.T) {
 	require.Equal(t, "/home/u/.iworkflow/side-channel", cfg.SideChannelDir)
 	require.Equal(t, "/home/u/.iworkflow/cursor-sessions", cfg.CursorSessionsDir)
 	require.Equal(t, "/home/u/.iworkflow/agy-sessions", cfg.AgySessionsDir)
+	require.Equal(t, "/home/u/.iworkflow/codex-threads", cfg.CodexThreadsDir)
 	require.Equal(t, "/home/u/.pi/gentle-ai", cfg.GentlePiConfigHome)
 	require.Equal(t, "gentle-shell", cfg.GentleShellBin)
 	require.Equal(t, "pi", cfg.PiBin)

@@ -250,6 +250,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 			Agy:               deps.Config.AgyBin,
 			AgySessionsDir:    deps.Config.AgySessionsDir,
 			Codex:             deps.Config.CodexBin,
+			CodexThreadsDir:   deps.Config.CodexThreadsDir,
 			PiAgentDir:        deps.Config.PiAgentDir,
 			PiBtwExtensions:   deps.Config.PiBtwExtensions,
 		},

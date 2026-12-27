@@ -68,8 +68,10 @@ type RuntimeBinaries struct {
 	Agy string
 	// AgySessionsDir stores each task's agy session id, so that a resume continues it.
 	AgySessionsDir string
-	// Codex is the Codex CLI executable, launched as its TUI in the terminal of a task (codex has no chat yet).
+	// Codex is the Codex CLI executable: its TUI runs in the terminal of a task, and `codex app-server` runs its chat.
 	Codex string
+	// CodexThreadsDir stores each task's codex thread id, so that a resume of the chat continues it.
+	CodexThreadsDir string
 	// PiAgentDir is the agent directory of pi, where the packaged providers keep their extensions for the btw forks.
 	PiAgentDir string
 	// PiBtwExtensions replaces the extensions the btw forks of pi load. Empty keeps the discovery.
@@ -663,8 +665,7 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		claudeID:      claudeAdapter,
 		cursorID:      cursor.NewCursorAcpRuntimeAdapter(binaries.Cursor, binaries.CursorSessionsDir),
 		agyID:         agy.NewAgyAcpRuntimeAdapter(binaries.Agy, binaries.AgySessionsDir),
-		// codex has no chat yet: its chat adapter refuses every launch, so a codex task only runs in its terminal.
-		codexID: codex.NewChatUnavailable(),
+		codexID:       codex.NewAppServerRuntimeAdapter(binaries.Codex, binaries.CodexThreadsDir),
 	}
 	router, err := runtime.NewAgentRuntimeRouter(runtimes)
 	if err != nil {

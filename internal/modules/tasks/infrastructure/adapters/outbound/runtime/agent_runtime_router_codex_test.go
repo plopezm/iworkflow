@@ -9,15 +9,14 @@ import (
 
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
-	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/codex"
 )
 
 // A codex launch is a terminal launch even when the launch does not ask for one (the codex runtime is chosen by default):
-// codex has no chat, so the chat adapter must never start a task of it.
+// the terminal adapter starts it, and the chat adapter is not asked. Only the forced terminal of codex is kept here.
 func TestCodexLaunchRunsInItsTerminalEvenWhenNotAskedFor(t *testing.T) {
 	codexID := mustRuntimeID(t, "codex")
 	tui := &fakeAgentRuntime{}
-	router, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{codexID: codex.NewChatUnavailable()})
+	router, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{codexID: &fakeAgentRuntime{}})
 	require.NoError(t, err)
 	_, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{codexID: tui})
 	require.NoError(t, err)

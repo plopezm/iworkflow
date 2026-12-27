@@ -32,7 +32,7 @@ type noEventSink struct{}
 
 func (noEventSink) Handle(_ context.Context, _ models.TaskID, _ models.AgentEvent) {}
 
-// The codex runtime is wired as a terminal UI: every launch runs `codex` in the terminal port, because codex has no chat yet.
+// The codex runtime is wired as a terminal UI: every launch runs `codex` in the terminal port. Its chat is wired too.
 func TestCodexIsWiredAsATerminalRuntime(t *testing.T) {
 	term := &recordingTerminal{}
 	router, err := newAgentRuntime(RuntimeBinaries{Claude: "/bin/claude", Codex: "/opt/codex"}, nil, term, nil, "", "")
@@ -47,8 +47,7 @@ func TestCodexIsWiredAsATerminalRuntime(t *testing.T) {
 	require.NoError(t, router.Send(ctx, taskID, models.PromptCommand{Message: "hola"}))
 	assert.Equal(t, [][]string{{"/opt/codex", "--", "hola"}}, term.spawns)
 
-	// A codex launch that does not ask for the terminal still runs in it: codex has no chat, so no launch reaches the refusing
-	// chat adapter.
+	// A codex launch that does not ask for the terminal still runs in it: the codex view mode is terminal for now.
 	otherTask, err := models.NewTaskID()
 	require.NoError(t, err)
 	require.NoError(t, router.Start(ctx, otherTask, "/wt", false, models.LaunchOptions{Runtime: &codex}, noEventSink{}))
