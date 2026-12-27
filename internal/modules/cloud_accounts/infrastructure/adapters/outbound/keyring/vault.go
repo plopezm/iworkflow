@@ -102,6 +102,10 @@ func (v *Vault) Put(ctx context.Context, accountID string, kind outbound.SecretK
 		return err
 	}
 	if err := v.setUser(ctx, user(accountID, kind), stored); err != nil {
+		// A write that was abandoned may still land, so its parts must stay for the manifest to point at.
+		if errors.Is(err, errOutcomeUnknown) {
+			return err
+		}
 		if cleanup := v.removeEntries(ctx, fresh); cleanup != nil {
 			err = errors.Join(err, cleanup)
 		}
@@ -199,6 +203,9 @@ func (v *Vault) readChunks(ctx context.Context, accountID string, kind outbound.
 	return value, nil
 }
 
+// errOutcomeUnknown marks a call that was abandoned while running: the platform may still apply it.
+var errOutcomeUnknown = errors.New("the outcome of the keyring call is unknown")
+
 // errDamaged is returned for a split secret whose parts are missing or do not match the manifest. It wraps not-found, so
 // the caller asks the user to connect again instead of using a partial secret.
 var errDamaged = fmt.Errorf("%w: the stored secret is incomplete or damaged", cerrors.ErrSecretNotFound)
@@ -286,9 +293,9 @@ func (v *Vault) call(ctx context.Context, op func() (string, error)) (string, er
 	case result := <-done:
 		return result.value, classify(result.err)
 	case <-timer.C:
-		return "", fmt.Errorf("%w: the keyring did not answer in %s", cerrors.ErrKeyringUnavailable, v.timeout)
+		return "", fmt.Errorf("%w: the keyring did not answer in %s: %w", cerrors.ErrKeyringUnavailable, v.timeout, errOutcomeUnknown)
 	case <-ctx.Done():
-		return "", fmt.Errorf("keyring call cancelled: %w", ctx.Err())
+		return "", fmt.Errorf("keyring call cancelled: %w: %w", ctx.Err(), errOutcomeUnknown)
 	}
 }
 

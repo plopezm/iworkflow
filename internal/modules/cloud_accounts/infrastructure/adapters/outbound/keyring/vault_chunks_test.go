@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -230,4 +231,30 @@ func expectedEntries(value string) int {
 		return 1
 	}
 	return 1 + (len(value)+chunkBytes-1)/chunkBytes
+}
+
+func TestAManifestWriteThatLandsAfterTheBoundKeepsItsChunks(t *testing.T) {
+	ctx := context.Background()
+	memory := newMemKeyring()
+	b := memory.backend()
+	set := b.set
+	release, landed := make(chan struct{}), make(chan struct{})
+	b.set = func(service, u, password string) error {
+		if strings.Contains(u, "#") {
+			return set(service, u, password)
+		}
+		<-release
+		defer close(landed)
+		return set(service, u, password)
+	}
+	vault := newVault(b, 50*time.Millisecond)
+
+	err := vault.Put(ctx, "a1", outbound.SecretToken, tenKiB())
+	require.ErrorIs(t, err, cerrors.ErrKeyringUnavailable)
+	close(release)
+	<-landed
+
+	got, err := vault.Get(ctx, "a1", outbound.SecretToken)
+	require.NoError(t, err)
+	assert.Equal(t, tenKiB(), got)
 }
