@@ -219,3 +219,23 @@ func TestAnUnreadableStatusStartsNothingOnSave(t *testing.T) {
 	require.NoError(t, application.NewEnsureSubscriptionLogin(repo, logins).Execute(context.Background(), id))
 	assert.Equal(t, 0, logins.starts)
 }
+
+// TestCodexProviderSavedWithNoSessionStartsTheSignIn: the codex kind is a subscription kind like claude-code.
+func TestCodexProviderSavedWithNoSessionStartsTheSignIn(t *testing.T) {
+	repo := newFakeRepo()
+	provider, err := application.NewCreateProvider(repo, &sequenceIDs{}).Execute(context.Background(),
+		application.ProviderInput{Name: "Codex", Kind: models.KindCodex})
+	require.NoError(t, err)
+	logins := &fakeLogins{}
+
+	require.NoError(t, application.NewEnsureSubscriptionLogin(repo, logins).Execute(context.Background(), provider.ID()))
+	assert.Equal(t, 1, logins.starts)
+}
+
+// TestCodexProviderStoresNoSecret: a secret typed for a codex provider is refused, as for claude-code.
+func TestCodexProviderStoresNoSecret(t *testing.T) {
+	repo := newFakeRepo()
+	_, err := application.NewCreateProvider(repo, &sequenceIDs{}).Execute(context.Background(),
+		application.ProviderInput{Name: "Codex", Kind: models.KindCodex, Secret: "sk-test"})
+	assert.ErrorIs(t, err, berrors.ErrInvalidProvider)
+}

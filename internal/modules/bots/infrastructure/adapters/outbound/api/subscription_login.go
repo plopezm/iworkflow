@@ -19,14 +19,17 @@ import (
 // probeTimeout bounds the status command of a CLI: it only reads local state.
 const probeTimeout = 30 * time.Second
 
-// cliLogin is how one subscription kind signs in: the CLI, its sign-in and status commands, and the text the CLI prints
-// when it waits for a pasted code.
+// cliLogin is how one subscription kind signs in: the CLI, its sign-in and status commands, the text the CLI prints when it
+// waits for a pasted code, the environment its commands run with, and how its status answer is read.
 type cliLogin struct {
 	key        string
 	binary     string
 	login      []string
 	status     []string
 	codePrompt string
+	env        func([]string) []string
+	// parse reads the status answer: loggedIn, and ok when the answer says either way.
+	parse func([]byte) (loggedIn bool, ok bool)
 }
 
 // claudeLogin is `claude auth login --claudeai`, the official OAuth sign-in of the Claude subscription. The CLI opens the
@@ -37,6 +40,19 @@ var claudeLogin = cliLogin{
 	login:      []string{"auth", "login", "--claudeai"},
 	status:     []string{"auth", "status"},
 	codePrompt: "Paste code here",
+	env:        claudeEnv,
+	parse:      parseClaudeStatus,
+}
+
+// codexLogin is `codex login`, the browser sign-in of the ChatGPT subscription. The CLI runs a local callback server on the
+// machine it runs on and prints the link; it takes no pasted code, so the screen offers no code field.
+var codexLogin = cliLogin{
+	key:    "codex",
+	binary: codexBinary,
+	login:  []string{"login"},
+	status: []string{"login", "status"},
+	env:    codexEnv,
+	parse:  parseCodexStatus,
 }
 
 // loginFor returns the sign-in of a subscription kind.
@@ -44,6 +60,8 @@ func loginFor(kind models.ProviderKind) (cliLogin, error) {
 	switch kind {
 	case models.KindClaudeCode:
 		return claudeLogin, nil
+	case models.KindCodex:
+		return codexLogin, nil
 	default:
 		return cliLogin{}, fmt.Errorf("%w: %s does not sign in through a CLI", berrors.ErrInvalidProvider, kind)
 	}
@@ -72,17 +90,25 @@ func (s *SubscriptionLogins) Probe(ctx context.Context, kind models.ProviderKind
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", berrors.ErrCLINotInstalled, err)
 	}
-	out, runErr := clilogin.Output(ctx, binary, cli.status, claudeEnv(os.Environ()), probeTimeout)
-	var status struct {
-		LoggedIn bool `json:"loggedIn"`
-	}
-	if json.Unmarshal(bytes.TrimSpace(out), &status) == nil {
-		return status.LoggedIn, nil
+	out, runErr := clilogin.Output(ctx, binary, cli.status, cli.env(os.Environ()), probeTimeout)
+	if loggedIn, ok := cli.parse(out); ok {
+		return loggedIn, nil
 	}
 	if runErr != nil {
 		return false, fmt.Errorf("%w: %w", berrors.ErrSessionUnreadable, runErr)
 	}
 	return false, berrors.ErrSessionUnreadable
+}
+
+// parseClaudeStatus reads the JSON answer of `claude auth status`: loggedIn is the field of that name.
+func parseClaudeStatus(out []byte) (bool, bool) {
+	var status struct {
+		LoggedIn bool `json:"loggedIn"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(out), &status) != nil {
+		return false, false
+	}
+	return status.LoggedIn, true
 }
 
 // Start runs the sign-in. It returns ErrLoginInProgress while another one of the same CLI runs. The context of the request is
@@ -102,7 +128,7 @@ func (s *SubscriptionLogins) Start(_ context.Context, kind models.ProviderKind) 
 		Key:        cli.key,
 		Binary:     binary,
 		Args:       cli.login,
-		Env:        claudeEnv(os.Environ()),
+		Env:        cli.env(os.Environ()),
 		Timeout:    clilogin.DefaultTimeout,
 		CodePrompt: cli.codePrompt,
 	})

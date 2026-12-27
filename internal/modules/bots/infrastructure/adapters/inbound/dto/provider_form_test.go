@@ -40,3 +40,11 @@ func TestProviderFormKeepsTheCredentialOfOtherKinds(t *testing.T) {
 
 	assert.Equal(t, models.CredentialKind("token"), form.Input().Credential)
 }
+
+// A codex provider has no credential, as a claude-code one: the default key the editor sends is dropped.
+func TestCodexFormDropsTheDefaultCredential(t *testing.T) {
+	input := ProviderForm{Kind: "codex", Credential: "api_key"}.Input()
+
+	assert.Equal(t, models.KindCodex, input.Kind)
+	assert.Equal(t, models.CredentialKind(""), input.Credential)
+}

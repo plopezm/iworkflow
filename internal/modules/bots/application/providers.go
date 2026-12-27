@@ -18,8 +18,8 @@ type ProviderInput struct {
 	Credential models.CredentialKind
 	BaseURL    string
 	// Secret is the API key of an API provider. On update an empty value keeps the stored secret, because screens never
-	// show it; ClearSecret removes it explicitly. An empty Credential also keeps the stored kind. A claude-code provider
-	// stores neither: switching a provider to that kind drops its secret and credential.
+	// show it; ClearSecret removes it explicitly. An empty Credential also keeps the stored kind. A subscription provider
+	// (claude-code, codex) stores neither: switching a provider to that kind drops its secret and credential.
 	Secret      string
 	ClearSecret bool
 }
@@ -86,7 +86,7 @@ func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderI
 	}
 	secret, credential := input.Secret, input.Credential
 	switch {
-	case input.Kind == models.KindClaudeCode:
+	case models.IsSubscription(input.Kind):
 		// The stored key goes, but a credential the caller chose is left to the domain, which refuses it as on create.
 		secret = ""
 	case input.ClearSecret:
@@ -94,7 +94,7 @@ func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderI
 	case secret == "":
 		secret = current.Secret()
 	}
-	if credential == "" && input.Kind != models.KindClaudeCode {
+	if credential == "" && !models.IsSubscription(input.Kind) {
 		credential = current.Credential()
 		if credential == models.CredentialNone {
 			credential = models.CredentialAPIKey // leaving claude-code: the provider needs a credential kind again
@@ -119,9 +119,9 @@ func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderI
 }
 
 // keepsStoredSecret reports whether the update keeps the stored key: no new key is typed, the key is not cleared, and the
-// provider does not become a claude-code one (which stores none).
+// provider does not become a subscription one (which stores none).
 func keepsStoredSecret(input ProviderInput, current models.Provider) bool {
-	return current.HasSecret() && input.Kind != models.KindClaudeCode && !input.ClearSecret && input.Secret == ""
+	return current.HasSecret() && !models.IsSubscription(input.Kind) && !input.ClearSecret && input.Secret == ""
 }
 
 func (u *UpdateProvider) ensureNoEmbeddingBot(ctx context.Context, provider models.Provider) error {

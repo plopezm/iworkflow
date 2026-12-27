@@ -19,6 +19,7 @@ type ChatModels struct {
 	providers ProviderSource
 	transport *Transport
 	claude    *claudeRunner
+	codex     *codexRunner
 }
 
 // ChatOption configures ChatModels.
@@ -29,13 +30,18 @@ func WithClaudeCode(cfg ClaudeCodeConfig) ChatOption {
 	return func(c *ChatModels) { c.claude = newClaudeRunner(cfg) }
 }
 
+// WithCodex sets how the codex CLI is found and run for codex providers. Without it the defaults apply.
+func WithCodex(cfg CodexConfig) ChatOption {
+	return func(c *ChatModels) { c.codex = newCodexRunner(cfg) }
+}
+
 // NewChatModels builds the chat port. A nil transport gets the default one. Each ChatModels has its own claude-code
 // slots, so one instance caps the CLI calls of the whole module.
 func NewChatModels(providers ProviderSource, transport *Transport, opts ...ChatOption) *ChatModels {
 	if transport == nil {
 		transport = NewTransport(nil, nil)
 	}
-	chat := &ChatModels{providers: providers, transport: transport, claude: newClaudeRunner(ClaudeCodeConfig{})}
+	chat := &ChatModels{providers: providers, transport: transport, claude: newClaudeRunner(ClaudeCodeConfig{}), codex: newCodexRunner(CodexConfig{})}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(chat)
@@ -61,6 +67,8 @@ func (c *ChatModels) For(ctx context.Context, ref models.ModelRef) (outbound.Cha
 		return &anthropicChat{transport: c.transport, provider: provider, model: ref.Model}, nil
 	case models.KindClaudeCode:
 		return &ClaudeCodeChat{runner: c.claude, model: ref.Model}, nil
+	case models.KindCodex:
+		return &CodexChat{runner: c.codex, model: ref.Model}, nil
 	default:
 		return nil, fmt.Errorf("chat model: %w: %q is not a provider kind", berrors.ErrInvalidProvider, provider.Kind())
 	}
