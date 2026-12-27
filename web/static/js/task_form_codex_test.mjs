@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 // The task form script installs its listeners on the document when it is imported, so the stand-in is set first.
 globalThis.document = { addEventListener() {}, querySelectorAll: () => [] };
-const { syncCodexViewMode } = await import('./task_form.js');
+const { storedDefaultRuntime, syncCodexViewMode } = await import('./task_form.js');
 
 // fakeForm is a form with its view mode select, whose chat and terminal options are stand-ins with the flags the script sets.
 function fakeForm(viewValue) {
@@ -54,4 +54,28 @@ test('another runtime gives the chat choice back and keeps the selection', () =>
 test('a select outside a form, or with no view mode, changes nothing', () => {
   assert.doesNotThrow(() => syncCodexViewMode({ value: 'codex', form: null }));
   assert.doesNotThrow(() => syncCodexViewMode({ value: 'codex', form: { querySelector: () => null } }));
+});
+
+test('a blank agent selection that is the default codex hides the chat choice too', () => {
+  const { form, view, options } = fakeForm('chat');
+
+  syncCodexViewMode({ value: '', form }, 'codex');
+
+  assert.equal(options.chat.hidden, true);
+  assert.equal(view.value, 'terminal');
+});
+
+test('a blank agent selection whose default is not codex keeps the chat choice', () => {
+  const { form, options } = fakeForm('');
+
+  syncCodexViewMode({ value: '', form }, 'pi');
+
+  assert.equal(options.chat.hidden, false);
+});
+
+test('the stored default agent is the runtime select of the global agent bar', () => {
+  const doc = { querySelector: (selector) => (selector === '#agent-settings-bar select[hx-post="/agent-settings/runtime"]' ? { value: 'codex' } : null) };
+
+  assert.equal(storedDefaultRuntime(doc), 'codex');
+  assert.equal(storedDefaultRuntime({ querySelector: () => null }), '', 'no bar means no default');
 });

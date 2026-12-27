@@ -21,6 +21,8 @@ type TaskLifecycle struct {
 	clock      Clock
 	// viewModes gives the default agent mode of the user. Nil means chat.
 	viewModes outbound.AgentViewModeDefault
+	// runtimes gives the default agent of the user, which a task without its own agent runs. Nil means none.
+	runtimes outbound.AgentRuntimeDefault
 	// taskProjects gives the additional editable projects of a task. Nil means every task is single-project.
 	taskProjects outbound.TaskProjectRepository
 	// results holds the master copies of the node tasks. Nil means no node result is kept on this master.
@@ -84,15 +86,40 @@ func (l *TaskLifecycle) WithViewModes(viewModes outbound.AgentViewModeDefault) *
 	return l
 }
 
+// WithDefaultRuntime sets where the default agent of the user is read from, and returns the lifecycle. Without it a task
+// with no agent of its own is not taken for a codex task.
+func (l *TaskLifecycle) WithDefaultRuntime(runtimes outbound.AgentRuntimeDefault) *TaskLifecycle {
+	l.runtimes = runtimes
+	return l
+}
+
 // codexRuntime is the identifier of the Codex runtime, whose tasks run only in the terminal for now.
 const codexRuntime = "codex"
+
+// effectiveRuntime is the agent the task runs: its own, else the default agent of the user. A failed read is logged and
+// gives none, so the task is not taken for a codex task.
+func (l *TaskLifecycle) effectiveRuntime(ctx context.Context, task models.Task) string {
+	if task.Agent.Runtime != nil {
+		return task.Agent.Runtime.String()
+	}
+	if l.runtimes == nil {
+		return ""
+	}
+	runtime, err := l.runtimes.DefaultRuntime(ctx)
+	if err != nil {
+		slog.Warn("cannot read the default agent; the task is not shown as a codex task", "task_id", task.ID.String(), "error", err)
+		return ""
+	}
+	return runtime
+}
 
 // EffectiveViewMode returns the view mode the task is shown and launched with: its own choice, or, when it has
 // none, the default agent mode of the user read now, so changing the default reaches every task that follows it.
 // A failed or unknown read is logged and gives chat, so a damaged preference never blocks a task.
 func (l *TaskLifecycle) EffectiveViewMode(ctx context.Context, task models.Task) models.AgentViewMode {
-	// codex has no chat yet: its tasks are shown and launched in their terminal, whatever mode was given.
-	if task.Agent.Runtime != nil && task.Agent.Runtime.String() == codexRuntime {
+	// codex has no chat yet: its tasks run, and are shown, in their terminal, whatever mode was given. The agent is the
+	// task's own or, without one, the default agent of the user, which is the one the launch resolves to.
+	if l.effectiveRuntime(ctx, task) == codexRuntime {
 		return models.AgentViewModeTerminal
 	}
 	if own, ok := models.ParseAgentViewMode(string(task.ViewMode)); ok && strings.TrimSpace(string(task.ViewMode)) != "" {

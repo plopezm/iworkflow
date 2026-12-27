@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,4 +37,34 @@ func TestOtherRuntimesKeepTheirChatMode(t *testing.T) {
 	task := models.Task{Agent: models.TaskAgentOptions{Runtime: &pi}, ViewMode: models.AgentViewModeChat}
 
 	assert.Equal(t, models.AgentViewModeChat, lifecycle.EffectiveViewMode(context.Background(), task))
+}
+
+// fakeDefaultRuntime is the default agent of the user, as the port reports it.
+type fakeDefaultRuntime struct {
+	runtime string
+	err     error
+}
+
+func (f fakeDefaultRuntime) DefaultRuntime(context.Context) (string, error) { return f.runtime, f.err }
+
+// A task with no agent of its own runs the default agent: when that is codex, the task is shown in its terminal even though
+// the user's default mode is chat, so the page and the launch agree.
+func TestTasksOfTheDefaultCodexAgentAreShownInTheirTerminal(t *testing.T) {
+	t.Parallel()
+	lifecycle, _ := newLifecycle(newFakeRepository())
+	lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeChat}).WithDefaultRuntime(fakeDefaultRuntime{runtime: "codex"})
+
+	assert.Equal(t, models.AgentViewModeTerminal, lifecycle.EffectiveViewMode(context.Background(), models.Task{}))
+	assert.Equal(t, models.AgentViewModeTerminal, lifecycle.EffectiveViewMode(context.Background(), models.Task{ViewMode: models.AgentViewModeChat}))
+}
+
+// A default agent that is not codex keeps the user's mode, and an unreadable default keeps chat.
+func TestDefaultRuntimeOtherThanCodexOrUnreadableKeepsChat(t *testing.T) {
+	t.Parallel()
+	for _, source := range []fakeDefaultRuntime{{runtime: "pi"}, {err: errors.New("db down")}} {
+		lifecycle, _ := newLifecycle(newFakeRepository())
+		lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeChat}).WithDefaultRuntime(source)
+
+		assert.Equal(t, models.AgentViewModeChat, lifecycle.EffectiveViewMode(context.Background(), models.Task{}), source.runtime)
+	}
 }
