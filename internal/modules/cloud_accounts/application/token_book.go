@@ -25,15 +25,20 @@ const (
 // TokenBook is the only path to the OAuth tokens of the accounts. It keeps them in the vault, caches them per account
 // and refreshes an expired access token once per account however many requests wait for it. It persists a rotated
 // refresh token before any caller uses the new access token.
+//
+// Every save starts a new token generation of the account. A refresh remembers the generation of the tokens it started
+// from and discards its outcome when a newer save happened meanwhile: a sign-in that completes during a refresh keeps
+// its own tokens, and the caller gets the current token.
 type TokenBook struct {
-	store      outbound.AccountStore
-	vault      outbound.SecretVault
-	oauth      outbound.OAuthClient
-	now        Clock
-	mu         sync.Mutex
-	cache      map[string]models.TokenSet
-	refreshing map[string]*refreshCall
-	locks      map[string]*sync.Mutex
+	store       outbound.AccountStore
+	vault       outbound.SecretVault
+	oauth       outbound.OAuthClient
+	now         Clock
+	mu          sync.Mutex
+	cache       map[string]models.TokenSet
+	refreshing  map[string]*refreshCall
+	locks       map[string]*sync.Mutex
+	generations map[string]uint64
 }
 
 type refreshCall struct {
@@ -54,6 +59,7 @@ func NewTokenBook(store outbound.AccountStore, vault outbound.SecretVault, oauth
 	return &TokenBook{
 		store: store, vault: vault, oauth: oauth, now: now,
 		cache: make(map[string]models.TokenSet), refreshing: make(map[string]*refreshCall), locks: make(map[string]*sync.Mutex),
+		generations: make(map[string]uint64),
 	}
 }
 
@@ -77,6 +83,11 @@ func (b *TokenBook) Save(ctx context.Context, accountID string, tokens models.To
 	lock := b.secretLock(accountID)
 	lock.Lock()
 	defer lock.Unlock()
+	return b.saveLocked(ctx, accountID, tokens)
+}
+
+// saveLocked is Save for a caller that already holds the account's secret lock. It starts a new token generation.
+func (b *TokenBook) saveLocked(ctx context.Context, accountID string, tokens models.TokenSet) error {
 	if _, err := b.store.Get(ctx, accountID); err != nil {
 		return fmt.Errorf("account of the tokens: %w", err)
 	}
@@ -89,6 +100,7 @@ func (b *TokenBook) Save(ctx context.Context, accountID string, tokens models.To
 	}
 	b.mu.Lock()
 	b.cache[accountID] = tokens
+	b.generations[accountID]++
 	b.mu.Unlock()
 	return nil
 }
@@ -102,11 +114,18 @@ func (b *TokenBook) Forget(accountID string) {
 
 // Load returns the token set of an account, or errors.ErrNotConnected when the vault has none.
 func (b *TokenBook) Load(ctx context.Context, accountID string) (models.TokenSet, error) {
+	tokens, _, err := b.snapshot(ctx, accountID)
+	return tokens, err
+}
+
+// snapshot is Load plus the token generation the returned tokens belong to.
+func (b *TokenBook) snapshot(ctx context.Context, accountID string) (models.TokenSet, uint64, error) {
 	b.mu.Lock()
 	cached, ok := b.cache[accountID]
+	generation := b.generations[accountID]
 	b.mu.Unlock()
 	if ok {
-		return cached, nil
+		return cached, generation, nil
 	}
 	// The read and the cache write hold the account's lock, so a deletion that runs meanwhile is never undone by this cache.
 	lock := b.secretLock(accountID)
@@ -114,27 +133,28 @@ func (b *TokenBook) Load(ctx context.Context, accountID string) (models.TokenSet
 	defer lock.Unlock()
 	raw, err := b.vault.Get(ctx, accountID, outbound.SecretToken)
 	if errors.Is(err, cerrors.ErrSecretNotFound) {
-		return models.TokenSet{}, cerrors.ErrNotConnected
+		return models.TokenSet{}, 0, cerrors.ErrNotConnected
 	}
 	if err != nil {
-		return models.TokenSet{}, fmt.Errorf("decode stored token: %w", err)
+		return models.TokenSet{}, 0, fmt.Errorf("decode stored token: %w", err)
 	}
 	var stored storedToken
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
-		return models.TokenSet{}, fmt.Errorf("%w: the stored token is unreadable", cerrors.ErrNotConnected)
+		return models.TokenSet{}, 0, fmt.Errorf("%w: the stored token is unreadable", cerrors.ErrNotConnected)
 	}
 	tokens := models.TokenSet{AccessToken: stored.AccessToken, RefreshToken: stored.RefreshToken, ExpiresAt: stored.ExpiresAt}
 	b.mu.Lock()
 	b.cache[accountID] = tokens
+	generation = b.generations[accountID]
 	b.mu.Unlock()
-	return tokens, nil
+	return tokens, generation, nil
 }
 
 // AccessToken returns a usable access token for the account, refreshing it first when it is about to expire.
 // It returns errors.ErrUnauthorized when the provider refuses the refresh token; the account is then marked
 // disconnected.
 func (b *TokenBook) AccessToken(ctx context.Context, account models.Account) (string, error) {
-	tokens, err := b.Load(ctx, account.ID())
+	tokens, generation, err := b.snapshot(ctx, account.ID())
 	if err != nil {
 		return "", fmt.Errorf("load tokens: %w", err)
 	}
@@ -142,14 +162,15 @@ func (b *TokenBook) AccessToken(ctx context.Context, account models.Account) (st
 	if tokens.Valid(now, tokenSkew) {
 		return tokens.AccessToken, nil
 	}
-	refreshed, err := b.refreshOnce(ctx, account, tokens.RefreshToken)
+	refreshed, err := b.refreshOnce(ctx, account, tokens.RefreshToken, generation)
 	if err != nil {
 		return "", fmt.Errorf("refresh tokens: %w", err)
 	}
 	return refreshed.AccessToken, nil
 }
 
-func (b *TokenBook) refreshOnce(ctx context.Context, account models.Account, refreshToken string) (models.TokenSet, error) {
+// refreshOnce refreshes the tokens of the generation they were loaded from, or waits for the refresh already in flight.
+func (b *TokenBook) refreshOnce(ctx context.Context, account models.Account, refreshToken string, generation uint64) (models.TokenSet, error) {
 	id := account.ID()
 	b.mu.Lock()
 	if current, ok := b.cache[id]; ok && current.Valid(b.now(), tokenSkew) {
@@ -165,7 +186,7 @@ func (b *TokenBook) refreshOnce(ctx context.Context, account models.Account, ref
 	b.refreshing[id] = call
 	b.mu.Unlock()
 
-	tokens, err := b.refresh(ctx, account, refreshToken)
+	tokens, err := b.refresh(ctx, account, refreshToken, generation)
 
 	b.mu.Lock()
 	delete(b.refreshing, id)
@@ -185,8 +206,10 @@ func waitRefresh(ctx context.Context, call *refreshCall) (models.TokenSet, error
 }
 
 // refresh runs in the caller's goroutine. It is detached from the caller's cancellation so one cancelled request does
-// not fail the refresh the other callers wait for, and it is bounded by refreshTimeout.
-func (b *TokenBook) refresh(ctx context.Context, account models.Account, refreshToken string) (models.TokenSet, error) {
+// not fail the refresh the other callers wait for, and it is bounded by refreshTimeout. generation is the token
+// generation the refresh started from: when a newer save replaced it, the outcome is discarded and the current tokens
+// are returned instead.
+func (b *TokenBook) refresh(ctx context.Context, account models.Account, refreshToken string, generation uint64) (models.TokenSet, error) {
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
 	defer cancel()
 	secret, err := clientSecret(bounded, b.vault, account.ID())
@@ -195,8 +218,9 @@ func (b *TokenBook) refresh(ctx context.Context, account models.Account, refresh
 	}
 	fresh, err := b.oauth.Refresh(bounded, account, secret, refreshToken)
 	if errors.Is(err, cerrors.ErrUnauthorized) {
-		b.Forget(account.ID())
-		b.markRefused(bounded, account.ID())
+		if superseded := b.forgetRefused(bounded, account.ID(), generation); superseded {
+			return b.Load(bounded, account.ID())
+		}
 		return models.TokenSet{}, cerrors.ErrUnauthorized
 	}
 	if err != nil {
@@ -205,10 +229,48 @@ func (b *TokenBook) refresh(ctx context.Context, account models.Account, refresh
 	if fresh.RefreshToken == "" {
 		fresh.RefreshToken = refreshToken
 	}
-	if err := b.Save(bounded, account.ID(), fresh); err != nil {
+	superseded, err := b.storeRefreshed(bounded, account.ID(), generation, fresh)
+	if err != nil {
 		return models.TokenSet{}, fmt.Errorf("store refreshed token: %w", err)
 	}
+	if superseded {
+		return b.Load(bounded, account.ID())
+	}
 	return fresh, nil
+}
+
+// storeRefreshed saves the tokens of a successful refresh, unless a newer save replaced the generation it started from.
+// It reports whether the outcome was superseded.
+func (b *TokenBook) storeRefreshed(ctx context.Context, accountID string, generation uint64, fresh models.TokenSet) (bool, error) {
+	lock := b.secretLock(accountID)
+	lock.Lock()
+	defer lock.Unlock()
+	if b.currentGeneration(accountID) != generation {
+		return true, nil
+	}
+	return false, b.saveLocked(ctx, accountID, fresh)
+}
+
+// forgetRefused drops the tokens a refused refresh was based on and marks the account disconnected, unless a newer save
+// replaced the generation it started from: then the refusal concerns tokens that are no longer current, and nothing
+// changes. It reports whether the outcome was superseded.
+func (b *TokenBook) forgetRefused(ctx context.Context, accountID string, generation uint64) bool {
+	lock := b.secretLock(accountID)
+	lock.Lock()
+	defer lock.Unlock()
+	if b.currentGeneration(accountID) != generation {
+		return true
+	}
+	b.Forget(accountID)
+	b.markRefused(ctx, accountID)
+	return false
+}
+
+// currentGeneration returns the token generation of an account now.
+func (b *TokenBook) currentGeneration(accountID string) uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.generations[accountID]
 }
 
 func (b *TokenBook) markRefused(ctx context.Context, accountID string) {

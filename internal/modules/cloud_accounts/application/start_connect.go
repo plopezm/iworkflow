@@ -63,11 +63,11 @@ func (s *StartConnect) Execute(ctx context.Context, accountID string) (string, e
 // secret behind.
 func (s *StartConnect) complete(ctx context.Context, accountID string, tokens models.TokenSet, signInErr error) {
 	if signInErr != nil {
-		_ = s.store.SetConnection(ctx, accountID, false, safeSignInMessage(signInErr))
+		s.recordFailure(ctx, accountID, signInErr)
 		return
 	}
 	if err := s.tokens.Save(ctx, accountID, tokens); err != nil {
-		_ = s.store.SetConnection(ctx, accountID, false, safeSignInMessage(err))
+		s.recordFailure(ctx, accountID, err)
 		return
 	}
 	err := s.store.SetConnection(ctx, accountID, true, "")
@@ -75,6 +75,17 @@ func (s *StartConnect) complete(ctx context.Context, accountID string, tokens mo
 		s.tokens.Forget(accountID)
 		_ = s.vault.DeleteAccount(ctx, accountID)
 	}
+}
+
+// recordFailure records the safe message of a failed sign-in. A failed sign-in never touches the stored tokens, so an
+// account that is already connected stays connected; only a never-connected account stays disconnected. An account that
+// no longer exists records nothing.
+func (s *StartConnect) recordFailure(ctx context.Context, accountID string, signInErr error) {
+	account, err := s.store.Get(ctx, accountID)
+	if err != nil {
+		return
+	}
+	_ = s.store.SetConnection(ctx, accountID, account.Connected(), safeSignInMessage(signInErr))
 }
 
 // safeSignInMessage maps a failure to a fixed message: it never carries a token, a code or a provider body.
