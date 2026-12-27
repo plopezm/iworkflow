@@ -66,6 +66,29 @@ func TestCodexProbeReadsItsStatusFromStderr(t *testing.T) {
 	assert.False(t, loggedIn)
 }
 
+// Only a ChatGPT sign-in is a subscription session. An API key login is readable and not connected, as the bot provider reads it.
+func TestCodexProbeCountsOnlyAChatGPTSignIn(t *testing.T) {
+	cases := map[string]struct {
+		status   string
+		loggedIn bool
+	}{
+		"chatgpt sign-in":    {status: "Logged in using ChatGPT", loggedIn: true},
+		"api key login":      {status: "Logged in using an API key - sk-***", loggedIn: false},
+		"api key configured": {status: "API key configured - sk-***", loggedIn: false},
+		"not logged in":      {status: "Not logged in", loggedIn: false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			port := newSessionPort(t, map[models.AgentRuntime]string{
+				models.RuntimeCodex: fakeCLI(t, "echo '"+tc.status+"' >&2"),
+			})
+			loggedIn, err := port.Probe(context.Background(), models.RuntimeCodex)
+			require.NoError(t, err)
+			assert.Equal(t, tc.loggedIn, loggedIn)
+		})
+	}
+}
+
 // A CLI that is not on this machine is reported as not installed, and an unreadable status as unreadable.
 func TestProbeReportsAMissingCLIAndAnUnreadableStatus(t *testing.T) {
 	port := newSessionPort(t, map[models.AgentRuntime]string{

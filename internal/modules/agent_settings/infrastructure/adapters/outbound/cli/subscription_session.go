@@ -202,18 +202,20 @@ func parseClaudeStatus(out []byte) (bool, bool) {
 	return status.LoggedIn, true
 }
 
-// parseCodexStatus reads the text answer of `codex login status`: a ChatGPT sign-in is "Logged in using ...", and
-// "Not logged in" is the signed-out answer. Any other text is unreadable.
+// parseCodexStatus reads the text answer of `codex login status`, line by line as the bot provider does. Only a ChatGPT
+// sign-in ("Logged in using ChatGPT") is a subscription session. An API key login ("Logged in using ...", "API key
+// configured ...") and "Not logged in" are readable and not connected. Text with no status line is unreadable.
 func parseCodexStatus(out []byte) (bool, bool) {
-	text := string(out)
-	switch {
-	case strings.Contains(text, "Logged in using"):
-		return true, true
-	case strings.Contains(text, "Not logged in"):
-		return false, true
-	default:
-		return false, false
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "Logged in using ChatGPT"):
+			return true, true
+		case strings.HasPrefix(line, "Logged in using "), strings.HasPrefix(line, "API key configured"), strings.HasPrefix(line, "Not logged in"):
+			return false, true
+		}
 	}
+	return false, false
 }
 
 // subscriptionEnv keeps the variables of env that a sign-in CLI needs, and drops the rest.
