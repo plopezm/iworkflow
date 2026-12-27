@@ -185,14 +185,12 @@ func (h *Handlers) assignBots(w http.ResponseWriter, r *http.Request) {
 }
 
 // disconnectAccount removes the account, its bot assignment and its keyring entries. A failed keyring leaves the account in
-// place, so the removal can be tried again. On success the section is redrawn without the account.
+// place, so the removal can be tried again. The confirm button targets the section, so both outcomes redraw the section.
 func (h *Handlers) disconnectAccount(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	accountID := chi.URLParam(r, "id")
 	if err := h.deps.Remove.Execute(ctx, accountID); err != nil {
-		h.renderCard(w, r, accountID, func(card *state.Card) {
-			card.Error = err.Error()
-		})
+		h.renderSectionWithCardError(w, r, accountID, err.Error())
 		return
 	}
 	h.deps.Flows.End(accountID)
@@ -205,6 +203,26 @@ func (h *Handlers) renderSection(w http.ResponseWriter, r *http.Request, base st
 	section, err := h.buildSection(r.Context(), base)
 	if err != nil {
 		section.Error = err.Error()
+	}
+	web.Render(w, r, http.StatusOK, components.CloudAccountsSection(section))
+}
+
+// renderSectionWithCardError redraws the whole section with the reason on the card of the account. A reason that matches no
+// card of the section is shown on the section.
+func (h *Handlers) renderSectionWithCardError(w http.ResponseWriter, r *http.Request, accountID string, reason string) {
+	section, err := h.buildSection(r.Context(), state.Section{Form: state.FieldsFor("", "", state.Entered{})})
+	if err != nil {
+		section.Error = err.Error()
+	}
+	shown := false
+	for i := range section.Accounts {
+		if section.Accounts[i].ID == accountID {
+			section.Accounts[i].Error = reason
+			shown = true
+		}
+	}
+	if !shown {
+		section.Error = reason
 	}
 	web.Render(w, r, http.StatusOK, components.CloudAccountsSection(section))
 }

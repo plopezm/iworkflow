@@ -51,7 +51,12 @@ func DisconnectURL(accountID string) string { return CardURL(accountID) + "/disc
 func cardAttrs(card state.Card) templ.Attributes {
 	attrs := templ.Attributes{"data-cloud-account": card.ID}
 	if card.Pending {
-		attrs["hx-get"] = CardURL(card.ID)
+		poll := CardURL(card.ID)
+		if card.Confirm {
+			// The poll keeps the confirmation, so a refresh never morphs the disconnect question away.
+			poll += "?confirm=disconnect"
+		}
+		attrs["hx-get"] = poll
 		attrs["hx-trigger"] = "every 2s"
 		attrs["hx-swap"] = "morph:outerHTML"
 		attrs["hx-sync"] = "this:replace"
