@@ -38,6 +38,8 @@ import (
 	botsdi "iworkflow/internal/modules/bots/infrastructure/di"
 	botscomponents "iworkflow/internal/modules/bots/presentation/components"
 	botsstate "iworkflow/internal/modules/bots/presentation/state"
+	cloudaccountskeyring "iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/keyring"
+	cloudaccountsdi "iworkflow/internal/modules/cloud_accounts/infrastructure/di"
 	codehostingapp "iworkflow/internal/modules/code_hosting/application"
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
 	codehostingdi "iworkflow/internal/modules/code_hosting/infrastructure/di"
@@ -122,6 +124,7 @@ type App struct {
 	codeHosting   *codehostingdi.Module
 	summaries     *summariesdi.Module
 	bots          *botsdi.Module
+	cloudAccounts *cloudaccountsdi.Module
 	projectTree   *projecttreedi.Module
 	loops         *taskLoops
 	warmRuntimes  func(ctx context.Context)
@@ -391,19 +394,32 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 
 	// The bot schedules run in the background loops, which Start opens and Shutdown waits for. The data folder comes from
 	// the config; the module keeps its files under <data folder>/bots. Its screens are built before the dock registry.
+	// The cloud accounts are the bots' own integrations: the module is built before the bots, and the bot catalog it lists the
+	// bots with is bound to the bots module once that exists.
+	cloudBots := &cloudBotCatalog{}
+	cloudAccounts, err := cloudaccountsdi.NewModule(cloudaccountsdi.Deps{
+		DB:    deps.DB,
+		Vault: cloudaccountskeyring.NewVault(),
+		Bots:  cloudBots,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("compose cloud accounts: %w", err)
+	}
 	integrations, err := botIntegrations(codeHosting, jiraModule)
 	if err != nil {
 		return nil, fmt.Errorf("compose bot integrations: %w", err)
 	}
 	// The workspaces are the only ones the bots may be given: the bots module reads them through this port, never by import.
 	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil,
-		botsdi.WithIntegrations(integrations...), botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
+		botsdi.WithIntegrations(integrations...), botsdi.WithIntegrationSources(cloudBotSourceOf(cloudAccounts)),
+		botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
 		botsdi.WithTasks(newBotTasks(tasks)),
 		botsdi.WithWorkspaceRegistry(&botWorkspaceRegistry{register: workspaces.Register}),
 		botsdi.WithAppAddresses(botAppAddresses(deps.Listen)...))
 	if err != nil {
 		return nil, fmt.Errorf("compose bots: %w", err)
 	}
+	cloudBots.list = bots.ListBots.Execute
 
 	routes := make([]dock.Route, 0, 24)
 	// The board owns the home address, so it precedes the not-migrated catch-alls below.
@@ -415,7 +431,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	routes = append(routes, branches.Tabs()...)
 	routes = append(routes, taskHooks.Tabs()...)
 	routes = append(routes, projectTree.Tabs()...)
-	routes = append(routes, settings.Tabs(settingsSections(settings, tasks, codeHosting, jiraModule, dataHome, logs, engram, relayNodes))...)
+	routes = append(routes, settings.Tabs(settingsSections(settings, tasks, codeHosting, jiraModule, dataHome, logs, engram, relayNodes, cloudAccounts))...)
 	// The terminal tabs must precede the not-migrated catch-alls: the first matching pattern wins.
 	routes = append(routes, terminal.Tabs()...)
 	routes = append(routes, jiraModule.Tabs()...)
@@ -447,7 +463,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		loops:         newTaskLoops(),
 		warmRuntimes:  settings.WarmRuntimes,
 		refreshModels: settings.RefreshModelCatalog,
-		modules:       []web.Module{engram, relayNodes, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries, bots},
+		cloudAccounts: cloudAccounts,
+		modules:       []web.Module{engram, relayNodes, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries, bots, cloudAccounts},
 		dock:          dock.NewHandlers(registry, emptyGroup()),
 	}, nil
 }
@@ -479,6 +496,7 @@ func (a *App) shutdownSteps() []shutdownStep {
 		{name: "persist the agent events", run: func(context.Context) error { a.tasks.FlushEvents(); return nil }},
 		{name: "close the agent event queue", run: func(context.Context) error { a.tasks.ShutdownEvents(); return nil }},
 		{name: "free the transcription model", run: a.transcription.Shutdown},
+		{name: "close the cloud sign-ins", run: func(context.Context) error { return a.cloudAccounts.Close() }},
 		{name: "shutdown terminals", run: a.terminal.Shutdown},
 	}
 }
@@ -535,7 +553,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 }
 
 // settingsSections are the sections of the settings screen, in display order.
-func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, codeHosting *codehostingdi.Module, jira *jiradi.Module, home *datahomedi.Module, logs *logsdi.Module, engram *engramdi.Module, relay *relaydi.Module) []agentsettingspages.SettingsSection {
+func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, codeHosting *codehostingdi.Module, jira *jiradi.Module, home *datahomedi.Module, logs *logsdi.Module, engram *engramdi.Module, relay *relaydi.Module, cloud *cloudaccountsdi.Module) []agentsettingspages.SettingsSection {
 	return []agentsettingspages.SettingsSection{
 		inGroup(agentsettingspages.GroupGeneral, agentsettingspages.SettingsSection{
 			ID:    "language",
@@ -572,6 +590,11 @@ func settingsSections(settings *agentsettingsdi.Module, tasks *tasksdi.Module, c
 			ID:      "github",
 			Label:   func(context.Context) string { return "GitHub" },
 			Content: codeHosting.SettingsContent(codehostingmodels.GitHub),
+		}),
+		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
+			ID:      "cloud-accounts",
+			Label:   msgSettingsCloud.T,
+			Content: cloud.SettingsContent(),
 		}),
 		inGroup(agentsettingspages.GroupIntegrations, agentsettingspages.SettingsSection{
 			ID:      "engram",

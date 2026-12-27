@@ -50,3 +50,22 @@ func (l *ListBotAccounts) Execute(ctx context.Context, botID string) ([]models.A
 	}
 	return accounts, nil
 }
+
+// GetAccount returns one account, for its card in Settings.
+type GetAccount struct {
+	store outbound.AccountStore
+}
+
+// NewGetAccount builds the use case.
+func NewGetAccount(store outbound.AccountStore) *GetAccount {
+	return &GetAccount{store: store}
+}
+
+// Execute returns the account, or errors.ErrAccountNotFound.
+func (g *GetAccount) Execute(ctx context.Context, accountID string) (models.Account, error) {
+	account, err := g.store.Get(ctx, accountID)
+	if err != nil {
+		return models.Account{}, fmt.Errorf("read account: %w", err)
+	}
+	return account, nil
+}

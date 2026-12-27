@@ -49,6 +49,13 @@ var (
 	tenantPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$`)
 )
 
+// reservedAliases are the ids the bots' own integrations already use. An account takes its alias as its integration id,
+// so it may not take one of these, nor the prefix of the MCP servers.
+var reservedAliases = map[string]bool{"github": true, "gitlab": true, "jira": true}
+
+// reservedAliasPrefix is the namespace of the MCP server ids.
+const reservedAliasPrefix = "mcp_"
+
 // Settings is the non-secret configuration of an account. Only the fields of its kind and auth are kept.
 type Settings struct {
 	// ClientID is the OAuth application id (Google, Microsoft, AD FS).
@@ -87,6 +94,9 @@ func NewAccount(id string, alias string, kind Kind, auth Auth, settings Settings
 	}
 	if !aliasPattern.MatchString(alias) {
 		return Account{}, fmt.Errorf("%w: the alias must match %s", cerrors.ErrInvalidAccount, aliasPattern.String())
+	}
+	if reservedAliases[alias] || strings.HasPrefix(alias, reservedAliasPrefix) {
+		return Account{}, fmt.Errorf("%w: the alias %q is the id of a built-in integration", cerrors.ErrInvalidAccount, alias)
 	}
 	normalized, err := normalizeSettings(kind, auth, settings)
 	if err != nil {
