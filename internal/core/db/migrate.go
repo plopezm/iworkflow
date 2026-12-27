@@ -153,7 +153,10 @@ func foreignKeyViolations(ctx context.Context, handle *sql.DB) ([]violation, err
 		}
 		found = append(found, v)
 	}
-	return found, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("check foreign keys: %w", err)
+	}
+	return found, nil
 }
 
 // adoptDieselHistory copies Diesel's applied versions into goose's version table when the
