@@ -47,6 +47,7 @@ func TestAgentProgramsReportWhatTheNodeCanRun(t *testing.T) {
 		{Name: "claude", Available: true},
 		{Name: "pi", Available: false},
 		{Name: "gentle-shell", Available: false},
+		{Name: "codex", Available: false},
 	}, result.Programs)
 }
 

@@ -16,6 +16,7 @@ Environment variables (`.env` is supported, see `.env.example`):
 | `IWF_CLAUDE_BIN` | `claude` (`claude` runtime: Claude Code with `-p` and the stream-json protocol; chosen in the runtime selector of the side menu; accepts file edits, asks for confirmation for the rest and reads the project's `AGENTS.md`). The [bots](bots.md#providers) Claude Code provider does not read this variable: it runs `claude` from the `PATH` |
 | `IWF_CURSOR_BIN` | `agent` (`cursor` runtime: Cursor CLI in ACP server mode, `agent acp`; requires having signed in with `agent login`) |
 | `IWF_AGY_BIN` | `agy` (`agy` runtime: Antigravity CLI in ACP server mode, `agy acp`) |
+| `IWF_CODEX_BIN` | `codex` (`codex` runtime: the Codex CLI's own terminal UI in the task terminal; also the model list (`codex debug models`) and the sign-in of the agent card, `codex login`) |
 | `IWF_GENTLE_PI_CONFIG_HOME` | `~/.pi/gentle-ai` (contains `profiles.json` and `models.json`) |
 | `IWF_TLS` | unset or `auto`: HTTPS is always on, with a self-signed certificate created in `tls/` in the data folder and reused (see [HTTPS](#https)). `off` serves plain HTTP; tests and CI only, logs a warning. Any other value is an error |
 | `IWF_TLS_PORT` | unset: the usual listen port. Overrides the listen port (1024–65535); HTTPS is served there, e.g. `9000` → `https://host:9000` |
@@ -89,6 +90,9 @@ There is no default agent. The first time the app is opened it asks, once, in th
 | `claude` | `IWF_CLAUDE_BIN` | dialogs, resume, model, thinking and [btw](btw.md) side questions and their follow-ups (read-only) |
 | `cursor` | `IWF_CURSOR_BIN` | dialogs, resume and model (the model list is obtained from the agent itself over ACP). File edits are accepted; everything else asks for confirmation |
 | `agy` | `IWF_AGY_BIN` | dialogs, resume, model (obtained over ACP) and thinking. File edits are accepted; everything else asks for confirmation |
+| `codex` | `IWF_CODEX_BIN` | terminal mode only: the Codex TUI with its model and its effort (the levels `codex debug models` reports for each model), resume (`codex resume --last`) and related folders (`--add-dir`). No chat yet, so the chat choice is not offered for it; no btw and no status hooks. The codex launch of a relay node runs `codex` from the node's `PATH` |
+
+Claude Code and Codex show their CLI session in the agent card (Settings > Terminal): whether it is connected, and the same sign-in control as the [bot providers](bots.md#providers). The sign-in runs the official CLI (`claude auth login`, `codex login`) on this machine; iworkflow never reads or stores its credentials, and the sign-in and the bot providers share one sign-in per CLI.
 
 ## Executable arguments
 

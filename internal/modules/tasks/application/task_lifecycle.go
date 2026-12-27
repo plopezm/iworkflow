@@ -84,10 +84,17 @@ func (l *TaskLifecycle) WithViewModes(viewModes outbound.AgentViewModeDefault) *
 	return l
 }
 
+// codexRuntime is the identifier of the Codex runtime, whose tasks run only in the terminal for now.
+const codexRuntime = "codex"
+
 // EffectiveViewMode returns the view mode the task is shown and launched with: its own choice, or, when it has
 // none, the default agent mode of the user read now, so changing the default reaches every task that follows it.
 // A failed or unknown read is logged and gives chat, so a damaged preference never blocks a task.
 func (l *TaskLifecycle) EffectiveViewMode(ctx context.Context, task models.Task) models.AgentViewMode {
+	// codex has no chat yet: its tasks are shown and launched in their terminal, whatever mode was given.
+	if task.Agent.Runtime != nil && task.Agent.Runtime.String() == codexRuntime {
+		return models.AgentViewModeTerminal
+	}
 	if own, ok := models.ParseAgentViewMode(string(task.ViewMode)); ok && strings.TrimSpace(string(task.ViewMode)) != "" {
 		return own
 	}

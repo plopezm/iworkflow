@@ -193,6 +193,24 @@ function toggleExistingImage(button) {
 // The documents the listeners are connected to: a second install on the same document does nothing.
 const installed = new WeakSet();
 
+/** The runtime whose tasks run only in their terminal until its chat exists: the view mode offers no chat for it. */
+const TERMINAL_ONLY_RUNTIME = 'codex';
+
+/**
+ * Keeps the view mode of a task form in step with its agent: for a terminal-only runtime the chat choice is hidden and
+ * disabled and a chat selection moves to terminal; any other runtime gets the choice back. A select with no form or view
+ * mode changes nothing.
+ */
+export function syncCodexViewMode(runtimeSelect) {
+  const view = runtimeSelect?.form?.querySelector?.('select[name="view_mode"]');
+  const chat = view?.querySelector?.('option[value="chat"]');
+  if (!chat) return;
+  const terminalOnly = runtimeSelect.value === TERMINAL_ONLY_RUNTIME;
+  chat.hidden = terminalOnly;
+  chat.disabled = terminalOnly;
+  if (terminalOnly && view.value === 'chat') view.value = 'terminal';
+}
+
 /** Connects the task forms of the document. The page calls it once through the module bottom; a repeat does nothing. */
 export function installTaskForm(doc) {
   if (installed.has(doc)) return;
@@ -202,6 +220,7 @@ export function installTaskForm(doc) {
   doc.addEventListener('htmx:load', (event) => {
     if (!(event.target instanceof Element)) return;
     for (const select of event.target.querySelectorAll('select[name="workspace_id"]')) syncOwnProject(select);
+    for (const select of event.target.querySelectorAll('select[name="agent_runtime"]')) syncCodexViewMode(select);
     for (const root of event.target.querySelectorAll('[data-related-projects]')) syncRelatedSummary(root);
   });
 
@@ -213,6 +232,10 @@ export function installTaskForm(doc) {
     const remove = event.target?.closest?.('[data-image-remove]');
     const input = remove?.closest('[data-image-picker]')?.querySelector('[data-image-input]');
     if (input) showImages(input, withoutFile(chosenImages.get(input) ?? [], Number(remove.dataset.imageRemove)));
+  });
+
+  doc.addEventListener('change', (event) => {
+    if (event.target?.matches?.('select[name="agent_runtime"]')) syncCodexViewMode(event.target);
   });
 
   doc.addEventListener('input', (event) => {

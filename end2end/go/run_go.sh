@@ -203,6 +203,7 @@ FAKE_MCP_PORT="$(free_port)"
     IWF_PI_BIN="${IWF_E2E_PI_BIN:-$ROOT/end2end/go/fake_pi.py}" \
     IWF_CURSOR_BIN="$ROOT/tests/fixtures/smoke_cursor.sh" \
     IWF_CLAUDE_BIN="$ROOT/tests/fixtures/smoke_claude.sh" \
+    IWF_CODEX_BIN="$ROOT/tests/fixtures/fake_codex.sh" \
     "$WORK/iworkflow" --addr "127.0.0.1:$PORT" --site-root "$ROOT/web/static" > "$WORK/server.log" 2>&1
 ) &
 SERVER_PID=$!
@@ -252,6 +253,8 @@ export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"
 # The relay suite reads the master certificate of the server from IWF_HOME/relay and starts the irelay binary.
 export IWF_E2E_IWF_HOME="$IWF_HOME_DIR"
 export IWF_E2E_IRELAY_BIN="$WORK/irelay"
+# The codex TUI of the terminal tests (agent_codex_terminal.e2e.cjs) records its arguments in the CODEX_HOME of the server.
+export IWF_E2E_CODEX_STATE="$WORK/home/.codex"
 # Screenshots of the suites that take them (usage_limits): kept with the run logs.
 export SMOKE_SCREENSHOT_DIR="$RUN_DIR/screenshots"
 mkdir -p "$SMOKE_SCREENSHOT_DIR"

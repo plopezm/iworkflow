@@ -21,6 +21,7 @@ Variables de entorno (se admite `.env`, ver `.env.example`):
 | `IWF_CLAUDE_BIN` | `claude` (runtime `claude`: Claude Code con `-p` y el protocolo stream-json; se elige en el selector de runtime del menú lateral; acepta ediciones de ficheros, pide confirmación para el resto y lee el `AGENTS.md` del proyecto). El proveedor Claude Code de los [bots](bots.md#proveedores) no lee esta variable: ejecuta `claude` desde el `PATH` |
 | `IWF_CURSOR_BIN` | `agent` (runtime `cursor`: Cursor CLI en modo servidor ACP, `agent acp`; requiere haber iniciado sesión con `agent login`) |
 | `IWF_AGY_BIN` | `agy` (runtime `agy`: Antigravity CLI en modo servidor ACP, `agy acp`) |
+| `IWF_CODEX_BIN` | `codex` (runtime `codex`: la TUI propia de Codex CLI en el terminal de la tarea; también la lista de modelos (`codex debug models`) y el inicio de sesión de la tarjeta del agente, `codex login`) |
 | `IWF_GENTLE_PI_CONFIG_HOME` | `~/.pi/gentle-ai` (contiene `profiles.json` y `models.json`) |
 | `IWF_TLS` | sin definir o `auto`: HTTPS está siempre activo, con un certificado autofirmado que se crea en `tls/` dentro de la carpeta de datos y se reutiliza (ver [HTTPS](#https)). `off` sirve HTTP plano; solo para tests y CI, registra un aviso. Cualquier otro valor es un error |
 | `IWF_TLS_PORT` | sin definir: el puerto de escucha habitual. Cambia el puerto de escucha (1024–65535); HTTPS se sirve ahí, p. ej. `9000` → `https://host:9000` |
@@ -84,7 +85,7 @@ Límites conocidos del modo Terminal (decisiones de alcance, no fallos):
 
 ## Runtimes de agente
 
-El selector de runtime del menú lateral admite `gentle-shell`, `pi`, `claude`, `cursor` y `agy`. La elección se fija al arrancar cada tarea.
+El selector de runtime del menú lateral admite `gentle-shell`, `pi`, `claude`, `cursor`, `agy` y `codex`. La elección se fija al arrancar cada tarea.
 
 No hay agente por defecto. La primera vez que se abre la app pregunta una sola vez, en este orden: idioma, agente (de la lista de agentes encontrados en esta máquina) y modo de agente. La elección se guarda en SQLite y se puede cambiar después en el selector de runtime; mientras no haya agente elegido, las tareas no arrancan y lo indican. Si el agente que pide una tarea (el que elegiste) no está instalado, la tarea arranca con el primero instalado, en el orden anterior, sin preguntar; el modelo y el nivel de thinking elegidos para el agente que falta no se trasladan. Si no hay ninguno instalado, la tarea falla con un mensaje que indica la variable `IWF_*_BIN` que hay que definir. Cuando un agente termina con error, la tarea muestra su código de salida y las últimas líneas que escribió en stderr.
 
@@ -94,6 +95,9 @@ No hay agente por defecto. La primera vez que se abre la app pregunta una sola v
 | `claude` | `IWF_CLAUDE_BIN` | diálogos, reanudar, modelo, thinking y preguntas laterales [btw](btw.md) y sus seguimientos (solo lectura) |
 | `cursor` | `IWF_CURSOR_BIN` | diálogos, reanudar y modelo (la lista de modelos se obtiene del propio agente por ACP). Las ediciones de ficheros se aceptan; el resto pide confirmación |
 | `agy` | `IWF_AGY_BIN` | diálogos, reanudar, modelo (obtenido por ACP) y thinking. Las ediciones de ficheros se aceptan; el resto pide confirmación |
+| `codex` | `IWF_CODEX_BIN` | solo modo terminal: la TUI de Codex con su modelo y su esfuerzo (los niveles que `codex debug models` indica para cada modelo), reanudar (`codex resume --last`) y carpetas relacionadas (`--add-dir`). Sin chat todavía, por lo que la opción de chat no se ofrece; sin btw y sin hooks de estado. El lanzamiento de codex en un nodo de relay ejecuta `codex` desde el `PATH` del nodo |
+
+Claude Code y Codex muestran su sesión de CLI en la tarjeta del agente (Configuración > Terminal): si está conectada, y el mismo control de inicio de sesión que los [proveedores de bots](bots.md#providers). El inicio de sesión ejecuta la CLI oficial (`claude auth login`, `codex login`) en esta máquina; iworkflow nunca lee ni guarda sus credenciales, y el inicio de sesión y los proveedores de bots comparten una sola sesión por CLI.
 
 ## Argumentos del ejecutable
 

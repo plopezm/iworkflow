@@ -454,3 +454,9 @@ func (a *TerminalAgentRuntime) limitsOf(options models.LaunchOptions) models.Res
 	}
 	return options.Limits
 }
+
+// NewCodexTerminalRuntime builds the runtime for the Codex TUI over the terminal port. Codex has no side channel here, so
+// its launches carry no hook; it can run on an irelay node by its name.
+func NewCodexTerminalRuntime(terminal outbound.InteractiveTerminal, binary string) *TerminalAgentRuntime {
+	return newTerminalRuntime(terminal, codexProfile(binary))
+}

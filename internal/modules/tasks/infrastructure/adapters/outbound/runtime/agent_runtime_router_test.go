@@ -103,9 +103,9 @@ func TestRouterUnknownRuntimeIsUnsupportedAndLaunchesNothing(t *testing.T) {
 	router := newRouter(t, defaultAdapter, piAdapter)
 	taskID := newTaskID(t)
 
-	err := startWith(t, router, taskID, "codex")
+	err := startWith(t, router, taskID, "copilot")
 
-	require.ErrorIs(t, err, werrors.Unsupported("runtime de agente desconocido: codex"))
+	require.ErrorIs(t, err, werrors.Unsupported("runtime de agente desconocido: copilot"))
 	assert.Equal(t, 0, defaultAdapter.startCount())
 	assert.Equal(t, 0, piAdapter.startCount())
 	assert.ErrorIs(t, router.Send(context.Background(), taskID, models.AbortCommand{}), werrors.AgentNotRunning())
@@ -314,7 +314,7 @@ func TestRouterRuntimeCapabilitiesUseTheRequestedRuntime(t *testing.T) {
 	pi := &fakeAgentRuntime{runtimeCapabilities: models.FullAgentCapabilities()}
 	router := newRouter(t, defaultAdapter, pi)
 	pid := mustRuntimeID(t, "pi")
-	unknown := mustRuntimeID(t, "codex")
+	unknown := mustRuntimeID(t, "copilot")
 
 	assert.Equal(t, models.FullAgentCapabilities(), router.RuntimeCapabilities(&pid))
 	assert.Equal(t, models.MinimalAgentCapabilities(), router.RuntimeCapabilities(nil))

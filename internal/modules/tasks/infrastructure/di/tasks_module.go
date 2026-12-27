@@ -33,6 +33,7 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/agy"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/claude"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/codex"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/cursor"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/pi"
 	terminalruntime "iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/terminal"
@@ -47,6 +48,7 @@ const (
 	runtimeClaude      = "claude"
 	runtimeCursor      = "cursor"
 	runtimeAgy         = "agy"
+	runtimeCodex       = "codex"
 )
 
 // RuntimeBinaries are the executables and the sessions folder the agent runtimes launch with. The composition
@@ -66,6 +68,8 @@ type RuntimeBinaries struct {
 	Agy string
 	// AgySessionsDir stores each task's agy session id, so that a resume continues it.
 	AgySessionsDir string
+	// Codex is the Codex CLI executable, launched as its TUI in the terminal of a task (codex has no chat yet).
+	Codex string
 	// PiAgentDir is the agent directory of pi, where the packaged providers keep their extensions for the btw forks.
 	PiAgentDir string
 	// PiBtwExtensions replaces the extensions the btw forks of pi load. Empty keeps the discovery.
@@ -643,6 +647,10 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 	if err != nil {
 		return nil, err
 	}
+	codexID, err := parseRuntimeID(runtimeCodex)
+	if err != nil {
+		return nil, err
+	}
 	claudeAdapter := claude.NewStreamRuntimeAdapter(binaries.Claude)
 	runtimes := map[models.RuntimeID]outbound.AgentRuntime{
 		gentleShellID: pi.NewRpcRuntimeAdapter(binaries.GentleShell),
@@ -650,6 +658,8 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		claudeID:      claudeAdapter,
 		cursorID:      cursor.NewCursorAcpRuntimeAdapter(binaries.Cursor, binaries.CursorSessionsDir),
 		agyID:         agy.NewAgyAcpRuntimeAdapter(binaries.Agy, binaries.AgySessionsDir),
+		// codex has no chat yet: its chat adapter refuses every launch, so a codex task only runs in its terminal.
+		codexID: codex.NewChatUnavailable(),
 	}
 	router, err := runtime.NewAgentRuntimeRouter(runtimes)
 	if err != nil {
@@ -676,12 +686,14 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell, terminalruntime.GentleShellNodeProgram)
 	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi, terminalruntime.PiNodeProgram)
 	claudeTUI := terminalruntime.NewClaudeTerminalRuntime(terminal, binaries.Claude, hookExecutable)
+	codexTUI := terminalruntime.NewCodexTerminalRuntime(terminal, binaries.Codex)
 	if nodes != nil {
 		// Claude Code, pi and gentle-shell run on a node in their terminal UI. Cursor and agy have no terminal UI here, so they
 		// are refused there (their runtimes have no node terminal).
 		claudeTUI.WithNodeTerminal(nodes)
 		piTUI.WithNodeTerminal(nodes)
 		gentleShellTUI.WithNodeTerminal(nodes)
+		codexTUI.WithNodeTerminal(nodes)
 	}
 	// gentle-shell and pi share one CLI (both are driven through the same RPC adapter above), so both load the
 	// same extension with -e. Claude gets its hooks from a per-task settings file instead.
@@ -690,11 +702,12 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		piTUI.WithSideChannel(sideChannelDir)
 		claudeTUI.WithSideChannel(sideChannelDir)
 	}
-	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI, claudeTUI)
+	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI, claudeTUI, codexTUI)
 	router, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{
 		gentleShellID: gentleShellTUI,
 		piID:          piTUI,
 		claudeID:      claudeTUI,
+		codexID:       codexTUI,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)

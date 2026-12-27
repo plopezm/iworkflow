@@ -249,6 +249,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 			CursorSessionsDir: deps.Config.CursorSessionsDir,
 			Agy:               deps.Config.AgyBin,
 			AgySessionsDir:    deps.Config.AgySessionsDir,
+			Codex:             deps.Config.CodexBin,
 			PiAgentDir:        deps.Config.PiAgentDir,
 			PiBtwExtensions:   deps.Config.PiBtwExtensions,
 		},
