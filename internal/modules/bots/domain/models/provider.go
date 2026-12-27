@@ -25,6 +25,9 @@ const (
 	// KindClaudeCode runs the Claude Code CLI installed on this machine in print mode, with the login the user already
 	// has. It is chat only. It stores no secret and no base URL: iworkflow never reads or sends a subscription token.
 	KindClaudeCode ProviderKind = "claude-code"
+	// KindCodex runs the Codex CLI installed on this machine non-interactively, with the login the user already has. Like
+	// claude-code it is chat only, and it stores no secret and no base URL.
+	KindCodex ProviderKind = "codex"
 )
 
 // CredentialKind says what the provider secret is, which decides how it is sent.
@@ -75,9 +78,9 @@ func newProvider(id string, name string, kind ProviderKind, credential Credentia
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	secret = strings.TrimSpace(secret)
 	switch {
-	case kind == KindClaudeCode:
+	case IsSubscription(kind):
 		if credential != "" && credential != CredentialNone {
-			return Provider{}, invalidProvider("a claude-code provider has no credential kind: the claude CLI keeps its own login")
+			return Provider{}, invalidProvider(fmt.Sprintf("a %s provider has no credential kind: the %s CLI keeps its own login", kind, kind))
 		}
 		credential, baseURL = CredentialNone, ""
 	case credential == "":
@@ -93,13 +96,13 @@ func newProvider(id string, name string, kind ProviderKind, credential Credentia
 		return Provider{}, invalidProvider("the name is required")
 	case utf8.RuneCountInString(name) > maxNameLength:
 		return Provider{}, invalidProvider("the name is too long")
-	case kind != KindOpenAI && kind != KindAnthropic && kind != KindClaudeCode:
+	case kind != KindOpenAI && kind != KindAnthropic && !IsSubscription(kind):
 		return Provider{}, invalidProvider(fmt.Sprintf("%q is not a provider kind", kind))
-	case kind == KindClaudeCode && secret != "":
-		return Provider{}, invalidProvider("a claude-code provider stores no secret: the claude CLI keeps the login")
+	case IsSubscription(kind) && secret != "":
+		return Provider{}, invalidProvider(fmt.Sprintf("a %s provider stores no secret: the %s CLI keeps the login", kind, kind))
 	case kind == KindAnthropic && credential == CredentialToken && !restoring:
 		return Provider{}, invalidProvider("Anthropic providers take an API key: a subscription token is no longer sent, so use a claude-code provider for a subscription login")
-	case kind == KindClaudeCode:
+	case IsSubscription(kind):
 		// The CLI is local: there is no base URL to check.
 	case credential != CredentialAPIKey && credential != CredentialToken:
 		return Provider{}, invalidProvider(fmt.Sprintf("%q is not a credential kind", credential))
@@ -140,7 +143,7 @@ func (p Provider) Retired() bool { return p.kind == KindAnthropic && p.credentia
 // (it has no HTTP call) and a retired token is never sent.
 func (p Provider) AuthHeader() (name string, value string) {
 	switch {
-	case p.secret == "", p.kind == KindClaudeCode, p.Retired():
+	case p.secret == "", IsSubscription(p.kind), p.Retired():
 		return "", ""
 	case p.kind == KindAnthropic:
 		return "x-api-key", p.secret

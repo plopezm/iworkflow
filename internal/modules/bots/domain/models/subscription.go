@@ -24,7 +24,8 @@ type SubscriptionSession struct {
 	AcceptsCode bool
 }
 
-// IsSubscription reports whether a provider kind signs in through a vendor CLI instead of a stored secret.
+// IsSubscription reports whether a provider kind signs in through a vendor CLI instead of a stored secret. Such a kind
+// stores no secret and no base URL.
 func IsSubscription(kind ProviderKind) bool {
-	return kind == KindClaudeCode
+	return kind == KindClaudeCode || kind == KindCodex
 }
