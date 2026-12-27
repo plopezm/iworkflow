@@ -99,8 +99,9 @@ func suspended[T any](ctx context.Context, handle *sql.DB, step func() (T, error
 // suspendForeignKeys turns enforcement off for a run of migrations. SQLite ignores the pragma inside a transaction, and a
 // migration that rebuilds a parent table drops it: with the keys on, the drop deletes every child row (CASCADE) or is refused
 // (RESTRICT). The pool is held to one connection for the run, so the pragma reaches every statement of it. The returned
-// function turns the keys back on and fails when the run left a reference broken that was intact before it: references that
-// were already broken are not the run's doing. It restores the pool size either way.
+// function turns the keys back on and fails while any reference is broken. The check is not against the state before the run:
+// the run's steps are committed as they go, so a reference it broke would otherwise pass every later start as the normal state.
+// It restores the pool size either way.
 func suspendForeignKeys(ctx context.Context, handle *sql.DB) (func() error, error) {
 	previous := handle.Stats().MaxOpenConnections
 	handle.SetMaxOpenConns(1)
@@ -108,23 +109,17 @@ func suspendForeignKeys(ctx context.Context, handle *sql.DB) (func() error, erro
 		handle.SetMaxOpenConns(previous)
 		return nil, fmt.Errorf("turn foreign keys off for the migrations: %w", err)
 	}
-	before, err := foreignKeyViolations(ctx, handle)
-	if err != nil {
-		_, _ = handle.ExecContext(ctx, "PRAGMA foreign_keys = ON")
-		handle.SetMaxOpenConns(previous)
-		return nil, err
-	}
 	return func() error {
 		defer handle.SetMaxOpenConns(previous)
 		if _, err := handle.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
 			return fmt.Errorf("turn foreign keys on after the migrations: %w", err)
 		}
-		after, err := foreignKeyViolations(ctx, handle)
+		broken, err := foreignKeyViolations(ctx, handle)
 		if err != nil {
 			return err
 		}
-		if len(after) > len(before) {
-			return fmt.Errorf("foreign key check: the migrations left a reference from %s to a row that is not in %s", after[0].table, after[0].parent)
+		if len(broken) > 0 {
+			return fmt.Errorf("foreign key check: a reference from %s points at no row in %s", broken[0].table, broken[0].parent)
 		}
 		return nil
 	}, nil

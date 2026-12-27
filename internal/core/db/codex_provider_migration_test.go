@@ -60,6 +60,29 @@ func brokenReferences(t *testing.T, handle *sql.DB) int {
 	return count
 }
 
+// A run that leaves a reference broken fails, and keeps failing: the broken rows are not accepted as the state of the database.
+func TestAnUpgradeThatLeavesABrokenReferenceFailsEveryRun(t *testing.T) {
+	ctx := context.Background()
+	handle := dbtest.New(t)
+	migrator, err := db.NewMigrator(handle)
+	require.NoError(t, err)
+	_, err = migrator.DownTo(ctx, codexPreviousVersion)
+	require.NoError(t, err)
+	// A grant of a bot that does not exist: the schema forbids it, so it is stored with the keys off, as an earlier version did.
+	handle.SetMaxOpenConns(1)
+	t.Cleanup(func() { handle.SetMaxOpenConns(0) })
+	_, err = handle.ExecContext(ctx, `PRAGMA foreign_keys = OFF`)
+	require.NoError(t, err)
+	_, err = handle.ExecContext(ctx, `INSERT INTO bot_workspace_access (bot_id, workspace_id, write) VALUES ('ghost', 'ws-1', 0)`)
+	require.NoError(t, err)
+
+	_, err = migrator.Up(ctx)
+	require.Error(t, err, "the upgrade leaves a reference broken, so the run fails")
+	assert.Contains(t, err.Error(), "foreign key")
+	_, err = migrator.Up(ctx)
+	require.Error(t, err, "the next start fails the same way: the broken reference is not ignored")
+}
+
 // The codex kind is stored after the upgrade, and the bots with their schedules and grants, and the providers they use, survive it.
 func TestCodexProviderUpgradeKeepsBotsAndTheirRows(t *testing.T) {
 	ctx := context.Background()

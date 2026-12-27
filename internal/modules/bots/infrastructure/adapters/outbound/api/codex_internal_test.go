@@ -67,20 +67,40 @@ func TestCodexEnvKeepsTheLoginAndDropsTheKeys(t *testing.T) {
 	assert.ElementsMatch(t, []string{"HOME=/h", "PATH=/p", "CODEX_HOME=/c", "XDG_CONFIG_HOME=/x"}, env)
 }
 
-// The status answer is read from its line; a line of noise does not hide it, and an answer with no line is unreadable.
-func TestParseCodexStatusReadsTheLoginLine(t *testing.T) {
-	loggedIn, ok := parseCodexStatus([]byte("Logged in using ChatGPT\n"))
-	assert.True(t, loggedIn)
-	assert.True(t, ok)
+// The status answer is the stderr of `codex login status`. Only a ChatGPT login is a subscription session: an API key login
+// ("API key configured - ...") and the other kinds of login are readable and not connected. A line of noise does not hide the
+// answer, and an answer with no line is unreadable.
+func TestParseCodexStatusReadsTheStderrLine(t *testing.T) {
+	cases := map[string]struct {
+		answer   string
+		loggedIn bool
+		ok       bool
+	}{
+		"ChatGPT":        {answer: "Authentication is checked when you send a request.\nLogged in using ChatGPT\n", loggedIn: true, ok: true},
+		"API key":        {answer: "API key configured - sk-...f3a9\nAuthentication is checked when you send a request.\n", loggedIn: false, ok: true},
+		"access token":   {answer: "Logged in using access token\n", loggedIn: false, ok: true},
+		"signed out":     {answer: "Not logged in\n", loggedIn: false, ok: true},
+		"noise first":    {answer: "WARNING: noise\nNot logged in\n", loggedIn: false, ok: true},
+		"empty":          {answer: "", ok: false},
+		"something else": {answer: "something else\n", ok: false},
+	}
+	for name, tc := range cases {
+		loggedIn, ok := parseCodexStatus([]byte(tc.answer))
+		assert.Equal(t, tc.loggedIn, loggedIn, name)
+		assert.Equal(t, tc.ok, ok, name)
+	}
+}
 
-	loggedIn, ok = parseCodexStatus([]byte("WARNING: noise\nNot logged in\n"))
+// An API key login is not a subscription session: the screen does not claim one, and the sign-in is offered.
+func TestCodexProbeReadsAnAPIKeyLoginAsNotConnected(t *testing.T) {
+	home := fakeCodexLogin(t)
+	require.NoError(t, os.WriteFile(filepath.Join(home, "session"), []byte("apikey\n"), 0o600))
+	logins := NewSubscriptionLogins(clilogin.NewRunner())
+
+	loggedIn, err := logins.Probe(context.Background(), models.KindCodex)
+
+	require.NoError(t, err, "a readable status is a state, not a failure")
 	assert.False(t, loggedIn)
-	assert.True(t, ok)
-
-	_, ok = parseCodexStatus([]byte(""))
-	assert.False(t, ok)
-	_, ok = parseCodexStatus([]byte("something else\n"))
-	assert.False(t, ok)
 }
 
 // fakeCodexLogin installs the fake codex CLI as `codex` on the PATH of the test, with a temporary CODEX_HOME.

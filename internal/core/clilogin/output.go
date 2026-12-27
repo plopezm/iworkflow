@@ -14,6 +14,18 @@ import (
 // non-zero exit is returned as an error next to the output: a status command may print its answer and exit non-zero.
 // Errors never carry the output.
 func Output(ctx context.Context, binary string, args []string, env []string, timeout time.Duration) ([]byte, error) {
+	return capture(ctx, binary, args, env, timeout, false)
+}
+
+// OutputStderr is Output for a CLI that answers on stderr, as `codex login status` does. It returns what the command printed on
+// stderr, kept to maxOutput bytes; stdout is discarded. The rules are the same: no stdin, its own process group, killed at the
+// timeout, and an error never carries the output.
+func OutputStderr(ctx context.Context, binary string, args []string, env []string, timeout time.Duration) ([]byte, error) {
+	return capture(ctx, binary, args, env, timeout, true)
+}
+
+// capture runs the command and returns the stream the caller asked for.
+func capture(ctx context.Context, binary string, args []string, env []string, timeout time.Duration, stderr bool) ([]byte, error) {
 	if binary == "" {
 		return nil, errors.New("clilogin: a command needs a binary")
 	}
@@ -27,8 +39,12 @@ func Output(ctx context.Context, binary string, args []string, env []string, tim
 	// The command context never cancels the process: the group is killed below, so what the CLI started dies too.
 	cmd := exec.CommandContext(context.WithoutCancel(runCtx), binary, args...)
 	cmd.Env = env
-	cmd.Stdout = capped
-	// Stderr is nil: the null device takes it, so it never reaches the answer.
+	if stderr {
+		cmd.Stderr = capped
+	} else {
+		cmd.Stdout = capped
+		// Stderr is nil: the null device takes it, so it never reaches the answer.
+	}
 	cmd.WaitDelay = killGrace
 	setGroup(cmd)
 	if err := cmd.Start(); err != nil {

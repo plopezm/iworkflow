@@ -154,7 +154,7 @@ func (r *codexRunner) run(ctx context.Context, model string, effort string, prom
 		}
 		var exitErr *exec.ExitError
 		if errors.As(out.runErr, &exitErr) {
-			return "", classifyCodexFailure(out.stdout.String()+"\n"+out.stderr.String(), exitErr.ExitCode())
+			return "", classifyCodexFailure(out.stderr.String(), exitErr.ExitCode())
 		}
 		return "", fmt.Errorf("%w: start the codex CLI: %w", berrors.ErrProviderRequest, out.runErr)
 	}
@@ -186,28 +186,29 @@ func readCodexAnswer(path string, limit int) (string, error) {
 	return strings.TrimRight(string(data), "\r\n"), nil
 }
 
-// classifyCodexFailure maps a failed call to a user-facing error. The text is only searched: a missing login gets the sign-in
-// message, and anything else says the status, never the output.
-func classifyCodexFailure(text string, exitCode int) error {
-	lower := strings.ToLower(text)
-	for _, marker := range []string{"not logged in", "codex login"} {
-		if strings.Contains(lower, marker) {
+// classifyCodexFailure maps a failed call to a user-facing error from its stderr. Only a line that starts with the CLI's own
+// "Not logged in" is a missing login: the conversation the CLI echoes on stderr can carry the same words in the middle of a line.
+// The answer is never searched, and the message never carries the output.
+func classifyCodexFailure(stderr string, exitCode int) error {
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "Not logged in") {
 			return fmt.Errorf("%w: %w", berrors.ErrProviderRequest, ErrCodexNotSignedIn)
 		}
 	}
 	return fmt.Errorf("%w: the codex CLI exited with status %d", berrors.ErrProviderRequest, exitCode)
 }
 
-// parseCodexStatus reads the login line of `codex login status`: "Logged in using ..." or "Not logged in". Other lines are
-// ignored. ok is false when neither line is there, so the status is unreadable.
+// parseCodexStatus reads the stderr of `codex login status`. "Logged in using ChatGPT" is the one subscription session. An API key
+// login ("API key configured - ...") and every other login are readable and not connected, so the screen does not claim a
+// subscription session for them. ok is false when no status line is there, so the status is unreadable.
 func parseCodexStatus(out []byte) (loggedIn bool, ok bool) {
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(line, "Not logged in"):
-			return false, true
-		case strings.HasPrefix(line, "Logged in using"):
+		case strings.HasPrefix(line, "Logged in using ChatGPT"):
 			return true, true
+		case strings.HasPrefix(line, "Logged in using "), strings.HasPrefix(line, "API key configured"), strings.HasPrefix(line, "Not logged in"):
+			return false, true
 		}
 	}
 	return false, false

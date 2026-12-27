@@ -1,7 +1,10 @@
 #!/bin/sh
 # Stand-in for the codex CLI in the tests (Go tests and the e2e suite). It never runs the real CLI or touches its login.
 # The state is the folder $CODEX_HOME (or $HOME/.codex). The file session there means signed in; no file means signed out.
-#   login status  prints the answer of the real CLI: "Logged in using ChatGPT" (status 0) or "Not logged in" (status 1).
+#   login status  answers on STDERR, as the real CLI does (stdout stays empty). A session file holding "apikey" is an API key
+#                 login: "API key configured - ..." (status 0). Any other session is a ChatGPT login: "Logged in using ChatGPT"
+#                 (status 0; the line order follows the CLI's strings, the ChatGPT form is not observed). No file: "Not logged
+#                 in" (status 1).
 #   login         prints the link the real CLI prints and waits up to 30 s for the file approve, which signs in.
 #   exec          reads the prompt from stdin and writes the answer to the --output-last-message file. A prompt with HANG
 #                 never answers, a prompt with SLEEP answers after one second. It records its arguments, its folder and its
@@ -11,8 +14,15 @@ mkdir -p "$state"
 case "$1" in
   login)
     if [ "$2" = status ]; then
-      if [ -f "$state/session" ]; then printf 'Logged in using ChatGPT\n'; exit 0; fi
-      printf 'Not logged in\n'
+      if [ -f "$state/session" ] && grep -qx apikey "$state/session"; then
+        printf 'API key configured - sk-...f3a9\nAuthentication is checked when you send a request.\n' >&2
+        exit 0
+      fi
+      if [ -f "$state/session" ]; then
+        printf 'Authentication is checked when you send a request.\nLogged in using ChatGPT\n' >&2
+        exit 0
+      fi
+      printf 'Not logged in\n' >&2
       exit 1
     fi
     printf 'Starting local login server on http://localhost:1455.\nIf your browser did not open, visit:\nhttps://auth.openai.com/oauth/authorize?state=fake\n'
@@ -47,6 +57,10 @@ case "$1" in
       exit 1
     fi
     case "$prompt" in
+      *ECHOFAIL*)
+        # The real CLI echoes the conversation on stderr: a failed call may carry the words of the sign-in message in it.
+        printf 'user: %s\n' "$prompt" >&2
+        exit 1 ;;
       *HANG*) sleep 30 ;;
       *SLEEP*) sleep 1 ;;
     esac

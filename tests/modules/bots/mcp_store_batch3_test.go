@@ -27,6 +27,8 @@ func TestMCPRevisionBackfillGivesEachExistingServerItsOwnRevision(t *testing.T) 
 	require.NoError(t, err)
 	_, err = handle.ExecContext(ctx, `PRAGMA foreign_keys = OFF`)
 	require.NoError(t, err)
+	_, err = handle.ExecContext(ctx, `INSERT INTO bot_providers (id, name, kind, base_url, credential_kind, secret) VALUES ('oa', 'OpenAI', 'openai', 'https://api.example.test/v1', 'api_key', 'k'); INSERT INTO bots (id, name, chat_provider_id, chat_model, workdir) VALUES ('b1', 'Bot', 'oa', 'm', '/work')`)
+	require.NoError(t, err)
 	for _, id := range []string{"mcp_one", "mcp_two"} {
 		_, err = handle.ExecContext(ctx, `INSERT INTO bot_mcp_servers (bot_id, id, name, kind, enabled, url) VALUES ('b1', ?, ?, 'remote', 1, 'https://mcp.example.com/mcp')`, id, id)
 		require.NoError(t, err)

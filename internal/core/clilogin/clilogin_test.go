@@ -178,6 +178,18 @@ func TestOutputStopsAtTheTimeout(t *testing.T) {
 
 // TestOutputReturnsOnlyStdout: a warning the CLI writes to stderr never reaches the answer, so the JSON of a status probe
 // still parses.
+// A CLI that answers on stderr (codex login status) is read with OutputStderr; Output keeps stdout only.
+func TestOutputStderrReturnsTheAnswerThatTheCLIPrintsOnStderr(t *testing.T) {
+	args := []string{"-c", "printf 'Not logged in\n' >&2; exit 1"}
+
+	onStderr, err := OutputStderr(context.Background(), "/bin/sh", args, os.Environ(), 10*time.Second)
+	require.Error(t, err, "a non-zero exit is still reported next to the answer")
+	assert.Equal(t, "Not logged in\n", string(onStderr))
+
+	onStdout, _ := Output(context.Background(), "/bin/sh", args, os.Environ(), 10*time.Second)
+	assert.Empty(t, onStdout)
+}
+
 func TestOutputReturnsOnlyStdout(t *testing.T) {
 	out, err := Output(context.Background(), writeFakeCLI(t), []string{"warn"}, os.Environ(), 10*time.Second)
 	require.NoError(t, err)

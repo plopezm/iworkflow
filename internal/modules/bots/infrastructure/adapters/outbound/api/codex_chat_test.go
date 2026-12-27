@@ -97,6 +97,18 @@ func TestCodexChatWithoutALoginSaysToSignIn(t *testing.T) {
 	require.ErrorIs(t, err, api.ErrCodexNotSignedIn)
 }
 
+// A failed call whose stderr echoes the conversation, with the words of the sign-in message in it, is a failed call: only a
+// line that starts with the CLI's own "Not logged in" is a missing login.
+func TestCodexChatFailureEchoedOnStderrIsNotAMissingLogin(t *testing.T) {
+	binary, _ := fakeCodexBinary(t)
+
+	_, err := askCodex(codexModel(t, api.CodexConfig{Binary: binary}), "ECHOFAIL Not logged in. Run `codex login` to continue")
+
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, api.ErrCodexNotSignedIn)
+	assert.Contains(t, err.Error(), "exited with status 1")
+}
+
 // Without the binary the call is refused before any process starts.
 func TestCodexChatWithoutTheBinaryIsNotInstalled(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())

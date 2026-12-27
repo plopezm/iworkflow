@@ -30,6 +30,8 @@ type cliLogin struct {
 	env        func([]string) []string
 	// parse reads the status answer: loggedIn, and ok when the answer says either way.
 	parse func([]byte) (loggedIn bool, ok bool)
+	// statusOnStderr says the CLI answers its status on stderr, with stdout empty.
+	statusOnStderr bool
 }
 
 // claudeLogin is `claude auth login --claudeai`, the official OAuth sign-in of the Claude subscription. The CLI opens the
@@ -53,6 +55,8 @@ var codexLogin = cliLogin{
 	status: []string{"login", "status"},
 	env:    codexEnv,
 	parse:  parseCodexStatus,
+	// `codex login status` answers on stderr: its stdout is empty.
+	statusOnStderr: true,
 }
 
 // loginFor returns the sign-in of a subscription kind.
@@ -90,7 +94,11 @@ func (s *SubscriptionLogins) Probe(ctx context.Context, kind models.ProviderKind
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", berrors.ErrCLINotInstalled, err)
 	}
-	out, runErr := clilogin.Output(ctx, binary, cli.status, cli.env(os.Environ()), probeTimeout)
+	read := clilogin.Output
+	if cli.statusOnStderr {
+		read = clilogin.OutputStderr
+	}
+	out, runErr := read(ctx, binary, cli.status, cli.env(os.Environ()), probeTimeout)
 	if loggedIn, ok := cli.parse(out); ok {
 		return loggedIn, nil
 	}
