@@ -63,7 +63,7 @@ func NewHandlers(deps Deps) *Handlers {
 //	POST /cloud-accounts/accounts/{id}/connect           start the browser sign-in
 //	POST /cloud-accounts/accounts/{id}/password          store the password of a password account
 //	POST /cloud-accounts/accounts/{id}/bots              assign the bots of an account
-//	POST /cloud-accounts/accounts/{id}/disconnect        remove the account and its keyring entries
+//	POST /cloud-accounts/accounts/{id}/disconnect        remove the account and its secrets
 func (h *Handlers) Mount(r chi.Router) {
 	r.Get("/cloud-accounts/fields", h.fields)
 	r.Post("/cloud-accounts/accounts", h.createAccount)
@@ -184,7 +184,7 @@ func (h *Handlers) assignBots(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// disconnectAccount removes the account, its bot assignment and its keyring entries. A failed keyring leaves the account in
+// disconnectAccount removes the account, its bot assignment and its secrets. A failed secret delete leaves the account in
 // place, so the removal can be tried again. The confirm button targets the section, so both outcomes redraw the section.
 func (h *Handlers) disconnectAccount(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

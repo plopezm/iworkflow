@@ -7,7 +7,7 @@ import (
 	"iworkflow/internal/modules/cloud_accounts/domain/ports/outbound"
 )
 
-// DeleteAccount removes an account, its bot assignment and every secret in the keyring.
+// DeleteAccount removes an account, its bot assignment and every secret of the account.
 type DeleteAccount struct {
 	store  outbound.AccountStore
 	vault  outbound.SecretVault
@@ -19,7 +19,7 @@ func NewDeleteAccount(store outbound.AccountStore, vault outbound.SecretVault, t
 	return &DeleteAccount{store: store, vault: vault, tokens: tokens}
 }
 
-// Execute deletes the vault entries first, so a failure leaves the account in place to retry and never leaves a
+// Execute deletes the secrets first, so a failure leaves the account in place to retry and never leaves a
 // secret without an account. It fails with errors.ErrAccountNotFound for an unknown id.
 func (d *DeleteAccount) Execute(ctx context.Context, accountID string) error {
 	// The account's lock keeps a token or password write from landing between the removal of the secrets and the account.

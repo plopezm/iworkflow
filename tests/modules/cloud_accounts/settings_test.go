@@ -243,16 +243,16 @@ func TestAFailedSignInShowsItsSafeMessageAndStopsPolling(t *testing.T) {
 	assert.Contains(t, polled, "the sign-in timed out, connect the account again")
 }
 
-func TestWithoutAKeyringConnectFailsWithAClearMessage(t *testing.T) {
+func TestWithoutASecretStoreConnectFailsWithAClearMessage(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.post(t, "/cloud-accounts/accounts", url.Values{
 		"alias": {"gmail_work"}, "kind": {"google"}, "auth": {"oauth"}, "client_id": {"client-1"},
 	})
-	f.vault.getErr = cerrors.ErrKeyringUnavailable
+	f.vault.getErr = cerrors.ErrSecretStoreUnavailable
 
 	_, body := f.post(t, "/cloud-accounts/accounts/a-account/connect", url.Values{})
-	assert.Contains(t, body, "keyring")
-	assert.NotContains(t, body, `data-cloud-open-url`, "no sign-in starts without a keyring")
+	assert.Contains(t, body, "secret store")
+	assert.NotContains(t, body, `data-cloud-open-url`, "no sign-in starts without a secret store")
 }
 
 func TestAPasswordAccountTakesItsPasswordAndNeverEchoesIt(t *testing.T) {
@@ -308,5 +308,5 @@ func TestDisconnectAsksForConfirmationThenRemovesTheAccountAndItsSecrets(t *test
 	stored, err := persistence.NewAccountRepository(f.handle).List(context.Background())
 	require.NoError(t, err)
 	assert.Empty(t, stored)
-	assert.Empty(t, f.vault.items, "the keyring entries leave with the account")
+	assert.Empty(t, f.vault.items, "the secrets leave with the account")
 }

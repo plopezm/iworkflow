@@ -29,7 +29,7 @@ func NewSetExchangePassword(store outbound.AccountStore, vault outbound.SecretVa
 // Execute stores the password. It fails with errors.ErrWrongAuth for any account that is not Exchange with password.
 func (s *SetExchangePassword) Execute(ctx context.Context, accountID string, password string) error {
 	// The account's lock keeps this write apart from a deletion of the same account: a password stored after the deletion
-	// would outlive its account in the keyring.
+	// would outlive its account.
 	lock := s.tokens.secretLock(accountID)
 	lock.Lock()
 	defer lock.Unlock()

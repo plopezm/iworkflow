@@ -204,6 +204,12 @@ type CloudAccountBot struct {
 	BotID     string
 }
 
+type CloudAccountSecret struct {
+	AccountID string
+	Kind      string
+	Value     string
+}
+
 type CodeHostSetting struct {
 	Provider    string
 	BaseUrl     string

@@ -97,15 +97,15 @@ func TestCreateAccountRejectsInvalidInputBeforeAnyWrite(t *testing.T) {
 	assert.Equal(t, 0, vault.puts)
 }
 
-func TestCreateAccountFailsClearlyWhenTheKeyringIsUnavailable(t *testing.T) {
+func TestCreateAccountFailsClearlyWhenTheSecretStoreIsUnavailable(t *testing.T) {
 	store, vault := newFakeStore(), newFakeVault()
-	vault.putErr = cerrors.ErrKeyringUnavailable
+	vault.putErr = cerrors.ErrSecretStoreUnavailable
 	input := googleInput("work_mail")
 	input.ClientSecret = "secret"
 
 	_, err := application.NewCreateAccount(store, vault, sequenceIDs()).Execute(context.Background(), input)
 
-	assert.ErrorIs(t, err, cerrors.ErrKeyringUnavailable)
+	assert.ErrorIs(t, err, cerrors.ErrSecretStoreUnavailable)
 	assert.Empty(t, mustList(t, store), "no account is stored without its secret")
 }
 
@@ -151,12 +151,12 @@ func TestDeleteAccountKeepsTheAccountWhenTheVaultFails(t *testing.T) {
 	ctx := context.Background()
 	created, err := application.NewCreateAccount(store, vault, sequenceIDs()).Execute(ctx, googleInput("work_mail"))
 	require.NoError(t, err)
-	vault.deleteErr = cerrors.ErrKeyringUnavailable
+	vault.deleteErr = cerrors.ErrSecretStoreUnavailable
 
 	tokens := application.NewTokenBook(store, vault, &fakeOAuth{}, nil)
 	err = application.NewDeleteAccount(store, vault, tokens).Execute(ctx, created.ID())
 
-	assert.ErrorIs(t, err, cerrors.ErrKeyringUnavailable)
+	assert.ErrorIs(t, err, cerrors.ErrSecretStoreUnavailable)
 	assert.Equal(t, created.ID(), mustGet(t, store, created.ID()).ID(), "the account stays so the user can retry")
 }
 

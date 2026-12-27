@@ -16,9 +16,9 @@ var (
 	ErrWrongAuth = errors.New("the operation does not apply to this kind of account")
 	// ErrNotConnected means the account has no credential in the vault: the user has to connect it.
 	ErrNotConnected = errors.New("the account is not connected")
-	// ErrKeyringUnavailable means the OS keyring is missing, locked or did not answer in time. Secrets are never kept
+	// ErrSecretStoreUnavailable means the secrets of the accounts could not be read or saved. Secrets are never kept
 	// anywhere else, so the operation fails.
-	ErrKeyringUnavailable = errors.New("the system keyring is unavailable or locked: unlock it and try again")
+	ErrSecretStoreUnavailable = errors.New("the secret store is unavailable: try again")
 	// ErrSecretNotFound means the vault has no entry of that kind for the account.
 	ErrSecretNotFound = errors.New("secret not found")
 	// ErrOAuthTimeout means the browser sign-in was not completed in time.

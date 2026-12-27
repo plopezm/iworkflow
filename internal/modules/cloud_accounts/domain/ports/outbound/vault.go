@@ -14,8 +14,8 @@ const (
 	SecretPassword SecretKind = "password"
 )
 
-// SecretVault holds every secret of every account, in the OS keyring. Values never leave the vault except through Get,
-// and an implementation returns errors.ErrKeyringUnavailable instead of storing a value anywhere else.
+// SecretVault holds every secret of every account, in the database. Values never leave the vault except through Get, and
+// an implementation returns errors.ErrSecretStoreUnavailable when the store fails, never a value in the error.
 type SecretVault interface {
 	// Put stores or replaces one secret; the value must not be empty.
 	Put(ctx context.Context, accountID string, kind SecretKind, value string) error

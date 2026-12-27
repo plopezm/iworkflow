@@ -1,9 +1,8 @@
 // end2end/go/cloud_accounts.e2e.cjs
 // Go-mode e2e of the cloud accounts section of Configuración (odd/tasks/cloud-accounts.md, S5, S6 and S8).
-// No real provider is reached. An account is added without a client secret, so adding it writes nothing to the keyring; the
-// bot assignment is stored in SQLite; the browser sign-in is only started (its URL is checked, the flow is never completed).
-// Disconnecting removes the keyring entries. Where the OS keyring does not answer (CI), the suite does not skip the step: it
-// checks that the account is kept and that the reason names the keyring (S7), and where it does answer, that the account is gone.
+// No real provider is reached. An account is added without a client secret; the bot assignment and the secrets are stored in
+// SQLite (S7); the browser sign-in is only started (its URL is checked, the flow is never completed). Disconnecting removes
+// the account and its secrets, so the suite checks that the account is gone.
 const path = require('path');
 const os = require('os');
 const helpers = require('./_bots_helpers.cjs');
@@ -65,7 +64,7 @@ module.exports = {
       },
     },
     {
-      name: 'una cuenta se añade sin secreto, se asigna a un bot y se desconecta (el llavero decide el resultado de la desconexión)',
+      name: 'una cuenta se añade sin secreto, se asigna a un bot y se desconecta, y desaparece de la lista',
       fn: async (ctx) => {
         await createProvider(ctx, { name: PROVIDER, secret: `sk-cloud-${TAG}` });
         await createBot(ctx, { name: BOT, provider: PROVIDER, workdir: WORKDIR });
@@ -85,22 +84,13 @@ module.exports = {
         await cardOf(ctx, ALIAS).getByText('¿Desconectar esta cuenta?').waitFor({ timeout: 10000 });
         await cardOf(ctx, ALIAS).getByRole('button', { name: 'Desconectar', exact: true }).click();
 
-        const removed = ctx.page.getByText('Cuenta desconectada.');
-        const keyringError = cardOf(ctx, ALIAS).getByText(/keyring/);
-        await waitFor(async () => (await removed.count()) > 0 || (await keyringError.count()) > 0, 'la desconexión no respondió', 15000);
-        if ((await keyringError.count()) > 0) {
-          // No keyring answers here: the account stays, and the card says why (S7). Nothing is removed without its secrets.
-          ctx.assert((await cardOf(ctx, ALIAS).count()) === 1, 'si el llavero no responde, la cuenta debe seguir en la lista');
-          ctx.assert((await removed.count()) === 0, 'no debe decir que la cuenta se desconectó si el llavero falló');
-          console.log('cloud_accounts: the keyring did not answer; the account was kept and the card names the keyring');
-          return;
-        }
-        ctx.assert((await cardOf(ctx, ALIAS).count()) === 0, 'la cuenta desconectada no debe seguir en la lista');
-        console.log('cloud_accounts: the keyring answered; the account and its keyring entries were removed');
+        await ctx.page.getByText('Cuenta desconectada.').waitFor({ timeout: 15000 });
+        await waitFor(async () => (await cardOf(ctx, ALIAS).count()) === 0, 'la cuenta desconectada no debe seguir en la lista', 15000);
+        console.log('cloud_accounts: the account and its secrets were removed');
       },
     },
     {
-      name: 'conectar muestra el enlace de la página de inicio de sesión y, sin llavero, el motivo',
+      name: 'conectar muestra el enlace de la página de inicio de sesión',
       fn: async (ctx) => {
         await openCloudSection(ctx);
         await addGoogleAccount(ctx, CONNECT_ALIAS);
@@ -108,12 +98,7 @@ module.exports = {
         const card = cardOf(ctx, CONNECT_ALIAS);
         await card.getByRole('button', { name: 'Conectar', exact: true }).click();
         const link = card.getByRole('link', { name: 'Abrir la página de inicio de sesión' });
-        const keyringError = card.getByText(/keyring/);
-        await waitFor(async () => (await link.count()) > 0 || (await keyringError.count()) > 0, 'conectar no respondió', 15000);
-        if ((await keyringError.count()) > 0) {
-          ctx.assert((await link.count()) === 0, 'sin llavero no debe ofrecerse una página de inicio de sesión');
-          return;
-        }
+        await link.waitFor({ timeout: 15000 });
         const href = await link.getAttribute('href');
         ctx.assert(/^https:\/\/accounts\.google\.com\//.test(href), `la página de inicio de sesión debe ser de Google: ${href}`);
         await card.getByText('Esperando el inicio de sesión en el navegador.').waitFor({ timeout: 10000 });

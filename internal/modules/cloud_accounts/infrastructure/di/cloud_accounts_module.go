@@ -24,7 +24,7 @@ import (
 // Deps are the resources the module needs from the composition root.
 type Deps struct {
 	DB *sql.DB
-	// Vault holds the secrets: the OS keyring in the application, a fake in the tests.
+	// Vault holds the secrets in the database in the application, a fake in the tests.
 	Vault outbound.SecretVault
 	// OAuth runs the browser sign-ins and the refreshes. Nil builds the client of the real providers, which the module closes
 	// in Close; a client given here is the caller's to close.

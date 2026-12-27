@@ -38,7 +38,7 @@ import (
 	botsdi "iworkflow/internal/modules/bots/infrastructure/di"
 	botscomponents "iworkflow/internal/modules/bots/presentation/components"
 	botsstate "iworkflow/internal/modules/bots/presentation/state"
-	cloudaccountskeyring "iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/keyring"
+	cloudaccountspersistence "iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/persistence"
 	cloudaccountsdi "iworkflow/internal/modules/cloud_accounts/infrastructure/di"
 	codehostingapp "iworkflow/internal/modules/code_hosting/application"
 	codehostingmodels "iworkflow/internal/modules/code_hosting/domain/models"
@@ -399,7 +399,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	cloudBots := &cloudBotCatalog{}
 	cloudAccounts, err := cloudaccountsdi.NewModule(cloudaccountsdi.Deps{
 		DB:    deps.DB,
-		Vault: cloudaccountskeyring.NewVault(),
+		Vault: cloudaccountspersistence.NewSecretVault(deps.DB),
 		Bots:  cloudBots,
 	})
 	if err != nil {

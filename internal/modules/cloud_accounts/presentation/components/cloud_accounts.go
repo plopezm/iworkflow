@@ -43,7 +43,7 @@ func PasswordURL(accountID string) string { return CardURL(accountID) + "/passwo
 // BotsURL is the route that assigns the bots of an account.
 func BotsURL(accountID string) string { return CardURL(accountID) + "/bots" }
 
-// DisconnectURL is the route that removes an account and its keyring entries.
+// DisconnectURL is the route that removes an account and its secrets.
 func DisconnectURL(accountID string) string { return CardURL(accountID) + "/disconnect" }
 
 // cardAttrs are the attributes of a card: while a sign-in is pending the card refreshes itself by morph until it ends, and the

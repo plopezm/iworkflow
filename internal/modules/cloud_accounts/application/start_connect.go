@@ -17,7 +17,7 @@ const (
 
 	msgTimedOut     = "the sign-in timed out, connect the account again"
 	msgRejected     = "the sign-in was not completed, connect the account again"
-	msgKeyring      = "the system keyring is locked or unavailable, unlock it and connect again"
+	msgSecretStore  = "the secret store is unavailable, connect the account again"
 	msgSignInFailed = "the sign-in failed, connect the account again"
 )
 
@@ -95,8 +95,8 @@ func safeSignInMessage(err error) string {
 		return msgTimedOut
 	case errors.Is(err, cerrors.ErrOAuthRejected):
 		return msgRejected
-	case errors.Is(err, cerrors.ErrKeyringUnavailable):
-		return msgKeyring
+	case errors.Is(err, cerrors.ErrSecretStoreUnavailable):
+		return msgSecretStore
 	default:
 		return msgSignInFailed
 	}

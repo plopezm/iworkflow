@@ -59,16 +59,16 @@ func TestAccountSecretsOfAnAccountWithoutSecretsIsEmpty(t *testing.T) {
 	assert.Empty(t, got)
 }
 
-func TestAccountSecretsFailsWhenTheKeyringIsUnavailable(t *testing.T) {
+func TestAccountSecretsFailsWhenTheSecretStoreIsUnavailable(t *testing.T) {
 	store := newFakeStore()
 	vault := newFakeVault()
 	account := createOAuthAccount(t, store, vault, "gmail_work")
-	vault.getErr = cerrors.ErrKeyringUnavailable
+	vault.getErr = cerrors.ErrSecretStoreUnavailable
 	tokens := application.NewTokenBook(store, vault, &fakeOAuth{}, time.Now)
 
 	_, err := application.NewAccountSecrets(vault, tokens).Execute(context.Background(), account.ID())
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, cerrors.ErrKeyringUnavailable))
+	assert.True(t, errors.Is(err, cerrors.ErrSecretStoreUnavailable))
 }
 
 // A bot catalog port value is a plain pair: the bot id and the name the screen shows.

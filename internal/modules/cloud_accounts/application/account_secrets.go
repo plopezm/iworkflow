@@ -23,7 +23,7 @@ func NewAccountSecrets(vault outbound.SecretVault, tokens *TokenBook) *AccountSe
 }
 
 // Execute returns the client secret, the password and the access and refresh tokens that exist, without empty values.
-// A missing entry is not an error; a keyring that cannot answer is, so the caller never runs without knowing what to
+// A missing entry is not an error; a secret store that cannot answer is, so the caller never runs without knowing what to
 // hide.
 func (s *AccountSecrets) Execute(ctx context.Context, accountID string) ([]string, error) {
 	values := make([]string, 0, 4)

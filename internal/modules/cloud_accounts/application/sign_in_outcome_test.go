@@ -34,7 +34,7 @@ func TestFailedSignInKeepsAnAlreadyConnectedAccountConnectedAndItsTokens(t *test
 	}{
 		{"timeout", cerrors.ErrOAuthTimeout, "the sign-in timed out, connect the account again"},
 		{"abandoned", fmt.Errorf("%w: the browser closed the sign-in", cerrors.ErrOAuthRejected), "the sign-in was not completed, connect the account again"},
-		{"keyring", cerrors.ErrKeyringUnavailable, "the system keyring is locked or unavailable, unlock it and connect again"},
+		{"secret store", cerrors.ErrSecretStoreUnavailable, "the secret store is unavailable, connect the account again"},
 		{"other", errors.New("body leaked code=TOP-SECRET-CODE"), "the sign-in failed, connect the account again"},
 	}
 	for _, tc := range cases {
@@ -72,13 +72,13 @@ func TestSignInWhoseTokenCannotBeStoredKeepsAnAlreadyConnectedAccountConnected(t
 	require.NoError(t, err)
 	_, err = application.NewStartConnect(store, vault, tokens, oauth).Execute(ctx, account.ID())
 	require.NoError(t, err)
-	vault.putErr = cerrors.ErrKeyringUnavailable
+	vault.putErr = cerrors.ErrSecretStoreUnavailable
 
 	oauth.completions[0](models.TokenSet{AccessToken: "a-new", RefreshToken: "r-new", ExpiresAt: fixedNow.Add(time.Hour)}, nil)
 
 	got := mustGet(t, store, account.ID())
 	assert.True(t, got.Connected(), "a sign-in that could not store its token does not disconnect the account")
-	assert.Equal(t, "the system keyring is locked or unavailable, unlock it and connect again", got.LastError())
+	assert.Equal(t, "the secret store is unavailable, connect the account again", got.LastError())
 	storedAfter, err := vault.Get(ctx, account.ID(), outbound.SecretToken)
 	require.NoError(t, err)
 	assert.Equal(t, storedBefore, storedAfter, "the stored tokens are untouched")

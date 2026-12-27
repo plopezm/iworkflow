@@ -58,16 +58,16 @@ func TestStartConnectRefusesPasswordAccounts(t *testing.T) {
 	assert.Equal(t, 0, oauth.authCalls)
 }
 
-func TestStartConnectFailsBeforeOpeningAFlowWhenTheKeyringIsLocked(t *testing.T) {
+func TestStartConnectFailsBeforeOpeningAFlowWhenTheSecretStoreIsLocked(t *testing.T) {
 	store, vault := newFakeStore(), newFakeVault()
 	account := createOAuthAccount(t, store, vault, "g")
-	vault.getErr = cerrors.ErrKeyringUnavailable
+	vault.getErr = cerrors.ErrSecretStoreUnavailable
 	oauth := &fakeOAuth{authURL: "https://x"}
 	tokens := application.NewTokenBook(store, vault, oauth, clockAt(fixedNow))
 
 	_, err := application.NewStartConnect(store, vault, tokens, oauth).Execute(context.Background(), account.ID())
 
-	assert.ErrorIs(t, err, cerrors.ErrKeyringUnavailable)
+	assert.ErrorIs(t, err, cerrors.ErrSecretStoreUnavailable)
 	assert.Equal(t, 0, oauth.authCalls)
 }
 
@@ -103,7 +103,7 @@ func TestFailedSignInRecordsASafeMessageWithoutAnySecret(t *testing.T) {
 	}{
 		{"timeout", cerrors.ErrOAuthTimeout, "the sign-in timed out, connect the account again"},
 		{"rejected", fmt.Errorf("%w: token endpoint answered 400", cerrors.ErrOAuthRejected), "the sign-in was not completed, connect the account again"},
-		{"keyring", cerrors.ErrKeyringUnavailable, "the system keyring is locked or unavailable, unlock it and connect again"},
+		{"secret store", cerrors.ErrSecretStoreUnavailable, "the secret store is unavailable, connect the account again"},
 		{"other", errors.New("body leaked code=TOP-SECRET-CODE"), "the sign-in failed, connect the account again"},
 	}
 	for _, tc := range cases {

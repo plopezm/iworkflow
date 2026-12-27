@@ -1,6 +1,6 @@
 -- +goose Up
 -- Accounts a bot can read and write through the cloud facade (Google, Microsoft 365, on-premises Exchange). Only
--- non-secret configuration lives here: client secrets, tokens and passwords are kept in the OS keyring, never in SQLite.
+-- non-secret configuration lives here: client secrets, tokens and passwords live in cloud_account_secrets (next migration), never here.
 -- `connected` says whether the vault holds a usable credential; `last_error` is a safe, fixed message (never a token,
 -- a code or a provider response body).
 CREATE TABLE cloud_accounts (

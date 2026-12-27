@@ -27,10 +27,12 @@ func (s fakeStore) List(context.Context) ([]models.Account, error) {
 	return []models.Account{s.account}, nil
 }
 
-// lockedVault refuses to delete the keyring entries, so the disconnect fails before the account is removed.
+// lockedVault refuses to delete the secrets, so the disconnect fails before the account is removed.
 type lockedVault struct{ outbound.SecretVault }
 
-func (lockedVault) DeleteAccount(context.Context, string) error { return errors.New("keyring locked") }
+func (lockedVault) DeleteAccount(context.Context, string) error {
+	return errors.New("secret store locked")
+}
 
 type noBots struct{}
 
@@ -59,5 +61,5 @@ func TestAFailedDisconnectRedrawsTheSectionWithTheReasonOnTheAccount(t *testing.
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `id="cloud-accounts"`)
 	assert.Contains(t, rec.Body.String(), `id="cloud-account-a1"`)
-	assert.Contains(t, rec.Body.String(), "keyring locked")
+	assert.Contains(t, rec.Body.String(), "secret store locked")
 }

@@ -11,14 +11,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	zkeyring "github.com/zalando/go-keyring"
 
 	"iworkflow/internal/core/db/dbtest"
 	"iworkflow/internal/modules/cloud_accounts/application"
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
 	"iworkflow/internal/modules/cloud_accounts/domain/models"
 	"iworkflow/internal/modules/cloud_accounts/domain/ports/outbound"
-	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/keyring"
 	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/oauth/bearer"
 	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/persistence"
 )
@@ -49,10 +47,10 @@ func (s *stubOAuth) Refresh(ctx context.Context, account models.Account, secret 
 	return s.refresh(ctx, account, secret, refreshToken)
 }
 
-// bearerFixture is an AD FS account served by server, with the real store, keyring vault and token book.
+// bearerFixture is an AD FS account served by server, with the real store, secret vault and token book.
 type bearerFixture struct {
 	store      *persistence.AccountRepository
-	vault      *keyring.Vault
+	vault      *persistence.SecretVault
 	tokens     *application.TokenBook
 	oauth      *stubOAuth
 	authorizer *bearer.Authorizer
@@ -61,10 +59,9 @@ type bearerFixture struct {
 
 func newBearerFixture(t *testing.T, server *httptest.Server, refresh func(context.Context, models.Account, string, string) (models.TokenSet, error)) bearerFixture {
 	t.Helper()
-	zkeyring.MockInit()
 	handle := dbtest.New(t)
 	store := persistence.NewAccountRepository(handle)
-	vault := keyring.NewVault()
+	vault := persistence.NewSecretVault(handle)
 	oauth := &stubOAuth{refresh: refresh}
 	tokens := application.NewTokenBook(store, vault, oauth, func() time.Time { return bearerNow })
 	ids := func() (string, error) { return "acc-bearer", nil }

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -35,8 +36,8 @@ func NewCreateAccount(store outbound.AccountStore, vault outbound.SecretVault, n
 	return &CreateAccount{store: store, vault: vault, newID: newID}
 }
 
-// Execute validates the input, stores the client secret in the vault and then the account. A failed store removes the
-// secret again.
+// Execute validates the input, stores the account and then its client secret. A secret row needs its account row, so the
+// account goes first; a failed secret write removes the account again, and nothing is left behind.
 func (c *CreateAccount) Execute(ctx context.Context, input CreateAccountInput) (models.Account, error) {
 	id, err := c.newID()
 	if err != nil {
@@ -53,13 +54,19 @@ func (c *CreateAccount) Execute(ctx context.Context, input CreateAccountInput) (
 		if err := validateSecret("the client secret", input.ClientSecret, maxClientSecretBytes); err != nil {
 			return models.Account{}, fmt.Errorf("validate client secret: %w", err)
 		}
-		if err := c.vault.Put(ctx, id, outbound.SecretClientSecret, input.ClientSecret); err != nil {
-			return models.Account{}, fmt.Errorf("store client secret: %w", err)
-		}
 	}
 	if err := c.store.Create(ctx, account); err != nil {
-		_ = c.vault.DeleteAccount(ctx, id)
 		return models.Account{}, fmt.Errorf("store account: %w", err)
+	}
+	if input.ClientSecret == "" {
+		return account, nil
+	}
+	if err := c.vault.Put(ctx, id, outbound.SecretClientSecret, input.ClientSecret); err != nil {
+		err = fmt.Errorf("store client secret: %w", err)
+		if cleanup := c.store.Delete(ctx, id); cleanup != nil {
+			err = errors.Join(err, fmt.Errorf("remove the account again: %w", cleanup))
+		}
+		return models.Account{}, err
 	}
 	return account, nil
 }
