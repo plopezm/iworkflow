@@ -40,3 +40,4 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - L12: follow-ups reviewed and approved in slices (review-fa96cb8452c6d6e3, review-1fc2e969b39b14ef, review-844804681dadb216, review-a1e8afdc3f96f56e; python3 preference fixed in f1c00eb3). Final verify of f1c00eb3 passed on Linux; Windows/macOS not run. Left: identical python versions try a failing install twice; advisory findings. Nothing pushed.
 - L13: "corrige todos los hallazgos"
 - L14: T6 done. Windows process code still not run on Windows.
+- L15: reviews review-6b8ad97ce6414cb9 and review-3410d10adcde4365 approved; b254baea fixes the two findings of the first. Open: Windows process code untested on Windows; R4-001 of the last review needs no change (every start runs cleanup again).
