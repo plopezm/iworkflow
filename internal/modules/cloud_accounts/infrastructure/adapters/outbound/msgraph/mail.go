@@ -151,7 +151,7 @@ func (m mail) Send(ctx context.Context, message models.OutgoingMail) error {
 	if err != nil {
 		return fmt.Errorf("%w: encoding the message", cerrors.ErrProvider)
 	}
-	return m.api.exec(ctx, call{method: http.MethodPost, path: "/me/sendMail", body: payload, header: jsonHeaders()})
+	return m.api.exec(ctx, call{method: http.MethodPost, path: "/me/sendMail", body: payload, header: jsonHeaders(), sends: true})
 }
 
 func (g graphMessage) summary() models.MailSummary {

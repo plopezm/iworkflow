@@ -11,6 +11,7 @@ import (
 
 	"iworkflow/internal/modules/cloud_accounts/application"
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
+	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/transmit"
 )
 
 // clientTimeout bounds one request made by a provider adapter.
@@ -69,7 +70,10 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !t.grant.AllowsHost(req.URL.Host) {
 		return nil, errHostRefused
 	}
+	// A token refresh is a request of its own, not the message: its writes never count as a sent message.
+	resume := transmit.Pause(req.Context())
 	token, err := t.grant.AccessToken(req.Context())
+	resume()
 	if err != nil {
 		return nil, fmt.Errorf("access token: %w", err)
 	}

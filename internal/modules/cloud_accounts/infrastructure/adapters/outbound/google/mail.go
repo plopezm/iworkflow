@@ -135,8 +135,8 @@ func (g *gmail) Send(ctx context.Context, message models.OutgoingMail) error {
 	if err != nil {
 		return fmt.Errorf("gmail send: %w", cerrors.ErrProvider)
 	}
-	if _, err := g.api.call(ctx, http.MethodPost, gmailUser+"/messages/send", nil, "application/json", payload, maxResponseBytes); err != nil {
-		return fmt.Errorf("gmail send: %w", mapLimit(err))
+	if err := g.api.send(ctx, gmailUser+"/messages/send", "application/json", payload); err != nil {
+		return fmt.Errorf("gmail send: %w", err)
 	}
 	return nil
 }

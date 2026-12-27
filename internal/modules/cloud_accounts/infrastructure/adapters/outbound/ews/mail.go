@@ -16,6 +16,7 @@ import (
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
 	"iworkflow/internal/modules/cloud_accounts/domain/models"
 	"iworkflow/internal/modules/cloud_accounts/domain/ports/outbound"
+	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/transmit"
 )
 
 const (
@@ -101,7 +102,7 @@ func (m *mail) Search(ctx context.Context, query string, limit int) ([]models.Ma
 	if query == "" {
 		request.SortOrder = &sortOrder{FieldOrder: fieldOrder{Order: "Descending", Field: fieldURI{URI: "item:DateTimeReceived"}}}
 	}
-	data, err := m.post(ctx, "FindItem", request)
+	data, err := m.post(ctx, "FindItem", request, false)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +142,7 @@ func (m *mail) Read(ctx context.Context, id string) (models.MailMessage, error) 
 	if id == "" {
 		return models.MailMessage{}, fmt.Errorf("%w: empty id", cerrors.ErrNotFound)
 	}
-	data, err := m.post(ctx, "GetItem", getItem{ItemShape: fullShape(), ItemIDs: itemIDs{Items: []itemRef{{ID: id}}}})
+	data, err := m.post(ctx, "GetItem", getItem{ItemShape: fullShape(), ItemIDs: itemIDs{Items: []itemRef{{ID: id}}}}, false)
 	if err != nil {
 		return models.MailMessage{}, err
 	}
@@ -179,7 +180,7 @@ func (m *mail) CreateDraft(ctx context.Context, message models.OutgoingMail) (st
 	if m.err != nil {
 		return "", m.err
 	}
-	data, err := m.post(ctx, "CreateItem", newCreateItem("SaveOnly", draftsFolder, message))
+	data, err := m.post(ctx, "CreateItem", newCreateItem("SaveOnly", draftsFolder, message), false)
 	if err != nil {
 		return "", err
 	}
@@ -200,34 +201,41 @@ func (m *mail) CreateDraft(ctx context.Context, message models.OutgoingMail) (st
 	return result.Items[0].ItemID.ID, nil
 }
 
-// Send sends the message and keeps a copy in the sent items folder.
+// Send sends the message and keeps a copy in the sent items folder. A SOAP fault or an error response code is a definite
+// refusal. Any other reply that is missing, unreadable or not a SOAP answer means the outcome is unknown.
 func (m *mail) Send(ctx context.Context, message models.OutgoingMail) error {
 	if m.err != nil {
 		return m.err
 	}
-	data, err := m.post(ctx, "CreateItem", newCreateItem("SendAndSaveCopy", sentFolder, message))
+	data, err := m.post(ctx, "CreateItem", newCreateItem("SendAndSaveCopy", sentFolder, message), true)
 	if err != nil {
 		return err
 	}
 	body, err := decodeBody(data)
 	if err != nil {
-		return err
+		if errors.Is(err, errSOAPFault) {
+			return err
+		}
+		return transmit.Unknown(ctx, "the reply is not a SOAP message") //nolint:wrapcheck // the unknown-outcome error is the whole message the caller shows, so it passes through unchanged
 	}
 	if body.CreateItem == nil || len(body.CreateItem.Messages) != 1 {
-		return fmt.Errorf("%w: unexpected CreateItem response", cerrors.ErrProvider)
+		return transmit.Unknown(ctx, "the reply has no CreateItem result") //nolint:wrapcheck // the unknown-outcome error is the whole message the caller shows, so it passes through unchanged
 	}
 	result := body.CreateItem.Messages[0]
 	return checkResponse(result.Class, result.Code)
 }
 
 // post sends one operation and returns the bounded response body. A 401 or 403 is an authorization failure; the
-// response text of any failure is never returned.
-func (m *mail) post(ctx context.Context, operation string, request any) ([]byte, error) {
+// response text of any failure is never returned. With sends set, a request that was written and got no usable reply
+// (a lost connection, a gateway status, an unreadable or oversized body) is errors.ErrSendOutcomeUnknown. A 500 is
+// returned to the caller, which reads it as a SOAP fault or not.
+func (m *mail) post(ctx context.Context, operation string, request any, sends bool) ([]byte, error) {
 	payload, err := marshalEnvelope(request)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.endpoint, bytes.NewReader(payload))
+	tracked, tracker := transmit.Track(ctx)
+	req, err := http.NewRequestWithContext(tracked, http.MethodPost, m.endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("%w: cannot build the request", cerrors.ErrProvider)
 	}
@@ -235,6 +243,11 @@ func (m *mail) post(ctx context.Context, operation string, request any) ([]byte,
 	req.Header.Set("SOAPAction", `"`+messagesNS+"/"+operation+`"`)
 	resp, err := m.client.Do(req)
 	if err != nil {
+		// A refused redirect is an answer of the endpoint that was not followed, so nothing was processed.
+		refused := errors.Is(err, errRedirectRefused) || errors.Is(err, errTooManyRedirects)
+		if sends && tracker.Sent() && !refused {
+			return nil, transmit.Unknown(ctx, "the request was sent and no reply came back") //nolint:wrapcheck // the unknown-outcome error is the whole message the caller shows, so it passes through unchanged
+		}
 		return nil, fmt.Errorf("%w: %w", cerrors.ErrProvider, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -243,13 +256,22 @@ func (m *mail) post(ctx context.Context, operation string, request any) ([]byte,
 		return nil, fmt.Errorf("%w: HTTP %d", cerrors.ErrUnauthorized, resp.StatusCode)
 	case http.StatusOK, http.StatusInternalServerError:
 	default:
+		if sends && resp.StatusCode >= http.StatusInternalServerError {
+			return nil, transmit.Unknown(ctx, fmt.Sprintf("HTTP %d", resp.StatusCode)) //nolint:wrapcheck // the unknown-outcome error is the whole message the caller shows, so it passes through unchanged
+		}
 		return nil, fmt.Errorf("%w: HTTP %d", cerrors.ErrProvider, resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxEnvelopeBytes+1))
 	if err != nil {
+		if sends {
+			return nil, transmit.Unknown(ctx, "the reply cannot be read") //nolint:wrapcheck // the unknown-outcome error is the whole message the caller shows, so it passes through unchanged
+		}
 		return nil, fmt.Errorf("%w: cannot read the response", cerrors.ErrProvider)
 	}
 	if len(data) > maxEnvelopeBytes {
+		if sends {
+			return nil, transmit.Unknown(ctx, "the reply is too large") //nolint:wrapcheck // the unknown-outcome error is the whole message the caller shows, so it passes through unchanged
+		}
 		return nil, fmt.Errorf("%w: the response is too large", cerrors.ErrProvider)
 	}
 	return data, nil

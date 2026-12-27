@@ -20,6 +20,7 @@ import (
 
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
 	"iworkflow/internal/modules/cloud_accounts/domain/models"
+	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/transmit"
 )
 
 const (
@@ -49,7 +50,9 @@ type call struct {
 	header   http.Header
 	next     string // server-given absolute URL replacing path and query; the caller validates it
 	conflict error
-	out      any
+	// sends marks a send: an outcome the adapter cannot confirm is errors.ErrSendOutcomeUnknown, not a provider failure.
+	sends bool
+	out   any
 }
 
 func newAPI(client *http.Client, baseURL string) api {
@@ -78,6 +81,9 @@ func (a api) exec(ctx context.Context, c call) error {
 	defer func() { _ = resp.Body.Close() }() // the close error changes nothing once the body was read
 	defer discard(resp.Body)
 	if err := checkStatus(resp.StatusCode, c.conflict); err != nil {
+		if c.sends && resp.StatusCode >= http.StatusInternalServerError {
+			return transmit.Unknown(ctx, fmt.Sprintf("HTTP %d", resp.StatusCode)) //nolint:wrapcheck // the unknown-outcome error is the whole message the caller shows, so it passes through unchanged
+		}
 		return err
 	}
 	if c.out == nil {
@@ -102,7 +108,8 @@ func (a api) send(ctx context.Context, client *http.Client, c call) (*http.Respo
 			target += "?" + c.query.Encode()
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, c.method, target, bytes.NewReader(c.body))
+	tracked, tracker := transmit.Track(ctx)
+	req, err := http.NewRequestWithContext(tracked, c.method, target, bytes.NewReader(c.body))
 	if err != nil {
 		return nil, fmt.Errorf("%w: building the request", cerrors.ErrProvider)
 	}
@@ -113,6 +120,9 @@ func (a api) send(ctx context.Context, client *http.Client, c call) (*http.Respo
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if c.sends && tracker.Sent() {
+			return nil, transmit.Unknown(ctx, "the request was sent and no reply came back") //nolint:wrapcheck // the unknown-outcome error is the whole message the caller shows, so it passes through unchanged
+		}
 		return nil, providerError(err)
 	}
 	return resp, nil

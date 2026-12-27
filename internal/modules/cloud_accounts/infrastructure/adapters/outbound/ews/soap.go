@@ -3,6 +3,7 @@ package ews
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -245,6 +246,9 @@ func marshalEnvelope(operation any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// errSOAPFault means the SOAP reply is a fault: the server refused the request. Its text is never copied into the error.
+var errSOAPFault = errors.New("SOAP fault")
+
 // decodeBody parses a SOAP response and fails on a SOAP fault. The fault text is never copied into the error.
 func decodeBody(data []byte) (responseBody, error) {
 	var env responseEnvelope
@@ -252,7 +256,7 @@ func decodeBody(data []byte) (responseBody, error) {
 		return responseBody{}, fmt.Errorf("%w: unreadable SOAP response", cerrors.ErrProvider)
 	}
 	if env.Body.Fault != nil {
-		return responseBody{}, fmt.Errorf("%w: SOAP fault", cerrors.ErrProvider)
+		return responseBody{}, fmt.Errorf("%w: %w", cerrors.ErrProvider, errSOAPFault)
 	}
 	return env.Body, nil
 }
