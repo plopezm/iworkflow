@@ -123,11 +123,17 @@ func (u *EnsureSubscriptionLogin) Execute(ctx context.Context, providerID string
 	if !models.IsSubscription(provider.Kind()) {
 		return nil
 	}
-	session, err := subscriptionSession(ctx, u.logins, provider.Kind())
-	if err != nil {
-		return fmt.Errorf("ensure the sign-in: %w", err)
+	if u.logins.Pending(provider.Kind()).Active {
+		return nil
 	}
-	if session.State != models.SubscriptionNotConnected && session.State != models.SubscriptionFailed {
+	loggedIn, err := u.logins.Probe(ctx, provider.Kind())
+	switch {
+	case errors.Is(err, berrors.ErrCLINotInstalled), errors.Is(err, berrors.ErrSessionUnreadable):
+		// A CLI that is missing, or whose status cannot be read, is not a missing login: nothing starts, the session says which.
+		return nil
+	case err != nil:
+		return fmt.Errorf("ensure the sign-in: read the CLI session: %w", err)
+	case loggedIn:
 		return nil
 	}
 	if err := startSubscriptionLogin(ctx, u.logins, provider.Kind()); err != nil {

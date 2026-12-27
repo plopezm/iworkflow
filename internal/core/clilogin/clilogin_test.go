@@ -183,3 +183,25 @@ func TestOutputReturnsOnlyStdout(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "{\"loggedIn\":true}\n", string(out))
 }
+
+// The authorization URL can arrive split over several writes: the first piece is not the answer.
+func TestURLSplitAcrossWritesIsReadWhole(t *testing.T) {
+	l := &login{}
+	s := &scanner{l: l}
+	_, _ = s.Write([]byte("visit https://claude.ai/oa"))
+	_, _ = s.Write([]byte("uth/authorize?state=abc\n"))
+
+	url, _ := l.view()
+	assert.Equal(t, "https://claude.ai/oauth/authorize?state=abc", url)
+}
+
+// Cancel answers only once the login is gone: a status read right after it never says the sign-in still runs.
+func TestCancelIsDoneWhenItReturns(t *testing.T) {
+	runner := NewRunner()
+	t.Cleanup(runner.Close)
+	for round := 0; round < 20; round++ {
+		require.NoError(t, runner.Start(spec(writeFakeCLI(t), "claude", "hang")))
+		require.NoError(t, runner.Cancel("claude"))
+		assert.False(t, runner.Snapshot("claude").Active, "round %d: the login still reads as running after Cancel", round)
+	}
+}

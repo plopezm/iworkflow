@@ -209,3 +209,13 @@ func TestSubscriptionUseCasesRefuseAnotherKindAndAMissingProvider(t *testing.T) 
 	_, err = application.NewStartSubscriptionLogin(repo, logins).Execute(context.Background(), "missing")
 	assert.ErrorIs(t, err, berrors.ErrProviderNotFound)
 }
+
+// TestAnUnreadableStatusStartsNothingOnSave: a status that cannot be read is not a missing login, so the save starts no sign-in.
+func TestAnUnreadableStatusStartsNothingOnSave(t *testing.T) {
+	repo := newFakeRepo()
+	id := claudeCodeProvider(t, repo)
+	logins := &fakeLogins{probeErr: berrors.ErrSessionUnreadable}
+
+	require.NoError(t, application.NewEnsureSubscriptionLogin(repo, logins).Execute(context.Background(), id))
+	assert.Equal(t, 0, logins.starts)
+}

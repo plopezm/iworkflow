@@ -114,7 +114,7 @@ func (r *Runner) Start(spec Spec) error {
 	if _, busy := r.active[spec.Key]; busy {
 		return ErrBusy
 	}
-	l := &login{key: spec.Key, codePrompt: spec.CodePrompt, stop: make(chan struct{})}
+	l := &login{key: spec.Key, codePrompt: spec.CodePrompt, stop: make(chan struct{}), done: make(chan struct{})}
 	// The process is ended by its group (cancel, timeout, Close), not by a context, so the command never takes one.
 	cmd := exec.CommandContext(context.Background(), spec.Binary, spec.Args...)
 	cmd.Env = spec.Env
@@ -170,6 +170,7 @@ func (r *Runner) supervise(l *login, timeout time.Duration) {
 	delete(r.active, l.key)
 	r.last[l.key] = outcome
 	r.mu.Unlock()
+	close(l.done)
 }
 
 // Snapshot reports the login of the key.
@@ -197,6 +198,8 @@ func (r *Runner) Cancel(key string) error {
 		l.end(OutcomeCanceled)
 		close(l.stop)
 	})
+	// The answer comes once the login is gone, so a status read right after it does not still see the sign-in running.
+	<-l.done
 	return nil
 }
 
@@ -241,10 +244,14 @@ type login struct {
 	stdin      io.WriteCloser
 	stop       chan struct{}
 	stopOnce   sync.Once
+	// done is closed once the login has left the runner's active set.
+	done chan struct{}
 
-	mu        sync.Mutex
-	output    bytes.Buffer
-	url       string
+	mu     sync.Mutex
+	output bytes.Buffer
+	url    string
+	// urlDone says the URL is final: a non-URL character follows it in the output, so no later write extends it.
+	urlDone   bool
 	prompts   int
 	submitted int
 	ended     Outcome
@@ -273,9 +280,11 @@ var urlPattern = regexp.MustCompile(`https://[^\s"'<>]+`)
 
 // scan updates the URL and the prompt count from the output kept so far. The caller holds l.mu.
 func (l *login) scan() {
-	if l.url == "" {
-		if loc := urlPattern.Find(l.output.Bytes()); loc != nil {
-			l.url = string(loc)
+	if !l.urlDone {
+		if loc := urlPattern.FindIndex(l.output.Bytes()); loc != nil {
+			l.url = string(l.output.Bytes()[loc[0]:loc[1]])
+			// A match that runs to the end of the output may still grow with the next write.
+			l.urlDone = loc[1] < l.output.Len()
 		}
 	}
 	if l.codePrompt != "" {
