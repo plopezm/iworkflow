@@ -119,7 +119,9 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The newest bots step is the MCP revision column; it reverts alone and leaves the MCP servers table before it.
+	// The codex kind step is the newest bots step: it reverts alone first, and the MCP revision column is the one before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the codex kind step reverts alone")
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the MCP revision step reverts alone")
 	assert.Equal(t, 0, columnCount(t, handle, "bot_mcp_servers", "revision"), "the MCP revision column goes")

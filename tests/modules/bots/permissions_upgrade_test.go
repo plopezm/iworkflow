@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -24,15 +23,13 @@ var permissionIndexes = []string{
 }
 
 // openPermissionDB opens an empty database and migrates it up to version, through the same embedded migrations as the app.
-func openPermissionDB(t *testing.T, version int64) (*sql.DB, *goose.Provider) {
+func openPermissionDB(t *testing.T, version int64) (*sql.DB, *db.Migrator) {
 	t.Helper()
 	ctx := context.Background()
 	handle, err := db.Open(ctx, filepath.Join(t.TempDir(), "upgrade.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, handle.Close()) })
-	files, err := db.MigrationsFS()
-	require.NoError(t, err)
-	provider, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
+	provider, err := db.NewMigrator(handle)
 	require.NoError(t, err)
 	_, err = provider.UpTo(ctx, version)
 	require.NoError(t, err)

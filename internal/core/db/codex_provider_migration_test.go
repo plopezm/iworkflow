@@ -15,10 +15,13 @@ import (
 // codexPreviousVersion is the version of the migration before the codex kind (20261225170000, bot_mcp_revision).
 const codexPreviousVersion int64 = 20261225170000
 
-// downTo reverts the migrations above version through db.DownTo, which runs with foreign keys suspended as the upgrade does.
+// downTo reverts the migrations above version through the migrator, which runs with foreign keys suspended as the upgrade does.
 func downTo(t *testing.T, handle *sql.DB, version int64) error {
 	t.Helper()
-	return db.DownTo(context.Background(), handle, version)
+	migrator, err := db.NewMigrator(handle)
+	require.NoError(t, err)
+	_, err = migrator.DownTo(context.Background(), version)
+	return err
 }
 
 // seedBotsWithChildren stores a bot with a schedule and a workspace grant, on the providers of the schema before the upgrade.

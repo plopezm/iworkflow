@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"testing"
 
-	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -46,9 +45,7 @@ func TestScheduleMigrationStepsBackAndForwardKeepingBots(t *testing.T) {
 	require.NoError(t, repo.SaveBot(ctx, bot))
 	assert.Equal(t, len(scheduleTables), countTables(t, handle))
 
-	files, err := db.MigrationsFS()
-	require.NoError(t, err)
-	goosePlan, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
+	goosePlan, err := db.NewMigrator(handle)
 	require.NoError(t, err)
 	_, err = goosePlan.DownTo(ctx, 20261224160000)
 	require.NoError(t, err)

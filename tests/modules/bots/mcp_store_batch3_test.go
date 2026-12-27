@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,9 +21,7 @@ func TestMCPRevisionBackfillGivesEachExistingServerItsOwnRevision(t *testing.T) 
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = handle.Close() })
 	handle.SetMaxOpenConns(1)
-	files, err := db.MigrationsFS()
-	require.NoError(t, err)
-	provider, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
+	provider, err := db.NewMigrator(handle)
 	require.NoError(t, err)
 	_, err = provider.UpTo(ctx, 20261225160000)
 	require.NoError(t, err)
