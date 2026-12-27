@@ -95,6 +95,11 @@ mkdir -p "$IWF_HOME_DIR/models"
 
 # Isolated home: gentle-pi config, pi agents and the database live under $WORK.
 mkdir -p "$WORK/home/.config/gentle-pi" "$WORK/tmp"
+# The bot providers of the claude kind look `claude` up on the PATH (docs/bots.md). The server gets a stand-in in front of it, so
+# no sign-in reaches the real CLI: the stand-in is signed in by default (no session file under $HOME/.fake-claude) and the login
+# suite signs it out and back in itself. tests/fixtures/fake_claude_login.sh explains its states.
+mkdir -p "$WORK/cli-bin"
+ln -sf "$ROOT/tests/fixtures/fake_claude_login.sh" "$WORK/cli-bin/claude"
 # Fake subscription logins for the usage bar: a Claude OAuth credentials file (read by the usage mock, which accepts
 # any token) and one Codex rollout whose rate_limits give the bar its warn (75 %) and critical (95 %) levels.
 python3 -I - "$WORK/home" <<'PY'
@@ -181,7 +186,7 @@ FAKE_MCP_PORT="$(free_port)"
 # server the background process itself, so the trap stops it. stdout and stderr both go to server.log.
 (
   cd "$WORK"
-  exec env -i PATH="$ROOT/end2end/go/fake_engram:$PATH" IWF_E2E_FAKE_ENGRAM_LOG="$WORK/fake-engram-launches.log" IWF_E2E_FAKE_ENGRAM_TOKEN="$FAKE_ENGRAM_TOKEN" HOME="$WORK/home" TMPDIR="$WORK/tmp" \
+  exec env -i PATH="$WORK/cli-bin:$ROOT/end2end/go/fake_engram:$PATH" IWF_E2E_FAKE_ENGRAM_LOG="$WORK/fake-engram-launches.log" IWF_E2E_FAKE_ENGRAM_TOKEN="$FAKE_ENGRAM_TOKEN" HOME="$WORK/home" TMPDIR="$WORK/tmp" \
     GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@localhost \
     GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@localhost \
     IWF_HOME="$IWF_HOME_DIR" \

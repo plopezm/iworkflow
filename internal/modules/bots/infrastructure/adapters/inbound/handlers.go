@@ -68,6 +68,12 @@ type UseCases struct {
 	RemoveMCPServer *application.RemoveMCPServer
 	TestMCPServer   *application.TestMCPServer
 	MarkMCPTools    *application.MarkMCPTools
+	// The CLI sign-in of the subscription providers.
+	SubscriptionStatus      *application.SubscriptionStatus
+	EnsureSubscriptionLogin *application.EnsureSubscriptionLogin
+	StartSubscriptionLogin  *application.StartSubscriptionLogin
+	CancelSubscriptionLogin *application.CancelSubscriptionLogin
+	SubmitSubscriptionCode  *application.SubmitSubscriptionCode
 }
 
 // Handlers serves the bots screens and their actions.
@@ -83,12 +89,20 @@ func NewHandlers(uc UseCases) *Handlers { return &Handlers{uc: uc} }
 //	GET  /bots/providers/editor            the provider editor: a new one, or a stored one (?id=)
 //	POST /bots/providers/save              create the provider, or update it when the form carries an id
 //	POST /bots/providers/{id}/delete       delete the provider (refused while a bot uses it)
+//	GET  /bots/providers/{id}/session      the CLI session of a subscription provider (polled while it signs in)
+//	POST /bots/providers/{id}/session/login    sign in again: start the CLI login
+//	POST /bots/providers/{id}/session/cancel   cancel the running sign-in
+//	POST /bots/providers/{id}/session/code     send the code pasted from the browser
 //
 // The bot, memory, skill and MCP server endpoints are mounted by mountBots, mountMemory, mountSkills and mountMCP (see their files).
 func (h *Handlers) Mount(r chi.Router) {
 	r.Get(state.ProviderEditorPath, h.providerEditor)
 	r.Post(state.ProviderSavePath, h.saveProvider)
 	r.Post("/bots/providers/{id}/delete", h.deleteProvider)
+	r.Get(state.ProviderSessionPathPattern, h.providerSession)
+	r.Post(state.ProviderSessionLoginPathPattern, h.startProviderLogin)
+	r.Post(state.ProviderSessionCancelPathPattern, h.cancelProviderLogin)
+	r.Post(state.ProviderSessionCodePathPattern, h.submitProviderCode)
 	h.mountShell(r)
 	h.mountBots(r)
 	h.mountMemory(r)
@@ -123,7 +137,12 @@ func (h *Handlers) providersScreen(ctx context.Context, screen state.ProvidersSc
 	}
 	screen.Rows = make([]state.ProviderRow, 0, len(providers))
 	for _, provider := range providers {
-		screen.Rows = append(screen.Rows, providerRow(provider, inUse[provider.ID()]))
+		row := providerRow(provider, inUse[provider.ID()])
+		if models.IsSubscription(provider.Kind()) {
+			session := h.sessionView(ctx, provider.ID())
+			row.Session = &session
+		}
+		screen.Rows = append(screen.Rows, row)
 	}
 	return screen
 }
@@ -154,15 +173,20 @@ func (h *Handlers) saveProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var screen state.ProvidersScreen
+	var saved models.Provider
 	if form.ID == "" {
-		_, err = h.uc.CreateProvider.Execute(r.Context(), form.Input())
+		saved, err = h.uc.CreateProvider.Execute(r.Context(), form.Input())
 	} else {
-		_, err = h.uc.UpdateProvider.Execute(r.Context(), form.ID, form.Input())
+		saved, err = h.uc.UpdateProvider.Execute(r.Context(), form.ID, form.Input())
 	}
 	if err != nil {
 		screen = state.ProvidersScreen{Editor: h.editorAfterFailure(r.Context(), form), Failure: err.Error()}
 	} else {
 		screen = state.ProvidersScreen{Notice: state.NoticeProviderSaved}
+		// A subscription provider with no session signs in by itself; the saved provider stays saved either way.
+		if ensureErr := h.uc.EnsureSubscriptionLogin.Execute(r.Context(), saved.ID()); ensureErr != nil {
+			screen.Failure = ensureErr.Error()
+		}
 	}
 	web.Render(w, r, http.StatusOK, components.Providers(h.providersScreen(r.Context(), screen)))
 }

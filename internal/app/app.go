@@ -20,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
+	"iworkflow/internal/core/clilogin"
 	"iworkflow/internal/core/components"
 	"iworkflow/internal/core/config"
 	"iworkflow/internal/core/dock"
@@ -122,6 +123,7 @@ type App struct {
 	codeHosting   *codehostingdi.Module
 	summaries     *summariesdi.Module
 	bots          *botsdi.Module
+	cliLogins     *clilogin.Runner
 	projectTree   *projecttreedi.Module
 	loops         *taskLoops
 	warmRuntimes  func(ctx context.Context)
@@ -396,7 +398,10 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		return nil, fmt.Errorf("compose bot integrations: %w", err)
 	}
 	// The workspaces are the only ones the bots may be given: the bots module reads them through this port, never by import.
+	// The CLI sign-ins of the subscription providers run in one runner: Shutdown ends them with the rest of the app.
+	cliLogins := clilogin.NewRunner()
 	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil,
+		botsdi.WithCLILogins(cliLogins),
 		botsdi.WithIntegrations(integrations...), botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
 		botsdi.WithTasks(newBotTasks(tasks)),
 		botsdi.WithWorkspaceRegistry(&botWorkspaceRegistry{register: workspaces.Register}),
@@ -443,6 +448,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		codeHosting:   codeHosting,
 		summaries:     summaries,
 		bots:          bots,
+		cliLogins:     cliLogins,
 		projectTree:   projectTree,
 		loops:         newTaskLoops(),
 		warmRuntimes:  settings.WarmRuntimes,
@@ -480,6 +486,12 @@ func (a *App) shutdownSteps() []shutdownStep {
 		{name: "close the agent event queue", run: func(context.Context) error { a.tasks.ShutdownEvents(); return nil }},
 		{name: "free the transcription model", run: a.transcription.Shutdown},
 		{name: "shutdown terminals", run: a.terminal.Shutdown},
+		{name: "stop the CLI sign-ins", run: func(context.Context) error {
+			if a.cliLogins != nil {
+				a.cliLogins.Close()
+			}
+			return nil
+		}},
 	}
 }
 

@@ -21,6 +21,43 @@ const (
 	ProviderSavePath   = "/bots/providers/save"
 )
 
+// Endpoints of the CLI session of one subscription provider. The patterns are the routes; the functions build the URLs.
+const (
+	ProviderSessionPathPattern       = "/bots/providers/{id}/session"
+	ProviderSessionLoginPathPattern  = "/bots/providers/{id}/session/login"
+	ProviderSessionCancelPathPattern = "/bots/providers/{id}/session/cancel"
+	ProviderSessionCodePathPattern   = "/bots/providers/{id}/session/code"
+)
+
+// Session states of a subscription provider, named as the screens show them (the values of models.SubscriptionState).
+const (
+	SessionConnected    = "connected"
+	SessionNotConnected = "not_connected"
+	SessionSigningIn    = "signing_in"
+	SessionFailed       = "failed"
+	SessionNotInstalled = "not_installed"
+)
+
+// ProviderSessionPath is the session fragment of one provider. It is polled while the sign-in runs.
+func ProviderSessionPath(id string) string {
+	return "/bots/providers/" + url.PathEscape(id) + "/session"
+}
+
+// ProviderSessionLoginPath starts the sign-in of one provider.
+func ProviderSessionLoginPath(id string) string {
+	return ProviderSessionPath(id) + "/login"
+}
+
+// ProviderSessionCancelPath cancels the running sign-in of one provider.
+func ProviderSessionCancelPath(id string) string {
+	return ProviderSessionPath(id) + "/cancel"
+}
+
+// ProviderSessionCodePath sends the code pasted from the browser to the running sign-in of one provider.
+func ProviderSessionCodePath(id string) string {
+	return ProviderSessionPath(id) + "/code"
+}
+
 // ProviderDeletePath is the endpoint that deletes one provider.
 func ProviderDeletePath(id string) string {
 	return "/bots/providers/" + url.PathEscape(id) + "/delete"
@@ -57,6 +94,19 @@ type ProviderRow struct {
 	Retired    bool
 	// InUse is true while a bot uses the provider for chat or embeddings; such a provider cannot be deleted.
 	InUse bool
+	// Session is the CLI session of a subscription provider; nil for the other kinds.
+	Session *ProviderSession
+}
+
+// ProviderSession is the CLI session of a subscription provider as its row and its session fragment show it. URL is the
+// authorization link of a running sign-in and AcceptsCode says it waits for a pasted code. Failure is the reason the last
+// action refused, never the CLI output.
+type ProviderSession struct {
+	ProviderID  string
+	State       string
+	URL         string
+	AcceptsCode bool
+	Failure     string
 }
 
 // ProviderForm is the editor of a provider. The secret is never part of it: the field is empty and the screen says

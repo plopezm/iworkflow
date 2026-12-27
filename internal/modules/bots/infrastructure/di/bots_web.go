@@ -2,6 +2,7 @@ package di
 
 import (
 	"fmt"
+	"iworkflow/internal/core/clilogin"
 	"net/netip"
 
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
@@ -25,6 +26,7 @@ type moduleSettings struct {
 	tasks           outbound.BotTasks
 	registry        outbound.WorkspaceRegistry
 	appAddrs        []netip.AddrPort
+	logins          *clilogin.Runner
 }
 
 // WithSearch fixes the web search provider and its credentials instead of the saved ones. The zero config keeps the saved

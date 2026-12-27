@@ -177,3 +177,17 @@ func TestSwitchingAStoredTokenProviderToClaudeCodeIsRefusedUntilTheCredentialCha
 	assert.Equal(t, models.KindClaudeCode, switched.Kind())
 	assert.False(t, switched.HasSecret(), "the stored token is dropped")
 }
+
+// TestClaudeCodeRowShowsItsCLISession: a claude-code row shows the session of its CLI (S2). The fake CLI of the fixture is
+// signed in, so the row says so and offers no sign-in.
+func TestClaudeCodeRowShowsItsCLISession(t *testing.T) {
+	f := newProviderFixture(t)
+	login, err := models.NewProvider("c2", "Session row", models.KindClaudeCode, "", "", "")
+	require.NoError(t, err)
+	require.NoError(t, f.repo.SaveProvider(context.Background(), login))
+
+	page := renderPage(t, f)
+	assert.Contains(t, page, "CLI session", "the row names the session")
+	assert.Contains(t, page, "Signed in", "a signed-in CLI shows as connected")
+	assert.NotContains(t, page, "/bots/providers/c2/session/login", "a signed-in CLI offers no sign-in")
+}

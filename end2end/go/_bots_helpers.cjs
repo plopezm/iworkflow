@@ -157,9 +157,12 @@ async function createProvider(ctx, { name, kind = 'openai', credential = 'api_ke
   const form = visible(ctx, '[data-provider-editor]');
   await form.locator('input[name="name"]').fill(name);
   await form.locator('select[name="kind"]').selectOption(kind);
-  await form.locator('select[name="credential"]').selectOption(credential);
-  await form.locator('input[name="base_url"]').fill(baseURL);
-  if (secret) await form.locator('input[name="secret"]').fill(secret);
+  // A Claude Code provider signs in through its CLI: the credential and the base URL are hidden for it (the editor offers none).
+  if (kind !== 'claude-code') {
+    await form.locator('select[name="credential"]').selectOption(credential);
+    await form.locator('input[name="base_url"]').fill(baseURL);
+    if (secret) await form.locator('input[name="secret"]').fill(secret);
+  }
   await form.getByRole('button', { name: 'Guardar', exact: true }).click();
   await waitNotice(ctx, 'Proveedor guardado.');
 }

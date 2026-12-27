@@ -45,14 +45,14 @@ func newProviderFixture(t *testing.T) providerFixture {
 	repo := persistence.NewRepository(db)
 	ids := &providerTestIDs{}
 	permissions := screenPermissionBook(t, db, repo)
-	handlers := inbound.NewHandlers(inbound.UseCases{
+	handlers := inbound.NewHandlers(withSubscriptionLogins(inbound.UseCases{
 		ListBots:        application.NewListBots(repo),
 		ListPermissions: application.NewListPermissions(permissions, repo),
 		ListProviders:   application.NewListProviders(repo),
 		CreateProvider:  application.NewCreateProvider(repo, ids),
 		UpdateProvider:  application.NewUpdateProvider(repo, repo),
 		DeleteProvider:  application.NewDeleteProvider(repo),
-	})
+	}, repo))
 	r := chi.NewRouter()
 	// The same guard the app puts in front of every route: a cross-site write never reaches the handlers.
 	r.Use(prefsinbound.RejectCrossSiteWrites)
@@ -77,12 +77,12 @@ func (f providerFixture) do(t *testing.T, method string, path string, form url.V
 // renderPage renders the providers tab the way the dock does.
 func renderPage(t *testing.T, f providerFixture) string {
 	t.Helper()
-	handlers := inbound.NewHandlers(inbound.UseCases{
+	handlers := inbound.NewHandlers(withSubscriptionLogins(inbound.UseCases{
 		ListBots: application.NewListBots(f.repo), ListProviders: application.NewListProviders(f.repo),
 		ListPermissions: application.NewListPermissions(f.permissions, f.repo),
 		CreateProvider:  application.NewCreateProvider(f.repo, &providerTestIDs{}), UpdateProvider: application.NewUpdateProvider(f.repo, f.repo),
 		DeleteProvider: application.NewDeleteProvider(f.repo),
-	})
+	}, f.repo))
 	var buf bytes.Buffer
 	require.NoError(t, handlers.ProvidersPage(context.Background()).Render(context.Background(), &buf))
 	return buf.String()
