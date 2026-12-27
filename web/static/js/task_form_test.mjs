@@ -185,10 +185,10 @@ test('installing the task form twice on a document connects each listener once',
   installTaskForm(doc);
 
   // A second install adds nothing. One install connects the form's own listeners and the project picker's ones
-  // (task_form_projects.js is installed by the same guarded call). change counts the picker's, the form's workspace one
-  // and the agent runtime one (codex view mode), and htmx:load counts the picker's and the form's.
+  // (task_form_projects.js is installed by the same guarded call). change counts the picker's and the form's workspace
+  // one, and htmx:load counts the picker's and the form's.
   assert.deepEqual(listenerCounts(), afterOneInstall);
-  assert.deepEqual(afterOneInstall, { change: 3, 'htmx:load': 2, paste: 1 });
+  assert.deepEqual(afterOneInstall, { change: 2, 'htmx:load': 2, paste: 1 });
 });
 
 // A related projects dialog with the given rows (name and path text) and its empty note.

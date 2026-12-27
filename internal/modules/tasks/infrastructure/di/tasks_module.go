@@ -151,8 +151,6 @@ type Deps struct {
 	// AgentViewMode gives the view mode a new task takes when the input names none: the user's default agent mode.
 	// Optional: nil makes every new task a chat. The composition root implements it with the preferences module.
 	AgentViewMode outbound.AgentViewModeDefault
-	// AgentRuntimeDefault gives the default agent of the user: a task with no agent of its own runs it. Optional: nil means none.
-	AgentRuntimeDefault outbound.AgentRuntimeDefault
 	// NodeEndpoints looks up the address and the pinned fingerprint of the irelay nodes the master dials. Optional: nil keeps
 	// every node not ready, so a task that runs on a node fails with werrors.ErrNodeNotReady. The composition root implements
 	// it with the relay_nodes module.
@@ -348,9 +346,6 @@ func NewModule(deps Deps) (*Module, error) {
 		viewModes = chatViewMode{}
 	}
 	lifecycle := application.NewTaskLifecycle(repository, bus, deps.Workspaces, clock).WithViewModes(viewModes)
-	if deps.AgentRuntimeDefault != nil {
-		lifecycle = lifecycle.WithDefaultRuntime(deps.AgentRuntimeDefault)
-	}
 	lifecycle.SetTaskProjects(persistence.NewTaskProjectRepository(deps.DB))
 	// The master copies of the node tasks are merged and released through the node result port (T7b).
 	lifecycle.SetNodeResults(nodeResults)

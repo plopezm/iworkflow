@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	agentsettingsapp "iworkflow/internal/modules/agent_settings/application"
 	prefsapp "iworkflow/internal/modules/preferences/application"
 	prefsmodels "iworkflow/internal/modules/preferences/domain/models"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
@@ -35,24 +34,4 @@ func (b *taskViewModeBridge) Default(ctx context.Context) (tasksmodels.AgentView
 		return tasksmodels.AgentViewModeTerminal, nil
 	}
 	return tasksmodels.AgentViewModeChat, nil
-}
-
-// taskRuntimeDefaultBridge gives the tasks module the default agent of the user, which the agent settings store. The tasks
-// module does not import the agent settings module, so the composition root wires the two together here.
-type taskRuntimeDefaultBridge struct {
-	get *agentsettingsapp.GetAgentSettings
-}
-
-var _ tasksoutbound.AgentRuntimeDefault = (*taskRuntimeDefaultBridge)(nil)
-
-// DefaultRuntime returns the default agent identifier, or empty when no agent is chosen.
-func (b *taskRuntimeDefaultBridge) DefaultRuntime(ctx context.Context) (string, error) {
-	settings, err := b.get.Execute(ctx)
-	if err != nil {
-		return "", fmt.Errorf("read the default agent: %w", err)
-	}
-	if settings.Runtime == nil {
-		return "", nil
-	}
-	return string(*settings.Runtime), nil
 }

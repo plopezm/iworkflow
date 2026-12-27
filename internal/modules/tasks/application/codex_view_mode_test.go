@@ -2,7 +2,6 @@ package application_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,9 +10,9 @@ import (
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
-// A codex task runs in its terminal whatever mode it was given or the user's default is: codex has no chat yet, so the chat
-// is never the mode the screen or the launch shows for it.
-func TestCodexTasksAreShownInTheirTerminalWhateverTheirMode(t *testing.T) {
+// A codex task has no forced view mode: it is shown in the mode it was given, like the tasks of the other agents, so the
+// chat of codex is offered wherever the terminal is.
+func TestCodexTasksKeepTheirOwnViewMode(t *testing.T) {
 	t.Parallel()
 	lifecycle, _ := newLifecycle(newFakeRepository())
 	lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeChat})
@@ -21,50 +20,25 @@ func TestCodexTasksAreShownInTheirTerminalWhateverTheirMode(t *testing.T) {
 	require.NoError(t, err)
 
 	ownChat := models.Task{Agent: models.TaskAgentOptions{Runtime: &codex}, ViewMode: models.AgentViewModeChat}
+	ownTerminal := models.Task{Agent: models.TaskAgentOptions{Runtime: &codex}, ViewMode: models.AgentViewModeTerminal}
 	followsDefault := models.Task{Agent: models.TaskAgentOptions{Runtime: &codex}}
 
-	assert.Equal(t, models.AgentViewModeTerminal, lifecycle.EffectiveViewMode(context.Background(), ownChat))
-	assert.Equal(t, models.AgentViewModeTerminal, lifecycle.EffectiveViewMode(context.Background(), followsDefault))
+	assert.Equal(t, models.AgentViewModeChat, lifecycle.EffectiveViewMode(context.Background(), ownChat))
+	assert.Equal(t, models.AgentViewModeTerminal, lifecycle.EffectiveViewMode(context.Background(), ownTerminal))
+	assert.Equal(t, models.AgentViewModeChat, lifecycle.EffectiveViewMode(context.Background(), followsDefault))
 }
 
-// Other runtimes keep their own mode.
-func TestOtherRuntimesKeepTheirChatMode(t *testing.T) {
+// A codex task without a mode of its own follows the user's default, as the tasks of the other agents do.
+func TestCodexTasksFollowTheDefaultViewMode(t *testing.T) {
 	t.Parallel()
-	lifecycle, _ := newLifecycle(newFakeRepository())
-	pi, err := models.ParseRuntimeID("pi")
+	codex, err := models.ParseRuntimeID("codex")
 	require.NoError(t, err)
+	task := models.Task{Agent: models.TaskAgentOptions{Runtime: &codex}}
 
-	task := models.Task{Agent: models.TaskAgentOptions{Runtime: &pi}, ViewMode: models.AgentViewModeChat}
-
-	assert.Equal(t, models.AgentViewModeChat, lifecycle.EffectiveViewMode(context.Background(), task))
-}
-
-// fakeDefaultRuntime is the default agent of the user, as the port reports it.
-type fakeDefaultRuntime struct {
-	runtime string
-	err     error
-}
-
-func (f fakeDefaultRuntime) DefaultRuntime(context.Context) (string, error) { return f.runtime, f.err }
-
-// A task with no agent of its own runs the default agent: when that is codex, the task is shown in its terminal even though
-// the user's default mode is chat, so the page and the launch agree.
-func TestTasksOfTheDefaultCodexAgentAreShownInTheirTerminal(t *testing.T) {
-	t.Parallel()
-	lifecycle, _ := newLifecycle(newFakeRepository())
-	lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeChat}).WithDefaultRuntime(fakeDefaultRuntime{runtime: "codex"})
-
-	assert.Equal(t, models.AgentViewModeTerminal, lifecycle.EffectiveViewMode(context.Background(), models.Task{}))
-	assert.Equal(t, models.AgentViewModeTerminal, lifecycle.EffectiveViewMode(context.Background(), models.Task{ViewMode: models.AgentViewModeChat}))
-}
-
-// A default agent that is not codex keeps the user's mode, and an unreadable default keeps chat.
-func TestDefaultRuntimeOtherThanCodexOrUnreadableKeepsChat(t *testing.T) {
-	t.Parallel()
-	for _, source := range []fakeDefaultRuntime{{runtime: "pi"}, {err: errors.New("db down")}} {
+	for _, mode := range []models.AgentViewMode{models.AgentViewModeChat, models.AgentViewModeTerminal} {
 		lifecycle, _ := newLifecycle(newFakeRepository())
-		lifecycle.WithViewModes(&fakeViewModes{mode: models.AgentViewModeChat}).WithDefaultRuntime(source)
+		lifecycle.WithViewModes(&fakeViewModes{mode: mode})
 
-		assert.Equal(t, models.AgentViewModeChat, lifecycle.EffectiveViewMode(context.Background(), models.Task{}), source.runtime)
+		assert.Equal(t, mode, lifecycle.EffectiveViewMode(context.Background(), task), string(mode))
 	}
 }

@@ -11,19 +11,23 @@ import (
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
-// A codex launch is a terminal launch even when the launch does not ask for one (the codex runtime is chosen by default):
-// the terminal adapter starts it, and the chat adapter is not asked. Only the forced terminal of codex is kept here.
-func TestCodexLaunchRunsInItsTerminalEvenWhenNotAskedFor(t *testing.T) {
+// A codex launch without the terminal flag runs its chat, and one with it runs the terminal: the router does not force
+// the terminal for codex any more.
+func TestCodexLaunchRunsItsChatUnlessItAsksForTheTerminal(t *testing.T) {
 	codexID := mustRuntimeID(t, "codex")
+	chat := &fakeAgentRuntime{}
 	tui := &fakeAgentRuntime{}
-	router, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{codexID: &fakeAgentRuntime{}})
+	router, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{codexID: chat})
 	require.NoError(t, err)
 	_, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{codexID: tui})
 	require.NoError(t, err)
-	taskID := newTaskID(t)
 
-	err = router.Start(context.Background(), taskID, "/wt", false, models.LaunchOptions{Runtime: &codexID}, nil)
-
+	err = router.Start(context.Background(), newTaskID(t), "/wt", false, models.LaunchOptions{Runtime: &codexID}, nil)
 	require.NoError(t, err)
-	assert.Equal(t, 1, tui.startCount(), "the terminal adapter starts the task")
+	assert.Equal(t, 1, chat.startCount(), "the chat adapter starts a chat task")
+	assert.Equal(t, 0, tui.startCount())
+
+	err = router.Start(context.Background(), newTaskID(t), "/wt", false, models.LaunchOptions{Runtime: &codexID, Interactive: true}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, tui.startCount(), "the terminal adapter starts a terminal task")
 }

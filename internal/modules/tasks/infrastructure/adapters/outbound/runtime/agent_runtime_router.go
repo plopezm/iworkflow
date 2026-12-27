@@ -14,9 +14,6 @@ import (
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
-// codexRuntimeID is the identifier of the Codex runtime, whose tasks run only in the terminal for now.
-const codexRuntimeID = "codex"
-
 // chosenRuntime is the adapter that serves a task and the generation of the start that recorded it. btw is the adapter
 // that answers the btw questions of the task: the one of its runtime, nil when the runtime has none or the task runs in a
 // terminal.
@@ -159,10 +156,6 @@ func (r *AgentRuntimeRouter) resolve(ctx context.Context, options models.LaunchO
 	adapter, registered := r.runtimes[id]
 	if !registered {
 		return nil, id, options, nil, werrors.Unsupported("runtime de agente desconocido: " + id.String())
-	}
-	// codex runs only in its terminal until its chat exists: every launch of it is the terminal UI, whether or not it asks.
-	if id.String() == codexRuntimeID {
-		options.Interactive = true
 	}
 	if !options.Interactive {
 		return adapter, id, options, swappedFrom, nil

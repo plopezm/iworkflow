@@ -32,7 +32,7 @@ type noEventSink struct{}
 
 func (noEventSink) Handle(_ context.Context, _ models.TaskID, _ models.AgentEvent) {}
 
-// The codex runtime is wired as a terminal UI: every launch runs `codex` in the terminal port. Its chat is wired too.
+// The codex runtime is wired with its terminal UI and its chat: an interactive launch runs `codex` in the terminal port.
 func TestCodexIsWiredAsATerminalRuntime(t *testing.T) {
 	term := &recordingTerminal{}
 	router, err := newAgentRuntime(RuntimeBinaries{Claude: "/bin/claude", Codex: "/opt/codex"}, nil, term, nil, "", "")
@@ -47,10 +47,9 @@ func TestCodexIsWiredAsATerminalRuntime(t *testing.T) {
 	require.NoError(t, router.Send(ctx, taskID, models.PromptCommand{Message: "hola"}))
 	assert.Equal(t, [][]string{{"/opt/codex", "--", "hola"}}, term.spawns)
 
-	// A codex launch that does not ask for the terminal still runs in it: the codex view mode is terminal for now.
-	otherTask, err := models.NewTaskID()
-	require.NoError(t, err)
-	require.NoError(t, router.Start(ctx, otherTask, "/wt", false, models.LaunchOptions{Runtime: &codex}, noEventSink{}))
-	require.NoError(t, router.Send(ctx, otherTask, models.PromptCommand{Message: "adios"}))
-	assert.Equal(t, [][]string{{"/opt/codex", "--", "hola"}, {"/opt/codex", "--", "adios"}}, term.spawns)
+	// The chat of codex is wired too: it declares dialogs, which the terminal does not (it declares only resume). A launch that
+	// does not ask for the terminal runs the chat; the router test covers that routing with fakes, since a real launch needs
+	// the login shell.
+	assert.True(t, router.RuntimeCapabilities(&codex).Dialogs, "the codex chat is wired")
+	assert.False(t, router.Capabilities(taskID).Dialogs, "the codex terminal runs the interactive task")
 }

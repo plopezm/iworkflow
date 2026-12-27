@@ -272,7 +272,6 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		TaskMemory:          taskMemory,
 		SidebarArranger:     &sidebarArranger{layouts: workspaceGroups.Arrange},
 		AgentViewMode:       newTaskViewModeBridge(prefs.GetDefaultAgentMode),
-		AgentRuntimeDefault: &taskRuntimeDefaultBridge{get: settings.GetAgentSettings},
 		// The xterm of a terminal task is the terminal module's component; tasks only receives the renderer.
 		Terminal:     agentTerminal,
 		NodeTerminal: agentNodeTerminal,
