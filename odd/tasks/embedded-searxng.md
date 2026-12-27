@@ -41,3 +41,4 @@ iWorkflow runs its own SearXNG so bots can search the web with no setup.
 - L13: "corrige todos los hallazgos"
 - L14: T6 done. Windows process code still not run on Windows.
 - L15: reviews review-6b8ad97ce6414cb9 and review-3410d10adcde4365 approved; b254baea fixes the two findings of the first. Open: Windows process code untested on Windows; R4-001 of the last review needs no change (every start runs cleanup again).
+- L16: Windows path run under wine with official Windows Python: fixed start without git and orphaned grandchildren (job object); skipped young build folders are logged. Real Windows not tried.

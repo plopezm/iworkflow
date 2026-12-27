@@ -211,6 +211,18 @@ func TestInstallRequiresTheLock(t *testing.T) {
 	assert.Equal(t, requirementsLock, lock)
 }
 
+// SearXNG reads its version from searx/version_frozen.py when the source is not a git checkout. Without it, it runs git at
+// import, and a machine without git (common on Windows) cannot start the instance.
+func TestInstallPinsTheVersionSoStartNeedsNoGit(t *testing.T) {
+	r := testEngine(t, "true", release)
+	require.NoError(t, r.Install(context.Background()))
+
+	content, err := os.ReadFile(filepath.Join(r.install(t).sourceDir(), "searx", versionFile))
+	require.NoError(t, err, "the version is written with the source")
+	assert.Contains(t, string(content), `VERSION_STRING = "1.0.0+`+pinnedCommit[:12]+`"`)
+	assert.Contains(t, string(content), `GIT_BRANCH = "`+pinnedCommit+`"`)
+}
+
 func TestInstallRefusesAnotherArchive(t *testing.T) {
 	r := testEngine(t, "true", release)
 	r.checksum = strings.Repeat("0", 64)
@@ -251,6 +263,9 @@ func TestInstallRedoesAVenvThatIsGone(t *testing.T) {
 		"python link broken": func(t *testing.T, inst install) {
 			require.NoError(t, os.Remove(inst.venvPython()))
 			require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "gone"), inst.venvPython()))
+		},
+		"version file removed": func(t *testing.T, inst install) {
+			require.NoError(t, os.Remove(filepath.Join(inst.sourceDir(), "searx", versionFile)))
 		},
 	}
 	for name, damage := range cases {

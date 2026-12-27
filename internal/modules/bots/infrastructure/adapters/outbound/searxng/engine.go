@@ -41,6 +41,8 @@ const (
 	maxArchiveBytes  = 64 << 20
 	maxUnpackedBytes = 256 << 20
 	markerFile       = ".installed"
+	// versionFile is the module, under searx/, that holds the version SearXNG reports (see writeVersion).
+	versionFile = "version_frozen.py"
 	// windowsUnsafe are the characters a Windows file name cannot hold. The release ships a few server templates with them
 	// under utils/templates; the app never runs those, so they are left out on every OS, which keeps installs alike.
 	windowsUnsafe = `<>:"|?*`
@@ -110,15 +112,20 @@ func (i install) venvDir() string    { return filepath.Join(i.folder, "venv") }
 func (i install) venvPython() string { return venvPythonPath(runtime.GOOS, i.venvDir()) }
 func (i install) marker() string     { return filepath.Join(i.folder, markerFile) }
 
-// ready reports whether the installation finished: its marker names this python and its venv still has a python to run.
-// The marker outlives a venv that was deleted or whose python link is broken, so it is not enough on its own.
+// ready reports whether the installation finished: its marker names this python, and its venv still has a python to run and
+// its source still has the version module. The marker outlives a venv that was deleted or whose python link is broken, so it
+// is not enough on its own; an installation without the version module is rebuilt.
 func (i install) ready() bool {
 	installed, err := os.ReadFile(i.marker())
 	if err != nil || string(installed) != i.version {
 		return false
 	}
-	_, err = os.Stat(i.venvPython())
-	return err == nil
+	for _, path := range []string{i.venvPython(), filepath.Join(i.sourceDir(), "searx", versionFile)} {
+		if _, err := os.Stat(path); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // locate returns the installation that is ready, of the pythons in order of preference, or else the one the preferred
@@ -262,6 +269,9 @@ func (e *Engine) build(ctx context.Context, inst install) (err error) {
 	if err := e.fetchSource(ctx, inst); err != nil {
 		return err
 	}
+	if err := writeVersion(inst.sourceDir()); err != nil {
+		return err
+	}
 	script, err := writeWatchdog(inst.folder)
 	if err != nil {
 		return err
@@ -298,7 +308,8 @@ var folderName = regexp.MustCompile(`^[0-9a-f]{12}-[0-9a-f]{12}$`)
 
 // removeOthers removes the installations of other releases and pythons, and the builds killed before their marker.
 // Only folders holding our marker, or named like ours and holding our files, are removed; anything else under root is the
-// user's and stays.
+// user's and stays. A build killed before its marker that is too recent to tell from a running one is kept and logged: a
+// later start removes it once it is old enough.
 func (e *Engine) removeOthers(inst install) error {
 	entries, err := os.ReadDir(e.root)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -312,8 +323,18 @@ func (e *Engine) removeOthers(inst install) error {
 		if !entry.IsDir() || folder == inst.folder {
 			continue
 		}
-		if !marked(folder) && !interrupted(folder, entry.Name()) {
-			continue
+		if !marked(folder) {
+			if !interrupted(folder, entry.Name()) {
+				continue
+			}
+			info, err := os.Lstat(folder)
+			if err != nil {
+				continue
+			}
+			if time.Since(info.ModTime()) < installTimeout {
+				slog.Info("searxng: an unfinished build is too recent to remove; a later start removes it", "folder", folder)
+				continue
+			}
 		}
 		if err := os.RemoveAll(folder); err != nil {
 			return fmt.Errorf("remove %s: %w", folder, err)
@@ -329,13 +350,10 @@ func marked(folder string) bool {
 }
 
 // interrupted reports whether an unmarked folder is a build killed before its marker: it is named like ours and holds one of
-// our files. Another app may share the root and be building now, so a folder younger than the longest build is left alone.
+// our files. Its age is checked by the caller, since another app may share the root and be building a young folder now.
 // Links are not followed, and anything else is never matched.
 func interrupted(folder string, name string) bool {
 	if !folderName.MatchString(name) {
-		return false
-	}
-	if info, err := os.Lstat(folder); err != nil || time.Since(info.ModTime()) < installTimeout {
 		return false
 	}
 	for _, ours := range []string{watchdogFile, lockFile, "src"} {
@@ -344,6 +362,25 @@ func interrupted(folder string, name string) bool {
 		}
 	}
 	return false
+}
+
+// versionTemplate is searx/version_frozen.py for the pinned release. SearXNG reads its version from it, so it never runs git:
+// the source is not a checkout, and a machine without git (common on Windows) would fail at import.
+const versionTemplate = `# Written by iWorkflow for the pinned release: SearXNG reads its version from here, not from git.
+VERSION_STRING = "1.0.0+%[1]s"
+VERSION_TAG = "1.0.0+%[1]s"
+DOCKER_TAG = "1.0.0-%[1]s"
+GIT_URL = "https://github.com/searxng/searxng"
+GIT_BRANCH = "%[2]s"
+`
+
+// writeVersion writes the version module of the pinned release into the unpacked source.
+func writeVersion(source string) error {
+	content := fmt.Appendf(nil, versionTemplate, pinnedCommit[:12], pinnedCommit)
+	if err := os.WriteFile(filepath.Join(source, "searx", versionFile), content, 0o600); err != nil {
+		return fmt.Errorf("write the version: %w", err)
+	}
+	return nil
 }
 
 // fetchSource downloads the archive, verifies its checksum and only then unpacks it.
@@ -458,7 +495,7 @@ func run(ctx context.Context, dir string, name string, args ...string) (string, 
 	command.Env = childEnv()
 	command.WaitDelay = 5 * time.Second
 	isolate(command)
-	command.Cancel = func() error { return kill(command) }
+	command.Cancel = func() error { return kill(command) } //nolint:contextcheck // Cancel runs once ctx is done, so the kill cannot depend on it.
 	stdin, err := command.StdinPipe()
 	if err != nil {
 		return "", fmt.Errorf("run %s: %w", filepath.Base(name), err)

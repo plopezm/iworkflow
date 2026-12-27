@@ -132,7 +132,7 @@ func (e *Engine) Start(ctx context.Context) (outbound.LocalSearchProcess, error)
 		_ = stdin.Close()
 		return nil, fmt.Errorf("start SearXNG: %w", err)
 	}
-	instance.stop = func() {
+	instance.stop = func() { //nolint:contextcheck // Stop has no caller context: the kill must run whatever ctx did.
 		select {
 		case <-instance.done:
 		default:

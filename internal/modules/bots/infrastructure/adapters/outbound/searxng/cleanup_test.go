@@ -76,6 +76,33 @@ func TestInstallRemovesInterruptedBuildsWithOurNames(t *testing.T) {
 	assert.FileExists(t, filepath.Join(r.install(t).folder, markerFile))
 }
 
+// A build killed before its marker that is still too recent to tell from a running one is kept, and the kept folder is
+// logged, so the leftover is observable; once it is old enough, a later start removes it.
+func TestInstallLogsAnUnfinishedBuildItSkipsAsTooRecent(t *testing.T) {
+	r := testEngine(t, "true", release)
+	building := filepath.Join(r.root, "aaaaaaaaaaaa-bbbbbbbbbbbb")
+	write(t, filepath.Join(building, watchdogFile), "x")
+	// Another folder that is not ours is never logged, however recent it is.
+	write(t, filepath.Join(r.root, "my-folder", watchdogFile), "theirs")
+
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.DirExists(t, building)
+	assert.Contains(t, logs.String(), building, "the skipped folder is logged")
+	assert.NotContains(t, logs.String(), "my-folder", "a folder that is not ours is not logged")
+
+	age(t, building)
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.NoDirExists(t, building, "a later start removes it once it is old enough")
+	assert.FileExists(t, filepath.Join(r.root, "my-folder", watchdogFile))
+}
+
 func TestInstallKeepsWhatIsNotAnInterruptedBuild(t *testing.T) {
 	r := testEngine(t, "true", release)
 	// Not our name, with our file in it.

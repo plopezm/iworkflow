@@ -9,6 +9,9 @@ included, and takes its own children with it:
   process ends with its process group. The pipe is read by a daemon thread, which is safe on Unix.
 - Windows: stdin is not read (a thread blocked on a pipe is a known CPython hang). This process waits on the app's process
   handle instead (PID, passed with --parent), and ends with its process tree. If the handle cannot be opened, it ends.
+  Windows does not reparent the children of a process that exits, so a grandchild whose parent is gone is not in the tree
+  any more: this process puts itself in a job object that ends every process started from it when the job closes, which
+  is when this process exits, however it exits.
 
 Written by iWorkflow into the install folder on every launch.
 """
@@ -111,6 +114,8 @@ PROCESS_TERMINATE = 0x0001
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 INFINITE = 0xFFFFFFFF
 TH32CS_SNAPPROCESS = 0x00000002
+JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 
 
 def wait_for_parent(pid):
@@ -225,6 +230,80 @@ def kill_descendants():
             kernel32.CloseHandle(handle)
 
 
+def contain_in_job():
+    """Puts this process in a job object that ends every process in it when the job's last handle closes. Children started
+    from now on join the job, so a grandchild keeps its place when its parent exits first. The caller keeps the returned
+    handle open for the whole run; the job ends when this process exits, however it exits.
+
+    Raises OSError when the job cannot be set up, and then the process tree is all that is left to end.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_longlong),
+            ("PerJobUserTimeLimit", ctypes.c_longlong),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", BasicLimits),
+            ("IoInfo", IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    limits = ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    joined = kernel32.SetInformationJobObject(
+        job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(limits), ctypes.sizeof(limits))
+    if joined:
+        joined = kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())
+    if not joined:
+        error = ctypes.WinError(ctypes.get_last_error())
+        kernel32.CloseHandle(job)
+        raise error
+    return job
+
+
+def contain_or_warn():
+    """contain_in_job, or else a warning on stderr: the process tree still ends what it can find."""
+    try:
+        return contain_in_job()
+    except OSError as error:
+        sys.stderr.write(f"watchdog: no job object, so only the process tree is ended: {error}\n")
+        return None
+
+
 def watch_parent_windows(pid):
     wait_for_parent(pid)
     end_now()
@@ -242,6 +321,8 @@ def main():
     if os.name == "nt":
         if parent is None or not parent.isdigit():
             sys.exit("watchdog: the app's pid is needed on Windows")
+        # The job is kept in this frame: it ends with this process, and so does everything it holds.
+        job = contain_or_warn()
         threading.Thread(target=watch_parent_windows, args=(int(parent),), daemon=True).start()
         # When the module finishes, what it left behind goes too; this process still exits with its own code.
         atexit.register(kill_descendants)
