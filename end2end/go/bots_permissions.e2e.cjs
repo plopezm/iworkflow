@@ -177,7 +177,7 @@ module.exports = {
         await createProvider(ctx);
         await ctx.goto('/bots');
         await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
-        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+        await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
         const editor = visible(ctx, '[data-bot-editor]');
         await editor.locator('input[name="name"]').fill(botName);
         await editor.locator('textarea[name="system_prompt"]').fill('Sin excepciones.');
@@ -189,6 +189,7 @@ module.exports = {
         await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
         await ctx.page.getByText('Bot creado.').first().waitFor({ timeout: 10000 });
         await visible(ctx, '[data-bot]').filter({ hasText: botName }).getByRole('link', { name: botName, exact: true }).click();
+        await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
         const detail = visible(ctx, '[data-bot-detail]');
         await detail.waitFor({ timeout: 10000 });
 

@@ -25,9 +25,9 @@ func (h *Handlers) mountPermissions(r chi.Router) {
 	r.Post("/bots/permissions/grants/{id}/revoke", h.revokePermission)
 }
 
-// PermissionsPage is the permissions tab.
+// PermissionsPage is the permissions tab: the shell with the permissions section open.
 func (h *Handlers) PermissionsPage(ctx context.Context) templ.Component {
-	return components.Permissions(h.permissionsScreen(ctx, state.PermissionsScreen{}))
+	return h.sectionPage(ctx, state.SectionPermissions)
 }
 
 // permissionsScreen loads the requests and the grants. A failure to read them is shown in the screen.

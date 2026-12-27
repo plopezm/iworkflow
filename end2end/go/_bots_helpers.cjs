@@ -114,6 +114,12 @@ async function waitNotice(ctx, text, timeout = 10000) {
   }
 }
 
+// settle waits until no htmx request is in flight. A tab's swap can still be on its way when its panel is already visible (the
+// bot's chat is the first tab, so it is visible before its own click lands); a test that types or clicks next would race with it.
+async function settle(ctx, timeout = 10000) {
+  await waitFor(async () => (await ctx.page.evaluate(() => document.querySelectorAll('.htmx-request').length)) === 0, 'hay peticiones sin terminar en la página', timeout);
+}
+
 // waitFor polls a condition on the page until it holds, for the answers that arrive by a morph.
 async function waitFor(check, message, timeout = 10000) {
   const deadline = Date.now() + timeout;
@@ -198,7 +204,7 @@ async function fillBotEditor(ctx, values) {
 // createBot creates a bot from the list. The toolsets are the ones on (memory by default) or off.
 async function createBot(ctx, { name, provider, workdir, model = 'llama3', effort, toolsets = [{ value: 'memory', on: true }] }) {
   await openBotList(ctx);
-  await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+  await newBotButton(ctx).click();
   const editor = await fillBotEditor(ctx, { name, prompt: `Responde breve (${name}).`, provider, model, effort, workdir, toolsets });
   await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
   await waitNotice(ctx, 'Bot creado.');
@@ -206,19 +212,26 @@ async function createBot(ctx, { name, provider, workdir, model = 'llama3', effor
   return idFromHref(await botLink(ctx, name).getAttribute('href'));
 }
 
-// openBot opens a bot's page from the list. The list is loaded first, so the document is a fresh load of it.
+// newBotButton is the "+ Nuevo bot" button of the list's head. An empty list shows a second one in its empty state (S4), so
+// the head's button is the first match.
+const newBotButton = (ctx) => visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first();
+
+// openBot opens a bot's settings from the list. The bot's name opens its page in a dock tab of its own (S5), so the list tab keeps
+// its state; the page's settings tab is the bot form (S8). The list is loaded first, so the document is a fresh load of it.
 async function openBot(ctx, name) {
   await openBotList(ctx);
   const id = idFromHref(await botLink(ctx, name).getAttribute('href'));
   await botLink(ctx, name).click();
+  await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
   await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
   return id;
 }
 
-// openBotTab opens one of the bot's tabs from its page (a link that carries role=button), by its name.
+// openBotTab opens one of the bot's tabs from its page, by its name in the tab row (S5), and waits for the panel's root.
 async function openBotTab(ctx, label, root) {
-  await visible(ctx, '[data-bot-detail]').getByRole('button', { name: label, exact: true }).click();
+  await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: label, exact: true }).click();
   await visible(ctx, root).waitFor({ timeout: 10000 });
+  await settle(ctx);
 }
 
 // modelCalls is how many chat calls the fake model served: a refused message must not reach it.
@@ -247,6 +260,7 @@ module.exports = {
   setViewport,
   checkFit,
   waitFor,
+  settle,
   waitNotice,
   screenProblems,
   shot,
@@ -258,6 +272,7 @@ module.exports = {
   idFromHref,
   fillBotEditor,
   createBot,
+  newBotButton,
   openBot,
   openBotTab,
   modelCalls,

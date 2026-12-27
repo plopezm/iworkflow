@@ -116,6 +116,7 @@ emit({"type": "extension_ui_request", "id": "boot", "method": "notify",
       "message": "args=" + " ".join(sys.argv[1:]) + " cwd=" + os.getcwd()
       + " host=" + os.environ.get("GENTLE_SHELL_INTERACTIVE_HOST", "")})
 
+ECHO_USER_MARKER = "[usuario]"
 SUMMARY_ENTRY_PROMPT = "You write one entry of a work summary."
 OVERVIEW_REPLY = ("**Qué cambió:** el agente dejó una nota en `CAMBIO.md`.\n\n"
                   "- Documentación\n  - `CAMBIO.md`: nueva nota del agente\n\n"
@@ -142,6 +143,10 @@ for raw in sys.stdin:
     if kind == "prompt":
         emit({"id": command.get("id"), "type": "response", "command": "prompt", "success": True})
         emit({"type": "agent_start"})
+        # pi also reports the message of the user; only this marker asks for it, so the other suites do not change.
+        if ECHO_USER_MARKER in command["message"]:
+            emit({"type": "message_end", "message": {"role": "user",
+                  "content": [{"type": "text", "text": command["message"]}]}})
         emit({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "eco"}})
         emit({"type": "message_end", "message": {"role": "assistant", "stopReason": "stop",
               "content": [{"type": "text", "text": explanation_reply(command["message"]) or "eco: " + command["message"]}]}})

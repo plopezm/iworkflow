@@ -80,7 +80,7 @@ async function setUp(ctx, label) {
 // addMCPServer adds a remote server to the bot from its MCP tab and returns its id (mcp_...).
 async function addMCPServer(ctx, bot, name) {
   await openBot(ctx, bot);
-  await openBotTab(ctx, 'Servidores MCP', '[data-bot-mcp]');
+  await openBotTab(ctx, 'Conexiones', '[data-bot-mcp]');
   await visible(ctx, '[data-bot-mcp]').getByRole('button', { name: 'Nuevo servidor', exact: true }).click();
   const form = visible(ctx, '[data-mcp-editor]');
   await form.locator('input[name="name"]').fill(name);
@@ -95,24 +95,25 @@ async function addMCPServer(ctx, bot, name) {
 
 // goToPermissions follows the chat's link to the permissions screen (a dock tab, by morph).
 async function goToPermissions(ctx) {
-  await pendingNotice(ctx).getByRole('link', { name: 'Revisar permisos', exact: true }).click();
+  await pendingNotice(ctx).getByRole('link', { name: 'Ver permisos', exact: true }).click();
   await visible(ctx, '[data-bots-permissions]').waitFor({ timeout: 10000 });
 }
 
 // openBotPage opens the bot's page by the app's own links (the sidebar, the list, the bot's link), so the document is not reloaded.
+// The bot's name opens its chat (S5); the tab row is there on every tab.
 async function openBotPage(ctx, bot) {
   await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
-  await visible(ctx, '[data-bot]').filter({ hasText: bot }).getByRole('link', { name: bot, exact: true }).click();
-  await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-bot]').filter({ has: ctx.page.getByRole('link', { name: bot, exact: true }) }).getByRole('link', { name: bot, exact: true }).click();
+  await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
 }
 
 // backToChat returns to the bot's chat by the app's own links, so the document is not reloaded.
 async function backToChat(ctx, bot) {
   await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
-  await visible(ctx, '[data-bot]').filter({ hasText: bot }).getByRole('link', { name: bot, exact: true }).click();
-  await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-bot]').filter({ has: ctx.page.getByRole('link', { name: bot, exact: true }) }).getByRole('link', { name: bot, exact: true }).click();
+  await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
   await openBotTab(ctx, 'Chat', '[data-bot-chat]');
   await chatLog(ctx).waitFor({ timeout: 10000 });
 }
@@ -137,15 +138,15 @@ module.exports = {
         ctx.assert((await mcpCalls()) === 0, 'la escritura pendiente llegó al servidor MCP antes de la aprobación');
 
         await openBotPage(ctx, bot);
-        if ((await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Programaciones', exact: true }).count()) === 0) {
-          throw new Error(`la página del bot no tiene Programaciones; muestra: ${await visible(ctx, '[data-bot-detail]').innerText()}`);
+        if ((await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Automatizaciones', exact: true }).count()) === 0) {
+          throw new Error(`la página del bot no tiene Automatizaciones; muestra: ${await visible(ctx, '[data-bot-tabs]').innerText()}`);
         }
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Programaciones', exact: true }).click();
+        await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Automatizaciones', exact: true }).click();
         await visible(ctx, '[data-bot-schedules]').waitFor({ timeout: 10000 });
         ctx.assert((await visible(ctx, '[data-bot-schedules]').innerText()).includes('Resumen e2e'), 'el run que creó el bot no aparece en Programaciones');
         await checkStep(ctx, 'Programaciones con el run del bot');
         await openBotPage(ctx, bot);
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Skills', exact: true }).click();
+        await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Conocimiento', exact: true }).click();
         await visible(ctx, '[data-bot-skills]').waitFor({ timeout: 10000 });
         ctx.assert((await visible(ctx, '[data-bot-skills]').innerText()).includes('resumen-e2e'), 'la skill que creó el bot no aparece en Skills');
         await checkStep(ctx, 'Skills con la skill del bot');
@@ -230,7 +231,7 @@ module.exports = {
         const { bot } = await setUp(ctx, 'ejecucion');
         await send(ctx, '[schedule-toolset]');
         await openBotPage(ctx, bot);
-        await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Programaciones', exact: true }).click();
+        await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Automatizaciones', exact: true }).click();
         const schedules = visible(ctx, '[data-bot-schedules]');
         await schedules.waitFor({ timeout: 10000 });
         const row = visible(ctx, '[data-schedule]').filter({ hasText: 'Herramientas programadas' });

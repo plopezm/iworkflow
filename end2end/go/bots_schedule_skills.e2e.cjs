@@ -32,7 +32,7 @@ async function setUp(ctx, label) {
   await createProvider(ctx, { name: provider, secret: `sk-programa-${TAG}` });
   await createBot(ctx, { name: bot, provider, workdir: WORKDIR });
   const botId = await openBot(ctx, bot);
-  await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+  await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
   await visible(ctx, '[data-bot-skills]').getByRole('button', { name: 'Nueva skill', exact: true }).click();
   await visible(ctx, '[data-skill-editor]').locator('input[name="name"]').fill(SKILL);
   await visible(ctx, '[data-skill-editor]').locator('input[name="description"]').fill('Resume las notas.');
@@ -43,8 +43,8 @@ async function setUp(ctx, label) {
   await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
   await visible(ctx, `[data-bot] a[href="/bots/bot/${botId}"]`).click();
-  await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
-  await openBotTab(ctx, 'Programaciones', '[data-bot-schedules]');
+  await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
+  await openBotTab(ctx, 'Automatizaciones', '[data-bot-schedules]');
   await markDocument(ctx);
 }
 

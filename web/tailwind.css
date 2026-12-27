@@ -849,19 +849,17 @@ form[data-md-mode="rendered"] [data-md-hide] {
 .markdown td {
   @apply border border-border px-2 py-1;
 }
-/* Each transcript item and, under a message, the sticky note with its date, riding on the bottom right edge. */
+/* Each transcript item. A message carries the sticky note with its date in the bottom right corner of its bubble. */
 .tr-item {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 .posit {
-  position: relative;
-  z-index: 1;
-  align-self: flex-end;
-  margin: -0.45rem 0.4rem -0.3rem 0;
+  display: block;
+  width: max-content;
+  margin: 0.35rem 0 0 auto;
   padding: 0 0.35rem;
-  transform: rotate(-2deg);
   border-radius: 2px;
   background: #fde68a;
   color: #422006;
@@ -3165,4 +3163,31 @@ form[data-task-finish].htmx-request > .submit-progress {
   .btw-field {
     min-height: 3rem;
   }
+}
+
+/* Bots screens: a solid page and solid bubbles, whatever the glass look is (--glass-n). The shell paints the page; the bubbles
+   of a bot's chat are not translucent, so no text sits on a see-through panel. Specificity matches the glass bubble rules. */
+.bots-shell {
+  background: var(--c-bg);
+}
+:root .bots-shell .msg {
+  background: var(--c-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root .bots-shell .msg-user {
+  background: color-mix(in srgb, var(--c-accent) 9%, var(--c-surface-2));
+}
+
+/* The open conversation is a card that fills the panel: its log scrolls inside it, so the card does not grow past the panel. */
+[data-chat-main] > .sidebar-card {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* The knowledge tab stacks the memory and the skills screens. Each sizes to its content, and the tab scrolls them together:
+   without it, each would take half the height and leave a gap between them. */
+[data-bot-knowledge] > section {
+  flex: none;
+  height: auto;
 }

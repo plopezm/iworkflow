@@ -154,7 +154,7 @@ async function createProvider(ctx, name) {
 async function createBot(ctx, name, provider) {
   await ctx.goto('/bots');
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
-  await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+  await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
   const editor = visible(ctx, '[data-bot-editor]');
   await editor.locator('input[name="name"]').fill(name);
   await editor.locator('textarea[name="system_prompt"]').fill('Responde breve.');
@@ -168,17 +168,28 @@ async function createBot(ctx, name, provider) {
 
 // Opens the chat of a bot: a fresh load of the bots list (the one navigation of the step), then the bot's page and its Chat
 // tab, both by the app's own links. The document is marked before the links are used, so every click after the load is checked.
+// settle waits until no htmx request is in flight. A swap still on its way would replace what the test types or clicks next.
+async function settle(ctx) {
+  const deadline = Date.now() + 10000;
+  while ((await ctx.page.evaluate(() => document.querySelectorAll('.htmx-request').length)) > 0) {
+    if (Date.now() > deadline) throw new Error('hay peticiones sin terminar en la página');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 async function openChat(ctx, name = BOT) {
   await ctx.goto('/bots');
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
   const link = visible(ctx, '[data-bot]').filter({ hasText: name }).getByRole('link', { name, exact: true });
   botIds[name] = idFromHref(await link.getAttribute('href'));
   await markDocument(ctx);
+  // The name opens the bot on its chat tab (S5), the first of its tabs. Clicking that tab again would only be a swap that
+  // lands after the test starts typing, so the chat is waited for and the page is left to settle.
   await link.click();
-  await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
-  await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Chat', exact: true }).click();
+  await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
   await visible(ctx, '[data-bot-chat]').waitFor({ timeout: 10000 });
   await log(ctx).waitFor({ timeout: 10000 });
+  await settle(ctx);
   await checkStep(ctx, 'abrir el chat desde la página del bot');
 }
 
@@ -186,9 +197,10 @@ async function openChat(ctx, name = BOT) {
 async function setBotStatus(ctx, name, status) {
   await ctx.goto('/bots');
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
+  // The name opens the bot in its own tab; its settings tab is the form (S8).
   await visible(ctx, '[data-bot]').filter({ hasText: name }).getByRole('link', { name, exact: true }).click();
+  await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
   await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
-  await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Editar', exact: true }).click();
   const editor = visible(ctx, '[data-bot-editor]');
   await editor.locator('select[name="status"]').selectOption(status);
   await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
@@ -361,11 +373,11 @@ module.exports = {
         await toolRows(ctx).filter({ hasText: 'read' }).first().waitFor({ timeout: 15000 });
         const pending = visible(ctx, '[data-chat-pending]');
         await pending.waitFor({ timeout: 10000 });
-        ctx.assert((await pending.getByRole('link', { name: 'Revisar permisos', exact: true }).getAttribute('href')) === '/bots/permissions', 'el enlace debe ir a la pantalla de permisos');
+        ctx.assert((await pending.getByRole('link', { name: 'Ver permisos', exact: true }).getAttribute('href')) === '/bots/permissions', 'el enlace debe ir a la pantalla de permisos');
         await waitAnswer(ctx, 'No puedo leer eso sin permiso.');
         await checkStep(ctx, 'permiso pendiente');
         // The request is still open: the permissions screen lists it, undecided. The chat never answered it.
-        await pending.getByRole('link', { name: 'Revisar permisos', exact: true }).click();
+        await pending.getByRole('link', { name: 'Ver permisos', exact: true }).click();
         await visible(ctx, '[data-bots-permissions]').waitFor({ timeout: 10000 });
         const screen = await visible(ctx, '[data-bots-permissions]').innerText();
         ctx.assert(screen.includes('/etc/hosts'), 'la petición pendiente no aparece en la pantalla de permisos');
@@ -545,10 +557,11 @@ module.exports = {
         await openChat(ctx);
         await input(ctx).fill('borrador que no debe perderse');
         await markDocument(ctx);
-        // Another dock tab takes the place of the chat, then the chat comes back: the dock keeps both open.
-        await ctx.page.getByRole('tab').filter({ hasNotText: `Chat · ${BOT}` }).first().click();
+        // Another dock tab takes the place of the bot's page, then the page comes back: the dock keeps both open. The chat is a tab
+        // of the bot's page (S5), so the bot's dock tab is the one that carries it.
+        await ctx.page.getByRole('tab').filter({ hasNotText: BOT }).first().click();
         await visible(ctx, '[data-chat-input]').waitFor({ state: 'hidden', timeout: 10000 });
-        await ctx.page.getByRole('tab', { name: `Chat · ${BOT}` }).first().click();
+        await ctx.page.getByRole('tab').filter({ hasText: BOT }).first().click();
         await visible(ctx, '[data-chat-input]').waitFor({ timeout: 10000 });
         ctx.assert((await input(ctx).inputValue()) === 'borrador que no debe perderse', 'el borrador se perdió al cambiar de pestaña');
         await checkStep(ctx, 'cambiar de pestaña');

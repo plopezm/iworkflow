@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-bots.html",
+  "handoffs": {
+    "01-bots.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-26T21:13:10.694Z",
+      "startedAt": "2026-12-26T21:13:20.888Z",
+      "implementedAt": "2026-12-26T23:54:56.724Z",
+      "note": "Commiteado en la rama, sin push. E2E de bots 160/160."
+    }
+  }
+}

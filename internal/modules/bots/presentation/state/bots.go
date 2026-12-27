@@ -28,6 +28,9 @@ const BotsRowsID = "bots-rows"
 // BotDetailHostID is the element of the detail screen of one bot.
 func BotDetailHostID(id string) string { return screenHostID("bot-detail", id) }
 
+// BotHeaderID is the header of one bot's screens. An answer that changes the bot sends it out of band, so it morphs in place.
+func BotHeaderID(id string) string { return screenHostID("bot-header", id) }
+
 // BotMemoryHostID is the element of the memory screen of one bot.
 func BotMemoryHostID(id string) string { return screenHostID("bot-memory", id) }
 

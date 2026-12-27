@@ -143,23 +143,22 @@ func TestEditorOfAStoredBotSelectsItsValues(t *testing.T) {
 	assert.Contains(t, body, `value="memory" checked`, "the enabled toolset is checked")
 }
 
-func TestDetailPageShowsTheBotAndLinksItsMemoryAndSkills(t *testing.T) {
+func TestSettingsTabShowsTheBotAndLinksItsKnowledgeTab(t *testing.T) {
 	env := newScreenEnv(t, nil)
 	env.addProvider(t, "p1", "Local")
 	env.addBot(t, "b1", "Alpha", "/srv/alpha", false)
 
-	page := env.render(t, env.handlers.BotPage(context.Background(), "b1"))
+	page := env.render(t, env.handlers.BotTabPage(context.Background(), "b1", state.BotTabSettings, ""))
 	assert.Contains(t, page, "Alpha")
 	assert.Contains(t, page, "/srv/alpha")
 	assert.Contains(t, page, "Be brief.")
-	assert.Contains(t, page, state.BotMemoryURL("b1"))
-	assert.Contains(t, page, state.BotSkillsURL("b1"))
+	assert.Contains(t, page, state.BotTabURL("b1", state.BotTabKnowledge), "the memory and the skills are the knowledge tab")
 	assert.Contains(t, page, "Delete this bot?", "the delete asks for confirmation")
 }
 
 func TestDetailOfAMissingBotSaysSo(t *testing.T) {
 	env := newScreenEnv(t, nil)
-	page := env.render(t, env.handlers.BotPage(context.Background(), "nope"))
+	page := env.render(t, env.handlers.BotTabPage(context.Background(), "nope", state.BotTabSettings, ""))
 	assert.Contains(t, page, "This bot does not exist.")
 }
 

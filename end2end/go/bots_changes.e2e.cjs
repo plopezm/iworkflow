@@ -143,7 +143,7 @@ async function createProvider(ctx, name) {
 async function createBot(ctx, name, provider) {
   await ctx.goto('/bots');
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
-  await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+  await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
   const editor = visible(ctx, '[data-bot-editor]');
   await editor.locator('input[name="name"]').fill(name);
   await editor.locator('textarea[name="system_prompt"]').fill('Responde breve.');
@@ -162,16 +162,17 @@ async function openBotTab(ctx, name, tab, screenSelector) {
   const link = visible(ctx, '[data-bot]').filter({ hasText: name }).getByRole('link', { name, exact: true });
   botIds[name] = idFromHref(await link.getAttribute('href'));
   await markDocument(ctx);
+  // The name opens the bot's chat (S5); its tab row opens the tab.
   await link.click();
-  await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
-  await visible(ctx, '[data-bot-detail]').getByRole('button', { name: tab, exact: true }).click();
+  await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: tab, exact: true }).click();
   await visible(ctx, screenSelector).waitFor({ timeout: 10000 });
   await checkStep(ctx, `abrir "${tab}" desde la página del bot`);
 }
 
-const openHistory = (ctx, name) => openBotTab(ctx, name, 'Historial de cambios', '[data-bot-changes]');
-const openMemory = (ctx, name) => openBotTab(ctx, name, 'Memoria', '[data-bot-memory]');
-const openSkills = (ctx, name) => openBotTab(ctx, name, 'Skills', '[data-bot-skills]');
+const openHistory = (ctx, name) => openBotTab(ctx, name, 'Historial', '[data-bot-changes]');
+const openMemory = (ctx, name) => openBotTab(ctx, name, 'Conocimiento', '[data-bot-memory]');
+const openSkills = (ctx, name) => openBotTab(ctx, name, 'Conocimiento', '[data-bot-skills]');
 
 // Saves the memory the editor has open, with its text.
 async function saveMemory(ctx, text) {

@@ -15,6 +15,13 @@ export function chainMorphNodeHook(callbacks, hook) {
   callbacks.beforeNodeMorphed = (...args) => (hook(...args) === false ? false : previous?.(...args));
 }
 
+// chainMorphRemovedHook adds hook to the idiomorph removal callback: a false from it keeps the node in the page, even though the
+// new content does not have it.
+export function chainMorphRemovedHook(callbacks, hook) {
+  const previous = callbacks.beforeNodeRemoved;
+  callbacks.beforeNodeRemoved = (...args) => (hook(...args) === false ? false : previous?.(...args));
+}
+
 // register chains hook through chain into the idiomorph defaults. When idiomorph is not loaded yet (a script placed
 // after the module), it waits for the document to finish loading instead of skipping the hook silently.
 function register(chain, hook, target) {
@@ -34,4 +41,9 @@ export function registerMorphHook(hook, target = globalThis) {
 // registerMorphNodeHook installs a node hook (see chainMorphNodeHook).
 export function registerMorphNodeHook(hook, target = globalThis) {
   return register(chainMorphNodeHook, hook, target);
+}
+
+// registerMorphRemoveHook installs a removal hook (see chainMorphRemovedHook).
+export function registerMorphRemoveHook(hook, target = globalThis) {
+  return register(chainMorphRemovedHook, hook, target);
 }
