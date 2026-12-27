@@ -93,7 +93,7 @@ func NewModule(deps Deps) (*Module, error) {
 		GetAccount:      application.NewGetAccount(store),
 		CreateAccount:   application.NewCreateAccount(store, deps.Vault, newID),
 		StartConnect:    application.NewStartConnect(store, deps.Vault, tokens, oauthClient),
-		SetPassword:     application.NewSetExchangePassword(store, deps.Vault),
+		SetPassword:     application.NewSetExchangePassword(store, deps.Vault, tokens),
 		AssignBots:      application.NewAssignBots(store),
 		DeleteAccount:   application.NewDeleteAccount(store, deps.Vault, tokens),
 		ListBotAccounts: application.NewListBotAccounts(store),

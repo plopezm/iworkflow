@@ -231,6 +231,41 @@ func TestTheResourceNamesTheRecipientsWhateverTheirOrder(t *testing.T) {
 	assert.NotEqual(t, first, other, "another recipient is another target, so an approval cannot be reused")
 }
 
+func TestTheResourceOfAWriteNamesTheAccountSoARecreatedAliasInheritsNoGrant(t *testing.T) {
+	shaped := regexp.MustCompile(`^[A-Za-z0-9._/@+-]{1,128}$`)
+	settings := cloudmodels.Settings{ClientID: "c"}
+	deleted := newCloudAccount(t, "acc-old", "gmail_work", cloudmodels.KindGoogle, cloudmodels.AuthOAuth, settings)
+	recreated := newCloudAccount(t, "acc-new", "gmail_work", cloudmodels.KindGoogle, cloudmodels.AuthOAuth, settings)
+	before, err := newCloudIntegration(deleted, cloudAccess{})
+	require.NoError(t, err)
+	after, err := newCloudIntegration(recreated, cloudAccess{})
+	require.NoError(t, err)
+
+	cases := []struct {
+		action string
+		args   string
+	}{
+		{action: "mail_send", args: `{"to":["ana@example.com"],"subject":"A","body":"x"}`},
+		{action: "mail_draft", args: `{"to":["ana@example.com"],"subject":"A","body":"x"}`},
+		{action: "files_upload", args: `{"name":"notes.txt","content":"hello"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.action, func(t *testing.T) {
+			oldResource, err := before.Resource(tc.action, json.RawMessage(tc.args))
+			require.NoError(t, err)
+			newResource, err := after.Resource(tc.action, json.RawMessage(tc.args))
+			require.NoError(t, err)
+
+			assert.Regexp(t, shaped, oldResource)
+			assert.Regexp(t, shaped, newResource)
+			assert.NotEqual(t, oldResource, newResource, "another account id is another target, so an allow-always grant does not carry over")
+			again, err := before.Resource(tc.action, json.RawMessage(tc.args))
+			require.NoError(t, err)
+			assert.Equal(t, oldResource, again, "the same account and target keep the same resource")
+		})
+	}
+}
+
 func TestTheSummaryShowsRecipientsAndSubject(t *testing.T) {
 	fixture := &cloudFixture{accounts: []cloudmodels.Account{gmailAccount(t)}, mail: &fakeCloudMail{}, files: &fakeCloudFiles{}}
 	integration := onlyCloudIntegration(t, fixture)

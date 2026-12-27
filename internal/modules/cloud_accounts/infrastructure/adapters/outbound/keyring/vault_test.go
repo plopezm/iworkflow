@@ -27,6 +27,28 @@ func TestPutAndGetRoundTripThroughTheSystemKeyring(t *testing.T) {
 	assert.Equal(t, `{"access_token":"a"}`, got)
 }
 
+func TestTenKiBSecretRoundTripsThroughTheKeyringAndIsDeletedWithTheAccount(t *testing.T) {
+	zkeyring.MockInit()
+	vault := keyring.NewVault()
+	ctx := context.Background()
+	secret := strings.Repeat("0123456789abcdef", 640) // 10 KiB
+
+	require.NoError(t, vault.Put(ctx, "acc-big", outbound.SecretToken, secret))
+	got, err := vault.Get(ctx, "acc-big", outbound.SecretToken)
+	require.NoError(t, err)
+	assert.True(t, got == secret, "the 10 KiB secret comes back whole")
+
+	require.NoError(t, vault.Put(ctx, "acc-big", outbound.SecretToken, "short"), "overwriting a split secret works")
+	got, err = vault.Get(ctx, "acc-big", outbound.SecretToken)
+	require.NoError(t, err)
+	assert.Equal(t, "short", got)
+
+	require.NoError(t, vault.Put(ctx, "acc-big", outbound.SecretToken, secret))
+	require.NoError(t, vault.DeleteAccount(ctx, "acc-big"))
+	_, err = vault.Get(ctx, "acc-big", outbound.SecretToken)
+	assert.ErrorIs(t, err, cerrors.ErrSecretNotFound, "deleting the account removes the parts too")
+}
+
 func TestSecretsAreSeparatedByAccountAndKind(t *testing.T) {
 	zkeyring.MockInit()
 	vault := keyring.NewVault()

@@ -159,25 +159,27 @@ func parseID(args json.RawMessage) (string, error) {
 	return in.ID, nil
 }
 
-// cloudResourceOf names the target of a write. A mail names its recipients, as a set, so the same recipients are the same
-// target and any other recipient is another one; a file names its name. The name is hashed, so it is always inside the
-// shape a scope allows, and it is the same for the same target.
-func cloudResourceOf(action string, args json.RawMessage) (string, error) {
+// cloudResourceOf names the target of an action on one account. A mail names its recipients, as a set, so the same recipients
+// are the same target and any other recipient is another one; a file names its name. The account id is part of the digest, so
+// a grant for a deleted account does not carry over to a new account that reuses its alias. The digest hashes every part, so
+// the resource is always inside the shape a scope allows, and it is the same for the same account and target.
+func cloudResourceOf(accountID string, action string, args json.RawMessage) (string, error) {
+	account := "account:" + accountID
 	switch action {
 	case "mail_draft", "mail_send":
 		message, err := parseOutgoing(args)
 		if err != nil {
 			return "", err
 		}
-		return cloudDigest("recipients", recipientTargets(message)...), nil
+		return cloudDigest("recipients", append([]string{account}, recipientTargets(message)...)...), nil
 	case "files_upload":
 		file, err := parseUpload(args)
 		if err != nil {
 			return "", err
 		}
-		return cloudDigest("file", file.Name()), nil
+		return cloudDigest("file", account, file.Name()), nil
 	case "mail_search", "mail_read", "files_search", "files_read":
-		return cloudDigest("read", action, string(args)), nil
+		return cloudDigest("read", account, action, string(args)), nil
 	default:
 		return "", fmt.Errorf("%w: %s", berrors.ErrUnknownIntegrationAction, action)
 	}

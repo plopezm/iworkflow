@@ -20,11 +20,17 @@ import (
 
 const (
 	maxRedirects = 5
-	// The folder search covers the whole mailbox; the drafts and sent copies go to their distinguished folders.
-	searchFolder = "msgfolderroot"
 	draftsFolder = "drafts"
 	sentFolder   = "sentitems"
+	// traversalShallow is the only traversal a search may send: Exchange refuses Deep in FindItem.
+	traversalShallow = "Shallow"
 )
+
+// searchFolderIDs are the distinguished folders a search covers: received, sent and draft mail. The mailbox root holds no
+// mail itself, so it is never searched.
+func searchFolderIDs() parentFolderIDs {
+	return parentFolderIDs{Folders: []distinguishedFolderID{{ID: "inbox"}, {ID: sentFolder}, {ID: draftsFolder}}}
+}
 
 var (
 	errRedirectRefused  = errors.New("the EWS endpoint redirects to another host")
@@ -86,10 +92,10 @@ func (m *mail) Search(ctx context.Context, query string, limit int) ([]models.Ma
 	}
 	size := clampLimit(limit)
 	request := findItem{
-		Traversal:       "Deep",
+		Traversal:       traversalShallow,
 		ItemShape:       summaryShape(),
 		View:            pageView{MaxEntries: size, Offset: 0, BasePoint: "Beginning"},
-		ParentFolderIDs: parentFolderIDs{Folders: []distinguishedFolderID{{ID: searchFolder}}},
+		ParentFolderIDs: searchFolderIDs(),
 		QueryString:     query,
 	}
 	if query == "" {

@@ -97,9 +97,10 @@ func (c *cloudIntegration) Secrets(ctx context.Context) ([]string, error) {
 }
 
 // Resource names the object a write touches, bounded and hashed so an approval covers only that target. A mail names its
-// recipients (not the subject or the body, which the approval's arguments digest covers); a file names its name.
+// recipients (not the subject or the body, which the approval's arguments digest covers); a file names its name. The
+// account id is part of it, so an approval never carries over to another account with the same alias.
 func (c *cloudIntegration) Resource(action string, args json.RawMessage) (string, error) {
-	return cloudResourceOf(action, args)
+	return cloudResourceOf(c.account.ID(), action, args)
 }
 
 // Summary is the headline of a write, shown with its arguments: the recipients and the subject of a mail, the name of a file.

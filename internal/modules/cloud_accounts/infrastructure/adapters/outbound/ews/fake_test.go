@@ -99,6 +99,21 @@ func mustParse(t *testing.T, data []byte) *xmlNode {
 }
 
 // find returns the first element with the local name, depth first, or nil.
+// findAll returns every node of the subtree whose local name is local, in document order.
+func (n *xmlNode) findAll(local string) []*xmlNode {
+	if n == nil {
+		return nil
+	}
+	var out []*xmlNode
+	if n.Name.Local == local {
+		out = append(out, n)
+	}
+	for _, c := range n.Children {
+		out = append(out, c.findAll(local)...)
+	}
+	return out
+}
+
 func (n *xmlNode) find(local string) *xmlNode {
 	if n == nil {
 		return nil

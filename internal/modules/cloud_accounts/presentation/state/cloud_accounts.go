@@ -168,14 +168,16 @@ func FieldsFor(kind string, auth string, entered Entered) Fields {
 	return fields
 }
 
-// RedirectURIOf is the redirect URI the provider app must register for a kind and sign-in. An AD FS port that is not
-// entered yet shows as a placeholder. A password account has no redirect.
+// RedirectURIOf is the redirect URI the provider app must register for a kind and sign-in. It is the URI the OAuth client
+// sends (oauth/client.go): the loopback host and the /callback path, with the port the listener picks (Google, Microsoft; the
+// provider matches any port) or the port the user enters (AD FS). An AD FS port that is not entered yet shows as a placeholder.
+// A password account has no redirect.
 func RedirectURIOf(kind string, auth string, port string) string {
 	switch {
 	case cloudmodels.Kind(kind) == cloudmodels.KindGoogle:
-		return "http://127.0.0.1"
+		return "http://127.0.0.1/callback"
 	case cloudmodels.Kind(kind) == cloudmodels.KindMicrosoft:
-		return "http://localhost"
+		return "http://localhost/callback"
 	case cloudmodels.Kind(kind) == cloudmodels.KindExchange && cloudmodels.Auth(auth) == cloudmodels.AuthADFS:
 		if port == "" {
 			port = "<port>"

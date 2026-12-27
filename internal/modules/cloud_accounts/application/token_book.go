@@ -33,6 +33,7 @@ type TokenBook struct {
 	mu         sync.Mutex
 	cache      map[string]models.TokenSet
 	refreshing map[string]*refreshCall
+	locks      map[string]*sync.Mutex
 }
 
 type refreshCall struct {
@@ -52,12 +53,33 @@ type storedToken struct {
 func NewTokenBook(store outbound.AccountStore, vault outbound.SecretVault, oauth outbound.OAuthClient, now Clock) *TokenBook {
 	return &TokenBook{
 		store: store, vault: vault, oauth: oauth, now: now,
-		cache: make(map[string]models.TokenSet), refreshing: make(map[string]*refreshCall),
+		cache: make(map[string]models.TokenSet), refreshing: make(map[string]*refreshCall), locks: make(map[string]*sync.Mutex),
 	}
 }
 
-// Save stores a token set in the vault and in the cache. The vault is the source of truth.
+// secretLock returns the lock of one account's secrets. A write of a token or a password and the deletion of the account
+// take it, so a write never lands after the deletion that removed the account's secrets. There is one lock per account the
+// process has seen; an installation has few accounts, so they are not reclaimed.
+func (b *TokenBook) secretLock(accountID string) *sync.Mutex {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	lock, ok := b.locks[accountID]
+	if !ok {
+		lock = &sync.Mutex{}
+		b.locks[accountID] = lock
+	}
+	return lock
+}
+
+// Save stores a token set in the vault and in the cache. The vault is the source of truth. An account that no longer
+// exists gets nothing stored: a refresh or a sign-in that finishes after the deletion of its account leaves no token.
 func (b *TokenBook) Save(ctx context.Context, accountID string, tokens models.TokenSet) error {
+	lock := b.secretLock(accountID)
+	lock.Lock()
+	defer lock.Unlock()
+	if _, err := b.store.Get(ctx, accountID); err != nil {
+		return fmt.Errorf("account of the tokens: %w", err)
+	}
 	raw, err := json.Marshal(storedToken{AccessToken: tokens.AccessToken, RefreshToken: tokens.RefreshToken, ExpiresAt: tokens.ExpiresAt})
 	if err != nil {
 		return fmt.Errorf("%w: encode the token set", cerrors.ErrInvalidAccount)
@@ -86,6 +108,10 @@ func (b *TokenBook) Load(ctx context.Context, accountID string) (models.TokenSet
 	if ok {
 		return cached, nil
 	}
+	// The read and the cache write hold the account's lock, so a deletion that runs meanwhile is never undone by this cache.
+	lock := b.secretLock(accountID)
+	lock.Lock()
+	defer lock.Unlock()
 	raw, err := b.vault.Get(ctx, accountID, outbound.SecretToken)
 	if errors.Is(err, cerrors.ErrSecretNotFound) {
 		return models.TokenSet{}, cerrors.ErrNotConnected

@@ -232,7 +232,7 @@ func TestSetExchangePasswordStoresOnlyInTheVaultAndMarksConnected(t *testing.T) 
 	created, err := application.NewCreateAccount(store, vault, sequenceIDs()).Execute(ctx, exchangePasswordInput("ex"))
 	require.NoError(t, err)
 
-	require.NoError(t, application.NewSetExchangePassword(store, vault).Execute(ctx, created.ID(), "p@ss word"))
+	require.NoError(t, application.NewSetExchangePassword(store, vault, passwordBook(store, vault)).Execute(ctx, created.ID(), "p@ss word"))
 
 	assert.Equal(t, []outbound.SecretKind{outbound.SecretPassword}, vault.Kinds(created.ID()))
 	stored := mustGet(t, store, created.ID())
@@ -248,7 +248,7 @@ func TestSetExchangePasswordRefusesOtherAccountsAndEmptyPasswords(t *testing.T) 
 	require.NoError(t, err)
 	password, err := application.NewCreateAccount(store, vault, ids).Execute(ctx, exchangePasswordInput("ex"))
 	require.NoError(t, err)
-	set := application.NewSetExchangePassword(store, vault)
+	set := application.NewSetExchangePassword(store, vault, passwordBook(store, vault))
 
 	assert.ErrorIs(t, set.Execute(ctx, oauthAccount.ID(), "pw"), cerrors.ErrWrongAuth)
 	assert.ErrorIs(t, set.Execute(ctx, password.ID(), "   "), cerrors.ErrInvalidAccount)
@@ -266,7 +266,7 @@ func TestPasswordCredentialsReturnTheStoredPairAndHideThePassword(t *testing.T) 
 	_, err = credentials.Execute(ctx, created.ID())
 	assert.ErrorIs(t, err, cerrors.ErrNotConnected, "no password stored yet")
 
-	require.NoError(t, application.NewSetExchangePassword(store, vault).Execute(ctx, created.ID(), "s3cret-pass"))
+	require.NoError(t, application.NewSetExchangePassword(store, vault, passwordBook(store, vault)).Execute(ctx, created.ID(), "s3cret-pass"))
 	got, err := credentials.Execute(ctx, created.ID())
 
 	require.NoError(t, err)

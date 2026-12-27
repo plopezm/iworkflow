@@ -15,17 +15,24 @@ const maxPasswordBytes int = 1024
 // SetExchangePassword stores the password of a password-mode Exchange account in the vault and marks it connected. No
 // network call is made here: the first use reports a refused password.
 type SetExchangePassword struct {
-	store outbound.AccountStore
-	vault outbound.SecretVault
+	store  outbound.AccountStore
+	vault  outbound.SecretVault
+	tokens *TokenBook
 }
 
-// NewSetExchangePassword builds the use case.
-func NewSetExchangePassword(store outbound.AccountStore, vault outbound.SecretVault) *SetExchangePassword {
-	return &SetExchangePassword{store: store, vault: vault}
+// NewSetExchangePassword builds the use case. The token book owns the per-account lock that keeps a password write and a
+// deletion of the same account apart.
+func NewSetExchangePassword(store outbound.AccountStore, vault outbound.SecretVault, tokens *TokenBook) *SetExchangePassword {
+	return &SetExchangePassword{store: store, vault: vault, tokens: tokens}
 }
 
 // Execute stores the password. It fails with errors.ErrWrongAuth for any account that is not Exchange with password.
 func (s *SetExchangePassword) Execute(ctx context.Context, accountID string, password string) error {
+	// The account's lock keeps this write apart from a deletion of the same account: a password stored after the deletion
+	// would outlive its account in the keyring.
+	lock := s.tokens.secretLock(accountID)
+	lock.Lock()
+	defer lock.Unlock()
 	account, err := s.store.Get(ctx, accountID)
 	if err != nil {
 		return fmt.Errorf("read account: %w", err)

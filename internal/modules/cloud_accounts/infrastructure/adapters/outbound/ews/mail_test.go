@@ -55,7 +55,42 @@ func TestSearchBuildsFindItemRequestWithQuery(t *testing.T) {
 	assert.Equal(t, "5", doc.find("IndexedPageItemView").Attr["MaxEntriesReturned"])
 	assert.Equal(t, "IdOnly", doc.find("BaseShape").Text)
 	assert.Equal(t, "from:ana", doc.find("QueryString").Text)
-	assert.Equal(t, "msgfolderroot", doc.find("DistinguishedFolderId").Attr["Id"])
+}
+
+// Exchange only accepts the Shallow, SoftDeleted and Associated traversals for FindItem: Deep is refused with a fault, so it
+// must never be sent. The search covers the distinguished mail folders, not the mailbox root, which holds no mail.
+func TestSearchSendsShallowTraversalOverInboxSentItemsAndDrafts(t *testing.T) {
+	t.Parallel()
+	f := newEWS(t, respondFind(""), nil)
+
+	_, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 5)
+
+	require.NoError(t, err)
+	reqs := f.rec.all()
+	require.Len(t, reqs, 1)
+	doc := mustParse(t, reqs[0].Body)
+	find := doc.find("FindItem")
+	require.NotNil(t, find)
+	assert.Equal(t, "Shallow", find.Attr["Traversal"])
+	assert.NotContains(t, string(reqs[0].Body), "Deep")
+	var folders []string
+	for _, node := range doc.findAll("DistinguishedFolderId") {
+		folders = append(folders, node.Attr["Id"])
+	}
+	assert.Equal(t, []string{"inbox", "sentitems", "drafts"}, folders)
+	assert.NotContains(t, folders, "msgfolderroot")
+}
+
+func TestSearchNeverSendsDeepTraversalWhateverTheQuery(t *testing.T) {
+	t.Parallel()
+	for _, query := range []string{"", "from:ana", "subject:plan"} {
+		f := newEWS(t, respondFind(""), nil)
+		_, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), query, 3)
+		require.NoError(t, err)
+		reqs := f.rec.all()
+		require.Len(t, reqs, 1)
+		assert.NotContains(t, string(reqs[0].Body), `Traversal="Deep"`, "query %q", query)
+	}
 }
 
 func TestSearchWithEmptyQueryListsNewestOfTheMailbox(t *testing.T) {
