@@ -23,7 +23,7 @@ async function openWebTab(page) {
   await page.goto(`${BASE}/`);
   await page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
   await page.locator('[data-bots-list]').waitFor({ timeout: 10000 });
-  await page.locator('[data-bots-links] a[href="/bots/web"]').click();
+  await page.locator('[data-bots-section="web"]:visible').first().click();
   await page.locator('[data-bots-web]').waitFor({ timeout: 10000 });
 }
 
