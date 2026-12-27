@@ -63,7 +63,7 @@ func (c *CreateAccount) Execute(ctx context.Context, input CreateAccountInput) (
 	}
 	if err := c.vault.Put(ctx, id, outbound.SecretClientSecret, input.ClientSecret); err != nil {
 		err = fmt.Errorf("store client secret: %w", err)
-		if cleanup := c.store.Delete(ctx, id); cleanup != nil {
+		if cleanup := c.store.Delete(context.WithoutCancel(ctx), id); cleanup != nil {
 			err = errors.Join(err, fmt.Errorf("remove the account again: %w", cleanup))
 		}
 		return models.Account{}, err
