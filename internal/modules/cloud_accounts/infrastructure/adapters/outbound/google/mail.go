@@ -95,7 +95,7 @@ func (g *gmail) Read(ctx context.Context, id string) (models.MailMessage, error)
 	if err := decodeJSON(data, &message); err != nil {
 		return models.MailMessage{}, fmt.Errorf("gmail read: %w", err)
 	}
-	text, err := message.Payload.text()
+	text, err := g.text(ctx, escaped, message.Payload)
 	if err != nil {
 		return models.MailMessage{}, fmt.Errorf("gmail read: %w", err)
 	}
@@ -171,7 +171,8 @@ type gmailHdr struct {
 }
 
 type gmailBody struct {
-	Data string `json:"data"`
+	Data         string `json:"data"`
+	AttachmentID string `json:"attachmentId"`
 }
 
 func (m gmailMessage) header(name string) string { return m.Payload.header(name) }
@@ -197,12 +198,13 @@ func (p gmailPart) header(name string) string {
 }
 
 // text returns the plain-text body of the message, or the HTML body stripped to text when there is no plain part.
-func (p gmailPart) text() (string, error) {
+// messageID is the escaped id of the message, used to fetch bodies stored as attachments.
+func (g *gmail) text(ctx context.Context, messageID string, p gmailPart) (string, error) {
 	if plain, ok := findPart(p, "text/plain"); ok {
-		return decodePartText(plain)
+		return g.decodePartText(ctx, messageID, plain)
 	}
 	if html, ok := findPart(p, "text/html"); ok {
-		raw, err := decodePartText(html)
+		raw, err := g.decodePartText(ctx, messageID, html)
 		if err != nil {
 			return "", err
 		}
@@ -211,9 +213,12 @@ func (p gmailPart) text() (string, error) {
 	return "", nil
 }
 
-// findPart returns the first inline part of the wanted type, depth first. Attachments are skipped.
+// findPart returns the first inline part of the wanted type, depth first. Attachments and everything inside them are skipped.
 func findPart(p gmailPart, mimeType string) (gmailPart, bool) {
-	if p.Filename == "" && strings.EqualFold(p.MimeType, mimeType) && len(p.Parts) == 0 {
+	if p.Filename != "" {
+		return gmailPart{}, false
+	}
+	if strings.EqualFold(p.MimeType, mimeType) && len(p.Parts) == 0 {
 		return p, true
 	}
 	for _, child := range p.Parts {
@@ -224,9 +229,18 @@ func findPart(p gmailPart, mimeType string) (gmailPart, bool) {
 	return gmailPart{}, false
 }
 
-// decodePartText decodes the base64url body of a part and converts it to UTF-8.
-func decodePartText(p gmailPart) (string, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(p.Body.Data, "="))
+// decodePartText decodes the base64url body of a part, fetching it when Gmail stored it as an attachment, and
+// converts it to UTF-8.
+func (g *gmail) decodePartText(ctx context.Context, messageID string, p gmailPart) (string, error) {
+	data := p.Body.Data
+	if data == "" && p.Body.AttachmentID != "" {
+		fetched, err := g.attachmentData(ctx, messageID, p.Body.AttachmentID)
+		if err != nil {
+			return "", err
+		}
+		data = fetched
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(data, "="))
 	if err != nil {
 		return "", fmt.Errorf("%w: the body cannot be decoded", cerrors.ErrProvider)
 	}
@@ -235,6 +249,26 @@ func decodePartText(p gmailPart) (string, error) {
 		charset = params["charset"]
 	}
 	return toUTF8(raw, charset), nil
+}
+
+// attachmentData fetches the base64url data of one message attachment. The response is bounded like any JSON response,
+// and the caller bounds the decoded text.
+func (g *gmail) attachmentData(ctx context.Context, messageID string, attachmentID string) (string, error) {
+	escaped, err := pathID(attachmentID)
+	if err != nil {
+		return "", err
+	}
+	data, err := g.api.call(ctx, http.MethodGet, gmailUser+"/messages/"+messageID+"/attachments/"+escaped, nil, "", nil, maxResponseBytes)
+	if err != nil {
+		return "", mapLimit(err)
+	}
+	var attachment struct {
+		Data string `json:"data"`
+	}
+	if err := decodeJSON(data, &attachment); err != nil {
+		return "", err
+	}
+	return attachment.Data, nil
 }
 
 // toUTF8 converts ISO-8859-1 directly and replaces invalid UTF-8 in any other text, so the result is always valid.

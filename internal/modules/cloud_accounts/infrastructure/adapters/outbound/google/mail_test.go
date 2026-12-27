@@ -156,6 +156,34 @@ func TestMailReadSkipsAttachments(t *testing.T) {
 	assert.Equal(t, "cuerpo", got.Body)
 }
 
+func TestMailReadFetchesAttachmentBackedBody(t *testing.T) {
+	part := withCharset(map[string]any{"mimeType": "text/plain", "body": map[string]any{"size": 12, "attachmentId": "att/1"}}, "UTF-8")
+	srv, rec := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() == gmailList+"/m1/attachments/att%2F1" {
+			reply(w, http.StatusOK, `{"size":12,"data":"`+b64("cuerpo largo")+`"}`)
+			return
+		}
+		reply(w, http.StatusOK, fullMessage(t, "m1", part))
+	})
+	got, err := google.NewMail(srv.Client(), srv.URL).Read(context.Background(), "m1")
+	require.NoError(t, err)
+	assert.Equal(t, "cuerpo largo", got.Body)
+	reqs := rec.all()
+	require.Len(t, reqs, 2)
+	assert.Equal(t, gmailList+"/m1/attachments/att%2F1", reqs[1].Path)
+}
+
+func TestMailReadSkipsAttachedMessageChildren(t *testing.T) {
+	eml := multipartPart("message/rfc822", leaf("text/plain", "SECRETO-EML"))
+	eml["filename"] = "fwd.eml"
+	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		reply(w, http.StatusOK, fullMessage(t, "m1", multipartPart("multipart/mixed", eml)))
+	})
+	got, err := google.NewMail(srv.Client(), srv.URL).Read(context.Background(), "m1")
+	require.NoError(t, err)
+	assert.Empty(t, got.Body)
+}
+
 func TestMailReadDecodesLatin1Charset(t *testing.T) {
 	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, fullMessage(t, "m1", withCharset(leaf("text/plain", "caf\xe9"), "ISO-8859-1")))

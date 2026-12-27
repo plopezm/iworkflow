@@ -49,7 +49,10 @@ func (d *drive) Search(ctx context.Context, query string, limit int) ([]models.F
 	values := url.Values{}
 	values.Set("q", driveQuery(query))
 	values.Set("pageSize", strconv.Itoa(clampLimit(limit, models.MaxSearchResults)))
-	values.Set("orderBy", "modifiedTime desc")
+	if strings.TrimSpace(query) == "" {
+		// Drive rejects orderBy together with a fullText query, so only the unfiltered listing is ordered.
+		values.Set("orderBy", "modifiedTime desc")
+	}
 	values.Set("fields", "files("+driveFields+")")
 	data, err := d.api.call(ctx, http.MethodGet, driveFiles, values, "", nil, maxResponseBytes)
 	if err != nil {
@@ -78,7 +81,8 @@ func (d *drive) ReadText(ctx context.Context, id string) (models.FileContent, er
 		return models.FileContent{}, fmt.Errorf("drive read: %w", err)
 	}
 	summary := meta.summary()
-	if summary.Size > int64(models.MaxTextBytes) {
+	// Google documents report their storage size, so only the export call enforces the cap for them.
+	if !strings.HasPrefix(summary.MIMEType, driveGooglePfx) && summary.Size > int64(models.MaxTextBytes) {
 		return models.FileContent{}, fmt.Errorf("drive read: %w", cerrors.ErrTooLarge)
 	}
 

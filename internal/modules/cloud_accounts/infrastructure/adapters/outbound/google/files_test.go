@@ -51,6 +51,7 @@ func TestFilesSearchEscapesQuery(t *testing.T) {
 			require.Len(t, reqs, 1)
 			assert.Equal(t, driveList, reqs[0].Path)
 			assert.Equal(t, c.want, reqs[0].Query.Get("q"))
+			assert.False(t, reqs[0].Query.Has("orderBy"), "Drive rejects orderBy together with fullText")
 		})
 	}
 }
@@ -165,6 +166,19 @@ func TestFilesReadTooLarge(t *testing.T) {
 		_, err := google.NewFiles(srv.Client(), srv.URL).ReadText(context.Background(), "big")
 		assert.ErrorIs(t, err, cerrors.ErrTooLarge)
 		assert.Len(t, rec.all(), 1)
+	})
+	t.Run("google document storage size is not refused before export", func(t *testing.T) {
+		srv, rec := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.EscapedPath() == "/drive/v3/files/g1/export" {
+				_, _ = io.WriteString(w, "contenido")
+				return
+			}
+			reply(w, http.StatusOK, driveFileJSON("g1", "application/vnd.google-apps.document", "2000000"))
+		})
+		got, err := google.NewFiles(srv.Client(), srv.URL).ReadText(context.Background(), "g1")
+		require.NoError(t, err)
+		assert.Equal(t, "contenido", got.Text)
+		assert.Len(t, rec.all(), 2)
 	})
 	t.Run("body above the cap without a reported size", func(t *testing.T) {
 		srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
