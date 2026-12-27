@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Output runs a short CLI command (a status probe) and returns what it printed on stdout, kept to maxOutput bytes. The
-// command gets no stdin and its own process group, and it is killed with its group at the timeout or when ctx ends. A
+// Output runs a short CLI command (a status probe) and returns what it printed on stdout, kept to maxOutput bytes. Stderr is
+// discarded: a warning there must never make the answer unreadable. The command gets no stdin and its own process group, and it is killed with its group at the timeout or when ctx ends. A
 // non-zero exit is returned as an error next to the output: a status command may print its answer and exit non-zero.
 // Errors never carry the output.
 func Output(ctx context.Context, binary string, args []string, env []string, timeout time.Duration) ([]byte, error) {
@@ -28,7 +28,7 @@ func Output(ctx context.Context, binary string, args []string, env []string, tim
 	cmd := exec.CommandContext(context.WithoutCancel(runCtx), binary, args...)
 	cmd.Env = env
 	cmd.Stdout = capped
-	cmd.Stderr = capped
+	// Stderr is nil: the null device takes it, so it never reaches the answer.
 	cmd.WaitDelay = killGrace
 	setGroup(cmd)
 	if err := cmd.Start(); err != nil {

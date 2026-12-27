@@ -28,6 +28,7 @@ case "$1" in
   status) printf '{"loggedIn":true,"email":"someone@example.test"}\n'; exit 0 ;;
   statusfail) printf '{"loggedIn":false}\n'; exit 1 ;;
   garbage) printf 'not json at all'; exit 1 ;;
+  warn) printf "warning: an update is available\n" >&2; printf '{"loggedIn":true}\n'; exit 0 ;;
 esac
 exit 9
 `
@@ -173,4 +174,12 @@ func TestOutputReturnsStdoutEvenWhenTheCLIExitsNonZero(t *testing.T) {
 func TestOutputStopsAtTheTimeout(t *testing.T) {
 	_, err := Output(context.Background(), writeFakeCLI(t), []string{"hang"}, os.Environ(), 200*time.Millisecond)
 	require.Error(t, err)
+}
+
+// TestOutputReturnsOnlyStdout: a warning the CLI writes to stderr never reaches the answer, so the JSON of a status probe
+// still parses.
+func TestOutputReturnsOnlyStdout(t *testing.T) {
+	out, err := Output(context.Background(), writeFakeCLI(t), []string{"warn"}, os.Environ(), 10*time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, "{\"loggedIn\":true}\n", string(out))
 }
