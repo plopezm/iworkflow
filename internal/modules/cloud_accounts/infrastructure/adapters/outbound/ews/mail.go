@@ -109,20 +109,22 @@ func (m *mail) Search(ctx context.Context, query string, limit int) ([]models.Ma
 	if err != nil {
 		return nil, err
 	}
-	if body.FindItem == nil || len(body.FindItem.Messages) != 1 {
+	if body.FindItem == nil || len(body.FindItem.Messages) == 0 {
 		return nil, fmt.Errorf("%w: unexpected FindItem response", cerrors.ErrProvider)
 	}
-	result := body.FindItem.Messages[0]
-	if err := checkResponse(result.Class, result.Code); err != nil {
-		return nil, err
-	}
-	summaries := make([]models.MailSummary, 0, len(result.Items))
-	for _, item := range result.Items {
-		summary, err := summarize(item)
-		if err != nil {
+	// Exchange answers one response message per parent folder.
+	var summaries []models.MailSummary
+	for _, result := range body.FindItem.Messages {
+		if err := checkResponse(result.Class, result.Code); err != nil {
 			return nil, err
 		}
-		summaries = append(summaries, summary)
+		for _, item := range result.Items {
+			summary, err := summarize(item)
+			if err != nil {
+				return nil, err
+			}
+			summaries = append(summaries, summary)
+		}
 	}
 	sort.SliceStable(summaries, func(i, j int) bool { return summaries[i].Date.After(summaries[j].Date) })
 	if len(summaries) > size {

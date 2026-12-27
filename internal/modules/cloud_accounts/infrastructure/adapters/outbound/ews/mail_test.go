@@ -391,3 +391,23 @@ func assertMessageFields(t *testing.T, doc *xmlNode) {
 	assert.Equal(t, "carol@contoso.com", msg.find("CcRecipients").find("EmailAddress").Text)
 	assert.Equal(t, "dan@contoso.com", msg.find("BccRecipients").find("EmailAddress").Text)
 }
+
+// Exchange answers one FindItemResponseMessage per parent folder searched.
+func TestSearchMergesTheResponseMessageOfEveryFolder(t *testing.T) {
+	t.Parallel()
+	message := func(items string) string {
+		return `<m:FindItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder><t:Items>` + items + `</t:Items></m:RootFolder></m:FindItemResponseMessage>`
+	}
+	body := envelope(`<m:FindItemResponse><m:ResponseMessages>` +
+		message(messageXML("in", "a", "a@contoso.com", "bob@contoso.com", "2026-12-20T10:00:00Z")) +
+		message(messageXML("sent", "b", "b@contoso.com", "bob@contoso.com", "2026-12-26T10:00:00Z")) +
+		message("") + `</m:ResponseMessages></m:FindItemResponse>`)
+	f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, body }, nil)
+
+	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 10)
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "sent", got[0].ID)
+	assert.Equal(t, "in", got[1].ID)
+}
