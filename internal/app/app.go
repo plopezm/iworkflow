@@ -183,6 +183,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		AgentChoice: agentChoice,
 	})
 	notices := notify.NewHub()
+	// The CLI sign-ins of the subscription providers and of the agent settings run in one runner: Shutdown ends them with the
+	// rest of the app, and at most one sign-in runs per CLI.
+	cliLogins := clilogin.NewRunner()
 	settings := agentsettingsdi.NewModule(agentsettingsdi.Dependencies{
 		Notifier:           settingsNotifier{hub: notices},
 		DB:                 deps.DB,
@@ -191,6 +194,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		CursorBin:          deps.Config.CursorBin,
 		ClaudeBin:          deps.Config.ClaudeBin,
 		AgyBin:             deps.Config.AgyBin,
+		CodexBin:           deps.Config.CodexBin,
+		CLILogins:          cliLogins,
 		GentlePiConfigHome: deps.Config.GentlePiConfigHome,
 		Logger:             deps.Logger,
 	})
@@ -398,8 +403,6 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		return nil, fmt.Errorf("compose bot integrations: %w", err)
 	}
 	// The workspaces are the only ones the bots may be given: the bots module reads them through this port, never by import.
-	// The CLI sign-ins of the subscription providers run in one runner: Shutdown ends them with the rest of the app.
-	cliLogins := clilogin.NewRunner()
 	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil,
 		botsdi.WithCLILogins(cliLogins),
 		botsdi.WithIntegrations(integrations...), botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),

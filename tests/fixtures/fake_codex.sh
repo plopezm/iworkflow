@@ -6,12 +6,32 @@
 #                 (status 0; the line order follows the CLI's strings, the ChatGPT form is not observed). No file: "Not logged
 #                 in" (status 1).
 #   login         prints the link the real CLI prints and waits up to 30 s for the file approve, which signs in.
+#   debug models  prints the catalog fixture (tests/fixtures/codex_debug_models.json) as JSON.
+#   TUI           with no subcommand (or resume) it is the terminal UI: it records its arguments in last-tui.txt, prints a
+#                 line and stays on the terminal, echoing the input.
 #   exec          reads the prompt from stdin and writes the answer to the --output-last-message file. A prompt with HANG
 #                 never answers, a prompt with SLEEP answers after one second. It records its arguments, its folder and its
 #                 environment in last-exec.txt, so a test can check the call.
 state="${CODEX_HOME:-${HOME:-/tmp}/.codex}"
 mkdir -p "$state"
+# The model catalog of `codex debug models` (codex-cli 0.180.0, trimmed) sits next to this script in the repository.
+fixtures="$(dirname "$(readlink -f "$0")")"
 case "$1" in
+  debug)
+    # debug models renders the catalog as JSON; no other debug command is stood in.
+    if [ "$2" = models ]; then cat "$fixtures/codex_debug_models.json"; exit 0; fi
+    printf 'unknown debug command\n' >&2
+    exit 2 ;;
+  ""|--*|-*|resume)
+    # The TUI (terminal mode): codex with no subcommand, or resume. It records its arguments in last-tui.txt, prints a line
+    # and stays on its terminal until the session is closed, as the TUI does; what is typed is echoed back.
+    {
+      printf 'args:'
+      for arg in "$@"; do printf ' [%s]' "$arg"; done
+      printf '\n'
+    } >> "$state/last-tui.txt"
+    printf 'fake codex tui ready\n'
+    exec cat ;;
   login)
     if [ "$2" = status ]; then
       if [ -f "$state/session" ] && grep -qx apikey "$state/session"; then

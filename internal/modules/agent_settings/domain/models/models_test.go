@@ -20,9 +20,9 @@ func TestParseAgentRuntimeRoundTripsEveryRuntime(t *testing.T) {
 }
 
 func TestParseAgentRuntimeRejectsUnknownRuntimeWithItsMessage(t *testing.T) {
-	_, err := models.ParseAgentRuntime("codex")
+	_, err := models.ParseAgentRuntime("copilot")
 
-	require.EqualError(t, err, "runtime de agente inválido: codex")
+	require.EqualError(t, err, "runtime de agente inválido: copilot")
 	require.ErrorIs(t, err, agenterrors.ErrInvalidRuntime)
 }
 
@@ -45,6 +45,21 @@ func TestClaudeAndCursorAndAgyAreSelectableRuntimes(t *testing.T) {
 	require.Contains(t, models.AllRuntimes(), models.RuntimeAgy)
 }
 
+func TestCodexIsASelectableRuntimeWithItsOwnEffortLevels(t *testing.T) {
+	codex, err := models.ParseAgentRuntime("codex")
+
+	require.NoError(t, err)
+	require.Equal(t, models.RuntimeCodex, codex)
+	require.Contains(t, models.AllRuntimes(), models.RuntimeCodex)
+	require.False(t, models.RuntimeCodex.SupportsProfiles())
+	require.Equal(t, []models.ThinkingLevel{
+		models.ThinkingLow, models.ThinkingMedium, models.ThinkingHigh, models.ThinkingXHigh,
+		models.ThinkingMax, models.ThinkingUltra, models.ThinkingPersistent,
+	}, models.SupportedBy(models.RuntimeCodex), "the levels of `codex debug models` (codex-cli 0.180.0)")
+	require.False(t, models.ThinkingUltra.IsSupportedBy(models.RuntimePi), "only codex reports ultra")
+	require.False(t, models.ThinkingOff.IsSupportedBy(models.RuntimeCodex), "codex reports no off level")
+}
+
 func TestRuntimeSupportsProfiles(t *testing.T) {
 	require.True(t, models.RuntimeGentleShell.SupportsProfiles())
 	require.True(t, models.RuntimePi.SupportsProfiles())
@@ -63,9 +78,9 @@ func TestParseThinkingLevelRoundTripsEveryLevel(t *testing.T) {
 }
 
 func TestParseThinkingLevelRejectsInvalidLevelWithItsMessage(t *testing.T) {
-	_, err := models.ParseThinkingLevel("ultra")
+	_, err := models.ParseThinkingLevel("turbo")
 
-	require.EqualError(t, err, "nivel de razonamiento inválido: ultra")
+	require.EqualError(t, err, "nivel de razonamiento inválido: turbo")
 	require.ErrorIs(t, err, agenterrors.ErrInvalidThinkingLevel)
 }
 

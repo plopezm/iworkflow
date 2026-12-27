@@ -16,7 +16,16 @@ const (
 	ThinkingHigh    ThinkingLevel = "high"
 	ThinkingXHigh   ThinkingLevel = "xhigh"
 	ThinkingMax     ThinkingLevel = "max"
+	// ThinkingUltra and ThinkingPersistent are the top levels `codex debug models` reports for some models.
+	ThinkingUltra      ThinkingLevel = "ultra"
+	ThinkingPersistent ThinkingLevel = "persistent"
 )
+
+// codexLevels are the reasoning levels `codex debug models` reports (codex-cli 0.180.0), in increasing order. Codex has no
+// off or minimal level.
+var codexLevels = []ThinkingLevel{
+	ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax, ThinkingUltra, ThinkingPersistent,
+}
 
 // AllThinkingLevels lists the seven levels in increasing order.
 func AllThinkingLevels() []ThinkingLevel {
@@ -35,6 +44,8 @@ func SupportedBy(runtime AgentRuntime) []ThinkingLevel {
 		return []ThinkingLevel{ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax}
 	case RuntimeCursor:
 		return []ThinkingLevel{}
+	case RuntimeCodex:
+		return append([]ThinkingLevel(nil), codexLevels...)
 	default:
 		return AllThinkingLevels()
 	}
@@ -52,7 +63,7 @@ func (l ThinkingLevel) IsSupportedBy(runtime AgentRuntime) bool {
 
 // ParseThinkingLevel validates a thinking level identifier.
 func ParseThinkingLevel(raw string) (ThinkingLevel, error) {
-	for _, level := range AllThinkingLevels() {
+	for _, level := range append(AllThinkingLevels(), ThinkingUltra, ThinkingPersistent) {
 		if string(level) == raw {
 			return level, nil
 		}

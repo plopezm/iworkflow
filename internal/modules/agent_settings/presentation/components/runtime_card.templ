@@ -41,6 +41,10 @@ templ RuntimeCard(p RuntimeCardProps) {
 					>{ p.RescanLabel }</button>
 				</div>
 				<p class="muted text-xs">{ p.Installed }</p>
+				<div class="stack gap-2">
+					@SubscriptionSessionSlot("claude")
+					@SubscriptionSessionSlot("codex")
+				</div>
 			}
 		}
 	</div>

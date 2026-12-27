@@ -33,6 +33,7 @@ func TestDefaultsLiveUnderTheDataFolderInHome(t *testing.T) {
 	require.Equal(t, "claude", cfg.ClaudeBin)
 	require.Equal(t, "agent", cfg.CursorBin)
 	require.Equal(t, "agy", cfg.AgyBin)
+	require.Equal(t, "codex", cfg.CodexBin)
 	require.Equal(t, "/home/u", cfg.HomeDir)
 	require.Equal(t, "/home/u/.claude/.credentials.json", cfg.ClaudeCredentialsPath)
 	require.Equal(t, "", cfg.ClaudeUsageURL)
@@ -241,4 +242,14 @@ func TestPiBtwExtensionsRejectRelativePaths(t *testing.T) {
 			require.ErrorContains(t, err, "IWF_PI_BTW_EXTENSIONS")
 		})
 	}
+}
+
+func TestCodexBinIsReadFromTheEnvironmentOrDefaultsToThePath(t *testing.T) {
+	cfg, err := config.FromEnv(env(map[string]string{"HOME": "/home/u", "IWF_CODEX_BIN": "/opt/codex/bin/codex"}))
+	require.NoError(t, err)
+	require.Equal(t, "/opt/codex/bin/codex", cfg.CodexBin)
+
+	blank, err := config.FromEnv(env(map[string]string{"HOME": "/home/u", "IWF_CODEX_BIN": " "}))
+	require.NoError(t, err)
+	require.Equal(t, "codex", blank.CodexBin)
 }

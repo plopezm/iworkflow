@@ -52,6 +52,9 @@ type Handlers struct {
 	// Either is nil until WithModelCatalog is called: the bar then shows no notice and no refresh row.
 	catalogStatus *application.GetModelCatalogStatus
 	refreshModels *application.RefreshModelCatalog
+	// sessions reads and drives the CLI sign-in of the runtimes with a subscription, shown in the agent card; nil leaves the
+	// card without the sign-in control.
+	sessions *application.SubscriptionSessions
 }
 
 // NewHandlers builds the handlers over the use cases of the module.
@@ -68,6 +71,12 @@ func NewHandlers(
 // WithNotifier makes the handlers announce every saved change to notifier and returns them.
 func (h *Handlers) WithNotifier(notifier outbound.ChangeNotifierPort) *Handlers {
 	h.notifier = notifier
+	return h
+}
+
+// WithSubscriptionSessions shows the CLI sign-in of each runtime with a subscription and returns the handlers.
+func (h *Handlers) WithSubscriptionSessions(sessions *application.SubscriptionSessions) *Handlers {
+	h.sessions = sessions
 	return h
 }
 
@@ -112,6 +121,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Get(components.RuntimeCardPath, h.runtimeCardFragment)
 	r.Post(components.RuntimeCardPath, h.changeRuntimeCard)
 	r.Post(components.RuntimeRescanPath, h.rescanRuntimeCard)
+	h.mountSubscriptionSessions(r)
 	r.Get(components.LimitsPath, h.limits)
 	r.Post("/agent-settings/limits/memory", h.changeLimits(changeMemoryLimitForm))
 	r.Post("/agent-settings/limits/cpu", h.changeLimits(changeCPULimitForm))
@@ -134,7 +144,7 @@ func (h *Handlers) ResourcesSection(label func(ctx context.Context) string) page
 
 // bar renders the agent bar from the stored settings and the option lists.
 func (h *Handlers) bar(w http.ResponseWriter, r *http.Request) {
-	web.Render(w, r, http.StatusOK, components.AgentSettingsBar(state.Bar(r.Context(), h.barData(r.Context()))))
+	web.Render(w, r, http.StatusOK, components.AgentSettingsBar(state.Bar(r.Context(), h.barData(r.Context())))) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }
 
 // barData reads everything the bar shows. A failed read is kept as its message, so only that part of
@@ -194,7 +204,7 @@ func (h *Handlers) refreshModelsBar(w http.ResponseWriter, r *http.Request) {
 			h.refreshModels.ExecuteRuntime(ctx, *settings.Runtime)
 		}
 	}
-	web.Render(w, r, http.StatusOK, components.AgentSettingsBar(state.Bar(ctx, h.barData(ctx))))
+	web.Render(w, r, http.StatusOK, components.AgentSettingsBar(state.Bar(ctx, h.barData(ctx)))) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }
 
 // changeBar applies one change of the bar. The response is always the bar, read again from the store,
@@ -213,7 +223,7 @@ func (h *Handlers) changeBar(apply func(dto.AgentSettingsDTO, string) dto.AgentS
 			return apply(current, r.PostForm.Get("value"))
 		})
 		props := state.Bar(ctx, h.barData(ctx))
-		web.Render(w, r, http.StatusOK, components.BarResponse(props, notice, noticeID()))
+		web.Render(w, r, http.StatusOK, components.BarResponse(props, notice, noticeID())) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 	}
 }
 
@@ -246,7 +256,7 @@ func (h *Handlers) limits(w http.ResponseWriter, r *http.Request) {
 
 // limitsCard is the card for the context: the stored values, or the read error.
 func (h *Handlers) limitsCard(ctx context.Context) templ.Component {
-	return components.ResourceLimitsCard(state.Limits(ctx, h.limitsData(ctx, "")))
+	return components.ResourceLimitsCard(state.Limits(ctx, h.limitsData(ctx, ""))) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }
 
 func (h *Handlers) limitsData(ctx context.Context, notice string) state.LimitsData {
@@ -269,7 +279,7 @@ func (h *Handlers) changeLimits(apply func(dto.AgentSettingsDTO, url.Values) dto
 		notice := h.applyChange(ctx, func(current dto.AgentSettingsDTO) dto.AgentSettingsDTO {
 			return apply(current, r.PostForm)
 		})
-		web.Render(w, r, http.StatusOK, components.ResourceLimitsCard(state.Limits(ctx, h.limitsData(ctx, notice))))
+		web.Render(w, r, http.StatusOK, components.ResourceLimitsCard(state.Limits(ctx, h.limitsData(ctx, notice)))) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 	}
 }
 
@@ -298,7 +308,7 @@ func (h *Handlers) RuntimeCard(ctx context.Context) templ.Component {
 
 // runtimeCard composes the agent card with notice, the one place that renders it for every route.
 func (h *Handlers) runtimeCard(ctx context.Context, notice string) templ.Component {
-	return components.RuntimeCard(state.RuntimeCard(ctx, h.runtimeCardData(ctx, notice)))
+	return components.RuntimeCard(state.RuntimeCard(ctx, h.runtimeCardData(ctx, notice))) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }
 
 func (h *Handlers) runtimeCardFragment(w http.ResponseWriter, r *http.Request) {

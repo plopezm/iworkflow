@@ -123,7 +123,7 @@ func TestStoredRuntimeThatNoLongerValidatesFailsTheRead(t *testing.T) {
 	database := dbtest.New(t)
 	adapter := persistence.NewAgentSettingsRepositoryAdapter(database)
 	require.NoError(t, adapter.Save(context.Background(), models.AgentSettings{}))
-	_, err := database.ExecContext(context.Background(), `UPDATE agent_settings SET runtime = 'codex' WHERE id = 1`)
+	_, err := database.ExecContext(context.Background(), `UPDATE agent_settings SET runtime = 'copilot' WHERE id = 1`)
 	require.NoError(t, err)
 
 	_, err = adapter.Get(context.Background())
