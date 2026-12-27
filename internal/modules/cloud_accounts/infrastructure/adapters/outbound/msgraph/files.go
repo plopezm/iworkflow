@@ -16,7 +16,8 @@ import (
 )
 
 const driveFields = "id,name,file,size,lastModifiedDateTime"
-const maxSearchPages = 5 // bounds the pages one search requests, so folders cannot crawl a whole drive
+const drivePageSize = 200 // fixed page size of drive listings and searches, whatever the caller's limit
+const maxSearchPages = 25 // bounds the pages one search requests, so folders cannot crawl a whole drive
 
 // files implements outbound.Files over the OneDrive API of Microsoft Graph.
 type files struct {
@@ -64,7 +65,7 @@ func (d driveItem) summary() models.FileSummary {
 
 func (f files) Search(ctx context.Context, query string, limit int) ([]models.FileSummary, error) {
 	values := url.Values{}
-	values.Set("$top", strconv.Itoa(clampLimit(limit)))
+	values.Set("$top", strconv.Itoa(drivePageSize))
 	values.Set("$select", driveFields)
 
 	path := "/me/drive/root/children"
@@ -97,7 +98,7 @@ func (f files) Search(ctx context.Context, query string, limit int) ([]models.Fi
 			}
 		}
 		if page.NextLink == "" {
-			break
+			return out, nil
 		}
 		next, err := f.api.nextPage(page.NextLink)
 		if err != nil {
@@ -105,7 +106,7 @@ func (f files) Search(ctx context.Context, query string, limit int) ([]models.Fi
 		}
 		c = call{method: http.MethodGet, next: next}
 	}
-	return out, nil
+	return nil, fmt.Errorf("%w: the search was cut short after %d pages", cerrors.ErrProvider, maxSearchPages)
 }
 
 // nextPage accepts a server-given next link only when it is https on the configured Graph host (it gets the credential).

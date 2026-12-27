@@ -30,7 +30,7 @@ func TestFilesSearchEmptyQueryListsRecentFilesOnly(t *testing.T) {
 	reqs := rec.all()
 	require.Len(t, reqs, 1)
 	assert.Equal(t, "/v1.0/me/drive/root/children", reqs[0].URL.Path)
-	assert.Equal(t, "4", reqs[0].URL.Query().Get("$top"))
+	assert.Equal(t, "200", reqs[0].URL.Query().Get("$top"), "drive pages have a fixed size")
 	assert.Equal(t, "lastModifiedDateTime desc", reqs[0].URL.Query().Get("$orderby"))
 
 	require.Len(t, list, 1, "folders are not files")
@@ -54,7 +54,7 @@ func TestFilesSearchQuoteEscapesODataLiteral(t *testing.T) {
 	require.Len(t, reqs, 1)
 	assert.Equal(t, "/v1.0/me/drive/root/search(q='it''s a'') or 1 eq 1 (')", reqs[0].URL.Path)
 	assert.Len(t, reqs[0].URL.Query(), 2, "only $top and $select may be sent")
-	assert.Equal(t, "2", reqs[0].URL.Query().Get("$top"))
+	assert.Equal(t, "200", reqs[0].URL.Query().Get("$top"))
 }
 
 func TestFilesSearchClampsLimit(t *testing.T) {
@@ -62,8 +62,8 @@ func TestFilesSearchClampsLimit(t *testing.T) {
 		limit int
 		want  string
 	}{
-		{0, "1"},
-		{999, strconv.Itoa(models.MaxSearchResults)},
+		{0, "200"},
+		{999, "200"},
 	}
 	for _, c := range cases {
 		t.Run(strconv.Itoa(c.limit), func(t *testing.T) {
@@ -266,4 +266,36 @@ func TestFilesSearchRefusesNextLinkOutsideGraphHTTPS(t *testing.T) {
 			assert.Len(t, rec.all(), 1, "a refused next link is never requested")
 		})
 	}
+}
+
+func TestFilesSearchFailsWhenPageCapCutsSearchShort(t *testing.T) {
+	rec := &recorder{}
+	srv, client := newGraph(t, rec, func(w http.ResponseWriter, r *http.Request) {
+		next := "https://" + r.Host + "/v1.0/me/drive/root/children?$skiptoken=s"
+		writeJSON(w, http.StatusOK, `{"value":[{"id":"d1","name":"A","folder":{}}],"@odata.nextLink":"`+next+`"}`)
+	})
+
+	list, err := msgraph.NewFiles(client, srv.URL+"/v1.0").Search(context.Background(), "", 1)
+	require.ErrorIs(t, err, cerrors.ErrProvider)
+	assert.Contains(t, err.Error(), "cut short")
+	assert.Nil(t, list, "a cut-short search never returns a partial list")
+	assert.Len(t, rec.all(), 25, "the search stops at the page cap")
+}
+
+func TestFilesSearchFillsLimitOnLastAllowedPage(t *testing.T) {
+	rec := &recorder{}
+	srv, client := newGraph(t, rec, func(w http.ResponseWriter, r *http.Request) {
+		if len(rec.all()) < 25 {
+			next := "https://" + r.Host + "/v1.0/me/drive/root/children?$skiptoken=s"
+			writeJSON(w, http.StatusOK, `{"value":[{"id":"d1","name":"A","folder":{}}],"@odata.nextLink":"`+next+`"}`)
+			return
+		}
+		writeJSON(w, http.StatusOK, `{"value":[{"id":"f1","name":"a.txt","file":{}}]}`)
+	})
+
+	list, err := msgraph.NewFiles(client, srv.URL+"/v1.0").Search(context.Background(), "", 1)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, "f1", list[0].ID)
+	assert.Len(t, rec.all(), 25)
 }
