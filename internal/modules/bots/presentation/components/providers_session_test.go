@@ -22,9 +22,9 @@ func TestSessionListenerPollsWhileSigningInAndMorphsItsBody(t *testing.T) {
 
 	assert.Contains(t, html, `id="`+sessionID("cc")+`"`, "the listener has the id the actions replace")
 	assert.Contains(t, html, `hx-get="/bots/providers/cc/session"`)
-	assert.Contains(t, html, `hx-trigger="every 2s [this.querySelector(&#39;.session-signing-in&#39;) !== null]"`, "the filter returns a boolean")
+	assert.Contains(t, html, `hx-trigger="every 2s [iwfSessionPollAllowed(this)]"`, "the filter is the predicate of bots_provider_login.js, which knows the requests in flight")
 	assert.Contains(t, html, `hx-swap="morph:innerHTML"`, "the listener is never replaced, only its body morphs")
-	assert.Contains(t, html, `hx-sync="this:drop"`, "a poll that finds the previous one in flight is dropped: replace would abort a slow status probe and the poll would never end")
+	assert.Contains(t, html, `hx-sync="this:replace"`, "AGENTS.md 3.5: a self-refreshing fragment replaces its older request")
 	assert.Contains(t, html, `hx-disinherit="hx-swap"`, "the controls inside do not inherit the swap")
 	assert.Contains(t, html, `class="session-signing-in"`, "the body carries the marker the poll filter looks for")
 	assert.Contains(t, html, `href="https://claude.ai/oauth/x"`, "the link the CLI printed is offered")

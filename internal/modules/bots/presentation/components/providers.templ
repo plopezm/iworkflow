@@ -132,7 +132,7 @@ templ ProviderEditor(form state.ProviderForm) {
 // the body). The poll and every action answer the body alone, which morphs inside the listener (AGENTS 3.5), so the listener is
 // never replaced and its polling is never lost. The code field is kept while it has focus (bots_provider_login.js).
 templ ProviderSession(session state.ProviderSession) {
-	<div id={ sessionID(session.ProviderID) } class="stack gap-1.5 rounded-md border border-border p-2.5" data-provider-session={ session.State } hx-get={ state.ProviderSessionPath(session.ProviderID) } hx-trigger={ sessionPollTrigger } hx-swap="morph:innerHTML" hx-sync="this:drop" hx-disinherit="hx-swap">
+	<div id={ sessionID(session.ProviderID) } class="stack gap-1.5 rounded-md border border-border p-2.5" data-provider-session={ session.State } hx-get={ state.ProviderSessionPath(session.ProviderID) } hx-trigger={ sessionPollTrigger } hx-swap="morph:innerHTML" hx-sync="this:replace" hx-disinherit="hx-swap">
 		@ProviderSessionBody(session)
 	</div>
 }

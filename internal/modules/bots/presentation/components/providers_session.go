@@ -16,10 +16,10 @@ func sessionTarget(providerID string) string {
 	return "#" + sessionID(providerID)
 }
 
-// sessionPollTrigger polls the session every 2 s, but only while a sign-in runs: the filter passes when the body carries the
-// marker of a running sign-in. The filter must return a boolean (htmx ignores an element), hence the comparison. The listener
-// itself never changes, so the timer is not lost between answers.
-const sessionPollTrigger = "every 2s [this.querySelector('.session-signing-in') !== null]"
+// sessionPollTrigger polls the session every 2 s, but only while a sign-in runs and no request of the fragment is in flight:
+// the filter is sessionPollAllowed in bots_provider_login.js. The filter must return a boolean (htmx ignores an element).
+// The listener itself never changes, so the timer is not lost between answers.
+const sessionPollTrigger = "every 2s [iwfSessionPollAllowed(this)]"
 
 // providerIsSubscription says the kind signs in through a CLI (claude-code, codex), so the editor offers no credential field
 // for it and its row shows no key.
