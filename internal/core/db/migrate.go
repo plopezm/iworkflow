@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 
 	"github.com/pressly/goose/v3"
 )
@@ -58,6 +59,11 @@ func NewMigrator(handle *sql.DB) (*Migrator, error) {
 	if err != nil {
 		return nil, err
 	}
+	return NewMigratorFS(handle, files)
+}
+
+// NewMigratorFS returns the migrator of a database over the given migrations. Tests use it to run a changed migration.
+func NewMigratorFS(handle *sql.DB, files fs.FS) (*Migrator, error) {
 	provider, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
 	if err != nil {
 		return nil, fmt.Errorf("create migration provider: %w", err)
@@ -99,9 +105,9 @@ func suspended[T any](ctx context.Context, handle *sql.DB, step func() (T, error
 // suspendForeignKeys turns enforcement off for a run of migrations. SQLite ignores the pragma inside a transaction, and a
 // migration that rebuilds a parent table drops it: with the keys on, the drop deletes every child row (CASCADE) or is refused
 // (RESTRICT). The pool is held to one connection for the run, so the pragma reaches every statement of it. The returned
-// function turns the keys back on and fails while any reference is broken. The check is not against the state before the run:
-// the run's steps are committed as they go, so a reference it broke would otherwise pass every later start as the normal state.
-// It restores the pool size either way.
+// function turns the keys back on. A broken reference is only logged: the rebuilds guard their own references inside their
+// transaction (see the codex provider migration), so a run never commits a break, and a reference that was already broken must
+// not stop the start. It restores the pool size either way.
 func suspendForeignKeys(ctx context.Context, handle *sql.DB) (func() error, error) {
 	previous := handle.Stats().MaxOpenConnections
 	handle.SetMaxOpenConns(1)
@@ -119,7 +125,7 @@ func suspendForeignKeys(ctx context.Context, handle *sql.DB) (func() error, erro
 			return err
 		}
 		if len(broken) > 0 {
-			return fmt.Errorf("foreign key check: a reference from %s points at no row in %s", broken[0].table, broken[0].parent)
+			slog.Warn("database has references to rows that do not exist", "table", broken[0].table, "parent", broken[0].parent, "count", len(broken))
 		}
 		return nil
 	}, nil

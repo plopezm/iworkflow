@@ -1,9 +1,13 @@
 package db_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
+	"io/fs"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,27 +64,82 @@ func brokenReferences(t *testing.T, handle *sql.DB) int {
 	return count
 }
 
-// A run that leaves a reference broken fails, and keeps failing: the broken rows are not accepted as the state of the database.
-func TestAnUpgradeThatLeavesABrokenReferenceFailsEveryRun(t *testing.T) {
+// execKeysOff runs a statement with foreign keys off, as rows of an earlier schema can be stored.
+func execKeysOff(t *testing.T, handle *sql.DB, statement string) {
+	t.Helper()
 	ctx := context.Background()
-	handle := dbtest.New(t)
-	migrator, err := db.NewMigrator(handle)
-	require.NoError(t, err)
-	_, err = migrator.DownTo(ctx, codexPreviousVersion)
-	require.NoError(t, err)
-	// A grant of a bot that does not exist: the schema forbids it, so it is stored with the keys off, as an earlier version did.
 	handle.SetMaxOpenConns(1)
 	t.Cleanup(func() { handle.SetMaxOpenConns(0) })
-	_, err = handle.ExecContext(ctx, `PRAGMA foreign_keys = OFF`)
+	_, err := handle.ExecContext(ctx, "PRAGMA foreign_keys = OFF")
 	require.NoError(t, err)
-	_, err = handle.ExecContext(ctx, `INSERT INTO bot_workspace_access (bot_id, workspace_id, write) VALUES ('ghost', 'ws-1', 0)`)
+	_, err = handle.ExecContext(ctx, statement)
+	require.NoError(t, err)
+	_, err = handle.ExecContext(ctx, "PRAGMA foreign_keys = ON")
+	require.NoError(t, err)
+}
+
+// faultyMigrations returns the embedded migrations with one change: the copy of the codex rebuild skips provider skip. No real
+// migration does that; the test uses it to check that the rebuild's own guard catches a reference the rebuild loses.
+func faultyMigrations(t *testing.T, skip string) fs.FS {
+	t.Helper()
+	files, err := db.MigrationsFS()
+	require.NoError(t, err)
+	entries, err := fs.ReadDir(files, ".")
+	require.NoError(t, err)
+	out := fstest.MapFS{}
+	for _, entry := range entries {
+		data, err := fs.ReadFile(files, entry.Name())
+		require.NoError(t, err)
+		out[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	const name = "20261227100000_add_codex_provider.sql"
+	const copyStmt = "SELECT id, name, kind, base_url, credential_kind, secret FROM bot_providers;"
+	data := out[name].Data
+	require.Equal(t, 2, bytes.Count(data, []byte(copyStmt)), "the copy of the Up and of the Down")
+	faulty := fmt.Sprintf("SELECT id, name, kind, base_url, credential_kind, secret FROM bot_providers WHERE id <> '%s';", skip)
+	out[name].Data = bytes.Replace(data, []byte(copyStmt), []byte(faulty), 1)
+	return out
+}
+
+// A database with a pre-existing orphan grant (a reference to a bot that is gone) migrates and starts, and the rows survive.
+func TestAPreExistingOrphanMigratesAndStarts(t *testing.T) {
+	ctx := context.Background()
+	handle := dbtest.New(t)
+	require.NoError(t, downTo(t, handle, codexPreviousVersion))
+	seedBotsWithChildren(t, handle)
+	execKeysOff(t, handle, `INSERT INTO bot_workspace_access (bot_id, workspace_id, write) VALUES ('ghost', 'ws-1', 0)`)
+
+	require.NoError(t, db.Migrate(ctx, handle), "the orphan does not stop the start")
+	require.NoError(t, db.Migrate(ctx, handle), "the next start too")
+
+	assert.Equal(t, 2, countRows(t, handle, "bot_providers"))
+	assert.Equal(t, 1, countRows(t, handle, "bots"))
+	assert.Equal(t, 1, countRows(t, handle, "bot_schedules"), "the schedules of a bot are not deleted by the upgrade")
+	assert.Equal(t, 2, countRows(t, handle, "bot_workspace_access"), "the orphan and the bot's grant both survive")
+	_, err := handle.ExecContext(ctx, `INSERT INTO bot_providers (id, name, kind, base_url, credential_kind, secret) VALUES ('p-codex', 'Codex', 'codex', '', 'none', '')`)
+	require.NoError(t, err, "the codex kind is accepted")
+}
+
+// A rebuild that loses a referenced provider rolls back and stays pending, on the first run and on every restart.
+func TestARebuildThatLosesAReferencedProviderRollsBackAndStaysPending(t *testing.T) {
+	ctx := context.Background()
+	handle := dbtest.New(t)
+	require.NoError(t, downTo(t, handle, codexPreviousVersion))
+	seedBotsWithChildren(t, handle)
+	faulty, err := db.NewMigratorFS(handle, faultyMigrations(t, "p-cc"))
 	require.NoError(t, err)
 
-	_, err = migrator.Up(ctx)
-	require.Error(t, err, "the upgrade leaves a reference broken, so the run fails")
-	assert.Contains(t, err.Error(), "foreign key")
-	_, err = migrator.Up(ctx)
-	require.Error(t, err, "the next start fails the same way: the broken reference is not ignored")
+	for range 2 {
+		_, err = faulty.Up(ctx)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "CHECK constraint failed", "the guard of the rebuild fails the migration")
+	}
+	assert.Equal(t, 2, countRows(t, handle, "bot_providers"), "the rollback keeps every provider")
+	var applied int
+	require.NoError(t, handle.QueryRow(`SELECT COUNT(*) FROM goose_db_version WHERE version_id = 20261227100000 AND is_applied = 1`).Scan(&applied))
+	assert.Equal(t, 0, applied, "the migration stays pending")
+	_, err = handle.Exec(`INSERT INTO bot_providers (id, name, kind, base_url, credential_kind, secret) VALUES ('p-codex', 'Codex', 'codex', '', 'none', '')`)
+	assert.Error(t, err, "the codex kind is not there after the rollback")
 }
 
 // The codex kind is stored after the upgrade, and the bots with their schedules and grants, and the providers they use, survive it.
