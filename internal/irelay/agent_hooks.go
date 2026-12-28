@@ -109,6 +109,8 @@ func hookInstaller(kind string) (hookInstall, bool) {
 		return installClaudeHook, true
 	case relayproto.TerminalHookPi:
 		return installPiHook, true
+	case relayproto.TerminalHookCodex:
+		return installCodexHook, true
 	default:
 		return nil, false
 	}
@@ -178,6 +180,22 @@ func installPiHook(h *TerminalHandler, events string, dir string) (launchHook, e
 		env:   []string{sidechannel.PiEventsEnv + "=" + events, sidechannel.InteractiveHostEnv + "=1"},
 		files: []string{extension},
 	}, nil
+}
+
+// installCodexHook writes the codex hook block into the codex config of the node's codex home, which runs the node's own
+// binary for each status event, and gives the launch the events file of its task in the environment. Codex runs the hooks
+// once the user approves them in its review. A block the node cannot write leaves the launch without events: the hooks only
+// add them, so the launch goes on.
+func installCodexHook(h *TerminalHandler, events string, _ string) (launchHook, error) {
+	exe, err := os.Executable()
+	if err == nil {
+		_, err = sidechannel.InstallCodexHooks(sidechannel.CodexHome(os.Getenv), exe)
+	}
+	if err != nil {
+		h.logger.Warn("codex status hooks not installed on the node; the task runs without status events", "err", err.Error())
+		return launchHook{}, nil
+	}
+	return launchHook{env: []string{sidechannel.PiEventsEnv + "=" + events}}, nil
 }
 
 // writeHookFile writes one hook file of a launch into dir, under a name no other launch has, and registers the file as the

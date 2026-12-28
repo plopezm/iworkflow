@@ -4,6 +4,8 @@
 //     or out here: the fake's login state is left as the login suite expects it.
 //   - A codex task created in terminal mode runs the codex TUI in its terminal: `codex -- <prompt>` (the prompt after `--`).
 //   - The create form offers the chat choice for codex too: a codex task is not forced to its terminal (agent_codex_chat).
+//   - Its status hooks: the launch writes the iworkflow block into the codex config of the server, and the fake (which stands
+//     for a codex that the user approved) runs the hooks, so the task goes from Arrancando to Esperando (settled).
 // The fake records the arguments of its TUI in last-tui.txt under IWF_E2E_CODEX_STATE (the CODEX_HOME of the server).
 const fs = require('fs');
 const path = require('path');
@@ -40,6 +42,43 @@ function tuiLaunches() {
   const file = path.join(CODEX_STATE, 'last-tui.txt');
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+}
+
+// Creates a codex task in terminal mode with the prompt, and opens its page. Returns the task id.
+async function createCodexTerminalTask(ctx, name, prompt) {
+  await registerWorkspace(ctx, name);
+  await ctx.goto('/');
+  await ctx.page.locator('#board-sidebar').getByRole('link', { name }).first().click();
+  await ctx.page.locator('[id^="board-list-"]:visible').waitFor({ timeout: 10000 });
+  await ctx.page.getByRole('button', { name: 'Nueva tarea' }).first().click();
+  await ctx.page.getByLabel(/^Workspace/).selectOption({ label: `${name} (main)` });
+  await ctx.page.locator(`${CREATE} input[name=show_advanced]`).check();
+  await ctx.page.locator(`${CREATE} select[name=agent_runtime]`).selectOption('codex');
+  await ctx.page.locator(`${CREATE} select[name=view_mode]`).selectOption('terminal');
+  await ctx.page.getByLabel('Prompt').fill(prompt);
+  await ctx.page.getByLabel('Iniciar ahora').check();
+  await ctx.page.getByRole('button', { name: 'Crear tarea' }).click();
+  await ctx.page.getByRole('button', { name: 'Crear tarea' }).waitFor({ state: 'detached', timeout: 15000 });
+  const handle = await ctx.page.waitForFunction((text) => {
+    const hrefOf = (element) => {
+      for (let node = element; node; node = node.parentElement) {
+        const link = node.matches('a[href*="/tasks/"]') ? node : node.querySelector('a[href*="/tasks/"]');
+        if (link) return link.getAttribute('href');
+      }
+      return null;
+    };
+    for (const element of document.querySelectorAll('body *')) {
+      if (element.children.length === 0 && element.textContent.includes(text)) {
+        const href = hrefOf(element);
+        if (href) return href;
+      }
+    }
+    return null;
+  }, prompt, { timeout: 20000 });
+  const id = String(await handle.jsonValue()).match(/\/tasks\/([0-9a-f-]{36})/)?.[1];
+  ctx.assert(id, 'no se obtuvo el id de la tarea creada');
+  await ctx.goto(`/tasks/${id}`);
+  return id;
 }
 
 // Registers a fresh git repository as a workspace and returns its directory.
@@ -135,6 +174,25 @@ module.exports = {
           `el TUI de codex debía recibir el prompt tras --: ${JSON.stringify(launches)}`,
         );
         await shot(ctx, '02-codex-task-in-terminal');
+      },
+    },
+    {
+      name: 'A codex task in terminal mode reports its status through the hooks of its config: Arrancando ends in Esperando',
+      fn: async (ctx) => {
+        const name = `codex-hooks-${tag}`;
+        await createCodexTerminalTask(ctx, name, `codex-hooks-prompt-${tag}`);
+
+        // The hooks run when the first prompt is given: UserPromptSubmit starts the run, Stop settles it (Esperando).
+        await ctx.page.getByText('Esperando', { exact: true }).first().waitFor({ timeout: 25000 });
+        ctx.assert((await ctx.page.getByText('Arrancando', { exact: true }).count()) === 0, 'la tarea debe dejar Arrancando');
+        // The block is in the codex config of the server, between its markers, with one hook per event and no task data.
+        const configFile = path.join(CODEX_STATE, 'config.toml');
+        ctx.assert(fs.existsSync(configFile), 'el lanzamiento debe instalar el bloque de hooks en la config de codex');
+        const config = fs.readFileSync(configFile, 'utf8');
+        ctx.assert(config.includes('# >>> iworkflow codex status hooks >>>') && config.includes('# <<< iworkflow codex status hooks <<<'), 'el bloque de hooks debe tener sus marcadores');
+        ctx.assert(config.includes('side-channel codex --event Stop'), 'el bloque debe ejecutar el evento Stop');
+        ctx.assert(!config.includes('IWF_SIDE_CHANNEL') && !config.includes('events.jsonl'), 'el fichero de eventos de la tarea no va en el comando');
+        await shot(ctx, '04-codex-hooks-settled');
       },
     },
     {

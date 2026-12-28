@@ -186,11 +186,11 @@ func TestSweepNamesCoverThePiExtensionFiles(t *testing.T) {
 // The hook kinds are the ones the node translates: pi is one of them, and every name has its own installer.
 func TestHookKindsAreTheOnesTheNodeInstalls(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{relayproto.TerminalHookClaude, relayproto.TerminalHookPi} {
+	for _, kind := range []string{relayproto.TerminalHookClaude, relayproto.TerminalHookPi, relayproto.TerminalHookCodex} {
 		_, ok := hookInstaller(kind)
 		assert.True(t, ok, kind)
 	}
-	_, ok := hookInstaller("codex")
+	_, ok := hookInstaller("cursor")
 	assert.False(t, ok)
 }
 

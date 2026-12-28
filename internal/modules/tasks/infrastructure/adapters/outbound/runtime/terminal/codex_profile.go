@@ -1,9 +1,14 @@
 package terminal
 
 import (
+	"fmt"
+	"log/slog"
+	"os"
 	"strings"
 
+	"iworkflow/internal/core/sidechannel"
 	"iworkflow/internal/modules/tasks/domain/models"
+	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
 const (
@@ -20,6 +25,9 @@ const (
 	// codexNodeProgram is Codex's name on an irelay node: the node resolves it on its own PATH, so the binary of this PC
 	// never reaches it.
 	codexNodeProgram = "codex"
+	// codexNodeHook is the side channel an irelay node installs for codex: the node writes the hooks into the codex home of
+	// the node and sets the events file of the launch in its environment (relayproto.TerminalHookCodex).
+	codexNodeHook = "codex"
 )
 
 // codexSubcommands are the commands of the Codex CLI (`codex --help`). A first prompt that is exactly one of them would run
@@ -31,13 +39,32 @@ var codexSubcommands = map[string]struct{}{
 	"exec-server": {}, "features": {}, "help": {}, "e": {},
 }
 
-// codexProfile launches the Codex TUI. Codex reports no lifecycle here, so the launch carries no side channel and no hook.
-func codexProfile(binary string) profile {
+// codexProfile launches the Codex TUI. Its lifecycle comes from the hooks codex runs once the user approves them in its own
+// review: hookExecutable is the binary those hooks run. Empty means the launches carry no side channel.
+func codexProfile(binary, hookExecutable string) profile {
 	return profile{
 		binary:      binary,
 		flags:       codexFlags,
+		install:     installCodexHooks(hookExecutable),
 		misread:     isCodexSubcommand,
 		nodeProgram: codexNodeProgram,
+		nodeHook:    codexNodeHook,
+	}
+}
+
+// installCodexHooks makes sure the codex config of the user carries the iworkflow hook block, which runs hookExecutable for
+// each status event, and gives the launch the events file of the task in the environment. The block only adds events: when
+// it cannot be written the launch goes on without them, and codex keeps the hooks it has not been asked to trust.
+func installCodexHooks(hookExecutable string) installer {
+	return func(_, events string) (channelLaunch, error) {
+		if hookExecutable == "" {
+			return channelLaunch{}, errNoHookExecutable
+		}
+		if _, err := sidechannel.InstallCodexHooks(sidechannel.CodexHome(os.Getenv), hookExecutable); err != nil {
+			slog.Warn("codex status hooks not installed; the task runs without status events", "error", err)
+			return channelLaunch{}, fmt.Errorf("codex side channel: %w", err)
+		}
+		return channelLaunch{env: []outbound.InteractiveEnvVar{{Key: sideChannelEnv, Value: events}}}, nil
 	}
 }
 

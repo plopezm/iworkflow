@@ -688,7 +688,7 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell, terminalruntime.GentleShellNodeProgram)
 	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi, terminalruntime.PiNodeProgram)
 	claudeTUI := terminalruntime.NewClaudeTerminalRuntime(terminal, binaries.Claude, hookExecutable)
-	codexTUI := terminalruntime.NewCodexTerminalRuntime(terminal, binaries.Codex)
+	codexTUI := terminalruntime.NewCodexTerminalRuntime(terminal, binaries.Codex, hookExecutable)
 	if nodes != nil {
 		// Claude Code, pi and gentle-shell run on a node in their terminal UI. Cursor and agy have no terminal UI here, so they
 		// are refused there (their runtimes have no node terminal).
@@ -703,6 +703,7 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		gentleShellTUI.WithSideChannel(sideChannelDir)
 		piTUI.WithSideChannel(sideChannelDir)
 		claudeTUI.WithSideChannel(sideChannelDir)
+		codexTUI.WithSideChannel(sideChannelDir)
 	}
 	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI, claudeTUI, codexTUI)
 	router, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{

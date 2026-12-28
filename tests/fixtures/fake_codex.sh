@@ -8,7 +8,11 @@
 #   login         prints the link the real CLI prints and waits up to 30 s for the file approve, which signs in.
 #   debug models  prints the catalog fixture (tests/fixtures/codex_debug_models.json) as JSON.
 #   TUI           with no subcommand (or resume) it is the terminal UI: it records its arguments in last-tui.txt, prints a
-#                 line and stays on the terminal, echoing the input.
+#                 line and stays on the terminal, echoing the input. Its status hooks: as an approved codex, it runs the hook
+#                 commands of the iworkflow block in config.toml, with the environment of the launch: UserPromptSubmit when
+#                 a first prompt (after --) is given, and Stop a second later. Nothing runs outside an iworkflow launch
+#                 (no IWF_SIDE_CHANNEL). The fake does not model the trust review: the real codex runs a hook only once the
+#                 user approves it.
 #   app-server    the chat: JSON-RPC over stdio, served by fake_codex_app_server.py (the protocol of codex-cli 0.180.0). Its
 #                 state is $state/app-server and every request it receives is logged in $state/app-server-requests.log.
 #   exec          reads the prompt from stdin and writes the answer to the --output-last-message file. A prompt with HANG
@@ -16,6 +20,13 @@
 #                 environment in last-exec.txt, so a test can check the call.
 state="${CODEX_HOME:-${HOME:-/tmp}/.codex}"
 mkdir -p "$state"
+# codex_hook runs the hook command of one event from the iworkflow block of config.toml, as an approved codex would.
+codex_hook() {
+  [ -n "${IWF_SIDE_CHANNEL:-}" ] || return 0
+  command=$(sed -n "s/^command = \"\(.*side-channel codex --event $1\)\"\$/\1/p" "$state/config.toml" 2>/dev/null | head -1)
+  [ -n "$command" ] || return 0
+  sh -c "$command" </dev/null >/dev/null 2>&1
+}
 # The model catalog of `codex debug models` (codex-cli 0.180.0, trimmed) sits next to this script in the repository.
 fixtures="$(dirname "$(readlink -f "$0")")"
 case "$1" in
@@ -36,6 +47,13 @@ case "$1" in
       printf '\n'
     } >> "$state/last-tui.txt"
     printf 'fake codex tui ready\n'
+    for arg in "$@"; do
+      if [ "$arg" = "--" ]; then
+        codex_hook UserPromptSubmit
+        ( sleep 1; codex_hook Stop ) &
+        break
+      fi
+    done
     exec cat ;;
   login)
     if [ "$2" = status ]; then
