@@ -88,6 +88,8 @@ type Config struct {
 	// PiBtwExtensions replaces the extensions the btw forks of pi load (IWF_PI_BTW_EXTENSIONS, paths separated as in PATH).
 	// Empty keeps the discovery of the extension of the session's provider.
 	PiBtwExtensions []string
+	// ManagedSearch lets the app install and run a local SearXNG for the bots. IWF_SEARXNG=off turns it off.
+	ManagedSearch bool
 }
 
 // DataDir is the folder holding everything iworkflow stores. IWF_HOME wins; else the folder the pointer
@@ -133,6 +135,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	return Config{
 		DataDir:            dataDir,
+		ManagedSearch:      !strings.EqualFold(strings.TrimSpace(getenv("IWF_SEARXNG")), "off"),
 		DatabaseURL:        filepath.Join(dataDir, defaultDatabaseFile),
 		GentleShellBin:     valueOr(getenv("IWF_GENTLE_SHELL_BIN"), defaultGentleShellBin),
 		PiBin:              valueOr(getenv("IWF_PI_BIN"), defaultPiBin),

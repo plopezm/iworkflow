@@ -108,6 +108,7 @@ module.exports = {
         await markDocument(ctx);
         // The page is opened from the list without a load: a load would be a reload of the step being checked.
         await botLink(ctx, BOT_LAST).click();
+        await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
         await visible(ctx, '[data-bot-detail]').filter({ hasText: BOT_LAST }).getByRole('button', { name: 'Eliminar', exact: true }).last().click();
         await ctx.page.getByText('Bot eliminado.').first().waitFor({ timeout: 10000 });
         await checkStep(ctx, 'borrar el último bot');
@@ -116,7 +117,7 @@ module.exports = {
         await visible(ctx, '[data-bots-rows]').waitFor({ timeout: 10000 });
         const rows = await visible(ctx, '[data-bots-list] [data-bot]').evaluateAll((items) => items.map((item) => item.querySelector('a')?.textContent.trim() || ''));
         ctx.assert(!rows.includes(BOT_LAST), 'la lista sigue mostrando el bot borrado');
-        const says = (await visible(ctx, '[data-bots-rows]').innerText()).includes('Aún no hay bots.');
+        const says = (await visible(ctx, '[data-bots-rows]').innerText()).includes('Aún no hay bots');
         if (rows.length === 0) {
           ctx.assert(says, 'la lista vacía no dice que no hay bots');
         } else {
@@ -131,7 +132,7 @@ module.exports = {
         // The list is empty now: the bot of these tests is created here.
         await createBot(ctx, { name: BOT, provider: PROVIDER, workdir: WORKDIR });
         await openBot(ctx, BOT);
-        await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-memory]');
         await markDocument(ctx);
         const messages = await withConsole(ctx, async () => {
           await visible(ctx, '[data-bot-memory]').getByRole('button', { name: 'Nuevo recuerdo', exact: true }).click();
@@ -148,7 +149,7 @@ module.exports = {
       fn: async (ctx) => {
         await openBotList(ctx);
         await openBot(ctx, BOT);
-        await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
         await markDocument(ctx);
         const messages = await withConsole(ctx, async () => {
           await visible(ctx, '[data-bot-skills]').getByRole('button', { name: 'Nueva skill', exact: true }).click();
@@ -164,16 +165,13 @@ module.exports = {
       },
     },
     {
-      name: 'historial abierto: guardar un recuerdo lo muestra en el historial, sin recargar la página',
+      name: 'historial: guardar un recuerdo en Conocimiento lo muestra en el historial al volver, sin recargar la página',
       fn: async (ctx) => {
-        // The dock keeps each tab: the bot's page, its memory and its history are open side by side, and the memory is the
-        // one that is saved while the history is open.
+        // The memory and the history are panels of the bot's page (S5): the memory is saved on its tab, and the history it
+        // returns to shows the change, without a reload of the page.
         await openBotList(ctx);
         await openBot(ctx, BOT);
-        await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
-        await clickTab(ctx, BOT);
-        await openBotTab(ctx, 'Historial de cambios', '[data-bot-changes]');
-        await clickTab(ctx, `Memoria · ${BOT}`);
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-memory]');
         await visible(ctx, '[data-bot-memory]').waitFor({ timeout: 10000 });
         await markDocument(ctx);
         const text = `Recuerdo con historial ${TAG}.`;
@@ -181,9 +179,9 @@ module.exports = {
         await visible(ctx, '[data-memory-editor]').locator('textarea[name="content"]').fill(text);
         await visible(ctx, '[data-memory-editor]').getByRole('button', { name: 'Guardar', exact: true }).click();
         await ctx.page.getByText('Recuerdo guardado.').first().waitFor({ timeout: 10000 });
-        await clickTab(ctx, `Historial de cambios · ${BOT}`);
+        await openBotTab(ctx, 'Historial', '[data-bot-changes]');
         await visible(ctx, '[data-bot-changes]').filter({ hasText: text }).first().waitFor({ timeout: 10000 });
-        await checkStep(ctx, 'el historial abierto');
+        await checkStep(ctx, 'el historial tras guardar el recuerdo');
       },
     },
     {

@@ -45,14 +45,11 @@ templ TranscriptBody(taskID string, transcript state.Transcript) {
 	for index, item := range transcript.Items {
 		<div id={ transcriptItemID(taskID, index) } class="tr-item">
 			@transcriptItem(taskID, item)
-			if message, ok := item.(state.MessageItem); ok {
-				@transcriptTime(message.Time())
-			}
 		</div>
 	}
 }
 
-// transcriptTime is the sticky note with the date of a message. transcript.js rewrites its text in the reader's time zone.
+// transcriptTime is the sticky note with the date of a message, the last child of its bubble. transcript.js rewrites its text in the reader's time zone.
 templ transcriptTime(at time.Time) {
 	if !at.IsZero() {
 		<time class="posit" datetime={ at.Format(time.RFC3339) }>{ at.Local().Format("02/01 15:04") }</time>
@@ -68,6 +65,7 @@ templ transcriptUser(item state.UserItem) {
 		if item.Text != "" {
 			<pre class="whitespace-pre-wrap break-words">{ item.Text }</pre>
 		}
+		@transcriptTime(item.At)
 	</div>
 }
 
@@ -86,6 +84,7 @@ templ transcriptAssistant(item state.AssistantItem) {
 		if item.Error != nil {
 			@shared.ErrorText(*item.Error)
 		}
+		@transcriptTime(item.At)
 	</div>
 }
 

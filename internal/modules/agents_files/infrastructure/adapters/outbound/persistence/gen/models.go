@@ -169,6 +169,11 @@ type BotScheduleRun struct {
 	Error      string
 }
 
+type BotSearchConsent struct {
+	ID      int64
+	Enabled int64
+}
+
 type BotWebSearch struct {
 	ID       int64
 	Provider string

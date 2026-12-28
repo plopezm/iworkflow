@@ -8,6 +8,7 @@ package inbound
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -17,6 +18,7 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/bots/presentation/components"
 	"iworkflow/internal/modules/bots/presentation/state"
@@ -54,7 +56,10 @@ type UseCases struct {
 	DecidePermission *application.DecidePermission
 	RevokePermission *application.RevokePermission
 	// Workspaces are the workspaces the user assigns to a bot in its settings.
-	Workspaces           *application.WorkspaceAccess
+	Workspaces *application.WorkspaceAccess
+	// LocalSearch is the managed search instance the web search tab shows and refreshes.
+	LocalSearch          outbound.LocalSearchState
+	SetLocalSearch       *application.SetLocalSearch
 	GetWebSearch         *application.GetWebSearch
 	SaveWebSearch        *application.SaveWebSearch
 	DeleteWebSearch      *application.DeleteWebSearch
@@ -68,6 +73,19 @@ type UseCases struct {
 	RemoveMCPServer *application.RemoveMCPServer
 	TestMCPServer   *application.TestMCPServer
 	MarkMCPTools    *application.MarkMCPTools
+	// The first-run dialog of the managed search instance: the stored answer, and the store of the answer of the dialog.
+	GetSearchConsent    *application.GetLocalSearchConsent
+	ChooseSearchConsent *application.ChooseLocalSearch
+	// FirstRunGate tells whether the questions asked before the search dialog are settled. Nil asks no earlier question.
+	FirstRunGate FirstRunGate
+	// Logger reports the reads of the dialog that fail. Nil uses the default logger.
+	Logger *slog.Logger
+}
+
+// FirstRunGate tells whether the first-run questions asked before the search dialog are settled: the mode is chosen, and the
+// agent question is settled. The composition root answers it from the other modules, so this module never imports them.
+type FirstRunGate interface {
+	EarlierQuestionsSettled(ctx context.Context) (bool, error)
 }
 
 // Handlers serves the bots screens and their actions.
@@ -89,6 +107,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Get(state.ProviderEditorPath, h.providerEditor)
 	r.Post(state.ProviderSavePath, h.saveProvider)
 	r.Post("/bots/providers/{id}/delete", h.deleteProvider)
+	h.mountShell(r)
 	h.mountBots(r)
 	h.mountMemory(r)
 	h.mountSkills(r)
@@ -97,12 +116,13 @@ func (h *Handlers) Mount(r chi.Router) {
 	h.mountChat(r)
 	h.mountPermissions(r)
 	h.mountWeb(r)
+	h.mountSearchConsent(r)
 	h.mountMCP(r)
 }
 
-// ProvidersPage is the providers tab: the list and the editor of a new provider.
+// ProvidersPage is the providers tab: the shell with the providers section open.
 func (h *Handlers) ProvidersPage(ctx context.Context) templ.Component {
-	return components.Providers(h.providersScreen(ctx, state.ProvidersScreen{}))
+	return h.sectionPage(ctx, state.SectionProviders)
 }
 
 // providersScreen loads the list. A failure to read a list is shown in the screen, which keeps the other parts.

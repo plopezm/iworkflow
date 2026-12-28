@@ -45,7 +45,7 @@ module.exports = {
         await ctx.page.evaluate(() => { window.__iwfSameDocument = 'kept'; });
 
         // The tab links of the list carry role=button, so they are found by their address.
-        await visible(ctx, '[data-bots-links] a[href="/bots/providers"]').click();
+        await visible(ctx, '[data-bots-section="providers"]').click();
         await visible(ctx, '[data-bots-providers]').waitFor({ timeout: 10000 });
         ctx.assert((await ctx.page.evaluate(() => window.__iwfSameDocument)) === 'kept', 'ir a proveedores recargó el documento');
 
@@ -58,9 +58,14 @@ module.exports = {
         await visible(ctx, '[data-bots-permissions]').waitFor({ timeout: 10000 });
         ctx.assert((await ctx.page.evaluate(() => window.__iwfSameDocument)) === 'kept', 'ir a permisos recargó el documento');
 
+        // The sidebar's Bots entry reopens the bots tab where it was (the dock keeps a tab's state): on Proveedores here.
         await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
-        await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
+        await visible(ctx, '[data-bots-providers]').waitFor({ timeout: 10000 });
         ctx.assert((await ctx.page.evaluate(() => window.__iwfSameDocument)) === 'kept', 'volver a bots recargó el documento');
+        // "Mis bots" of the section row brings the list back, in the same tab.
+        await visible(ctx, '[data-bots-section="bots"]').click();
+        await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
+        ctx.assert((await ctx.page.evaluate(() => window.__iwfSameDocument)) === 'kept', 'volver a la lista de bots recargó el documento');
       },
     },
     {

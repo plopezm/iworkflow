@@ -8,7 +8,6 @@ import (
 
 // The change history is written in English and Spanish, like the schedules screen (see bilingual).
 var (
-	msgLinkChanges           = bilingual("Change history", "Historial de cambios")
 	msgChangesTitle          = bilingual("Change history", "Historial de cambios")
 	msgChangesIntro          = bilingual("What the bot changed in its memory and its skills, newest first. You can undo any change; the undo is recorded too.", "Lo que el bot cambió en su memoria y en sus skills, de más reciente a más antigua. Puedes deshacer cualquier cambio; el deshacer también queda registrado.")
 	msgChangesLimited        = bilingual("Only the 50 most recent changes are listed.", "Solo se muestran los 50 cambios más recientes.")

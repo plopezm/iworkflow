@@ -75,7 +75,7 @@ module.exports = {
       name: 'borrados cancelados: un recuerdo sigue tras cancelar su borrado, sin recargar la página',
       fn: async (ctx) => {
         await openBotPage(ctx);
-        await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-memory]');
         await checkStep(ctx, 'pestaña Memoria');
         await visible(ctx, '[data-bot-memory]').getByRole('button', { name: 'Nuevo recuerdo', exact: true }).click();
         const memoryEditor = visible(ctx, '[data-memory-editor]');
@@ -93,7 +93,7 @@ module.exports = {
       name: 'borrados cancelados: una skill sigue tras cancelar su borrado, sin recargar la página',
       fn: async (ctx) => {
         await openBotPage(ctx);
-        await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+        await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
         await checkStep(ctx, 'pestaña Skills');
         await visible(ctx, '[data-bot-skills]').getByRole('button', { name: 'Nueva skill', exact: true }).click();
         const skillEditor = visible(ctx, '[data-skill-editor]');
@@ -113,7 +113,7 @@ module.exports = {
       name: 'borrados cancelados: una programación sigue tras cancelar su borrado, sin recargar la página',
       fn: async (ctx) => {
         await openBotPage(ctx);
-        await openBotTab(ctx, 'Programaciones', '[data-bot-schedules]');
+        await openBotTab(ctx, 'Automatizaciones', '[data-bot-schedules]');
         await checkStep(ctx, 'pestaña Programaciones');
         await visible(ctx, '[data-bot-schedules]').getByRole('button', { name: 'Nueva programación', exact: true }).click();
         const editor = visible(ctx, '[data-schedule-editor]');

@@ -39,6 +39,8 @@ async function toBotPage(ctx, botId, phone) {
   await sidebarBots(ctx).click();
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
   await visible(ctx, `[data-bot] a[href="/bots/bot/${botId}"]`).click();
+  // The name opens the bot's chat (S5); the settings tab is the page the flow works on.
+  await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
   await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
 }
 
@@ -62,7 +64,7 @@ async function toBotPage(ctx, botId, phone) {
     await openBotList(ctx);
     await markDocument(ctx);
     await fit('lista', '[data-bots-list]');
-    await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).click();
+    await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
     await fillBotEditor(ctx, { name: bot, prompt: 'Responde breve.', provider, model: 'llama3', workdir: WORKDIR, toolsets: [{ value: 'memory', on: true }] });
     await fit('alta', '[data-bot-editor]');
     await visible(ctx, '[data-bot-editor]').getByRole('button', { name: 'Guardar', exact: true }).click();
@@ -73,19 +75,20 @@ async function toBotPage(ctx, botId, phone) {
     await checkStep(ctx, `${label}: bot creado y en la lista`);
 
     // 3. Its page, and an edit of its name.
+    // The name opens the bot in its own tab; its settings tab is the bot form (S8).
     await visible(ctx, '[data-bot]').filter({ hasText: bot }).getByRole('link', { name: bot, exact: true }).click();
+    await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
     await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
     await fit('página del bot', '[data-bot-detail]');
     await checkStep(ctx, `${label}: página del bot`);
-    await visible(ctx, '[data-bot-detail]').getByRole('button', { name: 'Editar', exact: true }).click();
     await fillBotEditor(ctx, { name: renamed });
     await visible(ctx, '[data-bot-editor]').getByRole('button', { name: 'Guardar', exact: true }).click();
     await waitNotice(ctx, 'Bot guardado.');
-    await visible(ctx, '[data-bot-detail]').locator('h2').filter({ hasText: renamed }).waitFor({ timeout: 10000 });
+    await visible(ctx, '[data-bot-header] h1').filter({ hasText: renamed }).waitFor({ timeout: 10000 });
     await checkStep(ctx, `${label}: bot editado`);
 
     // 4. A memory.
-    await openBotTab(ctx, 'Memoria', '[data-bot-memory]');
+    await openBotTab(ctx, 'Conocimiento', '[data-bot-memory]');
     await checkStep(ctx, `${label}: pestaña Memoria`);
     await visible(ctx, '[data-bot-memory]').getByRole('button', { name: 'Nuevo recuerdo', exact: true }).click();
     await visible(ctx, '[data-memory-editor]').locator('textarea[name="content"]').fill(memory);
@@ -98,7 +101,7 @@ async function toBotPage(ctx, botId, phone) {
 
     // 5. A skill: back to the bot's page first (its tabs live there).
     await toBotPage(ctx, botId, phone);
-    await openBotTab(ctx, 'Skills', '[data-bot-skills]');
+    await openBotTab(ctx, 'Conocimiento', '[data-bot-skills]');
     await checkStep(ctx, `${label}: pestaña Skills`);
     await visible(ctx, '[data-bot-skills]').getByRole('button', { name: 'Nueva skill', exact: true }).click();
     await visible(ctx, '[data-skill-editor]').locator('input[name="name"]').fill(skill);

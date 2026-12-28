@@ -18,3 +18,15 @@ ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, base_url = excluded.
 
 -- name: DeleteWebSearch :execrows
 DELETE FROM bot_web_search WHERE id = 1;
+
+-- name: GetSearchConsent :one
+SELECT enabled FROM bot_search_consent WHERE id = 1;
+
+-- name: UpsertSearchConsent :exec
+INSERT INTO bot_search_consent (id, enabled) VALUES (1, ?)
+ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled;
+
+-- name: InsertSearchConsent :execrows
+-- Stores the answer only when none is stored: the first-run dialog must not overwrite a choice made meanwhile.
+INSERT INTO bot_search_consent (id, enabled) VALUES (1, ?)
+ON CONFLICT(id) DO NOTHING;

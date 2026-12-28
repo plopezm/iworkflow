@@ -7,7 +7,7 @@
 //
 // Inventory of the flow (interaction -> element):
 //   chat      send a message that reads the web and then POSTs         -> "S15: ..." (pending, the link to Permisos)
-//   chat      "Revisar permisos" link                                  -> "S15: ..." (moves to the permissions screen by morph)
+//   chat      "Ver permisos" link                                  -> "S15: ..." (moves to the permissions screen by morph)
 //   permisos  Permitir una vez / Denegar on the held POST              -> "S15: permitir una vez..." / "S15: denegar..."
 //   chat      the retry after the answer                               -> "S15: permitir una vez..." / "S15: denegar..."
 //   chat      GET to an address nobody typed                           -> "S15: un GET..."
@@ -63,14 +63,14 @@ async function backToChat(ctx, name) {
   await ctx.page.locator('a.sidebar-nav:visible', { hasText: 'Bots' }).first().click();
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
   await visible(ctx, '[data-bot]').filter({ hasText: name }).getByRole('link', { name, exact: true }).click();
-  await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
   await openBotTab(ctx, 'Chat', '[data-bot-chat]');
   await chatLog(ctx).waitFor({ timeout: 10000 });
 }
 
 // goToPermissions follows the chat's link to the permissions screen (a dock tab, by morph).
 async function goToPermissions(ctx) {
-  await pendingNotice(ctx).getByRole('link', { name: 'Revisar permisos', exact: true }).click();
+  await pendingNotice(ctx).getByRole('link', { name: 'Ver permisos', exact: true }).click();
   await visible(ctx, '[data-bots-permissions]').waitFor({ timeout: 10000 });
 }
 
@@ -132,7 +132,7 @@ module.exports = {
         const before = await modelPosts();
         await sendWebPost(ctx, `[web-post] lee ${PAGE} y luego envía el POST`);
         await checkStep(ctx, 'el POST queda retenido en el chat');
-        ctx.assert((await pendingNotice(ctx).getByRole('link', { name: 'Revisar permisos', exact: true }).getAttribute('href')) === '/bots/permissions', 'el enlace del aviso debe ir a la pantalla de permisos');
+        ctx.assert((await pendingNotice(ctx).getByRole('link', { name: 'Ver permisos', exact: true }).getAttribute('href')) === '/bots/permissions', 'el enlace del aviso debe ir a la pantalla de permisos');
         ctx.assert((await modelPosts()) === before, 'el POST retenido llegó al servidor sin respuesta del usuario');
         await checkStep(ctx, 'el aviso del POST retenido');
 
@@ -219,9 +219,9 @@ module.exports = {
           await pendingNotice(ctx).waitFor({ timeout: 10000 });
           const overflow = await ctx.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           ctx.assert(overflow <= 0, `el chat de 360 px se desplaza ${overflow} px a los lados`);
-          const link = pendingNotice(ctx).getByRole('link', { name: 'Revisar permisos', exact: true });
+          const link = pendingNotice(ctx).getByRole('link', { name: 'Ver permisos', exact: true });
           const box = await link.boundingBox();
-          ctx.assert(box && box.height >= 43.5, `el enlace "Revisar permisos" mide ${box ? Math.round(box.height) : 0} px de alto en 360 px`);
+          ctx.assert(box && box.height >= 43.5, `el enlace "Ver permisos" mide ${box ? Math.round(box.height) : 0} px de alto en 360 px`);
           await checkStep(ctx, 'el aviso en 360 px');
           await shot(ctx, 'bots-s15-pending-360.png');
           await goToPermissions(ctx);

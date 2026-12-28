@@ -31,7 +31,7 @@ func TestWebSourcesReadTheSavedExceptionsWithoutOptions(t *testing.T) {
 	saved := persistence.NewWebSettings(handle)
 	require.NoError(t, saved.AddFetchException(ctx, "bot1", outbound.FetchException{Host: "wiki.internal.example", Port: 8443}))
 
-	_, exceptions, err := newWebSources(newModuleSettings(nil), saved)
+	_, exceptions, err := newWebSources(newModuleSettings(nil), saved, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []outbound.FetchException{{Host: "wiki.internal.example", Port: 8443}}, exceptions.AllowedFor(ctx, "bot1"),
 		"without an option the exceptions come from the saved list, read on each call")
@@ -42,14 +42,14 @@ func TestWebSourcesSearchIsTheStaticOptionOrTheSavedSettings(t *testing.T) {
 	ctx := context.Background()
 	saved := persistence.NewWebSettings(dbtest.New(t))
 
-	search, _, err := newWebSources(newModuleSettings(nil), saved)
+	search, _, err := newWebSources(newModuleSettings(nil), saved, nil)
 	require.NoError(t, err)
 	_, err = search.Search(ctx, "go", 3)
 	require.ErrorIs(t, err, tools.ErrSearchNotConfigured, "nothing saved and no option: search says so")
 
 	static, _, err := newWebSources(newModuleSettings([]ModuleOption{
 		WithSearch(tools.SearchConfig{Provider: tools.SearchSearXNG, BaseURL: "http://127.0.0.1:1"}),
-	}), saved)
+	}), saved, nil)
 	require.NoError(t, err)
 	_, err = static.Search(ctx, "go", 3)
 	require.Error(t, err)
@@ -60,7 +60,7 @@ func TestWebSourcesSearchIsTheStaticOptionOrTheSavedSettings(t *testing.T) {
 func TestWebSourcesRefusesAnUnknownStaticProviderWithoutTheKey(t *testing.T) {
 	_, _, err := newWebSources(newModuleSettings([]ModuleOption{
 		WithSearch(tools.SearchConfig{Provider: "bing", APIKey: "k-SECRET"}),
-	}), persistence.NewWebSettings(dbtest.New(t)))
+	}), persistence.NewWebSettings(dbtest.New(t)), nil)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
 	assert.NotErrorIs(t, err, berrors.ErrInvalidProvider, "a search configuration error is not a provider error")

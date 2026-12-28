@@ -63,7 +63,7 @@ async function saveSchedule(ctx, values) {
 // Opens the bot's schedules tab from its page. The page is opened by a load, then the document is marked.
 async function openSchedules(ctx, name) {
   await openBot(ctx, name);
-  await openBotTab(ctx, 'Programaciones', '[data-bot-schedules]');
+  await openBotTab(ctx, 'Automatizaciones', '[data-bot-schedules]');
   await markDocument(ctx);
 }
 
