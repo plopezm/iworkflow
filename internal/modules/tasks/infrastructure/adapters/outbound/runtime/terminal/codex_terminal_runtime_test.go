@@ -255,3 +255,18 @@ func appendLine(path string, line string) error {
 	}
 	return file.Close()
 }
+
+// A node that predates the codex hook refuses the launch before it starts anything: the launch goes on without the hook.
+func TestCodexLaunchOnAnOlderNodeGoesWithoutTheHook(t *testing.T) {
+	term, nodes := newFakeTerminal(), &fakeNodeAgents{refuseHooks: true}
+	runtime := NewCodexTerminalRuntime(term, testCodex, "/opt/iwf/iworkflow").WithNodeTerminal(nodes)
+	DispatchExits(term, runtime)
+	id := newTask(t)
+	require.NoError(t, runtime.Start(nodeCtx(), id, "/wt", false, models.LaunchOptions{}, &recordingSink{}))
+
+	require.NoError(t, runtime.Send(nodeCtx(), id, models.PromptCommand{Message: "fix"}))
+
+	require.Len(t, nodes.calls(), 1)
+	assert.Empty(t, nodes.calls()[0].program.Hook)
+	assert.Equal(t, []string{"--", "fix"}, nodes.calls()[0].program.Args)
+}

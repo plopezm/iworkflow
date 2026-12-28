@@ -56,7 +56,7 @@ func CodexHome(getenv func(string) string) string {
 func InstallCodexHooks(home string, exe string) (bool, error) {
 	codexConfigMu.Lock()
 	defer codexConfigMu.Unlock()
-	path := filepath.Join(home, codexConfigFile)
+	path := configPath(home)
 	current, mode, exists, err := readCodexConfig(path)
 	if err != nil {
 		return false, err
@@ -82,7 +82,7 @@ func InstallCodexHooks(home string, exe string) (bool, error) {
 		}
 		next += block
 	}
-	if err := writeCodexConfig(home, path, next, mode, exists); err != nil {
+	if err := writeCodexConfig(path, next, mode, exists); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -94,7 +94,7 @@ func InstallCodexHooks(home string, exe string) (bool, error) {
 func RemoveCodexHooks(home string) (bool, error) {
 	codexConfigMu.Lock()
 	defer codexConfigMu.Unlock()
-	path := filepath.Join(home, codexConfigFile)
+	path := configPath(home)
 	current, mode, exists, err := readCodexConfig(path)
 	if err != nil || !exists {
 		return false, err
@@ -108,13 +108,13 @@ func RemoveCodexHooks(home string) (bool, error) {
 		start = begin - 1
 	}
 	next := current[:start] + current[end:]
-	if strings.TrimSpace(next) == "" {
+	if strings.TrimSpace(next) == "" && !linked(filepath.Join(home, codexConfigFile)) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, fmt.Errorf("remove the codex config: %w", err)
 		}
 		return true, nil
 	}
-	if err := writeCodexConfig(home, path, next, mode, exists); err != nil {
+	if err := writeCodexConfig(path, next, mode, exists); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -181,22 +181,80 @@ func locateBlock(content string) (begin int, end int, found bool, err error) {
 	}
 }
 
-// checkNoConflict refuses a config that defines the hooks of one of the block's events in a form the block would add to
-// (an inline table, a dotted key, or a single-bracket table): TOML rejects the file then, and codex would not start.
+// checkNoConflict refuses a config the block could make invalid: it accepts hooks only in the forms that join the block, and
+// refuses in doubt, since a wrong guess would make codex fail to start.
 func checkNoConflict(content string) error {
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "hooks") && strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(trimmed, "hooks")), "=") {
-			return ErrCodexConfigConflict
+	table := ""
+	for _, raw := range strings.Split(content, "\n") {
+		line := strings.TrimSpace(stripComment(raw))
+		if line == "" {
+			continue
 		}
-		for _, event := range codexHookEvents {
-			key := "hooks." + event
-			if trimmed == "["+key+"]" || strings.HasPrefix(trimmed, key+" ") || strings.HasPrefix(trimmed, key+"=") {
+		if strings.HasPrefix(line, "[") {
+			table = strings.Join(strings.Fields(line), "")
+			if !allowedHookHeader(table) {
 				return ErrCodexConfigConflict
 			}
+			continue
+		}
+		key, _, found := strings.Cut(line, "=")
+		key = strings.Trim(strings.Join(strings.Fields(key), ""), `"'`)
+		if !found || strings.HasPrefix(key, "hooks") || (table == "[hooks]" && slices.Contains(codexHookEvents, key)) {
+			return ErrCodexConfigConflict
 		}
 	}
 	return nil
+}
+
+// allowedHookHeader reports whether a table header (spaces removed) may stay next to the block.
+func allowedHookHeader(header string) bool {
+	if !strings.HasPrefix(header, "[hooks") && !strings.HasPrefix(header, "[[hooks") {
+		return true
+	}
+	if header == "[hooks]" || strings.HasPrefix(header, "[hooks.state.") {
+		return true
+	}
+	for _, event := range codexHookEvents {
+		if header == "[[hooks."+event+"]]" || header == "[[hooks."+event+".hooks]]" {
+			return true
+		}
+	}
+	return false
+}
+
+// stripComment cuts a TOML line at its comment: a # outside a quoted string.
+func stripComment(line string) string {
+	quoted := false
+	for i, r := range line {
+		switch {
+		case r == '"':
+			quoted = !quoted
+		case r == '#' && !quoted:
+			return line[:i]
+		}
+	}
+	return line
+}
+
+// configPath is the file config.toml of home, or the target of a symbolic link at it (also when the target does not exist yet).
+func configPath(home string) string {
+	path := filepath.Join(home, codexConfigFile)
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		return target
+	}
+	if target, err := os.Readlink(path); err == nil {
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(home, target)
+		}
+		return target
+	}
+	return path
+}
+
+// linked reports whether path is a symbolic link.
+func linked(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
 }
 
 // readCodexConfig returns the config file of home, its mode, and whether it exists. A missing file is empty.
@@ -217,13 +275,14 @@ func readCodexConfig(path string) (content string, mode os.FileMode, exists bool
 
 // writeCodexConfig writes content as the config of home through a temporary file in the same folder, renamed over the
 // config, so a reader sees the old file or the new one, never a part. The mode of an existing file is kept.
-func writeCodexConfig(home string, path string, content string, mode os.FileMode, exists bool) error {
+func writeCodexConfig(path string, content string, mode os.FileMode, exists bool) error {
+	dir := filepath.Dir(path)
 	if !exists {
-		if err := os.MkdirAll(home, codexHomeMode); err != nil {
+		if err := os.MkdirAll(dir, codexHomeMode); err != nil {
 			return fmt.Errorf("create the codex home: %w", err)
 		}
 	}
-	tmp, err := os.CreateTemp(home, ".config.toml.iwf-*")
+	tmp, err := os.CreateTemp(dir, ".config.toml.iwf-*")
 	if err != nil {
 		return fmt.Errorf("write the codex config: %w", err)
 	}

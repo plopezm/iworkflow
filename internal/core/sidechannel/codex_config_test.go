@@ -103,10 +103,14 @@ func TestInstallReplacesTheBlockWhenTheBinaryMoves(t *testing.T) {
 // A user's hooks table in a form the block would conflict with is refused, and the file is left as it was.
 func TestInstallRefusesAConflictingHooksDefinition(t *testing.T) {
 	cases := map[string]string{
-		"inline":    "hooks = { Stop = [] }\n",
-		"dotted":    "hooks.Stop = []\n",
-		"single":    "[hooks.Stop]\nx = 1\n",
-		"unmatched": codexBeginMarker + "\n",
+		"inline":       "hooks = { Stop = [] }\n",
+		"dotted":       "hooks.Stop = []\n",
+		"single":       "[hooks.Stop]\nx = 1\n",
+		"unmatched":    codexBeginMarker + "\n",
+		"table key":    "[hooks]\nStop = []\n",
+		"comment head": "[hooks.Stop] # mine\n",
+		"inner spaces": "[ hooks . Stop ]\n",
+		"quoted key":   "\"hooks\".Stop = []\n",
 	}
 	for name, body := range cases {
 		home := t.TempDir()
@@ -158,4 +162,27 @@ func TestCodexHomeFollowsTheEnvironment(t *testing.T) {
 // The command is one shell word for the binary path, quoted so a space or a quote in it cannot split it.
 func TestShellQuoteKeepsThePathOneWord(t *testing.T) {
 	assert.Equal(t, "'/a b/it'\\''s'", shellQuote("/a b/it's"))
+}
+
+// A config.toml that is a symbolic link is written through: the link stays and its target gets the block.
+func TestInstallWritesThroughASymbolicLink(t *testing.T) {
+	home, real := t.TempDir(), t.TempDir()
+	target := filepath.Join(real, "settings.toml")
+	require.NoError(t, os.WriteFile(target, []byte("model = \"gpt-x\"\n"), 0o600))
+	require.NoError(t, os.Symlink(target, filepath.Join(home, codexConfigFile)))
+
+	_, err := InstallCodexHooks(home, testExe)
+	require.NoError(t, err)
+	info, err := os.Lstat(filepath.Join(home, codexConfigFile))
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&os.ModeSymlink, "the link is kept")
+	raw, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), codexBeginMarker)
+
+	_, err = RemoveCodexHooks(home)
+	require.NoError(t, err)
+	raw, err = os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, "model = \"gpt-x\"\n", string(raw))
 }

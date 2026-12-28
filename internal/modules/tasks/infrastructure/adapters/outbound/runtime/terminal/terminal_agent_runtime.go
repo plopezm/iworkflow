@@ -3,12 +3,14 @@ package terminal
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"sync"
 	"unicode/utf16"
 
 	"iworkflow/internal/core/env"
+	"iworkflow/internal/core/relayproto"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
@@ -312,7 +314,13 @@ func (a *TerminalAgentRuntime) spawnOnNode(ctx context.Context, taskID models.Ta
 	args := a.profile.flags(record.resume, channelLaunch{}, options, message)
 	// The call carries the node of the launch, as the launch that recorded it did.
 	nodeCtx := outbound.WithWorktreeNode(ctx, record.node)
-	_, err := a.nodes.SpawnOnNode(nodeCtx, taskID, outbound.NodeProgram{Name: a.profile.nodeProgram, Args: args, Hook: a.profile.nodeHook})
+	program := outbound.NodeProgram{Name: a.profile.nodeProgram, Args: args, Hook: a.profile.nodeHook}
+	_, err := a.nodes.SpawnOnNode(nodeCtx, taskID, program)
+	if program.Hook != "" && refusedAsInvalid(err) {
+		// A node that predates the hook kind refuses before it starts anything: the program runs without the hook.
+		program.Hook = ""
+		_, err = a.nodes.SpawnOnNode(nodeCtx, taskID, program)
+	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -326,6 +334,12 @@ func (a *TerminalAgentRuntime) spawnOnNode(ctx context.Context, taskID models.Ta
 		record.phase = phaseRunning
 	}
 	return nil
+}
+
+// refusedAsInvalid reports whether a node refused a launch as an invalid request, which it does before it starts the program.
+func refusedAsInvalid(err error) bool {
+	var refused *relayproto.RemoteError
+	return errors.As(err, &refused) && refused.Code == relayproto.CodeInvalidRequest
 }
 
 // Stop ends the program of the task and waits for its end: the terminal session is closed, and the ProcessExited

@@ -521,3 +521,17 @@ func TestAFailedResumeDoesNotReplaceTheSavedThread(t *testing.T) {
 	assert.Equal(t, []models.AgentEvent{models.AgentSessionChanged{SessionRef: "thr-new"}}, events, "the new thread is the session of this run")
 	assert.Empty(t, threads, "the new thread is not saved over the thread that failed to resume")
 }
+
+// A resume refused because the thread is gone (it no longer exists in codex) saves the thread that replaces it, so the
+// next start does not retry the missing one forever.
+func TestAGoneThreadIsReplacedInTheSavedThread(t *testing.T) {
+	saved := "thr-gone"
+	var threads []string
+	p := newAppServerProtocol(appServerConfig{cwd: "/wt", resumeThread: &saved}, func(id string) { threads = append(threads, id) })
+	p.Start()
+	feed(p, `{"id":1,"result":{}}`)
+	feed(p, `{"id":2,"error":{"message":"no rollout found for thread id thr-gone"}}`)
+
+	feed(p, `{"id":3,"result":{"thread":{"id":"thr-new"}}}`)
+	assert.Equal(t, []string{"thr-new"}, threads)
+}

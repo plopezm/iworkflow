@@ -40,6 +40,7 @@ const (
 	toolFileChange     = "edit"
 	toolWebSearch      = "web_search"
 	toolImageView      = "view_image"
+	threadGoneText     = "no rollout found"
 )
 
 // appServerConfig is what the thread and its turns are opened with.
@@ -106,8 +107,8 @@ type appServerProtocol struct {
 	thinking  string
 	approvals map[string]appApproval
 	onThread  func(threadID string)
-	// fallbackThread is set once a refused resume was replaced by a new thread. That thread is not saved for the task, so the
-	// id that failed to resume stays the saved one.
+	// fallbackThread is set when a resume failed for another reason than a missing thread: the thread that replaces it is not
+	// saved, so the id that failed stays the saved one and a later resume can still reach it.
 	fallbackThread bool
 }
 
@@ -311,7 +312,8 @@ func (p *appServerProtocol) replyFailed(kind appRequestKind, message string) []m
 		return p.fail("no se pudo abrir la sesión de codex: " + message)
 	case rpcThreadResume:
 		p.config.resumeThread = nil
-		p.fallbackThread = true
+		// A thread codex no longer has is replaced in the saved id; any other refusal keeps the saved id for a later retry.
+		p.fallbackThread = !strings.Contains(message, threadGoneText)
 		p.sendThreadStart()
 		return []models.AgentEvent{models.Notice{Level: models.NoticeWarning, Message: "no se pudo reanudar la sesión de codex: empieza una sesión nueva, sin el historial anterior."}}
 	case rpcTurnStart:
