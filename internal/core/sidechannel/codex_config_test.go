@@ -186,3 +186,82 @@ func TestInstallWritesThroughASymbolicLink(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "model = \"gpt-x\"\n", string(raw))
 }
+
+// The reviewer's case: a quoted hooks header is the table hooks, so the appended Stop group would make the config invalid.
+// Nothing is written.
+func TestInstallRefusesAQuotedHooksHeaderThatTheBlockWouldBreak(t *testing.T) {
+	home := t.TempDir()
+	body := "[\"hooks\"]\nStop = []\n"
+	require.NoError(t, os.WriteFile(filepath.Join(home, codexConfigFile), []byte(body), 0o600))
+
+	changed, err := InstallCodexHooks(home, testExe)
+
+	assert.ErrorIs(t, err, ErrCodexConfigConflict)
+	assert.False(t, changed)
+	assert.Equal(t, body, readConfig(t, home))
+}
+
+// Multi-line arrays and strings outside the hooks are the user's: the block joins them, and removing it restores them byte
+// for byte. A multi-line string that looks like a hooks table is text, not a table.
+func TestInstallAcceptsMultiLineValuesOutsideHooks(t *testing.T) {
+	home := t.TempDir()
+	original := "model_instructions = \"\"\"\nKeep [hooks.Stop] as text.\nhooks = { Stop = [] }\n\"\"\"\nargs = [\n  \"a\",\n  \"b\",\n]\n\n[profiles.x]\nnote = '''\n[[hooks.Stop]]\n'''\n"
+	require.NoError(t, os.WriteFile(filepath.Join(home, codexConfigFile), []byte(original), 0o600))
+
+	changed, err := InstallCodexHooks(home, testExe)
+
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.True(t, strings.HasPrefix(readConfig(t, home), original+"\n"+codexBeginMarker))
+
+	_, err = RemoveCodexHooks(home)
+	require.NoError(t, err)
+	assert.Equal(t, original, readConfig(t, home))
+}
+
+// A config that does not parse is not written to: the block would only add to what codex cannot read.
+func TestInstallRefusesAConfigThatDoesNotParse(t *testing.T) {
+	home := t.TempDir()
+	body := "model = \n"
+	require.NoError(t, os.WriteFile(filepath.Join(home, codexConfigFile), []byte(body), 0o600))
+
+	changed, err := InstallCodexHooks(home, testExe)
+
+	assert.Error(t, err)
+	assert.False(t, changed)
+	assert.Equal(t, body, readConfig(t, home))
+}
+
+// The check of a write refuses one that changes a value of the user, even when the result still parses; the hook groups alone
+// may differ.
+func TestCheckCodexWriteRefusesAChangedUserValue(t *testing.T) {
+	group := "[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = \"command\"\ncommand = \"'/x' side-channel codex --event Stop\"\n"
+
+	assert.NoError(t, checkCodexWrite("model = \"a\"\n", "model = \"a\"\n"+group, 1))
+	assert.ErrorIs(t, checkCodexWrite("model = \"a\"\n", "model = \"b\"\n"+group, 1), ErrCodexConfigConflict)
+	assert.ErrorIs(t, checkCodexWrite("model = \"a\"\n", "model = \"a\"\n"+group+group, 1), ErrCodexConfigConflict)
+}
+
+// Content codex writes between the markers (its own hook state, say) is kept when the block is replaced and when it is removed.
+func TestReplacementAndRemovalKeepCodexContentInsideTheBlock(t *testing.T) {
+	home := t.TempDir()
+	_, err := InstallCodexHooks(home, testExe)
+	require.NoError(t, err)
+	state := "[hooks.state.\"some-key\"]\nenabled = true\n"
+	config := readConfig(t, home)
+	withState := strings.Replace(config, codexEndMarker+"\n", state+codexEndMarker+"\n", 1)
+	require.NotEqual(t, config, withState)
+	require.NoError(t, os.WriteFile(filepath.Join(home, codexConfigFile), []byte(withState), 0o600))
+
+	_, err = InstallCodexHooks(home, "/usr/local/bin/iworkflow")
+
+	require.NoError(t, err)
+	replaced := readConfig(t, home)
+	assert.Equal(t, 1, strings.Count(replaced, codexBeginMarker))
+	assert.Contains(t, replaced, state)
+	assert.Contains(t, replaced, "command = \"'/usr/local/bin/iworkflow' side-channel codex --event Stop\"")
+
+	_, err = RemoveCodexHooks(home)
+	require.NoError(t, err)
+	assert.Equal(t, state, readConfig(t, home))
+}

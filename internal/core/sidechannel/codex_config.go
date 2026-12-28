@@ -6,16 +6,19 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
+
+	toml "github.com/pelletier/go-toml/v2"
 )
 
 const (
 	// codexConfigFile is the config file of the codex home.
 	codexConfigFile = "config.toml"
-	// codexBeginMarker and codexEndMarker delimit the block iworkflow owns in config.toml. Only the lines between them are
-	// ever replaced or removed; everything else in the file is the user's.
+	// codexBeginMarker and codexEndMarker delimit the block iworkflow owns in config.toml. Only the hook groups between them
+	// are ever replaced or removed; any other line between them is kept, since codex may write its own there.
 	codexBeginMarker = "# >>> iworkflow codex status hooks >>>"
 	codexEndMarker   = "# <<< iworkflow codex status hooks <<<"
 	codexHomeMode    = 0o700
@@ -26,12 +29,23 @@ const (
 // userPromptSubmit, stop, permissionRequest and postToolUse; the names are the table keys of the config.
 var codexHookEvents = []string{"UserPromptSubmit", "Stop", "PermissionRequest", "PostToolUse"}
 
+// codexBlockNotes are the comment lines that open the block. They are the block's own text: a rewrite drops them and writes
+// them again.
+var codexBlockNotes = []string{
+	"# Added by iworkflow: codex reports the task status (running, settled, needs attention) through these hooks.\n",
+	"# Codex runs them only after you approve them in its own hook review. Delete this block to turn them off.\n",
+	"# iworkflow rewrites its own hook groups between the markers; any other line between them is kept.\n",
+}
+
 // codexConfigMu serialises the writers of config.toml in this process.
 var codexConfigMu sync.Mutex
 
 var (
-	// ErrCodexConfigConflict means the user's config defines a hooks table in a form the block cannot join. Nothing is written.
+	// ErrCodexConfigConflict means a write would leave the user's config invalid or change a value that is not an iworkflow hook
+	// group. Nothing is written.
 	ErrCodexConfigConflict = errors.New("the codex config defines the hooks in a form iworkflow cannot add to")
+	// ErrCodexConfigInvalid means the existing config does not parse as TOML. Nothing is written.
+	ErrCodexConfigInvalid = errors.New("the codex config does not parse")
 	// ErrCodexBlockBroken means the block iworkflow owns is only half there (one marker). Nothing is written.
 	ErrCodexBlockBroken = errors.New("the iworkflow block of the codex config is broken")
 )
@@ -50,9 +64,10 @@ func CodexHome(getenv func(string) string) string {
 }
 
 // InstallCodexHooks makes the block of config.toml under home hook the codex events to exe. The block goes at the end of the
-// file, after the user's settings and hooks, so the position of the user's own hooks is not changed. It reports whether the
-// file changed: a block that is already the one it would write is left alone, which keeps the approval codex gave to it.
-// The write is atomic: a temporary file is renamed over config.toml.
+// file, after the user's settings and hooks, so the position of the user's own hooks is not changed. A block that is already
+// there keeps the lines codex wrote between its markers. It reports whether the file changed: a block that is already the one
+// it would write is left alone, which keeps the approval codex gave to it. A config that does not parse, or a write that would
+// change anything but the hook groups, is refused. The write is atomic: a temporary file is renamed over config.toml.
 func InstallCodexHooks(home string, exe string) (bool, error) {
 	codexConfigMu.Lock()
 	defer codexConfigMu.Unlock()
@@ -61,26 +76,25 @@ func InstallCodexHooks(home string, exe string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	block := codexBlock(exe)
 	begin, end, found, err := locateBlock(current)
 	if err != nil {
 		return false, err
 	}
 	var next string
 	if found {
-		if current[begin:end] == block {
-			return false, nil
-		}
-		next = current[:begin] + block + current[end:]
+		next = current[:begin] + codexBlock(exe, blockExtra(current[begin:end])) + current[end:]
 	} else {
-		if err := checkNoConflict(current); err != nil {
-			return false, err
-		}
 		next = current
 		if next != "" {
 			next += "\n"
 		}
-		next += block
+		next += codexBlock(exe, "")
+	}
+	if err := checkCodexWrite(current, next, len(codexHookEvents)); err != nil {
+		return false, err
+	}
+	if next == current {
+		return false, nil
 	}
 	if err := writeCodexConfig(path, next, mode, exists); err != nil {
 		return false, err
@@ -88,9 +102,9 @@ func InstallCodexHooks(home string, exe string) (bool, error) {
 	return true, nil
 }
 
-// RemoveCodexHooks removes the block from config.toml under home and reports whether it changed. The newline that
-// InstallCodexHooks put before the block goes too, so an install followed by a remove restores the file byte for byte. A
-// file that is empty after the removal is deleted.
+// RemoveCodexHooks removes the hook groups of the block from config.toml under home and reports whether it changed. The newline
+// that InstallCodexHooks put before the block goes too, so an install followed by a remove restores the file byte for byte.
+// Lines codex wrote between the markers are kept where the block was. A file that is empty after the removal is deleted.
 func RemoveCodexHooks(home string) (bool, error) {
 	codexConfigMu.Lock()
 	defer codexConfigMu.Unlock()
@@ -103,11 +117,15 @@ func RemoveCodexHooks(home string) (bool, error) {
 	if err != nil || !found {
 		return false, err
 	}
+	extra := blockExtra(current[begin:end])
 	start := begin
-	if begin > 0 && current[begin-1] == '\n' {
+	if extra == "" && begin > 0 && current[begin-1] == '\n' {
 		start = begin - 1
 	}
-	next := current[:start] + current[end:]
+	next := current[:start] + extra + current[end:]
+	if err := checkCodexWrite(current, next, 0); err != nil {
+		return false, err
+	}
 	if strings.TrimSpace(next) == "" && !linked(filepath.Join(home, codexConfigFile)) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, fmt.Errorf("remove the codex config: %w", err)
@@ -121,17 +139,19 @@ func RemoveCodexHooks(home string) (bool, error) {
 }
 
 // codexBlock is the text of the block that hooks the codex events to exe. The command is the same for every task: it names
-// the binary, the target and the event. The events file of a task travels in the environment.
-func codexBlock(exe string) string {
+// the binary, the target and the event. The events file of a task travels in the environment. extra is the lines codex wrote
+// between the markers; they follow the hook groups.
+func codexBlock(exe string, extra string) string {
 	var b strings.Builder
 	b.WriteString(codexBeginMarker + "\n")
-	b.WriteString("# Added by iworkflow: codex reports the task status (running, settled, needs attention) through these hooks.\n")
-	b.WriteString("# Codex runs them only after you approve them in its own hook review. Delete this block to turn them off.\n")
-	b.WriteString("# iworkflow replaces what is between the markers; keep your own settings outside them.\n")
+	for _, note := range codexBlockNotes {
+		b.WriteString(note)
+	}
 	for _, event := range codexHookEvents {
 		command := shellQuote(exe) + " " + Command + " " + CodexTarget + " " + CodexEventFlag + " " + event
 		fmt.Fprintf(&b, "[[hooks.%s]]\n[[hooks.%s.hooks]]\ntype = \"command\"\ncommand = \"%s\"\n", event, event, tomlEscape(command))
 	}
+	b.WriteString(extra)
 	b.WriteString(codexEndMarker + "\n")
 	return b.String()
 }
@@ -181,59 +201,171 @@ func locateBlock(content string) (begin int, end int, found bool, err error) {
 	}
 }
 
-// checkNoConflict refuses a config the block could make invalid: it accepts hooks only in the forms that join the block, and
-// refuses in doubt, since a wrong guess would make codex fail to start.
-func checkNoConflict(content string) error {
-	table := ""
-	for _, raw := range strings.Split(content, "\n") {
-		line := strings.TrimSpace(stripComment(raw))
-		if line == "" {
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			table = strings.Join(strings.Fields(line), "")
-			if !allowedHookHeader(table) {
-				return ErrCodexConfigConflict
-			}
-			continue
-		}
-		key, _, found := strings.Cut(line, "=")
-		key = strings.Trim(strings.Join(strings.Fields(key), ""), `"'`)
-		if !found || strings.HasPrefix(key, "hooks") || (table == "[hooks]" && slices.Contains(codexHookEvents, key)) {
-			return ErrCodexConfigConflict
+// blockExtra returns the lines between the markers of a block (region, from its begin line to its end line) that are not the
+// block's own: its notes and its hook groups. What codex wrote there is returned as it is, for it is kept.
+func blockExtra(region string) string {
+	lines := strings.SplitAfter(region, "\n")
+	if last := len(lines) - 1; lines[last] == "" {
+		lines = lines[:last]
+	}
+	inner := lines[1 : len(lines)-1]
+	var extra strings.Builder
+	for i := 0; i < len(inner); i++ {
+		switch {
+		case slices.Contains(codexBlockNotes, inner[i]):
+		case i+4 <= len(inner) && isOwnGroupLines(inner[i:i+4]):
+			i += 3
+		default:
+			extra.WriteString(inner[i])
 		}
 	}
-	return nil
+	return extra.String()
 }
 
-// allowedHookHeader reports whether a table header (spaces removed) may stay next to the block.
-func allowedHookHeader(header string) bool {
-	if !strings.HasPrefix(header, "[hooks") && !strings.HasPrefix(header, "[[hooks") {
-		return true
-	}
-	if header == "[hooks]" || strings.HasPrefix(header, "[hooks.state.") {
-		return true
-	}
+// isOwnGroupLines reports whether four lines are one hook group the block writes: its event header, its command header, the
+// command type and the command.
+func isOwnGroupLines(lines []string) bool {
 	for _, event := range codexHookEvents {
-		if header == "[[hooks."+event+"]]" || header == "[[hooks."+event+".hooks]]" {
+		if lines[0] == "[[hooks."+event+"]]\n" && lines[1] == "[[hooks."+event+".hooks]]\n" && lines[2] == "type = \"command\"\n" &&
+			strings.HasPrefix(lines[3], "command = \"'") && strings.HasSuffix(lines[3], tomlEscape(" "+Command+" "+CodexTarget+" "+CodexEventFlag+" "+event)+"\"\n") {
 			return true
 		}
 	}
 	return false
 }
 
-// stripComment cuts a TOML line at its comment: a # outside a quoted string.
-func stripComment(line string) string {
-	quoted := false
-	for i, r := range line {
+// checkCodexWrite refuses a write the codex config cannot take: a before that does not parse, an after that does not parse,
+// an after that changes any value other than the iworkflow hook groups, or one that does not hold exactly groups of them.
+func checkCodexWrite(before string, after string, groups int) error {
+	was, err := parseCodexConfig(before)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrCodexConfigInvalid, err)
+	}
+	now, err := parseCodexConfig(after)
+	if err != nil {
+		return fmt.Errorf("%w: the write would make it invalid: %w", ErrCodexConfigConflict, err)
+	}
+	if !reflect.DeepEqual(withoutOwnGroups(was), withoutOwnGroups(now)) {
+		return fmt.Errorf("%w: the write would change a value outside the iworkflow hook groups", ErrCodexConfigConflict)
+	}
+	if n := countOwnGroups(now); n != groups {
+		return fmt.Errorf("%w: the write would leave %d iworkflow hook groups, want %d", ErrCodexConfigConflict, n, groups)
+	}
+	return nil
+}
+
+// parseCodexConfig parses content as TOML into plain values: tables are map[string]any and arrays are []any.
+func parseCodexConfig(content string) (map[string]any, error) {
+	doc := map[string]any{}
+	if err := toml.Unmarshal([]byte(content), &doc); err != nil {
+		return nil, fmt.Errorf("parse the codex config: %w", err)
+	}
+	return plainTOML(doc).(map[string]any), nil
+}
+
+// plainTOML converts the array-of-tables values of the parser to []any, so that every array has one type.
+func plainTOML(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = plainTOML(item)
+		}
+		return out
+	case []map[string]any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = plainTOML(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = plainTOML(item)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+// withoutOwnGroups returns doc without the hook groups iworkflow writes. Every other value is kept, so two documents are equal
+// here when they differ only by those groups.
+func withoutOwnGroups(doc map[string]any) map[string]any {
+	out := make(map[string]any, len(doc))
+	for key, value := range doc {
+		out[key] = value
+	}
+	hooks, ok := doc["hooks"].(map[string]any)
+	if !ok {
+		return out
+	}
+	kept := make(map[string]any, len(hooks))
+	for key, value := range hooks {
+		kept[key] = value
+	}
+	for _, event := range codexHookEvents {
+		groups, ok := hooks[event].([]any)
+		if !ok {
+			continue
+		}
+		var rest []any
+		for _, group := range groups {
+			if !isOwnGroup(group, event) {
+				rest = append(rest, group)
+			}
+		}
 		switch {
-		case r == '"':
-			quoted = !quoted
-		case r == '#' && !quoted:
-			return line[:i]
+		case len(rest) == len(groups):
+		case len(rest) == 0:
+			delete(kept, event)
+		default:
+			kept[event] = rest
 		}
 	}
-	return line
+	if len(kept) == 0 {
+		delete(out, "hooks")
+	} else {
+		out["hooks"] = kept
+	}
+	return out
+}
+
+// countOwnGroups counts the hook groups iworkflow writes in doc.
+func countOwnGroups(doc map[string]any) int {
+	hooks, ok := doc["hooks"].(map[string]any)
+	if !ok {
+		return 0
+	}
+	count := 0
+	for _, event := range codexHookEvents {
+		groups, _ := hooks[event].([]any)
+		for _, group := range groups {
+			if isOwnGroup(group, event) {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// isOwnGroup reports whether group, a hook group of event, is one the block writes: one command hook that runs the binary with
+// this event. The binary path may differ from the one of the current install.
+func isOwnGroup(group any, event string) bool {
+	table, ok := group.(map[string]any)
+	if !ok || len(table) != 1 {
+		return false
+	}
+	hooks, ok := table["hooks"].([]any)
+	if !ok || len(hooks) != 1 {
+		return false
+	}
+	hook, ok := hooks[0].(map[string]any)
+	if !ok || len(hook) != 2 || hook["type"] != "command" {
+		return false
+	}
+	command, ok := hook["command"].(string)
+	return ok && strings.HasPrefix(command, "'") && strings.HasSuffix(command, " "+Command+" "+CodexTarget+" "+CodexEventFlag+" "+event)
 }
 
 // configPath is the file config.toml of home, or the target of a symbolic link at it (also when the target does not exist yet).
