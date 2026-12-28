@@ -49,17 +49,29 @@ func BotsURL(accountID string) string { return CardURL(accountID) + "/bots" }
 // DisconnectURL is the route that removes an account and its secrets.
 func DisconnectURL(accountID string) string { return CardURL(accountID) + "/disconnect" }
 
+// PollURL is the route a pending card refreshes from. The poll keeps the confirmation of a disconnect and the notice the card
+// shows, so a refresh never morphs them away.
+func PollURL(card state.Card) string {
+	query := url.Values{}
+	if card.Confirm {
+		query.Set("confirm", "disconnect")
+	}
+	if card.Notice != "" {
+		query.Set("notice", string(card.Notice))
+	}
+	poll := CardURL(card.ID)
+	if len(query) > 0 {
+		poll += "?" + query.Encode()
+	}
+	return poll
+}
+
 // cardAttrs are the attributes of a card: while a sign-in is pending the card refreshes itself by morph until it ends, and the
 // card of a connect answer carries the URL the browser opens once.
 func cardAttrs(card state.Card) templ.Attributes {
 	attrs := templ.Attributes{"data-cloud-account": card.ID}
 	if card.Pending {
-		poll := CardURL(card.ID)
-		if card.Confirm {
-			// The poll keeps the confirmation, so a refresh never morphs the disconnect question away.
-			poll += "?confirm=disconnect"
-		}
-		attrs["hx-get"] = poll
+		attrs["hx-get"] = PollURL(card)
 		attrs["hx-trigger"] = "every 2s"
 		attrs["hx-swap"] = "morph:outerHTML"
 		attrs["hx-sync"] = "this:replace"

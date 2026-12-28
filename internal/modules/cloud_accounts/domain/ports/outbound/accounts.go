@@ -19,6 +19,9 @@ type AccountStore interface {
 	Delete(ctx context.Context, id string) error
 	// SetConnection stores the connection state only; errors.ErrAccountNotFound when it does not exist.
 	SetConnection(ctx context.Context, id string, connected bool, lastError string) error
+	// SetLastError stores the safe last error only, leaving the connection state as it is; errors.ErrAccountNotFound when it
+	// does not exist. A failed sign-in uses it, so it never writes back a connection state it read earlier.
+	SetLastError(ctx context.Context, id string, lastError string) error
 	// SetBots replaces the bots of the account; errors.ErrBotNotFound when a bot does not exist.
 	SetBots(ctx context.Context, id string, botIDs []string) error
 	// ListForBot returns the accounts assigned to one bot, ordered by alias.

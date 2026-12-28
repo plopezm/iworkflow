@@ -23,6 +23,19 @@ const (
 	NoticeDisconnected  Notice = "disconnected"
 )
 
+// NoticeOf returns the notice a value names, or false for an unknown value or none. The screen reads a notice from a URL this
+// way, so only the notices of the screen are ever rendered.
+func NoticeOf(value string) (Notice, bool) {
+	for _, notice := range []Notice{
+		NoticeAccountAdded, NoticePasswordSaved, NoticeSecretSaved, NoticeBotsSaved, NoticeSignInStarted, NoticeDisconnected,
+	} {
+		if string(notice) == value {
+			return notice, true
+		}
+	}
+	return "", false
+}
+
 // HelpKey names the setup help of a kind and sign-in.
 type HelpKey string
 

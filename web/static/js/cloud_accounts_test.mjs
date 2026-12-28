@@ -3,7 +3,7 @@
 // cloud_accounts.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OPEN_URL_ATTRIBUTE, isHTTPS, openSignIns, signInCardsToOpen } from './cloud_accounts.js';
+import { OPEN_URL_ATTRIBUTE, isHTTPS, keepsUnsavedBot, openSignIns, signInCardsToOpen } from './cloud_accounts.js';
 
 // fakeCard is the part of an element the module reads and writes.
 function fakeCard(attributes) {
@@ -54,4 +54,22 @@ test('a card without the attribute, or with an unsafe one, opens nothing', () =>
 test('a card that was already opened is not listed again', () => {
   const card = fakeCard({ [OPEN_URL_ATTRIBUTE]: 'https://login.example.com/auth', 'data-cloud-opened': 'true' });
   assert.deepEqual(signInCardsToOpen(fakeRoot([card])), []);
+});
+
+// fakeBot is a bot checkbox: checked is what the user sees, defaultChecked is what the server rendered.
+function fakeBot(checked, defaultChecked) {
+  return { checked, defaultChecked, matches: (selector) => selector === 'input[type="checkbox"][name="bot"]' };
+}
+
+test('a bot the user changed is kept against a refresh that has nothing new for it', () => {
+  assert.equal(keepsUnsavedBot(fakeBot(false, true), fakeBot(true, true)), true);
+});
+
+test('a bot the server changed meanwhile is morphed, even when the user changed it too', () => {
+  assert.equal(keepsUnsavedBot(fakeBot(false, true), fakeBot(true, false)), false);
+});
+
+test('an unchanged bot, or any other node, is morphed as usual', () => {
+  assert.equal(keepsUnsavedBot(fakeBot(true, true), fakeBot(true, true)), false);
+  assert.equal(keepsUnsavedBot({ checked: false, defaultChecked: true, matches: () => false }, fakeBot(true, true)), false);
 });

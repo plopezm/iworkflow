@@ -39,8 +39,8 @@ func (s botSources) IntegrationsOf(ctx context.Context, botID string, only strin
 	for index, source := range s {
 		own, err := source.IntegrationsOf(ctx, botID, only)
 		if err != nil {
-			if cancelled(ctx, err) {
-				return nil, fmt.Errorf("read the integrations of a source: %w", err)
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("read the integrations of a source: %w", ctx.Err())
 			}
 			failures = append(failures, err)
 			if only == "" {
@@ -58,11 +58,6 @@ func (s botSources) IntegrationsOf(ctx context.Context, botID string, only strin
 		return nil, fmt.Errorf("%w: %s", berrors.ErrIntegrationUnavailable, newRedactor(nil).cause(errors.Join(failures...)))
 	}
 	return out, nil
-}
-
-// cancelled reports whether a source failed because the call was cancelled or ran out of time.
-func cancelled(ctx context.Context, err error) bool {
-	return ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // unavailableSource stands for a source whose integrations could not be read. It is listed as not configured with its cause,

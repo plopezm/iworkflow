@@ -60,7 +60,7 @@ func NewHandlers(deps Deps) *Handlers {
 //
 //	GET  /cloud-accounts/fields                          the form fields of a kind and sign-in (?kind=&auth=)
 //	POST /cloud-accounts/accounts                        add an account (form)
-//	GET  /cloud-accounts/accounts/{id}                   the card of an account (?confirm=disconnect asks first)
+//	GET  /cloud-accounts/accounts/{id}                   the card of an account (?confirm=disconnect asks first, ?notice= keeps a notice)
 //	POST /cloud-accounts/accounts/{id}/connect           start the browser sign-in
 //	POST /cloud-accounts/accounts/{id}/password          store the password of a password account
 //	POST /cloud-accounts/accounts/{id}/client-secret     store the client secret of an OAuth account
@@ -124,11 +124,17 @@ func (h *Handlers) createAccount(w http.ResponseWriter, r *http.Request) {
 	h.renderSection(w, r, view)
 }
 
-// showCard redraws the card of an account. ?confirm=disconnect asks before the account is removed.
+// showCard redraws the card of an account. ?confirm=disconnect asks before the account is removed, and ?notice= keeps the notice
+// the card showed when a pending card refreshes itself. A "sign-in started" notice ends with the sign-in it announces.
 func (h *Handlers) showCard(w http.ResponseWriter, r *http.Request) {
-	confirm := r.URL.Query().Get("confirm") == "disconnect"
+	query := r.URL.Query()
+	confirm := query.Get("confirm") == "disconnect"
+	notice, known := state.NoticeOf(query.Get("notice"))
 	h.renderCard(w, r, chi.URLParam(r, "id"), func(card *state.Card) {
 		card.Confirm = confirm
+		if known && (card.Pending || notice != state.NoticeSignInStarted) {
+			card.Notice = notice
+		}
 	})
 }
 

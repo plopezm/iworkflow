@@ -10,7 +10,7 @@ import { requestFrom } from './htmx_source.js';
 import { isBackdropClick } from './backdrop_click.js';
 import { installPermissionsGuard } from './permissions_guard.js';
 import { installBotsHistory } from './bots_history.js';
-import { installCloudAccountOpen } from './cloud_accounts.js';
+import { installCloudAccountMorphKeep, installCloudAccountOpen } from './cloud_accounts.js';
 import { installBotsTabs } from './bots_tabs.js';
 import { installMcpKind } from './bots_mcp_kind.js';
 import {
@@ -765,6 +765,7 @@ installBotsHistory();
 // The Settings screen opens the sign-in page of a cloud account once, in a new tab (see cloud_accounts.js). It does nothing on a
 // page without that card.
 installCloudAccountOpen();
+installCloudAccountMorphKeep();
 
 // A bot's page keeps the tab the user leaves, hidden, so coming back shows the same panel (bots_tabs.js, S11).
 installBotsTabs();

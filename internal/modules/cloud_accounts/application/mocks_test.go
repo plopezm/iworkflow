@@ -76,6 +76,17 @@ func (s *fakeStore) SetConnection(_ context.Context, id string, connected bool, 
 	return nil
 }
 
+func (s *fakeStore) SetLastError(_ context.Context, id string, lastError string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	account, ok := s.accounts[id]
+	if !ok {
+		return cerrors.ErrAccountNotFound
+	}
+	s.accounts[id] = account.WithConnection(account.Connected(), lastError)
+	return nil
+}
+
 func (s *fakeStore) SetBots(_ context.Context, id string, botIDs []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

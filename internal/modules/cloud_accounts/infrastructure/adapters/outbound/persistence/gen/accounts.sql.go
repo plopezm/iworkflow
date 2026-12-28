@@ -281,3 +281,20 @@ func (q *Queries) SetAccountConnection(ctx context.Context, arg SetAccountConnec
 	}
 	return result.RowsAffected()
 }
+
+const setAccountLastError = `-- name: SetAccountLastError :execrows
+UPDATE cloud_accounts SET last_error = ?1 WHERE id = ?2
+`
+
+type SetAccountLastErrorParams struct {
+	LastError string
+	ID        string
+}
+
+func (q *Queries) SetAccountLastError(ctx context.Context, arg SetAccountLastErrorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAccountLastError, arg.LastError, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

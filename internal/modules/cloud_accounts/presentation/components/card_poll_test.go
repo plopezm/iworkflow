@@ -30,3 +30,10 @@ func TestAPendingCardPollsWithTheConfirmationOfADisconnect(t *testing.T) {
 		assert.Contains(t, buf.String(), poll)
 	}
 }
+
+// A pending card keeps the notice it shows across its polls, so a refresh never clears what the user just saved.
+func TestAPendingCardPollKeepsItsNotice(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, CloudAccountCard(state.Card{ID: "a1", Pending: true, Notice: state.NoticeBotsSaved}).Render(context.Background(), &buf))
+	assert.Contains(t, buf.String(), `hx-get="/cloud-accounts/accounts/a1?notice=bots_saved"`)
+}

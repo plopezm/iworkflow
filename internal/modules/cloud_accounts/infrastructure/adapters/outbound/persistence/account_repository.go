@@ -146,6 +146,18 @@ func (r *AccountRepository) SetConnection(ctx context.Context, id string, connec
 	return nil
 }
 
+// SetLastError stores the safe last error and nothing else: the connection state is not read or written.
+func (r *AccountRepository) SetLastError(ctx context.Context, id string, lastError string) error {
+	changed, err := r.queries.SetAccountLastError(ctx, gen.SetAccountLastErrorParams{LastError: lastError, ID: id})
+	if err != nil {
+		return fmt.Errorf("%w: set last error: %w", cerrors.ErrRepository, err)
+	}
+	if changed == 0 {
+		return cerrors.ErrAccountNotFound
+	}
+	return nil
+}
+
 // SetBots replaces the assignment in one transaction: either the whole new list is stored or the old one stays.
 func (r *AccountRepository) SetBots(ctx context.Context, id string, botIDs []string) error {
 	tx, err := r.db.BeginTx(ctx, nil)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -180,4 +181,23 @@ func integrationsOver(t *testing.T, approvals *recordingApprovals, source outbou
 	uses, err := application.NewIntegrations(application.NewToolGate(approvals, notify))
 	require.NoError(t, err)
 	return uses.WithBotIntegrations(source)
+}
+
+// A source that times out on its own deadline, while the call's context is still live, is listed as unavailable like any other
+// failure: only the cancellation of the call itself fails the join.
+func TestBotSourcesListASourceLocalTimeoutAsUnavailable(t *testing.T) {
+	for _, sourceErr := range []error{context.DeadlineExceeded, context.Canceled} {
+		composite := application.NewBotSources(
+			stubSource{err: fmt.Errorf("fetch the tools: %w", sourceErr)},
+			stubSource{list: []outbound.Integration{stubIntegration{id: "mail_work"}}},
+		)
+		uses := integrationsOver(t, &recordingApprovals{}, composite)
+
+		listed, unchecked, err := uses.Catalog(context.Background(), "b1", "")
+		require.NoError(t, err, sourceErr.Error())
+		require.Len(t, listed, 1)
+		assert.Equal(t, "mail_work", listed[0].ID)
+		require.Len(t, unchecked, 1)
+		assert.Contains(t, unchecked[0].Cause, sourceErr.Error())
+	}
 }

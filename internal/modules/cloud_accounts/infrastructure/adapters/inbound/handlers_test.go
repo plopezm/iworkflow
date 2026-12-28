@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -62,4 +63,27 @@ func TestAFailedDisconnectRedrawsTheSectionWithTheReasonOnTheAccount(t *testing.
 	assert.Contains(t, rec.Body.String(), `id="cloud-accounts"`)
 	assert.Contains(t, rec.Body.String(), `id="cloud-account-a1"`)
 	assert.Contains(t, rec.Body.String(), "secret store locked")
+}
+
+// The card poll keeps the notice it shows through ?notice=, but only a notice the screen knows is rendered.
+func TestTheCardKeepsItsNoticeOnlyWhenItNamesOneOfTheScreen(t *testing.T) {
+	account, err := models.NewAccount("a1", "gmail_work", models.KindGoogle, models.AuthOAuth, models.Settings{ClientID: "client-1"})
+	require.NoError(t, err)
+	store := fakeStore{account: account}
+	h := NewHandlers(Deps{Get: application.NewGetAccount(store), Bots: noBots{}, Flows: idleFlows{}})
+	r := chi.NewRouter()
+	h.Mount(r)
+
+	for target, shown := range map[string]bool{
+		"/cloud-accounts/accounts/a1?notice=bots_saved":      true,
+		"/cloud-accounts/accounts/a1?notice=<script>":        false,
+		"/cloud-accounts/accounts/a1":                        false,
+		"/cloud-accounts/accounts/a1?notice=sign_in_started": false,
+	} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		assert.Equal(t, http.StatusOK, rec.Code, target)
+		assert.Equal(t, shown, strings.Contains(rec.Body.String(), "Bots saved."), target)
+		assert.NotContains(t, rec.Body.String(), "<script>", target)
+	}
 }

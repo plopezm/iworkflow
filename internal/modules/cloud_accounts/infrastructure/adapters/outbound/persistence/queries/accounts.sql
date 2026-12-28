@@ -28,6 +28,9 @@ UPDATE cloud_accounts
 SET connected = sqlc.arg(connected), last_error = sqlc.arg(last_error)
 WHERE id = sqlc.arg(id);
 
+-- name: SetAccountLastError :execrows
+UPDATE cloud_accounts SET last_error = sqlc.arg(last_error) WHERE id = sqlc.arg(id);
+
 -- name: ListAssignments :many
 SELECT account_id, bot_id FROM cloud_account_bots ORDER BY bot_id ASC;
 

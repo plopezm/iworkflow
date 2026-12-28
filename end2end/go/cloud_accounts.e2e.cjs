@@ -15,6 +15,9 @@ const BOT = `cloud-e2e-bot-${TAG}`;
 const WORKDIR = path.join(process.env.SMOKE_TMP_DIR || os.tmpdir(), `cloud-accounts-e2e-${TAG}`);
 const ALIAS = `cloud_${TAG}`;
 const CONNECT_ALIAS = `connect_${TAG}`;
+const PENDING_ALIAS = `pending_${TAG}`;
+const PENDING_PROVIDER = `cloud-e2e-pending-llm-${TAG}`;
+const PENDING_BOT = `cloud-e2e-pending-bot-${TAG}`;
 
 // openCloudSection opens Configuración on the cloud accounts section, after a fresh load of the page.
 async function openCloudSection(ctx) {
@@ -102,6 +105,27 @@ module.exports = {
         const href = await link.getAttribute('href');
         ctx.assert(/^https:\/\/accounts\.google\.com\//.test(href), `la página de inicio de sesión debe ser de Google: ${href}`);
         await card.getByText('Esperando el inicio de sesión en el navegador.').waitFor({ timeout: 10000 });
+      },
+    },
+    {
+      name: 'una selección de bots sin guardar sobrevive a los refrescos de un inicio de sesión pendiente',
+      fn: async (ctx) => {
+        await createProvider(ctx, { name: PENDING_PROVIDER, secret: `sk-pending-${TAG}` });
+        await createBot(ctx, { name: PENDING_BOT, provider: PENDING_PROVIDER, workdir: WORKDIR });
+
+        await openCloudSection(ctx);
+        await addGoogleAccount(ctx, PENDING_ALIAS);
+
+        const card = cardOf(ctx, PENDING_ALIAS);
+        await card.getByRole('button', { name: 'Conectar', exact: true }).click();
+        await card.getByText('Esperando el inicio de sesión en el navegador.').waitFor({ timeout: 10000 });
+
+        // The card refreshes every 2s while the sign-in is pending. The change is not saved, and the card must keep it.
+        await card.getByLabel(PENDING_BOT, { exact: true }).check();
+        await ctx.page.waitForTimeout(5000);
+
+        ctx.assert(await cardOf(ctx, PENDING_ALIAS).getByLabel(PENDING_BOT, { exact: true }).isChecked(), 'la selección sin guardar debe sobrevivir al refresco pendiente');
+        ctx.assert((await cardOf(ctx, PENDING_ALIAS).getByText('Inicio de sesión iniciado.').count()) > 0, 'el aviso del inicio de sesión debe seguir visible durante el refresco');
       },
     },
   ],
