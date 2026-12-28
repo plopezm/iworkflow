@@ -26,21 +26,21 @@ const (
 	maxToolTextChars      = 20_000
 	maxSummaryChars       = 500
 	// maxCommandChars is the longest command an approval shows whole; a longer one is never offered for acceptance.
-	maxCommandChars    = 4_000
-	decisionAccept     = "accept"
-	decisionDecline    = "decline"
-	decisionCancel     = "cancel"
-	statusFailed       = "failed"
-	statusDeclined     = "declined"
-	turnStatusFailed   = "failed"
-	dialogCommandTitle = "Permiso para ejecutar un comando"
-	dialogFileTitle    = "Permiso para modificar archivos"
-	defaultFileMessage = "codex quiere modificar archivos del proyecto"
-	toolCommand        = "bash"
-	toolFileChange     = "edit"
-	toolWebSearch      = "web_search"
-	toolImageView      = "view_image"
-	threadGoneText     = "no rollout found"
+	maxCommandChars       = 4_000
+	decisionAccept        = "accept"
+	decisionDecline       = "decline"
+	decisionCancel        = "cancel"
+	statusFailed          = "failed"
+	statusDeclined        = "declined"
+	turnStatusFailed      = "failed"
+	dialogCommandTitle    = "Permiso para ejecutar un comando"
+	dialogFileTitle       = "Permiso para modificar archivos"
+	dialogPermissionTitle = "Permiso adicional de codex"
+	toolCommand           = "bash"
+	toolFileChange        = "edit"
+	toolWebSearch         = "web_search"
+	toolImageView         = "view_image"
+	threadGoneText        = "no rollout found"
 )
 
 // appServerConfig is what the thread and its turns are opened with.
@@ -79,9 +79,24 @@ const (
 	rpcTurnInterrupt
 )
 
-// appApproval is a command or file-change approval waiting for the user. rpcID is the request the reply answers.
+// approvalKind says which dialog a request waits on, and so how its answer is sent.
+type approvalKind uint8
+
+const (
+	approvalCommand approvalKind = iota + 1
+	approvalFileChange
+	approvalPermissions
+	approvalUserInput
+)
+
+// appApproval is a request waiting for the user's answer. rpcID is the request the reply answers. requested is the permission
+// profile a permissions request asks for: an accept grants it as the dialog showed it. questionID is the question a user input
+// answers.
 type appApproval struct {
-	rpcID any
+	rpcID      any
+	kind       approvalKind
+	requested  any
+	questionID string
 }
 
 // appServerProtocol turns the lines of `codex app-server` into domain events and the commands into its requests. It
@@ -106,7 +121,13 @@ type appServerProtocol struct {
 	// thinking is the reasoning streamed by the running turn. It belongs to that turn: it is dropped when the turn ends.
 	thinking  string
 	approvals map[string]appApproval
-	onThread  func(threadID string)
+	// fileChanges holds the listing of each file change by item id, the lines its approval shows; empty when a file cannot be
+	// shown exactly.
+	fileChanges map[string][]string
+	onThread    func(threadID string)
+	// unsavedThread is the replacement of a resume that failed for another reason than a missing thread. It is saved once the
+	// user sends a prompt on it, so a permanently unreadable saved thread is replaced by the conversation the user is in.
+	unsavedThread string
 	// fallbackThread is set when a resume failed for another reason than a missing thread: the thread that replaces it is not
 	// saved, so the id that failed stays the saved one and a later resume can still reach it.
 	fallbackThread bool
@@ -121,11 +142,12 @@ func newAppServerProtocol(config appServerConfig, onThread func(threadID string)
 		onThread = func(string) {}
 	}
 	return &appServerProtocol{
-		config:    config,
-		nextID:    1,
-		requests:  make(map[uint64]appRequestKind),
-		approvals: make(map[string]appApproval),
-		onThread:  onThread,
+		config:      config,
+		nextID:      1,
+		requests:    make(map[uint64]appRequestKind),
+		approvals:   make(map[string]appApproval),
+		fileChanges: make(map[string][]string),
+		onThread:    onThread,
 	}
 }
 
@@ -216,16 +238,33 @@ func (p *appServerProtocol) encodeAnswer(cmd models.AnswerDialogCommand) (string
 		return "", false, nil
 	}
 	delete(p.approvals, cmd.DialogID)
-	decision := decisionDecline
-	switch answer := cmd.Answer.(type) {
-	case models.ConfirmedAnswer:
-		if answer.Confirmed {
-			decision = decisionAccept
+	switch approval.kind {
+	case approvalPermissions:
+		// Only an accept grants the profile the dialog showed; any other answer grants nothing.
+		var grant any = map[string]any{}
+		if confirmed, _ := cmd.Answer.(models.ConfirmedAnswer); confirmed.Confirmed {
+			grant = approval.requested
 		}
-	case models.CancelledAnswer:
-		decision = decisionCancel
+		p.reply(approval.rpcID, map[string]any{"permissions": grant, "scope": grantScopeTurn})
+	case approvalUserInput:
+		value, isValue := cmd.Answer.(models.ValueAnswer)
+		if !isValue {
+			p.replyError(approval.rpcID, userInputCancelled, "el usuario no respondió la pregunta")
+			return "", false, nil
+		}
+		p.reply(approval.rpcID, map[string]any{"answers": map[string]any{approval.questionID: map[string]any{"answers": []any{value.Value}}}})
+	default:
+		decision := decisionDecline
+		switch answer := cmd.Answer.(type) {
+		case models.ConfirmedAnswer:
+			if answer.Confirmed {
+				decision = decisionAccept
+			}
+		case models.CancelledAnswer:
+			decision = decisionCancel
+		}
+		p.reply(approval.rpcID, map[string]any{"decision": decision})
 	}
-	p.reply(approval.rpcID, map[string]any{"decision": decision})
 	return "", false, nil
 }
 
@@ -246,6 +285,11 @@ func (p *appServerProtocol) pump() {
 	}
 	if len(p.config.addDirs) > 0 {
 		params["sandboxPolicy"] = map[string]any{"type": sandboxPolicyWorkType, "writableRoots": p.config.addDirs}
+	}
+	if p.unsavedThread != "" {
+		// The user's first prompt on the replacement thread: it is the conversation from now on, so it is the one saved.
+		p.onThread(p.unsavedThread)
+		p.unsavedThread = ""
 	}
 	p.sendRequest(rpcTurnStart, "turn/start", params)
 }
@@ -317,12 +361,8 @@ func (p *appServerProtocol) replyFailed(kind appRequestKind, message string) []m
 		p.sendThreadStart()
 		return []models.AgentEvent{models.Notice{Level: models.NoticeWarning, Message: "no se pudo reanudar la sesión de codex: empieza una sesión nueva, sin el historial anterior."}}
 	case rpcTurnStart:
-		p.turnInFlight = false
-		p.turnID = ""
-		p.abortPending = false
-		p.thinking = ""
-		p.pump()
-		return []models.AgentEvent{errorEvent("codex no pudo empezar el turno: " + message)}
+		// A turn codex refuses to start ends the agent, as a failed handshake does: the user relaunches it.
+		return p.fail("codex no pudo empezar el turno: " + message)
 	default:
 		return []models.AgentEvent{errorEvent(message)}
 	}
@@ -376,7 +416,9 @@ func (p *appServerProtocol) threadOpened(result map[string]any) []models.AgentEv
 	}
 	p.threadID = threadID
 	p.phase = phaseReady
-	if !p.fallbackThread {
+	if p.fallbackThread {
+		p.unsavedThread = threadID
+	} else {
 		p.onThread(threadID)
 	}
 	p.pump()
@@ -392,6 +434,11 @@ func (p *appServerProtocol) threadOpened(result map[string]any) []models.AgentEv
 // interrupt asks codex to stop the running turn of the thread.
 func (p *appServerProtocol) interrupt() {
 	p.sendRequest(rpcTurnInterrupt, "turn/interrupt", map[string]any{"threadId": p.threadID, "turnId": p.turnID})
+}
+
+// Ended reports whether the codec ended the agent: a failed handshake or a refused turn. The runtime then ends the process.
+func (p *appServerProtocol) Ended() bool {
+	return p.phase == phaseFailed
 }
 
 // fail ends the codec: no prompt is sent again, and the running turn is settled.
@@ -486,6 +533,7 @@ func (p *appServerProtocol) itemStarted(item map[string]any) []models.AgentEvent
 	case "commandExecution":
 		return []models.AgentEvent{models.ToolStarted{CallID: id, ToolName: toolCommand, Args: truncate(stringField(item, "command"), maxSummaryChars)}}
 	case "fileChange":
+		p.fileChanges[id] = fileChangeLines(item)
 		return []models.AgentEvent{models.ToolStarted{CallID: id, ToolName: toolFileChange, Args: changedPaths(item)}}
 	case "mcpToolCall":
 		return []models.AgentEvent{models.ToolStarted{CallID: id, ToolName: stringField(item, "server") + "." + stringField(item, "tool"), Args: jsonText(item["arguments"])}}
@@ -523,6 +571,7 @@ func (p *appServerProtocol) itemCompleted(item map[string]any) []models.AgentEve
 			IsError: status == statusFailed || status == statusDeclined || exitFailed(item),
 		}}
 	case "fileChange":
+		delete(p.fileChanges, id)
 		return []models.AgentEvent{models.ToolFinished{
 			CallID: id, ToolName: toolFileChange, Output: changedPaths(item),
 			IsError: status == statusFailed || status == statusDeclined,
@@ -542,42 +591,6 @@ func (p *appServerProtocol) itemCompleted(item map[string]any) []models.AgentEve
 	default:
 		return nil
 	}
-}
-
-// decodeServerRequest answers the requests of the app-server. The two approvals open a dialog; every other request is
-// refused, because iworkflow does not serve it.
-func (p *appServerProtocol) decodeServerRequest(method string, id any, record map[string]any) []models.AgentEvent {
-	params, _ := record["params"].(map[string]any)
-	switch method {
-	case "item/commandExecution/requestApproval":
-		command := stringField(params, "command")
-		if utf8.RuneCountInString(command) > maxCommandChars {
-			// accept would run what the user never saw: the request is declined, and the user is told why.
-			p.reply(id, map[string]any{"decision": decisionDecline})
-			return []models.AgentEvent{models.Notice{Level: models.NoticeWarning, Message: "codex pidió ejecutar un comando demasiado largo para mostrarlo completo: se rechaza sin ejecutarlo."}}
-		}
-		return p.openApproval(id, dialogCommandTitle, command)
-	case "item/fileChange/requestApproval":
-		message := truncate(stringField(params, "reason"), maxSummaryChars)
-		if message == "" {
-			message = defaultFileMessage
-		}
-		return p.openApproval(id, dialogFileTitle, message)
-	default:
-		p.replyError(id, methodNotFound, "iworkflow no atiende la petición "+method)
-		return nil
-	}
-}
-
-// openApproval asks the user through a confirm dialog. The request waits for the answer; nothing is accepted here.
-func (p *appServerProtocol) openApproval(id any, title string, message string) []models.AgentEvent {
-	key := idKey(id)
-	p.approvals[key] = appApproval{rpcID: id}
-	kind := models.ConfirmDialog{}
-	if message != "" {
-		kind.Message = &message
-	}
-	return []models.AgentEvent{models.DialogRequested{Request: models.DialogRequest{ID: key, Title: title, Kind: kind}}}
 }
 
 // The helpers below read the JSON the app-server sends: a missing or mistyped field reads as empty.

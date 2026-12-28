@@ -80,11 +80,12 @@ func InstallCodexHooks(home string, exe string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// Hook groups iworkflow wrote whose markers were lost are removed wherever they are: the block is written once, not beside them.
 	var next string
 	if found {
-		next = current[:begin] + codexBlock(exe, blockExtra(current[begin:end])) + current[end:]
+		next = dropStrayGroups(current[:begin]) + codexBlock(exe, blockExtra(current[begin:end])) + dropStrayGroups(current[end:])
 	} else {
-		next = current
+		next = dropStrayGroups(current)
 		if next != "" {
 			next += "\n"
 		}
@@ -114,15 +115,24 @@ func RemoveCodexHooks(home string) (bool, error) {
 		return false, err
 	}
 	begin, end, found, err := locateBlock(current)
-	if err != nil || !found {
+	if err != nil {
 		return false, err
 	}
-	extra := blockExtra(current[begin:end])
-	start := begin
-	if extra == "" && begin > 0 && current[begin-1] == '\n' {
-		start = begin - 1
+	var next string
+	if found {
+		extra := blockExtra(current[begin:end])
+		start := begin
+		if extra == "" && begin > 0 && current[begin-1] == '\n' {
+			start = begin - 1
+		}
+		next = dropStrayGroups(current[:start]) + extra + dropStrayGroups(current[end:])
+	} else {
+		// A block whose markers were lost leaves its hook groups behind: those go too, so codex runs no hook of iworkflow.
+		next = dropStrayGroups(current)
+		if next == current {
+			return false, nil
+		}
 	}
-	next := current[:start] + extra + current[end:]
 	if err := checkCodexWrite(current, next, 0); err != nil {
 		return false, err
 	}
@@ -329,6 +339,21 @@ func withoutOwnGroups(doc map[string]any) map[string]any {
 		out["hooks"] = kept
 	}
 	return out
+}
+
+// dropStrayGroups removes the hook groups iworkflow writes from content, outside any block: a block whose markers were lost
+// leaves them behind. Only the exact lines of a group go; every other line is kept.
+func dropStrayGroups(content string) string {
+	lines := strings.SplitAfter(content, "\n")
+	var kept strings.Builder
+	for i := 0; i < len(lines); i++ {
+		if i+4 <= len(lines) && isOwnGroupLines(lines[i:i+4]) {
+			i += 3
+			continue
+		}
+		kept.WriteString(lines[i])
+	}
+	return kept.String()
 }
 
 // countOwnGroups counts the hook groups iworkflow writes in doc.

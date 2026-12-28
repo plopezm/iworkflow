@@ -187,6 +187,14 @@ func installPiHook(h *TerminalHandler, events string, dir string) (launchHook, e
 // once the user approves them in its review. A block the node cannot write leaves the launch without events: the hooks only
 // add them, so the launch goes on.
 func installCodexHook(h *TerminalHandler, events string, _ string) (launchHook, error) {
+	if !sidechannel.CodexStatusHooksEnabled(os.Getenv) {
+		// Opted out on this node (IWF_CODEX_STATUS_HOOKS=off): the launch has no status events, and the block a former launch
+		// wrote is removed, so codex runs none of its hooks.
+		if _, err := sidechannel.RemoveCodexHooks(sidechannel.CodexHome(os.Getenv)); err != nil {
+			h.logger.Warn("codex status hooks could not be removed after the opt-out", "err", err.Error())
+		}
+		return launchHook{}, nil
+	}
 	exe, err := os.Executable()
 	if err == nil {
 		_, err = sidechannel.InstallCodexHooks(sidechannel.CodexHome(os.Getenv), exe)

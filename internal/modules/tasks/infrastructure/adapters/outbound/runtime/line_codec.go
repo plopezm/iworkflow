@@ -25,6 +25,13 @@ type LineCodec interface {
 	TakeOutgoing() []string
 }
 
+// EndingCodec is a codec that can end its agent. Once Ended reports true after a decode, the runtime stops reading the agent's
+// output and closes its stdin: the agent exits, and its ProcessExited event follows. A failed handshake or a refused turn uses
+// it, so the task is not left alive refusing prompts.
+type EndingCodec interface {
+	Ended() bool
+}
+
 // NoHandshake supplies the empty Start and TakeOutgoing for codecs that need neither. Embed it.
 type NoHandshake struct{}
 

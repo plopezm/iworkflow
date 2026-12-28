@@ -14,6 +14,8 @@ model. The turn is scripted by the words of its prompt:
   EXTRA        asks an unknown server request (item/tool/requestUserInput); the answer is "rechazado" when it is refused
   FALLA        a turn that fails with "fallo simulado"
   HANG         a turn that waits until turn/interrupt, then ends as interrupted
+  TURNO_RECHAZADO  turn/start is refused with "turno rechazado simulado"
+  DESCENDIENTE a child process that leaves the group and keeps the stdio open (as an MCP server may) starts with the turn
 
 Options: --state=DIR is the folder of the fake threads (default: $FAKE_CODEX_STATE, else $CODEX_HOME or ~/.codex, then
 fake-app-server). --log=FILE appends every request the server receives, one JSON line each (default: $FAKE_CODEX_LOG).
@@ -21,6 +23,7 @@ fake-app-server). --log=FILE appends every request the server receives, one JSON
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import uuid
@@ -82,6 +85,9 @@ def ask_server(method, params):
 
 
 def run_turn(thread_id, turn_id, text):
+    if "DESCENDIENTE" in text:
+        subprocess.Popen(["sleep", "25"], start_new_session=True)
+
     def item(item_id, kind, **fields):
         return dict({"type": kind, "id": item_id}, **fields)
 
@@ -104,11 +110,11 @@ def run_turn(thread_id, turn_id, text):
         notify("item/completed", {"threadId": thread_id, "turnId": turn_id, "completedAtMs": 2, "item": item("c1", "commandExecution", command="touch aprobado.txt", cwd=".", commandActions=[], status=status, aggregatedOutput="decision " + decision, exitCode=0 if status == "completed" else None)})
         notify("item/completed", {"threadId": thread_id, "turnId": turn_id, "completedAtMs": 3, "item": item("m2", "agentMessage", text="fin: " + decision)})
     if "ARCHIVO" in text:
-        notify("item/started", {"threadId": thread_id, "turnId": turn_id, "startedAtMs": 1, "item": item("f1", "fileChange", changes=[{"path": "nuevo.txt"}], status="inProgress")})
+        notify("item/started", {"threadId": thread_id, "turnId": turn_id, "startedAtMs": 1, "item": item("f1", "fileChange", changes=[{"path": "nuevo.txt", "kind": {"type": "add"}, "diff": "+hola\n"}], status="inProgress")})
         reply = ask_server("item/fileChange/requestApproval", {"threadId": thread_id, "turnId": turn_id, "itemId": "f1", "startedAtMs": 1})
         decision = (reply or {}).get("result", {}).get("decision", "missing")
         status = "completed" if decision == "accept" else "declined"
-        notify("item/completed", {"threadId": thread_id, "turnId": turn_id, "completedAtMs": 2, "item": item("f1", "fileChange", changes=[{"path": "nuevo.txt"}], status=status)})
+        notify("item/completed", {"threadId": thread_id, "turnId": turn_id, "completedAtMs": 2, "item": item("f1", "fileChange", changes=[{"path": "nuevo.txt", "kind": {"type": "add"}, "diff": "+hola\n"}], status=status)})
     if "EXTRA" in text:
         reply = ask_server("item/tool/requestUserInput", {"threadId": thread_id, "turnId": turn_id, "itemId": "u1"})
         refused = "error" in (reply or {})
@@ -187,6 +193,9 @@ def handle(message):
             turn_counter[0] += 1
             turn_id = "turn-%d" % turn_counter[0]
         text = " ".join(part.get("text", "") for part in params.get("input", []) if part.get("type") == "text")
+        if "TURNO_RECHAZADO" in text:
+            send({"id": request_id, "error": {"code": -32600, "message": "turno rechazado simulado"}})
+            return
         result(request_id, {"turn": turn_obj(turn_id, "inProgress")})
         threading.Thread(target=run_turn, args=(params.get("threadId"), turn_id, text), daemon=True).start()
     elif method == "turn/interrupt":

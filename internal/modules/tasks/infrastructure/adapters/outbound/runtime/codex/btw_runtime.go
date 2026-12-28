@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"iworkflow/internal/core/env"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -30,6 +31,9 @@ const (
 	btwCancelled = "cancelled"
 	// btwMaxSessionBytes bounds the session id a fork is asked for.
 	btwMaxSessionBytes = 128
+	// btwWaitDelay bounds how long the runtime waits for the fork's pipes once the fork has exited. A descendant of the fork that
+	// left its process group and kept stdout or stderr open would otherwise hang the question.
+	btwWaitDelay = 2 * time.Second
 )
 
 // btwDisabledFeatures switch off the features of the CLI that a side question does not need, by the names `codex features
@@ -78,6 +82,7 @@ func (a *BtwRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string
 	cmd.Env = env.Strings(invocation.Env)
 	cmd.Dir = cwd
 	setForkGroup(cmd)
+	cmd.WaitDelay = btwWaitDelay
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return werrors.Runtime(fmt.Sprintf("no se pudo lanzar %s: %v", a.program, err))
@@ -100,6 +105,8 @@ func (a *BtwRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string
 		select {
 		case <-ctx.Done():
 			killForkGroup(cmd)
+			// A descendant that kept the pipe open must not keep the read of the answer blocked.
+			closeQuietly(stdout)
 		case <-stop:
 		}
 	}()

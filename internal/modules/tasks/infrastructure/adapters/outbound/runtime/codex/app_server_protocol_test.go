@@ -270,15 +270,16 @@ func TestCommandApprovalOpensAConfirmDialogAndIsNeverAutoAccepted(t *testing.T) 
 	}
 }
 
-// A file-change approval has its own dialog; without a reason the dialog names the change.
+// A file-change approval has its own dialog, and the dialog names the files of the change.
 func TestFileChangeApprovalUsesItsOwnDialog(t *testing.T) {
 	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
+	startFileChange(t, p, "f1", `[{"path":"nuevo.txt","kind":{"type":"add"},"diff":""}]`)
 	events, _ := feed(p, `{"id":91,"method":"item/fileChange/requestApproval","params":{"itemId":"f1","threadId":"thr-1","turnId":"t1","startedAtMs":1}}`)
 	require.Len(t, events, 1)
 	request, ok := events[0].(models.DialogRequested)
 	require.True(t, ok)
 	assert.Equal(t, dialogFileTitle, request.Request.Title)
-	assert.Equal(t, defaultFileMessage, *request.Request.Kind.(models.ConfirmDialog).Message)
+	assert.Contains(t, *request.Request.Kind.(models.ConfirmDialog).Message, "nuevo.txt")
 }
 
 // An answer for a dialog that is not open writes nothing.
@@ -287,15 +288,18 @@ func TestAnswerForAnUnknownDialogWritesNothing(t *testing.T) {
 	assert.Empty(t, send(t, p, models.AnswerDialogCommand{DialogID: "nope", Answer: models.ConfirmedAnswer{Confirmed: true}}))
 }
 
-// A server request this runtime does not serve is refused with a JSON-RPC error and opens nothing.
+// A server request this runtime does not serve is refused with a JSON-RPC error and a visible notice; it opens no dialog.
 func TestUnknownServerRequestsAreRefused(t *testing.T) {
 	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
-	events, out := feed(p, `{"id":55,"method":"item/tool/requestUserInput","params":{"threadId":"thr-1"}}`)
-	assert.Empty(t, events)
+	events, out := feed(p, `{"id":55,"method":"item/unknown/request","params":{"threadId":"thr-1"}}`)
+	require.Len(t, events, 1)
+	notice, ok := events[0].(models.Notice)
+	require.True(t, ok)
+	assert.Contains(t, notice.Message, "item/unknown/request")
 	require.Len(t, out, 1)
 	reply := message(t, out[0])
 	assert.Equal(t, float64(55), reply["id"])
-	assert.Equal(t, map[string]any{"code": float64(methodNotFound), "message": "iworkflow no atiende la petición item/tool/requestUserInput"}, reply["error"])
+	assert.Equal(t, map[string]any{"code": float64(methodNotFound), "message": "iworkflow no atiende la petición item/unknown/request"}, reply["error"])
 }
 
 // The server closing a dialog itself resolves it: a later answer writes nothing.
@@ -382,19 +386,6 @@ func TestUndeclaredCommandsAreRefused(t *testing.T) {
 		_, _, err := p.Encode(command, "")
 		assert.Error(t, err, "%T", command)
 	}
-}
-
-// A turn the app-server refuses to start is reported, and the next queued prompt still runs.
-func TestTurnStartFailureSettlesOnlyThatPrompt(t *testing.T) {
-	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
-	first := send(t, p, models.PromptCommand{Message: "uno"})
-	second := send(t, p, models.PromptCommand{Message: "dos"})
-	assert.Len(t, first, 1)
-	assert.Empty(t, second)
-
-	events, out := feed(p, `{"id":3,"error":{"message":"boom"}}`)
-	assert.Equal(t, []models.AgentEvent{models.Notice{Level: models.NoticeError, Message: "codex no pudo empezar el turno: boom"}}, events)
-	assert.Equal(t, "dos", requestNamed(t, out, "turn/start")["input"].([]any)[0].(map[string]any)["text"])
 }
 
 // A failure the app-server reports once is shown once, even when the turn then fails too.

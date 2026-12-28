@@ -57,6 +57,14 @@ func codexProfile(binary, hookExecutable string) profile {
 // it cannot be written the launch goes on without them, and codex keeps the hooks it has not been asked to trust.
 func installCodexHooks(hookExecutable string) installer {
 	return func(_, events string) (channelLaunch, error) {
+		if !sidechannel.CodexStatusHooksEnabled(os.Getenv) {
+			// Opted out (IWF_CODEX_STATUS_HOOKS=off): the launch has no status events, and the block a former launch wrote is
+			// removed, so codex runs none of its hooks.
+			if _, err := sidechannel.RemoveCodexHooks(sidechannel.CodexHome(os.Getenv)); err != nil {
+				slog.Warn("codex status hooks could not be removed after the opt-out", "error", err)
+			}
+			return channelLaunch{}, nil
+		}
 		if hookExecutable == "" {
 			return channelLaunch{}, errNoHookExecutable
 		}

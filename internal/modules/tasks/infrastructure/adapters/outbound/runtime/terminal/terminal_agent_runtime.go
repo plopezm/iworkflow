@@ -4,6 +4,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"slices"
 	"sync"
@@ -316,8 +317,10 @@ func (a *TerminalAgentRuntime) spawnOnNode(ctx context.Context, taskID models.Ta
 	nodeCtx := outbound.WithWorktreeNode(ctx, record.node)
 	program := outbound.NodeProgram{Name: a.profile.nodeProgram, Args: args, Hook: a.profile.nodeHook}
 	_, err := a.nodes.SpawnOnNode(nodeCtx, taskID, program)
-	if program.Hook != "" && refusedAsInvalid(err) {
-		// A node that predates the hook kind refuses before it starts anything: the program runs without the hook.
+	if program.Hook == codexNodeHook && refusedAsInvalid(err) {
+		// Only the codex hook is retried: a node that predates it refuses before it starts anything, and the program runs
+		// without the hook. The lost status events are logged, so the missing side channel is not silent.
+		slog.Warn("codex status hooks skipped: the irelay node predates the codex hook kind; the task runs without status events", "task_id", taskID.String(), "node_program", program.Name)
 		program.Hook = ""
 		_, err = a.nodes.SpawnOnNode(nodeCtx, taskID, program)
 	}

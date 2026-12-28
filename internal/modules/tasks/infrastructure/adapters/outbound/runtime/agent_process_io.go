@@ -189,6 +189,14 @@ func (c *sharedCodec) decode(taskID models.TaskID, line string) ([]models.AgentE
 	return events, c.codec.TakeOutgoing()
 }
 
+// ended reports whether the codec ended its agent (see EndingCodec).
+func (c *sharedCodec) ended() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ending, ok := c.codec.(EndingCodec)
+	return ok && ending.Ended()
+}
+
 // encode returns the stdin lines for a command: its own line, if any, then the codec's outgoing lines.
 func (c *sharedCodec) encode(command models.AgentCommand, requestID string) ([]string, error) {
 	c.mu.Lock()
@@ -241,6 +249,11 @@ func readEvents(ctx context.Context, taskID models.TaskID, stdout *closeOnce, co
 			}
 			for _, event := range events {
 				sink.Handle(ctx, taskID, event)
+			}
+			if codec.ended() {
+				// The codec ended the agent: nothing more is read, and closing the queue closes its stdin, so it exits.
+				outgoing.close()
+				return
 			}
 		}
 		if err != nil {
