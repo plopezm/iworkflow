@@ -8,6 +8,7 @@ package inbound
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -17,6 +18,7 @@ import (
 	"iworkflow/internal/modules/bots/application"
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/bots/presentation/components"
 	"iworkflow/internal/modules/bots/presentation/state"
@@ -54,7 +56,10 @@ type UseCases struct {
 	DecidePermission *application.DecidePermission
 	RevokePermission *application.RevokePermission
 	// Workspaces are the workspaces the user assigns to a bot in its settings.
-	Workspaces           *application.WorkspaceAccess
+	Workspaces *application.WorkspaceAccess
+	// LocalSearch is the managed search instance the web search tab shows and refreshes.
+	LocalSearch          outbound.LocalSearchState
+	SetLocalSearch       *application.SetLocalSearch
 	GetWebSearch         *application.GetWebSearch
 	SaveWebSearch        *application.SaveWebSearch
 	DeleteWebSearch      *application.DeleteWebSearch
@@ -74,6 +79,19 @@ type UseCases struct {
 	StartSubscriptionLogin  *application.StartSubscriptionLogin
 	CancelSubscriptionLogin *application.CancelSubscriptionLogin
 	SubmitSubscriptionCode  *application.SubmitSubscriptionCode
+	// The first-run dialog of the managed search instance: the stored answer, and the store of the answer of the dialog.
+	GetSearchConsent    *application.GetLocalSearchConsent
+	ChooseSearchConsent *application.ChooseLocalSearch
+	// FirstRunGate tells whether the questions asked before the search dialog are settled. Nil asks no earlier question.
+	FirstRunGate FirstRunGate
+	// Logger reports the reads of the dialog that fail. Nil uses the default logger.
+	Logger *slog.Logger
+}
+
+// FirstRunGate tells whether the first-run questions asked before the search dialog are settled: the mode is chosen, and the
+// agent question is settled. The composition root answers it from the other modules, so this module never imports them.
+type FirstRunGate interface {
+	EarlierQuestionsSettled(ctx context.Context) (bool, error)
 }
 
 // Handlers serves the bots screens and their actions.
@@ -112,6 +130,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	h.mountChat(r)
 	h.mountPermissions(r)
 	h.mountWeb(r)
+	h.mountSearchConsent(r)
 	h.mountMCP(r)
 }
 

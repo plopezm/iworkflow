@@ -31,7 +31,7 @@ go build -p 2 -o "$WORK/iworkflow" ./cmd/iworkflow
 mkdir -p "$WORK/home" "$WORK/tmp"
 (
   cd "$WORK"
-  exec env -i PATH="$PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" IWF_HOME="$WORK/iwf" IWF_LOG_LEVEL=info \
+  exec env -i PATH="$PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" IWF_HOME="$WORK/iwf" IWF_SEARXNG=off IWF_LOG_LEVEL=info \
     "$WORK/iworkflow" --addr "$LAN_IP:$PORT" --site-root "$ROOT/web/static" > "$WORK/server.log" 2>&1
 ) &
 SERVER_PID=$!

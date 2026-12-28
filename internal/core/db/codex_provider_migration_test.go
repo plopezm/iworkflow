@@ -16,8 +16,8 @@ import (
 	"iworkflow/internal/core/db/dbtest"
 )
 
-// codexPreviousVersion is the version of the migration before the codex kind (20261225170000, bot_mcp_revision).
-const codexPreviousVersion int64 = 20261225170000
+// codexPreviousVersion is the version of the migration before the codex kind (20261226100000, create_bot_search_consent).
+const codexPreviousVersion int64 = 20261226100000
 
 // downTo reverts the migrations above version through the migrator, which runs with foreign keys suspended as the upgrade does.
 func downTo(t *testing.T, handle *sql.DB, version int64) error {

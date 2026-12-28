@@ -13,6 +13,7 @@ import (
 
 	"iworkflow/internal/core/web"
 	"iworkflow/internal/modules/bots/application"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/bots/presentation/components"
 	"iworkflow/internal/modules/bots/presentation/state"
@@ -22,6 +23,9 @@ import (
 func (h *Handlers) mountWeb(r chi.Router) {
 	r.Post(state.WebSavePath, h.saveWebSearch)
 	r.Post(state.WebDeletePath, h.deleteWebSearch)
+	r.Get(state.WebStatusPath, h.webStatus)
+	r.Post(state.WebLocalEnablePath, h.enableLocalSearch)
+	r.Post(state.WebLocalDisablePath, h.disableLocalSearch)
 	r.Post("/bots/bot/{id}/exceptions/add", h.addException)
 	r.Post("/bots/bot/{id}/exceptions/delete", h.deleteException)
 }
@@ -38,6 +42,15 @@ func (h *Handlers) webScreen(ctx context.Context, screen state.WebScreen, typed 
 	if err != nil {
 		screen.Failure = firstFailure(screen.Failure, err)
 	}
+	// The toggle shows the stored answer, not the phase the supervisor reports, which lags the answer by a round.
+	if h.uc.GetSearchConsent != nil {
+		answer, err := h.uc.GetSearchConsent.Execute(ctx)
+		if err != nil {
+			screen.Failure = firstFailure(screen.Failure, err)
+		}
+		screen.LocalOn = answer.Enabled
+	}
+	screen.Instance = h.searchInstance()
 	screen.Settings = state.WebSearchForm{Configured: view.Configured, Provider: view.Provider, BaseURL: view.BaseURL, HasKey: view.HasKey}
 	if typed != nil {
 		screen.Settings.Provider = typed.Provider
@@ -45,6 +58,41 @@ func (h *Handlers) webScreen(ctx context.Context, screen state.WebScreen, typed 
 		screen.Settings.ClearKey = typed.ClearKey
 	}
 	return screen
+}
+
+// webStatus answers the state of the managed search instance: the content of the element that the tab refreshes. Only that
+// content is rendered, so the form of the screen is never replaced by a refresh.
+func (h *Handlers) webStatus(w http.ResponseWriter, r *http.Request) {
+	web.Render(w, r, http.StatusOK, components.WebInstanceStatus(h.searchInstance()))
+}
+
+// searchInstance is the managed search instance as the web search tab shows it. Without one wired, it is disabled.
+func (h *Handlers) searchInstance() state.SearchInstance {
+	if h.uc.LocalSearch == nil {
+		return state.SearchInstance{Phase: state.SearchDisabled}
+	}
+	status := h.uc.LocalSearch.Status()
+	return state.SearchInstance{Phase: searchPhase(status.Phase), URL: status.URL, Detail: status.Detail}
+}
+
+// searchPhase maps the phase the app reports to the one the screen shows. An unknown phase reads as off.
+func searchPhase(phase outbound.LocalSearchPhase) state.SearchPhase {
+	switch phase {
+	case outbound.LocalSearchDisabled:
+		return state.SearchDisabled
+	case outbound.LocalSearchNotEnabled:
+		return state.SearchNotEnabled
+	case outbound.LocalSearchInstalling:
+		return state.SearchInstalling
+	case outbound.LocalSearchStarting:
+		return state.SearchStarting
+	case outbound.LocalSearchRunning:
+		return state.SearchRunning
+	case outbound.LocalSearchFailed:
+		return state.SearchFailed
+	default:
+		return state.SearchOff
+	}
 }
 
 // saveWebSearch stores the configuration and answers with the whole screen. A refused save keeps the form open.
@@ -64,6 +112,32 @@ func (h *Handlers) saveWebSearch(w http.ResponseWriter, r *http.Request) {
 		screen = h.webScreen(ctx, state.WebScreen{Notice: state.NoticeWebSaved}, nil)
 	}
 	web.Render(w, r, http.StatusOK, components.WebSearch(screen))
+}
+
+// enableLocalSearch turns the managed search instance on. It installs the first time a bot needs it; the screen shows its state
+// as the supervisor reports it.
+func (h *Handlers) enableLocalSearch(w http.ResponseWriter, r *http.Request) {
+	h.setLocalSearch(w, r, true)
+}
+
+// disableLocalSearch turns the managed search instance off: it stops, or its install is cancelled.
+func (h *Handlers) disableLocalSearch(w http.ResponseWriter, r *http.Request) {
+	h.setLocalSearch(w, r, false)
+}
+
+// setLocalSearch stores the answer of the web search tab and answers with the whole screen.
+func (h *Handlers) setLocalSearch(w http.ResponseWriter, r *http.Request, enabled bool) {
+	ctx := r.Context()
+	var screen state.WebScreen
+	switch err := h.uc.SetLocalSearch.Execute(ctx, enabled); {
+	case err != nil:
+		screen = state.WebScreen{Failure: err.Error()}
+	case enabled:
+		screen = state.WebScreen{Notice: state.NoticeLocalEnabled}
+	default:
+		screen = state.WebScreen{Notice: state.NoticeLocalDisabled}
+	}
+	web.Render(w, r, http.StatusOK, components.WebSearch(h.webScreen(ctx, screen, nil)))
 }
 
 // deleteWebSearch turns web search off and answers with the whole screen.
