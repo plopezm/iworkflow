@@ -102,9 +102,13 @@ type appServerProtocol struct {
 	abortPending  bool
 	running       bool
 	reportedError bool
-	thinking      string
-	approvals     map[string]appApproval
-	onThread      func(threadID string)
+	// thinking is the reasoning streamed by the running turn. It belongs to that turn: it is dropped when the turn ends.
+	thinking  string
+	approvals map[string]appApproval
+	onThread  func(threadID string)
+	// fallbackThread is set once a refused resume was replaced by a new thread. That thread is not saved for the task, so the
+	// id that failed to resume stays the saved one.
+	fallbackThread bool
 }
 
 var _ runtime.LineCodec = (*appServerProtocol)(nil)
@@ -307,12 +311,14 @@ func (p *appServerProtocol) replyFailed(kind appRequestKind, message string) []m
 		return p.fail("no se pudo abrir la sesión de codex: " + message)
 	case rpcThreadResume:
 		p.config.resumeThread = nil
+		p.fallbackThread = true
 		p.sendThreadStart()
 		return []models.AgentEvent{models.Notice{Level: models.NoticeWarning, Message: "no se pudo reanudar la sesión de codex: empieza una sesión nueva, sin el historial anterior."}}
 	case rpcTurnStart:
 		p.turnInFlight = false
 		p.turnID = ""
 		p.abortPending = false
+		p.thinking = ""
 		p.pump()
 		return []models.AgentEvent{errorEvent("codex no pudo empezar el turno: " + message)}
 	default:
@@ -358,7 +364,8 @@ func (p *appServerProtocol) sendThreadResume(threadID string) {
 	p.sendRequest(rpcThreadResume, "thread/resume", params)
 }
 
-// threadOpened records the thread the app-server opened, keeps it for a resume and sends the queued prompts.
+// threadOpened records the thread the app-server opened, keeps it for a resume and sends the queued prompts. The thread that
+// replaces a refused resume is not kept: the saved id is the one that failed, so the next resume can still try it.
 func (p *appServerProtocol) threadOpened(result map[string]any) []models.AgentEvent {
 	thread, _ := result["thread"].(map[string]any)
 	threadID, _ := thread["id"].(string)
@@ -367,7 +374,9 @@ func (p *appServerProtocol) threadOpened(result map[string]any) []models.AgentEv
 	}
 	p.threadID = threadID
 	p.phase = phaseReady
-	p.onThread(threadID)
+	if !p.fallbackThread {
+		p.onThread(threadID)
+	}
 	p.pump()
 	events := []models.AgentEvent{models.AgentSessionChanged{SessionRef: threadID}}
 	if p.config.announceNew {
@@ -445,6 +454,7 @@ func (p *appServerProtocol) turnCompleted(params map[string]any) []models.AgentE
 	p.turnInFlight = false
 	p.turnID = ""
 	p.abortPending = false
+	p.thinking = ""
 	if p.running {
 		p.running = false
 		events = append(events, models.RunSettled{})

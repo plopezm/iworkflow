@@ -488,3 +488,36 @@ func TestMalformedToolItemsDoNotPanic(t *testing.T) {
 		assert.NotPanics(t, func() { feed(p, line) }, strings.Split(line, ",")[0])
 	}
 }
+
+// The reasoning belongs to the turn that streamed it: a turn that ends without a message does not leak its reasoning
+// into the message of the next turn.
+func TestThinkingIsDroppedWhenItsTurnEnds(t *testing.T) {
+	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
+	send(t, p, models.PromptCommand{Message: "uno"})
+	feed(p,
+		`{"method":"turn/started","params":{"threadId":"thr-1","turn":{"id":"t1"}}}`,
+		`{"method":"item/reasoning/textDelta","params":{"delta":"pienso"}}`,
+		`{"method":"turn/completed","params":{"threadId":"thr-1","turn":{"id":"t1","status":"interrupted"}}}`,
+	)
+	send(t, p, models.PromptCommand{Message: "dos"})
+	events, _ := feed(p,
+		`{"method":"turn/started","params":{"threadId":"thr-1","turn":{"id":"t2"}}}`,
+		`{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"m2","text":"hola"}}}`,
+	)
+	require.Contains(t, events, models.AgentEvent(models.AssistantMessage{Text: "hola"}), "the second turn carries no thinking of the first")
+}
+
+// A resume the app-server refuses starts a new thread, and that thread is not saved over the one that failed to resume:
+// the saved id stays, so a later retry can still reach the original conversation.
+func TestAFailedResumeDoesNotReplaceTheSavedThread(t *testing.T) {
+	saved := "thr-old"
+	var threads []string
+	p := newAppServerProtocol(appServerConfig{cwd: "/wt", resumeThread: &saved}, func(id string) { threads = append(threads, id) })
+	p.Start()
+	feed(p, `{"id":1,"result":{}}`)
+	feed(p, `{"id":2,"error":{"message":"no such thread"}}`)
+
+	events, _ := feed(p, `{"id":3,"result":{"thread":{"id":"thr-new"}}}`)
+	assert.Equal(t, []models.AgentEvent{models.AgentSessionChanged{SessionRef: "thr-new"}}, events, "the new thread is the session of this run")
+	assert.Empty(t, threads, "the new thread is not saved over the thread that failed to resume")
+}

@@ -300,3 +300,22 @@ func toolFinishedOutputs(sink *collectingSink) string {
 	}
 	return strings.Join(outputs, "\n")
 }
+
+// A resume the app-server refuses opens a new thread for this run, but the saved id of the task stays, so a later retry
+// can reach the original conversation.
+func TestAFailedResumeKeepsTheSavedThreadForALaterRetry(t *testing.T) {
+	threadsDir := t.TempDir()
+	adapter := fakeAdapter(t, threadsDir, filepath.Join(t.TempDir(), "requests.log"))
+	taskID := newTaskID(t)
+	const original = "thr-missing"
+	require.NoError(t, os.WriteFile(filepath.Join(threadsDir, taskID.String()), []byte(original), 0o644))
+
+	sink := newCollectingSink()
+	require.NoError(t, adapter.Start(context.Background(), taskID, t.TempDir(), true, models.LaunchOptions{}, sink))
+	session := sink.waitFor(t, isSessionChanged).(models.AgentSessionChanged)
+	require.NotEqual(t, original, session.SessionRef, "the refused resume is answered by a new thread")
+
+	saved, err := os.ReadFile(filepath.Join(threadsDir, taskID.String()))
+	require.NoError(t, err)
+	assert.Equal(t, original, string(saved))
+}
