@@ -73,7 +73,7 @@ func jsonHeaders() http.Header {
 	return http.Header{"Content-Type": {"application/json"}}
 }
 
-func (m mail) Search(ctx context.Context, query string, limit int) ([]models.MailSummary, error) {
+func (m mail) Search(ctx context.Context, query string, limit int) (models.MailSearchResult, error) {
 	values := url.Values{}
 	values.Set("$top", strconv.Itoa(clampLimit(limit)))
 	values.Set("$select", mailFields)
@@ -88,14 +88,14 @@ func (m mail) Search(ctx context.Context, query string, limit int) ([]models.Mai
 		Value []graphMessage `json:"value"`
 	}
 	if err := m.api.exec(ctx, call{method: http.MethodGet, path: "/me/messages", query: values, out: &page}); err != nil {
-		return nil, err
+		return models.MailSearchResult{}, err
 	}
 	out := make([]models.MailSummary, 0, len(page.Value))
 	for _, msg := range page.Value {
 		out = append(out, msg.summary())
 	}
 	slices.SortStableFunc(out, func(a, b models.MailSummary) int { return b.Date.Compare(a.Date) })
-	return out, nil
+	return models.MailSearchResult{Messages: out}, nil
 }
 
 func (m mail) Read(ctx context.Context, id string) (models.MailMessage, error) {

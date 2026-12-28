@@ -14,8 +14,8 @@ import (
 // Mail is the mailbox of one account.
 type Mail interface {
 	// Search returns the newest messages matching query, at most limit (1..models.MaxSearchResults). An empty query lists
-	// the newest messages of the mailbox.
-	Search(ctx context.Context, query string, limit int) ([]models.MailSummary, error)
+	// the newest messages of the mailbox. A result that left matches out says so in Omitted; it is never silent.
+	Search(ctx context.Context, query string, limit int) (models.MailSearchResult, error)
 	Read(ctx context.Context, id string) (models.MailMessage, error)
 	// CreateDraft stores the message without sending it and returns the draft id.
 	CreateDraft(ctx context.Context, message models.OutgoingMail) (string, error)

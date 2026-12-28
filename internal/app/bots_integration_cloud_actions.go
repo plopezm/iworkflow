@@ -240,6 +240,15 @@ type mailSummaryJSON struct {
 	Snippet string   `json:"snippet,omitempty"`
 }
 
+// mailSearchJSON is the answer of a mail search. Incomplete and Omitted say that matching messages are missing from the list,
+// and RecipientsUnread that the recipients of some messages could not be read.
+type mailSearchJSON struct {
+	Messages         []mailSummaryJSON `json:"messages"`
+	Incomplete       bool              `json:"incomplete"`
+	Omitted          int               `json:"omitted"`
+	RecipientsUnread bool              `json:"recipients_unread"`
+}
+
 // mailMessageJSON is one whole message, as the model reads it.
 type mailMessageJSON struct {
 	mailSummaryJSON
@@ -275,7 +284,7 @@ func cloudExecute(ctx context.Context, connection facade.Connection, action stri
 		if err != nil {
 			return "", fmt.Errorf("search the mailbox: %w", err)
 		}
-		return cloudJSON(mailSummariesJSON(found))
+		return cloudJSON(mailSearchToJSON(found))
 	case "mail_read":
 		id, err := parseID(args)
 		if err != nil {
@@ -358,12 +367,17 @@ type cloudFiles interface {
 	Upload(ctx context.Context, file cloudmodels.NewFile) (cloudmodels.FileSummary, error)
 }
 
-func mailSummariesJSON(found []cloudmodels.MailSummary) []mailSummaryJSON {
-	out := make([]mailSummaryJSON, 0, len(found))
-	for _, message := range found {
+func mailSearchToJSON(found cloudmodels.MailSearchResult) mailSearchJSON {
+	out := make([]mailSummaryJSON, 0, len(found.Messages))
+	for _, message := range found.Messages {
 		out = append(out, mailSummaryToJSON(message))
 	}
-	return out
+	return mailSearchJSON{
+		Messages:         out,
+		Incomplete:       found.Incomplete(),
+		Omitted:          found.Omitted,
+		RecipientsUnread: found.RecipientsUnread,
+	}
 }
 
 func mailSummaryToJSON(message cloudmodels.MailSummary) mailSummaryJSON {

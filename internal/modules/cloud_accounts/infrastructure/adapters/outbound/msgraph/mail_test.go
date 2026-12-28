@@ -46,13 +46,14 @@ func TestMailSearchEmptyQueryListsNewestMessages(t *testing.T) {
 	assert.Equal(t, "receivedDateTime desc", reqs[0].URL.Query().Get("$orderby"))
 	assert.False(t, reqs[0].URL.Query().Has("$search"))
 
-	require.Len(t, list, 1)
-	assert.True(t, time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC).Equal(list[0].Date))
-	assert.Equal(t, "m1", list[0].ID)
-	assert.Equal(t, "ana@example.com", list[0].From)
-	assert.Equal(t, []string{"bot@example.com"}, list[0].To)
-	assert.Equal(t, "Hola", list[0].Subject)
-	assert.Equal(t, "prev", list[0].Snippet)
+	require.Len(t, list.Messages, 1)
+	assert.False(t, list.Incomplete())
+	assert.True(t, time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC).Equal(list.Messages[0].Date))
+	assert.Equal(t, "m1", list.Messages[0].ID)
+	assert.Equal(t, "ana@example.com", list.Messages[0].From)
+	assert.Equal(t, []string{"bot@example.com"}, list.Messages[0].To)
+	assert.Equal(t, "Hola", list.Messages[0].Subject)
+	assert.Equal(t, "prev", list.Messages[0].Snippet)
 }
 
 func TestMailSearchQuoteCannotAddRequestOptions(t *testing.T) {

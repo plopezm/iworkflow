@@ -90,15 +90,16 @@ func TestMailSearchReturnsSummaries(t *testing.T) {
 	srv, _ := newServer(t, gmailSearchHandler)
 	got, err := google.NewMail(srv.Client(), srv.URL).Search(context.Background(), "", 10)
 	require.NoError(t, err)
-	require.Len(t, got, 2)
+	require.Len(t, got.Messages, 2)
+	assert.False(t, got.Incomplete())
 
-	assert.Equal(t, "m1", got[0].ID)
-	assert.Equal(t, "Ana <ana@example.com>", got[0].From)
-	assert.Equal(t, []string{"Bob <bob@example.com>", "carla@example.com"}, got[0].To)
-	assert.Equal(t, "Informe ñ", got[0].Subject)
-	assert.Equal(t, "primer fragmento", got[0].Snippet)
-	assert.True(t, got[0].Date.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), got[0].Date.String())
-	assert.Equal(t, "Plano", got[1].Subject)
+	assert.Equal(t, "m1", got.Messages[0].ID)
+	assert.Equal(t, "Ana <ana@example.com>", got.Messages[0].From)
+	assert.Equal(t, []string{"Bob <bob@example.com>", "carla@example.com"}, got.Messages[0].To)
+	assert.Equal(t, "Informe ñ", got.Messages[0].Subject)
+	assert.Equal(t, "primer fragmento", got.Messages[0].Snippet)
+	assert.True(t, got.Messages[0].Date.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), got.Messages[0].Date.String())
+	assert.Equal(t, "Plano", got.Messages[1].Subject)
 }
 
 func TestMailSearchEmptyQueryOmitsQAndEmptyListIsEmpty(t *testing.T) {
@@ -107,7 +108,7 @@ func TestMailSearchEmptyQueryOmitsQAndEmptyListIsEmpty(t *testing.T) {
 	})
 	got, err := google.NewMail(srv.Client(), srv.URL).Search(context.Background(), "  ", 5)
 	require.NoError(t, err)
-	assert.Empty(t, got)
+	assert.Empty(t, got.Messages)
 	reqs := rec.all()
 	require.Len(t, reqs, 1)
 	assert.False(t, reqs[0].Query.Has("q"))

@@ -27,6 +27,19 @@ type MailSummary struct {
 	Snippet string
 }
 
+// MailSearchResult is the answer of a mail search. Omitted counts the matching messages the provider did not return (a
+// message that failed to load, or the rest of the listing after the provider kept failing), so the result is incomplete
+// when it is above zero. RecipientsUnread says that the To recipients of some messages could not be read; those messages
+// are kept without them.
+type MailSearchResult struct {
+	Messages         []MailSummary
+	Omitted          int
+	RecipientsUnread bool
+}
+
+// Incomplete says whether matching messages are missing from Messages.
+func (r MailSearchResult) Incomplete() bool { return r.Omitted > 0 }
+
 // MailMessage is a whole message. Body is plain text.
 type MailMessage struct {
 	MailSummary

@@ -25,6 +25,11 @@ func TestMailReadDecodesCommonCharsets(t *testing.T) {
 		{"utf-8 is kept", "UTF-8", "ñandú", "ñandú"},
 		{"unknown charset keeps valid text", "x-unknown", "ok", "ok"},
 		{"unknown charset replaces invalid bytes", "x-unknown", "a\xffb", "a�b"},
+		{"us-ascii label keeps valid UTF-8 text", "us-ascii", "ñandú", "ñandú"},
+		{"us-ascii label decodes bytes that are not UTF-8 as windows-1252", "us-ascii", "caf\xe9", "café"},
+		{"windows-1252 still decodes UTF-8 bytes as windows-1252", "windows-1252", "ñ", "Ã±"},
+		{"iso-2022-kr label keeps the raw bytes as UTF-8", "iso-2022-kr", "ñandú", "ñandú"},
+		{"iso-2022-kr label replaces only the invalid bytes", "iso-2022-kr", "a\xffb", "a�b"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

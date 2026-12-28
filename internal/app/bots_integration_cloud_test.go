@@ -20,15 +20,21 @@ import (
 
 // fakeCloudMail records what the bot asked the mailbox and answers with fixed values.
 type fakeCloudMail struct {
-	searchQuery string
-	searchLimit int
-	sent        []cloudmodels.OutgoingMail
-	drafts      []cloudmodels.OutgoingMail
+	searchQuery      string
+	searchLimit      int
+	omitted          int
+	recipientsUnread bool
+	sent             []cloudmodels.OutgoingMail
+	drafts           []cloudmodels.OutgoingMail
 }
 
-func (m *fakeCloudMail) Search(_ context.Context, query string, limit int) ([]cloudmodels.MailSummary, error) {
+func (m *fakeCloudMail) Search(_ context.Context, query string, limit int) (cloudmodels.MailSearchResult, error) {
 	m.searchQuery, m.searchLimit = query, limit
-	return []cloudmodels.MailSummary{{ID: "m-1", Subject: "Quarterly", From: "boss@example.com", Date: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}}, nil
+	return cloudmodels.MailSearchResult{
+		Messages:         []cloudmodels.MailSummary{{ID: "m-1", Subject: "Quarterly", From: "boss@example.com", Date: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}},
+		Omitted:          m.omitted,
+		RecipientsUnread: m.recipientsUnread,
+	}, nil
 }
 
 func (m *fakeCloudMail) Read(_ context.Context, id string) (cloudmodels.MailMessage, error) {
@@ -185,6 +191,41 @@ func TestMailSearchPassesTheQueryAndBoundedLimitAndReturnsJSON(t *testing.T) {
 
 	_, err = integration.Execute(context.Background(), "mail_search", json.RawMessage(`{"limit":500}`))
 	require.ErrorIs(t, err, berrors.ErrInvalidIntegrationArguments, "a limit above the maximum is refused")
+}
+
+// The model must see when a search is incomplete: how many matches were left out, and whether some recipients were not read.
+func TestMailSearchSaysWhenTheResultIsIncomplete(t *testing.T) {
+	cases := []struct {
+		name             string
+		omitted          int
+		recipientsUnread bool
+	}{
+		{"complete", 0, false},
+		{"messages left out", 2, false},
+		{"recipients not read", 0, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mail := &fakeCloudMail{omitted: c.omitted, recipientsUnread: c.recipientsUnread}
+			fixture := &cloudFixture{accounts: []cloudmodels.Account{gmailAccount(t)}, mail: mail, files: &fakeCloudFiles{}}
+			integration := onlyCloudIntegration(t, fixture)
+
+			out, err := integration.Execute(context.Background(), "mail_search", json.RawMessage(`{"query":"from:boss"}`))
+			require.NoError(t, err)
+			var got struct {
+				Messages         []map[string]any `json:"messages"`
+				Incomplete       bool             `json:"incomplete"`
+				Omitted          int              `json:"omitted"`
+				RecipientsUnread bool             `json:"recipients_unread"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(out), &got))
+			require.Len(t, got.Messages, 1, "the messages found are still returned")
+			assert.Equal(t, "m-1", got.Messages[0]["id"])
+			assert.Equal(t, c.omitted > 0, got.Incomplete)
+			assert.Equal(t, c.omitted, got.Omitted)
+			assert.Equal(t, c.recipientsUnread, got.RecipientsUnread)
+		})
+	}
 }
 
 func TestMailSendAndDraftRunOnlyWithValidRecipients(t *testing.T) {

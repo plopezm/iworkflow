@@ -13,7 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/htmlindex"
 
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
@@ -22,6 +24,10 @@ import (
 )
 
 const gmailUser = "/gmail/v1/users/me"
+
+// maxConsecutiveFailures is how many provider failures in a row end a search. The provider is down by then, so the rest of
+// the listing is counted as omitted instead of being fetched one message at a time.
+const maxConsecutiveFailures = 3
 
 // gmailHeaders are the headers a search needs to build a summary.
 var gmailHeaders = []string{"From", "To", "Subject", "Date"}
@@ -35,7 +41,10 @@ func NewMail(client *http.Client, baseURL string) outbound.Mail {
 	return &gmail{api: newAPIClient(client, baseURL, gmailDefaultBaseURL)}
 }
 
-func (g *gmail) Search(ctx context.Context, query string, limit int) ([]models.MailSummary, error) {
+// Search lists the matching messages and fetches each one's summary. A message that fails to load is left out and counted
+// in Omitted; maxConsecutiveFailures provider failures in a row stop the fetches, and the messages not yet fetched are
+// counted in Omitted too. A search where nothing loaded is an error.
+func (g *gmail) Search(ctx context.Context, query string, limit int) (models.MailSearchResult, error) {
 	values := url.Values{}
 	if q := strings.TrimSpace(query); q != "" {
 		values.Set("q", q)
@@ -43,7 +52,7 @@ func (g *gmail) Search(ctx context.Context, query string, limit int) ([]models.M
 	values.Set("maxResults", strconv.Itoa(clampLimit(limit, models.MaxSearchResults)))
 	data, err := g.api.call(ctx, http.MethodGet, gmailUser+"/messages", values, "", nil, maxResponseBytes)
 	if err != nil {
-		return nil, fmt.Errorf("gmail search: %w", mapLimit(err))
+		return models.MailSearchResult{}, fmt.Errorf("gmail search: %w", mapLimit(err))
 	}
 	var list struct {
 		Messages []struct {
@@ -51,27 +60,39 @@ func (g *gmail) Search(ctx context.Context, query string, limit int) ([]models.M
 		} `json:"messages"`
 	}
 	if err := decodeJSON(data, &list); err != nil {
-		return nil, fmt.Errorf("gmail search: %w", err)
+		return models.MailSearchResult{}, fmt.Errorf("gmail search: %w", err)
 	}
-	summaries := make([]models.MailSummary, 0, len(list.Messages))
+	result := models.MailSearchResult{Messages: make([]models.MailSummary, 0, len(list.Messages))}
 	var skipped error
-	for _, ref := range list.Messages {
+	failures := 0
+	for i, ref := range list.Messages {
 		summary, err := g.metadata(ctx, ref.ID)
 		if err != nil {
 			if !skippable(ctx, err) {
-				return nil, fmt.Errorf("gmail search: %w", err)
+				return models.MailSearchResult{}, fmt.Errorf("gmail search: %w", err)
 			}
 			if skipped == nil {
 				skipped = err
 			}
+			result.Omitted++
+			if errors.Is(err, cerrors.ErrProvider) {
+				failures++
+			} else {
+				failures = 0
+			}
+			if failures == maxConsecutiveFailures {
+				result.Omitted += len(list.Messages) - i - 1
+				break
+			}
 			continue
 		}
-		summaries = append(summaries, summary)
+		failures = 0
+		result.Messages = append(result.Messages, summary)
 	}
-	if len(summaries) == 0 && skipped != nil {
-		return nil, fmt.Errorf("gmail search: %w", skipped)
+	if len(result.Messages) == 0 && skipped != nil {
+		return models.MailSearchResult{}, fmt.Errorf("gmail search: %w", skipped)
 	}
-	return summaries, nil
+	return result, nil
 }
 
 // skippable says whether a message that failed to load may be left out of a search: it was deleted between the listing
@@ -293,13 +314,26 @@ func (g *gmail) attachmentData(ctx context.Context, messageID string, attachment
 	return attachment.Data, nil
 }
 
+// asciiLabels are the WHATWG labels that name ASCII. Browsers decode them as windows-1252, but a sender that labels UTF-8
+// as us-ascii is common, so for these labels valid UTF-8 keeps its text.
+var asciiLabels = map[string]bool{
+	"us-ascii": true, "ascii": true, "ansi_x3.4-1968": true, "iso646-us": true, "iso-ir-6": true,
+	"cp367": true, "ibm367": true, "csascii": true, "us": true,
+}
+
 // toUTF8 decodes text with its charset, resolved with the WHATWG labels that browsers use (so ISO-8859-1 decodes as
-// windows-1252). A missing or unknown charset keeps the text as UTF-8. Either way the result is always valid UTF-8.
+// windows-1252). A missing or unknown charset keeps the text as UTF-8. The replacement encoding, which browsers use for
+// ISO-2022 labels, would turn every byte into U+FFFD, so its text is kept as it is. Either way the result is valid UTF-8.
 func toUTF8(raw []byte, charset string) string {
 	if charset != "" {
 		if enc, err := htmlindex.Get(charset); err == nil {
-			if decoded, err := enc.NewDecoder().Bytes(raw); err == nil {
-				return strings.ToValidUTF8(string(decoded), "�")
+			switch {
+			case enc == encoding.Replacement:
+			case asciiLabels[strings.ToLower(strings.TrimSpace(charset))] && utf8.Valid(raw):
+			default:
+				if decoded, err := enc.NewDecoder().Bytes(raw); err == nil {
+					return strings.ToValidUTF8(string(decoded), "�")
+				}
 			}
 		}
 	}

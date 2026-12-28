@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"time"
 
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
 	"iworkflow/internal/modules/cloud_accounts/domain/models"
@@ -25,6 +26,9 @@ const (
 	sentFolder   = "sentitems"
 	// traversalShallow is the only traversal a search may send: Exchange refuses Deep in FindItem.
 	traversalShallow = "Shallow"
+	// recipientsReadBudget bounds the GetItem that reads recipients. It is shorter than the client's own budget, so a slow read
+	// gives up before it takes the messages already found with it.
+	recipientsReadBudget = 30 * time.Second
 )
 
 // searchFolderIDs are the distinguished folders a search covers: received, sent and draft mail. The mailbox root holds no
@@ -40,9 +44,10 @@ var (
 
 // mail is the Mail port over one EWS endpoint. A configuration error is kept and returned by every call.
 type mail struct {
-	client   *http.Client
-	endpoint string
-	err      error
+	client           *http.Client
+	endpoint         string
+	err              error
+	recipientsBudget time.Duration
 }
 
 // NewMail returns the Mail port of one account. ewsURL must be https without credentials. The client is copied and
@@ -63,7 +68,7 @@ func NewMail(client *http.Client, ewsURL string) outbound.Mail {
 			return &mail{err: fmt.Errorf("%w: the client is bound to another host", cerrors.ErrProvider)}
 		}
 	}
-	return &mail{client: &guarded, endpoint: endpoint.String()}
+	return &mail{client: &guarded, endpoint: endpoint.String(), recipientsBudget: recipientsReadBudget}
 }
 
 func parseEndpoint(raw string) (*url.URL, error) {
@@ -87,9 +92,11 @@ func refuseOtherHosts(endpoint *url.URL) func(*http.Request, []*http.Request) er
 }
 
 // Search returns the newest messages of the mailbox that match query, at most limit (clamped to 1..MaxSearchResults).
-func (m *mail) Search(ctx context.Context, query string, limit int) ([]models.MailSummary, error) {
+// The To recipients come from a second read with its own budget. When that read fails or some of its messages cannot be
+// read, the messages are kept without those recipients and the result says so (RecipientsUnread).
+func (m *mail) Search(ctx context.Context, query string, limit int) (models.MailSearchResult, error) {
 	if m.err != nil {
-		return nil, m.err
+		return models.MailSearchResult{}, m.err
 	}
 	size := clampLimit(limit)
 	request := findItem{
@@ -104,25 +111,25 @@ func (m *mail) Search(ctx context.Context, query string, limit int) ([]models.Ma
 	}
 	data, err := m.post(ctx, "FindItem", request, false)
 	if err != nil {
-		return nil, err
+		return models.MailSearchResult{}, err
 	}
 	body, err := decodeBody(data)
 	if err != nil {
-		return nil, err
+		return models.MailSearchResult{}, err
 	}
 	if body.FindItem == nil || len(body.FindItem.Messages) == 0 {
-		return nil, fmt.Errorf("%w: unexpected FindItem response", cerrors.ErrProvider)
+		return models.MailSearchResult{}, fmt.Errorf("%w: unexpected FindItem response", cerrors.ErrProvider)
 	}
 	// Exchange answers one response message per parent folder.
 	var summaries []models.MailSummary
 	for _, result := range body.FindItem.Messages {
 		if err := checkResponse(result.Class, result.Code); err != nil {
-			return nil, err
+			return models.MailSearchResult{}, err
 		}
 		for _, item := range result.Items.mail() {
 			summary, err := summarize(item)
 			if err != nil {
-				return nil, err
+				return models.MailSearchResult{}, err
 			}
 			summaries = append(summaries, summary)
 		}
@@ -131,59 +138,77 @@ func (m *mail) Search(ctx context.Context, query string, limit int) ([]models.Ma
 	if len(summaries) > size {
 		summaries = summaries[:size]
 	}
-	m.addRecipients(ctx, summaries)
-	return summaries, nil
+	unread, err := m.addRecipients(ctx, summaries)
+	if err != nil {
+		return models.MailSearchResult{}, err
+	}
+	return models.MailSearchResult{Messages: summaries, RecipientsUnread: unread}, nil
 }
 
-// addRecipients fills in the To recipients that FindItem does not return, with one GetItem for all the summaries. When that
-// read fails, the summaries are kept without the recipients: the search itself succeeded.
-func (m *mail) addRecipients(ctx context.Context, summaries []models.MailSummary) {
+// addRecipients fills in the To recipients that FindItem does not return, with one GetItem for all the summaries. The read
+// has its own budget. When it fails, runs out of its budget, or leaves some messages unread, the summaries that are not
+// filled in keep no recipients and unread is true: the search itself succeeded. A caller that cancels the search gets an
+// error instead, so a cancelled search never looks complete.
+func (m *mail) addRecipients(ctx context.Context, summaries []models.MailSummary) (bool, error) {
 	if len(summaries) == 0 {
-		return
+		return false, nil
 	}
 	ids := make([]string, 0, len(summaries))
 	for _, summary := range summaries {
 		ids = append(ids, summary.ID)
 	}
-	recipients, err := m.recipientsOf(ctx, ids)
+	readCtx, cancel := context.WithTimeout(ctx, m.recipientsBudget)
+	defer cancel()
+	recipients, unread, err := m.recipientsOf(readCtx, ids)
 	if err != nil {
-		return
+		if ctx.Err() != nil {
+			return false, fmt.Errorf("search the recipients: %w", ctx.Err())
+		}
+		return true, nil
 	}
 	for i := range summaries {
 		if to, ok := recipients[summaries[i].ID]; ok {
 			summaries[i].To = to
 		}
 	}
+	return unread, nil
 }
 
-// recipientsOf returns the To addresses of the messages ids, read with one GetItem. A message Exchange cannot read is
-// left out of the result; a failed request is an error.
-func (m *mail) recipientsOf(ctx context.Context, ids []string) (map[string][]string, error) {
+// recipientsOf returns the To addresses of the messages ids, read with one GetItem. unread says that Exchange could not
+// read some of them: an error response for one message, or no answer for it. A failed request is an error.
+func (m *mail) recipientsOf(ctx context.Context, ids []string) (map[string][]string, bool, error) {
 	refs := make([]itemRef, 0, len(ids))
 	for _, id := range ids {
 		refs = append(refs, itemRef{ID: id})
 	}
 	data, err := m.post(ctx, "GetItem", getItem{ItemShape: recipientShape(), ItemIDs: itemIDs{Items: refs}}, false)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	body, err := decodeBody(data)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if body.GetItem == nil {
-		return nil, fmt.Errorf("%w: unexpected GetItem response", cerrors.ErrProvider)
+		return nil, false, fmt.Errorf("%w: unexpected GetItem response", cerrors.ErrProvider)
 	}
 	recipients := make(map[string][]string, len(ids))
+	unread := false
 	for _, result := range body.GetItem.Messages {
 		if err := checkResponse(result.Class, result.Code); err != nil {
+			unread = true
 			continue
 		}
 		for _, item := range result.Items.mail() {
 			recipients[item.ItemID.ID] = addresses(item.To)
 		}
 	}
-	return recipients, nil
+	for _, id := range ids {
+		if _, ok := recipients[id]; !ok {
+			unread = true
+		}
+	}
+	return recipients, unread, nil
 }
 
 // Read returns one whole message with its text body.

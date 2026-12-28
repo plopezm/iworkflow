@@ -48,15 +48,15 @@ func TestSearchMapsItemsNewestFirst(t *testing.T) {
 	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "reunión", 10)
 
 	require.NoError(t, err)
-	require.Len(t, got, 2)
-	assert.Equal(t, "AAMk-new", got[0].ID)
-	assert.Equal(t, "Reunión", got[0].Subject)
-	assert.Equal(t, "Bob <new@contoso.com>", got[0].From)
-	assert.Equal(t, []string{"bob@contoso.com"}, got[0].To)
-	assert.Equal(t, "vista previa", got[0].Snippet)
-	assert.Equal(t, "AAMk-old", got[1].ID)
-	assert.Equal(t, "Plan & más", got[1].Subject)
-	assert.Equal(t, 2026, got[1].Date.Year())
+	require.Len(t, got.Messages, 2)
+	assert.Equal(t, "AAMk-new", got.Messages[0].ID)
+	assert.Equal(t, "Reunión", got.Messages[0].Subject)
+	assert.Equal(t, "Bob <new@contoso.com>", got.Messages[0].From)
+	assert.Equal(t, []string{"bob@contoso.com"}, got.Messages[0].To)
+	assert.Equal(t, "vista previa", got.Messages[0].Snippet)
+	assert.Equal(t, "AAMk-old", got.Messages[1].ID)
+	assert.Equal(t, "Plan & más", got.Messages[1].Subject)
+	assert.Equal(t, 2026, got.Messages[1].Date.Year())
 }
 
 func TestSearchBuildsFindItemRequestWithQuery(t *testing.T) {
@@ -280,8 +280,8 @@ func TestSearchOverBasicAuthenticates(t *testing.T) {
 	got, err := NewMail(client, f.endpoint()).Search(context.Background(), "", 5)
 
 	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.Equal(t, "Hola", got[0].Subject)
+	require.Len(t, got.Messages, 1)
+	assert.Equal(t, "Hola", got.Messages[0].Subject)
 }
 
 func TestErrorMappingNeverLeaksResponseText(t *testing.T) {
@@ -426,9 +426,9 @@ func TestSearchMergesTheResponseMessageOfEveryFolder(t *testing.T) {
 	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 10)
 
 	require.NoError(t, err)
-	require.Len(t, got, 2)
-	assert.Equal(t, "sent", got[0].ID)
-	assert.Equal(t, "in", got[1].ID)
+	require.Len(t, got.Messages, 2)
+	assert.Equal(t, "sent", got.Messages[0].ID)
+	assert.Equal(t, "in", got.Messages[1].ID)
 }
 
 // Exchange does not return recipients in FindItem, so they come from one GetItem that asks for the found ids only.
@@ -445,10 +445,11 @@ func TestSearchFetchesRecipientsWithOneGetItemForTheFoundIDs(t *testing.T) {
 	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 10)
 
 	require.NoError(t, err)
-	require.Len(t, got, 2)
-	assert.Equal(t, "AAMk-new", got[0].ID)
-	assert.Equal(t, []string{"carol@contoso.com", "dan@contoso.com"}, got[0].To)
-	assert.Equal(t, []string{"bob@contoso.com"}, got[1].To)
+	require.Len(t, got.Messages, 2)
+	assert.False(t, got.RecipientsUnread, "every recipient read succeeded")
+	assert.Equal(t, "AAMk-new", got.Messages[0].ID)
+	assert.Equal(t, []string{"carol@contoso.com", "dan@contoso.com"}, got.Messages[0].To)
+	assert.Equal(t, []string{"bob@contoso.com"}, got.Messages[1].To)
 	reqs := f.rec.all()
 	require.Len(t, reqs, 2, "one FindItem, then one GetItem for all the found ids")
 	find := mustParse(t, reqs[0].Body)
@@ -487,10 +488,11 @@ func TestSearchKeepsItsResultsWhenTheRecipientsCannotBeRead(t *testing.T) {
 			got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 5)
 
 			require.NoError(t, err)
-			require.Len(t, got, 1)
-			assert.Equal(t, "AAMk-1", got[0].ID)
-			assert.Equal(t, "Plan", got[0].Subject)
-			assert.Empty(t, got[0].To)
+			require.Len(t, got.Messages, 1)
+			assert.True(t, got.RecipientsUnread, "the recipients could not be read and the result says so")
+			assert.Equal(t, "AAMk-1", got.Messages[0].ID)
+			assert.Equal(t, "Plan", got.Messages[0].Subject)
+			assert.Empty(t, got.Messages[0].To)
 		})
 	}
 }
@@ -516,9 +518,10 @@ func TestSearchRecipientsOfOneFailingItemDoNotHideTheOthers(t *testing.T) {
 	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 5)
 
 	require.NoError(t, err)
-	require.Len(t, got, 2)
-	assert.Empty(t, got[0].To)
-	assert.Equal(t, []string{"bob@contoso.com"}, got[1].To)
+	require.Len(t, got.Messages, 2)
+	assert.True(t, got.RecipientsUnread, "a message whose recipients were not read is reported")
+	assert.Empty(t, got.Messages[0].To)
+	assert.Equal(t, []string{"bob@contoso.com"}, got.Messages[1].To)
 }
 
 // Exchange keeps meeting requests, responses, cancellations and meeting messages in the inbox as items of their own kind.
@@ -538,7 +541,7 @@ func TestSearchIncludesMeetingItems(t *testing.T) {
 
 	require.NoError(t, err)
 	var ids []string
-	for _, summary := range got {
+	for _, summary := range got.Messages {
 		ids = append(ids, summary.ID)
 	}
 	assert.ElementsMatch(t, want, ids)
