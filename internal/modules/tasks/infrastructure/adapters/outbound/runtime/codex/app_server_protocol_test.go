@@ -320,6 +320,57 @@ func TestAbortInterruptsTheRunningTurn(t *testing.T) {
 	assert.Equal(t, map[string]any{"threadId": "thr-1", "turnId": "t1"}, params)
 }
 
+// The dialog shows the whole command that accept would run: a command that fits is shown in full.
+func TestCommandApprovalShowsTheWholeCommand(t *testing.T) {
+	command := strings.Repeat("x", maxCommandChars)
+	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
+	events, _ := feed(p, `{"id":90,"method":"item/commandExecution/requestApproval","params":{"itemId":"c1","threadId":"thr-1","turnId":"t1","command":"`+command+`"}}`)
+	require.Len(t, events, 1)
+	confirm, ok := events[0].(models.DialogRequested).Request.Kind.(models.ConfirmDialog)
+	require.True(t, ok)
+	require.NotNil(t, confirm.Message)
+	assert.Equal(t, command, *confirm.Message)
+}
+
+// A command too long to show whole is never offered for acceptance: it is declined, with a notice.
+func TestCommandTooLongToShowIsDeclinedWithANotice(t *testing.T) {
+	command := strings.Repeat("x", maxCommandChars+1)
+	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
+	events, out := feed(p, `{"id":90,"method":"item/commandExecution/requestApproval","params":{"itemId":"c1","threadId":"thr-1","turnId":"t1","command":"`+command+`"}}`)
+	assert.Equal(t, []string{`{"id":90,"result":{"decision":"decline"}}`}, out)
+	require.Len(t, events, 1)
+	notice, ok := events[0].(models.Notice)
+	require.True(t, ok, "no dialog may be offered for an unseen command")
+	assert.Equal(t, models.NoticeWarning, notice.Level)
+}
+
+// Abort while the turn/start is unanswered: the interrupt waits for the turn id and is sent once.
+func TestAbortWaitsForTheTurnIDAndInterruptsOnce(t *testing.T) {
+	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
+	send(t, p, models.PromptCommand{Message: "hola"})
+	assert.Empty(t, send(t, p, models.AbortCommand{}), "the turn id is not known yet")
+
+	_, out := feed(p, `{"id":3,"result":{"turn":{"id":"t1"}}}`)
+	require.Len(t, out, 1)
+	assert.Equal(t, map[string]any{"threadId": "thr-1", "turnId": "t1"}, requestNamed(t, out, "turn/interrupt"))
+}
+
+// An abort drops the prompts queued behind the running turn, so none of them starts after the interrupt.
+func TestAbortDropsTheQueuedPrompts(t *testing.T) {
+	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
+	send(t, p, models.PromptCommand{Message: "uno"})
+	feed(p, `{"id":3,"result":{"turn":{"id":"t1"}}}`)
+	assert.Empty(t, send(t, p, models.PromptCommand{Message: "dos"}), "the second prompt waits for the first turn")
+
+	out := send(t, p, models.AbortCommand{})
+	require.Len(t, out, 1)
+	requireInterrupt := requestNamed(t, out, "turn/interrupt")
+	assert.Equal(t, "t1", requireInterrupt["turnId"])
+
+	_, out = feed(p, `{"method":"turn/completed","params":{"turn":{"id":"t1","status":"interrupted"}}}`)
+	assert.Empty(t, out, "the queued prompt was dropped: no turn/start follows")
+}
+
 // A command the runtime does not declare (steer, follow-up, mode) is refused.
 func TestUndeclaredCommandsAreRefused(t *testing.T) {
 	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")

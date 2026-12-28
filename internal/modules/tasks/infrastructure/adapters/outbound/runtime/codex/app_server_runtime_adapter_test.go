@@ -176,11 +176,14 @@ func TestResumeWithoutASavedThreadStartsANewOne(t *testing.T) {
 	require.NoError(t, adapter.Start(context.Background(), taskID, t.TempDir(), true, models.LaunchOptions{}, sink))
 	session := sink.waitFor(t, isSessionChanged).(models.AgentSessionChanged)
 	assert.NotEmpty(t, session.SessionRef)
+	notices := 0
 	for _, event := range sink.snapshot() {
-		if notice, ok := event.(models.Notice); ok {
-			assert.NotEqual(t, models.NoticeWarning, notice.Level, "no resume was asked of a missing thread: %s", notice.Message)
+		if notice, ok := event.(models.Notice); ok && notice.Level == models.NoticeWarning {
+			notices++
+			assert.Contains(t, notice.Message, "nueva", "the notice says a new conversation was started")
 		}
 	}
+	assert.Equal(t, 1, notices, "a resume without a readable saved thread says it started a new conversation")
 }
 
 // An approval waits for the user and is answered with the decision: a confirmation accepts the command.

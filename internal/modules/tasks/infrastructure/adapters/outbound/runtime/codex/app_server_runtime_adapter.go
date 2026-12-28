@@ -111,6 +111,9 @@ func (a *AppServerRuntimeAdapter) Start(ctx context.Context, taskID models.TaskI
 	if resume {
 		if saved, ok := readThread(threadFile); ok {
 			config.resumeThread = &saved
+		} else {
+			config.announceNew = true
+			slog.Warn("codex: no saved thread to resume; starting a new conversation", "task", taskID.String())
 		}
 	}
 	if options.Model != nil {

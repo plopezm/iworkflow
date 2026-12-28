@@ -25,19 +25,21 @@ const (
 	methodNotFound        = -32601
 	maxToolTextChars      = 20_000
 	maxSummaryChars       = 500
-	decisionAccept        = "accept"
-	decisionDecline       = "decline"
-	decisionCancel        = "cancel"
-	statusFailed          = "failed"
-	statusDeclined        = "declined"
-	turnStatusFailed      = "failed"
-	dialogCommandTitle    = "Permiso para ejecutar un comando"
-	dialogFileTitle       = "Permiso para modificar archivos"
-	defaultFileMessage    = "codex quiere modificar archivos del proyecto"
-	toolCommand           = "bash"
-	toolFileChange        = "edit"
-	toolWebSearch         = "web_search"
-	toolImageView         = "view_image"
+	// maxCommandChars is the longest command an approval shows whole; a longer one is never offered for acceptance.
+	maxCommandChars    = 4_000
+	decisionAccept     = "accept"
+	decisionDecline    = "decline"
+	decisionCancel     = "cancel"
+	statusFailed       = "failed"
+	statusDeclined     = "declined"
+	turnStatusFailed   = "failed"
+	dialogCommandTitle = "Permiso para ejecutar un comando"
+	dialogFileTitle    = "Permiso para modificar archivos"
+	defaultFileMessage = "codex quiere modificar archivos del proyecto"
+	toolCommand        = "bash"
+	toolFileChange     = "edit"
+	toolWebSearch      = "web_search"
+	toolImageView      = "view_image"
 )
 
 // appServerConfig is what the thread and its turns are opened with.
@@ -52,6 +54,8 @@ type appServerConfig struct {
 	effort *string
 	// addDirs are the related project folders the turns may write in, as the turn sandbox writable roots.
 	addDirs []string
+	// announceNew says the thread is new because the saved one could not be read: the user is told so.
+	announceNew bool
 }
 
 // appPhase is the stage of the handshake and of the thread.
@@ -91,9 +95,11 @@ type appServerProtocol struct {
 
 	outgoing []string
 	// queued holds the input of the prompts not sent yet: one turn is in flight at a time.
-	queued        [][]any
-	turnInFlight  bool
-	turnID        string
+	queued       [][]any
+	turnInFlight bool
+	turnID       string
+	// abortPending is an abort that arrived while the turn/start had no turn id yet: it interrupts once the id arrives.
+	abortPending  bool
 	running       bool
 	reportedError bool
 	thinking      string
@@ -168,8 +174,13 @@ func (p *appServerProtocol) Encode(command models.AgentCommand, _ string) (strin
 		return "", false, nil
 
 	case models.AbortCommand:
-		if p.turnInFlight && p.turnID != "" {
-			p.sendRequest(rpcTurnInterrupt, "turn/interrupt", map[string]any{"threadId": p.threadID, "turnId": p.turnID})
+		// The prompts queued behind the turn are dropped, so none starts after the abort.
+		p.queued = nil
+		switch {
+		case p.turnInFlight && p.turnID != "":
+			p.interrupt()
+		case p.turnInFlight:
+			p.abortPending = true
 		}
 		return "", false, nil
 
@@ -277,6 +288,10 @@ func (p *appServerProtocol) decodeReply(id any, record map[string]any) []models.
 		return p.threadOpened(result)
 	case rpcTurnStart:
 		p.turnID = turnIDOf(result)
+		if p.abortPending && p.turnID != "" {
+			p.abortPending = false
+			p.interrupt()
+		}
 		return nil
 	default:
 		return nil
@@ -297,6 +312,7 @@ func (p *appServerProtocol) replyFailed(kind appRequestKind, message string) []m
 	case rpcTurnStart:
 		p.turnInFlight = false
 		p.turnID = ""
+		p.abortPending = false
 		p.pump()
 		return []models.AgentEvent{errorEvent("codex no pudo empezar el turno: " + message)}
 	default:
@@ -353,7 +369,18 @@ func (p *appServerProtocol) threadOpened(result map[string]any) []models.AgentEv
 	p.phase = phaseReady
 	p.onThread(threadID)
 	p.pump()
-	return []models.AgentEvent{models.AgentSessionChanged{SessionRef: threadID}}
+	events := []models.AgentEvent{models.AgentSessionChanged{SessionRef: threadID}}
+	if p.config.announceNew {
+		p.config.announceNew = false
+		notice := models.Notice{Level: models.NoticeWarning, Message: "no hay una conversación guardada de codex para reanudar: empieza una conversación nueva, sin el historial anterior."}
+		events = append([]models.AgentEvent{notice}, events...)
+	}
+	return events
+}
+
+// interrupt asks codex to stop the running turn of the thread.
+func (p *appServerProtocol) interrupt() {
+	p.sendRequest(rpcTurnInterrupt, "turn/interrupt", map[string]any{"threadId": p.threadID, "turnId": p.turnID})
 }
 
 // fail ends the codec: no prompt is sent again, and the running turn is settled.
@@ -417,6 +444,7 @@ func (p *appServerProtocol) turnCompleted(params map[string]any) []models.AgentE
 	}
 	p.turnInFlight = false
 	p.turnID = ""
+	p.abortPending = false
 	if p.running {
 		p.running = false
 		events = append(events, models.RunSettled{})
@@ -510,8 +538,13 @@ func (p *appServerProtocol) decodeServerRequest(method string, id any, record ma
 	params, _ := record["params"].(map[string]any)
 	switch method {
 	case "item/commandExecution/requestApproval":
-		message := truncate(stringField(params, "command"), maxSummaryChars)
-		return p.openApproval(id, dialogCommandTitle, message)
+		command := stringField(params, "command")
+		if utf8.RuneCountInString(command) > maxCommandChars {
+			// accept would run what the user never saw: the request is declined, and the user is told why.
+			p.reply(id, map[string]any{"decision": decisionDecline})
+			return []models.AgentEvent{models.Notice{Level: models.NoticeWarning, Message: "codex pidió ejecutar un comando demasiado largo para mostrarlo completo: se rechaza sin ejecutarlo."}}
+		}
+		return p.openApproval(id, dialogCommandTitle, command)
 	case "item/fileChange/requestApproval":
 		message := truncate(stringField(params, "reason"), maxSummaryChars)
 		if message == "" {
