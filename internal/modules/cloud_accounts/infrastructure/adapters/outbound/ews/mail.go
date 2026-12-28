@@ -119,7 +119,7 @@ func (m *mail) Search(ctx context.Context, query string, limit int) ([]models.Ma
 		if err := checkResponse(result.Class, result.Code); err != nil {
 			return nil, err
 		}
-		for _, item := range result.Items {
+		for _, item := range result.Items.mail() {
 			summary, err := summarize(item)
 			if err != nil {
 				return nil, err
@@ -131,7 +131,59 @@ func (m *mail) Search(ctx context.Context, query string, limit int) ([]models.Ma
 	if len(summaries) > size {
 		summaries = summaries[:size]
 	}
+	m.addRecipients(ctx, summaries)
 	return summaries, nil
+}
+
+// addRecipients fills in the To recipients that FindItem does not return, with one GetItem for all the summaries. When that
+// read fails, the summaries are kept without the recipients: the search itself succeeded.
+func (m *mail) addRecipients(ctx context.Context, summaries []models.MailSummary) {
+	if len(summaries) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(summaries))
+	for _, summary := range summaries {
+		ids = append(ids, summary.ID)
+	}
+	recipients, err := m.recipientsOf(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range summaries {
+		if to, ok := recipients[summaries[i].ID]; ok {
+			summaries[i].To = to
+		}
+	}
+}
+
+// recipientsOf returns the To addresses of the messages ids, read with one GetItem. A message Exchange cannot read is
+// left out of the result; a failed request is an error.
+func (m *mail) recipientsOf(ctx context.Context, ids []string) (map[string][]string, error) {
+	refs := make([]itemRef, 0, len(ids))
+	for _, id := range ids {
+		refs = append(refs, itemRef{ID: id})
+	}
+	data, err := m.post(ctx, "GetItem", getItem{ItemShape: recipientShape(), ItemIDs: itemIDs{Items: refs}}, false)
+	if err != nil {
+		return nil, err
+	}
+	body, err := decodeBody(data)
+	if err != nil {
+		return nil, err
+	}
+	if body.GetItem == nil {
+		return nil, fmt.Errorf("%w: unexpected GetItem response", cerrors.ErrProvider)
+	}
+	recipients := make(map[string][]string, len(ids))
+	for _, result := range body.GetItem.Messages {
+		if err := checkResponse(result.Class, result.Code); err != nil {
+			continue
+		}
+		for _, item := range result.Items.mail() {
+			recipients[item.ItemID.ID] = addresses(item.To)
+		}
+	}
+	return recipients, nil
 }
 
 // Read returns one whole message with its text body.
@@ -157,10 +209,11 @@ func (m *mail) Read(ctx context.Context, id string) (models.MailMessage, error) 
 	if err := checkResponse(result.Class, result.Code); err != nil {
 		return models.MailMessage{}, err
 	}
-	if len(result.Items) != 1 {
+	items := result.Items.mail()
+	if len(items) != 1 {
 		return models.MailMessage{}, fmt.Errorf("%w: GetItem returned no message", cerrors.ErrProvider)
 	}
-	item := result.Items[0]
+	item := items[0]
 	summary, err := summarize(item)
 	if err != nil {
 		return models.MailMessage{}, err

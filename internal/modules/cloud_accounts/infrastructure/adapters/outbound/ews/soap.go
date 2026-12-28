@@ -142,9 +142,9 @@ type findItemResponse struct {
 }
 
 type findItemResult struct {
-	Class string        `xml:"ResponseClass,attr"`
-	Code  string        `xml:"ResponseCode"`
-	Items []messageItem `xml:"RootFolder>Items>Message"`
+	Class string    `xml:"ResponseClass,attr"`
+	Code  string    `xml:"ResponseCode"`
+	Items mailItems `xml:"RootFolder>Items"`
 }
 
 type getItemResponse struct {
@@ -152,9 +152,9 @@ type getItemResponse struct {
 }
 
 type getItemResult struct {
-	Class string        `xml:"ResponseClass,attr"`
-	Code  string        `xml:"ResponseCode"`
-	Items []messageItem `xml:"Items>Message"`
+	Class string    `xml:"ResponseClass,attr"`
+	Code  string    `xml:"ResponseCode"`
+	Items mailItems `xml:"Items"`
 }
 
 type createItemResponse struct {
@@ -168,7 +168,8 @@ type createItemResult struct {
 }
 
 type messageItem struct {
-	ItemID struct {
+	XMLName xml.Name
+	ItemID  struct {
 		ID string `xml:"Id,attr"`
 	} `xml:"ItemId"`
 	Subject  string        `xml:"Subject"`
@@ -178,6 +179,31 @@ type messageItem struct {
 	Received string        `xml:"DateTimeReceived"`
 	Preview  string        `xml:"Preview"`
 	Body     *messageBody  `xml:"Body"`
+}
+
+// mailItems is the content of an Items element. Exchange answers the meeting items of the inbox under their own names
+// (MeetingRequest and so on), so every child element is read and mail() keeps the kinds that are mail.
+type mailItems struct {
+	Items []messageItem `xml:",any"`
+}
+
+// mail returns the items that are mail to a search or a read: a message and the meeting items of the inbox.
+func (l mailItems) mail() []messageItem {
+	var out []messageItem
+	for _, item := range l.Items {
+		if isMailKind(item.XMLName.Local) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func isMailKind(name string) bool {
+	switch name {
+	case "Message", "MeetingRequest", "MeetingResponse", "MeetingCancellation", "MeetingMessage":
+		return true
+	}
+	return false
 }
 
 type mailboxInfo struct {
@@ -190,23 +216,33 @@ type messageBody struct {
 	Text string `xml:",chardata"`
 }
 
+// summaryShape is what a search asks for. FindItem does not return recipients (Exchange refuses message:ToRecipients in
+// it), so a search reads them with recipientShape.
 func summaryShape() itemShape {
 	return itemShape{
 		BaseShape: "IdOnly",
 		AdditionalProperties: additionalProperties{Fields: []fieldURI{
 			{URI: "item:Subject"},
 			{URI: "message:From"},
-			{URI: "message:ToRecipients"},
 			{URI: "item:DateTimeReceived"},
 			{URI: "item:Preview"},
 		}},
 	}
 }
 
+// recipientShape asks GetItem for the To recipients of the ids it is given, and nothing else.
+func recipientShape() itemShape {
+	return itemShape{
+		BaseShape:            "IdOnly",
+		AdditionalProperties: additionalProperties{Fields: []fieldURI{{URI: "message:ToRecipients"}}},
+	}
+}
+
 func fullShape() itemShape {
 	shape := summaryShape()
 	shape.BodyType = "Text"
-	shape.AdditionalProperties.Fields = append(shape.AdditionalProperties.Fields, fieldURI{URI: "message:CcRecipients"})
+	shape.AdditionalProperties.Fields = append(shape.AdditionalProperties.Fields,
+		fieldURI{URI: "message:ToRecipients"}, fieldURI{URI: "message:CcRecipients"})
 	return shape
 }
 

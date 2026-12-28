@@ -17,14 +17,33 @@ import (
 )
 
 func respondFind(items string) responder {
-	return func(*xmlNode) (int, string) { return http.StatusOK, findResponse(items) }
+	return respondSearch(items, nil)
+}
+
+// fieldURIs lists the properties a request asks for.
+func fieldURIs(doc *xmlNode) []string {
+	var out []string
+	for _, node := range doc.findAll("FieldURI") {
+		out = append(out, node.Attr["FieldURI"])
+	}
+	return out
+}
+
+// requestedIDs lists the item ids a request names.
+func requestedIDs(doc *xmlNode) []string {
+	var out []string
+	for _, node := range doc.findAll("ItemId") {
+		out = append(out, node.Attr["Id"])
+	}
+	return out
 }
 
 func TestSearchMapsItemsNewestFirst(t *testing.T) {
 	t.Parallel()
-	items := messageXML("AAMk-old", "Plan &amp; más", "old@contoso.com", "bob@contoso.com", "2026-12-20T10:00:00Z") +
-		messageXML("AAMk-new", "Reunión", "new@contoso.com", "bob@contoso.com", "2026-12-26T09:30:00Z")
-	f := newEWS(t, respondFind(items), nil)
+	items := messageXML("AAMk-old", "Plan &amp; más", "old@contoso.com", "2026-12-20T10:00:00Z") +
+		messageXML("AAMk-new", "Reunión", "new@contoso.com", "2026-12-26T09:30:00Z")
+	recipients := map[string][]string{"AAMk-old": {"bob@contoso.com"}, "AAMk-new": {"bob@contoso.com"}}
+	f := newEWS(t, respondSearch(items, recipients), nil)
 
 	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "reunión", 10)
 
@@ -255,7 +274,7 @@ func TestCreateDraftOverNTLMReplaysTheBody(t *testing.T) {
 
 func TestSearchOverBasicAuthenticates(t *testing.T) {
 	t.Parallel()
-	f := newEWS(t, respondFind(messageXML("AAMkB", "Hola", "a@contoso.com", "b@contoso.com", "2026-12-26T09:30:00Z")), basicAuth)
+	f := newEWS(t, respondFind(messageXML("AAMkB", "Hola", "a@contoso.com", "2026-12-26T09:30:00Z")), basicAuth)
 	client := passwordClient(f.srv, fakeUser, fakePassword)
 
 	got, err := NewMail(client, f.endpoint()).Search(context.Background(), "", 5)
@@ -399,8 +418,8 @@ func TestSearchMergesTheResponseMessageOfEveryFolder(t *testing.T) {
 		return `<m:FindItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder><t:Items>` + items + `</t:Items></m:RootFolder></m:FindItemResponseMessage>`
 	}
 	body := envelope(`<m:FindItemResponse><m:ResponseMessages>` +
-		message(messageXML("in", "a", "a@contoso.com", "bob@contoso.com", "2026-12-20T10:00:00Z")) +
-		message(messageXML("sent", "b", "b@contoso.com", "bob@contoso.com", "2026-12-26T10:00:00Z")) +
+		message(messageXML("in", "a", "a@contoso.com", "2026-12-20T10:00:00Z")) +
+		message(messageXML("sent", "b", "b@contoso.com", "2026-12-26T10:00:00Z")) +
 		message("") + `</m:ResponseMessages></m:FindItemResponse>`)
 	f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, body }, nil)
 
@@ -410,4 +429,137 @@ func TestSearchMergesTheResponseMessageOfEveryFolder(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Equal(t, "sent", got[0].ID)
 	assert.Equal(t, "in", got[1].ID)
+}
+
+// Exchange does not return recipients in FindItem, so they come from one GetItem that asks for the found ids only.
+func TestSearchFetchesRecipientsWithOneGetItemForTheFoundIDs(t *testing.T) {
+	t.Parallel()
+	items := messageXML("AAMk-old", "Plan", "old@contoso.com", "2026-12-20T10:00:00Z") +
+		messageXML("AAMk-new", "Reunión", "new@contoso.com", "2026-12-26T09:30:00Z")
+	recipients := map[string][]string{
+		"AAMk-old": {"bob@contoso.com"},
+		"AAMk-new": {"carol@contoso.com", "dan@contoso.com"},
+	}
+	f := newEWS(t, respondSearch(items, recipients), nil)
+
+	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 10)
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "AAMk-new", got[0].ID)
+	assert.Equal(t, []string{"carol@contoso.com", "dan@contoso.com"}, got[0].To)
+	assert.Equal(t, []string{"bob@contoso.com"}, got[1].To)
+	reqs := f.rec.all()
+	require.Len(t, reqs, 2, "one FindItem, then one GetItem for all the found ids")
+	find := mustParse(t, reqs[0].Body)
+	assert.NotContains(t, fieldURIs(find), "message:ToRecipients", "FindItem does not return recipients")
+	get := mustParse(t, reqs[1].Body)
+	assert.Equal(t, "IdOnly", get.find("BaseShape").Text)
+	assert.Equal(t, []string{"message:ToRecipients"}, fieldURIs(get))
+	assert.ElementsMatch(t, []string{"AAMk-new", "AAMk-old"}, requestedIDs(get))
+}
+
+// The recipients are an extra read: when that read fails, the search still returns its messages, without recipients.
+func TestSearchKeepsItsResultsWhenTheRecipientsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	fault := envelope(`<s:Fault><faultcode>s:Server</faultcode><faultstring>SECRET-TEXT</faultstring></s:Fault>`)
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"unreadable reply", http.StatusInternalServerError, "<html>SECRET-TEXT</html>"},
+		{"SOAP fault", http.StatusInternalServerError, fault},
+		{"access denied", http.StatusOK, errorResponse("GetItem", "ErrorAccessDenied")},
+	}
+	items := messageXML("AAMk-1", "Plan", "ana@contoso.com", "2026-12-26T09:30:00Z")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			search := respondSearch(items, nil)
+			f := newEWS(t, func(doc *xmlNode) (int, string) {
+				if doc.find("GetItem") != nil {
+					return tc.status, tc.body
+				}
+				return search(doc)
+			}, nil)
+
+			got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 5)
+
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, "AAMk-1", got[0].ID)
+			assert.Equal(t, "Plan", got[0].Subject)
+			assert.Empty(t, got[0].To)
+		})
+	}
+}
+
+// One item whose recipients are gone does not take the recipients of the other items with it.
+func TestSearchRecipientsOfOneFailingItemDoNotHideTheOthers(t *testing.T) {
+	t.Parallel()
+	items := messageXML("AAMk-gone", "Borrado", "ana@contoso.com", "2026-12-26T09:30:00Z") +
+		messageXML("AAMk-old", "Plan", "ana@contoso.com", "2026-12-20T10:00:00Z")
+	getReply := envelope(`<m:GetItemResponse><m:ResponseMessages>` +
+		`<m:GetItemResponseMessage ResponseClass="Error"><m:ResponseCode>ErrorItemNotFound</m:ResponseCode></m:GetItemResponseMessage>` +
+		`<m:GetItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items>` +
+		`<t:Message><t:ItemId Id="AAMk-old" ChangeKey="1"/>` + toRecipients([]string{"bob@contoso.com"}) + `</t:Message>` +
+		`</m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse>`)
+	search := respondSearch(items, nil)
+	f := newEWS(t, func(doc *xmlNode) (int, string) {
+		if doc.find("GetItem") != nil {
+			return http.StatusOK, getReply
+		}
+		return search(doc)
+	}, nil)
+
+	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 5)
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Empty(t, got[0].To)
+	assert.Equal(t, []string{"bob@contoso.com"}, got[1].To)
+}
+
+// Exchange keeps meeting requests, responses, cancellations and meeting messages in the inbox as items of their own kind.
+func TestSearchIncludesMeetingItems(t *testing.T) {
+	t.Parallel()
+	kinds := []string{"Message", "MeetingRequest", "MeetingResponse", "MeetingCancellation", "MeetingMessage"}
+	var items strings.Builder
+	var want []string
+	for _, kind := range kinds {
+		id := "AAMk-" + kind
+		items.WriteString(itemXML(kind, id, "Asunto "+kind, "ana@contoso.com", "2026-12-26T09:30:00Z"))
+		want = append(want, id)
+	}
+	f := newEWS(t, respondSearch(items.String(), nil), nil)
+
+	got, err := NewMail(f.srv.Client(), f.endpoint()).Search(context.Background(), "", 10)
+
+	require.NoError(t, err)
+	var ids []string
+	for _, summary := range got {
+		ids = append(ids, summary.ID)
+	}
+	assert.ElementsMatch(t, want, ids)
+}
+
+func TestReadReturnsMeetingItems(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"MeetingRequest", "MeetingResponse", "MeetingCancellation", "MeetingMessage"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			item := `<m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items>` +
+				`<t:` + kind + `><t:ItemId Id="AAMk-m" ChangeKey="1"/><t:Subject>Reunión</t:Subject><t:Body BodyType="Text">Hola &amp; adiós</t:Body></t:` + kind + `>` +
+				`</m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse>`
+			f := newEWS(t, func(*xmlNode) (int, string) { return http.StatusOK, envelope(item) }, nil)
+
+			got, err := NewMail(f.srv.Client(), f.endpoint()).Read(context.Background(), "AAMk-m")
+
+			require.NoError(t, err)
+			assert.Equal(t, "AAMk-m", got.ID)
+			assert.Equal(t, "Reunión", got.Subject)
+			assert.Equal(t, "Hola & adiós", got.Body)
+		})
+	}
 }

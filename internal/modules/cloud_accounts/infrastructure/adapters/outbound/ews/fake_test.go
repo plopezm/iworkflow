@@ -409,12 +409,58 @@ func findResponse(items string) string {
 	return envelope(`<m:FindItemResponse><m:ResponseMessages><m:FindItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder><t:Items>` + items + `</t:Items></m:RootFolder></m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse>`)
 }
 
-func messageXML(id, subject, from, to, received string) string {
-	return `<t:Message><t:ItemId Id="` + id + `" ChangeKey="1"/><t:Subject>` + subject +
+// messageXML is a message as FindItem answers it: the summary fields, never the recipients.
+func messageXML(id, subject, from, received string) string {
+	return itemXML("Message", id, subject, from, received)
+}
+
+// itemXML is an item of the given kind (Message, MeetingRequest, ...) as FindItem answers it.
+func itemXML(kind, id, subject, from, received string) string {
+	return `<t:` + kind + `><t:ItemId Id="` + id + `" ChangeKey="1"/><t:Subject>` + subject +
 		`</t:Subject><t:From><t:Mailbox><t:Name>Bob</t:Name><t:EmailAddress>` + from +
-		`</t:EmailAddress></t:Mailbox></t:From><t:ToRecipients><t:Mailbox><t:EmailAddress>` + to +
-		`</t:EmailAddress></t:Mailbox></t:ToRecipients><t:DateTimeReceived>` + received +
-		`</t:DateTimeReceived><t:Preview>vista previa</t:Preview></t:Message>`
+		`</t:EmailAddress></t:Mailbox></t:From><t:DateTimeReceived>` + received +
+		`</t:DateTimeReceived><t:Preview>vista previa</t:Preview></t:` + kind + `>`
+}
+
+// respondSearch answers the searches the way Exchange does. FindItem refuses ToRecipients, which it does not return,
+// and answers the items as given. GetItem answers each requested id with the recipients of recipients[id].
+func respondSearch(items string, recipients map[string][]string) responder {
+	return func(doc *xmlNode) (int, string) {
+		if doc.find("GetItem") != nil {
+			return http.StatusOK, getItemsOf(doc, recipients)
+		}
+		for _, field := range doc.findAll("FieldURI") {
+			if field.Attr["FieldURI"] == "message:ToRecipients" {
+				return http.StatusOK, errorResponse("FindItem", "ErrorInvalidPropertyRequest")
+			}
+		}
+		return http.StatusOK, findResponse(items)
+	}
+}
+
+// getItemsOf answers a GetItem of the ids in doc with one message per id, carrying the recipients of each id.
+func getItemsOf(doc *xmlNode, recipients map[string][]string) string {
+	var msgs strings.Builder
+	for _, ref := range doc.findAll("ItemId") {
+		id := ref.Attr["Id"]
+		msgs.WriteString(`<m:GetItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:Message><t:ItemId Id="` +
+			id + `" ChangeKey="1"/>` + toRecipients(recipients[id]) + `</t:Message></m:Items></m:GetItemResponseMessage>`)
+	}
+	return envelope(`<m:GetItemResponse><m:ResponseMessages>` + msgs.String() + `</m:ResponseMessages></m:GetItemResponse>`)
+}
+
+// toRecipients is the ToRecipients element of the addresses, or nothing when there are none.
+func toRecipients(addresses []string) string {
+	if len(addresses) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("<t:ToRecipients>")
+	for _, address := range addresses {
+		b.WriteString("<t:Mailbox><t:EmailAddress>" + address + "</t:EmailAddress></t:Mailbox>")
+	}
+	b.WriteString("</t:ToRecipients>")
+	return b.String()
 }
 
 func errorResponse(operation string, code string) string {

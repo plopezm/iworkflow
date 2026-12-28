@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -166,6 +167,37 @@ func TestSearchKeepsItsErrorsOutsideSends(t *testing.T) {
 	_, err = NewMail(unavailable.Client(), unavailable.URL+"/EWS/Exchange.asmx").Search(context.Background(), "", 1)
 	assert.ErrorIs(t, err, cerrors.ErrProvider)
 	assert.NotErrorIs(t, err, cerrors.ErrSendOutcomeUnknown)
+}
+
+// A redirect the client refuses (to another host, or one that never ends) left the request unprocessed, so the send is a
+// definite failure, not an unknown outcome.
+func TestSendToARedirectingEndpointIsDefiniteFailure(t *testing.T) {
+	var reached atomic.Int32
+	target := sendServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		reached.Add(1)
+		reply(w, http.StatusOK, createdOK())
+	})
+	t.Run("to another host", func(t *testing.T) {
+		elsewhere := sendServer(t, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL+"/EWS/Exchange.asmx", http.StatusFound)
+		})
+
+		err := NewMail(elsewhere.Client(), elsewhere.URL+"/EWS/Exchange.asmx").Send(context.Background(), outgoing(t))
+
+		assert.ErrorIs(t, err, cerrors.ErrProvider)
+		assert.NotErrorIs(t, err, cerrors.ErrSendOutcomeUnknown)
+		assert.Zero(t, reached.Load(), "the other host must receive no message")
+	})
+	t.Run("in a loop", func(t *testing.T) {
+		loop := sendServer(t, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://"+r.Host+r.URL.Path, http.StatusTemporaryRedirect)
+		})
+
+		err := NewMail(loop.Client(), loop.URL+"/EWS/Exchange.asmx").Send(context.Background(), outgoing(t))
+
+		assert.ErrorIs(t, err, cerrors.ErrProvider)
+		assert.NotErrorIs(t, err, cerrors.ErrSendOutcomeUnknown)
+	})
 }
 
 func TestSendSucceedsOnAnAcceptedReply(t *testing.T) {
