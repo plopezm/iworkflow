@@ -128,6 +128,9 @@ type appServerProtocol struct {
 	// unsavedThread is the replacement of a resume that failed for another reason than a missing thread. It is saved once the
 	// user sends a prompt on it, so a permanently unreadable saved thread is replaced by the conversation the user is in.
 	unsavedThread string
+	// pendingSave is the replacement thread whose first turn codex was asked to start. It is saved when codex accepts that turn, so
+	// a refused turn leaves the saved id as it was.
+	pendingSave string
 	// fallbackThread is set when a resume failed for another reason than a missing thread: the thread that replaces it is not
 	// saved, so the id that failed stays the saved one and a later resume can still reach it.
 	fallbackThread bool
@@ -287,8 +290,8 @@ func (p *appServerProtocol) pump() {
 		params["sandboxPolicy"] = map[string]any{"type": sandboxPolicyWorkType, "writableRoots": p.config.addDirs}
 	}
 	if p.unsavedThread != "" {
-		// The user's first prompt on the replacement thread: it is the conversation from now on, so it is the one saved.
-		p.onThread(p.unsavedThread)
+		// The user's first prompt on the replacement thread: it becomes the conversation once codex accepts the turn.
+		p.pendingSave = p.unsavedThread
 		p.unsavedThread = ""
 	}
 	p.sendRequest(rpcTurnStart, "turn/start", params)
@@ -336,6 +339,10 @@ func (p *appServerProtocol) decodeReply(id any, record map[string]any) []models.
 	case rpcThreadStart, rpcThreadResume:
 		return p.threadOpened(result)
 	case rpcTurnStart:
+		if p.pendingSave != "" {
+			p.onThread(p.pendingSave)
+			p.pendingSave = ""
+		}
 		p.turnID = turnIDOf(result)
 		if p.abortPending && p.turnID != "" {
 			p.abortPending = false
@@ -361,11 +368,26 @@ func (p *appServerProtocol) replyFailed(kind appRequestKind, message string) []m
 		p.sendThreadStart()
 		return []models.AgentEvent{models.Notice{Level: models.NoticeWarning, Message: "no se pudo reanudar la sesión de codex: empieza una sesión nueva, sin el historial anterior."}}
 	case rpcTurnStart:
-		// A turn codex refuses to start ends the agent, as a failed handshake does: the user relaunches it.
-		return p.fail("codex no pudo empezar el turno: " + message)
+		// A turn codex refuses to start ends the agent, as a failed handshake does: the user relaunches it. The prompts still queued
+		// behind it are dropped with it, so the user is told how many to send again.
+		p.pendingSave = ""
+		dropped := len(p.queued)
+		events := p.fail("codex no pudo empezar el turno: " + message)
+		if dropped > 0 {
+			events = append(events, models.Notice{Level: models.NoticeWarning, Message: droppedPromptsText(dropped)})
+		}
+		return events
 	default:
 		return []models.AgentEvent{errorEvent(message)}
 	}
+}
+
+// droppedPromptsText tells the user how many prompts a refused turn left unsent.
+func droppedPromptsText(count int) string {
+	if count == 1 {
+		return "1 mensaje en cola no se envió: vuelve a enviarlo al relanzar codex."
+	}
+	return fmt.Sprintf("%d mensajes en cola no se enviaron: vuelve a enviarlos al relanzar codex.", count)
 }
 
 // onInitialized completes the handshake: the initialized notification, then the thread to open.

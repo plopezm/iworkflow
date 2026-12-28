@@ -52,19 +52,23 @@ func TestSaveClaudeCodeProviderStoresNoKeyAndNoURL(t *testing.T) {
 	assert.False(t, providers[0].HasSecret())
 }
 
-// A key typed for a claude-code provider is refused, and the key is not echoed.
-func TestClaudeCodeProviderRefusesATypedKey(t *testing.T) {
+// A key typed for a claude-code provider is discarded, not refused: the field is hidden for the kind, so the user cannot clear it.
+// The key is never stored or echoed, and the provider saves without it.
+func TestClaudeCodeProviderDiscardsATypedKey(t *testing.T) {
 	f := newProviderFixture(t)
 	rec := f.do(t, http.MethodPost, state.ProviderSavePath, url.Values{
 		"name": {"Login"}, "kind": {"claude-code"}, "secret": {typedSecret},
 	})
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "stores no secret", "the refusal says why")
-	assert.NotContains(t, rec.Body.String(), typedSecret)
+	assert.Contains(t, rec.Body.String(), "Provider saved.")
+	assert.NotContains(t, rec.Body.String(), typedSecret, "the typed key is never echoed")
 
 	providers, err := f.repo.ListProviders(context.Background())
 	require.NoError(t, err)
-	assert.Empty(t, providers, "a refused save stores nothing")
+	require.Len(t, providers, 1)
+	assert.False(t, providers[0].HasSecret(), "the typed key is never stored")
+	assert.Empty(t, providers[0].Secret(), "the typed key is never kept in memory of the provider either")
+	assert.Equal(t, models.CredentialNone, providers[0].Credential())
 }
 
 // An Anthropic provider with no URL gets the public API URL, and its key is stored.

@@ -217,3 +217,26 @@ func TestAgentHookFailureLeavesTheCodexLaunchWithoutEvents(t *testing.T) {
 	assert.Empty(t, launch.env)
 	assert.Empty(t, launch.args)
 }
+
+// A node that opted out of the codex status hooks (IWF_CODEX_STATUS_HOOKS=off) launches codex without events, and the block a
+// former launch wrote into the codex config is removed, so codex runs none of its hooks.
+func TestAgentHookOptOutRemovesTheCodexBlockAndLaunchesWithoutEvents(t *testing.T) {
+	h, _ := nodeHandlerFor(t)
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	open := relayproto.TerminalOpen{Name: "codex", Path: "ws/fix", Hook: relayproto.TerminalHookCodex}
+	_, err := h.hookArgs(open)
+	require.NoError(t, err)
+	before, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	require.NoError(t, err)
+	require.Contains(t, string(before), "side-channel codex", "the first launch wrote the block")
+	t.Setenv(sidechannel.CodexStatusHooksEnv, "off")
+
+	launch, err := h.hookArgs(open)
+
+	require.NoError(t, err)
+	assert.Empty(t, launch.env, "an opted-out launch has no status events")
+	// The file held only the block, so removing the block removes the file: codex finds no hook of iworkflow in its home.
+	_, statErr := os.Stat(filepath.Join(home, "config.toml"))
+	assert.True(t, os.IsNotExist(statErr), "the block of a former launch is removed")
+}

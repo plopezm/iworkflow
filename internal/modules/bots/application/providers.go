@@ -24,13 +24,14 @@ type ProviderInput struct {
 	ClearSecret bool
 }
 
-// withoutSubscriptionFields drops what a subscription kind does not store: the credential, the key and the base URL. The editor
-// hides those fields for the kind but still submits them, so a value left in them is ignored, not refused.
+// withoutSubscriptionFields drops what a subscription kind does not store and the editor hides for it: the key and the base
+// URL. The editor still submits those fields, so a value left in them is ignored, not refused. The credential is kept: the
+// domain refuses one, so a stored token is never discarded without the user choosing another credential first.
 func withoutSubscriptionFields(input ProviderInput) ProviderInput {
 	if !models.IsSubscription(input.Kind) {
 		return input
 	}
-	input.Credential, input.BaseURL, input.Secret, input.ClearSecret = "", "", "", false
+	input.BaseURL, input.Secret, input.ClearSecret = "", "", false
 	return input
 }
 

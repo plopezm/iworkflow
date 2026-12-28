@@ -68,7 +68,7 @@ func newBtwRuntimeAdapter(program string, systemConfig string) *BtwRuntimeAdapte
 	for _, feature := range btwDisabledFeatures {
 		args = append(args, "--disable="+feature)
 	}
-	return &BtwRuntimeAdapter{program: program, args: args, mcp: &btwMCPConfig{systemConfig: systemConfig}}
+	return &BtwRuntimeAdapter{program: program, args: args, mcp: &btwMCPConfig{systemConfig: systemConfig, loginHome: loginCodexHome}}
 }
 
 // NewBtwRuntimeAdapterWithCommand runs an arbitrary command that speaks the app-server protocol (useful in tests).
@@ -82,7 +82,18 @@ func (a *BtwRuntimeAdapter) forkArgs(cwd string, host []env.Var) ([]string, erro
 	if a.mcp == nil {
 		return slices.Clone(a.args), nil
 	}
-	overrides, err := a.mcp.overrideArgs(cwd, env.SessionEnv(host))
+	forkEnv := env.SessionEnv(host)
+	if a.mcp.loginHome != nil {
+		// The fork's login shell may export a CODEX_HOME of its own: the servers are read from the home codex will read there.
+		home, err := a.mcp.loginHome(host)
+		if err != nil {
+			return nil, err
+		}
+		if home != "" {
+			forkEnv = append(forkEnv, env.Var{Key: "CODEX_HOME", Value: home})
+		}
+	}
+	overrides, err := a.mcp.overrideArgs(cwd, forkEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -112,37 +123,65 @@ func (a *BtwRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string
 	if err != nil {
 		return werrors.Runtime(fmt.Sprintf("no se pudo lanzar %s: %v", a.program, err))
 	}
-	stdout, err := cmd.StdoutPipe()
+	// The answer is read from a pipe this runtime owns, not from StdoutPipe: Wait closes a StdoutPipe as soon as the process exits,
+	// which would drop an answer still in it. Here the process is reaped by its own goroutine, and the read ends when the pipe does.
+	stdoutRead, stdoutWrite, err := os.Pipe()
 	if err != nil {
+		closeQuietly(stdin)
 		return werrors.Runtime(fmt.Sprintf("no se pudo lanzar %s: %v", a.program, err))
 	}
+	cmd.Stdout = stdoutWrite
 	stderr := &btwStderr{}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
+		closeQuietly(stdoutWrite)
+		closeQuietly(stdoutRead)
 		return werrors.Runtime(fmt.Sprintf("no se pudo lanzar %s: %v", a.program, err))
 	}
+	closeQuietly(stdoutWrite) // the fork holds its own copy of the write end
 
 	protocol := newBtwProtocol(cwd, sessionRef, question.String())
+	exited := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait() // reaps the fork; a pipe a descendant still holds is closed by Wait after WaitDelay
+		close(exited)
+	}()
 	stop := make(chan struct{})
 	watched := make(chan struct{})
+	// closedAfterExit is set by the watcher before it closes; it is read only after watched is closed.
+	closedAfterExit := false
 	go func() {
 		defer close(watched)
 		select {
 		case <-ctx.Done():
 			killForkGroup(cmd)
 			// A descendant that kept the pipe open must not keep the read of the answer blocked.
-			closeQuietly(stdout)
+			closeQuietly(stdoutRead)
+		case <-exited:
+			// The fork is gone, but a descendant may still hold the pipe: the answer it wrote is read first, and the pipe is closed
+			// after the grace period, so the question ends instead of waiting for a cancel that never comes.
+			timer := time.NewTimer(btwWaitDelay)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				closedAfterExit = true
+				closeQuietly(stdoutRead)
+			case <-stop:
+			}
 		case <-stop:
 		}
 	}()
-	terminal, readErr := runForkProtocol(stdin, stdout, protocol, sink)
+	terminal, readErr := runForkProtocol(stdin, stdoutRead, protocol, sink)
 	close(stop)
 	<-watched
-	// The fork is over: what it started goes with it. The pid is still reserved until the Wait below.
+	closeQuietly(stdoutRead)
+	// The fork is over: what it started goes with it. It is killed while alive, or as a group after its exit.
 	killForkGroup(cmd)
 	closeQuietly(stdin)
-	if err := cmd.Wait(); err != nil {
-		slog.Debug("el fork de /btw terminó con error", "error", err)
+	<-exited
+	if waitErr != nil {
+		slog.Debug("el fork de /btw terminó con error", "error", waitErr)
 	}
 
 	switch {
@@ -154,7 +193,7 @@ func (a *BtwRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string
 	case terminal != nil:
 		sink(*terminal)
 		return nil
-	case readErr != nil:
+	case readErr != nil && !closedAfterExit:
 		sink(models.NewBtwFailed(withStderrText("no se pudo leer la respuesta del fork", stderr.text())))
 		return nil
 	default:

@@ -172,9 +172,9 @@ func TestUserInputItCannotShowIsRefusedWithANotice(t *testing.T) {
 	}
 }
 
-// A thread the app-server cannot read is replaced at the first prompt: the saved id is the replacement once the user sends
-// a prompt on it, so a later start reaches the conversation the user is in.
-func TestAFailedResumeSavesTheReplacementOnItsFirstPrompt(t *testing.T) {
+// A thread the app-server cannot read is replaced at the first prompt: the saved id is the replacement once codex accepts the
+// user's first turn on it, so a later start reaches the conversation the user is in, and a refused turn saves nothing.
+func TestAFailedResumeSavesTheReplacementWhenItsFirstTurnIsAccepted(t *testing.T) {
 	saved := "thr-unreadable"
 	var threads []string
 	p := newAppServerProtocol(appServerConfig{cwd: "/wt", resumeThread: &saved}, func(id string) { threads = append(threads, id) })
@@ -186,6 +186,9 @@ func TestAFailedResumeSavesTheReplacementOnItsFirstPrompt(t *testing.T) {
 
 	out := send(t, p, models.PromptCommand{Message: "hola"})
 	require.NotEmpty(t, out)
+	assert.Empty(t, threads, "the turn is only asked for: nothing is saved before codex accepts it")
+
+	feed(p, `{"id":`+requestID(t, out, "turn/start")+`,"result":{"turn":{"id":"t1"}}}`)
 	assert.Equal(t, []string{"thr-new"}, threads)
 }
 

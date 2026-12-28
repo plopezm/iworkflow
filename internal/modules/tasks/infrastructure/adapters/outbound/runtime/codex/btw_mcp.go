@@ -1,14 +1,17 @@
 package codex
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -20,6 +23,8 @@ import (
 const (
 	// btwSystemCodexConfig is the system config of codex. It is read as one more layer of the fork's config.
 	btwSystemCodexConfig = "/etc/codex/config.toml"
+	// btwHomeTimeout bounds the login shell that says which codex home the fork reads.
+	btwHomeTimeout = 10 * time.Second
 	// btwCodexConfigFile is the file name of a codex config, in a codex home and in the .codex folder of a project.
 	btwCodexConfigFile = "config.toml"
 	// btwProjectDir is the folder of a project's codex config.
@@ -32,6 +37,8 @@ const (
 // disabled for the fork. systemConfig is the system config path, or "" when the layer is not read.
 type btwMCPConfig struct {
 	systemConfig string
+	// loginHome returns the CODEX_HOME that codex reads through the login shell of the fork, or "" when the profile sets none.
+	loginHome func(host []env.Var) (string, error)
 }
 
 // overrideArgs returns the `-c` arguments that disable each MCP server of the config files the fork loads in cwd. The fork
@@ -114,6 +121,29 @@ func projectLayers(cwd string, doc map[string]any) []string {
 		}
 	}
 	return layers
+}
+
+// loginCodexHome asks the login shell the fork runs in which CODEX_HOME codex reads: the same invocation as the fork, running
+// printenv, so a CODEX_HOME that the user's profile exports is the one whose servers are disabled. It returns "" when the
+// profile exports none (printenv exits 1 for an unset variable). Profile output before the value is ignored: the value is the
+// last line.
+func loginCodexHome(host []env.Var) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), btwHomeTimeout)
+	defer cancel()
+	invocation := env.LoginShellInvocation("printenv", []string{"CODEX_HOME"}, host)
+	cmd := exec.CommandContext(ctx, invocation.Shell, invocation.Args...) //nolint:gosec // the shell and its arguments are the fork's own launch
+	cmd.Env = env.Strings(invocation.Env)
+	cmd.WaitDelay = btwWaitDelay
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("la shell de inicio no dijo qué CODEX_HOME usa codex: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return strings.TrimSpace(lines[len(lines)-1]), nil
 }
 
 // getenvOf returns a lookup over vars.

@@ -262,12 +262,29 @@ func (p *appServerProtocol) decodeUserInputRequest(id any, params map[string]any
 			return p.refuseRequest(id, methodUserIn, refused)
 		}
 		labels := make([]string, 0, len(options))
+		described := make([]string, 0, len(options))
+		hasDescription := false
 		for _, raw := range options {
-			label := stringField(asObject(raw), "label")
+			option := asObject(raw)
+			label := stringField(option, "label")
 			if label == "" {
 				return p.refuseRequest(id, methodUserIn, refused)
 			}
 			labels = append(labels, label)
+			if description := stringField(option, "description"); description != "" {
+				hasDescription = true
+				described = append(described, label+": "+description)
+			} else {
+				described = append(described, label)
+			}
+		}
+		if hasDescription {
+			// The descriptions are shown with the question, whole or not at all. The labels stay the options codex receives as answers.
+			listed, fits := listing(described)
+			if !fits {
+				return p.refuseRequest(id, methodUserIn, refused)
+			}
+			title += "\n" + listed
 		}
 		kind = models.SelectDialog{Options: labels}
 	}

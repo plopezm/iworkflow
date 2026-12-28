@@ -202,17 +202,17 @@ func classifyCodexFailure(stderr string, exitCode int) error {
 	return fmt.Errorf("%w: the codex CLI exited with status %d", berrors.ErrProviderRequest, exitCode)
 }
 
-// codexFailureReason says why the CLI refused a call, read from its own error lines only: a line that starts with "error"
-// ("ERROR:" or clap's "error:"). The conversation the CLI echoes is never a reason. It returns one fixed text, or "" when no
-// error line names a known reason.
+// codexFailureReason says why the CLI refused a call, read from its own error lines only: a line that starts with "error:"
+// ("ERROR:" or clap's "error:"), the colon included. The conversation the CLI echoes is never a reason. It returns one fixed
+// text, or "" when no error line names a known reason. A bare "unrecognized" is not a flag: an unknown model is reported that way.
 func codexFailureReason(stderr string) string {
 	for _, line := range strings.Split(stderr, "\n") {
 		lower := strings.ToLower(strings.TrimSpace(line))
-		if !strings.HasPrefix(lower, "error") {
+		if !strings.HasPrefix(lower, "error:") {
 			continue
 		}
 		switch {
-		case anyOf(lower, "unexpected argument", "unrecognized", "unknown option", "unknown argument"):
+		case anyOf(lower, "unexpected argument", "unrecognized option", "unrecognized argument", "unknown option", "unknown argument"):
 			return "the CLI rejected a flag, which may mean its version does not match"
 		case anyOf(lower, "rate limit", "too many requests"):
 			return "rate limit reached, try again later"

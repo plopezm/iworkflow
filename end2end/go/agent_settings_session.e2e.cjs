@@ -15,19 +15,18 @@ module.exports = {
           null,
           { timeout: 20000 },
         );
-        await ctx.page.evaluate(async () => {
+        // The listener waits for the card itself: a settle of another element must not consume it.
+        const refreshed = await ctx.page.evaluate(async () => {
           const settled = new Promise((resolve) => {
-            document.body.addEventListener(
-              'htmx:afterSettle',
-              (e) => {
-                if (e.detail?.elt?.id === 'agent-runtime-card' || e.target?.id === 'agent-runtime-card') resolve();
-              },
-              { once: true },
-            );
+            document.body.addEventListener('htmx:afterSettle', (e) => {
+              if (e.detail?.elt?.id === 'agent-runtime-card' || e.target?.id === 'agent-runtime-card') resolve(true);
+            });
           });
           htmx.ajax('GET', '/agent-settings/runtime-card', { target: '#agent-runtime-card', swap: 'morph:outerHTML' });
-          await Promise.race([settled, new Promise((resolve) => setTimeout(resolve, 5000))]);
+          return Promise.race([settled, new Promise((resolve) => setTimeout(() => resolve(false), 5000))]);
         });
+        // A refresh that never settles is a failure: the check below would otherwise pass on the slots the page already had.
+        ctx.assert(refreshed === true, 'el refresco de la tarjeta de agente nunca llegó: no hubo htmx:afterSettle sobre #agent-runtime-card');
         // A refresh that a slot starts itself would show here too: give it time to land before the check.
         await ctx.page.waitForTimeout(1000);
         const filled = await ctx.page.evaluate(() =>

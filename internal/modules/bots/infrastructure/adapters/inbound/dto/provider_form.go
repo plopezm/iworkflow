@@ -39,13 +39,18 @@ func DecodeProviderForm(r *http.Request) (ProviderForm, error) {
 }
 
 // Input is the use case input of the form. An empty Credential keeps the stored kind on update. A subscription provider (Claude
-// Code, Codex) has no credential, no key and no base URL (its CLI keeps the login), and the editor hides those fields for it
-// while still submitting them: what they hold is ignored, so the form carries only the name and the kind. The other kinds
-// pass on what the user chose, so the use case and the domain check it.
+// Code, Codex) has no key and no base URL (its CLI keeps the login), and the editor hides those fields for it while still
+// submitting them, so the form drops them. The editor also always sends the default key kind for it, which is dropped too. Any
+// other credential is passed on: a subscription kind has none, so the domain refuses it, and a stored token is never discarded
+// silently. The other kinds pass on what the user chose, so the use case and the domain check it.
 func (f ProviderForm) Input() application.ProviderInput {
 	kind := models.ProviderKind(f.Kind)
 	if models.IsSubscription(kind) {
-		return application.ProviderInput{Name: f.Name, Kind: kind}
+		credential := models.CredentialKind(f.Credential)
+		if credential == models.CredentialAPIKey {
+			credential = ""
+		}
+		return application.ProviderInput{Name: f.Name, Kind: kind, Credential: credential}
 	}
 	return application.ProviderInput{
 		Name:        f.Name,
