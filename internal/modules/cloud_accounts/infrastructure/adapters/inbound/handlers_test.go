@@ -43,6 +43,11 @@ type idleFlows struct{ Flows }
 
 func (idleFlows) URL(string) (string, bool) { return "", false }
 
+// pendingFlows reports a browser sign-in of every account as pending.
+type pendingFlows struct{ Flows }
+
+func (pendingFlows) URL(string) (string, bool) { return "https://login.example.com/auth", true }
+
 // A failed disconnect answers with the whole section, the target of the confirm button, and the reason on that account.
 func TestAFailedDisconnectRedrawsTheSectionWithTheReasonOnTheAccount(t *testing.T) {
 	account, err := models.NewAccount("a1", "gmail_work", models.KindGoogle, models.AuthOAuth, models.Settings{ClientID: "client-1"})
@@ -75,15 +80,41 @@ func TestTheCardKeepsItsNoticeOnlyWhenItNamesOneOfTheScreen(t *testing.T) {
 	h.Mount(r)
 
 	for target, shown := range map[string]bool{
-		"/cloud-accounts/accounts/a1?notice=bots_saved":      true,
-		"/cloud-accounts/accounts/a1?notice=<script>":        false,
-		"/cloud-accounts/accounts/a1":                        false,
-		"/cloud-accounts/accounts/a1?notice=sign_in_started": false,
+		"/cloud-accounts/accounts/a1?notice=bots_saved": true,
+		"/cloud-accounts/accounts/a1?notice=<script>":   false,
+		"/cloud-accounts/accounts/a1":                   false,
 	} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
 		assert.Equal(t, http.StatusOK, rec.Code, target)
 		assert.Equal(t, shown, strings.Contains(rec.Body.String(), "Bots saved."), target)
 		assert.NotContains(t, rec.Body.String(), "<script>", target)
+	}
+}
+
+// The "sign-in started" notice is shown on a card whose sign-in is pending, and not on an idle card.
+func TestTheSignInStartedNoticeShowsOnlyOnAPendingCard(t *testing.T) {
+	account, err := models.NewAccount("a1", "gmail_work", models.KindGoogle, models.AuthOAuth, models.Settings{ClientID: "client-1"})
+	require.NoError(t, err)
+	store := fakeStore{account: account}
+	cases := map[string]struct {
+		flows Flows
+		shown bool
+	}{
+		"idle":    {flows: idleFlows{}, shown: false},
+		"pending": {flows: pendingFlows{}, shown: true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := NewHandlers(Deps{Get: application.NewGetAccount(store), Bots: noBots{}, Flows: c.flows})
+			r := chi.NewRouter()
+			h.Mount(r)
+
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/cloud-accounts/accounts/a1?notice=sign_in_started", nil))
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, c.shown, strings.Contains(rec.Body.String(), "Sign-in started."))
+		})
 	}
 }

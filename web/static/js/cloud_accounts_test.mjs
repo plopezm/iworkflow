@@ -56,9 +56,9 @@ test('a card that was already opened is not listed again', () => {
   assert.deepEqual(signInCardsToOpen(fakeRoot([card])), []);
 });
 
-// fakeBot is a bot checkbox: checked is what the user sees, defaultChecked is what the server rendered.
-function fakeBot(checked, defaultChecked) {
-  return { checked, defaultChecked, matches: (selector) => selector === 'input[type="checkbox"][name="bot"]' };
+// fakeBot is a bot checkbox: value is its bot, checked is what the user sees, defaultChecked is what the server rendered.
+function fakeBot(checked, defaultChecked, value = 'bot-1') {
+  return { checked, defaultChecked, value, matches: (selector) => selector === 'input[type="checkbox"][name="bot"]' };
 }
 
 test('a bot the user changed is kept against a refresh that has nothing new for it', () => {
@@ -67,6 +67,10 @@ test('a bot the user changed is kept against a refresh that has nothing new for 
 
 test('a bot the server changed meanwhile is morphed, even when the user changed it too', () => {
   assert.equal(keepsUnsavedBot(fakeBot(false, true), fakeBot(true, false)), false);
+});
+
+test('a changed checkbox is not kept over a different bot', () => {
+  assert.equal(keepsUnsavedBot(fakeBot(false, true, 'bot-1'), fakeBot(true, true, 'bot-2')), false);
 });
 
 test('an unchanged bot, or any other node, is morphed as usual', () => {

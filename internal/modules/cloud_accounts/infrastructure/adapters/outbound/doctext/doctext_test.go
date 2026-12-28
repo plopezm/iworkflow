@@ -45,6 +45,22 @@ func TestExtractDocxIgnoresTextOutsideWordTextElements(t *testing.T) {
 	assert.Equal(t, "visible", text)
 }
 
+func TestExtractDocxEmitsNoTabForTabStopDefinitions(t *testing.T) {
+	stops := `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr>` +
+		`<w:r><w:t>Tabulado</w:t></w:r></w:p>`
+	body := doctexttest.Para("Primera") + stops + doctexttest.Para("Segunda")
+	text, err := doctext.Extract(context.Background(), docxMIME, doctexttest.DOCX(t, body))
+	require.NoError(t, err)
+	assert.Equal(t, "Primera\nTabulado\nSegunda", text)
+}
+
+func TestExtractDocxEmitsTabsOnlyInsideRuns(t *testing.T) {
+	body := `<w:p><w:r><w:t>a</w:t></w:r><w:tab/><w:r><w:t>b</w:t></w:r></w:p>`
+	text, err := doctext.Extract(context.Background(), docxMIME, doctexttest.DOCX(t, body))
+	require.NoError(t, err)
+	assert.Equal(t, "ab", text, "a tab outside a run is not text")
+}
+
 func TestExtractPDFReadsPageText(t *testing.T) {
 	data := doctexttest.PDF(t, "BT /F1 12 Tf 72 712 Td (Hola PDF) Tj ET BT /F1 12 Tf 72 698 Td (Segunda) Tj ET")
 	text, err := doctext.Extract(context.Background(), pdfMIME, data)

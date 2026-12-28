@@ -77,6 +77,8 @@ func walkBody(ctx context.Context, r io.Reader, out *sink) error {
 	dec := xml.NewDecoder(r)
 	depth := 0
 	inText := false
+	runs := 0  // open w:r elements: a tab is text only inside a run
+	props := 0 // open w:pPr elements: their tab stops are layout, not text
 	for {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("request stopped: %w", err)
@@ -98,11 +100,18 @@ func walkBody(ctx context.Context, r io.Reader, out *sink) error {
 				continue
 			}
 			switch t.Name.Local {
+			case "r":
+				runs++
+			case "pPr":
+				props++
 			case "t":
 				inText = true
 			case "tab":
-				if err := out.add("\t"); err != nil {
-					return err
+				// A tab stop is defined in the paragraph properties; only a tab of a run is text.
+				if runs > 0 && props == 0 {
+					if err := out.add("\t"); err != nil {
+						return err
+					}
 				}
 			case "br", "cr":
 				if err := out.add("\n"); err != nil {
@@ -115,6 +124,10 @@ func walkBody(ctx context.Context, r io.Reader, out *sink) error {
 				continue
 			}
 			switch t.Name.Local {
+			case "r":
+				runs--
+			case "pPr":
+				props--
 			case "t":
 				inText = false
 			case "p":

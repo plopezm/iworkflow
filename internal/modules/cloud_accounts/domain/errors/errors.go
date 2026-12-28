@@ -19,6 +19,9 @@ var (
 	ErrNotText = errors.New("the file is not text")
 	// ErrTooLarge is a content larger than models.MaxTextBytes.
 	ErrTooLarge = errors.New("the content is too large")
+	// ErrReaderUnavailable means the document reader could not run on this host. It is a failure of the server, not of the file, so the
+	// same document can be read again later. It is never ErrNotText.
+	ErrReaderUnavailable = errors.New("the document reader is unavailable, try again later")
 	// ErrProvider is any other failure reported by the provider.
 	ErrProvider = errors.New("the provider failed")
 	// ErrSendOutcomeUnknown means a send may have reached the provider although no definite answer came back: the request

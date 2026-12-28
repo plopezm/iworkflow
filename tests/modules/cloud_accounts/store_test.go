@@ -134,6 +134,22 @@ func TestSetConnectionStoresOnlyTheStateAndAFixedMessage(t *testing.T) {
 	assert.ErrorIs(t, store.SetConnection(ctx, "missing", true, ""), cerrors.ErrAccountNotFound)
 }
 
+func TestSetLastErrorKeepsTheConnectionStateAndRejectsAnUnknownAccount(t *testing.T) {
+	handle := dbtest.New(t)
+	store := persistence.NewAccountRepository(handle)
+	ctx := context.Background()
+	require.NoError(t, store.Create(ctx, newGoogle(t, "g", "gmail")))
+	require.NoError(t, store.SetConnection(ctx, "g", true, ""))
+
+	require.NoError(t, store.SetLastError(ctx, "g", "the sign-in failed, connect the account again"))
+
+	got, err := store.Get(ctx, "g")
+	require.NoError(t, err)
+	assert.True(t, got.Connected(), "a failed sign-in does not change the connection state")
+	assert.Equal(t, "the sign-in failed, connect the account again", got.LastError())
+	assert.ErrorIs(t, store.SetLastError(ctx, "missing", "x"), cerrors.ErrAccountNotFound)
+}
+
 func TestSetBotsReplacesTheAssignmentAndListForBotFiltersIt(t *testing.T) {
 	handle := dbtest.New(t)
 	seedBots(t, handle, "bot-1", "bot-2")

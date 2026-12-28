@@ -45,7 +45,8 @@ func Supported(mimeType string) bool {
 
 // Extract returns the text of a document of the given MIME type, trimmed. It fails with errors.ErrNotText when the file
 // is not a readable document of that type or has no text, with errors.ErrTooLarge when a limit is passed, and with the
-// context error when ctx is done. The error never carries the content of the document.
+// context error when ctx is done. A reader that cannot run here fails with errors.ErrReaderUnavailable, which is not
+// ErrNotText. The error never carries the content of the document.
 func Extract(ctx context.Context, mimeType string, data []byte) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("request stopped: %w", err)
@@ -56,20 +57,11 @@ func Extract(ctx context.Context, mimeType string, data []byte) (string, error) 
 	if len(data) > MaxFileBytes {
 		return "", fmt.Errorf("%w: the document exceeds %d bytes", cerrors.ErrTooLarge, MaxFileBytes)
 	}
+	kind := kindDocx
 	if normalize(mimeType) == mimePDF {
-		return extractPDFIsolated(ctx, data, pdfTimeout)
+		kind = kindPDF
 	}
-	text, err := guarded(func() (string, error) {
-		out := &sink{}
-		if readErr := readDocx(ctx, data, out); readErr != nil {
-			return "", readErr
-		}
-		return out.result()
-	})
-	if err != nil {
-		return "", err
-	}
-	return text, nil
+	return extractIsolated(ctx, kind, data, childTimeout)
 }
 
 // guarded runs a parser and converts its panics: a stop carries its own error, any other panic means the file is

@@ -82,6 +82,11 @@ func restrictFiles(path string, create bool) error {
 
 // chmodIfPresent sets databaseMode on name when it exists and has another mode.
 func chmodIfPresent(name string) error {
+	return restrictIfPresent(name, os.Chmod)
+}
+
+// restrictIfPresent is chmodIfPresent with the chmod injected, so the race with SQLite removing a side file can be tested.
+func restrictIfPresent(name string, chmod func(string, fs.FileMode) error) error {
 	info, err := os.Stat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -92,7 +97,11 @@ func chmodIfPresent(name string) error {
 	if info.Mode().Perm() == databaseMode {
 		return nil
 	}
-	if err := os.Chmod(name, databaseMode); err != nil {
+	if err := chmod(name, databaseMode); err != nil {
+		// SQLite removes its side files: one that is gone since the stat needs no restriction.
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		return fmt.Errorf("restrict %s: %w", filepath.Base(name), err)
 	}
 	return nil

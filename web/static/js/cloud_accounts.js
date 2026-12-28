@@ -53,12 +53,13 @@ function isBotCheckbox(node) {
   return node?.matches?.(BOT_CHECKBOX) ?? false;
 }
 
-// keepsUnsavedBot says whether a morph must keep the old bot checkbox: the user changed it, and the server has not changed that
-// bot since the form was drawn (its default state is the same in the new node). A bot the server changed is morphed as usual.
+// keepsUnsavedBot says whether a morph must keep the old bot checkbox: the user changed it, the new node is the checkbox of the
+// same bot (same value), and the server has not changed that bot since the form was drawn (its default state is the same). A bot the server changed is morphed as usual.
 export function keepsUnsavedBot(oldNode, newNode) {
   return (
     isBotCheckbox(oldNode) &&
     isBotCheckbox(newNode) &&
+    oldNode.value === newNode.value &&
     oldNode.checked !== oldNode.defaultChecked &&
     newNode.defaultChecked === oldNode.defaultChecked
   );
