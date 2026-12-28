@@ -5,6 +5,7 @@ package doctexttest
 import (
 	"archive/zip"
 	"bytes"
+	"compress/zlib"
 	"fmt"
 	"io"
 	"testing"
@@ -46,11 +47,26 @@ func Para(text string) string {
 // PDF returns a one-page PDF whose page content is the given raw content stream, uncompressed, with Helvetica as F1.
 func PDF(t testing.TB, content string) []byte {
 	t.Helper()
+	return pdfFile("", []byte(content))
+}
+
+// FlatePDF returns a one-page PDF whose page content is read from content and deflated.
+func FlatePDF(t testing.TB, content io.Reader) []byte {
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	_, err := io.Copy(zw, content)
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	return pdfFile("/Filter /FlateDecode ", z.Bytes())
+}
+
+// pdfFile builds a one-page PDF whose content stream dictionary gets the given entries.
+func pdfFile(entries string, stream []byte) []byte {
 	objects := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
+		fmt.Sprintf("<< %s/Length %d >>\nstream\n%s\nendstream", entries, len(stream), stream),
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 	}
 	var b bytes.Buffer

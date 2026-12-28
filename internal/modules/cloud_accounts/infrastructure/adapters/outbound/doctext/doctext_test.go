@@ -3,6 +3,7 @@ package doctext_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -136,6 +137,19 @@ func TestExtractStopsWhenTheContextIsCancelled(t *testing.T) {
 
 func TestExtractRefusesPDFWithTooManyOperators(t *testing.T) {
 	content := strings.Repeat("q ", 4<<20+1) // one operator per pair of bytes, above the operator budget
+	_, err := doctext.Extract(context.Background(), pdfMIME, doctexttest.PDF(t, content))
+	assert.ErrorIs(t, err, cerrors.ErrNotText)
+}
+
+func TestExtractPDFWithHugeInflatedStringFailsWithoutKillingTheCaller(t *testing.T) {
+	// 600 MiB of text in one string deflates to about 600 KiB, so it passes the download cap and must fail in the child.
+	content := io.MultiReader(strings.NewReader("BT ("), strings.NewReader(strings.Repeat("a", 600<<20)), strings.NewReader(") Tj ET"))
+	_, err := doctext.Extract(context.Background(), pdfMIME, doctexttest.FlatePDF(t, content))
+	assert.ErrorIs(t, err, cerrors.ErrNotText)
+}
+
+func TestExtractPDFWithDeeplyNestedObjectsIsNotText(t *testing.T) {
+	content := strings.Repeat("[", 100_000) + strings.Repeat("]", 100_000)
 	_, err := doctext.Extract(context.Background(), pdfMIME, doctexttest.PDF(t, content))
 	assert.ErrorIs(t, err, cerrors.ErrNotText)
 }

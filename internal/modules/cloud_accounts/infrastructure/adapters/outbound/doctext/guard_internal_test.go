@@ -1,13 +1,28 @@
 package doctext
 
 import (
+	"context"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
+	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/doctext/doctexttest"
 )
+
+// TestPDFChildIsKilledAtTheDeadlineOrOnCancel: the PDF yields text when it finishes, so only a kill can fail the call.
+func TestPDFChildIsKilledAtTheDeadlineOrOnCancel(t *testing.T) {
+	data := doctexttest.FlatePDF(t, strings.NewReader("BT (ok) Tj ET "+strings.Repeat("q ", 2<<20)))
+	_, err := extractPDFIsolated(context.Background(), data, 50*time.Millisecond)
+	assert.ErrorIs(t, err, cerrors.ErrNotText)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err = extractPDFIsolated(ctx, data, time.Minute)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
 
 func TestGuardMapsParserPanicsToNotText(t *testing.T) {
 	text, err := guarded(func() (string, error) {

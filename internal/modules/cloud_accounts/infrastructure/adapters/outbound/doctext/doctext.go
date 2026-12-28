@@ -56,15 +56,12 @@ func Extract(ctx context.Context, mimeType string, data []byte) (string, error) 
 	if len(data) > MaxFileBytes {
 		return "", fmt.Errorf("%w: the document exceeds %d bytes", cerrors.ErrTooLarge, MaxFileBytes)
 	}
+	if normalize(mimeType) == mimePDF {
+		return extractPDFIsolated(ctx, data, pdfTimeout)
+	}
 	text, err := guarded(func() (string, error) {
 		out := &sink{}
-		var readErr error
-		if normalize(mimeType) == mimeDocx {
-			readErr = readDocx(ctx, data, out)
-		} else {
-			readErr = readPDF(ctx, data, out)
-		}
-		if readErr != nil {
+		if readErr := readDocx(ctx, data, out); readErr != nil {
 			return "", readErr
 		}
 		return out.result()
