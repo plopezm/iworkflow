@@ -113,16 +113,13 @@ enabled = false
 	assert.Equal(t, models.NewBtwFailed("el fork terminó sin respuesta"), sink.last())
 }
 
-// The fork loads the servers of every config it reads: the codex home of the fork and of the host, and the .codex folder of
-// the worktree and of each of its parents.
+// The fork loads the servers of its codex home, and of each trusted project folder from the project root down to the worktree.
 func TestBtwDisablesTheServersOfEveryConfigTheForkLoads(t *testing.T) {
 	home := isolateCodexConfig(t)
-	codexHome := t.TempDir()
-	t.Setenv("CODEX_HOME", codexHome)
-	writeCodexConfig(t, codexHome, "[mcp_servers.fromcodexhome]\ncommand = \"/bin/true\"\n")
-	writeCodexConfig(t, filepath.Join(home, ".codex"), "[mcp_servers.fromhome]\ncommand = \"/bin/true\"\n")
 	parent := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(parent, ".git"), 0o700))
 	cwd := filepath.Join(parent, "worktree")
+	writeCodexConfig(t, filepath.Join(home, ".codex"), "[mcp_servers.fromhome]\ncommand = \"/bin/true\"\n[projects.\""+parent+"\"]\ntrust_level = \"trusted\"\n")
 	writeCodexConfig(t, filepath.Join(parent, ".codex"), "[mcp_servers.fromparent]\ncommand = \"/bin/true\"\n")
 	writeCodexConfig(t, filepath.Join(cwd, ".codex"), "[mcp_servers.fromcwd]\ncommand = \"/bin/true\"\n")
 	program, logPath := recordingFork(t)
@@ -131,7 +128,72 @@ func TestBtwDisablesTheServersOfEveryConfigTheForkLoads(t *testing.T) {
 	_, argv := askRecording(t, adapter, logPath, cwd)
 
 	require.NotEmpty(t, argv)
-	assert.Equal(t, disabledOverride(`"fromcodexhome"`, `"fromcwd"`, `"fromhome"`, `"fromparent"`), argv[1])
+	assert.Equal(t, disabledOverride(`"fromcwd"`, `"fromhome"`, `"fromparent"`), argv[1])
+}
+
+// Configs the fork does not load add no server: the CODEX_HOME of the host, and a project folder that is not trusted.
+func TestBtwIgnoresConfigsTheForkDoesNotLoad(t *testing.T) {
+	isolateCodexConfig(t)
+	hostHome := t.TempDir()
+	t.Setenv("CODEX_HOME", hostHome)
+	writeCodexConfig(t, hostHome, "[mcp_servers.hostonly]\ncommand = \"/bin/true\"\n")
+	cwd := t.TempDir()
+	writeCodexConfig(t, filepath.Join(cwd, ".codex"), "[mcp_servers.untrusted]\ncommand = \"/bin/true\"\n")
+	program, logPath := recordingFork(t)
+	adapter := newBtwRuntimeAdapter(program, "")
+
+	_, argv := askRecording(t, adapter, logPath, cwd)
+
+	assert.Equal(t, baseForkArgs(), argv)
+}
+
+// A regular file named .codex is no project config: the question runs as if the folder had none.
+func TestBtwTreatsAFileNamedCodexAsNoProjectConfig(t *testing.T) {
+	isolateCodexConfig(t)
+	cwd := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(cwd, ".codex"), []byte("x"), 0o600))
+	program, logPath := recordingFork(t)
+	adapter := newBtwRuntimeAdapter(program, "")
+
+	_, argv := askRecording(t, adapter, logPath, cwd)
+
+	assert.Equal(t, baseForkArgs(), argv)
+}
+
+// Trust follows codex: a trusted project root trusts the folders below it, an entry of a folder that says untrusted stops
+// that, and an entry of a folder alone trusts only that folder.
+func TestBtwProjectTrustFollowsCodex(t *testing.T) {
+	cases := []struct {
+		name  string
+		trust map[string]string
+		want  []string
+	}{
+		{"root trusted", map[string]string{"": "trusted"}, []string{`"fromroot"`, `"fromsub"`}},
+		{"sub untrusted", map[string]string{"": "trusted", "sub": "untrusted"}, []string{`"fromroot"`}},
+		{"only sub", map[string]string{"sub": "trusted"}, []string{`"fromsub"`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolateCodexConfig(t)
+			parent := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(parent, ".git"), 0o700))
+			user := ""
+			for rel, level := range tc.trust {
+				user += "[projects.\"" + filepath.Join(parent, rel) + "\"]\ntrust_level = \"" + level + "\"\n"
+			}
+			writeCodexConfig(t, filepath.Join(home, ".codex"), user)
+			writeCodexConfig(t, filepath.Join(parent, ".codex"), "[mcp_servers.fromroot]\ncommand = \"/bin/true\"\n")
+			sub := filepath.Join(parent, "sub")
+			writeCodexConfig(t, filepath.Join(sub, ".codex"), "[mcp_servers.fromsub]\ncommand = \"/bin/true\"\n")
+			program, logPath := recordingFork(t)
+			adapter := newBtwRuntimeAdapter(program, "")
+
+			_, argv := askRecording(t, adapter, logPath, sub)
+
+			require.NotEmpty(t, argv)
+			assert.Equal(t, disabledOverride(tc.want...), argv[1])
+		})
+	}
 }
 
 // The system config of codex is read too, from the path the adapter was built with.

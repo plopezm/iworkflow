@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -34,11 +35,10 @@ type btwMCPConfig struct {
 }
 
 // overrideArgs returns the `-c` arguments that disable each MCP server of the config files the fork loads in cwd. The fork
-// gets the environment forkEnv, which the login shell filters: codex in it reads the home of HOME, while CODEX_HOME of the
-// host is read too, so no config the fork could load is missed. A config that cannot be read, or a name that cannot be
-// written, is an error: the caller must not start the fork then.
-func (c btwMCPConfig) overrideArgs(cwd string, forkEnv []env.Var, hostEnv []env.Var) ([]string, error) {
-	paths, err := c.configPaths(cwd, forkEnv, hostEnv)
+// gets the environment forkEnv, which the login shell filters, so codex in it reads the codex home of HOME. A config that
+// cannot be read, or a name that cannot be written, is an error: the caller must not start the fork then.
+func (c btwMCPConfig) overrideArgs(cwd string, forkEnv []env.Var) ([]string, error) {
+	paths, err := c.configPaths(cwd, forkEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -54,11 +54,10 @@ func (c btwMCPConfig) overrideArgs(cwd string, forkEnv []env.Var, hostEnv []env.
 	return btwMCPOverrideArgs(slices.Compact(names))
 }
 
-// configPaths returns the config files the fork may load in cwd: the config of each codex home, the system config, and the
-// .codex/config.toml of the folder and of each of its parents. A file that does not exist is harmless and is listed anyway.
-func (c btwMCPConfig) configPaths(cwd string, forkEnv []env.Var, hostEnv []env.Var) ([]string, error) {
+// configPaths returns the config files the fork loads in cwd: the config of its codex home, the system config, and the
+// .codex/config.toml of each project folder that codex loads for cwd (see projectLayers).
+func (c btwMCPConfig) configPaths(cwd string, forkEnv []env.Var) ([]string, error) {
 	fork := getenvOf(forkEnv)
-	host := getenvOf(hostEnv)
 	if fork("CODEX_HOME") == "" && fork("HOME") == "" {
 		return nil, errors.New("el entorno del fork no tiene HOME, así que no se localiza la configuración de codex")
 	}
@@ -66,22 +65,55 @@ func (c btwMCPConfig) configPaths(cwd string, forkEnv []env.Var, hostEnv []env.V
 	if err != nil {
 		return nil, fmt.Errorf("la carpeta %s no tiene una ruta absoluta: %w", cwd, err)
 	}
-	paths := []string{filepath.Join(sidechannel.CodexHome(fork), btwCodexConfigFile)}
-	if home := host("CODEX_HOME"); home != "" {
-		paths = append(paths, filepath.Join(home, btwCodexConfigFile))
+	home := filepath.Join(sidechannel.CodexHome(fork), btwCodexConfigFile)
+	user, err := readTOML(home)
+	if err != nil {
+		return nil, err
 	}
+	paths := []string{home}
 	if c.systemConfig != "" {
 		paths = append(paths, c.systemConfig)
 	}
-	for dir := absCwd; ; {
-		paths = append(paths, filepath.Join(dir, btwProjectDir, btwCodexConfigFile))
+	return append(paths, projectLayers(absCwd, user)...), nil
+}
+
+// projectLayers returns the .codex/config.toml files codex loads for cwd: from the project (the nearest folder with a .git, or
+// cwd) down, each folder trusted by its own [projects] entry, or by the one above when it has none. Keys match the path or its real path.
+func projectLayers(cwd string, doc map[string]any) []string {
+	projects, _ := doc["projects"].(map[string]any)
+	chain := []string{cwd}
+	for dir := cwd; ; {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			break
+		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
+			chain = chain[:1]
 			break
 		}
 		dir = parent
+		chain = append(chain, dir)
 	}
-	return uniquePaths(paths), nil
+	trusted := false
+	var layers []string
+	for i := len(chain) - 1; i >= 0; i-- {
+		dir := chain[i]
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			real = dir
+		}
+		for _, key := range []string{dir, real} {
+			if entry, ok := projects[key].(map[string]any); ok {
+				if level, ok := entry["trust_level"].(string); ok {
+					trusted = level == "trusted"
+				}
+			}
+		}
+		if trusted {
+			layers = append(layers, filepath.Join(dir, btwProjectDir, btwCodexConfigFile))
+		}
+	}
+	return layers
 }
 
 // getenvOf returns a lookup over vars.
@@ -95,27 +127,11 @@ func getenvOf(vars []env.Var) func(string) string {
 	}
 }
 
-// uniquePaths keeps the first occurrence of each path, in order.
-func uniquePaths(paths []string) []string {
-	seen := make(map[string]struct{}, len(paths))
-	out := make([]string, 0, len(paths))
-	for _, path := range paths {
-		clean := filepath.Clean(path)
-		if _, dup := seen[clean]; dup {
-			continue
-		}
-		seen[clean] = struct{}{}
-		out = append(out, clean)
-	}
-	return out
-}
-
-// mcpServerNames returns the names of the MCP servers that the config file at path defines. A missing file defines none. A
-// file that cannot be read, does not parse, or whose mcp_servers is not a table is an error.
-func mcpServerNames(path string) ([]string, error) {
+// readTOML parses the config file at path. A missing file, or a path under a regular file, is empty: codex loads none.
+func readTOML(path string) (map[string]any, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // the path is a codex config the fork loads, read only for its server names
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return map[string]any{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("no se puede leer %s: %w", path, err)
@@ -123,6 +139,16 @@ func mcpServerNames(path string) ([]string, error) {
 	doc := map[string]any{}
 	if err := toml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("%s no es TOML válido: %w", path, err)
+	}
+	return doc, nil
+}
+
+// mcpServerNames returns the names of the MCP servers that the config file at path defines. A missing file defines none. A
+// file that cannot be read, does not parse, or whose mcp_servers is not a table is an error.
+func mcpServerNames(path string) ([]string, error) {
+	doc, err := readTOML(path)
+	if err != nil {
+		return nil, err
 	}
 	value, present := doc[btwMCPServersKey]
 	if !present {

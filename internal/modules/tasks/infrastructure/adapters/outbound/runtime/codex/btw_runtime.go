@@ -82,7 +82,7 @@ func (a *BtwRuntimeAdapter) forkArgs(cwd string, host []env.Var) ([]string, erro
 	if a.mcp == nil {
 		return slices.Clone(a.args), nil
 	}
-	overrides, err := a.mcp.overrideArgs(cwd, env.SessionEnv(host), host)
+	overrides, err := a.mcp.overrideArgs(cwd, env.SessionEnv(host))
 	if err != nil {
 		return nil, err
 	}
