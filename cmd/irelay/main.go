@@ -252,6 +252,9 @@ func (r *rootList) Set(value string) error {
 // hook input from stdin and appends the events it translates to the events file, the same translation the master's side
 // channel makes. The target must be claude, the only program whose hooks the node translates.
 func runSideChannel(stdin io.Reader, args []string, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == sidechannel.CodexTarget {
+		return runCodexSideChannel(stdin, args[1:], stderr)
+	}
 	if len(args) == 0 || args[0] != sidechannel.ClaudeTarget {
 		writeLine(stderr, "irelay side-channel: the target must be "+sidechannel.ClaudeTarget)
 		return exitUsage
@@ -267,6 +270,21 @@ func runSideChannel(stdin io.Reader, args []string, stderr io.Writer) int {
 		return exitUsage
 	}
 	if err := sidechannel.RunHook(stdin, *events); err != nil {
+		writeLine(stderr, "irelay side-channel: "+err.Error())
+		return exitRuntime
+	}
+	return exitOK
+}
+
+// runCodexSideChannel is the hook command of a codex launch on this node: `irelay side-channel codex --event <name>`. The
+// events file is the one the node gives the launch in the environment (sidechannel.PiEventsEnv); without it the hook does
+// nothing, as in a codex session outside iworkflow.
+func runCodexSideChannel(stdin io.Reader, args []string, stderr io.Writer) int {
+	if len(args) != 2 || args[0] != sidechannel.CodexEventFlag || args[1] == "" {
+		writeLine(stderr, "irelay side-channel: usage: irelay side-channel codex --event <name>")
+		return exitUsage
+	}
+	if err := sidechannel.RunCodexHook(stdin, args[1], os.Getenv(sidechannel.PiEventsEnv)); err != nil {
 		writeLine(stderr, "irelay side-channel: "+err.Error())
 		return exitRuntime
 	}
