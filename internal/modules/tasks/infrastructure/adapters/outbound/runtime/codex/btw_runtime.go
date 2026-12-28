@@ -38,8 +38,8 @@ const (
 
 // btwDisabledFeatures switch off the features of the CLI that a side question does not need, by the names `codex features
 // list` prints (CLI 0.180.0). The shell tools stay on: the read-only sandbox bounds them, and they let the fork read the
-// worktree. Hooks are off, as claude's btw turns its hooks off. Any MCP server of the user's config still starts: codex has
-// no switch for it (see docs/bots.md).
+// worktree. Hooks are off, as claude's btw turns its hooks off. The MCP servers are not switched off by a feature: each one
+// of the config files the fork loads is disabled server by server (btw_mcp.go).
 var btwDisabledFeatures = []string{
 	"apps", "plugins", "remote_plugin", "tool_suggest", "hooks", "browser_use", "in_app_browser", "computer_use",
 	"image_generation", "view_image", "goals", "sleep_tool",
@@ -47,26 +47,46 @@ var btwDisabledFeatures = []string{
 
 // BtwRuntimeAdapter answers the btw questions of a codex chat. It forks the chat thread in its own `codex app-server`, one
 // process per question: the fork is ephemeral, so the chat thread is never written, and it runs read-only with its approvals
-// declined. Its process is killed with the answer.
+// declined. Its process is killed with the answer. mcp is nil when the arguments are fixed (tests): then nothing is read.
 type BtwRuntimeAdapter struct {
 	program string
 	args    []string
+	mcp     *btwMCPConfig
 }
 
 var _ outbound.BtwRuntime = (*BtwRuntimeAdapter)(nil)
 
-// NewBtwRuntimeAdapter builds the real btw runtime: `<program> app-server` with the features above switched off.
+// NewBtwRuntimeAdapter builds the real btw runtime: `<program> app-server` with the features above switched off, and every MCP
+// server of the codex config disabled for the fork.
 func NewBtwRuntimeAdapter(program string) *BtwRuntimeAdapter {
+	return newBtwRuntimeAdapter(program, btwSystemCodexConfig)
+}
+
+// newBtwRuntimeAdapter builds the real btw runtime, reading the system config from systemConfig ("" for none).
+func newBtwRuntimeAdapter(program string, systemConfig string) *BtwRuntimeAdapter {
 	args := []string{appServerSubcommand}
 	for _, feature := range btwDisabledFeatures {
 		args = append(args, "--disable="+feature)
 	}
-	return &BtwRuntimeAdapter{program: program, args: args}
+	return &BtwRuntimeAdapter{program: program, args: args, mcp: &btwMCPConfig{systemConfig: systemConfig}}
 }
 
 // NewBtwRuntimeAdapterWithCommand runs an arbitrary command that speaks the app-server protocol (useful in tests).
 func NewBtwRuntimeAdapterWithCommand(program string, args []string) *BtwRuntimeAdapter {
 	return &BtwRuntimeAdapter{program: program, args: slices.Clone(args)}
+}
+
+// forkArgs returns the arguments of the fork in cwd. The MCP overrides go before the subcommand, as global flags of codex. A
+// config that cannot be read, or a server name that cannot be written, is an error: the fork must not start then.
+func (a *BtwRuntimeAdapter) forkArgs(cwd string, host []env.Var) ([]string, error) {
+	if a.mcp == nil {
+		return slices.Clone(a.args), nil
+	}
+	overrides, err := a.mcp.overrideArgs(cwd, env.SessionEnv(host), host)
+	if err != nil {
+		return nil, err
+	}
+	return append(overrides, a.args...), nil
 }
 
 // Ask forks the chat thread sessionRef in cwd and asks it question, streaming the answer to sink. Once the fork has started,
@@ -77,7 +97,12 @@ func (a *BtwRuntimeAdapter) Ask(ctx context.Context, _ models.TaskID, cwd string
 	if cwd == "" || strings.TrimSpace(sessionRef) == "" || len(sessionRef) > btwMaxSessionBytes {
 		return werrors.ErrBtwNotRunnable
 	}
-	invocation := env.LoginShellInvocation(a.program, a.args, hostEnvironment())
+	host := hostEnvironment()
+	args, err := a.forkArgs(cwd, host)
+	if err != nil {
+		return werrors.Runtime(fmt.Sprintf("no se lanza el fork de /btw: no se pudo leer la configuración de codex para desactivar sus servidores MCP: %v", err))
+	}
+	invocation := env.LoginShellInvocation(a.program, args, host)
 	cmd := exec.Command(invocation.Shell, invocation.Args...) //nolint:noctx // ctx is honoured by the watcher below, which kills the group
 	cmd.Env = env.Strings(invocation.Env)
 	cmd.Dir = cwd
