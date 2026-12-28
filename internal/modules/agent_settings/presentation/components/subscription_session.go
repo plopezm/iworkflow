@@ -53,6 +53,10 @@ type SubscriptionView struct {
 // flight: the filter is iwfSessionPollAllowed (web/static/js/bots_provider_login.js, loaded on every page).
 const subscriptionPollTrigger = "every 2s [iwfSessionPollAllowed(this)]"
 
+// subscriptionRefreshEvent asks a slot for its state again. The morph hook sends it when it keeps a filled slot through a card
+// re-render (web/static/js/agent_session_slot.js, SESSION_REFRESH_EVENT); the two names must match.
+const subscriptionRefreshEvent = "iwf-session-refresh"
+
 // subscriptionSessionID is the id of the session fragment of one runtime; the actions replace it by this id.
 func subscriptionSessionID(runtime string) string {
 	return "agent-session-" + strings.ReplaceAll(runtime, "/", "-")

@@ -191,15 +191,16 @@ func (a *SubscriptionSessionAdapter) SubmitCode(runtime models.AgentRuntime, cod
 	}
 }
 
-// parseClaudeStatus reads the JSON answer of `claude auth status`: its loggedIn field. The account is never read.
+// parseClaudeStatus reads the JSON answer of `claude auth status`: its loggedIn field, which must be a boolean. An answer
+// without it (or with null) says nothing about the session, so it is unreadable, never signed out. The account is never read.
 func parseClaudeStatus(out []byte) (bool, bool) {
 	var status struct {
-		LoggedIn bool `json:"loggedIn"`
+		LoggedIn *bool `json:"loggedIn"`
 	}
-	if json.Unmarshal(bytes.TrimSpace(out), &status) != nil {
+	if json.Unmarshal(bytes.TrimSpace(out), &status) != nil || status.LoggedIn == nil {
 		return false, false
 	}
-	return status.LoggedIn, true
+	return *status.LoggedIn, true
 }
 
 // parseCodexStatus reads the text answer of `codex login status`, line by line as the bot provider does. Only a ChatGPT

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,4 +121,63 @@ func TestSignInRunsOnePerCLIAndCancelEndsIt(t *testing.T) {
 	require.NoError(t, port.Cancel(models.RuntimeCodex))
 	assert.False(t, port.Progress(models.RuntimeCodex).Active)
 	require.ErrorIs(t, port.Cancel(models.RuntimeCodex), agenterrors.ErrLoginNotPending)
+}
+
+// Claude's status answer that is JSON but has no loggedIn (or a null one) says nothing about the session: it is unreadable,
+// not a signed-out answer.
+func TestClaudeStatusWithoutLoggedInIsUnreadable(t *testing.T) {
+	for name, body := range map[string]string{
+		"no loggedIn field": `echo '{"email": "x"}'`,
+		"null loggedIn":     `echo '{"loggedIn": null}'`,
+		"empty object":      `echo '{}'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			port := newSessionPort(t, map[models.AgentRuntime]string{models.RuntimeClaude: fakeCLI(t, body)})
+			_, err := port.Probe(context.Background(), models.RuntimeClaude)
+			require.ErrorIs(t, err, agenterrors.ErrSessionUnreadable)
+		})
+	}
+}
+
+// The status and the sign-in of a CLI run with the CLI's own variables only: API keys and tokens of the environment are
+// dropped, and the config folders that hold the subscription login are kept.
+func TestSignInAndStatusDropKeysAndKeepConfigDirs(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"} {
+		t.Setenv(name, "secret-value")
+	}
+	claudeDir := filepath.Join(dir, "claude-config")
+	codexDir := filepath.Join(dir, "codex-home")
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+	t.Setenv("CODEX_HOME", codexDir)
+	claudeStatus := filepath.Join(dir, "claude-status.env")
+	claudeLogin := filepath.Join(dir, "claude-login.env")
+	codexStatus := filepath.Join(dir, "codex-status.env")
+	codexLogin := filepath.Join(dir, "codex-login.env")
+	port := newSessionPort(t, map[models.AgentRuntime]string{
+		models.RuntimeClaude: fakeCLI(t, `if [ "$2" = status ]; then env > "`+claudeStatus+`"; echo '{"loggedIn": true}'; else env > "`+claudeLogin+`"; fi`),
+		models.RuntimeCodex:  fakeCLI(t, `if [ "$2" = status ]; then env > "`+codexStatus+`"; echo 'Logged in using ChatGPT' >&2; else env > "`+codexLogin+`"; fi`),
+	})
+
+	_, err := port.Probe(context.Background(), models.RuntimeClaude)
+	require.NoError(t, err)
+	_, err = port.Probe(context.Background(), models.RuntimeCodex)
+	require.NoError(t, err)
+	require.NoError(t, port.Start(context.Background(), models.RuntimeClaude))
+	require.NoError(t, port.Start(context.Background(), models.RuntimeCodex))
+
+	for _, path := range []string{claudeStatus, claudeLogin, codexStatus, codexLogin} {
+		require.Eventually(t, func() bool {
+			raw, readErr := os.ReadFile(path)
+			return readErr == nil && strings.HasSuffix(string(raw), "\n") && strings.Contains(string(raw), "PATH=")
+		}, 5*time.Second, 10*time.Millisecond, path)
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		env := string(raw)
+		assert.NotContains(t, env, "secret-value", path)
+		assert.NotContains(t, env, "ANTHROPIC_API_KEY=", path)
+		assert.NotContains(t, env, "OPENAI_API_KEY=", path)
+		assert.Contains(t, env, "CLAUDE_CONFIG_DIR="+claudeDir, path)
+		assert.Contains(t, env, "CODEX_HOME="+codexDir, path)
+	}
 }

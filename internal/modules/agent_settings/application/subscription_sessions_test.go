@@ -103,3 +103,12 @@ func TestStartAndCodeReachTheSignIn(t *testing.T) {
 	assert.Equal(t, []models.AgentRuntime{models.RuntimeClaude}, fake.started)
 	assert.Equal(t, []string{"abc123"}, fake.codes)
 }
+
+// An unreadable status answer only reports the session as failed: reading it starts no sign-in.
+func TestUnreadableStatusStartsNoSignIn(t *testing.T) {
+	port := &fakeSignIn{probeErr: agenterrors.ErrSessionUnreadable}
+	session, err := application.NewSubscriptionSessions(port).Read(context.Background(), models.RuntimeClaude)
+	require.NoError(t, err)
+	assert.Equal(t, models.SubscriptionFailed, session.State)
+	assert.Empty(t, port.started)
+}
