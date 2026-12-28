@@ -244,7 +244,9 @@ func (u *Integrations) WithBotIntegrations(bots outbound.BotIntegrations) *Integ
 }
 
 // integrationsOf returns the integrations a call of the bot sees: the registered ones, then the bot's own. only, when set, narrows
-// the list to that id; an id the bot does not have is ErrUnknownIntegration.
+// the list to that id; an id the bot does not have is ErrUnknownIntegration. A failing source of the bot's own integrations does
+// not hide the registered ones: when only names one of them, it still resolves. The failure is returned when the listing is
+// cancelled, when the whole listing is that failure, or when only names an id nothing else holds.
 func (u *Integrations) integrationsOf(ctx context.Context, botID string, only string) ([]outbound.Integration, error) {
 	var out []outbound.Integration
 	for _, integration := range u.list {
@@ -252,12 +254,16 @@ func (u *Integrations) integrationsOf(ctx context.Context, botID string, only st
 			out = append(out, integration)
 		}
 	}
+	var ownErr error
 	if u.bots != nil {
 		own, err := u.bots.IntegrationsOf(ctx, botID, only)
 		if err != nil {
-			return nil, fmt.Errorf("read the bot's integrations: %w", err)
+			ownErr = fmt.Errorf("read the bot's integrations: %w", err)
 		}
 		out = append(out, own...)
+	}
+	if ownErr != nil && (ctx.Err() != nil || only == "" || len(out) == 0) {
+		return nil, ownErr
 	}
 	if only != "" && len(out) == 0 {
 		return nil, fmt.Errorf("%w: %q", berrors.ErrUnknownIntegration, only)

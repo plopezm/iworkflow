@@ -16,8 +16,8 @@ import (
 	"iworkflow/internal/core/db/dbtest"
 )
 
-// codexPreviousVersion is the version of the migration before the codex kind (20261226100000, create_bot_search_consent).
-const codexPreviousVersion int64 = 20261226100000
+// codexPreviousVersion is the version of the migration before the codex kind (20261227110000, create_cloud_account_secrets).
+const codexPreviousVersion int64 = 20261227110000
 
 // downTo reverts the migrations above version through the migrator, which runs with foreign keys suspended as the upgrade does.
 func downTo(t *testing.T, handle *sql.DB, version int64) error {
@@ -92,7 +92,7 @@ func faultyMigrations(t *testing.T, skip string) fs.FS {
 		require.NoError(t, err)
 		out[entry.Name()] = &fstest.MapFile{Data: data}
 	}
-	const name = "20261227100000_add_codex_provider.sql"
+	const name = "20261227120000_add_codex_provider.sql"
 	const copyStmt = "SELECT id, name, kind, base_url, credential_kind, secret FROM bot_providers;"
 	data := out[name].Data
 	require.Equal(t, 2, bytes.Count(data, []byte(copyStmt)), "the copy of the Up and of the Down")
@@ -136,7 +136,7 @@ func TestARebuildThatLosesAReferencedProviderRollsBackAndStaysPending(t *testing
 	}
 	assert.Equal(t, 2, countRows(t, handle, "bot_providers"), "the rollback keeps every provider")
 	var applied int
-	require.NoError(t, handle.QueryRow(`SELECT COUNT(*) FROM goose_db_version WHERE version_id = 20261227100000 AND is_applied = 1`).Scan(&applied))
+	require.NoError(t, handle.QueryRow(`SELECT COUNT(*) FROM goose_db_version WHERE version_id = 20261227120000 AND is_applied = 1`).Scan(&applied))
 	assert.Equal(t, 0, applied, "the migration stays pending")
 	_, err = handle.Exec(`INSERT INTO bot_providers (id, name, kind, base_url, credential_kind, secret) VALUES ('p-codex', 'Codex', 'codex', '', 'none', '')`)
 	assert.Error(t, err, "the codex kind is not there after the rollback")

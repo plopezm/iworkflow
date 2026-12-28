@@ -10,6 +10,7 @@ import { requestFrom } from './htmx_source.js';
 import { isBackdropClick } from './backdrop_click.js';
 import { installPermissionsGuard } from './permissions_guard.js';
 import { installBotsHistory } from './bots_history.js';
+import { installCloudAccountMorphKeep, installCloudAccountOpen } from './cloud_accounts.js';
 import { installBotsTabs } from './bots_tabs.js';
 import { installMcpKind } from './bots_mcp_kind.js';
 import { installProviderKind } from './bots_provider_kind.js';
@@ -762,6 +763,11 @@ installPermissionsGuard();
 
 // Each bot page tells the server whether its change history is open, so a memory or skill change refreshes it only then.
 installBotsHistory();
+
+// The Settings screen opens the sign-in page of a cloud account once, in a new tab (see cloud_accounts.js). It does nothing on a
+// page without that card.
+installCloudAccountOpen();
+installCloudAccountMorphKeep();
 
 // A bot's page keeps the tab the user leaves, hidden, so coming back shows the same panel (bots_tabs.js, S11).
 installBotsTabs();

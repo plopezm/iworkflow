@@ -35,7 +35,7 @@ var botsVersions = []int64{
 	20261225160000,
 	20261225170000,
 	20261226100000,
-	20261227100000,
+	20261227120000,
 }
 
 // botsTables are the tables the bots migrations create.
@@ -128,6 +128,17 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	require.NoError(t, err, "the codex kind step reverts alone")
 	assert.Equal(t, 1, tablesPresent(t, handle, []string{"bot_providers"}), "the providers table stays")
 	assert.Equal(t, 1, tablesPresent(t, handle, []string{"bot_search_consent"}), "the search consent table is still applied")
+
+	// The cloud account secrets step reverts alone next, and the accounts tables stay.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the cloud account secrets step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"cloud_account_secrets"}), "the secrets table goes")
+	assert.Equal(t, 2, tablesPresent(t, handle, []string{"cloud_accounts", "cloud_account_bots"}), "the accounts tables stay")
+
+	// The cloud accounts step reverts alone next.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the cloud accounts step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"cloud_accounts", "cloud_account_bots"}), "the cloud accounts tables go")
 
 	// Then the search consent step reverts alone and leaves the MCP revision column before it.
 	_, err = provider.Down(ctx)

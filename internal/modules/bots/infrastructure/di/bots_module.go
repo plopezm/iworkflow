@@ -16,6 +16,7 @@ import (
 	"iworkflow/internal/core/clilogin"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/cronparser"
@@ -315,7 +316,8 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	mcpClient := mcpclient.NewClient(settings.appAddrs...)
 	mcpLocate := newMCPLocator(folders.data, roots, workspaces)
 	mcpDeps := application.MCPServerDeps{Servers: mcpServers, Client: mcpClient, Locate: mcpLocate, IDs: ids}
-	integrations = integrations.WithBotIntegrations(application.NewMCPIntegrations(mcpServers, mcpClient, mcpLocate))
+	own := append([]outbound.BotIntegrations{application.NewMCPIntegrations(mcpServers, mcpClient, mcpLocate)}, settings.sources...)
+	integrations = integrations.WithBotIntegrations(application.NewBotSources(own...))
 	integrationTools, err := tools.NewIntegrationTools(integrations)
 	if err != nil {
 		return nil, fmt.Errorf("bot integrations tool: %w", err)
