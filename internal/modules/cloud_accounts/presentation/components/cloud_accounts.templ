@@ -1,0 +1,207 @@
+package components
+
+import (
+	ui "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/cloud_accounts/presentation/state"
+)
+
+// CloudAccountsSection is the Settings section: the setup help, the form that adds an account and the accounts, each with
+// its controls. The screen never shows a secret: the fields of a secret are empty on every render.
+templ CloudAccountsSection(s state.Section) {
+	<div id={ SectionID } class="stack gap-4">
+		@ui.Card(msgSectionTitle.T(ctx)) {
+			<p class="muted text-sm">{ msgSectionHelp.T(ctx) }</p>
+			<div class="stack gap-1 text-sm">
+				<p class="font-medium text-fg">{ msgRedirectTitle.T(ctx) }</p>
+				<p class="muted">{ msgRedirectGoogle.T(ctx) }</p>
+				<p class="muted">{ msgRedirectMicrosoft.T(ctx) }</p>
+				<p class="muted">{ msgRedirectADFS.T(ctx) }</p>
+			</div>
+			if s.Notice != "" {
+				<p class="text-sm text-fg" role="status">{ noticeText(s.Notice).T(ctx) }</p>
+			}
+			if s.Error != "" {
+				@ui.ErrorText(s.Error)
+			}
+		}
+		@ui.Card(msgAddTitle.T(ctx)) {
+			<form hx-post={ CreateURL() } hx-target={ "#" + SectionID } hx-swap="morph:outerHTML" class="stack gap-3">
+				@CloudAccountsFields(s.Form)
+				<div class="row gap-2">
+					<button type="submit" class="btn-primary">{ msgAddButton.T(ctx) }</button>
+				</div>
+			</form>
+		}
+		@ui.Card(msgAccountsTitle.T(ctx)) {
+			if s.NoBots {
+				<p class="muted text-sm">{ msgNoBots.T(ctx) }</p>
+			}
+			if len(s.Accounts) == 0 {
+				<p class="muted text-sm">{ msgNoAccounts.T(ctx) }</p>
+			}
+			for _, card := range s.Accounts {
+				@CloudAccountCard(card)
+			}
+		}
+	</div>
+}
+
+// CloudAccountsFields is the part of the form that depends on the kind and the sign-in. Changing either select redraws it
+// by morph, keeping what the user typed in the fields that are not secrets.
+templ CloudAccountsFields(f state.Fields) {
+	<div id={ FieldsID } class="stack gap-3">
+		<label class="stack gap-1.5">
+			<span class="text-sm font-medium text-fg">{ msgAliasLabel.T(ctx) }</span>
+			<input type="text" name="alias" class="input" value={ f.Entered.Alias } required autocomplete="off"/>
+			<span class="muted text-xs">{ msgAliasHelp.T(ctx) }</span>
+		</label>
+		<label class="stack gap-1.5">
+			<span class="text-sm font-medium text-fg">{ msgKindLabel.T(ctx) }</span>
+			<select name="kind" class="input" hx-get={ FieldsURL() } hx-trigger="change" hx-target={ "#" + FieldsID } hx-swap="morph:outerHTML" hx-include={ includeFields }>
+				for _, option := range f.Kinds {
+					<option value={ option.Value } selected?={ option.Selected }>{ kindLabel(option.Value).T(ctx) }</option>
+				}
+			</select>
+		</label>
+		<label class="stack gap-1.5">
+			<span class="text-sm font-medium text-fg">{ msgAuthLabel.T(ctx) }</span>
+			<select name="auth" class="input" hx-get={ FieldsURL() } hx-trigger="change" hx-target={ "#" + FieldsID } hx-swap="morph:outerHTML" hx-include={ includeFields }>
+				for _, option := range f.Auths {
+					<option value={ option.Value } selected?={ option.Selected }>{ authLabel(option.Value).T(ctx) }</option>
+				}
+			</select>
+		</label>
+		if f.NeedsClientID {
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgClientIDLabel.T(ctx) }</span>
+				<input type="text" name="client_id" class="input" value={ f.Entered.ClientID } required autocomplete="off"/>
+			</label>
+		}
+		if f.NeedsClientSecret {
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgSecretLabel.T(ctx) }</span>
+				<input type="password" name="client_secret" class="input" autocomplete="off"/>
+			</label>
+		}
+		if f.NeedsTenant {
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgTenantLabel.T(ctx) }</span>
+				<input type="text" name="tenant" class="input" value={ f.Entered.Tenant } placeholder="common" autocomplete="off"/>
+			</label>
+		}
+		if f.NeedsADFS {
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgAuthorityLabel.T(ctx) }</span>
+				<input type="url" name="authority_url" class="input" value={ f.Entered.AuthorityURL } required/>
+			</label>
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgResourceLabel.T(ctx) }</span>
+				<input type="text" name="resource_uri" class="input" value={ f.Entered.ResourceURI } required/>
+			</label>
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgPortLabel.T(ctx) }</span>
+				<input type="number" name="redirect_port" class="input" min="1" max="65535" value={ f.Entered.RedirectPort } required/>
+			</label>
+		}
+		if f.NeedsEWS {
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgEWSLabel.T(ctx) }</span>
+				<input type="url" name="ews_url" class="input" value={ f.Entered.EWSURL } required/>
+			</label>
+		}
+		if f.NeedsUserName {
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgUserNameLabel.T(ctx) }</span>
+				<input type="text" name="user_name" class="input" value={ f.Entered.UserName } required autocomplete="off"/>
+			</label>
+		}
+		if f.NeedsPassword {
+			<label class="stack gap-1.5">
+				<span class="text-sm font-medium text-fg">{ msgPasswordLabel.T(ctx) }</span>
+				<input type="password" name="password" class="input" autocomplete="new-password"/>
+			</label>
+		}
+		<div class="stack gap-1 text-sm">
+			<p class="muted">{ helpText(f.Help).T(ctx) }</p>
+			if f.RedirectURI != "" {
+				<p class="text-fg">{ msgRedirectLabel.T(ctx) }: <code>{ f.RedirectURI }</code></p>
+			}
+		</div>
+	</div>
+}
+
+// CloudAccountCard is one account: its state, its last error and the controls that act on it. While a sign-in is pending the
+// card refreshes itself by morph until the sign-in ends, and the confirmation of a disconnect replaces the controls.
+templ CloudAccountCard(c state.Card) {
+	<div id={ CardID(c.ID) } class="stack gap-2 border-t border-border/60 pt-3" hx-disinherit="hx-get hx-trigger hx-swap hx-sync" { cardAttrs(c)... }>
+		<div class="row flex-wrap items-center gap-2">
+			<strong class="text-fg">{ c.Alias }</strong>
+			<span class="muted text-xs">{ kindLabel(c.Kind).T(ctx) } · { authLabel(c.Auth).T(ctx) }</span>
+			if c.Connected {
+				@ui.Badge(msgStatusOn.T(ctx), "ok")
+			} else {
+				@ui.Badge(msgStatusOff.T(ctx), "warn")
+			}
+		</div>
+		if c.LastError != "" {
+			@ui.ErrorText(c.LastError)
+		}
+		if c.Error != "" {
+			@ui.ErrorText(c.Error)
+		}
+		if c.Notice != "" {
+			<p class="text-sm text-fg" role="status">{ noticeText(c.Notice).T(ctx) }</p>
+		}
+		if c.Pending {
+			<p class="muted text-sm">{ msgPending.T(ctx) }</p>
+			if c.SignInURL != "" {
+				<a class="text-sm underline" href={ templ.URL(c.SignInURL) } target="_blank" rel="noopener noreferrer">{ msgOpenLink.T(ctx) }</a>
+			}
+		}
+		if c.RedirectURI != "" {
+			<p class="muted text-xs">{ msgRedirectLabel.T(ctx) }: <code>{ c.RedirectURI }</code></p>
+		}
+		if c.Confirm {
+			@ui.ConfirmPanel(msgConfirmText.T(ctx), msgConfirmButton.T(ctx), false, confirmDisconnectAttrs(c), cancelDisconnectAttrs(c))
+		} else {
+			<div class="row flex-wrap gap-2">
+				if c.CanConnect {
+					<button type="button" class="btn-primary" hx-post={ ConnectURL(c.ID) } hx-target={ "#" + CardID(c.ID) } hx-swap="morph:outerHTML">{ connectLabel(c.Connected).T(ctx) }</button>
+				}
+				<button type="button" class="btn-secondary" hx-get={ CardURL(c.ID) + "?confirm=disconnect" } hx-target={ "#" + CardID(c.ID) } hx-swap="morph:outerHTML">{ msgDisconnect.T(ctx) }</button>
+			</div>
+			if c.CanPassword {
+				<form hx-post={ PasswordURL(c.ID) } hx-target={ "#" + CardID(c.ID) } hx-swap="morph:outerHTML" class="row flex-wrap items-end gap-2">
+					<label class="stack gap-1.5">
+						<span class="text-sm font-medium text-fg">{ msgPasswordLabel.T(ctx) }</span>
+						<input type="password" name="password" class="input" autocomplete="new-password" required/>
+					</label>
+					<button type="submit" class="btn-primary">{ msgSavePassword.T(ctx) }</button>
+				</form>
+			}
+			<form hx-post={ BotsURL(c.ID) } hx-target={ "#" + CardID(c.ID) } hx-swap="morph:outerHTML" class="stack gap-2">
+				<span class="text-sm font-medium text-fg">{ msgBotsTitle.T(ctx) }</span>
+				if c.NoBots {
+					<p class="muted text-xs">{ msgNoBots.T(ctx) }</p>
+				}
+				for _, bot := range c.Bots {
+					<label class="row items-center gap-2 text-sm text-fg">
+						<input type="checkbox" name="bot" value={ bot.ID } class="h-4 w-4" checked?={ bot.Assigned }/>
+						{ bot.Name }
+					</label>
+				}
+				if !c.NoBots {
+					<div class="row">
+						<button type="submit" class="btn-secondary">{ msgSaveBots.T(ctx) }</button>
+					</div>
+				}
+			</form>
+			if c.CanClientSecret {
+				<form hx-post={ ClientSecretURL(c.ID) } hx-target={ "#" + CardID(c.ID) } hx-swap="morph:outerHTML" class="row flex-wrap items-end gap-2">
+					<label class="stack gap-1.5"><span class="text-sm font-medium text-fg">{ msgSecretLabel.T(ctx) }</span><input type="password" name="client_secret" class="input" autocomplete="off" required/></label>
+					<button type="submit" class="btn-secondary">{ msgSaveSecret.T(ctx) }</button>
+				</form>
+			}
+		}
+	</div>
+}

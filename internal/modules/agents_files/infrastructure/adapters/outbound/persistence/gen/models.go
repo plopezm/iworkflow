@@ -169,6 +169,11 @@ type BotScheduleRun struct {
 	Error      string
 }
 
+type BotSearchConsent struct {
+	ID      int64
+	Enabled int64
+}
+
 type BotWebSearch struct {
 	ID       int64
 	Provider string
@@ -181,6 +186,33 @@ type BotWorkspaceAccess struct {
 	WorkspaceID string
 	Write       int64
 	RealPath    string
+}
+
+type CloudAccount struct {
+	ID           string
+	Alias        string
+	Kind         string
+	Auth         string
+	ClientID     string
+	Tenant       string
+	AuthorityUrl string
+	ResourceUri  string
+	RedirectPort int64
+	EwsUrl       string
+	UserName     string
+	Connected    int64
+	LastError    string
+}
+
+type CloudAccountBot struct {
+	AccountID string
+	BotID     string
+}
+
+type CloudAccountSecret struct {
+	AccountID string
+	Kind      string
+	Value     string
 }
 
 type CodeHostSetting struct {

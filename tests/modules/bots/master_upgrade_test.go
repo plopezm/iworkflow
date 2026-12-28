@@ -122,7 +122,18 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The newest bots step is the search consent table; it reverts alone and leaves the MCP revision column before it.
+	// The cloud account secrets step is the newest step: it reverts first, alone, and the accounts tables stay.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the cloud account secrets step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"cloud_account_secrets"}), "the secrets table goes")
+	assert.Equal(t, 2, tablesPresent(t, handle, []string{"cloud_accounts", "cloud_account_bots"}), "the accounts tables stay")
+
+	// The cloud accounts step is newer than every bots step: it reverts next, alone.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the cloud accounts step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"cloud_accounts", "cloud_account_bots"}), "the cloud accounts tables go")
+
+	// The search consent table is the newest bots step; it reverts alone and leaves the MCP revision column before it.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the search consent step reverts alone")
 	assert.Equal(t, 0, tablesPresent(t, handle, []string{"bot_search_consent"}), "the search consent table goes")

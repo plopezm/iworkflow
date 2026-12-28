@@ -188,6 +188,33 @@ type BotWorkspaceAccess struct {
 	RealPath    string
 }
 
+type CloudAccount struct {
+	ID           string
+	Alias        string
+	Kind         string
+	Auth         string
+	ClientID     string
+	Tenant       string
+	AuthorityUrl string
+	ResourceUri  string
+	RedirectPort int64
+	EwsUrl       string
+	UserName     string
+	Connected    int64
+	LastError    string
+}
+
+type CloudAccountBot struct {
+	AccountID string
+	BotID     string
+}
+
+type CloudAccountSecret struct {
+	AccountID string
+	Kind      string
+	Value     string
+}
+
 type CodeHostSetting struct {
 	Provider    string
 	BaseUrl     string

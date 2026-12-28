@@ -26,6 +26,7 @@ type moduleSettings struct {
 	fetchExceptions outbound.FetchExceptions
 	claude          api.ClaudeCodeConfig
 	integrations    []outbound.Integration
+	sources         []outbound.BotIntegrations
 	workspaces      outbound.WorkspaceCatalog
 	tasks           outbound.BotTasks
 	registry        outbound.WorkspaceRegistry
