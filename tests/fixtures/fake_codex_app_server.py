@@ -10,7 +10,7 @@ model. The turn is scripted by the words of its prompt:
   APROBAR      asks item/commandExecution/requestApproval and runs the command when accepted
   RECHAZAR     the same approval, expected to be declined
   ARCHIVO      asks item/fileChange/requestApproval and writes when accepted
-  EXTRA        asks an unknown server request (item/tool/requestUserInput) and waits for its reply
+  EXTRA        asks an unknown server request (item/tool/requestUserInput); the answer is "rechazado" when it is refused
   FALLA        a turn that fails with "fallo simulado"
   HANG         a turn that waits until turn/interrupt, then ends as interrupted
 
@@ -108,8 +108,8 @@ def run_turn(thread_id, turn_id, text):
         notify("item/completed", {"threadId": thread_id, "turnId": turn_id, "completedAtMs": 2, "item": item("f1", "fileChange", changes=[{"path": "nuevo.txt"}], status=status)})
     if "EXTRA" in text:
         reply = ask_server("item/tool/requestUserInput", {"threadId": thread_id, "turnId": turn_id, "itemId": "u1"})
-        answered = "error" in (reply or {})
-        notify("item/completed", {"threadId": thread_id, "turnId": turn_id, "completedAtMs": 4, "item": item("m3", "agentMessage", text="respondido" if answered else "sin respuesta")})
+        refused = "error" in (reply or {})
+        notify("item/completed", {"threadId": thread_id, "turnId": turn_id, "completedAtMs": 4, "item": item("m3", "agentMessage", text="rechazado" if refused else "sin respuesta")})
     if "HANG" in text:
         for _ in range(400):
             with state_lock:

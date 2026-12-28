@@ -255,6 +255,8 @@ export IWF_E2E_IWF_HOME="$IWF_HOME_DIR"
 export IWF_E2E_IRELAY_BIN="$WORK/irelay"
 # The codex TUI of the terminal tests (agent_codex_terminal.e2e.cjs) records its arguments in the CODEX_HOME of the server.
 export IWF_E2E_CODEX_STATE="$WORK/home/.codex"
+# The chat of codex (agent_codex_chat.e2e.cjs) reads the requests the fake app-server received from this log.
+export IWF_E2E_CODEX_APP_SERVER_LOG="$WORK/home/.codex/app-server-requests.log"
 # Screenshots of the suites that take them (usage_limits): kept with the run logs.
 export SMOKE_SCREENSHOT_DIR="$RUN_DIR/screenshots"
 mkdir -p "$SMOKE_SCREENSHOT_DIR"

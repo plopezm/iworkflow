@@ -3,7 +3,7 @@
 //   - Configuración > Terminal shows the CLI session of claude and of codex, each with its sign-in control. Nothing is signed in
 //     or out here: the fake's login state is left as the login suite expects it.
 //   - A codex task created in terminal mode runs the codex TUI in its terminal: `codex -- <prompt>` (the prompt after `--`).
-//   - The create form offers no chat choice for codex, since codex has no chat yet.
+//   - The create form offers the chat choice for codex too: a codex task is not forced to its terminal (agent_codex_chat).
 // The fake records the arguments of its TUI in last-tui.txt under IWF_E2E_CODEX_STATE (the CODEX_HOME of the server).
 const fs = require('fs');
 const path = require('path');
@@ -138,7 +138,7 @@ module.exports = {
       },
     },
     {
-      name: 'The create form offers no chat choice for codex',
+      name: 'The create form offers the chat choice for codex as for the other agents',
       fn: async (ctx) => {
         const name = `codex-form-${tag}`;
         await registerWorkspace(ctx, name);
@@ -152,9 +152,9 @@ module.exports = {
         await runtime.selectOption('codex');
         const chat = ctx.page.locator(`${CREATE} select[name=view_mode] option[value="chat"]`);
         await chat.waitFor({ state: 'attached', timeout: 10000 });
-        ctx.assert(await chat.isDisabled(), 'con codex, la opción de chat del modo debe estar deshabilitada');
+        ctx.assert(!(await chat.isDisabled()), 'con codex, la opción de chat del modo debe poder elegirse');
         await runtime.selectOption('pi');
-        ctx.assert(!(await chat.isDisabled()), 'con otro agente, el chat vuelve a poder elegirse');
+        ctx.assert(!(await chat.isDisabled()), 'con otro agente, el chat sigue pudiéndose elegir');
         await shot(ctx, '03-create-form-codex');
       },
     },

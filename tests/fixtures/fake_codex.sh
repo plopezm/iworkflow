@@ -9,6 +9,8 @@
 #   debug models  prints the catalog fixture (tests/fixtures/codex_debug_models.json) as JSON.
 #   TUI           with no subcommand (or resume) it is the terminal UI: it records its arguments in last-tui.txt, prints a
 #                 line and stays on the terminal, echoing the input.
+#   app-server    the chat: JSON-RPC over stdio, served by fake_codex_app_server.py (the protocol of codex-cli 0.180.0). Its
+#                 state is $state/app-server and every request it receives is logged in $state/app-server-requests.log.
 #   exec          reads the prompt from stdin and writes the answer to the --output-last-message file. A prompt with HANG
 #                 never answers, a prompt with SLEEP answers after one second. It records its arguments, its folder and its
 #                 environment in last-exec.txt, so a test can check the call.
@@ -22,6 +24,9 @@ case "$1" in
     if [ "$2" = models ]; then cat "$fixtures/codex_debug_models.json"; exit 0; fi
     printf 'unknown debug command\n' >&2
     exit 2 ;;
+  app-server)
+    # The chat (terminal-free): codex app-server speaks JSON-RPC over stdio. The fake answers the protocol; it never calls a model.
+    exec python3 -u "$fixtures/fake_codex_app_server.py" "--state=$state/app-server" "--log=$state/app-server-requests.log" ;;
   ""|--*|-*|resume)
     # The TUI (terminal mode): codex with no subcommand, or resume. It records its arguments in last-tui.txt, prints a line
     # and stays on its terminal until the session is closed, as the TUI does; what is typed is echoed back.
