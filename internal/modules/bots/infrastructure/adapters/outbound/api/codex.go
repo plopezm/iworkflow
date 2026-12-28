@@ -188,14 +188,51 @@ func readCodexAnswer(path string, limit int) (string, error) {
 
 // classifyCodexFailure maps a failed call to a user-facing error from its stderr. Only a line that starts with the CLI's own
 // "Not logged in" is a missing login: the conversation the CLI echoes on stderr can carry the same words in the middle of a line.
-// The answer is never searched, and the message never carries the output.
+// A known reason (rate limit, quota, unknown model, rejected flag) is named with its status; anything else is the status alone.
+// The message is always a fixed text: neither the CLI's line nor the prompt it may repeat is ever returned.
 func classifyCodexFailure(stderr string, exitCode int) error {
 	for _, line := range strings.Split(stderr, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "Not logged in") {
 			return fmt.Errorf("%w: %w", berrors.ErrProviderRequest, ErrCodexNotSignedIn)
 		}
 	}
+	if reason := codexFailureReason(stderr); reason != "" {
+		return fmt.Errorf("%w: the codex CLI refused the call: %s (exit status %d)", berrors.ErrProviderRequest, reason, exitCode)
+	}
 	return fmt.Errorf("%w: the codex CLI exited with status %d", berrors.ErrProviderRequest, exitCode)
+}
+
+// codexFailureReason says why the CLI refused a call, read from its own error lines only: a line that starts with "error"
+// ("ERROR:" or clap's "error:"). The conversation the CLI echoes is never a reason. It returns one fixed text, or "" when no
+// error line names a known reason.
+func codexFailureReason(stderr string) string {
+	for _, line := range strings.Split(stderr, "\n") {
+		lower := strings.ToLower(strings.TrimSpace(line))
+		if !strings.HasPrefix(lower, "error") {
+			continue
+		}
+		switch {
+		case anyOf(lower, "unexpected argument", "unrecognized", "unknown option", "unknown argument"):
+			return "the CLI rejected a flag, which may mean its version does not match"
+		case anyOf(lower, "rate limit", "too many requests"):
+			return "rate limit reached, try again later"
+		case anyOf(lower, "quota", "usage limit", "billing"):
+			return "quota or usage limit reached"
+		case strings.Contains(lower, "model") && anyOf(lower, "not found", "does not exist", "unknown model", "not supported", "not available", "do not have access"):
+			return "the model is unknown or not available"
+		}
+	}
+	return ""
+}
+
+// anyOf reports whether s holds one of the words.
+func anyOf(s string, words ...string) bool {
+	for _, word := range words {
+		if strings.Contains(s, word) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseCodexStatus reads the stderr of `codex login status`. "Logged in using ChatGPT" is the one subscription session. An API key

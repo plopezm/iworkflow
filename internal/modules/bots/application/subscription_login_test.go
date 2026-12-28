@@ -232,10 +232,14 @@ func TestCodexProviderSavedWithNoSessionStartsTheSignIn(t *testing.T) {
 	assert.Equal(t, 1, logins.starts)
 }
 
-// TestCodexProviderStoresNoSecret: a secret typed for a codex provider is refused, as for claude-code.
+// TestCodexProviderStoresNoSecret: a key or base URL in the hidden fields of a codex provider is ignored, as for claude-code;
+// nothing of it is stored.
 func TestCodexProviderStoresNoSecret(t *testing.T) {
 	repo := newFakeRepo()
-	_, err := application.NewCreateProvider(repo, &sequenceIDs{}).Execute(context.Background(),
-		application.ProviderInput{Name: "Codex", Kind: models.KindCodex, Secret: "sk-test"})
-	assert.ErrorIs(t, err, berrors.ErrInvalidProvider)
+	provider, err := application.NewCreateProvider(repo, &sequenceIDs{}).Execute(context.Background(),
+		application.ProviderInput{Name: "Codex", Kind: models.KindCodex, Secret: "sk-test", BaseURL: "https://x.example.test"})
+	require.NoError(t, err)
+	assert.False(t, provider.HasSecret())
+	assert.Empty(t, provider.BaseURL())
+	assert.Equal(t, models.CredentialNone, provider.Credential())
 }

@@ -25,8 +25,9 @@ DROP TABLE codex_fk_guard;
 DROP TABLE codex_fk_before;
 
 -- +goose Down
--- Reverts to the schema of 20261224160000. It refuses (and rolls back) while a codex provider is stored: its kind breaks the
--- older constraint, and removing the row would silently remove the bots that use it.
+-- Reverts bot_providers to the schema of 20261224160000, the last migration that rebuilt it: the migration right before this one
+-- is 20261226100000, which does not touch bot_providers. It refuses (and rolls back) while a codex provider is stored: its kind
+-- breaks the older constraint, and removing the row would silently remove the bots that use it.
 CREATE TEMP TABLE codex_fk_before AS SELECT COUNT(*) AS n FROM pragma_foreign_key_check WHERE parent = 'bot_providers';
 CREATE TABLE bot_providers_prev (
     id TEXT PRIMARY KEY,

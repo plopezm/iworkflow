@@ -15,7 +15,7 @@ test('a subscription kind hides the API fields, another kind shows them again, a
   const form = { querySelector: (selector) => (selector === '[data-provider-api]' ? api : null) };
   applyProviderKind(form, 'claude-code');
   assert.equal(api.hidden, true);
-  assert.equal(api.disabled, false, 'the fields stay enabled, so the credential the user chose still reaches the server');
+  assert.equal(api.disabled, false, 'the fields stay enabled and are submitted; the server ignores their values for a subscription kind');
   assert.equal(api.value, 'kept');
   applyProviderKind(form, 'openai');
   assert.equal(api.hidden, false);

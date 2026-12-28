@@ -12,7 +12,9 @@ import (
 	"iworkflow/internal/modules/bots/domain/models"
 )
 
-// TestCreateClaudeCodeProviderStoresNoSecret: the kind needs no key and no URL, and a typed key is refused.
+// TestCreateClaudeCodeProviderStoresNoSecret: the kind needs no key and no URL. Values left in the fields the editor hides for a
+// subscription kind (a key, a token, a base URL typed before the kind was switched) are ignored: the save is not refused for
+// controls the user cannot see, and nothing of them is stored.
 func TestCreateClaudeCodeProviderStoresNoSecret(t *testing.T) {
 	repo := newFakeRepo()
 	create := application.NewCreateProvider(repo, &sequenceIDs{})
@@ -24,9 +26,46 @@ func TestCreateClaudeCodeProviderStoresNoSecret(t *testing.T) {
 	assert.False(t, provider.HasSecret())
 	assert.Len(t, repo.providers, 1)
 
-	_, err = create.Execute(ctx, application.ProviderInput{Name: "Leaky", Kind: models.KindClaudeCode, Secret: "sk-typed"})
+	hidden, err := create.Execute(ctx, application.ProviderInput{Name: "Hidden", Kind: models.KindClaudeCode, Credential: models.CredentialToken, Secret: "sk-typed", BaseURL: "https://api.example.test"})
+	require.NoError(t, err)
+	assert.False(t, hidden.HasSecret(), "the hidden key is not stored")
+	assert.Equal(t, models.CredentialNone, hidden.Credential())
+	assert.Empty(t, hidden.BaseURL(), "the hidden base URL is not stored")
+	assert.Len(t, repo.providers, 2)
+}
+
+// TestSwitchingToSubscriptionIgnoresTheHiddenFieldsOfTheAPIKind: a provider with API values switched to a subscription kind
+// saves: the hidden credential, key and base URL the form still submits are ignored, and the stored key is dropped.
+func TestSwitchingToSubscriptionIgnoresTheHiddenFieldsOfTheAPIKind(t *testing.T) {
+	for _, kind := range []models.ProviderKind{models.KindClaudeCode, models.KindCodex} {
+		repo := newFakeRepo()
+		openai, _ := seededProviders(t, repo)
+		update := application.NewUpdateProvider(repo, repo)
+
+		switched, err := update.Execute(context.Background(), openai.ID(), application.ProviderInput{
+			Name: "Sub", Kind: kind, Credential: models.CredentialToken, Secret: "sk-hidden", BaseURL: "https://elsewhere.example.test",
+		})
+		require.NoError(t, err, "%s: the hidden fields must not refuse the switch", kind)
+		assert.Equal(t, kind, switched.Kind())
+		assert.False(t, switched.HasSecret())
+		assert.Equal(t, models.CredentialNone, switched.Credential())
+		assert.Empty(t, switched.BaseURL())
+		assert.Equal(t, switched, repo.providers[openai.ID()])
+	}
+}
+
+// TestAChangedBaseURLStillRefusesTheStoredKey: the base URL protection of an API kind is kept: a stored key is not sent to a
+// new endpoint, so a changed URL without a new key or a clear is refused and nothing is stored.
+func TestAChangedBaseURLStillRefusesTheStoredKey(t *testing.T) {
+	repo := newFakeRepo()
+	create := application.NewCreateProvider(repo, &sequenceIDs{})
+	keyed, err := create.Execute(context.Background(), application.ProviderInput{Name: "Keyed", Kind: models.KindOpenAI, BaseURL: "https://a.example.test/v1", Secret: "sk-keep"})
+	require.NoError(t, err)
+	update := application.NewUpdateProvider(repo, repo)
+
+	_, err = update.Execute(context.Background(), keyed.ID(), application.ProviderInput{Name: "Keyed", Kind: models.KindOpenAI, BaseURL: "https://b.example.test/v1"})
 	assert.ErrorIs(t, err, berrors.ErrInvalidProvider)
-	assert.Len(t, repo.providers, 1, "a refused provider is not stored")
+	assert.Equal(t, keyed, repo.providers[keyed.ID()], "the refused update stores nothing")
 }
 
 // TestSwitchingToClaudeCodeDropsTheStoredKey: an update to claude-code clears the stored key and credential, because the

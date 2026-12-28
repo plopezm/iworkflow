@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
@@ -140,4 +142,114 @@ func TestCodexChatCallsShareTheConcurrencyLimit(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.GreaterOrEqual(t, time.Since(started), 2*time.Second, "the second call waited for the first")
+}
+
+// lookupTool is the one tool of the emulated tool-call tests.
+func lookupTool() []models.ToolDefinition {
+	return []models.ToolDefinition{{Name: "lookup", Description: "Looks things up", Schema: json.RawMessage(`{"type":"object"}`)}}
+}
+
+// The codex chat emulates tool calls in its text, as claude-code does: a reply that is the tool-call object returns the calls
+// to run, and the result of the call goes back in the next prompt as a tool result.
+func TestCodexChatEmulatedToolCallRoundTrip(t *testing.T) {
+	binary, home := fakeCodexBinary(t)
+	model := codexModel(t, api.CodexConfig{Binary: binary})
+	tools := lookupTool()
+	ctx := context.Background()
+
+	first, err := model.Complete(ctx, models.ChatRequest{
+		Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "EMIT-TOOL-CALLS busca x"}}, Tools: tools,
+	})
+	require.NoError(t, err)
+	require.Len(t, first.ToolCalls, 1)
+	assert.Equal(t, "lookup", first.ToolCalls[0].Name)
+	assert.JSONEq(t, `{"q":"x"}`, string(first.ToolCalls[0].Arguments))
+	assert.NotEmpty(t, first.ToolCalls[0].ID)
+	assert.Equal(t, models.StopToolUse, first.Stop)
+	assert.Empty(t, first.Text)
+
+	second, err := model.Complete(ctx, models.ChatRequest{
+		Messages: []models.ChatMessage{
+			{Role: models.RoleUser, Content: "EMIT-TOOL-CALLS busca x"},
+			{Role: models.RoleAssistant, ToolCalls: first.ToolCalls},
+			{Role: models.RoleTool, ToolCallID: first.ToolCalls[0].ID, ToolName: "lookup", Content: "42"},
+		},
+		Tools: tools,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "fake codex reply", second.Text)
+	assert.Empty(t, second.ToolCalls)
+	assert.Equal(t, models.StopEnd, second.Stop)
+
+	prompt, err := os.ReadFile(filepath.Join(home, "last-prompt.txt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(prompt), `"role":"tool_result"`)
+	assert.Contains(t, string(prompt), `"tool":"lookup"`)
+	assert.Contains(t, string(prompt), `"content":"42"`)
+}
+
+// A reply may carry up to eight emulated tool calls: eight are returned, and the limit is the one of claude-code.
+func TestCodexChatAcceptsEightEmulatedToolCallsInOneReply(t *testing.T) {
+	binary, _ := fakeCodexBinary(t)
+	model := codexModel(t, api.CodexConfig{Binary: binary})
+
+	response, err := model.Complete(context.Background(), models.ChatRequest{
+		Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "EMIT-EIGHT"}}, Tools: lookupTool(),
+	})
+
+	require.NoError(t, err)
+	assert.Len(t, response.ToolCalls, 8)
+	assert.Equal(t, models.StopToolUse, response.Stop)
+}
+
+// A reply with more than eight emulated tool calls is refused as a response error: none of its calls is returned to run.
+func TestCodexChatRefusesMoreThanEightEmulatedToolCallsInOneReply(t *testing.T) {
+	binary, _ := fakeCodexBinary(t)
+	model := codexModel(t, api.CodexConfig{Binary: binary})
+
+	response, err := model.Complete(context.Background(), models.ChatRequest{
+		Messages: []models.ChatMessage{{Role: models.RoleUser, Content: "EMIT-TOO-MANY"}}, Tools: lookupTool(),
+	})
+
+	require.ErrorIs(t, err, berrors.ErrProviderResponse)
+	assert.Contains(t, err.Error(), "9 tool calls, more than the 8 allowed in one reply")
+	assert.Empty(t, response.ToolCalls, "no call of a refused reply is returned to run")
+}
+
+// A failed call says why, in a fixed reason of its own: the reason is matched on the CLI's error line and the line is never
+// returned, so the prompt the line repeats does not reach the error.
+func TestCodexChatFailureNamesItsReasonWithoutTheLine(t *testing.T) {
+	binary, _ := fakeCodexBinary(t)
+	model := codexModel(t, api.CodexConfig{Binary: binary})
+	for _, tc := range []struct {
+		prompt string
+		reason string
+	}{
+		{"FAILRATE", "rate limit reached"},
+		{"FAILQUOTA", "quota or usage limit reached"},
+		{"FAILMODEL", "the model is unknown or not available"},
+		{"FAILFLAG", "the CLI rejected a flag"},
+	} {
+		_, err := askCodex(model, tc.prompt+" sk-secret-in-prompt")
+
+		require.Error(t, err, tc.prompt)
+		assert.Contains(t, err.Error(), tc.reason, tc.prompt)
+		assert.Contains(t, err.Error(), "exit status 1", tc.prompt)
+		assert.NotContains(t, err.Error(), "sk-secret-in-prompt", "%s: the prompt is never echoed", tc.prompt)
+		assert.NotContains(t, err.Error(), "While answering", "%s: the CLI's line is never returned", tc.prompt)
+		assert.Less(t, len(err.Error()), 300, "%s: the reason is bounded", tc.prompt)
+		assert.NotErrorIs(t, err, api.ErrCodexNotSignedIn)
+	}
+}
+
+// The conversation the CLI echoes on a failed call may carry a reason's words in the middle of a line: only the CLI's own error
+// line counts, so the echo is a plain failure with its status.
+func TestCodexChatEchoedReasonWordsAreNotAReason(t *testing.T) {
+	binary, _ := fakeCodexBinary(t)
+
+	_, err := askCodex(codexModel(t, api.CodexConfig{Binary: binary}), "ECHOFAIL rate limit and quota and unexpected argument")
+
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "rate limit reached")
+	assert.Contains(t, err.Error(), "exited with status 1")
 }

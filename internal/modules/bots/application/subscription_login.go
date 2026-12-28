@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
@@ -64,6 +66,53 @@ func (u *SubscriptionStatus) Execute(ctx context.Context, providerID string) (mo
 		return models.SubscriptionSession{}, err
 	}
 	return subscriptionSession(ctx, u.logins, provider.Kind())
+}
+
+// SessionBound is the longest the providers screen waits for the CLI sessions. A CLI that has not answered by then is ended and
+// its kind is shown as failed, with the reason, so one slow CLI never holds the whole screen.
+const SessionBound = 4 * time.Second
+
+// KindSession is the session of one subscription kind as the screen reads it: the session, or the error that read it.
+type KindSession struct {
+	Session models.SubscriptionSession
+	Err     error
+}
+
+// ExecuteKinds reads the session of each kind once, whatever number of providers the kind has. The kinds are read at the same
+// time, and the read ends within SessionBound: a kind whose CLI does not answer in time is reported as failed with its reason,
+// and its status command is ended by the context. The map has one entry per kind given.
+func (u *SubscriptionStatus) ExecuteKinds(ctx context.Context, kinds []models.ProviderKind) map[models.ProviderKind]KindSession {
+	bound, cancel := context.WithTimeout(ctx, SessionBound)
+	defer cancel()
+	unique := make([]models.ProviderKind, 0, len(kinds))
+	seen := map[models.ProviderKind]bool{}
+	for _, kind := range kinds {
+		if !seen[kind] {
+			seen[kind] = true
+			unique = append(unique, kind)
+		}
+	}
+	answers := make([]KindSession, len(unique))
+	var wg sync.WaitGroup
+	for i, kind := range unique {
+		wg.Add(1)
+		go func(i int, kind models.ProviderKind) {
+			defer wg.Done()
+			session, err := subscriptionSession(bound, u.logins, kind)
+			// The bound ended the read of this kind (its status command was killed), not the caller: the kind is failed, with the reason.
+			if bound.Err() != nil && ctx.Err() == nil && (err != nil || session.State == models.SubscriptionFailed) {
+				session = models.SubscriptionSession{State: models.SubscriptionFailed}
+				err = fmt.Errorf("the %s CLI did not answer within %s", kind, SessionBound)
+			}
+			answers[i] = KindSession{Session: session, Err: err}
+		}(i, kind)
+	}
+	wg.Wait()
+	results := make(map[models.ProviderKind]KindSession, len(unique))
+	for i, kind := range unique {
+		results[kind] = answers[i]
+	}
+	return results
 }
 
 // StartSubscriptionLogin starts the sign-in of a subscription provider, unless one already runs. A missing CLI is reported

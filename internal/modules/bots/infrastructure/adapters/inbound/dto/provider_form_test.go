@@ -22,16 +22,16 @@ func TestProviderFormSendsNoCredentialForClaudeCode(t *testing.T) {
 	assert.Equal(t, models.CredentialNone, provider.Credential())
 }
 
-// A token chosen for a Claude Code provider is not the default the editor sends, so it must reach the domain and be
-// refused there. Dropping it would save the provider silently with a credential the user did not get.
-func TestProviderFormRefusesAChosenTokenForClaudeCode(t *testing.T) {
+// A token left in the credential field of a subscription kind (the field is hidden for it, and a switch from an API kind keeps
+// its value) is ignored: the form never refuses a control the user cannot see.
+func TestProviderFormIgnoresTheHiddenTokenOfAClaudeCode(t *testing.T) {
 	form := ProviderForm{Name: "Claude Code", Kind: "claude-code", Credential: "token", Secret: "tok"}
 
 	input := form.Input()
 
-	assert.Equal(t, models.CredentialKind("token"), input.Credential)
+	assert.Equal(t, models.CredentialKind(""), input.Credential)
 	_, err := models.NewProvider("provider-a", input.Name, input.Kind, input.Credential, input.BaseURL, input.Secret)
-	require.Error(t, err)
+	require.NoError(t, err)
 }
 
 // The other kinds keep the credential the user chose.

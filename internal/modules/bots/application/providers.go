@@ -24,6 +24,16 @@ type ProviderInput struct {
 	ClearSecret bool
 }
 
+// withoutSubscriptionFields drops what a subscription kind does not store: the credential, the key and the base URL. The editor
+// hides those fields for the kind but still submits them, so a value left in them is ignored, not refused.
+func withoutSubscriptionFields(input ProviderInput) ProviderInput {
+	if !models.IsSubscription(input.Kind) {
+		return input
+	}
+	input.Credential, input.BaseURL, input.Secret, input.ClearSecret = "", "", "", false
+	return input
+}
+
 // ListProviders returns the configured providers.
 type ListProviders struct{ repo outbound.ProviderRepository }
 
@@ -54,6 +64,7 @@ func NewCreateProvider(repo outbound.ProviderRepository, ids outbound.IDGenerato
 
 // Execute fails with ErrInvalidProvider.
 func (u *CreateProvider) Execute(ctx context.Context, input ProviderInput) (models.Provider, error) {
+	input = withoutSubscriptionFields(input)
 	provider, err := models.NewProvider(u.ids.NewID(), input.Name, input.Kind, input.Credential, input.BaseURL, input.Secret)
 	if err != nil {
 		return models.Provider{}, fmt.Errorf("create provider: %w", err)
@@ -80,6 +91,7 @@ func NewUpdateProvider(repo outbound.ProviderRepository, bots outbound.BotReposi
 func (u *UpdateProvider) Execute(ctx context.Context, id string, input ProviderInput) (models.Provider, error) {
 	// A key field of only spaces is blank: it keeps the stored key, as an empty one does.
 	input.Secret = strings.TrimSpace(input.Secret)
+	input = withoutSubscriptionFields(input)
 	current, err := u.repo.GetProvider(ctx, id)
 	if err != nil {
 		return models.Provider{}, fmt.Errorf("update provider: %w", err)

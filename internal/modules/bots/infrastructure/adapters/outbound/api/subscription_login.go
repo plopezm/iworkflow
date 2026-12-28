@@ -108,15 +108,16 @@ func (s *SubscriptionLogins) Probe(ctx context.Context, kind models.ProviderKind
 	return false, berrors.ErrSessionUnreadable
 }
 
-// parseClaudeStatus reads the JSON answer of `claude auth status`: loggedIn is the field of that name.
+// parseClaudeStatus reads the JSON answer of `claude auth status`: loggedIn is the field of that name. An answer that does not
+// say it (missing, null, or not a boolean) is unreadable, not signed out: a missing field must never start a sign-in.
 func parseClaudeStatus(out []byte) (bool, bool) {
 	var status struct {
-		LoggedIn bool `json:"loggedIn"`
+		LoggedIn *bool `json:"loggedIn"`
 	}
-	if json.Unmarshal(bytes.TrimSpace(out), &status) != nil {
+	if json.Unmarshal(bytes.TrimSpace(out), &status) != nil || status.LoggedIn == nil {
 		return false, false
 	}
-	return status.LoggedIn, true
+	return *status.LoggedIn, true
 }
 
 // Start runs the sign-in. It returns ErrLoginInProgress while another one of the same CLI runs. The context of the request is

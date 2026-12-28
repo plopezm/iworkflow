@@ -15,14 +15,8 @@ import (
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
-// sessionView reads the CLI session of a subscription provider for its row. A failure is shown as the failed state with its
-// reason, so the rest of the list still renders.
-func (h *Handlers) sessionView(ctx context.Context, providerID string) state.ProviderSession {
-	session, err := h.uc.SubscriptionStatus.Execute(ctx, providerID)
-	return sessionState(providerID, session, err)
-}
-
-// sessionState maps the session of the use cases to the view. An error is shown as the failure of the last action.
+// sessionState maps the session of the use cases to the view. An error is shown as the failure of the last action, or of the
+// read of the row: the failed state with its reason, so the rest of the list still renders.
 func sessionState(providerID string, session models.SubscriptionSession, err error) state.ProviderSession {
 	view := state.ProviderSession{
 		ProviderID:  providerID,

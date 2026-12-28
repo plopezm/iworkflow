@@ -17,9 +17,20 @@
 #                 state is $state/app-server and every request it receives is logged in $state/app-server-requests.log.
 #   exec          reads the prompt from stdin and writes the answer to the --output-last-message file. A prompt with HANG
 #                 never answers, a prompt with SLEEP answers after one second. It records its arguments, its folder and its
-#                 environment in last-exec.txt, so a test can check the call.
+#                 environment in last-exec.txt, and its prompt in last-prompt.txt, so a test can check the call.
+#                 Failures (exit 1, an error line on stderr that repeats the prompt, as a real failed call may): FAILRATE (rate
+#                 limit), FAILQUOTA (quota), FAILMODEL (unknown model), FAILFLAG (a rejected flag).
+#                 Emulated tool calls (the answer is the tool-call object): EMIT-TOOL-CALLS one call, EMIT-EIGHT eight calls,
+#                 EMIT-TOO-MANY nine calls. A prompt carrying a tool_result answers with text.
 state="${CODEX_HOME:-${HOME:-/tmp}/.codex}"
 mkdir -p "$state"
+# tool_calls prints the tool-call object of an emulated reply with $1 calls, each one a call to the lookup tool.
+one='{"name":"lookup","arguments":{"q":"x"}}'
+tool_calls() {
+  list=""; n=0
+  while [ "$n" -lt "$1" ]; do list="${list:+$list,}$one"; n=$((n + 1)); done
+  printf '{"tool_calls":[%s]}' "$list"
+}
 # codex_hook runs the hook command of one event from the iworkflow block of config.toml, as an approved codex would.
 codex_hook() {
   [ -n "${IWF_SIDE_CHANNEL:-}" ] || return 0
@@ -99,11 +110,28 @@ case "$1" in
       printf 'Not logged in. Run `codex login` or set CODEX_API_KEY.\n' >&2
       exit 1
     fi
+    printf '%s' "$prompt" > "$state/last-prompt.txt"
     case "$prompt" in
       *ECHOFAIL*)
         # The real CLI echoes the conversation on stderr: a failed call may carry the words of the sign-in message in it.
         printf 'user: %s\n' "$prompt" >&2
         exit 1 ;;
+      *FAILRATE*)
+        printf 'ERROR: Rate limit reached for the model. Try again later. While answering: %s\n' "$prompt" >&2
+        exit 1 ;;
+      *FAILQUOTA*)
+        printf 'ERROR: You exceeded your current quota, check your plan and billing details. While answering: %s\n' "$prompt" >&2
+        exit 1 ;;
+      *FAILMODEL*)
+        printf "ERROR: The model 'gpt-9' does not exist or you do not have access to it. While answering: %s\n" "$prompt" >&2
+        exit 1 ;;
+      *FAILFLAG*)
+        printf "error: unexpected argument '--effort' found. While answering: %s\n" "$prompt" >&2
+        exit 1 ;;
+      *'"role":"tool_result"'*) ;;
+      *EMIT-TOOL-CALLS*) tool_calls 1 > "$out"; tool_calls 1; exit 0 ;;
+      *EMIT-EIGHT*) tool_calls 8 > "$out"; tool_calls 8; exit 0 ;;
+      *EMIT-TOO-MANY*) tool_calls 9 > "$out"; tool_calls 9; exit 0 ;;
       *HANG*) sleep 30 ;;
       *SLEEP*) sleep 1 ;;
     esac

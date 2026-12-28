@@ -154,11 +154,20 @@ func (h *Handlers) providersScreen(ctx context.Context, screen state.ProvidersSc
 		inUse[bot.Chat().ProviderID] = true
 		inUse[bot.Embedding().ProviderID] = true
 	}
+	// The CLI session of each subscription kind is read once for the whole list, at the same time (see ExecuteKinds).
+	kinds := make([]models.ProviderKind, 0, len(providers))
+	for _, provider := range providers {
+		if models.IsSubscription(provider.Kind()) {
+			kinds = append(kinds, provider.Kind())
+		}
+	}
+	sessions := h.uc.SubscriptionStatus.ExecuteKinds(ctx, kinds)
 	screen.Rows = make([]state.ProviderRow, 0, len(providers))
 	for _, provider := range providers {
 		row := providerRow(provider, inUse[provider.ID()])
 		if models.IsSubscription(provider.Kind()) {
-			session := h.sessionView(ctx, provider.ID())
+			result := sessions[provider.Kind()]
+			session := sessionState(provider.ID(), result.Session, result.Err)
 			row.Session = &session
 		}
 		screen.Rows = append(screen.Rows, row)

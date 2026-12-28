@@ -207,6 +207,27 @@ func TestURLSplitAcrossWritesIsReadWhole(t *testing.T) {
 	assert.Equal(t, "https://claude.ai/oauth/authorize?state=abc", url)
 }
 
+// The URL is the same whatever write boundary splits it: every split point, and one byte per write, read the whole URL.
+func TestURLSplitAtEveryByteIsReadWhole(t *testing.T) {
+	const want = "https://claude.ai/oauth/authorize?state=abc&code_challenge=xyz"
+	line := "Visit " + want + "\n"
+	for cut := 1; cut < len(line); cut++ {
+		l := &login{}
+		s := &scanner{l: l}
+		_, _ = s.Write([]byte(line[:cut]))
+		_, _ = s.Write([]byte(line[cut:]))
+		url, _ := l.view()
+		assert.Equal(t, want, url, "cut at byte %d", cut)
+	}
+	l := &login{}
+	s := &scanner{l: l}
+	for i := range len(line) {
+		_, _ = s.Write([]byte{line[i]})
+	}
+	url, _ := l.view()
+	assert.Equal(t, want, url, "one byte per write")
+}
+
 // Cancel answers only once the login is gone: a status read right after it never says the sign-in still runs.
 func TestCancelIsDoneWhenItReturns(t *testing.T) {
 	runner := NewRunner()
