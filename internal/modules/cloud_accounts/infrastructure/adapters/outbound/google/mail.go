@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/encoding/htmlindex"
+
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
 	"iworkflow/internal/modules/cloud_accounts/domain/models"
 	"iworkflow/internal/modules/cloud_accounts/domain/ports/outbound"
@@ -52,14 +54,34 @@ func (g *gmail) Search(ctx context.Context, query string, limit int) ([]models.M
 		return nil, fmt.Errorf("gmail search: %w", err)
 	}
 	summaries := make([]models.MailSummary, 0, len(list.Messages))
+	var skipped error
 	for _, ref := range list.Messages {
 		summary, err := g.metadata(ctx, ref.ID)
 		if err != nil {
-			return nil, fmt.Errorf("gmail search: %w", err)
+			if !skippable(ctx, err) {
+				return nil, fmt.Errorf("gmail search: %w", err)
+			}
+			if skipped == nil {
+				skipped = err
+			}
+			continue
 		}
 		summaries = append(summaries, summary)
 	}
+	if len(summaries) == 0 && skipped != nil {
+		return nil, fmt.Errorf("gmail search: %w", skipped)
+	}
 	return summaries, nil
+}
+
+// skippable says whether a message that failed to load may be left out of a search: it was deleted between the listing
+// and the fetch, or the provider failed for that message alone. A stopped context and any other failure, such as a
+// refused credential, end the search instead.
+func skippable(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	return errors.Is(err, cerrors.ErrNotFound) || errors.Is(err, cerrors.ErrProvider)
 }
 
 func (g *gmail) metadata(ctx context.Context, id string) (models.MailSummary, error) {
@@ -271,14 +293,15 @@ func (g *gmail) attachmentData(ctx context.Context, messageID string, attachment
 	return attachment.Data, nil
 }
 
-// toUTF8 converts ISO-8859-1 directly and replaces invalid UTF-8 in any other text, so the result is always valid.
+// toUTF8 decodes text with its charset, resolved with the WHATWG labels that browsers use (so ISO-8859-1 decodes as
+// windows-1252). A missing or unknown charset keeps the text as UTF-8. Either way the result is always valid UTF-8.
 func toUTF8(raw []byte, charset string) string {
-	if strings.EqualFold(charset, "iso-8859-1") {
-		runes := make([]rune, len(raw))
-		for i, b := range raw {
-			runes[i] = rune(b)
+	if charset != "" {
+		if enc, err := htmlindex.Get(charset); err == nil {
+			if decoded, err := enc.NewDecoder().Bytes(raw); err == nil {
+				return strings.ToValidUTF8(string(decoded), "�")
+			}
 		}
-		return string(runes)
 	}
 	return strings.ToValidUTF8(string(raw), "�")
 }

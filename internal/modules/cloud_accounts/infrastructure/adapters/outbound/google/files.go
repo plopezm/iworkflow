@@ -18,6 +18,7 @@ import (
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
 	"iworkflow/internal/modules/cloud_accounts/domain/models"
 	"iworkflow/internal/modules/cloud_accounts/domain/ports/outbound"
+	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/doctext"
 )
 
 const (
@@ -81,6 +82,9 @@ func (d *drive) ReadText(ctx context.Context, id string) (models.FileContent, er
 		return models.FileContent{}, fmt.Errorf("drive read: %w", err)
 	}
 	summary := meta.summary()
+	if doctext.Supported(summary.MIMEType) {
+		return d.readDocument(ctx, escaped, summary)
+	}
 	// Google documents report their storage size, so only the export call enforces the cap for them.
 	if !strings.HasPrefix(summary.MIMEType, driveGooglePfx) && summary.Size > int64(models.MaxTextBytes) {
 		return models.FileContent{}, fmt.Errorf("drive read: %w", cerrors.ErrTooLarge)
@@ -108,6 +112,27 @@ func (d *drive) ReadText(ctx context.Context, id string) (models.FileContent, er
 		return models.FileContent{}, fmt.Errorf("drive read: %w", cerrors.ErrNotText)
 	}
 	return models.FileContent{FileSummary: summary, Text: string(data)}, nil
+}
+
+// readDocument downloads a .docx or PDF file and returns the text it holds. The file is capped at the document limit,
+// before and during the download, and the text at models.MaxTextBytes.
+func (d *drive) readDocument(ctx context.Context, escaped string, summary models.FileSummary) (models.FileContent, error) {
+	if summary.Size > int64(doctext.MaxFileBytes) {
+		return models.FileContent{}, fmt.Errorf("drive read: %w", cerrors.ErrTooLarge)
+	}
+	data, err := d.api.call(ctx, http.MethodGet, driveFiles+"/"+escaped,
+		url.Values{"alt": {"media"}}, "", nil, int64(doctext.MaxFileBytes))
+	if err != nil {
+		if errors.Is(err, errOverLimit) {
+			return models.FileContent{}, fmt.Errorf("drive read: %w", cerrors.ErrTooLarge)
+		}
+		return models.FileContent{}, fmt.Errorf("drive read: %w", err)
+	}
+	text, err := doctext.Extract(ctx, summary.MIMEType, data)
+	if err != nil {
+		return models.FileContent{}, fmt.Errorf("drive read: %w", err)
+	}
+	return models.FileContent{FileSummary: summary, Text: text}, nil
 }
 
 // metadata fetches the summary fields of one file. The escaped id is already a single path segment.

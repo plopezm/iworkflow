@@ -13,6 +13,7 @@ import (
 	cerrors "iworkflow/internal/modules/cloud_accounts/domain/errors"
 	"iworkflow/internal/modules/cloud_accounts/domain/models"
 	"iworkflow/internal/modules/cloud_accounts/domain/ports/outbound"
+	"iworkflow/internal/modules/cloud_accounts/infrastructure/adapters/outbound/doctext"
 )
 
 const driveFields = "id,name,file,size,lastModifiedDateTime"
@@ -137,13 +138,16 @@ func (f files) ReadText(ctx context.Context, id string) (models.FileContent, err
 		return models.FileContent{}, fmt.Errorf("%w: it is not a file", cerrors.ErrNotText)
 	}
 	summary := item.summary()
+	if doctext.Supported(summary.MIMEType) {
+		return f.readDocument(ctx, id, summary)
+	}
 	if !textMIMEType(summary.MIMEType) {
 		return models.FileContent{}, cerrors.ErrNotText
 	}
 	if summary.Size > int64(models.MaxTextBytes) {
 		return models.FileContent{}, fmt.Errorf("%w: the file exceeds %d bytes", cerrors.ErrTooLarge, models.MaxTextBytes)
 	}
-	data, err := f.download(ctx, id)
+	data, err := f.download(ctx, id, int64(models.MaxTextBytes))
 	if err != nil {
 		return models.FileContent{}, err
 	}
@@ -151,6 +155,23 @@ func (f files) ReadText(ctx context.Context, id string) (models.FileContent, err
 		return models.FileContent{}, cerrors.ErrNotText
 	}
 	return models.FileContent{FileSummary: summary, Text: string(data)}, nil
+}
+
+// readDocument downloads a .docx or PDF file and returns the text it holds. The file is capped at the document limit,
+// before and during the download, and the text at models.MaxTextBytes.
+func (f files) readDocument(ctx context.Context, id string, summary models.FileSummary) (models.FileContent, error) {
+	if summary.Size > int64(doctext.MaxFileBytes) {
+		return models.FileContent{}, fmt.Errorf("%w: the file exceeds %d bytes", cerrors.ErrTooLarge, doctext.MaxFileBytes)
+	}
+	data, err := f.download(ctx, id, int64(doctext.MaxFileBytes))
+	if err != nil {
+		return models.FileContent{}, err
+	}
+	text, err := doctext.Extract(ctx, summary.MIMEType, data)
+	if err != nil {
+		return models.FileContent{}, fmt.Errorf("read document: %w", err)
+	}
+	return models.FileContent{FileSummary: summary, Text: text}, nil
 }
 
 // Upload creates the file with conflictBehavior=fail, so an existing file is never replaced.
@@ -171,9 +192,9 @@ func (f files) Upload(ctx context.Context, file models.NewFile) (models.FileSumm
 	return created.summary(), nil
 }
 
-// download fetches the content through the authenticated client. A redirect to the pre-authenticated host is followed
-// by the plain downloader instead, so the credential never leaves the Graph host.
-func (f files) download(ctx context.Context, id string) ([]byte, error) {
+// download fetches the content through the authenticated client, reading at most limit bytes. A redirect to the
+// pre-authenticated host is followed by the plain downloader instead, so the credential never leaves the Graph host.
+func (f files) download(ctx context.Context, id string, limit int64) ([]byte, error) {
 	resp, err := f.api.send(ctx, f.api.client, call{method: http.MethodGet, path: itemPath(id) + "/content"})
 	if err != nil {
 		return nil, err
@@ -184,16 +205,16 @@ func (f files) download(ctx context.Context, id string) ([]byte, error) {
 		if err := checkStatus(resp.StatusCode, nil); err != nil {
 			return nil, err
 		}
-		return readBounded(resp.Body, int64(models.MaxTextBytes))
+		return readBounded(resp.Body, limit)
 	}
 	target, err := preauthTarget(resp.Header.Get("Location"), resp.Request.URL)
 	if err != nil {
 		return nil, err
 	}
-	return f.fetchPreauth(ctx, target)
+	return f.fetchPreauth(ctx, target, limit)
 }
 
-func (f files) fetchPreauth(ctx context.Context, target string) ([]byte, error) {
+func (f files) fetchPreauth(ctx context.Context, target string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: building the download", cerrors.ErrProvider)
@@ -207,7 +228,7 @@ func (f files) fetchPreauth(ctx context.Context, target string) ([]byte, error) 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: the download returned HTTP %d", cerrors.ErrProvider, resp.StatusCode)
 	}
-	return readBounded(resp.Body, int64(models.MaxTextBytes))
+	return readBounded(resp.Body, limit)
 }
 
 // preauthTarget resolves a redirect location and refuses anything that is not https with no embedded credentials.
