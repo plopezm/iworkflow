@@ -31,7 +31,7 @@ El servidor se comunica con el agente por su protocolo estructurado (RPC de pi/g
   <sub>Tarea en modo Terminal. La captura sale de los e2e, que usan un agente falso: en un uso real el terminal muestra la TUI de pi, gentle-shell o Claude.</sub>
 </p>
 
-La página monta una sesión de terminal que ejecuta la TUI del agente en el worktree de la tarea. Funciona con pi, gentle-shell y Claude. Aunque no haya protocolo estructurado, el estado de la tarea se mantiene al día por un canal lateral privado, así que el tablero y la lista *Requieren atención* siguen funcionando igual.
+La página monta una sesión de terminal que ejecuta la TUI del agente en el worktree de la tarea. Funciona con pi, gentle-shell y Claude. Codex informa del mismo estado cuando apruebas sus hooks de iworkflow en su propia revisión (ver [configuración](configuration.md)); hasta entonces la tarea funciona sin eventos de estado. Aunque no haya protocolo estructurado, el estado de la tarea se mantiene al día por un canal lateral privado, así que el tablero y la lista *Requieren atención* siguen funcionando igual.
 
 Qué se mantiene respecto al chat: los proyectos relacionados se entregan al agente, se aplican los límites de memoria y CPU, y las imágenes del primer prompt se pasan al agente como ficheros privados. Los detalles y límites conocidos están en [Configuración → Modo de agente por defecto](configuration.md#modo-de-agente-por-defecto).
 

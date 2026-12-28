@@ -31,7 +31,7 @@ The server talks to the agent over its structured protocol (pi/gentle-shell RPC,
   <sub>Task in Terminal mode. The picture comes from the e2e suite, which uses a fake agent: in real use the terminal shows the pi, gentle-shell or Claude TUI.</sub>
 </p>
 
-The page mounts a terminal session that runs the agent's TUI in the task's worktree. It works with pi, gentle-shell and Claude. Even without a structured protocol, the task status stays current through a private side channel, so the board and the *Needs attention* list work the same way.
+The page mounts a terminal session that runs the agent's TUI in the task's worktree. It works with pi, gentle-shell and Claude. Codex reports the same status once you approve its iworkflow hooks in its own review (see [configuration](configuration.md#agent-runtimes)); until then the task works without status events. Even without a structured protocol, the task status stays current through a private side channel, so the board and the *Needs attention* list work the same way.
 
 What carries over from chat: related projects are handed to the agent, memory and CPU limits apply, and images of the first prompt reach the agent as private files. Details and known limits are in [Configuration → Default agent mode](configuration.md#default-agent-mode).
 
