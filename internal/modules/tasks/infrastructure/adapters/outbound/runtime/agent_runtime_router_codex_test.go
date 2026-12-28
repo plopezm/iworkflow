@@ -33,8 +33,8 @@ func TestCodexLaunchRunsItsChatUnlessItAsksForTheTerminal(t *testing.T) {
 	assert.Equal(t, 1, tui.startCount(), "the terminal adapter starts a terminal task")
 }
 
-// The codex chat has no btw: a side question about a codex task is refused as unsupported, as for any runtime without one.
-func TestCodexChatHasNoBtw(t *testing.T) {
+// A codex chat without a btw adapter registered refuses a side question as unsupported, as any runtime without one.
+func TestCodexChatWithoutABtwAdapterIsUnsupported(t *testing.T) {
 	codexID := mustRuntimeID(t, "codex")
 	router, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{codexID: &fakeAgentRuntime{}})
 	require.NoError(t, err)
@@ -48,4 +48,22 @@ func TestCodexChatHasNoBtw(t *testing.T) {
 
 	assert.ErrorIs(t, err, werrors.ErrBtwUnsupported)
 	assert.False(t, called, "an unsupported runtime must not emit events")
+}
+
+// The codex chat answers btw through the btw adapter registered for codex; a terminal launch of codex gets none.
+func TestCodexChatAnswersBtwThroughItsAdapter(t *testing.T) {
+	codexID := mustRuntimeID(t, "codex")
+	btw := &fakeBtwAgentRuntime{}
+	router, err := NewAgentRuntimeRouter(map[models.RuntimeID]outbound.AgentRuntime{codexID: &fakeAgentRuntime{}})
+	require.NoError(t, err)
+	_, err = router.WithBtw(map[models.RuntimeID]outbound.BtwRuntime{codexID: btw})
+	require.NoError(t, err)
+	taskID := newTaskID(t)
+	require.NoError(t, router.Start(context.Background(), taskID, "/wt", false, models.LaunchOptions{Runtime: &codexID}, nil))
+	assert.True(t, router.BtwAvailable(taskID))
+
+	err = router.Ask(context.Background(), taskID, "/wt", "thr-1", mustQuestion(t, "hola"), func(models.BtwEvent) {})
+
+	require.NoError(t, err)
+	assert.Equal(t, "hola", btw.askQuestion, "the codex btw adapter answered the question")
 }

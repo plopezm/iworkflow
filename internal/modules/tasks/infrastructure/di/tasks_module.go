@@ -667,12 +667,13 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}
 	// Each runtime answers its btw questions with its own adapter. The two pi programs fork their sessions with the same
-	// class, each with its own binary; claude keeps its fork.
+	// class, each with its own binary; claude keeps its fork; codex forks its chat thread through its app-server.
 	piBtw := pi.BtwConfig{AgentDir: binaries.PiAgentDir, Extensions: binaries.PiBtwExtensions}
 	router, err = router.WithBtw(map[models.RuntimeID]outbound.BtwRuntime{
 		gentleShellID: pi.NewBtwRuntimeAdapter(binaries.GentleShell, piBtw),
 		piID:          pi.NewBtwRuntimeAdapter(binaries.Pi, piBtw),
 		claudeID:      claudeAdapter,
+		codexID:       codex.NewBtwRuntimeAdapter(binaries.Codex),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)

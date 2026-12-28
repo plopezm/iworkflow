@@ -4,6 +4,8 @@
 //   - A codex task created in chat mode streams the answer of its turn into the transcript (`eco <text>` -> `eco: <text>`),
 //     and the turn is sent as turn/start over the app-server.
 //   - A command approval asked by codex is a dialog of the transcript: «Sí» accepts it and the command is run.
+//   - A btw question forks the chat thread (thread/fork, ephemeral, read-only): its answer is kept by the task and the chat
+//     thread gets no turn of the question.
 // The fake logs every request it receives to IWF_E2E_CODEX_APP_SERVER_LOG (set by run_go.sh), one JSON line each.
 const fs = require('fs');
 const path = require('path');
@@ -213,6 +215,44 @@ module.exports = {
         await ctx.page.getByRole('button', { name: 'Reanudar agente' }).click();
         await waitForRequest('thread/resume', (params) => params.threadId === threadId);
         await shot(ctx, '03-codex-resumed');
+      },
+    },
+    {
+      name: 'A btw question of a codex chat is answered on a fork of its thread, and the chat thread gets no turn of it',
+      fn: async (ctx) => {
+        const name = `codex-btw-${tag}`;
+        const prompt = `eco B${tag}`;
+        const id = await createCodexChatTask(ctx, name, prompt);
+        await ctx.page.getByText(`eco: B${tag}`).first().waitFor({ timeout: 25000 });
+        const threadId = threadOfPrompt(prompt);
+        ctx.assert(threadId, 'el turno no llevó el identificador del hilo');
+
+        // The question goes through the same route the composer uses: a form with the message.
+        const question = `eco btw ${tag}`;
+        const posted = await ctx.page.evaluate(async ({ taskId, message }) => {
+          const body = new URLSearchParams({ message });
+          const res = await fetch(`/tasks/${taskId}/btw`, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+          return { status: res.status, text: await res.text() };
+        }, { taskId: id, message: question });
+        ctx.assert(posted.status === 200, `la pregunta btw debía aceptarse y llegó ${posted.status}`);
+        // The answer comes back as a link to the tab of the question, which is where the answer is shown.
+        const questionId = (posted.text.match(/\/tasks\/[^/"'\s<>]+\/questions\/([^"'\s<>\/]+)/) || [])[1];
+        ctx.assert(questionId, 'la respuesta a la pregunta btw no enlazó su pestaña');
+
+        await waitForRequest('thread/fork', (params) => params.threadId === threadId && params.ephemeral === true && params.sandbox === 'read-only');
+        await waitForRequest('turn/start', (params) => params.threadId !== threadId && (params.input || []).some((part) => String(part.text || '').endsWith(question)));
+
+        // The answer of the fork is kept by the task and shown in the body of its question (what its tab refreshes).
+        let shown = false;
+        for (let attempt = 0; attempt < 100 && !shown; attempt += 1) {
+          const tab = await ctx.page.evaluate(async ({ taskId, qid }) => (await fetch(`/tasks/${taskId}/question-body/${qid}`)).text(), { taskId: id, qid: questionId });
+          shown = tab.includes(`eco: btw ${tag}`);
+          if (!shown) await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        ctx.assert(shown, 'la respuesta del fork btw no llegó a la tarea');
+
+        const chatTurns = appServerRequests().filter((request) => request.method === 'turn/start' && request.params.threadId === threadId);
+        ctx.assert(chatTurns.length === 1, `el hilo del chat solo debía recibir su turno, recibió ${chatTurns.length}`);
       },
     },
   ],

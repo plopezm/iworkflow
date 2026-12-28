@@ -2,10 +2,11 @@
 """Stand-in for `codex app-server` (JSON-RPC lite over stdio) in the tests and the e2e suite.
 
 It follows the protocol of codex-cli 0.180.0 (`codex app-server generate-json-schema`): initialize, thread/start,
-thread/resume, turn/start, turn/interrupt, and the notifications and server requests a turn produces. It never calls a
+thread/resume, thread/fork (a new thread, refused with "no rollout found" when the source thread is unknown), turn/start,
+turn/interrupt, and the notifications and server requests a turn produces. It never calls a
 model. The turn is scripted by the words of its prompt:
 
-  eco <text>   the agent answers "eco: <text>" in two deltas
+  eco <text>   the agent answers "eco: <text>" in two deltas (the last line of the prompt starts with eco)
   PIENSO       a reasoning delta comes before the answer
   APROBAR      asks item/commandExecution/requestApproval and runs the command when accepted
   RECHAZAR     the same approval, expected to be declined
@@ -87,8 +88,10 @@ def run_turn(thread_id, turn_id, text):
     notify("turn/started", {"threadId": thread_id, "turn": turn_obj(turn_id, "inProgress")})
     if "PIENSO" in text:
         notify("item/reasoning/textDelta", {"delta": "pienso", "itemId": "r1", "contentIndex": 0, "threadId": thread_id, "turnId": turn_id})
-    if text.startswith("eco "):
-        answer = "eco: " + text[4:]
+    # A btw fork receives the side-conversation header before the question, so the question is the last line.
+    question = text.strip().split("\n")[-1]
+    if question.startswith("eco "):
+        answer = "eco: " + question[4:]
         cut = max(1, len(answer) // 2)
         notify("item/agentMessage/delta", {"delta": answer[:cut], "itemId": "m1", "threadId": thread_id, "turnId": turn_id})
         notify("item/agentMessage/delta", {"delta": answer[cut:], "itemId": "m1", "threadId": thread_id, "turnId": turn_id})
@@ -167,6 +170,15 @@ def handle(message):
         if opened is None:
             send({"id": request_id, "error": {"code": -32600, "message": "no rollout found for thread id " + message["params"].get("threadId", "")}})
             return
+        result(request_id, opened)
+        notify("thread/started", {"thread": opened["thread"]})
+    elif method == "thread/fork":
+        params = message.get("params", {})
+        source = params.get("threadId", "")
+        if not os.path.exists(os.path.join(THREADS, source)):
+            send({"id": request_id, "error": {"code": -32600, "message": "no rollout found for thread id " + source}})
+            return
+        opened = open_thread("thread/start", {"cwd": params.get("cwd")})
         result(request_id, opened)
         notify("thread/started", {"thread": opened["thread"]})
     elif method == "turn/start":

@@ -281,13 +281,12 @@ func TestStopEndsTheProcess(t *testing.T) {
 	sink.waitFor(t, func(event models.AgentEvent) bool { _, ok := event.(models.ProcessExited); return ok })
 }
 
-// The codex chat declares what it runs: dialogs, model, effort and resume, and not btw, steering, follow-ups or modes.
+// The codex chat declares what it runs: dialogs, model, effort, resume and btw, and not steering, follow-ups, modes or hooks.
 func TestChatDeclaresOnlyWhatItSupports(t *testing.T) {
 	adapter := NewAppServerRuntimeAdapter("codex", t.TempDir())
-	want := models.AgentCapabilities{Dialogs: true, ModelSelection: true, ThinkingLevels: true, Resume: true}
+	want := models.AgentCapabilities{Dialogs: true, ModelSelection: true, ThinkingLevels: true, Resume: true, Btw: true}
 	assert.Equal(t, want, adapter.Capabilities(models.TaskID{}))
 	assert.Equal(t, want, adapter.RuntimeCapabilities(nil))
-	assert.False(t, want.Btw)
 }
 
 // toolFinishedOutputs joins the outputs of the finished tool calls, so a test can read what the command reported.
