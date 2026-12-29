@@ -192,7 +192,7 @@ module.exports = {
         const row = visible(ctx, `[data-provider]`).filter({ hasText: TOKEN_PROVIDER });
         await row.waitFor({ timeout: 10000 });
         await markDocument(ctx);
-        // The editor of this provider is the form that carries its id: the new-provider form is on the screen too.
+        // The editor of this provider is the form that carries its id.
         const providerID = await row.getAttribute('data-provider');
         await row.getByRole('button', { name: 'Editar', exact: true }).click();
         const form = visible(ctx, `form[data-provider-form]:has(input[name="id"][value="${providerID}"])`);
@@ -204,6 +204,8 @@ module.exports = {
           const shown = await visible(ctx, '[data-bots-providers]').innerText().catch(() => '(no visible providers screen)');
           throw new Error(`la pantalla no muestra el rechazo; muestra: ${JSON.stringify(shown)}`);
         }
+        await form.getByRole('button', { name: 'Cancelar', exact: true }).click();
+        await row.waitFor({ timeout: 10000 });
         ctx.assert(
           (await visible(ctx, '[data-provider]').filter({ hasText: TOKEN_PROVIDER }).innerText()).includes('Claude Code') === false,
           'la fila del proveedor cambió tras una petición rechazada',

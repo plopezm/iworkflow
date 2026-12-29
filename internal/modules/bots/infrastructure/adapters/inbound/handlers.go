@@ -104,7 +104,7 @@ func NewHandlers(uc UseCases) *Handlers { return &Handlers{uc: uc} }
 
 // Mount registers the htmx endpoints of the screens. The screens themselves are dock tabs (see the Page functions).
 //
-//	GET  /bots/providers/editor            the provider editor: a new one, or a stored one (?id=)
+//	GET  /bots/providers/editor            the screen with the editor open: a new one, or a stored one (?id=)
 //	POST /bots/providers/save              create the provider, or update it when the form carries an id
 //	POST /bots/providers/{id}/delete       delete the provider (refused while a bot uses it)
 //	GET  /bots/providers/{id}/session      the CLI session of a subscription provider (polled while it signs in)
@@ -175,7 +175,7 @@ func (h *Handlers) providersScreen(ctx context.Context, screen state.ProvidersSc
 	return screen
 }
 
-// providerEditor renders the editor fragment: a blank one, or the stored provider without its secret.
+// providerEditor answers the screen with the editor open: a blank one, or the stored provider without its secret.
 func (h *Handlers) providerEditor(w http.ResponseWriter, r *http.Request) {
 	form := state.ProviderForm{}
 	if id := r.URL.Query().Get("id"); id != "" {
@@ -189,7 +189,7 @@ func (h *Handlers) providerEditor(w http.ResponseWriter, r *http.Request) {
 			form = providerForm(provider)
 		}
 	}
-	web.Render(w, r, http.StatusOK, components.ProviderEditor(form))
+	web.Render(w, r, http.StatusOK, components.Providers(h.providersScreen(r.Context(), state.ProvidersScreen{Editor: &form})))
 }
 
 // saveProvider creates or updates a provider and answers with the whole screen. A refused save keeps the editor open with
@@ -208,7 +208,8 @@ func (h *Handlers) saveProvider(w http.ResponseWriter, r *http.Request) {
 		saved, err = h.uc.UpdateProvider.Execute(r.Context(), form.ID, form.Input())
 	}
 	if err != nil {
-		screen = state.ProvidersScreen{Editor: h.editorAfterFailure(r.Context(), form), Failure: err.Error()}
+		editor := h.editorAfterFailure(r.Context(), form)
+		screen = state.ProvidersScreen{Editor: &editor, Failure: err.Error()}
 	} else {
 		screen = state.ProvidersScreen{Notice: state.NoticeProviderSaved}
 		// A subscription provider with no session signs in by itself; the saved provider stays saved either way.

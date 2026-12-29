@@ -1,7 +1,6 @@
 package components
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,21 +25,21 @@ func TestProvidersListIsACardWithTheNewButtonInTheHead(t *testing.T) {
 	assert.Contains(t, card, `data-provider="prov-a"`, "the provider is a row of the card")
 }
 
-func TestProvidersListAndEditorSitSideBySide(t *testing.T) {
+func TestProvidersListShowsNoForm(t *testing.T) {
 	html := renderES(t, Providers(providersWithOne()))
-	split := openingTag(t, html, `data-providers-split`)
-	// The split is the last wrapper of the screen: everything after its opening tag is the list and the editor.
-	body := html[strings.Index(html, `data-providers-split`):]
 
-	assert.Contains(t, split, "md:grid-cols-", "the list and the editor are two columns on a desktop")
-	assert.Contains(t, body, `data-providers-list`, "the list is in the split")
-	assert.Contains(t, body, `data-provider-editor`, "the editor is in the split")
+	assert.NotContains(t, html, `data-provider-editor`, "no form sits beside the list")
+	assert.NotContains(t, html, `data-provider-form`)
 }
 
 func TestProviderEditorIsACardAndKeepsItsTarget(t *testing.T) {
-	html := renderES(t, Providers(providersWithOne()))
+	view := providersWithOne()
+	view.Editor = &state.ProviderForm{}
+	html := renderES(t, Providers(view))
 	card := cardOf(t, html, `data-provider-editor`)
 
 	assert.Contains(t, card, `class="sidebar-card-head`, "the editor card has its head")
-	assert.Contains(t, html, `id="bots-provider-editor"`, "the editor keeps the id its swaps replace")
+	assert.Contains(t, html, `id="bots-provider-editor"`, "the editor keeps its id")
+	assert.Contains(t, html, `data-provider-editor-cancel`, "a new provider can be cancelled")
+	assert.NotContains(t, html, `data-providers-list`, "the form replaces the list")
 }

@@ -50,6 +50,7 @@ async function toBotPage(ctx, botId, phone) {
     await ctx.goto('/bots/providers');
     await visible(ctx, '[data-bots-providers]').waitFor({ timeout: 10000 });
     await markDocument(ctx);
+    await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
     const providerForm = visible(ctx, '[data-provider-editor]');
     await providerForm.locator('input[name="name"]').fill(provider);
     await providerForm.locator('select[name="kind"]').selectOption('openai');

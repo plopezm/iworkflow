@@ -109,14 +109,15 @@ func TestBotDetailSwapsMorphAndExceptionsHaveStableIDs(t *testing.T) {
 }
 
 func TestProvidersSwapMorphAndEditorsKeepTheirOwnID(t *testing.T) {
-	screen := func(form state.ProviderForm) string {
+	screen := func(form *state.ProviderForm) string {
 		return renderComponent(t, Providers(state.ProvidersScreen{Rows: []state.ProviderRow{{ID: "prov-a", Name: "A", Kind: "openai", Credential: "api_key"}}, Editor: form}))
 	}
-	assertMorphSwaps(t, screen(state.ProviderForm{}))
-	assertMorphSwaps(t, screen(state.ProviderForm{ID: "prov-a", Name: "A", Kind: "openai", Credential: "api_key"}))
+	assertMorphSwaps(t, screen(nil))
+	assertMorphSwaps(t, screen(&state.ProviderForm{}))
+	assertMorphSwaps(t, screen(&state.ProviderForm{ID: "prov-a", Name: "A", Kind: "openai", Credential: "api_key"}))
 
 	assertDistinctStableIDs(t, func(key string) string {
-		return screen(state.ProviderForm{ID: key, Name: key, Kind: "openai", Credential: "api_key"})
+		return screen(&state.ProviderForm{ID: key, Name: key, Kind: "openai", Credential: "api_key"})
 	}, "prov-a", "prov-b", `data-provider-form`)
 	assertDistinctStableIDs(t, func(key string) string {
 		return renderComponent(t, Providers(state.ProvidersScreen{Rows: []state.ProviderRow{{ID: key, Name: key}}}))
