@@ -212,6 +212,25 @@ templ botSummary(bot state.BotView) {
 	</div>
 }
 
+// BotModelField is the model select of one role of the bot form, in its element: the models its provider lists, the stored model kept
+// selectable, and why the list failed. Without a provider an embeddings field is only its element: no embeddings model is asked.
+templ BotModelField(field state.ModelField) {
+	<div id={ modelFieldID(field.Role, field.Key) } class="stack gap-1.5" data-bot-model={ field.Role } { modelFieldAttrs(field)... }>
+		if field.Role == roleChat || field.ProviderID != "" {
+			@ui.SelectField(ui.SelectFieldProps{Label: modelFieldLabel(ctx, field.Role), Name: modelFieldName(field.Role), Value: field.Value, Placeholder: modelPlaceholder(ctx, field), Required: true, Options: modelChoices(ctx, field), Attrs: templ.Attributes{"id": modelSelectID(field.Role, field.Key)}})
+		}
+		if field.Loading {
+			<p class="muted text-xs">{ msgModelsLoading.T(ctx) }</p>
+		}
+		if field.Failure != "" {
+			<p class="text-xs text-error" role="alert">{ msgModelsFailed.T(ctx) }: { field.Failure }</p>
+		}
+		if field.ProviderID != "" && !field.Loading && field.Failure == "" && len(field.Models) == 0 {
+			<p class="muted text-xs">{ msgNoModelsListed.T(ctx) }</p>
+		}
+	</div>
+}
+
 // BotEditor is the form of a bot, for a new one or a stored one, in its card. The action sends it, target is the screen it
 // replaces and cancel is the screen the cancel button goes to, swapped into cancelTarget. The status sits next to the name, and the
 // other fields are in two columns on a desktop. A refused save keeps every value that was typed, the toolsets included.
@@ -226,11 +245,11 @@ templ BotEditor(form state.BotForm, providers []state.ProviderOption, action str
 				<div class="md:col-span-2">
 					@ui.TextArea(ui.FieldProps{Label: msgBotPrompt.T(ctx), Name: "system_prompt", Value: form.SystemPrompt, Large: true})
 				</div>
-				@ui.SelectField(ui.SelectFieldProps{Label: msgBotChatProvider.T(ctx), Name: "chat_provider", Value: form.ChatProviderID, Placeholder: msgChooseProvider.T(ctx), Required: true, Options: providerChoices(providers)})
-				@ui.TextField(ui.FieldProps{Label: msgBotChatModel.T(ctx), Name: "chat_model", Value: form.ChatModel, Required: true})
+				@ui.SelectField(ui.SelectFieldProps{Label: msgBotChatProvider.T(ctx), Name: "chat_provider", Value: form.ChatProviderID, Placeholder: msgChooseProvider.T(ctx), Required: true, Options: providerChoices(providers), Attrs: providerModelAttrs(key, roleChat)})
+				@BotModelField(modelFieldOf(key, roleChat, form.ChatProviderID, form.ChatModel))
 				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEffort.T(ctx), Name: "effort", Value: form.Effort, Placeholder: msgEffortDefault.T(ctx), Options: effortChoices(ctx)})
-				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEmbeddingProvider.T(ctx), Name: "embedding_provider", Value: form.EmbeddingProviderID, Placeholder: msgNoEmbeddings.T(ctx), Options: providerChoices(providers)})
-				@ui.TextField(ui.FieldProps{Label: msgBotEmbeddingModel.T(ctx), Name: "embedding_model", Value: form.EmbeddingModel})
+				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEmbeddingProvider.T(ctx), Name: "embedding_provider", Value: embeddingProviderValue(form.EmbeddingProviderID, providers), Placeholder: msgNoEmbeddings.T(ctx), Options: embeddingChoices(providers), Attrs: providerModelAttrs(key, roleEmbedding)})
+				@BotModelField(modelFieldOf(key, roleEmbedding, embeddingProviderValue(form.EmbeddingProviderID, providers), form.EmbeddingModel))
 				<div class="md:col-span-2 stack gap-1">
 					@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true})
 					<p class="muted text-xs">{ msgBotWorkdirHint.T(ctx) }</p>

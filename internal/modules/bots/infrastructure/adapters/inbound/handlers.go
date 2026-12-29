@@ -26,24 +26,26 @@ import (
 
 // UseCases are the use cases the handlers call.
 type UseCases struct {
-	ListBots       *application.ListBots
-	GetBot         *application.GetBot
-	CreateBot      *application.CreateBot
-	UpdateBot      *application.UpdateBot
-	DeleteBot      *application.DeleteBot
-	ListProviders  *application.ListProviders
-	CreateProvider *application.CreateProvider
-	UpdateProvider *application.UpdateProvider
-	DeleteProvider *application.DeleteProvider
-	ListMemories   *application.ListMemories
-	SaveMemory     *application.SaveMemory
-	UpdateMemory   *application.UpdateMemory
-	DeleteMemory   *application.DeleteMemory
-	ListSkills     *application.ListSkills
-	GetSkill       *application.GetSkill
-	CreateSkill    *application.CreateSkill
-	UpdateSkill    *application.UpdateSkill
-	DeleteSkill    *application.DeleteSkill
+	ListBots      *application.ListBots
+	GetBot        *application.GetBot
+	CreateBot     *application.CreateBot
+	UpdateBot     *application.UpdateBot
+	DeleteBot     *application.DeleteBot
+	ListProviders *application.ListProviders
+	// ListProviderModels lists the models a provider offers to the form's model selects.
+	ListProviderModels *application.ListProviderModels
+	CreateProvider     *application.CreateProvider
+	UpdateProvider     *application.UpdateProvider
+	DeleteProvider     *application.DeleteProvider
+	ListMemories       *application.ListMemories
+	SaveMemory         *application.SaveMemory
+	UpdateMemory       *application.UpdateMemory
+	DeleteMemory       *application.DeleteMemory
+	ListSkills         *application.ListSkills
+	GetSkill           *application.GetSkill
+	CreateSkill        *application.CreateSkill
+	UpdateSkill        *application.UpdateSkill
+	DeleteSkill        *application.DeleteSkill
 	// The schedules of a bot: the screen, its actions and its run history.
 	Schedules application.ScheduleUseCases
 	// The change history of a bot: what it changed in its memory and skills, and the undo of one change.

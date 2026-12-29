@@ -39,6 +39,12 @@ var (
 	msgBotEmbeddingProvider = i18n.Msg{En: "Embeddings provider", Es: "Proveedor de embeddings", Zh: "Embeddings provider", De: "Embeddings provider", Fr: "Embeddings provider"}
 	msgBotEmbeddingModel    = i18n.Msg{En: "Embeddings model", Es: "Modelo de embeddings", Zh: "Embeddings model", De: "Embeddings model", Fr: "Embeddings model"}
 	msgNoEmbeddings         = i18n.Msg{En: "None (keyword search only)", Es: "Ninguno (solo búsqueda por palabras)", Zh: "None (keyword search only)", De: "None (keyword search only)", Fr: "None (keyword search only)"}
+	msgChooseProviderFirst  = i18n.Msg{En: "Choose a provider first", Es: "Elige primero un proveedor", Zh: "Choose a provider first", De: "Choose a provider first", Fr: "Choose a provider first"}
+	msgChooseModel          = i18n.Msg{En: "Choose a model", Es: "Elige un modelo", Zh: "Choose a model", De: "Choose a model", Fr: "Choose a model"}
+	msgModelsLoading        = i18n.Msg{En: "Loading models…", Es: "Cargando modelos…", Zh: "Loading models…", De: "Loading models…", Fr: "Loading models…"}
+	msgModelsFailed         = i18n.Msg{En: "The models could not be listed", Es: "No se pudieron listar los modelos", Zh: "The models could not be listed", De: "The models could not be listed", Fr: "The models could not be listed"}
+	msgModelNotListed       = i18n.Msg{En: "(not listed by the provider)", Es: "(no listado por el proveedor)", Zh: "(not listed by the provider)", De: "(not listed by the provider)", Fr: "(not listed by the provider)"}
+	msgNoModelsListed       = i18n.Msg{En: "The provider lists no models.", Es: "El proveedor no lista modelos.", Zh: "The provider lists no models.", De: "The provider lists no models.", Fr: "The provider lists no models."}
 	msgChooseProvider       = i18n.Msg{En: "Choose a provider", Es: "Elige un proveedor", Zh: "Choose a provider", De: "Choose a provider", Fr: "Choose a provider"}
 	msgBotWorkdir           = i18n.Msg{En: "Assigned directory", Es: "Directorio asignado", Zh: "Assigned directory", De: "Assigned directory", Fr: "Assigned directory"}
 	msgBotWorkdirHint       = i18n.Msg{En: "An absolute path. The bot does not leave it without your permission.", Es: "Una ruta absoluta. El bot no sale de ella sin tu permiso.", Zh: "An absolute path. The bot does not leave it without your permission.", De: "An absolute path. The bot does not leave it without your permission.", Fr: "An absolute path. The bot does not leave it without your permission."}

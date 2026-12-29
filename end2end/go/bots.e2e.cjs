@@ -6,6 +6,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { chooseModel, MODEL_URL } = require('./_bots_helpers.cjs');
 
 const SHOT_DIR = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
 const TAG = Date.now().toString();
@@ -37,7 +38,8 @@ async function createProvider(ctx) {
   await form.locator('input[name="name"]').fill(PROVIDER);
   await form.locator('select[name="kind"]').selectOption('openai');
   await form.locator('select[name="credential"]').selectOption('api_key');
-  await form.locator('input[name="base_url"]').fill('http://127.0.0.1:11434/v1');
+  // The fake model of end2end/fake_model.cjs: the bot form lists its models from this address.
+  await form.locator('input[name="base_url"]').fill(MODEL_URL);
   await form.locator('input[name="secret"]').fill(SECRET);
   await form.getByRole('button', { name: 'Guardar', exact: true }).click();
   await ctx.page.getByText('Proveedor guardado.').first().waitFor({ timeout: 10000 });
@@ -52,10 +54,12 @@ async function openList(ctx) {
 // Fills the bot editor (a new one, or the open one of a stored bot). The fields are the ones of S1.
 async function fillBot(ctx, values) {
   const editor = visible(ctx, '[data-bot-editor]');
+  // htmx binds the attributes of a swapped editor when the swap settles; a provider picked before that asks for no models.
+  await ctx.page.waitForFunction(() => !document.querySelector('.htmx-settling, .htmx-swapping, .htmx-request'), null, { timeout: 10000 });
   await editor.locator('input[name="name"]').fill(values.name);
   await editor.locator('textarea[name="system_prompt"]').fill(values.prompt);
   await editor.locator('select[name="chat_provider"]').selectOption({ label: PROVIDER });
-  await editor.locator('input[name="chat_model"]').fill('llama3');
+  await chooseModel(editor, 'chat_model', 'llama3');
   await editor.locator('select[name="effort"]').selectOption('high');
   await editor.locator('input[name="workdir"]').fill(values.workdir);
   await editor.locator('input[name="toolsets"][value="memory"]').check();

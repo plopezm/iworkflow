@@ -92,10 +92,21 @@ func (t *Transport) postJSON(ctx context.Context, provider models.Provider, endp
 	if err != nil {
 		return nil, fmt.Errorf("%w: encode request: %w", berrors.ErrProviderRequest, err)
 	}
+	return t.call(ctx, http.MethodPost, provider, endpoint, headers, payload, maxResponseBytes)
+}
+
+// getJSON reads the answer of a GET of a listing, with the same auth, redirect refusal, retries and error mapping as postJSON.
+// The answer is capped at limit bytes: a larger one is an error, not a truncated list.
+func (t *Transport) getJSON(ctx context.Context, provider models.Provider, endpoint string, headers map[string]string, limit int) ([]byte, error) {
+	return t.call(ctx, http.MethodGet, provider, endpoint, headers, nil, limit)
+}
+
+// call sends one request, retrying as postJSON describes. A nil payload sends no body.
+func (t *Transport) call(ctx context.Context, method string, provider models.Provider, endpoint string, headers map[string]string, payload []byte, limit int) ([]byte, error) {
 	scrub := newScrubber(provider, endpoint)
 	var last error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		raw, result := t.attempt(ctx, provider, scrub, endpoint, headers, payload)
+		raw, result := t.attempt(ctx, provider, scrub, method, endpoint, headers, payload, limit)
 		if result.err == nil {
 			return raw, nil
 		}
@@ -160,17 +171,23 @@ func (t *Transport) base() http.RoundTripper {
 	return http.DefaultTransport
 }
 
-func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub scrubber, endpoint string, headers map[string]string, payload []byte) ([]byte, attemptResult) {
+func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub scrubber, method string, endpoint string, headers map[string]string, payload []byte, limit int) ([]byte, attemptResult) {
 	// connected turns true once the client has a connection, so a timeout before it is a dial or connect timeout.
 	var connected atomic.Bool
 	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
 	})
-	req, err := http.NewRequestWithContext(traced, http.MethodPost, endpoint, bytes.NewReader(payload))
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(traced, method, endpoint, body)
 	if err != nil {
 		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err)}
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("Accept", "application/json")
 	for name, value := range headers {
 		req.Header.Set(name, value)
@@ -191,12 +208,12 @@ func (t *Transport) attempt(ctx context.Context, provider models.Provider, scrub
 	}
 	// A close error after the answer was read changes nothing for the caller, so it is not reported.
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return nil, attemptResult{err: scrub.wrap(berrors.ErrProviderRequest, err), retryable: ctx.Err() == nil && !isTimeout(err)}
 	}
-	if len(raw) > maxResponseBytes {
-		return nil, attemptResult{err: fmt.Errorf("%w: the answer is larger than %d bytes", berrors.ErrProviderResponse, maxResponseBytes)}
+	if len(raw) > limit {
+		return nil, attemptResult{err: fmt.Errorf("%w: the answer is larger than %d bytes", berrors.ErrProviderResponse, limit)}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return raw, attemptResult{}

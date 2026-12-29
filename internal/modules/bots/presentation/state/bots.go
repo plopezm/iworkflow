@@ -16,7 +16,15 @@ const (
 	BotsScreenPath = "/bots/screen"
 	BotEditorPath  = "/bots/editor"
 	BotSavePath    = "/bots/save"
+	// BotModelsPath answers the model select of one role of the bot form (see BotModelsURL).
+	BotModelsPath = "/bots/models"
 )
+
+// BotModelsURL is the list of the models of one role ("chat" or "embedding") of the bot form whose key is the bot id (empty for a
+// new bot). The form sends the provider and the model of the role with the request, under the names of its selects.
+func BotModelsURL(role string, key string) string {
+	return BotModelsPath + "?" + url.Values{"key": {key}, "role": {role}}.Encode()
+}
 
 // BotsListHostID is the element the list screen is drawn in. Every list action replaces it with the whole screen.
 const BotsListHostID = "bots-list"
@@ -101,10 +109,27 @@ const (
 	NoticeSkillDeleted Notice = "skill_deleted"
 )
 
-// ProviderOption is a provider offered by the bot editor's selects.
+// ProviderOption is a provider offered by the bot editor's selects. Embeddings says it serves embeddings, so the embeddings select
+// offers it.
 type ProviderOption struct {
-	ID   string
-	Name string
+	ID         string
+	Name       string
+	Embeddings bool
+}
+
+// ModelField is the model select of one role of the bot form: a chat model or an embeddings model. Models are the ids the provider
+// lists; Value is the model the form has, kept selectable even when the list does not offer it. Loading says the list is still to
+// be asked for the field's provider, and Failure is why the list could not be read.
+type ModelField struct {
+	// Key is the bot id ("" for a new bot); Role is "chat" or "embedding".
+	Key  string
+	Role string
+	// ProviderID is the provider the list is of; empty means no provider is chosen.
+	ProviderID string
+	Value      string
+	Models     []string
+	Loading    bool
+	Failure    string
 }
 
 // BotsScreen is the bots list, or the editor of a new bot when Editor is set.

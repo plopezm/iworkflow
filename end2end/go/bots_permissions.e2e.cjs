@@ -5,6 +5,7 @@
 // database for its preference resets); everything the user does goes through the screens. Run it alone with
 // `end2end/go/run_go.sh bots_permissions`.
 const { execFileSync } = require('child_process');
+const { chooseModel, MODEL_URL } = require('./_bots_helpers.cjs');
 
 const TAG = Date.now().toString();
 const DB_PATH = process.env.IWF_E2E_DB_PATH;
@@ -44,7 +45,8 @@ async function createProvider(ctx) {
   await form.locator('input[name="name"]').fill(PROVIDER);
   await form.locator('select[name="kind"]').selectOption('openai');
   await form.locator('select[name="credential"]').selectOption('api_key');
-  await form.locator('input[name="base_url"]').fill('http://127.0.0.1:11434/v1');
+  // The fake model of end2end/fake_model.cjs: the bot form lists its models from this address.
+  await form.locator('input[name="base_url"]').fill(MODEL_URL);
   await form.locator('input[name="secret"]').fill(`sk-e2e-${TAG}`);
   await form.getByRole('button', { name: 'Guardar', exact: true }).click();
   await ctx.page.getByText('Proveedor guardado.').first().waitFor({ timeout: 10000 });
@@ -183,7 +185,7 @@ module.exports = {
         await editor.locator('input[name="name"]').fill(botName);
         await editor.locator('textarea[name="system_prompt"]').fill('Sin excepciones.');
         await editor.locator('select[name="chat_provider"]').selectOption({ label: PROVIDER });
-        await editor.locator('input[name="chat_model"]').fill('llama3');
+        await chooseModel(editor, 'chat_model', 'llama3');
         await editor.locator('select[name="effort"]').selectOption('high');
         await editor.locator('input[name="workdir"]').fill(`/tmp/exc-${TAG}`);
         await editor.locator('input[name="toolsets"][value="memory"]').check();

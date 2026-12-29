@@ -123,7 +123,7 @@ module.exports = {
         await waitNotice(ctx, 'Bot guardado.');
         ctx.assert((await editor(ctx).locator('select[name="effort"]').inputValue()) === 'high', 'el esfuerzo editado no se muestra');
         ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).trim() === PROVIDER, 'el proveedor de embeddings no se muestra');
-        ctx.assert((await editor(ctx).locator('input[name="embedding_model"]').inputValue()) === 'nomic-embed', 'el modelo de embeddings no se muestra');
+        ctx.assert((await editor(ctx).locator('select[name="embedding_model"]').inputValue()) === 'nomic-embed', 'el modelo de embeddings no se muestra');
         await checkStep(ctx, 'guardar esfuerzo y embeddings');
 
         await editor(ctx).waitFor({ timeout: 10000 });

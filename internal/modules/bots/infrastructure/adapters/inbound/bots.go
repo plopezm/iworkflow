@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -27,10 +28,12 @@ import (
 //	GET  /bots/bot/{id}/editor        the detail with the editor of the bot
 //	POST /bots/bot/{id}/save          update the bot the form describes
 //	POST /bots/bot/{id}/delete        delete the bot with its memory and schedules
+//	GET  /bots/models                 the model select of one role of the form, with the models of its provider
 func (h *Handlers) mountBots(r chi.Router) {
 	r.Get(state.BotsScreenPath, h.botsScreenRoute)
 	r.Get(state.BotEditorPath, h.newBotEditor)
 	r.Post(state.BotSavePath, h.createBot)
+	r.Get(state.BotModelsPath, h.botModels)
 	r.Get("/bots/bot/{id}/screen", h.botScreenRoute)
 	r.Get("/bots/bot/{id}/editor", h.editBot)
 	r.Post("/bots/bot/{id}/save", h.updateBot)
@@ -107,6 +110,31 @@ func (h *Handlers) botDetail(ctx context.Context, id string, view state.BotDetai
 // botsScreenRoute answers the list without its editor.
 func (h *Handlers) botsScreenRoute(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.Bots(h.botsScreen(r.Context(), state.BotsScreen{})))
+}
+
+// botModels answers the model field of one role (chat or embeddings) of the bot form with the models of the provider the form
+// names. The page asks it once it has loaded, and each provider change asks it again; a listing that fails is shown in the field.
+func (h *Handlers) botModels(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	role := query.Get("role")
+	if role != "chat" && role != "embedding" {
+		http.Error(w, "unknown model role", http.StatusBadRequest)
+		return
+	}
+	field := state.ModelField{
+		Key:        query.Get("key"),
+		Role:       role,
+		ProviderID: strings.TrimSpace(query.Get(role + "_provider")),
+		Value:      strings.TrimSpace(query.Get(role + "_model")),
+	}
+	if field.ProviderID != "" {
+		ids, err := h.uc.ListProviderModels.Execute(r.Context(), field.ProviderID, role == "embedding")
+		if err != nil {
+			field.Failure = err.Error()
+		}
+		field.Models = ids
+	}
+	web.Render(w, r, http.StatusOK, components.BotModelField(field))
 }
 
 // newBotEditor answers the list with the blank editor of a new bot. No toolset is on by default.
@@ -369,7 +397,7 @@ func toolsetOptions(enabled []string) []state.ToolsetOption {
 func providerOptions(providers []models.Provider) []state.ProviderOption {
 	options := make([]state.ProviderOption, 0, len(providers))
 	for _, provider := range providers {
-		options = append(options, state.ProviderOption{ID: provider.ID(), Name: provider.Name()})
+		options = append(options, state.ProviderOption{ID: provider.ID(), Name: provider.Name(), Embeddings: provider.SupportsEmbeddings()})
 	}
 	return options
 }

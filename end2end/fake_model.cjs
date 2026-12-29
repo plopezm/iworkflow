@@ -215,6 +215,9 @@ function respond(req, res, body) {
   sendJSON(res, 200, textReply(`Respuesta: ${plain}`));
 }
 
+// The models the bot form lists for this provider (GET /models). An embeddings model names itself with "embed", as the form expects.
+const FAKE_MODELS = ['llama3', 'fake-model', 'qwen2', 'nomic-embed'];
+
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/_health') {
     res.writeHead(200, { 'content-type': 'text/plain' });
@@ -265,6 +268,10 @@ const server = http.createServer((req, res) => {
         sendJSON(res, 400, { error: { message: String(error.message || error) } });
       }
     });
+    return;
+  }
+  if (req.method === 'GET' && req.url.endsWith('/models')) {
+    sendJSON(res, 200, { object: 'list', data: FAKE_MODELS.map((id) => ({ id, object: 'model' })) });
     return;
   }
   sendJSON(res, 404, { error: { message: 'not found' } });

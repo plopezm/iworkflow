@@ -83,6 +83,8 @@ type screenEnv struct {
 	search *switchSearch
 	// consent is the stored answer to the first-run question about the managed search.
 	consent *persistence.SearchConsent
+	// listing answers the models each provider offers; a test sets its ids or err.
+	listing *switchListing
 }
 
 // switchCatalog lists no workspace, or fails with fail when it is set.
@@ -147,6 +149,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		IDs: &screenRevisions{},
 	}
 	catalog := &switchCatalog{}
+	listing := &switchListing{}
 	search := &switchSearch{status: outbound.LocalSearchStatus{Phase: outbound.LocalSearchDisabled}}
 	consent := persistence.NewSearchConsent(db)
 	handlers := inbound.NewHandlers(withSubscriptionLogins(inbound.UseCases{
@@ -169,6 +172,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		UpdateBot:            application.NewUpdateBot(repo, repo, openBotFolders{}),
 		DeleteBot:            application.NewDeleteBot(repo, stores, nil, nil),
 		ListProviders:        application.NewListProviders(repo),
+		ListProviderModels:   application.NewListProviderModels(repo, listing),
 		CreateProvider:       application.NewCreateProvider(repo, ids),
 		UpdateProvider:       application.NewUpdateProvider(repo, repo),
 		DeleteProvider:       application.NewDeleteProvider(repo),
@@ -197,7 +201,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	return screenEnv{
 		repo: repo, stores: stores, dir: dir, memory: memory, skills: skills, handlers: handlers, router: r,
 		guard: botGuard, permStore: permStore, audit: audit, web: web, db: db, mcp: mcpDeps, catalog: catalog, search: search,
-		consent: consent,
+		consent: consent, listing: listing,
 	}
 }
 

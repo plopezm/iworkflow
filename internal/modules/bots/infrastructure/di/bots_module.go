@@ -40,25 +40,27 @@ const (
 
 // Module exposes the use cases of the module. The HTTP handlers are added with the screens.
 type Module struct {
-	ListBots       *application.ListBots
-	GetBot         *application.GetBot
-	CreateBot      *application.CreateBot
-	UpdateBot      *application.UpdateBot
-	DeleteBot      *application.DeleteBot
-	ListProviders  *application.ListProviders
-	CreateProvider *application.CreateProvider
-	UpdateProvider *application.UpdateProvider
-	DeleteProvider *application.DeleteProvider
-	SaveMemory     *application.SaveMemory
-	UpdateMemory   *application.UpdateMemory
-	DeleteMemory   *application.DeleteMemory
-	ListMemories   *application.ListMemories
-	SearchMemory   *application.SearchMemory
-	RecordMessage  *application.RecordMessage
-	SearchSessions *application.SearchSessions
-	Schedules      application.ScheduleUseCases
-	Notify         *application.Notify
-	ListNotifies   *application.ListNotifications
+	ListBots      *application.ListBots
+	GetBot        *application.GetBot
+	CreateBot     *application.CreateBot
+	UpdateBot     *application.UpdateBot
+	DeleteBot     *application.DeleteBot
+	ListProviders *application.ListProviders
+	// ListProviderModels lists the models of a provider for the bot form's model selects.
+	ListProviderModels *application.ListProviderModels
+	CreateProvider     *application.CreateProvider
+	UpdateProvider     *application.UpdateProvider
+	DeleteProvider     *application.DeleteProvider
+	SaveMemory         *application.SaveMemory
+	UpdateMemory       *application.UpdateMemory
+	DeleteMemory       *application.DeleteMemory
+	ListMemories       *application.ListMemories
+	SearchMemory       *application.SearchMemory
+	RecordMessage      *application.RecordMessage
+	SearchSessions     *application.SearchSessions
+	Schedules          application.ScheduleUseCases
+	Notify             *application.Notify
+	ListNotifies       *application.ListNotifications
 	// Scheduler runs the schedules; Run starts it. It is not started by NewModule.
 	Scheduler   *application.Scheduler
 	ListSkills  *application.ListSkills
@@ -364,6 +366,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		UpdateBot:           application.NewUpdateBot(repository, repository, folders),
 		DeleteBot:           application.NewDeleteBot(repository, stores, scheduler, chats),
 		ListProviders:       application.NewListProviders(repository),
+		ListProviderModels:  application.NewListProviderModels(repository, api.NewModelCatalog(transport, "")),
 		CreateProvider:      application.NewCreateProvider(repository, ids),
 		UpdateProvider:      application.NewUpdateProvider(repository, repository),
 		DeleteProvider:      application.NewDeleteProvider(repository),
@@ -418,28 +421,29 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		SubmitSubscriptionCode:  application.NewSubmitSubscriptionCode(repository, subscriptionLogins),
 	}
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
-		ListBots:       m.ListBots,
-		GetBot:         m.GetBot,
-		CreateBot:      m.CreateBot,
-		UpdateBot:      m.UpdateBot,
-		DeleteBot:      m.DeleteBot,
-		ListProviders:  m.ListProviders,
-		CreateProvider: m.CreateProvider,
-		UpdateProvider: m.UpdateProvider,
-		DeleteProvider: m.DeleteProvider,
-		ListMemories:   m.ListMemories,
-		SaveMemory:     m.SaveMemory,
-		UpdateMemory:   m.UpdateMemory,
-		DeleteMemory:   m.DeleteMemory,
-		ListSkills:     m.ListSkills,
-		GetSkill:       m.GetSkill,
-		CreateSkill:    m.CreateSkill,
-		UpdateSkill:    m.UpdateSkill,
-		DeleteSkill:    m.DeleteSkill,
-		Schedules:      m.Schedules,
-		ListChanges:    m.ListChanges,
-		RevertChange:   m.RevertChange,
-		Chats:          m.Chats,
+		ListBots:           m.ListBots,
+		GetBot:             m.GetBot,
+		CreateBot:          m.CreateBot,
+		UpdateBot:          m.UpdateBot,
+		DeleteBot:          m.DeleteBot,
+		ListProviders:      m.ListProviders,
+		ListProviderModels: m.ListProviderModels,
+		CreateProvider:     m.CreateProvider,
+		UpdateProvider:     m.UpdateProvider,
+		DeleteProvider:     m.DeleteProvider,
+		ListMemories:       m.ListMemories,
+		SaveMemory:         m.SaveMemory,
+		UpdateMemory:       m.UpdateMemory,
+		DeleteMemory:       m.DeleteMemory,
+		ListSkills:         m.ListSkills,
+		GetSkill:           m.GetSkill,
+		CreateSkill:        m.CreateSkill,
+		UpdateSkill:        m.UpdateSkill,
+		DeleteSkill:        m.DeleteSkill,
+		Schedules:          m.Schedules,
+		ListChanges:        m.ListChanges,
+		RevertChange:       m.RevertChange,
+		Chats:              m.Chats,
 
 		ListPermissions:      m.ListPermissions,
 		DecidePermission:     m.DecidePermission,
