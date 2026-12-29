@@ -77,6 +77,7 @@ const run = (ctx, text) => visible(ctx, '[data-execution]').filter({ hasText: te
 async function createProvider(ctx, name, baseURL) {
   await ctx.goto('/bots/providers');
   await visible(ctx, '[data-bots-providers]').waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
   const form = visible(ctx, '[data-provider-editor]');
   await form.locator('input[name="name"]').fill(name);
   await form.locator('select[name="kind"]').selectOption('openai');

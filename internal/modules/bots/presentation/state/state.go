@@ -124,10 +124,10 @@ type ProviderForm struct {
 	Failure string
 }
 
-// ProvidersScreen is the providers screen: the list and the editor, with the outcome of the last action.
+// ProvidersScreen is the providers screen: the list, or the editor when it is set, with the outcome of the last action.
 type ProvidersScreen struct {
 	Rows    []ProviderRow
-	Editor  ProviderForm
+	Editor  *ProviderForm
 	Notice  Notice
 	Failure string
 }

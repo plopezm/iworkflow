@@ -52,6 +52,7 @@ module.exports = {
         signOut();
         await openProviders(ctx);
         // The kind is chosen first: the API fields of the editor go away for the subscription kind.
+        await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
         await providerEditor(ctx).locator('input[name="name"]').fill(PROVIDER);
         await providerEditor(ctx).locator('select[name="kind"]').selectOption('codex');
         ctx.assert(await ctx.page.locator('[data-provider-editor] [data-provider-api]').isHidden(), 'el editor de Codex ofrece campos de credencial');
@@ -103,6 +104,7 @@ module.exports = {
       name: 'Con la CLI de Codex ya firmada, guardar otro proveedor de Codex no inicia ningún inicio de sesión',
       fn: async (ctx) => {
         await openProviders(ctx);
+        await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
         await providerEditor(ctx).locator('input[name="name"]').fill(SECOND);
         await providerEditor(ctx).locator('select[name="kind"]').selectOption('codex');
         await providerEditor(ctx).getByRole('button', { name: 'Guardar', exact: true }).click();

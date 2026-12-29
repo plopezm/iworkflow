@@ -99,6 +99,7 @@ module.exports = {
         await openProviders(ctx);
         await editProvider(ctx, KEEP);
         await checkStep(ctx, 'abrir el editor de un proveedor');
+        await providerEditor(ctx).getByRole('button', { name: 'Cancelar', exact: true }).click();
         await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
         await ctx.page.waitForFunction(() => document.querySelector('[data-provider-editor] input[name="name"]')?.value === '', null, { timeout: 10000 });
         await checkStep(ctx, 'Nuevo proveedor');
@@ -107,13 +108,13 @@ module.exports = {
       },
     },
     {
-      name: 'proveedores: Cancelar en el editor de edición vuelve al editor vacío y no guarda lo escrito',
+      name: 'proveedores: Cancelar en el editor de edición vuelve a la lista y no guarda lo escrito',
       fn: async (ctx) => {
         await openProviders(ctx);
         await editProvider(ctx, KEEP);
         await providerEditor(ctx).locator('input[name="name"]').fill(`Sin guardar ${TAG}`);
         await providerEditor(ctx).getByRole('button', { name: 'Cancelar', exact: true }).click();
-        await ctx.page.waitForFunction(() => document.querySelector('[data-provider-editor] input[name="name"]')?.value === '', null, { timeout: 10000 });
+        await ctx.page.waitForFunction(() => !document.querySelector('[data-provider-editor]'), null, { timeout: 10000 });
         await checkStep(ctx, 'cancelar la edición de un proveedor');
         ctx.assert((await providerRow(ctx, KEEP).count()) === 1, 'el proveedor guardado no sigue en la lista');
         ctx.assert((await visible(ctx, '[data-provider]').filter({ hasText: `Sin guardar ${TAG}` }).count()) === 0, 'el cambio cancelado se guardó');
@@ -146,7 +147,9 @@ module.exports = {
         await ctx.page.getByText('the base URL changed', { exact: false }).first().waitFor({ timeout: 10000 });
         await checkStep(ctx, 'cambiar la URL base sin clave');
         ctx.assert((await providerEditor(ctx).locator('input[name="base_url"]').inputValue()) === otherHost, 'la URL escrita no se conserva tras el rechazo');
+        await providerEditor(ctx).getByRole('button', { name: 'Cancelar', exact: true }).click();
         const row = providerRow(ctx, renamed);
+        await row.waitFor({ timeout: 10000 });
         ctx.assert(!(await row.innerText()).includes(otherHost), 'el proveedor guardó la nueva URL pese al rechazo');
       },
     },
@@ -184,7 +187,7 @@ module.exports = {
         await providerEditor(ctx).locator('select[name="credential"]').selectOption('token');
         ctx.assert((await providerEditor(ctx).locator('select[name="credential"]').inputValue()) === 'token', 'la credencial token no queda elegida en el editor');
         await providerEditor(ctx).getByRole('button', { name: 'Cancelar', exact: true }).click();
-        await ctx.page.waitForFunction(() => document.querySelector('[data-provider-editor] input[name="name"]')?.value === '', null, { timeout: 10000 });
+        await ctx.page.waitForFunction(() => !document.querySelector('[data-provider-editor]'), null, { timeout: 10000 });
         await checkStep(ctx, 'elegir la credencial token');
       },
     },

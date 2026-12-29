@@ -154,6 +154,7 @@ async function serverGet(ctx, pathname) {
 async function createProvider(ctx, { name, kind = 'openai', credential = 'api_key', baseURL = MODEL_URL, secret = '' }) {
   await ctx.goto('/bots/providers');
   await visible(ctx, '[data-bots-providers]').waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
   const form = visible(ctx, '[data-provider-editor]');
   await form.locator('input[name="name"]').fill(name);
   await form.locator('select[name="kind"]').selectOption(kind);

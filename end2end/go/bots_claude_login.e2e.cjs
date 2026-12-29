@@ -44,6 +44,7 @@ async function openProviders(ctx) {
 // createClaudeProvider saves a provider of the Claude Code kind. The editor shows no credential field for it.
 async function createClaudeProvider(ctx, name) {
   await openProviders(ctx);
+  await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
   const form = providerEditor(ctx);
   await form.locator('input[name="name"]').fill(name);
   await form.locator('select[name="kind"]').selectOption('claude-code');
@@ -67,6 +68,7 @@ module.exports = {
         signOut();
         await openProviders(ctx);
         // The kind is chosen first: the API fields of the editor go away for the subscription kind.
+        await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
         await providerEditor(ctx).locator('input[name="name"]').fill(PROVIDER);
         await providerEditor(ctx).locator('select[name="kind"]').selectOption('claude-code');
         ctx.assert(await ctx.page.locator('[data-provider-editor] [data-provider-api]').isHidden(), 'el editor de Claude Code ofrece campos de credencial');

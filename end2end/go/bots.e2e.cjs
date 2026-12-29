@@ -32,6 +32,7 @@ async function createProvider(ctx) {
   await ctx.goto('/bots/providers');
   const screen = visible(ctx, '[data-bots-providers]');
   await screen.waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
   const form = visible(ctx, '[data-provider-editor]');
   await form.locator('input[name="name"]').fill(PROVIDER);
   await form.locator('select[name="kind"]').selectOption('openai');

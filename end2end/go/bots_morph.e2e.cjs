@@ -24,6 +24,7 @@ async function waitForValue(ctx, selector, value) {
 async function createProvider(ctx, name, baseURL, secret) {
   await ctx.goto('/bots/providers');
   await visible(ctx, '[data-bots-providers]').waitFor({ timeout: 10000 });
+  await visible(ctx, '[data-providers-list]').getByRole('button', { name: 'Nuevo proveedor', exact: true }).click();
   const form = visible(ctx, '[data-provider-editor]');
   await form.locator('input[name="name"]').fill(name);
   await form.locator('select[name="kind"]').selectOption('openai');
@@ -88,6 +89,7 @@ module.exports = {
         const editorA = visible(ctx, '[data-provider-editor]');
         await editorA.locator('input[name="name"]').fill(`Typed over ${TAG}`);
         await editorA.locator('input[name="secret"]').fill(secretA);
+        await editorA.getByRole('button', { name: 'Cancelar', exact: true }).click();
         await rowB.getByRole('button', { name: 'Editar', exact: true }).click();
         await waitForValue(ctx, '[data-provider-editor] input[name="name"]', nameB);
 
