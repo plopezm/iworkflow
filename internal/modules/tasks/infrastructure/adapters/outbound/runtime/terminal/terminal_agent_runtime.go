@@ -3,12 +3,15 @@ package terminal
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"os"
 	"slices"
 	"sync"
 	"unicode/utf16"
 
 	"iworkflow/internal/core/env"
+	"iworkflow/internal/core/relayproto"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/inbound"
@@ -312,7 +315,15 @@ func (a *TerminalAgentRuntime) spawnOnNode(ctx context.Context, taskID models.Ta
 	args := a.profile.flags(record.resume, channelLaunch{}, options, message)
 	// The call carries the node of the launch, as the launch that recorded it did.
 	nodeCtx := outbound.WithWorktreeNode(ctx, record.node)
-	_, err := a.nodes.SpawnOnNode(nodeCtx, taskID, outbound.NodeProgram{Name: a.profile.nodeProgram, Args: args, Hook: a.profile.nodeHook})
+	program := outbound.NodeProgram{Name: a.profile.nodeProgram, Args: args, Hook: a.profile.nodeHook}
+	_, err := a.nodes.SpawnOnNode(nodeCtx, taskID, program)
+	if program.Hook == codexNodeHook && refusedAsInvalid(err) {
+		// Only the codex hook is retried: a node that predates it refuses before it starts anything, and the program runs
+		// without the hook. The lost status events are logged, so the missing side channel is not silent.
+		slog.Warn("codex status hooks skipped: the irelay node predates the codex hook kind; the task runs without status events", "task_id", taskID.String(), "node_program", program.Name)
+		program.Hook = ""
+		_, err = a.nodes.SpawnOnNode(nodeCtx, taskID, program)
+	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -326,6 +337,12 @@ func (a *TerminalAgentRuntime) spawnOnNode(ctx context.Context, taskID models.Ta
 		record.phase = phaseRunning
 	}
 	return nil
+}
+
+// refusedAsInvalid reports whether a node refused a launch as an invalid request, which it does before it starts the program.
+func refusedAsInvalid(err error) bool {
+	var refused *relayproto.RemoteError
+	return errors.As(err, &refused) && refused.Code == relayproto.CodeInvalidRequest
 }
 
 // Stop ends the program of the task and waits for its end: the terminal session is closed, and the ProcessExited
@@ -453,4 +470,11 @@ func (a *TerminalAgentRuntime) limitsOf(options models.LaunchOptions) models.Res
 		return models.ResourceLimits{}
 	}
 	return options.Limits
+}
+
+// NewCodexTerminalRuntime builds the runtime for the Codex TUI over the terminal port. hookExecutable is the binary the codex
+// hooks run to report the status of a task (see installCodexHooks); empty means the launches carry no side channel. The
+// runtime can run on an irelay node by its name.
+func NewCodexTerminalRuntime(terminal outbound.InteractiveTerminal, binary, hookExecutable string) *TerminalAgentRuntime {
+	return newTerminalRuntime(terminal, codexProfile(binary, hookExecutable))
 }

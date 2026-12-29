@@ -18,7 +18,7 @@ const masterHighestVersion int64 = 20261224120000
 // botsVersions are the bots migrations in the order they run: create_bots, add_claude_code_provider, create_bot_schedules,
 // create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance, bot_tool_approval,
 // bot_permission_detail, create_bot_workspace_access, bot_workspace_real_path, bot_workdir_real_path, create_bot_mcp_servers,
-// bot_mcp_revision and create_bot_search_consent.
+// bot_mcp_revision, create_bot_search_consent and add_codex_provider.
 var botsVersions = []int64{
 	20261224150000,
 	20261224160000,
@@ -35,6 +35,7 @@ var botsVersions = []int64{
 	20261225160000,
 	20261225170000,
 	20261226100000,
+	20261227120000,
 }
 
 // botsTables are the tables the bots migrations create.
@@ -122,18 +123,24 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The cloud account secrets step is the newest step: it reverts first, alone, and the accounts tables stay.
+	// The codex kind step is the newest bots step: it reverts alone first, and the search consent table is the one before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the codex kind step reverts alone")
+	assert.Equal(t, 1, tablesPresent(t, handle, []string{"bot_providers"}), "the providers table stays")
+	assert.Equal(t, 1, tablesPresent(t, handle, []string{"bot_search_consent"}), "the search consent table is still applied")
+
+	// The cloud account secrets step reverts alone next, and the accounts tables stay.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the cloud account secrets step reverts alone")
 	assert.Equal(t, 0, tablesPresent(t, handle, []string{"cloud_account_secrets"}), "the secrets table goes")
 	assert.Equal(t, 2, tablesPresent(t, handle, []string{"cloud_accounts", "cloud_account_bots"}), "the accounts tables stay")
 
-	// The cloud accounts step is newer than every bots step: it reverts next, alone.
+	// The cloud accounts step reverts alone next.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the cloud accounts step reverts alone")
 	assert.Equal(t, 0, tablesPresent(t, handle, []string{"cloud_accounts", "cloud_account_bots"}), "the cloud accounts tables go")
 
-	// The search consent table is the newest bots step; it reverts alone and leaves the MCP revision column before it.
+	// Then the search consent step reverts alone and leaves the MCP revision column before it.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the search consent step reverts alone")
 	assert.Equal(t, 0, tablesPresent(t, handle, []string{"bot_search_consent"}), "the search consent table goes")
@@ -190,7 +197,7 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, 0, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
 
 	_, err = provider.Up(ctx)
-	require.NoError(t, err, "redo of the three newest bots steps")
+	require.NoError(t, err, "redo of the reverted bots steps")
 	assert.Equal(t, 2, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_schedules') WHERE name IN ('prompt_by_bot', 'inherits_mark')`))
 	assert.Equal(t, 1, countRows(t, handle, `SELECT COUNT(*) FROM pragma_table_info('bot_permission_requests') WHERE name = 'summary'`))
 	assert.Equal(t, 1, columnCount(t, handle, "bot_permission_requests", "detail"))

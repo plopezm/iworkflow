@@ -44,7 +44,7 @@ templ providerRow(row state.ProviderRow) {
 				<span class="row gap-1.5 flex-wrap">
 					<span class="text-sm font-semibold">{ row.Name }</span>
 					<span class="badge badge-muted">{ kindText(ctx, row.Kind) }</span>
-					if row.Kind != "claude-code" {
+					if !providerIsSubscription(row.Kind) {
 						if row.HasSecret {
 							<span class="badge badge-muted">{ msgKeySet.T(ctx) }</span>
 						} else {
@@ -60,6 +60,9 @@ templ providerRow(row state.ProviderRow) {
 				}
 				if row.Retired {
 					<span class="text-xs text-muted">{ msgRetired.T(ctx) }</span>
+				}
+				if row.Session != nil {
+					@ProviderSession(*row.Session)
 				}
 			</div>
 			<div class="row gap-2 shrink-0">
@@ -90,20 +93,28 @@ templ ProviderEditor(form state.ProviderForm) {
 				<input type="hidden" name="id" value={ form.ID }/>
 				@ui.TextField(ui.FieldProps{Label: msgProviderName.T(ctx), Name: "name", Value: form.Name, Required: true})
 				@ui.SelectField(ui.SelectFieldProps{Label: msgProviderKind.T(ctx), Name: "kind", Value: form.Kind, Options: kindOptions(ctx)})
-				@ui.SelectField(ui.SelectFieldProps{Label: msgProviderCredential.T(ctx), Name: "credential", Value: form.Credential, Options: credentialOptions(ctx)})
-				@ui.TextField(ui.FieldProps{Label: msgProviderBaseURL.T(ctx), Name: "base_url", Value: form.BaseURL, Placeholder: "https://api.example.com/v1"})
-				<label class="stack gap-1.5">
-					<span class="text-sm font-medium text-fg">{ msgProviderSecret.T(ctx) }</span>
-					<input type="password" name="secret" class="input" autocomplete="new-password" value=""/>
-				</label>
-				if form.HasSecret {
-					<p class="muted text-xs">{ msgSecretStored.T(ctx) }</p>
-					<label class="row gap-2 text-sm">
-						<input type="checkbox" name="clear_secret" value="1" checked?={ form.ClearSecret }/>
-						<span>{ msgClearSecret.T(ctx) }</span>
+				// A subscription kind signs in through its CLI: the credential, the base URL and the key are not offered. The fields stay
+				// in the form, hidden, so the server still sees the credential the user chose and refuses it as before (the domain
+				// decides); bots_provider_kind.js moves the fieldset when the kind changes.
+				<fieldset class="stack gap-3 min-w-0" data-provider-api hidden?={ providerIsSubscription(form.Kind) }>
+					@ui.SelectField(ui.SelectFieldProps{Label: msgProviderCredential.T(ctx), Name: "credential", Value: form.Credential, Options: credentialOptions(ctx)})
+					@ui.TextField(ui.FieldProps{Label: msgProviderBaseURL.T(ctx), Name: "base_url", Value: form.BaseURL, Placeholder: "https://api.example.com/v1"})
+					<label class="stack gap-1.5">
+						<span class="text-sm font-medium text-fg">{ msgProviderSecret.T(ctx) }</span>
+						<input type="password" name="secret" class="input" autocomplete="new-password" value=""/>
 					</label>
-				} else {
-					<p class="muted text-xs">{ msgSecretNone.T(ctx) }</p>
+					if form.HasSecret {
+						<p class="muted text-xs">{ msgSecretStored.T(ctx) }</p>
+						<label class="row gap-2 text-sm">
+							<input type="checkbox" name="clear_secret" value="1" checked?={ form.ClearSecret }/>
+							<span>{ msgClearSecret.T(ctx) }</span>
+						</label>
+					} else {
+						<p class="muted text-xs">{ msgSecretNone.T(ctx) }</p>
+					}
+				</fieldset>
+				if providerIsSubscription(form.Kind) {
+					<p class="muted text-xs">{ msgSubscriptionNoKey.T(ctx) }</p>
 				}
 				<div class="row gap-2">
 					<button type="submit" class="btn-primary">{ msgSave.T(ctx) }</button>
@@ -114,4 +125,48 @@ templ ProviderEditor(form state.ProviderForm) {
 			</form>
 		</div>
 	</section>
+}
+
+// ProviderSession is the CLI session of a subscription provider, inside its row. The listener stays on the page: it polls its own
+// URL every 2 s, but the poll is sent only while a sign-in runs (the trigger filter looks for the marker of a running sign-in in
+// the body). The poll and every action answer the body alone, which morphs inside the listener (AGENTS 3.5), so the listener is
+// never replaced and its polling is never lost. The code field is kept while it has focus (bots_provider_login.js).
+templ ProviderSession(session state.ProviderSession) {
+	<div id={ sessionID(session.ProviderID) } class="stack gap-1.5 rounded-md border border-border p-2.5" data-provider-session={ session.State } hx-get={ state.ProviderSessionPath(session.ProviderID) } hx-trigger={ sessionPollTrigger } hx-swap="morph:innerHTML" hx-sync="this:replace" hx-disinherit="hx-swap">
+		@ProviderSessionBody(session)
+	</div>
+}
+
+// ProviderSessionBody is what the session listener shows and what its answers carry: the state, the sign-in in progress, and
+// the actions the state allows.
+templ ProviderSessionBody(session state.ProviderSession) {
+	if session.State == state.SessionSigningIn {
+		<span class="session-signing-in" hidden></span>
+	}
+	<div class="row gap-2 flex-wrap">
+		<span class="text-xs text-muted">{ msgCLISession.T(ctx) }</span>
+		<span class="badge badge-muted">{ sessionText(ctx, session.State) }</span>
+	</div>
+	if session.State == state.SessionSigningIn {
+		if session.URL != "" {
+			<a class="break-all text-xs underline" href={ templ.SafeURL(session.URL) } target="_blank" rel="noopener noreferrer">{ msgSignInLink.T(ctx) }</a>
+		}
+		<p class="muted text-xs">{ msgSignInHint.T(ctx) }</p>
+		if session.AcceptsCode {
+			<form class="row gap-2 flex-wrap items-end" hx-post={ state.ProviderSessionCodePath(session.ProviderID) } hx-target={ sessionTarget(session.ProviderID) } hx-swap="morph:innerHTML" data-provider-login-code>
+				<label class="stack gap-1 text-xs">
+					<span>{ msgCodeField.T(ctx) }</span>
+					<input type="text" name="code" class="input" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required data-login-code/>
+				</label>
+				<button type="submit" class="btn-primary">{ msgSendCode.T(ctx) }</button>
+			</form>
+		}
+		<button type="button" class="btn-ghost" hx-post={ state.ProviderSessionCancelPath(session.ProviderID) } hx-target={ sessionTarget(session.ProviderID) } hx-swap="morph:innerHTML">{ msgCancelSignIn.T(ctx) }</button>
+	}
+	if session.State == state.SessionNotConnected || session.State == state.SessionFailed {
+		<button type="button" class="btn-secondary" hx-post={ state.ProviderSessionLoginPath(session.ProviderID) } hx-target={ sessionTarget(session.ProviderID) } hx-swap="morph:innerHTML">{ signInText(ctx, session.State) }</button>
+	}
+	if session.Failure != "" {
+		@ui.ErrorText(msgActionFailed.T(ctx) + " " + session.Failure)
+	}
 }

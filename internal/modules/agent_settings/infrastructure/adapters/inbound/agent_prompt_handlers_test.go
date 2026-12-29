@@ -217,10 +217,10 @@ func TestAgentPromptPostRefusesAnUnknownAgentAndStoresNothing(t *testing.T) {
 	repository := &fakeRepository{}
 	router := newPromptRouter(t, repository, allInstalled{})
 
-	rec := servePrompt(router, http.MethodPost, "/agent-settings/prompt", url.Values{"runtime": {"codex"}}, "es")
+	rec := servePrompt(router, http.MethodPost, "/agent-settings/prompt", url.Values{"runtime": {"copilot"}}, "es")
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Contains(t, rec.Body.String(), "runtime de agente inválido: codex")
+	require.Contains(t, rec.Body.String(), "runtime de agente inválido: copilot")
 	assert.Nil(t, repository.snapshot().Runtime)
 }
 

@@ -19,6 +19,7 @@ const (
 	defaultCursorBin         = "agent"
 	defaultCursorSessionsDir = "cursor-sessions"
 	defaultAgyBin            = "agy"
+	defaultCodexBin          = "codex"
 	defaultAgySessionsDir    = "agy-sessions"
 	defaultDataDir           = ".iworkflow"
 	defaultDatabaseFile      = "workspaces.db"
@@ -31,6 +32,7 @@ const (
 	defaultGentlePiConfigDir = ".pi/gentle-ai"
 	defaultClaudeCredentials = ".claude/.credentials.json"
 	defaultCodexSessionsDir  = ".codex/sessions"
+	defaultCodexThreadsDir   = "codex-threads"
 	defaultPiAgentDir        = ".pi/agent"
 )
 
@@ -61,6 +63,8 @@ type Config struct {
 	AgyBin string
 	// AgySessionsDir stores each task's agy session id (to resume).
 	AgySessionsDir string
+	// CodexBin is the Codex CLI executable (IWF_CODEX_BIN), launched in the terminal of a codex task.
+	CodexBin string
 	// WorktreesDir is the root folder where task worktrees are created.
 	WorktreesDir string
 	// HomeDir is the user's home (starting point of the directory explorer).
@@ -80,6 +84,8 @@ type Config struct {
 	ClaudeUsageURL string
 	// CodexSessionsDir is the folder of the Codex session rollouts (IWF_CODEX_SESSIONS_DIR).
 	CodexSessionsDir string
+	// CodexThreadsDir stores each task's codex thread id (to resume the chat).
+	CodexThreadsDir string
 	// ASRModelDir is the folder of the pre-converted Qwen3-ASR model that transcribes the recorded prompts.
 	ASRModelDir string
 	// PiAgentDir is the agent directory of pi (PI_CODING_AGENT_DIR, default ~/.pi/agent). The btw forks of pi find the
@@ -144,6 +150,8 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		CursorSessionsDir:  filepath.Join(dataDir, defaultCursorSessionsDir),
 		AgyBin:             valueOr(getenv("IWF_AGY_BIN"), defaultAgyBin),
 		AgySessionsDir:     filepath.Join(dataDir, defaultAgySessionsDir),
+		CodexThreadsDir:    filepath.Join(dataDir, defaultCodexThreadsDir),
+		CodexBin:           valueOr(getenv("IWF_CODEX_BIN"), defaultCodexBin),
 		WorktreesDir:       filepath.Join(dataDir, defaultWorktreesDir),
 		HomeDir:            home,
 		GentlePiConfigHome: valueOr(getenv("IWF_GENTLE_PI_CONFIG_HOME"), filepath.Join(home, defaultGentlePiConfigDir)),

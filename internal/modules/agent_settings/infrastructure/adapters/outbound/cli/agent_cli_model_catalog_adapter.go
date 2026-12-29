@@ -125,6 +125,8 @@ func (a *AgentCLIModelCatalogAdapter) list(ctx context.Context, runtime models.A
 		return listCursorModels(ctx, bin, os.Environ(), cursorCatalogTimeout)
 	case models.RuntimeAgy:
 		return listAgyModels(ctx, bin, os.Environ(), agyCatalogTimeout)
+	case models.RuntimeCodex:
+		return listCodexModels(ctx, bin, os.Environ(), codexCatalogTimeout)
 	default:
 		return a.runListModels(ctx, bin)
 	}

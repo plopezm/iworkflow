@@ -45,22 +45,23 @@ module.exports = {
       },
     },
     {
-      name: 'Integraciones lista Jira, GitLab, GitHub y Engram, y cada sección se abre',
+      name: 'Integraciones lista todas sus secciones, y cada una se abre',
       fn: async (ctx) => {
         await ctx.page.setViewportSize(PHONE);
         await ctx.goto('/settings');
         await tab(ctx, 'Integraciones').click();
         await tab(ctx, 'Jira').waitFor({ timeout: 10000 });
         const names = await tabNames(ctx);
-        ctx.assert(JSON.stringify(names.slice(3)) === JSON.stringify(['Jira', 'GitLab', 'GitHub', 'Engram']), `secciones inesperadas: ${names.slice(3)}`);
+        const sections = ['Jira', 'GitLab', 'GitHub', 'Cuentas en la nube', 'Engram', 'Nodos relay'];
+        ctx.assert(JSON.stringify(names.slice(3)) === JSON.stringify(sections), `secciones inesperadas: ${names.slice(3)}`);
         ctx.assert(JSON.stringify(await selected(ctx)) === JSON.stringify(['Integraciones', 'Jira']), `selección inesperada: ${await selected(ctx)}`);
         await shot(ctx, 'settings-groups-2-integraciones-jira.png');
-        for (const name of ['GitLab', 'GitHub', 'Engram']) {
+        for (const name of sections.slice(1)) {
           await tab(ctx, name).click();
           await page(ctx).locator('[role=tab][aria-selected=true]', { hasText: name }).waitFor({ timeout: 10000 });
           ctx.assert((await selected(ctx))[0] === 'Integraciones', `${name} debe seguir dentro de Integraciones`);
         }
-        await shot(ctx, 'settings-groups-3-integraciones-engram.png');
+        await shot(ctx, 'settings-groups-3-integraciones-ultima.png');
       },
     },
     {

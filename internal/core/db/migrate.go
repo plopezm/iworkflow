@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 
 	"github.com/pressly/goose/v3"
 )
@@ -33,18 +35,129 @@ func Migrate(ctx context.Context, handle *sql.DB) error {
 	if err := adoptDieselHistory(ctx, handle); err != nil {
 		return err
 	}
-	files, err := MigrationsFS()
+	migrator, err := NewMigrator(handle)
 	if err != nil {
 		return err
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
-	if err != nil {
-		return fmt.Errorf("create migration provider: %w", err)
-	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := migrator.Up(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
 	return nil
+}
+
+// Migrator steps through the migrations of one database. Every run has the foreign key handling of Migrate, which a migration
+// that rebuilds a parent table needs (see suspendForeignKeys). Code that steps the schema, such as the tests of the upgrades,
+// goes through it rather than through goose directly.
+type Migrator struct {
+	handle   *sql.DB
+	provider *goose.Provider
+}
+
+// NewMigrator returns the migrator of a database, over the embedded migrations.
+func NewMigrator(handle *sql.DB) (*Migrator, error) {
+	files, err := MigrationsFS()
+	if err != nil {
+		return nil, err
+	}
+	return NewMigratorFS(handle, files)
+}
+
+// NewMigratorFS returns the migrator of a database over the given migrations. Tests use it to run a changed migration.
+func NewMigratorFS(handle *sql.DB, files fs.FS) (*Migrator, error) {
+	provider, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
+	if err != nil {
+		return nil, fmt.Errorf("create migration provider: %w", err)
+	}
+	return &Migrator{handle: handle, provider: provider}, nil
+}
+
+// Up applies every pending migration.
+func (m *Migrator) Up(ctx context.Context) ([]*goose.MigrationResult, error) {
+	return suspended(ctx, m.handle, func() ([]*goose.MigrationResult, error) { return m.provider.Up(ctx) })
+}
+
+// UpTo applies the pending migrations up to version.
+func (m *Migrator) UpTo(ctx context.Context, version int64) ([]*goose.MigrationResult, error) {
+	return suspended(ctx, m.handle, func() ([]*goose.MigrationResult, error) { return m.provider.UpTo(ctx, version) })
+}
+
+// Down reverts the last applied migration.
+func (m *Migrator) Down(ctx context.Context) (*goose.MigrationResult, error) {
+	return suspended(ctx, m.handle, func() (*goose.MigrationResult, error) { return m.provider.Down(ctx) })
+}
+
+// DownTo reverts every migration above version.
+func (m *Migrator) DownTo(ctx context.Context, version int64) ([]*goose.MigrationResult, error) {
+	return suspended(ctx, m.handle, func() ([]*goose.MigrationResult, error) { return m.provider.DownTo(ctx, version) })
+}
+
+// suspended runs one step with foreign keys suspended, then checks the database and restores the keys.
+func suspended[T any](ctx context.Context, handle *sql.DB, step func() (T, error)) (T, error) {
+	var zero T
+	restore, err := suspendForeignKeys(ctx, handle)
+	if err != nil {
+		return zero, err
+	}
+	result, stepErr := step()
+	return result, errors.Join(stepErr, restore())
+}
+
+// suspendForeignKeys turns enforcement off for a run of migrations. SQLite ignores the pragma inside a transaction, and a
+// migration that rebuilds a parent table drops it: with the keys on, the drop deletes every child row (CASCADE) or is refused
+// (RESTRICT). The pool is held to one connection for the run, so the pragma reaches every statement of it. The returned
+// function turns the keys back on. A broken reference is only logged: the rebuilds guard their own references inside their
+// transaction (see the codex provider migration), so a run never commits a break, and a reference that was already broken must
+// not stop the start. It restores the pool size either way.
+func suspendForeignKeys(ctx context.Context, handle *sql.DB) (func() error, error) {
+	previous := handle.Stats().MaxOpenConnections
+	handle.SetMaxOpenConns(1)
+	if _, err := handle.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		handle.SetMaxOpenConns(previous)
+		return nil, fmt.Errorf("turn foreign keys off for the migrations: %w", err)
+	}
+	return func() error {
+		defer handle.SetMaxOpenConns(previous)
+		if _, err := handle.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+			return fmt.Errorf("turn foreign keys on after the migrations: %w", err)
+		}
+		broken, err := foreignKeyViolations(ctx, handle)
+		if err != nil {
+			return err
+		}
+		if len(broken) > 0 {
+			slog.Warn("database has references to rows that do not exist", "table", broken[0].table, "parent", broken[0].parent, "count", len(broken))
+		}
+		return nil
+	}, nil
+}
+
+// violation is one reference that points at no row: the table that holds it and the table it should point at.
+type violation struct {
+	table  string
+	parent string
+}
+
+// foreignKeyViolations lists the references that point at no row.
+func foreignKeyViolations(ctx context.Context, handle *sql.DB) ([]violation, error) {
+	rows, err := handle.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return nil, fmt.Errorf("check foreign keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var found []violation
+	for rows.Next() {
+		var v violation
+		var rowID sql.NullInt64
+		var keyID int
+		if err := rows.Scan(&v.table, &rowID, &v.parent, &keyID); err != nil {
+			return nil, fmt.Errorf("check foreign keys: %w", err)
+		}
+		found = append(found, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("check foreign keys: %w", err)
+	}
+	return found, nil
 }
 
 // adoptDieselHistory copies Diesel's applied versions into goose's version table when the

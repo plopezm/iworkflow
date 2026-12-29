@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"path/filepath"
 
+	"iworkflow/internal/core/clilogin"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/inbound"
@@ -31,6 +32,7 @@ type moduleSettings struct {
 	tasks           outbound.BotTasks
 	registry        outbound.WorkspaceRegistry
 	appAddrs        []netip.AddrPort
+	logins          *clilogin.Runner
 	managedSearch   bool
 	logger          *slog.Logger
 	firstRunGate    inbound.FirstRunGate

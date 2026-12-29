@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/relayproto"
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
@@ -19,6 +20,8 @@ type fakeNodeAgents struct {
 	mu       sync.Mutex
 	launched []nodeLaunch
 	err      error
+	// refuseHooks makes the node refuse any launch that names a hook, as a node that predates the hook kind does.
+	refuseHooks bool
 }
 
 type nodeLaunch struct {
@@ -31,6 +34,9 @@ func (f *fakeNodeAgents) SpawnOnNode(_ context.Context, taskID models.TaskID, pr
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return "", f.err
+	}
+	if f.refuseHooks && program.Hook != "" {
+		return "", &relayproto.RemoteError{Status: 400, Code: relayproto.CodeInvalidRequest, Message: "this node does not install the hook"}
 	}
 	f.launched = append(f.launched, nodeLaunch{taskID: taskID, program: program})
 	return "node-session", nil

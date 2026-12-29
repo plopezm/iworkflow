@@ -79,15 +79,15 @@ func TestInvalidProfileNameIsRejected(t *testing.T) {
 }
 
 func TestInvalidThinkingLevelIsRejected(t *testing.T) {
-	_, err := dto.AgentSettingsDTO{Thinking: stringPointer("ultra")}.ToAgentSettings()
+	_, err := dto.AgentSettingsDTO{Thinking: stringPointer("turbo")}.ToAgentSettings()
 
-	require.EqualError(t, err, "nivel de razonamiento inválido: ultra")
+	require.EqualError(t, err, "nivel de razonamiento inválido: turbo")
 }
 
 func TestInvalidRuntimeIsRejected(t *testing.T) {
-	_, err := dto.AgentSettingsDTO{Runtime: stringPointer("codex")}.ToAgentSettings()
+	_, err := dto.AgentSettingsDTO{Runtime: stringPointer("copilot")}.ToAgentSettings()
 
-	require.EqualError(t, err, "runtime de agente inválido: codex")
+	require.EqualError(t, err, "runtime de agente inválido: copilot")
 }
 
 func TestLimitsRoundTripThroughDTO(t *testing.T) {
@@ -131,8 +131,8 @@ func TestValidationOrderIsProfileThinkingRuntimeMemoryCPU(t *testing.T) {
 	// Every field is invalid: the first failing check in the contract order decides the message.
 	_, err := dto.AgentSettingsDTO{
 		Profile:         stringPointer("bad profile"),
-		Thinking:        stringPointer("ultra"),
-		Runtime:         stringPointer("codex"),
+		Thinking:        stringPointer("turbo"),
+		Runtime:         stringPointer("copilot"),
 		MemoryLimitMB:   uint32Pointer(0),
 		CPULimitPercent: uint32Pointer(0),
 	}.ToAgentSettings()
@@ -196,9 +196,9 @@ func TestThinkingLevelIDsWithoutAChosenAgentAreEmpty(t *testing.T) {
 }
 
 func TestThinkingLevelIDsRejectUnknownRuntimeWithTheDomainMessage(t *testing.T) {
-	_, err := dto.ThinkingLevelIDs(stringPointer("codex"))
+	_, err := dto.ThinkingLevelIDs(stringPointer("copilot"))
 
-	require.EqualError(t, err, "runtime de agente inválido: codex")
+	require.EqualError(t, err, "runtime de agente inválido: copilot")
 }
 
 func TestRuntimeIDsKeepTheOrderOfTheRuntimesReceived(t *testing.T) {

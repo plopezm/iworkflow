@@ -149,7 +149,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 	catalog := &switchCatalog{}
 	search := &switchSearch{status: outbound.LocalSearchStatus{Phase: outbound.LocalSearchDisabled}}
 	consent := persistence.NewSearchConsent(db)
-	handlers := inbound.NewHandlers(inbound.UseCases{
+	handlers := inbound.NewHandlers(withSubscriptionLogins(inbound.UseCases{
 		LocalSearch:          search,
 		SetLocalSearch:       application.NewSetLocalSearch(consent, nil),
 		GetSearchConsent:     application.NewGetLocalSearchConsent(consent),
@@ -189,7 +189,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		TestMCPServer:        application.NewTestMCPServer(mcpDeps),
 		MarkMCPTools:         application.NewMarkMCPTools(mcpDeps),
 		Workspaces:           application.NewWorkspaceAccess(application.WorkspaceAccessDeps{Access: persistence.NewWorkspaceAccess(db), Catalog: catalog, Policy: models.WorkspacePolicy{DataDir: t.TempDir(), Home: t.TempDir()}}),
-	})
+	}, repo))
 	r := chi.NewRouter()
 	// The same guard the app puts in front of every route: a cross-site write never reaches the handlers.
 	r.Use(prefsinbound.RejectCrossSiteWrites)

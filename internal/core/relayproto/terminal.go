@@ -31,6 +31,11 @@ const TerminalHookClaude string = "claude"
 // program. The events are the lines the extension appends, so the master reads them as it reads a local run.
 const TerminalHookPi string = "pi"
 
+// TerminalHookCodex names the codex status hooks of a launch: the node writes the hook block into the codex config of its own
+// codex home, approved by the user in codex's review, and sets the events file of the launch in the environment. The events
+// are the lines the hooks append, so the master reads them as it reads a local run.
+const TerminalHookCodex string = "codex"
+
 // CodeProgramNotFound refuses a launch whose program the node does not have. The node resolves the program by its name,
 // so the message names the program to install or configure on that node (S14).
 const CodeProgramNotFound ErrorCode = "program_not_found"

@@ -253,9 +253,9 @@ func TestRejectedChangeReturnsTheStoredBarWithAnOutOfBandNotice(t *testing.T) {
 func TestInvalidThinkingLevelIsRejectedWithItsMessage(t *testing.T) {
 	h := newHarness(t, &fakeRepository{})
 
-	body := h.post(t, "/agent-settings/thinking", url.Values{"value": {"ultra"}}).Body.String()
+	body := h.post(t, "/agent-settings/thinking", url.Values{"value": {"turbo"}}).Body.String()
 
-	require.Contains(t, body, "nivel de razonamiento inválido: ultra")
+	require.Contains(t, body, "nivel de razonamiento inválido: turbo")
 }
 
 func TestFailedSaveIsReportedInTheNotice(t *testing.T) {
@@ -359,7 +359,7 @@ func TestJSONPutMapsDomainErrorsToStatusAndMessage(t *testing.T) {
 		status  int
 		message string
 	}{
-		"invalid runtime":        {`{"runtime":"codex"}`, http.StatusBadRequest, "runtime de agente inválido: codex"},
+		"invalid runtime":        {`{"runtime":"copilot"}`, http.StatusBadRequest, "runtime de agente inválido: copilot"},
 		"invalid profile":        {`{"profile":"bad name"}`, http.StatusBadRequest, "nombre de perfil inválido: bad name"},
 		"zero limit":             {`{"memory_limit_mb":0}`, http.StatusBadRequest, "límite de recursos inválido: el límite de memoria debe ser mayor que 0"},
 		"unknown profile":        {`{"profile":"Ghost"}`, http.StatusUnprocessableEntity, "perfil no encontrado: Ghost"},
@@ -387,12 +387,12 @@ func TestJSONListsReplaceTheRustServerFunctions(t *testing.T) {
 	h := newHarness(t, &fakeRepository{})
 
 	runtimes := h.get(t, "/api/agent-settings/runtimes")
-	require.JSONEq(t, `["gentle-shell","pi","claude","cursor","agy"]`, runtimes.Body.String())
+	require.JSONEq(t, `["gentle-shell","pi","claude","cursor","agy","codex"]`, runtimes.Body.String())
 
 	levels := h.get(t, "/api/agent-settings/thinking-levels?runtime=claude")
 	require.JSONEq(t, `["low","medium","high","xhigh","max"]`, levels.Body.String())
 
-	badLevels := h.get(t, "/api/agent-settings/thinking-levels?runtime=codex")
+	badLevels := h.get(t, "/api/agent-settings/thinking-levels?runtime=copilot")
 	require.Equal(t, http.StatusBadRequest, badLevels.Code)
 
 	noAgentModels := h.get(t, "/api/agent-settings/models")

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"testing"
 
-	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -80,9 +79,7 @@ func TestMigrationDownRefusesWhileClaudeCodeRowsExistAndRedoKeepsBots(t *testing
 	_, err := handle.Exec(`INSERT INTO bots (id, name, chat_provider_id, chat_model, workdir) VALUES ('b1', 'Bot', 'oa', 'm', '/work')`)
 	require.NoError(t, err)
 
-	files, err := db.MigrationsFS()
-	require.NoError(t, err)
-	provider, err := goose.NewProvider(goose.DialectSQLite3, handle, files)
+	provider, err := db.NewMigrator(handle)
 	require.NoError(t, err)
 	// Migrations newer than claude-code (the bot schedules) are stepped back first, so the step under test is claude-code's.
 	_, err = provider.DownTo(ctx, 20261224160000)

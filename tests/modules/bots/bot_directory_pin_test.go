@@ -165,9 +165,9 @@ func TestBotDirectoryRecordUpgradeKeepsBotsAndRecordsNothing(t *testing.T) {
 	_, err = handle.ExecContext(ctx, `UPDATE bots SET workdir_real = 'relative' WHERE id = 'b1'`)
 	assert.Error(t, err, "the record must be an absolute path")
 
-	// The cloud account secrets, cloud accounts, search consent, MCP revision and MCP servers steps are newer than the record:
-	// they revert first, then the record.
-	for range 6 {
+	// The codex kind, cloud account secrets, cloud accounts, search consent, MCP revision and MCP servers steps are newer than the
+	// record: they revert first, then the record.
+	for range 7 {
 		_, err = provider.Down(ctx)
 		require.NoError(t, err)
 	}

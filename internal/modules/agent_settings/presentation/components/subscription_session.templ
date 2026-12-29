@@ -1,0 +1,48 @@
+package components
+
+import ui "iworkflow/internal/core/components"
+
+// SubscriptionSessionSlot is the listener of the sign-in of one runtime, in the agent card. It loads its state on load, when
+// asked for it (the refresh event), and polls it while a sign-in runs. Every answer morphs its body, so the listener stays on
+// the page and its polling is not lost. data-agent-session-slot marks it for the morph hook that keeps its body through a card
+// re-render (web/static/js/agent_session_slot.js).
+templ SubscriptionSessionSlot(runtime string) {
+	<div id={ subscriptionSessionID(runtime) } data-agent-session-slot class="stack gap-1.5 rounded-md border border-border p-2.5" hx-get={ SubscriptionSessionPath(runtime) } hx-trigger={ "load, " + subscriptionRefreshEvent + ", " + subscriptionPollTrigger } hx-swap="morph:innerHTML" hx-sync="this:replace" hx-disinherit="hx-swap"></div>
+}
+
+// SubscriptionSessionBody is what the listener shows and what its answers carry: the state, the sign-in in progress with its
+// link and code field, and the actions the state allows. The code field is kept while it has focus (bots_provider_login.js).
+templ SubscriptionSessionBody(view SubscriptionView) {
+	if view.State == subscriptionSigningIn {
+		<span class="session-signing-in" hidden></span>
+	}
+	<div class="row gap-2 flex-wrap">
+		<span class="text-xs font-medium">{ view.Runtime }</span>
+		<span class="badge badge-muted">{ subscriptionStateText(ctx, view.State) }</span>
+	</div>
+	if view.State == subscriptionSigningIn {
+		if view.URL != "" {
+			<a class="break-all text-xs underline" href={ templ.SafeURL(view.URL) } target="_blank" rel="noopener noreferrer">{ msgSubscriptionLink.T(ctx) }</a>
+		}
+		<p class="muted text-xs">{ msgSubscriptionHint.T(ctx) }</p>
+		if view.AcceptsCode {
+			<form class="row gap-2 flex-wrap items-end" hx-post={ SubscriptionCodePath(view.Runtime) } hx-target={ subscriptionSessionTarget(view.Runtime) } hx-swap="morph:innerHTML" data-provider-login-code>
+				<label class="stack gap-1 text-xs">
+					<span>{ msgSubscriptionCodeField.T(ctx) }</span>
+					<input type="text" name="code" class="input" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required data-login-code/>
+				</label>
+				<button type="submit" class="btn-primary">{ msgSubscriptionSendCode.T(ctx) }</button>
+			</form>
+		}
+		<button type="button" class="btn-ghost" hx-post={ SubscriptionCancelPath(view.Runtime) } hx-target={ subscriptionSessionTarget(view.Runtime) } hx-swap="morph:innerHTML">{ msgSubscriptionCancel.T(ctx) }</button>
+	}
+	if view.State == subscriptionNotConnected || view.State == subscriptionFailed {
+		<button type="button" class="btn-secondary" hx-post={ SubscriptionLoginPath(view.Runtime) } hx-target={ subscriptionSessionTarget(view.Runtime) } hx-swap="morph:innerHTML">{ subscriptionSignInText(ctx, view.State) }</button>
+	}
+	if view.StatusError != "" {
+		@ui.ErrorText(view.StatusError)
+	}
+	if view.Failure != "" {
+		@ui.ErrorText(msgSubscriptionActionFailed.T(ctx) + " " + view.Failure)
+	}
+}

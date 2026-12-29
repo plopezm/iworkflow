@@ -95,6 +95,13 @@ mkdir -p "$IWF_HOME_DIR/models"
 
 # Isolated home: gentle-pi config, pi agents and the database live under $WORK.
 mkdir -p "$WORK/home/.config/gentle-pi" "$WORK/tmp"
+# The bot providers of the claude kind look `claude` up on the PATH (docs/bots.md). The server gets a stand-in in front of it, so
+# no sign-in reaches the real CLI: the stand-in is signed in by default (no session file under $HOME/.fake-claude) and the login
+# suite signs it out and back in itself. tests/fixtures/fake_claude_login.sh explains its states.
+mkdir -p "$WORK/cli-bin"
+ln -sf "$ROOT/tests/fixtures/fake_claude_login.sh" "$WORK/cli-bin/claude"
+# The codex kind looks `codex` up the same way; tests/fixtures/fake_codex.sh stands in for the login and the exec of the CLI.
+ln -sf "$ROOT/tests/fixtures/fake_codex.sh" "$WORK/cli-bin/codex"
 # Fake subscription logins for the usage bar: a Claude OAuth credentials file (read by the usage mock, which accepts
 # any token) and one Codex rollout whose rate_limits give the bar its warn (75 %) and critical (95 %) levels.
 python3 -I - "$WORK/home" <<'PY'
@@ -182,7 +189,7 @@ FAKE_MCP_PORT="$(free_port)"
 # server the background process itself, so the trap stops it. stdout and stderr both go to server.log.
 (
   cd "$WORK"
-  exec env -i PATH="$ROOT/end2end/go/fake_engram:$PATH" IWF_E2E_FAKE_ENGRAM_LOG="$WORK/fake-engram-launches.log" IWF_E2E_FAKE_ENGRAM_TOKEN="$FAKE_ENGRAM_TOKEN" HOME="$WORK/home" TMPDIR="$WORK/tmp" \
+  exec env -i PATH="$WORK/cli-bin:$ROOT/end2end/go/fake_engram:$PATH" IWF_E2E_FAKE_ENGRAM_LOG="$WORK/fake-engram-launches.log" IWF_E2E_FAKE_ENGRAM_TOKEN="$FAKE_ENGRAM_TOKEN" HOME="$WORK/home" TMPDIR="$WORK/tmp" \
     GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@localhost \
     GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@localhost \
     IWF_HOME="$IWF_HOME_DIR" \
@@ -198,6 +205,7 @@ FAKE_MCP_PORT="$(free_port)"
     IWF_PI_BIN="${IWF_E2E_PI_BIN:-$ROOT/end2end/go/fake_pi.py}" \
     IWF_CURSOR_BIN="$ROOT/tests/fixtures/smoke_cursor.sh" \
     IWF_CLAUDE_BIN="$ROOT/tests/fixtures/smoke_claude.sh" \
+    IWF_CODEX_BIN="$ROOT/tests/fixtures/fake_codex.sh" \
     "$WORK/iworkflow" --addr "127.0.0.1:$PORT" --site-root "$ROOT/web/static" > "$WORK/server.log" 2>&1
 ) &
 SERVER_PID=$!
@@ -247,6 +255,10 @@ export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"
 # The relay suite reads the master certificate of the server from IWF_HOME/relay and starts the irelay binary.
 export IWF_E2E_IWF_HOME="$IWF_HOME_DIR"
 export IWF_E2E_IRELAY_BIN="$WORK/irelay"
+# The codex TUI of the terminal tests (agent_codex_terminal.e2e.cjs) records its arguments in the CODEX_HOME of the server.
+export IWF_E2E_CODEX_STATE="$WORK/home/.codex"
+# The chat of codex (agent_codex_chat.e2e.cjs) reads the requests the fake app-server received from this log.
+export IWF_E2E_CODEX_APP_SERVER_LOG="$WORK/home/.codex/app-server-requests.log"
 # Screenshots of the suites that take them (usage_limits): kept with the run logs.
 export SMOKE_SCREENSHOT_DIR="$RUN_DIR/screenshots"
 mkdir -p "$SMOKE_SCREENSHOT_DIR"

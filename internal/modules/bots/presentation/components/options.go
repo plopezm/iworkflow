@@ -40,6 +40,7 @@ func kindOptions(ctx context.Context) []ui.FormOption {
 		{Value: "openai", Label: msgKindOpenAI.T(ctx)},
 		{Value: "anthropic", Label: msgKindAnthropic.T(ctx)},
 		{Value: "claude-code", Label: msgKindClaudeCode.T(ctx)},
+		{Value: "codex", Label: msgKindCodex.T(ctx)},
 	}
 }
 

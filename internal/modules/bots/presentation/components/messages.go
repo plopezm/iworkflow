@@ -20,6 +20,7 @@ var (
 	msgProviderKind          = i18n.Msg{En: "Protocol", Es: "Protocolo", Zh: "Protocol", De: "Protocol", Fr: "Protocol"}
 	msgKindOpenAI            = i18n.Msg{En: "OpenAI-compatible (OpenAI, Ollama, LM Studio)", Es: "Compatible con OpenAI (OpenAI, Ollama, LM Studio)", Zh: "OpenAI-compatible (OpenAI, Ollama, LM Studio)", De: "OpenAI-compatible (OpenAI, Ollama, LM Studio)", Fr: "OpenAI-compatible (OpenAI, Ollama, LM Studio)"}
 	msgKindAnthropic         = i18n.Msg{En: "Anthropic API", Es: "API de Anthropic", Zh: "Anthropic API", De: "Anthropic API", Fr: "Anthropic API"}
+	msgKindCodex             = i18n.Msg{En: "Codex on this machine (your own login)", Es: "Codex en este equipo (tu propio inicio de sesión)", Zh: "Codex on this machine (your own login)", De: "Codex on this machine (your own login)", Fr: "Codex on this machine (your own login)"}
 	msgKindClaudeCode        = i18n.Msg{En: "Claude Code on this machine (your own login)", Es: "Claude Code en este equipo (tu propio inicio de sesión)", Zh: "Claude Code on this machine (your own login)", De: "Claude Code on this machine (your own login)", Fr: "Claude Code on this machine (your own login)"}
 	msgProviderCredential    = i18n.Msg{En: "Credential", Es: "Credencial", Zh: "Credential", De: "Credential", Fr: "Credential"}
 	msgCredAPIKey            = i18n.Msg{En: "API key", Es: "Clave de API", Zh: "API key", De: "API key", Fr: "API key"}
@@ -40,6 +41,20 @@ var (
 	msgRetired               = i18n.Msg{En: "Retired: Anthropic subscription tokens are no longer sent", Es: "Retirado: los tokens de suscripción de Anthropic ya no se envían", Zh: "Retired: Anthropic subscription tokens are no longer sent", De: "Retired: Anthropic subscription tokens are no longer sent", Fr: "Retired: Anthropic subscription tokens are no longer sent"}
 	msgProviderSaved         = i18n.Msg{En: "Provider saved.", Es: "Proveedor guardado.", Zh: "Provider saved.", De: "Provider saved.", Fr: "Provider saved."}
 	msgProviderDeleted       = i18n.Msg{En: "Provider deleted.", Es: "Proveedor eliminado.", Zh: "Provider deleted.", De: "Provider deleted.", Fr: "Provider deleted."}
+	msgSubscriptionNoKey     = i18n.Msg{En: "This provider signs in with its CLI: no key or credential is kept.", Es: "Este proveedor inicia sesión con su CLI: no se guarda ninguna clave ni credencial.", Zh: "This provider signs in with its CLI: no key or credential is kept.", De: "This provider signs in with its CLI: no key or credential is kept.", Fr: "This provider signs in with its CLI: no key or credential is kept."}
+	msgCLISession            = i18n.Msg{En: "CLI session", Es: "Sesión del CLI", Zh: "CLI session", De: "CLI session", Fr: "CLI session"}
+	msgSessionConnected      = i18n.Msg{En: "Signed in", Es: "Sesión iniciada", Zh: "Signed in", De: "Signed in", Fr: "Signed in"}
+	msgSessionNotConnected   = i18n.Msg{En: "Not signed in", Es: "Sin sesión iniciada", Zh: "Not signed in", De: "Not signed in", Fr: "Not signed in"}
+	msgSessionSigningIn      = i18n.Msg{En: "Signing in…", Es: "Iniciando sesión…", Zh: "Signing in…", De: "Signing in…", Fr: "Signing in…"}
+	msgSessionFailed         = i18n.Msg{En: "Sign-in failed or timed out", Es: "El inicio de sesión falló o caducó", Zh: "Sign-in failed or timed out", De: "Sign-in failed or timed out", Fr: "Sign-in failed or timed out"}
+	msgSessionNotInstalled   = i18n.Msg{En: "The CLI is not installed on this machine", Es: "El CLI no está instalado en este equipo", Zh: "The CLI is not installed on this machine", De: "The CLI is not installed on this machine", Fr: "The CLI is not installed on this machine"}
+	msgSignIn                = i18n.Msg{En: "Sign in", Es: "Iniciar sesión", Zh: "Sign in", De: "Sign in", Fr: "Sign in"}
+	msgSignInAgain           = i18n.Msg{En: "Sign in again", Es: "Volver a iniciar sesión", Zh: "Sign in again", De: "Sign in again", Fr: "Sign in again"}
+	msgCancelSignIn          = i18n.Msg{En: "Cancel sign-in", Es: "Cancelar el inicio de sesión", Zh: "Cancel sign-in", De: "Cancel sign-in", Fr: "Cancel sign-in"}
+	msgSignInLink            = i18n.Msg{En: "Open the authorization link", Es: "Abrir el enlace de autorización", Zh: "Open the authorization link", De: "Open the authorization link", Fr: "Open the authorization link"}
+	msgSignInHint            = i18n.Msg{En: "The browser opens on this machine. If it does not, open the link above.", Es: "El navegador se abre en este equipo. Si no se abre, abre el enlace de arriba.", Zh: "The browser opens on this machine. If it does not, open the link above.", De: "The browser opens on this machine. If it does not, open the link above.", Fr: "The browser opens on this machine. If it does not, open the link above."}
+	msgCodeField             = i18n.Msg{En: "Code from the browser", Es: "Código del navegador", Zh: "Code from the browser", De: "Code from the browser", Fr: "Code from the browser"}
+	msgSendCode              = i18n.Msg{En: "Send code", Es: "Enviar código", Zh: "Send code", De: "Send code", Fr: "Send code"}
 	msgActionFailed          = i18n.Msg{En: "The action failed:", Es: "La acción falló:", Zh: "The action failed:", De: "The action failed:", Fr: "The action failed:"}
 )
 
@@ -50,6 +65,8 @@ func kindText(ctx context.Context, kind string) string {
 		return msgKindAnthropic.T(ctx)
 	case "claude-code":
 		return msgKindClaudeCode.T(ctx)
+	case "codex":
+		return msgKindCodex.T(ctx)
 	default:
 		return msgKindOpenAI.T(ctx)
 	}

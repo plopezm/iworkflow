@@ -20,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
+	"iworkflow/internal/core/clilogin"
 	"iworkflow/internal/core/components"
 	"iworkflow/internal/core/config"
 	"iworkflow/internal/core/dock"
@@ -124,6 +125,7 @@ type App struct {
 	codeHosting   *codehostingdi.Module
 	summaries     *summariesdi.Module
 	bots          *botsdi.Module
+	cliLogins     *clilogin.Runner
 	cloudAccounts *cloudaccountsdi.Module
 	projectTree   *projecttreedi.Module
 	loops         *taskLoops
@@ -184,6 +186,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		AgentChoice: agentChoice,
 	})
 	notices := notify.NewHub()
+	// The CLI sign-ins of the subscription providers and of the agent settings run in one runner: Shutdown ends them with the
+	// rest of the app, and at most one sign-in runs per CLI.
+	cliLogins := clilogin.NewRunner()
 	settings := agentsettingsdi.NewModule(agentsettingsdi.Dependencies{
 		Notifier:           settingsNotifier{hub: notices},
 		DB:                 deps.DB,
@@ -192,6 +197,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		CursorBin:          deps.Config.CursorBin,
 		ClaudeBin:          deps.Config.ClaudeBin,
 		AgyBin:             deps.Config.AgyBin,
+		CodexBin:           deps.Config.CodexBin,
+		CLILogins:          cliLogins,
 		GentlePiConfigHome: deps.Config.GentlePiConfigHome,
 		Logger:             deps.Logger,
 	})
@@ -245,6 +252,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 			CursorSessionsDir: deps.Config.CursorSessionsDir,
 			Agy:               deps.Config.AgyBin,
 			AgySessionsDir:    deps.Config.AgySessionsDir,
+			Codex:             deps.Config.CodexBin,
+			CodexThreadsDir:   deps.Config.CodexThreadsDir,
 			PiAgentDir:        deps.Config.PiAgentDir,
 			PiBtwExtensions:   deps.Config.PiBtwExtensions,
 		},
@@ -416,7 +425,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	}
 	// The managed search dialog waits for the mode and agent questions, which are the preferences' and agent settings'.
 	searchGate := &searchConsentGate{mode: prefs.IsDefaultAgentModeChosen, agent: agentChoice}
-	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil, managedSearch,
+	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil, botsdi.WithCLILogins(cliLogins), managedSearch,
 		botsdi.WithIntegrations(integrations...), botsdi.WithIntegrationSources(cloudBotSourceOf(cloudAccounts)),
 		botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
 		botsdi.WithTasks(newBotTasks(tasks)),
@@ -466,6 +475,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		codeHosting:   codeHosting,
 		summaries:     summaries,
 		bots:          bots,
+		cliLogins:     cliLogins,
 		projectTree:   projectTree,
 		loops:         newTaskLoops(),
 		warmRuntimes:  settings.WarmRuntimes,
@@ -505,6 +515,12 @@ func (a *App) shutdownSteps() []shutdownStep {
 		{name: "free the transcription model", run: a.transcription.Shutdown},
 		{name: "close the cloud sign-ins", run: func(context.Context) error { return a.cloudAccounts.Close() }},
 		{name: "shutdown terminals", run: a.terminal.Shutdown},
+		{name: "stop the CLI sign-ins", run: func(context.Context) error {
+			if a.cliLogins != nil {
+				a.cliLogins.Close()
+			}
+			return nil
+		}},
 	}
 }
 

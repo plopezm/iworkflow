@@ -87,8 +87,14 @@ func RunHook(stdin io.Reader, events string) error {
 	if err != nil {
 		return fmt.Errorf("read hook input: %w", err)
 	}
+	return appendEvents(Translate(payload), events)
+}
+
+// appendEvents appends the events in order to the events file. A dialog_end is written only while a permission dialog is
+// open (see RunHook), so it is shared by every program whose hooks translate to these events.
+func appendEvents(list []Event, events string) error {
 	marker := filepath.Join(filepath.Dir(events), dialogMarkerName)
-	for _, event := range Translate(payload) {
+	for _, event := range list {
 		switch event.Type {
 		case "dialog_start":
 			if err := os.WriteFile(marker, nil, eventsMode); err != nil {

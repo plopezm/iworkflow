@@ -13,7 +13,7 @@ const AgentProgramsPath string = BasePath + "/agents"
 
 // KnownAgentPrograms are the agent programs a master asks a node about, by the name a terminal launch names them with. A
 // program that is not in this list is not reported; the master only starts the ones it knows.
-var KnownAgentPrograms = []string{"claude", "pi", "gentle-shell"}
+var KnownAgentPrograms = []string{"claude", "pi", "gentle-shell", "codex"}
 
 // AgentProgram is one known program and whether the node can run it: it resolves on the node's PATH or through an
 // operator override (irelay --agent-bin).

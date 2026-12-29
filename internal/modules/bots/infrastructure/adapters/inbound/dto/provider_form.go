@@ -38,18 +38,24 @@ func DecodeProviderForm(r *http.Request) (ProviderForm, error) {
 	}, nil
 }
 
-// Input is the use case input of the form. An empty Credential keeps the stored kind on update. A Claude Code provider has no
-// credential (the claude CLI keeps its own login), and the editor always sends the default key for it, so that default is
-// dropped. Any other chosen credential is passed on, so the domain refuses it rather than ignoring the user's choice.
+// Input is the use case input of the form. An empty Credential keeps the stored kind on update. A subscription provider (Claude
+// Code, Codex) has no key and no base URL (its CLI keeps the login), and the editor hides those fields for it while still
+// submitting them, so the form drops them. The editor also always sends the default key kind for it, which is dropped too. Any
+// other credential is passed on: a subscription kind has none, so the domain refuses it, and a stored token is never discarded
+// silently. The other kinds pass on what the user chose, so the use case and the domain check it.
 func (f ProviderForm) Input() application.ProviderInput {
-	credential := models.CredentialKind(f.Credential)
-	if models.ProviderKind(f.Kind) == models.KindClaudeCode && (credential == "" || credential == models.CredentialAPIKey) {
-		credential = ""
+	kind := models.ProviderKind(f.Kind)
+	if models.IsSubscription(kind) {
+		credential := models.CredentialKind(f.Credential)
+		if credential == models.CredentialAPIKey {
+			credential = ""
+		}
+		return application.ProviderInput{Name: f.Name, Kind: kind, Credential: credential}
 	}
 	return application.ProviderInput{
 		Name:        f.Name,
-		Kind:        models.ProviderKind(f.Kind),
-		Credential:  credential,
+		Kind:        kind,
+		Credential:  models.CredentialKind(f.Credential),
 		BaseURL:     f.BaseURL,
 		Secret:      f.Secret,
 		ClearSecret: f.ClearSecret,

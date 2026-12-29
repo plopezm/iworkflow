@@ -17,7 +17,7 @@ func TestStatusOfClassifiesDomainErrors(t *testing.T) {
 	}{
 		"invalid profile":      {agenterrors.InvalidProfileName("x y"), http.StatusBadRequest},
 		"invalid thinking":     {agenterrors.InvalidThinkingLevel("ultra"), http.StatusBadRequest},
-		"invalid runtime":      {agenterrors.InvalidRuntime("codex"), http.StatusBadRequest},
+		"invalid runtime":      {agenterrors.InvalidRuntime("copilot"), http.StatusBadRequest},
 		"invalid limit":        {agenterrors.InvalidLimit("zero"), http.StatusBadRequest},
 		"model not found":      {agenterrors.ModelNotFound("a", "b"), http.StatusUnprocessableEntity},
 		"profile not found":    {agenterrors.ProfileNotFound("Ghost"), http.StatusUnprocessableEntity},

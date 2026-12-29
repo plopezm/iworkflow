@@ -52,19 +52,23 @@ func TestSaveClaudeCodeProviderStoresNoKeyAndNoURL(t *testing.T) {
 	assert.False(t, providers[0].HasSecret())
 }
 
-// A key typed for a claude-code provider is refused, and the key is not echoed.
-func TestClaudeCodeProviderRefusesATypedKey(t *testing.T) {
+// A key typed for a claude-code provider is discarded, not refused: the field is hidden for the kind, so the user cannot clear it.
+// The key is never stored or echoed, and the provider saves without it.
+func TestClaudeCodeProviderDiscardsATypedKey(t *testing.T) {
 	f := newProviderFixture(t)
 	rec := f.do(t, http.MethodPost, state.ProviderSavePath, url.Values{
 		"name": {"Login"}, "kind": {"claude-code"}, "secret": {typedSecret},
 	})
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "stores no secret", "the refusal says why")
-	assert.NotContains(t, rec.Body.String(), typedSecret)
+	assert.Contains(t, rec.Body.String(), "Provider saved.")
+	assert.NotContains(t, rec.Body.String(), typedSecret, "the typed key is never echoed")
 
 	providers, err := f.repo.ListProviders(context.Background())
 	require.NoError(t, err)
-	assert.Empty(t, providers, "a refused save stores nothing")
+	require.Len(t, providers, 1)
+	assert.False(t, providers[0].HasSecret(), "the typed key is never stored")
+	assert.Empty(t, providers[0].Secret(), "the typed key is never kept in memory of the provider either")
+	assert.Equal(t, models.CredentialNone, providers[0].Credential())
 }
 
 // An Anthropic provider with no URL gets the public API URL, and its key is stored.
@@ -176,4 +180,18 @@ func TestSwitchingAStoredTokenProviderToClaudeCodeIsRefusedUntilTheCredentialCha
 	switched := storedProvider(t, f, "p1")
 	assert.Equal(t, models.KindClaudeCode, switched.Kind())
 	assert.False(t, switched.HasSecret(), "the stored token is dropped")
+}
+
+// TestClaudeCodeRowShowsItsCLISession: a claude-code row shows the session of its CLI (S2). The fake CLI of the fixture is
+// signed in, so the row says so and offers no sign-in.
+func TestClaudeCodeRowShowsItsCLISession(t *testing.T) {
+	f := newProviderFixture(t)
+	login, err := models.NewProvider("c2", "Session row", models.KindClaudeCode, "", "", "")
+	require.NoError(t, err)
+	require.NoError(t, f.repo.SaveProvider(context.Background(), login))
+
+	page := renderPage(t, f)
+	assert.Contains(t, page, "CLI session", "the row names the session")
+	assert.Contains(t, page, "Signed in", "a signed-in CLI shows as connected")
+	assert.NotContains(t, page, "/bots/providers/c2/session/login", "a signed-in CLI offers no sign-in")
 }

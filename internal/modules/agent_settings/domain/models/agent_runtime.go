@@ -13,17 +13,18 @@ const (
 	RuntimeClaude      AgentRuntime = "claude"
 	RuntimeCursor      AgentRuntime = "cursor"
 	RuntimeAgy         AgentRuntime = "agy"
+	RuntimeCodex       AgentRuntime = "codex"
 )
 
 // AllRuntimes lists every runtime in the order the selector shows them.
 func AllRuntimes() []AgentRuntime {
-	return []AgentRuntime{RuntimeGentleShell, RuntimePi, RuntimeClaude, RuntimeCursor, RuntimeAgy}
+	return []AgentRuntime{RuntimeGentleShell, RuntimePi, RuntimeClaude, RuntimeCursor, RuntimeAgy, RuntimeCodex}
 }
 
 // ParseAgentRuntime validates a runtime identifier.
 func ParseAgentRuntime(raw string) (AgentRuntime, error) {
 	switch AgentRuntime(raw) {
-	case RuntimeGentleShell, RuntimePi, RuntimeClaude, RuntimeCursor, RuntimeAgy:
+	case RuntimeGentleShell, RuntimePi, RuntimeClaude, RuntimeCursor, RuntimeAgy, RuntimeCodex:
 		return AgentRuntime(raw), nil
 	default:
 		return "", agenterrors.InvalidRuntime(raw) //nolint:wrapcheck // domain constructor returns a domain error

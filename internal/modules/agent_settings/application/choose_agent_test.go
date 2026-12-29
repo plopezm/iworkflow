@@ -80,7 +80,7 @@ func TestChooseAgentStoresAnInstalledAgentOnlyWhenNoneIsStored(t *testing.T) {
 		{
 			name:      "unknown identifier: refused before the scan",
 			installed: map[models.AgentRuntime]bool{models.RuntimePi: true},
-			raw:       "codex",
+			raw:       "copilot",
 			wantErr:   agenterrors.ErrInvalidRuntime,
 		},
 		{

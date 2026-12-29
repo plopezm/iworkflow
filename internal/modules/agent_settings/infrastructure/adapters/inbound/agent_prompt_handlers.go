@@ -49,7 +49,7 @@ func (h *Handlers) showAgentPrompt(w http.ResponseWriter, r *http.Request) {
 		emptyAnswer(w)
 		return
 	}
-	web.Render(w, r, http.StatusOK, components.AgentPrompt(runtimes, ""))
+	web.Render(w, r, http.StatusOK, components.AgentPrompt(runtimes, "")) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }
 
 // chooseAgentPrompt stores the agent picked in the dialog. The first answer is the one kept: when an agent is stored
@@ -81,7 +81,7 @@ func (h *Handlers) chooseFirstAgent(ctx context.Context, raw string) error {
 // renderAgentPrompt answers with the dialog and the reason the choice was refused.
 func (h *Handlers) renderAgentPrompt(w http.ResponseWriter, r *http.Request, reason string) {
 	runtimes := dto.RuntimeIDs(h.listRuntimes.Execute(r.Context()))
-	web.Render(w, r, http.StatusOK, components.AgentPrompt(runtimes, reason))
+	web.Render(w, r, http.StatusOK, components.AgentPrompt(runtimes, reason)) //nolint:contextcheck // templ components receive the request context at Render time; the linter cannot see through the closures
 }
 
 // emptyAnswer answers 200 with no body: the placeholder or the dialog swaps itself out with outerHTML.

@@ -81,7 +81,7 @@ func TestAgentHookRefusesAHookTheNodeDoesNotTranslate(t *testing.T) {
 	t.Parallel()
 	h, _ := nodeHandlerFor(t)
 	cases := map[string]relayproto.TerminalOpen{
-		"unknown hook":        {Name: "codex", Path: "ws/fix", Hook: "codex"},
+		"unknown hook":        {Name: "cursor", Path: "ws/fix", Hook: "cursor"},
 		"hook without a name": {Path: "ws/fix", Hook: relayproto.TerminalHookClaude},
 	}
 	for name, open := range cases {
@@ -181,4 +181,62 @@ func TestFailedRelaunchKeepsTheEventsOfTheTask(t *testing.T) {
 	content, err := os.ReadFile(events)
 	require.NoError(t, err)
 	assert.Equal(t, `{"type":"agent_start"}`+"\n", string(content))
+}
+
+// A codex launch on the node adds no argument: the node writes the codex hook block into the codex home of the node, and the
+// launch gets the events file of its task in the environment, under the node cache.
+func TestAgentHookInstallsTheCodexHookOfTheTaskOnTheNode(t *testing.T) {
+	h, root := nodeHandlerFor(t)
+	t.Setenv("CODEX_HOME", t.TempDir())
+
+	launch, err := h.hookArgs(relayproto.TerminalOpen{Name: "codex", Path: "ws/fix", Hook: relayproto.TerminalHookCodex})
+
+	require.NoError(t, err)
+	assert.Empty(t, launch.args)
+	assert.Empty(t, launch.files, "the hooks live in the codex config, not in a file of the launch")
+	events := filepath.Join(root, cacheDirName, agentEventsDirName, EventsFileName("ws/fix"))
+	assert.Equal(t, []string{sidechannel.PiEventsEnv + "=" + events}, launch.env)
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	config, err := os.ReadFile(filepath.Join(os.Getenv("CODEX_HOME"), "config.toml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(config), "side-channel codex --event Stop")
+	assert.Contains(t, string(config), exe)
+}
+
+// A codex hook the node cannot write leaves the launch without events, and the launch goes on.
+func TestAgentHookFailureLeavesTheCodexLaunchWithoutEvents(t *testing.T) {
+	h, _ := nodeHandlerFor(t)
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("hooks.Stop = []\n"), 0o600))
+
+	launch, err := h.hookArgs(relayproto.TerminalOpen{Name: "codex", Path: "ws/fix", Hook: relayproto.TerminalHookCodex})
+
+	require.NoError(t, err, "the launch is not refused for its hooks")
+	assert.Empty(t, launch.env)
+	assert.Empty(t, launch.args)
+}
+
+// A node that opted out of the codex status hooks (IWF_CODEX_STATUS_HOOKS=off) launches codex without events, and the block a
+// former launch wrote into the codex config is removed, so codex runs none of its hooks.
+func TestAgentHookOptOutRemovesTheCodexBlockAndLaunchesWithoutEvents(t *testing.T) {
+	h, _ := nodeHandlerFor(t)
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	open := relayproto.TerminalOpen{Name: "codex", Path: "ws/fix", Hook: relayproto.TerminalHookCodex}
+	_, err := h.hookArgs(open)
+	require.NoError(t, err)
+	before, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	require.NoError(t, err)
+	require.Contains(t, string(before), "side-channel codex", "the first launch wrote the block")
+	t.Setenv(sidechannel.CodexStatusHooksEnv, "off")
+
+	launch, err := h.hookArgs(open)
+
+	require.NoError(t, err)
+	assert.Empty(t, launch.env, "an opted-out launch has no status events")
+	// The file held only the block, so removing the block removes the file: codex finds no hook of iworkflow in its home.
+	_, statErr := os.Stat(filepath.Join(home, "config.toml"))
+	assert.True(t, os.IsNotExist(statErr), "the block of a former launch is removed")
 }

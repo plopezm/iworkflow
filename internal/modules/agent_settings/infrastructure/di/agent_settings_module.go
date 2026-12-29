@@ -12,6 +12,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 
+	"iworkflow/internal/core/clilogin"
 	"iworkflow/internal/core/dock"
 	"iworkflow/internal/modules/agent_settings/application"
 	"iworkflow/internal/modules/agent_settings/domain/models"
@@ -35,6 +36,11 @@ type Dependencies struct {
 	CursorBin      string
 	ClaudeBin      string
 	AgyBin         string
+	// CodexBin is the Codex CLI executable: its models and its sign-in.
+	CodexBin string
+	// CLILogins runs the CLI sign-ins, shared with the bot providers, so one sign-in runs per CLI and the application ends it on
+	// shutdown. Optional: nil gives the module a runner of its own.
+	CLILogins *clilogin.Runner
 	// GentlePiConfigHome holds gentle-pi's profiles.json.
 	GentlePiConfigHome string
 	// Notifier tells the open pages that the settings changed. Optional.
@@ -106,6 +112,7 @@ func NewModule(deps Dependencies) *Module {
 		models.RuntimeClaude:      deps.ClaudeBin,
 		models.RuntimeCursor:      deps.CursorBin,
 		models.RuntimeAgy:         deps.AgyBin,
+		models.RuntimeCodex:       deps.CodexBin,
 	}
 	// cliCatalog runs the agents: only the availability probes and the background refresh use it. The screens and the
 	// use cases list models through snapshotCatalog, which reads what the refresh stored.
@@ -124,6 +131,14 @@ func NewModule(deps Dependencies) *Module {
 	refreshModels := application.NewRefreshModelCatalog(
 		listRuntimes, cliCatalog, snapshots, func() time.Time { return time.Now().UTC() }, deps.Logger)
 	catalogStatus := application.NewGetModelCatalogStatus(snapshots)
+	logins := deps.CLILogins
+	if logins == nil {
+		logins = clilogin.NewRunner()
+	}
+	subscriptionSessions := application.NewSubscriptionSessions(cli.NewSubscriptionSessionAdapter(logins, map[models.AgentRuntime]string{
+		models.RuntimeClaude: deps.ClaudeBin,
+		models.RuntimeCodex:  deps.CodexBin,
+	}))
 	return &Module{
 		GetAgentSettings:      getSettings,
 		ListModels:            listModels,
@@ -142,6 +157,7 @@ func NewModule(deps Dependencies) *Module {
 			WithNotifier(deps.Notifier).
 			WithRuntimeRescan(application.NewRescanRuntimes(cliCatalog)).
 			WithModelCatalog(catalogStatus, refreshModels).
-			WithAgentPrompt(deps.Logger, isAgentChosen, chooseAgent),
+			WithAgentPrompt(deps.Logger, isAgentChosen, chooseAgent).
+			WithSubscriptionSessions(subscriptionSessions),
 	}
 }

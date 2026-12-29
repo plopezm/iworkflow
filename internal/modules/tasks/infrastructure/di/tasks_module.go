@@ -33,6 +33,7 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/agy"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/claude"
+	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/codex"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/cursor"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/pi"
 	terminalruntime "iworkflow/internal/modules/tasks/infrastructure/adapters/outbound/runtime/terminal"
@@ -47,6 +48,7 @@ const (
 	runtimeClaude      = "claude"
 	runtimeCursor      = "cursor"
 	runtimeAgy         = "agy"
+	runtimeCodex       = "codex"
 )
 
 // RuntimeBinaries are the executables and the sessions folder the agent runtimes launch with. The composition
@@ -66,6 +68,10 @@ type RuntimeBinaries struct {
 	Agy string
 	// AgySessionsDir stores each task's agy session id, so that a resume continues it.
 	AgySessionsDir string
+	// Codex is the Codex CLI executable: its TUI runs in the terminal of a task, and `codex app-server` runs its chat.
+	Codex string
+	// CodexThreadsDir stores each task's codex thread id, so that a resume of the chat continues it.
+	CodexThreadsDir string
 	// PiAgentDir is the agent directory of pi, where the packaged providers keep their extensions for the btw forks.
 	PiAgentDir string
 	// PiBtwExtensions replaces the extensions the btw forks of pi load. Empty keeps the discovery.
@@ -643,6 +649,10 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 	if err != nil {
 		return nil, err
 	}
+	codexID, err := parseRuntimeID(runtimeCodex)
+	if err != nil {
+		return nil, err
+	}
 	claudeAdapter := claude.NewStreamRuntimeAdapter(binaries.Claude)
 	runtimes := map[models.RuntimeID]outbound.AgentRuntime{
 		gentleShellID: pi.NewRpcRuntimeAdapter(binaries.GentleShell),
@@ -650,18 +660,20 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		claudeID:      claudeAdapter,
 		cursorID:      cursor.NewCursorAcpRuntimeAdapter(binaries.Cursor, binaries.CursorSessionsDir),
 		agyID:         agy.NewAgyAcpRuntimeAdapter(binaries.Agy, binaries.AgySessionsDir),
+		codexID:       codex.NewAppServerRuntimeAdapter(binaries.Codex, binaries.CodexThreadsDir),
 	}
 	router, err := runtime.NewAgentRuntimeRouter(runtimes)
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)
 	}
 	// Each runtime answers its btw questions with its own adapter. The two pi programs fork their sessions with the same
-	// class, each with its own binary; claude keeps its fork.
+	// class, each with its own binary; claude keeps its fork; codex forks its chat thread through its app-server.
 	piBtw := pi.BtwConfig{AgentDir: binaries.PiAgentDir, Extensions: binaries.PiBtwExtensions}
 	router, err = router.WithBtw(map[models.RuntimeID]outbound.BtwRuntime{
 		gentleShellID: pi.NewBtwRuntimeAdapter(binaries.GentleShell, piBtw),
 		piID:          pi.NewBtwRuntimeAdapter(binaries.Pi, piBtw),
 		claudeID:      claudeAdapter,
+		codexID:       codex.NewBtwRuntimeAdapter(binaries.Codex),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)
@@ -676,12 +688,14 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 	gentleShellTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.GentleShell, terminalruntime.GentleShellNodeProgram)
 	piTUI := terminalruntime.NewTerminalAgentRuntime(terminal, binaries.Pi, terminalruntime.PiNodeProgram)
 	claudeTUI := terminalruntime.NewClaudeTerminalRuntime(terminal, binaries.Claude, hookExecutable)
+	codexTUI := terminalruntime.NewCodexTerminalRuntime(terminal, binaries.Codex, hookExecutable)
 	if nodes != nil {
 		// Claude Code, pi and gentle-shell run on a node in their terminal UI. Cursor and agy have no terminal UI here, so they
 		// are refused there (their runtimes have no node terminal).
 		claudeTUI.WithNodeTerminal(nodes)
 		piTUI.WithNodeTerminal(nodes)
 		gentleShellTUI.WithNodeTerminal(nodes)
+		codexTUI.WithNodeTerminal(nodes)
 	}
 	// gentle-shell and pi share one CLI (both are driven through the same RPC adapter above), so both load the
 	// same extension with -e. Claude gets its hooks from a per-task settings file instead.
@@ -689,12 +703,14 @@ func newAgentRuntime(binaries RuntimeBinaries, resolveRuntime func(context.Conte
 		gentleShellTUI.WithSideChannel(sideChannelDir)
 		piTUI.WithSideChannel(sideChannelDir)
 		claudeTUI.WithSideChannel(sideChannelDir)
+		codexTUI.WithSideChannel(sideChannelDir)
 	}
-	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI, claudeTUI)
+	terminalruntime.DispatchExits(terminal, gentleShellTUI, piTUI, claudeTUI, codexTUI)
 	router, err = router.WithInteractive(map[models.RuntimeID]outbound.AgentRuntime{
 		gentleShellID: gentleShellTUI,
 		piID:          piTUI,
 		claudeID:      claudeTUI,
+		codexID:       codexTUI,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent runtime router: %w", err)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"iworkflow/internal/core/clilogin"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
@@ -98,7 +99,13 @@ type Module struct {
 	RemoveMCPServer *application.RemoveMCPServer
 	TestMCPServer   *application.TestMCPServer
 	MarkMCPTools    *application.MarkMCPTools
-	handlers        *inbound.Handlers
+	// The CLI sign-in of the subscription providers: the status, the start on save, the cancel and the pasted code.
+	SubscriptionStatus      *application.SubscriptionStatus
+	EnsureSubscriptionLogin *application.EnsureSubscriptionLogin
+	StartSubscriptionLogin  *application.StartSubscriptionLogin
+	CancelSubscriptionLogin *application.CancelSubscriptionLogin
+	SubmitSubscriptionCode  *application.SubmitSubscriptionCode
+	handlers                *inbound.Handlers
 }
 
 // Run drives the module's background work until ctx ends: the schedules, the chat answers and the managed search
@@ -194,6 +201,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	transport := api.NewTransport(client, nil)
 	settings := newModuleSettings(opts)
 	chat := api.NewChatModels(repository, transport, api.WithClaudeCode(settings.claude))
+	// The sign-in runner is the composition root's when it passes one, so its shutdown ends the logins too.
+	logins := settings.logins
+	if logins == nil {
+		logins = clilogin.NewRunner()
+	}
+	subscriptionLogins := api.NewSubscriptionLogins(logins)
 	embedders := api.NewEmbedders(repository, transport)
 	ids := uuidGenerator{}
 	memory := application.MemoryDeps{
@@ -397,6 +410,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		RemoveMCPServer: application.NewRemoveMCPServer(mcpDeps),
 		TestMCPServer:   application.NewTestMCPServer(mcpDeps),
 		MarkMCPTools:    application.NewMarkMCPTools(mcpDeps),
+
+		SubscriptionStatus:      application.NewSubscriptionStatus(repository, subscriptionLogins),
+		EnsureSubscriptionLogin: application.NewEnsureSubscriptionLogin(repository, subscriptionLogins),
+		StartSubscriptionLogin:  application.NewStartSubscriptionLogin(repository, subscriptionLogins),
+		CancelSubscriptionLogin: application.NewCancelSubscriptionLogin(repository, subscriptionLogins),
+		SubmitSubscriptionCode:  application.NewSubmitSubscriptionCode(repository, subscriptionLogins),
 	}
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:       m.ListBots,
@@ -444,6 +463,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		RemoveMCPServer:      m.RemoveMCPServer,
 		TestMCPServer:        m.TestMCPServer,
 		MarkMCPTools:         m.MarkMCPTools,
+
+		SubscriptionStatus:      m.SubscriptionStatus,
+		EnsureSubscriptionLogin: m.EnsureSubscriptionLogin,
+		StartSubscriptionLogin:  m.StartSubscriptionLogin,
+		CancelSubscriptionLogin: m.CancelSubscriptionLogin,
+		SubmitSubscriptionCode:  m.SubmitSubscriptionCode,
 	})
 	return m, nil
 }
