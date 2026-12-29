@@ -88,6 +88,18 @@ func TestProviderChangeMorphsOnlyTheModelField(t *testing.T) {
 	assert.Contains(t, html, `hx-include="#`+domID("bot-chat-select", "k")+`"`, "the stored model travels with the request")
 }
 
+// TestProviderChangeAndLoadShareOneSyncElement: the load of a model field and the provider change of its role queue on the field
+// (hx-sync), so a newer request replaces the older one and a late stale answer is discarded. Each role keeps its own element.
+func TestProviderChangeAndLoadShareOneSyncElement(t *testing.T) {
+	providers := []state.ProviderOption{{ID: "p1", Name: "Local", Embeddings: true}}
+	html := renderEditor(t, state.BotForm{Existing: true, ChatProviderID: "p1", ChatModel: "llama3", EmbeddingProviderID: "p1", EmbeddingModel: "nomic-embed"}, providers, "k")
+
+	for _, role := range []string{"chat", "embedding"} {
+		sync := `hx-sync="#` + domID("bot-"+role+"-model", "k") + `:replace"`
+		assert.Equal(t, 2, strings.Count(html, sync), "the %s load and provider change share the field's sync element", role)
+	}
+}
+
 // TestEmbeddingProviderOffersOnlyEmbeddingProvidersAndNoneFirst: a chat-only provider is not offered for embeddings, and "Ninguno"
 // (the empty value) is the first option.
 func TestEmbeddingProviderOffersOnlyEmbeddingProvidersAndNoneFirst(t *testing.T) {

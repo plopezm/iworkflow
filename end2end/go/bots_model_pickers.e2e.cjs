@@ -6,11 +6,16 @@
 // Every step asserts that the document was not reloaded and that every swap in the screens is a morph (see _bots_helpers.cjs).
 // The provider is the fake of end2end/fake_model.cjs, which lists llama3, fake-model, qwen2 and nomic-embed.
 // Run it alone with `end2end/go/run_go.sh bots_model_pickers`.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const helpers = require('./_bots_helpers.cjs');
 
-const { visible, markDocument, checkStep, createProvider, openBotList, chooseModel } = helpers;
+const { visible, markDocument, checkStep, createProvider, openBotList, chooseModel, createBot, botLink } = helpers;
 
 const TAG = Date.now().toString();
+const WORKDIR = path.join(process.env.SMOKE_TMP_DIR || os.tmpdir(), `bots-models-${TAG}`);
+fs.mkdirSync(WORKDIR, { recursive: true });
 const PROVIDER = `Proveedor modelos ${TAG}`;
 const CHAT_ONLY = `Proveedor chat ${TAG}`;
 const DOWN = `Proveedor caido ${TAG}`;
@@ -102,6 +107,52 @@ module.exports = {
         ctx.assert((await editor.locator('select[name="chat_provider"]').inputValue()) === (await editor.locator('select[name="chat_provider"] option', { hasText: DOWN }).getAttribute('value')), 'el proveedor elegido se perdió');
         await checkStep(ctx, 'fallo de la lista de modelos');
         await editor.getByRole('button', { name: 'Cancelar', exact: true }).click();
+      },
+    },
+    {
+      name: 'edicion: la lista tardia del proveedor guardado no reemplaza la del proveedor elegido despues',
+      fn: async (ctx) => {
+        await ensureProviders(ctx);
+        const name = `Bot modelos rapido ${TAG}`;
+        await createBot(ctx, { name, provider: PROVIDER, model: 'llama3', workdir: WORKDIR });
+        const isChatListing = (url) => url.pathname === '/bots/models' && url.searchParams.get('role') === 'chat';
+        // The first listing (of the stored provider, asked when the form loads) is answered only after the newer one: it is the stale answer.
+        let release;
+        const released = new Promise((resolve) => { release = resolve; });
+        let delivered;
+        const staleDelivered = new Promise((resolve) => { delivered = resolve; });
+        let listings = 0;
+        await ctx.page.route(isChatListing, async (route) => {
+          listings += 1;
+          if (listings > 1) return route.continue();
+          const answer = await route.fetch();
+          await released;
+          // A request the page has already replaced is cancelled: the late answer is refused by the page.
+          await route.fulfill({ response: answer }).catch(() => {});
+          delivered();
+        });
+        try {
+          const stale = ctx.page.waitForRequest((request) => isChatListing(new URL(request.url())), { timeout: 15000 });
+          // The page is marked after its own load, as newBot does, so checkStep sees a reload of the document.
+          await openBotList(ctx);
+          await markDocument(ctx);
+          await botLink(ctx, name).click();
+          await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
+          await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
+          await stale;
+          const editor = visible(ctx, '[data-bot-editor]');
+          await editor.waitFor({ timeout: 10000 });
+          await editor.locator('select[name="chat_provider"]').selectOption({ label: DOWN });
+          await editor.locator('[role="alert"]').waitFor({ timeout: 30000 });
+          release();
+          await staleDelivered;
+          await ctx.page.waitForTimeout(500);
+          ctx.assert((await editor.locator('[role="alert"]').count()) === 1, 'la lista tardia del proveedor guardado reemplazo el fallo del proveedor elegido');
+          await checkStep(ctx, 'lista tardia descartada');
+        } finally {
+          release();
+          await ctx.page.unroute(isChatListing);
+        }
       },
     },
   ],

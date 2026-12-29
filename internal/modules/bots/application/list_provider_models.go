@@ -22,8 +22,8 @@ func NewListProviderModels(repo outbound.ProviderRepository, catalog outbound.Mo
 }
 
 // Execute fails with ErrProviderNotFound for an unknown provider, with ErrEmbeddingsUnsupported when embeddings are asked of a
-// provider that serves none, and with the listing error otherwise. The embeddings models are the ids that name an embedding
-// model (they contain "embed", in any case).
+// provider that serves none, and with the listing error otherwise. For embeddings every listed model is offered, the ids that
+// name an embedding model (they contain "embed", in any case) first.
 func (u *ListProviderModels) Execute(ctx context.Context, providerID string, embeddings bool) ([]string, error) {
 	provider, err := u.repo.GetProvider(ctx, providerID)
 	if err != nil {
@@ -39,16 +39,19 @@ func (u *ListProviderModels) Execute(ctx context.Context, providerID string, emb
 	if !embeddings {
 		return ids, nil
 	}
-	return embeddingModels(ids), nil
+	return embeddingsFirst(ids), nil
 }
 
-// embeddingModels keeps the ids that name an embeddings model, in their order.
-func embeddingModels(ids []string) []string {
-	out := make([]string, 0, len(ids))
+// embeddingsFirst returns every id, the ones that name an embeddings model first; each group keeps its order.
+func embeddingsFirst(ids []string) []string {
+	embeddings := make([]string, 0, len(ids))
+	others := make([]string, 0, len(ids))
 	for _, id := range ids {
 		if strings.Contains(strings.ToLower(id), "embed") {
-			out = append(out, id)
+			embeddings = append(embeddings, id)
+		} else {
+			others = append(others, id)
 		}
 	}
-	return out
+	return append(embeddings, others...)
 }

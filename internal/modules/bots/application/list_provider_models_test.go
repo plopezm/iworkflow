@@ -50,14 +50,14 @@ func TestListProviderModelsReturnsTheChatModelsOfTheProvider(t *testing.T) {
 	assert.Equal(t, []string{"gpt-a", "nomic-embed-text"}, ids, "chat offers every model the provider lists")
 }
 
-func TestListProviderModelsOffersOnlyTheEmbeddingModelsForEmbeddings(t *testing.T) {
+func TestListProviderModelsOffersEveryModelForEmbeddingsEmbedFirst(t *testing.T) {
 	repo := newListModelsRepo(t)
-	catalog := &stubModelCatalog{ids: map[string][]string{"oa": {"gpt-a", "text-embedding-3-small", "Nomic-EMBED-text"}}}
+	catalog := &stubModelCatalog{ids: map[string][]string{"oa": {"gpt-a", "text-embedding-3-small", "bge-m3", "Nomic-EMBED-text"}}}
 
 	ids, err := application.NewListProviderModels(repo, catalog).Execute(context.Background(), "oa", true)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"text-embedding-3-small", "Nomic-EMBED-text"}, ids)
+	assert.Equal(t, []string{"text-embedding-3-small", "Nomic-EMBED-text", "gpt-a", "bge-m3"}, ids, "every model is offered, the embedding ones first")
 }
 
 func TestListProviderModelsRefusesEmbeddingsOfAChatOnlyProvider(t *testing.T) {

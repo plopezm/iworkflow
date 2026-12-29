@@ -27,6 +27,12 @@ func providerSelectID(role string, key string) string { return domID("bot-"+role
 // modelFieldName is the form name of the model select of a role.
 func modelFieldName(role string) string { return role + "_model" }
 
+// modelSync is the sync element of one model field: its load and the provider change of its role queue on the field, so a newer
+// request replaces the older one and a late stale answer is discarded. The roles keep their own fields.
+func modelSync(role string, key string) string {
+	return hostSelector(modelFieldID(role, key)) + ":replace"
+}
+
 // providerModelAttrs are the attributes of the provider select of a role: a change asks the list of the chosen provider and
 // morphs only the model field, so the rest of the form (what was typed and not saved) stays as it is.
 func providerModelAttrs(key string, role string) templ.Attributes {
@@ -36,6 +42,7 @@ func providerModelAttrs(key string, role string) templ.Attributes {
 		"hx-trigger": "change",
 		"hx-target":  hostSelector(modelFieldID(role, key)),
 		"hx-swap":    "morph:outerHTML",
+		"hx-sync":    modelSync(role, key),
 		"hx-include": hostSelector(modelSelectID(role, key)),
 	}
 }
@@ -52,6 +59,7 @@ func modelFieldAttrs(field state.ModelField) templ.Attributes {
 		"hx-trigger": "load",
 		"hx-target":  "this",
 		"hx-swap":    "morph:outerHTML",
+		"hx-sync":    modelSync(field.Role, field.Key),
 		"hx-include": hostSelector(providerSelectID(field.Role, field.Key)) + ", " + hostSelector(modelSelectID(field.Role, field.Key)),
 	}
 }
