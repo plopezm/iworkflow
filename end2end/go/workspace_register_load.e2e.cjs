@@ -2,6 +2,8 @@
 // The registration and edit screens after the load was parallelized (runtime probes shared and warmed, the form
 // lookups overlapped, and the POST building the form only when it must show it). Each check reads an observable
 // effect: the options the forms offer, the registered workspace, and the answer to a rejected submit.
+// The delayed selector: while the agents are being probed the form shows its fields and an empty slot for the selector,
+// which appears once the probes answer. run_go.sh gives the server a login shell that waits while SLOW_PROBE_FLAG exists.
 // Screenshots go to SMOKE_SCREENSHOT_DIR. The texts are the Spanish ones (the harness language).
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +12,9 @@ const { execSync } = require('child_process');
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
 const SHOTS = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
+const SLOW_PROBE_FLAG = process.env.IWF_E2E_SLOW_PROBE_FLAG || '';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function gitRepo(prefix) {
   const dir = fs.mkdtempSync(path.join(TMP, `register-load-${prefix}-`));
@@ -81,6 +86,36 @@ module.exports = {
         ctx.assert((await page.getByLabel('Nombre').first().inputValue()) === name, 'el nombre escrito se conserva tras el rechazo');
         ctx.assert(JSON.stringify(await runtimeValues(page)) === JSON.stringify(before), 'el formulario de error ofrece los mismos agentes');
         assertNoProblems(ctx);
+      },
+    },
+    {
+      name: 'alta: el formulario se ve antes de conocer los agentes y el selector aparece cuando terminan los sondeos',
+      fn: async (ctx) => {
+        const { page } = ctx;
+        fs.mkdirSync(SHOTS, { recursive: true });
+        ctx.assert(SLOW_PROBE_FLAG !== '', 'falta IWF_E2E_SLOW_PROBE_FLAG: la suite se lanza con end2end/go/run_go.sh');
+        // The probes wait for the flag. A rescan forgets every answer, so the next render has none to show: the selector is
+        // pending until the probes end. The rescan answers only then, so it is started and not awaited.
+        fs.writeFileSync(SLOW_PROBE_FLAG, '');
+        try {
+          const rescan = page.request.post(`${process.env.SMOKE_BASE_URL}/agent-settings/runtime-card/rescan`)
+            .then((response) => response.status(), () => -1);
+          await sleep(500);
+          await ctx.goto('/workspaces/new');
+          await page.getByLabel('Nombre').first().waitFor({ state: 'visible', timeout: 12000 });
+          ctx.assert((await page.locator('select[name=default_runtime]').count()) === 0, 'mientras se sondean los agentes no hay selector');
+          ctx.assert((await page.locator('#workspace-register-runtimes').count()) === 1, 'el hueco del selector espera a los agentes');
+          await page.screenshot({ path: path.join(SHOTS, 'register-load-pending.png'), fullPage: true });
+
+          await page.locator('select[name=default_runtime]:visible').first().waitFor({ timeout: 12000 });
+          const values = await runtimeValues(page);
+          ctx.assert(values[0] === '' && values.length > 1, `el selector aparece con los agentes instalados: ${JSON.stringify(values)}`);
+          await page.screenshot({ path: path.join(SHOTS, 'register-load-delayed.png'), fullPage: true });
+          ctx.assert((await rescan) === 200, 'el rescan responde 200');
+          assertNoProblems(ctx);
+        } finally {
+          fs.rmSync(SLOW_PROBE_FLAG, { force: true });
+        }
       },
     },
     {

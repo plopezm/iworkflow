@@ -282,6 +282,7 @@ type workspaceRuntimes struct {
 }
 
 var _ workspacesoutbound.AgentRuntimes = (*workspaceRuntimes)(nil)
+var _ workspacesoutbound.AgentRuntimesReadiness = (*workspaceRuntimes)(nil)
 
 // Installed returns the identifiers of the agents that exist. Before the list is bound there are none.
 func (b *workspaceRuntimes) Installed(ctx context.Context) []string {
@@ -294,6 +295,14 @@ func (b *workspaceRuntimes) Installed(ctx context.Context) []string {
 		ids = append(ids, string(runtime))
 	}
 	return ids
+}
+
+// Ready reports whether Installed answers without waiting for a probe. Before the list is bound it does.
+func (b *workspaceRuntimes) Ready(ctx context.Context) bool {
+	if b.list == nil {
+		return true
+	}
+	return b.list.Ready(ctx)
 }
 
 // workspaceTasksBridge gives the workspaces module the cascade that deletes the tasks of a workspace. The tasks

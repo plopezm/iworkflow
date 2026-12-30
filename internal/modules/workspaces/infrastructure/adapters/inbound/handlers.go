@@ -41,6 +41,7 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Post("/workspaces/register", h.register)
 	r.Get("/workspaces/register/dismiss", h.dismissPrompt)
 	r.Get("/workspaces/register/groups", h.registerGroups)
+	r.Get("/workspaces/register/runtimes", h.registerRuntimes)
 	r.Get(state.BranchesPath, h.branches)
 	r.Get("/workspaces/{id}/edit/groups", h.editGroups)
 	r.Post("/workspaces/{id}/update", h.update)
@@ -200,20 +201,27 @@ func (h *Handlers) registerForm(ctx context.Context, input dto.RegisterWorkspace
 	)
 	// The two lookups are independent reads (a database query and the runtime probes), so they overlap.
 	// A failed lookup leaves its options empty, as a failure to list them always did.
+	// Runtimes that would have to be probed now are asked for by the form once it is shown.
+	pending := !h.uc.ListAgentRuntimes.Ready(ctx)
 	_ = runConcurrently( //nolint:errcheck // degrades to empty options; see above
 		func() { options = h.agentsOptions(ctx) },
-		func() { runtimes = h.runtimeOptions(ctx) },
+		func() {
+			if !pending {
+				runtimes = h.runtimeOptions(ctx)
+			}
+		},
 	)
 	return state.RegisterForm{
-		Name:           input.Name,
-		Path:           input.Path,
-		BaseBranch:     deref(input.BaseBranch),
-		AgentsFileID:   deref(input.AgentsFileID),
-		Options:        options,
-		DefaultRuntime: deref(input.DefaultRuntime),
-		Color:          deref(input.Color),
-		Runtimes:       runtimes,
-		GroupID:        input.GroupID,
+		Name:            input.Name,
+		Path:            input.Path,
+		BaseBranch:      deref(input.BaseBranch),
+		AgentsFileID:    deref(input.AgentsFileID),
+		Options:         options,
+		DefaultRuntime:  deref(input.DefaultRuntime),
+		Color:           deref(input.Color),
+		Runtimes:        runtimes,
+		RuntimesPending: pending,
+		GroupID:         input.GroupID,
 	}
 }
 
@@ -238,6 +246,11 @@ func runConcurrently(steps ...func()) error {
 		})
 	}
 	return group.Wait() //nolint:wrapcheck // the error is already wrapped by the recovering step
+}
+
+// registerRuntimes answers the default agent selector of a form shown before the agents were known.
+func (h *Handlers) registerRuntimes(w http.ResponseWriter, r *http.Request) {
+	writeFragments(w, r, components.RegisterRuntimes(h.runtimeOptions(r.Context()), r.URL.Query().Get("default_runtime")))
 }
 
 // registerGroups answers the group selector of the registration form. The form asks for it once it is shown, so reading

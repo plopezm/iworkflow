@@ -19,6 +19,22 @@ func formOptions(options []state.AgentsOption) []shared.FormOption {
 	return converted
 }
 
+// runtimeFormOptions lists the agents of the default selector, keeping the chosen one even when the probes did not list
+// it (inconclusive or gone). Dropping it would register the workspace with the system agent without a word; kept, the
+// submit sends it and the save reports it.
+func runtimeFormOptions(runtimes []state.AgentsOption, selected string) []shared.FormOption {
+	options := formOptions(runtimes)
+	if selected == "" {
+		return options
+	}
+	for _, option := range options {
+		if option.Value == selected {
+			return options
+		}
+	}
+	return append(options, shared.FormOption{Value: selected, Label: selected})
+}
+
 // groupFormOptions maps the groups to the options of the registration select.
 func groupFormOptions(options []state.GroupOption) []shared.FormOption {
 	converted := make([]shared.FormOption, 0, len(options))

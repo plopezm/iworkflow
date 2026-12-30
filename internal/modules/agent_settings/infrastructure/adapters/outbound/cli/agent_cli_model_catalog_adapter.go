@@ -10,8 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
 	corecatalog "iworkflow/internal/core/modelcatalog"
 	agenterrors "iworkflow/internal/modules/agent_settings/domain/errors"
 	"iworkflow/internal/modules/agent_settings/domain/models"
@@ -52,8 +50,12 @@ type AgentCLIModelCatalogAdapter struct {
 	mu        sync.Mutex
 	cache     map[models.AgentRuntime]cacheEntry
 	installed map[models.AgentRuntime]installedEntry
-	// probes collapses concurrent cold-cache probes of one runtime into a single login shell.
-	probes singleflight.Group
+	// flights holds the probes in flight by key: concurrent cold-cache probes of one runtime share a single login shell.
+	flights map[string]*probeFlight
+	// closed refuses new probes once Close has run.
+	closed bool
+	// probesDone holds one count per probe goroutine; Close waits for them.
+	probesDone sync.WaitGroup
 	// generation counts the rescans; a probe only writes its answer while its generation is still the current one.
 	generation uint64
 	// probe asks whether bin resolves; replaced in tests.
@@ -78,6 +80,7 @@ func NewAgentCLIModelCatalogAdapter(bins map[models.AgentRuntime]string) *AgentC
 		cache:   make(map[models.AgentRuntime]cacheEntry),
 
 		installed: make(map[models.AgentRuntime]installedEntry),
+		flights:   make(map[string]*probeFlight),
 		probe: func(ctx context.Context, bin string) probeResult {
 			return probeInstalled(ctx, bin, os.Environ())
 		},

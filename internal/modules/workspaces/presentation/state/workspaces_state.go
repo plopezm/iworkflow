@@ -129,6 +129,8 @@ type RegisterForm struct {
 	DefaultRuntime string
 	// Runtimes are the agents that can be chosen as the default.
 	Runtimes []AgentsOption
+	// RuntimesPending makes the form ask for the runtimes once it is shown.
+	RuntimesPending bool
 	// Color is the chosen palette key; empty means none.
 	Color string
 	// GroupID is the group chosen for the new workspace; the groups themselves load in the background (RegisterGroups).

@@ -130,9 +130,11 @@ type App struct {
 	projectTree   *projecttreedi.Module
 	loops         *taskLoops
 	warmRuntimes  func(ctx context.Context)
-	refreshModels agentsettingsbackground.ModelRefresher
-	modules       []web.Module
-	dock          *dock.Handlers
+	// stopRuntimeProbes stops the background probes of the installed agents at shutdown and waits for them.
+	stopRuntimeProbes func()
+	refreshModels     agentsettingsbackground.ModelRefresher
+	modules           []web.Module
+	dock              *dock.Handlers
 }
 
 // New composes the modules. The order matters only for the ports the modules share: the workspaces
@@ -464,29 +466,30 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	}
 
 	return &App{
-		version:       deps.Version,
-		logger:        deps.Logger,
-		staticDir:     deps.StaticDir,
-		guard:         guard,
-		prefs:         prefs,
-		dataHome:      dataHome,
-		workspaces:    workspaces,
-		transcription: transcription,
-		terminal:      terminal,
-		engram:        engram,
-		tasks:         tasks,
-		taskHooks:     taskHooks,
-		codeHosting:   codeHosting,
-		summaries:     summaries,
-		bots:          bots,
-		cliLogins:     cliLogins,
-		projectTree:   projectTree,
-		loops:         newTaskLoops(),
-		warmRuntimes:  settings.WarmRuntimes,
-		refreshModels: settings.RefreshModelCatalog,
-		cloudAccounts: cloudAccounts,
-		modules:       []web.Module{engram, relayNodes, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries, bots, cloudAccounts},
-		dock:          dock.NewHandlers(registry, emptyGroup()),
+		version:           deps.Version,
+		logger:            deps.Logger,
+		staticDir:         deps.StaticDir,
+		guard:             guard,
+		prefs:             prefs,
+		dataHome:          dataHome,
+		workspaces:        workspaces,
+		transcription:     transcription,
+		terminal:          terminal,
+		engram:            engram,
+		tasks:             tasks,
+		taskHooks:         taskHooks,
+		codeHosting:       codeHosting,
+		summaries:         summaries,
+		bots:              bots,
+		cliLogins:         cliLogins,
+		projectTree:       projectTree,
+		loops:             newTaskLoops(),
+		warmRuntimes:      settings.WarmRuntimes,
+		stopRuntimeProbes: settings.StopRuntimeProbes,
+		refreshModels:     settings.RefreshModelCatalog,
+		cloudAccounts:     cloudAccounts,
+		modules:           []web.Module{engram, relayNodes, prefs, dataHome, logs, agentsFiles, workspaces, branches, taskHooks, settings, projectTree, codeHosting, terminal, tasks, workspaceGroups, jiraModule, openWith, transcription, usageLimits, summaries, bots, cloudAccounts},
+		dock:              dock.NewHandlers(registry, emptyGroup()),
 	}, nil
 }
 
@@ -504,6 +507,12 @@ func (a *App) Shutdown(ctx context.Context) error {
 func (a *App) shutdownSteps() []shutdownStep {
 	return []shutdownStep{
 		{name: "stop the background loops", run: a.stopLoops},
+		{name: "stop the runtime probes", run: func(context.Context) error {
+			if a.stopRuntimeProbes != nil {
+				a.stopRuntimeProbes()
+			}
+			return nil
+		}},
 		{name: "wait for the knowledge sources", run: func(context.Context) error { a.bots.CloseKnowledge(); return nil }},
 		{name: "wait for the model listings", run: func(context.Context) error { a.bots.CloseModelListings(); return nil }},
 		{name: "wait for the related projects restarts", run: func(context.Context) error { a.tasks.CloseRestarts(); return nil }},

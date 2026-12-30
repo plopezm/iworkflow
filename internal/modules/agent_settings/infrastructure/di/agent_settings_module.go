@@ -69,6 +69,7 @@ type Module struct {
 	RefreshModelCatalog *application.RefreshModelCatalog
 	// GetModelCatalogStatus reads the stored state of the model list of a runtime (its last refresh error).
 	GetModelCatalogStatus *application.GetModelCatalogStatus
+	restoreRuntimes       *application.RestoreRuntimes
 	// runtimeCatalog is the same object as ModelCatalog, kept as its concrete type for WarmRuntimes, which the
 	// outbound port does not expose.
 	runtimeCatalog *cli.AgentCLIModelCatalogAdapter
@@ -98,9 +99,17 @@ func (m *Module) RuntimeCard(ctx context.Context) templ.Component {
 }
 
 // WarmRuntimes probes which runtimes are installed so the first screen that lists them finds the answer
-// cached instead of waiting for a login shell per runtime. It returns when the probes finish.
+// cached instead of waiting for a login shell per runtime. It returns when the runtimes with no earlier answer
+// have been probed; the restored ones are probed again in the background.
 func (m *Module) WarmRuntimes(ctx context.Context) {
+	m.restoreRuntimes.Execute(ctx)
 	m.runtimeCatalog.WarmInstalled(ctx)
+}
+
+// StopRuntimeProbes stops the background probes of the installed agents for shutdown: no probe starts afterwards, and it
+// returns once the probes in flight have returned. The cached answers stay readable.
+func (m *Module) StopRuntimeProbes() {
+	m.runtimeCatalog.Close()
 }
 
 // NewModule builds the adapters and the use cases of the module.
@@ -153,6 +162,7 @@ func NewModule(deps Dependencies) *Module {
 		RefreshModelCatalog:   refreshModels,
 		GetModelCatalogStatus: catalogStatus,
 		runtimeCatalog:        cliCatalog,
+		restoreRuntimes:       application.NewRestoreRuntimes(snapshots, cliCatalog),
 		handlers: inbound.NewHandlers(getSettings, update, listModels, listProfiles, listRuntimes).
 			WithNotifier(deps.Notifier).
 			WithRuntimeRescan(application.NewRescanRuntimes(cliCatalog)).
