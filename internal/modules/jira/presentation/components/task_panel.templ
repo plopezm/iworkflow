@@ -60,28 +60,37 @@ templ taskIssueSummary(view state.TaskPanelView) {
 	</header>
 }
 
-// taskTransitionForm is the status pipeline: the current status, then one button per transition Jira offers. A
-// button sends its transition right away, so there is no select to pick and confirm.
+// taskTransitionForm is the status selector: a compact segmented control whose options keep their place. Pressing one
+// marks it at once and sends the transition; the answer morphs the panel back to what Jira says.
 templ taskTransitionForm(view state.TaskPanelView) {
 	if view.TransitionsErr != "" {
 		@shared.ErrorText(view.TransitionsErr)
 	}
-	<form class="stack gap-1.5" hx-post={ view.Path("transition") } hx-target={ "#" + view.RootID() } hx-swap="outerHTML" aria-label={ msgTransition.T(ctx) }>
+	<form class="stack gap-1.5" hx-post={ view.Path("transition") } hx-target={ "#" + view.RootID() } hx-swap="morph:outerHTML" hx-sync="this:drop" aria-label={ msgTransition.T(ctx) }>
 		<span class="eyebrow">{ msgStatusHint.T(ctx) }</span>
-		<div class="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1">
-			<div class="flex min-h-13 flex-col items-center justify-center gap-1 rounded-md border border-accent bg-accent/15 px-1.5 text-center text-[11px] leading-tight font-semibold" aria-current="true">
-				<span class="size-2.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span>
-				{ view.Issue.Status }
-			</div>
-			for _, transition := range view.Transitions {
-				<button type="submit" name="transition_id" value={ transition.ID } title={ transition.Name } data-busy-request class="flex min-h-13 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-border bg-surface-2 px-1.5 text-center text-[11px] leading-tight text-muted transition-colors duration-150 hover:text-fg">
-					<span class="size-2.5 shrink-0 rounded-full border border-muted" aria-hidden="true"></span>
-					{ view.TransitionLabel(transition) }
-				</button>
+		<div class="flex flex-wrap gap-0.5 rounded-lg border border-border bg-surface-2 p-0.5">
+			for _, option := range view.StatusOptions() {
+				if option.Current {
+					<button id={ view.StatusOptionID(option) } type="button" aria-current="true" class={ statusOptionClass }>{ option.Label }</button>
+				} else {
+					<button
+						id={ view.StatusOptionID(option) }
+						type="submit"
+						name="transition_id"
+						value={ option.TransitionID }
+						title={ option.Name }
+						data-busy-request
+						class={ statusOptionClass }
+						hx-on:click="this.parentElement.querySelectorAll('[aria-current]').forEach(e => e.removeAttribute('aria-current')); this.setAttribute('aria-current', 'true')"
+					>{ option.Label }</button>
+				}
 			}
 		</div>
 	</form>
 }
+
+// statusOptionClass draws one segment; the selected one is told apart by aria-current alone.
+const statusOptionClass = "min-h-8 flex-auto cursor-pointer rounded-md border border-transparent px-2.5 text-xs text-muted transition-colors duration-150 hover:text-fg aria-[current=true]:border-accent aria-[current=true]:bg-accent/15 aria-[current=true]:font-semibold aria-[current=true]:text-fg"
 
 templ taskLinksList(view state.TaskPanelView) {
 	if view.LinksErr != "" {
