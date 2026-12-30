@@ -173,6 +173,7 @@ func newScreenEnv(t *testing.T, embedders outbound.Embedders) screenEnv {
 		DeleteBot:            application.NewDeleteBot(repo, stores, nil, nil),
 		ListProviders:        application.NewListProviders(repo),
 		ListProviderModels:   application.NewListProviderModels(repo, listing),
+		CachedProviderModels: application.NewCachedProviderModels(repo, noListingAtHand{}),
 		CreateProvider:       application.NewCreateProvider(repo, ids),
 		UpdateProvider:       application.NewUpdateProvider(repo, repo),
 		DeleteProvider:       application.NewDeleteProvider(repo),
@@ -259,3 +260,8 @@ func screenPermissionBook(t *testing.T, db *sql.DB, repo *persistence.Repository
 	require.NoError(t, err)
 	return book
 }
+
+// noListingAtHand is a cache that holds no listing, so the form asks for its lists.
+type noListingAtHand struct{}
+
+func (noListingAtHand) Cached(models.Provider) ([]string, bool) { return nil, false }
