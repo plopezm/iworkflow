@@ -309,3 +309,23 @@ func TestJiraTaskPanelDescriptionSheetStartsHidden(t *testing.T) {
 	assert.Contains(t, html, `class="hidden max-h-[26vh] flex-col gap-2`)
 	assert.Contains(t, html, "peer-checked:flex")
 }
+
+func TestJiraTaskPanelStatusSelectorKeepsAFixedOrder(t *testing.T) {
+	t.Parallel()
+	issue := linkedIssue()
+	issue.Status = "In Progress"
+	view := state.TaskPanelView{TaskID: "t1", Issue: issue, Transitions: []dto.TransitionDTO{
+		{ID: "41", Name: "Close", ToStatus: "Done"},
+		{ID: "11", Name: "Reopen", ToStatus: "To Do"},
+		{ID: "21", Name: "Stay", ToStatus: "In Progress"},
+	}}
+
+	html := renderPanel(t, i18n.Es, view)
+
+	todo, current, done := strings.Index(html, "To Do</button>"), strings.Index(html, "In Progress</button>"), strings.Index(html, "Done</button>")
+	assert.True(t, todo >= 0 && todo < current && current < done, "statuses follow the workflow, not the current one")
+	assert.Equal(t, 1, strings.Count(html, `aria-current="true" class=`))
+	assert.NotContains(t, html, `value="21"`)
+	assert.Contains(t, html, `id="jira-task-panel-t1-status-Done"`)
+	assert.Contains(t, html, `hx-swap="morph:outerHTML"`)
+}
