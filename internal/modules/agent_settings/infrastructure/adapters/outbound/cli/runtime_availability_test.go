@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -46,7 +47,8 @@ func TestInstalledReusesTheAnswerUntilTheCacheExpires(t *testing.T) {
 	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "fresh answer is reused")
 
 	now = now.Add(installedCacheTTL + time.Second)
-	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "expired answer is probed again")
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "an expired answer is served at once")
+	requireEventuallyInstalled(t, adapter, false)
 }
 
 func TestInstalledRetriesAnUnknownAnswerSoonerThanAMissingOne(t *testing.T) {
@@ -67,8 +69,9 @@ func TestInstalledRetriesAnUnknownAnswerSoonerThanAMissingOne(t *testing.T) {
 	// The probe could not finish: it must be taken again soon, and the executable now resolves.
 	now = now.Add(installedUnknownCacheTTL + time.Second)
 	answer.Store(int32(probeFound))
-	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "an unknown answer is probed again soon")
-	require.EqualValues(t, 2, probes.Load())
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "the last answer is served at once")
+	requireEventuallyInstalled(t, adapter, true)
+	require.EqualValues(t, 2, probes.Load(), "an unknown answer is probed again soon")
 }
 
 func TestInstalledKeepsAFoundAgentWhenALaterProbeCannotFinish(t *testing.T) {
@@ -88,29 +91,48 @@ func TestInstalledKeepsAFoundAgentWhenALaterProbeCannotFinish(t *testing.T) {
 	now = now.Add(installedCacheTTL + time.Second)
 	answer.Store(int32(probeUnknown))
 	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "an unknown probe keeps the earlier found")
+	requireCached(t, adapter, probeFound, true)
 	require.EqualValues(t, 2, probes.Load())
 
 	// The provisional answer is short-lived: it is probed again soon and a definitive missing wins.
 	now = now.Add(installedUnknownCacheTTL + time.Second)
 	answer.Store(int32(probeMissing))
-	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "a definitive missing replaces it")
+	requireEventuallyInstalled(t, adapter, false) // a definitive missing replaces it
 	require.EqualValues(t, 3, probes.Load())
 }
 
+// syncClock is a test clock that the background probes may read while the test moves it forward.
+type syncClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *syncClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *syncClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
 func TestInstalledKeepsAFoundAgentHoweverLongProbesKeepFailing(t *testing.T) {
-	now := time.Now()
+	clock := &syncClock{now: time.Now()}
 	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
-	adapter.clock = func() time.Time { return now }
+	adapter.clock = clock.Now
 	var answer atomic.Int32
 	answer.Store(int32(probeFound))
 	adapter.probe = func(context.Context, string) probeResult { return probeResult(answer.Load()) }
 	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
 
 	answer.Store(int32(probeUnknown))
-	now = now.Add(installedCacheTTL + time.Second)
+	clock.Advance(installedCacheTTL + time.Second)
 	for range 10 {
 		require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "a failing probe keeps the last answer")
-		now = now.Add(installedUnknownCacheTTL + time.Second)
+		clock.Advance(installedUnknownCacheTTL + time.Second)
 	}
 }
 
@@ -152,7 +174,7 @@ func TestInstalledKeepsAMissingAnswerForTheDefinitiveTTL(t *testing.T) {
 
 	now = now.Add(2 * time.Second)
 	require.False(t, adapter.Installed(context.Background(), models.RuntimePi))
-	require.EqualValues(t, 2, probes.Load(), "probed again once installedCacheTTL has passed")
+	require.Eventually(t, func() bool { return probes.Load() == 2 }, 5*time.Second, time.Millisecond, "probed again once installedCacheTTL has passed")
 }
 
 func TestAProbeInFlightDuringRescanCannotOverwriteTheNewAnswer(t *testing.T) {
@@ -321,4 +343,59 @@ func TestUndeterminedOnlyWhenTheProbeCouldNotFinishAndNothingEarlierIsKnown(t *t
 	answer.Store(int32(probeMissing))
 	adapter.Rescan(context.Background())
 	require.False(t, adapter.Undetermined(context.Background(), models.RuntimePi), "a definitive missing is knowledge")
+}
+
+func requireEventuallyInstalled(t *testing.T, adapter *AgentCLIModelCatalogAdapter, want bool) {
+	t.Helper()
+	require.Eventually(t, func() bool { return adapter.Installed(context.Background(), models.RuntimePi) == want },
+		5*time.Second, time.Millisecond)
+}
+
+// requireCached waits for the background probe to store its answer.
+func requireCached(t *testing.T, adapter *AgentCLIModelCatalogAdapter, result probeResult, provisional bool) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		adapter.mu.Lock()
+		defer adapter.mu.Unlock()
+		entry := adapter.installed[models.RuntimePi]
+		return entry.result == result && entry.provisional == provisional
+	}, 5*time.Second, time.Millisecond)
+}
+
+func TestInstalledNeverWaitsOnceAnAnswerIsKnown(t *testing.T) {
+	now := time.Now()
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	adapter.clock = func() time.Time { return now }
+	release := make(chan struct{})
+	defer close(release)
+	var probes atomic.Int32
+	adapter.probe = func(context.Context, string) probeResult {
+		if probes.Add(1) > 1 {
+			<-release
+		}
+		return probeUnknown
+	}
+	require.False(t, adapter.Ready(context.Background()), "nothing known yet")
+	require.False(t, adapter.Installed(context.Background(), models.RuntimePi))
+	require.True(t, adapter.Ready(context.Background()))
+
+	now = now.Add(installedUnknownCacheTTL + time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	require.False(t, adapter.Installed(ctx, models.RuntimePi))
+	require.NoError(t, ctx.Err(), "a slow probe must not delay the caller")
+}
+
+func TestARememberedRuntimeIsInstalledWithoutWaitingUntilAProbeProvesItMissing(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	release := make(chan struct{})
+	adapter.probe = func(context.Context, string) probeResult { <-release; return probeMissing }
+
+	adapter.Remember(models.RuntimePi)
+
+	require.True(t, adapter.Ready(context.Background()))
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+	close(release)
+	requireEventuallyInstalled(t, adapter, false)
 }

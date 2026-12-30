@@ -23,6 +23,12 @@ func (u *ListAgentRuntimes) Execute(ctx context.Context) []string {
 	return u.runtimes.Installed(ctx)
 }
 
+// Ready reports whether Execute would answer at once; a port that cannot tell always does.
+func (u *ListAgentRuntimes) Ready(ctx context.Context) bool {
+	port, ok := u.runtimes.(outbound.AgentRuntimesReadiness)
+	return !ok || port.Ready(ctx)
+}
+
 // resolveDefaultRuntime turns the requested default agent into the stored value: empty means the system
 // agent (nil); anything else must be an existing agent.
 func resolveDefaultRuntime(ctx context.Context, runtimes outbound.AgentRuntimes, requested string) (*string, error) {

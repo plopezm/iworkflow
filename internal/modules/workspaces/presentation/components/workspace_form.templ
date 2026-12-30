@@ -1,6 +1,8 @@
 package components
 
 import (
+	"net/url"
+
 	shared "iworkflow/internal/core/components"
 	"iworkflow/internal/modules/workspaces/presentation/state"
 )
@@ -24,8 +26,10 @@ templ WorkspaceRegister(form state.RegisterForm) {
 			if len(form.Options) > 0 {
 				@shared.SelectField(shared.SelectFieldProps{Label: msgInitialAgents.T(ctx), Name: "agents_file_id", Value: form.AgentsFileID, Placeholder: msgNoAgents.T(ctx), Options: formOptions(form.Options)})
 			}
-			if len(form.Runtimes) > 0 {
-				@shared.SelectField(shared.SelectFieldProps{Label: msgDefaultAgent.T(ctx), Name: "default_runtime", Value: form.DefaultRuntime, Placeholder: msgSystemAgent.T(ctx), Options: formOptions(form.Runtimes)})
+			if form.RuntimesPending {
+				@registerRuntimesLazy(form.DefaultRuntime)
+			} else {
+				@RegisterRuntimes(form.Runtimes, form.DefaultRuntime)
 			}
 			<div class="row">
 				<button type="submit" class="btn-primary">{ msgRegister.T(ctx) }</button>
@@ -75,6 +79,20 @@ templ RegisterGroups(groups state.RegisterGroups) {
 		</div>
 	} else {
 		<div id={ registerGroupsSlotID }></div>
+	}
+}
+
+// registerRuntimesLazy stands in for the default agent selector while the agents are probed, keeping the chosen one.
+templ registerRuntimesLazy(selected string) {
+	<div id="workspace-register-runtimes" hx-get={ "/workspaces/register/runtimes?default_runtime=" + url.QueryEscape(selected) } hx-trigger="load" hx-target="this" hx-swap="morph:outerHTML" hx-disabled-elt="unset">
+		<input type="hidden" name="default_runtime" value={ selected }/>
+	</div>
+}
+
+// RegisterRuntimes is the default agent selector. Without agents nothing is shown.
+templ RegisterRuntimes(runtimes []state.AgentsOption, selected string) {
+	if len(runtimes) > 0 {
+		@shared.SelectField(shared.SelectFieldProps{Label: msgDefaultAgent.T(ctx), Name: "default_runtime", Value: selected, Placeholder: msgSystemAgent.T(ctx), Options: formOptions(runtimes)})
 	}
 }
 
