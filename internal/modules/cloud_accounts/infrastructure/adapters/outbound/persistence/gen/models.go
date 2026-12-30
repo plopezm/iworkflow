@@ -81,6 +81,12 @@ type BotGuardAudit struct {
 	TimedOut      int64
 }
 
+type BotKnowledgeJob struct {
+	BotID   string
+	Locator string
+	Path    string
+}
+
 type BotMcpServer struct {
 	BotID      string
 	ID         string
