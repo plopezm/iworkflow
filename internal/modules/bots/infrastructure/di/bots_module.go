@@ -126,13 +126,14 @@ type Module struct {
 	modelPreloader *background.ModelPreloader
 }
 
-// Run drives the module's background work until ctx ends: the schedules, the chat answers, the managed search instance and the
-// preloading of the provider model lists. It owns the scheduler, the runs it starts, the chat's turns, the instance and the
-// preloader: when ctx ends it cancels what is in progress and returns only after all of it has returned. Call it once, from the
-// application's lifecycle.
+// Run drives the module's background work until ctx ends: the schedules, the chat answers, the managed search instance, the
+// preloading of the provider model lists and the knowledge ingests the app left unfinished. It owns the scheduler, the runs it
+// starts, the chat's turns, the instance and the preloader: when ctx ends it cancels what is in progress and returns only after all
+// of it has returned. Call it once, from the application's lifecycle.
 func (m *Module) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	resumeErr := m.knowledgeJobs.Resume(ctx)
 	chatDone := make(chan error, 1)
 	go func() { chatDone <- m.Chats.Run(ctx) }()
 	searchDone := make(chan error, 1)
@@ -145,6 +146,9 @@ func (m *Module) Run(ctx context.Context) error {
 	searchErr := <-searchDone
 	preloadErr := <-preloadDone
 	var errs []error
+	if resumeErr != nil {
+		errs = append(errs, fmt.Errorf("resume knowledge ingests: %w", resumeErr))
+	}
 	if schedulesErr != nil {
 		errs = append(errs, fmt.Errorf("run schedules: %w", schedulesErr))
 	}
@@ -507,7 +511,8 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	m.ListKnowledge = knowledgeUses.List
 	// The background ingests of files and folders run on the lifetime of the app (see WithLifetime). They read through the same
 	// reach as the knowledge tool, so a path the tool refuses is refused here too.
-	m.knowledgeJobs = application.NewKnowledgeJobs(knowledgeLifetime(settings.lifetime), tools.NewLocalSources(knowledgeReach), knowledgeUses)
+	// The pending ingests are kept in the database, so a restarted app resumes them (see Run).
+	m.knowledgeJobs = application.NewKnowledgeJobs(knowledgeLifetime(settings.lifetime), tools.NewLocalSources(knowledgeReach), knowledgeUses).WithStore(repository)
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:             m.ListBots,
 		ListKnowledge:        m.ListKnowledge,

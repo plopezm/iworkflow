@@ -18,7 +18,7 @@ const masterHighestVersion int64 = 20261224120000
 // botsVersions are the bots migrations in the order they run: create_bots, add_claude_code_provider, create_bot_schedules,
 // create_bot_permissions_and_web, create_bot_guard_audit, bot_permissions_http_request, schedule_provenance, bot_tool_approval,
 // bot_permission_detail, create_bot_workspace_access, bot_workspace_real_path, bot_workdir_real_path, create_bot_mcp_servers,
-// bot_mcp_revision, create_bot_search_consent and add_codex_provider.
+// bot_mcp_revision, create_bot_search_consent, add_codex_provider and create_bot_knowledge_jobs.
 var botsVersions = []int64{
 	20261224150000,
 	20261224160000,
@@ -36,13 +36,14 @@ var botsVersions = []int64{
 	20261225170000,
 	20261226100000,
 	20261227120000,
+	20261228100000,
 }
 
 // botsTables are the tables the bots migrations create.
 var botsTables = []string{
 	"bot_providers", "bots", "bot_schedules", "bot_schedule_runs", "bot_notifications",
 	"bot_permission_requests", "bot_permission_grants", "bot_fetch_exceptions", "bot_web_search", "bot_guard_audit",
-	"bot_workspace_access", "bot_mcp_servers", "bot_search_consent",
+	"bot_workspace_access", "bot_mcp_servers", "bot_search_consent", "bot_knowledge_jobs",
 }
 
 // masterTables are tables created by master's migrations. The bots migrations must leave them alone.
@@ -123,7 +124,13 @@ func TestBotsMigrationsRedoOnMasterUpgradedDatabase(t *testing.T) {
 	assert.Equal(t, len(botsTables), tablesPresent(t, handle, botsTables))
 	assert.Equal(t, len(botsVersions), appliedVersions(t, handle, botsVersions))
 
-	// The codex kind step is the newest bots step: it reverts alone first, and the search consent table is the one before it.
+	// The knowledge jobs step is the newest bots step: it reverts alone first, and the codex kind step is the one before it.
+	_, err = provider.Down(ctx)
+	require.NoError(t, err, "the knowledge jobs step reverts alone")
+	assert.Equal(t, 0, tablesPresent(t, handle, []string{"bot_knowledge_jobs"}), "the knowledge jobs table goes")
+	assert.Equal(t, 1, tablesPresent(t, handle, []string{"bot_providers"}), "the providers table stays")
+
+	// The codex kind step reverts alone next, and the search consent table is the one before it.
 	_, err = provider.Down(ctx)
 	require.NoError(t, err, "the codex kind step reverts alone")
 	assert.Equal(t, 1, tablesPresent(t, handle, []string{"bot_providers"}), "the providers table stays")

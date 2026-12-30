@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"sync"
 
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/domain/ports/outbound"
 )
 
 // errKnowledgeJobsClosed is what Start answers once the jobs are closed (the app is shutting down).
@@ -64,12 +66,14 @@ type KnowledgeJob struct {
 
 // KnowledgeJobs runs the ingests of files and folders in the background. The jobs run on goroutines the runner owns: they
 // stop when the context it was built with ends, and Close waits for them. A source that is already being ingested is not
-// ingested twice at once.
+// ingested twice at once. With a store (see WithStore) the pending ingests survive a restart: Resume starts them again.
 type KnowledgeJobs struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	sources LocalSources
 	uses    KnowledgeUses
+	// store keeps the pending ingests; nil keeps them in memory only.
+	store outbound.KnowledgeJobStore
 
 	mu     sync.Mutex
 	closed bool
@@ -85,32 +89,115 @@ func NewKnowledgeJobs(parent context.Context, sources LocalSources, uses Knowled
 	return &KnowledgeJobs{ctx: ctx, cancel: cancel, sources: sources, uses: uses, active: map[string]*KnowledgeJob{}}
 }
 
+// WithStore keeps the pending ingests in store, so Resume can start them again after a restart. Call it before the first Start.
+func (j *KnowledgeJobs) WithStore(store outbound.KnowledgeJobStore) *KnowledgeJobs {
+	j.store = store
+	return j
+}
+
 // Start judges the path and starts its ingest in the background, and answers at once with the job. started is false when the
 // same source of the bot is already being ingested: the answer is that job, and no second ingest starts. It fails, and starts
-// nothing, when the path may not be read (the reason is the error) or when the runner is closed.
+// nothing, when the path may not be read (the reason is the error), when the runner is closed, or when the pending ingest cannot
+// be stored.
 func (j *KnowledgeJobs) Start(ctx context.Context, botID string, path string) (job KnowledgeJob, started bool, err error) {
 	kind, locator, err := j.sources.Locate(ctx, botID, path)
 	if err != nil {
 		return KnowledgeJob{}, false, fmt.Errorf("add knowledge: %w", err)
 	}
-	key := botID + "\x00" + locator
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.closed {
 		return KnowledgeJob{}, false, errKnowledgeJobsClosed
 	}
-	if running, ok := j.active[key]; ok {
+	if running, ok := j.active[botID+"\x00"+locator]; ok {
 		return running.snapshot(), false, nil
 	}
+	if j.store != nil {
+		if err := j.store.SaveKnowledgeJob(ctx, outbound.PendingKnowledgeJob{BotID: botID, Path: path, Locator: locator}); err != nil {
+			return KnowledgeJob{}, false, fmt.Errorf("add knowledge: save the pending ingest: %w", err)
+		}
+	}
+	return j.startLocked(botID, path, kind, locator).snapshot(), true, nil
+}
+
+// Resume starts again the ingests a previous run of the app left pending. Each source is judged again with the access rules of
+// the moment, as a new ingest would be: a source the bot may no longer read ends as a failed job with its reason, and nothing is
+// read. A source that is already being ingested is not started twice.
+func (j *KnowledgeJobs) Resume(ctx context.Context) error {
+	if j.store == nil {
+		return nil
+	}
+	pending, err := j.store.ListKnowledgeJobs(ctx)
+	if err != nil {
+		return fmt.Errorf("resume knowledge: %w", err)
+	}
+	var errs []error
+	for _, row := range pending {
+		if err := j.resumeOne(ctx, row); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// resumeOne judges one pending source again and starts it, or records its refusal.
+func (j *KnowledgeJobs) resumeOne(ctx context.Context, row outbound.PendingKnowledgeJob) error {
+	kind, locator, locateErr := j.sources.Locate(ctx, row.BotID, row.Path)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.closed {
+		return nil
+	}
+	if locateErr != nil {
+		j.recordLocked(&KnowledgeJob{BotID: row.BotID, Locator: row.Locator, State: KnowledgeFailed, Failure: failureOf(locateErr, FailureOther), Err: locateErr.Error()})
+		return j.forgetRow(ctx, row.BotID, row.Locator)
+	}
+	if _, ok := j.active[row.BotID+"\x00"+locator]; ok {
+		return nil
+	}
+	if locator != row.Locator {
+		if err := j.store.SaveKnowledgeJob(ctx, outbound.PendingKnowledgeJob{BotID: row.BotID, Path: row.Path, Locator: locator}); err != nil {
+			return fmt.Errorf("resume knowledge: save the pending ingest: %w", err)
+		}
+		if err := j.forgetRow(ctx, row.BotID, row.Locator); err != nil {
+			return err
+		}
+	}
+	j.startLocked(row.BotID, row.Path, kind, locator)
+	return nil
+}
+
+// startLocked creates the job of a source, registers it as running and starts its ingest. The lock is held.
+func (j *KnowledgeJobs) startLocked(botID string, path string, kind models.KnowledgeKind, locator string) *KnowledgeJob {
 	j.seq++
-	// The ingest outlives the request that started it: it runs on the lifetime of the jobs, not on ctx.
+	// The ingest outlives the request that started it: it runs on the lifetime of the jobs, not on the caller's context.
 	ctx, cancel := context.WithCancel(j.ctx) //nolint:contextcheck // the job is bound to the app's lifetime, not to the request
 	created := &KnowledgeJob{ID: "knowledge-" + strconv.Itoa(j.seq), BotID: botID, Kind: kind, Locator: locator, State: KnowledgeRunning, cancel: cancel}
 	j.jobs = append(j.jobs, created)
 	j.trim()
+	key := botID + "\x00" + locator
 	j.active[key] = created
 	j.wg.Go(func() { j.run(ctx, key, created, path) })
-	return created.snapshot(), true, nil
+	return created
+}
+
+// recordLocked adds a job that ended before it ran (a resumed source that is refused now). The lock is held.
+func (j *KnowledgeJobs) recordLocked(job *KnowledgeJob) {
+	j.seq++
+	job.ID = "knowledge-" + strconv.Itoa(j.seq)
+	j.jobs = append(j.jobs, job)
+	j.trim()
+}
+
+// forgetRow removes the pending row of a source. It runs on the jobs' lifetime, so the caller's context does not cut it short.
+func (j *KnowledgeJobs) forgetRow(ctx context.Context, botID string, locator string) error {
+	if j.store == nil {
+		return nil
+	}
+	if err := j.store.DeleteKnowledgeJob(ctx, botID, locator); err != nil {
+		return fmt.Errorf("resume knowledge: forget the pending ingest: %w", err)
+	}
+	return nil
 }
 
 // trim forgets the oldest finished jobs beyond MaxFinishedJobs. It is called with the lock held.
@@ -130,17 +217,33 @@ func (j *KnowledgeJobs) run(ctx context.Context, key string, job *KnowledgeJob, 
 	defer job.cancel()
 	write, notes, failure, err := j.safeIngest(ctx, job, path)
 	j.mu.Lock()
-	defer j.mu.Unlock()
 	delete(j.active, key)
 	if err != nil {
 		job.State = KnowledgeFailed
 		job.Failure = failure
 		job.Err = err.Error()
+	} else {
+		job.State = KnowledgeDone
+		job.Write = write
+		job.Notes = notes
+	}
+	j.mu.Unlock()
+	// The app stops with this ingest unfinished: the source stays pending, so the next start resumes it.
+	if err != nil && j.ctx.Err() != nil {
 		return
 	}
-	job.State = KnowledgeDone
-	job.Write = write
-	job.Notes = notes
+	j.forget(job.BotID, job.Locator)
+}
+
+// forget removes the pending row of a source that ended. A row that cannot be removed stays, and the next start ingests the
+// source again, which replaces its memory.
+func (j *KnowledgeJobs) forget(botID string, locator string) {
+	if j.store == nil {
+		return
+	}
+	if err := j.store.DeleteKnowledgeJob(context.WithoutCancel(j.ctx), botID, locator); err != nil {
+		slog.Default().Warn("a finished knowledge ingest could not be forgotten; it will be ingested again on the next start", "error", err)
+	}
 }
 
 // safeIngest is ingest, with a panic of the reader or of the ingest turned into the error of the job, stopped.
