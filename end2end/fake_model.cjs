@@ -28,6 +28,7 @@
 //   GET /_requests    -> {"chat": <number of chat calls>}
 //   GET /_probes      -> {"probes": <number of GET /probe requests>}
 //   GET /_posts       -> {"posts": <number of POST /probe requests that reached the model's server>}
+//   GET /_models      -> {"models": <number of GET .../models listings it served>}
 // Listens on 127.0.0.1:<FAKE_MODEL_PORT> (default 9996).
 const http = require('node:http');
 
@@ -215,6 +216,11 @@ function respond(req, res, body) {
   sendJSON(res, 200, textReply(`Respuesta: ${plain}`));
 }
 
+// The models the bot form lists for this provider (GET /models). An embeddings model names itself with "embed", as the form expects.
+const FAKE_MODELS = ['llama3', 'fake-model', 'qwen2', 'nomic-embed'];
+// modelListings counts the listings served, so a test can tell whether the server asked the provider for its models.
+let modelListings = 0;
+
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/_health') {
     res.writeHead(200, { 'content-type': 'text/plain' });
@@ -231,6 +237,10 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && req.url === '/_posts') {
     sendJSON(res, 200, { posts });
+    return;
+  }
+  if (req.method === 'GET' && req.url === '/_models') {
+    sendJSON(res, 200, { models: modelListings });
     return;
   }
   if (req.method === 'GET' && req.url.startsWith('/page')) {
@@ -265,6 +275,11 @@ const server = http.createServer((req, res) => {
         sendJSON(res, 400, { error: { message: String(error.message || error) } });
       }
     });
+    return;
+  }
+  if (req.method === 'GET' && req.url.endsWith('/models')) {
+    modelListings += 1;
+    sendJSON(res, 200, { object: 'list', data: FAKE_MODELS.map((id) => ({ id, object: 'model' })) });
     return;
   }
   sendJSON(res, 404, { error: { message: 'not found' } });

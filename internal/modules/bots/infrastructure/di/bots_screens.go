@@ -15,6 +15,10 @@ import (
 // of the app, because the composition root mounts them on its router.
 func (m *Module) Routes(r chi.Router) {
 	m.handlers.Mount(r)
+	if m.folderPicker != nil {
+		m.folderPicker.Mount(r)
+	}
+	m.mountKnowledgePicker(r)
 }
 
 // botTabIcon is the glyph of the bots tabs.

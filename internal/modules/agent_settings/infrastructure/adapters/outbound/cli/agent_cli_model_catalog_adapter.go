@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	corecatalog "iworkflow/internal/core/modelcatalog"
 	agenterrors "iworkflow/internal/modules/agent_settings/domain/errors"
 	"iworkflow/internal/modules/agent_settings/domain/models"
 	"iworkflow/internal/modules/agent_settings/domain/ports/outbound"
@@ -25,12 +26,10 @@ const (
 	// every edit page, so a short TTL makes the page pay for a process start (slow on a network
 	// filesystem) after any pause.
 	modelsCacheTTL = 5 * time.Minute
-	// claudeProvider and claudeModelAliases: Claude Code has no `--list-models`; its models are
-	// chosen by alias (`claude --model`).
+	// claudeProvider: Claude Code has no `--list-models`; its models are chosen by alias (`claude --model`), listed by the
+	// shared core catalog.
 	claudeProvider = "anthropic"
 )
-
-var claudeModelAliases = []string{"fable", "opus", "sonnet", "haiku"}
 
 // timeoutMessage is the text of the catalog error when a listing runs out of time.
 const timeoutMessage = "tiempo de espera agotado listando modelos"
@@ -221,8 +220,9 @@ func splitLines(text string) []string {
 }
 
 func claudeModels() []models.ModelRef {
-	result := make([]models.ModelRef, 0, len(claudeModelAliases))
-	for _, alias := range claudeModelAliases {
+	aliases := corecatalog.ClaudeAliases()
+	result := make([]models.ModelRef, 0, len(aliases))
+	for _, alias := range aliases {
 		result = append(result, models.ModelRef{Provider: claudeProvider, Model: alias})
 	}
 	return result

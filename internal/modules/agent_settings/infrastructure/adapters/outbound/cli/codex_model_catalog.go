@@ -1,75 +1,28 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"os/exec"
 	"time"
 
+	corecatalog "iworkflow/internal/core/modelcatalog"
 	agenterrors "iworkflow/internal/modules/agent_settings/domain/errors"
 	"iworkflow/internal/modules/agent_settings/domain/models"
 )
 
-const (
-	// codexProvider is the provider the models of Codex are listed under: the CLI reports none.
-	codexProvider = "openai"
-	// codexDebugModelsArg is the argument pair that renders the model catalog of `codex` as JSON.
-	codexDebugModelsArg = "models"
-	// codexCatalogTimeout bounds `codex debug models`: its catalog is about a megabyte of JSON.
-	codexCatalogTimeout = 30 * time.Second
-	// codexListedVisibility is the visibility of the models Codex offers; the other ones are internal.
-	codexListedVisibility = "list"
-)
+// codexCatalogTimeout bounds `codex debug models`. The listing itself lives in the shared core catalog, which the bots module
+// uses too.
+const codexCatalogTimeout = corecatalog.CodexCatalogTimeout
 
-// codexCatalog is the part of `codex debug models` the screens read: the slug and the visibility of each model.
-type codexCatalog struct {
-	Models []struct {
-		Slug       string `json:"slug"`
-		Visibility string `json:"visibility"`
-	} `json:"models"`
-}
-
-// listCodexModels runs `<bin> debug models` and returns the models with the listed visibility, in the order the CLI reports
-// them. The CLI runs with vars as its whole environment. An executable that is not installed has no models.
+// listCodexModels returns the models Codex lists, under the provider name the CLI is listed with. The CLI runs with vars as its
+// whole environment. An executable that is not installed has no models.
 func listCodexModels(ctx context.Context, bin string, vars []string, timeout time.Duration) ([]models.ModelRef, error) {
-	boundedCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	command := exec.CommandContext(boundedCtx, bin, "debug", codexDebugModelsArg)
-	command.Env = vars
-	// A pipe inherited by a grandchild must not keep Output waiting after the kill.
-	command.WaitDelay = time.Second
-	output, err := command.Output()
+	slugs, err := corecatalog.CodexModels(ctx, bin, vars, timeout)
 	if err != nil {
-		if errors.Is(boundedCtx.Err(), context.DeadlineExceeded) {
-			return nil, agenterrors.Catalog(timeoutMessage) //nolint:wrapcheck // domain constructor returns a domain error
-		}
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			if exitErr.ExitCode() == exitCommandNotFound {
-				return make([]models.ModelRef, 0), nil
-			}
-			return nil, agenterrors.Catalog(fmt.Sprintf("%s debug models falló: %s", bin, exitErr.Stderr)) //nolint:wrapcheck // domain constructor returns a domain error
-		}
-		return nil, agenterrors.Catalog(fmt.Sprintf("no se pudo ejecutar %s: %v", bin, err)) //nolint:wrapcheck // domain constructor returns a domain error
+		return nil, agenterrors.Catalog(err.Error()) //nolint:wrapcheck // domain constructor returns a domain error
 	}
-	return parseCodexCatalog(output)
-}
-
-// parseCodexCatalog reads the listed models of the answer of `codex debug models`.
-func parseCodexCatalog(output []byte) ([]models.ModelRef, error) {
-	var catalog codexCatalog
-	if err := json.NewDecoder(bytes.NewReader(output)).Decode(&catalog); err != nil {
-		return nil, agenterrors.Catalog(fmt.Sprintf("la lista de modelos de codex no es JSON válido: %v", err)) //nolint:wrapcheck // domain constructor returns a domain error
-	}
-	result := make([]models.ModelRef, 0, len(catalog.Models))
-	for _, model := range catalog.Models {
-		if model.Visibility != codexListedVisibility || model.Slug == "" {
-			continue
-		}
-		result = append(result, models.ModelRef{Provider: codexProvider, Model: model.Slug})
+	result := make([]models.ModelRef, 0, len(slugs))
+	for _, slug := range slugs {
+		result = append(result, models.ModelRef{Provider: corecatalog.CodexProvider(), Model: slug})
 	}
 	return result, nil
 }

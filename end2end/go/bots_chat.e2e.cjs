@@ -13,6 +13,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { chooseModel } = require('./_bots_helpers.cjs');
 
 const SHOT_DIR = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
 const BASE = process.env.SMOKE_BASE_URL;
@@ -157,10 +158,12 @@ async function createBot(ctx, name, provider) {
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
   await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
   const editor = visible(ctx, '[data-bot-editor]');
+  // htmx binds the attributes of a swapped editor when the swap settles; a provider picked before that asks for no models.
+  await ctx.page.waitForFunction(() => !document.querySelector('.htmx-settling, .htmx-swapping, .htmx-request'), null, { timeout: 10000 });
   await editor.locator('input[name="name"]').fill(name);
   await editor.locator('textarea[name="system_prompt"]').fill('Responde breve.');
   await editor.locator('select[name="chat_provider"]').selectOption({ label: provider });
-  await editor.locator('input[name="chat_model"]').fill('fake-model');
+  await chooseModel(editor, 'chat_model', 'fake-model');
   await editor.locator('input[name="workdir"]').fill(WORKDIR);
   await editor.locator('input[name="toolsets"][value="fs"]').check();
   await editor.getByRole('button', { name: 'Guardar', exact: true }).click();

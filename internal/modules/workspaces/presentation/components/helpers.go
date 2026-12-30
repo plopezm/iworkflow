@@ -2,7 +2,6 @@ package components
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 
 	"github.com/a-h/templ"
@@ -57,15 +56,6 @@ func initializationLabel(ctx context.Context, reason string) string {
 	default:
 		return msgCreateCommit.T(ctx)
 	}
-}
-
-// pathValues encodes a folder path as the hx-vals of a request.
-func pathValues(path string) string {
-	encoded, err := json.Marshal(map[string]string{"path": path})
-	if err != nil {
-		return "{}"
-	}
-	return string(encoded)
 }
 
 // oobAttributes marks an element for an out-of-band swap when on is true.

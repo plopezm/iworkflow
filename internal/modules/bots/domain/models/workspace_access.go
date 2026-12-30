@@ -91,17 +91,59 @@ func CheckWorkspacePath(path string, policy WorkspacePolicy) error {
 // the data folder is read through its links.
 func CheckBotFolder(real string, dataDir string) error {
 	if !filepath.IsAbs(real) || dataDir == "" || !filepath.IsAbs(dataDir) {
-		return fmt.Errorf("%w: the data folder is unknown", berrors.ErrInvalidBot)
+		return FolderRefusal{Reason: FolderUnknownData}
 	}
 	data := filepath.Clean(dataDir)
 	switch {
 	case within(data, real):
-		return fmt.Errorf("%w: the bot's directory %s is inside the app data folder", berrors.ErrInvalidBot, real)
+		return FolderRefusal{Reason: FolderInsideData, Path: real}
 	case within(real, data):
-		return fmt.Errorf("%w: the bot's directory %s contains the app data folder", berrors.ErrInvalidBot, real)
+		return FolderRefusal{Reason: FolderContainsData, Path: real}
 	}
 	return nil
 }
+
+// FolderReason says why a folder may not be a bot's directory. Its value is a code the screens translate.
+type FolderReason string
+
+const (
+	// FolderUnknownData means the app data folder is not known, so no folder can be judged.
+	FolderUnknownData FolderReason = "unknown_data"
+	// FolderInsideData means the folder lies inside the app data folder.
+	FolderInsideData FolderReason = "inside_data"
+	// FolderContainsData means the folder contains the app data folder.
+	FolderContainsData FolderReason = "contains_data"
+	// FolderUnresolved means the real path of the folder cannot be read.
+	FolderUnresolved FolderReason = "unresolved"
+)
+
+// FolderRefusal is a folder refused as a bot's directory: Reason says why and Path is the folder. It is an invalid bot. Its text
+// is the one the logs read; the screens say the reason in the language of the request.
+type FolderRefusal struct {
+	Reason FolderReason
+	Path   string
+	// Cause is the error behind an unresolved folder, if any.
+	Cause error
+}
+
+// Error is the English text of the refusal, for the logs.
+func (e FolderRefusal) Error() string {
+	switch e.Reason {
+	case FolderInsideData:
+		return fmt.Sprintf("%s: the bot's directory %s is inside the app data folder", berrors.ErrInvalidBot, e.Path)
+	case FolderContainsData:
+		return fmt.Sprintf("%s: the bot's directory %s contains the app data folder", berrors.ErrInvalidBot, e.Path)
+	case FolderUnresolved:
+		return fmt.Sprintf("%s: the bot's directory %s cannot be resolved: %v", berrors.ErrInvalidBot, e.Path, e.Cause)
+	}
+	return fmt.Sprintf("%s: the data folder is unknown", berrors.ErrInvalidBot)
+}
+
+// Is reports the refusal as an invalid bot.
+func (e FolderRefusal) Is(target error) bool { return target == berrors.ErrInvalidBot }
+
+// Unwrap returns the error behind an unresolved folder.
+func (e FolderRefusal) Unwrap() error { return e.Cause }
 
 // within reports whether child equals parent or lies under it. Both are clean absolute paths.
 func within(parent, child string) bool {

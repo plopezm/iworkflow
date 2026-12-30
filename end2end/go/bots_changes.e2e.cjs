@@ -9,6 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { chooseModel, MODEL_URL } = require('./_bots_helpers.cjs');
 
 const SHOT_DIR = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
 const BASE = process.env.SMOKE_BASE_URL;
@@ -134,7 +135,8 @@ async function createProvider(ctx, name) {
   await form.locator('input[name="name"]').fill(name);
   await form.locator('select[name="kind"]').selectOption('openai');
   await form.locator('select[name="credential"]').selectOption('api_key');
-  await form.locator('input[name="base_url"]').fill('http://127.0.0.1:9/v1');
+  // The fake model of end2end/fake_model.cjs: the bot form lists its models from this address.
+  await form.locator('input[name="base_url"]').fill(MODEL_URL);
   await form.locator('input[name="secret"]').fill(`sk-e2e-${TAG}`);
   await form.getByRole('button', { name: 'Guardar', exact: true }).click();
   await ctx.page.getByText('Proveedor guardado.').first().waitFor({ timeout: 10000 });
@@ -146,10 +148,12 @@ async function createBot(ctx, name, provider) {
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
   await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
   const editor = visible(ctx, '[data-bot-editor]');
+  // htmx binds the attributes of a swapped editor when the swap settles; a provider picked before that asks for no models.
+  await ctx.page.waitForFunction(() => !document.querySelector('.htmx-settling, .htmx-swapping, .htmx-request'), null, { timeout: 10000 });
   await editor.locator('input[name="name"]').fill(name);
   await editor.locator('textarea[name="system_prompt"]').fill('Responde breve.');
   await editor.locator('select[name="chat_provider"]').selectOption({ label: provider });
-  await editor.locator('input[name="chat_model"]').fill('llama3');
+  await chooseModel(editor, 'chat_model', 'llama3');
   await editor.locator('input[name="workdir"]').fill(WORKDIR);
   await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
   await ctx.page.getByText('Bot creado.').first().waitFor({ timeout: 10000 });

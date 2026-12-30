@@ -183,13 +183,23 @@ function idFromHref(href) {
   return decodeURIComponent(href.split('/').pop());
 }
 
+// chooseModel picks a model of a model select of the editor (chat_model or embedding_model). The select is filled with the models
+// of the chosen provider, which arrive after the provider is chosen: the option is waited for, so the pick never races the list.
+async function chooseModel(editor, name, model) {
+  const select = editor.locator(`select[name="${name}"]`);
+  await select.locator(`option[value="${model}"]`).waitFor({ state: 'attached', timeout: 10000 });
+  await select.selectOption(model);
+}
+
 // fillBotEditor fills the bot editor that is on the screen. Only the fields given are changed.
 async function fillBotEditor(ctx, values) {
   const editor = visible(ctx, '[data-bot-editor]');
+  // htmx binds the attributes of a swapped editor when the swap settles; a provider picked before that asks for no models.
+  await ctx.page.waitForFunction(() => !document.querySelector('.htmx-settling, .htmx-swapping, .htmx-request'), null, { timeout: 10000 });
   if (values.name !== undefined) await editor.locator('input[name="name"]').fill(values.name);
   if (values.prompt !== undefined) await editor.locator('textarea[name="system_prompt"]').fill(values.prompt);
   if (values.provider !== undefined) await editor.locator('select[name="chat_provider"]').selectOption({ label: values.provider });
-  if (values.model !== undefined) await editor.locator('input[name="chat_model"]').fill(values.model);
+  if (values.model !== undefined) await chooseModel(editor, 'chat_model', values.model);
   if (values.effort !== undefined) await editor.locator('select[name="effort"]').selectOption(values.effort);
   if (values.embeddingProvider !== undefined) {
     // The option is picked by its value (the provider id) found through its label: selecting the label directly did not match
@@ -198,7 +208,8 @@ async function fillBotEditor(ctx, values) {
     const value = values.embeddingProvider === '' ? '' : await select.locator('option', { hasText: values.embeddingProvider }).first().getAttribute('value');
     await select.selectOption(value);
   }
-  if (values.embeddingModel !== undefined) await editor.locator('input[name="embedding_model"]').fill(values.embeddingModel);
+  // With Ninguno there is no embeddings model to choose.
+  if (values.embeddingModel !== undefined && values.embeddingProvider !== '') await chooseModel(editor, 'embedding_model', values.embeddingModel);
   if (values.workdir !== undefined) await editor.locator('input[name="workdir"]').fill(values.workdir);
   if (values.status !== undefined) await editor.locator('select[name="status"]').selectOption(values.status);
   for (const toolset of values.toolsets || []) await editor.locator(`input[name="toolsets"][value="${toolset.value}"]`).setChecked(toolset.on);
@@ -206,10 +217,13 @@ async function fillBotEditor(ctx, values) {
 }
 
 // createBot creates a bot from the list. The toolsets are the ones on (memory by default) or off.
-async function createBot(ctx, { name, provider, workdir, model = 'llama3', effort, toolsets = [{ value: 'memory', on: true }] }) {
+// The model is chosen from the provider the form lists models from (modelFrom, the bot's own provider by default). A provider that
+// cannot list its models (a dead one) takes the model chosen from modelFrom: the form keeps a model its provider does not list.
+async function createBot(ctx, { name, provider, workdir, model = 'llama3', effort, toolsets = [{ value: 'memory', on: true }], modelFrom = provider }) {
   await openBotList(ctx);
   await newBotButton(ctx).click();
-  const editor = await fillBotEditor(ctx, { name, prompt: `Responde breve (${name}).`, provider, model, effort, workdir, toolsets });
+  const editor = await fillBotEditor(ctx, { name, prompt: `Responde breve (${name}).`, provider: modelFrom, model, effort, workdir, toolsets });
+  if (provider !== modelFrom) await editor.locator('select[name="chat_provider"]').selectOption({ label: provider });
   await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
   await waitNotice(ctx, 'Bot creado.');
   await botLink(ctx, name).waitFor({ timeout: 10000 });
@@ -275,6 +289,7 @@ module.exports = {
   botLink,
   idFromHref,
   fillBotEditor,
+  chooseModel,
   createBot,
   newBotButton,
   openBot,

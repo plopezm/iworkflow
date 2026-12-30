@@ -205,14 +205,14 @@ func (r knowledgeRun) addLocal(ctx context.Context, in knowledgeArgs) (string, e
 		if err != nil {
 			return "", fmt.Errorf("add the %s: %w", in.Kind, err)
 		}
-		return describeKnowledge(write, "", source.notes), nil
+		return describeKnowledge(write, "", englishNotes(source.notes)), nil
 	}
 	// A folder keeps one memory per file; the result counts the files it kept, not the ones it read.
 	write, err := r.uses.Folder.Execute(ctx, r.botID, source.locator, source.items)
 	if err != nil {
 		return "", fmt.Errorf("add the %s: %w", in.Kind, err)
 	}
-	notes := source.notes
+	notes := englishNotes(source.notes)
 	if write.CutFiles > 0 {
 		notes = append(notes, fmt.Sprintf("%d files cut to their first %d characters", write.CutFiles, models.MaxKnowledgeLength))
 	}

@@ -4,6 +4,7 @@ import (
 	"net/url"
 
 	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/core/folderpicker"
 	"iworkflow/internal/modules/workspaces/presentation/state"
 )
 
@@ -17,7 +18,7 @@ templ WorkspaceRegister(form state.RegisterForm) {
 				<label for="workspace-path" class="text-sm font-medium text-fg">{ msgAbsolutePath.T(ctx) }</label>
 				<div class="row gap-2">
 					@PathInput(form.Path, false)
-					<button type="button" class="btn-ghost" hx-get="/workspaces/directories" hx-include="#workspace-path" hx-target="#workspace-picker" hx-swap="outerHTML">{ msgChoose.T(ctx) }</button>
+					@folderpicker.ChooseButton(FolderTarget, "#workspace-path", msgChoose.T(ctx))
 				</div>
 			</div>
 			@shared.ColorPicker(shared.ColorPickerProps{Label: msgColor.T(ctx), NoneLabel: msgNoColor.T(ctx), Name: "color", Value: form.Color})

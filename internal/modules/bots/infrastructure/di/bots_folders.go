@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
 )
 
@@ -31,12 +30,9 @@ func newBotFolders(dataDir string) (botFolders, error) {
 func (b botFolders) Check(_ context.Context, workdir string) error {
 	real, err := realPath(workdir)
 	if err != nil {
-		return fmt.Errorf("%w: the bot's directory %s cannot be resolved: %w", berrors.ErrInvalidBot, workdir, err)
+		return models.FolderRefusal{Reason: models.FolderUnresolved, Path: workdir, Cause: err}
 	}
-	if err := models.CheckBotFolder(real, b.data); err != nil {
-		return fmt.Errorf("check the bot's directory: %w", err)
-	}
-	return nil
+	return models.CheckBotFolder(real, b.data) //nolint:wrapcheck // the refusal is a typed folder refusal; its text and reason are read as they are
 }
 
 // realPath returns the real path of path. A part that does not exist yet is judged by the real path of its nearest existing
