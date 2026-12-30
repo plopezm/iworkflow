@@ -196,6 +196,8 @@ module.exports = {
         const editor = visible(ctx, '[data-bot-editor]');
         await editor.locator('input[name="name"]').fill(botName);
         await editor.locator('textarea[name="system_prompt"]').fill('Sin excepciones.');
+        // htmx binds the swapped editor when its swap settles; a provider picked before that asks for no models (see fillBotEditor).
+        await ctx.page.waitForFunction(() => !document.querySelector('.htmx-settling, .htmx-swapping, .htmx-request'), null, { timeout: 10000 });
         await editor.locator('select[name="chat_provider"]').selectOption({ label: PROVIDER });
         await chooseModel(editor, 'chat_model', 'llama3');
         await editor.locator('select[name="effort"]').selectOption('high');
