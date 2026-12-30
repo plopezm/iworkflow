@@ -1,0 +1,57 @@
+package components
+
+import (
+	ui "iworkflow/internal/core/components"
+	"iworkflow/internal/core/folderpicker"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// KnowledgeSourcesSection is the sources of the knowledge tab: the card, and beside it the picker that adds a source from the
+// server. The picker is outside the card, so the card's refresh never closes it.
+templ KnowledgeSourcesSection(screen state.KnowledgeSourcesScreen, picker folderpicker.Target) {
+	@KnowledgeSourcesCard(screen, picker, false)
+	@folderpicker.Picker(folderpicker.View{}, picker)
+}
+
+// KnowledgeSourcesCard is the sources card. Its ingests show their progress; while one runs the card refreshes itself by morph.
+// oob marks the card for an out-of-band morph, which is how the picker's choice refreshes it.
+templ KnowledgeSourcesCard(screen state.KnowledgeSourcesScreen, picker folderpicker.Target, oob bool) {
+	@listCard(domID("knowledge-sources-title", screen.BotID), msgKnowledgeSourcesTitle.T(ctx), knowledgeAddButton(picker), knowledgeSourcesAttrs(screen, oob)) {
+		<p class="muted px-3 py-2 text-xs">{ msgKnowledgeSourcesHint.T(ctx) }</p>
+		if screen.Failure != "" {
+			@ui.ErrorText(screen.Failure)
+		}
+		if len(screen.Sources) == 0 && len(screen.Jobs) == 0 {
+			<p class="muted px-3 py-3 text-sm">{ msgNoKnowledgeSources.T(ctx) }</p>
+		}
+		<ul class="divide-y divide-border" data-knowledge-rows>
+			for _, source := range screen.Sources {
+				<li class="break-all px-3 py-2 text-sm" data-knowledge-source>{ source.Label }</li>
+			}
+			for _, job := range screen.Jobs {
+				@knowledgeJobRow(job)
+			}
+		</ul>
+	}
+}
+
+// knowledgeAddButton is the button that opens the server picker of the sources.
+templ knowledgeAddButton(picker folderpicker.Target) {
+	@folderpicker.ChooseButton(picker, "", msgAddFromServer.T(ctx))
+}
+
+// knowledgeJobRow is one ingest: its source, its status, the warnings of its reading, and its error.
+templ knowledgeJobRow(job state.KnowledgeJobRow) {
+	<li class="stack gap-1 px-3 py-2 text-sm" data-knowledge-job data-knowledge-state={ string(job.State) }>
+		<div class="row justify-between gap-2">
+			<span class="min-w-0 break-all">{ job.Label }</span>
+			@ui.Badge(knowledgeJobStatusText(ctx, job.State), knowledgeJobTone(job.State))
+		</div>
+		for _, note := range job.Notes {
+			<p class="muted text-xs break-words">{ note }</p>
+		}
+		if job.Err != "" {
+			@ui.ErrorText(job.Err)
+		}
+	</li>
+}

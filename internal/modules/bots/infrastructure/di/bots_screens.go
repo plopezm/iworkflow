@@ -18,6 +18,7 @@ func (m *Module) Routes(r chi.Router) {
 	if m.folderPicker != nil {
 		m.folderPicker.Mount(r)
 	}
+	m.mountKnowledgePicker(r)
 }
 
 // botTabIcon is the glyph of the bots tabs.

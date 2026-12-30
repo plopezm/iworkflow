@@ -587,8 +587,9 @@ func botTabRow(header state.BotHeader) templ.Component {
 	})
 }
 
-// BotKnowledge is the knowledge tab: the memory and the skills of the bot, one under the other. Each keeps its own editors.
-func BotKnowledge(memory templ.Component, skills templ.Component) templ.Component {
+// BotKnowledge is the knowledge tab: the sources of the bot, its memory and its skills, one under the other. Each keeps its own
+// editors and its own refresh.
+func BotKnowledge(sources templ.Component, memory templ.Component, skills templ.Component) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -606,6 +607,10 @@ func BotKnowledge(memory templ.Component, skills templ.Component) templ.Componen
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "<div class=\"flex min-h-0 flex-1 flex-col overflow-y-auto\" data-bot-knowledge>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = sources.Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

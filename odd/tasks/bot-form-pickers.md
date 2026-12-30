@@ -12,7 +12,7 @@ Models come from the chosen provider; folders and files are picked, reusing what
 
 ## Tasks
 - T1 (S1, S2, S5): provider model catalog and model selects. Route: worker. Commit: 9fa78b7c, 4237d042
-- T2 (S3, S5): shared folder picker, used by workdir. Route: worker. Commit: pending
+- T2 (S3, S5): shared folder picker, used by workdir. Route: worker. Commit: b35579c1
 - T3 (S4, S5, S6): add knowledge file/folder from the UI, processed in the background. Route: worker. Commit: pending
 - T4 (S7, S5): preload provider model lists in the background (cached, refreshed at start and on provider change). Route: worker. Commit: pending (after T3)
 
@@ -22,3 +22,4 @@ Models come from the chosen provider; folders and files are picked, reusing what
 - L3: T1 hecho. Los modelos de chat y de embeddings son selects con la lista del proveedor (openai y anthropic por su endpoint de modelos, claude-code por sus alias, codex por su catálogo; el catálogo compartido vive en `internal/core/modelcatalog`). La lista se pide al cargar la página y al cambiar de proveedor, y solo reemplaza su campo por morph. El modelo guardado sigue seleccionable aunque el proveedor no lo liste, y un fallo de la lista se muestra en el formulario. Embeddings ofrece solo los proveedores que los sirven, con "Ninguno" primero; con "Ninguno" no se pide modelo de embeddings. Los embeddings listan los modelos cuyo id contiene "embed".
 - L4: "sube la versión a 0.58.14 cuando termines". T1 approved by native review (review-a1d0f1a69e602785); non-blocking warnings left: no retry on failed listing, shared singleflight context, list reload after save untested.
 - L5: Requisito nuevo del usuario: "Se tienen que cargar en segundo plano" (las subidas de conocimiento y las listas de modelos). Confirmado: ambas cosas. Se añaden S6 (conocimiento en segundo plano, dentro de T3) y S7 (listas de modelos precargadas, nueva T4 con su propio commit tras T3). Mismas reglas que la tarea: sin push, sin `gentle-ai review`.
+- L6: T2 hecho (b35579c1). T3 hecho: "Añadir del servidor" en la pestaña Conocimiento abre el selector, que acepta ficheros y carpetas del servidor; la lectura y la ingestión corren en segundo plano con un ejecutor ligado al contexto de la app (cerrado al apagar), sin ingerir dos veces la misma fuente a la vez; la tarjeta muestra en curso, listo o error con sus avisos y se refresca por morph solo mientras hay una ingestión en curso. La lectura conserva las reglas de la herramienta de conocimiento (directorio del bot y workspaces, protegidos fuera, límites).

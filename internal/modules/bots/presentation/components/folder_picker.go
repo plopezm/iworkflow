@@ -30,7 +30,7 @@ func workdirAttrs() templ.Attributes {
 // botOOB marks the field for an out-of-band swap when on is true.
 func botOOB(on bool) templ.Attributes {
 	if on {
-		return templ.Attributes{"hx-swap-oob": "true"}
+		return templ.Attributes{"hx-swap-oob": "morph"}
 	}
 	return templ.Attributes{}
 }

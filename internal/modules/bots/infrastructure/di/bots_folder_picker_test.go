@@ -70,7 +70,7 @@ func TestBotFolderPickerSelectsAValidFolderIntoTheWorkdirField(t *testing.T) {
 	assert.Contains(t, body, `id="bot-workdir"`)
 	assert.Contains(t, body, `name="workdir"`)
 	assert.Contains(t, body, `value="`+chosen+`"`)
-	assert.Contains(t, body, `hx-swap-oob="true"`)
+	assert.Contains(t, body, `hx-swap-oob="morph"`, "the field is refreshed out of band, morphed")
 }
 
 // TestBotFolderPickerRefusesTheDataFolderAsWorkdir: the app data folder is never chosen for a bot, and the picker says why.

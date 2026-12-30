@@ -25,6 +25,8 @@ type Entry struct {
 	Name      string
 	Path      string
 	IsGitRepo bool
+	// IsFile is a file the module lists for a picker that chooses files. A file is chosen, never opened.
+	IsFile bool
 }
 
 // Listing is the content of one folder: its path, its parent ("" at the root) and its sub-folders.
@@ -41,6 +43,9 @@ type Browser struct {
 	List   func(ctx context.Context, path string) (Listing, error)
 	Create func(ctx context.Context, parent string, name string) (string, error)
 	Check  func(ctx context.Context, path string) error
+	// Choose, when set, takes a path the picker has chosen after Check passed: a module that starts work with the choice (a bot's
+	// knowledge source) does it here. Its error keeps the picker open on the path with the reason, and the field is left as it was.
+	Choose func(ctx context.Context, path string) error
 }
 
 // Target is one picker: the routes it answers on, the element that holds it, the parameter its paths travel in, and the field
@@ -128,6 +133,18 @@ func (h *Handler) selectPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if h.browser.Choose != nil {
+		if err := h.browser.Choose(ctx, chosen); err != nil {
+			// A chosen file cannot be listed, so the picker reopens on the folder that holds it.
+			view := h.view(ctx, chosen)
+			if view.Error != "" {
+				view = h.view(ctx, filepath.Dir(chosen))
+			}
+			view.Error = err.Error()
+			writeFragments(w, r, Picker(view, h.target))
+			return
+		}
+	}
 	writeFragments(w, r, Picker(View{}, h.target), h.field(chosen, true))
 }
 
@@ -175,6 +192,14 @@ func (h *Handler) field(value string, oob bool) templ.Component {
 		return templ.NopComponent
 	}
 	return h.target.Field(value, oob)
+}
+
+// entryRoute is the route of a listed entry: a folder opens, a file is chosen.
+func entryRoute(target Target, entry Entry) string {
+	if entry.IsFile {
+		return target.Base + "/select"
+	}
+	return target.Base
 }
 
 // trimmed is a path as a request sent it, without surrounding spaces.

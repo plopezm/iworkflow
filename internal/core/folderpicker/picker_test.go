@@ -170,3 +170,57 @@ func TestChooseButtonSendsTheFieldToThePicker(t *testing.T) {
 	assert.Contains(t, b.String(), `hx-target="#picker"`)
 	assert.Contains(t, b.String(), `hx-swap="morph:outerHTML"`)
 }
+
+// TestFileEntriesSelectTheFileInsteadOfOpeningIt: a file the module lists is chosen with the select route, since a file has no
+// sub-folders to open.
+func TestFileEntriesSelectTheFileInsteadOfOpeningIt(t *testing.T) {
+	browser := folderpicker.Browser{
+		List: func(context.Context, string) (folderpicker.Listing, error) {
+			return folderpicker.Listing{Path: "/work", Entries: []folderpicker.Entry{{Name: "notes.md", Path: "/work/notes.md", IsFile: true}}}, nil
+		},
+		Create: func(context.Context, string, string) (string, error) { return "", nil },
+	}
+	r := chi.NewRouter()
+	folderpicker.New(testTarget(), browser).Mount(r)
+
+	body := get(t, r, "/dirs?workdir="+url.QueryEscape("/work"))
+
+	assert.Contains(t, body, `hx-get="/dirs/select" hx-vals="{&#34;workdir&#34;:&#34;/work/notes.md&#34;}"`)
+	assert.NotContains(t, body, `hx-get="/dirs" hx-vals="{&#34;workdir&#34;:&#34;/work/notes.md&#34;}"`)
+}
+
+// TestChooseTakesThePathThroughTheModule: the module's Choose receives the chosen path, and a choice it accepts closes the
+// picker and fills the field.
+func TestChooseTakesThePathThroughTheModule(t *testing.T) {
+	var chosen []string
+	browser := (&fakeBrowser{}).browser()
+	browser.Choose = func(_ context.Context, path string) error {
+		chosen = append(chosen, path)
+		return nil
+	}
+	r := chi.NewRouter()
+	folderpicker.New(testTarget(), browser).Mount(r)
+
+	body := get(t, r, "/dirs/select?workdir="+url.QueryEscape("/work/app"))
+
+	assert.Equal(t, []string{"/work/app"}, chosen)
+	assert.NotContains(t, body, `id="modal-panel"`, "the picker closes")
+	assert.Contains(t, body, `id="field"`, "the field is refreshed")
+}
+
+// TestChooseRefusalKeepsThePickerOpenWithTheReason: a choice the module refuses keeps the picker open with the reason, and
+// nothing is chosen.
+func TestChooseRefusalKeepsThePickerOpenWithTheReason(t *testing.T) {
+	browser := (&fakeBrowser{}).browser()
+	browser.Choose = func(context.Context, string) error {
+		return errors.New("the path is outside the bot")
+	}
+	r := chi.NewRouter()
+	folderpicker.New(testTarget(), browser).Mount(r)
+
+	body := get(t, r, "/dirs/select?workdir="+url.QueryEscape("/etc"))
+
+	assert.Contains(t, body, `id="modal-panel"`, "the picker stays open")
+	assert.Contains(t, body, "outside the bot")
+	assert.NotContains(t, body, `id="field"`, "the field is left as it was")
+}

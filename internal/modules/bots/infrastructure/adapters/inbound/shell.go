@@ -68,11 +68,11 @@ func (h *Handlers) BotTabPage(ctx context.Context, id string, tab state.BotTab, 
 	return components.BotScreen(h.botHeader(ctx, id, tab), h.botPanel(ctx, id, tab, session))
 }
 
-// botPanel is the panel of one tab of a bot. The knowledge tab holds the memory and the skills.
+// botPanel is the panel of one tab of a bot. The knowledge tab holds the sources, the memory and the skills.
 func (h *Handlers) botPanel(ctx context.Context, id string, tab state.BotTab, session string) templ.Component {
 	switch tab {
 	case state.BotTabKnowledge:
-		return components.BotKnowledge(h.MemoryPage(ctx, id), h.SkillsPage(ctx, id))
+		return components.BotKnowledge(h.KnowledgeSourcesPage(ctx, id), h.MemoryPage(ctx, id), h.SkillsPage(ctx, id))
 	case state.BotTabAutomations:
 		return h.SchedulesPage(ctx, id)
 	case state.BotTabConnections:

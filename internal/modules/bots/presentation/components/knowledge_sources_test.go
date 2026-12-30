@@ -1,0 +1,101 @@
+package components
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"iworkflow/internal/core/folderpicker"
+	"iworkflow/internal/core/i18n"
+	"iworkflow/internal/modules/bots/presentation/state"
+)
+
+// keyedTarget is the picker of a bot's knowledge sources, with a load that reads no screen (the card is rendered from the
+// screen given).
+func keyedTarget(botID string) folderpicker.Target {
+	return KnowledgePickerTarget(botID, func(context.Context) state.KnowledgeSourcesScreen { return state.KnowledgeSourcesScreen{} })
+}
+
+func TestKnowledgeSourcesIsACardWithItsAddButtonFromTheServer(t *testing.T) {
+	html := renderES(t, KnowledgeSourcesCard(state.KnowledgeSourcesScreen{BotID: "bot-a", Sources: []state.KnowledgeSourceRow{
+		{Label: "folder: /work/docs"},
+	}}, keyedTarget("bot-a"), false))
+	card := cardOf(t, html, "data-knowledge-sources")
+
+	assert.Contains(t, card, `class="sidebar-card-head`, "the card has its head")
+	assert.Contains(t, card, "Fuentes de conocimiento", "the card is titled with the sources")
+	assert.Contains(t, card, "Añadir del servidor", "the add button sits in the card")
+	assert.Contains(t, card, `hx-get="/bots/bot/bot-a/knowledge/picker"`, "the button opens the bot's picker")
+	assert.Contains(t, card, "folder: /work/docs", "the persisted source is listed")
+}
+
+func TestRunningIngestPollsItsOwnRefreshWithMorph(t *testing.T) {
+	screen := state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
+		{Label: "file: /work/notes.md", State: state.KnowledgeJobRunning},
+	}}
+	card := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
+
+	assert.Contains(t, card, `hx-get="/bots/bot/bot-a/knowledge/sources"`, "the card refreshes from its own route")
+	assert.Contains(t, card, `hx-trigger="every 2s"`)
+	assert.Contains(t, card, `hx-swap="morph:outerHTML"`, "the refresh morphs, never swaps flat")
+	assert.Contains(t, card, `hx-sync="this:replace"`)
+}
+
+func TestSettledIngestsDoNotPoll(t *testing.T) {
+	screen := state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
+		{Label: "file: /work/notes.md", State: state.KnowledgeJobDone},
+		{Label: "file: /work/bin.dat", State: state.KnowledgeJobFailed, Err: "binary or not UTF-8 text"},
+	}}
+	card := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
+
+	assert.NotContains(t, card, "hx-trigger", "nothing runs, so nothing polls")
+	assert.NotContains(t, card, "hx-get=\"/bots/bot/bot-a/knowledge/sources\"")
+}
+
+func TestJobOutcomesShowTheirWarningsAndTheirError(t *testing.T) {
+	screen := state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
+		{Label: "folder: /work/docs", State: state.KnowledgeJobDone, Notes: []string{"2 protected files left out"}},
+		{Label: "file: /work/bin.dat", State: state.KnowledgeJobFailed, Err: "binary or not UTF-8 text"},
+	}}
+	card := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
+
+	assert.Contains(t, card, "Listo", "a done ingest says so")
+	assert.Contains(t, card, "2 protected files left out", "the warnings of the reading are shown")
+	assert.Contains(t, card, "Error", "a failed ingest says so")
+	assert.Contains(t, card, "binary or not UTF-8 text", "the reason of the failure is shown")
+}
+
+func TestThePickerStaysOutsideThePolledCard(t *testing.T) {
+	html := renderES(t, KnowledgeSourcesSection(state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
+		{Label: "file: /work/notes.md", State: state.KnowledgeJobRunning},
+	}}, keyedTarget("bot-a")))
+	card := cardOf(t, html, "data-knowledge-sources")
+
+	assert.NotContains(t, card, `id="bot-knowledge-picker"`, "a refresh of the card would close an open picker")
+	assert.Contains(t, html, `id="bot-knowledge-picker"`, "the picker container is on the tab")
+}
+
+func TestRefreshedCardIsMorphedOutOfBand(t *testing.T) {
+	html := renderES(t, KnowledgeSourcesCard(state.KnowledgeSourcesScreen{BotID: "bot-a"}, keyedTarget("bot-a"), true))
+	card := cardOf(t, html, "data-knowledge-sources")
+
+	assert.Contains(t, card, `hx-swap-oob="morph"`, "the picker's choice refreshes the card out of band, morphed")
+}
+
+func TestKnowledgeSourcesLabelsAreInEveryLanguage(t *testing.T) {
+	want := map[string]string{
+		"en": "Knowledge sources",
+		"es": "Fuentes de conocimiento",
+		"zh": "知识来源",
+		"de": "Wissensquellen",
+		"fr": "Sources de connaissances",
+	}
+	for code, title := range want {
+		ctx := i18n.WithState(context.Background(), i18n.Detect("iw-lang="+code))
+		assert.Equal(t, title, msgKnowledgeSourcesTitle.T(ctx), code)
+		assert.NotEmpty(t, msgAddFromServer.T(ctx), code)
+	}
+	require.NotEqual(t, msgAddFromServer.En, msgAddFromServer.Es)
+}

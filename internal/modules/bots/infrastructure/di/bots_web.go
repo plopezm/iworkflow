@@ -1,6 +1,7 @@
 package di
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -38,6 +39,8 @@ type moduleSettings struct {
 	logger          *slog.Logger
 	firstRunGate    inbound.FirstRunGate
 	folderBrowser   folderpicker.Browser
+	// lifetime is the context the background ingests run on; the app gives its own, and Module.CloseKnowledge waits for them.
+	lifetime context.Context
 }
 
 // WithSearch fixes the web search provider and its credentials instead of the saved ones. The zero config keeps the saved

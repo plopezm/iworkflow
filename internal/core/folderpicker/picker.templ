@@ -54,7 +54,7 @@ templ PickerEntries(view View, target Target) {
 				<button
 					type="button"
 					class="btn-ghost row w-full justify-start gap-2 rounded-lg px-3 py-2 transition-colors hover:bg-surface-2"
-					hx-get={ target.Base }
+					hx-get={ entryRoute(target, entry) }
 					hx-vals={ pathValues(target.Input, entry.Path) }
 					hx-target={ target.hash() }
 					hx-swap={ target.swapMode() }

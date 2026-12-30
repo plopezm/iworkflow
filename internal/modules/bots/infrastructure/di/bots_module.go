@@ -111,6 +111,11 @@ type Module struct {
 	handlers                *inbound.Handlers
 	// folderPicker is the picker of the assigned directory; nil when no folder browser was given (see WithFolderBrowser).
 	folderPicker *folderpicker.Handler
+	// serverBrowser lists and creates the folders of the server, for the pickers of a bot (see WithFolderBrowser).
+	serverBrowser folderpicker.Browser
+	// knowledgeJobs runs the background ingests of the knowledge sources; ListKnowledge lists the sources a bot keeps.
+	knowledgeJobs *application.KnowledgeJobs
+	ListKnowledge *application.ListKnowledge
 }
 
 // Run drives the module's background work until ctx ends: the schedules, the chat answers and the managed search
@@ -335,10 +340,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	// The knowledge tool stores texts, web pages, files, folders, issues and pull requests as the bot's sources. A page goes through
 	// the same guarded fetch as web_fetch; a file or a folder through the guard that refuses outside paths; an issue or a pull
 	// request through the integrations' read actions.
+	knowledgeUses := application.NewKnowledgeUses(memory.By(models.ActorBot))
+	knowledgeReach := tools.KnowledgeReach{Guard: ingestGuard, Roots: roots, Integrations: integrations}
 	knowledge, err := tools.NewKnowledgeTools(
 		tools.WebConfig{Exceptions: exceptions, Guard: guardian, State: webState},
-		application.NewKnowledgeUses(memory.By(models.ActorBot)),
-		tools.KnowledgeReach{Guard: ingestGuard, Roots: roots, Integrations: integrations},
+		knowledgeUses,
+		knowledgeReach,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("bot knowledge tools: %w", err)
@@ -424,8 +431,15 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		SubmitSubscriptionCode:  application.NewSubmitSubscriptionCode(repository, subscriptionLogins),
 	}
 	m.folderPicker = newFolderPicker(settings.folderBrowser, folders)
+	m.serverBrowser = settings.folderBrowser
+	m.ListKnowledge = knowledgeUses.List
+	// The background ingests of files and folders run on the lifetime of the app (see WithLifetime). They read through the same
+	// reach as the knowledge tool, so a path the tool refuses is refused here too.
+	m.knowledgeJobs = application.NewKnowledgeJobs(knowledgeLifetime(settings.lifetime), tools.NewLocalSources(knowledgeReach), knowledgeUses)
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:           m.ListBots,
+		ListKnowledge:      m.ListKnowledge,
+		KnowledgeJobs:      m.knowledgeJobs,
 		GetBot:             m.GetBot,
 		CreateBot:          m.CreateBot,
 		UpdateBot:          m.UpdateBot,

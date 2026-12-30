@@ -425,7 +425,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	}
 	// The managed search dialog waits for the mode and agent questions, which are the preferences' and agent settings'.
 	searchGate := &searchConsentGate{mode: prefs.IsDefaultAgentModeChosen, agent: agentChoice}
-	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil, botsdi.WithCLILogins(cliLogins), managedSearch,
+	bots, err := botsdi.NewModule(deps.DB, deps.Config.DataDir, nil, botsdi.WithCLILogins(cliLogins), managedSearch, //nolint:contextcheck // the knowledge jobs take the app context through WithLifetime below.
 		botsdi.WithIntegrations(integrations...), botsdi.WithIntegrationSources(cloudBotSourceOf(cloudAccounts)),
 		botsdi.WithWorkspaces(&botWorkspaces{list: workspaces.List}),
 		botsdi.WithTasks(newBotTasks(tasks)),
@@ -433,6 +433,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		botsdi.WithAppAddresses(botAppAddresses(deps.Listen)...),
 		// The bots' folder picker browses the folders of the server the registration picker browses (see workspaces FolderBrowser).
 		botsdi.WithFolderBrowser(workspaces.FolderBrowser()),
+		// The background ingests of the knowledge sources end with the app: shutdown waits for them (see shutdownSteps).
+		botsdi.WithLifetime(ctx),
 		botsdi.WithFirstRunGate(searchGate), botsdi.WithLogger(deps.Logger))
 	if err != nil {
 		return nil, fmt.Errorf("compose bots: %w", err)
@@ -502,6 +504,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 func (a *App) shutdownSteps() []shutdownStep {
 	return []shutdownStep{
 		{name: "stop the background loops", run: a.stopLoops},
+		{name: "wait for the knowledge sources", run: func(context.Context) error { a.bots.CloseKnowledge(); return nil }},
 		{name: "wait for the related projects restarts", run: func(context.Context) error { a.tasks.CloseRestarts(); return nil }},
 		{name: "cancel the diff explanations", run: func(context.Context) error { a.tasks.CloseExplanations(); return nil }},
 		{name: "cancel the btw forks", run: func(context.Context) error { a.tasks.CloseBtw(); return nil }},

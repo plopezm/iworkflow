@@ -1,0 +1,180 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"sync"
+
+	"iworkflow/internal/modules/bots/domain/models"
+)
+
+// errKnowledgeJobsClosed is what Start answers once the jobs are closed (the app is shutting down).
+var errKnowledgeJobsClosed = errors.New("the knowledge sources are closed: the app is shutting down")
+
+// KnowledgeJobState is where a background ingest of a file or a folder stands.
+type KnowledgeJobState string
+
+const (
+	// KnowledgeRunning is an ingest that has not finished.
+	KnowledgeRunning KnowledgeJobState = "running"
+	// KnowledgeDone is an ingest that stored its source.
+	KnowledgeDone KnowledgeJobState = "done"
+	// KnowledgeFailed is an ingest that stored nothing; Err says why.
+	KnowledgeFailed KnowledgeJobState = "failed"
+)
+
+// LocalSource is the text a file or a folder gives to its source: the text of a file, or one item per file of a folder, and
+// the notes of what the reading left out or cut.
+type LocalSource struct {
+	Text  string
+	Items []FolderFileText
+	Notes []string
+}
+
+// LocalSources is the port that reads files and folders of the server for knowledge sources. Locate judges a path before any
+// reading and names its kind and its real path (the locator); a path that may not be read is refused there with its reason.
+// Read returns the text of an already located path. Both keep the rules of the bot's file tools: the bot's directory and its
+// assigned workspaces, the protected files left out, and the limits.
+type LocalSources interface {
+	Locate(ctx context.Context, botID string, path string) (models.KnowledgeKind, string, error)
+	Read(ctx context.Context, botID string, kind models.KnowledgeKind, path string) (LocalSource, error)
+}
+
+// KnowledgeJob is one background ingest of a file or a folder. Notes are what the reading left out or cut, and Write is the
+// result of a done job. Err is the reason a failed job stopped.
+type KnowledgeJob struct {
+	ID      string
+	BotID   string
+	Kind    models.KnowledgeKind
+	Locator string
+	State   KnowledgeJobState
+	Write   KnowledgeWrite
+	Notes   []string
+	Err     string
+}
+
+// KnowledgeJobs runs the ingests of files and folders in the background. The jobs run on goroutines the runner owns: they
+// stop when the context it was built with ends, and Close waits for them. A source that is already being ingested is not
+// ingested twice at once.
+type KnowledgeJobs struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	sources LocalSources
+	uses    KnowledgeUses
+
+	mu     sync.Mutex
+	closed bool
+	seq    int
+	jobs   []*KnowledgeJob
+	active map[string]*KnowledgeJob
+	wg     sync.WaitGroup
+}
+
+// NewKnowledgeJobs builds the runner. Its jobs end when parent ends or when Close is called.
+func NewKnowledgeJobs(parent context.Context, sources LocalSources, uses KnowledgeUses) *KnowledgeJobs {
+	ctx, cancel := context.WithCancel(parent)
+	return &KnowledgeJobs{ctx: ctx, cancel: cancel, sources: sources, uses: uses, active: map[string]*KnowledgeJob{}}
+}
+
+// Start judges the path and starts its ingest in the background, and answers at once with the job. started is false when the
+// same source of the bot is already being ingested: the answer is that job, and no second ingest starts. It fails, and starts
+// nothing, when the path may not be read (the reason is the error) or when the runner is closed.
+func (j *KnowledgeJobs) Start(ctx context.Context, botID string, path string) (job KnowledgeJob, started bool, err error) {
+	kind, locator, err := j.sources.Locate(ctx, botID, path)
+	if err != nil {
+		return KnowledgeJob{}, false, fmt.Errorf("add knowledge: %w", err)
+	}
+	key := botID + "\x00" + locator
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.closed {
+		return KnowledgeJob{}, false, errKnowledgeJobsClosed
+	}
+	if running, ok := j.active[key]; ok {
+		return running.snapshot(), false, nil
+	}
+	j.seq++
+	created := &KnowledgeJob{ID: "knowledge-" + strconv.Itoa(j.seq), BotID: botID, Kind: kind, Locator: locator, State: KnowledgeRunning}
+	j.jobs = append(j.jobs, created)
+	j.active[key] = created
+	j.wg.Go(func() { j.run(key, created, path) })
+	return created.snapshot(), true, nil
+}
+
+// run ingests the job's source and records its outcome. It is the only writer of the job once it runs.
+func (j *KnowledgeJobs) run(key string, job *KnowledgeJob, path string) {
+	write, notes, err := j.ingest(j.ctx, job.BotID, job.Kind, job.Locator, path)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	delete(j.active, key)
+	if err != nil {
+		job.State = KnowledgeFailed
+		job.Err = err.Error()
+		return
+	}
+	job.State = KnowledgeDone
+	job.Write = write
+	job.Notes = notes
+}
+
+// ingest reads the source and stores it with the ingest use cases, which keep their limits and their embeddings notes.
+func (j *KnowledgeJobs) ingest(ctx context.Context, botID string, kind models.KnowledgeKind, locator string, path string) (KnowledgeWrite, []string, error) {
+	source, err := j.sources.Read(ctx, botID, kind, path)
+	if err != nil {
+		return KnowledgeWrite{}, nil, fmt.Errorf("read %s: %w", locator, err)
+	}
+	notes := append([]string(nil), source.Notes...)
+	var write KnowledgeWrite
+	switch kind {
+	case models.KnowledgeFile:
+		write, err = j.uses.Ingest.Execute(ctx, botID, kind, locator, source.Text)
+		if err == nil && write.Cut {
+			notes = append(notes, fmt.Sprintf("the text was cut to its first %d characters", models.MaxKnowledgeLength))
+		}
+	case models.KnowledgeFolder:
+		write, err = j.uses.Folder.Execute(ctx, botID, locator, source.Items)
+		if err == nil && write.CutFiles > 0 {
+			notes = append(notes, fmt.Sprintf("%d files cut to their first %d characters", write.CutFiles, models.MaxKnowledgeLength))
+		}
+	default:
+		return KnowledgeWrite{}, nil, fmt.Errorf("%s is not a file or a folder", locator)
+	}
+	if err != nil {
+		return KnowledgeWrite{}, nil, err
+	}
+	if write.EmbedError != nil {
+		notes = append(notes, "the chunks are kept without embeddings: "+write.EmbedError.Error())
+	}
+	return write, notes, nil
+}
+
+// ForBot lists the jobs of a bot in the order they started. Each is a copy: it does not change as the jobs run.
+func (j *KnowledgeJobs) ForBot(botID string) []KnowledgeJob {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var list []KnowledgeJob
+	for _, job := range j.jobs {
+		if job.BotID == botID {
+			list = append(list, job.snapshot())
+		}
+	}
+	return list
+}
+
+// Close refuses new jobs, cancels the running ones and waits until every job has ended. It can be called more than once.
+func (j *KnowledgeJobs) Close() {
+	j.mu.Lock()
+	j.closed = true
+	j.mu.Unlock()
+	j.cancel()
+	j.wg.Wait()
+}
+
+// snapshot is a copy of the job that carries no shared state.
+func (job *KnowledgeJob) snapshot() KnowledgeJob {
+	copied := *job
+	copied.Notes = append([]string(nil), job.Notes...)
+	return copied
+}
