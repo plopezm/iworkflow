@@ -10,4 +10,11 @@ var (
 	msgKnowledgeRunning      = i18n.Msg{En: "In progress", Es: "En curso", Zh: "进行中", De: "Läuft", Fr: "En cours"}
 	msgKnowledgeDone         = i18n.Msg{En: "Done", Es: "Listo", Zh: "完成", De: "Fertig", Fr: "Terminé"}
 	msgKnowledgeFailed       = i18n.Msg{En: "Error", Es: "Error", Zh: "错误", De: "Fehler", Fr: "Erreur"}
+	// msgKnowledgePickerTitle titles the picker of the knowledge tab: it picks files and folders.
+	msgKnowledgePickerTitle = i18n.Msg{En: "Choose a file or folder", Es: "Elegir fichero o carpeta", Zh: "选择文件或文件夹", De: "Datei oder Ordner wählen", Fr: "Choisir un fichier ou un dossier"}
+	// The kinds of a source, named in the card's rows instead of their raw keys.
+	msgKnowledgeKindText   = i18n.Msg{En: "Text", Es: "Texto", Zh: "文本", De: "Text", Fr: "Texte"}
+	msgKnowledgeKindURL    = i18n.Msg{En: "Web page", Es: "Página web", Zh: "网页", De: "Webseite", Fr: "Page web"}
+	msgKnowledgeKindFile   = i18n.Msg{En: "File", Es: "Fichero", Zh: "文件", De: "Datei", Fr: "Fichier"}
+	msgKnowledgeKindFolder = i18n.Msg{En: "Folder", Es: "Carpeta", Zh: "文件夹", De: "Ordner", Fr: "Dossier"}
 )

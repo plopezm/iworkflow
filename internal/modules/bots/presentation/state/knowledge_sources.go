@@ -34,17 +34,19 @@ type KnowledgeSourcesScreen struct {
 	Failure string
 }
 
-// KnowledgeSourceRow is a source the bot keeps, named as its kind and its locator.
+// KnowledgeSourceRow is a source the bot keeps: its kind (as the store names it) and its locator.
 type KnowledgeSourceRow struct {
-	Label string
+	Kind    string
+	Locator string
 }
 
 // KnowledgeJobRow is one background ingest. Notes are the warnings of the reading and of the store; Err is why it failed.
 type KnowledgeJobRow struct {
-	Label string
-	State KnowledgeJobStatus
-	Notes []string
-	Err   string
+	Kind    string
+	Locator string
+	State   KnowledgeJobStatus
+	Notes   []string
+	Err     string
 }
 
 // Running reports whether an ingest of the card is still in progress, which is when the card refreshes itself.

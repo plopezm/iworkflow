@@ -72,7 +72,7 @@ const card = (ctx) => visible(ctx, '[data-knowledge-sources]');
 async function openKnowledgePicker(ctx) {
   await card(ctx).getByRole('button', { name: 'Añadir del servidor', exact: true }).click();
   const picker = ctx.page.locator('#bot-knowledge-picker');
-  await picker.getByText('Elegir carpeta', { exact: true }).waitFor({ timeout: 10000 });
+  await picker.getByText('Elegir fichero o carpeta', { exact: true }).waitFor({ timeout: 10000 });
   return picker;
 }
 async function browseTo(ctx, picker, folder) {

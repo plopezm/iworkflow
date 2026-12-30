@@ -38,7 +38,7 @@ var (
 	msgEffortHigh           = i18n.Msg{En: "High", Es: "Alto", Zh: "High", De: "High", Fr: "High"}
 	msgBotEmbeddingProvider = i18n.Msg{En: "Embeddings provider", Es: "Proveedor de embeddings", Zh: "Embeddings provider", De: "Embeddings provider", Fr: "Embeddings provider"}
 	msgBotEmbeddingModel    = i18n.Msg{En: "Embeddings model", Es: "Modelo de embeddings", Zh: "Embeddings model", De: "Embeddings model", Fr: "Embeddings model"}
-	msgNoEmbeddings         = i18n.Msg{En: "None (keyword search only)", Es: "Ninguno (solo búsqueda por palabras)", Zh: "None (keyword search only)", De: "None (keyword search only)", Fr: "None (keyword search only)"}
+	msgNoEmbeddings         = i18n.Msg{En: "None (keywords only)", Es: "Ninguno (solo palabras)", Zh: "无（仅关键词）", De: "Keine (nur Stichwörter)", Fr: "Aucun (mots-clés seuls)"}
 	msgChooseProviderFirst  = i18n.Msg{En: "Choose a provider first", Es: "Elige primero un proveedor", Zh: "Choose a provider first", De: "Choose a provider first", Fr: "Choose a provider first"}
 	msgChooseModel          = i18n.Msg{En: "Choose a model", Es: "Elige un modelo", Zh: "Choose a model", De: "Choose a model", Fr: "Choose a model"}
 	msgModelsLoading        = i18n.Msg{En: "Loading models…", Es: "Cargando modelos…", Zh: "Loading models…", De: "Loading models…", Fr: "Loading models…"}

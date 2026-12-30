@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"iworkflow/internal/core/folderpicker"
+	"iworkflow/internal/core/i18n"
 )
 
 // fakeBrowser lists a fixed tree and records what the picker asked of it.
@@ -224,4 +225,17 @@ func TestChooseRefusalKeepsThePickerOpenWithTheReason(t *testing.T) {
 	assert.Contains(t, body, `id="modal-panel"`, "the picker stays open")
 	assert.Contains(t, body, "outside the bot")
 	assert.NotContains(t, body, `id="field"`, "the field is left as it was")
+}
+
+// TestTitleNamesWhatThePickerPicks: a picker that also picks files is not titled as a folder picker; its target names it.
+func TestTitleNamesWhatThePickerPicks(t *testing.T) {
+	target := testTarget()
+	target.Title = i18n.Msg{En: "Choose a file or folder", Es: "Elegir fichero o carpeta", Zh: "选择文件或文件夹", De: "Datei oder Ordner wählen", Fr: "Choisir un fichier ou un dossier"}
+	r := chi.NewRouter()
+	folderpicker.New(target, (&fakeBrowser{}).browser()).Mount(r)
+
+	body := get(t, r, "/dirs?workdir="+url.QueryEscape("/work"))
+
+	assert.Contains(t, body, "Choose a file or folder")
+	assert.NotContains(t, body, "Choose folder", "the folder title is not shown for a picker of files and folders")
 }

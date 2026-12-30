@@ -46,7 +46,7 @@ func (h *Handlers) KnowledgeScreen(ctx context.Context, botID string) state.Know
 			label := fmt.Sprintf("%s: %s", job.Kind, job.Locator)
 			named[label] = true
 			screen.Jobs = append(screen.Jobs, state.KnowledgeJobRow{
-				Label: label, State: knowledgeJobStatus(job.State), Notes: job.Notes, Err: job.Err,
+				Kind: string(job.Kind), Locator: job.Locator, State: knowledgeJobStatus(job.State), Notes: job.Notes, Err: job.Err,
 			})
 		}
 	}
@@ -59,7 +59,7 @@ func (h *Handlers) KnowledgeScreen(ctx context.Context, botID string) state.Know
 	}
 	for _, source := range sources {
 		if !named[source.Label()] {
-			screen.Sources = append(screen.Sources, state.KnowledgeSourceRow{Label: source.Label()})
+			screen.Sources = append(screen.Sources, state.KnowledgeSourceRow{Kind: string(source.Kind()), Locator: source.Locator()})
 		}
 	}
 	return screen

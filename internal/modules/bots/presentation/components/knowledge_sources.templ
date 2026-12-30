@@ -26,7 +26,7 @@ templ KnowledgeSourcesCard(screen state.KnowledgeSourcesScreen, picker folderpic
 		}
 		<ul class="divide-y divide-border" data-knowledge-rows>
 			for _, source := range screen.Sources {
-				<li class="break-all px-3 py-2 text-sm" data-knowledge-source>{ source.Label }</li>
+				<li class="break-all px-3 py-2 text-sm" data-knowledge-source>{ knowledgeRowLabel(ctx, source.Kind, source.Locator) }</li>
 			}
 			for _, job := range screen.Jobs {
 				@knowledgeJobRow(job)
@@ -44,7 +44,7 @@ templ knowledgeAddButton(picker folderpicker.Target) {
 templ knowledgeJobRow(job state.KnowledgeJobRow) {
 	<li class="stack gap-1 px-3 py-2 text-sm" data-knowledge-job data-knowledge-state={ string(job.State) }>
 		<div class="row justify-between gap-2">
-			<span class="min-w-0 break-all">{ job.Label }</span>
+			<span class="min-w-0 break-all">{ knowledgeRowLabel(ctx, job.Kind, job.Locator) }</span>
 			@ui.Badge(knowledgeJobStatusText(ctx, job.State), knowledgeJobTone(job.State))
 		</div>
 		for _, note := range job.Notes {

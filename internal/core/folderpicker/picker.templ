@@ -7,7 +7,7 @@ import shared "iworkflow/internal/core/components"
 templ Picker(view View, target Target) {
 	<div id={ target.Container }>
 		if view.Open {
-			@shared.Modal(shared.ModalProps{Title: msgChooseFolder.T(ctx), Open: true}) {
+			@shared.Modal(shared.ModalProps{Title: target.title(ctx), Open: true}) {
 				@pickerBody(view, target)
 			}
 		}

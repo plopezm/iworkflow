@@ -1,6 +1,7 @@
 package components
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -20,7 +21,7 @@ func keyedTarget(botID string) folderpicker.Target {
 
 func TestKnowledgeSourcesIsACardWithItsAddButtonFromTheServer(t *testing.T) {
 	html := renderES(t, KnowledgeSourcesCard(state.KnowledgeSourcesScreen{BotID: "bot-a", Sources: []state.KnowledgeSourceRow{
-		{Label: "folder: /work/docs"},
+		{Kind: "folder", Locator: "/work/docs"},
 	}}, keyedTarget("bot-a"), false))
 	card := cardOf(t, html, "data-knowledge-sources")
 
@@ -28,12 +29,12 @@ func TestKnowledgeSourcesIsACardWithItsAddButtonFromTheServer(t *testing.T) {
 	assert.Contains(t, card, "Fuentes de conocimiento", "the card is titled with the sources")
 	assert.Contains(t, card, "Añadir del servidor", "the add button sits in the card")
 	assert.Contains(t, card, `hx-get="/bots/bot/bot-a/knowledge/picker"`, "the button opens the bot's picker")
-	assert.Contains(t, card, "folder: /work/docs", "the persisted source is listed")
+	assert.Contains(t, card, "Carpeta: /work/docs", "the persisted source is listed with its kind in the language of the screen")
 }
 
 func TestRunningIngestPollsItsOwnRefreshWithMorph(t *testing.T) {
 	screen := state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
-		{Label: "file: /work/notes.md", State: state.KnowledgeJobRunning},
+		{Kind: "file", Locator: "/work/notes.md", State: state.KnowledgeJobRunning},
 	}}
 	card := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
 
@@ -45,8 +46,8 @@ func TestRunningIngestPollsItsOwnRefreshWithMorph(t *testing.T) {
 
 func TestSettledIngestsDoNotPoll(t *testing.T) {
 	screen := state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
-		{Label: "file: /work/notes.md", State: state.KnowledgeJobDone},
-		{Label: "file: /work/bin.dat", State: state.KnowledgeJobFailed, Err: "binary or not UTF-8 text"},
+		{Kind: "file", Locator: "/work/notes.md", State: state.KnowledgeJobDone},
+		{Kind: "file", Locator: "/work/bin.dat", State: state.KnowledgeJobFailed, Err: "binary or not UTF-8 text"},
 	}}
 	card := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
 
@@ -56,8 +57,8 @@ func TestSettledIngestsDoNotPoll(t *testing.T) {
 
 func TestJobOutcomesShowTheirWarningsAndTheirError(t *testing.T) {
 	screen := state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
-		{Label: "folder: /work/docs", State: state.KnowledgeJobDone, Notes: []string{"2 protected files left out"}},
-		{Label: "file: /work/bin.dat", State: state.KnowledgeJobFailed, Err: "binary or not UTF-8 text"},
+		{Kind: "folder", Locator: "/work/docs", State: state.KnowledgeJobDone, Notes: []string{"2 protected files left out"}},
+		{Kind: "file", Locator: "/work/bin.dat", State: state.KnowledgeJobFailed, Err: "binary or not UTF-8 text"},
 	}}
 	card := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
 
@@ -69,7 +70,7 @@ func TestJobOutcomesShowTheirWarningsAndTheirError(t *testing.T) {
 
 func TestThePickerStaysOutsideThePolledCard(t *testing.T) {
 	html := renderES(t, KnowledgeSourcesSection(state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
-		{Label: "file: /work/notes.md", State: state.KnowledgeJobRunning},
+		{Kind: "file", Locator: "/work/notes.md", State: state.KnowledgeJobRunning},
 	}}, keyedTarget("bot-a")))
 	card := cardOf(t, html, "data-knowledge-sources")
 
@@ -98,4 +99,33 @@ func TestKnowledgeSourcesLabelsAreInEveryLanguage(t *testing.T) {
 		assert.NotEmpty(t, msgAddFromServer.T(ctx), code)
 	}
 	require.NotEqual(t, msgAddFromServer.En, msgAddFromServer.Es)
+}
+
+// The kind of a source is named in the language of the screen, not by its raw key: a file and a folder are "Fichero" and "Carpeta" in
+// Spanish and "File" and "Folder" in English.
+func TestKnowledgeSourcesNameTheirKindInTheLanguageOfTheScreen(t *testing.T) {
+	screen := state.KnowledgeSourcesScreen{BotID: "bot-a",
+		Sources: []state.KnowledgeSourceRow{{Kind: "folder", Locator: "/work/docs"}},
+		Jobs:    []state.KnowledgeJobRow{{Kind: "file", Locator: "/work/notes.md", State: state.KnowledgeJobDone}},
+	}
+	es := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
+	assert.Contains(t, es, "Carpeta: /work/docs")
+	assert.Contains(t, es, "Fichero: /work/notes.md")
+	assert.NotContains(t, es, "folder:", "the raw kind key is not shown")
+	assert.NotContains(t, es, "file:", "the raw kind key is not shown")
+
+	ctx := i18n.WithState(context.Background(), i18n.Detect("iw-lang=en"))
+	var buf bytes.Buffer
+	require.NoError(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false).Render(ctx, &buf))
+	en := cardOf(t, buf.String(), "data-knowledge-sources")
+	assert.Contains(t, en, "Folder: /work/docs")
+	assert.Contains(t, en, "File: /work/notes.md")
+}
+
+// The picker of the knowledge tab picks files and folders, so it is titled for both in every language.
+func TestKnowledgePickerIsTitledForFilesAndFolders(t *testing.T) {
+	html := renderES(t, folderpicker.Picker(folderpicker.View{Open: true, Path: "/work"}, keyedTarget("bot-a")))
+
+	assert.Contains(t, html, "Elegir fichero o carpeta", "the open picker names what it picks")
+	assert.NotContains(t, html, "Elegir carpeta")
 }

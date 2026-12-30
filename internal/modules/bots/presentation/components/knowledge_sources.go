@@ -16,6 +16,7 @@ import (
 func KnowledgePickerTarget(botID string, load func(context.Context) state.KnowledgeSourcesScreen) folderpicker.Target {
 	var target folderpicker.Target
 	target = folderpicker.Target{
+		Title:     msgKnowledgePickerTitle,
 		Base:      state.BotKnowledgePickerURL(botID),
 		Container: state.KnowledgePickerID,
 		Input:     "path",
@@ -64,4 +65,21 @@ func knowledgeJobTone(status state.KnowledgeJobStatus) string {
 		return "warn"
 	}
 	return "ok"
+}
+
+// knowledgeRowLabel names a source of the card: its kind in the language of the screen, then its locator. A kind the card does not
+// name is shown as the store names it.
+func knowledgeRowLabel(ctx context.Context, kind string, locator string) string {
+	name := kind
+	switch kind {
+	case "text":
+		name = msgKnowledgeKindText.T(ctx)
+	case "url":
+		name = msgKnowledgeKindURL.T(ctx)
+	case "file":
+		name = msgKnowledgeKindFile.T(ctx)
+	case "folder":
+		name = msgKnowledgeKindFolder.T(ctx)
+	}
+	return name + ": " + locator
 }

@@ -14,6 +14,8 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
+
+	"iworkflow/internal/core/i18n"
 )
 
 // defaultSwap is the htmx swap of the picker requests when the target names none. It is a morph: the interface never swaps
@@ -62,6 +64,16 @@ type Target struct {
 	Swap string
 	// Field renders the path field. Chosen is the new value; with oob the field replaces the one in the page out of band.
 	Field func(value string, oob bool) templ.Component
+	// Title is the title of the picker. Empty means the folder picker's title; a picker that also picks files names both.
+	Title i18n.Msg
+}
+
+// title is the title the picker shows: the target's own, or the folder picker's when it has none.
+func (t Target) title(ctx context.Context) string {
+	if t.Title == (i18n.Msg{}) {
+		return msgChooseFolder.T(ctx)
+	}
+	return t.Title.T(ctx)
 }
 
 // View is the picker as it is shown: open or closed, at a path, with its sub-folders filtered by Filter.
