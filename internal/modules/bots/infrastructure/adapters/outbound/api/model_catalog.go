@@ -4,13 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/sync/singleflight"
 
 	corecatalog "iworkflow/internal/core/modelcatalog"
 	"iworkflow/internal/modules/bots/domain/models"
@@ -29,28 +28,58 @@ const (
 	anthropicListLimit = 1000
 )
 
-// listingEntry is a successful listing and when it was fetched.
+// errCatalogClosed is the listing error once Close has run: the catalog starts no listing after its shutdown.
+var errCatalogClosed = errors.New("el catálogo de modelos está cerrado")
+
+// listingEntry is a successful listing, the provider it belongs to, and when it was fetched.
 type listingEntry struct {
-	fetchedAt time.Time
-	ids       []string
+	providerID string
+	fetchedAt  time.Time
+	ids        []string
+}
+
+// flight is a listing in progress. Every caller that asks for the same listing waits on done; the answer is set before done closes.
+type flight struct {
+	providerID string
+	// generation is the provider's generation when the listing started; see Invalidate.
+	generation uint64
+	done       chan struct{}
+	ids        []string
+	err        error
 }
 
 // ModelCatalog lists the models of a provider for the bot form. OpenAI-compatible and Anthropic providers answer their models
 // endpoint with the provider's own credential, through the same transport as the chat calls; claude-code offers the aliases the
-// CLI takes; codex lists its CLI catalog through the shared core catalog. A successful listing is cached for a while, per
-// provider, so a render does not repeat a network or process call.
+// CLI takes; codex lists its CLI catalog through the shared core catalog.
+//
+// A successful listing is cached for a while, per provider configuration. A listing runs on the catalog's own lifetime, not on
+// the caller's: a caller that gives up leaves the others with their answer. A failed listing is never cached. Invalidate drops
+// the listings of a provider that changed or was deleted, and a listing that was in progress for the old configuration does not
+// store its answer. Close cancels the listings in progress and waits for them.
 type ModelCatalog struct {
 	transport *Transport
 	codexBin  string
 
-	mu     sync.Mutex
+	// ctx bounds every listing the catalog starts; Close cancels it.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// wg counts the listings in progress; Close waits for them.
+	wg sync.WaitGroup
+
+	mu sync.Mutex
+	// closed is set by Close: no listing starts after it.
+	closed bool
 	cache  map[string]listingEntry
-	flight singleflight.Group
+	// flights are the listings in progress, by listing key.
+	flights map[string]*flight
+	// generations counts the Invalidate calls of each provider id: a listing that started before the last one is not stored.
+	generations map[string]uint64
 }
 
 var _ outbound.ModelCatalog = (*ModelCatalog)(nil)
 
-// NewModelCatalog builds the catalog. A nil transport gets the default one; an empty bin means the codex CLI on the PATH.
+// NewModelCatalog builds the catalog. A nil transport gets the default one; an empty bin means the codex CLI on the PATH. Close
+// releases it.
 func NewModelCatalog(transport *Transport, bin string) *ModelCatalog {
 	if transport == nil {
 		transport = NewTransport(nil, nil)
@@ -58,33 +87,133 @@ func NewModelCatalog(transport *Transport, bin string) *ModelCatalog {
 	if bin == "" {
 		bin = codexBinary
 	}
-	return &ModelCatalog{transport: transport, codexBin: bin, cache: make(map[string]listingEntry)}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &ModelCatalog{
+		transport:   transport,
+		codexBin:    bin,
+		ctx:         ctx,
+		cancel:      cancel,
+		cache:       make(map[string]listingEntry),
+		flights:     make(map[string]*flight),
+		generations: make(map[string]uint64),
+	}
 }
 
-// Models lists the models of provider. A retired Anthropic token is refused, as the chat calls refuse it: it is never sent.
+// Models lists the models of provider. A retired Anthropic token is refused, as the chat calls refuse it: it is never sent. A
+// listing at hand is returned without asking the provider; otherwise the listing is asked, and the caller waits for it or for ctx.
 func (c *ModelCatalog) Models(ctx context.Context, provider models.Provider) ([]string, error) {
 	if provider.Retired() {
 		return nil, retiredProviderError(provider)
 	}
+	if ids, ok := c.Cached(provider); ok {
+		return ids, nil
+	}
+	return c.await(ctx, provider)
+}
+
+// Refresh asks the provider for its models even when a listing is at hand, stores the answer, and returns it. A listing already
+// in progress for the same configuration is waited for instead of asked again.
+func (c *ModelCatalog) Refresh(ctx context.Context, provider models.Provider) ([]string, error) {
+	if provider.Retired() {
+		return nil, retiredProviderError(provider)
+	}
+	return c.await(ctx, provider)
+}
+
+// Cached returns the listing at hand of provider without asking anything: a fresh successful listing of the same configuration.
+// The aliases of claude-code are always at hand. A retired provider has none.
+func (c *ModelCatalog) Cached(provider models.Provider) ([]string, bool) {
+	if provider.Retired() {
+		return nil, false
+	}
 	if provider.Kind() == models.KindClaudeCode {
-		return corecatalog.ClaudeAliases(), nil
+		return corecatalog.ClaudeAliases(), true
 	}
-	key := listingKey(provider)
-	if ids, ok := c.cached(key); ok {
-		return ids, nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, found := c.cache[listingKey(provider)]
+	if !found || time.Since(entry.fetchedAt) >= listCacheTTL {
+		return nil, false
 	}
-	value, err, _ := c.flight.Do(key, func() (any, error) {
-		ids, err := c.fetch(ctx, provider)
-		if err != nil {
-			return nil, err
+	return cloneIDs(entry.ids), true
+}
+
+// Invalidate drops the listings of the provider with this id, because it changed or was deleted. A listing still in progress
+// for the id is not stored when it ends, since it was asked of the configuration that is gone.
+func (c *ModelCatalog) Invalidate(providerID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generations[providerID]++
+	for key, entry := range c.cache {
+		if entry.providerID == providerID {
+			delete(c.cache, key)
 		}
-		c.store(key, ids)
-		return ids, nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list models: %w", err)
 	}
-	return cloneIDs(value.([]string)), nil
+	for key, f := range c.flights {
+		if f.providerID == providerID {
+			delete(c.flights, key)
+		}
+	}
+}
+
+// Close cancels the listings in progress, waits until they have ended, and starts no new one.
+func (c *ModelCatalog) Close() {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	c.cancel()
+	c.wg.Wait()
+}
+
+// await waits for the listing of provider, or for ctx. The listing itself does not stop when ctx does.
+func (c *ModelCatalog) await(ctx context.Context, provider models.Provider) ([]string, error) {
+	f, err := c.start(provider)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-f.done:
+		if f.err != nil {
+			return nil, fmt.Errorf("list models: %w", f.err)
+		}
+		return cloneIDs(f.ids), nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("list models: %w", ctx.Err())
+	}
+}
+
+// start returns the listing in progress for provider, or starts one.
+func (c *ModelCatalog) start(provider models.Provider) (*flight, error) {
+	key := listingKey(provider)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, errCatalogClosed
+	}
+	if f, ok := c.flights[key]; ok {
+		return f, nil
+	}
+	f := &flight{providerID: provider.ID(), generation: c.generations[provider.ID()], done: make(chan struct{})}
+	c.flights[key] = f
+	c.wg.Add(1)
+	go c.run(key, f, provider)
+	return f, nil
+}
+
+// run asks the provider and publishes the answer. Only a successful answer of the configuration the provider still has is stored.
+func (c *ModelCatalog) run(key string, f *flight, provider models.Provider) {
+	defer c.wg.Done()
+	ids, err := c.fetch(c.ctx, provider)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.flights[key] == f {
+		delete(c.flights, key)
+	}
+	if err == nil && c.generations[f.providerID] == f.generation {
+		c.cache[key] = listingEntry{providerID: f.providerID, fetchedAt: time.Now(), ids: cloneIDs(ids)}
+	}
+	f.ids, f.err = ids, err
+	close(f.done)
 }
 
 // fetch lists the provider's models without the cache.
@@ -132,24 +261,6 @@ func (c *ModelCatalog) fetchHTTP(ctx context.Context, provider models.Provider) 
 		ids = append(ids, id)
 	}
 	return ids, nil
-}
-
-// cached returns the listing of key while it is fresh.
-func (c *ModelCatalog) cached(key string) ([]string, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, found := c.cache[key]
-	if !found || time.Since(entry.fetchedAt) >= listCacheTTL {
-		return nil, false
-	}
-	return cloneIDs(entry.ids), true
-}
-
-// store keeps a successful listing. Failures are not kept, so the next render asks again.
-func (c *ModelCatalog) store(key string, ids []string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.cache[key] = listingEntry{fetchedAt: time.Now(), ids: cloneIDs(ids)}
 }
 
 // listingKey identifies a listing by everything that changes the answer: the provider, its kind, its endpoint and its credential

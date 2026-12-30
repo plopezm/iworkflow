@@ -1569,7 +1569,7 @@ func BotEditor(form state.BotForm, providers []state.ProviderOption, action stri
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = BotModelField(modelFieldOf(key, roleChat, form.ChatProviderID, form.ChatModel)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = BotModelField(modelFieldOf(key, roleChat, form.ChatProviderID, form.ChatModel, form.ChatModels, form.ChatListed)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1581,7 +1581,7 @@ func BotEditor(form state.BotForm, providers []state.ProviderOption, action stri
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = BotModelField(modelFieldOf(key, roleEmbedding, embeddingProviderValue(form.EmbeddingProviderID, providers), form.EmbeddingModel)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = BotModelField(modelFieldOf(key, roleEmbedding, embeddingProviderValue(form.EmbeddingProviderID, providers), form.EmbeddingModel, form.EmbeddingModels, form.EmbeddingListed)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

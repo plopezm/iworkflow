@@ -64,9 +64,10 @@ func modelFieldAttrs(field state.ModelField) templ.Attributes {
 	}
 }
 
-// modelFieldOf is the field a form renders at once: the stored model, and the list still to be asked when a provider is chosen.
-func modelFieldOf(key string, role string, providerID string, model string) state.ModelField {
-	return state.ModelField{Key: key, Role: role, ProviderID: providerID, Value: model, Loading: providerID != ""}
+// modelFieldOf is the field a form renders at once: the stored model, and the list at hand when there is one. The list still to be
+// asked is the one of a chosen provider with no list at hand.
+func modelFieldOf(key string, role string, providerID string, model string, models []string, listed bool) state.ModelField {
+	return state.ModelField{Key: key, Role: role, ProviderID: providerID, Value: model, Models: models, Loading: providerID != "" && !listed}
 }
 
 // modelFieldLabel is the label of the model select of a role.

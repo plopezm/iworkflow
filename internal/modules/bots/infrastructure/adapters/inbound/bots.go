@@ -112,6 +112,17 @@ func (h *Handlers) botsScreenRoute(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.Bots(h.botsScreen(r.Context(), state.BotsScreen{})))
 }
 
+// withListsAtHand fills the model lists of the form's providers that are already at hand, so the form shows them at once. A list
+// that is not at hand stays to be asked by the form, as before. It never asks a provider.
+func (h *Handlers) withListsAtHand(ctx context.Context, form *state.BotForm) {
+	if form.ChatProviderID != "" {
+		form.ChatModels, form.ChatListed = h.uc.CachedProviderModels.Execute(ctx, form.ChatProviderID, false)
+	}
+	if form.EmbeddingProviderID != "" {
+		form.EmbeddingModels, form.EmbeddingListed = h.uc.CachedProviderModels.Execute(ctx, form.EmbeddingProviderID, true)
+	}
+}
+
 // botModels answers the model field of one role (chat or embeddings) of the bot form with the models of the provider the form
 // names. The page asks it once it has loaded, and each provider change asks it again; a listing that fails is shown in the field.
 func (h *Handlers) botModels(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +151,7 @@ func (h *Handlers) botModels(w http.ResponseWriter, r *http.Request) {
 // newBotEditor answers the list with the blank editor of a new bot. No toolset is on by default.
 func (h *Handlers) newBotEditor(w http.ResponseWriter, r *http.Request) {
 	editor := botFormOf(dto.BotForm{}, false)
+	h.withListsAtHand(r.Context(), &editor)
 	web.Render(w, r, http.StatusOK, components.Bots(h.botsScreen(r.Context(), state.BotsScreen{Editor: &editor})))
 }
 
@@ -155,6 +167,7 @@ func (h *Handlers) createBot(w http.ResponseWriter, r *http.Request) {
 	var screen state.BotsScreen
 	if _, err := h.uc.CreateBot.Execute(ctx, form.Input()); err != nil {
 		editor := botFormOf(form, false)
+		h.withListsAtHand(ctx, &editor)
 		screen = state.BotsScreen{Editor: &editor, Failure: err.Error()}
 	} else {
 		screen = state.BotsScreen{Notice: state.NoticeBotCreated}
@@ -184,6 +197,7 @@ func (h *Handlers) withStoredEditor(ctx context.Context, id string, view state.B
 		return view
 	}
 	editor := botFormOfView(view.Bot)
+	h.withListsAtHand(ctx, &editor)
 	assigned, err := h.uc.Workspaces.Assigned(ctx, id)
 	if err == nil {
 		err = h.editorWorkspaces(ctx, &editor, assigned)
@@ -222,6 +236,7 @@ func (h *Handlers) updateBot(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		view.Failure = failureOfSave(saved, err)
 		editor := botFormOf(form, true)
+		h.withListsAtHand(ctx, &editor)
 		if werr := h.failedSaveEditor(ctx, &editor, access); werr != nil {
 			view.Failure = firstFailure(view.Failure, werr)
 		} else {

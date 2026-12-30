@@ -178,8 +178,14 @@ type BotForm struct {
 	Effort              string
 	EmbeddingProviderID string
 	EmbeddingModel      string
-	Workdir             string
-	Toolsets            []ToolsetOption
+	// ChatModels and EmbeddingModels are the listings already at hand for the form's providers; ChatListed and EmbeddingListed say
+	// they are. A field with its listing at hand shows it at once and asks for nothing.
+	ChatModels      []string
+	ChatListed      bool
+	EmbeddingModels []string
+	EmbeddingListed bool
+	Workdir         string
+	Toolsets        []ToolsetOption
 	// Workspaces are the registered workspaces the editor offers; empty for a new bot, which assigns none.
 	Workspaces []WorkspaceOption
 	Paused     bool

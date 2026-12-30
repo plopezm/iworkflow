@@ -12,3 +12,9 @@ type ModelCatalog interface {
 	// Models fails with ErrProviderRequest or ErrProviderResponse when the provider cannot list its models.
 	Models(ctx context.Context, provider models.Provider) ([]string, error)
 }
+
+// ModelListingCache serves the listings already at hand, so a form can show them without asking the provider. It reports false
+// when none is at hand; a listing of a changed or deleted provider is never at hand.
+type ModelListingCache interface {
+	Cached(provider models.Provider) ([]string, bool)
+}

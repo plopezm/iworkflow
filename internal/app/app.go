@@ -505,6 +505,7 @@ func (a *App) shutdownSteps() []shutdownStep {
 	return []shutdownStep{
 		{name: "stop the background loops", run: a.stopLoops},
 		{name: "wait for the knowledge sources", run: func(context.Context) error { a.bots.CloseKnowledge(); return nil }},
+		{name: "wait for the model listings", run: func(context.Context) error { a.bots.CloseModelListings(); return nil }},
 		{name: "wait for the related projects restarts", run: func(context.Context) error { a.tasks.CloseRestarts(); return nil }},
 		{name: "cancel the diff explanations", run: func(context.Context) error { a.tasks.CloseExplanations(); return nil }},
 		{name: "cancel the btw forks", run: func(context.Context) error { a.tasks.CloseBtw(); return nil }},

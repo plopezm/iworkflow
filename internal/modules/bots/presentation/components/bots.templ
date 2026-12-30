@@ -247,10 +247,10 @@ templ BotEditor(form state.BotForm, providers []state.ProviderOption, action str
 					@ui.TextArea(ui.FieldProps{Label: msgBotPrompt.T(ctx), Name: "system_prompt", Value: form.SystemPrompt, Large: true})
 				</div>
 				@ui.SelectField(ui.SelectFieldProps{Label: msgBotChatProvider.T(ctx), Name: "chat_provider", Value: form.ChatProviderID, Placeholder: msgChooseProvider.T(ctx), Required: true, Options: providerChoices(providers), Attrs: providerModelAttrs(key, roleChat)})
-				@BotModelField(modelFieldOf(key, roleChat, form.ChatProviderID, form.ChatModel))
+				@BotModelField(modelFieldOf(key, roleChat, form.ChatProviderID, form.ChatModel, form.ChatModels, form.ChatListed))
 				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEffort.T(ctx), Name: "effort", Value: form.Effort, Placeholder: msgEffortDefault.T(ctx), Options: effortChoices(ctx)})
 				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEmbeddingProvider.T(ctx), Name: "embedding_provider", Value: embeddingProviderValue(form.EmbeddingProviderID, providers), Placeholder: msgNoEmbeddings.T(ctx), Options: embeddingChoices(providers), Attrs: providerModelAttrs(key, roleEmbedding)})
-				@BotModelField(modelFieldOf(key, roleEmbedding, embeddingProviderValue(form.EmbeddingProviderID, providers), form.EmbeddingModel))
+				@BotModelField(modelFieldOf(key, roleEmbedding, embeddingProviderValue(form.EmbeddingProviderID, providers), form.EmbeddingModel, form.EmbeddingModels, form.EmbeddingListed))
 				<div class="md:col-span-2 stack gap-1">
 					<div class="flex items-end gap-2">
 						<div class="min-w-0 flex-1">

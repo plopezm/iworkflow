@@ -34,10 +34,12 @@ type UseCases struct {
 	ListProviders *application.ListProviders
 	// ListProviderModels lists the models a provider offers to the form's model selects.
 	ListProviderModels *application.ListProviderModels
-	CreateProvider     *application.CreateProvider
-	UpdateProvider     *application.UpdateProvider
-	DeleteProvider     *application.DeleteProvider
-	ListMemories       *application.ListMemories
+	// CachedProviderModels reads the listings at hand, so the form shows them at once without asking the provider.
+	CachedProviderModels *application.CachedProviderModels
+	CreateProvider       *application.CreateProvider
+	UpdateProvider       *application.UpdateProvider
+	DeleteProvider       *application.DeleteProvider
+	ListMemories         *application.ListMemories
 	// ListKnowledge lists the sources a bot keeps; KnowledgeJobs holds the background ingests of files and folders.
 	ListKnowledge *application.ListKnowledge
 	KnowledgeJobs *application.KnowledgeJobs

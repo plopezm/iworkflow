@@ -113,10 +113,10 @@ module.exports = {
       name: 'edicion: la lista tardia del proveedor guardado no reemplaza la del proveedor elegido despues',
       fn: async (ctx) => {
         await ensureProviders(ctx);
-        const name = `Bot modelos rapido ${TAG}`;
-        await createBot(ctx, { name, provider: PROVIDER, model: 'llama3', workdir: WORKDIR });
+        const editor = await newBot(ctx);
         const isChatListing = (url) => url.pathname === '/bots/models' && url.searchParams.get('role') === 'chat';
-        // The first listing (of the stored provider, asked when the form loads) is answered only after the newer one: it is the stale answer.
+        // The first listing (of the provider chosen first) is answered only after the newer one: it is the stale answer. The lists
+        // at hand are served without a request, so the stale one is asked by the change itself.
         let release;
         const released = new Promise((resolve) => { release = resolve; });
         let delivered;
@@ -133,15 +133,8 @@ module.exports = {
         });
         try {
           const stale = ctx.page.waitForRequest((request) => isChatListing(new URL(request.url())), { timeout: 15000 });
-          // The page is marked after its own load, as newBot does, so checkStep sees a reload of the document.
-          await openBotList(ctx);
-          await markDocument(ctx);
-          await botLink(ctx, name).click();
-          await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
-          await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
+          await editor.locator('select[name="chat_provider"]').selectOption({ label: PROVIDER });
           await stale;
-          const editor = visible(ctx, '[data-bot-editor]');
-          await editor.waitFor({ timeout: 10000 });
           await editor.locator('select[name="chat_provider"]').selectOption({ label: DOWN });
           await editor.locator('[role="alert"]').waitFor({ timeout: 30000 });
           release();
@@ -152,6 +145,7 @@ module.exports = {
         } finally {
           release();
           await ctx.page.unroute(isChatListing);
+          await editor.getByRole('button', { name: 'Cancelar', exact: true }).click().catch(() => {});
         }
       },
     },

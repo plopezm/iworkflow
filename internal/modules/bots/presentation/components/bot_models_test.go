@@ -159,3 +159,15 @@ func TestBotModelFieldWithoutProviderIsEmptyForEmbeddings(t *testing.T) {
 	assert.Contains(t, html, `id="`+domID("bot-embedding-model", "k")+`"`)
 	assert.NotContains(t, html, "<select")
 }
+
+// A form whose provider list is already at hand shows its models at once: the field asks for nothing and says nothing is loading.
+func TestEditorShowsAPreloadedListAtOnceWithoutAskingForIt(t *testing.T) {
+	providers := []state.ProviderOption{{ID: "p", Name: "Proveedor"}}
+	form := state.BotForm{ChatProviderID: "p", ChatModel: "llama3", ChatModels: []string{"llama3", "qwen2"}, ChatListed: true}
+
+	html := renderEditor(t, form, providers, "k")
+
+	assert.Contains(t, html, `value="qwen2"`, "the preloaded models are the options of the select")
+	assert.NotContains(t, html, `hx-trigger="load"`, "a ready list is not asked again after the page loads")
+	assert.NotContains(t, html, "Loading models", "the field does not say it is loading")
+}
