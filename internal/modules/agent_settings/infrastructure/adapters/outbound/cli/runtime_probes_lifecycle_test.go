@@ -104,6 +104,40 @@ func TestAProbeCutShortByCloseDoesNotOverwriteAGoodAnswer(t *testing.T) {
 	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "a closed adapter still answers from its cache")
 }
 
+// Rule: a caller that read the cache before an answer was stored, and starts its probe after, takes the stored answer:
+// no second login shell runs for a runtime that is already known. The window between the read and the probe is forced here.
+func TestAColdCallerTakesAnAnswerStoredAfterItLookedAtTheCache(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	var probes atomic.Int32
+	adapter.probe = func(context.Context, string) probeResult {
+		probes.Add(1)
+		return probeFound
+	}
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	flight := adapter.startProbe(context.Background(), models.RuntimePi, "pi", adapter.generation, false)
+
+	require.Equal(t, probeFound, flight.result, "the caller takes the stored answer")
+	require.EqualValues(t, 1, probes.Load(), "no probe starts for a runtime whose answer is already stored")
+}
+
+// Rule: a Rescan after Close discards no answer from the cache. The answer it expires is still served, with no probe.
+func TestARescanAfterCloseKeepsServingTheCachedAnswer(t *testing.T) {
+	adapter := NewAgentCLIModelCatalogAdapter(map[models.AgentRuntime]string{models.RuntimePi: "pi"})
+	var probes atomic.Int32
+	adapter.probe = func(context.Context, string) probeResult {
+		probes.Add(1)
+		return probeFound
+	}
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+
+	adapter.Close()
+	adapter.Rescan(context.Background())
+
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "the answer discarded by the rescan is still served after Close")
+	require.EqualValues(t, 1, probes.Load(), "no probe starts once the adapter is closed")
+}
+
 // Rule: no probe starts after Close, while Installed keeps answering from the cache.
 func TestNoProbeStartsAfterClose(t *testing.T) {
 	now := time.Now()

@@ -54,3 +54,10 @@ func (u *ListRuntimes) Undetermined(ctx context.Context, runtime models.AgentRun
 	port, ok := u.availability.(outbound.RuntimeUndeterminedPort)
 	return ok && port.Undetermined(ctx, runtime)
 }
+
+// Missing reports whether runtime is definitively not installed: a current probe ran to the end and did not find it.
+// An availability that cannot tell is never missing.
+func (u *ListRuntimes) Missing(ctx context.Context, runtime models.AgentRuntime) bool {
+	port, ok := u.availability.(outbound.RuntimeMissingPort)
+	return ok && port.Missing(ctx, runtime)
+}

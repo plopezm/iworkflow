@@ -45,6 +45,7 @@ var (
 	_ outbound.RuntimeAvailabilityPort = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeRescanPort       = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeUndeterminedPort = (*AgentCLIModelCatalogAdapter)(nil)
+	_ outbound.RuntimeMissingPort      = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeReadinessPort    = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeMemoryPort       = (*AgentCLIModelCatalogAdapter)(nil)
 )
@@ -93,7 +94,8 @@ func (a *AgentCLIModelCatalogAdapter) Installed(ctx context.Context, runtime mod
 	}
 	flight := a.startProbe(ctx, runtime, bin, generation, false)
 	if flight == nil {
-		return false // the adapter is closed: no probe starts and nothing is cached
+		// The adapter is closed: no probe starts. An answer a Rescan expired is still served from the cache.
+		return found && entry.result == probeFound
 	}
 	select {
 	case <-ctx.Done():
@@ -131,6 +133,11 @@ func (a *AgentCLIModelCatalogAdapter) startProbe(ctx context.Context, runtime mo
 	if a.closed {
 		return nil
 	}
+	// The caller read the cache before this lock, and an answer may have been stored since: a current one is taken, so no
+	// probe runs for a runtime that is already known.
+	if entry, found := a.installed[runtime]; found && !entry.checkedAt.IsZero() && a.clock().Sub(entry.checkedAt) < entry.ttl() {
+		return settledFlight(entry.result)
+	}
 	if flight, running := a.flights[key]; running {
 		return flight
 	}
@@ -141,6 +148,13 @@ func (a *AgentCLIModelCatalogAdapter) startProbe(ctx context.Context, runtime mo
 	a.probesDone.Add(1)
 	go a.runProbe(key, flight, probeCtx, runtime, bin, generation)
 	return flight
+}
+
+// settledFlight is a flight that has already finished with result: a caller takes the answer without a probe.
+func settledFlight(result probeResult) *probeFlight {
+	done := make(chan struct{})
+	close(done)
+	return &probeFlight{done: done, result: result}
 }
 
 // runProbe runs one flight to its end and stores its answer. A probe that Close cut short says nothing about the
@@ -250,6 +264,19 @@ func (a *AgentCLIModelCatalogAdapter) Undetermined(_ context.Context, runtime mo
 	defer a.mu.Unlock()
 	entry, found := a.installed[runtime]
 	return found && entry.result == probeUnknown
+}
+
+// Missing reports whether runtime is definitively not installed: its answer is a probe that ran to the end and did not
+// find the executable, and it is still current. An unconfigured runtime, a remembered install, an unknown answer and an
+// expired answer say nothing about the executable, so they are not missing.
+func (a *AgentCLIModelCatalogAdapter) Missing(_ context.Context, runtime models.AgentRuntime) bool {
+	if bin, registered := a.bins[runtime]; !registered || bin == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	entry, found := a.installed[runtime]
+	return found && !entry.checkedAt.IsZero() && entry.result == probeMissing && a.clock().Sub(entry.checkedAt) < entry.ttl()
 }
 
 // installedTTL is how long an answer is reused: a definitive one long, an indeterminate one briefly.

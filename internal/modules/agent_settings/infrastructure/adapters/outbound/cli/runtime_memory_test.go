@@ -37,6 +37,21 @@ func reprobe(t *testing.T, adapter *AgentCLIModelCatalogAdapter, clock *syncCloc
 	return entry
 }
 
+// awaitFirstAnswer waits until the probe that the first call on a remembered runtime started has stored its answer. That
+// probe is the first one of the test, so the clock may move only after its answer: otherwise it could store the answer
+// after the next probe has read the clock. The Remember seed is stamped at the Unix epoch, so any other stamp is a stored answer.
+func awaitFirstAnswer(t *testing.T, adapter *AgentCLIModelCatalogAdapter) installedEntry {
+	t.Helper()
+	var entry installedEntry
+	require.Eventually(t, func() bool {
+		adapter.mu.Lock()
+		defer adapter.mu.Unlock()
+		entry = adapter.installed[models.RuntimePi]
+		return !entry.checkedAt.Equal(time.Unix(0, 0))
+	}, 5*time.Second, 5*time.Millisecond, "the first background probe never stored its answer")
+	return entry
+}
+
 // untilDeadline is how long ctx has left, or -1 when it has no deadline.
 func untilDeadline(ctx context.Context) time.Duration {
 	deadline, ok := ctx.Deadline()
@@ -95,16 +110,20 @@ func TestARememberedInstalledSurvivesTwoInconclusiveProbesThenBecomesUndetermine
 	adapter.probe = func(context.Context, string) probeResult { return probeUnknown }
 	adapter.Remember(models.RuntimePi)
 	require.True(t, adapter.Installed(context.Background(), models.RuntimePi), "a remembered answer is served at once")
+	// The first call started the first inconclusive probe in the background: the test waits for its answer before it moves on.
+	entry := awaitFirstAnswer(t, adapter)
+	require.Equal(t, 1, entry.inconclusive)
+	require.Equal(t, probeFound, entry.result, "the first two inconclusive probes keep the remembered install")
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+	require.False(t, adapter.Undetermined(context.Background(), models.RuntimePi))
 
-	for count := 1; count <= 2; count++ {
-		entry := reprobe(t, adapter, clock)
-		require.Equal(t, count, entry.inconclusive)
-		require.Equal(t, probeFound, entry.result, "the first two inconclusive probes keep the remembered install")
-		require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
-		require.False(t, adapter.Undetermined(context.Background(), models.RuntimePi))
-	}
+	entry = reprobe(t, adapter, clock)
+	require.Equal(t, 2, entry.inconclusive)
+	require.Equal(t, probeFound, entry.result, "the first two inconclusive probes keep the remembered install")
+	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
+	require.False(t, adapter.Undetermined(context.Background(), models.RuntimePi))
 
-	entry := reprobe(t, adapter, clock)
+	entry = reprobe(t, adapter, clock)
 	require.Equal(t, 3, entry.inconclusive)
 	require.Equal(t, probeUnknown, entry.result, "the third inconclusive probe makes it unknown")
 	require.False(t, adapter.Installed(context.Background(), models.RuntimePi), "an unknown runtime is not listed")
@@ -121,7 +140,8 @@ func TestADefinitiveAnswerClearsTheRememberedFlag(t *testing.T) {
 	adapter.Remember(models.RuntimePi)
 	require.True(t, adapter.Installed(context.Background(), models.RuntimePi))
 
-	entry := reprobe(t, adapter, clock)
+	// The first call started the first inconclusive probe in the background: the test waits for its answer before it moves on.
+	entry := awaitFirstAnswer(t, adapter)
 	require.Equal(t, 1, entry.inconclusive)
 
 	answer.Store(int32(probeFound))

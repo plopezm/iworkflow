@@ -43,6 +43,13 @@ func (m *memSnapshots) SaveSuccess(_ context.Context, runtime models.AgentRuntim
 	return nil
 }
 
+func (m *memSnapshots) Delete(_ context.Context, runtime models.AgentRuntime) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.snapshots, runtime)
+	return nil
+}
+
 func (m *memSnapshots) SaveFailure(_ context.Context, runtime models.AgentRuntime, message string, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -94,7 +101,7 @@ func modelsHarness(t *testing.T, runtime models.AgentRuntime, snapshots *memSnap
 		listRuntimes,
 	).WithModelCatalog(
 		application.NewGetModelCatalogStatus(snapshots),
-		application.NewRefreshModelCatalog(listRuntimes, fetcher, snapshots, clock, nil),
+		application.NewRefreshModelCatalog(listRuntimes, fetcher, snapshots, repository, clock, nil),
 	)
 	router := chi.NewRouter()
 	handlers.Mount(router)
@@ -185,7 +192,7 @@ func TestRefreshModelsWithoutAChosenAgentListsNothing(t *testing.T) {
 		application.NewListModels(repository, snapshotCatalog),
 		application.NewListProfiles(&fakeProfiles{}),
 		listRuntimes,
-	).WithModelCatalog(nil, application.NewRefreshModelCatalog(listRuntimes, fetcher, newMemSnapshots(), time.Now, nil))
+	).WithModelCatalog(nil, application.NewRefreshModelCatalog(listRuntimes, fetcher, newMemSnapshots(), repository, time.Now, nil))
 	router := chi.NewRouter()
 	handlers.Mount(router)
 	h := harness{router: web.Locale(router), repository: repository}

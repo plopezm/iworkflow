@@ -30,8 +30,100 @@ func newRefresh(installed []models.AgentRuntime, fetcher *fakeFetcher, snapshots
 }
 
 func newRefreshLogging(availability *fakeAvailability, fetcher *fakeFetcher, snapshots *fakeSnapshots, logger *slog.Logger) *application.RefreshModelCatalog {
+	return newRefreshWith(availability, fetcher, snapshots, &fakeRepository{}, logger)
+}
+
+func newRefreshWith(
+	availability *fakeAvailability,
+	fetcher *fakeFetcher,
+	snapshots *fakeSnapshots,
+	settings *fakeRepository,
+	logger *slog.Logger,
+) *application.RefreshModelCatalog {
 	return application.NewRefreshModelCatalog(
-		application.NewListRuntimes(availability), fetcher, snapshots, func() time.Time { return refreshAt }, logger)
+		application.NewListRuntimes(availability), fetcher, snapshots, settings, func() time.Time { return refreshAt }, logger)
+}
+
+// Spec model-catalog-snapshot (not installed): a runtime that a current probe found missing loses its snapshot, so a
+// restart does not list it again.
+func TestRefreshDeletesTheSnapshotOfARuntimeDefinitivelyNotInstalled(t *testing.T) {
+	snapshots := newFakeSnapshots()
+	require.NoError(t, snapshots.SaveSuccess(context.Background(), models.RuntimePi, "pi", []models.ModelRef{{Provider: "a", Model: "m1"}}, refreshAt.Add(-time.Hour)))
+	availability := &fakeAvailability{missing: map[models.AgentRuntime]bool{models.RuntimePi: true}}
+
+	newRefreshWith(availability, &fakeFetcher{}, snapshots, &fakeRepository{}, slog.New(slog.DiscardHandler)).Execute(context.Background())
+
+	_, found := snapshots.snapshots[models.RuntimePi]
+	assert.False(t, found, "the snapshot of a runtime that is not installed is deleted")
+	assert.Equal(t, []models.AgentRuntime{models.RuntimePi}, snapshots.deleted)
+}
+
+// The snapshot is kept when the absence is not definitive: an installed runtime, an undetermined one (its probes could not
+// finish), one with no answer at all (an unconfigured executable), the runtime the settings select (its bar shows the
+// snapshot), a settings read that fails, and any runtime when the context ends before the answers.
+func TestRefreshKeepsTheSnapshotWhenTheAbsenceIsNotDefinitive(t *testing.T) {
+	selected := models.RuntimePi
+	tests := []struct {
+		name         string
+		availability *fakeAvailability
+		settings     *fakeRepository
+		cancelled    bool
+	}{
+		{name: "installed", availability: &fakeAvailability{installed: map[models.AgentRuntime]bool{models.RuntimePi: true}}},
+		{name: "undetermined", availability: &fakeAvailability{undetermined: map[models.AgentRuntime]bool{models.RuntimePi: true}}},
+		{name: "no answer", availability: &fakeAvailability{}},
+		{
+			name:         "selected in the settings",
+			availability: &fakeAvailability{missing: map[models.AgentRuntime]bool{models.RuntimePi: true}},
+			settings:     &fakeRepository{settings: models.AgentSettings{Runtime: &selected}},
+		},
+		{
+			name:         "settings unreadable",
+			availability: &fakeAvailability{missing: map[models.AgentRuntime]bool{models.RuntimePi: true}},
+			settings:     &fakeRepository{getErr: errors.New("database is locked")},
+		},
+		{
+			name:         "cancelled context",
+			availability: &fakeAvailability{missing: map[models.AgentRuntime]bool{models.RuntimePi: true}},
+			cancelled:    true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshots := newFakeSnapshots()
+			require.NoError(t, snapshots.SaveSuccess(context.Background(), models.RuntimePi, "pi", []models.ModelRef{{Provider: "a", Model: "m1"}}, refreshAt.Add(-time.Hour)))
+			settings := tc.settings
+			if settings == nil {
+				settings = &fakeRepository{}
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			if tc.cancelled {
+				cancel()
+			} else {
+				t.Cleanup(cancel)
+			}
+
+			newRefreshWith(tc.availability, &fakeFetcher{}, snapshots, settings, slog.New(slog.DiscardHandler)).Execute(ctx)
+
+			_, found := snapshots.snapshots[models.RuntimePi]
+			assert.True(t, found, "the snapshot is kept")
+			assert.Empty(t, snapshots.deleted)
+		})
+	}
+}
+
+func TestRefreshLogsWhenTheSnapshotOfAMissingRuntimeCannotBeDeleted(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	snapshots := newFakeSnapshots()
+	snapshots.deleteErr = errors.New("database is locked")
+	availability := &fakeAvailability{missing: map[models.AgentRuntime]bool{models.RuntimePi: true}}
+
+	newRefreshWith(availability, &fakeFetcher{}, snapshots, &fakeRepository{}, logger).Execute(context.Background())
+
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "runtime=pi")
+	assert.Contains(t, logs.String(), "database is locked")
 }
 
 func TestRefreshStoresTheListingOfEachInstalledRuntime(t *testing.T) {

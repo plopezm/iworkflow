@@ -19,3 +19,7 @@ VALUES (?, ?, ?)
 ON CONFLICT (runtime) DO UPDATE SET
     last_error = excluded.last_error,
     last_error_at = excluded.last_error_at;
+
+-- name: DeleteModelSnapshot :exec
+DELETE FROM agent_model_catalog
+WHERE runtime = ?;

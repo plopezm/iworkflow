@@ -24,6 +24,10 @@ func (*failingSnapshots) SaveSuccess(context.Context, models.AgentRuntime, strin
 	return nil
 }
 
+func (*failingSnapshots) Delete(context.Context, models.AgentRuntime) error {
+	return errors.New("disk gone")
+}
+
 func (*failingSnapshots) SaveFailure(context.Context, models.AgentRuntime, string, time.Time) error {
 	return nil
 }

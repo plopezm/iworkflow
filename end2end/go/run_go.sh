@@ -167,6 +167,14 @@ REPO_TERMINAL_KEYS="$WORK/terminal-keys/project"; make_repo "$REPO_TERMINAL_KEYS
 REPO_TERMINAL_RECONNECT="$WORK/terminal-reconnect/project"; make_repo "$REPO_TERMINAL_RECONNECT"
 REPO_WORKSPACE_COLORS="$WORK/workspace-colors/project"; make_repo "$REPO_WORKSPACE_COLORS"
 
+# The login shell the agent probes run through (the server gets it as SHELL). While the flag exists, every probe waits
+# 4 s first, so a test can see a form before its agents are known (workspace_register_load.e2e.cjs creates and removes the
+# flag). Without the flag it runs /bin/sh, the same shell an unset SHELL falls back to. The flag lives in the scratch dir.
+SLOW_PROBE_FLAG="$WORK/slow-probes.flag"
+SLOW_SHELL="$WORK/slow-login-shell"
+printf '#!/bin/sh\n[ -f "%s" ] && sleep 4\nexec /bin/sh "$@"\n' "$SLOW_PROBE_FLAG" > "$SLOW_SHELL"
+chmod +x "$SLOW_SHELL"
+
 PORT="$(free_port)"
 # Secret of the fake Engram daemon's /_stop, so no other local process can stop it.
 FAKE_ENGRAM_TOKEN="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
@@ -194,6 +202,7 @@ FAKE_MCP_PORT="$(free_port)"
     GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@localhost \
     IWF_HOME="$IWF_HOME_DIR" \
     IWF_TLS=off \
+    SHELL="$SLOW_SHELL" \
     IWF_SEARXNG=off \
     IWF_ENGRAM_URL="http://127.0.0.1:$ENGRAM_PORT" \
     IWF_CLAUDE_CREDENTIALS="$WORK/home/.claude/.credentials.json" \
@@ -269,6 +278,8 @@ export IWF_E2E_MODEL_URL="http://127.0.0.1:$FAKE_MODEL_PORT/v1" IWF_E2E_MODEL_CO
 export IWF_E2E_MCP_URL="http://127.0.0.1:$FAKE_MCP_PORT/mcp" IWF_E2E_MCP_CONTROL_URL="http://127.0.0.1:$FAKE_MCP_PORT"
 # Launches of the fake `engram run -d` (end2end/go/fake_engram), one line each: the Engram settings suite reads it.
 export IWF_E2E_ENGRAM_LAUNCH_LOG="$WORK/fake-engram-launches.log"
+# The flag that makes the agent probes slow (see SLOW_SHELL above): the register form suite creates it while it checks the delayed selector.
+export IWF_E2E_SLOW_PROBE_FLAG="$SLOW_PROBE_FLAG"
 
 # The test processes see the isolated HOME: workspaces.e2e.cjs browses under the process HOME, which
 # must be the server's home_dir.
