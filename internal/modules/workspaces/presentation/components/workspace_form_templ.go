@@ -346,7 +346,8 @@ func registerRuntimesLazy(selected string) templ.Component {
 	})
 }
 
-// RegisterRuntimes is the default agent selector. Without agents nothing is shown.
+// RegisterRuntimes is the default agent selector. Without agents nothing is shown, unless an agent is chosen: then the
+// selector keeps it, so the save reports it when it is not installed.
 func RegisterRuntimes(runtimes []state.AgentsOption, selected string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -364,8 +365,8 @@ func RegisterRuntimes(runtimes []state.AgentsOption, selected string) templ.Comp
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		if len(runtimes) > 0 {
-			templ_7745c5c3_Err = shared.SelectField(shared.SelectFieldProps{Label: msgDefaultAgent.T(ctx), Name: "default_runtime", Value: selected, Placeholder: msgSystemAgent.T(ctx), Options: formOptions(runtimes)}).Render(ctx, templ_7745c5c3_Buffer)
+		if len(runtimes) > 0 || selected != "" {
+			templ_7745c5c3_Err = shared.SelectField(shared.SelectFieldProps{Label: msgDefaultAgent.T(ctx), Name: "default_runtime", Value: selected, Placeholder: msgSystemAgent.T(ctx), Options: runtimeFormOptions(runtimes, selected)}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -440,7 +441,7 @@ func PathInput(value string, swapOutOfBand bool) templ.Component {
 			var templ_7745c5c3_Var17 string
 			templ_7745c5c3_Var17, templ_7745c5c3_Err = templruntime.NewAttributeExpression(msgProjectPathPlaceholder.T(ctx)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/workspaces/presentation/components/workspace_form.templ`, Line: 112, Col: 127}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/workspaces/presentation/components/workspace_form.templ`, Line: 113, Col: 127}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var17)
 			if templ_7745c5c3_Err != nil {
@@ -453,7 +454,7 @@ func PathInput(value string, swapOutOfBand bool) templ.Component {
 			var templ_7745c5c3_Var18 string
 			templ_7745c5c3_Var18, templ_7745c5c3_Err = templruntime.NewAttributeExpression(value).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/workspaces/presentation/components/workspace_form.templ`, Line: 112, Col: 152}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/workspaces/presentation/components/workspace_form.templ`, Line: 113, Col: 152}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var18)
 			if templ_7745c5c3_Err != nil {

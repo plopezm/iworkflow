@@ -90,10 +90,11 @@ templ registerRuntimesLazy(selected string) {
 	</div>
 }
 
-// RegisterRuntimes is the default agent selector. Without agents nothing is shown.
+// RegisterRuntimes is the default agent selector. Without agents nothing is shown, unless an agent is chosen: then the
+// selector keeps it, so the save reports it when it is not installed.
 templ RegisterRuntimes(runtimes []state.AgentsOption, selected string) {
-	if len(runtimes) > 0 {
-		@shared.SelectField(shared.SelectFieldProps{Label: msgDefaultAgent.T(ctx), Name: "default_runtime", Value: selected, Placeholder: msgSystemAgent.T(ctx), Options: formOptions(runtimes)})
+	if len(runtimes) > 0 || selected != "" {
+		@shared.SelectField(shared.SelectFieldProps{Label: msgDefaultAgent.T(ctx), Name: "default_runtime", Value: selected, Placeholder: msgSystemAgent.T(ctx), Options: runtimeFormOptions(runtimes, selected)})
 	}
 }
 

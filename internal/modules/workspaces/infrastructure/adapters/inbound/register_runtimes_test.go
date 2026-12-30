@@ -65,3 +65,57 @@ func TestRegisterRuntimesAnswersTheSelectorKeepingTheChoice(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `name="default_runtime"`)
 	assert.Regexp(t, `value="pi"[^>]*selected`, rec.Body.String())
 }
+
+// A chosen agent the probes did not list (inconclusive, slow Windows, or gone) stays a selected option, so the submit
+// sends it and the save reports it, instead of registering the workspace with the system agent.
+func TestRegisterRuntimesKeepsAChosenAgentTheListLacks(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeFragments(rec, httptest.NewRequest(http.MethodGet, "/", nil), components.RegisterRuntimes([]state.AgentsOption{{Value: "pi", Label: "pi"}}, "codex"))
+
+	body := rec.Body.String()
+	assert.Regexp(t, `value="codex"[^>]*selected`, body, "the chosen agent is kept and selected")
+	assert.Regexp(t, `value="pi"`, body, "the installed agents are still offered")
+	assert.Equal(t, 1, strings.Count(body, `value="codex"`), "the chosen agent is offered once")
+}
+
+func TestRegisterRuntimesKeepsTheChosenAgentWhenNoAgentIsListed(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeFragments(rec, httptest.NewRequest(http.MethodGet, "/", nil), components.RegisterRuntimes(nil, "codex"))
+
+	body := rec.Body.String()
+	assert.Contains(t, body, `name="default_runtime"`, "a choice with an empty list still renders the selector")
+	assert.Regexp(t, `value="codex"[^>]*selected`, body)
+}
+
+func TestRegisterRuntimesDoesNotDuplicateAListedChosenAgent(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeFragments(rec, httptest.NewRequest(http.MethodGet, "/", nil), components.RegisterRuntimes([]state.AgentsOption{{Value: "pi", Label: "pi"}, {Value: "codex", Label: "codex"}}, "codex"))
+
+	body := rec.Body.String()
+	assert.Equal(t, 1, strings.Count(body, `value="codex"`))
+	assert.Regexp(t, `value="codex"[^>]*selected`, body)
+}
+
+func TestLazyRuntimesEndpointKeepsAChosenAgentTheProbesDidNotList(t *testing.T) {
+	router := chi.NewRouter()
+	NewHandlers(UseCases{ListAgentRuntimes: application.NewListAgentRuntimes(fakeRegisterRuntimes{})}).Mount(router)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/workspaces/register/runtimes?default_runtime=codex", nil))
+
+	assert.Regexp(t, `value="codex"[^>]*selected`, rec.Body.String(), "the lazy selector sends the choice even with no agents listed")
+}
+
+func TestRejectedRegisterKeepsAChosenAgentTheListLacks(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeFragments(rec, httptest.NewRequest(http.MethodGet, "/", nil), components.WorkspaceRegister(state.RegisterForm{
+		Name:           "Demo",
+		Runtimes:       []state.AgentsOption{{Value: "pi", Label: "pi"}},
+		DefaultRuntime: "codex",
+		Error:          "el agente elegido para el workspace no existe: codex",
+	}))
+
+	body := rec.Body.String()
+	assert.Regexp(t, `value="codex"[^>]*selected`, body, "the rejected form still sends the chosen agent")
+	assert.Contains(t, body, "el agente elegido para el workspace no existe: codex", "the error is visible")
+}
