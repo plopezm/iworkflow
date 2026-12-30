@@ -5,6 +5,7 @@
 // database for its preference resets); everything the user does goes through the screens. Run it alone with
 // `end2end/go/run_go.sh bots_permissions`.
 const { execFileSync } = require('child_process');
+const os = require('os');
 const { chooseModel, MODEL_URL } = require('./_bots_helpers.cjs');
 
 const TAG = Date.now().toString();
@@ -13,6 +14,17 @@ const DB_PATH = process.env.IWF_E2E_DB_PATH;
 const ACTOR = `e2e-bot-${TAG}`;
 const TYPED_KEY = `tvly-e2e-${TAG}`;
 const PROVIDER = `Local ${TAG}`;
+
+// lanAddressNotOwned returns the first candidate that this machine does not own. The server refuses the machine's own addresses for an
+// exception ("the machine itself", netguard), so a fixed LAN address the machine happens to own would make the test refuse the very
+// case it checks: the machine that runs the suite decides which candidate is free.
+function lanAddressNotOwned(candidates) {
+  const owned = new Set(Object.values(os.networkInterfaces()).flat().map((entry) => entry.address));
+  const free = candidates.find((candidate) => !owned.has(candidate));
+  if (!free) throw new Error(`the machine owns every candidate address: ${candidates.join(', ')}`);
+  return free;
+}
+const LAN_HOST = lanAddressNotOwned(['192.168.50.10', '192.168.50.11', '192.168.50.13', '192.168.51.10']);
 
 // seedRequest writes one open request, as the guard does when a bot asks for a path outside its directory. It returns the id.
 function seedRequest(target) {
@@ -204,16 +216,16 @@ module.exports = {
         ctx.assert((await visible(ctx, '[data-bot-exception]').count()) === 0, 'la excepción al propio equipo se guardó');
 
         const retry = visible(ctx, '[data-bot-exception-form]');
-        await retry.locator('input[name="host"]').fill('192.168.50.10');
+        await retry.locator('input[name="host"]').fill(LAN_HOST);
         await retry.locator('input[name="port"]').fill('8080');
         await retry.getByRole('button', { name: 'Añadir excepción', exact: true }).click();
         await ctx.page.getByText('Excepción añadida.').first().waitFor({ timeout: 10000 });
-        const row = visible(ctx, '[data-bot-exception]').filter({ hasText: '192.168.50.10:8080' });
+        const row = visible(ctx, '[data-bot-exception]').filter({ hasText: `${LAN_HOST}:8080` });
         ctx.assert((await row.count()) === 1, 'la excepción de la red local no aparece en la página del bot');
 
         await row.getByRole('button', { name: 'Eliminar', exact: true }).click();
         await ctx.page.getByText('Excepción eliminada.').first().waitFor({ timeout: 10000 });
-        ctx.assert((await visible(ctx, '[data-bot-exception]').filter({ hasText: '192.168.50.10' }).count()) === 0, 'la excepción no se eliminó');
+        ctx.assert((await visible(ctx, '[data-bot-exception]').filter({ hasText: LAN_HOST }).count()) === 0, 'la excepción no se eliminó');
       },
     },
     {
