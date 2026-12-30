@@ -110,7 +110,9 @@ module.exports = {
         const picker = await openPicker(ctx);
         await browse(ctx, picker, OUTSIDE);
         await picker.getByRole('button', { name: 'Usar esta carpeta', exact: true }).click();
-        await picker.getByText('cannot be read as knowledge', { exact: false }).waitFor({ timeout: 10000 });
+        // The refusal names its reason in the screen's words; the log text of the reader stays out of the screen.
+        await picker.getByText('la ruta está fuera del directorio del bot y de sus workspaces', { exact: false }).waitFor({ timeout: 10000 });
+        ctx.assert((await picker.getByText('knowledge reads only inside', { exact: false }).count()) === 0, 'el texto de registro del rechazo llegó a la pantalla');
         ctx.assert(await ctx.page.locator('div[id^="bot-knowledge-picker-"] #modal-panel').isVisible(), 'el selector debería seguir abierto');
         await checkStep(ctx, 'ruta rechazada con motivo');
       },
