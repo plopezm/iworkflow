@@ -45,6 +45,7 @@ var (
 	msgModelsFailed         = i18n.Msg{En: "The models could not be listed", Es: "No se pudieron listar los modelos", Zh: "The models could not be listed", De: "The models could not be listed", Fr: "The models could not be listed"}
 	msgModelNotListed       = i18n.Msg{En: "(not listed by the provider)", Es: "(no listado por el proveedor)", Zh: "(not listed by the provider)", De: "(not listed by the provider)", Fr: "(not listed by the provider)"}
 	msgNoModelsListed       = i18n.Msg{En: "The provider lists no models.", Es: "El proveedor no lista modelos.", Zh: "The provider lists no models.", De: "The provider lists no models.", Fr: "The provider lists no models."}
+	msgRetryModels          = i18n.Msg{En: "Retry", Es: "Reintentar", Zh: "重试", De: "Erneut versuchen", Fr: "Réessayer"}
 	msgChooseProvider       = i18n.Msg{En: "Choose a provider", Es: "Elige un proveedor", Zh: "Choose a provider", De: "Choose a provider", Fr: "Choose a provider"}
 	msgBotWorkdir           = i18n.Msg{En: "Assigned directory", Es: "Directorio asignado", Zh: "Assigned directory", De: "Assigned directory", Fr: "Assigned directory"}
 	msgBotWorkdirHint       = i18n.Msg{En: "An absolute path. The bot does not leave it without your permission.", Es: "Una ruta absoluta. El bot no sale de ella sin tu permiso.", Zh: "An absolute path. The bot does not leave it without your permission.", De: "An absolute path. The bot does not leave it without your permission.", Fr: "An absolute path. The bot does not leave it without your permission."}

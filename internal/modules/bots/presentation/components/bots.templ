@@ -225,6 +225,9 @@ templ BotModelField(field state.ModelField) {
 		}
 		if field.Failure != "" {
 			<p class="text-xs text-error" role="alert">{ msgModelsFailed.T(ctx) }: { field.Failure }</p>
+			if field.ProviderID != "" {
+				<button type="button" class="btn-ghost text-xs" data-bot-retry { retryAttrs(field)... }>{ msgRetryModels.T(ctx) }</button>
+			}
 		}
 		if field.ProviderID != "" && !field.Loading && field.Failure == "" && len(field.Models) == 0 {
 			<p class="muted text-xs">{ msgNoModelsListed.T(ctx) }</p>

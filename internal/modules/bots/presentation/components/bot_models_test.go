@@ -171,3 +171,40 @@ func TestEditorShowsAPreloadedListAtOnceWithoutAskingForIt(t *testing.T) {
 	assert.NotContains(t, html, `hx-trigger="load"`, "a ready list is not asked again after the page loads")
 	assert.NotContains(t, html, "Loading models", "the field does not say it is loading")
 }
+
+// retryControl is the element of the retry control of a model field, so an assertion on its attributes cannot match another control.
+func retryControl(t *testing.T, html string) string {
+	t.Helper()
+	start := strings.Index(html, "data-bot-retry")
+	require.NotEqual(t, -1, start, "the failed field offers a retry")
+	end := strings.Index(html[start:], ">")
+	require.NotEqual(t, -1, end)
+	return html[start : start+end]
+}
+
+// A failed listing offers a retry in its field: it asks the same list again, morphs only the field, and sends the provider and the
+// model the form holds.
+func TestBotModelFieldOffersARetryForAFailedListing(t *testing.T) {
+	html := renderField(t, state.ModelField{Key: "k", Role: "chat", ProviderID: "p", Value: "llama3", Failure: "listing timed out"})
+
+	control := retryControl(t, html)
+	assert.Contains(t, control, `hx-get="/bots/models?`)
+	assert.Contains(t, control, `hx-swap="morph:outerHTML"`)
+	assert.Contains(t, control, `hx-include="`)
+	assert.Contains(t, html, ">Retry</button>", "the control says Retry")
+}
+
+// Without a failure there is nothing to retry, and a field without a provider has no list to ask again.
+func TestBotModelFieldOffersNoRetryWithoutAFailure(t *testing.T) {
+	assert.NotContains(t, renderField(t, state.ModelField{Key: "k", Role: "chat", ProviderID: "p", Models: []string{"a"}}), "data-bot-retry")
+	assert.NotContains(t, renderField(t, state.ModelField{Key: "k", Role: "chat", Failure: "x"}), "data-bot-retry")
+}
+
+// The retry label is the language of the screen, in every language.
+func TestRetryIsTranslatedInEveryLanguage(t *testing.T) {
+	want := map[string]string{"en": "Retry", "es": "Reintentar", "zh": "重试", "de": "Erneut versuchen", "fr": "Réessayer"}
+	for code, text := range want {
+		ctx := i18n.WithState(context.Background(), i18n.Detect("iw-lang="+code))
+		assert.Equal(t, text, msgRetryModels.T(ctx), code)
+	}
+}

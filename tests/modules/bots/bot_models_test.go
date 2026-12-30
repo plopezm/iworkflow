@@ -97,3 +97,25 @@ func mustAnthropic(t *testing.T, id string, name string) models.Provider {
 	require.NoError(t, err)
 	return provider
 }
+
+// A failed listing is retried from its field: once the provider answers, the same request shows its list, with no other step.
+func TestBotModelsRetryAfterAFailedListingShowsTheList(t *testing.T) {
+	env := newScreenEnv(t, nil)
+	env.addProvider(t, "p1", "Local")
+	env.listing.err = errors.New("the provider did not answer")
+	const request = "/bots/models?key=b1&role=chat&chat_provider=p1&chat_model=kept"
+
+	failed := env.do(t, http.MethodGet, request, nil)
+
+	require.Equal(t, http.StatusOK, failed.Code)
+	assert.Contains(t, failed.Body.String(), "data-bot-retry", "the failure offers a retry")
+	assert.Contains(t, failed.Body.String(), `hx-get="/bots/models?`, "the retry asks the same list again")
+
+	env.listing.err = nil
+	env.listing.ids = map[string][]string{"p1": {"llama3"}}
+	retried := env.do(t, http.MethodGet, request, nil)
+
+	require.Equal(t, http.StatusOK, retried.Code)
+	assert.Contains(t, retried.Body.String(), `<option value="llama3">`, "the retry shows the list the provider now gives")
+	assert.NotContains(t, retried.Body.String(), "data-bot-retry")
+}

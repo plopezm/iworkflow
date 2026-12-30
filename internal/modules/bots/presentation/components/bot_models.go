@@ -64,6 +64,19 @@ func modelFieldAttrs(field state.ModelField) templ.Attributes {
 	}
 }
 
+// retryAttrs are the attributes of the retry control of a failed listing: it asks the same list again and morphs only the field, with
+// the provider and the model the form holds, so a retry after the provider answers shows its list where the failure was.
+func retryAttrs(field state.ModelField) templ.Attributes {
+	return templ.Attributes{
+		"hx-get":     state.BotModelsURL(field.Role, field.Key),
+		"hx-trigger": "click",
+		"hx-target":  hostSelector(modelFieldID(field.Role, field.Key)),
+		"hx-swap":    "morph:outerHTML",
+		"hx-sync":    modelSync(field.Role, field.Key),
+		"hx-include": hostSelector(providerSelectID(field.Role, field.Key)) + ", " + hostSelector(modelSelectID(field.Role, field.Key)),
+	}
+}
+
 // modelFieldOf is the field a form renders at once: the stored model, and the list at hand when there is one. The list still to be
 // asked is the one of a chosen provider with no list at hand.
 func modelFieldOf(key string, role string, providerID string, model string, models []string, listed bool) state.ModelField {
