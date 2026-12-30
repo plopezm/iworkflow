@@ -302,10 +302,14 @@ module.exports = {
         await p.getByText('To Do', { exact: true }).first().waitFor({ timeout: 15000 });
         ctx.assert(await p.locator('select').count() === 0, 'ya no debe haber un select de transición');
         ctx.assert(await p.getByRole('button', { name: 'Aplicar', exact: true }).count() === 0, 'ya no debe haber botón Aplicar');
-        const next = p.locator('button[name="transition_id"]').first();
-        const target = (await next.innerText()).split('→').pop().trim();
-        await next.click();
-        await p.locator('[aria-current="true"]', { hasText: target }).first().waitFor({ timeout: 15000 });
+        const order = () => p.locator('form[aria-label="Cambiar estado"] button').allInnerTexts();
+        ctx.assert((await order()).at(-1) === 'Done', 'Done es el último paso del flujo');
+        const answered = ctx.page.waitForResponse((r) => r.url().endsWith('/transition'), { timeout: 15000 });
+        await p.getByRole('button', { name: 'Done', exact: true }).click();
+        await answered;
+        await p.locator('button[type="button"][aria-current="true"]', { hasText: 'Done' }).waitFor({ timeout: 15000 });
+        ctx.assert((await order()).at(-1) === 'Done', 'el estado elegido no debe cambiar de sitio');
+        await sleep(400);
         await shot(ctx, '04-status-pipeline');
       },
     },

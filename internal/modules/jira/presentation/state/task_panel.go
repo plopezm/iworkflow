@@ -1,7 +1,9 @@
 package state
 
 import (
+	"cmp"
 	"net/url"
+	"slices"
 	"strings"
 
 	"iworkflow/internal/modules/jira/infrastructure/adapters/inbound/dto"
@@ -101,4 +103,60 @@ func (v TaskPanelView) TransitionLabel(transition dto.TransitionDTO) string {
 		}
 	}
 	return transition.ToStatus
+}
+
+// StatusOption is one segment of the status selector. The current status has no transition.
+type StatusOption struct {
+	Status       string
+	Label        string
+	TransitionID string
+	Name         string
+	Current      bool
+}
+
+// StatusOptions lists the current status and the ones Jira offers in workflow order, so choosing one does not move
+// the others. A transition back into the current status is left out: that status is already selected.
+func (v TaskPanelView) StatusOptions() []StatusOption {
+	current := v.Issue.Status
+	options := []StatusOption{{Status: current, Label: current, Current: true}}
+	for _, transition := range v.Transitions {
+		if transition.ToStatus == current {
+			continue
+		}
+		options = append(options, StatusOption{
+			Status:       transition.ToStatus,
+			Label:        v.TransitionLabel(transition),
+			TransitionID: transition.ID,
+			Name:         transition.Name,
+		})
+	}
+	slices.SortStableFunc(options, func(a, b StatusOption) int {
+		return cmp.Or(
+			cmp.Compare(workflowRank(a.Status), workflowRank(b.Status)),
+			cmp.Compare(a.Status, b.Status),
+			cmp.Compare(a.TransitionID, b.TransitionID),
+		)
+	})
+	return options
+}
+
+// StatusOptionID keys a segment by its text, so a morph keeps each button with its status.
+func (v TaskPanelView) StatusOptionID(option StatusOption) string {
+	return v.RootID() + "-status-" + url.PathEscape(option.Label)
+}
+
+// workflowRank places a status along the usual workflow: to do, working, blocked, review, done.
+func workflowRank(status string) int {
+	switch StatusVariant(status) {
+	case "working":
+		return 1
+	case "attention":
+		return 2
+	case "review":
+		return 3
+	case "done":
+		return 4
+	default:
+		return 0
+	}
 }
