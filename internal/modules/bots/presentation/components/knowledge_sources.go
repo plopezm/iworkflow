@@ -16,10 +16,12 @@ import (
 func KnowledgePickerTarget(botID string, load func(context.Context) state.KnowledgeSourcesScreen) folderpicker.Target {
 	var target folderpicker.Target
 	target = folderpicker.Target{
-		Title:     msgKnowledgePickerTitle,
-		Base:      state.BotKnowledgePickerURL(botID),
-		Container: state.KnowledgePickerID,
-		Input:     "path",
+		Title: msgKnowledgePickerTitle,
+		Base:  state.BotKnowledgePickerURL(botID),
+		// A choice starts an ingest in the background: it is a POST, never a GET.
+		ChooseByPost: true,
+		Container:    knowledgePickerID(botID),
+		Input:        "path",
 		Field: func(_ string, oob bool) templ.Component {
 			return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
 				return KnowledgeSourcesCard(load(ctx), target, oob).Render(ctx, w)
@@ -32,7 +34,8 @@ func KnowledgePickerTarget(botID string, load func(context.Context) state.Knowle
 // knowledgeSourcesAttrs are the attributes of the card: its id, and while an ingest runs, its own refresh, morphed and replaced
 // in place so the open picker and the focus are kept. oob marks the card for an out-of-band morph.
 func knowledgeSourcesAttrs(screen state.KnowledgeSourcesScreen, oob bool) templ.Attributes {
-	attrs := templ.Attributes{"id": state.KnowledgeSourcesID, "data-knowledge-sources": ""}
+	// hx-disinherit keeps the card's sync from reaching its children: the add button's request is not queued behind the refresh.
+	attrs := templ.Attributes{"id": knowledgeSourcesID(screen.BotID), "data-knowledge-sources": "", "hx-disinherit": "hx-sync"}
 	if oob {
 		attrs["hx-swap-oob"] = "morph"
 	}
@@ -82,4 +85,16 @@ func knowledgeRowLabel(ctx context.Context, kind string, locator string) string 
 		name = msgKnowledgeKindFolder.T(ctx)
 	}
 	return name + ": " + locator
+}
+
+// knowledgeSourcesID is the id of the sources card of one bot's knowledge tab. Its refresh replaces the card with the same id, and
+// two bots' tabs open at once never share it.
+func knowledgeSourcesID(botID string) string {
+	return domID("bot-knowledge-sources", botID)
+}
+
+// knowledgePickerID is the id of the picker that adds a source to one bot. It sits beside the card, not in it, so a refresh of the
+// card never closes it.
+func knowledgePickerID(botID string) string {
+	return domID("bot-knowledge-picker", botID)
 }

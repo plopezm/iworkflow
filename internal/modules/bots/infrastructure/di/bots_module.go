@@ -114,8 +114,10 @@ type Module struct {
 	handlers                *inbound.Handlers
 	// folderPicker is the picker of the assigned directory; nil when no folder browser was given (see WithFolderBrowser).
 	folderPicker *folderpicker.Handler
-	// serverBrowser lists and creates the folders of the server, for the pickers of a bot (see WithFolderBrowser).
-	serverBrowser folderpicker.Browser
+	// serverBrowser lists and creates the folders of the server, for the pickers of a bot (see WithFolderBrowser). botFolderCheck is the
+	// bot's folder check: the knowledge picker judges a folder it creates with it, as the directory picker does.
+	serverBrowser  folderpicker.Browser
+	botFolderCheck func(ctx context.Context, path string) error
 	// knowledgeJobs runs the background ingests of the knowledge sources; ListKnowledge lists the sources a bot keeps.
 	knowledgeJobs *application.KnowledgeJobs
 	ListKnowledge *application.ListKnowledge
@@ -501,6 +503,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	}
 	m.folderPicker = newFolderPicker(settings.folderBrowser, folders)
 	m.serverBrowser = settings.folderBrowser
+	m.botFolderCheck = folders.Check
 	m.ListKnowledge = knowledgeUses.List
 	// The background ingests of files and folders run on the lifetime of the app (see WithLifetime). They read through the same
 	// reach as the knowledge tool, so a path the tool refuses is refused here too.

@@ -73,6 +73,7 @@ func (m *Module) knowledgeBrowser(botID string) folderpicker.Browser {
 			return listing, nil
 		},
 		Create: server.Create,
+		Check:  m.botFolderCheck,
 		Choose: func(ctx context.Context, path string) error {
 			_, _, err := m.knowledgeJobs.Start(ctx, botID, path)
 			return err //nolint:wrapcheck // the runner's refusal text is the one the user reads.

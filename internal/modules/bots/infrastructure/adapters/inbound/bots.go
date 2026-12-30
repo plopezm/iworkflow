@@ -296,6 +296,10 @@ func (h *Handlers) deleteBot(w http.ResponseWriter, r *http.Request) {
 	if err := h.uc.DeleteBot.Execute(ctx, id); err != nil {
 		view.Failure = err.Error()
 	} else {
+		// The ingests of the deleted bot stop with it: they store nothing for a bot that is gone.
+		if h.uc.KnowledgeJobs != nil {
+			h.uc.KnowledgeJobs.CancelBot(id)
+		}
 		view.Deleted = true
 		view.Notice = state.NoticeBotDeleted
 	}

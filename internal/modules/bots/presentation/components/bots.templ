@@ -254,9 +254,9 @@ templ BotEditor(form state.BotForm, providers []state.ProviderOption, action str
 				<div class="md:col-span-2 stack gap-1">
 					<div class="flex items-end gap-2">
 						<div class="min-w-0 flex-1">
-							@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true, Attrs: workdirAttrs()})
+							@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true, Attrs: workdirAttrs(key)})
 						</div>
-						@folderpicker.ChooseButton(BotFolderTarget, "#"+BotWorkdirID, msgBotWorkdirChoose.T(ctx))
+						@folderpicker.ChooseButton(BotFolderTarget(key), "#"+workdirID(key), msgBotWorkdirChoose.T(ctx))
 					</div>
 					<p class="muted text-xs">{ msgBotWorkdirHint.T(ctx) }</p>
 				</div>
@@ -301,6 +301,6 @@ templ BotEditor(form state.BotForm, providers []state.ProviderOption, action str
 				<button type="button" class="btn-ghost" hx-get={ cancel } hx-target={ cancelTarget } hx-swap="morph:outerHTML" data-bot-editor-cancel>{ msgCancel.T(ctx) }</button>
 			</div>
 		</form>
-		@folderpicker.Picker(folderpicker.View{}, BotFolderTarget)
+		@folderpicker.Picker(folderpicker.View{}, BotFolderTarget(key))
 	}
 }

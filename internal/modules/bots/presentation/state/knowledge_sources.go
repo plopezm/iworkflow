@@ -1,12 +1,5 @@
 package state
 
-// KnowledgeSourcesID is the id of the sources card of the knowledge tab. Its refresh replaces the card with the same id.
-const KnowledgeSourcesID = "bot-knowledge-sources"
-
-// KnowledgePickerID is the id of the picker that adds a source from the server. It sits beside the card, not in it, so a refresh
-// of the card never closes it.
-const KnowledgePickerID = "bot-knowledge-picker"
-
 // BotKnowledgeSourcesURL is the sources card of one bot.
 func BotKnowledgeSourcesURL(id string) string { return botURL(id, "/knowledge/sources") }
 

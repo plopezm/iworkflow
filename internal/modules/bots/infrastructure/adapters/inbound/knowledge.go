@@ -36,33 +36,57 @@ func (h *Handlers) KnowledgeTarget(botID string) folderpicker.Target {
 	})
 }
 
-// KnowledgeScreen is the sources card of one bot: the background ingests of this run, and the sources the bot keeps that no
-// ingest of this run names. A failure to list the sources is shown and keeps the ingests.
+// KnowledgeScreen is the sources card of one bot: one row per source. The sources the bot keeps are the truth, and the latest ingest of
+// a source gives its row its state: in progress, done with its warnings, or failed with its reason. A source the bot keeps with no
+// ingest is listed plainly; a source its latest ingest finished but that the bot no longer keeps is not listed. A failure to list the
+// sources is shown and keeps the ingests.
 func (h *Handlers) KnowledgeScreen(ctx context.Context, botID string) state.KnowledgeSourcesScreen {
 	screen := state.KnowledgeSourcesScreen{BotID: botID}
-	named := map[string]bool{}
+	var jobs []application.KnowledgeJob
 	if h.uc.KnowledgeJobs != nil {
-		for _, job := range h.uc.KnowledgeJobs.ForBot(botID) {
-			label := fmt.Sprintf("%s: %s", job.Kind, job.Locator)
-			named[label] = true
-			screen.Jobs = append(screen.Jobs, state.KnowledgeJobRow{
-				Kind: string(job.Kind), Locator: job.Locator, State: knowledgeJobStatus(job.State), Notes: job.Notes, Err: job.Err,
-			})
+		jobs = h.uc.KnowledgeJobs.ForBot(botID)
+	}
+	// latest is the position of the last ingest of each source, in the order the ingests started.
+	latest := make(map[string]int, len(jobs))
+	for i, job := range jobs {
+		latest[sourceLabel(string(job.Kind), job.Locator)] = i
+	}
+	kept := map[string]bool{}
+	if h.uc.ListKnowledge != nil {
+		sources, err := h.uc.ListKnowledge.Execute(ctx, botID)
+		if err != nil {
+			screen.Failure = firstFailure(screen.Failure, err)
 		}
-	}
-	if h.uc.ListKnowledge == nil {
-		return screen
-	}
-	sources, err := h.uc.ListKnowledge.Execute(ctx, botID)
-	if err != nil {
-		screen.Failure = firstFailure(screen.Failure, err)
-	}
-	for _, source := range sources {
-		if !named[source.Label()] {
+		for _, source := range sources {
+			label := source.Label()
+			kept[label] = true
+			if _, ingested := latest[label]; ingested {
+				continue // the latest ingest of this source is its row
+			}
 			screen.Sources = append(screen.Sources, state.KnowledgeSourceRow{Kind: string(source.Kind()), Locator: source.Locator()})
 		}
 	}
+	for i, job := range jobs {
+		label := sourceLabel(string(job.Kind), job.Locator)
+		if latest[label] != i {
+			continue // only the latest ingest of a source has a row
+		}
+		switch {
+		case job.State == application.KnowledgeRunning, job.State == application.KnowledgeFailed:
+		case kept[label]:
+		default:
+			continue // done, and no longer kept: removed by the bot
+		}
+		screen.Jobs = append(screen.Jobs, state.KnowledgeJobRow{
+			Kind: string(job.Kind), Locator: job.Locator, State: knowledgeJobStatus(job.State), Notes: job.Notes, Err: job.Err,
+		})
+	}
 	return screen
+}
+
+// sourceLabel is the label that names a source: its kind and its locator, as the source's own label does.
+func sourceLabel(kind string, locator string) string {
+	return fmt.Sprintf("%s: %s", kind, locator)
 }
 
 // knowledgeJobStatus is the card's status of an ingest.

@@ -46,7 +46,7 @@ const card = (ctx) => visible(ctx, '[data-knowledge-sources]');
 // openPicker opens the server picker from the card and returns it.
 async function openPicker(ctx) {
   await card(ctx).getByRole('button', { name: 'Añadir del servidor', exact: true }).click();
-  const picker = ctx.page.locator('#bot-knowledge-picker');
+  const picker = ctx.page.locator('div[id^="bot-knowledge-picker-"]');
   await picker.getByText('Elegir fichero o carpeta', { exact: true }).waitFor({ timeout: 10000 });
   return picker;
 }
@@ -80,7 +80,7 @@ module.exports = {
         await browse(ctx, picker, PROJECT);
         await picker.getByRole('button', { name: /^notes\.md\b/  }).click();
         // The picker closes at once, and the card refreshes out of band.
-        await ctx.page.locator('#bot-knowledge-picker #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
+        await ctx.page.locator('div[id^="bot-knowledge-picker-"] #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
         await waitReady(ctx, 'notes.md');
         const row = card(ctx).locator('[data-knowledge-job]', { hasText: 'notes.md' });
         ctx.assert((await row.getAttribute('data-knowledge-state')) === 'done', 'el fichero no quedó listo');
@@ -96,7 +96,7 @@ module.exports = {
         const picker = await openPicker(ctx);
         await browse(ctx, picker, DOCS);
         await picker.getByRole('button', { name: 'Usar esta carpeta', exact: true }).click();
-        await ctx.page.locator('#bot-knowledge-picker #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
+        await ctx.page.locator('div[id^="bot-knowledge-picker-"] #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
         await waitReady(ctx, 'docs');
         ctx.assert((await card(ctx).textContent()).includes('Listo'), 'la carpeta no quedó lista');
         await checkStep(ctx, 'carpeta añadida y lista');
@@ -111,7 +111,7 @@ module.exports = {
         await browse(ctx, picker, OUTSIDE);
         await picker.getByRole('button', { name: 'Usar esta carpeta', exact: true }).click();
         await picker.getByText('cannot be read as knowledge', { exact: false }).waitFor({ timeout: 10000 });
-        ctx.assert(await ctx.page.locator('#bot-knowledge-picker #modal-panel').isVisible(), 'el selector debería seguir abierto');
+        ctx.assert(await ctx.page.locator('div[id^="bot-knowledge-picker-"] #modal-panel').isVisible(), 'el selector debería seguir abierto');
         await checkStep(ctx, 'ruta rechazada con motivo');
       },
     },

@@ -1589,7 +1589,7 @@ func BotEditor(form state.BotForm, providers []state.ProviderOption, action stri
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true, Attrs: workdirAttrs()}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true, Attrs: workdirAttrs(key)}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1597,7 +1597,7 @@ func BotEditor(form state.BotForm, providers []state.ProviderOption, action stri
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = folderpicker.ChooseButton(BotFolderTarget, "#"+BotWorkdirID, msgBotWorkdirChoose.T(ctx)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = folderpicker.ChooseButton(BotFolderTarget(key), "#"+workdirID(key), msgBotWorkdirChoose.T(ctx)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1920,7 +1920,7 @@ func BotEditor(form state.BotForm, providers []state.ProviderOption, action stri
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = folderpicker.Picker(folderpicker.View{}, BotFolderTarget).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = folderpicker.Picker(folderpicker.View{}, BotFolderTarget(key)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -46,7 +46,7 @@ function chooseButton(editor) {
 
 // pickerOpen waits for the folder picker to be open, with its title.
 async function pickerOpen(ctx) {
-  const picker = ctx.page.locator('#bot-folder-picker');
+  const picker = ctx.page.locator('div[id^="bot-folder-picker-"]');
   await picker.getByText('Elegir carpeta', { exact: true }).waitFor({ timeout: 10000 });
   return picker;
 }
@@ -70,9 +70,9 @@ module.exports = {
         await picker.getByRole('button', { name: 'Ir', exact: true }).click();
         await picker.getByRole('button', { name: /proyecto/ }).first().waitFor({ timeout: 10000 });
         await picker.getByRole('button', { name: /proyecto/ }).first().click();
-        await ctx.page.waitForFunction((expected) => document.querySelector('#bot-folder-picker input[name="workdir"]')?.value === expected, CHILD, { timeout: 10000 });
+        await ctx.page.waitForFunction((expected) => document.querySelector('div[id^="bot-folder-picker-"] input[name="workdir"]')?.value === expected, CHILD, { timeout: 10000 });
         await picker.getByRole('button', { name: 'Usar esta carpeta', exact: true }).click();
-        await ctx.page.locator('#bot-folder-picker #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
+        await ctx.page.locator('div[id^="bot-folder-picker-"] #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
 
         const value = await editor.locator('input[name="workdir"]').inputValue();
         ctx.assert(value === CHILD, `el directorio asignado es ${value}, se esperaba ${CHILD}`);
@@ -92,9 +92,9 @@ module.exports = {
         await picker.getByRole('textbox', { name: 'Nombre de la nueva carpeta' }).fill(name);
         await picker.getByRole('button', { name: 'Crear', exact: true }).click();
         // The created folder is open once the path field shows it; the "Usar" button exists before the create answer too.
-        await ctx.page.waitForFunction((base) => document.querySelector('#bot-folder-picker input[name="workdir"][aria-label="Ruta"]')?.value.endsWith(base), name, { timeout: 10000 });
+        await ctx.page.waitForFunction((base) => document.querySelector('div[id^="bot-folder-picker-"] input[name="workdir"][aria-label="Ruta"]')?.value.endsWith(base), name, { timeout: 10000 });
         await picker.getByRole('button', { name: 'Usar esta carpeta', exact: true }).click();
-        await ctx.page.locator('#bot-folder-picker #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
+        await ctx.page.locator('div[id^="bot-folder-picker-"] #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
 
         const value = await editor.locator('input[name="workdir"]').inputValue();
         ctx.assert(path.basename(value) === name, `el directorio asignado es ${value}, se esperaba una carpeta ${name}`);
@@ -115,7 +115,7 @@ module.exports = {
         const picker = await pickerOpen(ctx);
         await picker.locator('input[name="workdir"][aria-label="Ruta"]').fill(PROJECT);
         await picker.getByRole('button', { name: 'Ir', exact: true }).click();
-        await ctx.page.waitForFunction((expected) => document.querySelector('#bot-folder-picker input[name="workdir"][aria-label="Ruta"]')?.value === expected, PROJECT, { timeout: 10000 });
+        await ctx.page.waitForFunction((expected) => document.querySelector('div[id^="bot-folder-picker-"] input[name="workdir"][aria-label="Ruta"]')?.value === expected, PROJECT, { timeout: 10000 });
         await picker.getByRole('button', { name: 'Usar esta carpeta', exact: true }).click();
         await editor.locator('input[name="workdir"]').waitFor({ timeout: 10000 });
         await editor.getByRole('button', { name: 'Guardar', exact: true }).click();

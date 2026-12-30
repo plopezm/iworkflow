@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -193,4 +194,88 @@ func TestStartAfterCloseIsRefused(t *testing.T) {
 
 	require.Error(t, err)
 	assert.False(t, started)
+}
+
+// locatingSources judges an asked path to a locator that is not the path (a link, say): the reader must get the locator.
+type locatingSources struct {
+	locator string
+	mu      sync.Mutex
+	read    []string
+}
+
+func (s *locatingSources) Locate(context.Context, string, string) (models.KnowledgeKind, string, error) {
+	return models.KnowledgeFile, s.locator, nil
+}
+
+func (s *locatingSources) Read(_ context.Context, _ string, _ models.KnowledgeKind, path string) (application.LocalSource, error) {
+	s.mu.Lock()
+	s.read = append(s.read, path)
+	s.mu.Unlock()
+	return application.LocalSource{Text: "alpha"}, nil
+}
+
+// The reader is given the path the judge located, never the path the user asked: a link is read where it points.
+func TestTheReaderGetsTheLocatedPath(t *testing.T) {
+	f := newMemFixture(t, 12)
+	sources := &locatingSources{locator: "/work/real/notes.md"}
+	jobs := jobsOf(t, f, sources)
+
+	_, _, err := jobs.Start(context.Background(), "vec", "/work/link/notes.md")
+	require.NoError(t, err)
+	settle(t, jobs, "vec")
+
+	sources.mu.Lock()
+	defer sources.mu.Unlock()
+	assert.Equal(t, []string{"/work/real/notes.md"}, sources.read)
+}
+
+// panickingSources panics while it reads: the runner must end the job as failed, not crash the server.
+type panickingSources struct{ fakeLocalSources }
+
+func (p *panickingSources) Read(context.Context, string, models.KnowledgeKind, string) (application.LocalSource, error) {
+	panic("reader bug")
+}
+
+func TestAPanickingReadFailsTheJobAndTheRunnerSurvives(t *testing.T) {
+	f := newMemFixture(t, 12)
+	sources := &panickingSources{fakeLocalSources{kind: models.KnowledgeFile, locator: "/work/notes.md"}}
+	jobs := jobsOf(t, f, sources)
+
+	_, _, err := jobs.Start(context.Background(), "vec", "/work/notes.md")
+	require.NoError(t, err)
+
+	failed := settle(t, jobs, "vec")
+	require.Len(t, failed, 1)
+	assert.Equal(t, application.KnowledgeFailed, failed[0].State)
+	assert.Contains(t, failed[0].Err, "reader bug")
+}
+
+// CancelBot ends the ingests of a deleted bot: they stop reading and store nothing.
+func TestCancelBotEndsItsRunningIngests(t *testing.T) {
+	f := newMemFixture(t, 12)
+	sources := &fakeLocalSources{kind: models.KnowledgeFile, locator: "/work/notes.md", text: "alpha", gate: make(chan struct{})}
+	jobs := jobsOf(t, f, sources)
+	_, _, err := jobs.Start(context.Background(), "vec", "/work/notes.md")
+	require.NoError(t, err)
+
+	jobs.CancelBot("vec")
+
+	list := settle(t, jobs, "vec")
+	require.Len(t, list, 1)
+	assert.Equal(t, application.KnowledgeFailed, list[0].State, "the ingest of a deleted bot ends")
+}
+
+// The history of the finished ingests is bounded: a long run of ingests keeps only the latest ones.
+func TestFinishedJobsAreBounded(t *testing.T) {
+	f := newMemFixture(t, 12)
+	sources := &fakeLocalSources{kind: models.KnowledgeFile, locator: "/work/notes.md", text: "alpha"}
+	jobs := jobsOf(t, f, sources)
+
+	for range 80 {
+		_, _, err := jobs.Start(context.Background(), "vec", "/work/notes.md")
+		require.NoError(t, err)
+		settle(t, jobs, "vec")
+	}
+
+	assert.LessOrEqual(t, len(jobs.ForBot("vec")), application.MaxFinishedJobs, "the history keeps a bounded number of finished ingests")
 }

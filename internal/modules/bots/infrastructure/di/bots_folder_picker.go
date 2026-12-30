@@ -20,5 +20,5 @@ func newFolderPicker(browser folderpicker.Browser, folders botFolders) *folderpi
 		return nil
 	}
 	browser.Check = folders.Check
-	return folderpicker.New(components.BotFolderTarget, browser)
+	return folderpicker.NewScoped(components.BotFolderTarget, browser)
 }

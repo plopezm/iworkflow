@@ -74,8 +74,8 @@ func TestThePickerStaysOutsideThePolledCard(t *testing.T) {
 	}}, keyedTarget("bot-a")))
 	card := cardOf(t, html, "data-knowledge-sources")
 
-	assert.NotContains(t, card, `id="bot-knowledge-picker"`, "a refresh of the card would close an open picker")
-	assert.Contains(t, html, `id="bot-knowledge-picker"`, "the picker container is on the tab")
+	assert.NotContains(t, card, `id="`+domID("bot-knowledge-picker", "bot-a")+`"`, "a refresh of the card would close an open picker")
+	assert.Contains(t, html, `id="`+domID("bot-knowledge-picker", "bot-a")+`"`, "the picker container is on the tab")
 }
 
 func TestRefreshedCardIsMorphedOutOfBand(t *testing.T) {
@@ -128,4 +128,23 @@ func TestKnowledgePickerIsTitledForFilesAndFolders(t *testing.T) {
 
 	assert.Contains(t, html, "Elegir fichero o carpeta", "the open picker names what it picks")
 	assert.NotContains(t, html, "Elegir carpeta")
+}
+
+// Two bots' knowledge tabs open at once never share a DOM id: the card and its picker belong to their bot.
+func TestEachBotsKnowledgeCardAndPickerHaveTheirOwnIds(t *testing.T) {
+	html := renderES(t, KnowledgeSourcesSection(state.KnowledgeSourcesScreen{BotID: "bot-a"}, keyedTarget("bot-a")))
+
+	assert.Contains(t, html, `id="`+domID("bot-knowledge-sources", "bot-a")+`"`)
+	assert.Contains(t, html, `id="`+domID("bot-knowledge-picker", "bot-a")+`"`)
+	assert.NotContains(t, html, `id="bot-knowledge-picker"`, "no static picker id is shared between bots")
+	assert.NotContains(t, html, `id="bot-knowledge-sources"`, "no static card id is shared between bots")
+}
+
+// The card's children do not inherit its polling sync: an add request of the card is not replaced by the card's own refresh.
+func TestTheCardDoesNotPassItsSyncToItsChildren(t *testing.T) {
+	card := cardOf(t, renderES(t, KnowledgeSourcesCard(state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
+		{Kind: "file", Locator: "/work/notes.md", State: state.KnowledgeJobRunning},
+	}}, keyedTarget("bot-a"), false)), "data-knowledge-sources")
+
+	assert.Contains(t, card, `hx-disinherit="hx-sync"`)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -42,6 +43,9 @@ type LocalSources interface {
 	Read(ctx context.Context, botID string, kind models.KnowledgeKind, path string) (LocalSource, error)
 }
 
+// MaxFinishedJobs bounds the history of the ingests: the finished ones beyond it are forgotten, the running ones never are.
+const MaxFinishedJobs = 50
+
 // KnowledgeJob is one background ingest of a file or a folder. Notes are what the reading left out or cut, and Write is the
 // result of a done job. Err is the reason a failed job stopped.
 type KnowledgeJob struct {
@@ -53,6 +57,8 @@ type KnowledgeJob struct {
 	Write   KnowledgeWrite
 	Notes   []string
 	Err     string
+	// cancel stops the ingest of this job alone: a deleted bot's ingests are cancelled with it (see CancelBot).
+	cancel context.CancelFunc
 }
 
 // KnowledgeJobs runs the ingests of files and folders in the background. The jobs run on goroutines the runner owns: they
@@ -96,16 +102,32 @@ func (j *KnowledgeJobs) Start(ctx context.Context, botID string, path string) (j
 		return running.snapshot(), false, nil
 	}
 	j.seq++
-	created := &KnowledgeJob{ID: "knowledge-" + strconv.Itoa(j.seq), BotID: botID, Kind: kind, Locator: locator, State: KnowledgeRunning}
+	// The ingest outlives the request that started it: it runs on the lifetime of the jobs, not on ctx.
+	ctx, cancel := context.WithCancel(j.ctx) //nolint:contextcheck // the job is bound to the app's lifetime, not to the request
+	created := &KnowledgeJob{ID: "knowledge-" + strconv.Itoa(j.seq), BotID: botID, Kind: kind, Locator: locator, State: KnowledgeRunning, cancel: cancel}
 	j.jobs = append(j.jobs, created)
+	j.trim()
 	j.active[key] = created
-	j.wg.Go(func() { j.run(key, created, path) })
+	j.wg.Go(func() { j.run(ctx, key, created, path) })
 	return created.snapshot(), true, nil
 }
 
-// run ingests the job's source and records its outcome. It is the only writer of the job once it runs.
-func (j *KnowledgeJobs) run(key string, job *KnowledgeJob, path string) {
-	write, notes, err := j.ingest(j.ctx, job.BotID, job.Kind, job.Locator, path)
+// trim forgets the oldest finished jobs beyond MaxFinishedJobs. It is called with the lock held.
+func (j *KnowledgeJobs) trim() {
+	for len(j.jobs) > MaxFinishedJobs {
+		i := slices.IndexFunc(j.jobs, func(job *KnowledgeJob) bool { return job.State != KnowledgeRunning })
+		if i < 0 {
+			return
+		}
+		j.jobs = slices.Delete(j.jobs, i, i+1)
+	}
+}
+
+// run ingests the job's source and records its outcome. It is the only writer of the job once it runs. A panic in the reader or
+// the ingest ends the job as failed: it never stops the runner.
+func (j *KnowledgeJobs) run(ctx context.Context, key string, job *KnowledgeJob, path string) {
+	defer job.cancel()
+	write, notes, err := j.safeIngest(ctx, job, path)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	delete(j.active, key)
@@ -119,9 +141,20 @@ func (j *KnowledgeJobs) run(key string, job *KnowledgeJob, path string) {
 	job.Notes = notes
 }
 
-// ingest reads the source and stores it with the ingest use cases, which keep their limits and their embeddings notes.
-func (j *KnowledgeJobs) ingest(ctx context.Context, botID string, kind models.KnowledgeKind, locator string, path string) (KnowledgeWrite, []string, error) {
-	source, err := j.sources.Read(ctx, botID, kind, path)
+// safeIngest is ingest, with a panic of the reader or of the ingest turned into the error of the job.
+func (j *KnowledgeJobs) safeIngest(ctx context.Context, job *KnowledgeJob, path string) (write KnowledgeWrite, notes []string, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("the ingest stopped unexpectedly: %v", recovered)
+		}
+	}()
+	return j.ingest(ctx, job.BotID, job.Kind, job.Locator)
+}
+
+// ingest reads the located source and stores it with the ingest use cases, which keep their limits and their embeddings notes. The
+// reader gets the located locator, never the path the user asked: a link is read where it points.
+func (j *KnowledgeJobs) ingest(ctx context.Context, botID string, kind models.KnowledgeKind, locator string) (KnowledgeWrite, []string, error) {
+	source, err := j.sources.Read(ctx, botID, kind, locator)
 	if err != nil {
 		// The reader's error already names the path, so it is not repeated here.
 		return KnowledgeWrite{}, nil, fmt.Errorf("read the source: %w", err)
@@ -162,6 +195,17 @@ func (j *KnowledgeJobs) ForBot(botID string) []KnowledgeJob {
 		}
 	}
 	return list
+}
+
+// CancelBot cancels the running ingests of a bot, which is being deleted: they stop reading and store nothing, and end as failed.
+func (j *KnowledgeJobs) CancelBot(botID string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, job := range j.jobs {
+		if job.BotID == botID && job.State == KnowledgeRunning {
+			job.cancel()
+		}
+	}
 }
 
 // Close refuses new jobs, cancels the running ones and waits until every job has ended. It can be called more than once.

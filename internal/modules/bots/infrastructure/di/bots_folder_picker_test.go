@@ -66,8 +66,8 @@ func TestBotFolderPickerSelectsAValidFolderIntoTheWorkdirField(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code)
 	body := response.Body.String()
-	assert.Contains(t, body, `<div id="bot-folder-picker"></div>`, "the picker is closed")
-	assert.Contains(t, body, `id="bot-workdir"`)
+	assert.Contains(t, body, `<div id="bot-folder-picker-new"></div>`, "the picker is closed")
+	assert.Contains(t, body, `id="bot-workdir-new"`)
 	assert.Contains(t, body, `name="workdir"`)
 	assert.Contains(t, body, `value="`+chosen+`"`)
 	assert.Contains(t, body, `hx-swap-oob="morph"`, "the field is refreshed out of band, morphed")
@@ -83,7 +83,7 @@ func TestBotFolderPickerRefusesTheDataFolderAsWorkdir(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code)
 	body := response.Body.String()
-	assert.NotContains(t, body, `id="bot-workdir"`, "the refused folder never reaches the field")
+	assert.NotContains(t, body, `id="bot-workdir-new"`, "the refused folder never reaches the field")
 	assert.Contains(t, body, `name="workdir"`, "the picker stays open")
 	assert.Contains(t, body, "data", "the refusal names the reason")
 }
@@ -119,5 +119,5 @@ func TestBotFolderPickerCreatesOutsideTheDataFolder(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, response.Code)
 	assert.Equal(t, []string{filepath.Join(parent, "nuevo")}, folders.created)
-	assert.Contains(t, response.Body.String(), `id="bot-folder-picker"`)
+	assert.Contains(t, response.Body.String(), `id="bot-folder-picker-new"`)
 }

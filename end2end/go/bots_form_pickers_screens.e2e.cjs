@@ -71,7 +71,7 @@ async function capture(ctx, name, focus) {
 const card = (ctx) => visible(ctx, '[data-knowledge-sources]');
 async function openKnowledgePicker(ctx) {
   await card(ctx).getByRole('button', { name: 'Añadir del servidor', exact: true }).click();
-  const picker = ctx.page.locator('#bot-knowledge-picker');
+  const picker = ctx.page.locator('div[id^="bot-knowledge-picker-"]');
   await picker.getByText('Elegir fichero o carpeta', { exact: true }).waitFor({ timeout: 10000 });
   return picker;
 }
@@ -102,7 +102,7 @@ module.exports = {
 
         await editor.locator('input[name="workdir"]').fill(PROJECT);
         await editor.locator('input[name="workdir"]').locator('xpath=ancestor::div[contains(@class,"items-end")][1]').getByRole('button', { name: 'Elegir…', exact: true }).click();
-        const picker = ctx.page.locator('#bot-folder-picker');
+        const picker = ctx.page.locator('div[id^="bot-folder-picker-"]');
         await picker.getByText('Elegir carpeta', { exact: true }).waitFor({ timeout: 10000 });
         await capture(ctx, 'form-workdir-picker', picker);
         await checkStep(ctx, 'formulario con modelos y selector de directorio');
@@ -129,7 +129,7 @@ module.exports = {
         const picker = await openKnowledgePicker(ctx);
         await browseTo(ctx, picker, PROJECT);
         await picker.getByRole('button', { name: /^notes\.md\b/  }).click();
-        await ctx.page.locator('#bot-knowledge-picker #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
+        await ctx.page.locator('div[id^="bot-knowledge-picker-"] #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
         await card(ctx).locator('[data-knowledge-job][data-knowledge-state="done"]', { hasText: 'notes.md' }).waitFor({ timeout: 15000 });
         await capture(ctx, 'knowledge-sources-done');
         await checkStep(ctx, 'fuente lista');
@@ -143,7 +143,7 @@ module.exports = {
         const picker = await openKnowledgePicker(ctx);
         await browseTo(ctx, picker, PROJECT);
         await picker.getByRole('button', { name: /^bin\.dat\b/  }).click();
-        await ctx.page.locator('#bot-knowledge-picker #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
+        await ctx.page.locator('div[id^="bot-knowledge-picker-"] #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
         await card(ctx).locator('[data-knowledge-job][data-knowledge-state="failed"]', { hasText: 'bin.dat' }).waitFor({ timeout: 15000 });
         await capture(ctx, 'knowledge-sources-failed');
         await checkStep(ctx, 'fichero con error');
