@@ -1,0 +1,6 @@
+package components
+
+// BotWorkdirInput is the input of the assigned directory. With oob it replaces the field of the form out of band.
+templ BotWorkdirInput(value string, oob bool) {
+	<input id={ BotWorkdirID } type="text" name="workdir" class="input" placeholder="/home/you/project" value={ value } required { botOOB(oob)... }/>
+}

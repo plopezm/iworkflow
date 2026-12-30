@@ -431,6 +431,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		botsdi.WithTasks(newBotTasks(tasks)),
 		botsdi.WithWorkspaceRegistry(&botWorkspaceRegistry{register: workspaces.Register}),
 		botsdi.WithAppAddresses(botAppAddresses(deps.Listen)...),
+		// The bots' folder picker browses the folders of the server the registration picker browses (see workspaces FolderBrowser).
+		botsdi.WithFolderBrowser(workspaces.FolderBrowser()),
 		botsdi.WithFirstRunGate(searchGate), botsdi.WithLogger(deps.Logger))
 	if err != nil {
 		return nil, fmt.Errorf("compose bots: %w", err)

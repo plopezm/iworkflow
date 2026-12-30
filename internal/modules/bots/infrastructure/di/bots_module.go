@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"iworkflow/internal/core/clilogin"
+	"iworkflow/internal/core/folderpicker"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
@@ -108,6 +109,8 @@ type Module struct {
 	CancelSubscriptionLogin *application.CancelSubscriptionLogin
 	SubmitSubscriptionCode  *application.SubmitSubscriptionCode
 	handlers                *inbound.Handlers
+	// folderPicker is the picker of the assigned directory; nil when no folder browser was given (see WithFolderBrowser).
+	folderPicker *folderpicker.Handler
 }
 
 // Run drives the module's background work until ctx ends: the schedules, the chat answers and the managed search
@@ -420,6 +423,7 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		CancelSubscriptionLogin: application.NewCancelSubscriptionLogin(repository, subscriptionLogins),
 		SubmitSubscriptionCode:  application.NewSubmitSubscriptionCode(repository, subscriptionLogins),
 	}
+	m.folderPicker = newFolderPicker(settings.folderBrowser, folders)
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListBots:           m.ListBots,
 		GetBot:             m.GetBot,

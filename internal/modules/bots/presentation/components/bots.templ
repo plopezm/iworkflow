@@ -3,6 +3,7 @@ package components
 import (
 	ui "iworkflow/internal/core/components"
 	"iworkflow/internal/core/dock/link"
+	"iworkflow/internal/core/folderpicker"
 	"iworkflow/internal/modules/bots/presentation/state"
 )
 
@@ -251,7 +252,12 @@ templ BotEditor(form state.BotForm, providers []state.ProviderOption, action str
 				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEmbeddingProvider.T(ctx), Name: "embedding_provider", Value: embeddingProviderValue(form.EmbeddingProviderID, providers), Placeholder: msgNoEmbeddings.T(ctx), Options: embeddingChoices(providers), Attrs: providerModelAttrs(key, roleEmbedding)})
 				@BotModelField(modelFieldOf(key, roleEmbedding, embeddingProviderValue(form.EmbeddingProviderID, providers), form.EmbeddingModel))
 				<div class="md:col-span-2 stack gap-1">
-					@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true})
+					<div class="row items-end gap-2">
+						<div class="min-w-0 flex-1">
+							@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true, Attrs: workdirAttrs()})
+						</div>
+						@folderpicker.ChooseButton(BotFolderTarget, "#"+BotWorkdirID, msgBotWorkdirChoose.T(ctx))
+					</div>
 					<p class="muted text-xs">{ msgBotWorkdirHint.T(ctx) }</p>
 				</div>
 			</div>
@@ -295,5 +301,6 @@ templ BotEditor(form state.BotForm, providers []state.ProviderOption, action str
 				<button type="button" class="btn-ghost" hx-get={ cancel } hx-target={ cancelTarget } hx-swap="morph:outerHTML" data-bot-editor-cancel>{ msgCancel.T(ctx) }</button>
 			</div>
 		</form>
+		@folderpicker.Picker(folderpicker.View{}, BotFolderTarget)
 	}
 }

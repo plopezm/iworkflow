@@ -3,6 +3,7 @@ package components
 import (
 	"bytes"
 	"context"
+	"iworkflow/internal/core/folderpicker"
 	"strings"
 	"testing"
 
@@ -80,13 +81,13 @@ func TestPromptNamesTheReasonAndItsConfirmLabel(t *testing.T) {
 }
 
 func TestClosedPickerIsAnEmptyContainer(t *testing.T) {
-	body := render(t, DirectoryPicker(state.DirectoryPicker{}))
+	body := render(t, DirectoryPicker(folderpicker.View{}))
 
 	assert.Equal(t, `<div id="workspace-picker"></div>`, strings.TrimSpace(body))
 }
 
 func TestPickerWithoutEntriesSaysNoSubfolders(t *testing.T) {
-	body := render(t, DirectoryPicker(state.DirectoryPicker{Open: true, Path: "/repos"}))
+	body := render(t, DirectoryPicker(folderpicker.View{Open: true, Path: "/repos"}))
 
 	assert.Contains(t, body, `id="modal-panel"`)
 	assert.Contains(t, body, "Sin subcarpetas")
@@ -94,10 +95,10 @@ func TestPickerWithoutEntriesSaysNoSubfolders(t *testing.T) {
 }
 
 func TestPickerEntriesMarkGitRepositories(t *testing.T) {
-	body := render(t, PickerEntries(state.DirectoryPicker{Entries: []state.DirectoryEntry{
+	body := render(t, folderpicker.PickerEntries(folderpicker.View{Entries: []folderpicker.Entry{
 		{Name: "repo", Path: "/repos/repo", IsGitRepo: true},
 		{Name: "plain", Path: "/repos/plain"},
-	}}))
+	}}, FolderTarget))
 
 	assert.Contains(t, body, ">git</span>")
 	assert.Equal(t, 1, strings.Count(body, ">git</span>"), "only the repository carries the badge")

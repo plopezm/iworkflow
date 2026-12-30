@@ -48,6 +48,7 @@ var (
 	msgChooseProvider       = i18n.Msg{En: "Choose a provider", Es: "Elige un proveedor", Zh: "Choose a provider", De: "Choose a provider", Fr: "Choose a provider"}
 	msgBotWorkdir           = i18n.Msg{En: "Assigned directory", Es: "Directorio asignado", Zh: "Assigned directory", De: "Assigned directory", Fr: "Assigned directory"}
 	msgBotWorkdirHint       = i18n.Msg{En: "An absolute path. The bot does not leave it without your permission.", Es: "Una ruta absoluta. El bot no sale de ella sin tu permiso.", Zh: "An absolute path. The bot does not leave it without your permission.", De: "An absolute path. The bot does not leave it without your permission.", Fr: "An absolute path. The bot does not leave it without your permission."}
+	msgBotWorkdirChoose     = i18n.Msg{En: "Choose…", Es: "Elegir…", Zh: "选择…", De: "Auswählen…", Fr: "Choisir…"}
 	msgBotToolsets          = i18n.Msg{En: "Toolsets", Es: "Toolsets", Zh: "Toolsets", De: "Toolsets", Fr: "Toolsets"}
 	msgBotStatus            = i18n.Msg{En: "Status", Es: "Estado", Zh: "Status", De: "Status", Fr: "Status"}
 	msgStatusActive         = i18n.Msg{En: "Active", Es: "Activo", Zh: "Active", De: "Active", Fr: "Active"}

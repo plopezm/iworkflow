@@ -46,10 +46,6 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Post("/workspaces/{id}/update", h.update)
 	r.Post("/workspaces/{id}/delete", h.delete)
 	r.Get("/workspaces/table", h.tableBody)
-	r.Get("/workspaces/directories", h.openPicker)
-	r.Get("/workspaces/directories/entries", h.pickerEntries)
-	r.Get("/workspaces/directories/select", h.selectDirectory)
-	r.Post("/workspaces/directories/create", h.createDirectory)
 }
 
 // register registers the folder. It answers with the registration slot (form, notices, confirmation)
@@ -137,62 +133,9 @@ func (h *Handlers) delete(w http.ResponseWriter, r *http.Request) {
 	writeFragments(w, r, components.WorkspaceTable(h.table(ctx, err)))
 }
 
-// openPicker opens the folder picker at the requested path (the home folder when it is empty).
 // tableBody answers the periodic refresh of the table: only its content, which the page morphs in place.
 func (h *Handlers) tableBody(w http.ResponseWriter, r *http.Request) {
 	writeFragments(w, r, components.WorkspaceTableBody(h.table(r.Context(), nil)))
-}
-
-func (h *Handlers) openPicker(w http.ResponseWriter, r *http.Request) {
-	picker := h.picker(r.Context(), strings.TrimSpace(r.URL.Query().Get("path")))
-	writeFragments(w, r, components.DirectoryPicker(picker))
-}
-
-// pickerEntries answers with the sub-folders of a path, filtered by name. It replaces only the list,
-// so the filter input keeps its focus while the user types.
-func (h *Handlers) pickerEntries(w http.ResponseWriter, r *http.Request) {
-	picker := h.picker(r.Context(), strings.TrimSpace(r.URL.Query().Get("path")))
-	picker.Entries = state.FilterEntries(picker.Entries, r.URL.Query().Get("filter"))
-	writeFragments(w, r, components.PickerEntries(picker))
-}
-
-// selectDirectory closes the picker and sets the chosen path in the registration form.
-func (h *Handlers) selectDirectory(w http.ResponseWriter, r *http.Request) {
-	chosen := strings.TrimSpace(r.URL.Query().Get("path"))
-	writeFragments(w, r, components.DirectoryPicker(state.DirectoryPicker{}), components.PathInput(chosen, true))
-}
-
-// createDirectory creates a folder inside the open one and navigates to it. On failure the picker
-// stays on the parent and shows the message.
-func (h *Handlers) createDirectory(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if err := r.ParseForm(); err != nil {
-		writeFragments(w, r, components.DirectoryPicker(state.DirectoryPicker{Open: true, Error: err.Error()}))
-		return
-	}
-	parent := strings.TrimSpace(r.PostForm.Get("parent"))
-	created, err := h.uc.CreateDirectory.Execute(ctx, parent, r.PostForm.Get("name"))
-	if err != nil {
-		picker := h.picker(ctx, parent)
-		picker.Error = err.Error()
-		writeFragments(w, r, components.DirectoryPicker(picker))
-		return
-	}
-	writeFragments(w, r, components.DirectoryPicker(h.picker(ctx, created)))
-}
-
-// picker lists path for the picker. A failure is shown in the picker instead of being returned.
-func (h *Handlers) picker(ctx context.Context, path string) state.DirectoryPicker {
-	listing, err := h.uc.BrowseDirectory.Execute(ctx, path)
-	if err != nil {
-		return state.DirectoryPicker{Open: true, Path: path, Error: err.Error()}
-	}
-	view := dto.FromDirectoryListing(listing)
-	entries := make([]state.DirectoryEntry, 0, len(view.Entries))
-	for _, entry := range view.Entries {
-		entries = append(entries, state.DirectoryEntry{Name: entry.Name, Path: entry.Path, IsGitRepo: entry.IsGitRepo})
-	}
-	return state.DirectoryPicker{Open: true, Path: view.Path, Parent: deref(view.Parent), Entries: entries}
 }
 
 // table lists the workspaces. deleteErr is the error of the attempt that produced this table, if any.
