@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -118,4 +119,27 @@ func TestBotModelsRetryAfterAFailedListingShowsTheList(t *testing.T) {
 	require.Equal(t, http.StatusOK, retried.Code)
 	assert.Contains(t, retried.Body.String(), `<option value="llama3">`, "the retry shows the list the provider now gives")
 	assert.NotContains(t, retried.Body.String(), "data-bot-retry")
+}
+
+// A refused save shows the editor again, and its chat model field asks its provider's list again: the list reloads after a save,
+// so the form never keeps a list it did not ask for.
+func TestRefusedBotSaveAsksTheModelListAgain(t *testing.T) {
+	env := newScreenEnv(t, nil)
+	env.addProvider(t, "p1", "Local")
+	env.listing.ids = map[string][]string{"p1": {"llama3"}}
+
+	rec := env.do(t, http.MethodPost, "/bots/save", url.Values{
+		"name": {""}, "chat_provider": {"p1"}, "chat_model": {"llama3"}, "workdir": {t.TempDir()},
+	})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	start := strings.Index(body, `data-bot-model="chat"`)
+	require.NotEqual(t, -1, start, "the refused editor shows its chat model field")
+	end := strings.Index(body[start:], ">")
+	require.NotEqual(t, -1, end)
+	field := body[start : start+end]
+	assert.Contains(t, field, `hx-trigger="load"`, "the field asks its list once the editor is shown")
+	assert.Contains(t, field, `hx-get="/bots/models?`, "the list is asked of the provider the form holds")
+	assert.Contains(t, field, `hx-swap="morph:outerHTML"`, "the list morphs into its field")
 }
