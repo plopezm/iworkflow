@@ -252,7 +252,7 @@ templ BotEditor(form state.BotForm, providers []state.ProviderOption, action str
 				@ui.SelectField(ui.SelectFieldProps{Label: msgBotEmbeddingProvider.T(ctx), Name: "embedding_provider", Value: embeddingProviderValue(form.EmbeddingProviderID, providers), Placeholder: msgNoEmbeddings.T(ctx), Options: embeddingChoices(providers), Attrs: providerModelAttrs(key, roleEmbedding)})
 				@BotModelField(modelFieldOf(key, roleEmbedding, embeddingProviderValue(form.EmbeddingProviderID, providers), form.EmbeddingModel))
 				<div class="md:col-span-2 stack gap-1">
-					<div class="row items-end gap-2">
+					<div class="flex items-end gap-2">
 						<div class="min-w-0 flex-1">
 							@ui.TextField(ui.FieldProps{Label: msgBotWorkdir.T(ctx), Name: "workdir", Value: form.Workdir, Placeholder: "/home/you/project", Required: true, Attrs: workdirAttrs()})
 						</div>

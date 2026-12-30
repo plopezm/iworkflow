@@ -123,7 +123,8 @@ func (j *KnowledgeJobs) run(key string, job *KnowledgeJob, path string) {
 func (j *KnowledgeJobs) ingest(ctx context.Context, botID string, kind models.KnowledgeKind, locator string, path string) (KnowledgeWrite, []string, error) {
 	source, err := j.sources.Read(ctx, botID, kind, path)
 	if err != nil {
-		return KnowledgeWrite{}, nil, fmt.Errorf("read %s: %w", locator, err)
+		// The reader's error already names the path, so it is not repeated here.
+		return KnowledgeWrite{}, nil, fmt.Errorf("read the source: %w", err)
 	}
 	notes := append([]string(nil), source.Notes...)
 	var write KnowledgeWrite

@@ -63,6 +63,9 @@ templ PickerEntries(view View, target Target) {
 					if entry.IsGitRepo {
 						@shared.Badge("git", "info")
 					}
+					if entry.IsFile {
+						<span class="muted text-xs">{ msgFileEntry.T(ctx) }</span>
+					}
 				</button>
 			</li>
 		}

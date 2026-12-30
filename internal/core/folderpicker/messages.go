@@ -17,4 +17,5 @@ var (
 	msgFilterFolders         = i18n.Msg{En: "Filter folders…", Es: "Filtrar carpetas…", Zh: "筛选文件夹…", De: "Ordner filtern…", Fr: "Filtrer les dossiers…"}
 	msgFilterFoldersLabel    = i18n.Msg{En: "Filter folders", Es: "Filtrar carpetas", Zh: "筛选文件夹", De: "Ordner filtern", Fr: "Filtrer les dossiers"}
 	msgNoSubfolders          = i18n.Msg{En: "No subfolders", Es: "Sin subcarpetas", Zh: "没有子文件夹", De: "Keine Unterordner", Fr: "Aucun sous-dossier"}
+	msgFileEntry             = i18n.Msg{En: "file", Es: "fichero", Zh: "文件", De: "Datei", Fr: "fichier"}
 )

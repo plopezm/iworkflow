@@ -41,7 +41,7 @@ async function newBotEditor(ctx) {
 
 // chooseButton is the "Elegir…" button of the assigned directory: the one in the same row as the workdir field.
 function chooseButton(editor) {
-  return editor.locator('input[name="workdir"]').locator('xpath=ancestor::div[contains(@class,"row")][1]').getByRole('button', { name: 'Elegir…', exact: true });
+  return editor.locator('input[name="workdir"]').locator('xpath=ancestor::div[contains(@class,"items-end")][1]').getByRole('button', { name: 'Elegir…', exact: true });
 }
 
 // pickerOpen waits for the folder picker to be open, with its title.

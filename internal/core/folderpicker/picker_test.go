@@ -187,6 +187,7 @@ func TestFileEntriesSelectTheFileInsteadOfOpeningIt(t *testing.T) {
 
 	assert.Contains(t, body, `hx-get="/dirs/select" hx-vals="{&#34;workdir&#34;:&#34;/work/notes.md&#34;}"`)
 	assert.NotContains(t, body, `hx-get="/dirs" hx-vals="{&#34;workdir&#34;:&#34;/work/notes.md&#34;}"`)
+	assert.Contains(t, body, `<span class="muted text-xs">file</span>`, "a file row says it is a file, so it is not taken for a folder")
 }
 
 // TestChooseTakesThePathThroughTheModule: the module's Choose receives the chosen path, and a choice it accepts closes the

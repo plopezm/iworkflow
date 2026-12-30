@@ -78,7 +78,7 @@ module.exports = {
         await markDocument(ctx);
         const picker = await openPicker(ctx);
         await browse(ctx, picker, PROJECT);
-        await picker.getByRole('button', { name: 'notes.md', exact: true }).click();
+        await picker.getByRole('button', { name: /^notes\.md\b/  }).click();
         // The picker closes at once, and the card refreshes out of band.
         await ctx.page.locator('#bot-knowledge-picker #modal-panel').waitFor({ state: 'detached', timeout: 10000 });
         await waitReady(ctx, 'notes.md');
