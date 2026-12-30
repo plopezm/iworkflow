@@ -8,6 +8,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const { chooseModel } = require('./_bots_helpers.cjs');
 
 const SHOT_DIR = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
 const TAG = Date.now().toString();
@@ -23,14 +24,20 @@ const DEAD_SCHEDULE = `Falla ${TAG}`;
 const SLOW_SCHEDULE = `Lenta ${TAG}`;
 const ESCAPED = `<b>negrita ${TAG}</b>`;
 
-// The local provider that never answers. A run that calls it stays in progress until it is stopped. It is unref'd, so the
-// runner exits even when a test fails before the last one closes it.
+// The local provider that never answers a chat call. A run that calls it stays in progress until it is stopped. It is unref'd, so
+// the runner exits even when a test fails before the last one closes it. Its models list answers at once (the bot form asks for
+// it), so a bot can choose its model here.
 let hang = null;
 let hangPort = 0;
 let hangRequests = 0;
 async function startHangingProvider() {
   if (hang) return hangPort;
-  hang = http.createServer((req) => {
+  hang = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url.endsWith('/models')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'llama3' }] }));
+      return;
+    }
     hangRequests += 1;
     req.resume();
   });
@@ -94,10 +101,15 @@ async function createBot(ctx, name, provider) {
   await visible(ctx, '[data-bots-list]').waitFor({ timeout: 10000 });
   await visible(ctx, '[data-bots-list]').getByRole('button', { name: 'Nuevo bot', exact: true }).first().click();
   const editor = visible(ctx, '[data-bot-editor]');
+  // htmx binds the attributes of a swapped editor when the swap settles; a provider picked before that asks for no models.
+  await ctx.page.waitForFunction(() => !document.querySelector('.htmx-settling, .htmx-swapping, .htmx-request'), null, { timeout: 10000 });
   await editor.locator('input[name="name"]').fill(name);
   await editor.locator('textarea[name="system_prompt"]').fill('Responde breve.');
-  await editor.locator('select[name="chat_provider"]').selectOption({ label: provider });
-  await editor.locator('input[name="chat_model"]').fill('llama3');
+  // The model is chosen from the local provider, which lists it. Then the bot takes the provider it is for: a provider that cannot
+  // list its models keeps the chosen model selected, as the form does for a stored bot.
+  await editor.locator('select[name="chat_provider"]').selectOption({ label: HANG_PROVIDER });
+  await chooseModel(editor, 'chat_model', 'llama3');
+  if (provider !== HANG_PROVIDER) await editor.locator('select[name="chat_provider"]').selectOption({ label: provider });
   await editor.locator('input[name="workdir"]').fill(WORKDIR);
   await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
   await ctx.page.getByText('Bot creado.').first().waitFor({ timeout: 10000 });

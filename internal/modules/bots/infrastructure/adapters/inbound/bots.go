@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -27,10 +28,12 @@ import (
 //	GET  /bots/bot/{id}/editor        the detail with the editor of the bot
 //	POST /bots/bot/{id}/save          update the bot the form describes
 //	POST /bots/bot/{id}/delete        delete the bot with its memory and schedules
+//	GET  /bots/models                 the model select of one role of the form, with the models of its provider
 func (h *Handlers) mountBots(r chi.Router) {
 	r.Get(state.BotsScreenPath, h.botsScreenRoute)
 	r.Get(state.BotEditorPath, h.newBotEditor)
 	r.Post(state.BotSavePath, h.createBot)
+	r.Get(state.BotModelsPath, h.botModels)
 	r.Get("/bots/bot/{id}/screen", h.botScreenRoute)
 	r.Get("/bots/bot/{id}/editor", h.editBot)
 	r.Post("/bots/bot/{id}/save", h.updateBot)
@@ -109,9 +112,46 @@ func (h *Handlers) botsScreenRoute(w http.ResponseWriter, r *http.Request) {
 	web.Render(w, r, http.StatusOK, components.Bots(h.botsScreen(r.Context(), state.BotsScreen{})))
 }
 
+// withListsAtHand fills the model lists of the form's providers that are already at hand, so the form shows them at once. A list
+// that is not at hand stays to be asked by the form, as before. It never asks a provider.
+func (h *Handlers) withListsAtHand(ctx context.Context, form *state.BotForm) {
+	if form.ChatProviderID != "" {
+		form.ChatModels, form.ChatListed = h.uc.CachedProviderModels.Execute(ctx, form.ChatProviderID, false)
+	}
+	if form.EmbeddingProviderID != "" {
+		form.EmbeddingModels, form.EmbeddingListed = h.uc.CachedProviderModels.Execute(ctx, form.EmbeddingProviderID, true)
+	}
+}
+
+// botModels answers the model field of one role (chat or embeddings) of the bot form with the models of the provider the form
+// names. The page asks it once it has loaded, and each provider change asks it again; a listing that fails is shown in the field.
+func (h *Handlers) botModels(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	role := query.Get("role")
+	if role != "chat" && role != "embedding" {
+		http.Error(w, "unknown model role", http.StatusBadRequest)
+		return
+	}
+	field := state.ModelField{
+		Key:        query.Get("key"),
+		Role:       role,
+		ProviderID: strings.TrimSpace(query.Get(role + "_provider")),
+		Value:      strings.TrimSpace(query.Get(role + "_model")),
+	}
+	if field.ProviderID != "" {
+		ids, err := h.uc.ListProviderModels.Execute(r.Context(), field.ProviderID, role == "embedding")
+		if err != nil {
+			field.Failure = err.Error()
+		}
+		field.Models = ids
+	}
+	web.Render(w, r, http.StatusOK, components.BotModelField(field))
+}
+
 // newBotEditor answers the list with the blank editor of a new bot. No toolset is on by default.
 func (h *Handlers) newBotEditor(w http.ResponseWriter, r *http.Request) {
 	editor := botFormOf(dto.BotForm{}, false)
+	h.withListsAtHand(r.Context(), &editor)
 	web.Render(w, r, http.StatusOK, components.Bots(h.botsScreen(r.Context(), state.BotsScreen{Editor: &editor})))
 }
 
@@ -127,7 +167,8 @@ func (h *Handlers) createBot(w http.ResponseWriter, r *http.Request) {
 	var screen state.BotsScreen
 	if _, err := h.uc.CreateBot.Execute(ctx, form.Input()); err != nil {
 		editor := botFormOf(form, false)
-		screen = state.BotsScreen{Editor: &editor, Failure: err.Error()}
+		h.withListsAtHand(ctx, &editor)
+		screen = state.BotsScreen{Editor: &editor, Failure: refusalText(ctx, err)}
 	} else {
 		screen = state.BotsScreen{Notice: state.NoticeBotCreated}
 	}
@@ -156,6 +197,7 @@ func (h *Handlers) withStoredEditor(ctx context.Context, id string, view state.B
 		return view
 	}
 	editor := botFormOfView(view.Bot)
+	h.withListsAtHand(ctx, &editor)
 	assigned, err := h.uc.Workspaces.Assigned(ctx, id)
 	if err == nil {
 		err = h.editorWorkspaces(ctx, &editor, assigned)
@@ -192,8 +234,9 @@ func (h *Handlers) updateBot(w http.ResponseWriter, r *http.Request) {
 		err = h.uc.Workspaces.Replace(ctx, id, access)
 	}
 	if err != nil {
-		view.Failure = failureOfSave(saved, err)
+		view.Failure = failureOfSave(ctx, saved, err)
 		editor := botFormOf(form, true)
+		h.withListsAtHand(ctx, &editor)
 		if werr := h.failedSaveEditor(ctx, &editor, access); werr != nil {
 			view.Failure = firstFailure(view.Failure, werr)
 		} else {
@@ -216,9 +259,18 @@ func (h *Handlers) failedSaveEditor(ctx context.Context, editor *state.BotForm, 
 
 // failureOfSave is the failure of a refused save. The bot update and the workspace assignment are two writes: when the bot was
 // saved and its workspaces were not, the failure says so, so the user saves the workspaces again.
-func failureOfSave(saved bool, err error) string {
+func failureOfSave(ctx context.Context, saved bool, err error) string {
 	if saved {
-		return "the bot was saved, but its workspaces were not saved: " + err.Error()
+		return "the bot was saved, but its workspaces were not saved: " + refusalText(ctx, err)
+	}
+	return refusalText(ctx, err)
+}
+
+// refusalText is why a save was refused, in the language of the request: a folder the bot may not use is said in its own words.
+func refusalText(ctx context.Context, err error) string {
+	var refusal models.FolderRefusal
+	if errors.As(err, &refusal) {
+		return components.FolderRefusalWords(ctx, string(refusal.Reason), refusal.Path)
 	}
 	return err.Error()
 }
@@ -253,6 +305,10 @@ func (h *Handlers) deleteBot(w http.ResponseWriter, r *http.Request) {
 	if err := h.uc.DeleteBot.Execute(ctx, id); err != nil {
 		view.Failure = err.Error()
 	} else {
+		// The ingests of the deleted bot stop with it: they store nothing for a bot that is gone.
+		if h.uc.KnowledgeJobs != nil {
+			h.uc.KnowledgeJobs.CancelBot(id)
+		}
 		view.Deleted = true
 		view.Notice = state.NoticeBotDeleted
 	}
@@ -369,7 +425,7 @@ func toolsetOptions(enabled []string) []state.ToolsetOption {
 func providerOptions(providers []models.Provider) []state.ProviderOption {
 	options := make([]state.ProviderOption, 0, len(providers))
 	for _, provider := range providers {
-		options = append(options, state.ProviderOption{ID: provider.ID(), Name: provider.Name()})
+		options = append(options, state.ProviderOption{ID: provider.ID(), Name: provider.Name(), Embeddings: provider.SupportsEmbeddings()})
 	}
 	return options
 }

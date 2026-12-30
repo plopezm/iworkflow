@@ -114,7 +114,7 @@ module.exports = {
         await openBot(ctx, name);
         await markDocument(ctx);
         ctx.assert((await editor(ctx).locator('select[name="effort"]').inputValue()) === 'low', 'el editor no muestra el esfuerzo elegido');
-        ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).includes('Ninguno (solo búsqueda por palabras)'), 'sin embeddings el editor no lo dice');
+        ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).includes('Ninguno (solo palabras)'), 'sin embeddings el editor no lo dice');
         await checkStep(ctx, 'detalle antes de editar embeddings');
 
         await editor(ctx).waitFor({ timeout: 10000 });
@@ -123,7 +123,7 @@ module.exports = {
         await waitNotice(ctx, 'Bot guardado.');
         ctx.assert((await editor(ctx).locator('select[name="effort"]').inputValue()) === 'high', 'el esfuerzo editado no se muestra');
         ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).trim() === PROVIDER, 'el proveedor de embeddings no se muestra');
-        ctx.assert((await editor(ctx).locator('input[name="embedding_model"]').inputValue()) === 'nomic-embed', 'el modelo de embeddings no se muestra');
+        ctx.assert((await editor(ctx).locator('select[name="embedding_model"]').inputValue()) === 'nomic-embed', 'el modelo de embeddings no se muestra');
         await checkStep(ctx, 'guardar esfuerzo y embeddings');
 
         await editor(ctx).waitFor({ timeout: 10000 });
@@ -131,7 +131,7 @@ module.exports = {
         await fillBotEditor(ctx, { embeddingProvider: '', embeddingModel: '' });
         await editor(ctx).getByRole('button', { name: 'Guardar', exact: true }).click();
         await waitNotice(ctx, 'Bot guardado.');
-        ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).includes('Ninguno (solo búsqueda por palabras)'), 'al quitar embeddings no vuelve el aviso');
+        ctx.assert((await editor(ctx).locator('select[name="embedding_provider"] option:checked').textContent()).includes('Ninguno (solo palabras)'), 'al quitar embeddings no vuelve el aviso');
         await checkStep(ctx, 'quitar embeddings');
       },
     },

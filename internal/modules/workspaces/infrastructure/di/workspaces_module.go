@@ -12,13 +12,16 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"iworkflow/internal/core/dock"
+	"iworkflow/internal/core/folderpicker"
 	"iworkflow/internal/modules/workspaces/application"
 	"iworkflow/internal/modules/workspaces/domain/models"
 	"iworkflow/internal/modules/workspaces/domain/ports/outbound"
 	"iworkflow/internal/modules/workspaces/infrastructure/adapters/inbound"
+	"iworkflow/internal/modules/workspaces/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/workspaces/infrastructure/adapters/outbound/fs"
 	"iworkflow/internal/modules/workspaces/infrastructure/adapters/outbound/git"
 	"iworkflow/internal/modules/workspaces/infrastructure/adapters/outbound/persistence"
+	"iworkflow/internal/modules/workspaces/presentation/components"
 	"iworkflow/internal/modules/workspaces/presentation/pages"
 	"iworkflow/internal/modules/workspaces/presentation/state"
 )
@@ -60,6 +63,8 @@ type Module struct {
 	// ListWithMemory lists the workspaces with the memory summary of each row.
 	ListWithMemory *application.ListWorkspacesWithMemory
 	handlers       *inbound.Handlers
+	// picker is the folder picker of the registration form, the shared one (see folderpicker).
+	picker *folderpicker.Handler
 }
 
 // NewModule wires the adapters into the use cases and the use cases into the handlers.
@@ -88,20 +93,54 @@ func NewModule(deps Deps) *Module {
 		Get:               module.Get,
 		Update:            module.Update,
 		Delete:            module.Delete,
-		BrowseDirectory:   module.BrowseDirectories,
-		CreateDirectory:   module.CreateDirectory,
 		ListAgentsFiles:   module.ListAgentsFiles,
 		ListBranchChoices: module.ListBranchChoices,
 		ListAgentRuntimes: module.ListAgentRuntimes,
 		ListWithMemory:    module.ListWithMemory,
 		Groups:            deps.Groups,
 	})
+	module.picker = folderpicker.New(components.FolderTarget, module.FolderBrowser())
 	return module
 }
 
-// Routes mounts the htmx endpoints of the module.
+// FolderBrowser lists and creates the folders of the server the way the registration picker does: the home folder
+// is where browsing starts, and creation is confined to it. The composition root hands it to the other modules whose
+// screens pick a folder, so they share one browser and its rules.
+func (m *Module) FolderBrowser() folderpicker.Browser {
+	return folderpicker.Browser{
+		List: func(ctx context.Context, path string) (folderpicker.Listing, error) {
+			listing, err := m.BrowseDirectories.Execute(ctx, path)
+			if err != nil {
+				return folderpicker.Listing{}, err //nolint:wrapcheck // The domain error text is user-visible and must stay identical.
+			}
+			view := dto.FromDirectoryListing(listing)
+			entries := make([]folderpicker.Entry, 0, len(view.Entries))
+			for _, entry := range view.Entries {
+				entries = append(entries, folderpicker.Entry{Name: entry.Name, Path: entry.Path, IsGitRepo: entry.IsGitRepo})
+			}
+			return folderpicker.Listing{Path: view.Path, Parent: derefPath(view.Parent), Entries: entries}, nil
+		},
+		Create: func(ctx context.Context, parent string, name string) (string, error) {
+			return m.CreateDirectory.Execute(ctx, parent, name) //nolint:wrapcheck // The domain error text is user-visible and must stay identical.
+		},
+		CheckCreate: func(parent string, name string) error {
+			return m.CreateDirectory.Check(parent, name) //nolint:wrapcheck // The domain error text is user-visible and must stay identical.
+		},
+	}
+}
+
+// derefPath is the value of an optional path, empty when it is absent.
+func derefPath(path *string) string {
+	if path == nil {
+		return ""
+	}
+	return *path
+}
+
+// Routes mounts the htmx endpoints of the module, the folder picker included.
 func (m *Module) Routes(r chi.Router) {
 	m.handlers.Mount(r)
+	m.picker.Mount(r)
 }
 
 // Tabs returns the dock routes of the module: the workspaces list, the registration page and the edit page of one workspace.

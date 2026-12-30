@@ -31,8 +31,6 @@ type UseCases struct {
 	Get             *application.GetWorkspace
 	Update          *application.UpdateWorkspace
 	Delete          *application.DeleteWorkspace
-	BrowseDirectory *application.BrowseDirectories
-	CreateDirectory *application.CreateDirectory
 	ListAgentsFiles *application.ListAgentsFileOptions
 	// ListBranchChoices lists the branches of a repository for the base branch field.
 	ListBranchChoices *application.ListBranchChoices

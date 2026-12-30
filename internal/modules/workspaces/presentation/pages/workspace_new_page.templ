@@ -2,6 +2,7 @@ package pages
 
 import (
 	"iworkflow/internal/core/dock/link"
+	"iworkflow/internal/core/folderpicker"
 	"iworkflow/internal/modules/workspaces/presentation/components"
 	"iworkflow/internal/modules/workspaces/presentation/state"
 )
@@ -14,7 +15,7 @@ templ WorkspaceNewPage(page state.NewPage) {
 			<div class="card stack gap-4 p-5 md:p-6">
 				<h1 class="page-title">{ msgRegisterTitle.T(ctx) }</h1>
 				@components.WorkspaceRegister(page.Form)
-				@components.DirectoryPicker(state.DirectoryPicker{})
+				@components.DirectoryPicker(folderpicker.View{})
 				<div class="row justify-end gap-2">
 					@link.Tab(link.Props{Href: page.ListHref, Class: "btn-secondary"}) {
 						{ msgCancelLabel.T(ctx) }

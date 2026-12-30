@@ -26,14 +26,23 @@ func NewCreateDirectory(browser outbound.DirectoryBrowser) *CreateDirectory {
 
 // Execute creates name inside parent and returns the new path.
 func (u *CreateDirectory) Execute(ctx context.Context, parent string, name string) (string, error) {
-	if !filepath.IsAbs(parent) {
-		return "", werrors.PathNotAbsolute(parent)
-	}
 	name = strings.TrimSpace(name)
-	if !isValidDirectoryName(name) {
-		return "", werrors.InvalidDirectoryName(name)
+	if err := u.Check(parent, name); err != nil {
+		return "", err
 	}
 	return u.browser.CreateDirectory(ctx, parent, name)
+}
+
+// Check judges a folder to create before it exists: the parent must be absolute and the name one folder name. It returns the
+// errors Execute returns, so a picker that judges first shows the same messages.
+func (u *CreateDirectory) Check(parent string, name string) error {
+	if !filepath.IsAbs(parent) {
+		return werrors.PathNotAbsolute(parent)
+	}
+	if !isValidDirectoryName(strings.TrimSpace(name)) {
+		return werrors.InvalidDirectoryName(strings.TrimSpace(name))
+	}
+	return nil
 }
 
 // isValidDirectoryName accepts one path segment: no separators, no "."/"..", no control characters.

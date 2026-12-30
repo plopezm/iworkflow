@@ -40,6 +40,6 @@ func TestRefusedSaveShowsNoEditorWhenTheWorkspacesCannotBeRead(t *testing.T) {
 // When the bot was saved and its workspaces were not, the failure says so, so the user knows which part to save again.
 func TestSaveFailureSaysWhichPartWasSaved(t *testing.T) {
 	cause := errors.New("disk full")
-	assert.Equal(t, "disk full", failureOfSave(false, cause))
-	assert.Equal(t, "the bot was saved, but its workspaces were not saved: disk full", failureOfSave(true, cause))
+	assert.Equal(t, "disk full", failureOfSave(context.Background(), false, cause))
+	assert.Equal(t, "the bot was saved, but its workspaces were not saved: disk full", failureOfSave(context.Background(), true, cause))
 }

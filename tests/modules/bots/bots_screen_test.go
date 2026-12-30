@@ -39,11 +39,12 @@ func TestNewBotEditorOffersEveryField(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	for _, field := range []string{
 		`name="name"`, `name="system_prompt"`, `name="chat_provider"`, `name="chat_model"`, `name="effort"`,
-		`name="embedding_provider"`, `name="embedding_model"`, `name="workdir"`, `name="toolsets"`, `name="status"`,
+		`name="embedding_provider"`, `name="workdir"`, `name="toolsets"`, `name="status"`,
 	} {
 		assert.Contains(t, rec.Body.String(), field)
 	}
 	assert.Contains(t, rec.Body.String(), `value="session_search"`, "every toolset is offered")
+	assert.NotContains(t, rec.Body.String(), `name="embedding_model"`, "with no embeddings provider (Ninguno) no embeddings model is asked")
 }
 
 func TestCreateBotStoresTheFormAndSaysSo(t *testing.T) {

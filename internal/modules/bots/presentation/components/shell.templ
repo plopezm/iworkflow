@@ -73,9 +73,11 @@ templ botTabRow(header state.BotHeader) {
 	</nav>
 }
 
-// BotKnowledge is the knowledge tab: the memory and the skills of the bot, one under the other. Each keeps its own editors.
-templ BotKnowledge(memory templ.Component, skills templ.Component) {
+// BotKnowledge is the knowledge tab: the sources of the bot, its memory and its skills, one under the other. Each keeps its own
+// editors and its own refresh.
+templ BotKnowledge(sources templ.Component, memory templ.Component, skills templ.Component) {
 	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto" data-bot-knowledge>
+		@sources
 		@memory
 		@skills
 	</div>

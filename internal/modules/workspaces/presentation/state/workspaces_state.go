@@ -4,7 +4,6 @@ package state
 
 import (
 	"encoding/json"
-	"strings"
 )
 
 // Addresses of the workspaces tabs, shared by the dock routes, the handlers and the templates.
@@ -227,36 +226,6 @@ type EditPage struct {
 	// OptionsError is shown when the AGENTS.md files cannot be listed; the form stays usable.
 	OptionsError string
 	Error        string
-}
-
-// DirectoryEntry is a sub-folder shown by the picker.
-type DirectoryEntry struct {
-	Name      string
-	Path      string
-	IsGitRepo bool
-}
-
-// DirectoryPicker is the folder picker. Entries are already filtered by Filter.
-type DirectoryPicker struct {
-	Open    bool
-	Path    string
-	Parent  string
-	Filter  string
-	Entries []DirectoryEntry
-	Error   string
-}
-
-// FilterEntries keeps the entries whose name contains needle, ignoring case and surrounding spaces.
-// An empty needle keeps everything.
-func FilterEntries(entries []DirectoryEntry, needle string) []DirectoryEntry {
-	needle = strings.ToLower(strings.TrimSpace(needle))
-	filtered := make([]DirectoryEntry, 0, len(entries))
-	for _, entry := range entries {
-		if strings.Contains(strings.ToLower(entry.Name), needle) {
-			filtered = append(filtered, entry)
-		}
-	}
-	return filtered
 }
 
 // Addresses and ids of the base branch field, shared by the forms, the handler and the templates.

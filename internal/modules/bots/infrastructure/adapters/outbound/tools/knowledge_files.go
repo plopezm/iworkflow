@@ -65,18 +65,31 @@ type sourceText struct {
 	locator string
 	text    string
 	items   []application.FolderFileText
-	notes   []string
+	notes   []application.KnowledgeNote
 }
+
+// kindedError is an error that keeps its words and names its kind, so errors.Is finds the kind (the job's failure code) while the
+// text stays the one the model and the logs always read.
+type kindedError struct {
+	kind error
+	err  error
+}
+
+func (e kindedError) Error() string   { return e.err.Error() }
+func (e kindedError) Unwrap() []error { return []error{e.kind, e.err} }
+
+// kinded names the kind of err.
+func kinded(kind error, err error) error { return kindedError{kind: kind, err: err} }
 
 // allowedRead authorizes a read of path through the file tools' own path rules (see fileAccess.allow). The guard refuses a path
 // outside the bot's directory and the workspaces assigned to it, and never asks.
 func allowedRead(ctx context.Context, access fileAccess, path string) (target, error) {
 	t, err := access.allow(ctx, guard.ActionRead, path)
 	if err != nil {
-		return target{}, fmt.Errorf("%s cannot be read as knowledge: knowledge reads only inside this bot's directory and the workspaces assigned to it, and does not ask for permission (%w)", path, err)
+		return target{}, kinded(application.ErrSourceRefused, fmt.Errorf("%s cannot be read as knowledge: knowledge reads only inside this bot's directory and the workspaces assigned to it, and does not ask for permission (%w)", path, err))
 	}
 	if !t.inside {
-		return target{}, fmt.Errorf("%s cannot be read as knowledge: knowledge reads only inside this bot's directory and the workspaces assigned to it, and does not ask for permission", path)
+		return target{}, kinded(application.ErrSourceRefused, fmt.Errorf("%s cannot be read as knowledge: knowledge reads only inside this bot's directory and the workspaces assigned to it, and does not ask for permission", path))
 	}
 	return t, nil
 }
@@ -92,25 +105,25 @@ func readFileSource(ctx context.Context, access fileAccess, path string) (source
 		return sourceText{}, fmt.Errorf("relate %s to the bot's directory: %w", path, err)
 	}
 	if guard.SecretPath(rel) {
-		return sourceText{}, fmt.Errorf("%s is a protected file and is never ingested", path)
+		return sourceText{}, kinded(application.ErrSourceProtected, fmt.Errorf("%s is a protected file and is never ingested", path))
 	}
 	info, err := os.Stat(t.real)
 	if err != nil {
 		return sourceText{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return sourceText{}, fmt.Errorf("%s is not a regular file", path)
+		return sourceText{}, kinded(application.ErrSourceNotFileOrFolder, fmt.Errorf("%s is not a regular file", path))
 	}
 	text, longer, ok, err := readKnowledgeText(t, maxKnowledgeFileBytes)
 	if err != nil {
 		return sourceText{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	if !ok {
-		return sourceText{}, fmt.Errorf("%s is binary or not UTF-8 text", path)
+		return sourceText{}, kinded(application.ErrSourceNotText, fmt.Errorf("%s is binary or not UTF-8 text", path))
 	}
 	source := sourceText{locator: t.real, text: text}
 	if longer {
-		source.notes = append(source.notes, fmt.Sprintf("the file was cut: only the first %d KiB were read", maxKnowledgeFileBytes>>10))
+		source.notes = append(source.notes, application.KnowledgeNote{Code: application.NoteFileCut, Limit: int(maxKnowledgeFileBytes >> 10)})
 	}
 	return source, nil
 }
@@ -127,52 +140,125 @@ type folderReport struct {
 	rootName string
 }
 
-// notes says what the folder left out or cut, in words the model and the user read.
-func (r folderReport) notes() []string {
-	var notes []string
+// notes says what the folder left out or cut, as codes: the screens word them in their language, and englishNotes words them for
+// the model.
+func (r folderReport) notes() []application.KnowledgeNote {
+	var notes []application.KnowledgeNote
 	if r.inRepo || r.aboveRoot {
-		notes = append(notes, "files ignored by git are not read")
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteIgnoredByGit})
 	}
 	if r.aboveRoot {
-		notes = append(notes, "a git repository above "+r.rootName+" is not read: only the .gitignore files inside "+r.rootName+" apply")
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteOutsideRepo, Root: rootCode(r.rootName)})
 	}
 	if r.protected > 0 {
-		notes = append(notes, fmt.Sprintf("%d protected files left out", r.protected))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteProtectedLeft, Count: r.protected})
 	}
 	if r.binary > 0 {
-		notes = append(notes, fmt.Sprintf("%d binary or non-UTF-8 files left out", r.binary))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteBinaryLeft, Count: r.binary})
 	}
 	if r.large > 0 {
-		notes = append(notes, fmt.Sprintf("%d files over %d KiB left out", r.large, maxKnowledgeFileBytes>>10))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteLargeLeft, Count: r.large, Limit: int(maxKnowledgeFileBytes >> 10)})
 	}
 	if r.empty > 0 {
-		notes = append(notes, fmt.Sprintf("%d empty files left out", r.empty))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteEmptyLeft, Count: r.empty})
 	}
 	if r.missing > 0 {
-		notes = append(notes, fmt.Sprintf("%d tracked files missing from the folder left out", r.missing))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteMissingLeft, Count: r.missing})
 	}
 	if r.other > 0 {
-		notes = append(notes, fmt.Sprintf("%d links and special files left out", r.other))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteOtherLeft, Count: r.other})
 	}
 	if r.refused > 0 {
-		notes = append(notes, fmt.Sprintf("%d files the guard refused left out", r.refused))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteRefusedLeft, Count: r.refused})
 	}
 	if r.unreadable > 0 {
-		notes = append(notes, fmt.Sprintf("%d files that could not be read left out", r.unreadable))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteUnreadableLeft, Count: r.unreadable})
 	}
 	if r.unreadableDirs > 0 {
-		notes = append(notes, fmt.Sprintf("%d folders that could not be read left out", r.unreadableDirs))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteUnreadableDirsLeft, Count: r.unreadableDirs})
 	}
 	if r.cutFiles {
-		notes = append(notes, fmt.Sprintf("only the first %d files were read", maxKnowledgeFolderFiles))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteFilesLimit, Limit: maxKnowledgeFolderFiles})
 	}
 	if r.cutBytes {
-		notes = append(notes, fmt.Sprintf("the folder was cut at %d MiB of text", maxKnowledgeFolderBytes>>20))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteBytesLimit, Limit: int(maxKnowledgeFolderBytes >> 20)})
 	}
 	if r.cutEntries {
-		notes = append(notes, fmt.Sprintf("the walk stopped after %d entries", maxKnowledgeFolderEntries))
+		notes = append(notes, application.KnowledgeNote{Code: application.NoteEntriesLimit, Limit: maxKnowledgeFolderEntries})
 	}
 	return notes
+}
+
+// botRootName is the root name of the bot's own directory, as folderRootName names it.
+const botRootName = "the bot's directory"
+
+// rootCode is the code of a root name: the bot's directory, or else the workspace.
+func rootCode(rootName string) string {
+	if rootName == botRootName {
+		return application.RootBot
+	}
+	return application.RootWorkspace
+}
+
+// rootWords is the English name of a root code, as the model's notes read it.
+func rootWords(root string) string {
+	if root == application.RootBot {
+		return botRootName
+	}
+	return "the workspace"
+}
+
+// englishNotes words the notes of a source in English, for the model's tool text. Every code has its words here, and only here.
+func englishNotes(notes []application.KnowledgeNote) []string {
+	words := make([]string, 0, len(notes))
+	for _, note := range notes {
+		words = append(words, englishNote(note))
+	}
+	return words
+}
+
+// englishNote words one note in English.
+func englishNote(note application.KnowledgeNote) string {
+	switch note.Code {
+	case application.NoteIgnoredByGit:
+		return "files ignored by git are not read"
+	case application.NoteOutsideRepo:
+		root := rootWords(note.Root)
+		return "a git repository above " + root + " is not read: only the .gitignore files inside " + root + " apply"
+	case application.NoteProtectedLeft:
+		return fmt.Sprintf("%d protected files left out", note.Count)
+	case application.NoteBinaryLeft:
+		return fmt.Sprintf("%d binary or non-UTF-8 files left out", note.Count)
+	case application.NoteLargeLeft:
+		return fmt.Sprintf("%d files over %d KiB left out", note.Count, note.Limit)
+	case application.NoteEmptyLeft:
+		return fmt.Sprintf("%d empty files left out", note.Count)
+	case application.NoteMissingLeft:
+		return fmt.Sprintf("%d tracked files missing from the folder left out", note.Count)
+	case application.NoteOtherLeft:
+		return fmt.Sprintf("%d links and special files left out", note.Count)
+	case application.NoteRefusedLeft:
+		return fmt.Sprintf("%d files the guard refused left out", note.Count)
+	case application.NoteUnreadableLeft:
+		return fmt.Sprintf("%d files that could not be read left out", note.Count)
+	case application.NoteUnreadableDirsLeft:
+		return fmt.Sprintf("%d folders that could not be read left out", note.Count)
+	case application.NoteFilesLimit:
+		return fmt.Sprintf("only the first %d files were read", note.Limit)
+	case application.NoteBytesLimit:
+		return fmt.Sprintf("the folder was cut at %d MiB of text", note.Limit)
+	case application.NoteEntriesLimit:
+		return fmt.Sprintf("the walk stopped after %d entries", note.Limit)
+	case application.NoteFileCut:
+		return fmt.Sprintf("the file was cut: only the first %d KiB were read", note.Limit)
+	case application.NoteTextCut:
+		return fmt.Sprintf("the text was cut to its first %d characters", note.Limit)
+	case application.NoteFilesCut:
+		return fmt.Sprintf("%d files cut to their first %d characters", note.Count, note.Limit)
+	case application.NoteEmbeddingsKept:
+		return "the chunks are kept without embeddings"
+	}
+	return string(note.Code)
 }
 
 // readFolderSource reads a folder as the text of a folder source: each file under its path, in order. The folder must be allowed
@@ -192,7 +278,7 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 		return sourceText{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	if !info.IsDir() {
-		return sourceText{}, fmt.Errorf("%s is not a folder", path)
+		return sourceText{}, kinded(application.ErrSourceNotFileOrFolder, fmt.Errorf("%s is not a folder", path))
 	}
 	root, err := filepath.EvalSymlinks(t.root)
 	if err != nil {
@@ -282,7 +368,7 @@ func readFolderSource(ctx context.Context, access fileAccess, path string) (sour
 		items = append(items, application.FolderFileText{Name: name, Content: text})
 	}
 	if len(items) == 0 {
-		return sourceText{}, fmt.Errorf("%s holds no text file a source can keep", path)
+		return sourceText{}, kinded(application.ErrSourceEmpty, fmt.Errorf("%s holds no text file a source can keep", path))
 	}
 	return sourceText{locator: t.real, items: items, notes: report.notes()}, nil
 }
@@ -366,7 +452,7 @@ func emptyGitDir() (string, error) {
 func folderRootName(ctx context.Context, access fileAccess, root string) string {
 	botRoot, err := access.roots(ctx, access.actor)
 	if err != nil || filepath.Clean(botRoot) == filepath.Clean(root) {
-		return "the bot's directory"
+		return botRootName
 	}
 	return "the workspace"
 }

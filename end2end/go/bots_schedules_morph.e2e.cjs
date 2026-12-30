@@ -28,7 +28,13 @@ let hang = null;
 let hangPort = 0;
 async function startHangingProvider() {
   if (hang) return hangPort;
-  hang = http.createServer((req) => {
+  // It never answers a chat call, but its models list answers at once: the bot form asks for it.
+  hang = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url.endsWith('/models')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'llama3' }] }));
+      return;
+    }
     req.resume();
   });
   await new Promise((resolve, reject) => {
@@ -108,7 +114,7 @@ module.exports = {
       name: 'ejecuciones: ejecutar ya una que no puede conectar acaba como fallida sin recargar la página',
       fn: async (ctx) => {
         await createProvider(ctx, { name: DEAD_PROVIDER, baseURL: 'http://127.0.0.1:9/v1' });
-        await createBot(ctx, { name: DEAD_BOT, provider: DEAD_PROVIDER, workdir: WORKDIR });
+        await createBot(ctx, { name: DEAD_BOT, provider: DEAD_PROVIDER, workdir: WORKDIR, modelFrom: HANG_PROVIDER });
         await openSchedules(ctx, DEAD_BOT);
         await openNewSchedule(ctx);
         await saveSchedule(ctx, { name: DEAD_SCHEDULE, prompt: 'Di hola.', when: 'cada día a las 10:00' });

@@ -34,7 +34,6 @@ var (
 
 	msgName                   = i18n.Msg{En: "Name", Es: "Nombre", Zh: "名称", De: "Name", Fr: "Nom"}
 	msgNamePlaceholder        = i18n.Msg{En: "my-project", Es: "mi-proyecto", Zh: "我的项目", De: "mein-projekt", Fr: "mon-projet"}
-	msgPath                   = i18n.Msg{En: "Path", Es: "Ruta", Zh: "路径", De: "Pfad", Fr: "Chemin"}
 	msgAbsolutePath           = i18n.Msg{En: "Absolute path (created if it does not exist)", Es: "Ruta absoluta (se crea si no existe)", Zh: "绝对路径（不存在时会创建）", De: "Absoluter Pfad (wird erstellt, falls nicht vorhanden)", Fr: "Chemin absolu (créé s'il n'existe pas)"}
 	msgProjectPathPlaceholder = i18n.Msg{En: "/home/user/projects/my-project", Es: "/home/usuario/proyectos/mi-proyecto", Zh: "/home/用户/项目/我的项目", De: "/home/benutzer/projekte/mein-projekt", Fr: "/home/utilisateur/projets/mon-projet"}
 	msgChoose                 = i18n.Msg{En: "Choose…", Es: "Elegir…", Zh: "选择…", De: "Auswählen…", Fr: "Choisir…"}
@@ -53,18 +52,6 @@ var (
 	msgCreateAndInitialize = i18n.Msg{En: "Create and initialize", Es: "Crear e inicializar", Zh: "创建并初始化", De: "Erstellen und initialisieren", Fr: "Créer et initialiser"}
 	msgInitialize          = i18n.Msg{En: "Initialize", Es: "Inicializar", Zh: "初始化", De: "Initialisieren", Fr: "Initialiser"}
 	msgCreateCommit        = i18n.Msg{En: "Create commit", Es: "Crear commit", Zh: "创建提交", De: "Commit erstellen", Fr: "Créer un commit"}
-
-	msgChooseFolder          = i18n.Msg{En: "Choose folder", Es: "Elegir carpeta", Zh: "选择文件夹", De: "Ordner auswählen", Fr: "Choisir un dossier"}
-	msgFolderPathPlaceholder = i18n.Msg{En: "/path/to/folder", Es: "/ruta/a/la/carpeta", Zh: "/路径/到/文件夹", De: "/pfad/zum/ordner", Fr: "/chemin/vers/le/dossier"}
-	msgGo                    = i18n.Msg{En: "Go", Es: "Ir", Zh: "前往", De: "Los", Fr: "Aller"}
-	msgUp                    = i18n.Msg{En: "↑ Up", Es: "↑ Subir", Zh: "↑ 上一级", De: "↑ Hoch", Fr: "↑ Remonter"}
-	msgUseThisFolder         = i18n.Msg{En: "Use this folder", Es: "Usar esta carpeta", Zh: "使用此文件夹", De: "Diesen Ordner verwenden", Fr: "Utiliser ce dossier"}
-	msgNewFolderName         = i18n.Msg{En: "New folder name", Es: "Nombre de la nueva carpeta", Zh: "新文件夹名称", De: "Name des neuen Ordners", Fr: "Nom du nouveau dossier"}
-	msgNewFolderHere         = i18n.Msg{En: "New folder here", Es: "Nueva carpeta aquí", Zh: "在此新建文件夹", De: "Neuer Ordner hier", Fr: "Nouveau dossier ici"}
-	msgCreate                = i18n.Msg{En: "Create", Es: "Crear", Zh: "创建", De: "Erstellen", Fr: "Créer"}
-	msgFilterFolders         = i18n.Msg{En: "Filter folders…", Es: "Filtrar carpetas…", Zh: "筛选文件夹…", De: "Ordner filtern…", Fr: "Filtrer les dossiers…"}
-	msgFilterFoldersLabel    = i18n.Msg{En: "Filter folders", Es: "Filtrar carpetas", Zh: "筛选文件夹", De: "Ordner filtern", Fr: "Filtrer les dossiers"}
-	msgNoSubfolders          = i18n.Msg{En: "No subfolders", Es: "Sin subcarpetas", Zh: "没有子文件夹", De: "Keine Unterordner", Fr: "Aucun sous-dossier"}
 
 	msgAgentsLoadFailed = i18n.Msg{En: "Could not load the AGENTS.md files: {error}", Es: "No se pudieron cargar los ficheros AGENTS.md: {error}", Zh: "无法加载 AGENTS.md 文件：{error}", De: "Die AGENTS.md-Dateien konnten nicht geladen werden: {error}", Fr: "Impossible de charger les fichiers AGENTS.md : {error}"}
 )

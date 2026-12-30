@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"iworkflow/internal/core/clilogin"
+	"iworkflow/internal/core/folderpicker"
 	"iworkflow/internal/modules/bots/application"
 	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/domain/ports/outbound"
@@ -23,6 +24,7 @@ import (
 	mcpclient "iworkflow/internal/modules/bots/infrastructure/adapters/outbound/mcp"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/persistence"
 	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/tools"
+	"iworkflow/internal/modules/bots/infrastructure/background"
 )
 
 // botsFolder is the folder, under the data folder, that holds one memory file per bot.
@@ -40,25 +42,29 @@ const (
 
 // Module exposes the use cases of the module. The HTTP handlers are added with the screens.
 type Module struct {
-	ListBots       *application.ListBots
-	GetBot         *application.GetBot
-	CreateBot      *application.CreateBot
-	UpdateBot      *application.UpdateBot
-	DeleteBot      *application.DeleteBot
-	ListProviders  *application.ListProviders
-	CreateProvider *application.CreateProvider
-	UpdateProvider *application.UpdateProvider
-	DeleteProvider *application.DeleteProvider
-	SaveMemory     *application.SaveMemory
-	UpdateMemory   *application.UpdateMemory
-	DeleteMemory   *application.DeleteMemory
-	ListMemories   *application.ListMemories
-	SearchMemory   *application.SearchMemory
-	RecordMessage  *application.RecordMessage
-	SearchSessions *application.SearchSessions
-	Schedules      application.ScheduleUseCases
-	Notify         *application.Notify
-	ListNotifies   *application.ListNotifications
+	ListBots      *application.ListBots
+	GetBot        *application.GetBot
+	CreateBot     *application.CreateBot
+	UpdateBot     *application.UpdateBot
+	DeleteBot     *application.DeleteBot
+	ListProviders *application.ListProviders
+	// ListProviderModels lists the models of a provider for the bot form's model selects; CachedProviderModels reads the ones at
+	// hand, for the form to show at once.
+	ListProviderModels   *application.ListProviderModels
+	CachedProviderModels *application.CachedProviderModels
+	CreateProvider       *application.CreateProvider
+	UpdateProvider       *application.UpdateProvider
+	DeleteProvider       *application.DeleteProvider
+	SaveMemory           *application.SaveMemory
+	UpdateMemory         *application.UpdateMemory
+	DeleteMemory         *application.DeleteMemory
+	ListMemories         *application.ListMemories
+	SearchMemory         *application.SearchMemory
+	RecordMessage        *application.RecordMessage
+	SearchSessions       *application.SearchSessions
+	Schedules            application.ScheduleUseCases
+	Notify               *application.Notify
+	ListNotifies         *application.ListNotifications
 	// Scheduler runs the schedules; Run starts it. It is not started by NewModule.
 	Scheduler   *application.Scheduler
 	ListSkills  *application.ListSkills
@@ -106,23 +112,43 @@ type Module struct {
 	CancelSubscriptionLogin *application.CancelSubscriptionLogin
 	SubmitSubscriptionCode  *application.SubmitSubscriptionCode
 	handlers                *inbound.Handlers
+	// folderPicker is the picker of the assigned directory; nil when no folder browser was given (see WithFolderBrowser).
+	folderPicker *folderpicker.Handler
+	// serverBrowser lists and creates the folders of the server, for the pickers of a bot (see WithFolderBrowser). botFolderCheck is the
+	// bot's folder check: the knowledge picker judges a folder it creates with it, as the directory picker does.
+	serverBrowser  folderpicker.Browser
+	botFolderCheck func(ctx context.Context, path string) error
+	// knowledgeJobs runs the background ingests of the knowledge sources; ListKnowledge lists the sources a bot keeps.
+	knowledgeJobs *application.KnowledgeJobs
+	ListKnowledge *application.ListKnowledge
+	// modelCatalog lists the models of the providers; modelPreloader keeps those lists at hand, and Run drives it.
+	modelCatalog   *api.ModelCatalog
+	modelPreloader *background.ModelPreloader
 }
 
-// Run drives the module's background work until ctx ends: the schedules, the chat answers and the managed search
-// instance. It owns the scheduler, the runs it starts, the chat's turns and the instance: when ctx ends it cancels what is
-// in progress and returns only after all of it has returned. Call it once, from the application's lifecycle.
+// Run drives the module's background work until ctx ends: the schedules, the chat answers, the managed search instance, the
+// preloading of the provider model lists and the knowledge ingests the app left unfinished. It owns the scheduler, the runs it
+// starts, the chat's turns, the instance and the preloader: when ctx ends it cancels what is in progress and returns only after all
+// of it has returned. Call it once, from the application's lifecycle.
 func (m *Module) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	resumeErr := m.knowledgeJobs.Resume(ctx)
 	chatDone := make(chan error, 1)
 	go func() { chatDone <- m.Chats.Run(ctx) }()
 	searchDone := make(chan error, 1)
 	go func() { searchDone <- m.LocalSearch.Run(ctx) }()
+	preloadDone := make(chan error, 1)
+	go func() { preloadDone <- m.modelPreloader.Run(ctx) }()
 	schedulesErr := m.Scheduler.Run(ctx)
 	cancel()
 	chatErr := <-chatDone
 	searchErr := <-searchDone
+	preloadErr := <-preloadDone
 	var errs []error
+	if resumeErr != nil {
+		errs = append(errs, fmt.Errorf("resume knowledge ingests: %w", resumeErr))
+	}
 	if schedulesErr != nil {
 		errs = append(errs, fmt.Errorf("run schedules: %w", schedulesErr))
 	}
@@ -132,7 +158,60 @@ func (m *Module) Run(ctx context.Context) error {
 	if searchErr != nil {
 		errs = append(errs, fmt.Errorf("run local search: %w", searchErr))
 	}
+	if preloadErr != nil {
+		errs = append(errs, fmt.Errorf("run model preloading: %w", preloadErr))
+	}
 	return errors.Join(errs...)
+}
+
+// CloseModelListings cancels the model listings in progress and waits until they have ended. The app calls it on shutdown, after
+// the module's Run has returned.
+func (m *Module) CloseModelListings() {
+	if m != nil && m.modelCatalog != nil {
+		m.modelCatalog.Close()
+	}
+}
+
+// providerListings wraps the provider repository of the provider use cases: a provider that was saved or changed loses its
+// listing at hand and is listed again in the background; a deleted one loses it too. The change is kept only when the write
+// succeeds, so a refused write neither drops a listing nor asks one.
+type providerListings struct {
+	outbound.ProviderRepository
+	catalog   *api.ModelCatalog
+	preloader *background.ModelPreloader
+}
+
+// SaveProvider saves the provider, then drops its listing and asks it again.
+func (r *providerListings) SaveProvider(ctx context.Context, provider models.Provider) error {
+	if err := r.ProviderRepository.SaveProvider(ctx, provider); err != nil {
+		return err //nolint:wrapcheck // the use case wraps it with its own context
+	}
+	r.changed(provider.ID())
+	return nil
+}
+
+// UpdateProvider updates the provider, then drops its listing and asks it again.
+func (r *providerListings) UpdateProvider(ctx context.Context, provider models.Provider) error {
+	if err := r.ProviderRepository.UpdateProvider(ctx, provider); err != nil {
+		return err //nolint:wrapcheck // the use case wraps it with its own context
+	}
+	r.changed(provider.ID())
+	return nil
+}
+
+// DeleteProvider deletes the provider and drops its listing; there is nothing to list again.
+func (r *providerListings) DeleteProvider(ctx context.Context, id string) error {
+	if err := r.ProviderRepository.DeleteProvider(ctx, id); err != nil {
+		return err //nolint:wrapcheck // the use case wraps it with its own context
+	}
+	r.catalog.Invalidate(id)
+	return nil
+}
+
+// changed drops the listing of a provider that changed and asks for it again, in the background.
+func (r *providerListings) changed(id string) {
+	r.catalog.Invalidate(id)
+	r.preloader.Request(id)
 }
 
 // lateRunner hands runs to the run use case. The scheduler and the tools that manage schedules are built before the run use
@@ -330,10 +409,12 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 	// The knowledge tool stores texts, web pages, files, folders, issues and pull requests as the bot's sources. A page goes through
 	// the same guarded fetch as web_fetch; a file or a folder through the guard that refuses outside paths; an issue or a pull
 	// request through the integrations' read actions.
+	knowledgeUses := application.NewKnowledgeUses(memory.By(models.ActorBot))
+	knowledgeReach := tools.KnowledgeReach{Guard: ingestGuard, Roots: roots, Integrations: integrations}
 	knowledge, err := tools.NewKnowledgeTools(
 		tools.WebConfig{Exceptions: exceptions, Guard: guardian, State: webState},
-		application.NewKnowledgeUses(memory.By(models.ActorBot)),
-		tools.KnowledgeReach{Guard: ingestGuard, Roots: roots, Integrations: integrations},
+		knowledgeUses,
+		knowledgeReach,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("bot knowledge tools: %w", err)
@@ -357,40 +438,47 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		Bots: repository, Memory: memory, Runner: runBot, Permissions: permissions,
 	})
 	exceptionVetter := tools.NewExceptionVetter()
+	catalog := api.NewModelCatalog(transport, "")
+	preloader := background.NewModelPreloader(repository, catalog, settings.logger)
+	providerWrites := &providerListings{ProviderRepository: repository, catalog: catalog, preloader: preloader}
 	m := &Module{
-		ListBots:            application.NewListBots(repository),
-		GetBot:              application.NewGetBot(repository),
-		CreateBot:           application.NewCreateBot(repository, repository, ids, folders),
-		UpdateBot:           application.NewUpdateBot(repository, repository, folders),
-		DeleteBot:           application.NewDeleteBot(repository, stores, scheduler, chats),
-		ListProviders:       application.NewListProviders(repository),
-		CreateProvider:      application.NewCreateProvider(repository, ids),
-		UpdateProvider:      application.NewUpdateProvider(repository, repository),
-		DeleteProvider:      application.NewDeleteProvider(repository),
-		SaveMemory:          application.NewSaveMemory(memory),
-		UpdateMemory:        application.NewUpdateMemory(memory),
-		DeleteMemory:        application.NewDeleteMemory(memory),
-		ListMemories:        application.NewListMemories(memory),
-		SearchMemory:        application.NewSearchMemory(memory),
-		RecordMessage:       application.NewRecordMessage(memory),
-		SearchSessions:      application.NewSearchSessions(memory),
-		Schedules:           scheduleUses,
-		Notify:              notify,
-		ListNotifies:        application.NewListNotifications(notifyDeps),
-		Scheduler:           scheduler,
-		ListSkills:          application.NewListSkills(skills),
-		GetSkill:            application.NewGetSkill(skills),
-		CreateSkill:         application.NewCreateSkill(skills),
-		UpdateSkill:         application.NewUpdateSkill(skills),
-		DeleteSkill:         application.NewDeleteSkill(skills),
-		ListChanges:         application.NewListChanges(memory),
-		RevertChange:        application.NewRevertChange(memory),
-		RunBot:              runBot,
-		LocalSearch:         localSearch,
-		SetLocalSearch:      application.NewSetLocalSearch(consent, localSearch),
-		GetSearchConsent:    application.NewGetLocalSearchConsent(consent),
-		ChooseSearchConsent: application.NewChooseLocalSearch(consent),
-		Chats:               chats,
+		modelCatalog:         catalog,
+		modelPreloader:       preloader,
+		ListBots:             application.NewListBots(repository),
+		GetBot:               application.NewGetBot(repository),
+		CreateBot:            application.NewCreateBot(repository, repository, ids, folders),
+		UpdateBot:            application.NewUpdateBot(repository, repository, folders),
+		DeleteBot:            application.NewDeleteBot(repository, stores, scheduler, chats),
+		ListProviders:        application.NewListProviders(repository),
+		ListProviderModels:   application.NewListProviderModels(repository, catalog),
+		CachedProviderModels: application.NewCachedProviderModels(repository, catalog),
+		CreateProvider:       application.NewCreateProvider(providerWrites, ids),
+		UpdateProvider:       application.NewUpdateProvider(providerWrites, repository),
+		DeleteProvider:       application.NewDeleteProvider(providerWrites),
+		SaveMemory:           application.NewSaveMemory(memory),
+		UpdateMemory:         application.NewUpdateMemory(memory),
+		DeleteMemory:         application.NewDeleteMemory(memory),
+		ListMemories:         application.NewListMemories(memory),
+		SearchMemory:         application.NewSearchMemory(memory),
+		RecordMessage:        application.NewRecordMessage(memory),
+		SearchSessions:       application.NewSearchSessions(memory),
+		Schedules:            scheduleUses,
+		Notify:               notify,
+		ListNotifies:         application.NewListNotifications(notifyDeps),
+		Scheduler:            scheduler,
+		ListSkills:           application.NewListSkills(skills),
+		GetSkill:             application.NewGetSkill(skills),
+		CreateSkill:          application.NewCreateSkill(skills),
+		UpdateSkill:          application.NewUpdateSkill(skills),
+		DeleteSkill:          application.NewDeleteSkill(skills),
+		ListChanges:          application.NewListChanges(memory),
+		RevertChange:         application.NewRevertChange(memory),
+		RunBot:               runBot,
+		LocalSearch:          localSearch,
+		SetLocalSearch:       application.NewSetLocalSearch(consent, localSearch),
+		GetSearchConsent:     application.NewGetLocalSearchConsent(consent),
+		ChooseSearchConsent:  application.NewChooseLocalSearch(consent),
+		Chats:                chats,
 
 		ListPermissions:      application.NewListPermissions(permissions, repository),
 		DecidePermission:     application.NewDecidePermission(permissions),
@@ -417,29 +505,41 @@ func NewModule(db *sql.DB, dataDir string, client *http.Client, opts ...ModuleOp
 		CancelSubscriptionLogin: application.NewCancelSubscriptionLogin(repository, subscriptionLogins),
 		SubmitSubscriptionCode:  application.NewSubmitSubscriptionCode(repository, subscriptionLogins),
 	}
+	m.folderPicker = newFolderPicker(settings.folderBrowser, folders)
+	m.serverBrowser = settings.folderBrowser
+	m.botFolderCheck = localizedFolderCheck(folders.Check)
+	m.ListKnowledge = knowledgeUses.List
+	// The background ingests of files and folders run on the lifetime of the app (see WithLifetime). They read through the same
+	// reach as the knowledge tool, so a path the tool refuses is refused here too.
+	// The pending ingests are kept in the database, so a restarted app resumes them (see Run).
+	m.knowledgeJobs = application.NewKnowledgeJobs(knowledgeLifetime(settings.lifetime), tools.NewLocalSources(knowledgeReach), knowledgeUses).WithStore(repository)
 	m.handlers = inbound.NewHandlers(inbound.UseCases{
-		ListBots:       m.ListBots,
-		GetBot:         m.GetBot,
-		CreateBot:      m.CreateBot,
-		UpdateBot:      m.UpdateBot,
-		DeleteBot:      m.DeleteBot,
-		ListProviders:  m.ListProviders,
-		CreateProvider: m.CreateProvider,
-		UpdateProvider: m.UpdateProvider,
-		DeleteProvider: m.DeleteProvider,
-		ListMemories:   m.ListMemories,
-		SaveMemory:     m.SaveMemory,
-		UpdateMemory:   m.UpdateMemory,
-		DeleteMemory:   m.DeleteMemory,
-		ListSkills:     m.ListSkills,
-		GetSkill:       m.GetSkill,
-		CreateSkill:    m.CreateSkill,
-		UpdateSkill:    m.UpdateSkill,
-		DeleteSkill:    m.DeleteSkill,
-		Schedules:      m.Schedules,
-		ListChanges:    m.ListChanges,
-		RevertChange:   m.RevertChange,
-		Chats:          m.Chats,
+		ListBots:             m.ListBots,
+		ListKnowledge:        m.ListKnowledge,
+		KnowledgeJobs:        m.knowledgeJobs,
+		GetBot:               m.GetBot,
+		CreateBot:            m.CreateBot,
+		UpdateBot:            m.UpdateBot,
+		DeleteBot:            m.DeleteBot,
+		ListProviders:        m.ListProviders,
+		ListProviderModels:   m.ListProviderModels,
+		CachedProviderModels: m.CachedProviderModels,
+		CreateProvider:       m.CreateProvider,
+		UpdateProvider:       m.UpdateProvider,
+		DeleteProvider:       m.DeleteProvider,
+		ListMemories:         m.ListMemories,
+		SaveMemory:           m.SaveMemory,
+		UpdateMemory:         m.UpdateMemory,
+		DeleteMemory:         m.DeleteMemory,
+		ListSkills:           m.ListSkills,
+		GetSkill:             m.GetSkill,
+		CreateSkill:          m.CreateSkill,
+		UpdateSkill:          m.UpdateSkill,
+		DeleteSkill:          m.DeleteSkill,
+		Schedules:            m.Schedules,
+		ListChanges:          m.ListChanges,
+		RevertChange:         m.RevertChange,
+		Chats:                m.Chats,
 
 		ListPermissions:      m.ListPermissions,
 		DecidePermission:     m.DecidePermission,
