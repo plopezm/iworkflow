@@ -16,7 +16,7 @@ templ Picker(view View, target Target) {
 
 // ChooseButton opens the picker of target. Include is the selector of the field whose value the picker starts from.
 templ ChooseButton(target Target, include string, label string) {
-	<button type="button" class="btn-ghost" hx-get={ target.Base } hx-include={ include } hx-vals={ scopeValues(target) } hx-target={ target.hash() } hx-swap={ target.swapMode() }>{ label }</button>
+	<button type="button" class="btn-ghost" { chooseAttrs(target, include)... }>{ label }</button>
 }
 
 // scopeField names the scope of a form's request, when the picker is scoped.

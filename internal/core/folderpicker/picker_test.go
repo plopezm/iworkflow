@@ -293,6 +293,35 @@ func TestCreateRefusesANameWithASeparator(t *testing.T) {
 	assert.Empty(t, browser.created, "a name with a separator creates nothing")
 }
 
+// A name the module refuses is refused with the module's own message, and nothing is judged or created.
+func TestCreateShowsTheModuleMessageForANameItRefuses(t *testing.T) {
+	fake := &fakeBrowser{}
+	browser := fake.browser()
+	browser.CheckCreate = func(_ string, name string) error {
+		if name == "a/b" {
+			return errors.New("nombre de carpeta inválido: a/b")
+		}
+		return nil
+	}
+	r := chi.NewRouter()
+	folderpicker.New(testTarget(), browser).Mount(r)
+	response := httptest.NewRecorder()
+
+	r.ServeHTTP(response, postForm("/dirs/create", url.Values{"parent": {"/work"}, "name": {"a/b"}}))
+
+	assert.Contains(t, response.Body.String(), "nombre de carpeta inválido: a/b")
+	assert.Empty(t, fake.checked, "a refused name is not judged as a folder")
+	assert.Empty(t, fake.created, "a refused name creates nothing")
+}
+
+// An unscoped picker's choose button names no scope, so it carries no hx-vals (the form's first hx-vals is not the button's).
+func TestUnscopedChooseButtonCarriesNoHxVals(t *testing.T) {
+	var b strings.Builder
+	require.NoError(t, folderpicker.ChooseButton(testTarget(), "#field", "Elegir").Render(context.Background(), &b))
+
+	assert.NotContains(t, b.String(), "hx-vals")
+}
+
 // A choice that starts an action (an ingest, say) is a POST: a GET never starts it.
 func TestChooseByPostIsNotAGet(t *testing.T) {
 	target := testTarget()

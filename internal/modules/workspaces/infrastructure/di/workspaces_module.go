@@ -123,6 +123,9 @@ func (m *Module) FolderBrowser() folderpicker.Browser {
 		Create: func(ctx context.Context, parent string, name string) (string, error) {
 			return m.CreateDirectory.Execute(ctx, parent, name) //nolint:wrapcheck // The domain error text is user-visible and must stay identical.
 		},
+		CheckCreate: func(parent string, name string) error {
+			return m.CreateDirectory.Check(parent, name) //nolint:wrapcheck // The domain error text is user-visible and must stay identical.
+		},
 	}
 }
 

@@ -49,6 +49,10 @@ type Browser struct {
 	List   func(ctx context.Context, path string) (Listing, error)
 	Create func(ctx context.Context, parent string, name string) (string, error)
 	Check  func(ctx context.Context, path string) error
+	// CheckCreate, when set, judges a new folder's parent and name with the module's own rules, before the folder itself is judged.
+	// Its error is shown as it is, so a module keeps its message for a name it refuses. Without it the picker refuses a name that is
+	// not one folder name with ErrNameNotOneFolder.
+	CheckCreate func(parent string, name string) error
 	// Choose, when set, takes a path the picker has chosen after Check passed: a module that starts work with the choice (a bot's
 	// knowledge source) does it here. Its error keeps the picker open on the path with the reason, and the field is left as it was.
 	Choose func(ctx context.Context, path string) error
@@ -61,6 +65,9 @@ type Target struct {
 	Base string
 	// Container is the id of the element that holds the picker. Every response replaces it.
 	Container string
+	// Entries is the id of the list of sub-folders. Empty derives it from the container ("<container>-entries"); a picker that keeps
+	// an id its page already relies on names it here.
+	Entries string
 	// Input is the name of the path parameter: the picker's path field, the Choose button's include and the requests all use
 	// it. A module names it after its own form field, so the button can send the field's value.
 	Input string
@@ -218,9 +225,11 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 // cleaned first and the name must be one path element, so the folder judged is the folder created: both are the same path.
 func (h *Handler) createFolder(ctx context.Context, parent string, name string) (string, error) {
 	name = strings.TrimSpace(name)
-	parent = filepath.Clean(parent)
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
-		return "", ErrNameNotOneFolder
+	if filepath.IsAbs(parent) {
+		parent = filepath.Clean(parent)
+	}
+	if err := h.judgeName(parent, name); err != nil {
+		return "", err
 	}
 	if h.browser.Check != nil {
 		if err := h.browser.Check(ctx, filepath.Join(parent, name)); err != nil {
@@ -228,6 +237,18 @@ func (h *Handler) createFolder(ctx context.Context, parent string, name string) 
 		}
 	}
 	return h.browser.Create(ctx, parent, name)
+}
+
+// judgeName refuses a name the module refuses, with the module's message. Without a module rule the picker's own rule applies:
+// one folder name, no separators, no dot paths.
+func (h *Handler) judgeName(parent string, name string) error {
+	if h.browser.CheckCreate != nil {
+		return h.browser.CheckCreate(parent, name)
+	}
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return ErrNameNotOneFolder
+	}
+	return nil
 }
 
 // view lists path for the picker. A failure is shown in the picker instead of being returned.
@@ -284,9 +305,23 @@ func entryAttrs(target Target, entry Entry) templ.Attributes {
 	return templ.Attributes{"hx-get": target.Base, "hx-vals": pathValues(target, entry.Path), "hx-target": target.hash(), "hx-swap": target.swapMode()}
 }
 
-// entriesID is the id of the list of entries of this picker. It is derived from the container, so two pickers never share it.
+// entriesID is the id of the list of entries of this picker. It is derived from the container unless the target names it, so two
+// scoped pickers never share it.
 func (t Target) entriesID() string {
+	if t.Entries != "" {
+		return t.Entries
+	}
 	return t.Container + "-entries"
+}
+
+// chooseAttrs are the attributes of the button that opens the picker. The scope travels only when the picker is scoped, so an
+// unscoped button carries no hx-vals.
+func chooseAttrs(target Target, include string) templ.Attributes {
+	attrs := templ.Attributes{"hx-get": target.Base, "hx-include": include, "hx-target": target.hash(), "hx-swap": target.swapMode()}
+	if target.Scope != "" {
+		attrs["hx-vals"] = scopeValues(target)
+	}
+	return attrs
 }
 
 // entriesSelector is the selector of the list of entries of this picker.

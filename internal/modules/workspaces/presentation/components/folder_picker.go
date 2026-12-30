@@ -11,6 +11,7 @@ import (
 var FolderTarget = folderpicker.Target{
 	Base:      "/workspaces/directories",
 	Container: "workspace-picker",
+	Entries:   "picker-entries",
 	Input:     "path",
 	Field: func(value string, oob bool) templ.Component {
 		return PathInput(value, oob)
