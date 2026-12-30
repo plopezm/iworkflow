@@ -21,9 +21,9 @@ const (
 	MaxListBytes = 1 << 20
 	// listTimeout bounds one listing over HTTP, retries included.
 	listTimeout = 15 * time.Second
-	// listCacheTTL is how long a successful listing is reused: the form is rendered often and a listing is a network round trip
-	// (or, for codex, a process start).
-	listCacheTTL = 5 * time.Minute
+	// ListCacheTTL is how long a successful listing is reused: the form is rendered often and a listing is a network round trip
+	// (or, for codex, a process start). The preloader renews the lists before it (see background.DefaultRefreshEvery).
+	ListCacheTTL = 5 * time.Minute
 	// anthropicListLimit asks for the whole Anthropic catalog in one page.
 	anthropicListLimit = 1000
 )
@@ -112,10 +112,14 @@ func (c *ModelCatalog) Models(ctx context.Context, provider models.Provider) ([]
 }
 
 // Refresh asks the provider for its models even when a listing is at hand, stores the answer, and returns it. A listing already
-// in progress for the same configuration is waited for instead of asked again.
+// in progress for the same configuration is waited for instead of asked again. The claude-code aliases are asked of no one.
 func (c *ModelCatalog) Refresh(ctx context.Context, provider models.Provider) ([]string, error) {
 	if provider.Retired() {
 		return nil, retiredProviderError(provider)
+	}
+	if provider.Kind() == models.KindClaudeCode {
+		// The aliases are the listing of this kind: there is no endpoint to ask.
+		return corecatalog.ClaudeAliases(), nil
 	}
 	return c.await(ctx, provider)
 }
@@ -132,7 +136,7 @@ func (c *ModelCatalog) Cached(provider models.Provider) ([]string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, found := c.cache[listingKey(provider)]
-	if !found || time.Since(entry.fetchedAt) >= listCacheTTL {
+	if !found || time.Since(entry.fetchedAt) >= ListCacheTTL {
 		return nil, false
 	}
 	return cloneIDs(entry.ids), true

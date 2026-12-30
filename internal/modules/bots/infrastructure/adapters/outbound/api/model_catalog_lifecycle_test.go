@@ -81,6 +81,24 @@ func TestFailedListingIsNotKeptAsASuccess(t *testing.T) {
 	assert.Equal(t, int32(2), hits.Load())
 }
 
+// A claude-code provider has no models endpoint: its aliases are its listing, so a refresh asks no one and keeps them.
+func TestRefreshOfClaudeCodeIsItsAliasesWithoutAsking(t *testing.T) {
+	var hits atomic.Int32
+	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		writeJSON(w, http.StatusOK, `{"data":[{"id":"llama3"}]}`)
+	})
+	provider, err := models.NewProvider("claude", "Claude Code", models.KindClaudeCode, models.CredentialNone, server.URL, "")
+	require.NoError(t, err)
+	catalog := api.NewModelCatalog(api.NewTransport(server.Client(), (&recordingSleeper{}).Sleep), "")
+
+	ids, err := catalog.Refresh(context.Background(), provider)
+
+	require.NoError(t, err)
+	assert.NotEmpty(t, ids, "the aliases are the listing")
+	assert.Equal(t, int32(0), hits.Load(), "the claude-code listing never asks an endpoint")
+}
+
 func TestRefreshedListingIsServedWithoutAskingAgain(t *testing.T) {
 	var hits atomic.Int32
 	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {

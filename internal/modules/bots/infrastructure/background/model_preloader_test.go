@@ -11,6 +11,7 @@ import (
 
 	berrors "iworkflow/internal/modules/bots/domain/errors"
 	"iworkflow/internal/modules/bots/domain/models"
+	"iworkflow/internal/modules/bots/infrastructure/adapters/outbound/api"
 	"iworkflow/internal/modules/bots/infrastructure/background"
 )
 
@@ -148,4 +149,24 @@ func TestPreloaderEndsWithItsContextEvenWhileAListingWaits(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the preloader waited for a listing past its context")
 	}
+}
+
+// The lists are renewed in the background while the preloader runs, so a list is never left to age out before the form asks.
+func TestPreloaderRefreshesEveryProviderAgainWhileItRuns(t *testing.T) {
+	providers := &fakeProviders{providers: []models.Provider{newProvider(t, "p1")}}
+	listings := &fakeListings{}
+	preloader := background.NewModelPreloader(providers, listings, nil).WithRefreshEvery(5 * time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- preloader.Run(ctx) }()
+	t.Cleanup(cancel)
+
+	require.Eventually(t, func() bool { return listings.count("p1") >= 3 }, 5*time.Second, 5*time.Millisecond)
+	cancel()
+	require.NoError(t, <-done)
+}
+
+// The period of the renewal is shorter than the life of a listing, so the form finds a fresh list instead of an expired one.
+func TestDefaultRefreshComesBeforeTheListingExpires(t *testing.T) {
+	assert.Less(t, background.DefaultRefreshEvery, api.ListCacheTTL)
 }
