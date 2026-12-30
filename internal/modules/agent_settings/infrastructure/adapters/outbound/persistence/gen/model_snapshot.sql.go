@@ -10,16 +10,6 @@ import (
 	"database/sql"
 )
 
-const deleteModelSnapshot = `-- name: DeleteModelSnapshot :exec
-DELETE FROM agent_model_catalog
-WHERE runtime = ?
-`
-
-func (q *Queries) DeleteModelSnapshot(ctx context.Context, runtime string) error {
-	_, err := q.db.ExecContext(ctx, deleteModelSnapshot, runtime)
-	return err
-}
-
 const findModelSnapshot = `-- name: FindModelSnapshot :one
 SELECT runtime, bin, models, fetched_at, last_error, last_error_at
 FROM agent_model_catalog

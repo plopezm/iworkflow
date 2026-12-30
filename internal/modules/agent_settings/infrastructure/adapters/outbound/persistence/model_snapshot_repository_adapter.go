@@ -64,14 +64,6 @@ func (a *ModelSnapshotRepositoryAdapter) SaveSuccess(ctx context.Context, runtim
 	return nil
 }
 
-// Delete removes the stored snapshot of runtime; a runtime with none is left as it is.
-func (a *ModelSnapshotRepositoryAdapter) Delete(ctx context.Context, runtime models.AgentRuntime) error {
-	if err := a.queries.DeleteModelSnapshot(ctx, string(runtime)); err != nil {
-		return agenterrors.Repository(err) //nolint:wrapcheck // domain constructor returns a domain error
-	}
-	return nil
-}
-
 // SaveFailure records the error and keeps the last good list.
 func (a *ModelSnapshotRepositoryAdapter) SaveFailure(ctx context.Context, runtime models.AgentRuntime, message string, at time.Time) error {
 	err := a.queries.SaveModelSnapshotFailure(ctx, gen.SaveModelSnapshotFailureParams{

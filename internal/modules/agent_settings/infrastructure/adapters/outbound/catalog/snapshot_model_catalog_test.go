@@ -35,10 +35,6 @@ func (*fakeSnapshots) SaveSuccess(context.Context, models.AgentRuntime, string, 
 	return nil
 }
 
-func (*fakeSnapshots) Delete(context.Context, models.AgentRuntime) error {
-	return nil
-}
-
 func (*fakeSnapshots) SaveFailure(context.Context, models.AgentRuntime, string, time.Time) error {
 	return nil
 }

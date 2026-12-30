@@ -24,24 +24,23 @@ func newModuleOn(t *testing.T, db *sql.DB, piBin string) *di.Module {
 	return module
 }
 
-// Spec model-catalog-snapshot (not installed): a runtime found missing by the refresh loses its snapshot, so the next
-// session, which restores the runtimes from their snapshots, does not list it.
-func TestARuntimeUninstalledBetweenSessionsIsNotListedAfterARestart(t *testing.T) {
+// Spec model-catalog-snapshot (not installed, accepted behaviour): a stale snapshot of a runtime uninstalled between sessions
+// is restored, so it is listed after a restart, only until its probe reports it missing. The restore does not wait for that
+// probe, and nothing deletes the snapshot.
+func TestAStaleSnapshotOfAnUninstalledRuntimeIsListedOnlyUntilItsProbeReportsIt(t *testing.T) {
 	db := dbtest.New(t)
 	ctx := context.Background()
-	snapshots := persistence.NewModelSnapshotRepositoryAdapter(db)
-	require.NoError(t, snapshots.SaveSuccess(ctx, models.RuntimePi, "/no/existe-pi", []models.ModelRef{{Provider: "a", Model: "m1"}}, time.Now()))
-
-	// The refresh of this session probes pi with the real login shell: the executable is gone.
-	newModuleOn(t, db, "/no/existe-pi").RefreshModelCatalog.Execute(ctx)
-
-	_, found, err := snapshots.Find(ctx, models.RuntimePi)
-	require.NoError(t, err)
-	require.False(t, found, "the snapshot of the runtime that is gone is deleted")
+	require.NoError(t, persistence.NewModelSnapshotRepositoryAdapter(db).SaveSuccess(ctx, models.RuntimePi, "/no/existe-pi", []models.ModelRef{{Provider: "a", Model: "m1"}}, time.Now()))
 
 	restarted := newModuleOn(t, db, "/no/existe-pi")
 	restarted.WarmRuntimes(ctx)
-	require.Empty(t, restarted.ListRuntimes.Execute(ctx), "a restart does not list the runtime that is gone")
+	require.Equal(t, []models.AgentRuntime{models.RuntimePi}, restarted.ListRuntimes.Execute(ctx), "the stale snapshot is listed right after the restart")
+
+	// The background probe runs the real login shell: the executable is gone, so the answer becomes missing and the runtime
+	// drops out of the list.
+	require.Eventually(t, func() bool {
+		return len(restarted.ListRuntimes.Execute(ctx)) == 0
+	}, 5*time.Second, 10*time.Millisecond, "the runtime is not listed once its probe reports it missing")
 }
 
 // Spec model-catalog-snapshot (restore): a runtime with a snapshot is restored at once. WarmRuntimes restores it before

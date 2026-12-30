@@ -45,7 +45,6 @@ var (
 	_ outbound.RuntimeAvailabilityPort = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeRescanPort       = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeUndeterminedPort = (*AgentCLIModelCatalogAdapter)(nil)
-	_ outbound.RuntimeMissingPort      = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeReadinessPort    = (*AgentCLIModelCatalogAdapter)(nil)
 	_ outbound.RuntimeMemoryPort       = (*AgentCLIModelCatalogAdapter)(nil)
 )
@@ -264,19 +263,6 @@ func (a *AgentCLIModelCatalogAdapter) Undetermined(_ context.Context, runtime mo
 	defer a.mu.Unlock()
 	entry, found := a.installed[runtime]
 	return found && entry.result == probeUnknown
-}
-
-// Missing reports whether runtime is definitively not installed: its answer is a probe that ran to the end and did not
-// find the executable, and it is still current. An unconfigured runtime, a remembered install, an unknown answer and an
-// expired answer say nothing about the executable, so they are not missing.
-func (a *AgentCLIModelCatalogAdapter) Missing(_ context.Context, runtime models.AgentRuntime) bool {
-	if bin, registered := a.bins[runtime]; !registered || bin == "" {
-		return false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	entry, found := a.installed[runtime]
-	return found && !entry.checkedAt.IsZero() && entry.result == probeMissing && a.clock().Sub(entry.checkedAt) < entry.ttl()
 }
 
 // installedTTL is how long an answer is reused: a definitive one long, an indeterminate one briefly.

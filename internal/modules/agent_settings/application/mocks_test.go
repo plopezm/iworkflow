@@ -67,24 +67,13 @@ func (f *fakePin) Apply(_ context.Context, repoDir string, profile *models.Profi
 	return f.err
 }
 
-// fakeAvailability reports as installed only the runtimes it holds; missing and undetermined are the answers it gives
-// for the runtimes it holds in those sets.
+// fakeAvailability reports as installed only the runtimes it holds.
 type fakeAvailability struct {
-	installed    map[models.AgentRuntime]bool
-	missing      map[models.AgentRuntime]bool
-	undetermined map[models.AgentRuntime]bool
+	installed map[models.AgentRuntime]bool
 }
 
 func (f *fakeAvailability) Installed(_ context.Context, runtime models.AgentRuntime) bool {
 	return f.installed[runtime]
-}
-
-func (f *fakeAvailability) Missing(_ context.Context, runtime models.AgentRuntime) bool {
-	return f.missing[runtime]
-}
-
-func (f *fakeAvailability) Undetermined(_ context.Context, runtime models.AgentRuntime) bool {
-	return f.undetermined[runtime]
 }
 
 // fakeFetcher answers a fresh listing per runtime and records the runtimes it was asked for (in any order: the
@@ -112,20 +101,6 @@ type fakeSnapshots struct {
 	snapshots map[models.AgentRuntime]models.ModelSnapshot
 	saveErr   error
 	failErr   error
-	deleteErr error
-	// deleted records the runtimes whose snapshot was deleted, in order.
-	deleted []models.AgentRuntime
-}
-
-func (f *fakeSnapshots) Delete(_ context.Context, runtime models.AgentRuntime) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.deleteErr != nil {
-		return f.deleteErr
-	}
-	delete(f.snapshots, runtime)
-	f.deleted = append(f.deleted, runtime)
-	return nil
 }
 
 func newFakeSnapshots() *fakeSnapshots {
