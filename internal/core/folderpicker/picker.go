@@ -8,6 +8,7 @@ package folderpicker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,9 @@ import (
 // defaultSwap is the htmx swap of the picker requests when the target names none. It is a morph: the interface never swaps
 // flat (AGENTS.md).
 const defaultSwap = "morph:outerHTML"
+
+// ErrNameNotOneFolder refuses a new folder name that is not one name: empty, a dot path, or with a separator.
+var ErrNameNotOneFolder = errors.New("el nombre de la carpeta debe ser un solo nombre, sin barras")
 
 // Entry is a sub-folder shown by the picker.
 type Entry struct {
@@ -66,6 +70,11 @@ type Target struct {
 	Field func(value string, oob bool) templ.Component
 	// Title is the title of the picker. Empty means the folder picker's title; a picker that also picks files names both.
 	Title i18n.Msg
+	// Scope names the form or page that holds this picker when several of them share a page (see NewScoped). It is sent with every
+	// request, so the answer is built for the same picker. Empty when the picker is not scoped.
+	Scope string
+	// ChooseByPost makes a choice a POST. A choice that starts an action (an ingest, say) must never run on a GET.
+	ChooseByPost bool
 }
 
 // title is the title the picker shows: the target's own, or the folder picker's when it has none.
@@ -99,9 +108,13 @@ func FilterEntries(entries []Entry, needle string) []Entry {
 	return filtered
 }
 
+// scopeParam is the request parameter that names the scope of a scoped picker.
+const scopeParam = "scope"
+
 // Handler serves one picker: it lists folders, filters them, chooses one into the field and creates folders.
 type Handler struct {
 	target  Target
+	scoped  func(scope string) Target
 	browser Browser
 }
 
@@ -110,38 +123,59 @@ func New(target Target, browser Browser) *Handler {
 	return &Handler{target: target, browser: browser}
 }
 
+// NewScoped builds the picker of a page that holds several pickers of this kind, one per form: scoped builds the target of the
+// scope a request names, with its own ids and field. The routes are those of the target of the empty scope.
+func NewScoped(scoped func(scope string) Target, browser Browser) *Handler {
+	return &Handler{target: scoped(""), scoped: scoped, browser: browser}
+}
+
+// targetOf is the target a request is answered for: the one of its scope, when the picker is scoped.
+func (h *Handler) targetOf(r *http.Request) Target {
+	if h.scoped == nil {
+		return h.target
+	}
+	return h.scoped(validScope(r.FormValue(scopeParam)))
+}
+
 // Mount registers the picker routes under the target's base.
 func (h *Handler) Mount(r chi.Router) {
 	r.Get(h.target.Base, h.open)
 	r.Get(h.target.Base+"/entries", h.entries)
-	r.Get(h.target.Base+"/select", h.selectPath)
+	if h.target.ChooseByPost {
+		r.Post(h.target.Base+"/select", h.selectPath)
+	} else {
+		r.Get(h.target.Base+"/select", h.selectPath)
+	}
 	r.Post(h.target.Base+"/create", h.create)
 }
 
 // open opens the picker at the path in the target's parameter (the home folder when it is empty).
 func (h *Handler) open(w http.ResponseWriter, r *http.Request) {
-	view := h.view(r.Context(), trimmed(r.URL.Query().Get(h.target.Input)))
-	writeFragments(w, r, Picker(view, h.target))
+	target := h.targetOf(r)
+	view := h.view(r.Context(), trimmed(r.URL.Query().Get(target.Input)))
+	writeFragments(w, r, Picker(view, target))
 }
 
 // entries answers with the sub-folders of a path, filtered by name. It replaces only the list, so the filter input keeps
 // its focus while the user types.
 func (h *Handler) entries(w http.ResponseWriter, r *http.Request) {
-	view := h.view(r.Context(), trimmed(r.URL.Query().Get(h.target.Input)))
+	target := h.targetOf(r)
+	view := h.view(r.Context(), trimmed(r.URL.Query().Get(target.Input)))
 	view.Entries = FilterEntries(view.Entries, r.URL.Query().Get("filter"))
-	writeFragments(w, r, PickerEntries(view, h.target))
+	writeFragments(w, r, PickerEntries(view, target))
 }
 
 // selectPath closes the picker and fills the field with the chosen path. A folder the module refuses keeps the picker open
 // on it, with the reason, and the field is left as it was.
 func (h *Handler) selectPath(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	chosen := trimmed(r.URL.Query().Get(h.target.Input))
+	target := h.targetOf(r)
+	chosen := trimmed(r.FormValue(target.Input))
 	if h.browser.Check != nil {
 		if err := h.browser.Check(ctx, chosen); err != nil {
 			view := h.view(ctx, chosen)
 			view.Error = err.Error()
-			writeFragments(w, r, Picker(view, h.target))
+			writeFragments(w, r, Picker(view, target))
 			return
 		}
 	}
@@ -153,19 +187,20 @@ func (h *Handler) selectPath(w http.ResponseWriter, r *http.Request) {
 				view = h.view(ctx, filepath.Dir(chosen))
 			}
 			view.Error = err.Error()
-			writeFragments(w, r, Picker(view, h.target))
+			writeFragments(w, r, Picker(view, target))
 			return
 		}
 	}
-	writeFragments(w, r, Picker(View{}, h.target), h.field(chosen, true))
+	writeFragments(w, r, Picker(View{}, target), h.field(target, chosen, true))
 }
 
 // create creates a folder inside the open one and navigates to it. A folder the module refuses is not created; on any
 // failure the picker stays on the parent and shows the message.
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	target := h.targetOf(r)
 	if err := r.ParseForm(); err != nil {
-		writeFragments(w, r, Picker(View{Open: true, Error: err.Error()}, h.target))
+		writeFragments(w, r, Picker(View{Open: true, Error: err.Error()}, target))
 		return
 	}
 	parent := trimmed(r.PostForm.Get("parent"))
@@ -173,16 +208,22 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		view := h.view(ctx, parent)
 		view.Error = err.Error()
-		writeFragments(w, r, Picker(view, h.target))
+		writeFragments(w, r, Picker(view, target))
 		return
 	}
-	writeFragments(w, r, Picker(h.view(ctx, created), h.target))
+	writeFragments(w, r, Picker(h.view(ctx, created), target))
 }
 
-// createFolder judges the folder before the module creates it, so a refused folder never reaches the filesystem.
+// createFolder judges the folder before the module creates it, so a refused folder never reaches the filesystem. The parent is
+// cleaned first and the name must be one path element, so the folder judged is the folder created: both are the same path.
 func (h *Handler) createFolder(ctx context.Context, parent string, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	parent = filepath.Clean(parent)
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return "", ErrNameNotOneFolder
+	}
 	if h.browser.Check != nil {
-		if err := h.browser.Check(ctx, filepath.Join(parent, strings.TrimSpace(name))); err != nil {
+		if err := h.browser.Check(ctx, filepath.Join(parent, name)); err != nil {
 			return "", err
 		}
 	}
@@ -199,19 +240,11 @@ func (h *Handler) view(ctx context.Context, path string) View {
 }
 
 // field renders the path field of the target, or nothing when the target has none.
-func (h *Handler) field(value string, oob bool) templ.Component {
-	if h.target.Field == nil {
+func (h *Handler) field(target Target, value string, oob bool) templ.Component {
+	if target.Field == nil {
 		return templ.NopComponent
 	}
-	return h.target.Field(value, oob)
-}
-
-// entryRoute is the route of a listed entry: a folder opens, a file is chosen.
-func entryRoute(target Target, entry Entry) string {
-	if entry.IsFile {
-		return target.Base + "/select"
-	}
-	return target.Base
+	return target.Field(value, oob)
 }
 
 // trimmed is a path as a request sent it, without surrounding spaces.
@@ -232,6 +265,35 @@ func (t Target) hash() string {
 	return "#" + t.Container
 }
 
+// selectAttrs are the attributes of a control that chooses path: a GET, or a POST when the choice starts an action.
+func selectAttrs(target Target, path string) templ.Attributes {
+	attrs := templ.Attributes{"hx-vals": pathValues(target, path), "hx-target": target.hash(), "hx-swap": target.swapMode()}
+	if target.ChooseByPost {
+		attrs["hx-post"] = target.Base + "/select"
+	} else {
+		attrs["hx-get"] = target.Base + "/select"
+	}
+	return attrs
+}
+
+// entryAttrs are the attributes of a listed entry: a folder opens, a file is chosen.
+func entryAttrs(target Target, entry Entry) templ.Attributes {
+	if entry.IsFile {
+		return selectAttrs(target, entry.Path)
+	}
+	return templ.Attributes{"hx-get": target.Base, "hx-vals": pathValues(target, entry.Path), "hx-target": target.hash(), "hx-swap": target.swapMode()}
+}
+
+// entriesID is the id of the list of entries of this picker. It is derived from the container, so two pickers never share it.
+func (t Target) entriesID() string {
+	return t.Container + "-entries"
+}
+
+// entriesSelector is the selector of the list of entries of this picker.
+func (t Target) entriesSelector() string {
+	return "#" + t.entriesID()
+}
+
 // writeFragments renders the components one after another as a single htmx response. Every fragment answers 200: htmx does
 // not swap error statuses, and the message is the fragment itself.
 func writeFragments(w http.ResponseWriter, r *http.Request, fragments ...templ.Component) {
@@ -244,11 +306,40 @@ func writeFragments(w http.ResponseWriter, r *http.Request, fragments ...templ.C
 	}
 }
 
-// pathValues encodes a folder path as the hx-vals of a request, under the target's parameter.
-func pathValues(input string, path string) string {
-	encoded, err := json.Marshal(map[string]string{input: path})
+// pathValues encodes a folder path as the hx-vals of a request, under the target's parameter, with the scope of the target.
+func pathValues(target Target, path string) string {
+	values := map[string]string{target.Input: path}
+	if target.Scope != "" {
+		values[scopeParam] = target.Scope
+	}
+	encoded, err := json.Marshal(values)
 	if err != nil {
 		return "{}"
 	}
 	return string(encoded)
+}
+
+// scopeValues encodes the scope of the target as the hx-vals of a request that names no path.
+func scopeValues(target Target) string {
+	if target.Scope == "" {
+		return "{}"
+	}
+	encoded, err := json.Marshal(map[string]string{scopeParam: target.Scope})
+	if err != nil {
+		return "{}"
+	}
+	return string(encoded)
+}
+
+// validScope keeps a scope made of letters, digits and dashes; anything else is no scope, so a request cannot name an id that
+// is not the picker's own.
+func validScope(scope string) string {
+	for _, r := range scope {
+		switch {
+		case r == '-', r >= '0' && r <= '9', r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		default:
+			return ""
+		}
+	}
+	return scope
 }

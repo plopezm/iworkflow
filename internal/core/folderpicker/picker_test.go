@@ -25,6 +25,8 @@ type fakeBrowser struct {
 	created []string
 	checked []string
 	refuse  map[string]error
+	// chooseHook, when set, is told each path the browser is asked to choose.
+	chooseHook func(path string)
 }
 
 func (f *fakeBrowser) browser() folderpicker.Browser {
@@ -42,6 +44,12 @@ func (f *fakeBrowser) browser() folderpicker.Browser {
 		Check: func(_ context.Context, path string) error {
 			f.checked = append(f.checked, path)
 			return f.refuse[path]
+		},
+		Choose: func(_ context.Context, path string) error {
+			if f.chooseHook != nil {
+				f.chooseHook(path)
+			}
+			return nil
 		},
 	}
 }
@@ -186,7 +194,8 @@ func TestFileEntriesSelectTheFileInsteadOfOpeningIt(t *testing.T) {
 
 	body := get(t, r, "/dirs?workdir="+url.QueryEscape("/work"))
 
-	assert.Contains(t, body, `hx-get="/dirs/select" hx-vals="{&#34;workdir&#34;:&#34;/work/notes.md&#34;}"`)
+	assert.Contains(t, body, `hx-get="/dirs/select"`, "a file is chosen by its select route")
+	assert.Contains(t, body, `&#34;workdir&#34;:&#34;/work/notes.md&#34;`, "the file's path is what the choice sends")
 	assert.NotContains(t, body, `hx-get="/dirs" hx-vals="{&#34;workdir&#34;:&#34;/work/notes.md&#34;}"`)
 	assert.Contains(t, body, `<span class="muted text-xs">file</span>`, "a file row says it is a file, so it is not taken for a folder")
 }
@@ -238,4 +247,69 @@ func TestTitleNamesWhatThePickerPicks(t *testing.T) {
 
 	assert.Contains(t, body, "Choose a file or folder")
 	assert.NotContains(t, body, "Choose folder", "the folder title is not shown for a picker of files and folders")
+}
+
+// Two forms of the page each have their own picker: the container and the entries list carry the scope, so an answer never
+// lands in another form's picker.
+func TestScopedPickersHaveTheirOwnIds(t *testing.T) {
+	r := chi.NewRouter()
+	folderpicker.NewScoped(func(scope string) folderpicker.Target {
+		target := testTarget()
+		target.Container = "picker-" + scope
+		target.Scope = scope
+		return target
+	}, (&fakeBrowser{}).browser()).Mount(r)
+
+	body := get(t, r, "/dirs?scope=a&workdir="+url.QueryEscape("/work"))
+
+	assert.Contains(t, body, `id="picker-a"`)
+	assert.Contains(t, body, `id="picker-a-entries"`, "the entries list of this picker is its own")
+	assert.NotContains(t, body, `id="picker-entries"`, "no static entries id is shared between pickers")
+	assert.Contains(t, body, `&#34;scope&#34;:&#34;a&#34;`, "the picker's requests name their scope, so the answer comes back to this picker")
+}
+
+// The folder judged is the folder created: a parent with dots is cleaned before both, so the check and the creation agree.
+func TestCreateJudgesThePathItCreates(t *testing.T) {
+	browser := &fakeBrowser{}
+	r := newRouter(t, browser)
+	response := httptest.NewRecorder()
+
+	r.ServeHTTP(response, postForm("/dirs/create", url.Values{"parent": {"/work/../etc"}, "name": {"x"}}))
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Len(t, browser.checked, 1)
+	require.Len(t, browser.created, 1)
+	assert.Equal(t, browser.checked[0], browser.created[0], "the folder created is the one the check judged")
+}
+
+// A name that names a path, not a folder, never reaches the creation.
+func TestCreateRefusesANameWithASeparator(t *testing.T) {
+	browser := &fakeBrowser{}
+	r := newRouter(t, browser)
+	response := httptest.NewRecorder()
+
+	r.ServeHTTP(response, postForm("/dirs/create", url.Values{"parent": {"/work"}, "name": {"../escape"}}))
+
+	assert.Empty(t, browser.created, "a name with a separator creates nothing")
+}
+
+// A choice that starts an action (an ingest, say) is a POST: a GET never starts it.
+func TestChooseByPostIsNotAGet(t *testing.T) {
+	target := testTarget()
+	target.ChooseByPost = true
+	browser := &fakeBrowser{}
+	var chosen []string
+	browser.chooseHook = func(path string) { chosen = append(chosen, path) }
+	r := chi.NewRouter()
+	folderpicker.New(target, browser.browser()).Mount(r)
+
+	getResponse := httptest.NewRecorder()
+	r.ServeHTTP(getResponse, httptest.NewRequest(http.MethodGet, "/dirs/select?workdir="+url.QueryEscape("/work/a"), nil))
+	assert.Equal(t, http.StatusMethodNotAllowed, getResponse.Code, "a GET does not choose")
+	assert.Empty(t, chosen)
+
+	postResponse := httptest.NewRecorder()
+	r.ServeHTTP(postResponse, postForm("/dirs/select", url.Values{"workdir": {"/work/a"}}))
+	assert.Equal(t, http.StatusOK, postResponse.Code)
+	assert.Equal(t, []string{"/work/a"}, chosen, "a POST chooses the path it names")
 }

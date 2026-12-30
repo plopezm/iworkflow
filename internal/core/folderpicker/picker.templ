@@ -16,20 +16,29 @@ templ Picker(view View, target Target) {
 
 // ChooseButton opens the picker of target. Include is the selector of the field whose value the picker starts from.
 templ ChooseButton(target Target, include string, label string) {
-	<button type="button" class="btn-ghost" hx-get={ target.Base } hx-include={ include } hx-target={ target.hash() } hx-swap={ target.swapMode() }>{ label }</button>
+	<button type="button" class="btn-ghost" hx-get={ target.Base } hx-include={ include } hx-vals={ scopeValues(target) } hx-target={ target.hash() } hx-swap={ target.swapMode() }>{ label }</button>
+}
+
+// scopeField names the scope of a form's request, when the picker is scoped.
+templ scopeField(target Target) {
+	if target.Scope != "" {
+		<input type="hidden" name="scope" value={ target.Scope }/>
+	}
 }
 
 templ pickerBody(view View, target Target) {
 	<div class="stack">
 		<form class="row gap-2" hx-get={ target.Base } hx-target={ target.hash() } hx-swap={ target.swapMode() }>
+			@scopeField(target)
 			<input class="input min-w-0 flex-1" type="text" name={ target.Input } aria-label={ msgPath.T(ctx) } placeholder={ msgFolderPathPlaceholder.T(ctx) } value={ view.Path }/>
 			<button type="submit" class="btn-ghost">{ msgGo.T(ctx) }</button>
 		</form>
 		<div class="row gap-2">
-			<button type="button" class="btn-ghost" disabled?={ view.Parent == "" } hx-get={ target.Base } hx-vals={ pathValues(target.Input, view.Parent) } hx-target={ target.hash() } hx-swap={ target.swapMode() }>{ msgUp.T(ctx) }</button>
-			<button type="button" class="btn-primary" hx-get={ target.Base + "/select" } hx-vals={ pathValues(target.Input, view.Path) } hx-target={ target.hash() } hx-swap={ target.swapMode() }>{ msgUseThisFolder.T(ctx) }</button>
+			<button type="button" class="btn-ghost" disabled?={ view.Parent == "" } hx-get={ target.Base } hx-vals={ pathValues(target, view.Parent) } hx-target={ target.hash() } hx-swap={ target.swapMode() }>{ msgUp.T(ctx) }</button>
+			<button type="button" class="btn-primary" { selectAttrs(target, view.Path)... }>{ msgUseThisFolder.T(ctx) }</button>
 		</div>
 		<form class="row gap-2" hx-post={ target.Base + "/create" } hx-target={ target.hash() } hx-swap={ target.swapMode() }>
+			@scopeField(target)
 			<input type="hidden" name="parent" value={ view.Path }/>
 			<input class="input min-w-0 flex-1" type="text" name="name" aria-label={ msgNewFolderName.T(ctx) } placeholder={ msgNewFolderHere.T(ctx) }/>
 			<button type="submit" class="btn-ghost">{ msgCreate.T(ctx) }</button>
@@ -37,7 +46,7 @@ templ pickerBody(view View, target Target) {
 		if view.Error != "" {
 			<p class="text-sm text-error">{ view.Error }</p>
 		}
-		<input class="input" type="search" name="filter" aria-label={ msgFilterFoldersLabel.T(ctx) } placeholder={ msgFilterFolders.T(ctx) } value={ view.Filter } hx-get={ target.Base + "/entries" } hx-trigger="input changed delay:150ms, search" hx-vals={ pathValues(target.Input, view.Path) } hx-target="#picker-entries" hx-swap={ target.swapMode() }/>
+		<input class="input" type="search" name="filter" aria-label={ msgFilterFoldersLabel.T(ctx) } placeholder={ msgFilterFolders.T(ctx) } value={ view.Filter } hx-get={ target.Base + "/entries" } hx-trigger="input changed delay:150ms, search" hx-vals={ pathValues(target, view.Path) } hx-target={ target.entriesSelector() } hx-swap={ target.swapMode() }/>
 		@PickerEntries(view, target)
 	</div>
 }
@@ -45,7 +54,7 @@ templ pickerBody(view View, target Target) {
 // PickerEntries is the list of sub-folders. The filter request replaces only this list, so the filter input keeps the focus
 // while the user types.
 templ PickerEntries(view View, target Target) {
-	<ul id="picker-entries" class="stack max-h-72 gap-1 overflow-y-auto">
+	<ul id={ target.entriesID() } class="stack max-h-72 gap-1 overflow-y-auto">
 		if len(view.Entries) == 0 {
 			<li class="muted px-3 py-2 text-sm">{ msgNoSubfolders.T(ctx) }</li>
 		}
@@ -54,10 +63,7 @@ templ PickerEntries(view View, target Target) {
 				<button
 					type="button"
 					class="btn-ghost row w-full justify-start gap-2 rounded-lg px-3 py-2 transition-colors hover:bg-surface-2"
-					hx-get={ entryRoute(target, entry) }
-					hx-vals={ pathValues(target.Input, entry.Path) }
-					hx-target={ target.hash() }
-					hx-swap={ target.swapMode() }
+					{ entryAttrs(target, entry)... }
 				>
 					<span>{ entry.Name }</span>
 					if entry.IsGitRepo {
