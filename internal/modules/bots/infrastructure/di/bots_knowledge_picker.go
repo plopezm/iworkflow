@@ -9,6 +9,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"iworkflow/internal/core/folderpicker"
+	"iworkflow/internal/modules/bots/application"
+	"iworkflow/internal/modules/bots/presentation/components"
 )
 
 // WithLifetime gives the background ingests of the knowledge sources the context they run on. The app passes its own, so they end
@@ -76,7 +78,14 @@ func (m *Module) knowledgeBrowser(botID string) folderpicker.Browser {
 		Check:  m.botFolderCheck,
 		Choose: func(ctx context.Context, path string) error {
 			_, _, err := m.knowledgeJobs.Start(ctx, botID, path)
-			return err //nolint:wrapcheck // the runner's refusal text is the one the user reads.
+			if err == nil {
+				return nil
+			}
+			// The refusal keeps its log text; the picker shows the reason of its code in the language of the request.
+			code := string(application.KnowledgeFailureOf(err))
+			return folderpicker.Refusal{English: err.Error(), Words: func(ctx context.Context) string {
+				return components.KnowledgeFailureWords(ctx, code)
+			}}
 		},
 	}
 }

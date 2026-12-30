@@ -24,7 +24,29 @@ import (
 const defaultSwap = "morph:outerHTML"
 
 // ErrNameNotOneFolder refuses a new folder name that is not one name: empty, a dot path, or with a separator.
-var ErrNameNotOneFolder = errors.New("el nombre de la carpeta debe ser un solo nombre, sin barras")
+var ErrNameNotOneFolder = Refusal{English: "the folder name must be one name, without separators", Words: nameNotOneFolderWords}
+
+// nameNotOneFolderWords is ErrNameNotOneFolder in the language of the request.
+func nameNotOneFolderWords(ctx context.Context) string { return msgNameNotOneFolder.T(ctx) }
+
+// Refusal is a refusal the picker shows. English is its text for the logs. Words, when set, is the same refusal in the language of
+// the request: the picker shows it through Text, so a refusal never reaches a screen in a language it was not written in.
+type Refusal struct {
+	English string
+	Words   func(ctx context.Context) string
+}
+
+// Error is the English text of the refusal.
+func (r Refusal) Error() string { return r.English }
+
+// Text is the refusal err in the language of ctx: the refusal's own words when it has them, otherwise the text of err.
+func Text(ctx context.Context, err error) string {
+	var refusal Refusal
+	if errors.As(err, &refusal) && refusal.Words != nil {
+		return refusal.Words(ctx)
+	}
+	return err.Error()
+}
 
 // Entry is a sub-folder shown by the picker.
 type Entry struct {
@@ -181,7 +203,7 @@ func (h *Handler) selectPath(w http.ResponseWriter, r *http.Request) {
 	if h.browser.Check != nil {
 		if err := h.browser.Check(ctx, chosen); err != nil {
 			view := h.view(ctx, chosen)
-			view.Error = err.Error()
+			view.Error = Text(ctx, err)
 			writeFragments(w, r, Picker(view, target))
 			return
 		}
@@ -193,7 +215,7 @@ func (h *Handler) selectPath(w http.ResponseWriter, r *http.Request) {
 			if view.Error != "" {
 				view = h.view(ctx, filepath.Dir(chosen))
 			}
-			view.Error = err.Error()
+			view.Error = Text(ctx, err)
 			writeFragments(w, r, Picker(view, target))
 			return
 		}
@@ -214,7 +236,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	created, err := h.createFolder(ctx, parent, r.PostForm.Get("name"))
 	if err != nil {
 		view := h.view(ctx, parent)
-		view.Error = err.Error()
+		view.Error = Text(ctx, err)
 		writeFragments(w, r, Picker(view, target))
 		return
 	}

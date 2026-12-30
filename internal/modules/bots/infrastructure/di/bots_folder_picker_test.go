@@ -16,6 +16,7 @@ import (
 
 	"iworkflow/internal/core/db/dbtest"
 	"iworkflow/internal/core/folderpicker"
+	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/bots/infrastructure/di"
 )
 
@@ -86,6 +87,23 @@ func TestBotFolderPickerRefusesTheDataFolderAsWorkdir(t *testing.T) {
 	assert.NotContains(t, body, `id="bot-workdir-new"`, "the refused folder never reaches the field")
 	assert.Contains(t, body, `name="workdir"`, "the picker stays open")
 	assert.Contains(t, body, "data", "the refusal names the reason")
+}
+
+// TestBotFolderPickerSaysTheDataFolderRefusalInTheLanguageOfTheScreen: the refusal names its reason in the language of the request,
+// and its log text (with the error prefix) stays out of the screen.
+func TestBotFolderPickerSaysTheDataFolderRefusalInTheLanguageOfTheScreen(t *testing.T) {
+	dataDir := t.TempDir()
+	router := botPickerRouter(t, dataDir, &recordingFolders{})
+	spanish := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		router.ServeHTTP(w, r.WithContext(i18n.WithState(r.Context(), i18n.Detect("iw-lang=es"))))
+	})
+
+	response := httptest.NewRecorder()
+	spanish.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/bots/directories/select?workdir="+url.QueryEscape(dataDir), nil))
+
+	body := response.Body.String()
+	assert.Contains(t, body, "está dentro de la carpeta de datos de la app")
+	assert.NotContains(t, body, "invalid bot")
 }
 
 // TestBotFolderPickerNeverCreatesInsideTheDataFolder: creating a folder inside the data folder is refused before the folder

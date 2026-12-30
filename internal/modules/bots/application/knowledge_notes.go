@@ -101,6 +101,9 @@ var (
 )
 
 // failureOf names the failure of a job from the kinds in its error. An error that names no kind has the fallback code.
+// KnowledgeFailureOf is the code of a refused or failed source: the reason the refusal names, or FailureOther.
+func KnowledgeFailureOf(err error) KnowledgeFailure { return failureOf(err, FailureOther) }
+
 func failureOf(err error, fallback KnowledgeFailure) KnowledgeFailure {
 	switch {
 	case errors.Is(err, ErrSourceRefused):

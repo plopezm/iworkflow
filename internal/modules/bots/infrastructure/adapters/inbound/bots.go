@@ -168,7 +168,7 @@ func (h *Handlers) createBot(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.uc.CreateBot.Execute(ctx, form.Input()); err != nil {
 		editor := botFormOf(form, false)
 		h.withListsAtHand(ctx, &editor)
-		screen = state.BotsScreen{Editor: &editor, Failure: err.Error()}
+		screen = state.BotsScreen{Editor: &editor, Failure: refusalText(ctx, err)}
 	} else {
 		screen = state.BotsScreen{Notice: state.NoticeBotCreated}
 	}
@@ -234,7 +234,7 @@ func (h *Handlers) updateBot(w http.ResponseWriter, r *http.Request) {
 		err = h.uc.Workspaces.Replace(ctx, id, access)
 	}
 	if err != nil {
-		view.Failure = failureOfSave(saved, err)
+		view.Failure = failureOfSave(ctx, saved, err)
 		editor := botFormOf(form, true)
 		h.withListsAtHand(ctx, &editor)
 		if werr := h.failedSaveEditor(ctx, &editor, access); werr != nil {
@@ -259,9 +259,18 @@ func (h *Handlers) failedSaveEditor(ctx context.Context, editor *state.BotForm, 
 
 // failureOfSave is the failure of a refused save. The bot update and the workspace assignment are two writes: when the bot was
 // saved and its workspaces were not, the failure says so, so the user saves the workspaces again.
-func failureOfSave(saved bool, err error) string {
+func failureOfSave(ctx context.Context, saved bool, err error) string {
 	if saved {
-		return "the bot was saved, but its workspaces were not saved: " + err.Error()
+		return "the bot was saved, but its workspaces were not saved: " + refusalText(ctx, err)
+	}
+	return refusalText(ctx, err)
+}
+
+// refusalText is why a save was refused, in the language of the request: a folder the bot may not use is said in its own words.
+func refusalText(ctx context.Context, err error) string {
+	var refusal models.FolderRefusal
+	if errors.As(err, &refusal) {
+		return components.FolderRefusalWords(ctx, string(refusal.Reason), refusal.Path)
 	}
 	return err.Error()
 }

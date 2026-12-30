@@ -322,6 +322,46 @@ func TestUnscopedChooseButtonCarriesNoHxVals(t *testing.T) {
 	assert.NotContains(t, b.String(), "hx-vals")
 }
 
+// A refusal of the picker is said in the language of the request, in every language.
+func TestNameRefusalIsShownInTheLanguageOfTheRequest(t *testing.T) {
+	want := map[string]string{
+		"en": "the folder name must be one name, without separators",
+		"es": "el nombre de la carpeta debe ser un solo nombre, sin barras",
+		"zh": "文件夹名称必须是单个名称，不能含分隔符",
+		"de": "Der Ordnername muss ein einzelner Name ohne Trennzeichen sein",
+		"fr": "le nom du dossier doit être un seul nom, sans séparateur",
+	}
+	for code, text := range want {
+		r := chi.NewRouter()
+		folderpicker.New(testTarget(), (&fakeBrowser{}).browser()).Mount(r)
+		request := postForm("/dirs/create", url.Values{"parent": {"/work"}, "name": {"a/b"}})
+		request = request.WithContext(i18n.WithState(request.Context(), i18n.Detect("iw-lang="+code)))
+		response := httptest.NewRecorder()
+
+		r.ServeHTTP(response, request)
+
+		assert.Contains(t, response.Body.String(), text, code)
+	}
+}
+
+// A module that refuses a folder with a translated refusal shows the refusal in the words of the request.
+func TestModuleRefusalIsShownInItsOwnWords(t *testing.T) {
+	fake := &fakeBrowser{}
+	browser := fake.browser()
+	browser.Check = func(context.Context, string) error {
+		return folderpicker.Refusal{English: "refused", Words: func(context.Context) string { return "palabras propias" }}
+	}
+	r := chi.NewRouter()
+	folderpicker.New(testTarget(), browser).Mount(r)
+	response := httptest.NewRecorder()
+
+	r.ServeHTTP(response, postForm("/dirs/create", url.Values{"parent": {"/work"}, "name": {"nueva"}}))
+
+	assert.Contains(t, response.Body.String(), "palabras propias")
+	assert.NotContains(t, response.Body.String(), "refused")
+	assert.Empty(t, fake.created)
+}
+
 // A choice that starts an action (an ingest, say) is a POST: a GET never starts it.
 func TestChooseByPostIsNotAGet(t *testing.T) {
 	target := testTarget()

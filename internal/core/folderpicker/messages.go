@@ -18,4 +18,5 @@ var (
 	msgFilterFoldersLabel    = i18n.Msg{En: "Filter folders", Es: "Filtrar carpetas", Zh: "筛选文件夹", De: "Ordner filtern", Fr: "Filtrer les dossiers"}
 	msgNoSubfolders          = i18n.Msg{En: "No subfolders", Es: "Sin subcarpetas", Zh: "没有子文件夹", De: "Keine Unterordner", Fr: "Aucun sous-dossier"}
 	msgFileEntry             = i18n.Msg{En: "file", Es: "fichero", Zh: "文件", De: "Datei", Fr: "fichier"}
+	msgNameNotOneFolder      = i18n.Msg{En: "the folder name must be one name, without separators", Es: "el nombre de la carpeta debe ser un solo nombre, sin barras", Zh: "文件夹名称必须是单个名称，不能含分隔符", De: "Der Ordnername muss ein einzelner Name ohne Trennzeichen sein", Fr: "le nom du dossier doit être un seul nom, sans séparateur"}
 )

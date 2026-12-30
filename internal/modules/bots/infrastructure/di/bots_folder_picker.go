@@ -1,7 +1,11 @@
 package di
 
 import (
+	"context"
+	"errors"
+
 	"iworkflow/internal/core/folderpicker"
+	"iworkflow/internal/modules/bots/domain/models"
 	"iworkflow/internal/modules/bots/presentation/components"
 )
 
@@ -19,6 +23,21 @@ func newFolderPicker(browser folderpicker.Browser, folders botFolders) *folderpi
 	if browser.List == nil || browser.Create == nil {
 		return nil
 	}
-	browser.Check = folders.Check
+	browser.Check = localizedFolderCheck(folders.Check)
 	return folderpicker.NewScoped(components.BotFolderTarget, browser)
+}
+
+// localizedFolderCheck is the bot's folder check of the pickers: a refused folder keeps its log text, and the picker shows the
+// reason in the language of the request.
+func localizedFolderCheck(check func(ctx context.Context, path string) error) func(ctx context.Context, path string) error {
+	return func(ctx context.Context, path string) error {
+		err := check(ctx, path)
+		var refusal models.FolderRefusal
+		if !errors.As(err, &refusal) {
+			return err
+		}
+		return folderpicker.Refusal{English: err.Error(), Words: func(ctx context.Context) string {
+			return components.FolderRefusalWords(ctx, string(refusal.Reason), refusal.Path)
+		}}
+	}
 }
