@@ -32,7 +32,7 @@ func (b botFolders) Check(_ context.Context, workdir string) error {
 	if err != nil {
 		return models.FolderRefusal{Reason: models.FolderUnresolved, Path: workdir, Cause: err}
 	}
-	return models.CheckBotFolder(real, b.data)
+	return models.CheckBotFolder(real, b.data) //nolint:wrapcheck // the refusal is a typed folder refusal; its text and reason are read as they are
 }
 
 // realPath returns the real path of path. A part that does not exist yet is judged by the real path of its nearest existing

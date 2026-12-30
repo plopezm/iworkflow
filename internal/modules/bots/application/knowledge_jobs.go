@@ -117,7 +117,7 @@ func (j *KnowledgeJobs) Start(ctx context.Context, botID string, path string) (j
 			return KnowledgeJob{}, false, fmt.Errorf("add knowledge: save the pending ingest: %w", err)
 		}
 	}
-	return j.startLocked(botID, path, kind, locator).snapshot(), true, nil
+	return j.startLocked(botID, path, kind, locator).snapshot(), true, nil //nolint:contextcheck // the ingest runs on the app's lifetime, not on the request
 }
 
 // Resume starts again the ingests a previous run of the app left pending. Each source is judged again with the access rules of
@@ -163,7 +163,7 @@ func (j *KnowledgeJobs) resumeOne(ctx context.Context, row outbound.PendingKnowl
 			return err
 		}
 	}
-	j.startLocked(row.BotID, row.Path, kind, locator)
+	j.startLocked(row.BotID, row.Path, kind, locator) //nolint:contextcheck // resumed ingests run on the app's lifetime
 	return nil
 }
 
@@ -232,7 +232,7 @@ func (j *KnowledgeJobs) run(ctx context.Context, key string, job *KnowledgeJob, 
 	if err != nil && j.ctx.Err() != nil {
 		return
 	}
-	j.forget(job.BotID, job.Locator)
+	j.forget(job.BotID, job.Locator) //nolint:contextcheck // the row is forgotten on the app's lifetime, so a cancelled ingest still clears it
 }
 
 // forget removes the pending row of a source that ended. A row that cannot be removed stays, and the next start ingests the

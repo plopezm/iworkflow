@@ -20,7 +20,7 @@ import (
 // newModuleOn is the bots module over handle, the database of the app: a second module on the same database is the app started again.
 func newModuleOn(ctx context.Context, t *testing.T, handle *sql.DB, dataDir string) *di.Module {
 	t.Helper()
-	module, err := di.NewModule(handle, dataDir, nil, di.WithFolderBrowser((&recordingFolders{}).browser()), di.WithLifetime(ctx))
+	module, err := di.NewModule(handle, dataDir, nil, di.WithFolderBrowser((&recordingFolders{}).browser()), di.WithLifetime(ctx)) //nolint:contextcheck // the module takes its context through WithLifetime
 	require.NoError(t, err)
 	return module
 }
@@ -62,7 +62,7 @@ func startAgain(ctx context.Context, t *testing.T, module *di.Module) {
 	go func() { done <- module.Run(runCtx) }()
 	t.Cleanup(func() {
 		stop()
-		<-done
+		assert.NoError(t, <-done)
 		module.CloseKnowledge()
 	})
 }
