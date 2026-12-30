@@ -36,5 +36,5 @@ Models come from the chosen provider; folders and files are picked, reusing what
   - A1 (parcial): al borrar un bot, `CancelBot` cancela sus ingestas en curso. Cubierto por el test de la capa de aplicación; no hay test de la ruta de borrado.
   - A2 (corregido): un pánico del lector o de la ingesta termina el trabajo como fallido sin tumbar el ejecutor.
   - Historial acotado (corregido): `MaxFinishedJobs = 50`; las ingestas en curso nunca se olvidan.
-  - A4 (no corregido): las notas y algunos errores de la ingesta siguen en inglés. Hace falta que la aplicación devuelva códigos y que la presentación los traduzca.
+  - A4 (corregido): las notas y los fallos de la ingesta llegan como códigos (`application.KnowledgeNote`, `KnowledgeFailure`); la presentación los traduce en los cinco idiomas. El texto en inglés que lee el modelo en la herramienta de conocimiento no cambia (`englishNotes`). Tests: `TestKnowledgeNotesAreTranslatedInEveryLanguage`, `TestKnowledgeFailuresAreTranslatedInEveryLanguage`, `TestAFailedReadNamesItsKind`, `TestFolderNotesAreCodesAndTheModelTextStaysEnglish`.
   - A5 (corregido): la tarjeta lleva `hx-disinherit="hx-sync"`.

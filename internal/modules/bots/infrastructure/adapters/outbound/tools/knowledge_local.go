@@ -41,7 +41,7 @@ func (s localSources) Locate(ctx context.Context, botID string, path string) (mo
 		return "", "", fmt.Errorf("relate %s to the bot's directory: %w", path, err)
 	}
 	if guard.SecretPath(rel) {
-		return "", "", fmt.Errorf("%s is a protected file and is never ingested", path)
+		return "", "", kinded(application.ErrSourceProtected, fmt.Errorf("%s is a protected file and is never ingested", path))
 	}
 	info, err := os.Stat(t.real)
 	if err != nil {
@@ -53,7 +53,7 @@ func (s localSources) Locate(ctx context.Context, botID string, path string) (mo
 	case info.Mode().IsRegular():
 		return models.KnowledgeFile, t.real, nil
 	}
-	return "", "", fmt.Errorf("%s is neither a file nor a folder", path)
+	return "", "", kinded(application.ErrSourceNotFileOrFolder, fmt.Errorf("%s is neither a file nor a folder", path))
 }
 
 // Read returns the text of a located path, read as the knowledge tool reads it. Its notes say what was left out or cut.

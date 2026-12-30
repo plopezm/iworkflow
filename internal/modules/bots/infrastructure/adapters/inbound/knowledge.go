@@ -78,7 +78,8 @@ func (h *Handlers) KnowledgeScreen(ctx context.Context, botID string) state.Know
 			continue // done, and no longer kept: removed by the bot
 		}
 		screen.Jobs = append(screen.Jobs, state.KnowledgeJobRow{
-			Kind: string(job.Kind), Locator: job.Locator, State: knowledgeJobStatus(job.State), Notes: job.Notes, Err: job.Err,
+			Kind: string(job.Kind), Locator: job.Locator, State: knowledgeJobStatus(job.State),
+			Notes: knowledgeNotes(job.Notes), Failure: state.KnowledgeFailure(job.Failure),
 		})
 	}
 	return screen
@@ -87,6 +88,15 @@ func (h *Handlers) KnowledgeScreen(ctx context.Context, botID string) state.Know
 // sourceLabel is the label that names a source: its kind and its locator, as the source's own label does.
 func sourceLabel(kind string, locator string) string {
 	return fmt.Sprintf("%s: %s", kind, locator)
+}
+
+// knowledgeNotes copies the warnings of an ingest to the card: the codes are the same, so the card words them itself.
+func knowledgeNotes(notes []application.KnowledgeNote) []state.KnowledgeNote {
+	out := make([]state.KnowledgeNote, 0, len(notes))
+	for _, note := range notes {
+		out = append(out, state.KnowledgeNote{Code: state.KnowledgeNoteCode(note.Code), Count: note.Count, Limit: note.Limit, Root: note.Root})
+	}
+	return out
 }
 
 // knowledgeJobStatus is the card's status of an ingest.

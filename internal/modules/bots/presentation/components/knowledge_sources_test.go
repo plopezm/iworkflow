@@ -47,7 +47,7 @@ func TestRunningIngestPollsItsOwnRefreshWithMorph(t *testing.T) {
 func TestSettledIngestsDoNotPoll(t *testing.T) {
 	screen := state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
 		{Kind: "file", Locator: "/work/notes.md", State: state.KnowledgeJobDone},
-		{Kind: "file", Locator: "/work/bin.dat", State: state.KnowledgeJobFailed, Err: "binary or not UTF-8 text"},
+		{Kind: "file", Locator: "/work/bin.dat", State: state.KnowledgeJobFailed, Failure: state.FailureNotText},
 	}}
 	card := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
 
@@ -57,15 +57,15 @@ func TestSettledIngestsDoNotPoll(t *testing.T) {
 
 func TestJobOutcomesShowTheirWarningsAndTheirError(t *testing.T) {
 	screen := state.KnowledgeSourcesScreen{BotID: "bot-a", Jobs: []state.KnowledgeJobRow{
-		{Kind: "folder", Locator: "/work/docs", State: state.KnowledgeJobDone, Notes: []string{"2 protected files left out"}},
-		{Kind: "file", Locator: "/work/bin.dat", State: state.KnowledgeJobFailed, Err: "binary or not UTF-8 text"},
+		{Kind: "folder", Locator: "/work/docs", State: state.KnowledgeJobDone, Notes: []state.KnowledgeNote{{Code: state.NoteProtectedLeft, Count: 2}}},
+		{Kind: "file", Locator: "/work/bin.dat", State: state.KnowledgeJobFailed, Failure: state.FailureNotText},
 	}}
 	card := cardOf(t, renderES(t, KnowledgeSourcesCard(screen, keyedTarget("bot-a"), false)), "data-knowledge-sources")
 
 	assert.Contains(t, card, "Listo", "a done ingest says so")
-	assert.Contains(t, card, "2 protected files left out", "the warnings of the reading are shown")
+	assert.Contains(t, card, "2 ficheros protegidos omitidos", "the warnings of the reading are shown, translated")
 	assert.Contains(t, card, "Error", "a failed ingest says so")
-	assert.Contains(t, card, "binary or not UTF-8 text", "the reason of the failure is shown")
+	assert.Contains(t, card, "es binario o no es texto UTF-8", "the reason of the failure is shown, translated")
 }
 
 func TestThePickerStaysOutsideThePolledCard(t *testing.T) {

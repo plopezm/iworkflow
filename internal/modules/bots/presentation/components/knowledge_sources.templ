@@ -48,10 +48,10 @@ templ knowledgeJobRow(job state.KnowledgeJobRow) {
 			@ui.Badge(knowledgeJobStatusText(ctx, job.State), knowledgeJobTone(job.State))
 		</div>
 		for _, note := range job.Notes {
-			<p class="muted text-xs break-words">{ note }</p>
+			<p class="muted text-xs break-words">{ knowledgeNoteText(ctx, note) }</p>
 		}
-		if job.Err != "" {
-			@ui.ErrorText(job.Err)
+		if job.Failure != "" {
+			@ui.ErrorText(knowledgeFailureText(ctx, job.Failure))
 		}
 	</li>
 }

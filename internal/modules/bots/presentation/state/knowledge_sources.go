@@ -33,13 +33,13 @@ type KnowledgeSourceRow struct {
 	Locator string
 }
 
-// KnowledgeJobRow is one background ingest. Notes are the warnings of the reading and of the store; Err is why it failed.
+// KnowledgeJobRow is one background ingest. Notes are the warnings of the reading and of the store; Failure is why it failed.
 type KnowledgeJobRow struct {
 	Kind    string
 	Locator string
 	State   KnowledgeJobStatus
-	Notes   []string
-	Err     string
+	Notes   []KnowledgeNote
+	Failure KnowledgeFailure
 }
 
 // Running reports whether an ingest of the card is still in progress, which is when the card refreshes itself.

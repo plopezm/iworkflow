@@ -254,9 +254,9 @@ func knowledgeJobRow(job state.KnowledgeJobRow) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var11 string
-			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(note)
+			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(knowledgeNoteText(ctx, note))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/bots/presentation/components/knowledge_sources.templ`, Line: 51, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/modules/bots/presentation/components/knowledge_sources.templ`, Line: 51, Col: 70}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
@@ -267,8 +267,8 @@ func knowledgeJobRow(job state.KnowledgeJobRow) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		if job.Err != "" {
-			templ_7745c5c3_Err = ui.ErrorText(job.Err).Render(ctx, templ_7745c5c3_Buffer)
+		if job.Failure != "" {
+			templ_7745c5c3_Err = ui.ErrorText(knowledgeFailureText(ctx, job.Failure)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

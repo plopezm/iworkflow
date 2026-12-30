@@ -27,11 +27,11 @@ const (
 )
 
 // LocalSource is the text a file or a folder gives to its source: the text of a file, or one item per file of a folder, and
-// the notes of what the reading left out or cut.
+// the notes (as codes) of what the reading left out or cut.
 type LocalSource struct {
 	Text  string
 	Items []FolderFileText
-	Notes []string
+	Notes []KnowledgeNote
 }
 
 // LocalSources is the port that reads files and folders of the server for knowledge sources. Locate judges a path before any
@@ -47,7 +47,7 @@ type LocalSources interface {
 const MaxFinishedJobs = 50
 
 // KnowledgeJob is one background ingest of a file or a folder. Notes are what the reading left out or cut, and Write is the
-// result of a done job. Err is the reason a failed job stopped.
+// result of a done job. Failure names why a failed job stopped, and Err is the same reason in English, for the logs.
 type KnowledgeJob struct {
 	ID      string
 	BotID   string
@@ -55,7 +55,8 @@ type KnowledgeJob struct {
 	Locator string
 	State   KnowledgeJobState
 	Write   KnowledgeWrite
-	Notes   []string
+	Notes   []KnowledgeNote
+	Failure KnowledgeFailure
 	Err     string
 	// cancel stops the ingest of this job alone: a deleted bot's ingests are cancelled with it (see CancelBot).
 	cancel context.CancelFunc
@@ -127,12 +128,13 @@ func (j *KnowledgeJobs) trim() {
 // the ingest ends the job as failed: it never stops the runner.
 func (j *KnowledgeJobs) run(ctx context.Context, key string, job *KnowledgeJob, path string) {
 	defer job.cancel()
-	write, notes, err := j.safeIngest(ctx, job, path)
+	write, notes, failure, err := j.safeIngest(ctx, job, path)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	delete(j.active, key)
 	if err != nil {
 		job.State = KnowledgeFailed
+		job.Failure = failure
 		job.Err = err.Error()
 		return
 	}
@@ -141,10 +143,11 @@ func (j *KnowledgeJobs) run(ctx context.Context, key string, job *KnowledgeJob, 
 	job.Notes = notes
 }
 
-// safeIngest is ingest, with a panic of the reader or of the ingest turned into the error of the job.
-func (j *KnowledgeJobs) safeIngest(ctx context.Context, job *KnowledgeJob, path string) (write KnowledgeWrite, notes []string, err error) {
+// safeIngest is ingest, with a panic of the reader or of the ingest turned into the error of the job, stopped.
+func (j *KnowledgeJobs) safeIngest(ctx context.Context, job *KnowledgeJob, path string) (write KnowledgeWrite, notes []KnowledgeNote, failure KnowledgeFailure, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			write, notes, failure = KnowledgeWrite{}, nil, FailureStopped
 			err = fmt.Errorf("the ingest stopped unexpectedly: %v", recovered)
 		}
 	}()
@@ -152,36 +155,36 @@ func (j *KnowledgeJobs) safeIngest(ctx context.Context, job *KnowledgeJob, path 
 }
 
 // ingest reads the located source and stores it with the ingest use cases, which keep their limits and their embeddings notes. The
-// reader gets the located locator, never the path the user asked: a link is read where it points.
-func (j *KnowledgeJobs) ingest(ctx context.Context, botID string, kind models.KnowledgeKind, locator string) (KnowledgeWrite, []string, error) {
+// reader gets the located locator, never the path the user asked: a link is read where it points. A failure names its code.
+func (j *KnowledgeJobs) ingest(ctx context.Context, botID string, kind models.KnowledgeKind, locator string) (KnowledgeWrite, []KnowledgeNote, KnowledgeFailure, error) {
 	source, err := j.sources.Read(ctx, botID, kind, locator)
 	if err != nil {
 		// The reader's error already names the path, so it is not repeated here.
-		return KnowledgeWrite{}, nil, fmt.Errorf("read the source: %w", err)
+		return KnowledgeWrite{}, nil, failureOf(err, FailureUnreadable), fmt.Errorf("read the source: %w", err)
 	}
-	notes := append([]string(nil), source.Notes...)
+	notes := append([]KnowledgeNote(nil), source.Notes...)
 	var write KnowledgeWrite
 	switch kind {
 	case models.KnowledgeFile:
 		write, err = j.uses.Ingest.Execute(ctx, botID, kind, locator, source.Text)
 		if err == nil && write.Cut {
-			notes = append(notes, fmt.Sprintf("the text was cut to its first %d characters", models.MaxKnowledgeLength))
+			notes = append(notes, KnowledgeNote{Code: NoteTextCut, Limit: models.MaxKnowledgeLength})
 		}
 	case models.KnowledgeFolder:
 		write, err = j.uses.Folder.Execute(ctx, botID, locator, source.Items)
 		if err == nil && write.CutFiles > 0 {
-			notes = append(notes, fmt.Sprintf("%d files cut to their first %d characters", write.CutFiles, models.MaxKnowledgeLength))
+			notes = append(notes, KnowledgeNote{Code: NoteFilesCut, Count: write.CutFiles, Limit: models.MaxKnowledgeLength})
 		}
 	default:
-		return KnowledgeWrite{}, nil, fmt.Errorf("%s is not a file or a folder", locator)
+		return KnowledgeWrite{}, nil, FailureNotSource, fmt.Errorf("%s is not a file or a folder", locator)
 	}
 	if err != nil {
-		return KnowledgeWrite{}, nil, err
+		return KnowledgeWrite{}, nil, failureOf(err, FailureOther), err
 	}
 	if write.EmbedError != nil {
-		notes = append(notes, "the chunks are kept without embeddings: "+write.EmbedError.Error())
+		notes = append(notes, KnowledgeNote{Code: NoteEmbeddingsKept})
 	}
-	return write, notes, nil
+	return write, notes, "", nil
 }
 
 // ForBot lists the jobs of a bot in the order they started. Each is a copy: it does not change as the jobs run.
@@ -220,6 +223,6 @@ func (j *KnowledgeJobs) Close() {
 // snapshot is a copy of the job that carries no shared state.
 func (job *KnowledgeJob) snapshot() KnowledgeJob {
 	copied := *job
-	copied.Notes = append([]string(nil), job.Notes...)
+	copied.Notes = append([]KnowledgeNote(nil), job.Notes...)
 	return copied
 }

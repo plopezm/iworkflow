@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"iworkflow/internal/modules/bots/application"
 )
 
 // TestFolderRootNameNamesTheRootThatConfinesTheFolder: a folder under the bot's directory is named by it; a folder under an
@@ -35,7 +38,27 @@ func TestFolderNotesNameTheRootTheIgnoreRulesComeFrom(t *testing.T) {
 
 	_, report, err := folderFiles(context.Background(), workspace, docs, "the workspace")
 	require.NoError(t, err)
-	notes := strings.Join(report.notes(), "\n")
+	notes := strings.Join(englishNotes(report.notes()), "\n")
 	assert.Contains(t, notes, "a git repository above the workspace is not read: only the .gitignore files inside the workspace apply")
 	assert.NotContains(t, notes, "bot's directory")
+}
+
+// The notes of a folder are codes, so the card translates them; the model's tool text keeps the English words it always read.
+func TestFolderNotesAreCodesAndTheModelTextStaysEnglish(t *testing.T) {
+	report := folderReport{protected: 2, binary: 1, large: 3, other: 1, cutFiles: true}
+
+	assert.Equal(t, []application.KnowledgeNote{
+		{Code: application.NoteProtectedLeft, Count: 2},
+		{Code: application.NoteBinaryLeft, Count: 1},
+		{Code: application.NoteLargeLeft, Count: 3, Limit: int(maxKnowledgeFileBytes >> 10)},
+		{Code: application.NoteOtherLeft, Count: 1},
+		{Code: application.NoteFilesLimit, Limit: maxKnowledgeFolderFiles},
+	}, report.notes())
+	assert.Equal(t, []string{
+		"2 protected files left out",
+		"1 binary or non-UTF-8 files left out",
+		fmt.Sprintf("%d files over %d KiB left out", 3, maxKnowledgeFileBytes>>10),
+		"1 links and special files left out",
+		fmt.Sprintf("only the first %d files were read", maxKnowledgeFolderFiles),
+	}, englishNotes(report.notes()))
 }

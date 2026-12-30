@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,7 +24,7 @@ type fakeLocalSources struct {
 	refuse  error
 	text    string
 	items   []application.FolderFileText
-	notes   []string
+	notes   []application.KnowledgeNote
 	readErr error
 	gate    chan struct{}
 	reads   atomic.Int32
@@ -112,7 +113,7 @@ func TestTheSameSourceIsNotIngestedTwiceAtOnce(t *testing.T) {
 
 func TestAFinishedFileJobKeepsItsSourceAndItsNotes(t *testing.T) {
 	f := newMemFixture(t, 12)
-	sources := &fakeLocalSources{kind: models.KnowledgeFile, locator: "/work/notes.md", text: "alpha one\n\nbeta two", notes: []string{"the file was cut"}}
+	sources := &fakeLocalSources{kind: models.KnowledgeFile, locator: "/work/notes.md", text: "alpha one\n\nbeta two", notes: []application.KnowledgeNote{{Code: application.NoteFileCut, Limit: 512}}}
 	jobs := jobsOf(t, f, sources)
 
 	_, _, err := jobs.Start(context.Background(), "vec", "/work/notes.md")
@@ -123,7 +124,7 @@ func TestAFinishedFileJobKeepsItsSourceAndItsNotes(t *testing.T) {
 	assert.Equal(t, application.KnowledgeDone, done[0].State)
 	assert.Equal(t, "file: /work/notes.md", done[0].Write.Source.Label())
 	assert.Equal(t, 2, done[0].Write.Chunks)
-	assert.Equal(t, []string{"the file was cut"}, done[0].Notes, "the reader's notes reach the job, so the user sees them")
+	assert.Equal(t, []application.KnowledgeNote{{Code: application.NoteFileCut, Limit: 512}}, done[0].Notes, "the reader's notes reach the job as codes, so the user sees them in its language")
 }
 
 func TestAFinishedFolderJobCountsItsFiles(t *testing.T) {
@@ -144,7 +145,7 @@ func TestAFinishedFolderJobCountsItsFiles(t *testing.T) {
 
 func TestAFailedReadEndsTheJobWithItsReason(t *testing.T) {
 	f := newMemFixture(t, 12)
-	sources := &fakeLocalSources{kind: models.KnowledgeFile, locator: "/work/bin.dat", readErr: errors.New("binary or not UTF-8 text")}
+	sources := &fakeLocalSources{kind: models.KnowledgeFile, locator: "/work/bin.dat", readErr: fmt.Errorf("/work/bin.dat is binary: %w", application.ErrSourceNotText)}
 	jobs := jobsOf(t, f, sources)
 
 	_, _, err := jobs.Start(context.Background(), "vec", "/work/bin.dat")
@@ -153,7 +154,36 @@ func TestAFailedReadEndsTheJobWithItsReason(t *testing.T) {
 	failed := settle(t, jobs, "vec")
 	require.Len(t, failed, 1)
 	assert.Equal(t, application.KnowledgeFailed, failed[0].State)
-	assert.Contains(t, failed[0].Err, "binary or not UTF-8 text")
+	assert.Equal(t, application.FailureNotText, failed[0].Failure, "the reason is a code the card translates")
+	assert.Contains(t, failed[0].Err, "binary", "the English reason stays for the logs")
+}
+
+// A read that fails for no kind it knows is unreadable; a protected file is named as protected, whatever its words.
+func TestAFailedReadNamesItsKind(t *testing.T) {
+	cases := map[string]struct {
+		readErr error
+		want    application.KnowledgeFailure
+	}{
+		"protected":    {readErr: fmt.Errorf("read the source: %w", application.ErrSourceProtected), want: application.FailureProtected},
+		"refused":      {readErr: fmt.Errorf("outside: %w", application.ErrSourceRefused), want: application.FailureRefused},
+		"not a source": {readErr: application.ErrSourceNotFileOrFolder, want: application.FailureNotSource},
+		"empty":        {readErr: application.ErrSourceEmpty, want: application.FailureEmpty},
+		"unknown":      {readErr: errors.New("disk on fire"), want: application.FailureUnreadable},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newMemFixture(t, 12)
+			sources := &fakeLocalSources{kind: models.KnowledgeFile, locator: "/work/x.md", readErr: tc.readErr}
+			jobs := jobsOf(t, f, sources)
+
+			_, _, err := jobs.Start(context.Background(), "vec", "/work/x.md")
+			require.NoError(t, err)
+
+			failed := settle(t, jobs, "vec")
+			require.Len(t, failed, 1)
+			assert.Equal(t, tc.want, failed[0].Failure)
+		})
+	}
 }
 
 func TestARefusedPathStartsNoJob(t *testing.T) {
@@ -247,6 +277,7 @@ func TestAPanickingReadFailsTheJobAndTheRunnerSurvives(t *testing.T) {
 	failed := settle(t, jobs, "vec")
 	require.Len(t, failed, 1)
 	assert.Equal(t, application.KnowledgeFailed, failed[0].State)
+	assert.Equal(t, application.FailureStopped, failed[0].Failure)
 	assert.Contains(t, failed[0].Err, "reader bug")
 }
 
