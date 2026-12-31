@@ -164,3 +164,14 @@ test('localizeTimes rewrites every posit under the root', () => {
   assert.match(posit.textContent, / · \d{2}:\d{2}$/);
   assert.notEqual(posit.title, '');
 });
+
+test('keepTypedAnswer keeps typed text only while its own dialog is asked', () => {
+  let request = '/dialogs/d1/answer';
+  const field = { closest: () => ({ getAttribute: () => request }) };
+  assert.equal(mod.keepTypedAnswer('value', field), undefined);
+  mod.rememberTypedAnswer({ target: field });
+  assert.equal(mod.keepTypedAnswer('value', field), false);
+  assert.equal(mod.keepTypedAnswer('class', field), undefined);
+  request = '/dialogs/d2/answer';
+  assert.equal(mod.keepTypedAnswer('value', field), undefined);
+});
