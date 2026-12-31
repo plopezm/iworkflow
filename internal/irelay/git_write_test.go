@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -141,6 +142,25 @@ func TestWriteWithoutALoadedVersionIsAConflict(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.Conflict)
 	assert.Equal(t, before, snapshot(t, folder))
+}
+
+// A retry of a save whose content is already on disk is a no-op: the file holds the draft, so the save succeeds without a
+// conflict and without touching the file. A save that failed after the write (its commit failed) is retried this way.
+func TestWriteOfTheContentAlreadyOnDiskIsANoOp(t *testing.T) {
+	node, _, folder := liveWorktree(t)
+	target := filepath.Join(folder, "app", "main.txt")
+	require.NoError(t, os.WriteFile(target, []byte("mine"), 0o600))
+	past := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	require.NoError(t, os.Chtimes(target, past, past))
+
+	result, err := writeOf(t, node, "app/main.txt", "mine", relayproto.FileVersion("v1"), "")
+
+	require.NoError(t, err)
+	assert.False(t, result.Conflict, "a file that already holds the content is not a conflict")
+	info, err := os.Stat(target)
+	require.NoError(t, err)
+	assert.True(t, info.ModTime().Equal(past), "the file is not rewritten when its content is already the one saved")
+	assert.Equal(t, "mine", readText(t, target))
 }
 
 // Every path that leaves the worktree, names git internals or is not a file is refused before anything is written, and the

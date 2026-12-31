@@ -31,6 +31,7 @@ const (
 	kindRemoteChangesTruncated
 	kindFileConflict
 	kindNodeNeedsUpdate
+	kindNodeOffline
 )
 
 // Error returns the message shown to the user.
@@ -70,6 +71,8 @@ func (e Error) Error() string {
 		return "el fichero cambió después de abrir el editor"
 	case kindNodeNeedsUpdate:
 		return "el nodo irelay de esta tarea es una versión anterior y necesita actualizarse"
+	case kindNodeOffline:
+		return "el nodo no respondió o no está disponible"
 	default:
 		return e.detail
 	}
@@ -140,3 +143,7 @@ func FileConflict(version string) Error { return Error{kind: kindFileConflict, d
 // NodeNeedsUpdate reports that the irelay node of a task does not serve a route this PC asks for: it is an older build. The
 // inbound adapter shows it in the language of the request, and asks the user to update the node.
 func NodeNeedsUpdate() Error { return Error{kind: kindNodeNeedsUpdate} }
+
+// NodeOffline reports that the irelay node of a task cannot be reached, or is disabled or unknown. A search over the projects
+// of a task reports it per project, so the rest of the results still show.
+func NodeOffline() Error { return Error{kind: kindNodeOffline} }

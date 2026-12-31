@@ -63,6 +63,20 @@ var (
 		De: "Die Datei konnte nicht gelesen werden.",
 		Fr: "Le fichier n’a pas pu être lu.",
 	}
+	msgNodeNeedsUpdate = i18n.Msg{
+		En: "The node of this task is an older build and needs an update.",
+		Es: "El nodo de esta tarea es una versión anterior y necesita actualizarse.",
+		Zh: "此任务的节点是旧版本，需要更新。",
+		De: "Der Knoten dieser Aufgabe ist eine ältere Version und muss aktualisiert werden.",
+		Fr: "Le nœud de cette tâche est une version antérieure et doit être mis à jour.",
+	}
+	msgSavedNotCommitted = i18n.Msg{
+		En: "Saved on the node, but not committed: the node is an older build and needs an update to commit.",
+		Es: "Guardado en el nodo, pero sin commit: el nodo es una versión anterior y necesita actualizarse para hacer commit.",
+		Zh: "已保存到节点，但未提交：节点是旧版本，需要更新才能提交。",
+		De: "Auf dem Knoten gespeichert, aber nicht committet: Der Knoten ist eine ältere Version und muss für den Commit aktualisiert werden.",
+		Fr: "Enregistré sur le nœud, mais non commité : le nœud est une version antérieure et doit être mis à jour pour committer.",
+	}
 	msgFileSaveFailed = i18n.Msg{
 		En: "The file could not be saved.",
 		Es: "No se pudo guardar el fichero.",
@@ -78,10 +92,10 @@ type TaskFileReader interface {
 }
 
 // TaskFileWriter saves a file of the worktree of a task and commits it. version is the version of the file the editor
-// loaded; overwrite is the version on disk the user chose to replace. It reports whether a commit was created.
-// *application.SaveTaskFile satisfies it.
+// loaded; overwrite is the version on disk the user chose to replace. It reports whether a commit was created, and whether
+// the commit was skipped because the node is an older build. *application.SaveTaskFile satisfies it.
 type TaskFileWriter interface {
-	Execute(ctx context.Context, id models.TaskID, rel string, content string, version string, overwrite string) (bool, error)
+	Save(ctx context.Context, id models.TaskID, rel string, content string, version string, overwrite string) (models.TaskFileSave, error)
 }
 
 // TaskFileUseCases are what the file editor reads and saves.
@@ -179,7 +193,7 @@ func (h *TaskFileHandlers) save(w http.ResponseWriter, r *http.Request) {
 		EOL:     form.EOL,
 	}
 	written := state.ApplyLineEnding(form.Content, form.EOL)
-	committed, err := h.uc.Write.Execute(ctx, id, form.Path, written, form.Version, form.Overwrite)
+	saved, err := h.uc.Write.Save(ctx, id, form.Path, written, form.Version, form.Overwrite)
 	if err != nil {
 		if errors.Is(err, werrors.NotFound("")) {
 			web.Render(w, r, http.StatusOK, components.TaskGone())
@@ -194,9 +208,17 @@ func (h *TaskFileHandlers) save(w http.ResponseWriter, r *http.Request) {
 		web.Render(w, r, http.StatusOK, components.TaskFileEditor(editor))
 		return
 	}
-	if committed {
+	if saved.Committed {
 		w.Header().Set("HX-Trigger", DiffSavedEvent)
 		web.Render(w, r, http.StatusOK, templ.NopComponent)
+		return
+	}
+	if saved.CommitSkipped {
+		// The file is saved on the node but not committed: the editor loads the saved text and says why there is no commit.
+		editor.Digest = state.ContentDigest(written)
+		editor.Version = models.FileVersion(written)
+		editor.Notice = msgSavedNotCommitted.T(ctx)
+		web.Render(w, r, http.StatusOK, components.TaskFileEditor(editor))
 		return
 	}
 	// Nothing was committed, and the file now holds the draft: from here on the editor loaded that content.
@@ -314,6 +336,8 @@ func fileErrorText(ctx context.Context, err error, fallback i18n.Msg) string {
 		return msgInvalidPath.T(ctx)
 	case errors.Is(err, werrors.FileNotEditable("")), errors.Is(err, werrors.InvalidState("", "")):
 		return msgFileNotEditable.T(ctx)
+	case errors.Is(err, werrors.ErrNodeNeedsUpdate):
+		return msgNodeNeedsUpdate.T(ctx)
 	}
 	slog.Error("could not use a file of the task", "error", err)
 	return fallback.T(ctx)

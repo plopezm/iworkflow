@@ -1610,7 +1610,7 @@ func (b *nodeWorktreeBridge) call(ctx context.Context, scope projecttreemodels.P
 		return nodeCall{}, fmt.Errorf("read the relay node: %w", err)
 	}
 	if !found || !endpoint.Enabled {
-		return nodeCall{}, fmt.Errorf("el nodo %s no está disponible", task.NodeID)
+		return nodeCall{}, fmt.Errorf("%w: el nodo %s", projecttreeerrors.NodeOffline(), task.NodeID)
 	}
 	return nodeCall{folder: folder, client: b.clientFor(endpoint), base: "https://" + endpoint.Address}, nil
 }
@@ -1848,7 +1848,7 @@ func nodeReadError(relative string, err error) error {
 	}
 	var refusal *relayproto.RemoteError
 	if !errors.As(err, &refusal) {
-		return fmt.Errorf("el nodo no respondió: %w", err)
+		return fmt.Errorf("%w: %w", projecttreeerrors.NodeOffline(), err)
 	}
 	switch refusal.Code {
 	case relayproto.CodeInvalidPath:

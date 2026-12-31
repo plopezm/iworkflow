@@ -275,7 +275,7 @@ func (h *GitHandler) files(r *http.Request) (relayproto.WorktreeFilesResult, err
 
 // listFiles returns the sorted files of folder that git does not ignore.
 func (h *GitHandler) listFiles(ctx context.Context, folder string) ([]string, error) {
-	out, code, err := gitExit(ctx, h.limits.GitTimeout, folder, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	out, code, err := gitExit(ctx, h.limits.GitTimeout, folder, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}

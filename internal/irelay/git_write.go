@@ -63,6 +63,11 @@ func (h *GitHandler) write(r *http.Request) (relayproto.WorktreeWriteResult, err
 	if err != nil {
 		return relayproto.WorktreeWriteResult{}, err
 	}
+	// A file that already holds the content being saved is a retry of a save whose commit failed: the change is on disk, so
+	// nothing is written again and the save goes on to its commit.
+	if string(current) == req.Content {
+		return relayproto.WorktreeWriteResult{}, nil
+	}
 	version := relayproto.FileVersion(string(current))
 	if !versionMatches(version, req.Version, req.Overwrite) {
 		return relayproto.WorktreeWriteResult{Conflict: true, Version: version}, nil

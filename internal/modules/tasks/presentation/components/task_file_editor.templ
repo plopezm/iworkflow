@@ -45,6 +45,9 @@ templ TaskFileEditorForm(view state.FileEditor, oob bool) {
 		if view.Error != "" {
 			@coreui.ErrorText(view.Error)
 		}
+		if view.Notice != "" {
+			<p class="notice notice-warning animate-fade-in">{ view.Notice }</p>
+		}
 		if view.Unchanged {
 			<p class="notice notice-info animate-fade-in">{ msgUnchanged.T(ctx) }</p>
 		}

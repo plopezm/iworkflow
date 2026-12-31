@@ -44,6 +44,7 @@ func (f *taskFileReaderFake) Execute(_ context.Context, _ models.TaskID, rel str
 // taskFileWriterFake records the save and answers whether a commit was created.
 type taskFileWriterFake struct {
 	committed bool
+	skipped   bool
 	err       error
 	path      string
 	content   string
@@ -52,13 +53,13 @@ type taskFileWriterFake struct {
 	calls     int
 }
 
-func (f *taskFileWriterFake) Execute(_ context.Context, _ models.TaskID, rel string, content string, version string, overwrite string) (bool, error) {
+func (f *taskFileWriterFake) Save(_ context.Context, _ models.TaskID, rel string, content string, version string, overwrite string) (models.TaskFileSave, error) {
 	f.calls++
 	f.path = rel
 	f.content = content
 	f.version = version
 	f.overwrite = overwrite
-	return f.committed, f.err
+	return models.TaskFileSave{Committed: f.committed, CommitSkipped: f.skipped}, f.err
 }
 
 func newTaskFileIDForTest(t *testing.T) models.TaskID {
@@ -151,6 +152,22 @@ func TestTaskFileSaveWritesThenAnswersTheCommitWithTheDiffEvent(t *testing.T) {
 	assert.Equal(t, "fn b() {}", write.content)
 	assert.Empty(t, strings.TrimSpace(recorder.Body.String()), "a saved editor closes")
 	assert.Equal(t, DiffSavedEvent, recorder.Header().Get("HX-Trigger"))
+}
+
+// A save on a node that is an older build keeps the file and says it is not committed: the editor stays open, no diff is
+// reloaded, and the notice names the reason.
+func TestTaskFileSaveOnAnOlderNodeSaysItIsNotCommitted(t *testing.T) {
+	write := &taskFileWriterFake{skipped: true}
+	h := NewTaskFileHandlers(TaskFileUseCases{Read: &taskFileReaderFake{}, Write: write})
+	id := newTaskFileIDForTest(t)
+	form := url.Values{"scope": {id.String()}, "path": {"a.rs"}, "content": {"new"}, "base": {digestOf("old")}, "version": {models.FileVersion("old")}}
+
+	recorder := serveTaskFile(t, h, i18n.En, http.MethodPost, "/tasks/"+id.String()+"/file", form)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "Saved on the node, but not committed")
+	assert.Contains(t, recorder.Body.String(), "<textarea")
+	assert.Empty(t, recorder.Header().Get("HX-Trigger"), "nothing was committed, so the diff is not reloaded")
 }
 
 func TestTaskFileSaveWithoutChangesKeepsTheEditorOpenAndSaysSo(t *testing.T) {

@@ -94,9 +94,9 @@ func editorProps(v state.FileView) coreui.FileEditorProps {
 		ID:        v.Key(),
 		ToolbarID: toolbarID(v),
 		GutterID:  gutterID(v),
-		SaveURL:   state.PathFile,
-		StateURL:  state.PathFileState,
-		ReloadURL: state.FileBodyURL(v.ScopeWire(), v.Path),
+		SaveURL:   v.SaveURL(),
+		StateURL:  v.StateURL(),
+		ReloadURL: v.ReloadURL(),
 		Hidden: []coreui.HiddenField{
 			{Name: "scope", Value: v.ScopeWire()},
 			{Name: "path", Value: v.Path},

@@ -126,7 +126,7 @@ func buildIndex(ctx context.Context, root string) ([]models.Symbol, error) {
 // gitListedFiles lists tracked and untracked files that git does not ignore, as `/`-separated paths.
 func gitListedFiles(ctx context.Context, root string) ([]string, error) {
 	//nolint:gosec // argv only: root is an absolute project path and no value goes through a shell.
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	// The untranslated message is how "not a repository" is told apart from a repository git cannot list.
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
 	out, err := cmd.Output()

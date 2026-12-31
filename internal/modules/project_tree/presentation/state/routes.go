@@ -29,6 +29,18 @@ const (
 	PathContent    = "/project-tree/content-search"
 )
 
+// FileRoutes are the endpoints of one file editor: the body (as the file is on disk), the save and the state.
+type FileRoutes struct {
+	Body  string
+	Save  string
+	State string
+}
+
+// ProjectFileRoutes are the endpoints of the editor the project tree mounts.
+func ProjectFileRoutes() FileRoutes {
+	return FileRoutes{Body: PathFileBody, Save: PathFile, State: PathFileState}
+}
+
 // PollSeconds is how often the changes panel refetches while it is on screen.
 const PollSeconds int = 5
 

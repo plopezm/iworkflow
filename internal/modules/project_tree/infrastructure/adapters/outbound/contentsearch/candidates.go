@@ -97,11 +97,11 @@ func walkCandidates(ctx context.Context, dir string) ([]string, error) {
 // minus the tracked files that an ignore rule matches and the directories in skippedDirs. inRepo is false when git
 // does not know dir.
 func gitCandidates(ctx context.Context, dir string) ([]string, bool) {
-	listed, ok := gitFields(ctx, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	listed, ok := gitFields(ctx, dir, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if !ok {
 		return nil, false
 	}
-	ignored, ok := gitFields(ctx, dir, "ls-files", "-z", "--cached", "--ignored", "--exclude-standard")
+	ignored, ok := gitFields(ctx, dir, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard")
 	if !ok {
 		return nil, false
 	}

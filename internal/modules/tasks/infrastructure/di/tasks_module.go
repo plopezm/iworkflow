@@ -166,6 +166,7 @@ type nodeHosts struct {
 	transfer  outbound.NodeTransfer
 	results   outbound.NodeResults
 	tree      outbound.NodeTree
+	files     outbound.NodeFiles
 	events    outbound.NodeEvents
 	programs  outbound.NodePrograms
 }
@@ -175,10 +176,10 @@ type nodeHosts struct {
 // and no event stream.
 func remoteWorktreeHosts(deps Deps, local outbound.Worktree) nodeHosts {
 	if deps.NodeEndpoints == nil {
-		return nodeHosts{worktrees: host.NotReadyRemoteWorktrees{}, results: host.NotReadyNodeResults{}, tree: host.NotReadyNodeTree{}, programs: host.NotReadyNodePrograms{}}
+		return nodeHosts{worktrees: host.NotReadyRemoteWorktrees{}, results: host.NotReadyNodeResults{}, tree: host.NotReadyNodeTree{}, files: host.NotReadyNodeFiles{}, programs: host.NotReadyNodePrograms{}}
 	}
 	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir, local)
-	return nodeHosts{worktrees: relay, transfer: relay, results: relay, tree: relay, events: relay, programs: relay}
+	return nodeHosts{worktrees: relay, transfer: relay, results: relay, tree: relay, files: relay, events: relay, programs: relay}
 }
 
 // chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
@@ -534,7 +535,9 @@ func NewModule(deps Deps) (*Module, error) {
 
 	// The file use cases are exposed on the module and also serve the inline editor of the diff view.
 	getFile := application.NewGetTaskFile(lifecycle, taskFiles)
+	getFile.SetNodeFiles(hosts.files)
 	saveFile := application.NewSaveTaskFile(lifecycle, taskFiles, gitAdapter)
+	saveFile.SetNodeFiles(hosts.files, remoteWorktrees)
 	return &Module{
 		Get:                 getTask,
 		List:                application.NewListTasks(repository),

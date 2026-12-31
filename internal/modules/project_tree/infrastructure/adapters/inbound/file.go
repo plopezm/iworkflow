@@ -13,9 +13,35 @@ import (
 	"iworkflow/internal/modules/project_tree/presentation/state"
 )
 
+// RoutedFiles are the editor endpoints of a file, for a screen that mounts them under its own routes (a related project of a
+// task). The editor posts to the routes it was given, so every request of the editor comes back to them. The caller checks
+// the scope of the request before it calls these: they serve whatever scope the request names.
+type RoutedFiles struct {
+	h      *Handlers
+	routes state.FileRoutes
+}
+
+// RoutedFiles returns the editor endpoints of a file under routes.
+func (h *Handlers) RoutedFiles(routes state.FileRoutes) RoutedFiles {
+	return RoutedFiles{h: h, routes: routes}
+}
+
+// Body renders the editor of the file as it is on disk.
+func (f RoutedFiles) Body(w http.ResponseWriter, r *http.Request) { f.h.fileBody(w, r, f.routes) }
+
+// Save writes the draft, with the same checks and answers as the project tree's own save.
+func (f RoutedFiles) Save(w http.ResponseWriter, r *http.Request) { f.h.saveFile(w, r, f.routes) }
+
+// State answers the state of the editor, as the project tree's own state endpoint does.
+func (f RoutedFiles) State(w http.ResponseWriter, r *http.Request) { f.h.fileState(w, r, f.routes) }
+
 // serveFileBody renders the editor as the file is on disk: the reload button and the discard button. It also clears the
 // conflict notice, since the editor now holds the file on disk.
 func (h *Handlers) serveFileBody(w http.ResponseWriter, r *http.Request) {
+	h.fileBody(w, r, state.ProjectFileRoutes())
+}
+
+func (h *Handlers) fileBody(w http.ResponseWriter, r *http.Request, routes state.FileRoutes) {
 	target, err := dto.DecodeTarget(r)
 	if err != nil {
 		renderError(w, r, err)
@@ -26,6 +52,7 @@ func (h *Handlers) serveFileBody(w http.ResponseWriter, r *http.Request) {
 		renderError(w, r, err)
 		return
 	}
+	view.Routes = routes
 	web.Render(w, r, http.StatusOK, components.FileEditorReply(view))
 }
 
@@ -33,6 +60,10 @@ func (h *Handlers) serveFileBody(w http.ResponseWriter, r *http.Request) {
 // message, so nothing the user typed is lost, even when the file cannot be read back. A save refused because the file
 // changed after the editor loaded it answers 409: the draft stays, and the notice offers reload-and-discard or overwrite.
 func (h *Handlers) serveSaveFile(w http.ResponseWriter, r *http.Request) {
+	h.saveFile(w, r, state.ProjectFileRoutes())
+}
+
+func (h *Handlers) saveFile(w http.ResponseWriter, r *http.Request, routes state.FileRoutes) {
 	ctx := r.Context()
 	form, err := dto.DecodeFileForm(r)
 	if err != nil {
@@ -48,6 +79,7 @@ func (h *Handlers) serveSaveFile(w http.ResponseWriter, r *http.Request) {
 		view.Version = form.Version
 		view.Base = form.Base
 	}
+	view.Routes = routes
 	if version, conflict := fileConflict(saveErr); conflict {
 		view.Conflict = version
 		web.Render(w, r, http.StatusConflict, components.FileEditorReply(view))
@@ -78,6 +110,10 @@ func fileConflict(err error) (string, bool) {
 // conflict notice, out of band; the editor itself is not swapped, so the caret stays where the user types. A poll, sent
 // every two seconds, also replaces a clean editor whose file changed on disk. An unreadable file has nothing to update.
 func (h *Handlers) serveFileState(w http.ResponseWriter, r *http.Request) {
+	h.fileState(w, r, state.ProjectFileRoutes())
+}
+
+func (h *Handlers) fileState(w http.ResponseWriter, r *http.Request, routes state.FileRoutes) {
 	form, err := dto.DecodeFileForm(r)
 	if err != nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -91,6 +127,7 @@ func (h *Handlers) serveFileState(w http.ResponseWriter, r *http.Request) {
 	}
 	view.Version = form.Version
 	view.Base = form.Base
+	view.Routes = routes
 	diskVersion := models.FileVersion(view.Loaded)
 	changed := diskVersion != form.Version
 	dirty := view.Dirty()
@@ -103,6 +140,7 @@ func (h *Handlers) serveFileState(w http.ResponseWriter, r *http.Request) {
 	}
 	if changed && !dirty {
 		if fresh, freshErr := h.fileView(ctx, form.Scope, form.Path, nil); freshErr == nil {
+			fresh.Routes = routes
 			web.Render(w, r, http.StatusOK, components.FilePoll(fresh, true))
 			return
 		}

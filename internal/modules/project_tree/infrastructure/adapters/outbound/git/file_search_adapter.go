@@ -134,7 +134,7 @@ func childFiles(ctx context.Context, dir string) ([]string, error) {
 // listRepoFiles runs git to list the files of the repository that holds root. It returns gitRefused
 // when git refuses root.
 func listRepoFiles(ctx context.Context, root string) ([]string, error) {
-	listed, err := runGit(ctx, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	listed, err := runGit(ctx, root, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func listRepoFiles(ctx context.Context, root string) ([]string, error) {
 		return nil, gitRefused{stderr: listed.Stderr}
 	}
 	// --cached also lists tracked files that were deleted from the worktree.
-	deleted, err := runGit(ctx, root, "ls-files", "-z", "--deleted")
+	deleted, err := runGit(ctx, root, "-c", "core.fsmonitor=false", "ls-files", "-z", "--deleted")
 	if err != nil {
 		return nil, err
 	}

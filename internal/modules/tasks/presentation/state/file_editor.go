@@ -38,6 +38,8 @@ type FileEditor struct {
 	EOL       string
 	Error     string
 	Unchanged bool
+	// Notice says why a save is not committed, when the file was saved anyway (an older irelay node).
+	Notice string
 }
 
 // FormID is the form of the editor: the element a poll replaces, morphed, when the file changed under a clean draft.

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"iworkflow/internal/modules/project_tree/domain/models"
@@ -31,6 +32,9 @@ const (
 	codegraphWaitDelay  time.Duration = 2 * time.Second
 	defaultSyncTimeout  time.Duration = 15 * time.Second
 	defaultQueryTimeout time.Duration = 5 * time.Second
+	// codegraphSyncInterval is how long a sync of a root is reused. A search within it asks the index as the last sync left
+	// it, so a search does not start `codegraph sync` every time, and a failed sync is not retried on every search either.
+	codegraphSyncInterval time.Duration = 30 * time.Second
 )
 
 var errOutputTooLarge = errors.New("codegraph output exceeds the limit")
@@ -40,6 +44,19 @@ type codegraphClient struct {
 	binary       string
 	syncTimeout  time.Duration
 	queryTimeout time.Duration
+	now          func() time.Time
+
+	mu    sync.Mutex
+	roots map[string]*rootSync
+}
+
+// rootSync is the sync state of one root: slot holds one token while a sync of the root runs, so syncs of a root never
+// overlap, and the outcome of the last attempt is reused for codegraphSyncInterval.
+type rootSync struct {
+	slot   chan struct{}
+	tried  bool
+	at     time.Time
+	synced bool
 }
 
 func newCodegraphClient(cfg Config) *codegraphClient {
@@ -47,11 +64,52 @@ func newCodegraphClient(cfg Config) *codegraphClient {
 	if binary == "" {
 		binary = codegraphName
 	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
 	return &codegraphClient{
 		binary:       binary,
 		syncTimeout:  durationOr(cfg.CodegraphSyncTimeout, defaultSyncTimeout),
 		queryTimeout: durationOr(cfg.CodegraphQueryTimeout, defaultQueryTimeout),
+		now:          now,
+		roots:        map[string]*rootSync{},
 	}
+}
+
+// rootState returns the sync state of root, created on first use.
+func (c *codegraphClient) rootState(root string) *rootSync {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	state, ok := c.roots[root]
+	if !ok {
+		state = &rootSync{slot: make(chan struct{}, 1)}
+		c.roots[root] = state
+	}
+	return state
+}
+
+// ensureSynced freshens the index of root unless the last attempt is recent enough. Concurrent callers of one root wait for
+// the running sync and then reuse its outcome. It reports whether the index is usable; a cancelled wait or sync records
+// nothing, so the next search asks again.
+func (c *codegraphClient) ensureSynced(ctx context.Context, binary string, root string) bool {
+	state := c.rootState(root)
+	select {
+	case state.slot <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	defer func() { <-state.slot }()
+	now := c.now()
+	if state.tried && now.Sub(state.at) < codegraphSyncInterval {
+		return state.synced
+	}
+	_, err := c.run(ctx, binary, c.syncTimeout, "sync", "-q", root)
+	if ctx.Err() != nil {
+		return false
+	}
+	state.tried, state.at, state.synced = true, now, err == nil
+	return state.synced
 }
 
 // search answers from codegraph. ok is false when codegraph is not usable for root, so the caller falls
@@ -64,7 +122,7 @@ func (c *codegraphClient) search(ctx context.Context, root string, query models.
 	if err != nil {
 		return nil, false
 	}
-	if _, err := c.run(ctx, binary, c.syncTimeout, "sync", "-q", root); err != nil {
+	if !c.ensureSynced(ctx, binary, root) {
 		return nil, false
 	}
 	stdout, err := c.run(ctx, binary, c.queryTimeout,

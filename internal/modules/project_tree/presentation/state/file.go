@@ -13,6 +13,8 @@ import (
 type FileView struct {
 	Scope models.ProjectScope
 	Path  string
+	// Routes are the endpoints the editor posts to. Empty means the project tree's own (see ProjectFileRoutes).
+	Routes FileRoutes
 	// Draft is the text in the editor.
 	Draft string
 	// Loaded is the content on disk now.
@@ -62,7 +64,20 @@ func (v FileView) ConflictID() string {
 
 // ReloadURL is the editor of the file as it is on disk: the reload and discard action.
 func (v FileView) ReloadURL() string {
-	return FileBodyURL(v.ScopeWire(), v.Path)
+	return withQuery(v.routes().Body, scopeValues(v.ScopeWire(), v.Path))
+}
+
+// SaveURL is the endpoint the editor saves to.
+func (v FileView) SaveURL() string { return v.routes().Save }
+
+// StateURL is the endpoint the editor asks its state from.
+func (v FileView) StateURL() string { return v.routes().State }
+
+func (v FileView) routes() FileRoutes {
+	if v.Routes.Body == "" {
+		return ProjectFileRoutes()
+	}
+	return v.Routes
 }
 
 // Dirty reports whether the draft differs from the content the editor loaded. Line endings do not count, since the
