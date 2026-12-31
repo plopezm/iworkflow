@@ -3291,6 +3291,37 @@ form[data-task-finish].htmx-request > .submit-progress {
 }
 .task-search[hidden] {
   display: none;
+  pointer-events: none;
+}
+/* The window grows out of its center and shrinks back into it. display is held until the way out ends. */
+.task-search {
+  transition: display 0.24s allow-discrete;
+}
+.task-search-scrim {
+  transition: opacity 0.24s ease;
+}
+.task-search-dialog {
+  transform-origin: center;
+  transition: transform 0.24s cubic-bezier(0.4, 0, 0.7, 0.2), opacity 0.2s ease;
+}
+.task-search:not([hidden]) .task-search-dialog {
+  transition: transform 0.42s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.26s ease;
+}
+.task-search[hidden] .task-search-scrim {
+  opacity: 0;
+}
+.task-search[hidden] .task-search-dialog {
+  opacity: 0;
+  transform: scale(0.86);
+}
+@starting-style {
+  .task-search:not([hidden]) .task-search-scrim {
+    opacity: 0;
+  }
+  .task-search:not([hidden]) .task-search-dialog {
+    opacity: 0;
+    transform: scale(0.86);
+  }
 }
 .task-search-scrim {
   position: absolute;

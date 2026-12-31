@@ -228,6 +228,33 @@ module.exports = {
   name: 'task_file_search',
   tests: [
     {
+      name: 'buscador: se despliega desde el centro al abrir y se recoge al cerrar',
+      fn: async (ctx) => {
+        const { page } = ctx;
+        const { id } = await ready(ctx);
+        await ctx.goto(taskUrl(id));
+        await magnifier(page).waitFor({ timeout: 15000 });
+        // Reads the window on the frame after the change, while its transition is still running.
+        const motion = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const root = document.querySelector('[data-task-search]');
+          const dialog = root.querySelector('[role="dialog"]');
+          resolve({
+            display: getComputedStyle(root).display,
+            properties: dialog.getAnimations().map((a) => a.transitionProperty).sort(),
+            scale: new DOMMatrix(getComputedStyle(dialog).transform).a,
+          });
+        }))));
+        await pressDoubleShift(page);
+        const opening = await motion();
+        ctx.assert(opening.properties.includes('transform') && opening.scale < 1, `al abrir no crece: ${JSON.stringify(opening)}`);
+        await page.waitForTimeout(600);
+        await page.keyboard.press('Escape');
+        const closing = await motion();
+        ctx.assert(closing.display !== 'none' && closing.properties.includes('transform') && closing.scale < 1, `al cerrar no se recoge: ${JSON.stringify(closing)}`);
+        await searchWindow(page).waitFor({ state: 'hidden', timeout: 5000 });
+      },
+    },
+    {
       name: 'buscador: doble Shift y lupa abren la ventana; Escape la cierra y devuelve el foco a la lupa',
       fn: async (ctx) => {
         const { page } = ctx;
