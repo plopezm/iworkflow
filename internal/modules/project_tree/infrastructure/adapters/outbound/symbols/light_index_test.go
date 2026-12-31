@@ -133,3 +133,18 @@ func TestLightIndexIsCachedUntilTTLExpires(t *testing.T) {
 	clock.now = clock.now.Add(2 * time.Minute)
 	require.NotEmpty(t, searchLight(t, searcher, root, "NewName"), "stale index is refreshed after TTL")
 }
+
+func TestLightIndexReportsAGitFailureAndDoesNotCacheIt(t *testing.T) {
+	root := newGitRepo(t, map[string]string{"a.go": "package a\n\nfunc Target() {}\n"})
+	index := filepath.Join(root, ".git", "index")
+	good, err := os.ReadFile(index)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(index, []byte("corrupt"), 0o600))
+	searcher := symbols.NewSearcher(symbols.Config{CodegraphBinary: "codegraph-not-installed"})
+
+	_, err = searcher.Search(context.Background(), root, mustQuery(t, "Target", 10))
+	require.Error(t, err)
+
+	require.NoError(t, os.WriteFile(index, good, 0o600))
+	require.NotEmpty(t, searchLight(t, searcher, root, "Target"))
+}

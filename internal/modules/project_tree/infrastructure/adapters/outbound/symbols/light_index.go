@@ -120,14 +120,16 @@ func buildIndex(ctx context.Context, root string) ([]models.Symbol, error) {
 func gitListedFiles(ctx context.Context, root string) ([]string, error) {
 	//nolint:gosec // argv only: root is an absolute project path and no value goes through a shell.
 	cmd := exec.CommandContext(ctx, "git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	// The untranslated message is how "not a repository" is told apart from a repository git cannot list.
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
 	out, err := cmd.Output()
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("list files: %w", ctxErr)
 		}
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return nil, nil // not a git repository
+		if errors.As(err, &exitErr) && bytes.Contains(exitErr.Stderr, []byte("not a git repository")) {
+			return nil, nil
 		}
 		return nil, fmt.Errorf("list files with git: %w", err)
 	}
