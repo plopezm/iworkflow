@@ -57,6 +57,34 @@ func (u *GetTaskAttachment) Execute(ctx context.Context, id models.TaskID, attac
 	return models.TaskAttachmentContent{}, werrors.NotFound("adjunto " + attachmentID)
 }
 
+// attachedFolderDirs returns the folder of the files of a task as the one folder the agent may read: nil unless the task
+// has a file that is not an image. An image is read through the prompt and needs no folder, so a task with only images
+// gets no extra folder.
+func attachedFolderDirs(ctx context.Context, attachments outbound.TaskAttachmentRepository, storage outbound.AttachmentStorage, id models.TaskID) ([]string, error) {
+	stored, err := attachments.ListByTask(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !hasFileAttachment(stored) {
+		return nil, nil
+	}
+	folder, err := storage.AbsolutePath(id.String())
+	if err != nil {
+		return nil, werrors.Storage("no se pudo localizar la carpeta de adjuntos: " + err.Error())
+	}
+	return []string{folder}, nil
+}
+
+// hasFileAttachment reports whether one of the stored attachments is a file that is not an image.
+func hasFileAttachment(stored []models.StoredAttachment) bool {
+	for _, attachment := range stored {
+		if !models.IsAllowedImageMimeType(attachment.MimeType) {
+			return true
+		}
+	}
+	return false
+}
+
 // AttachmentCleanup removes the image metadata and the image folder of a task, best effort: failures
 // are logged and never returned to the use case that asks for the cleanup.
 type AttachmentCleanup struct {

@@ -435,7 +435,7 @@ func (u *StartTask) abandonClaim(ctx context.Context, id models.TaskID, createEr
 // are read before the agent starts, so a missing file never leaves a running agent without its prompt. The projects of
 // a multi-project task (projectsSection, empty otherwise) follow the prompt, then the related projects of the task are
 // described and allowed as folders of the agent. The files that are not images are named after them, with their
-// absolute paths, and their folder is allowed as one more folder of the agent.
+// absolute paths; their folder is among the folders of the agent (see the launch context).
 func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSection string) error {
 	ctx = onTaskNode(ctx, task)
 	agent := u.lifecycle.EffectiveAgent(ctx, task)
@@ -455,14 +455,9 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	if !task.IsRemote() {
 		related = u.related.Execute(ctx, task.ID)
 	}
+	// The folders of the agent come from the launch context: the related projects, then the folder of the attachments
+	// when a file is not an image (see PrepareRelatedLaunch).
 	options.AddDirs = related.AddDirs
-	if len(files) > 0 {
-		folder, folderErr := u.storage.AbsolutePath(task.ID.String())
-		if folderErr != nil {
-			return werrors.Storage("no se pudo localizar la carpeta de adjuntos: " + folderErr.Error())
-		}
-		options.AddDirs = append(options.AddDirs, folder)
-	}
 	if err = u.lifecycle.sessionBook.markPending(ctx, u.sessions, task.ID, u.clock()); err != nil {
 		return err
 	}

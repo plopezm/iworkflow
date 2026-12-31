@@ -226,35 +226,39 @@ func (r *resumeRepository) SetUsageLimit(_ context.Context, id models.TaskID, st
 
 // resumeFixture wires the resume use cases over the fakes and keeps the fakes for the assertions.
 type resumeFixture struct {
-	repo      *resumeRepository
-	lifecycle *application.TaskLifecycle
-	publisher *fakePublisher
-	runtime   *resumeRuntime
-	worktrees *fakeWorktree
-	settings  *fakeLaunchSettings
-	sink      *resumeSink
-	related   *fakeRelatedProjects
-	probe     *fakeRelatedProbe
+	repo        *resumeRepository
+	lifecycle   *application.TaskLifecycle
+	publisher   *fakePublisher
+	runtime     *resumeRuntime
+	worktrees   *fakeWorktree
+	settings    *fakeLaunchSettings
+	sink        *resumeSink
+	related     *fakeRelatedProjects
+	probe       *fakeRelatedProbe
+	attachments *fakeAttachments
+	storage     *fakeStorage
 }
 
 func newResumeFixture(tasks ...models.Task) *resumeFixture {
 	repo := newResumeRepository(tasks...)
 	lifecycle, publisher := newLifecycle(repo)
 	return &resumeFixture{
-		repo:      repo,
-		lifecycle: lifecycle,
-		publisher: publisher,
-		runtime:   newResumeRuntime(),
-		worktrees: &fakeWorktree{exists: true},
-		settings:  &fakeLaunchSettings{options: models.LaunchOptions{Runtime: chosenAgent()}},
-		sink:      &resumeSink{},
-		related:   newFakeRelatedProjects(),
-		probe:     &fakeRelatedProbe{},
+		repo:        repo,
+		lifecycle:   lifecycle,
+		publisher:   publisher,
+		runtime:     newResumeRuntime(),
+		worktrees:   &fakeWorktree{exists: true},
+		settings:    &fakeLaunchSettings{options: models.LaunchOptions{Runtime: chosenAgent()}},
+		sink:        &resumeSink{},
+		related:     newFakeRelatedProjects(),
+		probe:       &fakeRelatedProbe{},
+		attachments: &fakeAttachments{},
+		storage:     &fakeStorage{},
 	}
 }
 
 func (f *resumeFixture) resumeTask() *application.ResumeTask {
-	related := application.NewPrepareRelatedLaunch(application.NewListTaskRelatedProjects(f.related, relatedWorkspaces()), f.probe)
+	related := f.relatedLaunch()
 	return application.NewResumeTask(f.lifecycle, f.worktrees, f.runtime, f.settings, f.sink, related)
 }
 
@@ -300,4 +304,11 @@ func waitForSignal(t *testing.T, signal <-chan struct{}) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for the agent start")
 	}
+}
+
+// relatedLaunch is the launch context of the fixture: the related projects and the folder of the task's attachments.
+func (f *resumeFixture) relatedLaunch() *application.PrepareRelatedLaunch {
+	related := application.NewPrepareRelatedLaunch(application.NewListTaskRelatedProjects(f.related, relatedWorkspaces()), f.probe)
+	related.SetAttachments(f.attachments, f.storage)
+	return related
 }
