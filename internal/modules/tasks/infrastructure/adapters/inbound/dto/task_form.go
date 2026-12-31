@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -101,6 +102,7 @@ var ErrTaskFormTooLarge = formErr(msgTaskFormTooLarge, nil)
 // its limit: an image over the limit is refused with its name.
 func ParseTaskForm(w http.ResponseWriter, r *http.Request) (TaskForm, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	defer removeUploads(r)
 	values, files, err := readFormValues(r, ErrTaskFormTooLarge)
 	if err != nil {
 		return TaskForm{}, err
@@ -145,6 +147,17 @@ func projectBaseBranches(values url.Values, ids []string) map[string]string {
 		branches[id] = first(values, ProjectBaseBranchPrefix+id)
 	}
 	return branches
+}
+
+// removeUploads deletes the temporary files of a parsed multipart form; the parsers copy what they keep into memory. The
+// server removes only the files of the request it received, and a middleware hands the handler a copy of it.
+func removeUploads(r *http.Request) {
+	if r.MultipartForm == nil {
+		return
+	}
+	if err := r.MultipartForm.RemoveAll(); err != nil {
+		slog.Warn("could not delete the temporary files of an upload", "error", err)
+	}
 }
 
 // readFormValues reads a multipart form, or a url-encoded one (without files). A body over the bound of the form is

@@ -51,6 +51,7 @@ type SendMessageInput struct {
 // its limit, the same way the task form is read.
 func ParseMessageForm(w http.ResponseWriter, r *http.Request) (MessageForm, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	defer removeUploads(r)
 	values, files, err := readFormValues(r, ErrFormTooLarge)
 	if err != nil {
 		return MessageForm{}, err
@@ -84,6 +85,7 @@ func (f MessageForm) ToDomain() (SendMessageInput, error) {
 // post what the message route refuses. The mode is validated by ParseAgentModeForm.
 func ParseModeForm(w http.ResponseWriter, r *http.Request) (string, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	defer removeUploads(r)
 	values, _, err := readFormValues(r, ErrFormTooLarge)
 	if err != nil {
 		return "", err
