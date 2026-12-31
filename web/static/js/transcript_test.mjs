@@ -165,10 +165,13 @@ test('localizeTimes rewrites every posit under the root', () => {
   assert.notEqual(posit.title, '');
 });
 
-test('keepTypedAnswer vetoes the value of a field of a dialog only, so a refresh cannot erase what is typed', () => {
-  const inDialog = { closest: (sel) => (sel === '[data-dialog]' ? {} : null) };
-  const elsewhere = { closest: () => null };
-  assert.equal(mod.keepTypedAnswer('value', inDialog), false);
-  assert.equal(mod.keepTypedAnswer('value', elsewhere), undefined);
-  assert.equal(mod.keepTypedAnswer('class', inDialog), undefined);
+test('keepTypedAnswer keeps typed text only while its own dialog is asked', () => {
+  let request = '/dialogs/d1/answer';
+  const field = { closest: () => ({ getAttribute: () => request }) };
+  assert.equal(mod.keepTypedAnswer('value', field), undefined);
+  mod.rememberTypedAnswer({ target: field });
+  assert.equal(mod.keepTypedAnswer('value', field), false);
+  assert.equal(mod.keepTypedAnswer('class', field), undefined);
+  request = '/dialogs/d2/answer';
+  assert.equal(mod.keepTypedAnswer('value', field), undefined);
 });
