@@ -142,6 +142,13 @@ var (
 		De: "keine rechtzeitige Antwort: teilweise Ergebnisse",
 		Fr: "pas de réponse à temps : résultats partiels",
 	}
+	msgTaskSearchNoticeTruncated = i18n.Msg{
+		En: "partial results: only the first matches are shown",
+		Es: "resultados parciales: solo se muestran las primeras coincidencias",
+		Zh: "部分结果：仅显示前面的匹配",
+		De: "Teilergebnisse: nur die ersten Treffer werden angezeigt",
+		Fr: "résultats partiels : seules les premières correspondances sont affichées",
+	}
 	msgTaskSearchNoticeFailed = i18n.Msg{
 		En: "this project could not be searched",
 		Es: "no se pudo buscar en este proyecto",
@@ -212,6 +219,8 @@ func taskSearchNoticeText(ctx context.Context, status state.SearchStatus) string
 		return msgTaskSearchNoticeNeedsUpdate.T(ctx)
 	case state.SearchNoticeTimedOut:
 		return msgTaskSearchNoticeTimedOut.T(ctx)
+	case state.SearchNoticeTruncated:
+		return msgTaskSearchNoticeTruncated.T(ctx)
 	}
 	return msgTaskSearchNoticeFailed.T(ctx)
 }

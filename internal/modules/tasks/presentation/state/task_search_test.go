@@ -137,6 +137,24 @@ func TestNoticesReportEveryStateOfAProject(t *testing.T) {
 	}, statusesOf(results.Notices))
 }
 
+// A project whose file or content search dropped matches beyond its limit says so, once per project; a complete project
+// shows no such notice.
+func TestNoticesReportTruncatedResultsOfEachProject(t *testing.T) {
+	t.Parallel()
+	projects := []state.SearchProject{
+		{Name: "API", FilesTruncated: true},
+		{Name: "Web", ContentTruncated: true},
+		{Name: "Docs", Files: []state.SearchFile{{Path: "readme.md"}}},
+	}
+
+	results := state.BuildSearchResults("re", state.SearchAll, projects, nil)
+
+	assert.Equal(t, []state.SearchNotice{
+		{Project: "API", Status: state.SearchNoticeTruncated},
+		{Project: "Web", Status: state.SearchNoticeTruncated},
+	}, results.Notices)
+}
+
 func statusesOf(notices []state.SearchNotice) []state.SearchStatus {
 	out := make([]state.SearchStatus, 0, len(notices))
 	for _, notice := range notices {

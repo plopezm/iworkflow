@@ -17,8 +17,24 @@ import {
   keepTaskFiles,
   renderPanel,
   closeFile,
+  isFailedLoad,
+  shouldRetryLoad,
 } from './task_files_panel.js';
 import { keepClientState } from './ui.js';
+
+test('a tab editor load failed when it did not reach the server, timed out or answered with an error', () => {
+  assert.equal(isFailedLoad(null), true);
+  assert.equal(isFailedLoad(0), true);
+  assert.equal(isFailedLoad(404), true);
+  assert.equal(isFailedLoad(500), true);
+  assert.equal(isFailedLoad(200), false);
+});
+
+test('a failed editor load is asked again when the tab opens again, never over an editor with unsaved text', () => {
+  assert.equal(shouldRetryLoad({ failed: true, dirty: false }), true);
+  assert.equal(shouldRetryLoad({ failed: true, dirty: true }), false);
+  assert.equal(shouldRetryLoad({ failed: false, dirty: false }), false);
+});
 
 test('the open event is named iwf:open-file', () => {
   assert.equal(OPEN_FILE_EVENT, 'iwf:open-file');

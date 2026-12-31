@@ -43,6 +43,23 @@ func TestTaskSearchPortCopiesWhatEachProjectAnswered(t *testing.T) {
 		URL: "/tasks/" + fixture.task.ID.String() + "/related/" + fixture.apiScope + "/file?path=api%2Flogin.go&scope=" + fixture.apiScope}, related.Symbols[0])
 }
 
+// A file or content search cut at its limit keeps its truncation flags through the port, so the window can say the results
+// are partial.
+func TestTaskSearchPortCarriesTheTruncationOfEachProject(t *testing.T) {
+	t.Parallel()
+	fixture := newSearchFixture(t)
+	fixture.files.results[fixture.apiScope] = projecttreemodels.SearchEverywhereResult{FilesTruncated: true, ContentTruncated: true}
+	port := &taskSearchPort{inner: fixture.search}
+
+	projects, err := port.Search(context.Background(), fixture.task.ID, "login")
+
+	require.NoError(t, err)
+	require.Len(t, projects, 2)
+	assert.False(t, projects[0].FilesTruncated)
+	assert.True(t, projects[1].FilesTruncated)
+	assert.True(t, projects[1].ContentTruncated)
+}
+
 // A node that is offline keeps its flag through the port, so the window can say why the project has no results.
 func TestTaskSearchPortKeepsTheStateOfAProject(t *testing.T) {
 	t.Parallel()

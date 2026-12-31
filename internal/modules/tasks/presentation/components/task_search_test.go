@@ -93,6 +93,23 @@ func TestTaskSearchReplyMarksTheQueryAndFilterItAnswers(t *testing.T) {
 	assert.Contains(t, reply, `data-cat="content"`)
 }
 
+// The partial results notice is shown per project in each language of the window.
+func TestTaskSearchResultsShowsThePartialResultsNoticeInEveryLanguage(t *testing.T) {
+	t.Parallel()
+	cases := map[i18n.Locale]string{
+		i18n.En: "API: partial results: only the first matches are shown",
+		i18n.Es: "API: resultados parciales: solo se muestran las primeras coincidencias",
+		i18n.Zh: "API: 部分结果：仅显示前面的匹配",
+		i18n.De: "API: Teilergebnisse: nur die ersten Treffer werden angezeigt",
+		i18n.Fr: "API: résultats partiels : seules les premières correspondances sont affichées",
+	}
+	for locale, want := range cases {
+		results := state.BuildSearchResults("login", state.SearchAll, []state.SearchProject{{Name: "API", FilesTruncated: true}}, nil)
+		html := renderIn(t, locale, components.TaskSearchResults(searchReply(results)))
+		assert.Contains(t, html, want, "the notice in %v", locale)
+	}
+}
+
 func TestTaskSearchResultsSaysWhenNothingMatches(t *testing.T) {
 	t.Parallel()
 	results := state.BuildSearchResults("zzz", state.SearchAll, nil, nil)

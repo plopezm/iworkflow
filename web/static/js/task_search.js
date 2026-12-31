@@ -26,6 +26,7 @@ const ROOT = '[data-task-search]';
 const INPUT = '[data-task-search-input]';
 const CAT_INPUT = '[data-task-search-cat-input]';
 const RESULTS = '[data-task-search-results]';
+const REPLY = '[data-search-reply]';
 const PREVIEW = '[data-task-search-preview]';
 const OPTION = '[data-task-search-option]';
 const CATEGORIES = ['all', 'files', 'content', 'symbols', 'actions'];
@@ -194,8 +195,17 @@ function setCategory(root, category) {
   query?.focus();
 }
 
+// The options on the screen answer the query and the filter typed now. While a new answer is pending, or the new search
+// failed, the list still shows the answer of an older query: its options must not run.
+function listAnswersNow(root) {
+  const reply = root.querySelector(REPLY)?.dataset;
+  const now = { q: inputOf(root)?.value ?? '', cat: currentCategory(root) };
+  return isCurrentReply(reply ? { q: reply.q, cat: reply.cat } : null, now);
+}
+
 /** Runs an option: an action clicks its control of the page; a file opens in the file panel of the task. */
 function activate(root, option) {
+  if (!listAnswersNow(root)) return;
   if (option.dataset.searchAction) {
     const selector = ACTION_TARGETS[option.dataset.searchAction];
     const page = pageOf(root);

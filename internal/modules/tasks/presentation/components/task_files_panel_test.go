@@ -72,6 +72,21 @@ func TestTaskFilesPanelHasDividerTabBarAndTabTemplate(t *testing.T) {
 	assert.Contains(t, html, "data-confirm-close", "closing a tab with unsaved changes asks first")
 }
 
+// A tab whose editor did not load shows the error and a retry button: the panel carries them as a template in the language of
+// the request, and task_files_panel.js clones it into the body of the tab.
+func TestTaskFilesPanelCarriesTheLoadFailureWithItsRetry(t *testing.T) {
+	t.Parallel()
+	es := renderIn(t, i18n.Es, components.TaskFilesPanel(filesView("sc1")))
+	en := renderIn(t, i18n.En, components.TaskFilesPanel(filesView("sc1")))
+
+	assert.Contains(t, es, "<template data-task-file-error>")
+	assert.Contains(t, es, "data-task-file-retry")
+	assert.Contains(t, es, "No se pudo cargar el fichero.")
+	assert.Contains(t, es, "Reintentar")
+	assert.Contains(t, en, "The file could not be loaded.")
+	assert.Contains(t, en, "Retry")
+}
+
 func TestTaskFilesPanelTextsFollowTheLanguage(t *testing.T) {
 	t.Parallel()
 	es := renderIn(t, i18n.Es, components.TaskFilesPanel(filesView("sc1")))

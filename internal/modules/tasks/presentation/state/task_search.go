@@ -51,6 +51,7 @@ const (
 	SearchNoticeOffline     SearchStatus = "offline"
 	SearchNoticeNeedsUpdate SearchStatus = "needs_update"
 	SearchNoticeTimedOut    SearchStatus = "timed_out"
+	SearchNoticeTruncated   SearchStatus = "truncated"
 	SearchNoticeFailed      SearchStatus = "failed"
 )
 
@@ -299,6 +300,7 @@ func noticesOf(project SearchProject) []SearchNotice {
 	add(SearchNoticeOffline, project.NodeOffline)
 	add(SearchNoticeNeedsUpdate, project.NodeNeedsUpdate)
 	add(SearchNoticeTimedOut, project.TimedOut)
+	add(SearchNoticeTruncated, project.FilesTruncated || project.ContentTruncated)
 	add(SearchNoticeFailed, project.Failed)
 	return notices
 }

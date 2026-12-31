@@ -38,6 +38,12 @@ export function isSafeFileUrl(url) {
   );
 }
 
+/** A load of a tab's editor failed when it got no answer, or the answer was not a success (a 4xx or a 5xx). */
+export const isFailedLoad = (status) => !Number.isInteger(status) || status < 200 || status >= 300;
+
+/** A failed load is asked again when its tab opens again, never over an editor with unsaved text. */
+export const shouldRetryLoad = ({ failed, dirty }) => failed === true && dirty !== true;
+
 // A tab is what the panel keeps of a file: its key (identity), title and URL.
 function validTab(item) {
   if (!item || typeof item !== 'object') return null;
@@ -200,6 +206,22 @@ function loadBody(body, url) {
   requestFrom(body, 'GET', url, { target: body, swap: 'morph:innerHTML' });
 }
 
+// A failed load shows its error and a retry button in the body. A body that holds an editor keeps it: a failure never
+// replaces the text of the file, saved or unsaved.
+function showLoadFailure(body) {
+  if (editorOf(body)) return;
+  const template = body.closest('[data-task-files]')?.querySelector('template[data-task-file-error]');
+  if (!template) return;
+  body.replaceChildren(template.content.cloneNode(true));
+  body.setAttribute('data-load-failed', '');
+}
+
+// A body whose load failed asks again, unless its editor holds unsaved text.
+function retryLoad(body) {
+  if (!shouldRetryLoad({ failed: body.hasAttribute('data-load-failed'), dirty: isDirtyBody(body) })) return;
+  loadBody(body, body.dataset.url);
+}
+
 /** Brings the tabs, the bodies, the active tab, the dirty markers and the visibility of one panel in line with storage. */
 // A dirty editor whose file storage no longer lists is listed again, with the url and title its body was opened with.
 // Another browser tab may have closed the file, but its unsaved text stays selectable and closable here.
@@ -294,6 +316,9 @@ function scrollToLine(panel, key) {
 export function openFile(panel, file) {
   const taskId = panel.dataset.taskId;
   writeState(taskId, openTab(readState(taskId), file));
+  // A tab that is opened again asks for its editor again when the last load of it failed.
+  const existing = bodyOf(panel, file.key);
+  if (existing) retryLoad(existing);
   if (file.line !== null) pendingOf(panel).set(file.key, file.line);
   panel.removeAttribute('data-mobile-hidden');
   restoreWidth(panel);
@@ -400,6 +425,12 @@ function installDivider() {
 function installClicks() {
   document.addEventListener('click', (event) => {
     const target = event.target;
+    const retry = target?.closest?.('[data-task-file-retry]');
+    if (retry) {
+      const body = retry.closest('[data-task-file-body]');
+      if (body) retryLoad(body);
+      return;
+    }
     const reopen = target?.closest?.('[data-task-files-reopen]');
     if (reopen) {
       const panel = document.getElementById(reopen.dataset.target);
@@ -441,6 +472,22 @@ export function installTaskFiles() {
     const body = event.target?.closest?.('[data-task-file-body]');
     if (body) reloadAfterSave.add(body);
   });
+  // A 4xx or 5xx answer to an editor load is swapped in by the shell (ui.js responseHandling), so it is refused before the
+  // swap and the body shows the error instead. A request that got no answer, or timed out, fails its body the same way.
+  document.body.addEventListener('htmx:beforeSwap', (event) => {
+    const body = event.detail?.target;
+    if (!(body instanceof Element) || !body.matches('[data-task-file-body]')) return;
+    const status = event.detail?.xhr?.status;
+    if (status === undefined || !isFailedLoad(status)) return;
+    event.detail.shouldSwap = false;
+    showLoadFailure(body);
+  });
+  for (const name of ['htmx:sendError', 'htmx:timeout']) {
+    document.body.addEventListener(name, (event) => {
+      const body = event.target;
+      if (body instanceof Element && body.matches('[data-task-file-body]')) showLoadFailure(body);
+    });
+  }
   // Every swap settles here. An editor that loaded or changed just scrolls to its pending line; an editor that came back
   // empty was saved (load it again) or cancelled (its tab closes). Other swaps restore the panels they carry.
   document.body.addEventListener('htmx:afterSettle', (event) => {
@@ -450,6 +497,7 @@ export function installTaskFiles() {
     const panel = body?.closest('[data-task-files]');
     if (body && panel) {
       const key = body.dataset.key;
+      body.removeAttribute('data-load-failed');
       if (isEmptyBody(body)) {
         if (reloadAfterSave.has(body)) {
           reloadAfterSave.delete(body);

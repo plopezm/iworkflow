@@ -187,6 +187,14 @@ async function openFileFromSearch(ctx, { query, filter = 'files', label }) {
   await editor(page).waitFor({ state: 'visible', timeout: 10000 });
 }
 
+// Opens the window on a file that is already open, through its query and filter, and presses Enter on its hit.
+async function reopenFromSearch(page, { query, label }) {
+  await pressDoubleShift(page);
+  await category(page, 'files').click();
+  await searchUntil(page, query, searchOption(page, label));
+  await searchInput(page).press('Enter');
+}
+
 const worktreeFile = (worktree, rel) => fs.readFileSync(path.join(worktree, rel), 'utf8');
 
 async function waitForValue(locator, expected, timeout = 12000) {
@@ -350,6 +358,97 @@ module.exports = {
         await waitForValue(editor(page), worktreeFile(worktree, FILES.fuzzy));
         ctx.assert(await searchWindow(page).count() === 0, 'la ventana debe cerrarse al abrir el fichero');
         ctx.assert(pageErrors(ctx).length === 0, `errores de página: ${pageErrors(ctx).join(' | ')}`);
+      },
+    },
+    {
+      name: 'buscador: Enter con una búsqueda pendiente o fallida no abre el resultado de la búsqueda anterior',
+      fn: async (ctx) => {
+        const { page } = ctx;
+        const { id } = await ready(ctx);
+        await ctx.goto(taskUrl(id));
+        await magnifier(page).waitFor({ timeout: 15000 });
+        await pressDoubleShift(page);
+        await category(page, 'files').click();
+        await searchUntil(page, 'pfz', searchOption(page, 'panel_ficheros_zeta.md'));
+        // The answers of the window's searches are held: the list keeps the answer of 'pfz' while 'pfzx' is pending.
+        const held = [];
+        await page.route(/\/search\?/, (route) => {
+          held.push(route);
+        });
+        try {
+          await searchInput(page).fill('pfzx');
+          await waitUntil(() => held.length > 0, 'la búsqueda nueva no llegó al servidor');
+          await searchInput(page).press('Enter');
+          await page.waitForTimeout(300);
+          ctx.assert(await panel(page).count() === 0, 'Enter con una búsqueda pendiente abrió el resultado de la búsqueda anterior');
+          ctx.assert(await searchWindow(page).count() === 1, 'la ventana debe seguir abierta mientras la búsqueda está pendiente');
+
+          // The search of 'pfzx' fails: the list still answers 'pfz', so Enter opens nothing.
+          for (const route of held.splice(0)) await route.abort();
+          await page.waitForTimeout(300);
+          await searchInput(page).press('Enter');
+          await page.waitForTimeout(300);
+          ctx.assert(await panel(page).count() === 0, 'Enter tras una búsqueda fallida abrió el resultado de la búsqueda anterior');
+        } finally {
+          await page.unroute(/\/search\?/);
+        }
+        // Once the answer of the typed query is shown, Enter opens its hit.
+        await searchUntil(page, 'pfz', searchOption(page, 'panel_ficheros_zeta.md'));
+        await searchInput(page).press('Enter');
+        await panel(page).waitFor({ state: 'visible', timeout: 10000 });
+        ctx.assert(await panelTabs(page).filter({ hasText: 'panel_ficheros_zeta.md' }).count() === 1, 'Enter con la búsqueda vigente debe abrir el fichero');
+      },
+    },
+    {
+      name: 'panel de ficheros: un fallo al cargar el editor muestra el error con reintento; reabrir reintenta y no descarta un editor sucio',
+      fn: async (ctx) => {
+        const { page } = ctx;
+        const { id, worktree } = await ready(ctx);
+        await ctx.goto(taskUrl(id));
+        await magnifier(page).waitFor({ timeout: 15000 });
+        // The editor loads are answered with a 500 while `failing` is set; the others reach the server.
+        let failing = true;
+        let loads = 0;
+        await page.route(/\/tasks\/[^/]+\/file\?/, (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          loads += 1;
+          return failing ? route.fulfill({ status: 500, contentType: 'text/plain', body: '' }) : route.continue();
+        });
+        const retry = () => panel(page).locator('[data-task-file-body] [data-task-file-retry]').first();
+        try {
+          await pressDoubleShift(page);
+          await category(page, 'files').click();
+          await searchUntil(page, 'pfz', searchOption(page, 'panel_ficheros_zeta.md'));
+          await searchInput(page).press('Enter');
+          await panel(page).waitFor({ state: 'visible', timeout: 10000 });
+          await panel(page).locator('[data-task-file-body] [role="alert"]').first().waitFor({ state: 'visible', timeout: 10000 });
+          await retry().waitFor({ state: 'visible', timeout: 10000 });
+          ctx.assert(await panelTabs(page).filter({ hasText: 'panel_ficheros_zeta.md' }).count() === 1, 'el fallo al cargar no debe cerrar la pestaña');
+          ctx.assert(await panel(page).locator('[data-task-file-body] textarea').count() === 0, 'sin editor cargado no debe haber textarea');
+
+          // Opening the file again while it still fails asks again, and the error stays.
+          const asked = loads;
+          await reopenFromSearch(page, { query: 'pfz', label: 'panel_ficheros_zeta.md' });
+          await waitUntil(() => loads > asked, 'reabrir el fichero no volvió a pedir el editor');
+          await retry().waitFor({ state: 'visible', timeout: 10000 });
+
+          // The retry button asks again; the answer is the editor with the text of the file.
+          failing = false;
+          await retry().click();
+          await editor(page).waitFor({ state: 'visible', timeout: 10000 });
+          await waitForValue(editor(page), worktreeFile(worktree, FILES.fuzzy));
+
+          // An editor with unsaved text is never discarded: reopening the file does not load it again.
+          await editor(page).fill('texto sin guardar\n');
+          failing = true;
+          const before = loads;
+          await reopenFromSearch(page, { query: 'pfz', label: 'panel_ficheros_zeta.md' });
+          await page.waitForTimeout(500);
+          ctx.assert(loads === before, 'un editor con cambios no debe volver a cargarse al reabrir');
+          ctx.assert(await editor(page).inputValue() === 'texto sin guardar\n', 'el texto sin guardar se perdió al reabrir');
+        } finally {
+          await page.unroute(/\/tasks\/[^/]+\/file\?/);
+        }
       },
     },
     {

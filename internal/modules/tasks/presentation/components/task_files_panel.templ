@@ -1,6 +1,9 @@
 package components
 
-import "iworkflow/internal/modules/tasks/presentation/state"
+import (
+	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/tasks/presentation/state"
+)
 
 // taskFilesID is the panel of one page instance of a task: scoped, so two tabs of the same task never share it.
 func taskFilesID(view state.TaskDetailView) string {
@@ -40,6 +43,12 @@ templ TaskFilesPanel(view state.TaskDetailView) {
 				<button type="button" role="tab" class="task-file-title" data-task-file-select></button>
 				<span class="task-file-dirty" data-task-file-dirty hidden title={ msgTaskFilesDirty.T(ctx) } aria-label={ msgTaskFilesDirty.T(ctx) }>●</span>
 				<button type="button" class="dock-tab-close" aria-label={ msgTaskFilesClose.T(ctx) } data-task-file-close>×</button>
+			</div>
+		</template>
+		<template data-task-file-error>
+			<div class="task-file-error" role="alert">
+				@shared.ErrorText(msgTaskFilesLoadFailed.T(ctx))
+				<button type="button" class="btn-secondary btn-compact px-2 py-1 text-xs" data-task-file-retry>{ msgTaskFilesRetry.T(ctx) }</button>
 			</div>
 		</template>
 	</section>
