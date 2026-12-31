@@ -91,7 +91,7 @@ async function openDiff(ctx) {
 
 async function openActions(ctx) {
   const page = ctx.page;
-  await page.getByText('Acciones', { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Acciones', exact: true }).first().click();
   await sleep(300);
 }
 

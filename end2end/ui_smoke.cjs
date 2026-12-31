@@ -167,7 +167,7 @@ let page;
   await page.getByText('Pendiente de revisión').first().waitFor();
   step('finalizada: pendiente de revisión');
 
-  await page.getByText('Acciones', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Acciones', exact: true }).click();
   await page.getByRole('button', { name: 'Ver diff' }).click();
   await page.locator('.dock-tab', { hasText: /^.*Diff/ }).waitFor();
   await page.waitForURL(/\/diff$/);
@@ -177,7 +177,7 @@ let page;
   await page.screenshot({ path: process.env.SMOKE_SCREENSHOT || path.join(process.env.SMOKE_TMP_DIR || os.tmpdir(), 'ui-review.png'), fullPage: true });
   await page.locator('.dock-tab[title="Tarea desde el navegador"]').click();
 
-  await page.getByText('Acciones', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Acciones', exact: true }).click();
   if (process.env.SMOKE_ACTIONS_SCREENSHOT) await page.screenshot({ path: process.env.SMOKE_ACTIONS_SCREENSHOT });
   const pagesBefore = page.context().pages().length;
   await page.getByRole('link', { name: 'Abrir terminal' }).click();
@@ -187,7 +187,7 @@ let page;
   await page.locator('.dock-tab[title="Tarea desde el navegador"]').click();
   step('abrir terminal de la tarea abre una pestaña (sin ventana nueva)');
 
-  await page.getByText('Acciones', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Acciones', exact: true }).click();
   await page.getByRole('button', { name: 'Merge' }).click();
   // Merge asks first (hx-confirm, the shared confirm dialog); its Confirmar integrates the branch.
   await page.locator('dialog[data-confirm-dialog][open]').getByRole('button', { name: 'Confirmar' }).click();

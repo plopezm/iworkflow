@@ -137,7 +137,7 @@ module.exports = {
         const prompt = `mddiff-${tag}`;
         await taskDetail(ctx, 'mddiff', prompt, { start: true });
         await ctx.page.getByText(`eco: ${prompt}`).first().waitFor({ timeout: 25000 });
-        await ctx.page.getByText('Acciones', { exact: true }).first().click();
+        await ctx.page.getByRole('tab', { name: 'Acciones', exact: true }).first().click();
         await ctx.page.getByRole('button', { name: 'Ver diff' }).click();
         await ctx.page.waitForURL(/\/tasks\/[0-9a-f-]{36}\/diff$/, { timeout: 15000 });
         await resetMode(ctx);

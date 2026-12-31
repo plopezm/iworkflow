@@ -612,7 +612,8 @@ body.dock-resizing .xterm {
 }
 /* A file panel's divider drags the width on a wide screen, and the task panel steps aside while files are open. */
 @media (min-width: 768px) {
-  .task-files:not([hidden]) + [data-collapse-root] {
+  /* ~, not +: the search window of the task sits between the file panel and the task panel. */
+  .task-files:not([hidden]) ~ [data-collapse-root] {
     display: none;
   }
 }

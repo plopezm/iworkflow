@@ -13,11 +13,13 @@ import { registerMorphNodeHook } from './morph_hooks.js';
 export const DOUBLE_SHIFT_MS = 400;
 export const PREVIEW_SWAP = 'morph:innerHTML';
 
-// The control of each action of the window, in the page of the task. The window runs it with a click.
+// The control of each action of the window, in the page of the task. The window runs it with a click. The window's own
+// option carries the same data-search-action, so the selector leaves the options out: the click must reach the page control.
+const NOT_OPTION = ':not([data-task-search-option])';
 export const ACTION_TARGETS = Object.freeze({
-  changes: '[data-search-action="changes"]',
-  'open-with': '[data-search-action="open-with"]',
-  terminal: 'a[data-dock-link][href$="/terminal"]',
+  changes: `[data-search-action="changes"]${NOT_OPTION}`,
+  'open-with': `[data-search-action="open-with"]${NOT_OPTION}`,
+  terminal: `a[data-dock-link][href$="/terminal"]${NOT_OPTION}`,
 });
 
 const ROOT = '[data-task-search]';

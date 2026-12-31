@@ -124,6 +124,13 @@ test('the actions of the window are the tab, the terminal and the IDE, and never
   }
 });
 
+test('an action selector never matches a result option of the window, which carries the same data-search-action', () => {
+  // The changes tab and the window's own "Ver cambios" option share the attribute; the click must reach the tab, not the option.
+  for (const selector of Object.values(ACTION_TARGETS)) {
+    assert.match(selector, /:not\(\[data-task-search-option\]\)$/, selector);
+  }
+});
+
 test('the preview swaps by morph only', () => {
   assert.equal(PREVIEW_SWAP, 'morph:innerHTML');
 });
