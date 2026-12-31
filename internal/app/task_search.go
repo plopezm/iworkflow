@@ -264,15 +264,16 @@ func (s *taskSearch) searchProject(ctx context.Context, id tasksmodels.TaskID, p
 	return group
 }
 
-// recordFailure sets the flag that matches err. A deadline of the project (not of the whole search) is a timeout.
+// recordFailure sets the flag that matches err. A deadline, of the project or of its node call, is a timeout: it is read
+// before the offline state, so a node that is slow is never reported as offline (R3-002).
 func (g *TaskSearchProject) recordFailure(projectCtx context.Context, project searchProject, err error) {
 	switch {
+	case errors.Is(projectCtx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
+		g.TimedOut = true
 	case errors.Is(err, projecttreeerrors.NodeOffline()):
 		g.NodeOffline = true
 	case errors.Is(err, projecttreeerrors.NodeNeedsUpdate()):
 		g.NodeNeedsUpdate = true
-	case errors.Is(projectCtx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
-		g.TimedOut = true
 	default:
 		slog.Warn("a project could not be searched", "project", project.scope.Wire(), "error", err)
 		g.Failed = true

@@ -17,6 +17,7 @@ templ TaskDetailPage(view state.TaskDetailView, tabs state.TaskTabs, actionsBody
 					@components.TaskHeader(view)
 				</div>
 				if view.Task.Stage != state.StageBacklog {
+					@components.TaskSearchButton(view)
 					@components.TaskFilesReopen(view)
 					<button
 						type="button"
@@ -43,6 +44,7 @@ templ TaskDetailPage(view state.TaskDetailView, tabs state.TaskTabs, actionsBody
 		</div>
 		if view.Task.Stage != state.StageBacklog {
 			@components.TaskFilesPanel(view)
+			@components.TaskSearchWindow(view)
 			@coreui.CollapsePanel(coreui.CollapsePanelProps{
 				Side:       coreui.RightPanel,
 				Open:       true,

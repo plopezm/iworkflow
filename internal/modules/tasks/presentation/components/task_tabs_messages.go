@@ -40,16 +40,17 @@ func taskTabItems(ctx context.Context, tabs state.TaskTabs) []coreui.TabItem {
 	}
 	items := make([]coreui.TabItem, 0, len(labels))
 	for _, tab := range labels {
-		items = append(items, coreui.TabItem{
-			ID:    tab.id,
-			Label: tab.label,
-			Attrs: templ.Attributes{
-				"hx-get":    tabs.Path(tab.id),
-				"hx-target": "#" + tabs.RegionID(),
-				"hx-swap":   "morph:outerHTML",
-				// Morph keeps the panes' DOM (open menus, scroll, focus) when the strip switches the active tab.
-			},
-		})
+		attrs := templ.Attributes{
+			"hx-get":    tabs.Path(tab.id),
+			"hx-target": "#" + tabs.RegionID(),
+			"hx-swap":   "morph:outerHTML",
+			// Morph keeps the panes' DOM (open menus, scroll, focus) when the strip switches the active tab.
+		}
+		// The search window switches to the changes tab through this button (task_search.js).
+		if tab.id == state.TaskTabChanges {
+			attrs["data-search-action"] = "changes"
+		}
+		items = append(items, coreui.TabItem{ID: tab.id, Label: tab.label, Attrs: attrs})
 	}
 	return items
 }

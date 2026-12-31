@@ -1,0 +1,151 @@
+package components
+
+import (
+	shared "iworkflow/internal/core/components"
+	"iworkflow/internal/modules/tasks/presentation/state"
+)
+
+// TaskSearchButton is the magnifier of a running task. It opens the search window of its page (task_search.js).
+templ TaskSearchButton(view state.TaskDetailView) {
+	<button
+		type="button"
+		class="btn-secondary btn-compact px-2 py-1 text-xs"
+		aria-haspopup="dialog"
+		aria-label={ msgTaskSearchOpen.T(ctx) }
+		title={ msgTaskSearchOpen.T(ctx) + " (⇧⇧)" }
+		data-task-search-open
+		data-target={ taskSearchID(view) }
+	>⌕ { msgTaskSearchOpen.T(ctx) }</button>
+}
+
+// TaskSearchWindow is the search window of a running task, hidden until it opens: a dialog over the page with the filters,
+// the query, the results on the left and the preview on the right. The query asks the results by morph; the window is
+// scoped to its page instance, and task_search.js opens it on the focused or visible task.
+templ TaskSearchWindow(view state.TaskDetailView) {
+	<div id={ taskSearchID(view) } class="task-search" data-task-search data-task-id={ view.Task.ID } hidden>
+		<div class="task-search-scrim" aria-hidden="true" data-task-search-close></div>
+		<div class="task-search-dialog" role="dialog" aria-modal="true" aria-label={ msgTaskSearchTitle.T(ctx) }>
+			<div class="task-search-cats" role="group" aria-label={ msgTaskSearchCategory.T(ctx) }>
+				for _, category := range state.SearchCategories {
+					<button type="button" class="task-search-cat" aria-pressed={ taskSearchBool(category == state.SearchAll) } data-task-search-cat={ string(category) }>{ taskSearchCategoryLabel(ctx, category) }</button>
+				}
+			</div>
+			<div class="task-search-query">
+				<input
+					type="search"
+					name="q"
+					class="task-search-input"
+					role="combobox"
+					aria-expanded="true"
+					aria-autocomplete="list"
+					aria-controls={ taskSearchListID(view.Scope) }
+					aria-label={ msgTaskSearchInput.T(ctx) }
+					placeholder={ msgTaskSearchPlaceholder.T(ctx) }
+					autocomplete="off"
+					spellcheck="false"
+					data-task-search-input
+					hx-get={ TaskSearchPath(view.Task.ID, view.Scope) }
+					hx-trigger="input changed delay:200ms, iwf-task-search-run"
+					hx-include="[data-task-search-cat-input]"
+					hx-target={ "#" + taskSearchResultsID(view.Scope) }
+					hx-swap="morph:innerHTML"
+					hx-sync="this:queue last"
+				/>
+				<input type="hidden" name="cat" value="all" data-task-search-cat-input/>
+			</div>
+			<div class="task-search-body">
+				<div id={ taskSearchResultsID(view.Scope) } class="task-search-results" data-task-search-results>
+					@TaskSearchResults(TaskSearchReply{TaskID: view.Task.ID, Scope: view.Scope, Results: state.BuildSearchResults("", state.SearchAll, nil, nil)})
+				</div>
+				<div id={ taskSearchPreviewID(view.Scope) } class="task-search-preview" role="region" aria-label={ msgTaskSearchPreview.T(ctx) } data-task-search-preview>
+					<p class="task-search-hint">{ msgTaskSearchPreviewHint.T(ctx) }</p>
+				</div>
+			</div>
+			<div class="task-search-foot">
+				<span class="task-search-key"><kbd>↑↓</kbd> { msgTaskSearchKeyMove.T(ctx) }</span>
+				<span class="task-search-key"><kbd>Enter</kbd> { msgTaskSearchKeyOpen.T(ctx) }</span>
+				<span class="task-search-key"><kbd>Tab</kbd> { msgTaskSearchKeyCategory.T(ctx) }</span>
+				<span class="task-search-key"><kbd>Esc</kbd> { msgTaskSearchKeyEscape.T(ctx) }</span>
+				<button type="button" class="btn-secondary btn-compact ml-auto px-2 py-1 text-xs" data-task-search-close>{ msgTaskSearchClose.T(ctx) }</button>
+			</div>
+		</div>
+	</div>
+}
+
+// TaskSearchResults is the answer of the results endpoint: the list of options grouped by category and project, the states
+// of the projects, and the hint, the empty state or the error. The list is always there, so the window's combobox keeps its
+// listbox.
+templ TaskSearchResults(reply TaskSearchReply) {
+	<div class="task-search-reply" data-search-reply data-q={ reply.Query } data-cat={ string(reply.Results.Category) }>
+		if reply.Error != "" {
+			@shared.ErrorText(reply.Error)
+		}
+		<ul id={ taskSearchListID(reply.Scope) } role="listbox" aria-label={ msgTaskSearchResults.T(ctx) } class="task-search-list" data-task-search-list>
+			for _, row := range taskSearchRows(ctx, reply) {
+				if row.Kind == taskSearchRowCategory {
+					<li role="presentation" class="task-search-group">{ row.Text }</li>
+				} else if row.Kind == taskSearchRowProject {
+					<li role="presentation" class="task-search-project">{ row.Text }</li>
+				} else if row.Item.Action != "" {
+					<li id={ row.ID } role="option" aria-selected={ taskSearchBool(row.Selected) } class="task-search-option" data-task-search-option data-search-action={ row.Item.Action }>
+						<span class="task-search-label">
+							for _, segment := range row.Segments {
+								if segment.Hit {
+									<mark class="task-search-hit">{ segment.Text }</mark>
+								} else {
+									{ segment.Text }
+								}
+							}
+						</span>
+					</li>
+				} else {
+					<li id={ row.ID } role="option" aria-selected={ taskSearchBool(row.Selected) } class="task-search-option" data-task-search-option data-task-id={ reply.TaskID } data-scope={ row.Item.Scope } data-key={ row.Item.Key } data-title={ row.Item.Title } data-url={ row.Item.URL } data-line={ taskSearchLine(row.Item.Line) } data-path={ row.Item.Path } data-kind={ row.Item.Kind }>
+						<span class="task-search-label">
+							for _, segment := range row.Segments {
+								if segment.Hit {
+									<mark class="task-search-hit">{ segment.Text }</mark>
+								} else {
+									{ segment.Text }
+								}
+							}
+						</span>
+						<span class="task-search-detail">{ row.Item.Detail }</span>
+					</li>
+				}
+			}
+		</ul>
+		if reply.Error == "" && !reply.Results.Searched {
+			<p class="task-search-hint">{ msgTaskSearchHint.T(ctx) }</p>
+		}
+		if reply.Error == "" && reply.Results.Searched && reply.Results.Total == 0 {
+			<p class="task-search-hint">{ msgTaskSearchEmpty.T(ctx) }</p>
+		}
+		if len(reply.Results.Notices) > 0 {
+			<div class="task-search-notices" role="status">
+				for _, notice := range reply.Results.Notices {
+					<p class="task-search-notice">{ notice.Project }: { taskSearchNoticeText(ctx, notice.Status) }</p>
+				}
+			</div>
+		}
+	</div>
+}
+
+// TaskSearchPreview is the answer of the preview endpoint: the lines around the hit, with the hit marked, or the error. The
+// key names the hit, so the page drops a preview of a hit that is no longer selected.
+templ TaskSearchPreview(reply TaskSearchPreviewReply) {
+	<div class="task-search-preview-body" data-search-preview data-preview-key={ reply.Key }>
+		if reply.Error != "" {
+			@shared.ErrorText(reply.Error)
+		} else {
+			<p class="task-search-preview-path">{ reply.Preview.Path }</p>
+			<ol class="task-search-code">
+				for _, line := range reply.Preview.Lines {
+					<li class="task-search-line" data-preview-line data-preview-current?={ line.Current }>
+						<span class="task-search-ln" aria-hidden="true">{ taskSearchLine(line.Number) }</span>
+						<span class="task-search-text">{ line.Text }</span>
+					</li>
+				}
+			</ol>
+		}
+	</div>
+}

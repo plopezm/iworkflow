@@ -1846,6 +1846,10 @@ func nodeReadError(relative string, err error) error {
 	if relayproto.IsRouteMissing(err) {
 		return projecttreeerrors.NodeNeedsUpdate()
 	}
+	// A node that does not answer in time is slow, not offline: the deadline keeps its own error, and the caller reports a timeout.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	var refusal *relayproto.RemoteError
 	if !errors.As(err, &refusal) {
 		return fmt.Errorf("%w: %w", projecttreeerrors.NodeOffline(), err)

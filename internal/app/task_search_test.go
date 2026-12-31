@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,15 +56,27 @@ func (f fakeSearchFiles) Execute(ctx context.Context, scope projecttreemodels.Pr
 	return f.results[scope.Wire()], nil
 }
 
-// fakeSearchSymbols answers the symbol search of each project and records the limit it was asked for.
+// fakeSearchSymbols answers the symbol search of each project and records the limit it was asked for. The search asks
+// every project at the same time, so the record is guarded by a mutex.
 type fakeSearchSymbols struct {
 	symbols map[string][]projecttreemodels.Symbol
 	errs    map[string]error
-	limits  []int
+
+	mu     sync.Mutex
+	limits []int
+}
+
+// recordedLimits returns a copy of the limits asked so far.
+func (f *fakeSearchSymbols) recordedLimits() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]int(nil), f.limits...)
 }
 
 func (f *fakeSearchSymbols) Execute(_ context.Context, scope projecttreemodels.ProjectScope, _ string, limit int) ([]projecttreemodels.Symbol, error) {
+	f.mu.Lock()
 	f.limits = append(f.limits, limit)
+	f.mu.Unlock()
 	if err := f.errs[scope.Wire()]; err != nil {
 		return nil, err
 	}
@@ -173,8 +187,9 @@ func TestTaskSearchCapsSymbolsPerProject(t *testing.T) {
 	_, err := fixture.search.Search(context.Background(), fixture.task.ID, "login")
 
 	require.NoError(t, err)
-	require.NotEmpty(t, fixture.symbols.limits)
-	for _, limit := range fixture.symbols.limits {
+	limits := fixture.symbols.recordedLimits()
+	require.NotEmpty(t, limits)
+	for _, limit := range limits {
 		assert.Equal(t, maxSearchSymbols, limit)
 	}
 }
@@ -256,7 +271,7 @@ func TestTaskSearchOfAnEmptyQueryAsksNothing(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, result.Projects)
-	assert.Empty(t, fixture.symbols.limits)
+	assert.Empty(t, fixture.symbols.recordedLimits())
 }
 
 func TestTaskSearchRefusesAQueryOverTheLimit(t *testing.T) {
@@ -315,4 +330,40 @@ func TestTaskPreviewBoundsTheRadius(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(preview.Lines), 2*maxPreviewRadius+1)
+}
+
+// A node that does not answer in time is reported as timed out, not as offline (R3-002): the node error keeps the deadline,
+// and the search reads the deadline before the offline state.
+func TestTaskSearchReportsANodeTimeoutAsTimedOutNotOffline(t *testing.T) {
+	t.Parallel()
+	fixture := newSearchFixture(t)
+	fixture.files.errs[fixture.apiScope] = fmt.Errorf("%w: el nodo: %w", projecttreeerrors.NodeOffline(), context.DeadlineExceeded)
+
+	result, err := fixture.search.Search(context.Background(), fixture.task.ID, "login")
+
+	require.NoError(t, err)
+	related := result.Projects[1]
+	assert.True(t, related.TimedOut)
+	assert.False(t, related.NodeOffline)
+	assert.False(t, related.Failed)
+}
+
+// The node call maps a refusal to the module's error. A deadline of the node is not an offline node: it keeps its own
+// error, so the search can report it as a timeout (R3-002).
+func TestNodeReadErrorKeepsADeadlineOutOfTheOfflineState(t *testing.T) {
+	t.Parallel()
+
+	err := nodeReadError("src/main.go", context.DeadlineExceeded)
+
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotErrorIs(t, err, projecttreeerrors.NodeOffline())
+}
+
+// A connection that fails without a deadline is still an offline node.
+func TestNodeReadErrorReportsAnUnreachableNodeAsOffline(t *testing.T) {
+	t.Parallel()
+
+	err := nodeReadError("src/main.go", errors.New("connection refused"))
+
+	assert.ErrorIs(t, err, projecttreeerrors.NodeOffline())
 }

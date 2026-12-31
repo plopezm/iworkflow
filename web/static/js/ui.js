@@ -6,6 +6,7 @@
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { keepTaskPane } from './task_panes.js';
 import { installTaskFiles } from './task_files_panel.js';
+import { installTaskSearch } from './task_search.js';
 import { installPollGuard } from './poll_guard.js';
 import { installActiveTabGuard } from './active_tab_guard.js';
 import { requestFrom } from './htmx_source.js';
@@ -656,6 +657,8 @@ function init() {
   document.addEventListener('keydown', onKeyDown);
   // The file panel of a running task and the poll of its editors (task_files_panel.js, poll_guard.js).
   installTaskFiles();
+  // The search window of a running task: double Shift or its magnifier (task_search.js).
+  installTaskSearch();
   installPollGuard();
   // A swap that replaces an open mobile panel (a task action answers the whole task) must not close it.
   let reopen = [];

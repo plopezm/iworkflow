@@ -3276,3 +3276,246 @@ form[data-task-finish].htmx-request > .submit-progress {
   flex: none;
   height: auto;
 }
+
+/* ── Search window of a running task: double Shift or the magnifier (task_search.js) ───────── */
+/* Unlayered, like the file panel: the window is a dialog over the page and keeps its own sizes. */
+.task-search {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 9vh 16px;
+}
+.task-search[hidden] {
+  display: none;
+}
+.task-search-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.55);
+}
+.task-search-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(64rem, 100%);
+  height: min(38rem, 76vh);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--c-surface);
+  color: var(--c-fg);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.35);
+}
+.task-search-cats {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 8px 8px 0;
+}
+.task-search-cat {
+  white-space: nowrap;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--c-muted);
+  cursor: pointer;
+}
+.task-search-cat[aria-pressed="true"] {
+  background: var(--c-surface-3);
+  color: var(--c-fg);
+}
+.task-search-query {
+  display: flex;
+  flex: none;
+  margin: 8px;
+}
+.task-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--c-border);
+  border-radius: 6px;
+  background: var(--c-bg);
+  color: var(--c-fg);
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.task-search-input:focus {
+  outline: none;
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 22%, transparent);
+}
+.task-search-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--c-border);
+}
+.task-search-results {
+  display: flex;
+  flex: 0 0 46%;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.task-search-reply {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.task-search-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 0 4px 4px;
+  list-style: none;
+}
+.task-search-group {
+  padding: 8px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--c-muted);
+}
+.task-search-project {
+  padding: 4px 8px 0;
+  font-size: 11px;
+  color: var(--c-muted);
+}
+.task-search-option {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.task-search-option[aria-selected="true"] {
+  background: var(--c-surface-3);
+}
+.task-search-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-search-hit {
+  background: none;
+  color: var(--c-accent);
+  font-weight: 700;
+}
+.task-search-detail {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--c-muted);
+}
+.task-search-hint,
+.task-search-notice {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--c-muted);
+}
+.task-search-notices {
+  flex: none;
+  border-top: 1px dashed var(--c-border);
+}
+.task-search-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid var(--c-border);
+  background: var(--c-bg);
+}
+.task-search-preview[hidden] {
+  display: none;
+}
+.task-search-preview-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.task-search-preview-path {
+  margin: 0;
+  border-bottom: 1px solid var(--c-border);
+  padding: 6px 12px;
+  font: 11px var(--font-mono);
+  color: var(--c-muted);
+}
+.task-search-code {
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  font: 12px/1.6 var(--font-mono);
+  white-space: pre;
+}
+.task-search-line {
+  display: flex;
+}
+.task-search-line[data-preview-current] {
+  background: color-mix(in srgb, var(--c-accent) 18%, transparent);
+}
+.task-search-ln {
+  flex: none;
+  width: 44px;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--c-muted);
+  user-select: none;
+}
+.task-search-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--c-border);
+  padding: 8px 12px;
+  font-size: 11px;
+  color: var(--c-muted);
+}
+.task-search-foot kbd {
+  font: 11px var(--font-mono);
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+/* On a narrow screen the window takes the whole screen, without the preview: the list is the answer. */
+@media (max-width: 767.98px) {
+  .task-search {
+    padding: 0;
+  }
+  .task-search-dialog {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+  .task-search-results {
+    flex: 1;
+  }
+  .task-search-preview {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .task-search-option,
+  .task-search-cat {
+    min-height: 44px;
+  }
+}

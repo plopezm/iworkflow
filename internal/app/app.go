@@ -216,6 +216,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	remoteMerge := codehostingapp.NewRemoteMerge()
 	fileSearch := &taskFileSearch{}
 	panels := &taskPanels{}
+	// The search window of a task is composed after the project_tree module, which is built after the tasks module: the port
+	// is given to the tasks module now and gets its search below.
+	searchWindow := &taskSearchPort{}
 	// The Jira tab of a task needs the jira module, which is built after tasks: the panel is bound once it exists.
 	jiraPanel := &taskJiraPanel{}
 	// A discarded task frees its Jira issue; bound once the jira module exists, like the panel.
@@ -277,6 +280,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		FileSearch:          fileSearch.Files,
 		WorkspaceFileSearch: fileSearch.WorkspaceFiles,
 		Panels:              panels,
+		TaskSearch:          searchWindow,
 		JiraPanel:           jiraPanel,
 		DiscardListener:     jiraRelease,
 		TaskMemory:          taskMemory,
@@ -319,6 +323,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The search window of a task spans its worktree and its related projects: the composition root joins the two modules,
 	// which never import each other. The editor of a related file is served by project_tree under the guard of this root.
 	search := newTaskSearch(taskSearchDeps{Tasks: tasks.Get, Related: tasks.ListRelatedProjects, Files: projectTree.SearchEverywhere, Symbols: projectTree.SearchSymbols, Reader: projectTree.ReadFile})
+	searchWindow.inner = search
 	related := relatedFiles{access: search, editors: func(routes projecttreestate.FileRoutes) relatedEditor { return projectTree.RoutedFiles(routes) }}
 	fileSearch.tasks = tasks.Get
 	panels.inner = projectTree
