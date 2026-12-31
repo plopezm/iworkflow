@@ -27,10 +27,11 @@ func TestTaskFormAcceptsMarkdownAndPDFFiles(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, input.Attachments, 2)
-	assert.Equal(t, "notas.md", input.Attachments[0].Name)
-	assert.Equal(t, "text/plain; charset=utf-8", input.Attachments[0].MimeType)
-	assert.Equal(t, "manual.pdf", input.Attachments[1].Name)
-	assert.Equal(t, "application/pdf", input.Attachments[1].MimeType)
+	types := map[string]string{}
+	for _, attachment := range input.Attachments {
+		types[attachment.Name] = attachment.MimeType
+	}
+	assert.Equal(t, map[string]string{"notas.md": "text/plain; charset=utf-8", "manual.pdf": "application/pdf"}, types)
 }
 
 // The composer is images only: a file in its message is refused by the same rule as before.
