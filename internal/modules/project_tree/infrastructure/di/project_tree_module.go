@@ -16,6 +16,7 @@ import (
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/contentsearch"
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/fs"
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/git"
+	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/symbols"
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/workspaceroot"
 )
 
@@ -48,6 +49,7 @@ type Module struct {
 	CommitChanges *application.CommitProjectChanges
 	SearchFiles   *application.SearchProjectFiles
 	SearchContent *application.SearchProjectContent
+	SearchSymbols *application.SearchProjectSymbols
 
 	handlers *inbound.Handlers
 }
@@ -59,11 +61,12 @@ func NewModule(deps Deps) *Module {
 	files := fs.NewFileStore()
 	status := git.NewStatusAdapter()
 	search := git.NewFileSearchAdapter()
+	index := symbols.NewSearcher(symbols.Config{})
 	module := &Module{
 		ListDirectory: application.NewListProjectDirectory(roots, reader, deps.NodeDirectories),
 		ReadFile:      application.NewReadProjectFile(roots, files, deps.NodeWorktrees),
 		ReadImage:     application.NewReadProjectImage(roots, files, deps.NodeWorktrees),
-		WriteFile:     application.NewWriteProjectFile(roots, files),
+		WriteFile:     application.NewWriteProjectFile(roots, files, deps.NodeWorktrees),
 		GitChanges:    application.NewListProjectGitChanges(roots, status, deps.NodeWorktrees),
 		FileBase:      application.NewReadProjectFileBase(roots, status, deps.NodeWorktrees),
 		StagePaths:    application.NewStageProjectPaths(roots, status),
@@ -72,6 +75,7 @@ func NewModule(deps Deps) *Module {
 		CommitChanges: application.NewCommitProjectChanges(roots, status),
 		SearchFiles:   application.NewSearchProjectFiles(roots, search, deps.NodeWorktrees),
 		SearchContent: application.NewSearchProjectContent(roots, contentsearch.New(), deps.NodeWorktrees),
+		SearchSymbols: application.NewSearchProjectSymbols(roots, index, deps.NodeWorktrees),
 	}
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListDirectory: module.ListDirectory,

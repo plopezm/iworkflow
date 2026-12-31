@@ -90,6 +90,13 @@ func buildIndex(ctx context.Context, root string) ([]models.Symbol, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(listed) == 0 {
+		return nil, nil
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the root of the symbol index: %w", err)
+	}
 	var symbols []models.Symbol
 	candidates := 0
 	for _, relative := range listed {
@@ -104,7 +111,7 @@ func buildIndex(ctx context.Context, root string) ([]models.Symbol, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("symbol index cancelled: %w", err)
 		}
-		content, ok := readIndexable(root, relative)
+		content, ok := readIndexable(root, realRoot, relative)
 		if !ok {
 			continue
 		}
@@ -148,10 +155,16 @@ func parseGitFiles(out []byte) []string {
 	return files
 }
 
-// readIndexable returns the content of a regular, bounded, non-binary file under root.
-// Symlinks are skipped so the index never reads outside root.
-func readIndexable(root string, relative string) ([]byte, bool) {
+// readIndexable returns the content of a regular, bounded, non-binary file under root. realRoot is root with its symbolic
+// links resolved. Links are skipped, and so is any file whose folder, once its links are resolved, lies outside realRoot: git
+// still lists the tracked files under a folder that was replaced by a link, so the folders are checked as well as the file.
+func readIndexable(root string, realRoot string, relative string) ([]byte, bool) {
 	full := filepath.Join(root, filepath.FromSlash(relative))
+	parent, err := filepath.EvalSymlinks(filepath.Dir(full))
+	if err != nil || !isWithin(realRoot, parent) {
+		return nil, false
+	}
+	full = filepath.Join(parent, filepath.Base(full))
 	info, err := os.Lstat(full)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxIndexedFileBytes {
 		return nil, false
@@ -162,6 +175,15 @@ func readIndexable(root string, relative string) ([]byte, bool) {
 		return nil, false
 	}
 	return content, true
+}
+
+// isWithin reports whether path is root or lies below it. Both are expected to be resolved already.
+func isWithin(root string, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // scoredSymbol pairs a symbol with its match score while ranking.

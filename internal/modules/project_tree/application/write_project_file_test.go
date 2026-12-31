@@ -16,7 +16,7 @@ func TestWriteProjectFileResolvesRootThenWrites(t *testing.T) {
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	files := &fakeFileStore{file: models.ProjectFile{Content: "viejo"}}
 
-	err := application.NewWriteProjectFile(roots, files).Execute(context.Background(), anyScope(), "a.txt", "hola", models.FileVersion("viejo"), "")
+	err := application.NewWriteProjectFile(roots, files, nil).Execute(context.Background(), anyScope(), "a.txt", "hola", models.FileVersion("viejo"), "")
 
 	require.NoError(t, err)
 	require.Equal(t, []fileWrite{{root: "/tmp/demo", relative: "a.txt", content: "hola"}}, files.writes)
@@ -26,7 +26,7 @@ func TestWriteProjectFileStoreErrorIsPropagated(t *testing.T) {
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	files := &fakeFileStore{err: treeerrors.NotAFile("d")}
 
-	err := application.NewWriteProjectFile(roots, files).Execute(context.Background(), anyScope(), "d", "x", models.FileVersion(""), "")
+	err := application.NewWriteProjectFile(roots, files, nil).Execute(context.Background(), anyScope(), "d", "x", models.FileVersion(""), "")
 
 	require.Equal(t, treeerrors.NotAFile("d"), err)
 }
@@ -36,7 +36,7 @@ func TestWriteProjectFileRefusesAFileChangedAfterTheEditorLoadedIt(t *testing.T)
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	files := &fakeFileStore{file: models.ProjectFile{Content: "agente"}}
 
-	err := application.NewWriteProjectFile(roots, files).Execute(context.Background(), anyScope(), "a.txt", "mi borrador", models.FileVersion("original"), "")
+	err := application.NewWriteProjectFile(roots, files, nil).Execute(context.Background(), anyScope(), "a.txt", "mi borrador", models.FileVersion("original"), "")
 
 	require.ErrorIs(t, err, treeerrors.FileConflict(""))
 	var conflict treeerrors.Error
@@ -50,7 +50,7 @@ func TestWriteProjectFileWithoutTheLoadedVersionIsRefused(t *testing.T) {
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	files := &fakeFileStore{file: models.ProjectFile{Content: "same"}}
 
-	err := application.NewWriteProjectFile(roots, files).Execute(context.Background(), anyScope(), "a.txt", "mine", "", "")
+	err := application.NewWriteProjectFile(roots, files, nil).Execute(context.Background(), anyScope(), "a.txt", "mine", "", "")
 
 	require.ErrorIs(t, err, treeerrors.FileConflict(""))
 	require.Empty(t, files.writes)
@@ -61,7 +61,7 @@ func TestWriteProjectFileOverwritesTheVersionTheUserAccepted(t *testing.T) {
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	files := &fakeFileStore{file: models.ProjectFile{Content: "agente"}}
 
-	err := application.NewWriteProjectFile(roots, files).Execute(context.Background(), anyScope(), "a.txt", "mi borrador", models.FileVersion("original"), models.FileVersion("agente"))
+	err := application.NewWriteProjectFile(roots, files, nil).Execute(context.Background(), anyScope(), "a.txt", "mi borrador", models.FileVersion("original"), models.FileVersion("agente"))
 
 	require.NoError(t, err)
 	require.Equal(t, []fileWrite{{root: "/tmp/demo", relative: "a.txt", content: "mi borrador"}}, files.writes)
@@ -72,7 +72,7 @@ func TestWriteProjectFileOverwriteOfAnOlderVersionIsRefused(t *testing.T) {
 	roots := &fakeWorkspaceRoots{root: workspaceRoot()}
 	files := &fakeFileStore{file: models.ProjectFile{Content: "tercera versión"}}
 
-	err := application.NewWriteProjectFile(roots, files).Execute(context.Background(), anyScope(), "a.txt", "mi borrador", models.FileVersion("original"), models.FileVersion("agente"))
+	err := application.NewWriteProjectFile(roots, files, nil).Execute(context.Background(), anyScope(), "a.txt", "mi borrador", models.FileVersion("original"), models.FileVersion("agente"))
 
 	var conflict treeerrors.Error
 	require.True(t, errors.As(err, &conflict))

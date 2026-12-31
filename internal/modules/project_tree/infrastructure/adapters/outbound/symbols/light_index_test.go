@@ -148,3 +148,31 @@ func TestLightIndexReportsAGitFailureAndDoesNotCacheIt(t *testing.T) {
 	require.NoError(t, os.WriteFile(index, good, 0o600))
 	require.NotEmpty(t, searchLight(t, searcher, root, "Target"))
 }
+
+// A tracked folder replaced by a link to a folder outside the root is never read: git still lists the tracked files under
+// it, but their declarations are outside the root and must not be answered. The node serves this index over its worktree,
+// so a link there would otherwise expose files of the node.
+func TestLightIndexNeverReadsThroughALinkedFolder(t *testing.T) {
+	root := newGitRepo(t, map[string]string{
+		"dir/y.go": "package dir\n\nfunc InsideDir() {}\n",
+	})
+	runGit(t, root, "add", "-A")
+	outside := t.TempDir()
+	writeFile(t, outside, "y.go", "package out\n\nfunc OutsideSecret() {}\n")
+	require.NoError(t, os.RemoveAll(filepath.Join(root, "dir")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "dir")))
+	searcher := symbols.NewSearcher(symbols.Config{})
+
+	require.Empty(t, searchLight(t, searcher, root, "OutsideSecret"), "a declaration outside the root is never answered")
+}
+
+// PRESERVE: a tracked folder that is a real folder is still indexed.
+func TestLightIndexStillIndexesARealFolder(t *testing.T) {
+	root := newGitRepo(t, map[string]string{
+		"dir/y.go": "package dir\n\nfunc InsideDir() {}\n",
+	})
+	runGit(t, root, "add", "-A")
+	searcher := symbols.NewSearcher(symbols.Config{})
+
+	require.NotEmpty(t, searchLight(t, searcher, root, "InsideDir"))
+}

@@ -17,11 +17,13 @@ import (
 type WriteProjectFile struct {
 	roots outbound.WorkspaceRootPort
 	files outbound.FileStorePort
+	node  outbound.RemoteFileWritePort
 }
 
-// NewWriteProjectFile builds the use case.
-func NewWriteProjectFile(roots outbound.WorkspaceRootPort, files outbound.FileStorePort) *WriteProjectFile {
-	return &WriteProjectFile{roots: roots, files: files}
+// NewWriteProjectFile builds the use case. node saves the files of a root that lives on an irelay node; it may be nil when
+// no node is reachable, and then such a root fails.
+func NewWriteProjectFile(roots outbound.WorkspaceRootPort, files outbound.FileStorePort, node outbound.RemoteFileWritePort) *WriteProjectFile {
+	return &WriteProjectFile{roots: roots, files: files, node: node}
 }
 
 // Execute resolves the project root, checks the file against the version the editor loaded, then overwrites relative
@@ -33,7 +35,7 @@ func (u *WriteProjectFile) Execute(ctx context.Context, scope models.ProjectScop
 		return err
 	}
 	if root.NodeID != "" {
-		return treeerrors.RemoteReadOnly()
+		return writeOnNode(ctx, u.node, scope, relative, content, version, overwrite)
 	}
 	current, err := u.files.Read(ctx, root.Path, relative)
 	if err != nil {
