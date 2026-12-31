@@ -47,13 +47,17 @@ type taskFileWriterFake struct {
 	err       error
 	path      string
 	content   string
+	version   string
+	overwrite string
 	calls     int
 }
 
-func (f *taskFileWriterFake) Execute(_ context.Context, _ models.TaskID, rel string, content string) (bool, error) {
+func (f *taskFileWriterFake) Execute(_ context.Context, _ models.TaskID, rel string, content string, version string, overwrite string) (bool, error) {
 	f.calls++
 	f.path = rel
 	f.content = content
+	f.version = version
+	f.overwrite = overwrite
 	return f.committed, f.err
 }
 
@@ -337,4 +341,103 @@ func TestTaskFileStateReportsUnsavedChangesAgainstTheLoadedDigest(t *testing.T) 
 
 	assert.Contains(t, edited.Body.String(), unsaved)
 	assert.NotContains(t, clean.Body.String(), unsaved)
+}
+
+// versionOf is the version the editor keeps of the content it loaded: the digest of the bytes on disk.
+func versionOf(content string) string {
+	return models.FileVersion(content)
+}
+
+// A save hands the version the editor loaded and the overwrite the user chose to the use case.
+func TestTaskFileSaveHandsTheLoadedVersionAndTheOverwriteToTheUseCase(t *testing.T) {
+	write := &taskFileWriterFake{committed: true}
+	h := NewTaskFileHandlers(TaskFileUseCases{Read: &taskFileReaderFake{}, Write: write})
+	id := newTaskFileIDForTest(t)
+	form := url.Values{"scope": {id.String()}, "path": {"a.rs"}, "content": {"x"}, "base": {digestOf("x")}, "version": {versionOf("loaded")}, "overwrite": {versionOf("disk")}}
+
+	serveTaskFile(t, h, i18n.En, http.MethodPost, "/tasks/"+id.String()+"/file", form)
+
+	assert.Equal(t, versionOf("loaded"), write.version)
+	assert.Equal(t, versionOf("disk"), write.overwrite)
+}
+
+// A save over a file that changed answers 409 with the draft kept and the two ways out: reload and discard, or overwrite.
+func TestTaskFileSaveAfterAnExternalChangeAnswersConflictWithTheDraftAndTheChoices(t *testing.T) {
+	write := &taskFileWriterFake{err: werrors.FileConflict(versionOf("agente"))}
+	h := NewTaskFileHandlers(TaskFileUseCases{Read: &taskFileReaderFake{}, Write: write})
+	id := newTaskFileIDForTest(t)
+	form := url.Values{"scope": {id.String()}, "path": {"a.rs"}, "content": {"mi borrador"}, "base": {digestOf("original")}, "version": {versionOf("original")}}
+
+	recorder := serveTaskFile(t, h, i18n.En, http.MethodPost, "/tasks/"+id.String()+"/file", form)
+
+	require.Equal(t, http.StatusConflict, recorder.Code)
+	body := recorder.Body.String()
+	assert.Contains(t, body, "mi borrador", "the draft stays in the editor")
+	assert.Contains(t, body, "Reload and discard")
+	assert.Contains(t, body, "Overwrite")
+	assert.Contains(t, body, `hx-vals="{&#34;overwrite&#34;:&#34;`+versionOf("agente")+`&#34;}"`, "overwrite names the version on disk, nothing else")
+	assert.Contains(t, body, `name="version" value="`+versionOf("original")+`"`, "the editor still holds the version it loaded")
+}
+
+// The poll asks the state of the editor. With no local changes and a changed file, the editor is replaced by the file on
+// disk, morphed, so the new text and version arrive without a reload of the page.
+func TestTaskFileStatePollReplacesACleanEditorWithTheFileOnDisk(t *testing.T) {
+	read := &taskFileReaderFake{content: models.TaskFileContent{Path: "a.rs", Content: "agente"}}
+	h := NewTaskFileHandlers(TaskFileUseCases{Read: read, Write: &taskFileWriterFake{}})
+	id := newTaskFileIDForTest(t)
+	form := url.Values{"scope": {id.String()}, "path": {"a.rs"}, "content": {"original"}, "base": {digestOf("original")}, "version": {versionOf("original")}, "poll": {"1"}}
+
+	recorder := serveTaskFile(t, h, i18n.En, http.MethodPost, "/tasks/"+id.String()+"/file/state", form)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	body := recorder.Body.String()
+	assert.Contains(t, body, `<form`, "the editor is sent back")
+	assert.Contains(t, body, `hx-swap-oob="morph"`, "the editor is morphed, not replaced flat")
+	assert.Contains(t, body, "agente", "the new text is the one on disk")
+	assert.Contains(t, body, `name="version" value="`+versionOf("agente")+`"`, "the new version is carried by the new editor")
+	assert.NotContains(t, body, "Overwrite", "no conflict for a clean editor")
+}
+
+// With local changes, a poll never replaces the editor: it shows the conflict and keeps the draft.
+func TestTaskFileStatePollWithLocalChangesShowsTheConflictAndKeepsTheDraft(t *testing.T) {
+	read := &taskFileReaderFake{content: models.TaskFileContent{Path: "a.rs", Content: "agente"}}
+	h := NewTaskFileHandlers(TaskFileUseCases{Read: read, Write: &taskFileWriterFake{}})
+	id := newTaskFileIDForTest(t)
+	form := url.Values{"scope": {id.String()}, "path": {"a.rs"}, "content": {"mi borrador"}, "base": {digestOf("original")}, "version": {versionOf("original")}, "poll": {"1"}}
+
+	recorder := serveTaskFile(t, h, i18n.En, http.MethodPost, "/tasks/"+id.String()+"/file/state", form)
+
+	body := recorder.Body.String()
+	assert.NotContains(t, body, `<form`, "the editor is not replaced while the draft has changes")
+	assert.Contains(t, body, "Overwrite")
+	assert.Contains(t, body, `&#34;overwrite&#34;:&#34;`+versionOf("agente")+`&#34;`)
+}
+
+// Typing is not a poll: a clean editor whose file changed is left as it is until the next poll.
+func TestTaskFileStateWhileTypingNeverReplacesTheEditor(t *testing.T) {
+	read := &taskFileReaderFake{content: models.TaskFileContent{Path: "a.rs", Content: "agente"}}
+	h := NewTaskFileHandlers(TaskFileUseCases{Read: read, Write: &taskFileWriterFake{}})
+	id := newTaskFileIDForTest(t)
+	form := url.Values{"scope": {id.String()}, "path": {"a.rs"}, "content": {"original"}, "base": {digestOf("original")}, "version": {versionOf("original")}}
+
+	recorder := serveTaskFile(t, h, i18n.En, http.MethodPost, "/tasks/"+id.String()+"/file/state", form)
+
+	body := recorder.Body.String()
+	assert.NotContains(t, body, `<form`)
+	assert.NotContains(t, body, "agente")
+}
+
+// The editor polls its state with morph, and the poll never swaps the editor flat (AGENTS.md: periodic refresh).
+func TestTaskFileEditorPollsItsStateWithMorph(t *testing.T) {
+	read := &taskFileReaderFake{content: models.TaskFileContent{Path: "a.rs", Content: fileTestContent}}
+	h := NewTaskFileHandlers(TaskFileUseCases{Read: read, Write: &taskFileWriterFake{}})
+	id := newTaskFileIDForTest(t)
+
+	recorder := serveTaskFile(t, h, i18n.En, http.MethodGet, "/tasks/"+id.String()+"/file?scope="+id.String()+"&path=a.rs", nil)
+
+	body := recorder.Body.String()
+	assert.Contains(t, body, `hx-trigger="every 2s"`)
+	assert.Contains(t, body, `hx-swap="morph:innerHTML"`)
+	assert.Contains(t, body, `hx-sync="this:replace"`)
+	assert.Contains(t, body, `name="version" value="`+versionOf(fileTestContent)+`"`)
 }

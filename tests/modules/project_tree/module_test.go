@@ -70,7 +70,7 @@ func TestModuleUseCasesReachGitAndFileStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "hola", file.Content)
 
-	require.NoError(t, module.WriteFile.Execute(ctx, scope, "a.txt", "adios"))
+	require.NoError(t, module.WriteFile.Execute(ctx, scope, "a.txt", "adios", models.FileVersion(file.Content), ""))
 	content, err := os.ReadFile(filepath.Join(dir, "a.txt"))
 	require.NoError(t, err)
 	require.Equal(t, "adios", string(content))

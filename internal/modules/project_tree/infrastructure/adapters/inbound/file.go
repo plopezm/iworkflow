@@ -2,15 +2,19 @@
 package inbound
 
 import (
+	"errors"
 	"net/http"
 
 	"iworkflow/internal/core/web"
+	treeerrors "iworkflow/internal/modules/project_tree/domain/errors"
+	"iworkflow/internal/modules/project_tree/domain/models"
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/inbound/dto"
 	"iworkflow/internal/modules/project_tree/presentation/components"
 	"iworkflow/internal/modules/project_tree/presentation/state"
 )
 
-// serveFileBody renders the editor as the file is on disk: the reload button and the discard button.
+// serveFileBody renders the editor as the file is on disk: the reload button and the discard button. It also clears the
+// conflict notice, since the editor now holds the file on disk.
 func (h *Handlers) serveFileBody(w http.ResponseWriter, r *http.Request) {
 	target, err := dto.DecodeTarget(r)
 	if err != nil {
@@ -22,11 +26,12 @@ func (h *Handlers) serveFileBody(w http.ResponseWriter, r *http.Request) {
 		renderError(w, r, err)
 		return
 	}
-	web.Render(w, r, http.StatusOK, components.FileEditor(view))
+	web.Render(w, r, http.StatusOK, components.FileEditorReply(view))
 }
 
-// serveSaveFile writes the draft and renders the editor again. A failed save keeps the draft in the
-// editor with the message, so nothing the user typed is lost, even when the file cannot be read back.
+// serveSaveFile writes the draft and renders the editor again. A failed save keeps the draft in the editor with the
+// message, so nothing the user typed is lost, even when the file cannot be read back. A save refused because the file
+// changed after the editor loaded it answers 409: the draft stays, and the notice offers reload-and-discard or overwrite.
 func (h *Handlers) serveSaveFile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	form, err := dto.DecodeFileForm(r)
@@ -34,10 +39,18 @@ func (h *Handlers) serveSaveFile(w http.ResponseWriter, r *http.Request) {
 		renderError(w, r, err)
 		return
 	}
-	saveErr := h.uc.WriteFile.Execute(ctx, form.Scope, form.Path, form.Content)
+	saveErr := h.uc.WriteFile.Execute(ctx, form.Scope, form.Path, form.Content, form.Version, form.Overwrite)
 	view, readErr := h.fileView(ctx, form.Scope, form.Path, &form.Content)
 	if readErr != nil {
-		view = state.FileView{Scope: form.Scope, Path: form.Path, Draft: form.Content}
+		view = state.FileView{Scope: form.Scope, Path: form.Path, Draft: form.Content, Version: form.Version}
+	} else if saveErr != nil {
+		// The draft is still the change of the version the editor loaded, not of the file on disk.
+		view.Version = form.Version
+	}
+	if version, conflict := fileConflict(saveErr); conflict {
+		view.Conflict = version
+		web.Render(w, r, http.StatusConflict, components.FileEditorReply(view))
+		return
 	}
 	failure := saveErr
 	if failure == nil {
@@ -48,24 +61,51 @@ func (h *Handlers) serveSaveFile(w http.ResponseWriter, r *http.Request) {
 		web.Render(w, r, errorStatus(failure), components.FileEditor(view))
 		return
 	}
-	web.Render(w, r, http.StatusOK, components.FileEditor(view))
+	web.Render(w, r, http.StatusOK, components.FileEditorReply(view))
 }
 
-// serveFileState answers each change of the draft with the toolbar and the line marks, out of band. The
-// editor itself is not swapped, so the caret stays where the user types. An unreadable file has nothing
-// to update: the response is empty.
+// fileConflict reports the version on disk when err is a save refused because the file changed.
+func fileConflict(err error) (string, bool) {
+	var conflict treeerrors.Error
+	if errors.As(err, &conflict) && errors.Is(conflict, treeerrors.FileConflict("")) {
+		return conflict.Detail(), true
+	}
+	return "", false
+}
+
+// serveFileState answers the state of the editor. While the user types it answers the toolbar, the line marks and the
+// conflict notice, out of band; the editor itself is not swapped, so the caret stays where the user types. A poll, sent
+// every two seconds, also replaces a clean editor whose file changed on disk. An unreadable file has nothing to update.
 func (h *Handlers) serveFileState(w http.ResponseWriter, r *http.Request) {
 	form, err := dto.DecodeFileForm(r)
 	if err != nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	view, err := h.fileView(r.Context(), form.Scope, form.Path, &form.Content)
+	ctx := r.Context()
+	view, err := h.fileView(ctx, form.Scope, form.Path, &form.Content)
 	if err != nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	web.Render(w, r, http.StatusOK, components.FileStateUpdate(view))
+	view.Version = form.Version
+	diskVersion := models.FileVersion(view.Loaded)
+	changed := diskVersion != form.Version
+	dirty := view.Dirty()
+	if changed && dirty {
+		view.Conflict = diskVersion
+	}
+	if !form.Poll {
+		web.Render(w, r, http.StatusOK, components.FileStateUpdate(view))
+		return
+	}
+	if changed && !dirty {
+		if fresh, freshErr := h.fileView(ctx, form.Scope, form.Path, nil); freshErr == nil {
+			web.Render(w, r, http.StatusOK, components.FilePoll(fresh, true))
+			return
+		}
+	}
+	web.Render(w, r, http.StatusOK, components.FilePoll(view, false))
 }
 
 // serveFileRaw answers with the bytes of an image file. The content type comes from the extension, and the

@@ -47,6 +47,7 @@ const (
 	kindStorage
 	kindInvalidFilePath
 	kindFileNotEditable
+	kindFileConflict
 	kindWorkspaceHasActiveTasks
 	kindSelfDependency
 	kindDuplicateDependency
@@ -131,6 +132,8 @@ func (e Error) Error() string {
 		return "ruta de fichero inválida: " + e.detail
 	case kindFileNotEditable:
 		return "el fichero no se puede editar: " + e.detail
+	case kindFileConflict:
+		return "el fichero cambió después de abrir el editor"
 	case kindWorkspaceHasActiveTasks:
 		return "el workspace tiene tareas activas"
 	case kindSelfDependency:
@@ -262,6 +265,13 @@ func Storage(detail string) Error { return Error{kind: kindStorage, detail: deta
 
 // InvalidFilePath means a task file path is malformed or escapes the worktree.
 func InvalidFilePath(detail string) Error { return Error{kind: kindInvalidFilePath, detail: detail} }
+
+// FileConflict means a save was refused because the file changed after the editor loaded it. version is the version of
+// the file on disk, which the editor offers to overwrite; the message does not show it.
+func FileConflict(version string) Error { return Error{kind: kindFileConflict, detail: version} }
+
+// Detail is the detail the error carries. A file conflict carries the version of the file on disk.
+func (e Error) Detail() string { return e.detail }
 
 // FileNotEditable means a task file cannot be edited (too big, binary, missing).
 func FileNotEditable(detail string) Error { return Error{kind: kindFileNotEditable, detail: detail} }

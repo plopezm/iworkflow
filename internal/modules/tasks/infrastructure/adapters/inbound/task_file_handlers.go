@@ -77,10 +77,11 @@ type TaskFileReader interface {
 	Execute(ctx context.Context, id models.TaskID, rel string) (models.TaskFileContent, error)
 }
 
-// TaskFileWriter saves a file of the worktree of a task and commits it. It reports whether a commit was created.
+// TaskFileWriter saves a file of the worktree of a task and commits it. version is the version of the file the editor
+// loaded; overwrite is the version on disk the user chose to replace. It reports whether a commit was created.
 // *application.SaveTaskFile satisfies it.
 type TaskFileWriter interface {
-	Execute(ctx context.Context, id models.TaskID, rel string, content string) (bool, error)
+	Execute(ctx context.Context, id models.TaskID, rel string, content string, version string, overwrite string) (bool, error)
 }
 
 // TaskFileUseCases are what the file editor reads and saves.
@@ -130,18 +131,20 @@ func (h *TaskFileHandlers) editor(w http.ResponseWriter, r *http.Request) {
 		Path:    form.Path,
 		Content: file.Content,
 		Digest:  state.ContentDigest(file.Content),
+		Version: models.FileVersion(file.Content),
 		EOL:     state.LineEndingOf(file.Content),
 	}
 	web.Render(w, r, http.StatusOK, components.TaskFileEditor(view))
 }
 
-// save writes the file and commits it. A commit closes the editor and asks the diff view to reload. When nothing
-// changed, the editor stays open and says so. The file gets the line ending it had, and a save above the size limit
-// answers the editor with the text that was typed.
+// save writes the file and commits it. A commit closes the editor and asks the diff view to reload. When nothing changed,
+// the editor stays open and says so. The file gets the line ending it had, and a save above the size limit answers the
+// editor with the text that was typed.
 //
-// The save does not compare the file with the digest the editor loaded (Base): a change that the file received after
-// the editor was opened is overwritten. Rust SaveTaskFile does the same, so the check is a product decision, not a
-// parity fix.
+// The save is checked against the file on disk, not only against the digest the editor keeps. The use case compares the
+// version the editor loaded with the file it finds: when the file changed after the editor loaded it, the save answers 409
+// with the draft kept and a notice that offers reload-and-discard or overwrite, and nothing is written or committed. An
+// overwrite names the version the notice showed, so only that version is replaced.
 func (h *TaskFileHandlers) save(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, form, err := h.request(w, r)
@@ -152,6 +155,7 @@ func (h *TaskFileHandlers) save(w http.ResponseWriter, r *http.Request) {
 			Path:    form.Path,
 			Content: form.Content,
 			Digest:  form.Base,
+			Version: form.Version,
 			EOL:     form.EOL,
 			Error:   msgFileTooLarge.T(ctx),
 		}))
@@ -171,12 +175,19 @@ func (h *TaskFileHandlers) save(w http.ResponseWriter, r *http.Request) {
 		Path:    form.Path,
 		Content: form.Content,
 		Digest:  form.Base,
+		Version: form.Version,
 		EOL:     form.EOL,
 	}
-	committed, err := h.uc.Write.Execute(ctx, id, form.Path, state.ApplyLineEnding(form.Content, form.EOL))
+	written := state.ApplyLineEnding(form.Content, form.EOL)
+	committed, err := h.uc.Write.Execute(ctx, id, form.Path, written, form.Version, form.Overwrite)
 	if err != nil {
 		if errors.Is(err, werrors.NotFound("")) {
 			web.Render(w, r, http.StatusOK, components.TaskGone())
+			return
+		}
+		if version, conflict := taskFileConflict(err); conflict {
+			editor.Conflict = version
+			web.Render(w, r, http.StatusConflict, components.TaskFileEditor(editor))
 			return
 		}
 		editor.Error = fileErrorText(ctx, err, msgFileSaveFailed)
@@ -188,18 +199,69 @@ func (h *TaskFileHandlers) save(w http.ResponseWriter, r *http.Request) {
 		web.Render(w, r, http.StatusOK, templ.NopComponent)
 		return
 	}
+	// Nothing was committed, and the file now holds the draft: from here on the editor loaded that content.
 	editor.Unchanged = true
+	editor.Version = models.FileVersion(written)
 	web.Render(w, r, http.StatusOK, components.TaskFileEditor(editor))
 }
 
-// state answers the status line of the editor: whether the text differs from the digest of what was loaded.
+// taskFileConflict reports the version on disk when err is a save refused because the file changed.
+func taskFileConflict(err error) (string, bool) {
+	var conflict werrors.Error
+	if errors.As(err, &conflict) && errors.Is(conflict, werrors.FileConflict("")) {
+		return conflict.Detail(), true
+	}
+	return "", false
+}
+
+// state answers the status line of the editor and its conflict notice. It compares the text with the digest of what was
+// loaded (unsaved changes), and the file on disk with the version that was loaded (a change under the editor).
+//
+// While the user types, the answer is the status line and the notice, and the editor is not swapped. The poll, sent every
+// two seconds, also replaces a clean editor whose file changed on disk: the editor is morphed to the file as it is now,
+// so the new text and its version arrive without a reload of the page.
 func (h *TaskFileHandlers) state(w http.ResponseWriter, r *http.Request) {
-	_, form, err := h.request(w, r)
+	ctx := r.Context()
+	id, form, err := h.request(w, r)
 	if err != nil {
-		web.Render(w, r, http.StatusOK, shared.ErrorText(requestText(r.Context(), err)))
+		web.Render(w, r, http.StatusOK, shared.ErrorText(requestText(ctx, err)))
 		return
 	}
-	web.Render(w, r, http.StatusOK, components.TaskFileStatus(state.IsDirty(form.Content, form.Base)))
+	dirty := state.IsDirty(form.Content, form.Base)
+	disk, err := h.uc.Read.Execute(ctx, id, form.Path)
+	if err != nil {
+		// A file that cannot be read has nothing to compare with: the status line tells the unsaved changes only.
+		web.Render(w, r, http.StatusOK, components.TaskFileStatus(dirty))
+		return
+	}
+	diskVersion := models.FileVersion(disk.Content)
+	changed := diskVersion != form.Version
+	editor := state.FileEditor{
+		Scope:   form.Scope,
+		TaskID:  id.String(),
+		Path:    form.Path,
+		Content: form.Content,
+		Digest:  form.Base,
+		Version: form.Version,
+		EOL:     form.EOL,
+	}
+	if changed && dirty {
+		editor.Conflict = diskVersion
+	}
+	if form.Poll && changed && !dirty {
+		fresh := state.FileEditor{
+			Scope:   form.Scope,
+			TaskID:  id.String(),
+			Path:    form.Path,
+			Content: disk.Content,
+			Digest:  state.ContentDigest(disk.Content),
+			Version: diskVersion,
+			EOL:     state.LineEndingOf(disk.Content),
+		}
+		web.Render(w, r, http.StatusOK, components.TaskFileEditorForm(fresh, true))
+		return
+	}
+	web.Render(w, r, http.StatusOK, components.TaskFileState(editor, dirty))
 }
 
 // close answers the editor slot with nothing, which closes the editor without touching the file.

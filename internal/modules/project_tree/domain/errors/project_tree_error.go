@@ -29,6 +29,7 @@ const (
 	kindInvalidSearch
 	kindRemoteReadOnly
 	kindRemoteChangesTruncated
+	kindFileConflict
 )
 
 // Error returns the message shown to the user.
@@ -64,10 +65,15 @@ func (e Error) Error() string {
 		return "la tarea corre en un nodo remoto: sus ficheros solo los cambia el agente del nodo"
 	case kindRemoteChangesTruncated:
 		return "el worktree del nodo tiene demasiados cambios para listarlos todos"
+	case kindFileConflict:
+		return "el fichero cambió después de abrir el editor"
 	default:
 		return e.detail
 	}
 }
+
+// Detail is the detail the error carries. A file conflict carries the version of the file on disk.
+func (e Error) Detail() string { return e.detail }
 
 // Is matches any error of the same kind, whatever its detail.
 func (e Error) Is(target error) bool {
@@ -123,3 +129,7 @@ func RemoteReadOnly() Error { return Error{kind: kindRemoteReadOnly} }
 // than one listing carries. The panel shows this refusal instead of a list that looks complete. The inbound adapter shows it
 // in the language of the request.
 func RemoteChangesTruncated() Error { return Error{kind: kindRemoteChangesTruncated} }
+
+// FileConflict reports a save refused because the file changed after the editor loaded it. version is the version of the
+// file on disk, which the editor offers to overwrite. The message does not show it.
+func FileConflict(version string) Error { return Error{kind: kindFileConflict, detail: version} }

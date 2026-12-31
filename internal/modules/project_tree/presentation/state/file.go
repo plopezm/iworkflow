@@ -13,8 +13,14 @@ type FileView struct {
 	Path  string
 	// Draft is the text in the editor.
 	Draft string
-	// Loaded is the content on disk: the draft is dirty when they differ.
+	// Loaded is the content on disk now.
 	Loaded string
+	// Version is the digest of the content the editor loaded. The draft is dirty when its digest differs from it, so a
+	// file that changed on disk under a clean draft does not make the draft dirty.
+	Version string
+	// Conflict is the digest of the version on disk when the file changed under a dirty draft; empty otherwise. It is
+	// the version the overwrite action replaces.
+	Conflict string
 	// Marks holds one mark per line of Draft; empty while git has no base for the file.
 	Marks []coreui.LineMark
 	// Error is the message of a failed save. The draft stays in the editor.
@@ -40,9 +46,24 @@ func (v FileView) Key() string {
 	return ID("pt-file", v.ScopeWire(), v.Path)
 }
 
-// Dirty reports whether the draft differs from the content on disk.
+// FrameID is the box that holds the editor of the file; a poll replaces it when the file changed under a clean draft.
+func (v FileView) FrameID() string {
+	return ID("pt-frame", v.ScopeWire(), v.Path)
+}
+
+// ConflictID is the slot that holds the notice of a conflict, outside the editor so the editor's swaps keep it.
+func (v FileView) ConflictID() string {
+	return ID("pt-conflict", v.ScopeWire(), v.Path)
+}
+
+// ReloadURL is the editor of the file as it is on disk: the reload and discard action.
+func (v FileView) ReloadURL() string {
+	return FileBodyURL(v.ScopeWire(), v.Path)
+}
+
+// Dirty reports whether the draft differs from the content the editor loaded (its version).
 func (v FileView) Dirty() bool {
-	return IsDirty(v.Draft, v.Loaded)
+	return models.FileVersion(v.Draft) != v.Version
 }
 
 // IsDirty reports whether the editor holds changes that are not on disk yet (pure).

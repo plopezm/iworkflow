@@ -44,6 +44,10 @@ type WorktreeCommitter interface {
 // SaveTaskFile overwrites a file in the worktree of an open task and commits the change on its branch.
 // It does not coordinate with a running agent: if the agent is mid-run, its own edits and this one end
 // up in the same worktree and the next commit picks up both.
+//
+// A save is checked against the file on disk before anything is written: when the file is not the version the editor
+// loaded, the save is refused with a conflict and nothing is written or committed. Only an overwrite that names the
+// version now on disk goes through, so a change the user never saw is not replaced.
 type SaveTaskFile struct {
 	lifecycle *TaskLifecycle
 	files     outbound.TaskFile
@@ -55,8 +59,9 @@ func NewSaveTaskFile(lifecycle *TaskLifecycle, files outbound.TaskFile, committe
 	return &SaveTaskFile{lifecycle: lifecycle, files: files, committer: committer}
 }
 
-// Execute writes the file and commits it. It returns whether a commit was created.
-func (u *SaveTaskFile) Execute(ctx context.Context, id models.TaskID, rel string, content string) (bool, error) {
+// Execute writes the file and commits it. version is the version of the file the editor loaded; overwrite, when set,
+// is the version on disk the user chose to replace. It returns whether a commit was created.
+func (u *SaveTaskFile) Execute(ctx context.Context, id models.TaskID, rel string, content string, version string, overwrite string) (bool, error) {
 	task, err := u.lifecycle.Load(ctx, id)
 	if err != nil {
 		return false, err
@@ -68,11 +73,28 @@ func (u *SaveTaskFile) Execute(ctx context.Context, id models.TaskID, rel string
 	if err != nil {
 		return false, err
 	}
+	current, err := u.files.Read(ctx, root, inside)
+	if err != nil {
+		return false, err
+	}
+	if err := checkFileVersion(models.FileVersion(current.Content), version, overwrite); err != nil {
+		return false, err
+	}
 	if err := u.files.Write(ctx, root, inside, content); err != nil {
 		return false, err
 	}
 	// The commit lands in the repository of the file, so the other repositories of the task are untouched.
 	return u.committer.CommitAll(ctx, root, "edit "+inside+" from diff view")
+}
+
+// checkFileVersion refuses a save when the file on disk (current) is not the version the editor loaded, unless the user
+// chose to overwrite exactly that version. A save without a loaded version cannot prove the file is unchanged, so it is
+// refused as well.
+func checkFileVersion(current string, loaded string, overwrite string) error {
+	if current == loaded || (overwrite != "" && overwrite == current) {
+		return nil
+	}
+	return werrors.FileConflict(current)
 }
 
 // GetTaskFile reads a file from the worktree of an open task.

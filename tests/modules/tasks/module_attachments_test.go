@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound"
 )
@@ -62,7 +63,9 @@ func TestModuleReadsAndSavesWorktreeFilesOfAnOpenTask(t *testing.T) {
 	task.WorktreePath = worktree
 	insertTask(t, repo, task)
 
-	committed, err := module.SaveFile.Execute(ctx, task.ID, "src/a.rs", "fn b() {}\n")
+	loaded, err := module.GetFile.Execute(ctx, task.ID, "src/a.rs")
+	require.NoError(t, err)
+	committed, err := module.SaveFile.Execute(ctx, task.ID, "src/a.rs", "fn b() {}\n", models.FileVersion(loaded.Content), "")
 	require.NoError(t, err)
 	file, err := module.GetFile.Execute(ctx, task.ID, "src/a.rs")
 
@@ -70,4 +73,36 @@ func TestModuleReadsAndSavesWorktreeFilesOfAnOpenTask(t *testing.T) {
 	assert.True(t, committed)
 	assert.Equal(t, "fn b() {}\n", file.Content)
 	assert.Equal(t, "edit src/a.rs from diff view", gitCmd(t, worktree, "log", "-1", "--format=%s"))
+}
+
+// A save over a change the agent made after the editor loaded the file is refused: the file keeps the agent's change, and
+// the history and the status of the worktree are the same as before the save.
+func TestModuleRefusesASaveOverAnAgentChangeAndKeepsTheGitHistory(t *testing.T) {
+	repo := newRepo(t)
+	workspaceID := insertWorkspace(t, repo.DB, "/repos/files-conflict")
+	module := newModule(t, repo)
+	ctx := context.Background()
+	worktree := newGitRepository(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(worktree, "src"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(worktree, "src", "a.rs"), []byte("fn a() {}\n"), 0o644))
+	gitCmd(t, worktree, "add", ".")
+	gitCmd(t, worktree, "commit", "-q", "-m", "add a.rs")
+	task := newTask(t, workspaceID, "abierta", models.StatusIdle)
+	task.WorktreePath = worktree
+	insertTask(t, repo, task)
+	loaded, err := module.GetFile.Execute(ctx, task.ID, "src/a.rs")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(worktree, "src", "a.rs"), []byte("fn agente() {}\n"), 0o644))
+	historyBefore := gitCmd(t, worktree, "log", "--format=%H")
+	statusBefore := gitCmd(t, worktree, "status", "--porcelain")
+
+	committed, err := module.SaveFile.Execute(ctx, task.ID, "src/a.rs", "fn borrador() {}\n", models.FileVersion(loaded.Content), "")
+
+	require.ErrorIs(t, err, werrors.FileConflict(""))
+	assert.False(t, committed)
+	disk, readErr := os.ReadFile(filepath.Join(worktree, "src", "a.rs"))
+	require.NoError(t, readErr)
+	assert.Equal(t, "fn agente() {}\n", string(disk), "the agent's change is not overwritten")
+	assert.Equal(t, historyBefore, gitCmd(t, worktree, "log", "--format=%H"), "no commit was made")
+	assert.Equal(t, statusBefore, gitCmd(t, worktree, "status", "--porcelain"), "the agent's change is still the only change")
 }

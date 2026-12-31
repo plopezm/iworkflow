@@ -23,18 +23,45 @@ const (
 	LineEndingCRLF = "crlf"
 )
 
-// FileEditor is the inline editor of one file of the diff view: the content it shows, the digest of the content it
-// loaded (dirty tracking compares against it), the line ending of that file and the outcome of the last save.
+// FileEditor is the inline editor of one file of the diff view: the content it shows, the digest of the text it loaded
+// (dirty tracking compares against it), the version of the file bytes it loaded (a save checks it against the file on
+// disk), the version on disk when the file changed under the draft (Conflict), the line ending of that file and the
+// outcome of the last save.
 type FileEditor struct {
 	Scope     string
 	TaskID    string
 	Path      string
 	Content   string
 	Digest    string
+	Version   string
+	Conflict  string
 	EOL       string
 	Error     string
 	Unchanged bool
 }
+
+// FormID is the form of the editor: the element a poll replaces, morphed, when the file changed under a clean draft.
+func (e FileEditor) FormID() string {
+	return e.SlotID() + "-form"
+}
+
+// ConflictID is the slot that holds the notice of a conflict inside the form.
+func (e FileEditor) ConflictID() string {
+	return e.SlotID() + "-conflict"
+}
+
+// ReloadPath is the address that loads the file as it is on disk: the reload and discard action.
+func (e FileEditor) ReloadPath() string {
+	return FileEditorPath(e.TaskID, e.Scope, e.Path)
+}
+
+// OverwriteValues is the form value of the overwrite action: the version on disk the user was shown, nothing else.
+func OverwriteValues(version string) string {
+	return `{"overwrite":"` + version + `"}`
+}
+
+// PollValues marks the state request of the poll, so the server may reload a clean editor.
+const PollValues = `{"poll":"1"}`
 
 // ContentDigest is the digest the editor keeps of the content it loaded. It is sent back in the form, so the server
 // can tell whether the editor holds changes without keeping any state of its own. Line endings do not count: the

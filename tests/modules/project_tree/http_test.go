@@ -3,6 +3,8 @@ package projecttree_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -143,6 +145,7 @@ func TestSaveWritesTheFileAndRendersAClosedEditor(t *testing.T) {
 	form := wsParam(id)
 	form.Set("path", "README.md")
 	form.Set("content", "módulo nuevo\r\n")
+	form.Set("version", versionOf("viejo\n"))
 
 	recorder := send(router, http.MethodPost, "/project-tree/file", form)
 
@@ -518,4 +521,146 @@ func TestFilePageOfATextFileHasTheSearchBarAndOtherPagesDoNot(t *testing.T) {
 	failed := render("missing.txt")
 	assert.NotContains(t, failed, `data-file-search-root`, "a file that cannot be read has no text to search")
 	assert.NotContains(t, failed, `data-fs-input`)
+}
+
+// versionOf is the version the editor keeps of the content it loaded: the digest of the bytes on disk.
+func versionOf(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
+// A save over a file that changed after the editor loaded it is refused with 409: the draft stays in the editor, the
+// file keeps the change it got, and the notice offers reload-and-discard or overwrite.
+func TestSaveAfterAnExternalChangeIsRefusedKeepsTheDraftAndTheFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("viejo\n"), 0o600))
+	id := uuid.New()
+	_, router := httpModule(t, id, dir)
+	loaded := versionOf("viejo\n")
+	require.NoError(t, os.WriteFile(path, []byte("agente\n"), 0o600))
+	form := wsParam(id)
+	form.Set("path", "README.md")
+	form.Set("content", "mi borrador")
+	form.Set("version", loaded)
+
+	recorder := send(router, http.MethodPost, "/project-tree/file", form)
+
+	require.Equal(t, http.StatusConflict, recorder.Code)
+	body := recorder.Body.String()
+	assert.Contains(t, body, "mi borrador", "the draft stays in the editor")
+	assert.Contains(t, body, "Recargar y descartar")
+	assert.Contains(t, body, "Sobrescribir")
+	assert.Contains(t, body, `hx-vals="{&#34;overwrite&#34;:&#34;`+versionOf("agente\n")+`&#34;}"`, "overwrite names the version on disk, nothing else")
+	disk, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "agente\n", string(disk), "a refused save never overwrites the change on disk")
+}
+
+// The overwrite the user accepts writes the draft over the version the conflict named.
+func TestSaveOverwriteWritesTheDraftOverTheVersionTheConflictNamed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("agente\n"), 0o600))
+	id := uuid.New()
+	_, router := httpModule(t, id, dir)
+	form := wsParam(id)
+	form.Set("path", "README.md")
+	form.Set("content", "mi borrador\n")
+	form.Set("version", versionOf("viejo\n"))
+	form.Set("overwrite", versionOf("agente\n"))
+
+	recorder := send(router, http.MethodPost, "/project-tree/file", form)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	disk, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "mi borrador\n", string(disk))
+}
+
+// A save that does not carry the version it loaded cannot prove the file is unchanged, so it is refused.
+func TestSaveWithoutTheLoadedVersionIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("viejo\n"), 0o600))
+	id := uuid.New()
+	_, router := httpModule(t, id, dir)
+	form := wsParam(id)
+	form.Set("path", "README.md")
+	form.Set("content", "nuevo\n")
+
+	recorder := send(router, http.MethodPost, "/project-tree/file", form)
+
+	assert.Equal(t, http.StatusConflict, recorder.Code)
+	disk, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "viejo\n", string(disk))
+}
+
+// The poll replaces a clean editor with the file on disk, morphed.
+func TestStatePollReplacesACleanEditorWithTheFileOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("viejo\n"), 0o600))
+	id := uuid.New()
+	_, router := httpModule(t, id, dir)
+	require.NoError(t, os.WriteFile(path, []byte("agente\n"), 0o600))
+	form := wsParam(id)
+	form.Set("path", "README.md")
+	form.Set("content", "viejo\n")
+	form.Set("version", versionOf("viejo\n"))
+	form.Set("poll", "1")
+
+	recorder := send(router, http.MethodPost, "/project-tree/file/state", form)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	body := recorder.Body.String()
+	assert.Contains(t, body, `hx-swap-oob="morph"`, "the editor is morphed, not replaced flat")
+	assert.Contains(t, body, "agente", "the new text is the one on disk")
+	assert.NotContains(t, body, "Cambios sin guardar")
+}
+
+// Typing never replaces the editor, even when the file changed under a clean draft.
+func TestStateWhileTypingNeverReplacesAChangedEditor(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("viejo\n"), 0o600))
+	id := uuid.New()
+	_, router := httpModule(t, id, dir)
+	require.NoError(t, os.WriteFile(path, []byte("agente\n"), 0o600))
+	form := wsParam(id)
+	form.Set("path", "README.md")
+	form.Set("content", "viejo\n")
+	form.Set("version", versionOf("viejo\n"))
+
+	recorder := send(router, http.MethodPost, "/project-tree/file/state", form)
+
+	body := recorder.Body.String()
+	assert.NotContains(t, body, "<form")
+	assert.NotContains(t, body, "agente")
+}
+
+// A save refused for a conflict leaves the file, the history and the status of the repository as they were: the agent's
+// change stays in the worktree, and no commit is made.
+func TestRefusedSaveLeavesTheFileAndTheGitHistoryUnchanged(t *testing.T) {
+	root := newRepo(t)
+	id := uuid.New()
+	_, router := httpModule(t, id, root)
+	loaded := versionOf("one\n")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "kept.txt"), []byte("agente\n"), 0o600))
+	historyBefore := gitOut(t, root, "log", "--format=%H")
+	statusBefore := gitOut(t, root, "status", "--porcelain")
+	form := wsParam(id)
+	form.Set("path", "kept.txt")
+	form.Set("content", "mi borrador\n")
+	form.Set("version", loaded)
+
+	recorder := send(router, http.MethodPost, "/project-tree/file", form)
+
+	require.Equal(t, http.StatusConflict, recorder.Code)
+	disk, err := os.ReadFile(filepath.Join(root, "kept.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "agente\n", string(disk))
+	assert.Equal(t, historyBefore, gitOut(t, root, "log", "--format=%H"), "no commit was made")
+	assert.Equal(t, statusBefore, gitOut(t, root, "status", "--porcelain"), "the agent's change is still the only change")
 }
