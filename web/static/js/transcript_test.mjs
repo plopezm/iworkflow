@@ -164,3 +164,11 @@ test('localizeTimes rewrites every posit under the root', () => {
   assert.match(posit.textContent, / · \d{2}:\d{2}$/);
   assert.notEqual(posit.title, '');
 });
+
+test('keepTypedAnswer vetoes the value of a field of a dialog only, so a refresh cannot erase what is typed', () => {
+  const inDialog = { closest: (sel) => (sel === '[data-dialog]' ? {} : null) };
+  const elsewhere = { closest: () => null };
+  assert.equal(mod.keepTypedAnswer('value', inDialog), false);
+  assert.equal(mod.keepTypedAnswer('value', elsewhere), undefined);
+  assert.equal(mod.keepTypedAnswer('class', inDialog), undefined);
+});

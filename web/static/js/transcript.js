@@ -54,6 +54,15 @@ export function keepDetailsOpen(name, node) {
 
 registerMorphHook(keepDetailsOpen);
 
+// keepTypedAnswer is the idiomorph hook that leaves the fields of an agent dialog as the reader has them: the server
+// renders them blank (or with the prefill), so a refresh would otherwise erase what is being typed, focused or not.
+export function keepTypedAnswer(name, node) {
+  if (name === 'value' && node?.closest?.('[data-dialog]')) return false;
+  return undefined;
+}
+
+registerMorphHook(keepTypedAnswer);
+
 // Ids of the items each transcript body has shown. A body without an entry has just been mounted (opening a task or
 // switching tab): its history is recorded without animation. Later refreshes mark only the items not seen before.
 const seenItems = new WeakMap();

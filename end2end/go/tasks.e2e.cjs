@@ -177,6 +177,22 @@ module.exports = {
       },
     },
     {
+      name: 'answer_dialog: un refresco del transcript no borra lo que se está escribiendo',
+      fn: async (ctx) => {
+        const prompt = `ask-text-${tag}`;
+        await taskDetail(ctx, 'typing', prompt, { start: true });
+        const input = ctx.page.locator('[data-dialog] input[name="value"]');
+        await input.waitFor({ timeout: 25000 });
+        await input.pressSequentially('a medio escribir');
+        const refreshed = ctx.page.waitForResponse((r) => r.url().endsWith('/transcript'), { timeout: 15000 });
+        await ctx.page.evaluate(() => window.htmx.trigger('[data-task-id][data-follow-bottom]', 'sse:reset'));
+        await refreshed;
+        await sleep(500);
+        ctx.assert((await input.inputValue()) === 'a medio escribir', `el refresco borró lo escrito: "${await input.inputValue()}"`);
+        ctx.assert(await input.evaluate((el) => el === document.activeElement), 'el campo perdió el foco');
+      },
+    },
+    {
       name: 'send_message: un mensaje de seguimiento obtiene respuesta del agente',
       fn: async (ctx) => {
         await liveTask(ctx, 'msg');
