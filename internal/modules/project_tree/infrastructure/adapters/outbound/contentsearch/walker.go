@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,10 +20,12 @@ const (
 	binarySniffBytes int = 8000
 )
 
-// skippedDirs are never entered by the walker, which does not read .gitignore.
+// skippedDirs are never entered by the walker, with or without a repository: ripgrep skips .git on its own, and the
+// other two are generated trees the walker does not search even when no ignore file lists them.
 var skippedDirs = map[string]struct{}{".git": {}, "node_modules": {}, "dist": {}}
 
-// WalkSearcher is the pure Go fallback used when ripgrep is not installed.
+// WalkSearcher is the pure Go fallback used when ripgrep is not installed. It honours .gitignore the way ripgrep does
+// (see candidates).
 type WalkSearcher struct{}
 
 var _ outbound.ContentSearchPort = WalkSearcher{}
@@ -32,58 +33,43 @@ var _ outbound.ContentSearchPort = WalkSearcher{}
 // NewWalkSearcher builds the fallback searcher.
 func NewWalkSearcher() WalkSearcher { return WalkSearcher{} }
 
-// Search walks root in path order and scans every text file.
+// Search scans the candidate files of root in path order.
 func (WalkSearcher) Search(ctx context.Context, root string, query models.ContentQuery) (models.ContentResult, error) {
 	pattern, err := query.Pattern()
 	if err != nil {
 		return models.ContentResult{}, fmt.Errorf("compile query: %w", err)
 	}
+	paths, err := candidates(ctx, root)
+	if err != nil {
+		return models.ContentResult{}, err
+	}
 	var result models.ContentResult
-	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return nil //nolint:nilerr // unreadable entries are skipped, as ripgrep does
-		}
+	for _, relative := range paths {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return fmt.Errorf("search cancelled: %w", ctxErr)
+			return models.ContentResult{}, fmt.Errorf("search cancelled: %w", ctxErr)
 		}
-		if entry.IsDir() {
-			if _, skip := skippedDirs[entry.Name()]; skip && path != root {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !entry.Type().IsRegular() {
-			return nil
-		}
-		file, ok := scanFile(path, pattern.FindAllStringIndex)
+		file, ok := scanFile(filepath.Join(root, filepath.FromSlash(relative)), pattern.FindAllStringIndex)
 		if !ok {
-			return nil
+			continue
 		}
 		if len(result.Files) >= models.MaxContentFiles {
 			result.Truncated = true
-			return filepath.SkipAll
+			break
 		}
-		relative, relErr := filepath.Rel(root, path)
-		if relErr != nil {
-			return nil //nolint:nilerr // a path outside root cannot happen under WalkDir(root)
-		}
-		file.Path = filepath.ToSlash(relative)
+		file.Path = relative
 		result.Files = append(result.Files, file)
-		return nil
-	})
-	if walkErr != nil {
-		return models.ContentResult{}, fmt.Errorf("walk project: %w", walkErr)
 	}
 	return result, nil
 }
 
-// scanFile returns the matches of one file, and false when it has none, is binary, too big or unreadable.
+// scanFile returns the matches of one file, and false when it has none, is binary, too big, unreadable or not a
+// regular file. A symbolic link is not followed, so it cannot reach a file outside the search root.
 func scanFile(path string, find func(string, int) [][]int) (models.ContentFile, bool) {
-	info, err := os.Stat(path)
-	if err != nil || info.Size() > maxWalkFileBytes {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxWalkFileBytes {
 		return models.ContentFile{}, false
 	}
-	handle, err := os.Open(path) //nolint:gosec // path comes from WalkDir under the project root
+	handle, err := os.Open(path) //nolint:gosec // path comes from the candidates under the project root
 	if err != nil {
 		return models.ContentFile{}, false
 	}
