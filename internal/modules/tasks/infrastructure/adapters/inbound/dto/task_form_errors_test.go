@@ -132,5 +132,6 @@ func TestOversizedFormIsAFormErrorThatCallersCanMatch(t *testing.T) {
 	t.Parallel()
 	assert.ErrorIs(t, ErrFormTooLarge, ErrFormTooLarge)
 	assert.Equal(t, "The images exceed the maximum size of the form", textIn(i18n.En, ErrFormTooLarge))
+	assert.Equal(t, "The files exceed the maximum size of the form", textIn(i18n.En, ErrTaskFormTooLarge))
 	assert.Equal(t, "las imágenes superan el tamaño máximo del formulario", ErrFormTooLarge.Error())
 }

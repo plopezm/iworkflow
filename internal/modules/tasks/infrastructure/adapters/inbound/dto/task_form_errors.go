@@ -50,6 +50,13 @@ var (
 		De: "Die Bilder überschreiten die maximale Größe des Formulars",
 		Fr: "Les images dépassent la taille maximale du formulaire",
 	}
+	msgTaskFormTooLarge = i18n.Msg{
+		En: "The files exceed the maximum size of the form",
+		Es: "los archivos superan el tamaño máximo del formulario",
+		Zh: "文件超过表单的最大大小",
+		De: "Die Dateien überschreiten die maximale Größe des Formulars",
+		Fr: "Les fichiers dépassent la taille maximale du formulaire",
+	}
 	msgFormUnreadable = i18n.Msg{
 		En: "The form could not be read: {error}",
 		Es: "leer el formulario: {error}",

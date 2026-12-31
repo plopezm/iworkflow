@@ -38,7 +38,6 @@ func TestComposerPostsTheMessageToTheTaskAndAnswersTheWholeComposer(t *testing.T
 	assert.Contains(t, body, `name="mode" value="steer"`, "every message is queued as a steer")
 	assert.Contains(t, body, `data-image-paste`, "pasted images go to the picker of the form")
 	assert.Contains(t, body, `name="images" multiple accept="image/png,image/jpeg,image/gif,image/webp"`)
-	assert.Contains(t, body, `data-images-only`, "the composer takes images only, also when a file is dropped on its picker")
 	assert.Contains(t, body, `placeholder="Write a message for the agent… (@ for files, / for commands, Ctrl+Enter to send)"`)
 	assert.Contains(t, body, `type="submit"`)
 	assert.Contains(t, body, `>Send<`, "the send button is labelled in English")

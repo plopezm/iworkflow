@@ -24,7 +24,8 @@ import (
 // is refused before it is read into memory.
 const (
 	MaxBaseBranchLength  = 255
-	maxFormBytes         = models.MaxImagesPerMessage*models.MaxImageBytes + 1<<20
+	maxFormBytes         = MaxTaskFormBytes
+	MaxTaskFormBytes     = models.MaxAttachmentsPerTask*models.MaxAttachmentBytes + 1<<20
 	formMemoryBytes      = 1 << 20
 	imagesField          = "images"
 	relatedProjectField  = "related_project_id"
@@ -90,14 +91,17 @@ type FormImage struct {
 	Data     []byte
 }
 
-// ErrFormTooLarge is returned when the form body is bigger than the upload limit.
+// ErrFormTooLarge is returned when the body of the composer's message is bigger than its upload limit.
 var ErrFormTooLarge = formErr(msgFormTooLarge, nil)
+
+// ErrTaskFormTooLarge is returned when the body of a task form is bigger than its upload limit.
+var ErrTaskFormTooLarge = formErr(msgTaskFormTooLarge, nil)
 
 // ParseTaskForm reads a multipart task form. The body is capped before parsing, and every image is read up to
 // its limit: an image over the limit is refused with its name.
 func ParseTaskForm(w http.ResponseWriter, r *http.Request) (TaskForm, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	values, files, err := readFormValues(r)
+	values, files, err := readFormValues(r, ErrTaskFormTooLarge)
 	if err != nil {
 		return TaskForm{}, err
 	}
@@ -143,15 +147,16 @@ func projectBaseBranches(values url.Values, ids []string) map[string]string {
 	return branches
 }
 
-// readFormValues reads a multipart form, or a url-encoded one (without images). A body that is neither is refused.
-func readFormValues(r *http.Request) (url.Values, map[string][]*multipart.FileHeader, error) {
+// readFormValues reads a multipart form, or a url-encoded one (without files). A body over the bound of the form is
+// refused with refusal, the wording of the form that was sent; a body that is neither kind is refused.
+func readFormValues(r *http.Request, refusal error) (url.Values, map[string][]*multipart.FileHeader, error) {
 	err := r.ParseMultipartForm(formMemoryBytes)
 	if err == nil {
 		return r.MultipartForm.Value, r.MultipartForm.File, nil
 	}
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		return nil, nil, ErrFormTooLarge
+		return nil, nil, refusal
 	}
 	if !errors.Is(err, http.ErrNotMultipart) {
 		return nil, nil, &FormError{Message: msgFormUnreadable, Cause: err}

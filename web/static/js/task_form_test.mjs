@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   HTMLTextAreaElement: FakeTextArea,
 });
 
-const { syncOwnProject, installTaskForm, filterRelatedProjects, mergeFiles, withoutFile, imageLabel, pickableFiles, pastedFiles } = await import('./task_form.js');
+const { syncOwnProject, installTaskForm, filterRelatedProjects, mergeFiles, withoutFile, imageLabel, pastedFiles } = await import('./task_form.js');
 
 // One related project row: the label that wraps the checkbox, and the checkbox with its workspace id.
 function projectRow(workspaceId, checked = false) {
@@ -371,14 +371,18 @@ test('the button of an image the task already has marks it for removal and a sec
   assert.equal(classes.has('opacity-40'), false);
 });
 
-// The composer takes images only, so a file that gets into its picker (a drop, an "all files" pick) is left out there.
-test('a picker marked images-only keeps only the images, while the task form keeps every file', () => {
-  const composer = { hasAttribute: (name) => name === 'data-images-only' };
-  const task = { hasAttribute: () => false };
-  const files = [{ name: 'a.png', type: 'image/png' }, { name: 'notas.md', type: 'text/markdown' }];
+// The composer's picker keeps a file that is not an image, as it always did: the server refuses it with its own message
+// and the draft stays, so the user sees why nothing was sent.
+test('a file that is not an image picked in the composer stays in its picker, for the server to refuse', () => {
+  const doc = documentWith();
+  installTaskForm(doc);
+  const { input, previews } = imagePicker();
+  input.files = [{ name: 'notas.md', type: 'text/markdown', size: 2, lastModified: 1 }];
 
-  assert.deepEqual(pickableFiles(composer, files).map((f) => f.name), ['a.png']);
-  assert.deepEqual(pickableFiles(task, files).map((f) => f.name), ['a.png', 'notas.md']);
+  doc.dispatch('change', { target: input });
+
+  assert.deepEqual(input.files.map((f) => f.name), ['notas.md']);
+  assert.equal(previews.children.length, 1);
 });
 
 // Pasting into the task prompt takes any file, as the form does; the composer's prompt keeps taking images only.

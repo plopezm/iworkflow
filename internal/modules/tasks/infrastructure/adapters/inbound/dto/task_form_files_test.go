@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -54,4 +55,20 @@ func TestCreateTaskJSONStillRefusesFilesThatAreNotImages(t *testing.T) {
 	_, err := form.ToNewTask()
 
 	require.Error(t, err)
+}
+
+// A body over the bound of the form is refused with the wording of the form that was sent: the task form speaks of files,
+// the composer keeps its images.
+func TestBodyOverTheFormBoundIsRefusedWithTheWordingOfEachForm(t *testing.T) {
+	t.Parallel()
+	oversized := map[string][]byte{"grande.pdf": make([]byte, maxFormBytes+1)}
+
+	_, err := ParseTaskForm(httptest.NewRecorder(), multipartRequest(t, map[string]string{"workspace_id": uuid.NewString(), "prompt": "p"}, oversized))
+	require.ErrorIs(t, err, ErrTaskFormTooLarge)
+	assert.EqualError(t, err, "los archivos superan el tamaño máximo del formulario")
+	assert.Equal(t, "The files exceed the maximum size of the form", textIn(i18n.En, ErrTaskFormTooLarge))
+
+	_, err = ParseMessageForm(httptest.NewRecorder(), multipartRequest(t, map[string]string{"message": "hola", "mode": "steer"}, oversized))
+	require.ErrorIs(t, err, ErrFormTooLarge)
+	assert.EqualError(t, err, "las imágenes superan el tamaño máximo del formulario")
 }

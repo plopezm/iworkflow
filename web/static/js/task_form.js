@@ -185,11 +185,6 @@ function resetImages(input) {
 /** Whether a file is an image, by the type the browser gives it. */
 const isImage = (file) => (file.type ?? '').startsWith('image/');
 
-/** The files an input takes: an input marked images-only (the composer's) keeps the images and no other file. */
-export function pickableFiles(input, files) {
-  return input.hasAttribute?.('data-images-only') ? files.filter(isImage) : files;
-}
-
 /** The files pasted into a prompt: the task form's prompt takes any file; the composer's keeps the images only. */
 export function pastedFiles(target, files) {
   return target.matches('[data-file-paste]') ? files : files.filter(isImage);
@@ -197,7 +192,7 @@ export function pastedFiles(target, files) {
 
 /** Adds files to the ones the picker of the input already holds. */
 function addImages(input, files) {
-  showImages(input, mergeFiles(chosenImages.get(input) ?? [], pickableFiles(input, files)));
+  showImages(input, mergeFiles(chosenImages.get(input) ?? [], files));
 }
 
 /** Adds the pasted files to the input of the picker that belongs to the form of the textarea. */
