@@ -1,5 +1,5 @@
 // Behaviour of the task forms: shows and hides the advanced options, keeps the workspace of the task out of its
-// related projects, previews the chosen images, takes the images pasted into a prompt and records voice dictation into it. The server validates everything (types, sizes, counts, limits); this script only
+// related projects, previews the chosen files, takes the files pasted into a prompt and records voice dictation into it. The server validates everything (types, sizes, counts, limits); this script only
 // shows it and fills the file input.
 //
 // The message box of the task detail page is connected from here, because every page already loads this script: its
@@ -129,6 +129,26 @@ function releasePreviews(input) {
   previewUrls.delete(input);
 }
 
+/**
+ * The preview of a chosen file: a picture of an image, and the name of any other file, since a picture of it would be
+ * broken. The object URL of an image is kept in urls, to be released with the previews.
+ */
+function previewOf(file, urls) {
+  if (!isImage(file)) {
+    const name = document.createElement('span');
+    name.className = 'flex h-16 max-w-40 items-center break-all rounded border border-border bg-surface px-2 text-sm text-fg';
+    name.textContent = file.name;
+    return name;
+  }
+  const image = document.createElement('img');
+  const url = URL.createObjectURL(file);
+  urls.push(url);
+  image.src = url;
+  image.alt = file.name;
+  image.className = 'h-16 w-16 rounded object-cover';
+  return image;
+}
+
 /** Sets the files of the input to the list and shows them as previews, each with a button that removes it. */
 function showImages(input, files) {
   chosenImages.set(input, files);
@@ -144,19 +164,14 @@ function showImages(input, files) {
     ...files.map((file, index) => {
       const item = document.createElement('div');
       item.className = 'relative';
-      const image = document.createElement('img');
-      const url = URL.createObjectURL(file);
-      urls.push(url);
-      image.src = url;
-      image.alt = file.name;
-      image.className = 'h-16 w-16 rounded object-cover';
+      const preview = previewOf(file, urls);
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'composer-ref-remove absolute -right-1 -top-1';
       remove.dataset.imageRemove = String(index);
       remove.setAttribute('aria-label', imageLabel(previews.dataset.removeLabel, file.name));
       remove.textContent = '×';
-      item.append(image, remove);
+      item.append(preview, remove);
       return item;
     }),
   );
@@ -167,12 +182,20 @@ function resetImages(input) {
   showImages(input, []);
 }
 
+/** Whether a file is an image, by the type the browser gives it. */
+const isImage = (file) => (file.type ?? '').startsWith('image/');
+
+/** The files pasted into a prompt: the task form's prompt takes any file; the composer's keeps the images only. */
+export function pastedFiles(target, files) {
+  return target.matches('[data-file-paste]') ? files : files.filter(isImage);
+}
+
 /** Adds files to the ones the picker of the input already holds. */
 function addImages(input, files) {
   showImages(input, mergeFiles(chosenImages.get(input) ?? [], files));
 }
 
-/** Adds the pasted image files to the input of the picker that belongs to the form of the textarea. */
+/** Adds the pasted files to the input of the picker that belongs to the form of the textarea. */
 function takePastedImages(textarea, files) {
   const input = textarea.closest('form')?.querySelector('[data-image-input]');
   if (!input || files.length === 0) return;
@@ -243,11 +266,11 @@ export function installTaskForm(doc) {
 
   doc.addEventListener('paste', (event) => {
     const target = event.target;
-    if (!(target instanceof HTMLTextAreaElement) || !target.matches('[data-image-paste]')) return;
-    const images = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
-    if (images.length === 0) return;
+    if (!(target instanceof HTMLTextAreaElement) || !target.matches('[data-image-paste], [data-file-paste]')) return;
+    const files = pastedFiles(target, Array.from(event.clipboardData?.files ?? []));
+    if (files.length === 0) return;
     event.preventDefault();
-    takePastedImages(target, images);
+    takePastedImages(target, files);
   });
 }
 

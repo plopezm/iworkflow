@@ -12,7 +12,7 @@ import (
 	"iworkflow/internal/modules/tasks/domain/ports/outbound"
 )
 
-// UpdateInput is the editable data of a backlog task, with the image changes of the same form.
+// UpdateInput is the editable data of a backlog task, with the attachment changes of the same form.
 type UpdateInput struct {
 	Title    string
 	Prompt   string
@@ -22,10 +22,10 @@ type UpdateInput struct {
 	// ViewMode is the mode of the task; empty makes it follow the default agent mode of the user.
 	ViewMode models.AgentViewMode
 	// NodeID is the irelay node the task runs on; empty means this PC. It is editable only while the task is in backlog.
-	NodeID     string
-	BaseBranch *string
-	Images     []models.ImageAttachment
-	RemoveIDs  []string
+	NodeID      string
+	BaseBranch  *string
+	Attachments []models.FileAttachment
+	RemoveIDs   []string
 	// RelatedProjectIDs replaces the stored related projects; an empty list clears them.
 	RelatedProjectIDs []string
 	// ReplaceProjects makes Projects replace the stored editable projects (an empty list clears them). Without it the
@@ -35,7 +35,7 @@ type UpdateInput struct {
 }
 
 // UpdateTask edits the title, prompt, priority, limits and base branch of a task in backlog (same
-// validation as on creation), removes the images asked for and adds the new ones.
+// validation as on creation), removes the attachments asked for and adds the new ones.
 type UpdateTask struct {
 	lifecycle   *TaskLifecycle
 	attachments outbound.TaskAttachmentRepository
@@ -102,12 +102,12 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 		}
 		baseBranch = workspace.BaseBranch
 	}
-	images, err := models.ValidateAllImages(input.Images)
+	files, err := models.ValidateAllFiles(input.Attachments)
 	if err != nil {
 		return models.Task{}, err
 	}
 	var removableIDs []string
-	if len(images) > 0 || len(input.RemoveIDs) > 0 {
+	if len(files) > 0 || len(input.RemoveIDs) > 0 {
 		existing, err := u.attachments.ListByTask(ctx, id)
 		if err != nil {
 			return models.Task{}, err
@@ -118,8 +118,8 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 			}
 		}
 		remaining := len(existing) - len(removableIDs)
-		if remaining+len(images) > models.MaxImagesPerMessage {
-			return models.Task{}, werrors.InvalidAttachment(fmt.Sprintf("máximo %d imágenes por tarea", models.MaxImagesPerMessage))
+		if remaining+len(files) > models.MaxAttachmentsPerTask {
+			return models.Task{}, werrors.InvalidAttachment(fmt.Sprintf("máximo %d archivos por tarea", models.MaxAttachmentsPerTask))
 		}
 	}
 	// The node is written first, only while the task is in backlog. When that write fails, or the task left backlog, the
@@ -150,8 +150,8 @@ func (u *UpdateTask) Execute(ctx context.Context, id models.TaskID, input Update
 			return models.Task{}, err
 		}
 	}
-	if len(images) > 0 {
-		if err := u.storeNewImages(ctx, id, images); err != nil {
+	if len(files) > 0 {
+		if err := u.storeNewAttachments(ctx, id, files); err != nil {
 			return models.Task{}, err
 		}
 	}
@@ -180,11 +180,11 @@ func (u *UpdateTask) restoreNode(ctx context.Context, id models.TaskID, previous
 	}
 }
 
-// storeNewImages writes the new files first and then their metadata. Only the files written by this
+// storeNewAttachments writes the new files first and then their metadata. Only the files written by this
 // call are removed when something fails.
-func (u *UpdateTask) storeNewImages(ctx context.Context, id models.TaskID, images []models.ImageAttachment) error {
+func (u *UpdateTask) storeNewAttachments(ctx context.Context, id models.TaskID, files []models.FileAttachment) error {
 	var savedPaths []string
-	err := u.saveAndRegister(ctx, id, images, &savedPaths)
+	err := u.saveAndRegister(ctx, id, files, &savedPaths)
 	if err != nil {
 		for _, path := range savedPaths {
 			if cleanupErr := u.storage.Delete(ctx, path); cleanupErr != nil {
@@ -195,25 +195,25 @@ func (u *UpdateTask) storeNewImages(ctx context.Context, id models.TaskID, image
 	return err
 }
 
-func (u *UpdateTask) saveAndRegister(ctx context.Context, id models.TaskID, images []models.ImageAttachment, savedPaths *[]string) error {
-	stored := make([]models.StoredAttachment, 0, len(images))
-	for _, image := range images {
+func (u *UpdateTask) saveAndRegister(ctx context.Context, id models.TaskID, files []models.FileAttachment, savedPaths *[]string) error {
+	stored := make([]models.StoredAttachment, 0, len(files))
+	for _, file := range files {
 		attachmentUUID, err := u.newUUID()
 		if err != nil {
 			return err
 		}
 		attachmentID := attachmentUUID.String()
-		path, err := u.storage.Save(ctx, id, attachmentID, image)
+		path, err := u.storage.Save(ctx, id, attachmentID, file)
 		if err != nil {
 			return err
 		}
 		*savedPaths = append(*savedPaths, path)
 		stored = append(stored, models.StoredAttachment{
 			ID:        attachmentID,
-			Name:      image.Name,
-			MimeType:  image.MimeType,
+			Name:      file.Name,
+			MimeType:  file.MimeType,
 			Path:      path,
-			SizeBytes: uint64(image.DecodedLen()),
+			SizeBytes: uint64(file.DecodedLen()),
 		})
 	}
 	return u.attachments.InsertMany(ctx, id, stored)

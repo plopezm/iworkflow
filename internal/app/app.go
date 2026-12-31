@@ -71,6 +71,7 @@ import (
 	taskhookscomponents "iworkflow/internal/modules/task_hooks/presentation/components"
 	taskhooksstate "iworkflow/internal/modules/task_hooks/presentation/state"
 	tasksmodels "iworkflow/internal/modules/tasks/domain/models"
+	tasksinbound "iworkflow/internal/modules/tasks/infrastructure/adapters/inbound"
 	tasksdi "iworkflow/internal/modules/tasks/infrastructure/di"
 	taskscomponents "iworkflow/internal/modules/tasks/presentation/components"
 	terminalmodels "iworkflow/internal/modules/terminal/domain/models"
@@ -570,7 +571,8 @@ func (a *App) Router() http.Handler {
 		middleware.RequestID,
 		web.RequestLog(a.logger),
 		web.Recover(a.logger),
-		web.BodyLimit(web.DefaultBodyBytes),
+		// The task forms carry files up to the bound of their parser; every other route keeps the default limit.
+		web.BodyLimitFor(web.DefaultBodyBytes, tasksinbound.TaskAttachmentBodyLimit()),
 		// The sync runs first: it rewrites the Cookie header from the stored language, and Locale
 		// must read that header to build the request language state.
 		prefsinbound.SyncLanguageCookie(a.logger, a.prefs.GetLanguage, a.prefs.SaveLanguage),

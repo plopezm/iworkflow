@@ -17,6 +17,8 @@ def emit(record):
         sys.stdout.flush()
 
 
+# Prompt that makes the fake agent ask for a free text instead of a confirmation.
+TEXT_PROMPT = "ask-text"
 # Prompt that makes the fake agent publish the gentle-agents widget with a team of two subagents: one running, one failed.
 SUBAGENTS_PROMPT = "subagents-team"
 
@@ -160,7 +162,10 @@ for raw in sys.stdin:
             emit({"type": "agent_settled"})
             threading.Timer(JOB_SECONDS, set_jobs_status, args=[None]).start()
             continue
-        emit({"type": "extension_ui_request", "id": "dlg", "method": "confirm", "title": "¿Seguir?"})
+        if command["message"].startswith(TEXT_PROMPT):
+            emit({"type": "extension_ui_request", "id": "dlg", "method": "input", "title": "¿Nombre?"})
+        else:
+            emit({"type": "extension_ui_request", "id": "dlg", "method": "confirm", "title": "¿Seguir?"})
         emit({"type": "agent_settled"})
     elif kind == "extension_ui_response":
         emit({"type": "extension_ui_request", "id": "ack", "method": "notify",

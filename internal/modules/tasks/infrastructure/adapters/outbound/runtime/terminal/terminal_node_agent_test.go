@@ -142,7 +142,7 @@ func TestRemoteLaunchWithImagesIsRefusedBeforeTheNodeIsCalled(t *testing.T) {
 
 	err := runtime.Send(nodeCtx(), id, models.PromptCommand{Message: "look", Images: []models.ImageAttachment{{Name: "a.png", MimeType: "image/png", Data: "AAAA"}}})
 
-	require.ErrorContains(t, err, "adjuntar imágenes")
+	require.ErrorContains(t, err, "adjuntar archivos")
 	assert.Empty(t, nodes.calls())
 	require.NoError(t, runtime.Send(nodeCtx(), id, models.PromptCommand{Message: "look"}))
 	assert.Len(t, nodes.calls(), 1, "the launch stayed pending and starts with the text prompt")

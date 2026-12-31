@@ -77,26 +77,26 @@ func TestBoundaryErrorsAreTranslatedIntoEveryLanguage(t *testing.T) {
 			},
 			english: "The link type is not valid", spanish: "el tipo de vínculo no es válido",
 		},
-		"too many images": {
+		"too many files": {
 			produce: func() error {
 				f := validForm()
-				f.Images = make([]FormImage, models.MaxImagesPerMessage+1)
+				f.Images = make([]FormImage, models.MaxAttachmentsPerTask+1)
 				_, _, err := f.ToNewTask()
 				return err
 			},
-			english: "A message admits at most 5 images", spanish: "un mensaje admite como máximo 5 imágenes",
+			english: "A task admits at most 5 files", spanish: "una tarea admite como máximo 5 archivos",
 		},
-		"removed image is not an identifier": {
+		"removed attachment is not an identifier": {
 			produce: func() error { f := validForm(); f.RemoveIDs = []string{"x"}; _, err := f.ToUpdate(0); return err },
-			english: "An image to remove is not valid", spanish: "una imagen a quitar no es válida",
+			english: "An attachment to remove is not valid", spanish: "un adjunto a quitar no es válido",
 		},
-		"image over the limit": {
+		"file over the limit": {
 			produce: func() error {
-				request := multipartRequest(t, map[string]string{"prompt": "p"}, map[string][]byte{"huge.png": make([]byte, models.MaxImageBytes+1)})
+				request := multipartRequest(t, map[string]string{"prompt": "p"}, map[string][]byte{"huge.pdf": make([]byte, models.MaxAttachmentBytes+1)})
 				_, err := ParseTaskForm(httptest.NewRecorder(), request)
 				return err
 			},
-			english: "huge.png: the image exceeds 4 MiB", spanish: "huge.png: la imagen supera los 4 MiB",
+			english: "huge.pdf: the file exceeds 4 MiB", spanish: "huge.pdf: el archivo supera los 4 MiB",
 		},
 		"body is not a form": {
 			produce: func() error {
@@ -132,5 +132,6 @@ func TestOversizedFormIsAFormErrorThatCallersCanMatch(t *testing.T) {
 	t.Parallel()
 	assert.ErrorIs(t, ErrFormTooLarge, ErrFormTooLarge)
 	assert.Equal(t, "The images exceed the maximum size of the form", textIn(i18n.En, ErrFormTooLarge))
+	assert.Equal(t, "The files exceed the maximum size of the form", textIn(i18n.En, ErrTaskFormTooLarge))
 	assert.Equal(t, "las imágenes superan el tamaño máximo del formulario", ErrFormTooLarge.Error())
 }

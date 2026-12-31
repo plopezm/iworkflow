@@ -138,7 +138,7 @@ func StageName(stage models.TaskStage) string {
 	}
 }
 
-// ImageDTO is an image attached to a create or update request. Data is base64.
+// ImageDTO is an image attached to a create or update request. Data is base64. The JSON API takes images only.
 type ImageDTO struct {
 	Name     string `json:"name"`
 	MimeType string `json:"mime_type"`
@@ -158,7 +158,8 @@ type CreateTaskDTO struct {
 	Images        []ImageDTO `json:"images"`
 }
 
-// ToNewTask converts the form to the domain input. Unknown priority names are a domain error.
+// ToNewTask converts the form to the domain input. Unknown priority names are a domain error, and so is an image that
+// is not one.
 func (d CreateTaskDTO) ToNewTask() (models.NewTask, error) {
 	priority := models.DefaultTaskPriority
 	if d.Priority != "" {
@@ -168,6 +169,10 @@ func (d CreateTaskDTO) ToNewTask() (models.NewTask, error) {
 		}
 		priority = parsed
 	}
+	attachments, err := imagesToDomain(d.Images)
+	if err != nil {
+		return models.NewTask{}, err
+	}
 	return models.NewTask{
 		WorkspaceID: d.WorkspaceID,
 		Title:       d.Title,
@@ -175,7 +180,7 @@ func (d CreateTaskDTO) ToNewTask() (models.NewTask, error) {
 		Priority:    priority,
 		Limits:      models.ResourceLimits{MemoryMB: d.MemoryLimitMB, CPUPercent: d.CPUPercent},
 		BaseBranch:  d.BaseBranch,
-		Images:      imagesToDomain(d.Images),
+		Attachments: attachments,
 		StartNow:    d.StartNow,
 	}, nil
 }
@@ -203,14 +208,18 @@ func (d UpdateTaskDTO) ToUpdateInput() (application.UpdateInput, error) {
 		}
 		priority = parsed
 	}
+	attachments, err := imagesToDomain(d.Images)
+	if err != nil {
+		return application.UpdateInput{}, err
+	}
 	return application.UpdateInput{
-		Title:      d.Title,
-		Prompt:     d.Prompt,
-		Priority:   priority,
-		Limits:     models.ResourceLimits{MemoryMB: d.MemoryLimitMB, CPUPercent: d.CPUPercent},
-		BaseBranch: d.BaseBranch,
-		Images:     imagesToDomain(d.Images),
-		RemoveIDs:  d.RemoveAttachmentIDs,
+		Title:       d.Title,
+		Prompt:      d.Prompt,
+		Priority:    priority,
+		Limits:      models.ResourceLimits{MemoryMB: d.MemoryLimitMB, CPUPercent: d.CPUPercent},
+		BaseBranch:  d.BaseBranch,
+		Attachments: attachments,
+		RemoveIDs:   d.RemoveAttachmentIDs,
 	}, nil
 }
 
@@ -220,10 +229,16 @@ type CreatedTaskDTO struct {
 	StartError *string `json:"start_error"`
 }
 
-func imagesToDomain(images []ImageDTO) []models.ImageAttachment {
-	converted := make([]models.ImageAttachment, 0, len(images))
+// imagesToDomain converts the images of a JSON request. The JSON API takes images only: each one must pass the image
+// rules, so a file of another type is refused here as it was before files could be attached.
+func imagesToDomain(images []ImageDTO) ([]models.FileAttachment, error) {
+	converted := make([]models.FileAttachment, 0, len(images))
 	for _, image := range images {
-		converted = append(converted, models.ImageAttachment{Name: image.Name, MimeType: image.MimeType, Data: image.Data})
+		validated, err := models.ImageAttachment{Name: image.Name, MimeType: image.MimeType, Data: image.Data}.ValidatedImage()
+		if err != nil {
+			return nil, err
+		}
+		converted = append(converted, models.FileAttachment(validated))
 	}
-	return converted
+	return converted, nil
 }

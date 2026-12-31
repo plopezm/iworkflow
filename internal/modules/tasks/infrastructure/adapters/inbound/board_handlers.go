@@ -196,7 +196,7 @@ func (h *BoardHandlers) Mount(r chi.Router) {
 	r.Get("/board/tasks/run-on-notice", h.runOnNotice)
 	r.Get("/board/tasks/agent-options", h.agentOptions)
 	r.Get("/board/tasks/agent-section", h.agentSection)
-	r.Post("/board/tasks", h.createTask)
+	r.Post(CreateTaskPath, h.createTask)
 	r.Post("/board/tasks/{id}/start", h.startTask)
 	r.Post("/board/tasks/{id}/delete", h.deleteTask)
 	r.Post("/board/tasks/{id}/add-to-graph", h.addToGraph)

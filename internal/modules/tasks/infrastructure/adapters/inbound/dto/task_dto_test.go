@@ -125,8 +125,8 @@ func TestCreateTaskDTOConvertsToDomainInput(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, models.PriorityUrgent, input.Priority)
 	assert.True(t, input.StartNow)
-	require.Len(t, input.Images, 1)
-	assert.Equal(t, "a.png", input.Images[0].Name)
+	require.Len(t, input.Attachments, 1)
+	assert.Equal(t, "a.png", input.Attachments[0].Name)
 }
 
 func TestCreateTaskDTOWithoutPriorityUsesTheDefault(t *testing.T) {
@@ -155,10 +155,10 @@ func TestUpdateTaskDTOConvertsToUseCaseInput(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, application.UpdateInput{
-		Title:     "nuevo",
-		Prompt:    "p",
-		Priority:  models.PriorityLow,
-		RemoveIDs: []string{"x"},
-		Images:    []models.ImageAttachment{},
+		Title:       "nuevo",
+		Prompt:      "p",
+		Priority:    models.PriorityLow,
+		RemoveIDs:   []string{"x"},
+		Attachments: []models.FileAttachment{},
 	}, input)
 }

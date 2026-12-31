@@ -26,7 +26,7 @@ func TestModuleStoresServesAndRemovesAttachments(t *testing.T) {
 	module := newModuleIn(t, repo, attachmentsDir)
 	ctx := context.Background()
 
-	input := models.NewTask{WorkspaceID: workspaceID, Title: "con foto", Prompt: "mira la foto", Images: []models.ImageAttachment{storageImage("image/png")}}
+	input := models.NewTask{WorkspaceID: workspaceID, Title: "con foto", Prompt: "mira la foto", Attachments: []models.FileAttachment{storageImage("image/png")}}
 	created, err := module.Create.Execute(ctx, input)
 	require.NoError(t, err)
 

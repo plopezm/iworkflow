@@ -131,21 +131,21 @@ func TestNewTaskKeepsPriorityWhenValidated(t *testing.T) {
 	assert.Equal(t, models.PriorityUrgent, task.Priority)
 }
 
-func TestNewTaskRejectsInvalidImages(t *testing.T) {
+func TestNewTaskRejectsAnEmptyAttachment(t *testing.T) {
 	t.Parallel()
 	_, err := models.NewTask{
 		WorkspaceID: "ws", Title: "t", Prompt: "p",
-		Images: []models.ImageAttachment{{Name: "a.bmp", MimeType: "image/bmp", Data: "aGk="}},
+		Attachments: []models.FileAttachment{{Name: "a.bmp", MimeType: "image/bmp", Data: ""}},
 	}.Validated()
 	assert.ErrorIs(t, err, werrors.InvalidAttachment(""))
 }
 
-func TestNewTaskKeepsValidImages(t *testing.T) {
+func TestNewTaskKeepsValidAttachments(t *testing.T) {
 	t.Parallel()
-	image := models.ImageAttachment{Name: "a.png", MimeType: "image/png", Data: "aGk="}
-	task, err := models.NewTask{WorkspaceID: "ws", Title: "t", Prompt: "p", Images: []models.ImageAttachment{image}}.Validated()
+	image := models.FileAttachment{Name: "a.png", MimeType: "image/png", Data: "aGk="}
+	task, err := models.NewTask{WorkspaceID: "ws", Title: "t", Prompt: "p", Attachments: []models.FileAttachment{image}}.Validated()
 	require.NoError(t, err)
-	assert.Equal(t, []models.ImageAttachment{image}, task.Images)
+	assert.Equal(t, []models.FileAttachment{image}, task.Attachments)
 }
 
 func TestNewTaskRequiresPrompt(t *testing.T) {

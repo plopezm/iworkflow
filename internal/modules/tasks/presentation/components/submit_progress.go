@@ -29,7 +29,7 @@ func EditProgress(ctx context.Context) shared.SubmitProgressProps {
 		Title: msgSavingChanges.T(ctx),
 		Steps: []shared.ProgressStep{
 			{Label: msgStepSave.T(ctx)},
-			{Label: msgStepImages.T(ctx)},
+			{Label: msgStepFiles.T(ctx)},
 			{Label: msgStepBoard.T(ctx)},
 		},
 		SlowHint: msgSubmitSlow.T(ctx),

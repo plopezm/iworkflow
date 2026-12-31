@@ -142,10 +142,10 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 			return models.CreatedTask{}, err
 		}
 	}
-	if len(validated.Images) > 0 {
-		if err := u.storeImages(ctx, id, validated.Images); err != nil {
+	if len(validated.Attachments) > 0 {
+		if err := u.storeAttachments(ctx, id, validated.Attachments); err != nil {
 			if _, cleanupErr := u.lifecycle.Repository().DeleteIfBacklog(ctx, id); cleanupErr != nil {
-				slog.Warn("could not delete the task after its images failed to save", "task_id", id.String(), "cleanup_error", cleanupErr, "save_error", err)
+				slog.Warn("could not delete the task after its attachments failed to save", "task_id", id.String(), "cleanup_error", cleanupErr, "save_error", err)
 			}
 			return models.CreatedTask{}, err
 		}
@@ -163,10 +163,10 @@ func (u *CreateTask) Execute(ctx context.Context, input models.NewTask) (models.
 	return models.CreatedTask{Task: started}, nil
 }
 
-// storeImages writes the files first and then their metadata. When anything fails, the files written
+// storeAttachments writes the files first and then their metadata. When anything fails, the files written
 // by this call are removed with the task folder.
-func (u *CreateTask) storeImages(ctx context.Context, id models.TaskID, images []models.ImageAttachment) error {
-	err := u.saveAndRegister(ctx, id, images)
+func (u *CreateTask) storeAttachments(ctx context.Context, id models.TaskID, files []models.FileAttachment) error {
+	err := u.saveAndRegister(ctx, id, files)
 	if err != nil {
 		if cleanupErr := u.storage.DeleteTaskDir(ctx, id); cleanupErr != nil {
 			slog.Warn("could not delete the attachments written before a failure", "task_id", id.String(), "cleanup_error", cleanupErr)
@@ -175,24 +175,24 @@ func (u *CreateTask) storeImages(ctx context.Context, id models.TaskID, images [
 	return err
 }
 
-func (u *CreateTask) saveAndRegister(ctx context.Context, id models.TaskID, images []models.ImageAttachment) error {
-	stored := make([]models.StoredAttachment, 0, len(images))
-	for _, image := range images {
+func (u *CreateTask) saveAndRegister(ctx context.Context, id models.TaskID, files []models.FileAttachment) error {
+	stored := make([]models.StoredAttachment, 0, len(files))
+	for _, file := range files {
 		attachmentUUID, err := u.newUUID()
 		if err != nil {
 			return err
 		}
 		attachmentID := attachmentUUID.String()
-		path, err := u.storage.Save(ctx, id, attachmentID, image)
+		path, err := u.storage.Save(ctx, id, attachmentID, file)
 		if err != nil {
 			return err
 		}
 		stored = append(stored, models.StoredAttachment{
 			ID:        attachmentID,
-			Name:      image.Name,
-			MimeType:  image.MimeType,
+			Name:      file.Name,
+			MimeType:  file.MimeType,
 			Path:      path,
-			SizeBytes: uint64(image.DecodedLen()),
+			SizeBytes: uint64(file.DecodedLen()),
 		})
 	}
 	return u.attachments.InsertMany(ctx, id, stored)

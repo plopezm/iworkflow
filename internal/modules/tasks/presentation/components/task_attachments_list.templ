@@ -5,26 +5,44 @@ import (
 	"iworkflow/internal/modules/tasks/infrastructure/adapters/inbound/dto"
 )
 
-// TaskAttachmentsList shows the images of a task as thumbnails; each one opens the full image. It takes no space when
-// the task has no images, and a failed read is shown in its place.
+// TaskAttachmentsList shows the files of a task: an image as a thumbnail that opens the full image, any other file by its
+// name as a download. It takes no space when the task has no files, and a failed read is shown in its place.
 templ TaskAttachmentsList(items []dto.TaskAttachmentDTO, failure string) {
 	if failure != "" {
 		@shared.ErrorText(failure)
 	} else if len(items) > 0 {
 		<section class="card stack">
 			<h3 class="card-title">{ msgAttachments.T(ctx) }</h3>
-			<ul class="flex flex-wrap gap-2" aria-label={ msgTaskImages.T(ctx) }>
+			<ul class="flex flex-wrap gap-2" aria-label={ msgTaskFiles.T(ctx) }>
 				for _, item := range items {
-					<li class="h-20 w-20 overflow-hidden rounded-md border border-border bg-surface">
-						<a href={ templ.SafeURL(item.URL) } target="_blank" rel="noopener" class="block h-full w-full cursor-zoom-in" data-image-lightbox data-src={ item.URL } data-alt={ item.Name }>
-							<img src={ item.URL } alt={ item.Name } title={ item.Name } class="h-full w-full object-cover"/>
-						</a>
-					</li>
+					if item.Image {
+						<li class="h-20 w-20 overflow-hidden rounded-md border border-border bg-surface">
+							<a href={ templ.SafeURL(item.URL) } target="_blank" rel="noopener" class="block h-full w-full cursor-zoom-in" data-image-lightbox data-src={ item.URL } data-alt={ item.Name }>
+								<img src={ item.URL } alt={ item.Name } title={ item.Name } class="h-full w-full object-cover"/>
+							</a>
+						</li>
+					} else {
+						<li class="max-w-full rounded-md border border-border bg-surface px-2 py-1 text-sm">
+							<a href={ templ.SafeURL(item.URL) } download={ item.Name } rel="noopener" class="break-all text-fg underline">{ item.Name }</a>
+						</li>
+					}
 				}
 			</ul>
-			@shared.Modal(shared.ModalProps{Title: msgAttachments.T(ctx), Open: false, CloseAttrs: templ.Attributes{"data-lightbox": ""}}) {
-				<img alt="" class="max-h-[70dvh] w-full rounded-md object-contain" data-lightbox-img/>
+			if anyImage(items) {
+				@shared.Modal(shared.ModalProps{Title: msgAttachments.T(ctx), Open: false, CloseAttrs: templ.Attributes{"data-lightbox": ""}}) {
+					<img alt="" class="max-h-[70dvh] w-full rounded-md object-contain" data-lightbox-img/>
+				}
 			}
 		</section>
 	}
+}
+
+// anyImage reports whether the list holds an image: only then does the page need the lightbox that shows it.
+func anyImage(items []dto.TaskAttachmentDTO) bool {
+	for _, item := range items {
+		if item.Image {
+			return true
+		}
+	}
+	return false
 }

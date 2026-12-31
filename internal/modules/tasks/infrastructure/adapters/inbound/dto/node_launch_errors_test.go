@@ -42,11 +42,11 @@ func TestNodeLaunchRefusalsAreTranslatedIntoEveryLanguage(t *testing.T) {
 		"images": {
 			err: werrors.NodeImagesUnsupported(),
 			want: map[i18n.Locale]string{
-				i18n.En: "an irelay node cannot take the images attached to the task: remove them or run the task on this PC",
-				i18n.Es: "en un nodo irelay no se pueden adjuntar imágenes a la tarea: quítalas o ejecuta la tarea en este PC",
-				i18n.Zh: "irelay 节点无法接收任务附带的图片：请移除它们，或在本机运行该任务",
-				i18n.De: "Ein irelay-Knoten kann die Bilder der Aufgabe nicht übernehmen: Entferne sie oder führe die Aufgabe auf diesem PC aus",
-				i18n.Fr: "un nœud irelay ne peut pas recevoir les images de la tâche : retirez-les ou exécutez la tâche sur ce PC",
+				i18n.En: "an irelay node cannot take the files attached to the task: remove them or run the task on this PC",
+				i18n.Es: "en un nodo irelay no se pueden adjuntar archivos a la tarea: quítalos o ejecuta la tarea en este PC",
+				i18n.Zh: "irelay 节点无法接收任务附带的文件：请移除它们，或在本机运行该任务",
+				i18n.De: "Ein irelay-Knoten kann die Dateien der Aufgabe nicht übernehmen: Entferne sie oder führe die Aufgabe auf diesem PC aus",
+				i18n.Fr: "un nœud irelay ne peut pas recevoir les fichiers de la tâche : retirez-les ou exécutez la tâche sur ce PC",
 			},
 		},
 		"program missing": {

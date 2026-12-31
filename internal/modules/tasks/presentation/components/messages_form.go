@@ -34,10 +34,10 @@ var (
 	msgLinkFailedCreate    = i18n.Msg{En: "Task created, but its dependency could not be added: {error}", Es: "Tarea creada, pero no se pudo añadir su dependencia: {error}", Zh: "任务已创建，但无法添加其依赖：{error}", De: "Aufgabe erstellt, aber die Abhängigkeit konnte nicht hinzugefügt werden: {error}", Fr: "Tâche créée, mais sa dépendance n'a pas pu être ajoutée : {error}"}
 	msgEditTask            = i18n.Msg{En: "Edit task", Es: "Editar tarea", Zh: "编辑任务", De: "Aufgabe bearbeiten", Fr: "Modifier la tâche"}
 	msgTaskNotEditable     = i18n.Msg{En: "This task can no longer be edited.", Es: "Esta tarea ya no se puede editar.", Zh: "此任务无法再编辑。", De: "Diese Aufgabe kann nicht mehr bearbeitet werden.", Fr: "Cette tâche ne peut plus être modifiée."}
-	msgAttachImages        = i18n.Msg{En: "Attach images (max. {mib} MiB each)", Es: "Adjuntar imágenes (máx. {mib} MiB cada una)", Zh: "附加图片（每张最大 {mib} MiB）", De: "Bilder anhängen (max. {mib} MiB pro Bild)", Fr: "Joindre des images ({mib} Mio max. chacune)"}
+	msgAttachFiles         = i18n.Msg{En: "Attach files (max. {mib} MiB each)", Es: "Adjuntar archivos (máx. {mib} MiB cada uno)", Zh: "附加文件（每个最大 {mib} MiB）", De: "Dateien anhängen (max. {mib} MiB pro Datei)", Fr: "Joindre des fichiers ({mib} Mio max. chacun)"}
 	msgAttach              = i18n.Msg{En: "Attach", Es: "Adjuntar", Zh: "附加", De: "Anhängen", Fr: "Joindre"}
-	msgAttachedImages      = i18n.Msg{En: "Attached images", Es: "Imágenes adjuntas", Zh: "已附加的图片", De: "Angehängte Bilder", Fr: "Images jointes"}
-	msgRemoveImage         = i18n.Msg{En: "Remove image {name}", Es: "Quitar imagen {name}", Zh: "移除图片 {name}", De: "Bild {name} entfernen", Fr: "Retirer l’image {name}"}
+	msgAttachedFiles       = i18n.Msg{En: "Attached files", Es: "Archivos adjuntos", Zh: "已附加的文件", De: "Angehängte Dateien", Fr: "Fichiers joints"}
+	msgRemoveFile          = i18n.Msg{En: "Remove file {name}", Es: "Quitar archivo {name}", Zh: "移除文件 {name}", De: "Datei {name} entfernen", Fr: "Retirer le fichier {name}"}
 	msgStart               = i18n.Msg{En: "Start", Es: "Iniciar", Zh: "开始", De: "Starten", Fr: "Démarrer"}
 	msgEdit                = i18n.Msg{En: "Edit", Es: "Editar", Zh: "编辑", De: "Bearbeiten", Fr: "Modifier"}
 	msgDelete              = i18n.Msg{En: "Delete", Es: "Borrar", Zh: "删除", De: "Löschen", Fr: "Supprimer"}
@@ -62,7 +62,7 @@ var (
 	msgStepWorktree        = i18n.Msg{En: "Preparing the worktree and its branch", Es: "Preparando el worktree y su rama", Zh: "准备工作树及其分支", De: "Worktree und Branch vorbereiten", Fr: "Préparation du worktree et de sa branche"}
 	msgStepHooks           = i18n.Msg{En: "Running the start hooks", Es: "Ejecutando los hooks de inicio", Zh: "运行启动钩子", De: "Start-Hooks ausführen", Fr: "Exécution des hooks de démarrage"}
 	msgStepAgent           = i18n.Msg{En: "Starting the agent and sending the prompt", Es: "Arrancando el agente y enviando el prompt", Zh: "启动智能体并发送提示词", De: "Agent starten und Prompt senden", Fr: "Démarrage de l’agent et envoi du prompt"}
-	msgStepImages          = i18n.Msg{En: "Storing the images", Es: "Guardando las imágenes", Zh: "保存图片", De: "Bilder speichern", Fr: "Enregistrement des images"}
+	msgStepFiles           = i18n.Msg{En: "Storing the files", Es: "Guardando los archivos", Zh: "保存文件", De: "Dateien speichern", Fr: "Enregistrement des fichiers"}
 	msgStepBoard           = i18n.Msg{En: "Updating the board", Es: "Actualizando el tablero", Zh: "更新看板", De: "Board aktualisieren", Fr: "Mise à jour du tableau"}
 	msgSubmitSlow          = i18n.Msg{En: "This is taking longer than usual: a slow git remote or a start hook may be the cause. You can keep waiting.", Es: "Está tardando más de lo habitual: puede deberse a un remoto git lento o a un hook de inicio. Puedes seguir esperando.", Zh: "耗时比平时长：可能是 git 远程较慢或启动钩子所致。请继续等待。", De: "Das dauert länger als üblich: Ein langsames Git-Remote oder ein Start-Hook könnte die Ursache sein. Du kannst weiter warten.", Fr: "Cela prend plus de temps que d’habitude : un dépôt git distant lent ou un hook de démarrage peut en être la cause. Vous pouvez continuer à attendre."}
 )

@@ -6,10 +6,10 @@ func NodeChatUnsupported() Error {
 	return Unsupported("los nodos irelay solo ejecutan agentes en modo terminal: cambia el modo del agente a terminal o ejecuta la tarea en este PC")
 }
 
-// NodeImagesUnsupported refuses the images of a task that runs on an irelay node: they are files of this PC that the node
+// NodeImagesUnsupported refuses the attachments of a task that runs on an irelay node: they are files of this PC that the node
 // cannot read.
 func NodeImagesUnsupported() Error {
-	return Unsupported("en un nodo irelay no se pueden adjuntar imágenes a la tarea: quítalas o ejecuta la tarea en este PC")
+	return Unsupported("en un nodo irelay no se pueden adjuntar archivos a la tarea: quítalos o ejecuta la tarea en este PC")
 }
 
 // NodeAgentUnsupported refuses an agent that the nodes cannot run in their terminal UI: the nodes run Claude Code, pi and

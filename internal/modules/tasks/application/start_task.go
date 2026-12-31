@@ -431,10 +431,11 @@ func (u *StartTask) abandonClaim(ctx context.Context, id models.TaskID, createEr
 	return createErr
 }
 
-// launch prepares the launch options, starts the agent in the worktree and sends it the initial prompt. The images
+// launch prepares the launch options, starts the agent in the worktree and sends it the initial prompt. The attachments
 // are read before the agent starts, so a missing file never leaves a running agent without its prompt. The projects of
 // a multi-project task (projectsSection, empty otherwise) follow the prompt, then the related projects of the task are
-// described and allowed as folders of the agent.
+// described and allowed as folders of the agent. The files that are not images are named after them, with their
+// absolute paths; their folder is among the folders of the agent (see the launch context).
 func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSection string) error {
 	ctx = onTaskNode(ctx, task)
 	agent := u.lifecycle.EffectiveAgent(ctx, task)
@@ -445,7 +446,7 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	capabilities := u.runtime.RuntimeCapabilities(prepared.Runtime)
 	options := prepared.WithTaskLimits(task.Limits).RestrictedTo(capabilities)
 	options.Interactive = u.lifecycle.EffectiveViewMode(ctx, task) == models.AgentViewModeTerminal
-	images, err := u.loadImages(ctx, task.ID)
+	images, files, err := u.loadAttachments(ctx, task.ID)
 	if err != nil {
 		return err
 	}
@@ -454,6 +455,8 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	if !task.IsRemote() {
 		related = u.related.Execute(ctx, task.ID)
 	}
+	// The folders of the agent come from the launch context: the related projects, then the folder of the attachments
+	// when a file is not an image (see PrepareRelatedLaunch).
 	options.AddDirs = related.AddDirs
 	if err = u.lifecycle.sessionBook.markPending(ctx, u.sessions, task.ID, u.clock()); err != nil {
 		return err
@@ -463,24 +466,39 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 	}
 	u.lifecycle.PinAgent(ctx, task, agent)
 	prompt := models.AppendPromptSection(models.AppendPromptSection(task.Prompt, projectsSection), related.PromptSection)
+	prompt = models.AppendPromptSection(prompt, models.AttachedFilesPrompt(files))
 	return u.runtime.Send(ctx, task.ID, models.PromptCommand{Message: prompt, Images: images})
 }
 
-// loadImages reads the images of the initial prompt from the storage. A file that cannot be read aborts the start.
-func (u *StartTask) loadImages(ctx context.Context, taskID models.TaskID) ([]models.ImageAttachment, error) {
+// loadAttachments splits the attachments of the task for the first prompt. An image is read from the storage and sent
+// as image content. Any other file is named in the prompt with the absolute path it has on this PC, and is read only to
+// check that it is still there. A file that cannot be read or located aborts the start.
+func (u *StartTask) loadAttachments(ctx context.Context, taskID models.TaskID) ([]models.ImageAttachment, []models.AttachedFile, error) {
 	stored, err := u.attachments.ListByTask(ctx, taskID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	images := make([]models.ImageAttachment, 0, len(stored))
+	var files []models.AttachedFile
 	for _, attachment := range stored {
+		if !models.IsAllowedImageMimeType(attachment.MimeType) {
+			if _, readErr := u.storage.ReadBytes(ctx, attachment.Path); readErr != nil {
+				return nil, nil, werrors.Storage(fmt.Sprintf("no se pudo leer el archivo adjunto %s: %s", attachment.Name, readErr.Error()))
+			}
+			absolute, pathErr := u.storage.AbsolutePath(attachment.Path)
+			if pathErr != nil {
+				return nil, nil, werrors.Storage(fmt.Sprintf("no se pudo localizar el adjunto %s: %s", attachment.Name, pathErr.Error()))
+			}
+			files = append(files, models.AttachedFile{Name: attachment.Name, Path: absolute})
+			continue
+		}
 		data, readErr := u.storage.Read(ctx, attachment.Path)
 		if readErr != nil {
-			return nil, werrors.Storage(fmt.Sprintf("no se pudo leer la imagen adjunta %s: %s", attachment.Name, readErr.Error()))
+			return nil, nil, werrors.Storage(fmt.Sprintf("no se pudo leer la imagen adjunta %s: %s", attachment.Name, readErr.Error()))
 		}
 		images = append(images, models.ImageAttachment{Name: attachment.Name, MimeType: attachment.MimeType, Data: data})
 	}
-	return images, nil
+	return images, files, nil
 }
 
 // ensureBaseBranches checks that the base branch of every repository exists, local or remote-tracking, before any

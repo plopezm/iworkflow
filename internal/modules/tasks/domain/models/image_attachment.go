@@ -56,8 +56,13 @@ func ValidateAllImages(images []ImageAttachment) ([]ImageAttachment, error) {
 
 // DecodedLen estimates the decoded size from the base64 length.
 func (i ImageAttachment) DecodedLen() int {
-	padding := len(i.Data) - len(strings.TrimRight(i.Data, "="))
-	length := len(i.Data)
+	return decodedBase64Len(i.Data)
+}
+
+// decodedBase64Len estimates the decoded size of base64 data from its length alone.
+func decodedBase64Len(data string) int {
+	padding := len(data) - len(strings.TrimRight(data, "="))
+	length := len(data)
 	decoded := length/4*3 + (length%4)*3/4
 	if decoded < padding {
 		return 0

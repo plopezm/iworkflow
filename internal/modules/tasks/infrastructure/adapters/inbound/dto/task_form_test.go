@@ -138,7 +138,7 @@ func TestToUpdateCountsTheStoredImagesItKeeps(t *testing.T) {
 	require.Error(t, err, "3 kept and 3 new is more than the 5 a message allows")
 	update, err := form.ToUpdate(2)
 	require.NoError(t, err, "2 kept and 3 new is exactly the limit")
-	assert.Len(t, update.Images, 3)
+	assert.Len(t, update.Attachments, 3)
 }
 
 func TestToUpdateRejectsARemovedIdThatIsNotAnIdentifier(t *testing.T) {
