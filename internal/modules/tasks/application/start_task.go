@@ -471,8 +471,8 @@ func (u *StartTask) launch(ctx context.Context, task models.Task, projectsSectio
 }
 
 // loadAttachments splits the attachments of the task for the first prompt. An image is read from the storage and sent
-// as image content. Any other file is not read: it is named in the prompt with the absolute path it has on this PC. A
-// file that cannot be read or located aborts the start.
+// as image content. Any other file is named in the prompt with the absolute path it has on this PC, and is read only to
+// check that it is still there. A file that cannot be read or located aborts the start.
 func (u *StartTask) loadAttachments(ctx context.Context, taskID models.TaskID) ([]models.ImageAttachment, []models.AttachedFile, error) {
 	stored, err := u.attachments.ListByTask(ctx, taskID)
 	if err != nil {
@@ -482,6 +482,9 @@ func (u *StartTask) loadAttachments(ctx context.Context, taskID models.TaskID) (
 	var files []models.AttachedFile
 	for _, attachment := range stored {
 		if !models.IsAllowedImageMimeType(attachment.MimeType) {
+			if _, readErr := u.storage.ReadBytes(ctx, attachment.Path); readErr != nil {
+				return nil, nil, werrors.Storage(fmt.Sprintf("no se pudo leer el archivo adjunto %s: %s", attachment.Name, readErr.Error()))
+			}
 			absolute, pathErr := u.storage.AbsolutePath(attachment.Path)
 			if pathErr != nil {
 				return nil, nil, werrors.Storage(fmt.Sprintf("no se pudo localizar el adjunto %s: %s", attachment.Name, pathErr.Error()))

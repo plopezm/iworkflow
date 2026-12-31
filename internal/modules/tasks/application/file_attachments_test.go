@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	werrors "iworkflow/internal/modules/tasks/domain/errors"
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
@@ -45,4 +46,23 @@ func TestStartTaskNamesFilesByPathAndAddsTheirFolderBesideTheImages(t *testing.T
 	assert.Contains(t, prompt.Message, "- notas.md: /adjuntos/t/notas.md")
 	require.Len(t, fx.runtime.started, 1)
 	assert.Contains(t, fx.runtime.started[0].options.AddDirs, "/adjuntos/"+task.ID.String())
+}
+
+// A missing file that is not an image aborts the start like a missing image, so the prompt never names a path that
+// cannot be read.
+func TestStartTaskAbortsWhenAnAttachedFileIsMissing(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusBacklog)
+	fx := newStartFixture(task)
+	fx.attachments.listed = []models.StoredAttachment{{ID: "id-notas", Name: "notas.md", MimeType: "text/plain; charset=utf-8", Path: "t/notas.md", SizeBytes: 3}}
+	fx.storage.readBytesErr = werrors.NotFound("t/notas.md")
+
+	started, err := fx.start(newUUID).Execute(context.Background(), task.ID)
+
+	require.NoError(t, err)
+	assert.Equal(t, models.StatusFailed, started.Status)
+	require.NotNil(t, fx.repo.errorTexts[len(fx.repo.errorTexts)-1])
+	assert.Contains(t, *fx.repo.errorTexts[len(fx.repo.errorTexts)-1], "no se pudo leer el archivo adjunto notas.md")
+	assert.Empty(t, fx.runtime.started)
+	assert.Empty(t, fx.runtime.sent)
 }
