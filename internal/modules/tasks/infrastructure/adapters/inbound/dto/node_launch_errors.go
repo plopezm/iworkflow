@@ -19,11 +19,11 @@ var (
 		Fr: "les nœuds irelay n’exécutent les agents qu’en mode terminal : passez l’agent en mode terminal ou exécutez la tâche sur ce PC",
 	}
 	msgNodeImagesUnsupported = i18n.Msg{
-		En: "an irelay node cannot take the images attached to the task: remove them or run the task on this PC",
-		Es: "en un nodo irelay no se pueden adjuntar imágenes a la tarea: quítalas o ejecuta la tarea en este PC",
-		Zh: "irelay 节点无法接收任务附带的图片：请移除它们，或在本机运行该任务",
-		De: "Ein irelay-Knoten kann die Bilder der Aufgabe nicht übernehmen: Entferne sie oder führe die Aufgabe auf diesem PC aus",
-		Fr: "un nœud irelay ne peut pas recevoir les images de la tâche : retirez-les ou exécutez la tâche sur ce PC",
+		En: "an irelay node cannot take the files attached to the task: remove them or run the task on this PC",
+		Es: "en un nodo irelay no se pueden adjuntar archivos a la tarea: quítalos o ejecuta la tarea en este PC",
+		Zh: "irelay 节点无法接收任务附带的文件：请移除它们，或在本机运行该任务",
+		De: "Ein irelay-Knoten kann die Dateien der Aufgabe nicht übernehmen: Entferne sie oder führe die Aufgabe auf diesem PC aus",
+		Fr: "un nœud irelay ne peut pas recevoir les fichiers de la tâche : retirez-les ou exécutez la tâche sur ce PC",
 	}
 	msgNodeAgentUnsupported = i18n.Msg{
 		En: "irelay nodes run only Claude Code, pi and gentle-shell, in terminal mode: choose one of them for this task or run it on this PC",

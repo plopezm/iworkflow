@@ -15,7 +15,7 @@ import (
 func TestTaskAttachmentsListThumbnailsOpenTheLightbox(t *testing.T) {
 	t.Parallel()
 
-	items := []dto.TaskAttachmentDTO{{ID: "att-1", Name: "shot.png", URL: "/api/tasks/t1/attachments/att-1"}}
+	items := []dto.TaskAttachmentDTO{{ID: "att-1", Name: "shot.png", URL: "/api/tasks/t1/attachments/att-1", Image: true}}
 
 	body := renderIn(t, i18n.En, components.TaskAttachmentsList(items, ""))
 

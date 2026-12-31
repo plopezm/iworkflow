@@ -28,7 +28,8 @@ var msgDialogAnswerInvalid = i18n.Msg{
 // language.
 func ParseDialogAnswerForm(w http.ResponseWriter, r *http.Request) (models.DialogAnswer, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	values, _, err := readFormValues(r)
+	defer removeUploads(r)
+	values, _, err := readFormValues(r, ErrFormTooLarge)
 	if err != nil {
 		return nil, err
 	}

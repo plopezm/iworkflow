@@ -16,11 +16,22 @@ type RelatedLaunch struct {
 	AddDirs       []string
 }
 
-// PrepareRelatedLaunch builds the launch context of the related projects of a task. It never fails: a task whose
-// related projects cannot be read starts without them, so the error is only logged.
+// PrepareRelatedLaunch builds the launch context of a task: its related projects and the folder of its attachments. It
+// never fails: a task whose related projects or attachments cannot be read starts without them, so the error is only
+// logged.
 type PrepareRelatedLaunch struct {
 	listRelated *ListTaskRelatedProjects
 	probe       outbound.RelatedProjectProbe
+	// attachments and storage give the folder of the files attached to a task. Nil, the default, gives no folder.
+	attachments outbound.TaskAttachmentRepository
+	storage     outbound.AttachmentStorage
+}
+
+// SetAttachments makes every launch of a task (start, resume, new session) allow the folder of its attachments when the
+// task has a file that is not an image.
+func (u *PrepareRelatedLaunch) SetAttachments(attachments outbound.TaskAttachmentRepository, storage outbound.AttachmentStorage) {
+	u.attachments = attachments
+	u.storage = storage
 }
 
 // NewPrepareRelatedLaunch builds the use case over the list of related projects and the probe of their tools.
@@ -28,9 +39,30 @@ func NewPrepareRelatedLaunch(listRelated *ListTaskRelatedProjects, probe outboun
 	return &PrepareRelatedLaunch{listRelated: listRelated, probe: probe}
 }
 
-// Execute returns the launch context of the task. A task without related projects, or whose list cannot be read,
-// gets an empty RelatedLaunch.
+// Execute returns the launch context of the task: the related projects, and the folder of its attachments when it has a
+// file that is not an image. A task without them, or whose lists cannot be read, gets the parts it can read.
 func (u *PrepareRelatedLaunch) Execute(ctx context.Context, id models.TaskID) RelatedLaunch {
+	launch := u.relatedLaunch(ctx, id)
+	launch.AddDirs = append(launch.AddDirs, u.attachedFolder(ctx, id)...)
+	return launch
+}
+
+// attachedFolder is the folder of the files of the task, or none. A failure is logged and gives none, as an unreadable
+// list of related projects does.
+func (u *PrepareRelatedLaunch) attachedFolder(ctx context.Context, id models.TaskID) []string {
+	if u.attachments == nil {
+		return nil
+	}
+	dirs, err := attachedFolderDirs(ctx, u.attachments, u.storage, id)
+	if err != nil {
+		slog.Warn("could not read the attachments of the task; the agent gets no attachments folder", "task_id", id.String(), "error", err)
+		return nil
+	}
+	return dirs
+}
+
+// relatedLaunch is the launch context of the related projects of the task.
+func (u *PrepareRelatedLaunch) relatedLaunch(ctx context.Context, id models.TaskID) RelatedLaunch {
 	listed, err := u.listRelated.Execute(ctx, id)
 	if err != nil {
 		slog.Warn("could not read the related projects; the task starts without them", "task_id", id.String(), "error", err)

@@ -180,8 +180,8 @@ type NewTask struct {
 	// BaseBranch is a local or remote branch (for example origin/develop) the worktree starts from.
 	// Nil uses the workspace base branch.
 	BaseBranch *string
-	// Images are attached to the initial prompt.
-	Images []ImageAttachment
+	// Attachments are the files attached to the task: images, sent with the initial prompt, and any other file, named in it.
+	Attachments []FileAttachment
 	// StartNow asks for the task to start (worktree and agent) right after it is created.
 	StartNow bool
 	// RelatedProjectIDs are the workspaces (other projects) the task relates to, in the order the user chose.
@@ -233,7 +233,7 @@ func (n NewTask) Validated() (NewTask, error) {
 	if err != nil {
 		return NewTask{}, err
 	}
-	images, err := ValidateAllImages(n.Images)
+	attachments, err := ValidateAllFiles(n.Attachments)
 	if err != nil {
 		return NewTask{}, err
 	}
@@ -275,7 +275,7 @@ func (n NewTask) Validated() (NewTask, error) {
 		ViewMode:          viewMode,
 		NodeID:            strings.TrimSpace(n.NodeID),
 		BaseBranch:        baseBranch,
-		Images:            images,
+		Attachments:       attachments,
 		StartNow:          n.StartNow,
 		RelatedProjectIDs: related,
 		Projects:          projects,

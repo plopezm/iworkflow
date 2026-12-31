@@ -35,6 +35,7 @@ func TestTaskAttachmentDTOMapsFromTheDomain(t *testing.T) {
 		MimeType:  "image/png",
 		SizeBytes: 42,
 		URL:       "/api/tasks/task-1/attachments/att-1",
+		Image:     true,
 	}, view)
 	assert.NotContains(t, view.URL, "t/att-1.png", "the storage path never reaches the client")
 }
@@ -49,5 +50,16 @@ func TestMissingImagesInCreatePayloadDefaultToEmpty(t *testing.T) {
 	assert.Empty(t, form.Images)
 	input, err := form.ToNewTask()
 	require.NoError(t, err)
-	assert.Empty(t, input.Images)
+	assert.Empty(t, input.Attachments)
+}
+
+// A file that is not an image is listed by its name, and the page never shows it as a thumbnail.
+func TestTaskAttachmentDTOMarksOnlyImagesAsImages(t *testing.T) {
+	t.Parallel()
+	file := models.StoredAttachment{ID: "att-2", Name: "notas.md", MimeType: "text/plain; charset=utf-8", Path: "t/att-2.md", SizeBytes: 7}
+
+	view := dto.TaskAttachmentFromDomain("task-1", file)
+
+	assert.False(t, view.Image)
+	assert.Equal(t, "notas.md", view.Name)
 }

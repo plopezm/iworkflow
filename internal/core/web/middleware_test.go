@@ -44,8 +44,30 @@ func TestBodyLimitRejectsOversizedBodies(t *testing.T) {
 	require.Equal(t, http.StatusRequestEntityTooLarge, large.Code)
 }
 
-func TestServerFnBodyLimitFitsFiveImages(t *testing.T) {
-	require.Equal(t, 30*1024*1024, web.ServerFnMaxBodyBytes)
+// A route can take a larger body than the default: the matching route gets its own limit, every other route keeps the
+// default, and a body over the limit of its route is refused.
+func TestBodyLimitForGivesTheMatchingRouteItsOwnLimit(t *testing.T) {
+	t.Parallel()
+	readAll := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := web.BodyLimitFor(8, web.RouteBodyLimit{
+		Matches:  func(r *http.Request) bool { return r.URL.Path == "/big" },
+		MaxBytes: 32,
+	})(readAll)
+	body := strings.Repeat("x", 20)
+
+	big := httptest.NewRecorder()
+	handler.ServeHTTP(big, httptest.NewRequest(http.MethodPost, "/big", strings.NewReader(body)))
+	other := httptest.NewRecorder()
+	handler.ServeHTTP(other, httptest.NewRequest(http.MethodPost, "/other", strings.NewReader(body)))
+
+	require.Equal(t, http.StatusOK, big.Code, "20 bytes fit the route's own limit of 32")
+	require.Equal(t, http.StatusRequestEntityTooLarge, other.Code, "20 bytes are over the default limit of 8")
 }
 
 func TestRecoverTurnsPanicsIntoInternalServerError(t *testing.T) {

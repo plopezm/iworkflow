@@ -4,14 +4,16 @@ import (
 	"iworkflow/internal/modules/tasks/domain/models"
 )
 
-// TaskAttachmentDTO is the metadata of a stored image as the board receives it. The bytes are not in the
-// payload: the browser fetches them from URL, and caches them, since an attachment never changes.
+// TaskAttachmentDTO is the metadata of a stored file as the board receives it. Image says whether the file is an image,
+// shown as a thumbnail, or any other file, shown by its name. The bytes are not in the payload: the browser fetches them
+// from URL, and caches them, since an attachment never changes.
 type TaskAttachmentDTO struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	MimeType  string `json:"mime_type"`
 	SizeBytes uint64 `json:"size_bytes"`
 	URL       string `json:"url"`
+	Image     bool   `json:"image"`
 }
 
 // AttachmentURL is the public path of the content of one image of a task.
@@ -27,6 +29,7 @@ func TaskAttachmentFromDomain(taskID string, attachment models.StoredAttachment)
 		MimeType:  attachment.MimeType,
 		SizeBytes: attachment.SizeBytes,
 		URL:       AttachmentURL(taskID, attachment.ID),
+		Image:     models.IsAllowedImageMimeType(attachment.MimeType),
 	}
 }
 

@@ -362,6 +362,7 @@ func NewModule(deps Deps) (*Module, error) {
 	relatedProjects := persistence.NewTaskRelatedProjectRepository(deps.DB)
 	listRelatedProjects := application.NewListTaskRelatedProjects(relatedProjects, deps.Workspaces)
 	relatedLaunch := application.NewPrepareRelatedLaunch(listRelatedProjects, probe.NewRelatedProjectProbe())
+	relatedLaunch.SetAttachments(attachments, attachmentStorage)
 	taskFiles := files.NewFsTaskFile()
 	getAttachment := application.NewGetTaskAttachment(attachments, attachmentStorage)
 	cleanup := application.NewAttachmentCleanup(attachments, attachmentStorage)

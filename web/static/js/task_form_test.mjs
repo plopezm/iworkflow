@@ -19,7 +19,7 @@ Object.assign(globalThis, {
   HTMLTextAreaElement: FakeTextArea,
 });
 
-const { syncOwnProject, installTaskForm, filterRelatedProjects, mergeFiles, withoutFile, imageLabel } = await import('./task_form.js');
+const { syncOwnProject, installTaskForm, filterRelatedProjects, mergeFiles, withoutFile, imageLabel, pastedFiles } = await import('./task_form.js');
 
 // One related project row: the label that wraps the checkbox, and the checkbox with its workspace id.
 function projectRow(workspaceId, checked = false) {
@@ -270,8 +270,8 @@ globalThis.URL.createObjectURL = (file) => {
   return `blob:${file.name}`;
 };
 globalThis.URL.revokeObjectURL = (url) => urls.revoked.push(url);
-globalThis.document.createElement = () => {
-  const element = { dataset: {}, attrs: {}, children: [] };
+globalThis.document.createElement = (tag) => {
+  const element = { tag, dataset: {}, attrs: {}, children: [] };
   element.setAttribute = (name, value) => (element.attrs[name] = value);
   element.append = (...nodes) => element.children.push(...nodes);
   return element;
@@ -293,7 +293,7 @@ function imagePicker() {
   return { input, previews, picker, removeButton };
 }
 
-const named = (name) => ({ name, size: name.length, lastModified: 1 });
+const named = (name) => ({ name, size: name.length, lastModified: 1, type: name.endsWith('.png') ? 'image/png' : '' });
 
 test('picking images again keeps the ones already chosen and shows a removable preview for each', () => {
   const doc = documentWith();
@@ -369,4 +369,47 @@ test('the button of an image the task already has marks it for removal and a sec
   doc.dispatch('click', { target });
   assert.equal(checkbox.checked, false);
   assert.equal(classes.has('opacity-40'), false);
+});
+
+// The composer's picker keeps a file that is not an image, as it always did: the server refuses it with its own message
+// and the draft stays, so the user sees why nothing was sent.
+test('a file that is not an image picked in the composer stays in its picker, for the server to refuse', () => {
+  const doc = documentWith();
+  installTaskForm(doc);
+  const { input, previews } = imagePicker();
+  input.files = [{ name: 'notas.md', type: 'text/markdown', size: 2, lastModified: 1 }];
+
+  doc.dispatch('change', { target: input });
+
+  assert.deepEqual(input.files.map((f) => f.name), ['notas.md']);
+  assert.equal(previews.children.length, 1);
+});
+
+// Pasting into the task prompt takes any file, as the form does; the composer's prompt keeps taking images only.
+test('pasted files reach the task prompt whatever their type, and only images reach the composer prompt', () => {
+  const files = [{ name: 'a.png', type: 'image/png' }, { name: 'manual.pdf', type: 'application/pdf' }];
+  const taskPrompt = { matches: (selector) => selector === '[data-file-paste]' };
+  const composerPrompt = { matches: (selector) => selector === '[data-image-paste]' };
+
+  assert.deepEqual(pastedFiles(taskPrompt, files).map((f) => f.name), ['a.png', 'manual.pdf']);
+  assert.deepEqual(pastedFiles(composerPrompt, files).map((f) => f.name), ['a.png']);
+});
+
+// A file that is not an image is previewed by its name; only the images get a picture of themselves.
+test('a chosen file that is not an image is previewed by its name, not as a broken picture', () => {
+  const doc = documentWith();
+  installTaskForm(doc);
+  const { input, previews } = imagePicker();
+  input.files = [
+    { name: 'notas.md', type: 'text/markdown', size: 2, lastModified: 1 },
+    { name: 'a.png', type: 'image/png', size: 3, lastModified: 1 },
+  ];
+
+  doc.dispatch('change', { target: input });
+
+  const [note, image] = previews.children;
+  assert.equal(note.children[0].tag, 'span');
+  assert.equal(note.children[0].textContent, 'notas.md');
+  assert.equal(image.children[0].tag, 'img');
+  assert.equal(image.children[0].src, 'blob:a.png');
 });

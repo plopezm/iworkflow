@@ -10,10 +10,6 @@ import (
 	"iworkflow/internal/core/i18n"
 )
 
-// ServerFnMaxBodyBytes caps request bodies that carry attachments: 5 images of 4 MiB in
-// base64 (~26.7 MiB) plus margin.
-const ServerFnMaxBodyBytes = 30 * 1024 * 1024
-
 // DefaultBodyBytes is the body limit of ordinary routes.
 const DefaultBodyBytes = 2 * 1024 * 1024
 
@@ -27,9 +23,28 @@ func Locale(next http.Handler) http.Handler {
 
 // BodyLimit rejects request bodies larger than maxBytes.
 func BodyLimit(maxBytes int64) func(http.Handler) http.Handler {
+	return BodyLimitFor(maxBytes)
+}
+
+// RouteBodyLimit gives the requests that Matches a larger (or smaller) body limit than the default.
+type RouteBodyLimit struct {
+	Matches  func(r *http.Request) bool
+	MaxBytes int64
+}
+
+// BodyLimitFor rejects request bodies larger than the limit of their route: the limit of the first RouteBodyLimit that
+// matches, or maxBytes when none does. A route that takes a larger body must bound it itself as well.
+func BodyLimitFor(maxBytes int64, routes ...RouteBodyLimit) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+			limit := maxBytes
+			for _, route := range routes {
+				if route.Matches(r) {
+					limit = route.MaxBytes
+					break
+				}
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			next.ServeHTTP(w, r)
 		})
 	}

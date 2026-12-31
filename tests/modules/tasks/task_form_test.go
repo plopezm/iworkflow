@@ -89,6 +89,28 @@ func createFields(workspaceID string) url.Values {
 	}
 }
 
+// A markdown note and a PDF are stored like an image: the task form takes any file.
+func TestCreateTaskWithMarkdownAndPDFFilesStoresBoth(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	workspaceID := insertWorkspace(t, repo.DB, t.TempDir())
+	_, router := boardRouter(t, repo)
+
+	recorder, _ := doMultipart(t, router, "/board/tasks", createFields(workspaceID), map[string][]byte{
+		"notas.md":   []byte("# notas\n"),
+		"manual.pdf": append([]byte("%PDF-1.4\n"), make([]byte, 64)...),
+	})
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, "board:refresh", recorder.Header().Get("HX-Trigger"))
+	require.Equal(t, 1, taskCount(t, repo))
+	var taskID string
+	require.NoError(t, repo.DB.QueryRowContext(context.Background(), "SELECT id FROM tasks").Scan(&taskID))
+	id, err := models.ParseTaskID(taskID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, attachmentCount(t, repo, id))
+}
+
 func TestCreateTaskWithAnImageStoresTheImage(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
@@ -121,14 +143,10 @@ func TestCreateTaskRejectsEveryInvalidFormAndStoresNothing(t *testing.T) {
 		"branch reads as a git option": {change: func(v url.Values) { v.Set("base_branch", "--upload-pack=x") }, want: "The base branch is not valid"},
 		"workspace is not an id":       {change: func(v url.Values) { v.Set("workspace_id", "nope") }, want: "The workspace is not valid"},
 		"empty prompt":                 {change: func(v url.Values) { v.Set("prompt", "") }, want: "el prompt es obligatorio"},
-		"six images":                   {images: sixImages(), want: "at most 5 images"},
-		"text instead of an image": {
-			images: map[string][]byte{"notes.png": []byte("just text, not a picture")},
-			want:   "notes.png",
-		},
-		"image over the size limit": {
-			images: map[string][]byte{"huge.png": append(append([]byte{}, formPNG...), make([]byte, 4*1024*1024)...)},
-			want:   "huge.png",
+		"six files":                    {images: sixImages(), want: "at most 5 files"},
+		"file over the size limit": {
+			images: map[string][]byte{"huge.pdf": append([]byte("%PDF-1.4\n"), make([]byte, 4*1024*1024)...)},
+			want:   "huge.pdf: the file exceeds 4 MiB",
 		},
 	}
 	for name, test := range tests {
@@ -426,7 +444,7 @@ func TestUpdateCountsOnlyTheStoredImagesItKeepsAgainstTheImageLimit(t *testing.T
 	removeOne.Set("remove_attachment_ids", stored[0].ID)
 	swapped, _ := doMultipart(t, router, target, removeOne, map[string][]byte{"extra.png": formPNG})
 
-	assert.Contains(t, over, "at most 5 images", "a sixth image is refused while the stored five are kept")
+	assert.Contains(t, over, "at most 5 files", "a sixth file is refused while the stored five are kept")
 	assert.Equal(t, "board:refresh", swapped.Header().Get("HX-Trigger"), "removing one makes room for one")
 	assert.Equal(t, models.MaxImagesPerMessage, attachmentCount(t, repo, id))
 }

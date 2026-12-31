@@ -50,6 +50,7 @@ func newStartFixture(tasks ...models.Task) *startFixture {
 // start builds the use case with the given identifier generator; newUUID is the default one.
 func (f *startFixture) start(generate application.UUIDGenerator) *application.StartTask {
 	related := application.NewPrepareRelatedLaunch(application.NewListTaskRelatedProjects(f.related, relatedWorkspaces()), f.probe)
+	related.SetAttachments(f.attachments, f.storage)
 	useCase := application.NewStartTask(f.lifecycle, f.worktrees, f.runtime, f.settings, &resumeSink{}, f.attachments, f.storage, related, generate, clock)
 	// The composition wires the node agents of its runtime; the fixture does the same with its runtime.
 	useCase.SetNodeAgents(f.runtime)

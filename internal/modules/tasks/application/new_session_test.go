@@ -13,7 +13,7 @@ import (
 )
 
 func (f *resumeFixture) newSession(flusher application.EventFlusher, guard *application.RestartGuard) *application.NewSession {
-	related := application.NewPrepareRelatedLaunch(application.NewListTaskRelatedProjects(f.related, relatedWorkspaces()), f.probe)
+	related := f.relatedLaunch()
 	return application.NewNewSession(f.lifecycle, f.worktrees, f.runtime, f.settings, f.sink, related, flusher, guard)
 }
 
