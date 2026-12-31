@@ -26,19 +26,26 @@ func candidates(ctx context.Context, dir string) ([]string, error) {
 	}
 	files := make([]string, 0, len(listed))
 	for _, entry := range listed {
-		if !strings.HasSuffix(entry, "/") {
+		if !strings.HasSuffix(entry, "/") && !isDirectory(dir, entry) {
 			files = append(files, entry)
 			continue
 		}
-		// git names an untracked child repository by its folder; its own listing is the one that honours its ignores.
-		nested, err := candidates(ctx, filepath.Join(dir, filepath.FromSlash(entry)))
+		// git names an untracked child repository by its folder, and a submodule by its gitlink path; its own listing is
+		// the one that honours its ignores. A folder without a .git entry is an uninitialized submodule and yields nothing.
+		folder := strings.TrimSuffix(entry, "/")
+		child := filepath.Join(dir, filepath.FromSlash(folder))
+		if !hasGitEntry(child) {
+			continue
+		}
+		nested, err := candidates(ctx, child)
 		if err != nil {
 			return nil, err
 		}
-		files = appendUnder(files, entry, nested)
+		files = appendUnder(files, folder+"/", nested)
 	}
+	// git lists an unmerged path once per index stage, so the same file can appear more than once.
 	slices.Sort(files)
-	return files, nil
+	return slices.Compact(files), nil
 }
 
 // walkCandidates walks dir without any ignore rule, as the walker always did, and lists its regular files. The
@@ -145,6 +152,27 @@ func inSkippedDir(relative string) bool {
 func hasGitEntry(dir string) bool {
 	_, err := os.Lstat(filepath.Join(dir, ".git"))
 	return err == nil
+}
+
+// isDirectory reports whether the `/`-separated relative path under dir is a directory itself, not a symbolic link to one.
+func isDirectory(dir string, relative string) bool {
+	info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(relative)))
+	return err == nil && info.IsDir()
+}
+
+// insideRoot reports whether every folder between root and the `/`-separated relative path is a real directory, so no
+// symbolic link on the way leads a read outside root.
+func insideRoot(root string, relative string) bool {
+	parts := strings.Split(relative, "/")
+	current := root
+	for _, part := range parts[:len(parts)-1] {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // appendUnder adds every path of nested under prefix, a `/`-separated folder ending in "/" (pure).

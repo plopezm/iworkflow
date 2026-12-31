@@ -48,6 +48,9 @@ func (WalkSearcher) Search(ctx context.Context, root string, query models.Conten
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return models.ContentResult{}, fmt.Errorf("search cancelled: %w", ctxErr)
 		}
+		if !insideRoot(root, relative) {
+			continue
+		}
 		file, ok := scanFile(filepath.Join(root, filepath.FromSlash(relative)), pattern.FindAllStringIndex)
 		if !ok {
 			continue
