@@ -200,6 +200,16 @@ async function waitForValue(locator, expected, timeout = 12000) {
   throw new Error(`el editor no muestra lo esperado tras ${timeout} ms: «${last}»`);
 }
 
+// Polls a check until it holds (a boolean, sync or async) or fails with the message after the timeout.
+async function waitUntil(check, message, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await sleep(200);
+  }
+  throw new Error(message);
+}
+
 function pageErrors(ctx) {
   return ctx.getProblems().filter((p) => p.startsWith('[pageerror]'));
 }
@@ -315,6 +325,15 @@ module.exports = {
         ctx.assert(await current.count() === 1, 'debe marcar exactamente una línea del acierto');
         const text = await current.first().textContent();
         ctx.assert(text.includes(CONTENT_TOKEN), `la línea marcada no contiene el acierto: «${text}»`);
+        // A result without a file has no preview: its action hides the preview pane, and no line of it stays visible.
+        await category(page, 'actions').click();
+        await searchUntil(page, 'cambios', searchOption(page, 'Ver cambios'));
+        await waitUntil(
+          () => searchWindow(page).locator('[data-task-search-preview]').evaluate((el) => el.hidden),
+          'la vista previa sigue visible para un resultado sin fichero',
+          5000,
+        );
+        ctx.assert(await searchWindow(page).locator('[data-task-search-preview] [data-preview-line]:visible').count() === 0, 'un resultado sin fichero no debe mostrar líneas de vista previa');
         await page.keyboard.press('Escape');
       },
     },
@@ -343,11 +362,17 @@ module.exports = {
         await openFileFromSearch(ctx, { query: 'editable', filter: 'files', label: 'editable.md' });
         await editor(page).fill(`editado ${tag}\n`);
         await panel(page).locator('[data-task-file-dirty]:visible').first().waitFor({ timeout: 5000 });
+        const headBefore = git(worktree, 'rev-parse', 'HEAD');
         await panel(page).getByRole('button', { name: 'Guardar', exact: true }).click();
-        await waitForValue(editor(page), `editado ${tag}\n`);
+        // fill() already put the text in the editor, so the editor says nothing about the save. The save writes the file and then
+        // commits it: a HEAD that moved is the completion signal, and the disk and the commit are checked after it.
+        await waitUntil(() => git(worktree, 'rev-parse', 'HEAD') !== headBefore, 'el guardado no creó ningún commit en 15 s');
         ctx.assert(worktreeFile(worktree, FILES.editable) === `editado ${tag}\n`, 'el fichero en disco no tiene el cambio guardado');
+        const changed = git(worktree, 'show', '--name-only', '--format=', 'HEAD').split('\n').filter(Boolean);
+        ctx.assert(changed.includes(FILES.editable), `el commit no contiene ${FILES.editable}: ${changed.join(', ')}`);
         const subject = git(worktree, 'log', '-1', '--format=%s');
-        ctx.assert(subject.length > 0, 'el guardado debe crear un commit en la rama de la tarea');
+        ctx.assert(subject === `edit ${FILES.editable} from diff view`, `asunto del commit inesperado: «${subject}»`);
+        await waitForValue(editor(page), `editado ${tag}\n`);
         await panel(page).locator('[data-task-file-dirty]').first().waitFor({ state: 'hidden', timeout: 5000 });
       },
     },
@@ -370,10 +395,13 @@ module.exports = {
       fn: async (ctx) => {
         const { page } = ctx;
         const { id, worktree } = await ready(ctx);
+        // The test writes its own starting text, so it does not depend on what the save test left in the file.
+        const base = `base conflicto ${tag}\n`;
+        fs.writeFileSync(path.join(worktree, FILES.editable), base);
         await ctx.goto(taskUrl(id));
         await magnifier(page).waitFor({ timeout: 15000 });
         await openFileFromSearch(ctx, { query: 'editable', filter: 'files', label: 'editable.md' });
-        await waitForValue(editor(page), `editado ${tag}\n`);
+        await waitForValue(editor(page), base);
         await editor(page).fill('texto local sin guardar\n');
         const external = `externo ${tag}\n`;
         fs.writeFileSync(path.join(worktree, FILES.editable), external);

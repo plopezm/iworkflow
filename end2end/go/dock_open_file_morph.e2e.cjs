@@ -129,9 +129,17 @@ module.exports = {
           // not a tab switch; every other mutation of the second group still counts.
           const pollOnly = (r) => r.type === 'attributes' && r.attributeName === 'class'
             && (/htmx-/.test(r.oldValue || '') || /htmx-/.test(r.target.getAttribute?.('class') || '') || String(r.target.id || '').startsWith('pt-conflict-'));
-          // A write that leaves the attribute as it was ("" to absent, the same value again) changes nothing on screen.
-          const unchanged = (r) => r.type === 'attributes' && (r.oldValue ?? '') === (r.target.getAttribute?.(r.attributeName) ?? '');
-          const observer = new MutationObserver((records) => window.__mutations.push(...records.filter((r) => !pollOnly(r) && !unchanged(r)).map((r) => `${r.type}:${r.attributeName || ''}@${describe(r.target)} in ${r.target.parentElement ? describe(r.target.parentElement) : '-'} old=${r.oldValue ?? '-'}`)));
+          // Two writes change nothing on screen: the same value again, and an empty class coming or going (class="" and no class
+          // render alike; observed here as a pane-side write while another tab was switched, source not traced). A missing
+          // attribute (null) is not an empty one otherwise: adding or removing hidden, open, inert or disabled changes what the
+          // user sees, so it counts.
+          const unchanged = (r) => {
+            if (r.type !== 'attributes') return false;
+            const now = r.target.getAttribute?.(r.attributeName) ?? null;
+            const emptyClass = r.attributeName === 'class' && ((r.oldValue === '' && now === null) || (r.oldValue === null && now === ''));
+            return r.oldValue === now || emptyClass;
+          };
+          const observer = new MutationObserver((records) => window.__mutations.push(...records.filter((r) => !pollOnly(r) && !unchanged(r)).map((r) => `${r.type}:${r.attributeName || ''}@${describe(r.target)} in ${r.target.parentElement ? describe(r.target.parentElement) : '-'} old=${r.oldValue ?? '-'} now=${r.target.getAttribute?.(r.attributeName) ?? '-'}`)));
           for (const pane of window.__second) observer.observe(pane, { subtree: true, attributes: true, attributeOldValue: true, childList: true, characterData: true });
           window.__marker = 'alive';
         });
