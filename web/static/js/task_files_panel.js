@@ -168,6 +168,10 @@ const bodyOf = (panel, key) => {
   return bodies ? byKey(bodies, key) : null;
 };
 const editorOf = (body) => body?.querySelector(CONTENT) ?? null;
+const isDirtyBody = (body) => {
+  const editor = editorOf(body);
+  return editor ? isDirtyEditor(editor.value, editor.defaultValue) : false;
+};
 // A body is empty when its editor is gone and no text is left: a cancelled or saved editor leaves its empty slot behind.
 const isEmptyBody = (body) => !editorOf(body) && body.textContent.trim() === '';
 
@@ -197,9 +201,24 @@ function loadBody(body, url) {
 }
 
 /** Brings the tabs, the bodies, the active tab, the dirty markers and the visibility of one panel in line with storage. */
+// A dirty editor whose file storage no longer lists is listed again, with the url and title its body was opened with.
+// Another browser tab may have closed the file, but its unsaved text stays selectable and closable here.
+function listDirtyTabs(panel, state) {
+  const bodies = panel.querySelector('[data-task-files-bodies]');
+  if (!bodies) return state;
+  const listed = new Set(state.tabs.map((tab) => tab.key));
+  const restored = [...bodies.children]
+    .filter((body) => !listed.has(body.dataset.key) && isDirtyBody(body) && isSafeFileUrl(body.dataset.url))
+    .map((body) => ({ key: body.dataset.key, title: body.dataset.title || body.dataset.key, url: body.dataset.url }));
+  if (restored.length === 0) return state;
+  const next = { tabs: [...state.tabs, ...restored], active: state.active };
+  writeState(panel.dataset.taskId, next);
+  return next;
+}
+
 export function renderPanel(panel) {
   const taskId = panel.dataset.taskId;
-  const state = readState(taskId);
+  const state = listDirtyTabs(panel, readState(taskId));
   const tabBar = panel.querySelector('[data-task-files-tabs]');
   const bodies = panel.querySelector('[data-task-files-bodies]');
   const template = panel.querySelector('template[data-task-files-tab]');
@@ -228,6 +247,8 @@ export function renderPanel(panel) {
       body.setAttribute('data-task-file-body', '');
       body.dataset.key = tab.key;
       body.className = 'task-file-body';
+      body.dataset.url = tab.url;
+      body.dataset.title = tab.title;
       bodies.appendChild(body);
       loadBody(body, tab.url);
     }
@@ -297,6 +318,10 @@ export function closeFile(panel, key, { confirmDirty = true } = {}) {
   }
   const taskId = panel.dataset.taskId;
   writeState(taskId, closeTab(readState(taskId), key));
+  // A dirty tab is listed again by the next render, so the close removes its elements before that render.
+  const tabBar = panel.querySelector('[data-task-files-tabs]');
+  if (tabBar) byKey(tabBar, key)?.remove();
+  bodyOf(panel, key)?.remove();
   renderPanel(panel);
 }
 

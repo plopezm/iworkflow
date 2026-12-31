@@ -29,8 +29,9 @@ export function installPollGuard(target = globalThis.document) {
     const area = textareaOf(element);
     if (area) sent.set(element, area.value);
   });
+  // htmx fires beforeSwap on the swap target, so the polling element is in requestConfig.elt, not detail.elt.
   target.addEventListener('htmx:beforeSwap', (event) => {
-    const element = event.detail?.elt;
+    const element = event.detail?.requestConfig?.elt;
     if (!isGuarded(element) || !sent.has(element)) return;
     const area = textareaOf(element);
     if (!area) return;

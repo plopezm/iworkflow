@@ -14,12 +14,18 @@ function editor(text) {
   return { area, poll };
 }
 
+// htmx fires htmx:beforeSwap on the swap target (the status element named by hx-target), so detail.elt is that element
+// and the polling element only comes as detail.requestConfig.elt (htmx.min.js: ae() sets detail.elt, issueAjaxRequest
+// builds requestConfig with elt: the triggering element).
+const STATUS = { name: 'status' };
+
 function harness() {
   const target = new EventTarget();
   installPollGuard(target);
   const send = (type, elt) => target.dispatchEvent(new CustomEvent(type, { detail: { elt } }));
-  const swap = (elt) => {
-    const event = new CustomEvent('htmx:beforeSwap', { detail: { elt, shouldSwap: true } });
+  const swap = (requestElt) => {
+    const detail = { elt: STATUS, requestConfig: { elt: requestElt }, shouldSwap: true };
+    const event = new CustomEvent('htmx:beforeSwap', { detail });
     target.dispatchEvent(event);
     return event.detail.shouldSwap;
   };

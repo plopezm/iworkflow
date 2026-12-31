@@ -15,6 +15,8 @@ import {
   lineOffset,
   scrollTopFor,
   keepTaskFiles,
+  renderPanel,
+  closeFile,
 } from './task_files_panel.js';
 import { keepClientState } from './ui.js';
 
@@ -182,4 +184,105 @@ test('the reopen button keeps the hidden state the panel gave it on a refresh', 
   assert.equal(keepClientState('hidden', reopen), false);
   const plain = { matches: () => false };
   assert.equal(keepClientState('hidden', plain), undefined);
+});
+
+// A DOM element as renderPanel and closeFile use it: keyed children, a dataset, attributes and removal.
+function element(props = {}) {
+  return {
+    children: [],
+    dataset: {},
+    hidden: false,
+    attributes: {},
+    parent: null,
+    classList: { toggle: () => {} },
+    querySelector: () => null,
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    },
+    removeAttribute() {},
+    hasAttribute: () => false,
+    appendChild(child) {
+      child.parent = this;
+      this.children.push(child);
+      return child;
+    },
+    remove() {
+      if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+      this.parent = null;
+    },
+    ...props,
+  };
+}
+
+// A panel of one task with a tab and a body per key; a body holds an editor whose text is `text` and loaded text `loaded`.
+function panelWith(keys, text = {}) {
+  const tabBar = element();
+  const bodies = element();
+  const template = { content: { firstElementChild: element() } };
+  const panel = element({ dataset: { taskId: 't1' }, id: 'task-files-sc1' });
+  const parts = { '[data-task-files-tabs]': tabBar, '[data-task-files-bodies]': bodies, 'template[data-task-files-tab]': template };
+  panel.querySelector = (selector) => parts[selector] ?? null;
+  for (const key of keys) {
+    tabBar.appendChild(element({ dataset: { key } }));
+    const editor = { value: text[key]?.[0] ?? 'saved', defaultValue: text[key]?.[1] ?? 'saved' };
+    bodies.appendChild(element({ dataset: { key, url: `/f/${key}`, title: key }, querySelector: (selector) => (selector === 'textarea[name="content"]' ? editor : null) }));
+  }
+  return { panel, tabBar, bodies };
+}
+
+// Runs the task with localStorage holding the given state, and restores the real storage afterwards.
+function withStoredState(stored, run) {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const items = new Map(Object.entries(stored));
+  const fake = { getItem: (key) => items.get(key) ?? null, setItem: (key, value) => items.set(key, value), removeItem: (key) => items.delete(key) };
+  Object.defineProperty(globalThis, 'localStorage', { value: fake, configurable: true, writable: true });
+  try {
+    return run(items);
+  } finally {
+    if (real) Object.defineProperty(globalThis, 'localStorage', real);
+    else delete globalThis.localStorage;
+  }
+}
+
+test('an editor with unsaved text is listed again when storage no longer lists its file, so its tab stays selectable', () => {
+  const { panel, tabBar, bodies } = panelWith(['k1'], { k1: ['typed', 'saved'] });
+  withStoredState({}, (items) => {
+    renderPanel(panel);
+    assert.deepEqual(
+      parseState(items.get(tabsKey('t1'))).tabs,
+      [{ key: 'k1', title: 'k1', url: '/f/k1' }],
+      'storage lists the file again with the url it was opened with',
+    );
+  });
+  assert.deepEqual(tabBar.children.map((tab) => tab.dataset.key), ['k1'], 'the tab stays');
+  assert.deepEqual(bodies.children.map((body) => body.dataset.key), ['k1'], 'the body and its text stay');
+  assert.equal(bodies.children[0].hidden, true, 'the body is shown only once its tab is the active one');
+});
+
+test('an editor without unsaved text is removed when storage no longer lists its file', () => {
+  const { panel, tabBar, bodies } = panelWith(['k1'], { k1: ['saved', 'saved'] });
+  withStoredState({}, () => renderPanel(panel));
+  assert.equal(tabBar.children.length, 0);
+  assert.equal(bodies.children.length, 0);
+});
+
+test('closing a kept tab asks first: a cancelled question keeps it, a confirmed one removes it', () => {
+  const confirmed = globalThis.confirm;
+  try {
+    const { panel, tabBar, bodies } = panelWith(['k1'], { k1: ['typed', 'saved'] });
+    globalThis.confirm = () => false;
+    withStoredState({}, () => closeFile(panel, 'k1'));
+    assert.equal(tabBar.children.length, 1, 'cancelled: the tab stays');
+    assert.equal(bodies.children.length, 1, 'cancelled: the text stays');
+
+    globalThis.confirm = () => true;
+    withStoredState({}, (items) => {
+      closeFile(panel, 'k1');
+      assert.equal(items.has(tabsKey('t1')), false, 'confirmed: storage does not list it again');
+    });
+    assert.equal(tabBar.children.length, 0, 'confirmed: the tab goes');
+    assert.equal(bodies.children.length, 0, 'confirmed: the body goes');
+  } finally {
+    globalThis.confirm = confirmed;
+  }
 });
