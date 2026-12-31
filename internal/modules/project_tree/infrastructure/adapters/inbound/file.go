@@ -42,10 +42,11 @@ func (h *Handlers) serveSaveFile(w http.ResponseWriter, r *http.Request) {
 	saveErr := h.uc.WriteFile.Execute(ctx, form.Scope, form.Path, form.Content, form.Version, form.Overwrite)
 	view, readErr := h.fileView(ctx, form.Scope, form.Path, &form.Content)
 	if readErr != nil {
-		view = state.FileView{Scope: form.Scope, Path: form.Path, Draft: form.Content, Version: form.Version}
+		view = state.FileView{Scope: form.Scope, Path: form.Path, Draft: form.Content, Version: form.Version, Base: form.Base}
 	} else if saveErr != nil {
 		// The draft is still the change of the version the editor loaded, not of the file on disk.
 		view.Version = form.Version
+		view.Base = form.Base
 	}
 	if version, conflict := fileConflict(saveErr); conflict {
 		view.Conflict = version
@@ -89,6 +90,7 @@ func (h *Handlers) serveFileState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view.Version = form.Version
+	view.Base = form.Base
 	diskVersion := models.FileVersion(view.Loaded)
 	changed := diskVersion != form.Version
 	dirty := view.Dirty()

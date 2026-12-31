@@ -168,6 +168,22 @@ func TestSaveTaskFileRefusesAFileChangedAfterTheEditorLoadedIt(t *testing.T) {
 	assert.Empty(t, committer.commits, "a refused save never creates a commit")
 }
 
+// A save whose write landed but whose commit failed leaves the draft on disk. Saving again with the version the editor
+// loaded is not a conflict: the file already holds the draft, so the save goes on and commits it.
+func TestSaveTaskFileRetriesTheCommitWhenTheDraftAlreadyLanded(t *testing.T) {
+	t.Parallel()
+	task := newTask(models.StatusIdle)
+	lifecycle, _ := newLifecycle(newFakeRepository(task))
+	files := &fakeTaskFiles{content: models.TaskFileContent{Path: "a.rs", Content: "mi borrador"}}
+	committer := &fakeCommitter{committed: true}
+
+	committed, err := application.NewSaveTaskFile(lifecycle, files, committer).Execute(context.Background(), task.ID, "a.rs", "mi borrador", models.FileVersion("original"), "")
+
+	require.NoError(t, err)
+	assert.True(t, committed)
+	assert.Equal(t, []string{task.WorktreePath + "|edit a.rs from diff view"}, committer.commits)
+}
+
 // A save without the version of the loaded file cannot prove the file is unchanged, so it is refused.
 func TestSaveTaskFileWithoutTheLoadedVersionIsRefused(t *testing.T) {
 	t.Parallel()

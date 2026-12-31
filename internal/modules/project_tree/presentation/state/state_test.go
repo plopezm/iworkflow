@@ -198,7 +198,7 @@ func TestFileViewNameKeyAndDirtiness(t *testing.T) {
 // The draft is dirty against the version the editor loaded, not against the disk: a file that changed under a clean
 // draft leaves the draft clean, so the editor can take the new text.
 func TestFileViewIsCleanWhenTheDraftIsTheLoadedVersionEvenIfTheDiskChanged(t *testing.T) {
-	view := FileView{Scope: models.WorkspaceScope(workspaceID), Path: "a.rs", Draft: "loaded", Loaded: "agente", Version: models.FileVersion("loaded")}
+	view := FileView{Scope: models.WorkspaceScope(workspaceID), Path: "a.rs", Draft: "loaded", Loaded: "agente", Version: models.FileVersion("loaded"), Base: ContentDigest("loaded")}
 
 	require.False(t, view.Dirty())
 }

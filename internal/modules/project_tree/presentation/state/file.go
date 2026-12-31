@@ -1,6 +1,8 @@
 package state
 
 import (
+	"strings"
+
 	coreui "iworkflow/internal/core/components"
 	"iworkflow/internal/core/linediff"
 	"iworkflow/internal/modules/project_tree/domain/models"
@@ -15,9 +17,11 @@ type FileView struct {
 	Draft string
 	// Loaded is the content on disk now.
 	Loaded string
-	// Version is the digest of the content the editor loaded. The draft is dirty when its digest differs from it, so a
-	// file that changed on disk under a clean draft does not make the draft dirty.
+	// Version is the digest of the raw bytes the editor loaded; a save checks it against the file on disk.
 	Version string
+	// Base is the ContentDigest of the content the editor loaded. The draft is dirty when its ContentDigest differs from
+	// it, so a file that changed on disk under a clean draft does not make the draft dirty.
+	Base string
 	// Conflict is the digest of the version on disk when the file changed under a dirty draft; empty otherwise. It is
 	// the version the overwrite action replaces.
 	Conflict string
@@ -61,9 +65,16 @@ func (v FileView) ReloadURL() string {
 	return FileBodyURL(v.ScopeWire(), v.Path)
 }
 
-// Dirty reports whether the draft differs from the content the editor loaded (its version).
+// Dirty reports whether the draft differs from the content the editor loaded. Line endings do not count, since the
+// browser and the file may disagree on them without any change of the text.
 func (v FileView) Dirty() bool {
-	return models.FileVersion(v.Draft) != v.Version
+	return ContentDigest(v.Draft) != v.Base
+}
+
+// ContentDigest is the digest of the text with LF line endings. The editor keeps it as its base, so a CRLF file the user
+// did not touch is clean.
+func ContentDigest(content string) string {
+	return models.FileVersion(strings.ReplaceAll(content, "\r\n", "\n"))
 }
 
 // IsDirty reports whether the editor holds changes that are not on disk yet (pure).

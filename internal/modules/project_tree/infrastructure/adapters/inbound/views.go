@@ -48,6 +48,7 @@ func (h *Handlers) fileView(ctx context.Context, scope models.ProjectScope, path
 		Draft:   text,
 		Loaded:  file.Content,
 		Version: models.FileVersion(file.Content),
+		Base:    state.ContentDigest(file.Content),
 		Marks:   state.MarksFor(base, text),
 	}, nil
 }

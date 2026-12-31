@@ -77,8 +77,12 @@ func (u *SaveTaskFile) Execute(ctx context.Context, id models.TaskID, rel string
 	if err != nil {
 		return false, err
 	}
-	if err := checkFileVersion(models.FileVersion(current.Content), version, overwrite); err != nil {
-		return false, err
+	// A file that already holds the content being saved is a retry after a commit that failed: the change is on disk, so
+	// the save goes on and commits it instead of reporting a conflict with its own draft.
+	if current.Content != content {
+		if err := checkFileVersion(models.FileVersion(current.Content), version, overwrite); err != nil {
+			return false, err
+		}
 	}
 	if err := u.files.Write(ctx, root, inside, content); err != nil {
 		return false, err

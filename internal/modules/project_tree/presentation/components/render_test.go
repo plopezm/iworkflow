@@ -141,7 +141,7 @@ func TestSectionTitleCountsItsRows(t *testing.T) {
 }
 
 func TestFileEditorIsAFormOverTheCodeEditorContract(t *testing.T) {
-	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "hola\n", Version: models.FileVersion("hola\n")}
+	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "hola\n", Version: models.FileVersion("hola\n"), Base: state.ContentDigest("hola\n")}
 
 	body := render(t, FileEditor(view))
 

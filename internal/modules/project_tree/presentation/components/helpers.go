@@ -101,6 +101,7 @@ func editorProps(v state.FileView) coreui.FileEditorProps {
 			{Name: "scope", Value: v.ScopeWire()},
 			{Name: "path", Value: v.Path},
 			{Name: "version", Value: v.Version},
+			{Name: "base", Value: v.Base},
 		},
 		Path:  v.Path,
 		Name:  v.Name(),

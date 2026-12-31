@@ -609,6 +609,7 @@ func TestStatePollReplacesACleanEditorWithTheFileOnDisk(t *testing.T) {
 	form.Set("path", "README.md")
 	form.Set("content", "viejo\n")
 	form.Set("version", versionOf("viejo\n"))
+	form.Set("base", versionOf("viejo\n"))
 	form.Set("poll", "1")
 
 	recorder := send(router, http.MethodPost, "/project-tree/file/state", form)
@@ -618,6 +619,50 @@ func TestStatePollReplacesACleanEditorWithTheFileOnDisk(t *testing.T) {
 	assert.Contains(t, body, `hx-swap-oob="morph"`, "the editor is morphed, not replaced flat")
 	assert.Contains(t, body, "agente", "the new text is the one on disk")
 	assert.NotContains(t, body, "Cambios sin guardar")
+}
+
+// A browser sends a CRLF file back with CRLF while the editor keeps LF. An untouched CRLF editor is clean: the poll keeps
+// it and shows no conflict, although the raw bytes of the draft differ from the file on disk.
+func TestStateKeepsAnUntouchedCRLFEditorClean(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("viejo\r\n"), 0o600))
+	id := uuid.New()
+	_, router := httpModule(t, id, dir)
+	form := wsParam(id)
+	form.Set("path", "README.md")
+	form.Set("content", "viejo\r\n")
+	form.Set("version", versionOf("viejo\r\n"))
+	form.Set("base", versionOf("viejo\n"))
+
+	recorder := send(router, http.MethodPost, "/project-tree/file/state", form)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.NotContains(t, recorder.Body.String(), "Cambios sin guardar", "the draft equals the file on disk")
+}
+
+// A CRLF editor whose file changed on disk under an untouched draft takes the new text, without a conflict.
+func TestStatePollReplacesAnUntouchedCRLFEditorWhenTheFileChanged(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("viejo\r\n"), 0o600))
+	id := uuid.New()
+	_, router := httpModule(t, id, dir)
+	require.NoError(t, os.WriteFile(path, []byte("agente\r\n"), 0o600))
+	form := wsParam(id)
+	form.Set("path", "README.md")
+	form.Set("content", "viejo\r\n")
+	form.Set("version", versionOf("viejo\r\n"))
+	form.Set("base", versionOf("viejo\n"))
+	form.Set("poll", "1")
+
+	recorder := send(router, http.MethodPost, "/project-tree/file/state", form)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	body := recorder.Body.String()
+	assert.Contains(t, body, `hx-swap-oob="morph"`, "the editor is morphed to the file on disk")
+	assert.Contains(t, body, "agente", "the new text is the one on disk")
+	assert.NotContains(t, body, "Recargar y descartar", "a clean editor never shows a conflict")
 }
 
 // Typing never replaces the editor, even when the file changed under a clean draft.
@@ -632,6 +677,7 @@ func TestStateWhileTypingNeverReplacesAChangedEditor(t *testing.T) {
 	form.Set("path", "README.md")
 	form.Set("content", "viejo\n")
 	form.Set("version", versionOf("viejo\n"))
+	form.Set("base", versionOf("viejo\n"))
 
 	recorder := send(router, http.MethodPost, "/project-tree/file/state", form)
 
