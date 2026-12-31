@@ -397,7 +397,7 @@ type fakeStorage struct {
 	readPaths       []string
 }
 
-func (s *fakeStorage) Save(_ context.Context, taskID models.TaskID, attachmentID string, _ models.ImageAttachment) (string, error) {
+func (s *fakeStorage) Save(_ context.Context, taskID models.TaskID, attachmentID string, _ models.FileAttachment) (string, error) {
 	s.saveCalls++
 	if s.failSaveFrom > 0 && s.saveCalls >= s.failSaveFrom {
 		return "", werrors.Storage("sin espacio")
@@ -416,6 +416,11 @@ func (s *fakeStorage) Delete(_ context.Context, path string) error {
 		return werrors.Storage("no se pudo borrar")
 	}
 	return nil
+}
+
+// AbsolutePath answers with the path under a fixed attachments folder, the way the adapter joins it.
+func (s *fakeStorage) AbsolutePath(path string) (string, error) {
+	return "/adjuntos/" + path, nil
 }
 
 // Read answers with the base64 content the adapter would return: "data-<file name>" for the test paths.

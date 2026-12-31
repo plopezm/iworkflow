@@ -85,6 +85,20 @@ var (
 		De: "{name}: Das Bild konnte nicht gelesen werden: {error}",
 		Fr: "{name} : l’image n’a pas pu être lue : {error}",
 	}
+	msgFileTooBig = i18n.Msg{
+		En: "{name}: the file exceeds {mib} MiB",
+		Es: "{name}: el archivo supera los {mib} MiB",
+		Zh: "{name}：文件超过 {mib} MiB",
+		De: "{name}: Die Datei überschreitet {mib} MiB",
+		Fr: "{name} : le fichier dépasse {mib} Mio",
+	}
+	msgFileUnreadable = i18n.Msg{
+		En: "{name}: the file could not be read",
+		Es: "{name}: no se pudo leer el archivo",
+		Zh: "{name}：无法读取文件",
+		De: "{name}: Die Datei konnte nicht gelesen werden",
+		Fr: "{name} : le fichier n’a pas pu être lu",
+	}
 	msgWorkspaceInvalid = i18n.Msg{
 		En: "The workspace is not valid",
 		Es: "el workspace no es válido",
@@ -92,12 +106,12 @@ var (
 		De: "Der Workspace ist ungültig",
 		Fr: "L’espace de travail n’est pas valide",
 	}
-	msgRemovedImageInvalid = i18n.Msg{
-		En: "An image to remove is not valid",
-		Es: "una imagen a quitar no es válida",
-		Zh: "要移除的图片无效",
-		De: "Ein zu entfernendes Bild ist ungültig",
-		Fr: "Une image à retirer n’est pas valide",
+	msgRemovedAttachmentInvalid = i18n.Msg{
+		En: "An attachment to remove is not valid",
+		Es: "un adjunto a quitar no es válido",
+		Zh: "要移除的附件无效",
+		De: "Ein zu entfernender Anhang ist ungültig",
+		Fr: "Une pièce jointe à retirer n’est pas valide",
 	}
 	msgRAMLimitInvalid = i18n.Msg{
 		En: "The maximum RAM must be a whole number greater than zero",
@@ -141,12 +155,12 @@ var (
 		De: "Der Verknüpfungstyp ist ungültig",
 		Fr: "Le type de lien n’est pas valide",
 	}
-	msgTooManyImages = i18n.Msg{
-		En: "A message admits at most {max} images",
-		Es: "un mensaje admite como máximo {max} imágenes",
-		Zh: "每条消息最多可附加 {max} 张图片",
-		De: "Eine Nachricht erlaubt höchstens {max} Bilder",
-		Fr: "Un message admet au plus {max} images",
+	msgTooManyFiles = i18n.Msg{
+		En: "A task admits at most {max} files",
+		Es: "una tarea admite como máximo {max} archivos",
+		Zh: "每个任务最多可附加 {max} 个文件",
+		De: "Eine Aufgabe erlaubt höchstens {max} Dateien",
+		Fr: "Une tâche admet au plus {max} fichiers",
 	}
 )
 

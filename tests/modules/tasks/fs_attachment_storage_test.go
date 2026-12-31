@@ -21,8 +21,8 @@ import (
 var storageBytes = []byte("\x89PNG fake image bytes")
 
 // storageImage is an image of the given MIME type whose data is storageBytes, base64 encoded.
-func storageImage(mimeType string) models.ImageAttachment {
-	return models.ImageAttachment{Name: "foto", MimeType: mimeType, Data: base64.StdEncoding.EncodeToString(storageBytes)}
+func storageImage(mimeType string) models.FileAttachment {
+	return models.FileAttachment{Name: "foto", MimeType: mimeType, Data: base64.StdEncoding.EncodeToString(storageBytes)}
 }
 
 // newStorage builds the storage over a fresh "attachments" folder inside a temporary directory.
@@ -87,20 +87,25 @@ func TestStorageMapsMimeTypesToExtensions(t *testing.T) {
 }
 
 // Rust: fs_attachment_storage_adapter_test::rejects_unsupported_mime_and_invalid_base64
-func TestStorageRejectsUnsupportedMimeAndInvalidBase64WithoutWriting(t *testing.T) {
+// A file of a type that is not an image is stored too, under the extension its name gives; base64 that does not decode is
+// refused without writing anything.
+func TestStorageKeepsAFileOfAnyTypeAndRefusesInvalidBase64WithoutWriting(t *testing.T) {
 	t.Parallel()
 	adapter, dir := newStorage(t)
 	taskID := newTaskID(t)
 
-	_, err := adapter.Save(context.Background(), taskID, uuid.NewString(), storageImage("image/bmp"))
-	assert.ErrorIs(t, err, werrors.Storage(""))
+	bitmap := storageImage("image/bmp")
+	bitmap.Name = "dibujo.bmp"
+	relative, err := adapter.Save(context.Background(), taskID, uuid.NewString(), bitmap)
+	require.NoError(t, err)
+	assert.Equal(t, ".bmp", filepath.Ext(relative))
 
 	broken := storageImage("image/png")
 	broken.Data = "%%%not base64%%%"
 	_, err = adapter.Save(context.Background(), taskID, uuid.NewString(), broken)
 	assert.ErrorIs(t, err, werrors.Storage(""))
 
-	assert.Empty(t, folderEntries(t, filepath.Join(dir, taskID.String())))
+	assert.Len(t, folderEntries(t, filepath.Join(dir, taskID.String())), 1, "only the valid file is written")
 }
 
 // Rust: fs_attachment_storage_adapter_test::write_is_atomic_and_leaves_no_temporary_files

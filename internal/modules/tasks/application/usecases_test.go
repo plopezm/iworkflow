@@ -15,8 +15,8 @@ import (
 )
 
 // pngImage is a tiny valid image; its data is base64 of three bytes.
-func pngImage(name string) models.ImageAttachment {
-	return models.ImageAttachment{Name: name, MimeType: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("abc"))}
+func pngImage(name string) models.FileAttachment {
+	return models.FileAttachment{Name: name, MimeType: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("abc"))}
 }
 
 func newInput(prompt string) models.NewTask {
@@ -55,7 +55,7 @@ func TestCreateTaskStoresFilesFirstAndThenTheirMetadata(t *testing.T) {
 	attachments := &fakeAttachments{}
 	useCase, _ := createUseCase(repo, &fakeStarter{}, attachments, storage)
 	input := newInput("con imagen")
-	input.Images = []models.ImageAttachment{pngImage("a.png"), pngImage("b.png")}
+	input.Attachments = []models.FileAttachment{pngImage("a.png"), pngImage("b.png")}
 
 	_, err := useCase.Execute(context.Background(), input)
 	require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestCreateTaskDeletesTaskAndFilesWhenInsertingRowsFails(t *testing.T) {
 	attachments := &fakeAttachments{failInsert: true}
 	useCase, _ := createUseCase(repo, &fakeStarter{}, attachments, storage)
 	input := newInput("falla")
-	input.Images = []models.ImageAttachment{pngImage("a.png")}
+	input.Attachments = []models.FileAttachment{pngImage("a.png")}
 
 	_, err := useCase.Execute(context.Background(), input)
 
@@ -92,7 +92,7 @@ func TestCreateTaskRejectsInvalidImagesBeforeTouchingTheRepository(t *testing.T)
 	repo := newFakeRepository()
 	useCase, _ := createUseCase(repo, &fakeStarter{}, &fakeAttachments{}, &fakeStorage{})
 	input := newInput("bmp")
-	input.Images = []models.ImageAttachment{{Name: "a.bmp", MimeType: "image/bmp", Data: "aGk="}}
+	input.Attachments = []models.FileAttachment{{Name: "a.bmp", MimeType: "image/bmp", Data: ""}}
 
 	_, err := useCase.Execute(context.Background(), input)
 
@@ -174,7 +174,7 @@ func TestCreateTaskFailsWithoutSideEffectsWhenWorkspaceIsMissing(t *testing.T) {
 	useCase, _ := createUseCase(repo, starter, attachments, storage)
 	input := newInput("sin workspace")
 	input.WorkspaceID = "missing"
-	input.Images = []models.ImageAttachment{pngImage("a.png")}
+	input.Attachments = []models.FileAttachment{pngImage("a.png")}
 	input.StartNow = true
 
 	_, err := useCase.Execute(context.Background(), input)
@@ -264,11 +264,11 @@ func TestUpdateRejectsImagesBeyondThePerTaskLimit(t *testing.T) {
 	}
 	useCase := updateUseCase(newFakeRepository(task), attachments, &fakeStorage{})
 	input := baseUpdate("x", "y")
-	input.Images = []models.ImageAttachment{pngImage("extra.png")}
+	input.Attachments = []models.FileAttachment{pngImage("extra.png")}
 
 	_, err := useCase.Execute(context.Background(), task.ID, input)
 
-	assert.ErrorIs(t, err, werrors.InvalidAttachment("máximo 5 imágenes por tarea"))
+	assert.ErrorIs(t, err, werrors.InvalidAttachment("máximo 5 archivos por tarea"))
 	assert.Empty(t, attachments.inserted, "no metadata is written when the limit is exceeded")
 }
 

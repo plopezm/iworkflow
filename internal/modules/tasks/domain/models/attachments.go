@@ -9,8 +9,9 @@ type StoredAttachment struct {
 	SizeBytes uint64
 }
 
-// TaskAttachmentContent is the content of a stored image, ready to be served.
+// TaskAttachmentContent is the content of a stored file, ready to be served. Name is the name the user gave it.
 type TaskAttachmentContent struct {
+	Name     string
 	MimeType string
 	Bytes    []byte
 }

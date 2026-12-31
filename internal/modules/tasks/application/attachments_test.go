@@ -57,7 +57,7 @@ func TestGetTaskAttachmentReturnsBytesAndMimeOfTheMatchingAttachment(t *testing.
 	content, err := application.NewGetTaskAttachment(attachments, storage).Execute(context.Background(), newTaskIDValue(t), "b")
 
 	require.NoError(t, err)
-	assert.Equal(t, models.TaskAttachmentContent{MimeType: "image/png", Bytes: []byte("PNG")}, content)
+	assert.Equal(t, models.TaskAttachmentContent{Name: "b.png", MimeType: "image/png", Bytes: []byte("PNG")}, content)
 	assert.Equal(t, []string{"b.png"}, storage.readPaths, "the path comes from the stored metadata")
 }
 

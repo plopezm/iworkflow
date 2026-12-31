@@ -33,5 +33,5 @@ var (
 	msgTaskBranch            = i18n.Msg{En: "Branch", Es: "Rama", Zh: "分支", De: "Branch", Fr: "Branche"}
 	msgStartingBranch        = i18n.Msg{En: "Starting branch", Es: "Rama de partida", Zh: "起始分支", De: "Ausgangs-Branch", Fr: "Branche de départ"}
 	msgAttachments           = i18n.Msg{En: "Attachments", Es: "Adjuntos", Zh: "附件", De: "Anhänge", Fr: "Pièces jointes"}
-	msgTaskImages            = i18n.Msg{En: "Images attached to the task", Es: "Imágenes adjuntas de la tarea", Zh: "任务的附加图片", De: "Der Aufgabe angehängte Bilder", Fr: "Images jointes à la tâche"}
+	msgTaskFiles             = i18n.Msg{En: "Files attached to the task", Es: "Archivos adjuntos de la tarea", Zh: "任务的附加文件", De: "Der Aufgabe angehängte Dateien", Fr: "Fichiers joints à la tâche"}
 )

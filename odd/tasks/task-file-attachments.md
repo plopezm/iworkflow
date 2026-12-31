@@ -1,0 +1,18 @@
+# Task attachments of any file type
+
+The create and edit task forms must accept any file, not only images. Branch: current worktree branch.
+
+## Specs
+- S1: User report: "Al crear tarea o editar No me deja adjuntar archivos .md o .pdf, o cualquier otro tipo cuando elijo archivos a adjuntar". The create and edit task forms let the file picker (and any drop/paste the form already supports) take .md, .pdf or any other type, and store them.
+- S2: Existing limits stay: at most 5 attachments per task, 4 MiB each, empty files handled as today. Error and label texts that say "image" now say "file" where they apply to any attachment.
+- S3: Images (png, jpeg, gif, webp, sniffed from the bytes) keep reaching the agent as image content, unchanged. Every other file reaches the agent as a list in the initial prompt with its original name and absolute path, and the attachment folder is readable by the agent (AddDirs or equivalent) in both structured and terminal modes. File names are untrusted: they never form a path and cannot inject extra lines into the prompt.
+- S4: The edit form and the task detail show non-image attachments by name (no broken thumbnail), can remove them, and can download them. Non-images are served as application/octet-stream, Content-Disposition attachment, nosniff; never under a type the browser runs (HTML, SVG). Image serving is unchanged.
+- S5: Irelay node tasks keep refusing attachments as today.
+- Out of scope: the chat composer of a running task stays images only.
+
+## Tasks
+- T1: S1-S5 end to end (domain, storage, forms, launch, serving, UI, tests). Route: worker. Commit:
+
+## Log
+- L1: "Al crear tarea o editar No me deja adjuntar archivos .md o .pdf, o cualquier otro tipo cuando elijo archivos a adjuntar"
+- L2: T1 implementado (S1-S5). Dominio: `FileAttachment` acepta cualquier tipo (vacío, sin tipo o >4 MiB se rechazan; 5 por tarea); el composer sigue validando solo imágenes. Storage: un fichero que no es imagen se guarda como `<id>.<extensión segura del nombre>`. Arranque: las imágenes siguen yendo como contenido; los demás ficheros se nombran en el prompt con su ruta absoluta (nombre saneado, una línea por fichero) y su carpeta se añade a `AddDirs`. Descarga: no imagen = `application/octet-stream` + `Content-Disposition: attachment` + `nosniff`. Formularios: selector sin `accept`, vista previa y lista por nombre, descarga y quitar. Nodos irelay siguen rechazando adjuntos (S5).

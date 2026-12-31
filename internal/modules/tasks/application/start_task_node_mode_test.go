@@ -46,7 +46,7 @@ func TestStartTaskRefusesImagesOfARemoteTaskBeforeClaiming(t *testing.T) {
 
 	_, err := useCase.Execute(context.Background(), task.ID)
 
-	require.ErrorContains(t, err, "adjuntar imágenes")
+	require.ErrorContains(t, err, "adjuntar archivos")
 	assert.Zero(t, fx.repo.claims)
 	assert.Empty(t, fx.worktrees.created)
 	assert.Equal(t, models.StatusBacklog, fx.repo.tasks[task.ID].Status)

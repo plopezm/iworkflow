@@ -19,11 +19,14 @@ type TaskAttachmentRepository interface {
 	DeleteByTask(ctx context.Context, taskID models.TaskID) error
 }
 
-// AttachmentStorage stores the image files of the tasks. Paths are always relative to the storage root.
+// AttachmentStorage stores the files attached to the tasks. Paths are always relative to the storage root.
 // Declared for slice D.
 type AttachmentStorage interface {
-	// Save stores the image (base64 in image.Data) for the task and returns its relative path.
-	Save(ctx context.Context, taskID models.TaskID, attachmentID string, image models.ImageAttachment) (string, error)
+	// Save stores the file (base64 in file.Data) for the task and returns its relative path.
+	Save(ctx context.Context, taskID models.TaskID, attachmentID string, file models.FileAttachment) (string, error)
+	// AbsolutePath returns the absolute path of a relative path of the storage, for the agent to read. A path that leaves
+	// the storage has none.
+	AbsolutePath(path string) (string, error)
 	// Read returns the file encoded in base64.
 	Read(ctx context.Context, path string) (string, error)
 	// ReadBytes returns the file as it is; NotFound when it no longer exists.

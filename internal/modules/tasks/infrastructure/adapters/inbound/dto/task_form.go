@@ -79,10 +79,11 @@ type TaskForm struct {
 	// ProjectBaseBranches holds the base branch chosen for each editable project, by workspace id. A missing or blank
 	// entry means the workspace base branch.
 	ProjectBaseBranches map[string]string
-	Images              []FormImage
+	// Images are the files of the multipart "images" field, in the order sent: images and any other file of the task form.
+	Images []FormImage
 }
 
-// FormImage is an uploaded image. Its type is the one the bytes sniff to, not the one the browser declared.
+// FormImage is an uploaded file. Its type is the one the bytes sniff to, not the one the browser declared.
 type FormImage struct {
 	Name     string
 	MimeType string
@@ -124,11 +125,11 @@ func ParseTaskForm(w http.ResponseWriter, r *http.Request) (TaskForm, error) {
 		ProjectIDs:        values[editableProjectField],
 	}
 	form.ProjectBaseBranches = projectBaseBranches(values, form.ProjectIDs)
-	images, err := readImages(files[imagesField])
+	attachments, err := readAttachments(files[imagesField])
 	if err != nil {
 		return TaskForm{}, err
 	}
-	form.Images = images
+	form.Images = attachments
 	return form, nil
 }
 
@@ -173,18 +174,30 @@ func first(values map[string][]string, name string) string {
 	return ""
 }
 
-// readImages reads every uploaded image up to the image limit. An empty file input part is not an image, and
-// the type of each image is sniffed from its bytes, so a file renamed to .png is judged by what it holds.
+// readImages reads every uploaded image of the composer up to the image limit. An empty file input part is not an
+// image, and the type of each image is sniffed from its bytes, so a file renamed to .png is judged by what it holds.
 func readImages(headers []*multipart.FileHeader) ([]FormImage, error) {
+	return readUploads(headers, imageTooBig, imageUnreadable)
+}
+
+// readAttachments reads every uploaded file of the task form up to the file limit. Any type is read: the domain decides
+// what a file may be. The type of each file is sniffed from its bytes, as for an image.
+func readAttachments(headers []*multipart.FileHeader) ([]FormImage, error) {
+	return readUploads(headers, fileTooBig, fileUnreadable)
+}
+
+// readUploads reads each uploaded file up to the size limit. An empty file input part is skipped, and a file over the
+// limit is refused with the wording of its form (tooBig, unreadable).
+func readUploads(headers []*multipart.FileHeader, tooBig func(string) *FormError, unreadable func(string) *FormError) ([]FormImage, error) {
 	images := make([]FormImage, 0, len(headers))
 	for _, header := range headers {
 		if header.Filename == "" || header.Size == 0 {
 			continue
 		}
-		if header.Size > models.MaxImageBytes {
-			return nil, imageTooBig(header.Filename)
+		if header.Size > models.MaxAttachmentBytes {
+			return nil, tooBig(header.Filename)
 		}
-		data, err := readImage(header)
+		data, err := readUpload(header, tooBig, unreadable)
 		if err != nil {
 			return nil, err
 		}
@@ -193,24 +206,41 @@ func readImages(headers []*multipart.FileHeader) ([]FormImage, error) {
 	return images, nil
 }
 
-// imageTooBig is the refusal of an image over the image limit.
+// imageTooBig is the refusal of an image over the image limit, in the composer's wording.
 func imageTooBig(name string) *FormError {
 	return formErr(msgImageTooBig, map[string]string{"name": name, "mib": strconv.Itoa(models.MaxImageBytes >> 20)})
 }
 
-// readImage reads one uploaded image, up to its limit: a file that grew past the limit is refused.
-func readImage(header *multipart.FileHeader) ([]byte, error) {
+// fileTooBig is the refusal of a file over the limit, in the task form's wording.
+func fileTooBig(name string) *FormError {
+	return formErr(msgFileTooBig, map[string]string{"name": name, "mib": strconv.Itoa(models.MaxAttachmentBytes >> 20)})
+}
+
+// imageUnreadable is the refusal of an image that cannot be opened, in the composer's wording.
+func imageUnreadable(name string) *FormError {
+	return formErr(msgImageUnreadable, map[string]string{"name": name})
+}
+
+// fileUnreadable is the refusal of a file that cannot be opened, in the task form's wording.
+func fileUnreadable(name string) *FormError {
+	return formErr(msgFileUnreadable, map[string]string{"name": name})
+}
+
+// readUpload reads one uploaded file, up to its limit: a file that grew past the limit is refused.
+func readUpload(header *multipart.FileHeader, tooBig func(string) *FormError, unreadable func(string) *FormError) ([]byte, error) {
 	file, err := header.Open()
 	if err != nil {
-		return nil, &FormError{Message: msgImageUnreadable, Args: map[string]string{"name": header.Filename}, Cause: err}
+		refusal := unreadable(header.Filename)
+		refusal.Cause = err
+		return nil, refusal
 	}
 	defer func() { _ = file.Close() }()
-	data, err := io.ReadAll(io.LimitReader(file, models.MaxImageBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, models.MaxAttachmentBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("%s: no se pudo leer la imagen: %w", header.Filename, err)
+		return nil, fmt.Errorf("%s: no se pudo leer el archivo: %w", header.Filename, err)
 	}
-	if len(data) > models.MaxImageBytes {
-		return nil, imageTooBig(header.Filename)
+	if len(data) > models.MaxAttachmentBytes {
+		return nil, tooBig(header.Filename)
 	}
 	return data, nil
 }
@@ -229,7 +259,7 @@ func (f TaskForm) ToNewTask() (models.NewTask, *application.TaskLink, error) {
 	if err != nil {
 		return models.NewTask{}, nil, err
 	}
-	images, err := f.imagesToDomain(0)
+	attachments, err := f.attachmentsToDomain(0)
 	if err != nil {
 		return models.NewTask{}, nil, err
 	}
@@ -238,7 +268,7 @@ func (f TaskForm) ToNewTask() (models.NewTask, *application.TaskLink, error) {
 		return models.NewTask{}, nil, err
 	}
 	input.WorkspaceID = f.WorkspaceID
-	input.Images = images
+	input.Attachments = attachments
 	input.StartNow = f.StartNow
 	input.RelatedProjectIDs = f.relatedToDomain(projects)
 	input.Projects = projects
@@ -297,14 +327,14 @@ func (f TaskForm) ToUpdate(kept int) (application.UpdateInput, error) {
 	if err != nil {
 		return application.UpdateInput{}, err
 	}
-	images, err := f.imagesToDomain(kept)
+	attachments, err := f.attachmentsToDomain(kept)
 	if err != nil {
 		return application.UpdateInput{}, err
 	}
 	removed := make([]string, 0, len(f.RemoveIDs))
 	for _, id := range f.RemoveIDs {
 		if _, parseErr := uuid.Parse(id); parseErr != nil {
-			return application.UpdateInput{}, formErr(msgRemovedImageInvalid, nil)
+			return application.UpdateInput{}, formErr(msgRemovedAttachmentInvalid, nil)
 		}
 		removed = append(removed, id)
 	}
@@ -321,7 +351,7 @@ func (f TaskForm) ToUpdate(kept int) (application.UpdateInput, error) {
 		ViewMode:          input.ViewMode,
 		NodeID:            input.NodeID,
 		BaseBranch:        input.BaseBranch,
-		Images:            images,
+		Attachments:       attachments,
 		RemoveIDs:         removed,
 		RelatedProjectIDs: f.relatedToDomain(projects),
 		ReplaceProjects:   true,
@@ -464,23 +494,23 @@ func (f TaskForm) parseLink() (*application.TaskLink, error) {
 	}
 }
 
-// imagesToDomain validates the new images and encodes them as the domain expects. kept is the number of stored
-// images the task keeps; the total must stay within models.MaxImagesPerMessage.
-func (f TaskForm) imagesToDomain(kept int) ([]models.ImageAttachment, error) {
-	if kept+len(f.Images) > models.MaxImagesPerMessage {
-		return nil, formErr(msgTooManyImages, map[string]string{"max": strconv.Itoa(models.MaxImagesPerMessage)})
+// attachmentsToDomain validates the new files and encodes them as the domain expects. kept is the number of stored
+// attachments the task keeps; the total must stay within models.MaxAttachmentsPerTask.
+func (f TaskForm) attachmentsToDomain(kept int) ([]models.FileAttachment, error) {
+	if kept+len(f.Images) > models.MaxAttachmentsPerTask {
+		return nil, formErr(msgTooManyFiles, map[string]string{"max": strconv.Itoa(models.MaxAttachmentsPerTask)})
 	}
-	images := make([]models.ImageAttachment, 0, len(f.Images))
-	for _, image := range f.Images {
-		validated, err := models.ImageAttachment{
-			Name:     image.Name,
-			MimeType: image.MimeType,
-			Data:     base64.StdEncoding.EncodeToString(image.Data),
-		}.ValidatedImage()
+	files := make([]models.FileAttachment, 0, len(f.Images))
+	for _, file := range f.Images {
+		validated, err := models.FileAttachment{
+			Name:     file.Name,
+			MimeType: file.MimeType,
+			Data:     base64.StdEncoding.EncodeToString(file.Data),
+		}.Validated()
 		if err != nil {
 			return nil, err //nolint:wrapcheck // the domain error text is user-visible
 		}
-		images = append(images, validated)
+		files = append(files, validated)
 	}
-	return images, nil
+	return files, nil
 }

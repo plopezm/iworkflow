@@ -37,7 +37,7 @@ func TestCreateTaskReturnsTheOriginalErrorWhenSavingAFileFails(t *testing.T) {
 	attachments := &fakeAttachments{}
 	useCase, _ := createUseCase(repo, &fakeStarter{}, attachments, storage)
 	input := newInput("dos imágenes")
-	input.Images = []models.ImageAttachment{pngImage("a.png"), pngImage("b.png")}
+	input.Attachments = []models.FileAttachment{pngImage("a.png"), pngImage("b.png")}
 
 	_, err := useCase.Execute(context.Background(), input)
 
@@ -155,7 +155,7 @@ func TestUpdateStoresNewImagesAfterUpdatingDetails(t *testing.T) {
 	storage := &fakeStorage{}
 	useCase := updateUseCase(newFakeRepository(task), attachments, storage)
 	input := baseUpdate("x", "y")
-	input.Images = []models.ImageAttachment{pngImage("a.png"), pngImage("b.png")}
+	input.Attachments = []models.FileAttachment{pngImage("a.png"), pngImage("b.png")}
 
 	_, err := useCase.Execute(context.Background(), task.ID, input)
 
@@ -172,7 +172,7 @@ func TestUpdateRejectsInvalidImagesBeforeTouchingTheTask(t *testing.T) {
 	repo := newFakeRepository(task)
 	useCase := updateUseCase(repo, &fakeAttachments{}, &fakeStorage{})
 	input := baseUpdate("nuevo", "y")
-	input.Images = []models.ImageAttachment{{Name: "a.bmp", MimeType: "image/bmp", Data: "aGk="}}
+	input.Attachments = []models.FileAttachment{{Name: "a.bmp", MimeType: "image/bmp", Data: ""}}
 
 	_, err := useCase.Execute(context.Background(), task.ID, input)
 
@@ -191,7 +191,7 @@ func TestUpdateDeletesOnlyTheNewFilesWhenRegisteringFails(t *testing.T) {
 	storage := &fakeStorage{failDelete: true}
 	useCase := updateUseCase(newFakeRepository(task), attachments, storage)
 	input := baseUpdate("x", "y")
-	input.Images = []models.ImageAttachment{pngImage("a.png"), pngImage("b.png")}
+	input.Attachments = []models.FileAttachment{pngImage("a.png"), pngImage("b.png")}
 
 	_, err := useCase.Execute(context.Background(), task.ID, input)
 
@@ -211,7 +211,7 @@ func TestUpdateLimitCountsAttachmentsAfterRemoval(t *testing.T) {
 	}}
 	useCase := updateUseCase(newFakeRepository(task), attachments, &fakeStorage{})
 	input := baseUpdate("x", "y")
-	input.Images = []models.ImageAttachment{pngImage("a.png"), pngImage("b.png")}
+	input.Attachments = []models.FileAttachment{pngImage("a.png"), pngImage("b.png")}
 	input.RemoveIDs = []string{"1", "2"}
 
 	_, err := useCase.Execute(context.Background(), task.ID, input)
@@ -229,7 +229,7 @@ func TestUpdateRejectsWhenRemainingPlusNewExceedTheLimit(t *testing.T) {
 	}}
 	useCase := updateUseCase(newFakeRepository(task), attachments, &fakeStorage{})
 	input := baseUpdate("x", "y")
-	input.Images = []models.ImageAttachment{pngImage("a.png"), pngImage("b.png")}
+	input.Attachments = []models.FileAttachment{pngImage("a.png"), pngImage("b.png")}
 	input.RemoveIDs = []string{"1"}
 
 	_, err := useCase.Execute(context.Background(), task.ID, input)

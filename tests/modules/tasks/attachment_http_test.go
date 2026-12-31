@@ -29,7 +29,7 @@ func attachmentServer(get *application.GetTaskAttachment) http.Handler {
 
 // storedImage writes the image file and its metadata for a fresh task, and returns the task and the metadata.
 func storedImage(t *testing.T, repo *Repo, adapter interface {
-	Save(context.Context, models.TaskID, string, models.ImageAttachment) (string, error)
+	Save(context.Context, models.TaskID, string, models.FileAttachment) (string, error)
 }) (models.Task, models.StoredAttachment) {
 	t.Helper()
 	task := newTask(t, insertWorkspace(t, repo.DB, "/repos/http"), "http", models.StatusBacklog)
@@ -142,8 +142,9 @@ func TestAttachmentIDIsNormalisedToCanonicalForm(t *testing.T) {
 	assert.Equal(t, http.StatusOK, response.Code)
 }
 
-// A stored row whose MIME type is not an accepted image type is never served: the browser could run it.
-func TestAttachmentWithANonImageContentTypeIsNeverServed(t *testing.T) {
+// A stored file that is not an image is served as a download under a generic type: a page written in HTML is never run
+// by the browser, whatever type the file had when it was attached.
+func TestAttachmentWithANonImageTypeIsServedAsADownloadNeverAsMarkup(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
 	adapter, dir := newStorage(t)
@@ -152,15 +153,32 @@ func TestAttachmentWithANonImageContentTypeIsNeverServed(t *testing.T) {
 	relative := filepath.Join(task.ID.String(), uuid.NewString()+".html")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, task.ID.String()), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, relative), []byte("<script>alert(1)</script>"), 0o600))
-	stored := models.StoredAttachment{ID: uuid.NewString(), Name: "x", MimeType: "text/html", Path: relative, SizeBytes: 25}
+	stored := models.StoredAttachment{ID: uuid.NewString(), Name: "pagina.html", MimeType: "text/html; charset=utf-8", Path: relative, SizeBytes: 25}
 	require.NoError(t, repo.Attachments.InsertMany(bg(), task.ID, []models.StoredAttachment{stored}))
 	handler := attachmentServer(application.NewGetTaskAttachment(repo.Attachments, adapter))
 
 	response := serve(handler, task.ID.String(), stored.ID)
 
-	assert.Equal(t, http.StatusInternalServerError, response.Code)
-	assert.NotContains(t, response.Body.String(), "script")
-	assert.Empty(t, response.Header().Get("Content-Type"))
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, "application/octet-stream", response.Header().Get("Content-Type"))
+	assert.Equal(t, "attachment; filename=pagina.html", response.Header().Get("Content-Disposition"))
+	assert.Equal(t, "nosniff", response.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "<script>alert(1)</script>", response.Body.String())
+}
+
+// An image keeps its own type and is shown inline: the download header is only for the files that are not images.
+func TestAttachmentImageIsStillServedInlineWithItsOwnType(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	adapter, _ := newStorage(t)
+	task, stored := storedImage(t, repo, adapter)
+	handler := attachmentServer(application.NewGetTaskAttachment(repo.Attachments, adapter))
+
+	response := serve(handler, task.ID.String(), stored.ID)
+
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, "image/png", response.Header().Get("Content-Type"))
+	assert.Empty(t, response.Header().Get("Content-Disposition"))
 }
 
 // A metadata row whose path is a symbolic link out of the folder must not serve the file it points to.
