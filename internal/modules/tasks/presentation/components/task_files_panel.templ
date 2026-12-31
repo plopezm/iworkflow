@@ -1,0 +1,58 @@
+package components
+
+import "iworkflow/internal/modules/tasks/presentation/state"
+
+// taskFilesID is the panel of one page instance of a task: scoped, so two tabs of the same task never share it.
+func taskFilesID(view state.TaskDetailView) string {
+	return state.Scoped("task-files", view.Scope)
+}
+
+// TaskFilesPanel is the panel of the files opened from a running task, split to the right of the agent area. It is hidden
+// until a file opens. The server renders only the shell: task_files_panel.js builds the tabs and the editors of the files
+// from the tabs stored for the task, each one loaded from its own URL. The shell sits right before the task panel, so
+// the stylesheet hides that panel while files are open. ui.js keeps the shell as it is when the page is refreshed.
+templ TaskFilesPanel(view state.TaskDetailView) {
+	<section
+		id={ taskFilesID(view) }
+		class="task-files"
+		data-task-files
+		data-task-id={ view.Task.ID }
+		data-confirm-close={ msgTaskFilesConfirm.T(ctx) }
+		hidden
+	>
+		<div
+			class="dock-divider dock-divider-row task-files-divider"
+			role="separator"
+			aria-orientation="vertical"
+			aria-label={ msgTaskFilesResize.T(ctx) }
+			tabindex="0"
+			data-task-files-divider
+		></div>
+		<div class="task-files-panel" data-task-files-panel>
+			<div class="dock-tabbar">
+				<button type="button" class="dock-icon-btn task-files-back" aria-label={ msgTaskFilesBack.T(ctx) } data-task-files-back>←</button>
+				<div class="dock-tabs" role="tablist" data-task-files-tabs></div>
+			</div>
+			<div class="task-files-bodies" data-task-files-bodies></div>
+		</div>
+		<template data-task-files-tab>
+			<div class="group dock-tab task-file-tab" role="presentation" data-task-file-tab>
+				<button type="button" role="tab" class="task-file-title" data-task-file-select></button>
+				<span class="task-file-dirty" data-task-file-dirty hidden title={ msgTaskFilesDirty.T(ctx) } aria-label={ msgTaskFilesDirty.T(ctx) }>●</span>
+				<button type="button" class="dock-tab-close" aria-label={ msgTaskFilesClose.T(ctx) } data-task-file-close>×</button>
+			</div>
+		</template>
+	</section>
+}
+
+// TaskFilesReopen is the mobile button that brings the file panel back after Back hid it. It stays hidden until the panel
+// is backgrounded on a narrow screen (task_files_panel.js shows it).
+templ TaskFilesReopen(view state.TaskDetailView) {
+	<button
+		type="button"
+		class="btn-secondary btn-compact px-3 py-1 text-xs md:hidden"
+		hidden
+		data-task-files-reopen
+		data-target={ taskFilesID(view) }
+	>{ msgTaskFilesReopen.T(ctx) }</button>
+}

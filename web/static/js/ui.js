@@ -5,6 +5,8 @@
 
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { keepTaskPane } from './task_panes.js';
+import { installTaskFiles } from './task_files_panel.js';
+import { installPollGuard } from './poll_guard.js';
 import { installActiveTabGuard } from './active_tab_guard.js';
 import { requestFrom } from './htmx_source.js';
 import { isBackdropClick } from './backdrop_click.js';
@@ -652,6 +654,9 @@ function init() {
   configureHtmx();
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', onKeyDown);
+  // The file panel of a running task and the poll of its editors (task_files_panel.js, poll_guard.js).
+  installTaskFiles();
+  installPollGuard();
   // A swap that replaces an open mobile panel (a task action answers the whole task) must not close it.
   let reopen = [];
   document.body.addEventListener('htmx:beforeSwap', (event) => {
@@ -699,6 +704,8 @@ const CLIENT_OWNED = [
   // The branch the user picked while the remotes were being fetched: the refreshed list was requested before the pick,
   // so it carries the old choice and must not overwrite the new one.
   ['selected', '[data-keep-selection] option'],
+  // The mobile button that brings the file panel back is shown by the panel (task_files_panel.js), not by the page.
+  ['hidden', '[data-task-files-reopen]'],
 ];
 
 // keepClientState is the idiomorph hook that stops a refresh from resetting those attributes: without it every

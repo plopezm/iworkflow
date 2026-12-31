@@ -57,7 +57,7 @@ templ TaskFileEditorForm(view state.FileEditor, oob bool) {
 			}
 			<span class="muted ml-auto text-xs">{ msgSaveHint.T(ctx) }</span>
 		</div>
-		<div hidden hx-post={ view.StatePath() } hx-include="closest form" hx-vals={ state.PollValues } hx-trigger="every 2s" hx-target={ "#" + view.StatusID() } hx-swap="morph:innerHTML" hx-sync="this:replace"></div>
+		<div hidden data-poll-guard hx-post={ view.StatePath() } hx-include="closest form" hx-vals={ state.PollValues } hx-trigger="every 2s" hx-target={ "#" + view.StatusID() } hx-swap="morph:innerHTML" hx-sync="this:replace"></div>
 	</form>
 }
 

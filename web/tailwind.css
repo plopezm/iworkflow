@@ -551,6 +551,91 @@ body.dock-resizing .xterm {
   pointer-events: none;
 }
 
+/* ── Task file panel: the files open from a running task (task_files_panel.js) ─────────── */
+/* Unlayered on purpose: these rules win over the utilities the shell and the dock markup carry. */
+.task-files {
+  display: flex;
+  flex: none;
+  width: min(44rem, 50%);
+  min-width: 0;
+  min-height: 0;
+}
+.task-files[hidden] {
+  display: none;
+}
+.task-files-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--c-bg);
+}
+.task-files-bodies {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.task-file-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.task-file-body[hidden] {
+  display: none;
+}
+.task-file-tab {
+  max-width: 14rem;
+}
+.task-file-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.task-file-dirty {
+  color: var(--c-warn);
+  font-size: 10px;
+  line-height: 1;
+}
+.task-files-back {
+  display: none;
+}
+/* A file panel's divider drags the width on a wide screen, and the task panel steps aside while files are open. */
+@media (min-width: 768px) {
+  .task-files:not([hidden]) + [data-collapse-root] {
+    display: none;
+  }
+}
+/* On a narrow screen the file panel takes the whole screen, with Back to put it away. */
+@media (max-width: 767.98px) {
+  .task-files {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    width: 100% !important;
+    background: var(--c-bg);
+  }
+  .task-files[data-mobile-hidden] {
+    display: none;
+  }
+  .task-files-divider {
+    display: none;
+  }
+  .task-files-back {
+    display: flex;
+  }
+}
+
 /* ── Form controls ──────────────────────────────── */
 .input {
   @apply w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg transition-shadow placeholder:text-muted focus-visible:border-accent focus-visible:outline-none;
