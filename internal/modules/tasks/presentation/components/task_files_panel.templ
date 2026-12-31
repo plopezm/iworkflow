@@ -1,7 +1,6 @@
 package components
 
 import (
-	shared "iworkflow/internal/core/components"
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
@@ -47,7 +46,7 @@ templ TaskFilesPanel(view state.TaskDetailView) {
 		</template>
 		<template data-task-file-error>
 			<div class="task-file-error" role="alert">
-				@shared.ErrorText(msgTaskFilesLoadFailed.T(ctx))
+				<p class="task-file-error-text">{ msgTaskFilesLoadFailed.T(ctx) }</p>
 				<button type="button" class="btn-secondary btn-compact px-2 py-1 text-xs" data-task-file-retry>{ msgTaskFilesRetry.T(ctx) }</button>
 			</div>
 		</template>

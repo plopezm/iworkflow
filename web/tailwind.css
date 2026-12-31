@@ -3551,3 +3551,8 @@ form[data-task-finish].htmx-request > .submit-progress {
     min-height: 44px;
   }
 }
+
+.task-file-error-text {
+  font-size: 0.875rem;
+  color: var(--c-error);
+}
