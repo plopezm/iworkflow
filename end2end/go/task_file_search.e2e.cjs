@@ -199,6 +199,18 @@ async function reopenFromSearch(page, { query, label }) {
   await searchInput(page).press('Enter');
 }
 
+// The text the user sees: the rendered editor (CodeMirror), polled until it shows `expected`.
+async function waitForShown(page, expected, timeout = 12000) {
+  const start = Date.now();
+  let last = '';
+  while (Date.now() - start < timeout) {
+    last = await page.locator('[data-task-files] [data-task-file-body]:visible [data-code-mount] .cm-content').first().innerText().catch(() => '');
+    if (last.includes(expected)) return last;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`el editor muestra "${last.slice(0, 120)}" y no "${expected}"`);
+}
+
 const worktreeFile = (worktree, rel) => fs.readFileSync(path.join(worktree, rel), 'utf8');
 
 async function waitForValue(locator, expected, timeout = 12000) {
@@ -517,6 +529,8 @@ module.exports = {
         await waitForValue(editor(page), worktreeFile(worktree, FILES.other));
         fs.writeFileSync(path.join(worktree, FILES.other), `cambio externo ${tag}\n`);
         await waitForValue(editor(page), `cambio externo ${tag}\n`, 15000);
+        // The text the user sees is the editor's, not the hidden field's: the poll must refresh the editor itself.
+        await waitForShown(page, `cambio externo ${tag}`, 15000);
         ctx.assert(await panel(page).getByText('El fichero cambió en disco').count() === 0, 'un editor limpio no debe mostrar conflicto');
       },
     },
@@ -538,6 +552,7 @@ module.exports = {
         const banner = panel(page).getByText('El fichero cambió en disco después de abrir el editor');
         await banner.waitFor({ state: 'visible', timeout: 15000 });
         ctx.assert(await editor(page).inputValue() === 'texto local sin guardar\n', 'el texto local no debe perderse con el conflicto');
+        await waitForShown(page, 'texto local sin guardar', 5000);
         ctx.assert(worktreeFile(worktree, FILES.editable) === external, 'el fichero externo no debe sobrescribirse al mostrar el conflicto');
         ctx.assert(await panel(page).getByRole('button', { name: 'Sobrescribir' }).count() > 0, 'el conflicto debe ofrecer sobrescribir');
       },

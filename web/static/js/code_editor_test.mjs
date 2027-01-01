@@ -31,3 +31,12 @@ test('the morph keeps the mount of an editor as it is, and leaves other nodes to
   assert.equal(keepEditorMount(other, other), undefined);
   assert.equal(keepEditorMount(null, other), undefined);
 });
+
+test('without the editor, a line goes to the offset where the line starts, clamped to the text', async () => {
+  const { lineStartOffset } = await import('./code.js');
+  assert.equal(lineStartOffset('ab\ncd\nef', 1), 0);
+  assert.equal(lineStartOffset('ab\ncd\nef', 2), 3);
+  assert.equal(lineStartOffset('ab\ncd\nef', 3), 6);
+  assert.equal(lineStartOffset('ab\ncd\nef', 99), 6, 'past the last line: the start of that line');
+  assert.equal(lineStartOffset('ab\ncd\n', 3), 6, 'the empty line after the last newline');
+});

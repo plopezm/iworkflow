@@ -174,5 +174,74 @@ module.exports = {
         ctx.assert(errors.length === 0, `la página lanzó errores de JS: ${errors.join(' | ')}`);
       },
     },
+    {
+      name: 'code_editor_fallback_save: sin el bundle el textarea se usa y Ctrl+S guarda el fichero',
+      fn: async (ctx) => {
+        const dir = fixtureRepo('fallback-save');
+        const id = await registerWs(ctx, `ce-fb-save-${tag}`, dir);
+        const { page } = ctx;
+        await page.route('**/vendor/codemirror/codemirror.js', (route) => route.abort());
+        try {
+          await ctx.goto(`/workspaces/${id}/files/main.go`);
+          const field = page.locator('textarea.code-fallback').first();
+          await field.waitFor({ state: 'visible', timeout: 15000 });
+          await field.click();
+          const text = `package main\n// respaldo ${tag}\n`;
+          await page.keyboard.press('Control+A');
+          await page.keyboard.insertText(text);
+          await page.keyboard.press('Control+S');
+          await page.waitForTimeout(1500);
+          const disk = fs.readFileSync(path.join(dir, 'main.go'), 'utf8');
+          ctx.assert(disk === text, `Ctrl+S sin editor no guardó el fichero (got "${disk.slice(0, 80)}")`);
+        } finally {
+          await page.unroute('**/vendor/codemirror/codemirror.js');
+        }
+      },
+    },
+    {
+      name: 'code_editor_fallback_goto_find: sin el bundle ir a la línea y buscar seleccionan el texto',
+      fn: async (ctx) => {
+        const dir = fixtureRepo('fallback-find');
+        const id = await registerWs(ctx, `ce-fb-find-${tag}`, dir);
+        const { page } = ctx;
+        await page.route('**/vendor/codemirror/codemirror.js', (route) => route.abort());
+        try {
+          await ctx.goto(`/workspaces/${id}/files/long.txt`);
+          await page.locator('textarea.code-fallback').first().waitFor({ state: 'visible', timeout: 15000 });
+          const moved = await page.evaluate(async () => {
+            const code = await import('/static/js/code.js');
+            return code.goToLine(document.querySelector('textarea[data-code-editor]'), 150);
+          });
+          ctx.assert(moved === true, 'goToLine debe aceptar la línea 150');
+          await page.waitForTimeout(300);
+          const atLine = await page.evaluate(() => {
+            const ta = document.querySelector('textarea[data-code-editor]');
+            return { start: ta.selectionStart, want: ta.value.indexOf('line 150'), scrollTop: ta.scrollTop };
+          });
+          ctx.assert(atLine.start === atLine.want, `la línea 150 debe quedar seleccionada (got ${JSON.stringify(atLine)})`);
+          ctx.assert(atLine.scrollTop > 0, 'el textarea debe desplazarse hasta la línea');
+
+          // Find: Ctrl+F in the field, query "line 200": the match is selected and counted.
+          await page.locator('textarea.code-fallback').first().click();
+          await page.keyboard.press('Control+F');
+          const input = page.locator('[data-file-search-root] [data-fs-input]').first();
+          await input.waitFor({ state: 'visible', timeout: 8000 });
+          await input.fill('line 200');
+          await page.waitForTimeout(400);
+          // Typing counts the matches; Enter goes to the first one, as before (the jump is the bar's, not the typing's).
+          await input.press('Enter');
+          await page.waitForTimeout(300);
+          const found = await page.evaluate(() => {
+            const ta = document.querySelector('textarea[data-code-editor]');
+            const count = document.querySelector('[data-file-search-root] [data-fs-count]').textContent.trim();
+            return { count, start: ta.selectionStart, end: ta.selectionEnd, want: ta.value.indexOf('line 200') };
+          });
+          ctx.assert(found.count === '1 / 1', `el contador debe contar la coincidencia (got "${found.count}")`);
+          ctx.assert(found.start === found.want && found.end === found.want + 'line 200'.length, `la coincidencia debe quedar seleccionada (got ${JSON.stringify(found)})`);
+        } finally {
+          await page.unroute('**/vendor/codemirror/codemirror.js');
+        }
+      },
+    },
   ],
 };

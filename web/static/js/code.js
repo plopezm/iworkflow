@@ -34,6 +34,17 @@ export function targetLine(line, lineCount) {
   return Math.min(line, Math.max(1, lineCount));
 }
 
+/**
+ * The offset where a line starts, clamped to the lines of the text. Without the editor the textarea goes to it.
+ * Pure: the caller checks the line with targetLine.
+ */
+export function lineStartOffset(text, line) {
+  const target = Math.min(Math.max(1, line), text.split('\n').length);
+  let offset = 0;
+  for (let current = 1; current < target; current++) offset = text.indexOf('\n', offset) + 1;
+  return offset;
+}
+
 /** The hidden field differs from the editor: the editor takes the field's text (after the form was morphed). */
 export const textNeedsSync = (textValue, docText) => textValue !== docText;
 
@@ -108,6 +119,7 @@ export function renderCode(el, text, filename) {
 
 const editors = new Map(); // textarea -> handle
 const pendingLines = new WeakMap(); // textarea -> line asked before its editor existed
+const fallbacks = new WeakSet(); // textareas that are the editor, because the bundle did not load
 const extensions = [];
 
 /** Adds a factory of CodeMirror extensions to the editors created from now on. See the header. */
@@ -130,10 +142,42 @@ export function goToLine(textarea, line) {
   const handle = editors.get(textarea);
   if (handle?.editor) {
     handle.editor.goToLine(targetLine(line, handle.editor.view.state.doc.lines));
+  } else if (fallbacks.has(textarea)) {
+    gotoFallbackLine(textarea, line);
   } else {
     pendingLines.set(textarea, line);
   }
   return true;
+}
+
+// Without the editor the textarea is the editor: the caret goes to the line, which is scrolled about a third from the top.
+function gotoFallbackLine(textarea, line) {
+  const target = targetLine(line, textarea.value.split('\n').length);
+  const offset = lineStartOffset(textarea.value, target);
+  textarea.focus({ preventScroll: true });
+  textarea.setSelectionRange(offset, offset);
+  const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 20;
+  textarea.scrollTop = Math.max(0, (target - 1) * lineHeight - textarea.clientHeight / 3);
+}
+
+// The textarea becomes the editor: it is shown, the mount is hidden, Ctrl/Cmd+S submits and a pending line goes to it.
+function showFallback(textarea, mount) {
+  if (mount) mount.hidden = true;
+  textarea.hidden = false;
+  textarea.classList.add('code-fallback');
+  if (!fallbacks.has(textarea)) {
+    fallbacks.add(textarea);
+    textarea.addEventListener('keydown', (event) => {
+      if (!isSaveShortcut(event)) return;
+      event.preventDefault();
+      textarea.form?.requestSubmit();
+    });
+  }
+  if (pendingLines.has(textarea)) {
+    const line = pendingLines.get(textarea);
+    pendingLines.delete(textarea);
+    gotoFallbackLine(textarea, line);
+  }
 }
 
 function extensionsFor(textarea) {
@@ -155,9 +199,12 @@ function sweep() {
 }
 
 function attach(textarea) {
-  if (editors.has(textarea)) return;
+  if (editors.has(textarea) || fallbacks.has(textarea)) return;
   const mount = textarea.parentElement?.querySelector(':scope > [data-code-mount]');
-  if (!mount) return;
+  if (!mount) {
+    showFallback(textarea, null);
+    return;
+  }
   const gutter = textarea.closest('.code-box')?.querySelector('[data-code-gutter]') ?? null;
   const handle = { closed: false, editor: null, scroller: null, follow: null };
   editors.set(textarea, handle);
@@ -197,11 +244,10 @@ function attach(textarea) {
       }
     })
     .catch((error) => {
-      // Without the editor the plain textarea is the editor: the text can still be read and saved.
+      // Without the editor the plain textarea is the editor: the text can still be read, saved and searched.
       console.error(error);
       detach(textarea, handle);
-      textarea.hidden = false;
-      textarea.classList.add('code-fallback');
+      showFallback(textarea, mount);
     });
 }
 
@@ -221,19 +267,21 @@ function init(root) {
   }
   const textareas = [...root.querySelectorAll('textarea[data-code-editor]')];
   if (root.matches?.('textarea[data-code-editor]')) textareas.unshift(root);
-  for (const textarea of textareas) {
-    attach(textarea);
-    syncFromTextarea(textarea);
-  }
+  for (const textarea of textareas) attach(textarea);
+  // A swap may change a field it does not carry in its target (an out-of-band morph of a poll that refreshed a clean
+  // draft): every editor of the page takes the text of its field, so the editor never shows text the field does not have.
+  for (const textarea of [...editors.keys()]) syncFromTextarea(textarea);
 }
 
 if (typeof document !== 'undefined') {
   registerMorphNodeHook(keepEditorMount);
   const start = () => {
     init(document);
-    document.body.addEventListener('htmx:afterSettle', (event) => {
-      if (event.target instanceof Element) init(event.target);
-    });
+    for (const name of ['htmx:afterSettle', 'htmx:oobAfterSwap']) {
+      document.body.addEventListener(name, (event) => {
+        if (event.target instanceof Element) init(event.target);
+      });
+    }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

@@ -290,6 +290,8 @@ function attachViewer(root) {
       cm.scrollToOffset(m.start);
       return;
     }
+    // Without the editor the textarea shows the current match as its selection (it cannot paint the others).
+    ta.setSelectionRange(m.start, m.end);
     const style = getComputedStyle(ta);
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     ta.scrollTop = scrollTopFor({

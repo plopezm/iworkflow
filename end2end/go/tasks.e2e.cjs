@@ -124,6 +124,24 @@ async function openTaskDiff(ctx, key) {
   await ctx.page.locator('text=CAMBIO.md').first().waitFor({ state: 'attached', timeout: 20000 });
 }
 
+// The worktree of the task just started: the newest one under SMOKE_WORKTREES that holds `file`. Every task of the suite
+// writes the same CAMBIO.md, so the newest (the one this test started) is the one the diff shows.
+function newestWorktreeWith(file, root = process.env.SMOKE_WORKTREES) {
+  const found = [];
+  const walk = (dir, depth) => {
+    if (depth > 4) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git' || entry.name === 'node_modules') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full, depth + 1);
+      else if (entry.name === file) found.push({ dir, mtime: fs.statSync(full).mtimeMs });
+    }
+  };
+  walk(fs.realpathSync(root), 0);
+  found.sort((a, b) => b.mtime - a.mtime);
+  return found.length ? found[0].dir : null;
+}
+
 module.exports = {
   name: 'tasks',
   tests: [
@@ -237,6 +255,34 @@ module.exports = {
         await ctx.page.getByRole('button', { name: 'Guardar' }).click();
         await ctx.page.locator('.diff-editor-input').waitFor({ state: 'detached', timeout: 15000 });
         await ctx.page.getByText(edited).first().waitFor({ timeout: 20000 });
+      },
+    },
+    {
+      name: 'edit_task_file_poll: el editor del diff muestra el cambio de disco que llega con el sondeo',
+      fn: async (ctx) => {
+        await openTaskDiff(ctx, 'editpoll');
+        await ctx.page.getByRole('button', { name: 'Editar' }).first().click();
+        const shown = ctx.page.locator('.diff-editor [data-code-mount] .cm-content').first();
+        await shown.waitFor({ timeout: 15000 });
+        const worktree = newestWorktreeWith('CAMBIO.md');
+        ctx.assert(worktree, 'no hay worktree con CAMBIO.md bajo SMOKE_WORKTREES');
+        const file = path.join(worktree, 'CAMBIO.md');
+        // The editor shows the file as it is on disk before the outside change.
+        const before = fs.readFileSync(file, 'utf8');
+        await ctx.page.waitForFunction(
+          (text) => document.querySelector('.diff-editor [data-code-mount] .cm-content')?.textContent.includes(text),
+          before.trim(),
+          { timeout: 15000 },
+        );
+        const external = `cambio externo diff ${tag}\n`;
+        fs.writeFileSync(file, external);
+        // The poll answers the clean editor with the new text; the editor itself must show it, not only its field.
+        await ctx.page.waitForFunction(
+          (text) => document.querySelector('.diff-editor [data-code-mount] .cm-content')?.textContent.includes(text),
+          external.trim(),
+          { timeout: 20000 },
+        );
+        ctx.assert(await ctx.page.locator('.diff-editor').getByText('El fichero cambió en disco').count() === 0, 'un editor limpio no debe mostrar conflicto');
       },
     },
     {
