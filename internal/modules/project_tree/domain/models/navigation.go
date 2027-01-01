@@ -180,6 +180,9 @@ type ReferenceResult struct {
 func FlattenReferences(files []ContentFile, truncated bool, limit int) ReferenceResult {
 	result := ReferenceResult{Truncated: truncated}
 	for _, file := range files {
+		if file.Total > len(file.Matches) {
+			result.Truncated = true
+		}
 		for _, match := range file.Matches {
 			if len(result.References) >= limit {
 				result.Truncated = true

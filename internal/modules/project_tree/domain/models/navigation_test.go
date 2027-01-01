@@ -176,3 +176,9 @@ func TestFlattenReferencesKeepsTheLimitAndReportsTruncation(t *testing.T) {
 	passed := models.FlattenReferences(files, true, 10)
 	assert.True(t, passed.Truncated, "a content search that already dropped files reports it")
 }
+
+func TestFlattenReferencesReportsMatchesCappedPerFile(t *testing.T) {
+	files := []models.ContentFile{{Path: "a.go", Total: 3, Matches: []models.ContentMatch{{Line: 1, Col: 2, Len: 3, Snippet: "x"}}}}
+
+	assert.True(t, models.FlattenReferences(files, false, 10).Truncated)
+}
