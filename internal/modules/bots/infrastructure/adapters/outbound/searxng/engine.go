@@ -349,15 +349,22 @@ func (e *Engine) build(ctx context.Context, inst install) (err error) {
 		return fmt.Errorf("write the requirements lock: %w", err)
 	}
 	// --require-hashes refuses anything that is not in the lock.
-	pip := watchedArgs(script, "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "-q", "--require-hashes", "-r", lock)
+	pip := watchedArgs(script, "pip", "install", "--disable-pip-version-check", "--cache-dir", e.pipCache(), "-q", "--require-hashes", "-r", lock)
 	if _, err := run(ctx, inst.folder, inst.venvPython(), pip...); err != nil {
 		return fmt.Errorf("install the requirements: %w", err)
 	}
 	if err := os.WriteFile(inst.marker(), []byte(inst.version), 0o600); err != nil {
 		return fmt.Errorf("write the installation marker: %w", err)
 	}
+	if err := os.RemoveAll(e.pipCache()); err != nil {
+		slog.Warn("searxng: the pip cache was not removed", "folder", e.pipCache(), "error", err)
+	}
 	return nil
 }
+
+// pipCache is pip's cache for the requirements. It lives in the root, beside the installations, so a retry after a failed
+// install reuses the downloads; it is not an installation (its name is not one and it has no marker), and cleanup keeps it.
+func (e *Engine) pipCache() string { return filepath.Join(e.root, "pip-cache") }
 
 // cleanup removes the other installations once inst is ready. inst works either way, so a failure is logged and not returned;
 // the next install removes what is left.
