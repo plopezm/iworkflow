@@ -21,13 +21,13 @@ func TestFindPythonsReportsTheContextNotAMissingPython(t *testing.T) {
 	cancel()
 	_, err := r.findPythons(canceled)
 	require.ErrorIs(t, err, context.Canceled)
-	assert.NotContains(t, err.Error(), "python3 is needed")
+	assert.NotContains(t, err.Error(), "Python 3.10 or newer with venv is needed")
 
 	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancelExpired()
 	_, err = r.findPythons(expired)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.NotContains(t, err.Error(), "python3 is needed")
+	assert.NotContains(t, err.Error(), "Python 3.10 or newer with venv is needed")
 }
 
 func TestFindPythonsReportsTheContextWhenACandidateHangs(t *testing.T) {
@@ -43,7 +43,7 @@ func TestFindPythonsReportsTheContextWhenACandidateHangs(t *testing.T) {
 	_, err := r.findPythons(ctx)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.NotContains(t, err.Error(), "python3 is needed")
+	assert.NotContains(t, err.Error(), "Python 3.10 or newer with venv is needed")
 }
 
 func TestInstallStopsWithTheContextAndInstallsNothing(t *testing.T) {

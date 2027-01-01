@@ -55,6 +55,8 @@ type Engine struct {
 	pythons  []string
 	url      string
 	checksum string
+	// portable is the portable Python used when no system python is usable; nil where the release publishes none.
+	portable *pythonRelease
 	client   *http.Client
 	// startTimeout bounds the wait for the launched instance to answer.
 	startTimeout time.Duration
@@ -66,7 +68,7 @@ var _ outbound.LocalSearchEngine = (*Engine)(nil)
 func New(root string) *Engine {
 	return &Engine{
 		root: root, pythons: pythonCandidates(runtime.GOOS), url: pinnedArchive, checksum: pinnedChecksum,
-		client: &http.Client{Timeout: downloadTimeout}, startTimeout: time.Minute,
+		portable: portablePython(runtime.GOOS, runtime.GOARCH), client: &http.Client{Timeout: downloadTimeout}, startTimeout: time.Minute,
 	}
 }
 
@@ -105,6 +107,8 @@ type install struct {
 	folder  string
 	python  string
 	version string
+	// portable is set for an installation that unpacks its own Python (see build).
+	portable *pythonRelease
 }
 
 func (i install) sourceDir() string  { return filepath.Join(i.folder, "src") }
@@ -144,35 +148,62 @@ func (e *Engine) locate(ctx context.Context) (install, error) {
 	return installs[0], nil
 }
 
-// installs are the installations of the usable pythons, in order of preference. It is never empty without an error.
+// installs are the installations in order of preference: the usable system pythons, then the portable Python when the release
+// publishes one for this platform. It is never empty without an error.
 func (e *Engine) installs(ctx context.Context) ([]install, error) {
-	pythons, err := e.findPythons(ctx)
-	if err != nil {
-		return nil, err
-	}
-	installs := make([]install, 0, len(pythons))
-	for _, python := range pythons {
-		sum := sha256.New()
-		for _, part := range []string{pinnedCommit, pinnedChecksum, string(requirementsLock), python.version} {
-			_, _ = sum.Write([]byte(part)) // A hash never fails to write.
-			_, _ = sum.Write([]byte{0})
-		}
-		name := pinnedCommit[:12] + "-" + hex.EncodeToString(sum.Sum(nil))[:12]
-		installs = append(installs, install{folder: filepath.Join(e.root, name), python: python.path, version: python.version})
-	}
-	return installs, nil
+	installs, _, err := e.installsWithSkipped(ctx)
+	return installs, err
 }
 
-// findPythons returns the candidates that run and are 3.10 or newer, in order. A candidate that is missing, fails to run,
-// reports no version or is too old is skipped, and the reasons are reported when none is usable.
+// installsWithSkipped is installs, and also the reasons the skipped system candidates were not used.
+func (e *Engine) installsWithSkipped(ctx context.Context) ([]install, []string, error) {
+	pythons, skipped, err := e.probePythons(ctx)
+	var none noPythonError
+	if err != nil && !errors.As(err, &none) {
+		return nil, nil, err
+	}
+	installs := make([]install, 0, len(pythons)+1)
+	for _, python := range pythons {
+		installs = append(installs, install{folder: e.installFolder(python.version), python: python.path, version: python.version})
+	}
+	if e.portable != nil {
+		folder := e.installFolder(e.portable.version, "portable", e.portable.checksum)
+		installs = append(installs, install{folder: folder, python: portablePythonPath(runtime.GOOS, folder), version: e.portable.version, portable: e.portable})
+	}
+	if len(installs) == 0 {
+		return nil, skipped, fmt.Errorf("install SearXNG: Python 3.10 or newer with venv is needed (no portable Python for %s/%s): %w", runtime.GOOS, runtime.GOARCH, err)
+	}
+	return installs, skipped, nil
+}
+
+// installFolder names an installation by the pinned release and by everything it is built from (the python, or the portable
+// archive, and the lock), so another python, archive or lock is another folder and a working installation is never rebuilt.
+func (e *Engine) installFolder(parts ...string) string {
+	sum := sha256.New()
+	for _, part := range append([]string{pinnedCommit, pinnedChecksum, string(requirementsLock)}, parts...) {
+		_, _ = sum.Write([]byte(part)) // A hash never fails to write.
+		_, _ = sum.Write([]byte{0})
+	}
+	return filepath.Join(e.root, pinnedCommit[:12]+"-"+hex.EncodeToString(sum.Sum(nil))[:12])
+}
+
+// findPythons returns the candidates that run and are 3.10 or newer, in order (see probePythons).
 func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
+	usable, _, err := e.probePythons(ctx)
+	return usable, err
+}
+
+// probePythons returns the candidates that run and are 3.10 or newer, in order. A candidate that is missing, fails to run,
+// reports no version or is too old is skipped, and the reasons are returned with the usable ones (and as the error when none
+// is usable).
+func (e *Engine) probePythons(ctx context.Context) ([]pythonCandidate, []string, error) {
 	var usable []pythonCandidate
 	var problems []string
 	seen := map[string]bool{}
 	for _, name := range e.pythons {
 		// A cancelled or expired context is the reason for finding nothing, not a missing python.
 		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("find a python: %w", err)
+			return nil, nil, fmt.Errorf("find a python: %w", err)
 		}
 		path, err := exec.LookPath(name)
 		if err != nil {
@@ -182,7 +213,7 @@ func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
 		output, err := run(ctx, "", path, "--version")
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, fmt.Errorf("find a python: %w", ctxErr)
+				return nil, nil, fmt.Errorf("find a python: %w", ctxErr)
 			}
 			problems = append(problems, name+" does not run")
 			continue
@@ -215,18 +246,29 @@ func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
 		usable = append(usable, pythonCandidate{path: path, version: output})
 	}
 	if len(usable) == 0 {
-		return nil, fmt.Errorf("python3 is needed to install SearXNG (3.10 or newer): %s", strings.Join(problems, "; "))
+		return nil, problems, noPythonError{problems: problems}
 	}
-	return usable, nil
+	return usable, problems, nil
 }
+
+// noPythonError means no system python is usable; its text says why each candidate was skipped.
+type noPythonError struct{ problems []string }
+
+func (e noPythonError) Error() string { return strings.Join(e.problems, "; ") }
+
+// errVenv marks a build whose venv could not be created: the system python is then not usable here, and the portable one is tried.
+var errVenv = errors.New("create the virtual environment")
 
 // Install downloads the pinned source, checks it and installs its hashed requirements in a venv. The marker is written last,
 // so an interrupted installation is started over. A working installation of another release or python stays until this one
 // has been installed.
+//
+// The portable Python is the fallback: it is tried when no system python is usable, or when a system python cannot make its
+// venv. A python that installs the requirements badly is not a reason to download another one; the next system python is tried.
 func (e *Engine) Install(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
-	installs, err := e.installs(ctx)
+	installs, skipped, err := e.installsWithSkipped(ctx)
 	if err != nil {
 		return err
 	}
@@ -236,18 +278,35 @@ func (e *Engine) Install(ctx context.Context) error {
 			return nil
 		}
 	}
+	systems := 0
+	for _, inst := range installs {
+		if inst.portable == nil {
+			systems++
+		}
+	}
 	// A python can run and still be unable to install (no venv module, no wheel for it), so the next one is tried.
 	var failures []error
+	venvFailed := false
 	for _, inst := range installs {
+		if inst.portable != nil && systems > 0 && !venvFailed {
+			continue
+		}
 		err := e.build(ctx, inst)
 		if err == nil {
 			e.cleanup(inst)
 			return nil
 		}
 		failures = append(failures, fmt.Errorf("with %s: %w", inst.version, err))
+		if errors.Is(err, errVenv) {
+			venvFailed = true
+		}
 		if ctx.Err() != nil {
 			break
 		}
+	}
+	// The fallback may fail for another reason than the candidates that were skipped, so those reasons stay in the error.
+	if len(failures) > 0 && len(skipped) > 0 {
+		failures = append(failures, fmt.Errorf("other pythons were not usable: %s", strings.Join(skipped, "; ")))
 	}
 	return errors.Join(failures...)
 }
@@ -266,6 +325,11 @@ func (e *Engine) build(ctx context.Context, inst install) (err error) {
 	if err := os.MkdirAll(inst.sourceDir(), 0o700); err != nil {
 		return fmt.Errorf("create the installation folder: %w", err)
 	}
+	if inst.portable != nil {
+		if err := e.fetchPython(ctx, inst); err != nil {
+			return err
+		}
+	}
 	if err := e.fetchSource(ctx, inst); err != nil {
 		return err
 	}
@@ -278,22 +342,29 @@ func (e *Engine) build(ctx context.Context, inst install) (err error) {
 	}
 	// The venv and pip run under the watchdog: a kill of the app ends their whole tree, ensurepip and pip included.
 	if _, err := run(ctx, inst.folder, inst.python, watchedArgs(script, "venv", inst.venvDir())...); err != nil {
-		return fmt.Errorf("create the virtual environment (is the python venv module installed?): %w", err)
+		return fmt.Errorf("%w (is the python venv module installed?): %w", errVenv, err)
 	}
 	lock := filepath.Join(inst.folder, lockFile)
 	if err := os.WriteFile(lock, requirementsLock, 0o600); err != nil {
 		return fmt.Errorf("write the requirements lock: %w", err)
 	}
 	// --require-hashes refuses anything that is not in the lock.
-	pip := watchedArgs(script, "pip", "install", "--disable-pip-version-check", "-q", "--require-hashes", "-r", lock)
+	pip := watchedArgs(script, "pip", "install", "--disable-pip-version-check", "--cache-dir", e.pipCache(), "-q", "--require-hashes", "-r", lock)
 	if _, err := run(ctx, inst.folder, inst.venvPython(), pip...); err != nil {
 		return fmt.Errorf("install the requirements: %w", err)
 	}
 	if err := os.WriteFile(inst.marker(), []byte(inst.version), 0o600); err != nil {
 		return fmt.Errorf("write the installation marker: %w", err)
 	}
+	if err := os.RemoveAll(e.pipCache()); err != nil {
+		slog.Warn("searxng: the pip cache was not removed", "folder", e.pipCache(), "error", err)
+	}
 	return nil
 }
+
+// pipCache is pip's cache for the requirements. It lives in the root, beside the installations, so a retry after a failed
+// install reuses the downloads; it is not an installation (its name is not one and it has no marker), and cleanup keeps it.
+func (e *Engine) pipCache() string { return filepath.Join(e.root, "pip-cache") }
 
 // cleanup removes the other installations once inst is ready. inst works either way, so a failure is logged and not returned;
 // the next install removes what is left.
@@ -356,7 +427,7 @@ func interrupted(folder string, name string) bool {
 	if !folderName.MatchString(name) {
 		return false
 	}
-	for _, ours := range []string{watchdogFile, lockFile, "src"} {
+	for _, ours := range []string{watchdogFile, lockFile, "src", "python"} {
 		if _, err := os.Lstat(filepath.Join(folder, ours)); err == nil {
 			return true
 		}
@@ -384,36 +455,48 @@ func writeVersion(source string) error {
 }
 
 // fetchSource downloads the archive, verifies its checksum and only then unpacks it.
-func (e *Engine) fetchSource(ctx context.Context, inst install) (err error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, e.url, nil)
+func (e *Engine) fetchSource(ctx context.Context, inst install) error {
+	return e.fetchVerified(ctx, "SearXNG", e.url, e.checksum, maxArchiveBytes, inst.folder, func(archive io.Reader) error {
+		return unpack(archive, inst.sourceDir())
+	})
+}
+
+// fetchVerified downloads url into folder, checks its SHA-256 and hands the verified archive to extract. A download larger than
+// maxBytes is refused while it is read. what names the download in the errors.
+func (e *Engine) fetchVerified(ctx context.Context, what string, url string, checksum string, maxBytes int64, folder string, extract func(io.Reader) error) (err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return fmt.Errorf("download SearXNG: %w", err)
+		return fmt.Errorf("download %s: %w", what, err)
 	}
 	response, err := e.client.Do(request)
 	if err != nil {
-		return fmt.Errorf("download SearXNG: %w", err)
+		return fmt.Errorf("download %s: %w", what, err)
 	}
 	defer func() { err = errors.Join(err, response.Body.Close()) }()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("download SearXNG: status %d", response.StatusCode)
+		return fmt.Errorf("download %s: status %d", what, response.StatusCode)
 	}
-	archive, err := os.CreateTemp(inst.folder, "source-*.tar.gz")
+	archive, err := os.CreateTemp(folder, "download-*")
 	if err != nil {
-		return fmt.Errorf("download SearXNG: %w", err)
+		return fmt.Errorf("download %s: %w", what, err)
 	}
 	defer func() { err = errors.Join(err, archive.Close(), os.Remove(archive.Name())) }()
 	sum := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(archive, sum), io.LimitReader(response.Body, maxArchiveBytes)); err != nil {
-		return fmt.Errorf("download SearXNG: %w", err)
+	written, err := io.Copy(io.MultiWriter(archive, sum), io.LimitReader(response.Body, maxBytes+1))
+	if err != nil {
+		return fmt.Errorf("download %s: %w", what, err)
 	}
-	if got := hex.EncodeToString(sum.Sum(nil)); got != e.checksum {
-		return fmt.Errorf("download SearXNG: checksum mismatch: got %s, want %s", got, e.checksum)
+	if written > maxBytes {
+		return fmt.Errorf("download %s: larger than %d bytes", what, maxBytes)
+	}
+	if got := hex.EncodeToString(sum.Sum(nil)); got != checksum {
+		return fmt.Errorf("download %s: checksum mismatch: got %s, want %s", what, got, checksum)
 	}
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("unpack SearXNG: %w", err)
+		return fmt.Errorf("unpack %s: %w", what, err)
 	}
-	if err := unpack(archive, inst.sourceDir()); err != nil {
-		return fmt.Errorf("unpack SearXNG: %w", err)
+	if err := extract(archive); err != nil {
+		return fmt.Errorf("unpack %s: %w", what, err)
 	}
 	return nil
 }
