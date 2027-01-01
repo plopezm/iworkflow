@@ -310,6 +310,8 @@ func (b *workspaceRuntimes) Ready(ctx context.Context) bool {
 type workspaceTasksBridge struct {
 	deleteAll  *tasksapp.DeleteWorkspaceTasks
 	unfinished *tasksapp.WorkspaceUnfinishedTasks
+	// onDelete is told after the tasks of a workspace were deleted, while the workspace still exists. Nil tells nobody.
+	onDelete func(ctx context.Context, workspaceID string)
 }
 
 var _ workspacesoutbound.WorkspaceTasks = (*workspaceTasksBridge)(nil)
@@ -319,6 +321,9 @@ func (b *workspaceTasksBridge) DeleteAll(ctx context.Context, id workspacesmodel
 	err := b.deleteAll.DeleteAll(ctx, id.String())
 	switch {
 	case err == nil:
+		if b.onDelete != nil {
+			b.onDelete(ctx, id.String())
+		}
 		return nil
 	case errors.Is(err, taskserrors.WorkspaceHasActiveTasks()):
 		return workspaceserrors.InUse()

@@ -34,6 +34,9 @@ type Deps struct {
 	// root binds it to the relay bridge. Optional: nil makes a node task fail instead of being read from this PC, and its
 	// changes are refused either way.
 	NodeWorktrees outbound.RemoteWorktreePort
+	// Symbols configures the symbol index of the local workspaces: where its files are kept and its timings. The zero
+	// value keeps the indexes in memory with the defaults.
+	Symbols symbols.Config
 }
 
 // Module exposes the use cases of the project_tree module, its routes and its dock tabs.
@@ -54,7 +57,8 @@ type Module struct {
 	// SearchEverywhere searches the file names and the content of one project root, for the search window of a task.
 	SearchEverywhere *application.SearchEverywhere
 
-	handlers *inbound.Handlers
+	symbolIndex *symbols.Searcher
+	handlers    *inbound.Handlers
 }
 
 // NewModule wires the adapters into the use cases and the use cases into the handlers.
@@ -64,13 +68,17 @@ func NewModule(deps Deps) *Module {
 	files := fs.NewFileStore()
 	status := git.NewStatusAdapter()
 	search := git.NewFileSearchAdapter()
-	index := symbols.NewSearcher(symbols.Config{})
+	index := symbols.NewSearcher(deps.Symbols)
 	content := contentsearch.New()
+	// A saved file refreshes the symbol index of its workspace; the index listens to the use case, never the other way round.
+	writeFile := application.NewWriteProjectFile(roots, files, deps.NodeWorktrees)
+	writeFile.SetChanges(index)
 	module := &Module{
+		symbolIndex:      index,
 		ListDirectory:    application.NewListProjectDirectory(roots, reader, deps.NodeDirectories),
 		ReadFile:         application.NewReadProjectFile(roots, files, deps.NodeWorktrees),
 		ReadImage:        application.NewReadProjectImage(roots, files, deps.NodeWorktrees),
-		WriteFile:        application.NewWriteProjectFile(roots, files, deps.NodeWorktrees),
+		WriteFile:        writeFile,
 		GitChanges:       application.NewListProjectGitChanges(roots, status, deps.NodeWorktrees),
 		FileBase:         application.NewReadProjectFileBase(roots, status, deps.NodeWorktrees),
 		StagePaths:       application.NewStageProjectPaths(roots, status),
@@ -98,6 +106,12 @@ func NewModule(deps Deps) *Module {
 	})
 	return module
 }
+
+// Symbols is the symbol index of the module. The composition root signals its changes and releases or forgets it.
+func (m *Module) Symbols() *symbols.Searcher { return m.symbolIndex }
+
+// CloseSymbols stops the background work of the symbol index at shutdown.
+func (m *Module) CloseSymbols() { m.symbolIndex.Close() }
 
 // Routes mounts the fragment endpoints of the module. It satisfies web.Module.
 func (m *Module) Routes(r chi.Router) {

@@ -27,6 +27,9 @@ const (
 	KindTrait     SymbolKind = "trait"
 	KindModule    SymbolKind = "module"
 	KindTemplate  SymbolKind = "template"
+	KindRecord    SymbolKind = "record"
+	KindMixin     SymbolKind = "mixin"
+	KindExtension SymbolKind = "extension"
 )
 
 // Limits of a symbol search, so a broad query cannot flood the page.
