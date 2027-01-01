@@ -42,11 +42,12 @@ func TestSearchConsentWaitingSlotListensForTheEarlierAnswers(t *testing.T) {
 	assert.NotContains(t, html, `role="dialog"`)
 }
 
-// The dialog says what installing does, in both languages, and both buttons store the answer.
+// The dialog says what installing does, in both languages, and both buttons store the answer. Python is downloaded only
+// when the machine has none usable, and the dialog says how big that download is.
 func TestSearchConsentDialogSaysWhatInstallingDoes(t *testing.T) {
 	cases := map[i18n.Locale][]string{
-		i18n.En: {"Install the local web search?", "SearXNG and its Python packages with pip", "170 MB of disk", "95 MB of RAM", "python3 with venv", "a network connection", "the first time a bot with web access needs it", "Bots &gt; Web search", "Install", "Not now"},
-		i18n.Es: {"¿Instalar la búsqueda web local?", "SearXNG y sus paquetes de Python con pip", "170 MB de disco", "95 MB de RAM", "python3 con venv", "conexión de red", "la primera vez que un bot con acceso web la necesite", "Bots &gt; Búsqueda web", "Instalar", "Ahora no"},
+		i18n.En: {"Install the local web search?", "SearXNG and its Python packages with pip", "170 MB of disk", "95 MB of RAM", "Python is downloaded too", "about 32 MB", "Python 3.10 or newer with venv", "a network connection", "the first time a bot with web access needs it", "Bots &gt; Web search", "Install", "Not now"},
+		i18n.Es: {"¿Instalar la búsqueda web local?", "SearXNG y sus paquetes de Python con pip", "170 MB de disco", "95 MB de RAM", "también se descarga Python", "unos 32 MB", "Python 3.10 o más nuevo con venv", "conexión de red", "la primera vez que un bot con acceso web la necesite", "Bots &gt; Búsqueda web", "Instalar", "Ahora no"},
 	}
 	for locale, wants := range cases {
 		t.Run(locale.Code(), func(t *testing.T) {
@@ -54,6 +55,7 @@ func TestSearchConsentDialogSaysWhatInstallingDoes(t *testing.T) {
 			for _, want := range wants {
 				assert.Contains(t, html, want)
 			}
+			assert.NotContains(t, html, "python3", "the dialog does not ask for a python3 of the user")
 			assert.Contains(t, html, `hx-post="/bots/search-consent"`)
 			assert.Contains(t, html, `hx-target="#bots-search-consent"`)
 			assert.Contains(t, html, `hx-swap="outerHTML"`, "the answer removes the dialog")

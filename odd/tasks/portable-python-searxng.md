@@ -1,0 +1,21 @@
+# Portable Python for the managed SearXNG
+
+The managed SearXNG must install on a machine with no usable Python. Existing design: `odd/tasks/embedded-searxng.md`.
+
+## Specs
+
+- **S1** User request: "Alguna mejora que podamos aplicar a Sear para que no dependa de Python esté instalado?". A system Python (3.10 or newer, able to create a venv) stays the first option. A portable Python is the fallback when no candidate is found, all are too old, or venv creation with the system one fails.
+- **S2** The portable Python is a pinned `python-build-standalone` release with one pinned SHA-256 per platform: Linux x86_64 and aarch64 (glibc), macOS x86_64 and arm64, Windows x86_64. A checksum mismatch fails the install and leaves no usable installation. Download and unpacked size are bounded; no archive entry or link may escape the destination.
+- **S3** Everything lives under `<IWF_HOME>/searxng/`; nothing on the system changes. An interrupted download or install is recovered by the next one, and the cleanup of old installations also covers the portable Python.
+- **S4** On any other platform without a usable system Python, the install fails with a clear error saying Python 3.10 or newer with `venv` is needed.
+- **S5** Nothing is downloaded before the user's existing consent. The consent dialog, the web search tab and `docs/` (English and Spanish) stop saying `python3` must be installed and say Python is downloaded when needed, with the measured size.
+- **S6** With no system Python, a real install on Linux x86_64 in a temporary `IWF_HOME` ends with SearXNG answering `/search?q=golang&format=json`.
+
+## Tasks
+
+- [ ] T1 Portable Python fallback, its tests, UI text and docs (S1-S6). Route: `gentle-ai-worker`. Commit: -
+
+## Log
+
+- L1 (2027-01-01) User: "Alguna mejora que podamos aplicar a Sear para que no dependa de Python esté instalado?"; proposal accepted with "Si": portable python-build-standalone as fallback, system Python first.
+- L2 (2027-01-01) T1 implemented, T1 left unchecked for the parent's review. Portable CPython 3.13.18+20261215 (python-build-standalone install_only_stripped) for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64; SHA-256 from the release's SHA256SUMS. Fallback only when no system python is usable or a system venv fails (a pip failure does not fall back). Links kept only inside the folder (no link through a link, no overwrite). Sizes measured: archives 22-32 MB, unpacked 61-92 MB; installed Python folder 96.8 MB on disk, SearXNG installation 258.7 MB with it (linux/amd64). S6 real run on linux/amd64 with PATH without python: GET /search?q=golang&format=json answered 200 JSON. Not verified: macOS, Windows, linux/arm64.
