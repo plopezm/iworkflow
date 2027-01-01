@@ -74,7 +74,42 @@ module.exports = {
       },
     },
     {
-      name: 'chat links: clicking a path asks the server to open it, relative to the worktree, and stays on the page',
+      name: 'chat links: a file of the task opens in the file panel of the task, not with the system opener',
+      fn: async (ctx) => {
+        await chatWithLinks(ctx);
+        const url = ctx.page.url();
+        // The system opener must not run for a file the panel shows: any open-path request is recorded and answered here.
+        const opened = [];
+        await ctx.page.route('**/open-path', async (route) => {
+          opened.push(route.request().postData());
+          await route.fulfill({ status: 204 });
+        });
+        await fileLink(ctx, './README.md:1').click();
+        await ctx.page.locator('[data-task-files] [data-task-file-select]', { hasText: 'README.md' }).first().waitFor({ timeout: 15000 });
+        await ctx.page.locator('[data-task-files]:not([hidden])').first().waitFor({ timeout: 15000 });
+        // The editor of the file loads into the panel: the rendered text, or the plain textarea when CodeMirror is not there,
+        // holds the file. The agent may have edited README.md in this task, so only a non-empty text is expected.
+        const body = ctx.page.locator('[data-task-files] [data-task-file-body]:visible').first();
+        const deadline = Date.now() + 15000;
+        let shown = '';
+        while (Date.now() < deadline) {
+          shown = await body.locator('[data-code-mount] .cm-content').first().innerText().catch(() => '');
+          if (shown.trim() === '') shown = await body.locator('textarea[name="content"]').first().inputValue().catch(() => '');
+          if (shown.trim() !== '') break;
+          await ctx.page.waitForTimeout(250);
+        }
+        ctx.assert(shown.trim() !== '', 'el panel no muestra el texto de README.md');
+        ctx.assert(opened.length === 0, `el fichero del worktree no debe abrirse con el sistema: ${JSON.stringify(opened)}`);
+        ctx.assert(ctx.page.url() === url, 'el clic en una ruta no debe navegar');
+        ctx.assert(
+          (await fileLink(ctx, './README.md:1').getAttribute('class')).includes('file-link-error') === false,
+          'abrir en el panel no debe marcar error',
+        );
+        await shot(ctx, '6-chat-link-opens-in-file-panel');
+      },
+    },
+    {
+      name: 'chat links: a path outside the task keeps asking the server to open it with the system',
       fn: async (ctx) => {
         await chatWithLinks(ctx);
         const url = ctx.page.url();
@@ -84,15 +119,15 @@ module.exports = {
           posted = { url: route.request().url(), body: route.request().postData() };
           await route.fulfill({ status: 204 });
         });
-        await fileLink(ctx, './README.md:1').click();
+        await fileLink(ctx, '/etc/hostname').click();
         await ctx.page.waitForTimeout(500);
-        ctx.assert(posted, 'el clic no pidió abrir la ruta');
+        ctx.assert(posted, 'el clic no pidió abrir la ruta con el sistema');
         ctx.assert(/\/tasks\/[0-9a-f-]{36}\/open-path$/.test(posted.url), `URL inesperada: ${posted.url}`);
-        ctx.assert(new URLSearchParams(posted.body).get('path') === './README.md:1', `cuerpo inesperado: ${posted.body}`);
+        ctx.assert(new URLSearchParams(posted.body).get('path') === '/etc/hostname', `cuerpo inesperado: ${posted.body}`);
         ctx.assert(ctx.page.url() === url, 'el clic en una ruta no debe navegar');
         ctx.assert(
-          (await fileLink(ctx, './README.md:1').getAttribute('class')).includes('file-link-error') === false,
-          'una apertura correcta no debe marcar error',
+          (await ctx.page.locator('[data-task-files] [data-task-file-select]', { hasText: 'hostname' }).count()) === 0,
+          'una ruta fuera de la tarea no debe abrirse en el panel',
         );
       },
     },
