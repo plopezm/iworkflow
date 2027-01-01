@@ -19,6 +19,7 @@ import (
 // terminal.
 type chosenRuntime struct {
 	generation uint64
+	runtime    models.RuntimeID
 	adapter    outbound.AgentRuntime
 	btw        outbound.BtwRuntime
 }
@@ -242,8 +243,16 @@ func (r *AgentRuntimeRouter) Start(ctx context.Context, taskID models.TaskID, cw
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.generation++
-	r.chosen[taskID] = chosenRuntime{generation: r.generation, adapter: adapter, btw: r.btwFor(runtimeID, adapter)}
+	r.chosen[taskID] = chosenRuntime{generation: r.generation, runtime: runtimeID, adapter: adapter, btw: r.btwFor(runtimeID, adapter)}
 	return nil
+}
+
+// RunningRuntime returns the runtime the task was last started on; false when none is recorded.
+func (r *AgentRuntimeRouter) RunningRuntime(taskID models.TaskID) (models.RuntimeID, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry, ok := r.chosen[taskID]
+	return entry.runtime, ok
 }
 
 // Send delivers the command to the task's adapter. A task without a recorded adapter is not running.

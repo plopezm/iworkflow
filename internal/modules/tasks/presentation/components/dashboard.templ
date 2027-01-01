@@ -209,7 +209,7 @@ templ DashboardTaskCard(item state.DashboardTaskItem, scope string) {
 		}
 
 		<div class="mt-1 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/30">
-			<div class="row items-center gap-1">
+			<div class="row items-center gap-1 min-w-0">
 				if task.Stage == state.StageBacklog {
 					@backlogActions(task, scope)
 				} else {
@@ -220,6 +220,9 @@ templ DashboardTaskCard(item state.DashboardTaskItem, scope string) {
 					}) {
 						{ msgOpenTask.T(ctx) }
 					}
+				}
+				if item.Agent != "" {
+					<span class="badge badge-muted ml-1 font-normal text-muted" data-agent-chip>{ item.Agent }</span>
 				}
 			</div>
 

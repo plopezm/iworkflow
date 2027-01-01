@@ -420,6 +420,7 @@ func NewModule(deps Deps) (*Module, error) {
 	getGraph := application.NewGetTaskGraph(graph)
 	detachFromGraph := application.NewDetachTaskFromGraph(graph, successors)
 	setPosition := application.NewSetTaskPosition(graph)
+	runningRuntimes, _ := agentRuntime.(outbound.RunningRuntimeLocator) // without it the card shows the stored agent
 	board := httpinbound.NewBoardHandlers(httpinbound.BoardUseCases{
 		List:                application.NewListTasks(repository),
 		ListDone:            application.NewListDoneTasks(repository),
@@ -441,6 +442,7 @@ func NewModule(deps Deps) (*Module, error) {
 		NodeRuntimes:        application.NewNodeRuntimes(nodeAgents, hosts.programs),
 		DirtyWorkspace:      application.NewWorkspaceDirty(lifecycle, worktrees),
 		SidebarArranger:     deps.SidebarArranger,
+		RunningRuntimes:     runningRuntimes,
 	}, clock)
 	abortTask := application.NewAbortTask(lifecycle, agentRuntime)
 	finishTask := application.NewFinishTask(lifecycle, worktrees, agentRuntime, cleanup)

@@ -81,6 +81,11 @@ module.exports = {
         ctx.assert(look.badgeDot === 'none', `la etiqueta no debe llevar punto (display ${look.badgeDot})`);
         ctx.assert(look.rail !== 'rgba(0, 0, 0, 0)', `la barra con el color del proyecto debe verse (${look.rail})`);
 
+        const agent = (await card.locator('[data-agent-chip]').innerText()).trim();
+        ctx.assert(/^[a-z0-9-]+$/.test(agent), `la tarjeta debe mostrar el agente que ejecuta la tarea (${agent})`);
+        await page.setViewportSize({ width: 440, height: 956 });
+        await card.screenshot({ path: path.join(SHOTS, 'board-agent-chip-mobile.png') });
+
         await page.screenshot({ path: path.join(SHOTS, 'board-attention-card.png') });
         await card.screenshot({ path: path.join(SHOTS, 'board-attention-card-only.png') });
       },

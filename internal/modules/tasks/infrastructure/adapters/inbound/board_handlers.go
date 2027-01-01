@@ -73,6 +73,8 @@ type BoardUseCases struct {
 	DirtyWorkspace *application.WorkspaceDirty
 	// SidebarArranger groups the workspaces of the sidebar. Optional: nil keeps the flat list.
 	SidebarArranger outbound.SidebarArranger
+	// RunningRuntimes tells the agent that executes a task. Optional: nil shows only the agent stored in the task.
+	RunningRuntimes outbound.RunningRuntimeLocator
 }
 
 // BoardHandlers serves the board tabs and their htmx requests. Every htmx response is a 200: htmx 2 does
@@ -619,10 +621,12 @@ func (h *BoardHandlers) dashboardView(ctx context.Context) state.DashboardView {
 	for i := range view.AttentionTasks {
 		_, inGraph := view.Positions[view.AttentionTasks[i].Task.ID]
 		view.AttentionTasks[i].InGraph = inGraph
+		view.AttentionTasks[i].Agent = h.executingAgent(view.AttentionTasks[i].Task)
 	}
 	for i := range view.RunningTasks {
 		_, inGraph := view.Positions[view.RunningTasks[i].Task.ID]
 		view.RunningTasks[i].InGraph = inGraph
+		view.RunningTasks[i].Agent = h.executingAgent(view.RunningTasks[i].Task)
 	}
 	for i := range view.PendingTasks {
 		_, inGraph := view.Positions[view.PendingTasks[i].Task.ID]
@@ -630,4 +634,19 @@ func (h *BoardHandlers) dashboardView(ctx context.Context) state.DashboardView {
 	}
 
 	return view
+}
+
+// executingAgent is the runtime that runs the task, or else the one stored in it; empty when neither is known.
+func (h *BoardHandlers) executingAgent(task dto.TaskDTO) string {
+	if h.uc.RunningRuntimes != nil {
+		if id, err := models.ParseTaskID(task.ID); err == nil {
+			if runtime, ok := h.uc.RunningRuntimes.RunningRuntime(id); ok {
+				return runtime.String()
+			}
+		}
+	}
+	if task.AgentRuntime != nil {
+		return *task.AgentRuntime
+	}
+	return ""
 }
