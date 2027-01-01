@@ -27,6 +27,7 @@ const (
 	kindIO
 	kindWorkspaceLookup
 	kindInvalidSearch
+	kindInvalidRequest
 	kindRemoteReadOnly
 	kindRemoteChangesTruncated
 	kindFileConflict
@@ -63,6 +64,8 @@ func (e Error) Error() string {
 		return "error al buscar el workspace: " + e.detail
 	case kindInvalidSearch:
 		return "búsqueda inválida: " + e.detail
+	case kindInvalidRequest:
+		return "petición inválida: " + e.detail
 	case kindRemoteReadOnly:
 		return "la tarea corre en un nodo remoto: sus cambios de git solo los hace el agente del nodo"
 	case kindRemoteChangesTruncated:
@@ -125,6 +128,10 @@ func WorkspaceLookup(detail string) Error { return Error{kind: kindWorkspaceLook
 
 // InvalidSearch reports a content search whose text is empty or is not a valid regular expression.
 func InvalidSearch(detail string) Error { return Error{kind: kindInvalidSearch, detail: detail} }
+
+// InvalidRequest reports a request whose value breaks its rules, such as a navigation name of several words or a line below
+// one. The text is shown to the user.
+func InvalidRequest(detail string) Error { return Error{kind: kindInvalidRequest, detail: detail} }
 
 // RemoteReadOnly reports a git change asked for a task whose worktree lives on an irelay node. Only the agent on the node
 // makes git changes there (v1), so the master refuses stages, commits and discards instead of running them on this PC. A

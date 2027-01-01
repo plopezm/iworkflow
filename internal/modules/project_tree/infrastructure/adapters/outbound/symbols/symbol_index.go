@@ -495,16 +495,26 @@ func (m *manager) schedule(w *workspace, root string, main bool, create bool) {
 	m.notify()
 }
 
-// search answers root from the index it holds. When the index is not in memory, or root is not in it yet, the search
-// loads or builds it first, and waits for that; otherwise it answers at once and any pending refresh runs in background.
+// search answers root from the index it holds, ranked for query.
 func (m *manager) search(ctx context.Context, root string, query models.SymbolQuery) ([]models.Symbol, error) {
+	found, err := m.all(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	return rankSymbols(found, query), nil
+}
+
+// all returns every declaration of root the index holds, in no particular order. When the index is not in memory, or root is
+// not in it yet, it loads or builds it first, and waits for that; otherwise it answers at once and any pending refresh runs in
+// background.
+func (m *manager) all(ctx context.Context, root string) ([]models.Symbol, error) {
 	info, ok := m.infoOf(ctx, root)
 	if !ok {
 		return nil, nil
 	}
 	w := m.workspaceOf(info.key, info.checkout)
 	if found, ok := m.answer(w, root); ok {
-		return rankSymbols(found, query), nil
+		return found, nil
 	}
 	if err := m.acquireWorker(ctx); err != nil {
 		return nil, err
@@ -522,7 +532,7 @@ func (m *manager) search(ctx context.Context, root string, query models.SymbolQu
 	}
 	m.touch(w)
 	found, _ := index.symbolsOf(root)
-	return rankSymbols(found, query), nil
+	return found, nil
 }
 
 // answer returns the declarations of root from the index in memory, if it holds root.

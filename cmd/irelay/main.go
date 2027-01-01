@@ -82,9 +82,11 @@ func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer)
 	}
 	printStartup(stdout, cfg, ln.Addr().String(), identity)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	// The node answers its symbol and navigation routes from one index, which lives as long as the node.
+	index := newNodeSymbolIndex(cfg.DataDir) //nolint:contextcheck // the index outlives every request: its loop is owned by the searcher, and the process ends with the node
 	// The hub is the one the node's producers publish into and the master's event stream reads from.
 	hub := irelay.NewEventHub(logger)
-	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, hub, logger, irelay.WithAgentBins(cfg.AgentBins), irelay.WithSymbolIndex(newNodeSymbolIndex(cfg.DataDir))); err != nil { //nolint:contextcheck // the node's symbol index outlives every request: its loop is owned by the searcher, and the process ends with the node
+	if err := irelay.ServeListener(ctx, ln, identity, cfg.MasterFingerprint, roots, cfg.Limits, hub, logger, irelay.WithAgentBins(cfg.AgentBins), irelay.WithSymbolIndex(index), irelay.WithNavigator(index)); err != nil { //nolint:contextcheck // the node's symbol index outlives every request: its loop is owned by the searcher, and the process ends with the node
 		writeLine(stderr, "irelay: "+err.Error())
 		return exitRuntime
 	}

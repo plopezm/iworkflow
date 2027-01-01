@@ -40,6 +40,7 @@ type Option func(*nodeOptions)
 type nodeOptions struct {
 	agentBins map[string]string
 	symbols   SymbolIndex
+	navigator Navigator
 }
 
 // SymbolIndex finds the declarations of a task worktree by approximate name. The composition root of the node binds the
@@ -53,6 +54,11 @@ type SymbolIndex interface {
 // WithSymbolIndex gives the node the index that answers the symbol route.
 func WithSymbolIndex(index SymbolIndex) Option {
 	return func(o *nodeOptions) { o.symbols = index }
+}
+
+// WithNavigator gives the node the navigation that answers the definition and import routes.
+func WithNavigator(navigator Navigator) Option {
+	return func(o *nodeOptions) { o.navigator = navigator }
 }
 
 // WithAgentBins gives the agent programs the operator's paths (irelay --agent-bin name=path): a launch of name runs the file
@@ -82,6 +88,7 @@ func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, hub *E
 	NewAgentProgramsHandler(programs).Mount(mux)
 	git := NewGitHandler(roots, limits, logger)
 	git.symbols = cfg.symbols
+	git.navigator = cfg.navigator
 	git.Mount(mux)
 	terminal := NewTerminalHandler(roots, logger)
 	terminal.programs = programs

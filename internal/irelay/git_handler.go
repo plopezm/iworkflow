@@ -52,6 +52,8 @@ type GitHandler struct {
 	failpoint func(step string) error
 	// symbols answers the symbol route. Nil means the node does not serve the route.
 	symbols SymbolIndex
+	// navigator answers the definition and import routes. Nil means the node does not serve them.
+	navigator Navigator
 }
 
 // NewGitHandler returns the handler for the roots the node may work inside, with the limits it enforces. Failures the
@@ -84,6 +86,10 @@ func (h *GitHandler) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+relayproto.GitWorktreeWritePath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeWrite)))
 	if h.symbols != nil {
 		mux.Handle("POST "+relayproto.GitWorktreeSymbolsPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeSymbols)))
+	}
+	if h.navigator != nil {
+		mux.Handle("POST "+relayproto.GitWorktreeDefinitionsPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeDefinitions)))
+		mux.Handle("POST "+relayproto.GitWorktreeImportsPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeImports)))
 	}
 }
 

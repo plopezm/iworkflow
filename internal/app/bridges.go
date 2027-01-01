@@ -1825,6 +1825,70 @@ func (b *nodeWorktreeBridge) SearchSymbols(ctx context.Context, scope projecttre
 	return symbols, nil
 }
 
+// Definitions asks the node for the candidates of a name in the task worktree, ranked by the node. A candidate the node sends
+// without a valid name, kind, path, line or rank is an error, never a result.
+func (b *nodeWorktreeBridge) Definitions(ctx context.Context, scope projecttreemodels.ProjectScope, name string, file string) (projecttreemodels.DefinitionResult, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return projecttreemodels.DefinitionResult{}, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeDefinitions(callCtx, c.client, c.base, relayproto.WorktreeDefinitionsRequest{
+		Path: c.folder,
+		Name: name,
+		File: file,
+	})
+	if err != nil {
+		return projecttreemodels.DefinitionResult{}, nodeReadError(file, err)
+	}
+	definitions := make([]projecttreemodels.Definition, 0, len(result.Definitions))
+	for _, wire := range result.Definitions {
+		symbol, err := projecttreemodels.NewSymbol(wire.Name, projecttreemodels.SymbolKind(wire.Kind), wire.Path, wire.Line)
+		if err != nil {
+			return projecttreemodels.DefinitionResult{}, fmt.Errorf("el nodo informó un símbolo inválido: %w", err)
+		}
+		rank, ok := projecttreemodels.ParseDefinitionRank(wire.Rank)
+		if !ok {
+			return projecttreemodels.DefinitionResult{}, fmt.Errorf("el nodo informó un rango desconocido: %q", wire.Rank)
+		}
+		definition, err := projecttreemodels.NewDefinition(symbol, rank)
+		if err != nil {
+			return projecttreemodels.DefinitionResult{}, fmt.Errorf("el nodo informó una definición inválida: %w", err)
+		}
+		definitions = append(definitions, definition)
+	}
+	return projecttreemodels.DefinitionResult{Definitions: definitions, Truncated: result.Truncated}, nil
+}
+
+// Imports asks the node for the files the import on a line of the task worktree resolves to. A location the node sends without
+// a valid path or line is an error, never a result.
+func (b *nodeWorktreeBridge) Imports(ctx context.Context, scope projecttreemodels.ProjectScope, file string, line int) (projecttreemodels.ImportResult, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return projecttreemodels.ImportResult{}, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeImports(callCtx, c.client, c.base, relayproto.WorktreeImportsRequest{
+		Path: c.folder,
+		File: file,
+		Line: line,
+	})
+	if err != nil {
+		return projecttreemodels.ImportResult{}, nodeReadError(file, err)
+	}
+	targets := make([]projecttreemodels.Location, 0, len(result.Targets))
+	for _, wire := range result.Targets {
+		location, err := projecttreemodels.NewLocation(wire.Path, wire.Line)
+		if err != nil {
+			return projecttreemodels.ImportResult{}, fmt.Errorf("el nodo informó una ubicación inválida: %w", err)
+		}
+		targets = append(targets, location)
+	}
+	return projecttreemodels.ImportResult{Targets: targets, Truncated: result.Truncated}, nil
+}
+
 // gitChangeKind maps the wire name of a change to its kind; it reports false for a name this PC does not know.
 func gitChangeKind(wire string) (projecttreemodels.GitChangeKind, bool) {
 	switch wire {

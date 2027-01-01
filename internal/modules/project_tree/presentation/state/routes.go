@@ -27,6 +27,10 @@ const (
 	PathGitCommit  = "/project-tree/git/commit"
 	PathSearch     = "/project-tree/search"
 	PathContent    = "/project-tree/content-search"
+	// PathNavDefinitions, PathNavReferences and PathNavImports are the JSON endpoints of the code navigation the editor reads.
+	PathNavDefinitions = "/project-tree/navigate/definitions"
+	PathNavReferences  = "/project-tree/navigate/references"
+	PathNavImports     = "/project-tree/navigate/imports"
 )
 
 // FileRoutes are the endpoints of one file editor: the body (as the file is on disk), the save and the state.

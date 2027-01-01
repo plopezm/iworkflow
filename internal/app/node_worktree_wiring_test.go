@@ -32,7 +32,7 @@ const wiringNodeID = "node-ana"
 // startWiringNode runs an irelay node over root the way cmd/irelay does: its own identity, its roots and the limits,
 // served on a loopback listener that accepts only the master identity. It returns the address the master dials and the
 // node fingerprint. The node stops when the test ends.
-func startWiringNode(t *testing.T, master relayproto.Identity, root string) (string, string) {
+func startWiringNode(t *testing.T, master relayproto.Identity, root string, opts ...irelay.Option) (string, string) {
 	t.Helper()
 	node, err := relayproto.NewIdentity("ana", time.Now())
 	require.NoError(t, err)
@@ -44,7 +44,7 @@ func startWiringNode(t *testing.T, master relayproto.Identity, root string) (str
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- irelay.ServeListener(ctx, ln, node, master.Fingerprint, roots, irelay.DefaultLimits(), irelay.NewEventHub(logger), logger)
+		done <- irelay.ServeListener(ctx, ln, node, master.Fingerprint, roots, irelay.DefaultLimits(), irelay.NewEventHub(logger), logger, opts...)
 	}()
 	t.Cleanup(func() {
 		cancel()

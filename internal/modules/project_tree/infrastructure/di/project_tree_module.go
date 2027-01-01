@@ -56,6 +56,10 @@ type Module struct {
 	SearchSymbols *application.SearchProjectSymbols
 	// SearchEverywhere searches the file names and the content of one project root, for the search window of a task.
 	SearchEverywhere *application.SearchEverywhere
+	// FindDefinitions answers a go-to-definition, FindReferences the uses of a name and ResolveImport the files an import names.
+	FindDefinitions *application.FindDefinitions
+	FindReferences  *application.FindReferences
+	ResolveImport   *application.ResolveImport
 
 	symbolIndex *symbols.Searcher
 	handlers    *inbound.Handlers
@@ -89,20 +93,26 @@ func NewModule(deps Deps) *Module {
 		SearchContent:    application.NewSearchProjectContent(roots, content, deps.NodeWorktrees),
 		SearchSymbols:    application.NewSearchProjectSymbols(roots, index, deps.NodeWorktrees),
 		SearchEverywhere: application.NewSearchEverywhere(roots, search, content, deps.NodeWorktrees, deps.NodeWorktrees),
+		FindDefinitions:  application.NewFindDefinitions(roots, index, deps.NodeWorktrees),
+		ResolveImport:    application.NewResolveImport(roots, index, deps.NodeWorktrees),
 	}
+	module.FindReferences = application.NewFindReferences(module.SearchContent)
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
-		ListDirectory: module.ListDirectory,
-		ReadFile:      module.ReadFile,
-		ReadImage:     module.ReadImage,
-		WriteFile:     module.WriteFile,
-		GitChanges:    module.GitChanges,
-		FileBase:      module.FileBase,
-		StagePaths:    module.StagePaths,
-		UnstagePaths:  module.UnstagePaths,
-		DiscardPaths:  module.DiscardPaths,
-		CommitChanges: module.CommitChanges,
-		SearchFiles:   module.SearchFiles,
-		SearchContent: module.SearchContent,
+		ListDirectory:   module.ListDirectory,
+		ReadFile:        module.ReadFile,
+		ReadImage:       module.ReadImage,
+		WriteFile:       module.WriteFile,
+		GitChanges:      module.GitChanges,
+		FileBase:        module.FileBase,
+		StagePaths:      module.StagePaths,
+		UnstagePaths:    module.UnstagePaths,
+		DiscardPaths:    module.DiscardPaths,
+		CommitChanges:   module.CommitChanges,
+		SearchFiles:     module.SearchFiles,
+		SearchContent:   module.SearchContent,
+		FindDefinitions: module.FindDefinitions,
+		FindReferences:  module.FindReferences,
+		ResolveImport:   module.ResolveImport,
 	})
 	return module
 }
