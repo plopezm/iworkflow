@@ -1416,6 +1416,17 @@ form[data-md-mode="rendered"] [data-md-hide] {
 .code-nav-item:focus-visible {
   box-shadow: inset 0 0 0 2px var(--c-accent);
 }
+/* A finger needs a 44px target (WCAG 2.5.5): on a coarse pointer the items and the close button of the popover grow to it. */
+@media (pointer: coarse) {
+  .code-nav-item {
+    min-height: 2.75rem;
+    justify-content: center;
+  }
+  .code-nav-pop .icon-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
 .code-nav-where {
   @apply truncate font-mono font-semibold;
 }
