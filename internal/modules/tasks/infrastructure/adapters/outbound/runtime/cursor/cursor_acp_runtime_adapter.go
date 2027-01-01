@@ -53,11 +53,12 @@ func (a *CursorAcpRuntimeAdapter) WithStopTimeout(timeout time.Duration) *Cursor
 	return a
 }
 
-// capabilitiesSet declares what Cursor supports: dialogs, model selection, resume and modes. Steering, follow-up
-// and subagent activity are not declared.
+// capabilitiesSet declares what Cursor supports: dialogs, model selection, resume, modes and follow-ups
+// (queued until the turn ends). Steering and subagent activity are not declared.
 func capabilitiesSet() models.AgentCapabilities {
 	return models.AgentCapabilities{
 		Dialogs:        true,
+		FollowUp:       true,
 		ModelSelection: true,
 		Resume:         true,
 		Modes:          true,

@@ -4,6 +4,7 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -194,6 +195,13 @@ func (p *appServerProtocol) replyError(id any, code int, message string) {
 
 // Encode turns a command into a request, or queues a prompt until the thread is ready and the previous turn is over.
 func (p *appServerProtocol) Encode(command models.AgentCommand, _ string) (string, bool, error) {
+	// Messages sent during a turn wait for it in the same queue as prompts.
+	switch typed := command.(type) {
+	case models.SteerCommand:
+		command = models.PromptCommand(typed)
+	case models.FollowUpCommand:
+		command = models.PromptCommand(typed)
+	}
 	switch cmd := command.(type) {
 	case models.PromptCommand:
 		if p.phase == phaseFailed {
@@ -522,11 +530,20 @@ func (p *appServerProtocol) turnCompleted(params map[string]any) []models.AgentE
 			events = append(events, errorEvent(message))
 		}
 	}
+	limited := slices.ContainsFunc(events, func(event models.AgentEvent) bool {
+		_, ok := event.(models.UsageLimitReached)
+		return ok
+	})
+	if limited && len(p.queued) > 0 {
+		events = append(events, models.QueuedDroppedByLimit(len(p.queued)))
+		p.queued = nil
+	}
 	p.turnInFlight = false
 	p.turnID = ""
 	p.abortPending = false
 	p.thinking = ""
-	if p.running {
+	// A queued message continues the run: settling between turns would mark the task idle while it works.
+	if p.running && len(p.queued) == 0 {
 		p.running = false
 		events = append(events, models.RunSettled{})
 	}

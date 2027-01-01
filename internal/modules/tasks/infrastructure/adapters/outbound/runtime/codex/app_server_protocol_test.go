@@ -178,7 +178,7 @@ func TestPromptsWaitForTheThreadAndGoOneTurnAtATime(t *testing.T) {
 	assert.Equal(t, []models.AgentEvent{models.RunStarted{}}, events)
 
 	events, out = feed(p, `{"method":"turn/completed","params":{"threadId":"thr-1","turn":{"id":"t1","status":"completed"}}}`)
-	assert.Equal(t, []models.AgentEvent{models.RunSettled{}}, events)
+	assert.Empty(t, events, "the queued prompt continues the run")
 	assert.Equal(t, "adiós", requestNamed(t, out, "turn/start")["input"].([]any)[0].(map[string]any)["text"])
 }
 
@@ -375,12 +375,10 @@ func TestAbortDropsTheQueuedPrompts(t *testing.T) {
 	assert.Empty(t, out, "the queued prompt was dropped: no turn/start follows")
 }
 
-// A command the runtime does not declare (steer, follow-up, mode) is refused.
+// A command the runtime does not declare (mode) is refused.
 func TestUndeclaredCommandsAreRefused(t *testing.T) {
 	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
 	for _, command := range []models.AgentCommand{
-		models.SteerCommand{Message: "x"},
-		models.FollowUpCommand{Message: "x"},
 		models.SetModeCommand{Mode: models.AgentMode("plan")},
 	} {
 		_, _, err := p.Encode(command, "")

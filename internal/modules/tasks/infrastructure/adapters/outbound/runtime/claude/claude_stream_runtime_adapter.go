@@ -123,10 +123,13 @@ func effortArgs(options models.LaunchOptions) []string {
 }
 
 // capabilities declares what claude supports: dialogs, model and effort selection, resume, modes and btw (a read-only
-// fork of the session). Steering, follow-up and subagent activity are not declared.
+// fork of the session), and messages while it works: claude takes them from stdin after the running tool.
+// Subagent activity is not declared.
 func capabilities() models.AgentCapabilities {
 	return models.AgentCapabilities{
 		Dialogs:        true,
+		Steer:          true,
+		FollowUp:       true,
 		ModelSelection: true,
 		ThinkingLevels: true,
 		Resume:         true,

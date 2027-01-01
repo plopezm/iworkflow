@@ -52,10 +52,11 @@ func (a *AgyAcpRuntimeAdapter) WithStopTimeout(timeout time.Duration) *AgyAcpRun
 	return a
 }
 
-// capabilitiesSet declares what agy supports: dialogs, model selection, resume and modes.
+// capabilitiesSet declares what agy supports: dialogs, model selection, resume, modes and queued follow-ups.
 func capabilitiesSet() models.AgentCapabilities {
 	return models.AgentCapabilities{
 		Dialogs:        true,
+		FollowUp:       true,
 		ModelSelection: true,
 		Resume:         true,
 		Modes:          true,

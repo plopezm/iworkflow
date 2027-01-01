@@ -45,7 +45,8 @@ func (u *SendMessage) Execute(ctx context.Context, id models.TaskID, message str
 	if err != nil {
 		return err
 	}
-	if err = u.ensureCanQueue(ctx, id, command); err != nil {
+	command, err = u.ensureCanQueue(ctx, id, command)
+	if err != nil {
 		return err
 	}
 	return u.runtime.Send(ctx, id, command)
@@ -66,19 +67,23 @@ func commandFor(status models.TaskStatus, mode models.MessageMode, message strin
 	}
 }
 
-// ensureCanQueue checks that a steer or a follow-up can reach a running agent that supports it. Prompts need nothing.
-func (u *SendMessage) ensureCanQueue(ctx context.Context, id models.TaskID, command models.AgentCommand) error {
-	supports, refusal, queued := queueRequirement(command)
-	if !queued {
-		return nil
+// ensureCanQueue checks that a steer or a follow-up can reach a running agent that supports it, and returns the command
+// to send: a steer becomes a follow-up for a runtime that only queues. Prompts need nothing.
+func (u *SendMessage) ensureCanQueue(ctx context.Context, id models.TaskID, command models.AgentCommand) (models.AgentCommand, error) {
+	if _, _, queued := queueRequirement(command); !queued {
+		return command, nil
 	}
 	if !u.runtime.IsRunning(ctx, id) {
-		return werrors.AgentNotRunning()
+		return nil, werrors.AgentNotRunning()
 	}
-	if !supports(u.runtime.Capabilities(id)) {
-		return werrors.Unsupported(refusal)
+	capabilities := u.runtime.Capabilities(id)
+	if steer, ok := command.(models.SteerCommand); ok && !capabilities.Steer && capabilities.FollowUp {
+		command = models.FollowUpCommand(steer)
 	}
-	return nil
+	if supports, refusal, _ := queueRequirement(command); !supports(capabilities) {
+		return nil, werrors.Unsupported(refusal)
+	}
+	return command, nil
 }
 
 // queueRequirement says which capability a command needs while the agent works, and the refusal text when it lacks it.

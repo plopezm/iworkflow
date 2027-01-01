@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -102,4 +103,13 @@ func (s UsageLimitState) AfterHit(resetsAt *time.Time, now time.Time) UsageLimit
 // IsDue reports whether the time to retry has come.
 func (s UsageLimitState) IsDue(now time.Time) bool {
 	return s.ResumeAt != nil && !s.ResumeAt.After(now)
+}
+
+// QueuedDroppedByLimit tells the user how many queued messages were not sent because the turn hit the usage limit.
+func QueuedDroppedByLimit(count int) AgentEvent {
+	text := "1 mensaje en cola no se envió por el límite de uso: vuelve a enviarlo cuando se renueve."
+	if count > 1 {
+		text = fmt.Sprintf("%d mensajes en cola no se enviaron por el límite de uso: vuelve a enviarlos cuando se renueve.", count)
+	}
+	return Notice{Level: NoticeWarning, Message: text}
 }

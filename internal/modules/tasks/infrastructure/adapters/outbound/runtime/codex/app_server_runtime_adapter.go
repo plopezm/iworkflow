@@ -58,11 +58,12 @@ func (a *AppServerRuntimeAdapter) WithStopTimeout(timeout time.Duration) *AppSer
 }
 
 // capabilities declares what the codex chat supports: dialogs (command and file-change approvals), model and effort
-// selection, resume and btw (a read-only fork of the thread, see BtwRuntimeAdapter). Steering, follow-ups, modes, subagents
-// and status hooks are not declared.
+// selection, resume, btw (a read-only fork of the thread, see BtwRuntimeAdapter) and follow-ups, queued until the turn ends.
+// Steering, modes, subagents and status hooks are not declared.
 func capabilities() models.AgentCapabilities {
 	return models.AgentCapabilities{
 		Dialogs:        true,
+		FollowUp:       true,
 		ModelSelection: true,
 		ThinkingLevels: true,
 		Resume:         true,

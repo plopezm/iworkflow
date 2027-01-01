@@ -449,8 +449,7 @@ func TestAcpProtocolACancelledTurnWarnsAndAQueuedPromptIsSentAfterTheCurrentOne(
 
 	assert.Empty(t, second)
 	assert.Contains(t, events, models.Notice{Level: models.NoticeWarning, Message: interruptedMessage})
-	require.NotEmpty(t, events)
-	assert.Equal(t, models.RunSettled{}, events[len(events)-1])
+	assert.NotContains(t, events, models.RunSettled{}, "the queued prompt continues the run")
 	require.Len(t, out, 1)
 	blocks := promptBlocks(t, out[0])
 	require.NotEmpty(t, blocks)
@@ -499,16 +498,22 @@ func TestAcpProtocolImagesAreSentAsAcpImageBlocks(t *testing.T) {
 	requireJSONEqual(t, `{"type":"image","mimeType":"image/png","data":"QUJD"}`, blocks[1])
 }
 
-// Rust: acp_protocol::tests::steer_and_follow_up_are_unsupported
-func TestAcpProtocolSteerAndFollowUpAreUnsupported(t *testing.T) {
-	p := newReadyProtocol(t, acpSessionConfig{})
-
+// Cursor has no steering: a message sent during a turn waits for it, and the run settles after the last one.
+func TestAcpProtocolAMessageSentDuringATurnIsQueued(t *testing.T) {
 	for _, cmd := range []models.AgentCommand{
-		models.SteerCommand{Message: "x"},
-		models.FollowUpCommand{Message: "x"},
+		models.SteerCommand{Message: "dos"},
+		models.FollowUpCommand{Message: "dos"},
 	} {
-		_, _, err := p.Encode(cmd, "r")
-		assert.ErrorIs(t, err, werrors.Unsupported(""))
+		p := newReadyProtocol(t, acpSessionConfig{})
+		first := command(t, p, prompt("uno"))[0]
+		assert.Empty(t, command(t, p, cmd))
+
+		events, out := feed(t, p, map[string]any{"id": idOf(t, first), "result": map[string]any{"stopReason": "end_turn"}})
+		assert.NotContains(t, events, models.RunSettled{})
+		require.Len(t, out, 1)
+
+		events, _ = feed(t, p, map[string]any{"id": idOf(t, out[0]), "result": map[string]any{"stopReason": "end_turn"}})
+		assert.Contains(t, events, models.RunSettled{})
 	}
 }
 
