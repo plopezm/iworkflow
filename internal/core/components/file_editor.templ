@@ -23,6 +23,9 @@ type FileEditorProps struct {
 	Marks []LineMark
 	// Error is the message of a failed save; the draft stays in the editor.
 	Error string
+	// Navigate offers the code navigation of the editor: back and forward through the files, and the definition and the
+	// references of the name under the caret (web/static/js/code_navigation.js). Only an editor that can open other files sets it.
+	Navigate bool
 }
 
 // HiddenField is a hidden input of the editor form.
@@ -46,7 +49,7 @@ templ FileEditor(p FileEditorProps) {
 		if IsMarkdownPath(p.Path) {
 			@MarkdownPreview()
 		}
-		<div class="code-box code-box-edit" data-md-hide>
+		<div class="code-box code-box-edit" data-md-hide data-code-nav-labels={ codeNavLabels(ctx) }>
 			<pre id={ p.GutterID } class="code-gutter code-gutter-edit" aria-hidden="true" data-code-gutter>@FileEditorGutter(p)</pre>
 			<div class="code-stack">
 				<textarea
@@ -92,12 +95,27 @@ templ FileEditorToolbar(p FileEditorProps, oob bool) {
 			hx-target={ "#" + p.ID }
 			hx-swap="outerHTML"
 		>↻</button>
+		if p.Navigate {
+			@FileNavigationButtons()
+		}
 		if p.Dirty {
 			<span class="text-xs text-muted">{ msgUnsavedChanges.T(ctx) }</span>
 		}
 		if IsMarkdownPath(p.Path) {
 			<div class="ml-auto">@MarkdownSwitch()</div>
 		}
+	</div>
+}
+
+// FileNavigationButtons are the visible controls of the code navigation: back and forward through the files, and the
+// definition and the references of the name under the caret. They are also the touch-friendly way to the keys of the editor.
+// Back and forward start disabled: there is nothing to go back to when the editor opens.
+templ FileNavigationButtons() {
+	<div class="ml-2 flex items-center gap-1" role="group" aria-label={ msgNavGroup.T(ctx) }>
+		<button type="button" class="icon-btn" title={ msgNavBack.T(ctx) } aria-label={ msgNavBack.T(ctx) } data-code-nav-action="back" disabled>←</button>
+		<button type="button" class="icon-btn" title={ msgNavForward.T(ctx) } aria-label={ msgNavForward.T(ctx) } data-code-nav-action="forward" disabled>→</button>
+		<button type="button" class="btn-ghost" data-code-nav-action="definition">{ msgNavDefinition.T(ctx) }</button>
+		<button type="button" class="btn-ghost" data-code-nav-action="references">{ msgNavReferences.T(ctx) }</button>
 	</div>
 }
 

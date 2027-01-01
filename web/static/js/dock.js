@@ -263,6 +263,13 @@ function openLink(link, event) {
   }
 }
 
+// Opens a path as a dock tab beside the group of `from` (the element that asks), as a tree link does on a plain click. Used by
+// the file editor to open the file of a navigation (code_navigation.js); narrow screens open it in place, as the links do.
+export function openBeside(path, title, from) {
+  const group = from ? groupOf(from) : '';
+  dockAction(isNarrow() ? 'open' : 'open_beside', { path, title: title || '', group });
+}
+
 let dragging = null;
 
 function setOverlays(visible) {

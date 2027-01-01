@@ -109,6 +109,8 @@ func editorProps(v state.FileView) coreui.FileEditorProps {
 		Dirty: v.Dirty(),
 		Marks: v.Marks,
 		Error: v.Error,
+		// A project file opens other files (its dock beside it), so it navigates (code_navigation.js).
+		Navigate: true,
 	}
 }
 
