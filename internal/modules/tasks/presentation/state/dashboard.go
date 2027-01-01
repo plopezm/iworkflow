@@ -17,6 +17,8 @@ type DashboardTaskItem struct {
 	// WorkspaceColor is the palette key of the workspace; empty means none.
 	WorkspaceColor string
 	InGraph        bool
+	// Agent is the runtime that executes the task; empty when unknown.
+	Agent string
 }
 
 // DashboardProject is one project (workspace) of the dashboard with its running and pending tasks.

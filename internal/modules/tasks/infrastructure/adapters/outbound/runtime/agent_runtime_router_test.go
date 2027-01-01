@@ -597,3 +597,17 @@ func gentleShellRef(t *testing.T) *models.RuntimeID {
 	id := mustRuntimeID(t, gentleShellID)
 	return &id
 }
+
+func TestRouterReportsTheRuntimeOfARunningTask(t *testing.T) {
+	router := newRouter(t, &fakeAgentRuntime{}, &fakeAgentRuntime{})
+	taskID := newTaskID(t)
+
+	_, known := router.RunningRuntime(taskID)
+	assert.False(t, known)
+
+	require.NoError(t, startWith(t, router, taskID, "pi"))
+	id, known := router.RunningRuntime(taskID)
+
+	assert.True(t, known)
+	assert.Equal(t, "pi", id.String())
+}
