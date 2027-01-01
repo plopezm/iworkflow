@@ -31,7 +31,10 @@ type Config struct {
 	IndexIdle time.Duration
 	// IndexWorkers bounds the refreshes that run at once. Default 2.
 	IndexWorkers int
-	// Now is the clock of the codegraph sync interval. Default time.Now.
+	// IndexMaxAge makes a search refresh a root in background once its last refresh is older than this. Zero disables it;
+	// a node sets it, since no signal reaches it for the changes of its worktrees.
+	IndexMaxAge time.Duration
+	// Now is the clock of the codegraph sync interval and of the index age. Default time.Now.
 	Now func() time.Time
 }
 

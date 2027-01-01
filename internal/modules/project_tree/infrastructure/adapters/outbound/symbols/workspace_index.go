@@ -2,13 +2,15 @@ package symbols
 
 import (
 	"context"
+	"crypto/sha1" //nolint:gosec // git's blob id, a content key, not a security digest
+	"encoding/hex"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"iworkflow/internal/modules/project_tree/domain/models"
 )
@@ -26,10 +28,8 @@ type blobImport struct {
 	Line   int
 }
 
-// blobFacts is what the index keeps of one file content for one extension. Skipped marks a content the index does
-// not read (binary, too large, not a regular file): such files are left out of every listing.
+// blobFacts is what the index keeps of one file content for one extension.
 type blobFacts struct {
-	Skipped bool
 	Symbols []blobSymbol
 	Imports []blobImport
 }
@@ -57,9 +57,11 @@ type workspaceIndex struct {
 	overlays map[string]map[string]string
 	blobs    map[string]blobFacts
 
-	// Memory only: the stat cache of each root and the count of its completed refreshes.
+	// Memory only: the stat cache of each root, the count of its completed refreshes and when it last refreshed. A root
+	// loaded from a file has no time and is due.
 	stats     map[string]map[string]fileStat
 	refreshes map[string]int
+	built     map[string]time.Time
 }
 
 // newWorkspaceIndex builds an empty index of the workspace key.
@@ -70,7 +72,17 @@ func newWorkspaceIndex(key string) *workspaceIndex {
 		blobs:     map[string]blobFacts{},
 		stats:     map[string]map[string]fileStat{},
 		refreshes: map[string]int{},
+		built:     map[string]time.Time{},
 	}
+}
+
+// refreshDue reports whether root must refresh: it was not refreshed since the index was loaded, or its last refresh is
+// older than maxAge (zero disables the age). main tells whether root is the checkout.
+func (x *workspaceIndex) refreshDue(root string, now time.Time, maxAge time.Duration) (bool, bool) {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	at, built := x.built[root]
+	return !built || (maxAge > 0 && now.Sub(at) >= maxAge), root == x.main
 }
 
 // has reports whether the index holds a listing of root.
@@ -174,7 +186,7 @@ func (x *workspaceIndex) statsOf(root string) map[string]fileStat {
 
 // commit publishes the listing of root that a refresh built. The main checkout replaces base; any other worktree records
 // its difference from base. Blobs nothing references any more are dropped.
-func (x *workspaceIndex) commit(root string, main bool, listing map[string]string, stats map[string]fileStat, fresh map[string]blobFacts) {
+func (x *workspaceIndex) commit(root string, main bool, listing map[string]string, stats map[string]fileStat, fresh map[string]blobFacts, at time.Time) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	for id, facts := range fresh {
@@ -188,6 +200,7 @@ func (x *workspaceIndex) commit(root string, main bool, listing map[string]strin
 		x.overlays[root] = overlayOf(listing, x.base)
 	}
 	x.refreshes[root]++
+	x.built[root] = at
 	x.pruneLocked()
 }
 
@@ -197,6 +210,7 @@ func (x *workspaceIndex) dropRoot(root string) {
 	defer x.mu.Unlock()
 	delete(x.overlays, root)
 	delete(x.stats, root)
+	delete(x.built, root)
 	if root == x.main {
 		x.main = ""
 		x.base = nil
@@ -259,15 +273,6 @@ func factsOf(relative string, content []byte) blobFacts {
 	return facts
 }
 
-// readFacts reads a listed file and extracts its facts, or marks its content skipped when the index does not read it.
-func readFacts(root string, realRoot string, relative string) blobFacts {
-	content, ok := readIndexable(root, realRoot, relative)
-	if !ok {
-		return blobFacts{Skipped: true}
-	}
-	return factsOf(relative, content)
-}
-
 // listRoot lists the supported files of root and works out their blobs. A file whose size and modification time are as
 // the stat cache remembers is not hashed again. The others are hashed in one git process, and only the contents of blobs
 // the index does not hold yet are read. It returns the listing of root (path to blob), its stat cache and the facts it
@@ -286,8 +291,6 @@ func listRoot(ctx context.Context, root string, realRoot string, previous map[st
 	}
 	fresh := map[string]blobFacts{}
 	stats := map[string]fileStat{}
-	var toHash []string
-	var pending []fileStat
 	candidates := 0
 	for _, relative := range files {
 		if _, supported := rulesFor(relative); !supported {
@@ -315,53 +318,29 @@ func listRoot(ctx context.Context, root string, realRoot string, previous map[st
 				continue
 			}
 		}
-		toHash = append(toHash, relative)
-		pending = append(pending, stat)
-	}
-	hashes, err := hashFiles(ctx, root, toHash)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	for index, relative := range toHash {
-		stat := pending[index]
-		stat.blob = blobID(relative, hashes[index])
+		content, ok := readIndexable(root, realRoot, relative)
+		if !ok {
+			continue // unreadable, binary or vanished since the listing: left out, and the rest is still indexed
+		}
+		stat.blob = blobID(relative, gitBlobHash(content))
 		if _, ok := known(stat.blob, fresh); !ok {
-			fresh[stat.blob] = readFacts(root, realRoot, relative)
+			fresh[stat.blob] = factsOf(relative, content)
 		}
 		stats[relative] = stat
 	}
 	listing := make(map[string]string, len(stats))
 	for relative, stat := range stats {
-		facts, ok := known(stat.blob, fresh)
-		if ok && !facts.Skipped {
-			listing[relative] = stat.blob
-		}
+		listing[relative] = stat.blob
 	}
 	return listing, stats, fresh, nil
 }
 
-// hashFiles returns the git blob hash of each path, in order, with one git process. The hashes follow the clean filters
-// of git, so a file hashes as git would store it. Paths are relative to root, and no path is passed through a shell.
-func hashFiles(ctx context.Context, root string, paths []string) ([]string, error) {
-	if len(paths) == 0 {
-		return nil, nil
-	}
-	//nolint:gosec // argv only: root is an absolute project path and the paths are read from stdin, never a shell.
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "hash-object", "--stdin-paths")
-	cmd.Stdin = strings.NewReader(strings.Join(paths, "\n") + "\n")
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
-	out, err := cmd.Output()
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("hash files: %w", ctxErr)
-		}
-		return nil, fmt.Errorf("hash files with git: %w", err)
-	}
-	hashes := strings.Fields(string(out))
-	if len(hashes) != len(paths) {
-		return nil, fmt.Errorf("hash files with git: %d hashes for %d files", len(hashes), len(paths))
-	}
-	return hashes, nil
+// gitBlobHash is the id git gives content as a blob: SHA-1 over its header and its bytes. Hashing the bytes read here keeps
+// one read per changed file, and a name or a clean filter cannot make git hash another file. The key is a stable content
+// key of the worktree bytes, so a clean tracked file keeps the same key on every refresh.
+func gitBlobHash(content []byte) string {
+	sum := sha1.Sum(append(fmt.Appendf(nil, "blob %d\x00", len(content)), content...))
+	return hex.EncodeToString(sum[:])
 }
 
 // removedRoot reports whether a root is gone from disk, so its listing can be dropped.

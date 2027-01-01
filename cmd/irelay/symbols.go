@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"iworkflow/internal/core/relayproto"
 	"iworkflow/internal/irelay"
@@ -21,7 +22,7 @@ var _ irelay.SymbolIndex = nodeSymbolIndex{}
 // newNodeSymbolIndex builds the index the node serves its symbol route from. Each node keeps its own index under its data
 // folder.
 func newNodeSymbolIndex(dataDir string) nodeSymbolIndex {
-	return nodeSymbolIndex{searcher: symbols.NewSearcher(symbols.Config{IndexDir: symbols.DefaultIndexDir(dataDir)})}
+	return nodeSymbolIndex{searcher: symbols.NewSearcher(symbols.Config{IndexDir: symbols.DefaultIndexDir(dataDir), IndexMaxAge: time.Minute})}
 }
 
 // Search returns the declarations under root whose names approximately match text, as the wire type.

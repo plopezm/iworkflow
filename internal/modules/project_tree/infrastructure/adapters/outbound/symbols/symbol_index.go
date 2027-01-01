@@ -72,6 +72,8 @@ type manager struct {
 	wg       sync.WaitGroup
 	wake     chan struct{}
 	workers  chan struct{}
+	now      func() time.Time
+	maxAge   time.Duration
 
 	mu      sync.Mutex
 	roots   map[string]rootInfo
@@ -87,7 +89,13 @@ func newManager(cfg Config) *manager {
 	if workers <= 0 {
 		workers = defaultIndexWorkers
 	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
 	m := &manager{
+		now:      now,
+		maxAge:   cfg.IndexMaxAge,
 		dir:      cfg.IndexDir,
 		debounce: durationOr(cfg.IndexDebounce, defaultIndexDebounce),
 		idle:     durationOr(cfg.IndexIdle, defaultIndexIdle),
@@ -335,7 +343,7 @@ func (m *manager) refreshRoot(ctx context.Context, index *workspaceIndex, item j
 	if err != nil {
 		return err
 	}
-	index.commit(item.root, item.main, listing, stats, fresh)
+	index.commit(item.root, item.main, listing, stats, fresh, m.now())
 	return nil
 }
 
@@ -470,7 +478,17 @@ func (m *manager) answer(w *workspace, root string) ([]models.Symbol, bool) {
 		return nil, false
 	}
 	m.notify() // the loop arms the idle release of the workspace from this use
-	return index.symbolsOf(root)
+	found, ok := index.symbolsOf(root)
+	// The answer is what the index holds; a root that is due refreshes in background, once until its refresh is queued.
+	if due, main := index.refreshDue(root, m.now(), m.maxAge); ok && due {
+		m.mu.Lock()
+		if _, queued := w.pending[root]; !queued {
+			w.pending[root] = pendingRoot{due: time.Now().Add(m.debounce), main: main}
+		}
+		m.mu.Unlock()
+		m.notify()
+	}
+	return found, ok
 }
 
 // touch records a use of the workspace, which postpones its idle release.

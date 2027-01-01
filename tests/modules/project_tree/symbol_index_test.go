@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -354,4 +355,60 @@ func TestRefusedSaveDoesNotSignalItsIndex(t *testing.T) {
 
 	require.Error(t, err)
 	require.Never(t, func() bool { return module.Symbols().Status(root).Refreshes > 0 }, 300*time.Millisecond, 10*time.Millisecond)
+}
+
+// Defect 1: a node (IndexMaxAge) notices changes that nothing signals once its last refresh is older than the bound.
+func TestIndexWithAMaxAgeNoticesChangesWithoutASignal(t *testing.T) {
+	root := sxRepo(t, map[string]string{"a.go": "package x\n\nfunc Old() {}\n"})
+	var nowNanos atomic.Int64
+	nowNanos.Store(time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC).UnixNano())
+	clock := func() time.Time { return time.Unix(0, nowNanos.Load()) }
+	searcher := symbols.NewSearcher(symbols.Config{IndexDir: t.TempDir(), IndexDebounce: 20 * time.Millisecond, IndexIdle: time.Hour, IndexMaxAge: time.Minute, Now: clock})
+	t.Cleanup(searcher.Close)
+	require.NotEmpty(t, sxSearch(t, searcher, root, "Old"))
+
+	sxWrite(t, root, "a.go", "package x\n\nfunc Fresh() {}\n")
+	nowNanos.Add(int64(2 * time.Minute))
+
+	require.Eventually(t, func() bool { return len(sxSearch(t, searcher, root, "Fresh")) == 1 }, 5*time.Second, 20*time.Millisecond)
+}
+
+// Defect 2: after a load every root is refreshed on its first use, not only the root that caused the load.
+func TestEveryRootIsRefreshedOnItsFirstUseAfterALoad(t *testing.T) {
+	root := sxRepo(t, map[string]string{"a.go": "package x\n\nfunc Before() {}\n"})
+	worktree := filepath.Join(t.TempDir(), "task")
+	sxGit(t, root, "worktree", "add", "-q", "-b", "task", worktree)
+	dir := t.TempDir()
+	first := symbols.NewSearcher(sxConfig(dir))
+	require.NotEmpty(t, sxSearch(t, first, root, "Before"))
+	require.NotEmpty(t, sxSearch(t, first, worktree, "Before"))
+	first.Close()
+	sxWrite(t, root, "a.go", "package x\n\nfunc After() {}\n")
+
+	second := symbols.NewSearcher(sxConfig(dir))
+	t.Cleanup(second.Close)
+	require.NotEmpty(t, sxSearch(t, second, worktree, "Before"), "the first use after the load is the worktree")
+	require.Eventually(t, func() bool { return len(sxSearch(t, second, root, "After")) == 1 }, 5*time.Second, 20*time.Millisecond)
+}
+
+// Defect 3: one unreadable file is left out; the rest of the workspace is still indexed.
+func TestUnreadableFileIsLeftOutAndTheRestIsIndexed(t *testing.T) {
+	root := sxRepo(t, map[string]string{"good.go": "package x\n\nfunc Readable() {}\n", "bad.go": "package x\n\nfunc Hidden() {}\n"})
+	require.NoError(t, os.Chmod(filepath.Join(root, "bad.go"), 0o000))
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "bad.go"), 0o600) })
+	searcher := symbols.NewSearcher(sxConfig(t.TempDir()))
+	t.Cleanup(searcher.Close)
+
+	require.Contains(t, sxSearch(t, searcher, root, "Readable"), "Readable|function|good.go|3")
+	require.Empty(t, sxSearch(t, searcher, root, "Hidden"))
+}
+
+// Defect 4: a root that is a subfolder of a repository indexes its own files, with paths relative to it.
+func TestSubfolderRootIndexesItsOwnFiles(t *testing.T) {
+	repo := sxRepo(t, map[string]string{"sub/a.go": "package x\n\nfunc InSub() {}\n", "top.go": "package x\n\nfunc Top() {}\n"})
+	searcher := symbols.NewSearcher(sxConfig(t.TempDir()))
+	t.Cleanup(searcher.Close)
+
+	require.Contains(t, sxSearch(t, searcher, filepath.Join(repo, "sub"), "InSub"), "InSub|function|a.go|3")
+	require.Empty(t, sxSearch(t, searcher, filepath.Join(repo, "sub"), "Top"))
 }
