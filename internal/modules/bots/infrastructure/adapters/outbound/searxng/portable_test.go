@@ -493,7 +493,51 @@ func TestPortableStartFailureIsNotDownloadedAgain(t *testing.T) {
 	err := restarted.Install(ctx)
 
 	require.ErrorContains(t, err, needPhrase)
+	assert.ErrorContains(t, err, filepath.Join(r.root, portableFailedFile), "the marker is named so the user can delete it")
+	assert.ErrorContains(t, err, "no such file or directory", "the original start error is kept")
 	assert.Equal(t, int32(1), hits.Load(), "the broken release is not downloaded again")
+}
+
+// R3-001: a start that fails for a reason that may pass (here the interpreter is not executable, as with a permission or noexec
+// mount) is not remembered: the next attempt downloads and tries again.
+func TestPortableTransientStartFailureIsNotRemembered(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = missingPython(t)
+	content := pythonArchive(t,
+		pythonEntry{name: "python/", typeflag: tar.TypeDir, mode: 0o755},
+		pythonEntry{name: "python/bin/python3", typeflag: tar.TypeReg, mode: 0o644, content: "#!/bin/sh\necho 'Python 3.13.18'\n"},
+	)
+	hits := &atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write(content)
+	}))
+	t.Cleanup(server.Close)
+	sum := sha256.Sum256(content)
+	r.portable = &pythonRelease{
+		version: "Python 3.13.18", url: server.URL, checksum: hex.EncodeToString(sum[:]),
+		maxArchive: maxPythonArchiveBytes, maxUnpacked: maxPythonUnpackedBytes,
+	}
+
+	require.ErrorContains(t, r.Install(context.Background()), needPhrase)
+	require.ErrorContains(t, r.Install(context.Background()), needPhrase)
+
+	assert.Equal(t, int32(2), hits.Load(), "the failed start is downloaded again")
+	assert.NoFileExists(t, filepath.Join(r.root, portableFailedFile))
+}
+
+// R3-002: a portable Python that runs and exits non-zero is not remembered either: it ran, so the release is not known broken.
+func TestPortableExitingNonZeroIsNotRemembered(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = missingPython(t)
+	broken, hits := serveScript(t, "#!/bin/sh\nexit 3\n")
+	r.portable = broken
+
+	require.ErrorContains(t, r.Install(context.Background()), needPhrase)
+	require.ErrorContains(t, r.Install(context.Background()), needPhrase)
+
+	assert.Equal(t, int32(2), hits.Load())
+	assert.NoFileExists(t, filepath.Join(r.root, portableFailedFile))
 }
 
 // R4-001: the remembered failure belongs to one release. A release that changed (another checksum) is tried again.

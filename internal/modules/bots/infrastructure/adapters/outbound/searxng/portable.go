@@ -10,10 +10,10 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // pythonRelease is one pinned python-build-standalone archive: the portable Python used when no system one is usable.
@@ -230,8 +230,9 @@ func (b *boundedReader) Read(p []byte) (int, error) {
 // report the version it was pinned to.
 func (e *Engine) fetchPython(ctx context.Context, inst install) error {
 	release := inst.portable
-	if e.brokenBefore(inst) {
-		return fmt.Errorf("%s (it did not start on an earlier attempt for this release, so it is not downloaded again)", portableNotStarted)
+	if cause, broken := e.brokenBefore(inst); broken {
+		return fmt.Errorf("%s (it could not be executed on an earlier attempt for this release, so it is not downloaded again; delete %s to retry; the original error: %s)",
+			portableNotStarted, e.portableFailedPath(), cause)
 	}
 	err := e.fetchVerified(ctx, "Python", release.url, release.checksum, release.maxArchive, inst.folder, func(archive io.Reader) error {
 		return unpackPython(archive, filepath.Join(inst.folder, "python"), release.maxUnpacked)
@@ -241,11 +242,11 @@ func (e *Engine) fetchPython(ctx context.Context, inst install) error {
 	}
 	output, err := run(ctx, inst.folder, inst.python, "--version")
 	if err != nil {
-		// Only a failure to start the interpreter is the release's: it is remembered, so the next attempt does not download it
-		// again. A run that exits with an error, a timeout or a cancel says nothing about the release.
-		var exited *exec.ExitError
-		if ctx.Err() == nil && !errors.As(err, &exited) {
-			if rememberErr := e.rememberBroken(inst); rememberErr != nil {
+		// Only a release that cannot be executed on this system (no loader, or not an executable at all) is remembered, so the
+		// next attempt does not download it again. A start that may pass later, a run that exits with an error, a timeout or a
+		// cancel says nothing about the release.
+		if ctx.Err() == nil && cannotExecute(err) {
+			if rememberErr := e.rememberBroken(inst, err); rememberErr != nil {
 				slog.Warn("searxng: the portable Python that does not start was not recorded", "error", rememberErr)
 			}
 		}
@@ -265,15 +266,26 @@ const portableNotStarted = "install SearXNG: Python 3.10 or newer with venv is n
 // of that release, which carries its archive's checksum, so another release is tried again.
 const portableFailedFile = "portable-python-failed"
 
-// brokenBefore reports whether the portable Python of inst did not start on an earlier attempt, for this same release.
-func (e *Engine) brokenBefore(inst install) bool {
-	content, err := os.ReadFile(filepath.Join(e.root, portableFailedFile))
-	return err == nil && string(content) == filepath.Base(inst.folder)
+// cannotExecute reports whether a start failed for good: the loader or the file is missing (ENOENT), or it is not an executable
+// (ENOEXEC). Any other start failure may pass later, so it is not remembered.
+func cannotExecute(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOEXEC)
 }
 
-// rememberBroken records that the portable Python of inst did not start.
-func (e *Engine) rememberBroken(inst install) error {
-	if err := os.WriteFile(filepath.Join(e.root, portableFailedFile), []byte(filepath.Base(inst.folder)), 0o600); err != nil {
+// portableFailedPath is the marker of a portable Python that could not be executed.
+func (e *Engine) portableFailedPath() string { return filepath.Join(e.root, portableFailedFile) }
+
+// brokenBefore returns the original start error recorded for the portable Python of inst, when it could not be executed on an
+// earlier attempt for this same release.
+func (e *Engine) brokenBefore(inst install) (string, bool) {
+	content, err := os.ReadFile(e.portableFailedPath())
+	first, rest, _ := strings.Cut(string(content), "\n")
+	return rest, err == nil && first == filepath.Base(inst.folder)
+}
+
+// rememberBroken records that the portable Python of inst could not be executed, with the error that said so.
+func (e *Engine) rememberBroken(inst install, cause error) error {
+	if err := os.WriteFile(e.portableFailedPath(), []byte(filepath.Base(inst.folder)+"\n"+cause.Error()), 0o600); err != nil {
 		return fmt.Errorf("record the failed portable Python: %w", err)
 	}
 	return nil
