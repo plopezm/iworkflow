@@ -223,6 +223,10 @@ func (w *relayWorktree) CommitAll(ctx context.Context, path string, message stri
 	callCtx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
 	result, err := relayproto.CommitWorktree(callCtx, w.client, baseURL(w.endpoint), relayproto.CommitWorktreeRequest{Path: rel, Message: message})
+	if relayproto.IsRouteMissing(err) {
+		// An older node has no commit route: the caller keeps the file it wrote and says it is not committed.
+		return false, werrors.ErrNodeNeedsUpdate
+	}
 	if err != nil {
 		return false, nodeCallError("guardar los cambios", err)
 	}

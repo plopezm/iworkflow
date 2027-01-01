@@ -20,7 +20,55 @@ templ GutterSpans(v state.FileView) {
 	@coreui.FileEditorGutter(editorProps(v))
 }
 
-// FileStateUpdate is the answer of the state endpoint: the toolbar and the gutter, out of band.
+// FileStateUpdate is the answer of the state endpoint while the user types: the toolbar and the gutter, out of band, and
+// the conflict slot, which names a file that changed under the draft.
 templ FileStateUpdate(v state.FileView) {
 	@coreui.FileEditorStateUpdate(editorProps(v))
+	@FileConflictSlot(v, true)
+}
+
+// FileEditorFrame is the box that holds the editor of one file. A poll replaces it, morphed, when the file changed on disk
+// under a clean draft.
+templ FileEditorFrame(v state.FileView, oob bool) {
+	<div id={ v.FrameID() } class="flex min-h-0 flex-1 flex-col" { oobMorph(oob)... }>
+		@FileEditor(v)
+	</div>
+}
+
+// FileEditorReply is the answer of a save or of a reload: the editor, and the conflict slot, which is empty unless the
+// file changed under the draft.
+templ FileEditorReply(v state.FileView) {
+	@FileEditor(v)
+	@FileConflictSlot(v, true)
+}
+
+// FileConflictSlot holds the notice of a conflict: the file changed on disk, and the two ways out. It is empty when there
+// is no conflict. It lives outside the editor, so the editor's own swaps do not remove it.
+templ FileConflictSlot(v state.FileView, oob bool) {
+	<div id={ v.ConflictID() } class="px-3 py-1" { oobMorph(oob)... }>
+		if v.Conflict != "" {
+			<div class="notice notice-warn animate-fade-in">
+				<p>{ msgFileConflict.T(ctx) }</p>
+				<div class="mt-1 flex flex-wrap gap-2">
+					<button type="button" class="btn-secondary" hx-get={ v.ReloadURL() } hx-target={ "#" + v.Key() } hx-swap="outerHTML">{ msgReloadDiscard.T(ctx) }</button>
+					<button type="button" class="btn-primary" hx-post={ v.SaveURL() } hx-include={ "#" + v.Key() } hx-vals={ overwriteValues(v.Conflict) } hx-target={ "#" + v.Key() } hx-swap="outerHTML">{ msgOverwrite.T(ctx) }</button>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+// FilePollTrigger asks the state of the editor every two seconds. A poll reloads a clean editor whose file changed on
+// disk. It sits outside the editor, so the editor's own swaps do not reset it, and it morphs what it answers.
+templ FilePollTrigger(v state.FileView) {
+	<div hidden hx-post={ v.StateURL() } hx-include={ "#" + v.Key() } hx-vals={ pollValues } hx-trigger="every 2s" hx-target="this" hx-swap="morph:innerHTML" hx-sync="this:replace"></div>
+}
+
+// FilePoll is the answer of a poll: the editor is replaced when the file changed under a clean draft, and the conflict
+// slot follows the file. Nothing else is swapped, so the toolbar keeps its focus.
+templ FilePoll(v state.FileView, replace bool) {
+	if replace {
+		@FileEditorFrame(v, true)
+	}
+	@FileConflictSlot(v, true)
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -128,6 +129,9 @@ func TestTaskTreeBridgePropagatesANodeFailure(t *testing.T) {
 	require.ErrorIs(t, err, werrors.ErrNodeNotReady)
 }
 
+// plainText is an answer that is not JSON: the body of the router's 404 on a node that predates a route.
+type plainText string
+
 // fakeNode is an irelay node that answers the worktree routes over the pinned mutual TLS channel. It records the route and
 // the body of every request, so a test checks what reached the node.
 type fakeNode struct {
@@ -155,6 +159,13 @@ func startFakeNode(t *testing.T, master relayproto.Identity, answer func(route s
 		fake.bodies = append(fake.bodies, body)
 		fake.mu.Unlock()
 		status, out := answer(r.URL.Path, body)
+		if text, ok := out.(plainText); ok {
+			// A node without the route answers the router's plain 404, which is not a protocol refusal.
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, string(text))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(out)

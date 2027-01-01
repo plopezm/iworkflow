@@ -22,12 +22,35 @@ import (
 	"iworkflow/internal/modules/project_tree/presentation/state"
 )
 
-// recordingNode is the node of a remote task in these tests: it counts the reads it is asked for and answers nothing.
+// recordingNode is the node of a remote task in these tests: it counts the reads it is asked for, records the saves and
+// the symbol searches, and answers what the test sets.
 type recordingNode struct {
-	calls int
+	calls       int
+	writes      []nodeWrite
+	writeErr    error
+	symbols     []models.Symbol
+	symbolCalls []models.SymbolQuery
+}
+
+// nodeWrite is one save the node received.
+type nodeWrite struct {
+	relative  string
+	content   string
+	version   string
+	overwrite string
 }
 
 var _ outbound.RemoteWorktreePort = (*recordingNode)(nil)
+
+func (n *recordingNode) WriteFile(_ context.Context, _ models.ProjectScope, relative string, content string, version string, overwrite string) error {
+	n.writes = append(n.writes, nodeWrite{relative: relative, content: content, version: version, overwrite: overwrite})
+	return n.writeErr
+}
+
+func (n *recordingNode) SearchSymbols(_ context.Context, _ models.ProjectScope, query models.SymbolQuery) ([]models.Symbol, error) {
+	n.symbolCalls = append(n.symbolCalls, query)
+	return n.symbols, nil
+}
 
 func (n *recordingNode) ReadFile(context.Context, models.ProjectScope, string) (models.ProjectFile, error) {
 	n.calls++
@@ -76,9 +99,9 @@ func withLocale(locale i18n.Locale) func(http.Handler) http.Handler {
 	}
 }
 
-// A task on an irelay node refuses a save and a git change in the language of the request, and never writes the copy on
-// this PC: the worktree is changed by the agent on the node only (v1).
-func TestRemoteTaskRefusesWritesInTheRequestLanguageAndNeverTouchesThisPC(t *testing.T) {
+// A task on an irelay node refuses a git change in the language of the request, and this PC's copy of the task is never
+// changed by it: the worktree is changed by the agent on the node only (v1), and only saves of files go to the node.
+func TestRemoteTaskRefusesGitChangesInTheRequestLanguageAndNeverTouchesThisPC(t *testing.T) {
 	local := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(local, "a.txt"), []byte("original"), 0o600))
 	taskID := uuid.New()
@@ -93,17 +116,14 @@ func TestRemoteTaskRefusesWritesInTheRequestLanguageAndNeverTouchesThisPC(t *tes
 	module.Routes(router)
 	scope := models.TaskScope(taskID).Wire()
 
-	save := url.Values{"scope": {scope}, "path": {"a.txt"}, "content": {"changed"}}
-	saveBody := post(t, router, state.PathFile, save)
 	stage := url.Values{"scope": {scope}}
 	stageBody := post(t, router, state.PathGitStage, stage)
 
-	assert.Contains(t, saveBody, germanMarker, "the save shows the refusal in German")
 	assert.Contains(t, stageBody, germanMarker, "the stage shows the refusal in German")
 	content, err := os.ReadFile(filepath.Join(local, "a.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "original", string(content), "this PC's copy of the task file is untouched")
-	// The views re-rendered after the refusal read the node; no write is ever sent to it, because its port has none.
+	assert.Empty(t, node.writes, "a stage is never sent to the node as a save")
 }
 
 // post sends a form to the route and returns the body of the answer.

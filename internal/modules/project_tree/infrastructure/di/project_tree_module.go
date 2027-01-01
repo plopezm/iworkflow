@@ -16,7 +16,9 @@ import (
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/contentsearch"
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/fs"
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/git"
+	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/symbols"
 	"iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/workspaceroot"
+	"iworkflow/internal/modules/project_tree/presentation/state"
 )
 
 // Deps are the resources the module needs from the composition root. Both lookups are required.
@@ -48,6 +50,9 @@ type Module struct {
 	CommitChanges *application.CommitProjectChanges
 	SearchFiles   *application.SearchProjectFiles
 	SearchContent *application.SearchProjectContent
+	SearchSymbols *application.SearchProjectSymbols
+	// SearchEverywhere searches the file names and the content of one project root, for the search window of a task.
+	SearchEverywhere *application.SearchEverywhere
 
 	handlers *inbound.Handlers
 }
@@ -59,19 +64,23 @@ func NewModule(deps Deps) *Module {
 	files := fs.NewFileStore()
 	status := git.NewStatusAdapter()
 	search := git.NewFileSearchAdapter()
+	index := symbols.NewSearcher(symbols.Config{})
+	content := contentsearch.New()
 	module := &Module{
-		ListDirectory: application.NewListProjectDirectory(roots, reader, deps.NodeDirectories),
-		ReadFile:      application.NewReadProjectFile(roots, files, deps.NodeWorktrees),
-		ReadImage:     application.NewReadProjectImage(roots, files, deps.NodeWorktrees),
-		WriteFile:     application.NewWriteProjectFile(roots, files),
-		GitChanges:    application.NewListProjectGitChanges(roots, status, deps.NodeWorktrees),
-		FileBase:      application.NewReadProjectFileBase(roots, status, deps.NodeWorktrees),
-		StagePaths:    application.NewStageProjectPaths(roots, status),
-		UnstagePaths:  application.NewUnstageProjectPaths(roots, status),
-		DiscardPaths:  application.NewDiscardProjectPaths(roots, status),
-		CommitChanges: application.NewCommitProjectChanges(roots, status),
-		SearchFiles:   application.NewSearchProjectFiles(roots, search, deps.NodeWorktrees),
-		SearchContent: application.NewSearchProjectContent(roots, contentsearch.New(), deps.NodeWorktrees),
+		ListDirectory:    application.NewListProjectDirectory(roots, reader, deps.NodeDirectories),
+		ReadFile:         application.NewReadProjectFile(roots, files, deps.NodeWorktrees),
+		ReadImage:        application.NewReadProjectImage(roots, files, deps.NodeWorktrees),
+		WriteFile:        application.NewWriteProjectFile(roots, files, deps.NodeWorktrees),
+		GitChanges:       application.NewListProjectGitChanges(roots, status, deps.NodeWorktrees),
+		FileBase:         application.NewReadProjectFileBase(roots, status, deps.NodeWorktrees),
+		StagePaths:       application.NewStageProjectPaths(roots, status),
+		UnstagePaths:     application.NewUnstageProjectPaths(roots, status),
+		DiscardPaths:     application.NewDiscardProjectPaths(roots, status),
+		CommitChanges:    application.NewCommitProjectChanges(roots, status),
+		SearchFiles:      application.NewSearchProjectFiles(roots, search, deps.NodeWorktrees),
+		SearchContent:    application.NewSearchProjectContent(roots, content, deps.NodeWorktrees),
+		SearchSymbols:    application.NewSearchProjectSymbols(roots, index, deps.NodeWorktrees),
+		SearchEverywhere: application.NewSearchEverywhere(roots, search, content, deps.NodeWorktrees, deps.NodeWorktrees),
 	}
 	module.handlers = inbound.NewHandlers(inbound.UseCases{
 		ListDirectory: module.ListDirectory,
@@ -99,6 +108,12 @@ func (m *Module) Routes(r chi.Router) {
 // composition root adds them to the dock registry.
 func (m *Module) Tabs() []dock.Route {
 	return []dock.Route{m.handlers.TreeTab(), m.handlers.FileTab()}
+}
+
+// RoutedFiles returns the editor endpoints of a file under routes, for a screen that mounts them under its own routes (a
+// related project of a task). The caller checks the scope of each request before it serves it.
+func (m *Module) RoutedFiles(routes state.FileRoutes) inbound.RoutedFiles {
+	return m.handlers.RoutedFiles(routes)
 }
 
 // RenderTree is the project root page for a wire scope. Other modules may embed it.

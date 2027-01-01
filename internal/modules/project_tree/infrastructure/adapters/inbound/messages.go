@@ -8,13 +8,14 @@ import (
 	treeerrors "iworkflow/internal/modules/project_tree/domain/errors"
 )
 
-// msgRemoteReadOnly is the refusal of a change on a task that runs on an irelay node, in the five languages.
+// msgRemoteReadOnly is the refusal of a git change on a task that runs on an irelay node, in the five languages. Saves of
+// its files are sent to the node and are not refused.
 var msgRemoteReadOnly = i18n.Msg{
-	En: "This task runs on an irelay node, so only the agent on that node changes its files. Editing, staging, committing and discarding are not available here.",
-	Es: "Esta tarea corre en un nodo irelay: sus ficheros solo los cambia el agente de ese nodo. Aquí no se pueden editar, preparar, confirmar ni descartar cambios.",
-	Zh: "此任务运行在 irelay 节点上，其文件只能由该节点上的代理修改。此处无法编辑、暂存、提交或放弃更改。",
-	De: "Diese Aufgabe läuft auf einem irelay-Knoten, daher ändert nur der Agent auf diesem Knoten ihre Dateien. Bearbeiten, Bereitstellen, Committen und Verwerfen sind hier nicht möglich.",
-	Fr: "Cette tâche s'exécute sur un nœud irelay : seul l'agent de ce nœud modifie ses fichiers. Modifier, indexer, committer et abandonner ne sont pas disponibles ici.",
+	En: "This task runs on an irelay node, so its git changes (staging, committing and discarding) are not available here.",
+	Es: "Esta tarea corre en un nodo irelay: aquí no se pueden preparar, confirmar ni descartar sus cambios de git.",
+	Zh: "此任务运行在 irelay 节点上，此处无法暂存、提交或放弃其 git 更改。",
+	De: "Diese Aufgabe läuft auf einem irelay-Knoten; Git-Änderungen (bereitstellen, committen, verwerfen) sind hier nicht möglich.",
+	Fr: "Cette tâche s'exécute sur un nœud irelay : les modifications git (indexer, committer, abandonner) ne sont pas disponibles ici.",
 }
 
 // msgRemoteChangesTruncated is the refusal of the changes panel of a task on an irelay node whose changes were cut, in the
@@ -27,6 +28,16 @@ var msgRemoteChangesTruncated = i18n.Msg{
 	Fr: "Le nœud irelay de cette tâche compte trop de modifications pour toutes les lister : le panneau n’affiche donc pas de liste partielle.",
 }
 
+// msgNodeNeedsUpdate is the refusal of a route an irelay node of a task does not serve, because the node is an older build,
+// in the five languages.
+var msgNodeNeedsUpdate = i18n.Msg{
+	En: "This task's irelay node is an older version without this feature: it needs to be updated.",
+	Es: "El nodo irelay de esta tarea es una versión anterior sin esta función: necesita actualizarse.",
+	Zh: "此任务的 irelay 节点是不包含此功能的旧版本，需要更新。",
+	De: "Der irelay-Knoten dieser Aufgabe ist eine ältere Version ohne diese Funktion: Er muss aktualisiert werden.",
+	Fr: "Le nœud irelay de cette tâche est une version plus ancienne sans cette fonction : il doit être mis à jour.",
+}
+
 // userMessage is the text shown to the user for err. The refusals of a remote task (a change refused on it, and a cut
 // change list) are shown in the language of the request; every other error keeps the text its module gives.
 func userMessage(ctx context.Context, err error) string {
@@ -35,6 +46,8 @@ func userMessage(ctx context.Context, err error) string {
 		return msgRemoteReadOnly.T(ctx)
 	case errors.Is(err, treeerrors.RemoteChangesTruncated()):
 		return msgRemoteChangesTruncated.T(ctx)
+	case errors.Is(err, treeerrors.NodeNeedsUpdate()):
+		return msgNodeNeedsUpdate.T(ctx)
 	}
 	return err.Error()
 }

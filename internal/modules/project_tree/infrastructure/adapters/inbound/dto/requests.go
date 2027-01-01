@@ -39,10 +39,16 @@ func DecodeTarget(r *http.Request) (Target, error) {
 	return Target{Scope: scope, Path: r.FormValue("path")}, nil
 }
 
-// FileForm is a save of the editor, or a state request for the same editor.
+// FileForm is a save of the editor, or a state request for the same editor. Version is the digest of the bytes the
+// editor loaded; Base is the ContentDigest of the text it loaded; Overwrite is the digest of the version on disk the user
+// chose to replace after a conflict; Poll marks the periodic state request that may reload a clean editor.
 type FileForm struct {
 	Target
-	Content string
+	Content   string
+	Version   string
+	Base      string
+	Overwrite string
+	Poll      bool
 }
 
 // DecodeFileForm reads a file save or state request.
@@ -53,7 +59,14 @@ func DecodeFileForm(r *http.Request) (FileForm, error) {
 	}
 	// Browsers submit textarea line breaks as CRLF; the editor works with LF, as the Rust version did.
 	content := strings.ReplaceAll(r.FormValue("content"), "\r\n", "\n")
-	return FileForm{Target: target, Content: content}, nil
+	return FileForm{
+		Target:    target,
+		Content:   content,
+		Version:   r.FormValue("version"),
+		Base:      r.FormValue("base"),
+		Overwrite: r.FormValue("overwrite"),
+		Poll:      r.FormValue("poll") == "1",
+	}, nil
 }
 
 // PathsForm is a stage or unstage request. An empty list means every path of the project.

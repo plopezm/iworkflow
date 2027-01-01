@@ -1610,7 +1610,7 @@ func (b *nodeWorktreeBridge) call(ctx context.Context, scope projecttreemodels.P
 		return nodeCall{}, fmt.Errorf("read the relay node: %w", err)
 	}
 	if !found || !endpoint.Enabled {
-		return nodeCall{}, fmt.Errorf("el nodo %s no está disponible", task.NodeID)
+		return nodeCall{}, fmt.Errorf("%w: el nodo %s", projecttreeerrors.NodeOffline(), task.NodeID)
 	}
 	return nodeCall{folder: folder, client: b.clientFor(endpoint), base: "https://" + endpoint.Address}, nil
 }
@@ -1767,6 +1767,59 @@ func (b *nodeWorktreeBridge) Search(ctx context.Context, scope projecttreemodels
 	return contents, nil
 }
 
+// WriteFile saves a text file of the task worktree on its node. The node checks the version the editor loaded and refuses a
+// file that changed since, so a conflict is the module's conflict with the version the node holds, and nothing is written.
+func (b *nodeWorktreeBridge) WriteFile(ctx context.Context, scope projecttreemodels.ProjectScope, relative string, content string, version string, overwrite string) error {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeWrite(callCtx, c.client, c.base, relayproto.WorktreeWriteRequest{
+		Path:      c.folder,
+		File:      relative,
+		Content:   content,
+		Version:   version,
+		Overwrite: overwrite,
+	})
+	if err != nil {
+		return nodeReadError(relative, err)
+	}
+	if result.Conflict {
+		return projecttreeerrors.FileConflict(result.Version)
+	}
+	return nil
+}
+
+// SearchSymbols searches the declarations of the task worktree on its node, under the node's limits. A declaration the node
+// sends without a valid name, kind, path or line is an error, never a result.
+func (b *nodeWorktreeBridge) SearchSymbols(ctx context.Context, scope projecttreemodels.ProjectScope, query projecttreemodels.SymbolQuery) ([]projecttreemodels.Symbol, error) {
+	c, err := b.call(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, nodeReadTimeout)
+	defer cancel()
+	result, err := relayproto.WorktreeSymbols(callCtx, c.client, c.base, relayproto.WorktreeSymbolsRequest{
+		Path:  c.folder,
+		Text:  query.Text(),
+		Limit: query.Limit(),
+	})
+	if err != nil {
+		return nil, nodeReadError("", err)
+	}
+	symbols := make([]projecttreemodels.Symbol, 0, len(result.Symbols))
+	for _, wire := range result.Symbols {
+		symbol, err := projecttreemodels.NewSymbol(wire.Name, projecttreemodels.SymbolKind(wire.Kind), wire.Path, wire.Line)
+		if err != nil {
+			return nil, fmt.Errorf("el nodo informó un símbolo inválido: %w", err)
+		}
+		symbols = append(symbols, symbol)
+	}
+	return symbols, nil
+}
+
 // gitChangeKind maps the wire name of a change to its kind; it reports false for a name this PC does not know.
 func gitChangeKind(wire string) (projecttreemodels.GitChangeKind, bool) {
 	switch wire {
@@ -1789,9 +1842,17 @@ func gitChangeKind(wire string) (projecttreemodels.GitChangeKind, bool) {
 // nodeReadError maps a node refusal to the error the module gives for the same case on this PC, so the viewer shows the
 // same message. A node that cannot be reached is reported as such.
 func nodeReadError(relative string, err error) error {
+	// A node that predates a route answers the router's plain 404: the master asks the user to update the node.
+	if relayproto.IsRouteMissing(err) {
+		return projecttreeerrors.NodeNeedsUpdate()
+	}
+	// A node that does not answer in time is slow, not offline: the deadline keeps its own error, and the caller reports a timeout.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	var refusal *relayproto.RemoteError
 	if !errors.As(err, &refusal) {
-		return fmt.Errorf("el nodo no respondió: %w", err)
+		return fmt.Errorf("%w: %w", projecttreeerrors.NodeOffline(), err)
 	}
 	switch refusal.Code {
 	case relayproto.CodeInvalidPath:

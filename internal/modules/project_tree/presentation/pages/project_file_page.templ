@@ -25,7 +25,9 @@ templ ProjectFilePage(v state.FileView) {
 		} else {
 			<div class="flex min-h-0 flex-1 flex-col" data-file-search-root data-scope={ v.ScopeWire() } data-path={ v.Path }>
 				@fileSearchBar()
-				@components.FileEditor(v)
+				@components.FileConflictSlot(v, false)
+				@components.FilePollTrigger(v)
+				@components.FileEditorFrame(v, false)
 			</div>
 		}
 	</div>

@@ -1,0 +1,143 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Buscador anclado a la derecha</title><style>
+:root{color-scheme:dark;--c-bg:#0b0b12;--c-surface:#12121b;--c-surface-2:#1a1a26;--c-surface-3:#252534;--c-border:#2a2a3a;--c-fg:#e8e8ea;--c-muted:#8b8b94;--c-accent:#8b7dff;--c-on-accent:#0b0b12;--c-ok:#5fd38d;--c-warn:#f0b429;--c-error:#ff6b78;--c-stage-review:#6cb6ff;
+--font-ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;--font-mono:"JetBrains Mono","SF Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--c-bg);color:var(--c-fg);font:13px var(--font-ui);display:flex;flex-direction:column;overflow:hidden}
+button,input{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--c-accent);outline-offset:-2px}
+.top{display:flex;gap:8px;align-items:center;padding:8px 16px;background:var(--c-surface);border-bottom:1px solid var(--c-border)}
+.top h1{font-size:16px;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{background:var(--c-surface);border:1px solid var(--c-border);border-radius:6px;padding:6px 12px;font-size:12px;min-height:32px}.btn:hover{background:var(--c-surface-2)}
+.btn.primary{background:var(--c-accent);color:var(--c-on-accent);border-color:var(--c-accent)}
+kbd{font:11px var(--font-mono);border:1px solid var(--c-border);border-radius:4px;padding:1px 5px;color:var(--c-muted)}
+main{flex:1;display:flex;min-height:0}
+section.col{display:flex;flex-direction:column;min-width:0;min-height:0}
+.agent{flex:1}.log{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.msg{background:var(--c-surface);border:1px solid var(--c-border);border-radius:12px;padding:10px 12px;max-width:42rem;line-height:1.5}
+.msg.user{align-self:flex-end;background:color-mix(in srgb,var(--c-accent) 14%,var(--c-surface-2))}
+.msg code{font-family:var(--font-mono);font-size:12px}
+.composer{margin:12px;border:1px solid var(--c-border);border-radius:12px;padding:12px;color:var(--c-muted)}
+.divider{width:1px;background:var(--c-border);cursor:col-resize;position:relative;flex:none}.divider::after{content:"";position:absolute;inset:0 -3px}.divider:hover{background:var(--c-accent)}
+.files{width:42%;flex:none}
+.tabbar{display:flex;height:36px;flex:none;background:var(--c-surface);border-bottom:1px solid var(--c-border)}
+.tabs{display:flex;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.tabw{display:flex;align-items:center;border-right:1px solid var(--c-border);flex:none;position:relative}
+.tabw.on{background:var(--c-bg)}.tabw.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--c-accent)}
+.tabw button{background:none;border:0;height:100%;font-size:12px;color:var(--c-muted);padding:0 4px 0 12px}.tabw.on button{color:var(--c-fg)}.tabw button.x{padding:0 10px 0 4px;font-size:14px}
+.crumb{display:flex;gap:8px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--c-border);font:11px var(--font-mono);color:var(--c-muted)}.crumb span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banner{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--c-border);background:color-mix(in srgb,var(--c-warn) 14%,var(--c-bg))}.banner b{color:var(--c-warn)}
+.code{flex:1;overflow:auto;font:12px/1.6 var(--font-mono);padding:8px 0;white-space:pre}
+.ln{display:flex}.ln i{width:44px;flex:none;text-align:right;padding-right:12px;color:var(--c-muted);font-style:normal;user-select:none}.ln.hl{background:color-mix(in srgb,var(--c-accent) 18%,transparent)}
+.task{width:280px;flex:none;border-left:1px solid var(--c-border);padding:12px;gap:8px}
+.task .seg{display:flex;gap:4px;flex-wrap:wrap}.seg span{font-size:12px;padding:4px 10px;border-radius:6px;color:var(--c-muted)}.seg span:first-child{background:var(--c-surface-3);color:var(--c-fg)}
+.finder{background:var(--c-surface);border:1px solid var(--c-border);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.cats{display:flex;gap:4px;padding:8px 8px 0;overflow-x:auto;flex:none}
+.cats button{background:none;border:0;border-radius:6px;padding:5px 10px;font-size:12px;color:var(--c-muted);white-space:nowrap}.cats button[aria-pressed=true]{background:var(--c-surface-3);color:var(--c-fg)}
+.q{margin:8px;padding:10px 12px;border:1px solid var(--c-border);border-radius:6px;background:var(--c-bg);font-size:14px;flex:none}
+.q:focus{outline:none;border-color:var(--c-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--c-accent) 22%,transparent)}
+.res{list-style:none;margin:0;padding:0 4px 4px;overflow:auto;flex:1;min-height:0}
+.res .grp{padding:8px 8px 2px;font-size:11px;font-weight:600;color:var(--c-muted)}
+.res .it{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer}.res .it[aria-selected=true]{background:var(--c-surface-3)}
+.ico{width:18px;flex:none;text-align:center;font:11px var(--font-mono);color:var(--c-stage-review)}
+.name{white-space:nowrap}.path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--c-muted);font-size:12px;text-align:right}
+.res [aria-selected=true] .path{color:var(--c-fg)}
+mark{background:none;color:var(--c-accent);font-weight:700}
+.foot{display:flex;gap:12px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid var(--c-border);font-size:11px;color:var(--c-muted);flex:none}
+.foot .st{margin-left:auto}.dot{display:inline-block;width:6px;height:6px;border-radius:9px;background:var(--c-ok);margin-right:5px}
+.scrim{position:fixed;inset:0;background:rgb(0 0 0/.55);display:flex;justify-content:center;align-items:flex-start;padding:9vh 16px;z-index:9}
+.states{display:flex;gap:6px;align-items:center;padding:4px 12px;border-top:1px dashed var(--c-border);font-size:11px;color:var(--c-muted);flex-wrap:wrap}.states button{font-size:11px;background:none;border:1px solid var(--c-border);border-radius:4px;padding:2px 8px}
+.mob{display:none}
+@media(max-width:900px){
+ .task{display:none}.divider{display:none}.files{position:fixed;inset:0;width:100%!important;background:var(--c-bg);z-index:5}.mob{display:inline-block}
+ .scrim{padding:0}.scrim .finder{width:100%!important;max-width:none!important;height:100%!important;max-height:none!important;border-radius:0}
+ .tabbar{height:44px}.res .it{min-height:44px}.cats button,.btn{min-height:44px}.path{font-size:11px}.foot kbd,.foot .keys{display:none}
+}
+.side{width:360px;flex:none;border-left:1px solid var(--c-border)}.finder{flex:1;border:0;border-radius:0}.task{width:360px}.res .it{flex-wrap:wrap}.path{flex-basis:100%;text-align:left;padding-left:26px}.name{overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 30px)}@media(max-width:900px){.side{position:fixed;inset:0;width:100%;z-index:9}}</style></head><body>
+<header class="top"><h1>Búsqueda de ficheros en la tarea</h1><button type="button" class="btn" id="open">⌕ Buscar <kbd>⇧⇧</kbd></button></header>
+<main><section class="col agent" aria-label="Conversación con el agente"><div class="log">
+<div class="msg user">Quiero buscar un fichero desde la tarea y abrirlo en una pestaña.</div>
+<div class="msg">He revisado el autocompletado <code>@</code>: ya lista los ficheros del proyecto y puede alimentar el buscador.</div>
+<div class="msg">Editando <code>task_file_handlers.go</code>…</div></div><div class="composer">Escribe un mensaje al agente…</div></section><div class="divider" role="separator" aria-orientation="vertical" aria-label="Cambiar el ancho"></div>
+<section class="col files" aria-label="Ficheros abiertos"><div class="tabbar"><div class="tabs"></div></div>
+<div class="crumb"><button type="button" class="btn mob" id="back">← Volver</button><span></span><button type="button" class="btn">Guardar</button></div>
+<div class="banner" role="alert" hidden><b>El agente ha cambiado este fichero.</b><span>Tienes cambios sin guardar.</span><button type="button" class="btn">Ver diferencias</button><button type="button" class="btn">Recargar y descartar</button></div>
+<div class="code" tabindex="0"></div></section><aside class="col side" id="finder" aria-label="Buscador"><div class="finder" role="dialog" aria-label="Buscar en la tarea">
+<div class="cats" role="group" aria-label="Categoría"></div>
+<input class="q" aria-label="Buscar ficheros, contenido, símbolos o acciones" placeholder="Buscar…" autocomplete="off" spellcheck="false" value="ta">
+<ul class="res" role="listbox" aria-label="Resultados"></ul>
+<div class="foot"><span class="keys"><kbd>↑↓</kbd> elegir</span><span class="keys"><kbd>Enter</kbd> abrir</span><span class="keys"><kbd>Tab</kbd> categoría</span><button type="button" class="btn" id="scrimclose">Cerrar</button><span class="st" role="status"></span></div></div></aside><aside class="col task" aria-label="Panel de la tarea"><div class="seg"><span>Acciones</span><span>Ficheros</span><span>Cambios</span><span>PR / MR</span></div><button type="button" class="btn primary">Mezclar MR</button><button type="button" class="btn">Terminar tarea</button></aside></main>
+<div class="states"><span>Estados de la maqueta:</span><button type="button" data-state="ok">Normal</button><button type="button" data-state="index">Indexando</button><button type="button" data-state="node">Nodo desconectado</button><button type="button" data-state="empty">Sin resultados</button><button type="button" data-state="conflict">Conflicto al editar</button><span id="live" role="status"></span></div>
+<script>window.onFinder=o=>{document.querySelector('.task').hidden=o};
+const F=(n,p,pr,i)=>({cat:'files',ico:i||'go',name:n,path:p,proj:pr||'iworkflow'});
+const DATA=[
+F('task_file_handlers.go','internal/modules/tasks/infrastructure/adapters/inbound'),
+F('task_tabs.go','internal/modules/tasks/presentation/state'),
+F('task_detail_page.templ','internal/modules/tasks/presentation/pages',0,'tm'),
+F('file_search.js','web/static/js',0,'js'),
+F('search_project_files.go','internal/modules/project_tree/application'),
+F('dock.js','web/static/js',0,'js'),
+F('git_read.go','internal/irelay','iworkflow-relay'),
+{cat:'content',ico:'≡',name:'func (h *TaskFileHandlers) save(',path:'task_file_handlers.go:105',proj:'iworkflow',file:'task_file_handlers.go'},
+{cat:'content',ico:'≡',name:'MaxSearchFiles int = 500',path:'worktree_read.go:46',proj:'iworkflow',file:'task_file_handlers.go'},
+{cat:'symbols',ico:'ƒ',name:'SearchFiles',path:'search_project_files.go · método',proj:'iworkflow',file:'search_project_files.go'},
+{cat:'symbols',ico:'T',name:'FileSearchPort',path:'file_search.go · interfaz',proj:'iworkflow',file:'search_project_files.go'},
+{cat:'symbols',ico:'ƒ',name:'TaskTabRegion',path:'task_tabs.templ · componente',proj:'iworkflow',file:'task_tabs.go'},
+{cat:'actions',ico:'▷',name:'Ver cambios de la tarea',path:'Pestaña Cambios',proj:''},
+{cat:'actions',ico:'▷',name:'Abrir terminal en el worktree',path:'Terminal',proj:''},
+{cat:'actions',ico:'▷',name:'Abrir en el IDE',path:'Abrir con…',proj:''}];
+const CATS=[['all','Todo'],['files','Ficheros'],['content','Contenido'],['symbols','Símbolos'],['actions','Acciones']];
+const CODE=['package inbound','','// TaskFileHandlers serves the file editor of a task.','func (h *TaskFileHandlers) Mount(r chi.Router) {','\tr.Get(TaskFileRoute, h.editor)','\tr.Post(TaskFileRoute, h.save)','\tr.Post(TaskFileStateRoute, h.state)','\tr.Get(TaskFileCloseRoute, h.close)','}','','func (h *TaskFileHandlers) save(w http.ResponseWriter, r *http.Request) {','\tinput, err := dto.DecodeSaveTaskFile(r)','\tif err != nil {','\t\th.renderError(w, r, err)','\t\treturn','\t}','}'];
+const $=s=>document.querySelector(s),esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+let cat='all',sel=0,shown=[],tabs=['task_file_handlers.go','task_tabs.go'],active=tabs[0],conflict=false,mode='ok';
+function fuzzy(q,s){if(!q)return[];const l=s.toLowerCase(),h=[];let i=0;for(const c of q.toLowerCase().replace(/\s/g,'')){i=l.indexOf(c,i);if(i<0)return null;h.push(i++)}return h}
+const mark=(s,h)=>[...s].map((c,i)=>h.includes(i)?'<mark>'+esc(c)+'</mark>':esc(c)).join('');
+const score=h=>h.length?h[h.length-1]-h[0]+h[0]:0;
+function render(){
+ const q=$('.q').value;
+ shown=DATA.filter(d=>cat==='all'||d.cat===cat).map(d=>({d,h:fuzzy(q,d.name)})).filter(x=>x.h).sort((a,b)=>score(a.h)-score(b.h));
+ if(mode==='empty')shown=[];
+ shown=CATS.slice(1).flatMap(([c])=>shown.filter(x=>x.d.cat===c).slice(0,cat==='all'?4:20));
+ sel=Math.max(0,Math.min(sel,shown.length-1));
+ let last='',html='';
+ shown.forEach((x,i)=>{const d=x.d;if(d.cat!==last){last=d.cat;html+='<li class="grp" role="presentation">'+CATS.find(c=>c[0]===d.cat)[1]+'</li>'}
+  html+='<li class="it" role="option" data-i="'+i+'" aria-selected="'+(i===sel)+'"><span class="ico" aria-hidden="true">'+d.ico+'</span><span class="name">'+mark(d.name,x.h)+'</span><span class="path">'+(d.proj&&d.proj!=='iworkflow'?d.proj+' · ':'')+esc(d.path)+'</span></li>'});
+ $('.res').innerHTML=html||'<li class="grp" role="presentation">Sin resultados. Prueba con menos letras o cambia de categoría.</li>';
+ $('.st').innerHTML={ok:'<span class="dot"></span>2 proyectos indexados',index:'Indexando… 62 % · resultados parciales',node:'Nodo remoto sin conexión · se muestra el último índice',empty:'<span class="dot"></span>2 proyectos indexados'}[mode];
+ document.querySelectorAll('.cats button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cat));
+ if(window.preview)preview(shown[sel]&&shown[sel].d);
+ const s=$('.res [aria-selected=true]');if(s)s.scrollIntoView({block:'nearest'});
+}
+const lines=(hl)=>CODE.map((l,i)=>'<div class="ln'+(i===hl?' hl':'')+'"><i>'+(i+95)+'</i><span>'+esc(l)+'</span></div>').join('');
+function panel(){
+ $('.files').hidden=!tabs.length;$('.divider').hidden=!tabs.length;
+ $('.tabs').innerHTML=tabs.map(t=>'<div class="tabw'+(t===active?' on':'')+'"><button type="button" data-tab="'+t+'" aria-current="'+(t===active)+'">'+t+(conflict&&t===active?' ●':'')+'</button><button type="button" class="x" data-x="'+t+'" aria-label="Cerrar '+t+'">×</button></div>').join('');
+ $('.crumb span').textContent='iworkflow / '+((DATA.find(d=>d.name===active)||{}).path||'')+' / '+active;
+ $('.banner').hidden=!conflict;$('.code').innerHTML=lines(10);
+}
+function openFinder(){$('#finder').hidden=false;if(window.onFinder)onFinder(true);$('.q').focus();$('.q').select();render()}
+function closeFinder(){$('#finder').hidden=true;if(window.onFinder)onFinder(false);$('#open').focus()}
+function pick(){const x=shown[sel];if(!x)return;const d=x.d;if(d.cat==='actions'){$('#live').textContent='Acción: '+d.name;closeFinder();return}
+ const n=d.file||d.name;if(!tabs.includes(n))tabs.push(n);active=n;panel();closeFinder()}
+let shift=0;
+addEventListener('keydown',e=>{
+ if(e.key==='Shift'&&!e.repeat){const n=Date.now();if(n-shift<350){openFinder();shift=0}else shift=n;return}
+ shift=0;
+ if($('#finder').hidden||!$('#finder').contains(e.target))return;
+ if(e.key==='Escape')closeFinder();
+ else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();sel=(sel+(e.key==='ArrowDown'?1:-1)+shown.length)%(shown.length||1);render()}
+ else if(e.key==='Enter'&&e.target.matches('.q')){e.preventDefault();pick()}
+ else if(e.key==='Tab'&&e.target.matches('.q')){e.preventDefault();const i=CATS.findIndex(c=>c[0]===cat);cat=CATS[(i+(e.shiftKey?CATS.length-1:1))%CATS.length][0];sel=0;render()}
+});
+addEventListener('click',e=>{const t=e.target.closest('[data-c],[data-i],[data-tab],[data-x],[data-state],#open,#scrimclose,#back');
+ if(!t){if(e.target.id==='finder'&&e.target.classList.contains('scrim'))closeFinder();return}
+ const a=t.dataset;
+ if(a.c){cat=a.c;sel=0;render();$('.q').focus()}else if(a.i!==undefined){sel=+a.i;pick()}
+ else if(a.tab){active=a.tab;panel()}else if(a.x){tabs=tabs.filter(n=>n!==a.x);if(active===a.x)active=tabs[0];panel()}
+ else if(a.state){if(a.state==='conflict'){conflict=!conflict;panel()}else{mode=a.state;openFinder()}}
+ else if(t.id==='open')openFinder();else if(t.id==='back'){$('.files').hidden=true}else closeFinder()});
+addEventListener('input',e=>{if(e.target.matches('.q')){sel=0;mode=mode==='empty'?'ok':mode;render()}});
+let drag=false;addEventListener('pointerdown',e=>{if(e.target.matches('.divider'))drag=true});addEventListener('pointerup',()=>drag=false);
+addEventListener('pointermove',e=>{if(drag){const r=$('.files').getBoundingClientRect();$('.files').style.width=Math.max(280,r.right-e.clientX)+'px'}});
+$('.cats').innerHTML=CATS.map(([c,l])=>'<button type="button" data-c="'+c+'">'+l+'</button>').join('');
+panel();openFinder();
+</script></body></html>

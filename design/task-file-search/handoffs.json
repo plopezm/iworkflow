@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "chosen": "02-vista-previa.html",
+  "handoffs": {
+    "02-vista-previa.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-31T15:50:02.263Z",
+      "startedAt": "2026-12-31T15:52:50.802Z",
+      "implementedAt": "2026-12-31T21:50:52.595Z"
+    }
+  }
+}

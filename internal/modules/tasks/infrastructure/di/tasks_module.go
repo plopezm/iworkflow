@@ -132,6 +132,9 @@ type Deps struct {
 	// HookStrip shows the status of the task hooks in the actions tab of a task and toggles their skip for it. Optional:
 	// nil shows no strip. The composition root implements it with the task_hooks module.
 	HookStrip outbound.HookStrip
+	// TaskSearch is the search window of a running task over its worktree and its related projects. Optional: nil answers the
+	// window as unavailable. The composition root implements it with the project_tree module.
+	TaskSearch httpinbound.TaskSearcher
 	// JiraPanel is the Jira panel of a task and whether the Jira tab is offered. Optional: nil hides the tab. The
 	// composition root implements it with the jira module, which is built after this one.
 	JiraPanel httpinbound.JiraPanels
@@ -166,6 +169,7 @@ type nodeHosts struct {
 	transfer  outbound.NodeTransfer
 	results   outbound.NodeResults
 	tree      outbound.NodeTree
+	files     outbound.NodeFiles
 	events    outbound.NodeEvents
 	programs  outbound.NodePrograms
 }
@@ -175,10 +179,10 @@ type nodeHosts struct {
 // and no event stream.
 func remoteWorktreeHosts(deps Deps, local outbound.Worktree) nodeHosts {
 	if deps.NodeEndpoints == nil {
-		return nodeHosts{worktrees: host.NotReadyRemoteWorktrees{}, results: host.NotReadyNodeResults{}, tree: host.NotReadyNodeTree{}, programs: host.NotReadyNodePrograms{}}
+		return nodeHosts{worktrees: host.NotReadyRemoteWorktrees{}, results: host.NotReadyNodeResults{}, tree: host.NotReadyNodeTree{}, files: host.NotReadyNodeFiles{}, programs: host.NotReadyNodePrograms{}}
 	}
 	relay := host.NewRelayRemote(deps.NodeEndpoints, deps.RelayIdentity, deps.WorktreesDir, local)
-	return nodeHosts{worktrees: relay, transfer: relay, results: relay, tree: relay, events: relay, programs: relay}
+	return nodeHosts{worktrees: relay, transfer: relay, results: relay, tree: relay, files: relay, events: relay, programs: relay}
 }
 
 // chatViewMode is the default view mode when the composition root gives none: every new task is a chat.
@@ -291,6 +295,8 @@ type Module struct {
 	TaskFile *httpinbound.TaskFileHandlers
 	// OpenPath opens the paths of the disk that the chat links to.
 	OpenPath *httpinbound.OpenPathHandlers
+	// TaskSearch answers the search window of a running task: its results and the preview of a hit.
+	TaskSearch *httpinbound.TaskSearchHandlers
 
 	runtime          outbound.AgentRuntime
 	relatedRestarter *application.RelatedProjectsRestarter
@@ -535,7 +541,9 @@ func NewModule(deps Deps) (*Module, error) {
 
 	// The file use cases are exposed on the module and also serve the inline editor of the diff view.
 	getFile := application.NewGetTaskFile(lifecycle, taskFiles)
+	getFile.SetNodeFiles(hosts.files)
 	saveFile := application.NewSaveTaskFile(lifecycle, taskFiles, gitAdapter)
+	saveFile.SetNodeFiles(hosts.files, remoteWorktrees)
 	return &Module{
 		Get:                 getTask,
 		List:                application.NewListTasks(repository),
@@ -596,6 +604,7 @@ func NewModule(deps Deps) (*Module, error) {
 		PruneMerged:         application.NewPruneMergedTasks(lifecycle, attachmentStorage, prunePreference),
 		PruneSetting:        httpinbound.NewPruneSettingHandlers(prunePreference),
 		TaskFile:            httpinbound.NewTaskFileHandlers(httpinbound.TaskFileUseCases{Read: getFile, Write: saveFile}),
+		TaskSearch:          httpinbound.NewTaskSearchHandlers(httpinbound.TaskSearchUseCases{Tasks: getTask, Search: deps.TaskSearch}),
 		OpenPath:            newOpenPathHandlers(lifecycle, worktrees),
 		runtime:             agentRuntime,
 		explainDiff:         explainDiff,
@@ -792,6 +801,7 @@ func (m *Module) Routes(r chi.Router) {
 	m.PruneSetting.Mount(r)
 	m.TaskFile.Mount(r)
 	m.OpenPath.Mount(r)
+	m.TaskSearch.Mount(r)
 }
 
 // Sidebar returns the board part of the sidebar: the workspaces and the tasks that need the user.

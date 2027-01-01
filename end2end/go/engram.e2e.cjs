@@ -447,7 +447,7 @@ module.exports = {
             revision_count: 1, duplicate_count: 0, last_seen_at: now,
           }];
           try {
-            await ctx.page.getByText('Acciones', { exact: true }).first().click();
+            await ctx.page.getByRole('tab', { name: 'Acciones', exact: true }).first().click();
             const diff = ctx.page.getByRole('button', { name: 'Ver diff' });
             const memories = ctx.page.getByRole('button', { name: 'Memorias' });
             await memories.waitFor({ timeout: 10000 });

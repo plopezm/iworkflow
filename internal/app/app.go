@@ -59,6 +59,7 @@ import (
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
 	prefsstate "iworkflow/internal/modules/preferences/presentation/state"
 	projecttreedi "iworkflow/internal/modules/project_tree/infrastructure/di"
+	projecttreestate "iworkflow/internal/modules/project_tree/presentation/state"
 	relayapp "iworkflow/internal/modules/relay_nodes/application"
 	relayerrors "iworkflow/internal/modules/relay_nodes/domain/errors"
 	relaydi "iworkflow/internal/modules/relay_nodes/infrastructure/di"
@@ -129,8 +130,12 @@ type App struct {
 	cliLogins     *clilogin.Runner
 	cloudAccounts *cloudaccountsdi.Module
 	projectTree   *projecttreedi.Module
-	loops         *taskLoops
-	warmRuntimes  func(ctx context.Context)
+	// taskSearch answers the search of a task over its worktree and its related projects; relatedFiles mounts the guarded
+	// editor of their files.
+	taskSearch   *taskSearch
+	relatedFiles relatedFiles
+	loops        *taskLoops
+	warmRuntimes func(ctx context.Context)
 	// stopRuntimeProbes stops the background probes of the installed agents at shutdown and waits for them.
 	stopRuntimeProbes func()
 	refreshModels     agentsettingsbackground.ModelRefresher
@@ -212,6 +217,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	remoteMerge := codehostingapp.NewRemoteMerge()
 	fileSearch := &taskFileSearch{}
 	panels := &taskPanels{}
+	// The search window of a task is composed after the project_tree module, which is built after the tasks module: the port
+	// is given to the tasks module now and gets its search below.
+	searchWindow := &taskSearchPort{}
 	// The Jira tab of a task needs the jira module, which is built after tasks: the panel is bound once it exists.
 	jiraPanel := &taskJiraPanel{}
 	// A discarded task frees its Jira issue; bound once the jira module exists, like the panel.
@@ -273,6 +281,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		FileSearch:          fileSearch.Files,
 		WorkspaceFileSearch: fileSearch.WorkspaceFiles,
 		Panels:              panels,
+		TaskSearch:          searchWindow,
 		JiraPanel:           jiraPanel,
 		DiscardListener:     jiraRelease,
 		TaskMemory:          taskMemory,
@@ -312,6 +321,11 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		NodeWorktrees:   nodeWorktrees,
 	})
 	fileSearch.search = projectTree.SearchFiles
+	// The search window of a task spans its worktree and its related projects: the composition root joins the two modules,
+	// which never import each other. The editor of a related file is served by project_tree under the guard of this root.
+	search := newTaskSearch(taskSearchDeps{Tasks: tasks.Get, Related: tasks.ListRelatedProjects, Files: projectTree.SearchEverywhere, Symbols: projectTree.SearchSymbols, Reader: projectTree.ReadFile})
+	searchWindow.inner = search
+	related := relatedFiles{access: search, editors: func(routes projecttreestate.FileRoutes) relatedEditor { return projectTree.RoutedFiles(routes) }}
 	fileSearch.tasks = tasks.Get
 	panels.inner = projectTree
 	// The PR/MR tab reads the repositories of a multi-project task, so it is bound with the tasks lookups.
@@ -484,6 +498,8 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		bots:              bots,
 		cliLogins:         cliLogins,
 		projectTree:       projectTree,
+		taskSearch:        search,
+		relatedFiles:      related,
 		loops:             newTaskLoops(),
 		warmRuntimes:      settings.WarmRuntimes,
 		stopRuntimeProbes: settings.StopRuntimeProbes,
@@ -572,6 +588,7 @@ func (a *App) Router() http.Handler {
 	for _, module := range a.modules {
 		module.Routes(r)
 	}
+	a.relatedFiles.Mount(r)
 	// Every other GET is a page visit: the shell loads, and dock.js opens the path as a tab.
 	r.Get("/", a.page)
 	r.NotFound(a.page)
