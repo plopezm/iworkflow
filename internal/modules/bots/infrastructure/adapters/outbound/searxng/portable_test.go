@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -334,6 +335,14 @@ func TestUnpackPythonRefusesEntriesThatEscape(t *testing.T) {
 			{name: "python/out", typeflag: tar.TypeSymlink, mode: 0o777, link: "../../outside"},
 			{name: "python/out/file", typeflag: tar.TypeReg, mode: 0o644, content: "x"},
 		},
+		"climb after a name, links made first": {
+			{name: "python/sub/up", typeflag: tar.TypeSymlink, mode: 0o777, link: ".."},
+			{name: "python/esc", typeflag: tar.TypeSymlink, mode: 0o777, link: "sub/up/.."},
+		},
+		"climb after a name, escaping link made last": {
+			{name: "python/esc", typeflag: tar.TypeSymlink, mode: 0o777, link: "sub/up/.."},
+			{name: "python/sub/up", typeflag: tar.TypeSymlink, mode: 0o777, link: ".."},
+		},
 		"hard link": {
 			{name: "python/bin/hard", typeflag: tar.TypeLink, mode: 0o644, link: "python/bin/python3.13"},
 		},
@@ -356,6 +365,50 @@ func TestUnpackPythonRefusesEntriesThatEscape(t *testing.T) {
 			assert.NoFileExists(t, filepath.Join(parent, "escape"))
 		})
 	}
+}
+
+// S2: the bound is compared without adding, so a size that would wrap an int64 total is still refused. The first entry is
+// within the bound; the second is far larger, and its body is never written.
+func TestUnpackPythonRefusesASizeThatWouldOverflow(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "python")
+	var buffer bytes.Buffer
+	compressed := gzip.NewWriter(&buffer)
+	writer := tar.NewWriter(compressed)
+	require.NoError(t, writer.WriteHeader(&tar.Header{Name: "python/", Typeflag: tar.TypeDir, Mode: 0o755}))
+	require.NoError(t, writer.WriteHeader(&tar.Header{Name: "python/small", Typeflag: tar.TypeReg, Mode: 0o644, Size: 10}))
+	_, err := writer.Write(make([]byte, 10))
+	require.NoError(t, err)
+	require.NoError(t, writer.WriteHeader(&tar.Header{Name: "python/huge", Typeflag: tar.TypeReg, Mode: 0o644, Size: math.MaxInt64 - 5}))
+	_ = writer.Close() // The missing body makes Close fail; the stream up to the huge header is what is read.
+	require.NoError(t, compressed.Close())
+
+	err = unpackPython(bytes.NewReader(buffer.Bytes()), dest, 16)
+
+	require.ErrorContains(t, err, "larger than")
+	assert.NoFileExists(t, filepath.Join(dest, "huge"))
+}
+
+// S4: a portable Python that cannot start here, as on musl where its glibc loader is missing, fails the install and says
+// what is needed.
+func TestInstallSaysWhatIsNeededWhenThePortablePythonDoesNotStart(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = missingPython(t)
+	content := pythonArchive(t,
+		pythonEntry{name: "python/", typeflag: tar.TypeDir, mode: 0o755},
+		pythonEntry{name: "python/bin/python3", typeflag: tar.TypeReg, mode: 0o755, content: "#!/lib64/no-such-loader\n"},
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(content) }))
+	t.Cleanup(server.Close)
+	sum := sha256.Sum256(content)
+	r.portable = &pythonRelease{
+		version: "Python 3.13.18", url: server.URL, checksum: hex.EncodeToString(sum[:]),
+		maxArchive: maxPythonArchiveBytes, maxUnpacked: maxPythonUnpackedBytes,
+	}
+
+	err := r.Install(context.Background())
+
+	require.ErrorContains(t, err, "Python 3.10 or newer with venv is needed")
+	assert.Zero(t, r.callCount(t, " venv "))
 }
 
 // S2: an entry never replaces what an earlier entry made. A file over a link would be written through the link, so it is refused

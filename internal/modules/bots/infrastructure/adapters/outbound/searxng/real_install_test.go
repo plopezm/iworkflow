@@ -5,11 +5,13 @@ package searxng
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,4 +87,33 @@ func folderBytes(t *testing.T, pattern string) int64 {
 		}))
 	}
 	return total
+}
+
+// TestRealPinnedPythonArchivesUnpack downloads each pinned portable Python through the install's own download (its SHA-256 is
+// checked), unpacks it and nothing else, and checks that the interpreter is there. It needs the network (about 140 MB in all),
+// so it runs only with IWF_REAL_SEARXNG=1. The folders are temporary and removed with the test.
+func TestRealPinnedPythonArchivesUnpack(t *testing.T) {
+	if os.Getenv("IWF_REAL_SEARXNG") != "1" {
+		t.Skip("set IWF_REAL_SEARXNG=1 to download the pinned Python archives (network)")
+	}
+	for _, platform := range []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64"} {
+		goos, goarch, _ := strings.Cut(platform, "/")
+		t.Run(platform, func(t *testing.T) {
+			release := portablePython(goos, goarch)
+			require.NotNil(t, release)
+			engine := New(t.TempDir())
+			dest := filepath.Join(t.TempDir(), "python")
+
+			err := engine.fetchVerified(context.Background(), "Python", release.url, release.checksum, release.maxArchive, t.TempDir(), func(archive io.Reader) error {
+				return unpackPython(archive, dest, release.maxUnpacked)
+			})
+
+			require.NoError(t, err)
+			interpreter := filepath.Join(dest, "bin", "python3")
+			if goos == "windows" {
+				interpreter = filepath.Join(dest, "python.exe")
+			}
+			assert.FileExists(t, interpreter)
+		})
+	}
 }

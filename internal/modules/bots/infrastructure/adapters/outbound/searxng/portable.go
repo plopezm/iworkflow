@@ -116,10 +116,11 @@ func unpackPython(archive io.Reader, dest string, maxUnpacked int64) (err error)
 				return fmt.Errorf("create %s: %w", name, err)
 			}
 		case tar.TypeReg:
-			total += header.Size
-			if total > maxUnpacked {
+			// Compared without adding: total never exceeds maxUnpacked, so the difference cannot overflow.
+			if header.Size < 0 || header.Size > maxUnpacked-total {
 				return fmt.Errorf("the unpacked size is larger than %d bytes", maxUnpacked)
 			}
+			total += header.Size
 			if err := writeEntry(root, name, header.FileInfo().Mode().Perm()&0o755|0o600, reader); err != nil {
 				return fmt.Errorf("write %s: %w", name, err)
 			}
@@ -142,10 +143,23 @@ func unpackPython(archive io.Reader, dest string, maxUnpacked int64) (err error)
 }
 
 // linkInside refuses a link unless its target is a relative path that stays inside the folder, and neither the link's folder
-// nor the target is reached through another link.
+// nor the target is reached through another link. Only leading ".." components may climb: a ".." after a name would be
+// collapsed here, but the system follows it through the link that name is, so "sub/up/.." could leave the folder.
 func linkInside(root *os.Root, name string, target string) error {
 	if target == "" || path.IsAbs(target) || filepath.IsAbs(target) || filepath.VolumeName(target) != "" {
 		return errors.New("its target is not a relative path")
+	}
+	leading := true
+	for _, part := range strings.Split(target, "/") {
+		switch part {
+		case "..":
+			if !leading {
+				return errors.New("its target climbs after a name")
+			}
+		case ".", "":
+		default:
+			leading = false
+		}
 	}
 	resolved := path.Join(path.Dir(name), target)
 	if resolved == ".." || strings.HasPrefix(resolved, "../") {
@@ -222,7 +236,8 @@ func (e *Engine) fetchPython(ctx context.Context, inst install) error {
 	}
 	output, err := run(ctx, inst.folder, inst.python, "--version")
 	if err != nil {
-		return fmt.Errorf("start the portable Python: %w", err)
+		// A portable Python can fail to start where its loader is missing (musl, for one): say what the install needs.
+		return fmt.Errorf("install SearXNG: Python 3.10 or newer with venv is needed; the portable Python does not start on this system: %w", err)
 	}
 	if output != release.version {
 		return fmt.Errorf("the portable Python reports %q, want %q", output, release.version)
