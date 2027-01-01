@@ -83,3 +83,15 @@ func TestDecodeTaskFileFormKeepsTheTypedFormWhenTheContentIsTooLarge(t *testing.
 	assert.Equal(t, "b1", got.Base)
 	assert.True(t, strings.HasPrefix(got.Content, "keep me"))
 }
+
+func TestDecodeTaskFileFormReadsTheVersionOverwriteAndPoll(t *testing.T) {
+	t.Parallel()
+	form := url.Values{"scope": {"s1"}, "path": {"a.rs"}, "content": {"x"}, "version": {"v1"}, "overwrite": {"v2"}, "poll": {"1"}}
+
+	got, err := dto.DecodeTaskFileForm(httptest.NewRecorder(), formRequest(http.MethodPost, "/tasks/t/file/state", form))
+
+	require.NoError(t, err)
+	assert.Equal(t, "v1", got.Version)
+	assert.Equal(t, "v2", got.Overwrite)
+	assert.True(t, got.Poll)
+}

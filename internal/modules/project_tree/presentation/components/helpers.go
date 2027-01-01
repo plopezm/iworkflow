@@ -94,12 +94,14 @@ func editorProps(v state.FileView) coreui.FileEditorProps {
 		ID:        v.Key(),
 		ToolbarID: toolbarID(v),
 		GutterID:  gutterID(v),
-		SaveURL:   state.PathFile,
-		StateURL:  state.PathFileState,
-		ReloadURL: state.FileBodyURL(v.ScopeWire(), v.Path),
+		SaveURL:   v.SaveURL(),
+		StateURL:  v.StateURL(),
+		ReloadURL: v.ReloadURL(),
 		Hidden: []coreui.HiddenField{
 			{Name: "scope", Value: v.ScopeWire()},
 			{Name: "path", Value: v.Path},
+			{Name: "version", Value: v.Version},
+			{Name: "base", Value: v.Base},
 		},
 		Path:  v.Path,
 		Name:  v.Name(),
@@ -109,3 +111,20 @@ func editorProps(v state.FileView) coreui.FileEditorProps {
 		Error: v.Error,
 	}
 }
+
+// oobMorph marks a fragment as an out-of-band swap that morphs the element with the same id, so the editor keeps its
+// focus and caret. It is empty for a fragment that is not sent out of band.
+func oobMorph(oob bool) templ.Attributes {
+	if oob {
+		return templ.Attributes{"hx-swap-oob": "morph"}
+	}
+	return nil
+}
+
+// overwriteValues is the form value of the overwrite action: the version on disk the user was shown, nothing else.
+func overwriteValues(version string) string {
+	return `{"overwrite":"` + version + `"}`
+}
+
+// pollValues marks the state request of the poll, so the server may reload a clean editor.
+const pollValues = `{"poll":"1"}`

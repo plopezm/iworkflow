@@ -29,6 +29,9 @@ const (
 	kindInvalidSearch
 	kindRemoteReadOnly
 	kindRemoteChangesTruncated
+	kindFileConflict
+	kindNodeNeedsUpdate
+	kindNodeOffline
 )
 
 // Error returns the message shown to the user.
@@ -61,13 +64,22 @@ func (e Error) Error() string {
 	case kindInvalidSearch:
 		return "búsqueda inválida: " + e.detail
 	case kindRemoteReadOnly:
-		return "la tarea corre en un nodo remoto: sus ficheros solo los cambia el agente del nodo"
+		return "la tarea corre en un nodo remoto: sus cambios de git solo los hace el agente del nodo"
 	case kindRemoteChangesTruncated:
 		return "el worktree del nodo tiene demasiados cambios para listarlos todos"
+	case kindFileConflict:
+		return "el fichero cambió después de abrir el editor"
+	case kindNodeNeedsUpdate:
+		return "el nodo irelay de esta tarea es una versión anterior y necesita actualizarse"
+	case kindNodeOffline:
+		return "el nodo no respondió o no está disponible"
 	default:
 		return e.detail
 	}
 }
+
+// Detail is the detail the error carries. A file conflict carries the version of the file on disk.
+func (e Error) Detail() string { return e.detail }
 
 // Is matches any error of the same kind, whatever its detail.
 func (e Error) Is(target error) bool {
@@ -114,12 +126,24 @@ func WorkspaceLookup(detail string) Error { return Error{kind: kindWorkspaceLook
 // InvalidSearch reports a content search whose text is empty or is not a valid regular expression.
 func InvalidSearch(detail string) Error { return Error{kind: kindInvalidSearch, detail: detail} }
 
-// RemoteReadOnly reports a change asked for a task whose worktree lives on an irelay node. Only the agent on the node
-// changes that worktree (v1), so the master refuses saves, stages, commits and discards instead of writing to this PC.
-// The inbound adapter shows it in the language of the request.
+// RemoteReadOnly reports a git change asked for a task whose worktree lives on an irelay node. Only the agent on the node
+// makes git changes there (v1), so the master refuses stages, commits and discards instead of running them on this PC. A
+// save of a file is not refused: it is sent to the node. The inbound adapter shows it in the language of the request.
 func RemoteReadOnly() Error { return Error{kind: kindRemoteReadOnly} }
 
 // RemoteChangesTruncated reports that the changes of a task on an irelay node were cut: the node holds more changed paths
 // than one listing carries. The panel shows this refusal instead of a list that looks complete. The inbound adapter shows it
 // in the language of the request.
 func RemoteChangesTruncated() Error { return Error{kind: kindRemoteChangesTruncated} }
+
+// FileConflict reports a save refused because the file changed after the editor loaded it. version is the version of the
+// file on disk, which the editor offers to overwrite. The message does not show it.
+func FileConflict(version string) Error { return Error{kind: kindFileConflict, detail: version} }
+
+// NodeNeedsUpdate reports that the irelay node of a task does not serve a route this PC asks for: it is an older build. The
+// inbound adapter shows it in the language of the request, and asks the user to update the node.
+func NodeNeedsUpdate() Error { return Error{kind: kindNodeNeedsUpdate} }
+
+// NodeOffline reports that the irelay node of a task cannot be reached, or is disabled or unknown. A search over the projects
+// of a task reports it per project, so the rest of the results still show.
+func NodeOffline() Error { return Error{kind: kindNodeOffline} }

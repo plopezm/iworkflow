@@ -46,12 +46,28 @@ type RemoteContentSearchPort interface {
 	Search(ctx context.Context, scope models.ProjectScope, query models.ContentQuery) (models.ContentResult, error)
 }
 
-// RemoteWorktreePort is every read the viewer makes of a node worktree. The composition root binds one value to it, and
-// each use case takes only the narrow port it needs.
+// RemoteFileWritePort saves a text file of a node worktree. The node checks the version the editor loaded, as a local save
+// does, and writes only when the file is still that version or the one the user chose to overwrite.
+type RemoteFileWritePort interface {
+	// WriteFile overwrites the existing text file at relative with content. A file that changed on the node since the editor
+	// loaded it is refused with the file conflict of the module, carrying the version on the node, and nothing is written.
+	WriteFile(ctx context.Context, scope models.ProjectScope, relative string, content string, version string, overwrite string) error
+}
+
+// RemoteSymbolSearchPort finds the declarations of a node worktree by approximate name, under the same limits as a local
+// search. The node answers from its own symbol index.
+type RemoteSymbolSearchPort interface {
+	SearchSymbols(ctx context.Context, scope models.ProjectScope, query models.SymbolQuery) ([]models.Symbol, error)
+}
+
+// RemoteWorktreePort is every read and write the viewer makes of a node worktree. The composition root binds one value to
+// it, and each use case takes only the narrow port it needs.
 type RemoteWorktreePort interface {
 	RemoteFilePort
 	RemoteImagePort
 	RemoteGitPort
 	RemoteFileSearchPort
 	RemoteContentSearchPort
+	RemoteFileWritePort
+	RemoteSymbolSearchPort
 }

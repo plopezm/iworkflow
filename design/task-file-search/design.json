@@ -1,0 +1,27 @@
+{
+ "title": "Buscador doble Shift en la tarea",
+ "brief": "Buscar ficheros, contenido, símbolos y acciones con doble Shift y abrirlos en pestañas en un panel dividido a la derecha",
+ "artboards": [
+  {
+   "file": "01-clasico.html",
+   "title": "Clásico IntelliJ",
+   "tradeoff": "Familiar y rápido; tres columnas estrechan la conversación",
+   "width": 1440,
+   "height": 900
+  },
+  {
+   "file": "02-vista-previa.html",
+   "title": "Con vista previa",
+   "tradeoff": "Ideal para contenido y símbolos; el panel de tarea queda plegado",
+   "width": 1440,
+   "height": 900
+  },
+  {
+   "file": "03-anclado.html",
+   "title": "Anclado a la derecha",
+   "tradeoff": "No tapa la conversación; rutas apretadas y oculta el panel de tarea al buscar",
+   "width": 1440,
+   "height": 900
+  }
+ ]
+}

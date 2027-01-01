@@ -74,15 +74,34 @@ if [ "${IWF_E2E_UNIT:-0}" = "1" ]; then
 fi
 
 # web/static/app.css is a build artifact (git-ignored). Without it no Tailwind class applies: hidden panels
-# stay visible and the browser tests fail in ways that look like app bugs. Build it when it is missing.
-if [ ! -f "$ROOT/web/static/app.css" ]; then
-  command -v tailwindcss >/dev/null 2>&1 || { echo "web/static/app.css is missing and tailwindcss is not installed: run 'make tools css'" >&2; exit 1; }
-  echo "▶ build: web/static/app.css (missing)"
+# stay visible and the browser tests fail in ways that look like app bugs. A stale one fails the same way (a class added
+# to a scanned file is missing), so it is rebuilt when it is missing or older than any file Tailwind scans.
+# css_stale OUT INPUT: true when OUT is missing, INPUT is newer, or a file matched by one of the @source globs of INPUT is
+# newer. A glob is resolved from the directory of INPUT: its literal prefix is the directory searched, its last segment the
+# file name pattern ("../internal/**/*.templ" searches internal/ for *.templ).
+css_stale() {
+  local out="$1" input="$2" src base name dir
+  [ -f "$out" ] || return 0
+  [ "$input" -nt "$out" ] && return 0
+  dir="$(dirname "$input")"
+  while IFS= read -r src; do
+    base="${src%%\**}"
+    base="${base%/}"
+    name="${src##*/}"
+    [ -d "$dir/$base" ] || continue
+    [ -n "$(find "$dir/$base" -type f -name "$name" -newer "$out" -print -quit)" ] && return 0
+  done < <(sed -n 's/^@source "\(.*\)";$/\1/p' "$input")
+  return 1
+}
+
+if css_stale "$ROOT/web/static/app.css" "$ROOT/web/tailwind.css"; then
+  command -v tailwindcss >/dev/null 2>&1 || { echo "web/static/app.css is missing or stale and tailwindcss is not installed: run 'make tools css'" >&2; exit 1; }
+  echo "▶ build: web/static/app.css (missing or older than its sources in web/tailwind.css)"
   tailwindcss -i "$ROOT/web/tailwind.css" -o "$ROOT/web/static/app.css" --minify
 fi
 
 # The sherpa tag enables the cgo speech recognizer used by the transcription e2e.
-go build -tags sherpa -o "$WORK/iworkflow" ./cmd/iworkflow
+go build -p 2 -tags sherpa -o "$WORK/iworkflow" ./cmd/iworkflow
 # The irelay node binary: the relay nodes suite starts real node processes with it (relay_nodes.e2e.cjs).
 go build -p 2 -o "$WORK/irelay" ./cmd/irelay
 
@@ -166,6 +185,9 @@ REPO_STALE_DIALOG="$WORK/stale-dialog/project"; make_repo "$REPO_STALE_DIALOG"
 REPO_TERMINAL_KEYS="$WORK/terminal-keys/project"; make_repo "$REPO_TERMINAL_KEYS"
 REPO_TERMINAL_RECONNECT="$WORK/terminal-reconnect/project"; make_repo "$REPO_TERMINAL_RECONNECT"
 REPO_WORKSPACE_COLORS="$WORK/workspace-colors/project"; make_repo "$REPO_WORKSPACE_COLORS"
+# The task file search suite: its running task's project and one related project (the server refuses one root twice).
+REPO_TASK_FILE_SEARCH="$WORK/task-file-search/project"; make_repo "$REPO_TASK_FILE_SEARCH"
+REPO_TASK_FILE_SEARCH_RELATED="$WORK/task-file-search/related"; make_repo "$REPO_TASK_FILE_SEARCH_RELATED"
 
 # The login shell the agent probes run through (the server gets it as SHELL). While the flag exists, every probe waits
 # 4 s first, so a test can see a form before its agents are known (workspace_register_load.e2e.cjs creates and removes the
@@ -257,7 +279,7 @@ export WORK_TMP_DIR="$WORK/tmp" SMOKE_TMP_DIR="$WORK/tmp" PROOF_REPO="$REPO"
 export SMOKE_WORKTREES="$WORKTREES_DIR"
 export JIRA_MOCK_URL="http://127.0.0.1:$JIRA_MOCK_PORT" JIRA_MOCK_PORT
 export GITLAB_MOCK_URL="http://127.0.0.1:$GITLAB_MOCK_PORT" GITLAB_MOCK_PORT
-export REPO_GIT_CHANGES REPO_TASK_TABS REPO_TAB_STATE REPO_DIFF_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_STALE_DIALOG REPO_TERMINAL_KEYS REPO_TERMINAL_RECONNECT REPO_WORKSPACE_COLORS
+export REPO_GIT_CHANGES REPO_TASK_TABS REPO_TAB_STATE REPO_DIFF_TAB_STATE REPO_BG_JOBS REPO_TERMINAL REPO_UI REPO_STALE_DIALOG REPO_TERMINAL_KEYS REPO_TERMINAL_RECONNECT REPO_WORKSPACE_COLORS REPO_TASK_FILE_SEARCH REPO_TASK_FILE_SEARCH_RELATED
 export IWF_E2E_TARGET=go IWF_ASR_MODEL_DIR="$ASR_MODEL_DIR"
 # The SQLite file of the server (IWF_HOME/workspaces.db): suites that reset a stored preference read it from here.
 export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"

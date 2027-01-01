@@ -16,14 +16,19 @@ const TaskFileBodyLimit int64 = 3*models.MaxTaskFileBytes + 64*1024
 var ErrTaskFileTooLarge = errors.New("task file too large")
 
 // TaskFileForm is a request about one file of a task worktree: the scope the file is shown in, its path relative to
-// the worktree and, for a save, the new content, the digest of the content the editor loaded and the line ending of
-// that file ("crlf" or "lf").
+// the worktree and, for a save, the new content, the digest of the text the editor loaded (Base, for the unsaved
+// changes), the version of the file bytes it loaded (Version, checked against the file on disk before a save), the
+// version on disk the user chose to overwrite after a conflict (Overwrite), the line ending of that file ("crlf" or
+// "lf"), and whether the request is the periodic poll of the editor (Poll).
 type TaskFileForm struct {
-	Scope   string
-	Path    string
-	Content string
-	Base    string
-	EOL     string
+	Scope     string
+	Path      string
+	Content   string
+	Base      string
+	Version   string
+	Overwrite string
+	EOL       string
+	Poll      bool
 }
 
 // DecodeTaskFileForm reads the fields of a file request, from the query string or the form. The body is capped before
@@ -39,11 +44,14 @@ func DecodeTaskFileForm(w http.ResponseWriter, r *http.Request) (TaskFileForm, e
 		return TaskFileForm{}, fmt.Errorf("parse the file form: %w", err)
 	}
 	form := TaskFileForm{
-		Scope:   r.Form.Get("scope"),
-		Path:    r.Form.Get("path"),
-		Content: r.Form.Get("content"),
-		Base:    r.Form.Get("base"),
-		EOL:     r.Form.Get("eol"),
+		Scope:     r.Form.Get("scope"),
+		Path:      r.Form.Get("path"),
+		Content:   r.Form.Get("content"),
+		Base:      r.Form.Get("base"),
+		Version:   r.Form.Get("version"),
+		Overwrite: r.Form.Get("overwrite"),
+		EOL:       r.Form.Get("eol"),
+		Poll:      r.Form.Get("poll") == "1",
 	}
 	if len(form.Content) > models.MaxTaskFileBytes {
 		return form, ErrTaskFileTooLarge

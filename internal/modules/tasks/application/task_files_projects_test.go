@@ -52,7 +52,7 @@ func TestSaveTaskFileOfAContainerTaskWritesAndCommitsInTheRepoOfTheFirstSegment(
 			files := &fakeTaskFiles{}
 			committer := &fakeCommitter{committed: true}
 
-			committed, err := application.NewSaveTaskFile(multiProjectLifecycle(repo, projects), files, committer).Execute(context.Background(), task.ID, tt.rel, "fn b() {}")
+			committed, err := application.NewSaveTaskFile(multiProjectLifecycle(repo, projects), files, committer).Execute(context.Background(), task.ID, tt.rel, "fn b() {}", models.FileVersion(""), "")
 
 			require.NoError(t, err)
 			assert.True(t, committed)
@@ -72,7 +72,7 @@ func TestSaveTaskFileOfAContainerTaskRejectsAnUnknownRepoFolder(t *testing.T) {
 			files := &fakeTaskFiles{}
 			committer := &fakeCommitter{committed: true}
 
-			_, err := application.NewSaveTaskFile(multiProjectLifecycle(repo, projects), files, committer).Execute(context.Background(), task.ID, rel, "x")
+			_, err := application.NewSaveTaskFile(multiProjectLifecycle(repo, projects), files, committer).Execute(context.Background(), task.ID, rel, "x", models.FileVersion(""), "")
 
 			require.Equal(t, werrors.InvalidFilePath(rel), err)
 			assert.Empty(t, files.writes)
@@ -114,12 +114,13 @@ func TestTaskFilesOfASingleProjectTaskAreUnchanged(t *testing.T) {
 	committer := &fakeCommitter{committed: true}
 	lifecycle, _ := newLifecycle(repo)
 
-	_, err := application.NewSaveTaskFile(lifecycle, files, committer).Execute(context.Background(), task.ID, "demo/src/a.rs", "x")
+	_, err := application.NewSaveTaskFile(lifecycle, files, committer).Execute(context.Background(), task.ID, "demo/src/a.rs", "x", models.FileVersion(""), "")
 	require.NoError(t, err)
 	_, err = application.NewGetTaskFile(lifecycle, files).Execute(context.Background(), task.ID, "demo/src/a.rs")
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{task.WorktreePath + "|demo/src/a.rs|x"}, files.writes)
 	assert.Equal(t, []string{task.WorktreePath + "|edit demo/src/a.rs from diff view"}, committer.commits)
-	assert.Equal(t, []string{task.WorktreePath + "|demo/src/a.rs"}, files.reads)
+	// The save reads the file it checks before it writes, then the get reads it: both resolve to the same path.
+	assert.Equal(t, []string{task.WorktreePath + "|demo/src/a.rs", task.WorktreePath + "|demo/src/a.rs"}, files.reads)
 }

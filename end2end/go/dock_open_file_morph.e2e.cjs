@@ -122,8 +122,25 @@ module.exports = {
           const second = document.querySelectorAll('#dock .dock-group')[1];
           window.__mutations = [];
           window.__second = [...second.querySelectorAll('[data-dock-pane]')];
-          const observer = new MutationObserver((records) => window.__mutations.push(...records.map((r) => r.type + ':' + (r.attributeName || ''))));
-          for (const pane of window.__second) observer.observe(pane, { subtree: true, attributes: true, childList: true, characterData: true });
+          // Each mutation names its element, so a failure shows which pane changed and how.
+          const describe = (el) => (el.nodeType !== 1 ? el.nodeName : `${el.nodeName.toLowerCase()}${el.id ? '#' + el.id : ''}${String(el.getAttribute('class') || '').split(' ').filter(Boolean).slice(0, 2).map((c) => '.' + c).join('')}`);
+          // An open file editor polls its state every 2 s (S7: an external change shows at once), so a poll in the second group
+          // marks its own request and settle classes and refreshes its conflict status. Those class-only changes are the poll,
+          // not a tab switch; every other mutation of the second group still counts.
+          const pollOnly = (r) => r.type === 'attributes' && r.attributeName === 'class'
+            && (/htmx-/.test(r.oldValue || '') || /htmx-/.test(r.target.getAttribute?.('class') || '') || String(r.target.id || '').startsWith('pt-conflict-'));
+          // Two writes change nothing on screen: the same value again, and an empty class coming or going (class="" and no class
+          // render alike; observed here as a pane-side write while another tab was switched, source not traced). A missing
+          // attribute (null) is not an empty one otherwise: adding or removing hidden, open, inert or disabled changes what the
+          // user sees, so it counts.
+          const unchanged = (r) => {
+            if (r.type !== 'attributes') return false;
+            const now = r.target.getAttribute?.(r.attributeName) ?? null;
+            const emptyClass = r.attributeName === 'class' && ((r.oldValue === '' && now === null) || (r.oldValue === null && now === ''));
+            return r.oldValue === now || emptyClass;
+          };
+          const observer = new MutationObserver((records) => window.__mutations.push(...records.filter((r) => !pollOnly(r) && !unchanged(r)).map((r) => `${r.type}:${r.attributeName || ''}@${describe(r.target)} in ${r.target.parentElement ? describe(r.target.parentElement) : '-'} old=${r.oldValue ?? '-'} now=${r.target.getAttribute?.(r.attributeName) ?? '-'}`)));
+          for (const pane of window.__second) observer.observe(pane, { subtree: true, attributes: true, attributeOldValue: true, childList: true, characterData: true });
           window.__marker = 'alive';
         });
         const groups = await page.locator('#dock .dock-group').count();

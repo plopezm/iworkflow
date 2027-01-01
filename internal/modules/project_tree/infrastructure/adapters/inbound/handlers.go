@@ -79,11 +79,13 @@ func (h *Handlers) Routes(r chi.Router) {
 }
 
 // errorStatus is the HTTP status of a failure: missing things are 404, bad input is 400, a commit git
-// refused is 422, and infrastructure failures are 500.
+// refused is 422, a save over a file that changed is 409, and infrastructure failures are 500.
 func errorStatus(err error) int {
 	switch {
 	case errors.Is(err, treeerrors.WorkspaceNotFound()), errors.Is(err, treeerrors.PathNotFound("")):
 		return http.StatusNotFound
+	case errors.Is(err, treeerrors.FileConflict("")):
+		return http.StatusConflict
 	case errors.Is(err, treeerrors.CommitFailed("")):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, treeerrors.IO("")), errors.Is(err, treeerrors.WorkspaceLookup("")):

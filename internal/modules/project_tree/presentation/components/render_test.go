@@ -141,7 +141,7 @@ func TestSectionTitleCountsItsRows(t *testing.T) {
 }
 
 func TestFileEditorIsAFormOverTheCodeEditorContract(t *testing.T) {
-	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "hola\n", Loaded: "hola\n"}
+	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "hola\n", Version: models.FileVersion("hola\n"), Base: state.ContentDigest("hola\n")}
 
 	body := render(t, FileEditor(view))
 
@@ -156,7 +156,7 @@ func TestFileEditorIsAFormOverTheCodeEditorContract(t *testing.T) {
 }
 
 func TestDirtyEditorEnablesSaveAndSaysSo(t *testing.T) {
-	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "otro\n", Loaded: "hola\n"}
+	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "otro\n", Version: models.FileVersion("hola\n")}
 
 	body := render(t, FileToolbar(view, false))
 
@@ -167,11 +167,11 @@ func TestDirtyEditorEnablesSaveAndSaysSo(t *testing.T) {
 func TestFileStateUpdateReplacesToolbarAndGutterOutOfBand(t *testing.T) {
 	base := "hola\n"
 	view := state.FileView{
-		Scope:  workspace(),
-		Path:   "README.md",
-		Draft:  "hola\nlínea nueva\n",
-		Loaded: "hola\n",
-		Marks:  state.MarksFor(&base, "hola\nlínea nueva\n"),
+		Scope:   workspace(),
+		Path:    "README.md",
+		Draft:   "hola\nlínea nueva\n",
+		Version: models.FileVersion("hola\n"),
+		Marks:   state.MarksFor(&base, "hola\nlínea nueva\n"),
 	}
 
 	body := render(t, FileStateUpdate(view))
@@ -182,7 +182,7 @@ func TestFileStateUpdateReplacesToolbarAndGutterOutOfBand(t *testing.T) {
 }
 
 func TestFileEditorShowsTheSaveErrorAndKeepsTheDraft(t *testing.T) {
-	view := state.FileView{Scope: workspace(), Path: "x", Draft: "mi texto", Loaded: "viejo", Error: "ruta inválida: x"}
+	view := state.FileView{Scope: workspace(), Path: "x", Draft: "mi texto", Version: models.FileVersion("viejo"), Error: "ruta inválida: x"}
 
 	body := render(t, FileEditor(view))
 
@@ -208,7 +208,7 @@ func TestGutterNumbersTheDraftLinesWithTheirMarks(t *testing.T) {
 }
 
 func TestMarkdownFileEditorOffersTheCodeRenderedSwitch(t *testing.T) {
-	view := state.FileView{Scope: workspace(), Path: "docs/README.md", Draft: "# t\n", Loaded: "# t\n"}
+	view := state.FileView{Scope: workspace(), Path: "docs/README.md", Draft: "# t\n", Version: models.FileVersion("# t\n")}
 
 	body := render(t, FileEditor(view))
 
@@ -220,7 +220,7 @@ func TestMarkdownFileEditorOffersTheCodeRenderedSwitch(t *testing.T) {
 }
 
 func TestOtherFileEditorsHaveNoMarkdownSwitch(t *testing.T) {
-	view := state.FileView{Scope: workspace(), Path: "main.go", Draft: "x", Loaded: "x"}
+	view := state.FileView{Scope: workspace(), Path: "main.go", Draft: "x", Version: models.FileVersion("x")}
 
 	body := render(t, FileEditor(view))
 
@@ -230,9 +230,33 @@ func TestOtherFileEditorsHaveNoMarkdownSwitch(t *testing.T) {
 }
 
 func TestMarkdownPreviewCarriesItsFailureMessage(t *testing.T) {
-	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "x", Loaded: "x"}
+	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "x", Version: models.FileVersion("x")}
 
 	body := render(t, FileEditor(view))
 
 	assert.Contains(t, body, `data-md-error="No se pudo cargar la vista renderizada.`)
+}
+
+// The poll asks the state every two seconds and morphs what it answers: a periodic refresh never swaps flat (AGENTS.md).
+func TestFilePollTriggerPollsEveryTwoSecondsWithMorph(t *testing.T) {
+	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "x", Version: models.FileVersion("x")}
+
+	body := render(t, FilePollTrigger(view))
+
+	assert.Contains(t, body, `hx-trigger="every 2s"`)
+	assert.Contains(t, body, `hx-swap="morph:innerHTML"`)
+	assert.Contains(t, body, `hx-sync="this:replace"`)
+	assert.Contains(t, body, `hx-vals="{&#34;poll&#34;:&#34;1&#34;}"`, "the poll is told apart from typing")
+}
+
+// The conflict notice travels out of band, morphed, and offers both ways out.
+func TestFileConflictSlotMorphsANoticeWithReloadAndOverwrite(t *testing.T) {
+	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "x", Version: models.FileVersion("x"), Conflict: models.FileVersion("agente")}
+
+	body := render(t, FileConflictSlot(view, true))
+
+	assert.Contains(t, body, `hx-swap-oob="morph"`)
+	assert.Contains(t, body, "Recargar y descartar")
+	assert.Contains(t, body, "Sobrescribir")
+	assert.Contains(t, body, `&#34;overwrite&#34;:&#34;`+models.FileVersion("agente")+`&#34;`)
 }

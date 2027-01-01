@@ -28,3 +28,16 @@ var (
 	msgCommit         = i18n.Msg{En: "Commit", Es: "Commit", Zh: "提交", De: "Commit", Fr: "Commit"}
 	msgCommitMessage  = i18n.Msg{En: "Commit message", Es: "Mensaje del commit", Zh: "提交信息", De: "Commit-Nachricht", Fr: "Message de commit"}
 )
+
+// Texts of the conflict notice of an editor. They are shown when the file changed on disk after the editor loaded it.
+var (
+	msgFileConflict = i18n.Msg{
+		En: "The file changed on disk after the editor opened it. Nothing was saved.",
+		Es: "El fichero cambió en disco después de abrir el editor. No se ha guardado nada.",
+		Zh: "文件在编辑器打开后已在磁盘上被修改。尚未保存任何内容。",
+		De: "Die Datei wurde auf dem Datenträger geändert, nachdem der Editor sie geöffnet hat. Es wurde nichts gespeichert.",
+		Fr: "Le fichier a été modifié sur le disque après l’ouverture de l’éditeur. Rien n’a été enregistré.",
+	}
+	msgReloadDiscard = i18n.Msg{En: "Reload and discard", Es: "Recargar y descartar", Zh: "重新加载并放弃", De: "Neu laden und verwerfen", Fr: "Recharger et abandonner"}
+	msgOverwrite     = i18n.Msg{En: "Overwrite", Es: "Sobrescribir", Zh: "覆盖", De: "Überschreiben", Fr: "Écraser"}
+)

@@ -50,6 +50,8 @@ type GitHandler struct {
 	copyBody func(dst io.Writer, src io.Reader) (int64, error)
 	// failpoint, when set, runs at named steps of a worktree create so tests can fail it after partial progress.
 	failpoint func(step string) error
+	// symbols answers the symbol route. Nil means the node does not serve the route.
+	symbols SymbolIndex
 }
 
 // NewGitHandler returns the handler for the roots the node may work inside, with the limits it enforces. Failures the
@@ -79,6 +81,10 @@ func (h *GitHandler) Mount(mux *http.ServeMux) {
 	mux.Handle("POST "+relayproto.GitWorktreeFilesPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeFiles)))
 	mux.Handle("POST "+relayproto.GitWorktreeSearchPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeSearch)))
 	mux.Handle("POST "+relayproto.GitWorktreeImagePath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeImage)))
+	mux.Handle("POST "+relayproto.GitWorktreeWritePath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeWrite)))
+	if h.symbols != nil {
+		mux.Handle("POST "+relayproto.GitWorktreeSymbolsPath, relayproto.RequireVersion(http.HandlerFunc(h.worktreeSymbols)))
+	}
 }
 
 func (h *GitHandler) receiveBundle(w http.ResponseWriter, r *http.Request) {

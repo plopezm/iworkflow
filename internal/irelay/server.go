@@ -39,6 +39,20 @@ type Option func(*nodeOptions)
 
 type nodeOptions struct {
 	agentBins map[string]string
+	symbols   SymbolIndex
+}
+
+// SymbolIndex finds the declarations of a task worktree by approximate name. The composition root of the node binds the
+// project_tree symbol searcher to it, so this package never imports a module. A node built without an index does not serve
+// the symbol route.
+type SymbolIndex interface {
+	// Search returns at most limit declarations under root whose names approximately match text, best match first.
+	Search(ctx context.Context, root string, text string, limit int) ([]relayproto.WorktreeSymbol, error)
+}
+
+// WithSymbolIndex gives the node the index that answers the symbol route.
+func WithSymbolIndex(index SymbolIndex) Option {
+	return func(o *nodeOptions) { o.symbols = index }
 }
 
 // WithAgentBins gives the agent programs the operator's paths (irelay --agent-bin name=path): a launch of name runs the file
@@ -66,7 +80,9 @@ func NewHandler(identity relayproto.Identity, roots Roots, limits Limits, hub *E
 	mux := http.NewServeMux()
 	mux.Handle(relayproto.HelloPath, relayproto.HelloHandler(identity))
 	NewAgentProgramsHandler(programs).Mount(mux)
-	NewGitHandler(roots, limits, logger).Mount(mux)
+	git := NewGitHandler(roots, limits, logger)
+	git.symbols = cfg.symbols
+	git.Mount(mux)
 	terminal := NewTerminalHandler(roots, logger)
 	terminal.programs = programs
 	terminal.Mount(mux)

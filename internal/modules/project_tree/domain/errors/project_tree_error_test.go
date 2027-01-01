@@ -23,6 +23,16 @@ func TestErrorTextsKeepTheRustWording(t *testing.T) {
 	require.Equal(t, "no se pudo hacer commit: nada", treeerrors.CommitFailed("nada").Error())
 	require.Equal(t, "error de lectura del directorio: boom", treeerrors.IO("boom").Error())
 	require.Equal(t, "error al buscar el workspace: boom", treeerrors.WorkspaceLookup("boom").Error())
+	require.Equal(t, "el fichero cambió después de abrir el editor", treeerrors.FileConflict("v").Error())
+}
+
+func TestFileConflictCarriesTheVersionOnDisk(t *testing.T) {
+	var err error = treeerrors.FileConflict("abc")
+
+	require.ErrorIs(t, err, treeerrors.FileConflict(""))
+	var conflict treeerrors.Error
+	require.True(t, errors.As(err, &conflict))
+	require.Equal(t, "abc", conflict.Detail())
 }
 
 func TestErrorsMatchByKindWhateverTheDetail(t *testing.T) {

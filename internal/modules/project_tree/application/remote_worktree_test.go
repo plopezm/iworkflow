@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -99,6 +100,7 @@ type nodeSpy struct {
 	files   []string
 	content models.ContentResult
 	image   models.ProjectImage
+	symbols []models.Symbol
 	err     error
 }
 
@@ -135,6 +137,16 @@ func (n *nodeSpy) CheckImage(_ context.Context, scope models.ProjectScope, relat
 func (n *nodeSpy) ReadImage(_ context.Context, scope models.ProjectScope, relative string) (models.ProjectImage, error) {
 	n.log.add("node.readImage(%s,%s)", scope.Wire(), relative)
 	return n.image, n.err
+}
+
+func (n *nodeSpy) WriteFile(_ context.Context, scope models.ProjectScope, relative string, _ string, version string, overwrite string) error {
+	n.log.add("node.write(%s,%s,%s,%s)", scope.Wire(), relative, version, overwrite)
+	return n.err
+}
+
+func (n *nodeSpy) SearchSymbols(_ context.Context, scope models.ProjectScope, query models.SymbolQuery) ([]models.Symbol, error) {
+	n.log.add("node.symbols(%s,%s,%d)", scope.Wire(), query.Text(), query.Limit())
+	return n.symbols, n.err
 }
 
 // nodeTask is the task whose root is on a node: one fixed identifier, so the expected calls can name it.
@@ -260,9 +272,6 @@ func TestSearchProjectContentOfANodeRootSearchesOnTheNode(t *testing.T) {
 func TestEveryWriteOfANodeRootIsRefused(t *testing.T) {
 	roots := func() *fakeWorkspaceRoots { return &fakeWorkspaceRoots{root: nodeRoot()} }
 	cases := map[string]func(log *callLog) error{
-		"save": func(log *callLog) error {
-			return application.NewWriteProjectFile(roots(), localSpy{log: log}).Execute(context.Background(), nodeScope(), "a.txt", "x")
-		},
 		"stage": func(log *callLog) error {
 			return application.NewStageProjectPaths(roots(), localSpy{log: log}).Execute(context.Background(), nodeScope(), []string{"a.txt"})
 		},
@@ -317,8 +326,8 @@ func TestLocalRootsNeverReachTheNode(t *testing.T) {
 		}, "local.files(/tmp/demo)"},
 		"search": {func(log *callLog, node *nodeSpy) error { return runLocalSearch(log, node, local()) }, "local.search(/tmp/demo)"},
 		"save": {func(log *callLog, node *nodeSpy) error {
-			return application.NewWriteProjectFile(local(), localSpy{log: log}).Execute(context.Background(), anyScope(), "a.txt", "x")
-		}, "local.write(/tmp/demo,a.txt)"},
+			return application.NewWriteProjectFile(local(), localSpy{log: log}, node).Execute(context.Background(), anyScope(), "a.txt", "x", models.FileVersion(""), "")
+		}, "local.read(/tmp/demo,a.txt) local.write(/tmp/demo,a.txt)"},
 		"stage": {func(log *callLog, node *nodeSpy) error {
 			return application.NewStageProjectPaths(local(), localSpy{log: log}).Execute(context.Background(), anyScope(), nil)
 		}, "local.stage(/tmp/demo)"},
@@ -338,7 +347,8 @@ func TestLocalRootsNeverReachTheNode(t *testing.T) {
 			node := &nodeSpy{log: log}
 
 			require.NoError(t, tc.run(log, node))
-			assert.Equal(t, []string{tc.want}, log.calls)
+			// want lists the calls in order, separated by spaces; a save reads the file it checks before it writes.
+			assert.Equal(t, strings.Fields(tc.want), log.calls)
 		})
 	}
 }
