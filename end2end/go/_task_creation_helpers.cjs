@@ -57,16 +57,17 @@ function makeRepo(prefix, { develop = false } = {}) {
 let registrations = 0;
 
 // Registers a fresh real git repo as a workspace from the Workspaces screen and waits until it is listed.
+// The form is posted as its own submit would post it (name, path, base branch): the registration form has its own suites, and
+// filling it for every repo of a test cost seconds each. The workspace must be listed before this returns.
 async function registerRepo(ctx, prefix, opts = {}) {
   registrations += 1;
   const name = `tc-${prefix}-${tag}-${registrations}`;
   const dir = makeRepo(name, opts);
+  const response = await ctx.page.request.post(`${process.env.SMOKE_BASE_URL}/workspaces/register`, {
+    form: { name, path: dir, base_branch: 'main' },
+  });
+  ctx.assert(response.ok(), `registrar ${name} respondió ${response.status()}`);
   await ctx.goto('/workspaces');
-  await ctx.page.getByRole('button', { name: /Nuevo workspace/ }).first().click();
-  await ctx.page.getByLabel('Nombre').first().fill(name);
-  await ctx.page.getByLabel(/^Ruta absoluta/).first().fill(dir);
-  await ctx.page.getByLabel(/Rama base/).first().fill('main');
-  await ctx.page.getByRole('button', { name: /Registrar|Register/ }).first().click();
   await ctx.page.getByText(name).first().waitFor({ timeout: 12000 });
   return { name, dir };
 }

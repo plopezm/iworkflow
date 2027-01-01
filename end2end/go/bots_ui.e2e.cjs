@@ -65,19 +65,15 @@ async function createBotWithPrompt(ctx, { name, prompt, paused = false }) {
   await waitNotice(ctx, 'Bot creado.');
 }
 
-// clearBots deletes every bot the list shows, each from its settings tab with its own delete action, so the empty state can be
-// seen. It reloads the list after each deletion and fails when a bot is still there after many rounds.
+// clearBots removes every bot the list shows, with the route its Eliminar button posts to (helpers.removeBot), so the empty state
+// can be seen. The deletion from the page is checked by the suites that test it. A bot that stays fails the step: the empty-state
+// checks need an empty list. Going through the UI took a round trip per bot and cost most of this suite's run time.
 async function clearBots(ctx) {
-  for (let round = 0; round < 200; round += 1) {
-    await openBotList(ctx);
-    const cards = visible(ctx, '[data-bots-list] [data-bot]');
-    if ((await cards.count()) === 0) return;
-    await cards.first().getByRole('link').click();
-    await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
-    await visible(ctx, '[data-bot-delete]').getByRole('button', { name: 'Eliminar', exact: true }).click();
-    await waitNotice(ctx, 'Bot eliminado.');
-  }
-  throw new Error('la lista sigue con bots tras borrar 200 veces');
+  await openBotList(ctx);
+  for (const row of await helpers.botRows(ctx)) await helpers.removeBot(ctx, row.id);
+  await openBotList(ctx);
+  const left = await visible(ctx, '[data-bots-list] [data-bot]').count();
+  if (left > 0) throw new Error(`siguen ${left} bots tras borrarlos`);
 }
 
 // The bots list's page, in the tab of the list. A test marks it after the load, then checks every step.
@@ -329,12 +325,12 @@ module.exports = {
           await ctx.page.setViewportSize({ width, height });
           try {
             await openBotList(ctx);
-            await ctx.page.waitForTimeout(300);
+            await helpers.settle(ctx);
             await helpers.shot(ctx, `bots-ui-list-${tag}.png`);
             for (const [section, root, file] of [['providers', '[data-bots-providers]', 'providers'], ['permissions', '[data-bots-permissions]', 'permissions'], ['web', '[data-bots-web]', 'web']]) {
               await visible(ctx, `[data-bots-section="${section}"]`).click();
               await visible(ctx, root).waitFor({ timeout: 10000 });
-              await ctx.page.waitForTimeout(300);
+              await helpers.settle(ctx);
               await helpers.shot(ctx, `bots-ui-${file}-${tag}.png`);
             }
             await visible(ctx, '[data-bots-section="bots"]').click();
@@ -342,11 +338,11 @@ module.exports = {
             await visible(ctx, '[data-bots-list] [data-bot] a').first().click();
             await visible(ctx, '[data-bot-tabs]').waitFor({ timeout: 10000 });
             await visible(ctx, '[data-bot-chat]').waitFor({ timeout: 10000 });
-            await ctx.page.waitForTimeout(300);
+            await helpers.settle(ctx);
             await helpers.shot(ctx, `bots-ui-chat-${tag}.png`);
             await visible(ctx, '[data-bot-tabs]').getByRole('button', { name: 'Ajustes', exact: true }).click();
             await visible(ctx, '[data-bot-detail]').waitFor({ timeout: 10000 });
-            await ctx.page.waitForTimeout(300);
+            await helpers.settle(ctx);
             await helpers.shot(ctx, `bots-ui-settings-${tag}.png`);
           } finally {
             await ctx.page.setViewportSize(DESKTOP);
@@ -357,7 +353,7 @@ module.exports = {
           await ctx.page.setViewportSize({ width, height });
           await openBotList(ctx);
           await visible(ctx, '[data-bots-empty]').waitFor({ timeout: 10000 });
-          await ctx.page.waitForTimeout(300);
+          await helpers.settle(ctx);
           await helpers.shot(ctx, `bots-ui-empty-${tag}.png`);
         }
         await ctx.page.setViewportSize(DESKTOP);

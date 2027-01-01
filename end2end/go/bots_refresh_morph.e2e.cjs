@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const helpers = require('./_bots_helpers.cjs');
 
-const { visible, delay, markDocument, checkStep, createProvider, createBot, openBot, openBotTab, openBotList, botLink } = helpers;
+const { visible, delay, markDocument, checkStep, createProvider, createBot, openBot, openBotTab, openBotList, botLink, botRows, removeBot } = helpers;
 
 const TAG = Date.now().toString();
 const DB_PATH = process.env.IWF_E2E_DB_PATH;
@@ -74,14 +74,6 @@ async function clickTab(ctx, name) {
   throw new Error(`no hay pestaña "${name}"; hay: ${JSON.stringify(titles)}`);
 }
 
-// deleteBotFromItsPage opens the bot from the list, deletes it from its page and waits for the notice.
-async function deleteBotFromItsPage(ctx, name) {
-  await openBot(ctx, name);
-  // The dock can keep the pages of other bots visible, so the page of this bot is the one that is looked at.
-  await visible(ctx, '[data-bot-detail]').filter({ hasText: name }).getByRole('button', { name: 'Eliminar', exact: true }).last().click();
-  await ctx.page.getByText('Bot eliminado.').first().waitFor({ timeout: 10000 });
-}
-
 module.exports = {
   name: 'bots_refresh_morph',
   tests: [
@@ -93,16 +85,12 @@ module.exports = {
         // The suite shares one database, and a bot with a chat or a run in progress cannot be deleted (left by other
         // modules). The other bots are removed where they can be, so the list can end with this bot alone. When some
         // stay, the step still checks that the deleted bot is gone and that the list does not say it is empty.
+        // One request per bot the list shows, with no wait: the ones that cannot be deleted answer at once and stay.
         await openBotList(ctx);
-        const tried = new Set();
-        for (let attempt = 0; attempt < 200; attempt++) {
-          const names = await visible(ctx, '[data-bots-list] [data-bot]').evaluateAll((rows) => rows.map((row) => row.querySelector('a')?.textContent.trim() || ''));
-          const other = names.find((name) => name !== BOT_LAST && !tried.has(name));
-          if (!other) break;
-          tried.add(other);
-          await deleteBotFromItsPage(ctx, other).catch(() => {});
-          await openBotList(ctx);
+        for (const row of await botRows(ctx)) {
+          if (row.name !== BOT_LAST) await removeBot(ctx, row.id);
         }
+        await openBotList(ctx);
 
         await openBotList(ctx);
         await markDocument(ctx);

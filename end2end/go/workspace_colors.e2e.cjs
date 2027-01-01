@@ -88,13 +88,16 @@ async function openEdit(ctx) {
   await ctx.goto('/workspaces');
   await card(page).getByRole('link', { name: /Editar|Edit/ }).first().click();
   await page.locator('form[class*="card"], form.card').getByLabel('Nombre').first().waitFor({ timeout: 10000 });
-  await page.waitForTimeout(400);
+  // The form is ready when no htmx request or swap is left on it (its fields are bound after the load).
+  await page.waitForFunction(() => !document.querySelector('.htmx-request, .htmx-settling, .htmx-swapping'));
 }
 
 async function saveEdit(ctx) {
   const { page } = ctx;
+  // Registered before the click, so the answer to the save cannot be missed; the list is then checked with its own wait.
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/workspaces\/[^/]+\/update$/.test(new URL(r.url()).pathname));
   await page.locator('form[class*="card"], form.card').getByRole('button', { name: /Guardar cambios|Save changes/ }).first().click();
-  await page.waitForTimeout(1200);
+  await saved;
 }
 
 async function setTheme(ctx, want) {
@@ -104,7 +107,8 @@ async function setTheme(ctx, want) {
     const stored = await page.evaluate(() => document.documentElement.getAttribute('data-theme-mode'));
     if (stored === want) break;
     await page.locator('[data-theme-cycle]:visible').first().click();
-    await page.waitForTimeout(200);
+    // The cycle moves the mode on: the next click starts from the mode this one stored.
+    await page.waitForFunction((previous) => document.documentElement.getAttribute('data-theme-mode') !== previous, stored);
   }
   const stored = await page.evaluate(() => document.documentElement.getAttribute('data-theme-mode'));
   ctx.assert(stored === want, `tema persistido esperado ${want}, obtenido ${stored}`);
@@ -270,11 +274,10 @@ module.exports = {
         // Registered before the click, so the answer to the save cannot be missed; the reload waits for it.
         const appearanceSaved = page.waitForResponse((r) => new URL(r.url()).pathname === '/preferences/appearance' && r.request().method() === 'POST');
         await page.locator('[data-palette-choice="ocean"]').first().click();
-        await page.waitForTimeout(200);
-        const palette = await page.evaluate(() => document.documentElement.getAttribute('data-palette'));
-        ctx.assert(palette === 'ocean', `data-palette esperado ocean, obtenido ${palette}`);
         const answer = await appearanceSaved;
         ctx.assert(answer.ok(), `POST /preferences/appearance respondió ${answer.status()}`);
+        const palette = await page.evaluate(() => document.documentElement.getAttribute('data-palette'));
+        ctx.assert(palette === 'ocean', `data-palette esperado ocean, obtenido ${palette}`);
         await page.reload();
         const storedPalette = await page.evaluate(() => document.documentElement.getAttribute('data-palette'));
         ctx.assert(storedPalette === 'ocean', `paleta persistida en el servidor esperada ocean, obtenida ${storedPalette}`);

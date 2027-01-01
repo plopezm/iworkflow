@@ -41,6 +41,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { typeInEditor } = require('./go/_code_editor_helpers.cjs');
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
 
@@ -359,19 +360,20 @@ module.exports = {
         await editLink.click();
 
         // Editar el texto en el editor de código y guardar.
-        const editor = ctx.page.getByLabel('Contenido del fichero').first();
-        await editor.waitFor({ timeout: 12000 });
+        // CodeMirror: the text is typed into its .cm-content. The textarea of the editor is hidden and follows it, so the label
+        // of the textarea never becomes visible.
+        await ctx.page.locator('[data-code-mount] .cm-content').first().waitFor({ state: 'visible', timeout: 12000 });
         const edited = `# Editado ${tag}\nlínea nueva\n`;
         // htmx binds the editor's change trigger (hx-post on input) once the tab shows it: an input fired before that is
         // lost, and the server never hears of the draft (the same race branch_manager documents). Type again until the
         // server answers with the unsaved-changes label; the final wait below still fails the test if it never does.
         const unsaved = ctx.page.getByText('Cambios sin guardar').first();
-        await editor.fill(edited);
+        await typeInEditor(ctx.page, edited);
         for (let attempt = 0; attempt < 3 && !(await unsaved.isVisible().catch(() => false)); attempt++) {
           await unsaved.waitFor({ timeout: 3000 }).catch(() => {});
           if (await unsaved.isVisible().catch(() => false)) break;
-          await editor.fill('');
-          await editor.fill(edited);
+          await typeInEditor(ctx.page, '');
+          await typeInEditor(ctx.page, edited);
         }
         await unsaved.waitFor({ timeout: 8000 });
         await shot('2_editor_unsaved_changes');
@@ -390,11 +392,10 @@ module.exports = {
 
         // Recargar la pestaña desde disco: el texto guardado debe persistir.
         await ctx.goto(href);
-        const reloaded = ctx.page.getByLabel('Contenido del fichero').first();
-        await reloaded.waitFor({ timeout: 12000 });
+        const field = ctx.page.locator('form[id^="agents-edit-"] textarea[data-code-editor]').first();
+        await field.waitFor({ state: 'attached', timeout: 12000 });
         const start = Date.now();
         // The editor's .cm-content has no line breaks in its text: the form field it mirrors holds the exact saved text.
-        const field = ctx.page.locator('form[id^="agents-edit-"] textarea[data-code-editor]').first();
         const expected = `# Editado ${tag}\nlínea nueva`;
         let value = '';
         while (Date.now() - start < 10000) {

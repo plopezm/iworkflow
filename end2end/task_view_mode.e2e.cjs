@@ -28,8 +28,6 @@ function uniqueGitRepo(prefix) {
   return dir;
 }
 
-async function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
-
 // Full-page screenshot of the current page, numbered so the order of the steps reads from the file names.
 async function shot(ctx, name) {
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -63,14 +61,14 @@ async function setDefaultMode(ctx, value) {
   await select.selectOption(value);
   const response = await saved;
   ctx.assert(response.status() === 200, `guardar el modo por defecto respondió ${response.status()}`);
-  await ctx.page.waitForTimeout(300);
+  await ctx.page.waitForFunction(() => !document.querySelector('.htmx-request, .htmx-settling, .htmx-swapping'));
 }
 
 async function openBoard(ctx, name) {
   await ctx.goto('/');
   await ctx.page.locator('#board-sidebar').getByRole('link', { name }).first().click();
   await ctx.page.locator('[id^="board-list-"]:visible').waitFor({ timeout: 10000 });
-  await sleep(300);
+  await ctx.page.waitForFunction(() => !document.querySelector('.htmx-request, .htmx-settling, .htmx-swapping'));
 }
 
 // The id of the task whose card shows the prompt (the card holds the task whatever its status is).

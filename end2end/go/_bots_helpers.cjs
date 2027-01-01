@@ -252,6 +252,22 @@ async function openBotTab(ctx, label, root) {
   await settle(ctx);
 }
 
+// botRows reads the bots the list shows, with their names and ids, from the list that is on the screen.
+async function botRows(ctx) {
+  return visible(ctx, '[data-bots-list] [data-bot]').evaluateAll((items) => items.map((item) => {
+    const link = item.querySelector('a');
+    return { name: link?.textContent.trim() || '', href: link?.getAttribute('href') || '' };
+  })).then((rows) => rows.map((row) => ({ name: row.name, id: idFromHref(row.href) })));
+}
+
+// removeBot deletes a bot with the route its page's Eliminar button posts to, without opening the page. It is cleanup for a test
+// that needs the list empty, not what the test checks: a bot that cannot be deleted (a chat or a run in progress) answers with
+// its reason and stays. It returns whether the bot is gone.
+async function removeBot(ctx, id) {
+  const response = await ctx.page.request.post(`${BASE}/bots/bot/${encodeURIComponent(id)}/delete`);
+  return (await response.text()).includes('Bot eliminado.');
+}
+
 // modelCalls is how many chat calls the fake model served: a refused message must not reach it.
 async function modelCalls() {
   const response = await fetch(`${MODEL_CONTROL}/_requests`);
@@ -294,6 +310,8 @@ module.exports = {
   newBotButton,
   openBot,
   openBotTab,
+  botRows,
+  removeBot,
   modelCalls,
   modelPosts,
 };

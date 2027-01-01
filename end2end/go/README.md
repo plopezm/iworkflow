@@ -33,6 +33,12 @@ In Go mode the runner uses `end2end/go/<module>.e2e.cjs` when it exists. A root 
 name is replaced. Root modules without a Go copy still run, so their failures show the gaps.
 `settings`, `terminal`, `tasks`, `jira` and `agents_files` are root modules.
 
+## Time limits and timing report
+
+Each test has a time limit (`IWF_E2E_TEST_TIMEOUT_MS`, default 180000 ms). A test over its limit fails on its own: its context
+is closed and the run goes on. No test is retried. Every page wait defaults to 30 s (`SMOKE_TIMEOUT_MS` overrides it). The runner
+ends with a timing report: the wall time, the slowest tests and the slowest modules (the sum of their tests).
+
 ## Run directory and logs
 
 Every run keeps its evidence in a run directory, printed on exit as `▶ run logs kept in: <dir>`:

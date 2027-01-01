@@ -32,7 +32,8 @@ module.exports = {
           await H.closePicker(ctx);
 
           await H.chosenRow(ctx, id).waitFor({ state: 'visible', timeout: 10000 });
-          await H.sleep(1500);
+          // The failure shows its box once the request has failed, and the spinner is gone by then.
+          await errorBox(ctx, id).waitFor({ state: 'visible', timeout: 10000 });
           ctx.assert(await anySpinner(ctx, id).count() === 0, 'el spinner de "Cargando ramas…" sigue visible tras fallar la petición');
           ctx.assert(await projectBranch(ctx, id).count() === 0, 'no debe haber select de rama si la carga falló');
           await errorBox(ctx, id).waitFor({ state: 'visible', timeout: 5000 });
@@ -45,14 +46,16 @@ module.exports = {
           await ctx.page.unroute(PROJECT_BRANCHES).catch(() => {});
         }
 
-        // The retry button sends the load again (the route no longer fails).
+        // The retry button sends the load again (the route no longer fails). The select it shows asks for the remotes
+        // (refresh=1) and keeps its own spinner until that answer: the answer is waited for, registered before the click.
+        const remotesRead = ctx.page.waitForResponse((r) => r.url().includes('/board/tasks/branches') && r.url().includes('refresh=1'), { timeout: 40000 })
+          .then(() => true, () => false);
         await errorBox(ctx, id).getByRole('button', { name: 'Reintentar' }).click();
         await projectBranch(ctx, id).waitFor({ state: 'visible', timeout: 15000 });
         const options = await projectBranch(ctx, id).locator('option').allTextContents();
         ctx.assert(options.some((o) => o.includes('develop')), `la rama develop no está entre las opciones: ${options.join(', ')}`);
-        // The select reads the remotes in the background (its own spinner, by design): wait for that to end.
-        await H.sleep(1500);
-        for (const end = Date.now() + 40000; Date.now() < end && (await anySpinner(ctx, id).count()) > 0;) await H.sleep(250);
+        ctx.assert(await remotesRead, 'no llegó la lectura de remotos del select de rama');
+        await anySpinner(ctx, id).waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
         ctx.assert(await anySpinner(ctx, id).count() === 0, 'el spinner sigue visible tras cargar las ramas');
         await H.revealBlock(ctx, H.chosenRow(ctx, id));
         await H.shot(ctx, 'branchfail-02-retried-loaded.png');
@@ -103,12 +106,16 @@ module.exports = {
         await ctx.page.route(PROJECT_BRANCHES, (route) =>
           route.request().url().includes('refresh=1') ? route.abort('failed') : route.continue());
         try {
+          // Registered before the picker opens: the refresh that fails is the event the test waits for.
+          const refreshFailed = ctx.page.waitForEvent('requestfailed', { predicate: (r) => r.url().includes('refresh=1'), timeout: 15000 })
+            .then(() => true, () => false);
           await H.openPicker(ctx);
           await H.chooseMode(ctx, id, 'edit');
           await H.closePicker(ctx);
 
           await projectBranch(ctx, id).waitFor({ state: 'visible', timeout: 15000 });
-          await H.sleep(1500);
+          ctx.assert(await refreshFailed, 'no llegó la petición de refresco de ramas');
+          await anySpinner(ctx, id).waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
           ctx.assert(await projectBranch(ctx, id).count() === 1, 'el select de rama se perdió tras fallar el refresco');
           ctx.assert(await anySpinner(ctx, id).count() === 0, 'el spinner sigue visible tras fallar el refresco');
           await H.revealBlock(ctx, H.chosenRow(ctx, id));

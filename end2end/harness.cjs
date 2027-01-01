@@ -7,8 +7,23 @@ const { chromium } = require(
 
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:7777';
 const LANG = process.env.SMOKE_LANG || 'es';
+// Default for every wait of a page (Playwright's actions, locators and navigations). One value for the suite: a wait that
+// only runs slowly under load must not fail at a shorter limit. SMOKE_TIMEOUT_MS overrides it.
+const TIMEOUT = Number(process.env.SMOKE_TIMEOUT_MS) || 30000;
 
 let browser;
+
+// Ready when the document has loaded and htmx has no request, settle or swap in flight. The fixed 400 ms this replaces was there
+// for htmx's load-triggered requests and their swaps: those start before the load event, so the flags are up by then. A page
+// without htmx has none of them and is ready at once. A stream (SSE) is not part of it: a test that needs a stream's content
+// waits for that content itself.
+async function waitReady(page) {
+  await page.waitForFunction(
+    () => document.readyState === 'complete' && !document.querySelector('.htmx-request, .htmx-settling, .htmx-swapping'),
+    null,
+    { timeout: TIMEOUT },
+  );
+}
 
 // Launch the shared browser (call once; runner owns its lifetime).
 async function launchBrowser() {
@@ -31,6 +46,8 @@ async function makePage() {
   await ctx.addCookies([{ name: 'iw-lang', value: LANG, url: BASE }]);
 
   const page = await ctx.newPage();
+  page.setDefaultTimeout(TIMEOUT);
+  page.setDefaultNavigationTimeout(TIMEOUT);
   const problems = [];
   // The suite auto-accepts confirm dialogs (matches the smoke). A test that needs
   // to reject/inspect one removes the default listener and sets its own (below).
@@ -87,7 +104,7 @@ async function makePage() {
   const goto = async (path) => {
     const abs = BASE + (path.startsWith('/') ? path : '/' + path);
     await page.goto(abs, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(400);
+    await waitReady(page);
     return page;
   };
 
@@ -125,4 +142,4 @@ async function makePage() {
   };
 }
 
-module.exports = { BASE, launchBrowser, makePage, LANG };
+module.exports = { BASE, TIMEOUT, launchBrowser, makePage, waitReady, LANG };
