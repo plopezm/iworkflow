@@ -212,6 +212,7 @@ func TestInstallRequiresTheLock(t *testing.T) {
 	inst := r.install(t)
 	assert.Contains(t, pip, "pip install")
 	assert.Contains(t, pip, "--require-hashes")
+	assert.Contains(t, pip, "--no-cache-dir", "pip writes no cache under the user's home")
 	assert.Contains(t, pip, "-r "+filepath.Join(inst.folder, lockFile))
 	lock, err := os.ReadFile(filepath.Join(inst.folder, lockFile))
 	require.NoError(t, err)

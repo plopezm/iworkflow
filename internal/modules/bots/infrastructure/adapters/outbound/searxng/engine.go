@@ -332,7 +332,7 @@ func (e *Engine) build(ctx context.Context, inst install) (err error) {
 		return fmt.Errorf("write the requirements lock: %w", err)
 	}
 	// --require-hashes refuses anything that is not in the lock.
-	pip := watchedArgs(script, "pip", "install", "--disable-pip-version-check", "-q", "--require-hashes", "-r", lock)
+	pip := watchedArgs(script, "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "-q", "--require-hashes", "-r", lock)
 	if _, err := run(ctx, inst.folder, inst.venvPython(), pip...); err != nil {
 		return fmt.Errorf("install the requirements: %w", err)
 	}
