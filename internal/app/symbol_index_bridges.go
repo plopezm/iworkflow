@@ -19,8 +19,10 @@ const symbolIndexLookupTimeout time.Duration = 5 * time.Second
 // symbolIndex is the part of the symbol index of the project tree that the composition root signals.
 type symbolIndex interface {
 	Changed(root string)
+	Prewarm(root string)
 	Release(root string)
 	Forget(root string)
+	Loaded() []string
 }
 
 // symbolIndexLookups are the reads the bridge makes of the tasks and workspaces modules.
@@ -28,6 +30,8 @@ type symbolIndexLookups struct {
 	task          func(ctx context.Context, id tasksmodels.TaskID) (tasksmodels.Task, error)
 	tasksOf       func(ctx context.Context, workspaceID string) ([]tasksmodels.Task, error)
 	workspacePath func(ctx context.Context, workspaceID string) (string, error)
+	// workspaceIDOf finds the workspace whose path is the given root. An unknown root has no identifier.
+	workspaceIDOf func(ctx context.Context, path string) (string, error)
 }
 
 // newSymbolIndexLookups reads the lookups of the bridge from the tasks and workspaces modules.
@@ -36,6 +40,18 @@ func newSymbolIndexLookups(tasks *tasksdi.Module, workspaces *workspacesdi.Modul
 		task: tasks.Get.Execute,
 		tasksOf: func(ctx context.Context, workspaceID string) ([]tasksmodels.Task, error) {
 			return tasks.List.Execute(ctx, &workspaceID)
+		},
+		workspaceIDOf: func(ctx context.Context, path string) (string, error) {
+			all, err := workspaces.List.Execute(ctx)
+			if err != nil {
+				return "", fmt.Errorf("list the workspaces of the symbol index: %w", err)
+			}
+			for _, found := range all {
+				if found.Path == path {
+					return found.ID.String(), nil
+				}
+			}
+			return "", nil
 		},
 		workspacePath: func(ctx context.Context, workspaceID string) (string, error) {
 			id, err := workspacesmodels.ParseWorkspaceID(workspaceID)
@@ -72,12 +88,25 @@ func (b *symbolIndexBridge) taskEnded(id tasksmodels.TaskID) {
 	defer cancel()
 	task, err := b.lookups.task(ctx, id)
 	if err != nil {
+		// A removed task is gone from the tasks before this runs, so its workspace is found among the loaded indexes.
+		b.releaseLoadedWithoutTasks(ctx)
 		return
 	}
 	if task.WorktreePath != "" {
 		b.index.Changed(task.WorktreePath)
 	}
 	b.releaseIfEmpty(ctx, task.WorkspaceID)
+}
+
+// releaseLoadedWithoutTasks releases each loaded index whose workspace has no task left.
+func (b *symbolIndexBridge) releaseLoadedWithoutTasks(ctx context.Context) {
+	for _, root := range b.index.Loaded() {
+		workspaceID, err := b.lookups.workspaceIDOf(ctx, root)
+		if err != nil || workspaceID == "" {
+			continue
+		}
+		b.releaseIfEmpty(ctx, workspaceID)
+	}
 }
 
 // agentIdle is the listener of a task that becomes idle after its agent's turn: its worktree changed while the turn ran.
@@ -116,23 +145,28 @@ func (b *symbolIndexBridge) releaseIfEmpty(ctx context.Context, workspaceID stri
 	b.index.Release(path)
 }
 
-// symbolHooks runs the lifecycle hooks of the tasks and, after the post phase of a start or a finish, tells the repository
-// of the workspace changed: the worktree of a new task is checked out by then.
+// symbolHooks runs the lifecycle hooks of the tasks and, after the post phase of a start or a finish, signals the repository
+// of the workspace: a start prewarms its index (the worktree of the new task is checked out by then), a finish only changes it.
 type symbolHooks struct {
 	inner   tasksoutbound.LifecycleHooks
 	changed func(root string)
+	prewarm func(root string)
 }
 
 // withSymbolChanges wraps the lifecycle hooks of the tasks so that their post phase signals the workspace of the request.
-func withSymbolChanges(inner tasksoutbound.LifecycleHooks, changed func(root string)) tasksoutbound.LifecycleHooks {
-	return symbolHooks{inner: inner, changed: changed}
+func withSymbolChanges(inner tasksoutbound.LifecycleHooks, changed func(root string), prewarm func(root string)) tasksoutbound.LifecycleHooks {
+	return symbolHooks{inner: inner, changed: changed, prewarm: prewarm}
 }
 
 // Run runs the hooks and reports their outcome unchanged; a post phase also signals the workspace.
 func (h symbolHooks) Run(ctx context.Context, req tasksmodels.HookRequest) (tasksmodels.HookReport, error) {
 	report, err := h.inner.Run(ctx, req)
 	if req.Phase == tasksmodels.HookPhasePost && req.WorkspacePath != "" {
-		h.changed(req.WorkspacePath)
+		if req.Event == tasksmodels.HookEventStart {
+			h.prewarm(req.WorkspacePath)
+		} else {
+			h.changed(req.WorkspacePath)
+		}
 	}
 	if err != nil {
 		return report, fmt.Errorf("run the lifecycle hooks: %w", err)

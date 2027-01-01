@@ -385,7 +385,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Dir:          filepath.Join(deps.Config.DataDir, "summaries"),
 	})
 	lifecycleHooks := newLifecycleHooks(taskHooks.RunHooks)
-	signalled := withSymbolChanges(lifecycleHooks, projectTree.Symbols().Changed)
+	signalled := withSymbolChanges(lifecycleHooks, projectTree.Symbols().Changed, projectTree.Symbols().Prewarm)
 	tasks.Start.SetLifecycleHooks(signalled)
 	tasks.Finish.SetLifecycleHooks(signalled)
 

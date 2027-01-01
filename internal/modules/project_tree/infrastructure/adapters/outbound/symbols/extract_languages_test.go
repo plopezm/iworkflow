@@ -117,6 +117,26 @@ func TestExtractImportsOfEachLanguage(t *testing.T) {
 			content: "import os, sys\nimport a.b as ab\nfrom .pkg import thing\nfrom ..up import other\ndef f():\n    import inside\n",
 			want:    []string{"os@1", "sys@1", "a.b@2", ".pkg@3", "..up@4", "inside@6"},
 		},
+		{
+			name:    "tools/wrapped.py",
+			content: "from .pkg import (\n    a,\n    b,\n)\n",
+			want:    []string{".pkg@1"},
+		},
+		{
+			name:    "web/wrapped.ts",
+			content: "import {\n  a,\n  b,\n} from './x';\nexport {\n  c,\n} from './y';\n",
+			want:    []string{"./x@1", "./y@5"},
+		},
+		{
+			name:    "lib/wrapped.rs",
+			content: "use std::{\n    fs,\n    io,\n};\nmod worker;\n",
+			want:    []string{"std::{ fs, io, }@1", "worker@5"},
+		},
+		{
+			name:    "lib/wrapped.dart",
+			content: "import\n  'package:x/y.dart';\nexport 'z.dart';\n",
+			want:    []string{"package:x/y.dart@1", "z.dart@3"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,4 +153,35 @@ func TestExtractKeepsTheDeclarationsOfTheExistingLanguages(t *testing.T) {
 
 	pythonDeclared, _ := describeFacts("tools/tool.py", "class DiffTool:\n    def render_diff(self):\n        pass\n")
 	require.Equal(t, []string{"DiffTool|class|1", "render_diff|method|2"}, pythonDeclared)
+}
+
+// A package-private method and the constructors of a Java class are declarations too.
+func TestExtractJavaPackagePrivateMembersAndConstructors(t *testing.T) {
+	content := "class Box {\n" +
+		"    Box(int size) {\n" +
+		"    }\n" +
+		"    void resize(int n) {\n" +
+		"    }\n" +
+		"    static String label() {\n" +
+		"        return \"x\";\n" +
+		"    }\n" +
+		"    public Box() {\n" +
+		"    }\n" +
+		"    void call() {\n" +
+		"        helper(1);\n" +
+		"        new Thread(() -> {\n" +
+		"        });\n" +
+		"    }\n" +
+		"}\n"
+
+	declared, _ := describeFacts("src/Box.java", content)
+
+	require.Equal(t, []string{
+		"Box|class|1",
+		"Box|constructor|2",
+		"resize|method|4",
+		"label|method|6",
+		"Box|constructor|9",
+		"call|method|11",
+	}, declared)
 }

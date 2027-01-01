@@ -315,9 +315,10 @@ func TestSavingAProjectFileSignalsItsIndex(t *testing.T) {
 	})
 	t.Cleanup(module.CloseSymbols)
 
+	require.NotEmpty(t, sxSearch(t, module.Symbols(), root, "Saved"), "a search builds the index; a save only refreshes it")
 	require.NoError(t, module.WriteFile.Execute(context.Background(), models.WorkspaceScope(workspaceID), "a.go", "package x\n\nfunc SavedAgain() {}\n", models.FileVersion("package x\n\nfunc Saved() {}\n"), ""))
 
-	require.Eventually(t, func() bool { return module.Symbols().Status(root).Refreshes == 1 }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return module.Symbols().Status(root).Refreshes == 2 }, 5*time.Second, 10*time.Millisecond)
 	require.Contains(t, sxSearch(t, module.Symbols(), root, "SavedAgain"), "SavedAgain|function|a.go|3")
 }
 
@@ -411,4 +412,44 @@ func TestSubfolderRootIndexesItsOwnFiles(t *testing.T) {
 
 	require.Contains(t, sxSearch(t, searcher, filepath.Join(repo, "sub"), "InSub"), "InSub|function|a.go|3")
 	require.Empty(t, sxSearch(t, searcher, filepath.Join(repo, "sub"), "Top"))
+}
+
+// S3: a save in a workspace without tasks never creates its index file.
+func TestSavingInAWorkspaceWithoutTasksWritesNoIndex(t *testing.T) {
+	root := sxRepo(t, map[string]string{"a.go": "package x\n\nfunc Plain() {}\n"})
+	workspaceID := uuid.New()
+	dir := t.TempDir()
+	module := di.NewModule(di.Deps{Workspaces: mapLookup{workspaceID: {Name: "ws", Path: root}}, Symbols: sxConfig(dir)})
+	t.Cleanup(module.CloseSymbols)
+
+	require.NoError(t, module.WriteFile.Execute(context.Background(), models.WorkspaceScope(workspaceID), "a.go", "package x\n\nfunc Edited() {}\n", models.FileVersion("package x\n\nfunc Plain() {}\n"), ""))
+
+	require.Never(t, func() bool { return len(sxIndexFiles(t, dir)) > 0 || module.Symbols().Status(root).Loaded }, 300*time.Millisecond, 10*time.Millisecond)
+}
+
+// S4/item 5: a prewarm of a never-indexed root builds its index in background and writes its file.
+func TestPrewarmBuildsTheIndexInBackground(t *testing.T) {
+	root := sxRepo(t, map[string]string{"a.go": "package x\n\nfunc Warm() {}\n"})
+	dir := t.TempDir()
+	searcher := symbols.NewSearcher(sxConfig(dir))
+	t.Cleanup(searcher.Close)
+
+	searcher.Prewarm(root)
+
+	require.Eventually(t, func() bool { return searcher.Status(root).Refreshes == 1 && len(sxIndexFiles(t, dir)) == 1 }, 5*time.Second, 10*time.Millisecond)
+	require.Contains(t, sxSearch(t, searcher, root, "Warm"), "Warm|function|a.go|3")
+}
+
+// S4/item 4: Loaded lists the workspaces whose index is in memory, so a removed task can find them.
+func TestLoadedListsTheWorkspacesWithAnIndexInMemory(t *testing.T) {
+	root := sxRepo(t, map[string]string{"a.go": "package x\n\nfunc Loaded() {}\n"})
+	searcher := symbols.NewSearcher(sxConfig(t.TempDir()))
+	t.Cleanup(searcher.Close)
+	require.Empty(t, searcher.Loaded())
+
+	require.NotEmpty(t, sxSearch(t, searcher, root, "Loaded"))
+	require.Equal(t, []string{root}, searcher.Loaded())
+
+	searcher.Release(root)
+	require.Eventually(t, func() bool { return len(searcher.Loaded()) == 0 }, 5*time.Second, 10*time.Millisecond)
 }

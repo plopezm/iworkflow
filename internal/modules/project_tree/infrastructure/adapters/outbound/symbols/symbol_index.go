@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -29,23 +30,27 @@ type rootInfo struct {
 	main bool
 }
 
-// pendingRoot is a root whose files changed, and the time from which it may refresh (its debounce).
+// pendingRoot is a root whose files changed, and the time from which it may refresh (its debounce). create tells that a
+// task event asked for it, which may create the index of the workspace; a change alone never does.
 type pendingRoot struct {
-	due  time.Time
-	main bool
+	due    time.Time
+	main   bool
+	create bool
 }
 
 // job is one root a refresh lists. force refreshes it even when the index already holds it.
 type job struct {
-	root  string
-	main  bool
-	force bool
+	root   string
+	main   bool
+	force  bool
+	create bool
 }
 
 // workspace is the state of one workspace index in memory. Its refresh channel serializes the loads and the refreshes of
 // the workspace; the manager lock guards the rest, except what saveMu guards.
 type workspace struct {
 	key     string
+	root    string
 	refresh chan struct{}
 
 	// Guarded by manager.mu.
@@ -172,7 +177,7 @@ func (m *manager) dispatch() time.Duration {
 					earliest(pending.due.Sub(now))
 					continue
 				}
-				batch = append(batch, job{root: root, main: pending.main, force: true})
+				batch = append(batch, job{root: root, main: pending.main, force: true, create: pending.create})
 				delete(w.pending, root)
 			}
 			if len(batch) > 0 {
@@ -215,6 +220,9 @@ func (m *manager) runJob(ctx context.Context, cancel context.CancelFunc, w *work
 		return
 	}
 	defer unlockRefresh(w)
+	if !m.mayCreate(w, batch) {
+		return
+	}
 	index, _ := m.indexOf(w)
 	err := m.process(ctx, w, index, batch)
 	m.touch(w)
@@ -358,12 +366,12 @@ func (m *manager) save(w *workspace, index *workspaceIndex) error {
 }
 
 // workspaceOf returns the state of the workspace key, created on first use.
-func (m *manager) workspaceOf(key string) *workspace {
+func (m *manager) workspaceOf(key string, root string) *workspace {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	w, ok := m.spaces[key]
 	if !ok {
-		w = &workspace{key: key, refresh: make(chan struct{}, 1), pending: map[string]pendingRoot{}}
+		w = &workspace{key: key, root: root, refresh: make(chan struct{}, 1), pending: map[string]pendingRoot{}}
 		m.spaces[key] = w
 	}
 	return w
@@ -422,14 +430,59 @@ func (m *manager) changed(root string) {
 	if !ok {
 		return
 	}
-	m.schedule(m.workspaceOf(info.key), root, info.main)
+	m.schedule(m.workspaceOf(info.key, root), root, info.main, false)
+}
+
+// prewarm schedules the index of root to be built in background, for a task event that starts on its workspace.
+func (m *manager) prewarm(root string) {
+	info, ok := m.infoOf(m.ctx, root)
+	if !ok {
+		return
+	}
+	m.schedule(m.workspaceOf(info.key, root), root, info.main, true)
+}
+
+// mayCreate reports whether a refresh may create the index of its workspace: a prewarm may, and so may a refresh of an index
+// that is in memory or in its file. A change alone never creates an index.
+func (m *manager) mayCreate(w *workspace, batch []job) bool {
+	for _, item := range batch {
+		if item.create {
+			return true
+		}
+	}
+	m.mu.Lock()
+	loaded := w.index != nil
+	m.mu.Unlock()
+	if loaded {
+		return true
+	}
+	if m.dir == "" {
+		return false
+	}
+	_, err := os.Stat(indexFilePath(m.dir, w.key))
+	return err == nil
+}
+
+// loaded lists one root of each workspace whose index is in memory, in order.
+func (m *manager) loaded() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var roots []string
+	for _, w := range m.spaces {
+		if w.index != nil {
+			roots = append(roots, w.root)
+		}
+	}
+	slices.Sort(roots)
+	return roots
 }
 
 // schedule sets the debounce of root: its refresh waits for the debounce after the last change.
-func (m *manager) schedule(w *workspace, root string, main bool) {
+func (m *manager) schedule(w *workspace, root string, main bool, create bool) {
 	m.mu.Lock()
 	pending := w.pending[root]
 	pending.main = pending.main || main
+	pending.create = pending.create || create
 	pending.due = time.Now().Add(m.debounce)
 	w.pending[root] = pending
 	m.mu.Unlock()
@@ -443,7 +496,7 @@ func (m *manager) search(ctx context.Context, root string, query models.SymbolQu
 	if !ok {
 		return nil, nil
 	}
-	w := m.workspaceOf(info.key)
+	w := m.workspaceOf(info.key, root)
 	if found, ok := m.answer(w, root); ok {
 		return rankSymbols(found, query), nil
 	}
@@ -457,7 +510,7 @@ func (m *manager) search(ctx context.Context, root string, query models.SymbolQu
 	defer unlockRefresh(w)
 	index, loaded := m.indexOf(w)
 	if loaded && index.has(root) {
-		m.schedule(w, root, info.main)
+		m.schedule(w, root, info.main, false)
 	} else if err := m.process(ctx, w, index, []job{{root: root, main: info.main}}); err != nil {
 		return nil, err
 	}

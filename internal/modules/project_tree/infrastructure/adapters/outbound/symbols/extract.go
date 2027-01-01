@@ -77,6 +77,11 @@ var (
 		{re: regexp.MustCompile(`^\s*` + javaModifiers + `class\s+([A-Za-z_$][\w$]*)`), kind: models.KindClass},
 		// A method has a modifier, a result type and a name followed by its parameters, and sits inside a type.
 		{re: regexp.MustCompile(`^\s+(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|protected|private|static|final|abstract|synchronized|native|default|strictfp)\s+)+(?:<[^>]+>\s+)?[\w$.<>\[\],?\s]+?\s+([A-Za-z_$][\w$]*)\s*\(`), kind: models.KindMethod, callLike: true},
+		// A constructor is named after its class: a name, its parameters and a body. It comes before the package-private
+		// method, which would take its visibility for a result type.
+		{re: regexp.MustCompile(`^\s+(?:(?:public|protected|private)\s+)?([A-Z][\w$]*)\s*\([^;]*\)\s*(?:throws\s[^{;]*)?\{\s*$`), kind: models.KindConstructor},
+		// A package-private method has no modifier: a result type, a name, its parameters and a body.
+		{re: regexp.MustCompile(`^\s+(?:@\w+\s+)*(?:<[^>]+>\s+)?[\w$.<>\[\],?]+\s+([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?:throws\s[^{;]*)?\{\s*$`), kind: models.KindMethod, callLike: true},
 	}
 	dartPatterns = []symbolPattern{
 		{re: regexp.MustCompile(`^\s*(?:(?:abstract|base|final|sealed|interface|mixin|macro)\s+)*class\s+([A-Za-z_$][\w$]*)`), kind: models.KindClass},
@@ -93,6 +98,9 @@ var (
 	goImportLine  = regexp.MustCompile(`^\s*(?:import\s+)?(?:[A-Za-z_.][\w.]*\s+)?"([^"]+)"`)
 	goImportBlock = regexp.MustCompile(`^\s*import\s*\(`)
 	goImportOne   = regexp.MustCompile(`^\s*import\s+(?:[A-Za-z_.][\w.]*\s+)?"([^"]+)"`)
+	jsOpen        = regexp.MustCompile(`^\s*(?:import|export)\s*(?:type\s*)?[{*]`)
+	rustOpen      = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?use\s`)
+	dartOpen      = regexp.MustCompile(`^\s*(?:import|export|part)\s*$`)
 	jsImportFrom  = regexp.MustCompile(`\b(?:import|export)\b[^'";]*?\bfrom\s*['"]([^'"]+)['"]`)
 	jsImportBare  = regexp.MustCompile(`^\s*import\s*['"]([^'"]+)['"]`)
 	jsRequire     = regexp.MustCompile(`\brequire\(\s*['"]([^'"]+)['"]\s*\)`)
@@ -128,6 +136,14 @@ var rulesByExtension = map[string]languageRules{
 func rulesFor(relative string) (languageRules, bool) {
 	rules, ok := rulesByExtension[strings.ToLower(filepath.Ext(relative))]
 	return rules, ok
+}
+
+// firstWord is the first word of line, for the statements a call-like pattern must not take for a declaration (pure).
+func firstWord(line string) string {
+	if fields := strings.Fields(line); len(fields) > 0 {
+		return fields[0]
+	}
+	return ""
 }
 
 // isIndented reports whether line starts with a space or a tab (pure).
@@ -173,7 +189,7 @@ func extractSymbols(relative string, lines []string, patterns []symbolPattern) [
 			if match == nil {
 				continue
 			}
-			if pattern.callLike && controlWords[match[1]] {
+			if pattern.callLike && (controlWords[match[1]] || controlWords[firstWord(line)]) {
 				break
 			}
 			kind := pattern.kind
@@ -215,17 +231,49 @@ func goImports(lines []string) []importHit {
 	return hits
 }
 
+// statement is one import-like statement: its text, with the lines it wraps over joined by spaces, and the line it starts at.
+type statement struct {
+	text string
+	line int
+}
+
+// maxWrappedLines bounds how many lines one wrapped statement joins.
+const maxWrappedLines int = 50
+
+// statementsOf returns the lines as statements. A line that matches open and is not done yet joins the lines after it,
+// until done reports its text complete, so a wrapped statement is read as one from the line it starts at (pure).
+func statementsOf(lines []string, open *regexp.Regexp, done func(text string) bool) []statement {
+	out := make([]statement, 0, len(lines))
+	for index := 0; index < len(lines); index++ {
+		text, end := lines[index], index
+		if open.MatchString(text) {
+			for !done(text) && end+1 < len(lines) && end-index < maxWrappedLines {
+				end++
+				text += " " + strings.TrimSpace(lines[end])
+			}
+		}
+		out = append(out, statement{text: text, line: index + 1})
+		index = end
+	}
+	return out
+}
+
+// hasQuote reports whether text names a module, which is quoted (pure).
+func hasQuote(text string) bool {
+	return strings.ContainsAny(text, `'"`)
+}
+
 // jsImports reads the module specifiers of JavaScript and TypeScript: import, export from, side-effect import,
-// require and dynamic import (pure).
+// require and dynamic import, also when an import list wraps over lines (pure).
 func jsImports(lines []string) []importHit {
 	var hits []importHit
-	for index, line := range lines {
+	for _, st := range statementsOf(lines, jsOpen, func(text string) bool { return hasQuote(text) || strings.Contains(text, ";") }) {
 		seen := map[string]bool{}
 		for _, re := range []*regexp.Regexp{jsImportFrom, jsImportBare, jsRequire, jsDynamic} {
-			for _, match := range re.FindAllStringSubmatch(line, -1) {
+			for _, match := range re.FindAllStringSubmatch(st.text, -1) {
 				if !seen[match[1]] {
 					seen[match[1]] = true
-					hits = append(hits, importHit{target: match[1], line: index + 1})
+					hits = append(hits, importHit{target: match[1], line: st.line})
 				}
 			}
 		}
@@ -233,14 +281,14 @@ func jsImports(lines []string) []importHit {
 	return hits
 }
 
-// rustImports reads the `use` paths and the `mod name;` declarations of Rust (pure).
+// rustImports reads the `use` paths, also those that wrap over lines, and the `mod name;` declarations of Rust (pure).
 func rustImports(lines []string) []importHit {
 	var hits []importHit
-	for index, line := range lines {
-		if match := rustUse.FindStringSubmatch(line); match != nil {
-			hits = append(hits, importHit{target: strings.TrimSpace(match[1]), line: index + 1})
-		} else if match := rustMod.FindStringSubmatch(line); match != nil {
-			hits = append(hits, importHit{target: match[1], line: index + 1})
+	for _, st := range statementsOf(lines, rustOpen, func(text string) bool { return strings.Contains(text, ";") }) {
+		if match := rustUse.FindStringSubmatch(st.text); match != nil {
+			hits = append(hits, importHit{target: strings.TrimSpace(match[1]), line: st.line})
+		} else if match := rustMod.FindStringSubmatch(st.text); match != nil {
+			hits = append(hits, importHit{target: match[1], line: st.line})
 		}
 	}
 	return hits
@@ -279,12 +327,12 @@ func javaImports(lines []string) []importHit {
 	return hits
 }
 
-// dartImports reads the import, export and part directives of Dart (pure).
+// dartImports reads the import, export and part directives of Dart, also when the keyword stands on a line of its own (pure).
 func dartImports(lines []string) []importHit {
 	var hits []importHit
-	for index, line := range lines {
-		if match := dartImport.FindStringSubmatch(line); match != nil {
-			hits = append(hits, importHit{target: match[1], line: index + 1})
+	for _, st := range statementsOf(lines, dartOpen, hasQuote) {
+		if match := dartImport.FindStringSubmatch(st.text); match != nil {
+			hits = append(hits, importHit{target: match[1], line: st.line})
 		}
 	}
 	return hits

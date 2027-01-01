@@ -12,8 +12,13 @@ import (
 )
 
 // recordingSymbolIndex records what the bridge tells the symbol index.
-type recordingSymbolIndex struct{ calls []string }
+type recordingSymbolIndex struct {
+	calls  []string
+	loaded []string
+}
 
+func (r *recordingSymbolIndex) Prewarm(root string) { r.calls = append(r.calls, "prewarm "+root) }
+func (r *recordingSymbolIndex) Loaded() []string    { return r.loaded }
 func (r *recordingSymbolIndex) Changed(root string) { r.calls = append(r.calls, "changed "+root) }
 func (r *recordingSymbolIndex) Release(root string) { r.calls = append(r.calls, "release "+root) }
 func (r *recordingSymbolIndex) Forget(root string)  { r.calls = append(r.calls, "forget "+root) }
@@ -33,6 +38,7 @@ func taskFixture(t *testing.T) (tasksmodels.Task, symbolIndexLookups) {
 		},
 		tasksOf:       func(context.Context, string) ([]tasksmodels.Task, error) { return nil, nil },
 		workspacePath: func(context.Context, string) (string, error) { return "/repo", nil },
+		workspaceIDOf: func(_ context.Context, path string) (string, error) { return "ws-1", nil },
 	}
 	return task, lookups
 }
@@ -71,12 +77,14 @@ func TestTaskEndedIgnoresATaskWithoutAWorktreeOrAMissingTask(t *testing.T) {
 	bridge.taskEnded(task.ID)
 	require.Equal(t, []string{"release /repo"}, index.calls, "only the release of an empty workspace")
 
+	// A removed task names no workspace, so the loaded workspaces are checked: the one left without tasks is released.
 	index.calls = nil
+	index.loaded = []string{"/repo"}
 	lookups.task = func(context.Context, tasksmodels.TaskID) (tasksmodels.Task, error) {
 		return tasksmodels.Task{}, errors.New("removed")
 	}
 	newSymbolIndexBridge(index, lookups).taskEnded(task.ID)
-	require.Empty(t, index.calls)
+	require.Equal(t, []string{"release /repo"}, index.calls)
 }
 
 // An agent that becomes idle after a turn signals the worktree of its task.
@@ -99,11 +107,12 @@ func TestWorkspaceDeletedForgetsItsIndex(t *testing.T) {
 	require.Equal(t, []string{"forget /repo"}, index.calls)
 }
 
-// A task that starts or finishes signals the repository of its workspace after the hooks ran; before them it signals nothing.
+// A task that starts prewarms the index of its workspace after the hooks ran, and a finish only signals it; before the
+// hooks nothing is signalled.
 func TestLifecycleHooksSignalTheWorkspaceAfterTheirPhase(t *testing.T) {
 	inner := &fakeLifecycleHooks{}
 	index := &recordingSymbolIndex{}
-	hooks := withSymbolChanges(inner, index.Changed)
+	hooks := withSymbolChanges(inner, index.Changed, index.Prewarm)
 
 	_, err := hooks.Run(context.Background(), tasksmodels.HookRequest{Event: tasksmodels.HookEventStart, Phase: tasksmodels.HookPhasePre, WorkspacePath: "/repo"})
 	require.NoError(t, err)
@@ -111,8 +120,10 @@ func TestLifecycleHooksSignalTheWorkspaceAfterTheirPhase(t *testing.T) {
 
 	_, err = hooks.Run(context.Background(), tasksmodels.HookRequest{Event: tasksmodels.HookEventStart, Phase: tasksmodels.HookPhasePost, WorkspacePath: "/repo"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"changed /repo"}, index.calls)
-	require.Equal(t, 2, inner.runs, "the hooks themselves still run in both phases")
+	_, err = hooks.Run(context.Background(), tasksmodels.HookRequest{Event: tasksmodels.HookEventFinish, Phase: tasksmodels.HookPhasePost, WorkspacePath: "/repo"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"prewarm /repo", "changed /repo"}, index.calls)
+	require.Equal(t, 3, inner.runs, "the hooks themselves still run in every phase")
 }
 
 // fakeLifecycleHooks counts the runs it is asked for.

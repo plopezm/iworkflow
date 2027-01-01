@@ -89,7 +89,8 @@ func (s *Searcher) Search(ctx context.Context, root string, query models.SymbolQ
 	return s.index.search(ctx, root, query)
 }
 
-// Changed tells the index that files of root changed. The refresh follows after the debounce, and it never blocks.
+// Changed tells the index that files of root changed. The refresh follows after the debounce, and it never blocks. It refreshes
+// an index that exists and never creates one.
 func (s *Searcher) Changed(root string) {
 	if filepath.IsAbs(root) {
 		s.index.changed(root)
@@ -127,4 +128,17 @@ func (s *Searcher) Stats() Stats {
 // indexes it holds, but refreshes nothing in background.
 func (s *Searcher) Close() {
 	s.index.close()
+}
+
+// Prewarm builds the index of root in background, for a task that starts on its workspace. Unlike Changed it may create the
+// index: a task event is the reason a workspace gets one, with a search.
+func (s *Searcher) Prewarm(root string) {
+	if filepath.IsAbs(root) {
+		s.index.prewarm(root)
+	}
+}
+
+// Loaded lists one root of each workspace whose index is in memory.
+func (s *Searcher) Loaded() []string {
+	return s.index.loaded()
 }
