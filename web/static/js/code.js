@@ -120,6 +120,27 @@ export function renderCode(el, text, filename) {
 const editors = new Map(); // textarea -> handle
 const pendingLines = new WeakMap(); // textarea -> line asked before its editor existed
 const fallbacks = new WeakSet(); // textareas that are the editor, because the bundle did not load
+const accessibleLabels = new WeakMap(); // textarea -> its aria-label while CodeMirror carries it
+
+// The accessible name of a textarea: the attribute when the markup has it, else the name moved to the editor.
+function labelOf(textarea) {
+  return textarea.getAttribute('aria-label') ?? accessibleLabels.get(textarea) ?? '';
+}
+
+// CodeMirror's content carries the name of the editor (the bundle sets it on .cm-content). The hidden textarea must not
+// repeat it: a lookup by label would find the hidden field first. A morph can put the attribute back; init moves it again.
+function moveLabel(textarea) {
+  const label = textarea.getAttribute('aria-label');
+  if (label === null) return;
+  accessibleLabels.set(textarea, label);
+  textarea.removeAttribute('aria-label');
+}
+
+// Without the editor the textarea is the field the user types in: it takes its name back.
+function restoreLabel(textarea) {
+  const label = accessibleLabels.get(textarea);
+  if (label !== undefined) textarea.setAttribute('aria-label', label);
+}
 const extensions = [];
 
 /** Adds a factory of CodeMirror extensions to the editors created from now on. See the header. */
@@ -165,6 +186,7 @@ function showFallback(textarea, mount) {
   if (mount) mount.hidden = true;
   textarea.hidden = false;
   textarea.classList.add('code-fallback');
+  restoreLabel(textarea);
   if (!fallbacks.has(textarea)) {
     fallbacks.add(textarea);
     textarea.addEventListener('keydown', (event) => {
@@ -217,7 +239,7 @@ function attach(textarea) {
         text: textarea.value,
         languageKey: languageKeyFor(textarea.dataset.codeFilename || ''),
         readOnly: textarea.disabled,
-        label: textarea.getAttribute('aria-label') || '',
+        label: labelOf(textarea),
         extensions: extensionsFor(textarea),
         onChange: (text) => {
           textarea.value = text;
@@ -237,6 +259,7 @@ function attach(textarea) {
       }
       mount.hidden = false;
       textarea.hidden = true;
+      moveLabel(textarea);
       if (pendingLines.has(textarea)) {
         const line = pendingLines.get(textarea);
         pendingLines.delete(textarea);
@@ -270,7 +293,10 @@ function init(root) {
   for (const textarea of textareas) attach(textarea);
   // A swap may change a field it does not carry in its target (an out-of-band morph of a poll that refreshed a clean
   // draft): every editor of the page takes the text of its field, so the editor never shows text the field does not have.
-  for (const textarea of [...editors.keys()]) syncFromTextarea(textarea);
+  for (const textarea of [...editors.keys()]) {
+    syncFromTextarea(textarea);
+    if (editors.get(textarea)?.editor) moveLabel(textarea);
+  }
 }
 
 if (typeof document !== 'undefined') {

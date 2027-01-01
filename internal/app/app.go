@@ -58,7 +58,6 @@ import (
 	prefsdi "iworkflow/internal/modules/preferences/infrastructure/di"
 	prefspages "iworkflow/internal/modules/preferences/presentation/pages"
 	prefsstate "iworkflow/internal/modules/preferences/presentation/state"
-	projecttreesymbols "iworkflow/internal/modules/project_tree/infrastructure/adapters/outbound/symbols"
 	projecttreedi "iworkflow/internal/modules/project_tree/infrastructure/di"
 	projecttreestate "iworkflow/internal/modules/project_tree/presentation/state"
 	relayapp "iworkflow/internal/modules/relay_nodes/application"
@@ -320,7 +319,7 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Tasks:           &taskRootLookup{get: tasks.Get},
 		NodeDirectories: &taskTreeBridge{list: tasks.ListTree},
 		NodeWorktrees:   nodeWorktrees,
-		Symbols:         projecttreesymbols.Config{IndexDir: projecttreesymbols.DefaultIndexDir(deps.Config.DataDir)},
+		Symbols:         localSymbolsConfig(deps.Config.DataDir),
 	})
 	fileSearch.search = projectTree.SearchFiles
 	// The symbol index follows the changes of the tasks and workspaces. The listeners are registered here, where every module
