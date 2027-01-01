@@ -1,3 +1,4 @@
+const { typeInEditor } = require('./_code_editor_helpers.cjs');
 // end2end/go/task_file_search.e2e.cjs
 // Buscador de la tarea en ejecución y panel de ficheros (odd/tasks/busqueda-de-ficheros.md, T8; S1–S9) en un navegador real.
 // One live task (pi runtime, fake agent) is created once for the whole module: its worktree is the project of the search, and a
@@ -147,7 +148,10 @@ const category = (page, name) => searchWindow(page).locator(`[data-task-search-c
 const panel = (page) => page.locator('[data-task-files]:not([hidden])');
 const panelTabs = (page) => page.locator('[data-task-files] [data-task-file-select]');
 // The editor of the visible tab: every open file keeps its body, hidden while another tab is selected.
-const editor = (page) => page.locator('[data-task-files] [data-task-file-body] textarea[name="content"]:visible').first();
+// The hidden field of the visible editor (its value follows the editor), the editor itself, and typing into it.
+const editor = (page) => page.locator('[data-task-files] [data-task-file-body]:visible textarea[name="content"]').first();
+const editorContent = (page) => page.locator('[data-task-files] [data-task-file-body]:visible [data-code-mount] .cm-content').first();
+const typeEditor = (page, text) => typeInEditor(page.locator('[data-task-files] [data-task-file-body]:visible'), text);
 // The task panel is the collapsible panel of the task, found by the key it persists its state under.
 const taskPanel = (page, id) => page.locator(`[data-collapse-root][data-persist-key="iwf-task-panel-${id}"]`);
 
@@ -184,7 +188,7 @@ async function openFileFromSearch(ctx, { query, filter = 'files', label }) {
   await searchUntil(page, query, searchOption(page, label));
   await searchInput(page).press('Enter');
   await panel(page).waitFor({ state: 'visible', timeout: 10000 });
-  await editor(page).waitFor({ state: 'visible', timeout: 10000 });
+  await editorContent(page).waitFor({ state: 'visible', timeout: 10000 });
 }
 
 // Opens the window on a file that is already open, through its query and filter, and presses Enter on its hit.
@@ -462,11 +466,11 @@ module.exports = {
           // The retry button asks again; the answer is the editor with the text of the file.
           failing = false;
           await retry().click();
-          await editor(page).waitFor({ state: 'visible', timeout: 10000 });
+          await editorContent(page).waitFor({ state: 'visible', timeout: 10000 });
           await waitForValue(editor(page), worktreeFile(worktree, FILES.fuzzy));
 
           // An editor with unsaved text is never discarded: reopening the file does not load it again.
-          await editor(page).fill('texto sin guardar\n');
+          await typeEditor(page, 'texto sin guardar\n');
           failing = true;
           const before = loads;
           await reopenFromSearch(page, { query: 'pfz', label: 'panel_ficheros_zeta.md' });
@@ -486,7 +490,7 @@ module.exports = {
         await ctx.goto(taskUrl(id));
         await magnifier(page).waitFor({ timeout: 15000 });
         await openFileFromSearch(ctx, { query: 'editable', filter: 'files', label: 'editable.md' });
-        await editor(page).fill(`editado ${tag}\n`);
+        await typeEditor(page, `editado ${tag}\n`);
         await panel(page).locator('[data-task-file-dirty]:visible').first().waitFor({ timeout: 5000 });
         const headBefore = git(worktree, 'rev-parse', 'HEAD');
         await panel(page).getByRole('button', { name: 'Guardar', exact: true }).click();
@@ -528,7 +532,7 @@ module.exports = {
         await magnifier(page).waitFor({ timeout: 15000 });
         await openFileFromSearch(ctx, { query: 'editable', filter: 'files', label: 'editable.md' });
         await waitForValue(editor(page), base);
-        await editor(page).fill('texto local sin guardar\n');
+        await typeEditor(page, 'texto local sin guardar\n');
         const external = `externo ${tag}\n`;
         fs.writeFileSync(path.join(worktree, FILES.editable), external);
         const banner = panel(page).getByText('El fichero cambió en disco después de abrir el editor');
@@ -548,9 +552,9 @@ module.exports = {
         await openFileFromSearch(ctx, { query: 'pfz', filter: 'files', label: 'panel_ficheros_zeta.md' });
         await waitForValue(editor(page), worktreeFile(worktree, FILES.fuzzy));
         const typed = 'tecleo que no debe perderse';
-        await editor(page).click();
-        await editor(page).press('End');
-        await editor(page).pressSequentially(typed, { delay: 120 });
+        await editorContent(page).click();
+        await editorContent(page).press('End');
+        await editorContent(page).pressSequentially(typed, { delay: 120 });
         await sleep(4500);
         const value = await editor(page).inputValue();
         ctx.assert(value.endsWith(typed), `el tecleo se perdió durante un sondeo: «${value.slice(-60)}»`);

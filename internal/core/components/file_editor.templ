@@ -32,7 +32,8 @@ type HiddenField struct {
 }
 
 // FileEditor is the editor of one file: a form that saves the draft, its toolbar and the code editor.
-// Typing posts the draft to StateURL, which answers with FileEditorStateUpdate.
+// Typing posts the draft to StateURL, which answers with FileEditorStateUpdate. The editor is CodeMirror: it mounts
+// beside the hidden textarea that holds the draft (web/static/js/code.js).
 templ FileEditor(p FileEditorProps) {
 	<form id={ p.ID } class="flex min-h-0 flex-1 flex-col" hx-post={ p.SaveURL } hx-target={ "#" + p.ID } hx-swap="outerHTML" { MarkdownFormAttrs(p.Path)... }>
 		for _, field := range p.Hidden {
@@ -48,9 +49,8 @@ templ FileEditor(p FileEditorProps) {
 		<div class="code-box code-box-edit" data-md-hide>
 			<pre id={ p.GutterID } class="code-gutter code-gutter-edit" aria-hidden="true" data-code-gutter>@FileEditorGutter(p)</pre>
 			<div class="code-stack">
-				<pre class="code-text code-layer" aria-hidden="true" data-code-layer><code data-code-text={ p.Draft } data-code-filename={ p.Name }></code></pre>
 				<textarea
-					class="code-input"
+					hidden
 					name="content"
 					spellcheck="false"
 					autocapitalize="off"
@@ -58,11 +58,13 @@ templ FileEditor(p FileEditorProps) {
 					wrap="off"
 					aria-label={ msgFileContent.T(ctx) }
 					data-code-editor
+					data-code-filename={ p.Name }
 					hx-post={ p.StateURL }
 					hx-trigger="input changed delay:300ms"
 					hx-include="closest form"
 					hx-swap="none"
 				>{ p.Draft }</textarea>
+				<div class="code-cm" data-code-mount></div>
 			</div>
 		</div>
 	</form>

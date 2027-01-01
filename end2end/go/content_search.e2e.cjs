@@ -151,10 +151,12 @@ async function openFromHit(ctx, relPath, line) {
 }
 
 // Estado de los resaltados del visor: rangos de coincidencias y de la actual.
+// Matches of the open editor: CodeMirror decorations (file_search.js paints them through code.js). The current one
+// has its own class.
 function highlightState(page) {
   return page.evaluate(() => ({
-    all: CSS.highlights.get('iwf-search')?.size ?? 0,
-    current: CSS.highlights.get('iwf-search-current')?.size ?? 0,
+    all: document.querySelectorAll('.iwf-cm-search').length,
+    current: document.querySelectorAll('.iwf-cm-search-current').length,
   }));
 }
 
@@ -253,7 +255,7 @@ module.exports = {
 
         // Resaltado: las demás coincidencias en iwf-search y la actual en iwf-search-current.
         await ctx.page.waitForFunction(
-          () => ((CSS.highlights.get('iwf-search')?.size ?? 0) + (CSS.highlights.get('iwf-search-current')?.size ?? 0)) > 0,
+          () => document.querySelector('.iwf-cm-search, .iwf-cm-search-current') !== null,
           null,
           { timeout: 8000 }
         );
@@ -261,37 +263,27 @@ module.exports = {
         ctx.assert(hl.all === 2 && hl.current === 1, `resaltado esperado 2 + 1 (got ${JSON.stringify(hl)})`);
 
         // La línea del rango actual es la pulsada.
+        // The editor renders the lines it shows: the row of the current match reads "needle here 215" (it ends in the number).
         const line = await ctx.page.evaluate(() => {
           const viewer = document.querySelector('[data-file-search-root][data-path="big.txt"]');
-          const range = [...(CSS.highlights.get('iwf-search-current') || [])][0];
-          if (!viewer || !range) return -1;
-          const code = viewer.querySelector('[data-code-layer] code');
-          const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
-          let offset = 0;
-          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-            if (n === range.startContainer) {
-              offset += range.startOffset;
-              break;
-            }
-            offset += n.textContent.length;
-          }
-          const text = viewer.querySelector('textarea[data-code-editor]').value;
-          return text.slice(0, offset).split('\n').length;
+          const mark = viewer?.querySelector('.iwf-cm-search-current');
+          const row = mark?.closest('.cm-line');
+          const number = row ? /(\d+)\s*$/.exec(row.textContent) : null;
+          return number ? Number(number[1]) : -1;
         });
         ctx.assert(line === BIG_LINE, `el rango actual debe caer en la línea ${BIG_LINE} (got ${line})`);
 
         // El editor se desplaza hasta esa línea: scrollTop > 0 y la línea dentro del área visible.
-        const scroll = await ctx.page.evaluate((target) => {
-          const ta = document.querySelector('[data-file-search-root][data-path="big.txt"] textarea[data-code-editor]');
-          const style = getComputedStyle(ta);
-          const lh = parseFloat(style.lineHeight) || 1.25 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
-          const pad = parseFloat(style.paddingTop) || 0;
-          const top = pad + (target - 1) * lh;
-          return { scrollTop: ta.scrollTop, height: ta.clientHeight, top, bottom: top + lh };
-        }, BIG_LINE);
+        const scroll = await ctx.page.evaluate(() => {
+          const viewer = document.querySelector('[data-file-search-root][data-path="big.txt"]');
+          const scroller = viewer.querySelector('.cm-scroller');
+          const mark = viewer.querySelector('.iwf-cm-search-current').getBoundingClientRect();
+          const view = scroller.getBoundingClientRect();
+          return { scrollTop: scroller.scrollTop, top: mark.top, bottom: mark.bottom, viewTop: view.top, viewBottom: view.bottom };
+        });
         ctx.assert(scroll.scrollTop > 0, `el editor no se desplazó (scrollTop=${scroll.scrollTop})`);
         ctx.assert(
-          scroll.top >= scroll.scrollTop - 1 && scroll.bottom <= scroll.scrollTop + scroll.height + 1,
+          scroll.top >= scroll.viewTop && scroll.bottom <= scroll.viewBottom,
           `la línea ${BIG_LINE} no está visible: ${JSON.stringify(scroll)}`
         );
         const errors = pageErrors(ctx);
@@ -308,7 +300,7 @@ module.exports = {
         const root = ctx.page.locator(`[data-file-search-root][data-path="${BIG}"]`).first();
         const ta = root.locator('textarea[data-code-editor]');
         await waitForValue(ta, 'needle here 205', { timeout: 12000 });
-        await ta.click();
+        await root.locator('[data-code-mount] .cm-content').first().click();
         await ctx.page.keyboard.press('Control+f');
         const bar = root.locator('[data-file-search]');
         await bar.waitFor({ state: 'visible', timeout: 5000 });

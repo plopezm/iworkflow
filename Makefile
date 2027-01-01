@@ -32,7 +32,7 @@ comma := ,
 # Where the packaged binary looks for the sherpa-onnx libraries: next to it (Windows needs no rpath).
 SHERPA_RPATH := $(if $(filter darwin,$(shell go env GOOS)),-Wl$(comma)-rpath$(comma)@loader_path/lib,$(if $(filter linux,$(shell go env GOOS)),-Wl$(comma)-rpath$(comma)$$ORIGIN/lib,))
 
-.PHONY: model tools generate templ sqlc css build server dist irelay irelay-cross run run-https prod dev dev-https test lint fmt vet bump-version electron electron-build electron-dev electron-dev-https electron-test e2e e2e-smoke
+.PHONY: model tools generate templ sqlc css codemirror build server dist irelay irelay-cross run run-https prod dev dev-https test lint fmt vet bump-version electron electron-build electron-dev electron-dev-https electron-test e2e e2e-smoke
 
 # Installs the generators that are missing. templ follows the version of the library in go.mod (generated code must match
 # it); sqlc and goose take the latest release. Tailwind is a standalone binary: it is downloaded from the pinned release
@@ -89,6 +89,12 @@ sqlc:
 
 css:
 	tailwindcss -i web/tailwind.css -o web/static/app.css --minify
+
+# The CodeMirror bundle of the file editor, loaded on demand from web/static/vendor/codemirror. It is built from the pinned
+# sources in web/vendor-src/codemirror: `npm ci` installs exactly the versions of its package-lock.json, and the output
+# is committed with the sources. Not part of `generate`: a build needs the npm registry, the committed bundle does not.
+codemirror:
+	cd web/vendor-src/codemirror && npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
 build: generate
 	go build $(GO_BUILD_TAGS) $(VERSION_LDFLAGS) -o bin/$(BIN_FILE) ./cmd/iworkflow

@@ -45,3 +45,17 @@ func TestFileEditorStateUpdateIsOutOfBand(t *testing.T) {
 	require.Contains(t, html, `hx-swap-oob="true"`)
 	require.Contains(t, html, `hx-swap-oob="innerHTML:#ed-gutter"`)
 }
+
+func TestFileEditorMountsTheCodeMirrorEditorOverAHiddenField(t *testing.T) {
+	html := renderHTML(t, components.FileEditor(editorProps("a.go", "x := 1\n", false)))
+
+	require.Contains(t, html, `data-code-mount`, "CodeMirror is mounted here by web/static/js/code.js")
+	require.Contains(t, html, `<textarea`)
+	require.Contains(t, html, `name="content"`)
+	require.Contains(t, html, `data-code-editor`)
+	require.Contains(t, html, `data-code-filename="a.go"`, "the language is picked from the file name")
+	require.Contains(t, html, "hidden", "the textarea is the form field only; the editor shows the text")
+	require.Contains(t, html, `id="ed-gutter"`, "the server-rendered line marks stay")
+	require.NotContains(t, html, "code-layer", "the highlight.js layer is gone")
+	require.NotContains(t, html, "code-input", "the transparent textarea is gone")
+}

@@ -1382,8 +1382,7 @@ form[data-md-mode="rendered"] [data-md-hide] {
   @apply overflow-hidden;
 }
 .code-gutter,
-.code-text,
-.code-input {
+.code-text {
   @apply m-0 font-mono text-xs;
   line-height: 1.25rem;
   tab-size: 4;
@@ -1426,27 +1425,55 @@ form[data-md-mode="rendered"] [data-md-hide] {
 .code-stack {
   @apply relative min-w-0 flex-1;
 }
-.code-layer {
-  @apply absolute inset-0 overflow-hidden;
-  padding-bottom: 3rem;
-  padding-right: 3rem;
-  min-width: 0;
-  pointer-events: none;
+/* The editor is CodeMirror (web/static/js/code.js): the hidden textarea holds the text the form sends, and the box below
+   is where CodeMirror draws it. Its colours are the --tok-* palette above, set by web/vendor-src/codemirror. */
+.code-cm {
+  @apply absolute inset-0 min-h-0 min-w-0;
 }
-.code-input {
-  @apply absolute inset-0 h-full w-full resize-none overflow-auto border-0 bg-transparent px-3 py-3 outline-none;
+.code-cm-inline {
+  @apply min-w-0 overflow-hidden rounded-md border border-border bg-bg;
+  position: relative;
+  inset: auto;
+  height: calc(var(--code-rows, 8) * 1.25rem + 1.5rem);
+  max-height: 70vh;
+}
+.code-cm .cm-editor {
+  height: 100%;
+}
+.code-cm .cm-editor.cm-focused {
+  outline: none;
+}
+.code-cm .cm-scroller {
+  font-family: inherit;
+  line-height: 1.25rem;
+  overflow: auto;
+}
+.code-cm .cm-content {
+  @apply py-3 pl-3;
   padding-bottom: 3rem;
   padding-right: 3rem;
-  color: transparent;
+  color: var(--c-fg);
   caret-color: var(--c-fg);
-  -webkit-text-fill-color: transparent;
+  tab-size: 4;
 }
-.code-input::selection {
+.code-cm .cm-line {
+  padding: 0;
+}
+.code-cm .cm-cursor,
+.code-cm .cm-dropCursor {
+  border-left-color: var(--c-fg);
+}
+.code-cm .cm-editor .cm-selectionBackground,
+.code-cm .cm-editor.cm-focused .cm-selectionBackground {
   background: color-mix(in srgb, var(--c-accent) 28%, transparent);
-  -webkit-text-fill-color: transparent;
 }
-.code-input:disabled {
-  @apply opacity-60;
+/* Without the editor (the bundle did not load) the textarea is the editor: plain text, the same box and metrics. */
+.code-fallback {
+  @apply block h-full min-h-full w-full resize-none bg-transparent px-3 py-3 font-mono text-xs text-fg outline-none;
+  line-height: 1.25rem;
+  white-space: pre;
+  tab-size: 4;
+  overflow: auto;
 }
 :is(.code-text, .diff-table) .hljs-comment,
 :is(.code-text, .diff-table) .hljs-quote {

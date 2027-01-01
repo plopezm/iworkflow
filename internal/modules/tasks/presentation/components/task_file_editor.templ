@@ -29,18 +29,22 @@ templ TaskFileEditorForm(view state.FileEditor, oob bool) {
 			@coreui.MarkdownPreview()
 		}
 		<textarea
+			hidden
 			name="content"
 			class="diff-editor-input"
 			data-md-hide
 			rows={ strconv.Itoa(view.Rows()) }
 			spellcheck="false"
 			aria-label={ msgFileContent.T(ctx) }
+			data-code-editor
+			data-code-filename={ view.Path }
 			hx-post={ view.StatePath() }
 			hx-include="closest form"
 			hx-trigger="input changed delay:400ms"
 			hx-target={ "#" + view.StatusID() }
 			hx-swap="morph:innerHTML"
 		>{ textareaText(view.Content) }</textarea>
+		<div class="code-cm code-cm-inline" data-md-hide data-code-mount style={ codeRows(view.Rows()) }></div>
 		@TaskFileConflict(view, false)
 		if view.Error != "" {
 			@coreui.ErrorText(view.Error)
@@ -92,4 +96,9 @@ templ TaskFileStatus(dirty bool) {
 templ TaskFileState(view state.FileEditor, dirty bool) {
 	@TaskFileStatus(dirty)
 	@TaskFileConflict(view, true)
+}
+
+// codeRows sizes the CodeMirror box of the inline editor to its rows (web/tailwind.css: --code-rows).
+func codeRows(rows int) string {
+	return "--code-rows: " + strconv.Itoa(rows)
 }

@@ -9,7 +9,7 @@ templ CodeView(p CodeViewProps) {
 	</div>
 }
 
-// CodeEditor is an editor with syntax colours: a transparent textarea over a highlighted layer.
+// CodeEditor is an editor with syntax colours: CodeMirror mounts beside the hidden textarea that holds the value.
 // Ctrl/Cmd+S submits the form through the behaviour in Attrs (data-code-save is set).
 templ CodeEditor(p CodeEditorProps) {
 	<div class="code-box code-box-edit">
@@ -26,9 +26,8 @@ templ CodeEditor(p CodeEditorProps) {
 			}
 		</pre>
 		<div class="code-stack">
-			<pre class="code-text code-layer" aria-hidden="true" data-code-layer><code data-code-text={ p.Value } { codeAttributes(p.Filename)... }></code></pre>
 			<textarea
-				class="code-input"
+				hidden
 				name={ p.Name }
 				spellcheck="false"
 				autocapitalize="off"
@@ -37,8 +36,10 @@ templ CodeEditor(p CodeEditorProps) {
 				aria-label={ msgFileContent.T(ctx) }
 				disabled?={ p.Disabled }
 				data-code-editor
+				{ codeAttributes(p.Filename)... }
 				{ p.Attrs... }
 			>{ p.Value }</textarea>
+			<div class="code-cm" data-code-mount></div>
 		</div>
 	</div>
 }

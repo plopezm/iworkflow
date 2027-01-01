@@ -1,3 +1,4 @@
+const { typeInEditor } = require('./_code_editor_helpers.cjs');
 // end2end/go/tasks.e2e.cjs
 // Go port of end2end/tasks.e2e.cjs.
 // End-to-end task lifecycle tests reachable from the UI with fake agents.
@@ -221,7 +222,7 @@ module.exports = {
         await openTaskDiff(ctx, 'editfile');
         await ctx.page.getByRole('button', { name: 'Editar' }).first().click();
         const editor = ctx.page.locator('.diff-editor-input').first();
-        await editor.waitFor({ timeout: 15000 });
+        await ctx.page.locator('.diff-editor [data-code-mount] .cm-content').first().waitFor({ timeout: 15000 });
         ctx.assert(
           (await ctx.page.locator('[data-app-shell]').count()) === 1,
           'el editor anidó la aplicación entera dentro de la tarjeta',
@@ -230,9 +231,9 @@ module.exports = {
         await ctx.page.getByRole('button', { name: 'Cancelar' }).click();
         await ctx.page.locator('.diff-editor-input').waitFor({ state: 'detached', timeout: 15000 });
         await ctx.page.getByRole('button', { name: 'Editar' }).first().click();
-        await editor.waitFor({ timeout: 15000 });
+        await ctx.page.locator('.diff-editor [data-code-mount] .cm-content').first().waitFor({ timeout: 15000 });
         const edited = `editado-${tag}`;
-        await editor.fill(`${edited}\n`);
+        await typeInEditor(ctx.page.locator('.diff-editor').first(), `${edited}\n`);
         await ctx.page.getByRole('button', { name: 'Guardar' }).click();
         await ctx.page.locator('.diff-editor-input').waitFor({ state: 'detached', timeout: 15000 });
         await ctx.page.getByText(edited).first().waitFor({ timeout: 20000 });

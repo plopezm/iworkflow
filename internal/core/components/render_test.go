@@ -196,6 +196,8 @@ func TestCodeEditorMarksChangedLines(t *testing.T) {
 	require.Contains(t, html, `<span class="gm-added">1</span>`)
 	require.Contains(t, html, `<span class="gm-none">2</span>`)
 	require.Contains(t, html, `aria-label="File content"`)
+	require.Contains(t, html, `data-code-mount`, "CodeMirror mounts beside the hidden field")
+	require.NotContains(t, html, "code-layer", "the highlight.js layer is gone")
 }
 
 func TestLanguagePromptOnlyShowsBeforeAChoice(t *testing.T) {

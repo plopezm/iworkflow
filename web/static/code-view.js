@@ -1,5 +1,5 @@
-// Resaltado de sintaxis (highlight.js) para el visor y el editor de ficheros del proyecto.
-// Requiere `hljs` (vendor/highlightjs/highlight.min.js) ya cargado.
+// Resaltado de sintaxis (highlight.js) del visor de solo lectura y de los diffs. El editor de ficheros es CodeMirror
+// (web/static/js/code.js). Requiere `hljs` (vendor/highlightjs/highlight.min.js) ya cargado.
 (function () {
   "use strict";
 
@@ -99,36 +99,8 @@
     codeEl.innerHTML = highlight(text, filename) + "\n";
   }
 
-  // Sincroniza el scroll del textarea con la capa resaltada y añade el sangrado con Tab.
-  function attachEditor(textarea, layer, gutter) {
-    function sync() {
-      layer.scrollTop = textarea.scrollTop;
-      layer.scrollLeft = textarea.scrollLeft;
-      if (gutter) gutter.scrollTop = textarea.scrollTop;
-    }
-    function onKeydown(ev) {
-      if (ev.key !== "Tab" || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
-      ev.preventDefault();
-      var indent = /^\t/m.test(textarea.value) ? "\t" : "    ";
-      // execCommand conserva el historial de deshacer del textarea.
-      if (!document.execCommand("insertText", false, indent)) {
-        var start = textarea.selectionStart;
-        textarea.setRangeText(indent, start, textarea.selectionEnd, "end");
-        textarea.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    }
-    textarea.addEventListener("scroll", sync);
-    textarea.addEventListener("keydown", onKeydown);
-    sync();
-    return function detach() {
-      textarea.removeEventListener("scroll", sync);
-      textarea.removeEventListener("keydown", onKeydown);
-    };
-  }
-
   window.iwfCode = {
     render: render,
-    attachEditor: attachEditor,
     languageFor: languageFor,
   };
 })();
