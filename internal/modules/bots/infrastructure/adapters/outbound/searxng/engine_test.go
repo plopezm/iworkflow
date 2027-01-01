@@ -51,11 +51,12 @@ func TestHelperWebapp(t *testing.T) {
 }
 
 // fakePython writes a python that logs its calls, answers --version with the version file, creates venvs by copying
-// itself, fails pip while the fail-pip file says yes, and runs webapp as the searx.webapp module.
+// itself, fails the venv while the fail-venv file says yes, fails pip while the fail-pip file says yes, and runs webapp as
+// the searx.webapp module.
 func fakePython(t *testing.T, dir string, webapp string) string {
 	t.Helper()
 	python := filepath.Join(dir, "python3")
-	for name, content := range map[string]string{"version": "Python 3.99.0\n", "fail-pip": "no"} {
+	for name, content := range map[string]string{"version": "Python 3.99.0\n", "fail-pip": "no", "fail-venv": "no"} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
 	}
 	script := fmt.Sprintf(`#!/bin/sh
@@ -67,6 +68,10 @@ case "$1" in
 *watchdog.py)
 	case "$4" in
 	venv)
+		if [ "$(cat %[6]q)" = yes ]; then
+			echo "venv failed" >&2
+			exit 1
+		fi
 		mkdir -p "$5/bin" && cp %[3]q "$5/bin/python"
 		;;
 	pip)
@@ -81,7 +86,7 @@ case "$1" in
 	esac
 	;;
 esac
-`, filepath.Join(dir, "calls"), filepath.Join(dir, "version"), python, filepath.Join(dir, "fail-pip"), webapp)
+`, filepath.Join(dir, "calls"), filepath.Join(dir, "version"), python, filepath.Join(dir, "fail-pip"), webapp, filepath.Join(dir, "fail-venv"))
 	require.NoError(t, os.WriteFile(python, []byte(script), 0o700))
 	return python
 }
@@ -119,6 +124,8 @@ func testEngine(t *testing.T, webapp string, files map[string]string) rig {
 	sum := sha256.Sum256(content)
 	engine := New(filepath.Join(t.TempDir(), "searxng"))
 	engine.pythons, engine.url, engine.checksum = []string{python}, server.URL, hex.EncodeToString(sum[:])
+	// The portable Python is off unless a test turns it on: no test reaches the release server by accident.
+	engine.portable = nil
 	engine.startTimeout = 10 * time.Second
 	return rig{Engine: engine, dir: dir, python: python}
 }
@@ -205,6 +212,8 @@ func TestInstallRequiresTheLock(t *testing.T) {
 	inst := r.install(t)
 	assert.Contains(t, pip, "pip install")
 	assert.Contains(t, pip, "--require-hashes")
+	assert.Contains(t, pip, "--cache-dir "+filepath.Join(r.root, "pip-cache"), "pip caches under the engine's root, so a retry reuses its downloads")
+	assert.NotContains(t, pip, "--no-cache-dir")
 	assert.Contains(t, pip, "-r "+filepath.Join(inst.folder, lockFile))
 	lock, err := os.ReadFile(filepath.Join(inst.folder, lockFile))
 	require.NoError(t, err)
@@ -346,7 +355,7 @@ func TestInstallWithoutPython(t *testing.T) {
 	r := testEngine(t, "true", release)
 	r.pythons = []string{filepath.Join(t.TempDir(), "missing")}
 
-	require.ErrorContains(t, r.Install(context.Background()), "python3 is needed")
+	require.ErrorContains(t, r.Install(context.Background()), "Python 3.10 or newer with venv is needed")
 }
 
 func TestStartServesOnLoopbackAndStops(t *testing.T) {
