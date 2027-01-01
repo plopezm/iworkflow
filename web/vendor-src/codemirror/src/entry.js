@@ -208,4 +208,5 @@ function create(options) {
   };
 }
 
-globalThis.iwfCodeMirror = { create, EditorView, EditorSelection, StateEffect, StateField, Decoration, keymap };
+// Prec lets an extension bind keys above the default keymap (code_navigation.js binds Alt+arrows, which the default binds too).
+globalThis.iwfCodeMirror = { create, EditorView, EditorSelection, StateEffect, StateField, Decoration, keymap, Prec };
