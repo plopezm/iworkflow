@@ -19,7 +19,8 @@ func TestAgyAcpRuntimeAdapterDeclaresCapabilities(t *testing.T) {
 	caps := adapter.RuntimeCapabilities(nil)
 
 	assert.True(t, caps.Dialogs && caps.ModelSelection && caps.Resume && caps.Modes)
-	assert.False(t, caps.Steer || caps.FollowUp || caps.ThinkingLevels || caps.Subagents)
+	assert.True(t, caps.FollowUp)
+	assert.False(t, caps.Steer || caps.ThinkingLevels || caps.Subagents)
 	assert.Equal(t, caps, adapter.Capabilities(taskID))
 }
 

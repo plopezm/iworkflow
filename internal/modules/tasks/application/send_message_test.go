@@ -117,6 +117,18 @@ func TestSendMessageRejectsSteerAndFollowUpWhenRuntimeLacksCapability(t *testing
 	}
 }
 
+// A runtime that only queues receives a steer as a follow-up, delivered when its turn ends.
+func TestSendMessageSteerIsQueuedWhenRuntimeCannotSteer(t *testing.T) {
+	t.Parallel()
+	capabilities := models.MinimalAgentCapabilities()
+	capabilities.FollowUp = true
+	useCase, _, runtime, id := messageFixture(t, models.StatusRunning, true, capabilities)
+
+	require.NoError(t, useCase.Execute(context.Background(), id, "hola", nil, models.MessageModeSteer))
+
+	assert.Equal(t, []models.AgentCommand{models.FollowUpCommand{Message: "hola", Images: []models.ImageAttachment{}}}, runtime.sent)
+}
+
 // Rust: send_message::stopped_task_yields_agent_not_running_before_checking_capabilities
 func TestSendMessageStoppedTaskYieldsAgentNotRunningBeforeCheckingCapabilities(t *testing.T) {
 	t.Parallel()

@@ -260,6 +260,13 @@ func (p *acpProtocol) TakeOutgoing() []string {
 // Encode turns a command into protocol state. Nothing is written on its own: the requests it needs are queued
 // and come out through TakeOutgoing, so the returned line is always absent.
 func (p *acpProtocol) Encode(command models.AgentCommand, _ string) (string, bool, error) {
+	// Messages sent during a turn wait for it in the same queue as prompts.
+	switch typed := command.(type) {
+	case models.SteerCommand:
+		command = models.PromptCommand(typed)
+	case models.FollowUpCommand:
+		command = models.PromptCommand(typed)
+	}
 	switch typed := command.(type) {
 	case models.PromptCommand:
 		if p.phase == phaseFailed {
@@ -267,8 +274,6 @@ func (p *acpProtocol) Encode(command models.AgentCommand, _ string) (string, boo
 		}
 		p.queued = append(p.queued, promptContent(typed.Message, typed.Images))
 		p.pump()
-	case models.SteerCommand, models.FollowUpCommand:
-		return "", false, werrors.Unsupported("Cursor no admite mensajes durante la ejecución")
 	case models.AbortCommand:
 		p.abort()
 	case models.SetModeCommand:
@@ -518,8 +523,11 @@ func (p *acpProtocol) settle(errText *string, result any) []models.AgentEvent {
 	case hasReason && reason != "end_turn":
 		events = append(events, notice(models.NoticeWarning, fmt.Sprintf("el agente terminó con motivo «%s»", reason)))
 	}
-	events = append(events, models.RunSettled{})
-	p.running = false
+	// A queued message continues the run: settling between turns would mark the task idle while it works.
+	if len(p.queued) == 0 {
+		events = append(events, models.RunSettled{})
+		p.running = false
+	}
 	p.promptInFlight = false
 	clear(p.tools)
 	// A dialog that outlives the turn has no request left to answer: it must be closed in the UI, or it

@@ -264,6 +264,13 @@ func (p *acpProtocol) fail(message string) []models.AgentEvent {
 
 // Encode converts an AgentCommand into ACP line(s) or holds prompts until ready.
 func (p *acpProtocol) Encode(command models.AgentCommand, _ string) (string, bool, error) {
+	// Messages sent during a turn wait for it in the same queue as prompts.
+	switch typed := command.(type) {
+	case models.SteerCommand:
+		command = models.PromptCommand(typed)
+	case models.FollowUpCommand:
+		command = models.PromptCommand(typed)
+	}
 	switch cmd := command.(type) {
 	case models.PromptCommand:
 		if p.phase == phaseFailed {
@@ -284,6 +291,7 @@ func (p *acpProtocol) Encode(command models.AgentCommand, _ string) (string, boo
 		return "", false, nil
 
 	case models.AbortCommand:
+		p.queued = nil
 		if p.sessionID != nil {
 			p.sendRequest(rpcRequest{}, "session/cancel", map[string]any{
 				"sessionId": *p.sessionID,
@@ -573,8 +581,11 @@ func (p *acpProtocol) settle(errText *string, result any) []models.AgentEvent {
 	case hasReason && reason != "end_turn":
 		events = append(events, notice(models.NoticeWarning, fmt.Sprintf("el agente terminó con motivo «%s»", reason)))
 	}
-	events = append(events, models.RunSettled{})
-	p.running = false
+	// A queued message continues the run: settling between turns would mark the task idle while it works.
+	if len(p.queued) == 0 {
+		events = append(events, models.RunSettled{})
+		p.running = false
+	}
 	p.promptInFlight = false
 	clear(p.tools)
 	stale := p.abandoned
