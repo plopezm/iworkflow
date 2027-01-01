@@ -40,3 +40,17 @@ func TestAbortDropsTheQueuedMessages(t *testing.T) {
 
 	assert.Empty(t, p.queued)
 }
+
+func TestAUsageLimitDropsTheQueuedMessages(t *testing.T) {
+	p := newReadyProtocol(t, acpSessionConfig{})
+	_, _, err := p.Encode(models.PromptCommand{Message: "uno"}, "r")
+	require.NoError(t, err)
+	first := sent(t, p)[0]
+	_, _, err = p.Encode(models.FollowUpCommand{Message: "dos"}, "r")
+	require.NoError(t, err)
+
+	events, out := feed(t, p, respondError(uint64(first["id"].(float64)), -1, "You've hit your usage limit"))
+
+	assert.Empty(t, out)
+	assert.Contains(t, events, models.RunSettled{})
+}

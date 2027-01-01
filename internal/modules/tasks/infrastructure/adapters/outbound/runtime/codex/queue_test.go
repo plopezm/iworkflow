@@ -28,3 +28,17 @@ func TestAMessageQueuedDuringATurnKeepsTheRunOpen(t *testing.T) {
 	assert.Contains(t, events, models.RunSettled{})
 	assert.Empty(t, out)
 }
+
+// A queued message is not spent against an exhausted limit: it is dropped, the user is told and the run settles.
+func TestAUsageLimitDropsTheQueuedMessages(t *testing.T) {
+	p, _ := ready(t, appServerConfig{cwd: "/wt"}, "thr-1")
+	send(t, p, models.PromptCommand{Message: "uno"})
+	feed(p, `{"id":3,"result":{"turn":{"id":"t1"}}}`, `{"method":"turn/started","params":{}}`)
+	send(t, p, models.FollowUpCommand{Message: "dos"})
+
+	events, out := feed(p, `{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"You've hit your usage limit"}}}}`)
+
+	assert.Empty(t, out)
+	assert.Contains(t, events, models.RunSettled{})
+	assert.Contains(t, events, models.Notice{Level: models.NoticeWarning, Message: "1 mensaje en cola no se envió por el límite de uso: vuelve a enviarlo cuando se renueve."})
+}

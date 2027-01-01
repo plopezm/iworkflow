@@ -4,6 +4,7 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -528,6 +529,14 @@ func (p *appServerProtocol) turnCompleted(params map[string]any) []models.AgentE
 		if message := turnErrorMessage(turn); message != "" {
 			events = append(events, errorEvent(message))
 		}
+	}
+	limited := slices.ContainsFunc(events, func(event models.AgentEvent) bool {
+		_, ok := event.(models.UsageLimitReached)
+		return ok
+	})
+	if limited && len(p.queued) > 0 {
+		events = append(events, models.QueuedDroppedByLimit(len(p.queued)))
+		p.queued = nil
 	}
 	p.turnInFlight = false
 	p.turnID = ""

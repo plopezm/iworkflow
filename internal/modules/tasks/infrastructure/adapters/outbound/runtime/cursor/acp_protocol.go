@@ -523,6 +523,14 @@ func (p *acpProtocol) settle(errText *string, result any) []models.AgentEvent {
 	case hasReason && reason != "end_turn":
 		events = append(events, notice(models.NoticeWarning, fmt.Sprintf("el agente terminó con motivo «%s»", reason)))
 	}
+	limited := slices.ContainsFunc(events, func(event models.AgentEvent) bool {
+		_, ok := event.(models.UsageLimitReached)
+		return ok
+	})
+	if limited && len(p.queued) > 0 {
+		events = append(events, models.QueuedDroppedByLimit(len(p.queued)))
+		p.queued = nil
+	}
 	// A queued message continues the run: settling between turns would mark the task idle while it works.
 	if len(p.queued) == 0 {
 		events = append(events, models.RunSettled{})
