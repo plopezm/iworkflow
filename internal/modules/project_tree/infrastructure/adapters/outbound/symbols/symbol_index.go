@@ -28,6 +28,8 @@ const (
 type rootInfo struct {
 	key  string
 	main bool
+	// checkout is the main checkout of the repository, so every root of one workspace names the same folder.
+	checkout string
 }
 
 // pendingRoot is a root whose files changed, and the time from which it may refresh (its debounce). create tells that a
@@ -421,7 +423,11 @@ func rootInfoOf(ctx context.Context, root string) (rootInfo, bool) {
 		return rootInfo{}, false
 	}
 	sum := sha256.Sum256([]byte(common))
-	return rootInfo{key: hex.EncodeToString(sum[:16]), main: gitDir == common}, true
+	checkout := root
+	if filepath.Base(common) == ".git" {
+		checkout = filepath.Dir(common)
+	}
+	return rootInfo{key: hex.EncodeToString(sum[:16]), main: gitDir == common, checkout: checkout}, true
 }
 
 // changed schedules a refresh of root after the debounce. A change of the checkout also refreshes its worktrees.
@@ -430,7 +436,7 @@ func (m *manager) changed(root string) {
 	if !ok {
 		return
 	}
-	m.schedule(m.workspaceOf(info.key, root), root, info.main, false)
+	m.schedule(m.workspaceOf(info.key, info.checkout), root, info.main, false)
 }
 
 // prewarm schedules the index of root to be built in background, for a task event that starts on its workspace.
@@ -439,7 +445,7 @@ func (m *manager) prewarm(root string) {
 	if !ok {
 		return
 	}
-	m.schedule(m.workspaceOf(info.key, root), root, info.main, true)
+	m.schedule(m.workspaceOf(info.key, info.checkout), root, info.main, true)
 }
 
 // mayCreate reports whether a refresh may create the index of its workspace: a prewarm may, and so may a refresh of an index
@@ -496,7 +502,7 @@ func (m *manager) search(ctx context.Context, root string, query models.SymbolQu
 	if !ok {
 		return nil, nil
 	}
-	w := m.workspaceOf(info.key, root)
+	w := m.workspaceOf(info.key, info.checkout)
 	if found, ok := m.answer(w, root); ok {
 		return rankSymbols(found, query), nil
 	}

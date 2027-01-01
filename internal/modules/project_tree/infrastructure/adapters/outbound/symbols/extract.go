@@ -241,13 +241,21 @@ type statement struct {
 const maxWrappedLines int = 50
 
 // statementsOf returns the lines as statements. A line that matches open and is not done yet joins the lines after it,
-// until done reports its text complete, so a wrapped statement is read as one from the line it starts at (pure).
-func statementsOf(lines []string, open *regexp.Regexp, done func(text string) bool) []statement {
+// until done reports its text complete, given the next line too, so a wrapped statement is read as one from the line it
+// starts at (pure).
+func statementsOf(lines []string, open *regexp.Regexp, done func(text string, next string) bool) []statement {
 	out := make([]statement, 0, len(lines))
 	for index := 0; index < len(lines); index++ {
 		text, end := lines[index], index
 		if open.MatchString(text) {
-			for !done(text) && end+1 < len(lines) && end-index < maxWrappedLines {
+			for end+1 < len(lines) && end-index < maxWrappedLines {
+				next := ""
+				if end+1 < len(lines) {
+					next = lines[end+1]
+				}
+				if done(text, next) {
+					break
+				}
 				end++
 				text += " " + strings.TrimSpace(lines[end])
 			}
@@ -263,11 +271,23 @@ func hasQuote(text string) bool {
 	return strings.ContainsAny(text, `'"`)
 }
 
+// fromLine starts the line that completes an export list with its module.
+var fromLine = regexp.MustCompile(`^\s*from\b`)
+
+// jsDone tells whether a JavaScript statement is complete: it names a module, ends with a semicolon, or closes its brace list
+// with no `from` on the next line, such as `export { a }` or `export {}`, which names no module.
+func jsDone(text string, next string) bool {
+	if hasQuote(text) || strings.Contains(text, ";") {
+		return true
+	}
+	return strings.Contains(text, "}") && !fromLine.MatchString(next)
+}
+
 // jsImports reads the module specifiers of JavaScript and TypeScript: import, export from, side-effect import,
 // require and dynamic import, also when an import list wraps over lines (pure).
 func jsImports(lines []string) []importHit {
 	var hits []importHit
-	for _, st := range statementsOf(lines, jsOpen, func(text string) bool { return hasQuote(text) || strings.Contains(text, ";") }) {
+	for _, st := range statementsOf(lines, jsOpen, jsDone) {
 		seen := map[string]bool{}
 		for _, re := range []*regexp.Regexp{jsImportFrom, jsImportBare, jsRequire, jsDynamic} {
 			for _, match := range re.FindAllStringSubmatch(st.text, -1) {
@@ -284,7 +304,7 @@ func jsImports(lines []string) []importHit {
 // rustImports reads the `use` paths, also those that wrap over lines, and the `mod name;` declarations of Rust (pure).
 func rustImports(lines []string) []importHit {
 	var hits []importHit
-	for _, st := range statementsOf(lines, rustOpen, func(text string) bool { return strings.Contains(text, ";") }) {
+	for _, st := range statementsOf(lines, rustOpen, func(text string, _ string) bool { return strings.Contains(text, ";") }) {
 		if match := rustUse.FindStringSubmatch(st.text); match != nil {
 			hits = append(hits, importHit{target: strings.TrimSpace(match[1]), line: st.line})
 		} else if match := rustMod.FindStringSubmatch(st.text); match != nil {
@@ -330,7 +350,7 @@ func javaImports(lines []string) []importHit {
 // dartImports reads the import, export and part directives of Dart, also when the keyword stands on a line of its own (pure).
 func dartImports(lines []string) []importHit {
 	var hits []importHit
-	for _, st := range statementsOf(lines, dartOpen, hasQuote) {
+	for _, st := range statementsOf(lines, dartOpen, func(text string, _ string) bool { return hasQuote(text) }) {
 		if match := dartImport.FindStringSubmatch(st.text); match != nil {
 			hits = append(hits, importHit{target: match[1], line: st.line})
 		}

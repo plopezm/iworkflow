@@ -453,3 +453,17 @@ func TestLoadedListsTheWorkspacesWithAnIndexInMemory(t *testing.T) {
 	searcher.Release(root)
 	require.Eventually(t, func() bool { return len(searcher.Loaded()) == 0 }, 5*time.Second, 10*time.Millisecond)
 }
+
+// Loaded names the main checkout even when a task worktree created the index, so the workspace of a removed task is found.
+func TestLoadedNamesTheMainCheckoutWhenAWorktreeCreatedTheIndex(t *testing.T) {
+	root := sxRepo(t, map[string]string{"a.go": "package x\n\nfunc Main() {}\n"})
+	worktree := filepath.Join(t.TempDir(), "task")
+	sxGit(t, root, "worktree", "add", "-q", "-b", "task", worktree)
+	searcher := symbols.NewSearcher(sxConfig(t.TempDir()))
+	t.Cleanup(searcher.Close)
+
+	require.NotEmpty(t, sxSearch(t, searcher, worktree, "Main"))
+	mainRoot, err := filepath.EvalSymlinks(root)
+	require.NoError(t, err)
+	require.Equal(t, []string{mainRoot}, searcher.Loaded())
+}

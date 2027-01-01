@@ -128,6 +128,11 @@ func TestExtractImportsOfEachLanguage(t *testing.T) {
 			want:    []string{"./x@1", "./y@5"},
 		},
 		{
+			name:    "web/semicolonless.ts",
+			content: "export { a }\nimport c from './c'\nimport './polyfill'\nexport {}\nexport {\n  d\n}\nfrom './d'\n",
+			want:    []string{"./c@2", "./polyfill@3", "./d@5"},
+		},
+		{
 			name:    "lib/wrapped.rs",
 			content: "use std::{\n    fs,\n    io,\n};\nmod worker;\n",
 			want:    []string{"std::{ fs, io, }@1", "worker@5"},
