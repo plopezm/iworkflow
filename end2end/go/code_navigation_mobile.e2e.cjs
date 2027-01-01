@@ -386,6 +386,9 @@ module.exports = {
         try {
           const page = m.page;
           await openProjectFile(m, id, 'main.go');
+          const clipped = await page.$$eval('[data-code-nav-action]', (buttons) =>
+            buttons.filter((b) => b.offsetParent && b.getBoundingClientRect().right > window.innerWidth).map((b) => b.textContent.trim()));
+          ctx.assert(clipped.length === 0, `botones de navegación fuera de la pantalla: ${clipped.join(', ')}`);
           const cdp = await touchSession(page);
           const point = await wordCentre(page, 'Box', 'render.Box(');
 

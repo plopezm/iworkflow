@@ -76,7 +76,7 @@ templ FileEditor(p FileEditorProps) {
 // FileEditorToolbar holds Save, Discard, reload and the unsaved-changes label. Save and Discard are enabled only
 // while the draft differs from the content on disk.
 templ FileEditorToolbar(p FileEditorProps, oob bool) {
-	<div id={ p.ToolbarID } class="flex items-center gap-2 border-b border-border px-3 py-1.5" { oobAttrs(oob)... }>
+	<div id={ p.ToolbarID } class="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1.5" { oobAttrs(oob)... }>
 		<button type="submit" class="btn-primary" disabled?={ !p.Dirty }>{ msgSave.T(ctx) }</button>
 		<button
 			type="button"
@@ -111,7 +111,7 @@ templ FileEditorToolbar(p FileEditorProps, oob bool) {
 // definition and the references of the name under the caret. They are also the touch-friendly way to the keys of the editor.
 // Back and forward start disabled: there is nothing to go back to when the editor opens.
 templ FileNavigationButtons() {
-	<div class="ml-2 flex items-center gap-1" role="group" aria-label={ msgNavGroup.T(ctx) }>
+	<div class="ml-2 flex flex-wrap items-center gap-1" role="group" aria-label={ msgNavGroup.T(ctx) }>
 		<button type="button" class="icon-btn" title={ msgNavBack.T(ctx) } aria-label={ msgNavBack.T(ctx) } data-code-nav-action="back" disabled>←</button>
 		<button type="button" class="icon-btn" title={ msgNavForward.T(ctx) } aria-label={ msgNavForward.T(ctx) } data-code-nav-action="forward" disabled>→</button>
 		<button type="button" class="btn-ghost" data-code-nav-action="definition">{ msgNavDefinition.T(ctx) }</button>
