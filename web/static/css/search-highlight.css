@@ -20,3 +20,9 @@
   background-color: rgb(249 115 22 / 0.85);
   color: #000;
 }
+
+/* The name a Ctrl/Cmd hover names in a line of a diff (diff_navigation.js): underlined, in the accent colour of the editor. */
+::highlight(iwf-diff-nav) {
+  text-decoration: underline;
+  text-decoration-color: var(--c-accent);
+}

@@ -49,7 +49,7 @@ templ FileEditor(p FileEditorProps) {
 		if IsMarkdownPath(p.Path) {
 			@MarkdownPreview()
 		}
-		<div class="code-box code-box-edit" data-md-hide data-code-nav-labels={ codeNavLabels(ctx) }>
+		<div class="code-box code-box-edit" data-md-hide data-code-nav-labels={ CodeNavLabels(ctx) }>
 			<pre id={ p.GutterID } class="code-gutter code-gutter-edit" aria-hidden="true" data-code-gutter>@FileEditorGutter(p)</pre>
 			<div class="code-stack">
 				<textarea

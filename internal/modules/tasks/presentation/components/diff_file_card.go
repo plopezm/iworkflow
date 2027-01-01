@@ -1,8 +1,12 @@
 package components
 
 import (
+	"context"
 	"strconv"
 
+	"github.com/a-h/templ"
+
+	coreui "iworkflow/internal/core/components"
 	"iworkflow/internal/core/i18n"
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
@@ -76,5 +80,40 @@ func lineNumber(number int) string {
 	if number == 0 {
 		return ""
 	}
+	return strconv.Itoa(number)
+}
+
+// navAttrs make the lines of a file navigable (web/static/js/diff_navigation.js): the file's path in the task, the task and the
+// labels of the navigation. A file that cannot be edited (no worktree, binary, deleted) has no navigation: its lines stay plain.
+func navAttrs(ctx context.Context, view state.DiffView, file state.FileDiff) templ.Attributes {
+	if !state.CanEditFile(file, view.CanEdit) {
+		return templ.Attributes{}
+	}
+	return templ.Attributes{
+		"data-code-nav-path":   view.EditPath(file),
+		"data-code-nav-task":   view.TaskID,
+		"data-code-nav-labels": coreui.CodeNavLabels(ctx),
+	}
+}
+
+// leftNewLine is the line of a cell of the old side in the new file: an unchanged line is the same line on the new side, and
+// a removed line has no line there (0), so its import is never resolved with an old number.
+func leftNewLine(row state.SplitRow) int {
+	if row.Left == nil || row.Left.Kind != state.CellContext || row.Right == nil {
+		return 0
+	}
+	return row.Right.Number
+}
+
+// rightNewLine is the line of a cell of the new side in the new file (an added or an unchanged line).
+func rightNewLine(cell *state.Cell) int {
+	if cell == nil || cell.Kind == state.CellRemoved {
+		return 0
+	}
+	return cell.Number
+}
+
+// numberText is a line number as an attribute value.
+func numberText(number int) string {
 	return strconv.Itoa(number)
 }

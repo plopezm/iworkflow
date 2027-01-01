@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   basename,
+  createPendingLine,
+  importRequest,
+  navigationSession,
   clickTarget,
   definitionsOutcome,
   encodePath,
@@ -223,4 +226,56 @@ test('a file of a workspace opens at its page, with its line', () => {
     title: 'a b.go',
     line: 3,
   });
+});
+
+// ----- follow-ups of T4 (odd/tasks/code-navigation.md, review follow-ups a, b, c) ---------------------------------------------
+
+test('a late answer is dropped once its popover is dismissed or replaced (follow-up a)', () => {
+  const session = navigationSession();
+  const first = session.open();
+  assert.equal(session.isCurrent(first), true, 'the popover of the request is current');
+  session.close();
+  assert.equal(session.isCurrent(first), false, 'dismissed: its answer must not act');
+  const second = session.open();
+  const replaced = session.open();
+  assert.equal(session.isCurrent(second), false, 'replaced by another popover (a long press, a message): the older answer is late');
+  assert.equal(session.isCurrent(replaced), true);
+});
+
+test('a pending line applies once, to its own file, and never after it expires or is replaced (follow-up b)', () => {
+  const pending = createPendingLine({ timeoutMs: 10000 });
+  const target = { scope: 'ws', path: 'a.go', line: 4 };
+  pending.set(target, 1000);
+  assert.equal(pending.take('ws', 'b.go', 2000), null, 'another file does not take it');
+  assert.equal(pending.take('ws', 'a.go', 2000), 4, 'its file takes it');
+  assert.equal(pending.take('ws', 'a.go', 2500), null, 'it applies once: a later swap does not move the caret');
+
+  pending.set(target, 1000);
+  assert.equal(pending.take('ws', 'a.go', 11000), null, 'expired at the timeout');
+
+  pending.set(target, 1000);
+  pending.set({ scope: 'ws', path: 'c.go', line: 9 }, 1500);
+  assert.equal(pending.take('ws', 'a.go', 1600), null, 'a newer navigation replaces the older line');
+  assert.equal(pending.take('ws', 'c.go', 1600), 9);
+
+  pending.set(target, 1000);
+  pending.drop();
+  assert.equal(pending.take('ws', 'a.go', 1100), null, 'a failed open drops it');
+});
+
+test('an import is sent with its line only when the draft is the saved file; a dirty draft asks to save first (follow-up c)', () => {
+  assert.deepEqual(importRequest({ dirty: false, line: 6 }), { kind: 'send', line: 6 });
+  assert.deepEqual(importRequest({ dirty: true, line: 6 }), { kind: 'save' }, 'the line of the unsaved text is never sent');
+});
+
+test('a pending file is read without taking it, and expires like the pending line (T5: a file for a panel that is not open yet)', () => {
+  const pending = createPendingLine({ timeoutMs: 10000 });
+  assert.equal(pending.current(1000), null);
+  pending.set({ scope: 'task:t1', path: 'a.go', line: 0 }, 1000);
+  assert.deepEqual(pending.current(2000), { scope: 'task:t1', path: 'a.go', line: 0 });
+  assert.deepEqual(pending.current(2000), { scope: 'task:t1', path: 'a.go', line: 0 }, 'reading does not take it');
+  assert.equal(pending.current(11000), null, 'expired at the timeout');
+  pending.set({ scope: 'task:t1', path: 'a.go', line: 0 }, 1000);
+  pending.drop();
+  assert.equal(pending.current(1100), null, 'dropped');
 });

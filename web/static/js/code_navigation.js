@@ -1,7 +1,8 @@
 // IDE-like navigation in the file editor: go to definition, find references, open an import or a path, and back and forward
 // through the files opened from the editor (odd/tasks/code-navigation.md, T4, S6). It runs in the two editors that can open
 // another file: the file of a task in the task files panel (task_files_panel.js) and the file of a workspace in the project
-// page (its dock). The diff editors are not navigable here (S7).
+// page (its dock). The lines of a diff navigate the same way (diff_navigation.js, T5, S7): they share the places, the lists,
+// the history and the popover defined here.
 //
 // The server answers the endpoints of internal/modules/project_tree/infrastructure/adapters/inbound/navigation.go. An import is
 // found by its statement start: the server matches the line the statement starts on, so the client reads the statements the
@@ -12,14 +13,14 @@
 // clicks for the toolbar buttons; a popover for the list, the state and the menu.
 
 import { registerEditorExtension, editorFor, goToLine } from './code.js';
-import { fileOpenDetail, OPEN_FILE_EVENT } from './task_files_panel.js';
+import { fileOpenDetail, isDirtyEditor, OPEN_FILE_EVENT } from './task_files_panel.js';
 import { openBeside } from './dock.js';
 
 export const NAME_MAX = 200;
 export const HISTORY_MAX = 50;
 const MAX_WRAPPED = 50;
-const LONG_PRESS_MS = 500;
-const SLOP_PX = 8;
+export const LONG_PRESS_MS = 500;
+export const SLOP_PX = 8;
 
 const NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 const WORD = /[\p{L}\p{N}_]/u;
@@ -321,13 +322,85 @@ export function historyMove(history, current, direction) {
 
 const sameFile = (entry, current) => entry.scope === current.scope && entry.path === current.path;
 
-// ----- wiring (browser) -------------------------------------------------------------------------
+export const PENDING_MS = 10000;
+
+/**
+ * The sessions of the popovers. Opening a popover starts a session and closing one ends it: a request acts on its answer only
+ * while its session is current, so an answer that comes after its popover was dismissed or replaced is late (pure).
+ */
+export function navigationSession() {
+  let current = 0;
+  return {
+    open() {
+      current += 1;
+      return current;
+    },
+    close() {
+      current += 1;
+    },
+    isCurrent(token) {
+      return token === current;
+    },
+  };
+}
+
+/**
+ * The line a navigation asks for in a workspace file that is not open yet. It applies once, to its own file, while it is
+ * fresh: a newer navigation replaces it, a failed open drops it, and it expires after timeoutMs (pure).
+ */
+export function createPendingLine({ timeoutMs = PENDING_MS } = {}) {
+  let pending = null;
+  return {
+    set(target, now) {
+      pending = { scope: target.scope, path: target.path, line: target.line, until: now + timeoutMs };
+    },
+    drop() {
+      pending = null;
+    },
+    take(scope, path, now) {
+      if (pending === null) return null;
+      if (now >= pending.until) {
+        pending = null;
+        return null;
+      }
+      if (pending.scope !== scope || pending.path !== path) return null;
+      const { line } = pending;
+      pending = null;
+      return line;
+    },
+    // The pending target, read without taking it (null when none, or when it expired).
+    current(now) {
+      if (pending === null) return null;
+      if (now >= pending.until) {
+        pending = null;
+        return null;
+      }
+      return { scope: pending.scope, path: pending.path, line: pending.line };
+    },
+  };
+}
+
+/**
+ * What an import asks of the server. The server reads the saved file, so a line of a draft that differs from it is not
+ * sent: the user is asked to save first (pure).
+ */
+export function importRequest({ dirty, line }) {
+  return dirty ? { kind: 'save' } : { kind: 'send', line };
+}
+
+// ----- the places of a request ------------------------------------------------------------------
+//
+// A place is where a request comes from: the file it names (scope and path), the surface its files open in, the labels, the
+// caret for the history (`here`), whether the file differs from the saved one (`dirty`), the focus to give back (`restore`),
+// and `moveCaret` for a file that is open in the place itself. The editor (editorPlace) and a line of a diff
+// (diff_navigation.js) are places, so the lists, the states, the history and the popover are the same for both.
 
 const historyByScope = new Map();
 const historyOf = (scope) => historyByScope.get(scope) ?? emptyHistory();
-let requestSeq = 0;
+const session = navigationSession();
+const pending = createPendingLine(); // the line of a workspace file opened from an editor
+const pendingOpen = createPendingLine(); // a task file opened from a diff, until its panel is on the page (line 0: no line)
 let popover = null;
-let pendingFile = null; // { scope, path, line }: the line of a workspace file opened from the editor, once its editor exists
 const startsByDoc = new WeakMap();
 
 // The surface of an editor that can open another file: a task file of the panel, or a file of a workspace page.
@@ -349,9 +422,10 @@ function navScopeOf(textarea) {
   return fieldOf(textarea, 'scope');
 }
 
-function labelsOf(textarea) {
+/** The labels of the navigation, read from the element that holds data-code-nav-labels (an editor's box or a diff card). */
+export function labelsOf(element) {
   try {
-    return JSON.parse(textarea.closest('.code-box')?.dataset.codeNavLabels ?? '{}');
+    return JSON.parse(element?.closest('[data-code-nav-labels]')?.dataset.codeNavLabels ?? '{}');
   } catch {
     return {};
   }
@@ -371,25 +445,40 @@ const wordInLine = (line, pos) => {
   return word ? { name: word.name, from: word.from + line.from, to: word.to + line.from } : null;
 };
 
-function locationOf(textarea, view) {
-  const head = view.state.selection.main.head;
-  return { scope: navScopeOf(textarea), path: pathOf(textarea), line: view.state.doc.lineAt(head).number };
-}
-
-function moveCaret(textarea, line) {
-  const handle = editorFor(textarea);
-  if (handle) handle.goToLine(line);
+/** The place of an editor: its file, its surface and its caret. */
+function editorPlace(textarea, view) {
+  const scope = navScopeOf(textarea);
+  const path = pathOf(textarea);
+  const line = () => view.state.doc.lineAt(view.state.selection.main.head).number;
+  return {
+    surface: surfaceOf(textarea),
+    from: textarea,
+    scope,
+    path,
+    labels: labelsOf(textarea),
+    here: () => ({ scope, path, line: line() }),
+    dirty: () => isDirtyEditor(textarea.value, textarea.defaultValue),
+    restore: () => {
+      if (view.dom?.isConnected) view.focus();
+    },
+    moveCaret: (target) => {
+      const handle = editorFor(textarea);
+      if (handle) handle.goToLine(target);
+    },
+  };
 }
 
 // ----- the popover: the state, the list, the menu ------------------------------------------------
 
+// Closing a popover ends its session: an answer that comes later is late, and acts on nothing.
 function closePopover({ restoreFocus = true } = {}) {
+  session.close();
   if (!popover) return;
-  const { el, view, onPointer } = popover;
+  const { el, restore, onPointer } = popover;
   popover = null;
   document.removeEventListener('pointerdown', onPointer, true);
   el.remove();
-  if (restoreFocus && view?.dom?.isConnected) view.focus();
+  if (restoreFocus) restore?.();
 }
 
 function place(el, rect) {
@@ -402,8 +491,9 @@ function place(el, rect) {
   el.style.top = `${top}px`;
 }
 
-// A popover anchored to a rectangle (a button, the caret or a touch point) with a title and a close button.
-function openPopover(view, rect, title, closeLabel) {
+// A popover anchored to a rectangle (a button, the caret or a touch point) with a title and a close button. Opening one ends
+// the session of the one it replaces, so an answer to the replaced one is late. `restore` gives the focus back on close.
+function openPopover(restore, rect, title, closeLabel) {
   closePopover({ restoreFocus: false });
   const el = document.createElement('div');
   el.className = 'code-nav-pop';
@@ -437,7 +527,7 @@ function openPopover(view, rect, title, closeLabel) {
     if (!el.contains(event.target)) closePopover({ restoreFocus: false });
   };
   document.addEventListener('pointerdown', onPointer, true);
-  popover = { el, body, heading, view, onPointer };
+  popover = { el, body, heading, restore, onPointer, token: session.open() };
   place(el, rect);
   el.focus({ preventScroll: true });
   return popover;
@@ -499,16 +589,15 @@ function showList(items, { truncated = false, label, title }) {
   list.querySelector('button')?.focus({ preventScroll: true });
 }
 
-// A request shows its state at once: the popover is replaced by the next request, so a late answer is dropped.
-function beginRequest(view, rect, title, labels) {
-  const seq = ++requestSeq;
-  openPopover(view, rect, title, labels.close);
+// A request shows its state at once. It returns the session of its popover: an answer acts only while that session is current.
+function beginRequest(restore, rect, title, labels) {
+  openPopover(restore, rect, title, labels.close);
   popover.labels = labels;
   showMessage(labels.loading);
-  return seq;
+  return popover.token;
 }
 
-const isCurrent = (seq) => seq === requestSeq && popover !== null;
+const isCurrent = (token) => popover !== null && session.isCurrent(token);
 
 const failureText = (answer, labels) => {
   if (answer.code === 'network') return labels.network;
@@ -528,46 +617,89 @@ async function fetchAnswer(kind, scope, params) {
 
 // ----- opening a file ---------------------------------------------------------------------------
 
-function openSurface(textarea, target, scope) {
-  const surface = surfaceOf(textarea);
-  if (surface?.kind === 'task') {
-    const detail = taskTarget({ taskId: surface.taskId, scope, path: target.path, line: target.line });
-    if (detail) document.dispatchEvent(new CustomEvent(OPEN_FILE_EVENT, { detail, bubbles: true }));
-    return;
+// The editor of a file of a workspace page, when it is on the page already (shown or in a tab of the dock).
+function openWorkspaceEditor(scope, path) {
+  for (const textarea of document.querySelectorAll('textarea[data-code-editor]')) {
+    if (surfaceOf(textarea)?.kind !== 'workspace') continue;
+    if (navScopeOf(textarea) === scope && pathOf(textarea) === path) return textarea;
   }
-  const file = workspaceTarget({ workspaceId: scope, path: target.path, line: target.line });
-  pendingFile = { scope, path: target.path, line: file.line };
-  openBeside(file.url, file.title, textarea);
+  return null;
 }
 
-// Goes to a target: the same file moves the caret; another file is opened, and the file left is recorded for back.
-function goTo(textarea, view, target, { record = true } = {}) {
-  const here = locationOf(textarea, view);
-  if (target.path === here.path) {
-    if (target.line) moveCaret(textarea, target.line);
+// The task files panel of a task, when its page is on the page (the panel lives in the task page, not in the diff tab).
+const taskPanelOf = (taskId) => document.querySelector(`[data-task-files][data-task-id="${CSS.escape(taskId)}"]`);
+
+function openTaskFile({ taskId, scope, path, line }) {
+  const detail = taskTarget({ taskId, scope, path, line });
+  if (detail) document.dispatchEvent(new CustomEvent(OPEN_FILE_EVENT, { detail, bubbles: true }));
+}
+
+// Opens the file of a target in the surface of its place: a task file in the task files panel (the event it listens to), and
+// a workspace file in the dock, beside the editor that asked. The line of a workspace file is applied at once when its editor
+// is on the page; otherwise it waits for that editor, for a short time (applyPendingLine).
+// A task file asked from a diff tab: the task page holds the panel, so that page is brought beside the diff. The file opens
+// when its panel is on the page (applyPendingOpen); an editor of the panel already has it.
+function openSurface(place, target) {
+  if (place.surface?.kind === 'task') {
+    const { taskId } = place.surface;
+    if (taskPanelOf(taskId)) openTaskFile({ taskId, scope: place.scope, path: target.path, line: target.line });
+    else pendingOpen.set({ scope: place.scope, path: target.path, line: target.line ?? 0 }, Date.now());
+    if (!place.moveCaret) openBeside(`/tasks/${encodeURIComponent(taskId)}`, '', place.from);
+    return;
+  }
+  const file = workspaceTarget({ workspaceId: place.scope, path: target.path, line: target.line });
+  if (file.line !== null) {
+    const open = openWorkspaceEditor(place.scope, target.path);
+    if (open) goToLine(open, file.line);
+    else pending.set({ scope: place.scope, path: target.path, line: file.line }, Date.now());
+  }
+  openBeside(file.url, file.title, place.from);
+}
+
+// Goes to a target: the same file moves the caret; another file is opened, and the file left is recorded for back. A newer
+// navigation replaces a pending line or file.
+function goTo(place, target, { record = true } = {}) {
+  dropPending();
+  const here = place.here();
+  if (target.path === here.path && place.moveCaret) {
+    if (target.line) place.moveCaret(target.line);
     return;
   }
   if (record) historyByScope.set(here.scope, historyVisit(historyOf(here.scope), here));
-  openSurface(textarea, target, here.scope);
+  openSurface(place, target);
   syncHistoryButtons();
 }
 
-function step(textarea, view, direction) {
-  const here = locationOf(textarea, view);
+function step(place, direction) {
+  const here = place.here();
   const moved = historyMove(historyOf(here.scope), here, direction);
   if (!moved) return;
   historyByScope.set(here.scope, moved.history);
-  goTo(textarea, view, moved.target, { record: false });
+  goTo(place, moved.target, { record: false });
 }
 
-// The workspace file opened from the editor is brought to its line once its editor exists (code.js keeps the line until then).
+function dropPending() {
+  pending.drop();
+  pendingOpen.drop();
+}
+
+// Opens the task file that waits for its panel, once the panel is on the page. A file that expired stays out of the way.
+function applyPendingOpen() {
+  const fresh = pendingOpen.current(Date.now());
+  if (!fresh || !taskPanelOf(fresh.scope.slice('task:'.length))) return;
+  pendingOpen.drop();
+  openTaskFile({ taskId: fresh.scope.slice('task:'.length), scope: fresh.scope, path: fresh.path, line: fresh.line || null });
+}
+
+// Applies the pending line of a workspace file to its editor, once. A line that expired stays out of the way.
 function applyPendingLine() {
-  if (!pendingFile) return;
   for (const textarea of document.querySelectorAll('textarea[data-code-editor]')) {
-    if (!surfaceOf(textarea) || navScopeOf(textarea) !== pendingFile.scope || pathOf(textarea) !== pendingFile.path) continue;
-    if (pendingFile.line) goToLine(textarea, pendingFile.line);
-    pendingFile = null;
-    return;
+    if (surfaceOf(textarea)?.kind !== 'workspace') continue;
+    const line = pending.take(navScopeOf(textarea), pathOf(textarea), Date.now());
+    if (line !== null) {
+      goToLine(textarea, line);
+      return;
+    }
   }
 }
 
@@ -581,34 +713,34 @@ function syncHistoryButtons() {
 
 // ----- the requests -----------------------------------------------------------------------------
 
-async function findDefinitions(textarea, view, name, rect) {
-  const labels = labelsOf(textarea);
-  const seq = beginRequest(view, rect, fill(labels.titleDefinitions, { name }), labels);
-  const answer = await fetchAnswer('definitions', navScopeOf(textarea), { name, file: pathOf(textarea) });
-  if (!isCurrent(seq)) return;
+async function requestDefinitions(where, name, rect) {
+  const labels = where.labels;
+  const token = beginRequest(where.restore, rect, fill(labels.titleDefinitions, { name }), labels);
+  const answer = await fetchAnswer('definitions', where.scope, { name, file: where.path });
+  if (!isCurrent(token)) return;
   if (!answer.ok) return showMessage(failureText(answer, labels), { alert: true });
   const outcome = definitionsOutcome(answer.body);
   if (outcome.kind === 'none') return showMessage(fill(labels.noDefinition, { name }));
   if (outcome.kind === 'open') {
     closePopover({ restoreFocus: false });
-    return goTo(textarea, view, outcome.target);
+    return goTo(where, outcome.target);
   }
   const items = outcome.items.map((item) => ({
     where: `${item.path}:${item.line}`,
     snippet: `${item.kind} ${item.name}`,
     run: () => {
       closePopover({ restoreFocus: false });
-      goTo(textarea, view, { path: item.path, line: item.line });
+      goTo(where, { path: item.path, line: item.line });
     },
   }));
   return showList(items, { label: fill(labels.titleDefinitions, { name }) });
 }
 
-async function findReferences(textarea, view, name, rect) {
-  const labels = labelsOf(textarea);
-  const seq = beginRequest(view, rect, fill(labels.titleReferences, { name, count: '' }), labels);
-  const answer = await fetchAnswer('references', navScopeOf(textarea), { name });
-  if (!isCurrent(seq)) return;
+async function requestReferences(where, name, rect) {
+  const labels = where.labels;
+  const token = beginRequest(where.restore, rect, fill(labels.titleReferences, { name, count: '' }), labels);
+  const answer = await fetchAnswer('references', where.scope, { name });
+  if (!isCurrent(token)) return;
   if (!answer.ok) return showMessage(failureText(answer, labels), { alert: true });
   const results = Array.isArray(answer.body.results) ? answer.body.results : [];
   if (results.length === 0) return showMessage(fill(labels.noReferences, { name }));
@@ -617,57 +749,81 @@ async function findReferences(textarea, view, name, rect) {
     snippet: item.snippet,
     run: () => {
       closePopover({ restoreFocus: false });
-      goTo(textarea, view, { path: item.path, line: item.line });
+      goTo(where, { path: item.path, line: item.line });
     },
   }));
   const title = fill(labels.titleReferences, { name, count: String(results.length) });
   return showList(items, { truncated: answer.body.truncated === true, label: title, title });
 }
 
-async function openImport(textarea, view, line, rect) {
-  const labels = labelsOf(textarea);
-  const seq = beginRequest(view, rect, labels.titleImport, labels);
-  const answer = await fetchAnswer('imports', navScopeOf(textarea), { file: pathOf(textarea), line });
-  if (!isCurrent(seq)) return;
+// An import is read by the server from the saved file, so its line must be a line of that file. A draft that differs from the
+// saved file has other lines: the import is not sent, and the popover asks to save first.
+async function requestImport(where, line, rect) {
+  const labels = where.labels;
+  const request = importRequest({ dirty: where.dirty(), line });
+  if (request.kind === 'save') {
+    openPopover(where.restore, rect, labels.titleImport, labels.close);
+    return showMessage(labels.saveFirst);
+  }
+  const token = beginRequest(where.restore, rect, labels.titleImport, labels);
+  const answer = await fetchAnswer('imports', where.scope, { file: where.path, line: request.line });
+  if (!isCurrent(token)) return;
   if (!answer.ok) return showMessage(failureText(answer, labels), { alert: true });
   const targets = (Array.isArray(answer.body.results) ? answer.body.results : []).map((item) => ({ path: item.path, line: item.line }));
   if (targets.length === 0) return showMessage(labels.noImport);
   if (targets.length === 1) {
     closePopover({ restoreFocus: false });
-    return goTo(textarea, view, targets[0]);
+    return goTo(where, targets[0]);
   }
   const items = targets.map((target) => ({
     where: target.path,
     run: () => {
       closePopover({ restoreFocus: false });
-      goTo(textarea, view, target);
+      goTo(where, target);
     },
   }));
   return showList(items, { label: labels.titleImport });
 }
 
-// A key, a button or a long press acts on the name under the caret (or the import, when there is no name).
-function runKey(textarea, view, action, rect) {
-  const head = view.state.selection.main.head;
-  const line = view.state.doc.lineAt(head);
-  const target = keyTarget({
-    starts: startsFor(view, pathOf(textarea)),
-    line: line.number,
-    word: wordInLine(line, head),
-  });
-  const labels = labelsOf(textarea);
-  if (target.kind === 'import') return openImport(textarea, view, target.line, rect);
+/** Runs the action on a target of a place: an import by its line, a name looked up (references or definitions). */
+export function runTarget(where, target, action, rect) {
+  if (target.kind === 'import') return requestImport(where, target.line, rect);
   if (target.kind === 'none' || !isNavigableName(target.name)) {
-    openPopover(view, rect, labels.definition ?? '', labels.close);
-    return showMessage(labels.noWord);
+    openPopover(where.restore, rect, where.labels.definition ?? '', where.labels.close);
+    return showMessage(where.labels.noWord);
   }
-  return action === 'references' ? findReferences(textarea, view, target.name, rect) : findDefinitions(textarea, view, target.name, rect);
+  return action === 'references' ? requestReferences(where, target.name, rect) : requestDefinitions(where, target.name, rect);
 }
 
-function runAction(action, textarea, view, rect) {
-  if (action === 'back') return step(textarea, view, -1);
-  if (action === 'forward') return step(textarea, view, 1);
-  return runKey(textarea, view, action, rect);
+/** The menu of a long press: the name under the point (definition and references) and the import of its line, when it has one. */
+export function openTouchMenu(where, point, { word, importLine }) {
+  const rect = { left: point.x, right: point.x, top: point.y, bottom: point.y };
+  const labels = where.labels;
+  openPopover(where.restore, rect, labels.titleMenu, labels.close);
+  const items = [];
+  if (importLine !== null && importLine !== undefined) {
+    items.push({ where: labels.openImport, run: () => runTarget(where, { kind: 'import', line: importLine }, 'definition', rect) });
+  }
+  if (word && isNavigableName(word.name)) {
+    items.push({ where: labels.definition, run: () => runTarget(where, { kind: 'name', name: word.name }, 'definition', rect) });
+    items.push({ where: labels.references, run: () => runTarget(where, { kind: 'name', name: word.name }, 'references', rect) });
+  }
+  if (items.length === 0) return showMessage(labels.noWord);
+  return showList(items, { label: labels.titleMenu });
+}
+
+// A key or a button acts on the name under the caret, or on the import of its line when there is no name.
+function runKey(where, view, action, rect) {
+  const head = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  const target = keyTarget({ starts: startsFor(view, where.path), line: line.number, word: wordInLine(line, head) });
+  return runTarget(where, target, action, rect);
+}
+
+function runAction(action, where, view, rect) {
+  if (action === 'back') return step(where, -1);
+  if (action === 'forward') return step(where, 1);
+  return runKey(where, view, action, rect);
 }
 
 // The rectangle of the caret, or the editor when the caret is not on screen.
@@ -676,16 +832,7 @@ function caretRect(view) {
   return coords ?? view.dom.getBoundingClientRect();
 }
 
-function openMenu(textarea, view, point) {
-  const labels = labelsOf(textarea);
-  const rect = { left: point.x, right: point.x, top: point.y, bottom: point.y };
-  openPopover(view, rect, labels.titleMenu, labels.close);
-  const items = [
-    { where: labels.definition, run: () => runKey(textarea, view, 'definition', rect) },
-    { where: labels.references, run: () => runKey(textarea, view, 'references', rect) },
-  ];
-  showList(items, { label: labels.titleMenu });
-}
+const pointRect = (event) => ({ left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY });
 
 // ----- the CodeMirror extension -----------------------------------------------------------------
 
@@ -757,12 +904,12 @@ function navigationExtension({ textarea, cm }) {
         const target = clickTarget({ starts: startsFor(view, pathOf(textarea)), line: hit.line.number, word: hit.word });
         if (target.kind === 'import') {
           event.preventDefault();
-          openImport(textarea, view, target.line, { left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY });
+          requestImport(editorPlace(textarea, view), target.line, pointRect(event));
           return true;
         }
         if (target.kind === 'name' && isNavigableName(target.name)) {
           event.preventDefault();
-          findDefinitions(textarea, view, target.name, { left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY });
+          requestDefinitions(editorPlace(textarea, view), target.name, pointRect(event));
           return true;
         }
         return false;
@@ -777,7 +924,10 @@ function navigationExtension({ textarea, cm }) {
           const hit = wordAtPoint(view, pressStart.x, pressStart.y);
           if (!hit) return;
           view.dispatch({ selection: { anchor: hit.pos } });
-          openMenu(textarea, view, pressStart);
+          openTouchMenu(editorPlace(textarea, view), pressStart, {
+            word: hit.word,
+            importLine: startsFor(view, pathOf(textarea)).get(hit.line.number) ?? null,
+          });
         }, LONG_PRESS_MS);
         return false;
       },
@@ -802,28 +952,28 @@ function navigationExtension({ textarea, cm }) {
         {
           key: 'F12',
           run: (view) => {
-            runKey(textarea, view, 'definition', caretRect(view));
+            runKey(editorPlace(textarea, view), view, 'definition', caretRect(view));
             return true;
           },
         },
         {
           key: 'Shift-F12',
           run: (view) => {
-            runKey(textarea, view, 'references', caretRect(view));
+            runKey(editorPlace(textarea, view), view, 'references', caretRect(view));
             return true;
           },
         },
         {
           key: 'Alt-ArrowLeft',
           run: (view) => {
-            step(textarea, view, -1);
+            step(editorPlace(textarea, view), -1);
             return true;
           },
         },
         {
           key: 'Alt-ArrowRight',
           run: (view) => {
-            step(textarea, view, 1);
+            step(editorPlace(textarea, view), 1);
             return true;
           },
         },
@@ -843,13 +993,18 @@ if (typeof document !== 'undefined') {
     const textarea = button.form?.querySelector('textarea[data-code-editor]');
     const handle = textarea ? editorFor(textarea) : null;
     if (!handle || !surfaceOf(textarea)) return;
-    runAction(button.dataset.codeNavAction, textarea, handle.view, button.getBoundingClientRect());
+    runAction(button.dataset.codeNavAction, editorPlace(textarea, handle.view), handle.view, button.getBoundingClientRect());
   });
   // A swap can replace the toolbar (its buttons start enabled) or the file the workspace page was asked to open.
   for (const name of ['htmx:afterSettle', 'htmx:oobAfterSwap']) {
     document.addEventListener(name, () => {
       syncHistoryButtons();
       applyPendingLine();
+      applyPendingOpen();
     });
+  }
+  // A file that failed to load will not bring its line: the pending line is dropped.
+  for (const name of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
+    document.addEventListener(name, dropPending);
   }
 }
