@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -228,6 +230,9 @@ func (b *boundedReader) Read(p []byte) (int, error) {
 // report the version it was pinned to.
 func (e *Engine) fetchPython(ctx context.Context, inst install) error {
 	release := inst.portable
+	if e.brokenBefore(inst) {
+		return fmt.Errorf("%s (it did not start on an earlier attempt for this release, so it is not downloaded again)", portableNotStarted)
+	}
 	err := e.fetchVerified(ctx, "Python", release.url, release.checksum, release.maxArchive, inst.folder, func(archive io.Reader) error {
 		return unpackPython(archive, filepath.Join(inst.folder, "python"), release.maxUnpacked)
 	})
@@ -236,11 +241,40 @@ func (e *Engine) fetchPython(ctx context.Context, inst install) error {
 	}
 	output, err := run(ctx, inst.folder, inst.python, "--version")
 	if err != nil {
-		// A portable Python can fail to start where its loader is missing (musl, for one): say what the install needs.
-		return fmt.Errorf("install SearXNG: Python 3.10 or newer with venv is needed; the portable Python does not start on this system: %w", err)
+		// Only a failure to start the interpreter is the release's: it is remembered, so the next attempt does not download it
+		// again. A run that exits with an error, a timeout or a cancel says nothing about the release.
+		var exited *exec.ExitError
+		if ctx.Err() == nil && !errors.As(err, &exited) {
+			if rememberErr := e.rememberBroken(inst); rememberErr != nil {
+				slog.Warn("searxng: the portable Python that does not start was not recorded", "error", rememberErr)
+			}
+		}
+		return fmt.Errorf("%s: %w", portableNotStarted, err)
 	}
 	if output != release.version {
 		return fmt.Errorf("the portable Python reports %q, want %q", output, release.version)
+	}
+	return nil
+}
+
+// portableNotStarted is what the install needs when the portable Python cannot run on this system (as on musl, whose glibc
+// loader is missing).
+const portableNotStarted = "install SearXNG: Python 3.10 or newer with venv is needed; the portable Python does not start on this system"
+
+// portableFailedFile is the marker, under the root, of a portable Python that did not start. It names the installation folder
+// of that release, which carries its archive's checksum, so another release is tried again.
+const portableFailedFile = "portable-python-failed"
+
+// brokenBefore reports whether the portable Python of inst did not start on an earlier attempt, for this same release.
+func (e *Engine) brokenBefore(inst install) bool {
+	content, err := os.ReadFile(filepath.Join(e.root, portableFailedFile))
+	return err == nil && string(content) == filepath.Base(inst.folder)
+}
+
+// rememberBroken records that the portable Python of inst did not start.
+func (e *Engine) rememberBroken(inst install) error {
+	if err := os.WriteFile(filepath.Join(e.root, portableFailedFile), []byte(filepath.Base(inst.folder)), 0o600); err != nil {
+		return fmt.Errorf("record the failed portable Python: %w", err)
 	}
 	return nil
 }

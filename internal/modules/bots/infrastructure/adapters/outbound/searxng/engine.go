@@ -151,10 +151,16 @@ func (e *Engine) locate(ctx context.Context) (install, error) {
 // installs are the installations in order of preference: the usable system pythons, then the portable Python when the release
 // publishes one for this platform. It is never empty without an error.
 func (e *Engine) installs(ctx context.Context) ([]install, error) {
-	pythons, err := e.findPythons(ctx)
+	installs, _, err := e.installsWithSkipped(ctx)
+	return installs, err
+}
+
+// installsWithSkipped is installs, and also the reasons the skipped system candidates were not used.
+func (e *Engine) installsWithSkipped(ctx context.Context) ([]install, []string, error) {
+	pythons, skipped, err := e.probePythons(ctx)
 	var none noPythonError
 	if err != nil && !errors.As(err, &none) {
-		return nil, err
+		return nil, nil, err
 	}
 	installs := make([]install, 0, len(pythons)+1)
 	for _, python := range pythons {
@@ -165,9 +171,9 @@ func (e *Engine) installs(ctx context.Context) ([]install, error) {
 		installs = append(installs, install{folder: folder, python: portablePythonPath(runtime.GOOS, folder), version: e.portable.version, portable: e.portable})
 	}
 	if len(installs) == 0 {
-		return nil, fmt.Errorf("install SearXNG: Python 3.10 or newer with venv is needed (no portable Python for %s/%s): %w", runtime.GOOS, runtime.GOARCH, err)
+		return nil, skipped, fmt.Errorf("install SearXNG: Python 3.10 or newer with venv is needed (no portable Python for %s/%s): %w", runtime.GOOS, runtime.GOARCH, err)
 	}
-	return installs, nil
+	return installs, skipped, nil
 }
 
 // installFolder names an installation by the pinned release and by everything it is built from (the python, or the portable
@@ -181,16 +187,23 @@ func (e *Engine) installFolder(parts ...string) string {
 	return filepath.Join(e.root, pinnedCommit[:12]+"-"+hex.EncodeToString(sum.Sum(nil))[:12])
 }
 
-// findPythons returns the candidates that run and are 3.10 or newer, in order. A candidate that is missing, fails to run,
-// reports no version or is too old is skipped, and the reasons are reported when none is usable.
+// findPythons returns the candidates that run and are 3.10 or newer, in order (see probePythons).
 func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
+	usable, _, err := e.probePythons(ctx)
+	return usable, err
+}
+
+// probePythons returns the candidates that run and are 3.10 or newer, in order. A candidate that is missing, fails to run,
+// reports no version or is too old is skipped, and the reasons are returned with the usable ones (and as the error when none
+// is usable).
+func (e *Engine) probePythons(ctx context.Context) ([]pythonCandidate, []string, error) {
 	var usable []pythonCandidate
 	var problems []string
 	seen := map[string]bool{}
 	for _, name := range e.pythons {
 		// A cancelled or expired context is the reason for finding nothing, not a missing python.
 		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("find a python: %w", err)
+			return nil, nil, fmt.Errorf("find a python: %w", err)
 		}
 		path, err := exec.LookPath(name)
 		if err != nil {
@@ -200,7 +213,7 @@ func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
 		output, err := run(ctx, "", path, "--version")
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, fmt.Errorf("find a python: %w", ctxErr)
+				return nil, nil, fmt.Errorf("find a python: %w", ctxErr)
 			}
 			problems = append(problems, name+" does not run")
 			continue
@@ -233,9 +246,9 @@ func (e *Engine) findPythons(ctx context.Context) ([]pythonCandidate, error) {
 		usable = append(usable, pythonCandidate{path: path, version: output})
 	}
 	if len(usable) == 0 {
-		return nil, noPythonError{problems: problems}
+		return nil, problems, noPythonError{problems: problems}
 	}
-	return usable, nil
+	return usable, problems, nil
 }
 
 // noPythonError means no system python is usable; its text says why each candidate was skipped.
@@ -255,7 +268,7 @@ var errVenv = errors.New("create the virtual environment")
 func (e *Engine) Install(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
-	installs, err := e.installs(ctx)
+	installs, skipped, err := e.installsWithSkipped(ctx)
 	if err != nil {
 		return err
 	}
@@ -290,6 +303,10 @@ func (e *Engine) Install(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
+	}
+	// The fallback may fail for another reason than the candidates that were skipped, so those reasons stay in the error.
+	if len(failures) > 0 && len(skipped) > 0 {
+		failures = append(failures, fmt.Errorf("other pythons were not usable: %s", strings.Join(skipped, "; ")))
 	}
 	return errors.Join(failures...)
 }

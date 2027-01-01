@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -454,4 +455,125 @@ func TestSystemInstallKeepsItsFolderName(t *testing.T) {
 	require.Len(t, installs, 1, "no portable Python in this test: one system install")
 	assert.Equal(t, filepath.Join(r.root, "34c191342322-1fa1cf2b5c4f"), installs[0].folder)
 	assert.Nil(t, installs[0].portable)
+}
+
+// serveScript serves a portable Python archive whose interpreter is script, and returns its release and the count of downloads.
+func serveScript(t *testing.T, script string) (*pythonRelease, *atomic.Int32) {
+	t.Helper()
+	content := pythonArchive(t,
+		pythonEntry{name: "python/", typeflag: tar.TypeDir, mode: 0o755},
+		pythonEntry{name: "python/bin/python3", typeflag: tar.TypeReg, mode: 0o755, content: script},
+	)
+	hits := &atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write(content)
+	}))
+	t.Cleanup(server.Close)
+	sum := sha256.Sum256(content)
+	return &pythonRelease{
+		version: "Python 3.13.18", url: server.URL, checksum: hex.EncodeToString(sum[:]),
+		maxArchive: maxPythonArchiveBytes, maxUnpacked: maxPythonUnpackedBytes,
+	}, hits
+}
+
+const needPhrase = "Python 3.10 or newer with venv is needed"
+
+// R4-001: a portable Python that cannot start on this machine is remembered under the root, so a later attempt (after a
+// restart, with the same release) fails without downloading it again.
+func TestPortableStartFailureIsNotDownloadedAgain(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = missingPython(t)
+	broken, hits := serveScript(t, "#!/lib64/no-such-loader\n")
+	r.portable = broken
+	ctx := context.Background()
+
+	require.ErrorContains(t, r.Install(ctx), needPhrase)
+	restarted := *r.Engine
+	err := restarted.Install(ctx)
+
+	require.ErrorContains(t, err, needPhrase)
+	assert.Equal(t, int32(1), hits.Load(), "the broken release is not downloaded again")
+}
+
+// R4-001: the remembered failure belongs to one release. A release that changed (another checksum) is tried again.
+func TestPortableStartFailureIsForgottenWhenTheReleaseChanges(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = missingPython(t)
+	broken, _ := serveScript(t, "#!/lib64/no-such-loader\n")
+	r.portable = broken
+	require.ErrorContains(t, r.Install(context.Background()), needPhrase)
+
+	fixed, _, hits := servePortable(t, "Python 3.13.18")
+	r.portable = fixed
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.Equal(t, int32(1), hits.Load(), "the new release is downloaded")
+	assert.Equal(t, "Python 3.13.18", r.install(t).version)
+}
+
+// R4-001: only a failure to start is remembered. A start that timed out says nothing about the release, so the next attempt
+// downloads and tries again.
+func TestPortableStartTimeoutIsNotRemembered(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = missingPython(t)
+	slow, hits := serveScript(t, "#!/bin/sh\nexec sleep 30\n")
+	r.portable = slow
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+		err := r.Install(ctx)
+		cancel()
+		require.Error(t, err)
+		assert.Equal(t, int32(attempt), hits.Load(), "attempt %d downloads again", attempt)
+	}
+}
+
+// R4-001: a system python installed after a remembered failure still works; the remembered release is not used.
+func TestPortableStartFailureDoesNotBlockASystemPython(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = missingPython(t)
+	broken, hits := serveScript(t, "#!/lib64/no-such-loader\n")
+	r.portable = broken
+	require.ErrorContains(t, r.Install(context.Background()), needPhrase)
+
+	r.pythons = []string{r.python}
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.Equal(t, int32(1), hits.Load(), "nothing is downloaded once a system python works")
+	assert.Equal(t, "Python 3.99.0", r.install(t).version)
+}
+
+// R4-002: when the portable fallback fails, the reason each system candidate was skipped stays in the error.
+func TestInstallKeepsWhyASystemPythonWasSkipped(t *testing.T) {
+	r := testEngine(t, "true", release)
+	require.NoError(t, os.WriteFile(filepath.Join(r.dir, "fail-venv"), []byte("yes"), 0o600))
+	r.pythons = []string{r.python, secondPython(t, "Python 3.9.18")}
+	broken, _ := serveScript(t, "#!/lib64/no-such-loader\n")
+	r.portable = broken
+
+	err := r.Install(context.Background())
+
+	require.ErrorContains(t, err, needPhrase)
+	assert.ErrorContains(t, err, "create the virtual environment", "the system venv failure")
+	assert.ErrorContains(t, err, "Python 3.9.18", "the candidate that is too old")
+	assert.ErrorContains(t, err, "is too old")
+}
+
+// R4-001: a download that fails its checksum says nothing about the interpreter, so it is not remembered: the same release,
+// served correctly, is downloaded and used.
+func TestPortableChecksumFailureIsNotRemembered(t *testing.T) {
+	r := testEngine(t, "true", release)
+	r.pythons = missingPython(t)
+	good, _, hits := servePortable(t, "Python 3.13.18")
+	wrong := *good
+	wrong.checksum = strings.Repeat("0", 64)
+	r.portable = &wrong
+	require.ErrorContains(t, r.Install(context.Background()), "checksum mismatch")
+
+	r.portable = good
+	require.NoError(t, r.Install(context.Background()))
+
+	assert.Equal(t, int32(2), hits.Load(), "the failed download, then the corrected one")
+	assert.NoFileExists(t, filepath.Join(r.root, portableFailedFile))
 }
