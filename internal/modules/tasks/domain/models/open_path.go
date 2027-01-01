@@ -3,6 +3,7 @@ package models
 import (
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	werrors "iworkflow/internal/modules/tasks/domain/errors"
@@ -10,6 +11,32 @@ import (
 
 // positionSuffix is the :line or :line:col that an editor-style reference ends with.
 var positionSuffix = regexp.MustCompile(`:\d+(?::\d+)?$`)
+
+// positionLine captures the line of a :line or :line:col suffix.
+var positionLine = regexp.MustCompile(`:(\d+)(?::\d+)?$`)
+
+// OpenPathLine returns the line that a chat path points to with its :line suffix, or 0 when it names none or the line is
+// not a positive number.
+func OpenPathLine(raw string) int {
+	match := positionLine.FindStringSubmatch(strings.TrimSpace(raw))
+	if match == nil {
+		return 0
+	}
+	line, err := strconv.Atoi(match[1])
+	if err != nil || line < 1 {
+		return 0
+	}
+	return line
+}
+
+// TaskFileLink is a file that the file panel of a task can show for a path of the chat. WorkspaceID is the related
+// workspace that holds the file; it is empty for the worktree of the task. Path is the path of the file inside that
+// project, with forward slashes, as the panel names it; Line is the line to go to, or 0 for the top.
+type TaskFileLink struct {
+	WorkspaceID string
+	Path        string
+	Line        int
+}
 
 // launchableExtensions are the files that run when the system opens them. They are never opened from the chat, in any
 // operating system: a path written by an agent must not become a way to execute code.

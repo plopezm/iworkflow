@@ -10,120 +10,22 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"iworkflow/internal/modules/project_tree/domain/models"
 )
 
-// Bounds of the light index, so a huge repository cannot exhaust memory or time.
+// Bounds of the symbol index, so a huge repository cannot exhaust memory or time.
 const (
-	defaultIndexTTL time.Duration = 60 * time.Second
-	// maxIndexedFiles is the number of supported-language files read per build.
+	// maxIndexedFiles is the number of supported-language files read per refresh of one root.
 	maxIndexedFiles int = 20000
 	// maxIndexedFileBytes skips generated or minified files larger than this.
 	maxIndexedFileBytes int64 = 512 << 10
-	// maxIndexedSymbols caps the symbols kept per build.
+	// maxIndexedSymbols caps the symbols answered per root.
 	maxIndexedSymbols int = 200000
 )
 
-// lightIndex is the adapter's own index: files listed by git, declarations found with regular expressions
-// and cached per root until the TTL expires.
-type lightIndex struct {
-	ttl time.Duration
-	now func() time.Time
-
-	mu    sync.Mutex
-	roots map[string]*rootIndex
-}
-
-// rootIndex is the cached index of one root. Its lock is held while building, so other roots keep moving.
-type rootIndex struct {
-	mu      sync.Mutex
-	built   bool
-	builtAt time.Time
-	symbols []models.Symbol
-}
-
-func newLightIndex(cfg Config) *lightIndex {
-	now := cfg.Now
-	if now == nil {
-		now = time.Now
-	}
-	return &lightIndex{ttl: durationOr(cfg.IndexTTL, defaultIndexTTL), now: now, roots: make(map[string]*rootIndex)}
-}
-
-// Search ranks the cached symbols of root against query. The index is rebuilt when it is older than the TTL.
-func (x *lightIndex) Search(ctx context.Context, root string, query models.SymbolQuery) ([]models.Symbol, error) {
-	entry := x.entryFor(root)
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	now := x.now()
-	if !entry.built || now.Sub(entry.builtAt) >= x.ttl {
-		symbols, err := buildIndex(ctx, root)
-		if err != nil {
-			return nil, err
-		}
-		entry.symbols = symbols
-		entry.builtAt = now
-		entry.built = true
-	}
-	return rankSymbols(entry.symbols, query), nil
-}
-
-func (x *lightIndex) entryFor(root string) *rootIndex {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	entry, ok := x.roots[root]
-	if !ok {
-		entry = &rootIndex{}
-		x.roots[root] = entry
-	}
-	return entry
-}
-
-// buildIndex reads every supported, bounded, text file that git lists under root and extracts its
-// declarations. A root that is not a git repository has no files and so no symbols.
-func buildIndex(ctx context.Context, root string) ([]models.Symbol, error) {
-	listed, err := gitListedFiles(ctx, root)
-	if err != nil {
-		return nil, err
-	}
-	if len(listed) == 0 {
-		return nil, nil
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, fmt.Errorf("resolve the root of the symbol index: %w", err)
-	}
-	var symbols []models.Symbol
-	candidates := 0
-	for _, relative := range listed {
-		rules, ok := rulesFor(relative)
-		if !ok {
-			continue
-		}
-		candidates++
-		if candidates > maxIndexedFiles {
-			break
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("symbol index cancelled: %w", err)
-		}
-		content, ok := readIndexable(root, realRoot, relative)
-		if !ok {
-			continue
-		}
-		symbols = append(symbols, extractSymbols(relative, content, rules)...)
-		if len(symbols) >= maxIndexedSymbols {
-			return symbols[:maxIndexedSymbols], nil
-		}
-	}
-	return symbols, nil
-}
-
-// gitListedFiles lists tracked and untracked files that git does not ignore, as `/`-separated paths.
+// gitListedFiles lists tracked and untracked files that git does not ignore, as `/`-separated paths. A root that is not a
+// git repository has no files.
 func gitListedFiles(ctx context.Context, root string) ([]string, error) {
 	//nolint:gosec // argv only: root is an absolute project path and no value goes through a shell.
 	cmd := exec.CommandContext(ctx, "git", "-C", root, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
@@ -159,14 +61,8 @@ func parseGitFiles(out []byte) []string {
 // links resolved. Links are skipped, and so is any file whose folder, once its links are resolved, lies outside realRoot: git
 // still lists the tracked files under a folder that was replaced by a link, so the folders are checked as well as the file.
 func readIndexable(root string, realRoot string, relative string) ([]byte, bool) {
-	full := filepath.Join(root, filepath.FromSlash(relative))
-	parent, err := filepath.EvalSymlinks(filepath.Dir(full))
-	if err != nil || !isWithin(realRoot, parent) {
-		return nil, false
-	}
-	full = filepath.Join(parent, filepath.Base(full))
-	info, err := os.Lstat(full)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxIndexedFileBytes {
+	full, _, ok := containedRegular(root, realRoot, relative)
+	if !ok {
 		return nil, false
 	}
 	//nolint:gosec // full is a git-listed, relative, non-symlink file under root, checked above.
@@ -175,6 +71,22 @@ func readIndexable(root string, realRoot string, relative string) ([]byte, bool)
 		return nil, false
 	}
 	return content, true
+}
+
+// containedRegular checks a listed file without reading it: its folder, once resolved, lies inside realRoot, and the file
+// itself is a regular file of at most maxIndexedFileBytes. It returns the resolved path and its information.
+func containedRegular(root string, realRoot string, relative string) (string, os.FileInfo, bool) {
+	full := filepath.Join(root, filepath.FromSlash(relative))
+	parent, err := filepath.EvalSymlinks(filepath.Dir(full))
+	if err != nil || !isWithin(realRoot, parent) {
+		return "", nil, false
+	}
+	full = filepath.Join(parent, filepath.Base(full))
+	info, err := os.Lstat(full)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxIndexedFileBytes {
+		return "", nil, false
+	}
+	return full, info, true
 }
 
 // isWithin reports whether path is root or lies below it. Both are expected to be resolved already.

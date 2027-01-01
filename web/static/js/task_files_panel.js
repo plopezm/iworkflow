@@ -10,6 +10,7 @@
 import { clampWidth, draggedWidth, parseStoredWidth, steppedWidth } from './panel_resize.js';
 import { requestFrom } from './htmx_source.js';
 import { registerMorphNodeHook } from './morph_hooks.js';
+import { goToLine } from './code.js';
 
 export const OPEN_FILE_EVENT = 'iwf:open-file';
 export const DIFF_SAVED_EVENT = 'iwf-diff-saved';
@@ -298,18 +299,14 @@ function syncReopen(panel, hasTabs) {
   }
 }
 
+// The editor of a file goes to its pending line. The line waits for the editor when it is not mounted yet (code.js).
 function scrollToLine(panel, key) {
   const pending = pendingOf(panel);
   const line = pending.get(key);
   const body = bodyOf(panel, key);
   const editor = editorOf(body);
   if (line === undefined || !body || body.hidden || !editor) return;
-  const offset = lineOffset(editor.value, line);
-  editor.focus({ preventScroll: true });
-  editor.setSelectionRange(offset, offset);
-  const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 18;
-  editor.scrollTop = scrollTopFor(line, lineHeight, editor.clientHeight);
-  pending.delete(key);
+  if (goToLine(editor, line)) pending.delete(key);
 }
 
 /** Opens a file in a panel of its task: its tab becomes the active one, and the panel shows. */

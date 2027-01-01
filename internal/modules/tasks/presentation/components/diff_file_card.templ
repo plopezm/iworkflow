@@ -7,7 +7,7 @@ import "iworkflow/internal/modules/tasks/presentation/state"
 // A file that can be edited offers its editor under the header; the editor loads into the slot of the card. The slot is
 // hx-preserve: when the view reloads after a save, an editor that is open keeps its text.
 templ DiffFileCard(file state.FileDiff, view state.DiffView, open bool) {
-	<details id={ state.CardID(view.Scope, file.Path) } class="diff-card" open?={ open }>
+	<details id={ state.CardID(view.Scope, file.Path) } class="diff-card" open?={ open } { navAttrs(ctx, view, file)... }>
 		<summary class="diff-card-header diff-card-toggle">
 			@DiffStatusBadge(file.Status)
 			<span class="min-w-0 flex-1 truncate font-mono text-xs" title={ fileTitle(file) }>{ fileTitle(file) }</span>
@@ -52,9 +52,9 @@ templ splitBody(path string, hunks []state.Hunk) {
 					for _, row := range hunk.Rows {
 						<tr>
 							<td class="diff-num">{ cellNumber(row.Left) }</td>
-							<td class={ cellClass(row.Left) }>@codeText(path, cellText(row.Left))</td>
+							<td class={ cellClass(row.Left) }>@codeText(path, cellText(row.Left), leftNewLine(row))</td>
 							<td class="diff-num">{ cellNumber(row.Right) }</td>
-							<td class={ cellClass(row.Right) }>@codeText(path, cellText(row.Right))</td>
+							<td class={ cellClass(row.Right) }>@codeText(path, cellText(row.Right), rightNewLine(row.Right))</td>
 						</tr>
 					}
 				}
@@ -82,7 +82,7 @@ templ unifiedBody(path string, hunks []state.Hunk) {
 								}
 							</td>
 							<td class="diff-sign">{ kindSign(line.Kind) }</td>
-							<td class={ kindClass(line.Kind) }>@codeText(path, line.Text)</td>
+							<td class={ kindClass(line.Kind) }>@codeText(path, line.Text, line.NewNumber)</td>
 						</tr>
 					}
 				}
@@ -93,8 +93,10 @@ templ unifiedBody(path string, hunks []state.Hunk) {
 
 // codeText is the text of a code cell. The syntax highlighter finds it by data-code-text, picks the language from
 // data-code-filename and replaces the plain text, which stays as the fallback. A blank cell has nothing to highlight.
-templ codeText(path string, text string) {
+// newLine is the line of the text in the new file (0 for a removed line): code navigation resolves an import by it
+// (diff_navigation.js). The cell takes the focus (tabindex -1), so F12 acts on the word selected in it.
+templ codeText(path string, text string, newLine int) {
 	if text != "" {
-		<span data-code-text={ text } data-code-filename={ path }>{ text }</span>
+		<span data-code-text={ text } data-code-filename={ path } data-diff-new-line={ numberText(newLine) } tabindex="-1">{ text }</span>
 	}
 }

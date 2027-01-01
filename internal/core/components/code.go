@@ -59,7 +59,7 @@ type CodeEditorProps struct {
 	Attrs templ.Attributes
 }
 
-// codeAttributes are the attributes web/static/js/code.js reads to highlight the content.
+// codeAttributes are the attributes web/static/js/code.js reads to pick the language of the content.
 func codeAttributes(filename string) templ.Attributes {
 	return templ.Attributes{"data-code-filename": filename}
 }

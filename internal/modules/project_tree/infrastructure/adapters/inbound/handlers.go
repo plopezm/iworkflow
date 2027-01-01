@@ -35,6 +35,10 @@ type UseCases struct {
 	CommitChanges *application.CommitProjectChanges
 	SearchFiles   *application.SearchProjectFiles
 	SearchContent *application.SearchProjectContent
+	// FindDefinitions, FindReferences and ResolveImport answer the code navigation of the editor (JSON endpoints).
+	FindDefinitions *application.FindDefinitions
+	FindReferences  *application.FindReferences
+	ResolveImport   *application.ResolveImport
 }
 
 // Handlers serves the project tree, the file editor, the changes panel and the file search.
@@ -62,6 +66,9 @@ func NewHandlers(uc UseCases) *Handlers {
 //	POST /project-tree/git/commit       commit_project_changes
 //	GET  /project-tree/search           search_project_files (composer `@` references)
 //	GET  /project-tree/content-search   search_project_content (tree filtered by file content)
+//	GET  /project-tree/navigate/definitions  find_definitions (JSON: candidates of a clicked name)
+//	GET  /project-tree/navigate/references   find_references (JSON: whole-word uses of a name)
+//	GET  /project-tree/navigate/imports      resolve_import (JSON: files an import on a line names)
 func (h *Handlers) Routes(r chi.Router) {
 	r.Get(state.PathTree, h.serveTree)
 	r.Get(state.PathDirectory, h.serveDirectory)
@@ -76,6 +83,9 @@ func (h *Handlers) Routes(r chi.Router) {
 	r.Post(state.PathGitCommit, h.serveCommit)
 	r.Get(state.PathSearch, h.serveSearch)
 	r.Get(state.PathContent, h.serveContentSearch)
+	r.Get(state.PathNavDefinitions, h.serveDefinitions)
+	r.Get(state.PathNavReferences, h.serveReferences)
+	r.Get(state.PathNavImports, h.serveImports)
 }
 
 // errorStatus is the HTTP status of a failure: missing things are 404, bad input is 400, a commit git

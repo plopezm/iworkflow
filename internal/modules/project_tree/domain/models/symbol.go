@@ -17,16 +17,20 @@ type SymbolKind string
 
 // Kinds the built-in index extracts.
 const (
-	KindFunction  SymbolKind = "function"
-	KindMethod    SymbolKind = "method"
-	KindClass     SymbolKind = "class"
-	KindStruct    SymbolKind = "struct"
-	KindInterface SymbolKind = "interface"
-	KindType      SymbolKind = "type"
-	KindEnum      SymbolKind = "enum"
-	KindTrait     SymbolKind = "trait"
-	KindModule    SymbolKind = "module"
-	KindTemplate  SymbolKind = "template"
+	KindFunction    SymbolKind = "function"
+	KindMethod      SymbolKind = "method"
+	KindClass       SymbolKind = "class"
+	KindStruct      SymbolKind = "struct"
+	KindInterface   SymbolKind = "interface"
+	KindType        SymbolKind = "type"
+	KindEnum        SymbolKind = "enum"
+	KindTrait       SymbolKind = "trait"
+	KindModule      SymbolKind = "module"
+	KindTemplate    SymbolKind = "template"
+	KindRecord      SymbolKind = "record"
+	KindMixin       SymbolKind = "mixin"
+	KindExtension   SymbolKind = "extension"
+	KindConstructor SymbolKind = "constructor"
 )
 
 // Limits of a symbol search, so a broad query cannot flood the page.

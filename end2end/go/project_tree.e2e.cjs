@@ -1,3 +1,4 @@
+const { typeInEditor } = require('./_code_editor_helpers.cjs');
 // end2end/go/project_tree.e2e.cjs
 // Copy of end2end/project_tree.e2e.cjs for the Go server (parity target). The test bodies and every
 // selector are unchanged; the only difference is this header.
@@ -117,7 +118,7 @@ async function createTask(ctx, wsName, prompt) {
 async function modifyTaskFile(ctx, taskId, relPath, newContent) {
   await ctx.goto(`/tasks/${taskId}/files/${encodeURIComponent(relPath)}`);
   await waitForValue(ctx.page.locator('textarea').first(), 'hola', { timeout: 12000 });
-  await ctx.page.locator('textarea').first().fill(newContent);
+  await typeInEditor(ctx.page, newContent);
   await ctx.page.getByRole('button', { name: /Guardar|Save/ }).first().click();
   await ctx.page.waitForTimeout(1500);
 }
@@ -288,7 +289,7 @@ module.exports = {
         const newContent = `hola write\nmódulo ${tag}\n`;
         await ctx.goto(`/workspaces/${id}/files/README.md`);
         await waitForValue(ctx.page.locator('textarea').first(), 'hola', { timeout: 12000 });
-        await ctx.page.locator('textarea').first().fill(newContent);
+        await typeInEditor(ctx.page, newContent);
         // Al modificar aparece "Cambios sin guardar" y se habilita Guardar.
         await ctx.page.getByText('Cambios sin guardar').first().waitFor({ timeout: 6000 });
         await ctx.page.getByRole('button', { name: /Guardar|Save/ }).first().click();
@@ -312,7 +313,7 @@ module.exports = {
         // El contenido base (HEAD) es "hola base\n". Cambiamos el borrador para que
         // line_marks(base, draft) produzca al menos una marca en el margen.
         await waitForValue(ctx.page.locator('textarea').first(), 'hola', { timeout: 12000 });
-        await ctx.page.locator('textarea').first().fill('hola base\nlínea nueva\n');
+        await typeInEditor(ctx.page, 'hola base\nlínea nueva\n');
         // Espera a que el margen pinte una marca (la base se carga asíncrona).
         let marked = false;
         const start = Date.now();

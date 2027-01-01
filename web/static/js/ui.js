@@ -6,6 +6,8 @@
 import { registerMorphHook, registerMorphNodeHook } from './morph_hooks.js';
 import { keepTaskPane } from './task_panes.js';
 import { installTaskFiles } from './task_files_panel.js';
+import './code_navigation.js';
+import './diff_navigation.js';
 import { installTaskSearch } from './task_search.js';
 import { installPollGuard } from './poll_guard.js';
 import { installActiveTabGuard } from './active_tab_guard.js';

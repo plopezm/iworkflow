@@ -117,21 +117,24 @@ func TestLightIndexApproximateNameMatching(t *testing.T) {
 	require.True(t, containsSymbol(searchLight(t, searcher, root, "greter"), "Greeter|struct|pkg/g.go|3"))
 }
 
-func TestLightIndexIsCachedUntilTTLExpires(t *testing.T) {
+// S5: the index is not re-listed on a timer. A search answers with the index it has, and a change reaches it only when the
+// change is signalled and the debounce has passed.
+func TestLightIndexServesItsIndexUntilAChangeIsSignalled(t *testing.T) {
 	root := newGitRepo(t, map[string]string{"a.go": "package x\n\nfunc OldName() {}\n"})
 	clock := &fakeClock{now: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)}
-	searcher := symbols.NewSearcher(symbols.Config{Now: clock.Now, IndexTTL: time.Minute})
+	searcher := symbols.NewSearcher(symbols.Config{Now: clock.Now, IndexDebounce: 20 * time.Millisecond})
+	t.Cleanup(searcher.Close)
 
 	require.NotEmpty(t, searchLight(t, searcher, root, "OldName"))
 
 	writeFile(t, root, "a.go", "package x\n\nfunc NewName() {}\n")
 	runGit(t, root, "add", "-A")
 
-	clock.now = clock.now.Add(10 * time.Second)
-	require.Empty(t, searchLight(t, searcher, root, "NewName"), "cache still serves the old index")
+	clock.now = clock.now.Add(time.Hour)
+	require.Empty(t, searchLight(t, searcher, root, "NewName"), "no change was signalled, so the index still answers with what it has")
 
-	clock.now = clock.now.Add(2 * time.Minute)
-	require.NotEmpty(t, searchLight(t, searcher, root, "NewName"), "stale index is refreshed after TTL")
+	searcher.Changed(root)
+	require.Eventually(t, func() bool { return len(searchLight(t, searcher, root, "NewName")) > 0 }, 5*time.Second, 10*time.Millisecond, "a signalled change is indexed after the debounce")
 }
 
 func TestLightIndexReportsAGitFailureAndDoesNotCacheIt(t *testing.T) {

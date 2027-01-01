@@ -23,6 +23,9 @@ type FileEditorProps struct {
 	Marks []LineMark
 	// Error is the message of a failed save; the draft stays in the editor.
 	Error string
+	// Navigate offers the code navigation of the editor: back and forward through the files, and the definition and the
+	// references of the name under the caret (web/static/js/code_navigation.js). Only an editor that can open other files sets it.
+	Navigate bool
 }
 
 // HiddenField is a hidden input of the editor form.
@@ -32,7 +35,8 @@ type HiddenField struct {
 }
 
 // FileEditor is the editor of one file: a form that saves the draft, its toolbar and the code editor.
-// Typing posts the draft to StateURL, which answers with FileEditorStateUpdate.
+// Typing posts the draft to StateURL, which answers with FileEditorStateUpdate. The editor is CodeMirror: it mounts
+// beside the hidden textarea that holds the draft (web/static/js/code.js).
 templ FileEditor(p FileEditorProps) {
 	<form id={ p.ID } class="flex min-h-0 flex-1 flex-col" hx-post={ p.SaveURL } hx-target={ "#" + p.ID } hx-swap="outerHTML" { MarkdownFormAttrs(p.Path)... }>
 		for _, field := range p.Hidden {
@@ -45,12 +49,11 @@ templ FileEditor(p FileEditorProps) {
 		if IsMarkdownPath(p.Path) {
 			@MarkdownPreview()
 		}
-		<div class="code-box code-box-edit" data-md-hide>
+		<div class="code-box code-box-edit" data-md-hide data-code-nav-labels={ CodeNavLabels(ctx) }>
 			<pre id={ p.GutterID } class="code-gutter code-gutter-edit" aria-hidden="true" data-code-gutter>@FileEditorGutter(p)</pre>
 			<div class="code-stack">
-				<pre class="code-text code-layer" aria-hidden="true" data-code-layer><code data-code-text={ p.Draft } data-code-filename={ p.Name }></code></pre>
 				<textarea
-					class="code-input"
+					hidden
 					name="content"
 					spellcheck="false"
 					autocapitalize="off"
@@ -58,11 +61,13 @@ templ FileEditor(p FileEditorProps) {
 					wrap="off"
 					aria-label={ msgFileContent.T(ctx) }
 					data-code-editor
+					data-code-filename={ p.Name }
 					hx-post={ p.StateURL }
 					hx-trigger="input changed delay:300ms"
 					hx-include="closest form"
 					hx-swap="none"
 				>{ p.Draft }</textarea>
+				<div class="code-cm" data-code-mount></div>
 			</div>
 		</div>
 	</form>
@@ -71,7 +76,7 @@ templ FileEditor(p FileEditorProps) {
 // FileEditorToolbar holds Save, Discard, reload and the unsaved-changes label. Save and Discard are enabled only
 // while the draft differs from the content on disk.
 templ FileEditorToolbar(p FileEditorProps, oob bool) {
-	<div id={ p.ToolbarID } class="flex items-center gap-2 border-b border-border px-3 py-1.5" { oobAttrs(oob)... }>
+	<div id={ p.ToolbarID } class="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1.5" { oobAttrs(oob)... }>
 		<button type="submit" class="btn-primary" disabled?={ !p.Dirty }>{ msgSave.T(ctx) }</button>
 		<button
 			type="button"
@@ -90,12 +95,27 @@ templ FileEditorToolbar(p FileEditorProps, oob bool) {
 			hx-target={ "#" + p.ID }
 			hx-swap="outerHTML"
 		>↻</button>
+		if p.Navigate {
+			@FileNavigationButtons()
+		}
 		if p.Dirty {
 			<span class="text-xs text-muted">{ msgUnsavedChanges.T(ctx) }</span>
 		}
 		if IsMarkdownPath(p.Path) {
 			<div class="ml-auto">@MarkdownSwitch()</div>
 		}
+	</div>
+}
+
+// FileNavigationButtons are the visible controls of the code navigation: back and forward through the files, and the
+// definition and the references of the name under the caret. They are also the touch-friendly way to the keys of the editor.
+// Back and forward start disabled: there is nothing to go back to when the editor opens.
+templ FileNavigationButtons() {
+	<div class="ml-2 flex flex-wrap items-center gap-1" role="group" aria-label={ msgNavGroup.T(ctx) }>
+		<button type="button" class="icon-btn" title={ msgNavBack.T(ctx) } aria-label={ msgNavBack.T(ctx) } data-code-nav-action="back" disabled>←</button>
+		<button type="button" class="icon-btn" title={ msgNavForward.T(ctx) } aria-label={ msgNavForward.T(ctx) } data-code-nav-action="forward" disabled>→</button>
+		<button type="button" class="btn-ghost" data-code-nav-action="definition">{ msgNavDefinition.T(ctx) }</button>
+		<button type="button" class="btn-ghost" data-code-nav-action="references">{ msgNavReferences.T(ctx) }</button>
 	</div>
 }
 

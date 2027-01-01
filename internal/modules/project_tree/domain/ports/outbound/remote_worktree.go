@@ -60,6 +60,14 @@ type RemoteSymbolSearchPort interface {
 	SearchSymbols(ctx context.Context, scope models.ProjectScope, query models.SymbolQuery) ([]models.Symbol, error)
 }
 
+// RemoteNavigationPort answers the code navigation of a node worktree: the candidates of a go-to-definition and the files of an
+// import. The node resolves both from its own files, under the same limits as a local navigation; references are read through
+// RemoteContentSearchPort.
+type RemoteNavigationPort interface {
+	Definitions(ctx context.Context, scope models.ProjectScope, name string, file string) (models.DefinitionResult, error)
+	Imports(ctx context.Context, scope models.ProjectScope, file string, line int) (models.ImportResult, error)
+}
+
 // RemoteWorktreePort is every read and write the viewer makes of a node worktree. The composition root binds one value to
 // it, and each use case takes only the narrow port it needs.
 type RemoteWorktreePort interface {
@@ -70,4 +78,5 @@ type RemoteWorktreePort interface {
 	RemoteContentSearchPort
 	RemoteFileWritePort
 	RemoteSymbolSearchPort
+	RemoteNavigationPort
 }

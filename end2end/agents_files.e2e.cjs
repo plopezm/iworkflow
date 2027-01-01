@@ -393,14 +393,17 @@ module.exports = {
         const reloaded = ctx.page.getByLabel('Contenido del fichero').first();
         await reloaded.waitFor({ timeout: 12000 });
         const start = Date.now();
+        // The editor's .cm-content has no line breaks in its text: the form field it mirrors holds the exact saved text.
+        const field = ctx.page.locator('form[id^="agents-edit-"] textarea[data-code-editor]').first();
+        const expected = `# Editado ${tag}\nlínea nueva`;
         let value = '';
         while (Date.now() - start < 10000) {
-          value = await reloaded.inputValue();
-          if (value.includes(`# Editado ${tag}`)) break;
+          value = await field.inputValue();
+          if (value.includes(expected)) break;
           await new Promise((r) => setTimeout(r, 250));
         }
         ctx.assert(
-          value.includes(`# Editado ${tag}`),
+          value.includes(expected),
           `el texto editado no persistió tras recargar (got "${value.slice(0, 80)}")`
         );
       },

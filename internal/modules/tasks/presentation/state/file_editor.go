@@ -135,6 +135,15 @@ func (e FileEditor) ClosePath() string {
 	return TaskFilePath(e.TaskID) + "/close"
 }
 
+// RelatedFileEditorPath is the address that loads the editor of one file of a related workspace, under the task. The search
+// and the chat name a related file with the same address.
+func RelatedFileEditorPath(taskID string, workspaceID string, path string) string {
+	values := url.Values{}
+	values.Set("scope", workspaceID)
+	values.Set("path", path)
+	return "/tasks/" + taskID + "/related/" + workspaceID + "/file?" + values.Encode()
+}
+
 // TaskFilePath is the address of the file editor of a task, without the query of one file.
 func TaskFilePath(taskID string) string {
 	return "/tasks/" + taskID + "/file"

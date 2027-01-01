@@ -161,7 +161,10 @@ func TestDirtyEditorEnablesSaveAndSaysSo(t *testing.T) {
 	body := render(t, FileToolbar(view, false))
 
 	assert.Contains(t, body, "Cambios sin guardar")
-	assert.NotContains(t, body, "disabled", "Save and Discard are enabled")
+	assert.Contains(t, body, `<button type="submit" class="btn-primary">Guardar</button>`, "Save is enabled")
+	assert.Contains(t, body, `class="btn-ghost" hx-get=`, "Discard is enabled")
+	assert.NotContains(t, body, `class="btn-primary" disabled`, "Save is enabled")
+	assert.NotContains(t, body, `class="btn-ghost" disabled`, "Discard is enabled")
 }
 
 func TestFileStateUpdateReplacesToolbarAndGutterOutOfBand(t *testing.T) {
@@ -259,4 +262,15 @@ func TestFileConflictSlotMorphsANoticeWithReloadAndOverwrite(t *testing.T) {
 	assert.Contains(t, body, "Recargar y descartar")
 	assert.Contains(t, body, "Sobrescribir")
 	assert.Contains(t, body, `&#34;overwrite&#34;:&#34;`+models.FileVersion("agente")+`&#34;`)
+}
+
+func TestFileEditorOffersTheCodeNavigationOfTheFile(t *testing.T) {
+	view := state.FileView{Scope: workspace(), Path: "README.md", Draft: "hola\n", Version: models.FileVersion("hola\n"), Base: state.ContentDigest("hola\n")}
+
+	body := render(t, FileEditor(view))
+
+	assert.Contains(t, body, `data-code-nav-action="definition"`, "the editor of a project file navigates")
+	assert.Contains(t, body, `data-code-nav-action="references"`)
+	assert.Contains(t, body, `data-code-nav-action="back"`)
+	assert.Contains(t, body, `data-code-nav-labels=`)
 }

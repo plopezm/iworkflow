@@ -11,6 +11,8 @@
 // The tree saves its query and the jump in sessionStorage and announces the filter with the
 // `iwf:content-filter` event. The viewer reads them; its own query never writes storage nor changes the tree.
 
+import { editorFor } from './code.js';
+
 const FILTER_PREFIX = 'iwf-content-search:';
 const JUMP_PREFIX = 'iwf-content-jump:';
 const HL_ALL = 'iwf-search';
@@ -200,6 +202,13 @@ function attachViewer(root) {
   let resetPending = false;
 
   const textarea = () => root.querySelector('textarea[data-code-editor]');
+  // The CodeMirror editor of the file, once it is mounted; the textarea is its form field only (code.js).
+  const editorHandle = () => {
+    const ta = textarea();
+    return ta ? editorFor(ta) : null;
+  };
+  let paintedFor = null;
+  let paintedKey = '';
   const codeNode = () => root.querySelector('[data-code-layer] code');
   const flagBox = (name) => bar.querySelector(`input[name="${name}"]`);
   const readFlags = () => ({ re: flagBox('re').checked, cs: flagBox('cs').checked, ww: flagBox('ww').checked });
@@ -208,8 +217,26 @@ function attachViewer(root) {
     count.textContent = counterText(current, matches.length);
   }
 
+  // paintEditor draws the matches as decorations of the CodeMirror editor. It repaints only when the matches change,
+  // because a repaint changes the editor's DOM, which schedules another refresh.
+  function paintEditor(cm) {
+    const ranges = open ? matches.map((m) => ({ from: m.start, to: m.end })) : [];
+    const index = open && ranges.length > 0 ? current : -1;
+    const key = `${index}|${ranges.map((r) => `${r.from},${r.to}`).join(';')}`;
+    if (paintedFor === cm && paintedKey === key) return;
+    // The first paint of an editor comes when it is mounted, which can be after the bar asked for a match (the bundle loads
+    // on demand): the view then goes to the current match, or the match would be off screen and never shown.
+    const firstPaint = paintedFor !== cm;
+    paintedFor = cm;
+    paintedKey = key;
+    cm.setSearch(ranges, index);
+    if (firstPaint && index >= 0) cm.scrollToOffset(ranges[index].from);
+  }
+
   // paint draws the matches over the highlighted layer. Without the CSS Custom Highlight API it does nothing.
   function paint() {
+    const cm = editorHandle();
+    if (cm) return paintEditor(cm);
     const registry = highlightRegistry();
     if (!registry) return;
     registry.delete(HL_ALL);
@@ -258,6 +285,13 @@ function attachViewer(root) {
     const ta = textarea();
     const m = matches[index];
     if (!ta || !m) return;
+    const cm = editorHandle();
+    if (cm) {
+      cm.scrollToOffset(m.start);
+      return;
+    }
+    // Without the editor the textarea shows the current match as its selection (it cannot paint the others).
+    ta.setSelectionRange(m.start, m.end);
     const style = getComputedStyle(ta);
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     ta.scrollTop = scrollTopFor({
@@ -284,7 +318,14 @@ function attachViewer(root) {
   // openBar is Ctrl+F: the selection of the editor, when it is one line, becomes the query.
   function openBar() {
     const ta = textarea();
-    if (ta && ta.selectionStart !== ta.selectionEnd) {
+    const cm = editorHandle();
+    if (cm) {
+      const picked = cm.selectedText();
+      if (picked) {
+        input.value = picked;
+        input.dataset.fsDirty = 'true';
+      }
+    } else if (ta && ta.selectionStart !== ta.selectionEnd) {
       const picked = ta.value.slice(ta.selectionStart, ta.selectionEnd);
       if (!picked.includes('\n')) {
         input.value = picked;
@@ -303,7 +344,9 @@ function attachViewer(root) {
     bar.hidden = true;
     delete input.dataset.fsDirty;
     paint();
-    textarea()?.focus();
+    const cm = editorHandle();
+    if (cm) cm.focus();
+    else textarea()?.focus();
   }
 
   // sync applies the tree's query to the bar, unless the user typed in the bar itself.

@@ -314,13 +314,20 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 	// The files, changes and searches of a task on an irelay node are read through the node, with the identity of this PC.
 	// The bridge finds the node and the folder of the worktree on it: the project_tree module never sees either.
 	nodeWorktrees := newNodeWorktreeBridge(tasks.Get, &terminalNodeEndpoints{get: relayNodes.Lookup()}, deps.RelayIdentity, deps.Config.WorktreesDir)
-	projectTree := projecttreedi.NewModule(projecttreedi.Deps{
+	projectTree := projecttreedi.NewModule(projecttreedi.Deps{ //nolint:contextcheck // the symbol index outlives every request: its loop is owned by the searcher and stopped at shutdown
 		Workspaces:      &workspaceRoots{get: workspaces.Get},
 		Tasks:           &taskRootLookup{get: tasks.Get},
 		NodeDirectories: &taskTreeBridge{list: tasks.ListTree},
 		NodeWorktrees:   nodeWorktrees,
+		Symbols:         localSymbolsConfig(deps.Config.DataDir),
 	})
 	fileSearch.search = projectTree.SearchFiles
+	// The symbol index follows the changes of the tasks and workspaces. The listeners are registered here, where every module
+	// is composed; the modules never see the index. A started or finished task signals after its hooks ran.
+	symbolChanges := newSymbolIndexBridge(projectTree.Symbols(), newSymbolIndexLookups(tasks, workspaces))
+	tasks.Lifecycle.OnTaskEnded(symbolChanges.taskEnded)
+	tasks.AgentEvents.SetIdleHook(symbolChanges.agentIdle)
+	workspaceTasks.onDelete = symbolChanges.workspaceDeleted
 	// The search window of a task spans its worktree and its related projects: the composition root joins the two modules,
 	// which never import each other. The editor of a related file is served by project_tree under the guard of this root.
 	search := newTaskSearch(taskSearchDeps{Tasks: tasks.Get, Related: tasks.ListRelatedProjects, Files: projectTree.SearchEverywhere, Symbols: projectTree.SearchSymbols, Reader: projectTree.ReadFile})
@@ -377,8 +384,9 @@ func New(ctx context.Context, deps Deps) (*App, error) {
 		Dir:          filepath.Join(deps.Config.DataDir, "summaries"),
 	})
 	lifecycleHooks := newLifecycleHooks(taskHooks.RunHooks)
-	tasks.Start.SetLifecycleHooks(lifecycleHooks)
-	tasks.Finish.SetLifecycleHooks(lifecycleHooks)
+	signalled := withSymbolChanges(lifecycleHooks, projectTree.Symbols().Changed, projectTree.Symbols().Prewarm)
+	tasks.Start.SetLifecycleHooks(signalled)
+	tasks.Finish.SetLifecycleHooks(signalled)
 
 	openWith := openwithdi.NewModule(openwithdi.Deps{
 		DB:        deps.DB,
@@ -545,6 +553,7 @@ func (a *App) shutdownSteps() []shutdownStep {
 		{name: "persist the agent events", run: func(context.Context) error { a.tasks.FlushEvents(); return nil }},
 		{name: "close the agent event queue", run: func(context.Context) error { a.tasks.ShutdownEvents(); return nil }},
 		{name: "free the transcription model", run: a.transcription.Shutdown},
+		{name: "stop the symbol index", run: func(context.Context) error { a.projectTree.CloseSymbols(); return nil }},
 		{name: "close the cloud sign-ins", run: func(context.Context) error { return a.cloudAccounts.Close() }},
 		{name: "shutdown terminals", run: a.terminal.Shutdown},
 		{name: "stop the CLI sign-ins", run: func(context.Context) error {

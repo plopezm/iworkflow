@@ -10,3 +10,19 @@
   background-color: rgb(249 115 22 / 0.85);
   color: #000;
 }
+
+/* The same matches in the CodeMirror editor: decorations of the editor (file_search.js paints them through the editor API). */
+.iwf-cm-search {
+  background-color: rgb(250 204 21 / 0.35);
+}
+
+.iwf-cm-search-current {
+  background-color: rgb(249 115 22 / 0.85);
+  color: #000;
+}
+
+/* The name a Ctrl/Cmd hover names in a line of a diff (diff_navigation.js): underlined, in the accent colour of the editor. */
+::highlight(iwf-diff-nav) {
+  text-decoration: underline;
+  text-decoration-color: var(--c-accent);
+}

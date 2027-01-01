@@ -39,7 +39,7 @@ func runSymbolGit(t *testing.T, dir string, args ...string) {
 func TestNodeSymbolIndexAnswersTheDeclarationsOfTheFolder(t *testing.T) {
 	dir := symbolRepo(t, map[string]string{"main.go": "package app\n\nfunc Render() {}\n"})
 
-	got, err := newNodeSymbolIndex().Search(context.Background(), dir, "rend", 5)
+	got, err := newNodeSymbolIndex(t.TempDir()).Search(context.Background(), dir, "rend", 5)
 
 	require.NoError(t, err)
 	assert.Equal(t, []relayproto.WorktreeSymbol{{Name: "Render", Kind: "function", Path: "main.go", Line: 3}}, got)
@@ -54,7 +54,7 @@ func TestNodeSymbolIndexNeverAnswersThroughALinkedFolder(t *testing.T) {
 	require.NoError(t, os.RemoveAll(filepath.Join(dir, "dir")))
 	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "dir")))
 
-	got, err := newNodeSymbolIndex().Search(context.Background(), dir, "OutsideSecret", 5)
+	got, err := newNodeSymbolIndex(t.TempDir()).Search(context.Background(), dir, "OutsideSecret", 5)
 
 	require.NoError(t, err)
 	assert.Empty(t, got)
@@ -64,7 +64,7 @@ func TestNodeSymbolIndexNeverAnswersThroughALinkedFolder(t *testing.T) {
 func TestNodeSymbolIndexRefusesAnInvalidQuery(t *testing.T) {
 	dir := symbolRepo(t, map[string]string{"main.go": "package app\n"})
 
-	_, err := newNodeSymbolIndex().Search(context.Background(), dir, "   ", 5)
+	_, err := newNodeSymbolIndex(t.TempDir()).Search(context.Background(), dir, "   ", 5)
 
 	require.Error(t, err)
 }

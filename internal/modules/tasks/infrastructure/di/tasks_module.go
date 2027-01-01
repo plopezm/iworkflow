@@ -605,7 +605,7 @@ func NewModule(deps Deps) (*Module, error) {
 		PruneSetting:        httpinbound.NewPruneSettingHandlers(prunePreference),
 		TaskFile:            httpinbound.NewTaskFileHandlers(httpinbound.TaskFileUseCases{Read: getFile, Write: saveFile}),
 		TaskSearch:          httpinbound.NewTaskSearchHandlers(httpinbound.TaskSearchUseCases{Tasks: getTask, Search: deps.TaskSearch}),
-		OpenPath:            newOpenPathHandlers(lifecycle, worktrees),
+		OpenPath:            newOpenPathHandlers(lifecycle, worktrees, getFile, taskFiles, listRelatedProjects),
 		runtime:             agentRuntime,
 		explainDiff:         explainDiff,
 		relatedRestarter:    relatedRestarter,
@@ -871,10 +871,13 @@ func userHome() string {
 	return home
 }
 
-// newOpenPathHandlers wires the links to the disk of the chat: opening a path with the system and previewing an image.
-// The worktree port tells which repository folder of a multi-project task holds a relative link.
-func newOpenPathHandlers(lifecycle *application.TaskLifecycle, worktrees outbound.Worktree) *httpinbound.OpenPathHandlers {
+// newOpenPathHandlers wires the links to the disk of the chat: opening a path with the system, previewing an image and, for a
+// file the file panel can show, the panel target of the file. The worktree port tells which repository folder of a
+// multi-project task holds a relative link. The panel target is read through the file readers of the panel, so it never
+// reads a file the panel would not show.
+func newOpenPathHandlers(lifecycle *application.TaskLifecycle, worktrees outbound.Worktree, own application.TaskFileReader, taskFiles outbound.TaskFile, related application.RelatedWorkspaceLister) *httpinbound.OpenPathHandlers {
 	open := application.NewOpenTaskPath(lifecycle, opener.NewOSOpener(), userHome(), worktrees)
 	preview := application.NewPreviewTaskImage(lifecycle, opener.NewFileImageReader(), userHome())
-	return httpinbound.NewOpenPathHandlers(open).WithPreview(preview)
+	fileLink := application.NewOpenTaskFileLink(lifecycle, own, taskFiles, related, userHome())
+	return httpinbound.NewOpenPathHandlers(open).WithPreview(preview).WithFileLink(fileLink)
 }

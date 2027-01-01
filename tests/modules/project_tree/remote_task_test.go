@@ -2,6 +2,7 @@ package projecttree_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -30,6 +31,12 @@ type recordingNode struct {
 	writeErr    error
 	symbols     []models.Symbol
 	symbolCalls []models.SymbolQuery
+	// definitions and imports are what the node answers for the navigation; navErr is its refusal; navCalls records "name|file"
+	// of each definition request and the file and line of each import request.
+	definitions models.DefinitionResult
+	imports     models.ImportResult
+	navErr      error
+	navCalls    []string
 }
 
 // nodeWrite is one save the node received.
@@ -85,6 +92,22 @@ func (n *recordingNode) Files(context.Context, models.ProjectScope) ([]string, e
 func (n *recordingNode) Search(context.Context, models.ProjectScope, models.ContentQuery) (models.ContentResult, error) {
 	n.calls++
 	return models.ContentResult{}, nil
+}
+
+func (n *recordingNode) Definitions(_ context.Context, _ models.ProjectScope, name string, file string) (models.DefinitionResult, error) {
+	n.navCalls = append(n.navCalls, name+"|"+file)
+	if n.navErr != nil {
+		return models.DefinitionResult{}, n.navErr
+	}
+	return n.definitions, nil
+}
+
+func (n *recordingNode) Imports(_ context.Context, _ models.ProjectScope, file string, line int) (models.ImportResult, error) {
+	n.navCalls = append(n.navCalls, fmt.Sprintf("%s:%d", file, line))
+	if n.navErr != nil {
+		return models.ImportResult{}, n.navErr
+	}
+	return n.imports, nil
 }
 
 // germanMarker is a fragment of the German refusal: it names the irelay node the task runs on.

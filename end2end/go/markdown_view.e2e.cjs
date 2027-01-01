@@ -1,3 +1,4 @@
+const { typeInEditor } = require('./_code_editor_helpers.cjs');
 // end2end/go/markdown_view.e2e.cjs
 // The Code | Rendered switch of the editors of Markdown files, on the two surfaces that open one:
 //   * the file tab of the explorer (/workspaces/<id>/files/<path>, the same editor as /tasks/<id>/files/<path>)
@@ -81,7 +82,7 @@ module.exports = {
         await resetMode(ctx);
         await ctx.goto(`/workspaces/${id}/files/README.md`);
         const editor = ctx.page.locator('textarea[data-code-editor]').first();
-        await editor.waitFor({ state: 'visible', timeout: 12000 });
+        await ctx.page.locator('[data-code-mount] .cm-content').first().waitFor({ state: 'visible', timeout: 12000 });
         await shot(ctx, '1-explorer-md-code');
 
         await switchButton(ctx, 'rendered').click();
@@ -90,13 +91,13 @@ module.exports = {
         ctx.assert((await rendered.locator('h1').textContent()).includes(`Titulo ${tag}`), 'el h1 renderizado no tiene el titulo');
         ctx.assert((await rendered.locator('li').count()) === 2, 'la lista debe tener 2 elementos');
         ctx.assert((await rendered.locator('strong').count()) === 1, 'falta la negrita');
-        ctx.assert(!(await editor.isVisible()), 'el editor de código debe ocultarse en la vista renderizada');
+        ctx.assert(!(await ctx.page.locator('[data-code-mount]').first().isVisible()), 'el editor de código debe ocultarse en la vista renderizada');
         ctx.assert((await ctx.page.evaluate(() => window.__pwned)) === undefined, 'el HTML crudo del markdown no debe ejecutarse');
         ctx.assert((await rendered.locator('script').count()) === 0, 'no debe haber <script> en la vista renderizada');
         await shot(ctx, '2-explorer-md-rendered');
 
         await switchButton(ctx, 'code').click();
-        await editor.waitFor({ state: 'visible', timeout: 5000 });
+        await ctx.page.locator('[data-code-mount] .cm-content').first().waitFor({ state: 'visible', timeout: 5000 });
         ctx.assert(!(await rendered.isVisible().catch(() => false)), 'la vista renderizada debe ocultarse en modo código');
         ctx.assert((await editor.inputValue()).includes('# Titulo'), 'el editor debe conservar el texto');
       },
@@ -109,9 +110,8 @@ module.exports = {
         await ctx.goto(`/workspaces/${id}/files/README.md`);
         await resetMode(ctx);
         await ctx.goto(`/workspaces/${id}/files/README.md`);
-        const editor = ctx.page.locator('textarea[data-code-editor]').first();
-        await editor.waitFor({ state: 'visible', timeout: 12000 });
-        await editor.fill('## Borrador sin guardar\n');
+        await ctx.page.locator('[data-code-mount] .cm-content').first().waitFor({ state: 'visible', timeout: 12000 });
+        await typeInEditor(ctx.page, '## Borrador sin guardar\n');
         await switchButton(ctx, 'rendered').click();
         await ctx.page.locator('[data-md-preview]:visible h2', { hasText: 'Borrador sin guardar' }).waitFor({ timeout: 10000 });
 
@@ -127,7 +127,7 @@ module.exports = {
         const dir = uniqueGitRepo('nomd');
         const id = await registerWs(ctx, `mdn-${tag}`, dir);
         await ctx.goto(`/workspaces/${id}/files/main.go`);
-        await ctx.page.locator('textarea[data-code-editor]').first().waitFor({ state: 'visible', timeout: 12000 });
+        await ctx.page.locator('[data-code-mount] .cm-content').first().waitFor({ state: 'visible', timeout: 12000 });
         ctx.assert((await ctx.page.locator('[data-md-mode-set]').count()) === 0, 'main.go no debe tener conmutador');
       },
     },
@@ -145,20 +145,19 @@ module.exports = {
         const card = ctx.page.locator('.diff-card', { hasText: 'CAMBIO.md' }).first();
         await card.waitFor({ timeout: 20000 });
         await card.getByRole('button', { name: 'Editar' }).click();
-        const textarea = card.locator('textarea[name="content"]');
-        await textarea.waitFor({ state: 'visible', timeout: 10000 });
-        await textarea.fill('# Cambio del agente\n\n- punto uno\n- punto dos\n');
+        await card.locator('[data-code-mount] .cm-content').first().waitFor({ state: 'visible', timeout: 10000 });
+        await typeInEditor(card, '# Cambio del agente\n\n- punto uno\n- punto dos\n');
         await shot(ctx, '3-diff-md-code');
 
         await card.locator('[data-md-mode-set="rendered"]').click();
         const rendered = card.locator('[data-md-preview]');
         await rendered.locator('h1').waitFor({ state: 'visible', timeout: 10000 });
         ctx.assert((await rendered.locator('li').count()) === 2, 'la lista renderizada debe tener 2 elementos');
-        ctx.assert(!(await textarea.isVisible()), 'el textarea debe ocultarse en la vista renderizada');
+        ctx.assert(!(await card.locator('[data-code-mount]').isVisible()), 'el editor debe ocultarse en la vista renderizada');
         await shot(ctx, '4-diff-md-rendered');
 
         await card.locator('[data-md-mode-set="code"]').click();
-        await textarea.waitFor({ state: 'visible', timeout: 5000 });
+        await card.locator('[data-code-mount]').waitFor({ state: 'visible', timeout: 5000 });
         await resetMode(ctx);
       },
     },
