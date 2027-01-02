@@ -23,17 +23,18 @@ mocks, and runs the scripts in Go mode (`IWF_E2E_TARGET=go`).
 | Whole Go suite, in parallel shards (default 3) | `end2end/go/run_go.sh` or `make e2e` |
 | Whole Go suite, 2 shards | `IWF_E2E_SHARDS=2 end2end/go/run_go.sh` or `make e2e IWF_E2E_SHARDS=2` |
 | Whole Go suite, one server (sequential) | `IWF_E2E_SHARDS=1 end2end/go/run_go.sh` |
-| One module (name substring) | `end2end/go/run_go.sh workspaces` (or `make e2e FILTER=workspaces`) |
+| One area (name substring) | `end2end/go/run_go.sh workspaces` (or `make e2e FILTER=workspaces`) |
+| The split over the shards, without running | `make e2e-plan` (`IWF_E2E_SHARDS=<n>`, `FILTER=<area>`) |
 | Standalone smoke scripts, one server | `IWF_E2E_SCRIPTS="end2end/dock_smoke.cjs end2end/tab_state_smoke.cjs" end2end/go/run_go.sh` |
 | Node unit steps first (no server needed) | `IWF_E2E_UNIT=1 end2end/go/run_go.sh ...` |
 | Unit steps only, without a server | `node --test web/static/js/` |
 | Terminal keys and touch scroll unit test (29 tests, no server) | `node --test end2end/terminal_keys_test.mjs` |
 
-Module filters match the module name or file name. `workspaces` runs `go/workspaces.e2e.cjs` only.
+Area filters match the area name or file name. `workspaces` runs the area `go/workspaces.e2e.cjs` only.
 
-In Go mode the runner uses `end2end/go/<module>.e2e.cjs` when it exists. A root module with the same
-name is replaced. Root modules without a Go copy still run, so their failures show the gaps.
-`settings`, `terminal`, `tasks`, `jira` and `agents_files` are root modules.
+In Go mode the runner runs the area files `end2end/go/<area>.e2e.cjs` (see Areas). Every module of the suite is in an area,
+root modules without a Go copy included. A root file listed in an area's `replaces` is skipped: it is the Rust-era copy of a
+module the area replaces.
 
 ## Parallel shards
 
@@ -48,25 +49,26 @@ directory and scratch directory. The parent builds `iworkflow` and `irelay` once
   note when the shard count is not used.
 - Module filters (`run_go.sh <name>`, `make e2e FILTER=<name>`) select the modules first and the selected modules are
   split over the shards.
-- Ctrl-C (or TERM to the parent) stops every shard: each shard closes its browser, stops its server and mocks and
-  removes its scratch directory. The parent waits 30 s for them and then kills the process groups. The run exits 130.
+- Ctrl-C, TERM or HUP to the parent stops every shard: each shard closes its browser, stops its server and mocks and
+  removes its scratch directory. The parent waits 30 s for them and then kills the process groups. The run exits 130 (INT),
+  143 (TERM) or 129 (HUP). A stop before any shard started (an interrupt during the build) returns at once.
 
 ### How the modules are split
 
 `end2end/go/shards.cjs plan <n> [filter...]` prints the split; the runner calls it with the same arguments:
 
-- Each module has a weight: its recorded duration in `end2end/go/shard_timings.json` (milliseconds, the sum of its tests).
-  A module without a recorded duration is estimated from its test count times the average cost of the recorded tests.
-  Modules merged into new files, and the files that are not recorded yet, keep a sane estimate until the next recording.
-- Modules in `SAME_SHARD` (in `shards.cjs`) are one unit and always run in the same shard. They share state that outlives one
-  suite: the Jira mock keeps its issues and links until a suite resets it (`/_reset`), and the launchers of "Abrir con"
-  are global to the server. When a new module shares such state, add it to its group there.
+- Each area has a weight: its recorded duration in `end2end/go/shard_timings.json` (milliseconds, the sum of its tests).
+  An area without a recorded duration is estimated from its test count times the average cost of the recorded tests.
+- An area is one unit and always runs in one shard. The modules that share state that outlives one suite are in one area: the
+  Jira mock keeps its issues and links until a suite resets it (`/_reset`), and the launchers of "Abrir con" are global to the
+  server. `SAME_SHARD` (in `shards.cjs`) joins areas into one unit; it is empty now. A new module that shares such state goes in
+  the same area.
 - The units go to the lightest shard, longest first (ties to the lower shard). The same modules, timings and shard
   count always give the same split.
-- Each shard runs its modules in the run order of the suite: `workspaces` first, then the others by name. A shard that
+- Each shard runs its areas in the run order of the suite: `workspaces` first, then the others by name. A shard that
   holds `workspaces` runs it first on its empty database.
-- Every shard has its own database. A module that reads data another module leaves behind must be in the same group
-  (see `SAME_SHARD`), or set that data up itself.
+- Every shard has its own database. A module that reads data another module leaves behind must be in the same area, or set
+  that data up itself.
 
 To refresh the recorded durations after a full run: `node end2end/go/shards.cjs record <run-dir>`. It replaces the
 entries of the modules that ran and keeps the others.
@@ -82,7 +84,8 @@ The run directory (`IWF_E2E_RUN_DIR`, default `/tmp/iwf-e2e-go-runs/<stamp>-<pid
 
 The parent prints one merged summary: each shard with its passed and failed tests, its wall time and its log, the
 failed tests with their first error lines, and the total. The exit status is nonzero when a shard exits with an error, produces
-no results, or a test fails. No test is retried.
+no results, or a test fails. No test is retried. A run directory that an earlier run used loses its `shard-*` directories
+before the shards start, so the merge reads only this run's results.
 
 ### Measured (T2)
 
@@ -98,12 +101,37 @@ Memory in the 3-shard run (sampled during the run, the machine also ran other se
 shard had about 1.7 GB of Chromium and 1.7 GB of test runner processes across its browser contexts, and a server of 70 to
 90 MB; one server reached about 2 GB in a sample, during the transcription test.
 
+### Measured (T3)
+
+The suite as 23 areas (744 tests, same tests as before the grouping). Times are wall clock on a machine that other sessions
+also used, so they are not a clean comparison with T2.
+
+| Run | Slowest shard | Result | Notes |
+|---|---|---|---|
+| `make e2e` (3 shards, default), full suite | 1873 s | 743/744 | One failure, `terminal.Terminal: a notice of a claude task is a toast on every open page and dismisses itself` (toast not seen in 25 s). Shard wall times 1697 s, 1851 s, 1873 s. |
+| Affected areas, 3 shards (`workspaces workspace_organize bots_chat bots_login_tools terminal integrations`) | 567 s | 181/184 | Three failures, below. Run before the last fixes to the runner (report order) and the timings. |
+| `integrations` and `terminal`, 2 shards (the report-order check) | 207 s | 72/73 | `tarea: "Memorias"...` in `engram` failed once (below). Shard order: `terminal` was reported before `integrations` ended. |
+| `integrations` and `terminal`, one server | n/a | 73/73 | The same areas run alone: the affected-run failures did not repeat. |
+| `terminal`, one server | n/a | 20/20 | The toast test passes alone (13.9 s). |
+
+The areas were balanced from the durations of HEAD (estimated shards: 1549 s, 1568 s, 1578 s); after the full run the
+measured durations are recorded in `shard_timings.json` (`shards.cjs record`).
+
+Failures of the parallel runs, all timing waits in their own test, none reproduced when its area ran alone:
+
+- `fase del MR` tests in `integrations` and the `mr panel reload` and `mr panel pause` tests (from the root copy, `mrPanelTests`),
+  `finish_task: loading al buscar procesos, lista con el proceso y panel de progreso al cerrarlo` (`terminal`), and
+  `tarea: "Memorias" está a la derecha de "Ver diff"...` (`integrations`, `engram`): each failed once in a parallel run and passed
+  when its area ran alone. The `mr panel` tests and `finish_task` also passed at HEAD when run alone (19/19 with `code_hosting`
+  and `finish_processes`). The cause under parallel load is not established.
+- `Terminal: a notice of a claude task is a toast...` (above): failed once in the full run, passed alone.
+
 ### Open
 
-- `resúmenes: al generar con el agente activado se ejecuta el agente, el modelo y el esfuerzo elegidos` fails in the last three
-  runs (3-shard and alone), at the 180 s per-test limit. The summary job waits about three minutes on one agent run, which
-  ends with exit 0 only at that point; the file never gets the agent's line. It passed in the 2-shard run before the
-  weekend fix of the no-agent scenario (`summaries.e2e.cjs`, `rangeReachesToday`). The link between the two is not proven.
+- `resúmenes: al generar con el agente activado se ejecuta el agente, el modelo y el esfuerzo elegidos` (T3): the test has one
+  wait budget for the agent (`AGENT_WAIT_MS`, 150 s, under the 180 s per-test limit), so a missing agent line fails with its own
+  message instead of the runner's time limit. It passed alone in 15 s in the T3 check. The three-minute agent run of the earlier
+  full runs was not seen again in T3; under load it is still the one to watch.
 
 ### Known limits of the split
 
@@ -111,6 +139,58 @@ shard had about 1.7 GB of Chromium and 1.7 GB of test runner processes across it
   they only write there, and no suite reads them back, so two shards writing the same file name at once is not a failure.
 - The ports come from `free_port`, which binds and releases a port. Two shards can pick the same one in principle; the
   server of the second one then fails to start and its shard reports it.
+
+## Areas
+
+The suite runs as 23 area files, `end2end/go/<area>.e2e.cjs`, one per area. Each area file lists the modules of the
+area in run order, and each module is a file in `end2end/go/areas/<area>/`. The modules are the test files the suite had
+before the grouping (T3), moved without changes to their tests. Names are unchanged, except a test whose name repeats inside its
+area: it carries its module name as a prefix (`[module] name`; 14 tests now: 12 in `jira`, 2 in `tasks_core`). The runner
+reports the area as the module.
+
+The suite has 146 modules and 744 tests. The grouping kept every (module, test) pair: the
+discovered tests were compared with the list before the move (the area of each module, and the name with its prefix).
+
+Filters select areas, not modules: `run_go.sh integrations` runs the seven modules of the `integrations` area. A "run it alone"
+line of the sections below that names a module runs the area that holds it (this table); a module cannot be run alone by its name.
+
+| Area | Tests | Modules (tests) | Note |
+|---|---|---|---|
+| `workspaces` | 25 | `workspaces` (9), `workspaces_refresh` (3), `workspace_register_load` (4), `workspace_path_edit` (5), `workspace_colors` (1), `data_home` (3) | first in the run: its empty-state test needs the fresh database |
+| `workspace_organize` | 23 | `workspace_groups` (1), `workspace_create_flow` (7), `workspace_base_branch_remote` (3), `multi_project_tasks` (6), `related_projects` (6), `settings` (0) | workspace groups, creation, base branches, related projects |
+| `jira` | 63 | `jira` (18), `jira_epics` (12), `jira_lanes` (6), `jira_task_tab` (12), `merge_jira_link` (3), `multiproject` (4), `project_picker_flows` (4), `settings_groups` (4) | one area: the Jira mock keeps its issues and links between its modules |
+| `integrations` | 53 | `code_hosting` (18), `relay_nodes` (6), `transcription` (2), `cloud_accounts` (4), `engram` (14), `engram_settings` (4), `usage_limits` (5) | code hosting (GitLab), relay nodes, transcription, accounts, Engram, usage bar |
+| `diff_git` | 27 | `diff_mobile` (1), `diff_project_loading` (1), `diff_projects_header` (6), `diff_report` (2), `diff_resize` (1), `git_changes` (1), `branch_manager` (6), `branch_search` (3), `branch_remote_loading` (3), `branch_loading_failure` (3) |  |
+| `project_tree_files` | 23 | `project_tree` (10), `content_search` (4), `markdown_view` (4), `code_editor` (5) |  |
+| `code_nav` | 22 | `code_navigation` (9), `code_navigation_diff` (7), `code_navigation_followups` (1), `code_navigation_mobile` (5) |  |
+| `terminal` | 20 | `terminal` (6), `terminal_notice_toast` (1), `terminal_scroll` (6), `terminal_shell` (6), `finish_processes` (1) | terminal of a task, notices and process end |
+| `dock_layout` | 33 | `dock_dirty_fields` (3), `dock_links_narrow` (1), `dock_open_file_morph` (2), `language_dock_panes` (2), `language_dirty_fields` (1), `language_morph` (1), `menu_overlay` (2), `panel_resize` (2), `stale_dialog` (4), `confirm_dialog` (5), `appearance_card` (2), `preferences` (7), `composer_halo` (1) |  |
+| `tasks_core` | 28 | `tasks` (19), `tasks_edit` (9) | task list and task edit |
+| `tasks_create` | 16 | `task_creation_projects` (4), `task_form_paste` (3), `task_header_workspace` (1), `task_composer` (5), `submit_progress` (3) |  |
+| `task_panes` | 41 | `task_hooks` (9), `task_hooks_strip` (4), `task_leave_actions` (2), `task_tabs_state` (2), `task_attachments_lightbox` (2), `task_file_attachments` (2), `task_file_search` (20) |  |
+| `bots_core` | 65 | `bots` (7), `bots_ui` (7), `bots_two_forms` (1), `bots_tab_state` (8), `bots_bot_screens` (12), `bots_cancel_confirms` (4), `bots_menu_flows` (4), `bots_changes` (17), `bots_s15` (5) |  |
+| `bots_chat` | 47 | `bots_chat` (22), `bots_chat_back` (1), `bots_history_pending` (2), `bots_app_control_chat` (4), `bots_model_pickers` (4), `bots_model_preload` (2), `bots_model_retry` (1), `bots_form_pickers_screens` (5), `bots_folder_picker` (3), `bots_knowledge_sources` (3) |  |
+| `bots_morph_refresh` | 18 | `bots_morph` (3), `bots_exceptions_morph` (1), `bots_permissions_morph` (2), `bots_refresh_morph` (6), `bots_schedules_morph` (6) |  |
+| `bots_schedules` | 12 | `bots_schedules` (10), `bots_schedule_skills` (2) |  |
+| `bots_settings` | 40 | `bots_settings_screens` (21), `bots_app_control_settings` (2), `bots_permissions` (17) |  |
+| `bots_login_tools` | 16 | `bots_claude_login` (5), `bots_codex_login` (4), `bots_app_control_mcp` (7) |  |
+| `agent_modes` | 51 | `agent_mode_prompt` (2), `agent_view_mode` (4), `agent_model_catalog` (5), `default_agent_mode` (3), `agent_settings` (7), `agent_settings_session` (1), `agent_prompt` (2), `agent_font` (1), `agent_terminal_prompts` (5), `agent_codex_chat` (7), `agent_codex_terminal` (4), `task_view_mode` (1), `agents_files` (9) | agent prompts, modes, model catalog, settings and the agent files |
+| `board` | 40 | `board_attention_card` (1), `board_live_sidebar` (1), `board_refresh` (4), `board_tabs` (1), `dashboard_graph_refresh` (3), `dashboard_tabs` (2), `summaries` (7), `redesign` (8), `logs` (4), `tasks_board` (5), `tasks_graph` (4) | board, dashboards, summaries and the board's task tabs |
+| `chat` | 34 | `chat_flicker` (2), `chat_links` (6), `chat_time` (1), `btw_pi` (4), `btw_questions` (11), `btw_thread` (10) | chat flicker and links, the date note and the btw thread |
+| `task_actions` | 32 | `tasks_actions` (10), `open_with` (8), `open_with_projects` (3), `task_actions_layout` (4), `modals_mobile` (7) | one area: the "Abrir con" launchers are global to the server |
+| `task_lifecycle` | 15 | `task_multi_lifecycle` (11), `task_subagents` (4) |  |
+
+The areas are the units of the shard plan: a module is never split over two shards, and an area is never split either. Module
+files the suite no longer runs as modules stay where they were:
+
+- `end2end/<module>.e2e.cjs` of `code_hosting`, `project_tree`, `related_projects`, `settings`, `tasks` and `workspaces` are the
+  Rust-era copies that the Go copy in an area replaces. Their areas list them in `replaces` (`end2end/modules.cjs`), so the runner
+  skips them in Go mode. They are removed with the other duplicates (T4).
+
+Standalone smokes stay as they are (S5): `end2end/*_smoke.cjs` and `end2end/terminal_resize_test.mjs` are top-level scripts that
+run on import and exit, with no `tests` list, so joining an area would rewrite them rather than move them. Five run through
+`make e2e-smoke` (`dock_smoke`, `tab_state_smoke`, `diff_tab_state_smoke`, `ui_smoke`, `dock_loading_smoke`); `terminal_keys_smoke`,
+`terminal_reconnect_smoke` and `touch_targets_smoke` run with `IWF_E2E_SCRIPTS`; `terminal_resize_test.mjs` runs with `node`.
 
 ## Time limits and timing report
 

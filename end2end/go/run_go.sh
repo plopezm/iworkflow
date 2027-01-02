@@ -8,7 +8,7 @@
 # end2end/go/shards.cjs gave it (balanced by the recorded durations in shard_timings.json). The binaries are built once.
 # IWF_E2E_SHARDS sets the number of shards (default 3); IWF_E2E_SHARDS=1 runs the whole suite in one server, as before.
 # Every shard keeps its logs in its own directory of the run directory; one merged summary ends the run, and the exit
-# status is nonzero when a shard or a test fails. Ctrl-C stops every shard. No test is retried.
+# status is nonzero when a shard or a test fails. Ctrl-C, TERM or HUP stops every shard. No test is retried.
 #
 # Usage:
 #   end2end/go/run_go.sh                       # whole Go suite (end2end/go/*.e2e.cjs), in 3 shards
@@ -126,25 +126,37 @@ fi
 run_parallel() {
   local plan index modules dir status merge_status i
   local -a pids=() indexes=()
+  # wait -n (reports each shard as it ends) needs bash 4.3 or newer.
+  if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
+    echo "the parallel run needs bash 4.3 or newer (this is ${BASH_VERSION})" >&2
+    exit 2
+  fi
 
   # Stops the shards: TERM to each group, a KILL after 30 s for one that does not end. The children clean up their servers.
+  # With no shard started (an interrupt during the build) there is nothing to stop and nothing to wait for: returning here
+  # matters, because a bare `wait` would block on the watchdog for its whole 30 s.
   stop_shards() {
+    [ "${#pids[@]}" -gt 0 ] || return 0
     for i in "${!pids[@]}"; do kill -TERM -- "-${pids[$i]}" 2>/dev/null || true; done
-    ( sleep 30; for i in "${!pids[@]}"; do kill -KILL -- "-${pids[$i]}" 2>/dev/null || true; done ) &
-    local watchdog=$!
+    # The watchdog stops its own sleep when it is killed, so no orphan sleep keeps the caller's output open.
+    ( sleep 30 & sleeper=$!; trap 'kill "$sleeper" 2>/dev/null; exit 0' TERM; wait "$sleeper"; for i in "${!pids[@]}"; do kill -KILL -- "-${pids[$i]}" 2>/dev/null || true; done ) &
+    watchdog=$!
     wait "${pids[@]}" 2>/dev/null || true
     kill "$watchdog" 2>/dev/null || true
   }
-  on_interrupt() {
-    trap - INT TERM
+  # One handler per signal, each with its exit status (130 INT, 143 TERM, 129 HUP), like the single-server run.
+  on_signal() {
+    trap - INT TERM HUP
     echo "▶ interrupted: stopping the shards" >&2
     stop_shards
-    exit 130
+    exit "$1"
   }
   # The binaries of the run: built here, removed when the parent exits (the shards run them while they live).
   PARALLEL_BUILD_DIR="$(mktemp -d)"
   trap 'rm -rf "$PARALLEL_BUILD_DIR"' EXIT
-  trap on_interrupt INT TERM
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
+  trap 'on_signal 129' HUP
 
   build_css
   build_binaries "$PARALLEL_BUILD_DIR"
@@ -155,6 +167,9 @@ run_parallel() {
     exit 0
   fi
 
+  # A reused run directory keeps the shard directories of an earlier run: clear them before this run's shards start, so the merge
+  # reads only this run's results (and a shard that does not start shows no old result).
+  find "$RUN_DIR" -mindepth 1 -maxdepth 1 -type d -name 'shard-*' -exec rm -rf -- {} +
   # Each shard is a child run of this script in its own process group (set -m gives every background job its own group).
   set -m
   while IFS=$'\t' read -r index modules; do
@@ -171,13 +186,24 @@ run_parallel() {
   done <<< "$plan"
   set +m
 
-  for i in "${!pids[@]}"; do
+  # Each shard is reported as soon as it ends, in the order they end (not the index order). wait -n returns when one child ends and
+  # reaps it, so the shard that ended is the one whose pid no longer exists (a child that ended and is not reaped yet still answers
+  # kill -0, so it is not taken for a finished one before its own wait -n).
+  local left=${#pids[@]} reported=() i
+  while [ "$left" -gt 0 ]; do
     status=0
-    wait "${pids[$i]}" || status=$?
-    echo "$status" > "$RUN_DIR/shard-${indexes[$i]}/exit"
-    echo "▶ shard ${indexes[$i]} finished with exit $status"
+    wait -n || status=$?
+    for i in "${!pids[@]}"; do
+      if [ -z "${reported[$i]:-}" ] && ! kill -0 "${pids[$i]}" 2>/dev/null; then
+        reported[$i]=1
+        left=$((left - 1))
+        echo "$status" > "$RUN_DIR/shard-${indexes[$i]}/exit"
+        echo "▶ shard ${indexes[$i]} finished with exit $status"
+        break
+      fi
+    done
   done
-  trap - INT TERM
+  trap - INT TERM HUP
   merge_status=0
   node "$ROOT/end2end/go/shards.cjs" merge "$RUN_DIR" || merge_status=$?
   echo "▶ run logs kept in: $RUN_DIR (one directory per shard)"
@@ -200,6 +226,7 @@ trap finish EXIT
 # A stopped shard (TERM from the parent) or an interrupt ends the run through finish, so no server is left behind.
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 if [ -n "${IWF_E2E_PREBUILT_DIR:-}" ]; then
   BIN_DIR="$IWF_E2E_PREBUILT_DIR"

@@ -17,13 +17,14 @@ function listSpecs(dir, prefix) {
 }
 
 // The modules in run order. filters: substrings of the module name or file (any of them selects a module); only: exact module
-// names (IWF_E2E_ONLY_MODULES of a shard), applied after the filters. goTarget: the go/ copy of a module replaces the root one.
+// names (IWF_E2E_ONLY_MODULES of a shard), applied after the filters. goTarget: the go/ files are the modules (one area file each,
+// see end2end/go/README.md), and a root module listed in an area's `replaces` is replaced by that area.
 // workspaces runs first: its "empty state" test needs a fresh (empty) shared DB; the other modules may have registered workspaces.
 function collectModules({ filters = [], goTarget = false, only = [] } = {}) {
   const root = listSpecs(__dirname, '');
   const goSpecs = goTarget ? listSpecs(path.join(__dirname, 'go'), 'go') : [];
-  const goNames = new Set(goSpecs.map((m) => m.name));
-  const modules = [...goSpecs, ...root.filter((m) => !goNames.has(m.name))]
+  const replaced = new Set(goSpecs.flatMap((m) => require(path.join(__dirname, m.file)).replaces || []));
+  const modules = [...goSpecs, ...root.filter((m) => !replaced.has(m.name))]
     .sort((a, b) => {
       const aW = a.name === 'workspaces' ? 0 : 1;
       const bW = b.name === 'workspaces' ? 0 : 1;

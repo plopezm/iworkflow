@@ -10,13 +10,11 @@ const path = require('path');
 const { collectModules } = require('../modules.cjs');
 
 const TIMINGS_FILE = path.join(__dirname, 'shard_timings.json');
-// Modules that must run in the same shard because they share state that outlives one suite: the Jira mock keeps the issues
-// and links of every suite until a suite resets it (/_reset), and the launchers of "Abrir con" are global to the server. A
-// group is one unit of the plan. A module that is not listed here is a unit on its own.
-const SAME_SHARD = [
-  ['jira', 'jira_epics', 'jira_lanes', 'jira_task_tab', 'merge_jira_link', 'project_picker_flows', 'multiproject', 'settings_groups'],
-  ['open_with', 'open_with_projects', 'task_actions_layout'],
-];
+// Modules that must run in the same shard because they share state that outlives one suite. Every module that shares such state
+// is in one area now (the Jira mock keeps its issues and links until a suite resets it, and the launchers of "Abrir con" are
+// global to the server: both are in one area each), so an area is one unit of the plan. A group listed here would join areas
+// into one unit; none is needed now.
+const SAME_SHARD = [];
 // Estimate per test for a module that has no recorded duration and no recorded module to average with.
 const FALLBACK_MS_PER_TEST = 8000;
 

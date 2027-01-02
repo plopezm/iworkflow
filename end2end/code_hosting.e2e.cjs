@@ -14,7 +14,7 @@ const tag = Date.now().toString();
 // The panel tests below use the go-mode task helpers: the Go screens are the ones the suite runs against.
 const fs = require('fs');
 const path = require('path');
-const goTasks = require('./go/tasks_actions.e2e.cjs').helpers;
+const goTasks = require('./go/areas/task_actions/tasks_actions.e2e.cjs').helpers;
 const SHOTS = process.env.SMOKE_SCREENSHOT_DIR || '/tmp/iwf-e2e-screenshots';
 
 async function shot(ctx, name) {

@@ -32,7 +32,7 @@ comma := ,
 # Where the packaged binary looks for the sherpa-onnx libraries: next to it (Windows needs no rpath).
 SHERPA_RPATH := $(if $(filter darwin,$(shell go env GOOS)),-Wl$(comma)-rpath$(comma)@loader_path/lib,$(if $(filter linux,$(shell go env GOOS)),-Wl$(comma)-rpath$(comma)$$ORIGIN/lib,))
 
-.PHONY: model tools generate templ sqlc css codemirror build server dist irelay irelay-cross run run-https prod dev dev-https test lint fmt vet bump-version electron electron-build electron-dev electron-dev-https electron-test e2e e2e-smoke
+.PHONY: model tools generate templ sqlc css codemirror build server dist irelay irelay-cross run run-https prod dev dev-https test lint fmt vet bump-version electron electron-build electron-dev electron-dev-https electron-test e2e e2e-plan e2e-smoke
 
 # Installs the generators that are missing. templ follows the version of the library in go.mod (generated code must match
 # it); sqlc and goose take the latest release. Tailwind is a standalone binary: it is downloaded from the pinned release
@@ -189,9 +189,14 @@ electron-dev-https: electron-dev
 electron-test:
 	npm --prefix electron test
 
-# The Go suite in parallel shards (end2end/go/README.md): IWF_E2E_SHARDS=<n> sets the number of shards, 1 runs one server.
+# The Go suite in parallel shards, one area file per area (end2end/go/README.md): IWF_E2E_SHARDS=<n> sets the number of shards
+# (default 3), 1 runs one server, FILTER=<area> runs the areas whose name contains it.
 e2e:
 	IWF_E2E_SHARDS="$(IWF_E2E_SHARDS)" ./end2end/go/run_go.sh $(FILTER)
+
+# The split of `make e2e` over the shards, printed without running anything (the plan the run makes).
+e2e-plan:
+	node end2end/go/shards.cjs plan $(if $(IWF_E2E_SHARDS),$(IWF_E2E_SHARDS),3) $(FILTER)
 
 e2e-smoke:
 	IWF_E2E_SCRIPTS="end2end/dock_smoke.cjs end2end/tab_state_smoke.cjs end2end/diff_tab_state_smoke.cjs end2end/ui_smoke.cjs end2end/dock_loading_smoke.cjs" ./end2end/go/run_go.sh
