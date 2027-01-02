@@ -176,10 +176,10 @@ async function caretOnWordSoon(page, needle, lineText, ms) {
   return caretOnWord(page, needle, lineText);
 }
 
-// Whether the popover appears within `ms`.
+// Whether the popover appears within `ms`. A probe: not appearing is one of its answers, so `ms` is kept as given.
 async function popoverShows(page, ms) {
   try {
-    await popover(page).waitFor({ state: 'visible', timeout: ms });
+    await popover(page).waitFor({ state: 'visible', timeout: ms, probe: true });
     return true;
   } catch {
     return false;

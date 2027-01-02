@@ -77,7 +77,8 @@ async function registerWs(ctx, wsName, dir) {
 
 // Espera a que el valor del input contenga `needle`; devuelve el valor final.
 // (Mismo patrón que workspaces.e2e.cjs; evita sleeps fijos como único punto de sincronía.)
-async function waitForValue(locator, needle, { timeout = 10000 } = {}) {
+const { budget } = require('../../../wait_budget.cjs');
+async function waitForValue(locator, needle, { timeout = budget(10000) } = {}) {
   const start = Date.now();
   let last = '';
   while (Date.now() - start < timeout) {

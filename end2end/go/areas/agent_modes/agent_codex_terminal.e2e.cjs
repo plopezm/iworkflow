@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { budget } = require('../../../wait_budget.cjs');
 
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
@@ -165,7 +166,9 @@ module.exports = {
         ctx.assert((await ctx.page.locator('[data-composer-input]').count()) === 0, 'una tarea de codex en terminal no muestra el cuadro de mensaje');
 
         // The fake writes its arguments as it starts: poll the file for the new launch (the runner is Node, not the page).
-        for (let attempt = 0; attempt < 50 && tuiLaunches().length <= before; attempt += 1) {
+        // Polled until a deadline under the wait floor, not for a fixed count of rounds.
+        const launchDeadline = Date.now() + budget(10000);
+        while (tuiLaunches().length <= before && Date.now() < launchDeadline) {
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
         const launches = tuiLaunches().slice(before);

@@ -41,7 +41,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # Shards in parallel. Set by the parent run (IWF_E2E_PREBUILT_DIR) when it starts a shard: the shard then runs one server with
 # the binaries the parent built and the module list it was given (IWF_E2E_ONLY_MODULES).
-SHARDS="${IWF_E2E_SHARDS:-3}"
+# Unset or empty: the count follows the load now (3 on a quiet machine, fewer when the load is high; end2end/go/shards.cjs).
+if [ -z "${IWF_E2E_SHARDS:-}" ]; then
+  SHARDS="$(node "$ROOT/end2end/go/shards.cjs" default-shards)" || SHARDS=3
+else
+  SHARDS="$IWF_E2E_SHARDS"
+fi
 if ! [[ "$SHARDS" =~ ^[1-9][0-9]*$ ]]; then
   echo "IWF_E2E_SHARDS must be a positive integer, not '$SHARDS'" >&2
   exit 2

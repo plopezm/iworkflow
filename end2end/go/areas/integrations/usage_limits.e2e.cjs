@@ -24,7 +24,8 @@ async function waitForCard(ctx, selector) {
   try {
     await ctx.page.locator(selector).waitFor({ state: 'visible', timeout: 15000 });
   } catch (err) {
-    const markup = await ctx.page.locator(BAR).innerHTML({ timeout: 2000 }).catch(() => '(no #usage-bar)');
+    // Probe: the bar may be absent (that is the case the message describes), so its short wait is the answer, not a failure.
+    const markup = await ctx.page.locator(BAR).innerHTML({ timeout: 2000, probe: true }).catch(() => '(no #usage-bar)');
     throw new Error(`${err.message.split('\n')[0]}\nbar markup: ${markup.slice(0, 2000)}`);
   }
 }

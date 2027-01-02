@@ -20,7 +20,7 @@ mocks, and runs the scripts in Go mode (`IWF_E2E_TARGET=go`).
 
 | What | Command |
 |---|---|
-| Whole Go suite, in parallel shards (default 3) | `end2end/go/run_go.sh` or `make e2e` |
+| Whole Go suite, in parallel shards (default: 3, fewer under load) | `end2end/go/run_go.sh` or `make e2e` |
 | Whole Go suite, 2 shards | `IWF_E2E_SHARDS=2 end2end/go/run_go.sh` or `make e2e IWF_E2E_SHARDS=2` |
 | Whole Go suite, one server (sequential) | `IWF_E2E_SHARDS=1 end2end/go/run_go.sh` |
 | One area (name substring) | `end2end/go/run_go.sh workspaces` (or `make e2e FILTER=workspaces`) |
@@ -42,7 +42,9 @@ The suite runs in shards, in parallel, from one command. Each shard is a child r
 server, database, `HOME`, worktrees, mocks (Jira, GitLab, usage, fake model, fake MCP, fake Engram), ports, run
 directory and scratch directory. The parent builds `iworkflow` and `irelay` once and the shards run those binaries.
 
-- `IWF_E2E_SHARDS=<n>` sets the number of shards. The default is 3. `IWF_E2E_SHARDS=1` runs the whole suite in one
+- `IWF_E2E_SHARDS=<n>` sets the number of shards. Unset, the count follows the load when the run starts (`shards.cjs default-shards`):
+  3 while the 1-minute load is under half the cores, 2 under the cores, 1 at or above them (fewer shards keep the CPU for each
+  one). The choice is printed on stderr. `IWF_E2E_SHARDS=1` runs the whole suite in one
   server, as the suite ran before the shards. A shard with no module is not started, so a filter that matches fewer
   modules than shards starts fewer shards.
 - `IWF_E2E_SCRIPTS` (standalone smokes) always runs in one server, whatever `IWF_E2E_SHARDS` says. The runner prints a
@@ -164,6 +166,36 @@ Runs after the fixes:
 - The ports come from `free_port`, which binds and releases a port. Two shards can pick the same one in principle; the
   server of the second one then fails to start and its shard reports it.
 
+### Measured (T8)
+
+The wait floor, the load-aware shard count and the probes, checked under load: 20 busy processes (bash loops, stopped after
+the runs) on the 12-core machine, 1-minute load 20 to 22 during the runs. Each run is the 7 areas of the nine tests with
+`IWF_E2E_TEST_MATCH` (19 tests: the 10 codex tests of `agent_modes` and the 8 other named tests), 3 shards.
+
+| Run | Floor | Result | Failed |
+|---|---|---|---|
+| 1 | 60 s | 17/19 | `btw pi` follow-up (`eco:` text not shown, 60 s); dock split (60 s) |
+| 2 | 60 s | 18/19 | dock split (60 s) |
+| control | 0 (off) | 17/19 | codex chat "streams its answer" (`eco:` text, 25 s); dock split |
+| diagnostic, one test | 60 s | 1 of 2 | dock split (failed, then passed with the diagnostic in place) |
+
+- The floor works: the waits of these runs show `Timeout 60000ms exceeded` where the tests asked for 10 to 30 s; the control with
+  the floor off fails at the test's own 25 s. A positive wait asking 300 ms passes when its element comes at 1.5 s; the same call
+  marked `probe` fails at 0.4 s (`end2end/wait_floor_test.cjs`, 1.8 s against 0.4 s).
+- The nine tests: the codex tests passed in both floor-on runs (10/10); `resúmenes: eliminar`, the three `franja de sincronización`
+  tests, `mezclar enlaza el MR` and `list_project_directory` passed in every run. The merge test passed after its fixed poll
+  became a deadline (21 s). `btw pi` failed once in two floor-on runs; `dock: partir un grupo` failed in 4 of the 5 runs
+  that included it (the diagnostic run passed once). **Both are open**: not slowness (they fail at the full limit with the
+  floor on and off), not root-caused here.
+- Open, lead for the next step: `btw pi` (floor-on failure) and the codex chat test (control failure) both wait for the first
+  answer (`eco: <prompt>`) of a task started at creation, on a page opened after it. If that answer is emitted before the page
+  subscribes to the task's events, the page never shows it: the same shape as the T7 toast race, where the fix was to start the
+  agent after the page subscribed. Not verified here (the server log does not record the page subscription).
+- Open, dock split: the "Dividir a la derecha" item of the composer group is visible after the trigger click, then is not
+  visible (or is covered by the group's body) and the menu is closed. Only the diagnostic run that passed was observed: a
+  mutation observer on `#dock` counted no change in the 1.5 s after the click. The failing runs were not observed the same
+  way. Not root-caused.
+
 ## Areas
 
 The suite runs as 23 area files, `end2end/go/<area>.e2e.cjs`, one per area. Each area file lists the modules of the
@@ -218,9 +250,36 @@ run on import and exit, with no `tests` list, so joining an area would rewrite t
 
 ## Time limits and timing report
 
-Each test has a time limit (`IWF_E2E_TEST_TIMEOUT_MS`, default 180000 ms). A test over its limit fails on its own: its context
-is closed and the run goes on. No test is retried. Every page wait defaults to 30 s (`SMOKE_TIMEOUT_MS` overrides it). The runner
-ends with a timing report: the wall time, the slowest tests and the slowest modules (the sum of their tests).
+Each test has a time limit (`IWF_E2E_TEST_TIMEOUT_MS`, default 300000 ms, at least 180 s). A test over its limit fails on its own:
+its context is closed and the run goes on. No test is retried. The runner ends with a timing report: the wall time, the slowest
+tests and the slowest modules (the sum of their tests).
+
+### Load: one wait floor (T8)
+
+A positive wait (`waitFor`, `waitForFunction`, `waitForResponse`/`Request`/`URL`/`Event`, click and fill actionability, a polling
+helper) fails when its time runs out, and under load it runs out while the element or the response is still on its way. So the
+suite has one floor for them, `IWF_E2E_WAIT_MS` (default 60000 ms, `end2end/wait_budget.cjs`):
+
+- `harness.cjs` raises the `timeout` of every positive call of the page, its locators and its context to the floor when the
+  call asks for less (`installWaitFloor`). A call with no timeout uses the page default, which is the floor too. A test does not
+  change: its short `timeout: 5000` is a floor of 60 s under load, and costs nothing when the element comes in time.
+- A polling helper takes `budget(ms)` for its deadline: the larger of `ms` and the floor (a deadline measured in rounds is not one:
+  the rounds take longer under load).
+- The per-test limit is 5 times the floor (at least 180 s), so a test with its steps at the floor still has room.
+- `IWF_E2E_WAIT_MS=0` turns the floor off (the calls keep their own timeouts; the page default stays 30 s).
+
+A negative probe keeps its short timeout: a wait whose timeout is the normal outcome (an element that may be absent, an optional
+control, a retry round, a settle that may never come). It says so with `probe: true` in its options, and the marker is removed
+before Playwright sees the call. A wait that catches its timeout only to let the next assertion report the failure is not a
+probe: it is a positive wait, raised like the others. The probes are the calls with `probe: true`; `grep -rn 'probe: true'
+end2end` lists them.
+
+`end2end/wait_floor_test.cjs` checks the floor against a page that shows an element after 1.5 s: a positive wait asking 300 ms
+passes, the same call marked `probe` fails at 0.4 s, and a positive wait that never succeeds runs to the floor. Run it with
+`node --test end2end/wait_floor_test.cjs` (no server).
+
+`IWF_E2E_TEST_MATCH=<regex>` runs only the tests whose `module.test` name matches, in the selected areas: the verification of
+a group of tests (for example `IWF_E2E_TEST_MATCH='^board\.resúmenes' end2end/go/run_go.sh board`).
 
 `ctx.goto(path)` opens a page and waits until htmx has no request, settle or swap in flight (`waitReady` in `harness.cjs`).
 A test that holds a request of the page open (`page.route`) or checks a page while its load is still slow calls

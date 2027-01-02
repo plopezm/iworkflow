@@ -124,7 +124,8 @@ async function settle(ctx) {
     () => document.querySelectorAll('.htmx-request').length === 0
       && document.getAnimations().every((a) => a.playState !== 'running'),
     null,
-    { timeout: 5000 },
+    // Probe: a page that never goes quiet is normal for some screens, and the shot is taken anyway.
+    { timeout: 5000, probe: true },
   ).catch(() => {});
   await sleep(250);
 }

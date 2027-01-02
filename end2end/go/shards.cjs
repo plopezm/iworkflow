@@ -4,6 +4,7 @@
 //   node end2end/go/shards.cjs merge <run-dir>            prints the summary of the shards (run-dir/shard-N/results.json and
 //                                                         shard-N/exit); exit 1 when a shard or a test failed
 //   node end2end/go/shards.cjs record <run-dir>           writes the measured module durations of the shards into shard_timings.json
+//   node end2end/go/shards.cjs default-shards             prints the shard count of a run that sets none (from the load now, see defaultShards)
 // The plan is deterministic: the same modules, timings and shard count always give the same split.
 const fs = require('fs');
 const path = require('path');
@@ -17,6 +18,16 @@ const TIMINGS_FILE = path.join(__dirname, 'shard_timings.json');
 const SAME_SHARD = [];
 // Estimate per test for a module that has no recorded duration and no recorded module to average with.
 const FALLBACK_MS_PER_TEST = 8000;
+
+// Shard count of a run that does not set IWF_E2E_SHARDS, from the load the machine has now. The suite is CPU bound (one browser
+// and one server per shard), so each shard that the load leaves no room for only adds timeouts: with the 1-minute load at half
+// the cores or more, 2 shards; at or above the cores, 1 shard. A quiet machine keeps 3. The load is read once, at the start.
+function defaultShards(load1, cores) {
+  const busy = load1 / Math.max(cores, 1);
+  if (busy < 0.5) return 3;
+  if (busy < 1) return 2;
+  return 1;
+}
 
 function readTimings() {
   if (!fs.existsSync(TIMINGS_FILE)) return {};
@@ -172,6 +183,15 @@ function main(argv) {
       console.log(`${i + 1}\t${s.modules.map((m) => m.name).join(' ')}`);
       console.error(`  shard ${i + 1}: ${s.modules.length} module(s), estimated ${sec(s.weight)}${s.estimated ? ` (${s.estimated} without a recorded time)` : ''}`);
     });
+    return 0;
+  }
+  if (cmd === 'default-shards') {
+    const os = require('os');
+    const load1 = os.loadavg()[0];
+    const cores = os.cpus().length;
+    const count = defaultShards(load1, cores);
+    console.error(`  shards: ${count} (load 1 min ${load1.toFixed(1)} on ${cores} cores)`);
+    console.log(String(count));
     return 0;
   }
   if (cmd === 'merge' && args[0]) return merge(args[0]);

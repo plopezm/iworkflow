@@ -190,13 +190,14 @@ electron-test:
 	npm --prefix electron test
 
 # The Go suite in parallel shards, one area file per area (end2end/go/README.md): IWF_E2E_SHARDS=<n> sets the number of shards
-# (default 3), 1 runs one server, FILTER=<area> runs the areas whose name contains it.
+# (default: 3, or fewer when the load is high, see end2end/go/shards.cjs default-shards), 1 runs one server, FILTER=<area> runs
+# the areas whose name contains it.
 e2e:
 	IWF_E2E_SHARDS="$(IWF_E2E_SHARDS)" ./end2end/go/run_go.sh $(FILTER)
 
 # The split of `make e2e` over the shards, printed without running anything (the plan the run makes).
 e2e-plan:
-	node end2end/go/shards.cjs plan $(if $(IWF_E2E_SHARDS),$(IWF_E2E_SHARDS),3) $(FILTER)
+	node end2end/go/shards.cjs plan $(if $(IWF_E2E_SHARDS),$(IWF_E2E_SHARDS),$(shell node end2end/go/shards.cjs default-shards 2>/dev/null || echo 3)) $(FILTER)
 
 e2e-smoke:
 	IWF_E2E_SCRIPTS="end2end/dock_smoke.cjs end2end/tab_state_smoke.cjs end2end/diff_tab_state_smoke.cjs end2end/ui_smoke.cjs end2end/dock_loading_smoke.cjs" ./end2end/go/run_go.sh

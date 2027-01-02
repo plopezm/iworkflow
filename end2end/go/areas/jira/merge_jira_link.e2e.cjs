@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { finishedTask } = require('../task_actions/tasks_actions.e2e.cjs').helpers;
+const { budget } = require('../../../wait_budget.cjs');
 
 const JIRA_URL = process.env.JIRA_MOCK_URL || 'http://127.0.0.1:9999';
 const JIRA_TOKEN = 'e2e-token';
@@ -209,8 +210,11 @@ module.exports = {
         await createAndMerge(ctx);
         await shot(ctx, '01-mr-mezclado');
 
+        // The link is written by a goroutine after the merge answers (code_hosting notifyMerged): it is polled until a
+        // deadline under the wait floor, not for a fixed count of rounds, which a loaded machine can run out of.
         let links = [];
-        for (let i = 0; i < 20 && links.length === 0; i += 1) {
+        const linkDeadline = Date.now() + budget(5000);
+        while (links.length === 0 && Date.now() < linkDeadline) {
           await new Promise((r) => setTimeout(r, 250));
           links = await remoteLinks();
         }

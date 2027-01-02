@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { budget } = require('../../../wait_budget.cjs');
 
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
@@ -50,9 +51,11 @@ function threadOfPrompt(prompt) {
   return turn ? turn.params.threadId : undefined;
 }
 
-// Waits until the fake has received a reply whose decision is the given one: the answer of a command approval.
+// Waits until the fake has received a reply whose decision is the given one: the answer of a command approval. Polled until a
+// deadline under the wait floor (a fixed count of rounds shrinks to nothing under load, as the call latency grows with it).
 async function waitForDecision(decision) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  const deadline = Date.now() + budget(15000);
+  while (Date.now() < deadline) {
     if (appServerRequests().some((request) => request.result && request.result.decision === decision)) return;
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
@@ -61,7 +64,8 @@ async function waitForDecision(decision) {
 
 // Waits until the fake has received a request of the method whose params satisfy match. The runner is Node, not the page.
 async function waitForRequest(method, match) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  const deadline = Date.now() + budget(15000);
+  while (Date.now() < deadline) {
     if (appServerRequests().some((request) => request.method === method && match(request.params || {}))) return;
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
@@ -244,7 +248,8 @@ module.exports = {
 
         // The answer of the fork is kept by the task and shown in the body of its question (what its tab refreshes).
         let shown = false;
-        for (let attempt = 0; attempt < 100 && !shown; attempt += 1) {
+        const shownDeadline = Date.now() + budget(15000);
+        while (!shown && Date.now() < shownDeadline) {
           const tab = await ctx.page.evaluate(async ({ taskId, qid }) => (await fetch(`/tasks/${taskId}/question-body/${qid}`)).text(), { taskId: id, qid: questionId });
           shown = tab.includes(`eco: btw ${tag}`);
           if (!shown) await new Promise((resolve) => setTimeout(resolve, 150));

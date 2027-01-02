@@ -7,7 +7,9 @@
 //   IWF_E2E_TARGET=go node end2end/run.e2e.cjs   # Go server: end2end/go/*.e2e.cjs replace the
 //                                               # root module of the same name; root modules
 //                                               # without a Go copy still run (they show the gaps).
-// IWF_E2E_TEST_TIMEOUT_MS=<ms> changes the per-test time limit (default 180000): a test over it fails and the run goes on.
+// IWF_E2E_TEST_TIMEOUT_MS=<ms> changes the per-test time limit (default 5 x the wait floor, 300000 with IWF_E2E_WAIT_MS unset; see
+// end2end/wait_budget.cjs): a test over it fails and the run goes on.
+// IWF_E2E_TEST_MATCH=<regex> runs only the tests whose name ("module.test") matches it, in the modules selected as usual.
 // IWF_E2E_ONLY_MODULES="a b" runs only the modules with these exact names (a shard of end2end/go/run_go.sh).
 // IWF_E2E_RESULTS_OUT=<file> writes the results of the run as JSON (the shard merge of end2end/go/shards.cjs reads it).
 // Requires the server to be up on SMOKE_BASE_URL (started by end2end/run_tests.sh or end2end/go/run_go.sh).
@@ -15,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const harness = require('./harness.cjs');
 const { collectModules: listModules } = require('./modules.cjs');
+const { TEST_LIMIT_MS } = require('./wait_budget.cjs');
 
 // Several filters (argv after the script) select the modules matching any of them: run_go.sh passes its
 // arguments through, so a chunk of modules can run as one browser session.
@@ -24,7 +27,9 @@ const SMOKE_TMP = process.env.SMOKE_TMP_DIR || '/tmp/iwf-e2e-fail';
 const GO_TARGET = process.env.IWF_E2E_TARGET === 'go';
 // Time limit of one test, in ms. A test that does not finish in time fails on its own and the run goes on (its context is
 // closed, which ends its pending page calls). Generous on purpose: it catches hangs, not slow machines. No test is retried.
-const TEST_TIMEOUT_MS = Number(process.env.IWF_E2E_TEST_TIMEOUT_MS) || 180000;
+const TEST_TIMEOUT_MS = TEST_LIMIT_MS;
+// Runs only the tests whose name matches (verification of one group of tests: `module.test`). Empty: every test runs.
+const TEST_MATCH = process.env.IWF_E2E_TEST_MATCH ? new RegExp(process.env.IWF_E2E_TEST_MATCH) : null;
 // Longest wait for a context to close: a close that hangs must not block the run.
 const CLOSE_TIMEOUT_MS = 15000;
 // How many slow tests and modules the final report lists.
@@ -112,6 +117,7 @@ async function main() {
       continue;
     }
     for (const t of tests) {
+      if (TEST_MATCH && !TEST_MATCH.test(`${mod.name}.${t.name}`)) continue;
       const started = Date.now();
       let ctx;
       let timedOut = false;

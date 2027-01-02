@@ -370,7 +370,8 @@ module.exports = {
         const unsaved = ctx.page.getByText('Cambios sin guardar').first();
         await typeInEditor(ctx.page, edited);
         for (let attempt = 0; attempt < 3 && !(await unsaved.isVisible().catch(() => false)); attempt++) {
-          await unsaved.waitFor({ timeout: 3000 }).catch(() => {});
+          // Probe: an early round may show no label; the next round types again.
+          await unsaved.waitFor({ timeout: 3000, probe: true }).catch(() => {});
           if (await unsaved.isVisible().catch(() => false)) break;
           await typeInEditor(ctx.page, '');
           await typeInEditor(ctx.page, edited);

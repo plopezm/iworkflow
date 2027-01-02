@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { budget } = require('../../../wait_budget.cjs');
 
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
@@ -127,7 +128,8 @@ async function followUpFromWindow(ctx, question) {
 
 // Waits until the locator matches at least n elements: the window grows while its answers stream.
 async function waitCount(ctx, locator, n) {
-  for (let i = 0; i < 100; i += 1) {
+  const deadline = Date.now() + budget(10000);
+  while (Date.now() < deadline) {
     if (await locator.count() >= n) return;
     await ctx.page.waitForTimeout(100);
   }

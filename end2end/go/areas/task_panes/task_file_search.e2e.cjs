@@ -171,7 +171,8 @@ async function searchUntil(page, text, wanted, { timeout = 25000 } = {}) {
     await searchInput(page).fill('');
     await searchInput(page).fill(text);
     try {
-      await wanted.first().waitFor({ state: 'visible', timeout: 2500 });
+      // Probe: a query that misses the stale index is answered by the next round (the outer deadline is the limit).
+      await wanted.first().waitFor({ state: 'visible', timeout: 2500, probe: true });
       return;
     } catch {
       // The index may still be stale: query again.

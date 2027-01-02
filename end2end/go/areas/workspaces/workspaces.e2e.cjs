@@ -107,7 +107,8 @@ async function openPicker(ctx, dirPath) {
 
 // Espera a que el valor de un input contenga `needle`; devuelve el valor final.
 // (Evita sleeps fijos que pierden si el round-trip al servidor tarda más.)
-async function waitForValue(locator, needle, { timeout = 10000 } = {}) {
+const { budget } = require('../../../wait_budget.cjs');
+async function waitForValue(locator, needle, { timeout = budget(10000) } = {}) {
   const start = Date.now();
   let last = '';
   while (Date.now() - start < timeout) {
