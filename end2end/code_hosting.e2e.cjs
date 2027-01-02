@@ -73,6 +73,8 @@ async function openMrTab(ctx) {
     if (path.endsWith('/tabs/code-host')) tabLoaded = true;
     return tabLoaded && r.request().method() === 'GET' && path.endsWith('/merge-request');
   }, { timeout: 20000 });
+  // The wait is awaited below; if the click throws first, this keeps its later rejection from being an unhandled one.
+  bodyLoaded.catch(() => {});
   const before = await page.evaluateHandle(() => document.querySelector('[data-testid="mr-card"]'));
   await page.getByRole('tab', { name: 'PR / MR' }).first().click();
   await bodyLoaded;

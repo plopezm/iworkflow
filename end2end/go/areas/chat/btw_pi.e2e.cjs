@@ -63,7 +63,9 @@ async function registerWorkspace(ctx, name) {
 
 // Creates a task that starts at once and opens its page. With a runtime, the create dialog picks it; without one the task
 // names no agent and runs the default agent. The task is found by its prompt, as the other suites do.
-async function createTask(ctx, name, { runtime } = {}) {
+// With startLater the task is created without starting: its page opens, its stream and transcript are live, and only then the
+// agent starts (piTaskPage). A start at creation lets the first answer come before the page subscribes: the answer is lost.
+async function createTask(ctx, name, { runtime, startLater = false } = {}) {
   await registerWorkspace(ctx, name);
   const prompt = `btw-pi-${name}-${tag}`;
   await ctx.goto('/');
@@ -81,7 +83,7 @@ async function createTask(ctx, name, { runtime } = {}) {
     ]);
   }
   await ctx.page.locator(`${CREATE} textarea[name=prompt]`).fill(prompt);
-  await ctx.page.getByLabel('Iniciar ahora').check();
+  if (!startLater) await ctx.page.getByLabel('Iniciar ahora').check();
   await ctx.page.getByRole('button', { name: 'Crear tarea' }).click();
   await ctx.page.getByRole('button', { name: 'Crear tarea' }).waitFor({ state: 'detached', timeout: 15000 });
   const handle = await ctx.page.waitForFunction((text) => {
@@ -102,13 +104,20 @@ async function createTask(ctx, name, { runtime } = {}) {
   }, prompt, { timeout: 20000 });
   const id = String(await handle.jsonValue()).match(/\/tasks\/([0-9a-f-]{36})/)?.[1];
   ctx.assert(id, `no se obtuvo el id de la tarea ${name}`);
+  // The page's stream is opened by the page (its response is awaited, registered before the load, and kept from being unhandled).
+  const streamOpen = ctx.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/tasks/events', { timeout: 20000 });
+  streamOpen.catch(() => {});
   await ctx.goto(`/tasks/${id}`);
+  if (startLater) {
+    await streamOpen;
+    await ctx.page.getByRole('button', { name: 'Iniciar', exact: true }).first().click();
+  }
   return { id, prompt };
 }
 
 // A pi task whose first answer is in the transcript: the main agent is up and the composer takes a btw question.
 async function piTaskPage(ctx, name, options) {
-  const task = await createTask(ctx, name, options);
+  const task = await createTask(ctx, name, { ...options, startLater: true });
   await ctx.page.locator('.transcript').getByText(`eco: ${task.prompt}`).waitFor({ timeout: 20000 });
   await ctx.page.locator(COMPOSER).first().waitFor({ state: 'visible', timeout: 10000 });
   return task;

@@ -16,18 +16,24 @@ const MIN_TEST_LIMIT_MS = 180000;
 // The page default when the floor is off: Playwright reads 0 as "no timeout", which a test must never have.
 const FALLBACK_PAGE_MS = 30000;
 
-function readFloor(raw) {
+// A setting that is set but is not a non-negative number of milliseconds is an error, not a silent default: a run with a
+// typo ('60s', '-1') would otherwise wait for the wrong time without saying so. Throws at load, before any test runs.
+function readMs(name, raw) {
   if (raw === undefined || String(raw).trim() === '') return null;
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  if (!/^\s*\d+(\.\d+)?\s*$/.test(String(raw)) || !Number.isFinite(n) || n < 0) {
+    throw new Error(`${name} must be a number of milliseconds (0 or more), not ${JSON.stringify(String(raw))}`);
+  }
+  return n;
 }
 
 // IWF_E2E_WAIT_MS wins; SMOKE_TIMEOUT_MS is the older name of the same default and still read when it is not set.
-const WAIT_FLOOR_MS = readFloor(process.env.IWF_E2E_WAIT_MS)
-  ?? readFloor(process.env.SMOKE_TIMEOUT_MS)
+const WAIT_FLOOR_MS = readMs('IWF_E2E_WAIT_MS', process.env.IWF_E2E_WAIT_MS)
+  ?? readMs('SMOKE_TIMEOUT_MS', process.env.SMOKE_TIMEOUT_MS)
   ?? DEFAULT_WAIT_FLOOR_MS;
 
-const TEST_LIMIT_MS = Number(process.env.IWF_E2E_TEST_TIMEOUT_MS)
+const TEST_LIMIT_OVERRIDE_MS = readMs('IWF_E2E_TEST_TIMEOUT_MS', process.env.IWF_E2E_TEST_TIMEOUT_MS);
+const TEST_LIMIT_MS = TEST_LIMIT_OVERRIDE_MS
   || Math.max(WAIT_FLOOR_MS * TEST_SCALE, MIN_TEST_LIMIT_MS);
 
 // The default timeout of a page (Playwright's actions, locators, navigations): the floor, or FALLBACK_PAGE_MS when it is off.

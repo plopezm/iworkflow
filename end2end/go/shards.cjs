@@ -149,6 +149,11 @@ function merge(runDir) {
       f.errors.slice(0, 4).forEach((l) => console.log(`        ${l}`));
     }
   }
+  // A run in which no test ran (an IWF_E2E_TEST_MATCH that matches nothing in any shard) is not a pass.
+  if (total === 0) {
+    console.log(`  FAILED: no test ran in any shard${process.env.IWF_E2E_TEST_MATCH ? ` (IWF_E2E_TEST_MATCH=${process.env.IWF_E2E_TEST_MATCH} matched none)` : ''}.`);
+    return 1;
+  }
   if (failed) console.log('  FAILED: a shard or a test did not pass (see the logs above).');
   else console.log('  All good.');
   return failed ? 1 : 0;
@@ -200,4 +205,7 @@ function main(argv) {
   return 2;
 }
 
-process.exitCode = main(process.argv.slice(2));
+// The CLI runs only as a script: a test (end2end/go/shards_test.cjs) requires the module for defaultShards without running it.
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
+
+module.exports = { defaultShards, plan, merge };

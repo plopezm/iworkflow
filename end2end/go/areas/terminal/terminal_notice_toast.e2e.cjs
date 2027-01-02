@@ -116,6 +116,8 @@ async function newClaudeTaskPage(ctx, name, prompt) {
   ctx.assert(id, 'no se obtuvo el id de la tarea creada');
   // The page's live stream is the one that receives the toast: its response (the stream is open) is awaited before the start.
   const streamOpen = ctx.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/tasks/events', { timeout: 20000 });
+  // Awaited below; if the navigation throws first, this keeps its later rejection from being an unhandled one.
+  streamOpen.catch(() => {});
   await ctx.goto(`/tasks/${id}`);
   await streamOpen;
   await ctx.page.getByRole('button', { name: 'Iniciar', exact: true }).first().click();

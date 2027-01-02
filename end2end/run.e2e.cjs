@@ -87,6 +87,8 @@ function writeResults(planned, results, wallMs) {
 }
 
 let sharedBrowser = null;
+// Tests the IWF_E2E_TEST_MATCH filter left out of this process (reported, so a filter that matches nothing is visible).
+let skippedByMatch = 0;
 // SIGINT/SIGTERM (an interrupted shard, see end2end/go/run_go.sh): close the browser, then stop. Without it Chromium outlives the run.
 for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
   process.on(sig, async () => {
@@ -117,7 +119,10 @@ async function main() {
       continue;
     }
     for (const t of tests) {
-      if (TEST_MATCH && !TEST_MATCH.test(`${mod.name}.${t.name}`)) continue;
+      if (TEST_MATCH && !TEST_MATCH.test(`${mod.name}.${t.name}`)) {
+        skippedByMatch += 1;
+        continue;
+      }
       const started = Date.now();
       let ctx;
       let timedOut = false;
@@ -152,6 +157,16 @@ async function main() {
         // here too: closing ends the page calls it still has pending.
         if (ctx) await Promise.race([ctx.close().catch(() => {}), new Promise((r) => setTimeout(r, CLOSE_TIMEOUT_MS))]);
       }
+    }
+  }
+
+  if (TEST_MATCH) {
+    console.log(`\n▶ IWF_E2E_TEST_MATCH=${process.env.IWF_E2E_TEST_MATCH}: ${results.length} test(s) ran, ${skippedByMatch} skipped by the filter`);
+    // In a shard, no match is fine (another shard may hold the tests); in a run of its own it is an error.
+    if (results.length === 0 && ONLY.length === 0) {
+      console.error(`IWF_E2E_TEST_MATCH matched no test in the selected modules (${skippedByMatch} skipped). It is a regex on "module.test".`);
+      await closeBrowser(browser);
+      process.exit(2);
     }
   }
 
