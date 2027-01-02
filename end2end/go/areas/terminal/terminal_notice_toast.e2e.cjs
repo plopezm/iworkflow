@@ -73,7 +73,9 @@ async function registerWorkspace(ctx, name) {
   return dir;
 }
 
-// Creates a claude task that starts at once in a fresh repository and opens its detail page. Returns its id.
+// Creates a claude task in a fresh repository, opens its detail page and starts it from there. Returns its id.
+// The agent starts only once the page holds its live stream: the hub keeps no toast for a page that is not subscribed, and
+// the agent's notice follows its start by a few seconds, which a loaded machine can spend before the page connects.
 async function newClaudeTaskPage(ctx, name, prompt) {
   await registerWorkspace(ctx, name);
   await ctx.goto('/');
@@ -90,7 +92,7 @@ async function newClaudeTaskPage(ctx, name, prompt) {
     agentSelect.selectOption('claude'),
   ]);
   await ctx.page.locator(CREATE_PROMPT).fill(prompt);
-  await ctx.page.getByLabel('Iniciar ahora').check();
+  await ctx.page.locator(`${CREATE} input[name=start_now]`).setChecked(false);
   await ctx.page.getByRole('button', { name: 'Crear tarea' }).click();
   await ctx.page.getByRole('button', { name: 'Crear tarea' }).waitFor({ state: 'detached', timeout: 15000 });
   // The task is found by its prompt: the card of the board holds it whatever the status is.
@@ -112,7 +114,11 @@ async function newClaudeTaskPage(ctx, name, prompt) {
   }, prompt, { timeout: 20000 });
   const id = String(await handle.jsonValue()).match(/\/tasks\/([0-9a-f-]{36})/)?.[1];
   ctx.assert(id, 'no se obtuvo el id de la tarea creada');
+  // The page's live stream is the one that receives the toast: its response (the stream is open) is awaited before the start.
+  const streamOpen = ctx.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/tasks/events', { timeout: 20000 });
   await ctx.goto(`/tasks/${id}`);
+  await streamOpen;
+  await ctx.page.getByRole('button', { name: 'Iniciar', exact: true }).first().click();
   return id;
 }
 

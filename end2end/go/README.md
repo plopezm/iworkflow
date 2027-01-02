@@ -126,6 +126,30 @@ Failures of the parallel runs, all timing waits in their own test, none reproduc
   and `finish_processes`). The cause under parallel load is not established.
 - `Terminal: a notice of a claude task is a toast...` (above): failed once in the full run, passed alone.
 
+### Measured (T7)
+
+The four load-sensitive tests of T3 (L9). Each cause was reproduced first: with a delay injected on the path of the test, or
+under parallel shards with 16 to 24 busy processes on the 12-core machine. Each fix was checked under the same condition.
+
+| Test | Cause (evidence) | Fix |
+|---|---|---|
+| `Terminal: a notice of a claude task is a toast…` | The agent started at "Iniciar ahora", and its notice comes 3 s after the launch (`tests/fixtures/fake_claude.py`). The hub keeps no toast for a page that is not subscribed (`internal/core/notify/hub.go`), and the task page subscribed after the navigation. With a 6 s delay before the navigation the toast never showed (25 s timeout, 1/1). | The task is created without starting; its page opens, its `/api/tasks/events` stream answers, and then "Iniciar" starts the agent. The same 6 s delay passes. |
+| `finish_task: loading … panel de progreso` | The test held the preview GET and the finish POST for a fixed 2.5 s and 3.5 s, and checked the opacity 500 ms later. Under load the check ran after the held request had ended: the element left `htmx-request` at about 2.7 s and its opacity went to 0 (probe samples in the shard log). | The holds are released by the test after its checks; the opacity check waits for opacity 1. |
+| `mr panel reload`, `mr panel pause` | The title was typed into a card that the tab content replaced a moment later: the finish refreshes the tabs (`tabs/code-host`, then the body), and the typed marker was lost. The create then used the default title, the phase was "Lista para mezclar" and `ci_running`/`mr-poll` never came (server log and DOM dump under load). A clock pause that came too early was ruled out: a 2.5 s delay between the pause and the click passed 3/3. | `openMrTab` waits for the tab content request, the body request after it, and a new card with no swap in flight. |
+| `tarea: "Memorias"…` (engram) | Not reproduced: the engram module passed under 24 busy processes, the integrations area under 16, and both full runs. Cause not established; no change. | none |
+
+Runs after the fixes:
+
+- Affected areas (`terminal integrations`, 2 shards, 20 busy processes), twice: 73/73 each time.
+- `make e2e` (3 shards, default), run 1: 2676 s wall, 735/744, exit 2 (`make` recipe error). Failures verbatim in the run log:
+  `agent_modes` codex x3 (`waitFor` 25 s), `board` resúmenes delete (`waitForResponse` 30 s), `chat` btw pi follow-up (20 s),
+  `integrations` franja de sincronización push fallido (25 s), `jira` merge links the issue (15 s), `project_tree_files` list (12 s),
+  `dock_layout` split (click 30 s). The four targeted tests passed. Load average during the run was 30 to 56 (other sessions).
+- `make e2e` (3 shards, default), run 2: 1795 s wall, 743/744, exit 2. Failure: `board.start_task` "Iniciar en la tarjeta muestra el
+  spinner de carga mientras arranca" (`waitForResponse` 15 s). Load average 3 to 25. The four targeted tests passed.
+- The other failures (nine in run 1, one in run 2) are not root-caused and not fixed here. Their waits are 12 to 30 s, and run 1
+  had the higher load. Whether the shard count should depend on the load is open.
+
 ### Open
 
 - `resúmenes: al generar con el agente activado se ejecuta el agente, el modelo y el esfuerzo elegidos` (T3): the test has one

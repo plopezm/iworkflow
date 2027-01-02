@@ -62,8 +62,25 @@ async function saveSettings(ctx, token) {
   await ctx.page.waitForTimeout(1200);
 }
 
+// Opens the PR / MR tab and returns once the panel that the tab loads is on the page. The tab loads its content, and the lazy
+// panel inside it loads its body: a card found before that is replaced a moment later (the finish of the task refreshes the
+// tabs), and a title typed into it is lost before the request is created. The predicate sees the responses in order.
 async function openMrTab(ctx) {
-  await ctx.page.getByRole('tab', { name: 'PR / MR' }).first().click();
+  const page = ctx.page;
+  let tabLoaded = false;
+  const bodyLoaded = page.waitForResponse((r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.endsWith('/tabs/code-host')) tabLoaded = true;
+    return tabLoaded && r.request().method() === 'GET' && path.endsWith('/merge-request');
+  }, { timeout: 20000 });
+  const before = await page.evaluateHandle(() => document.querySelector('[data-testid="mr-card"]'));
+  await page.getByRole('tab', { name: 'PR / MR' }).first().click();
+  await bodyLoaded;
+  // The body is swapped in a moment after its response: wait for a card that is not the old one, with no swap in flight.
+  await page.waitForFunction((old) => {
+    const card = document.querySelector('[data-testid="mr-card"]');
+    return card !== null && card !== old && !document.querySelector('.htmx-request, .htmx-settling, .htmx-swapping');
+  }, before, { timeout: 20000 });
 }
 
 // Tarea finalizada en un workspace cuyo `origin` apunta al GitLab mock.

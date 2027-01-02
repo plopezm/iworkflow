@@ -85,23 +85,32 @@ function startWorktreeProcess(cwd) {
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-// Holds back requests so the loading states stay on screen. One route handler decides every delay: a second
-// page.route would take over all requests and the first one would never run.
+// Holds back the requests that match a rule so the loading states stay on screen, until the test releases that rule
+// (the returned release(index)). One route handler decides every hold: a second page.route would take over all requests and
+// the first one would never run. A timer ends a hold after a fixed time, and the checks of the loading state can run after
+// it on a loaded machine: then the panel has already left its loading state. The test releases each hold after its checks.
 async function holdRequests(page, rules) {
+  const gates = rules.map(() => {
+    let open = () => {};
+    const promise = new Promise((resolve) => { open = resolve; });
+    return { promise, open };
+  });
   await page.route('**/*', async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
-    const rule = rules.find((r) => r.method === request.method() && r.matches(pathname));
-    if (rule) await sleep(rule.delayMs);
+    const index = rules.findIndex((r) => r.method === request.method() && r.matches(pathname));
+    if (index >= 0) await gates[index].promise;
     await route.continue();
   });
+  return (index) => gates[index].open();
 }
 
 const opacityOf = (locator) => locator.evaluate((el) => Number(getComputedStyle(el).opacity));
 
-// Waits for the fade-in of a loading element to end, so the check and the screenshot see it fully shown.
+// Waits until the fade-in of a loading element has ended (opacity 1), then checks it. A condition wait, not a fixed sleep.
 async function fullyShown(ctx, locator, what) {
-  await sleep(500);
+  const handle = await locator.elementHandle();
+  await ctx.page.waitForFunction((el) => Number(getComputedStyle(el).opacity) === 1, handle, { timeout: 5000 }).catch(() => {});
   ctx.assert((await opacityOf(locator)) === 1, `${what} debe verse (opacidad 1)`);
 }
 
@@ -127,9 +136,9 @@ module.exports = {
             await page.setViewportSize({ width: 390, height: 844 });
             await page.getByRole('button', { name: 'Panel' }).first().click();
           }
-          await holdRequests(page, [
-            { method: 'GET', matches: (p) => p.endsWith('/finish/preview'), delayMs: 2500 },
-            { method: 'POST', matches: (p) => p.endsWith('/finish'), delayMs: 3500 },
+          const release = await holdRequests(page, [
+            { method: 'GET', matches: (p) => p.endsWith('/finish/preview') },
+            { method: 'POST', matches: (p) => p.endsWith('/finish') },
           ]);
           await shot(ctx, '01-actions-before-finish');
           await page.getByRole('button', { name: 'Finalizar' }).click();
@@ -138,6 +147,7 @@ module.exports = {
           await loading.waitFor({ state: 'visible', timeout: 3000 });
           await fullyShown(ctx, page.locator('.htmx-indicator', { has: loading }), 'el loading de la búsqueda');
           await shot(ctx, '02-searching-processes');
+          release(0);
           // The dialog lists the running process, checked by default.
           const dialog = page.locator('[data-task-finish]');
           await dialog.waitFor({ state: 'visible', timeout: 8000 });
@@ -153,6 +163,7 @@ module.exports = {
           ctx.assert((await panel.locator('[data-progress-step]').count()) === 3, 'tres pasos: agente, procesos, commit');
           await fullyShown(ctx, panel, 'el panel de progreso');
           await shot(ctx, '04-closing-progress');
+          release(1);
           await page.getByText('Pendiente de revisión').first().waitFor({ timeout: 25000 });
           await shot(ctx, '05-awaiting-review');
           let gone = false;
