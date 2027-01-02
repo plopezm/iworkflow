@@ -24,17 +24,15 @@ func ActionsSlotID(scope string) string {
 
 // LiveAttrs is the attribute set of a fragment that refreshes itself on the page stream, as the transcript of a chat
 // does: each event of the task, or a reconnection of the stream, asks path and morphs the content of the element, so
-// the element stays in the page and its focus and open panels survive. Only a terminal task refreshes; a chat task
-// keeps its fragments static, because its transcript is the part that changes. The terminal itself is never asked for.
+// the element stays in the page and its focus and open panels survive. Every task refreshes, chat or terminal: the
+// status and the actions live outside the transcript and the message box, so a morph of them never touches the text
+// typed in either (the btw question and the message box are in the agent area). The terminal itself is never asked for.
 // The fragment also asks for its state when it is processed (trigger "load"): the agent may report its events before
 // the fragment listens to the stream (the page is processed after the stream opens, and the stream does not replay what
 // it missed), so without that first request a settled agent would leave the fragment on its previous state until the
 // next event. The marker data-live-refresh tells the morph hook (web/static/js/ui.js keepsOpenPanels) that the panels
 // the user opened inside this element survive the refresh.
 func LiveAttrs(view TaskDetailView, path string) map[string]string {
-	if view.ViewMode != ViewModeTerminal {
-		return nil
-	}
 	return map[string]string{
 		"data-live-refresh": "",
 		"hx-get":            path,

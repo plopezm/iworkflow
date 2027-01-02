@@ -1,0 +1,28 @@
+{
+  "about": "Measured milliseconds per e2e module (the sum of its tests), written by `node end2end/go/shards.cjs record <run-dir>`. Used to balance the parallel shards of end2end/go/run_go.sh; a module without an entry is estimated from its test count.",
+  "modules": {
+    "agent_modes": 149392,
+    "board": 112370,
+    "bots_chat": 178760,
+    "bots_core": 130414,
+    "bots_login_tools": 45792,
+    "bots_morph_refresh": 32037,
+    "bots_schedules": 43746,
+    "bots_settings": 79782,
+    "chat": 234913,
+    "code_nav": 84974,
+    "diff_git": 282472,
+    "dock_layout": 195744,
+    "integrations": 336166,
+    "jira": 491160,
+    "project_tree_files": 155394,
+    "task_actions": 398961,
+    "task_lifecycle": 502368,
+    "task_panes": 370706,
+    "tasks_core": 466756,
+    "tasks_create": 378501,
+    "terminal": 309565,
+    "workspace_organize": 345174,
+    "workspaces": 88619
+  }
+}

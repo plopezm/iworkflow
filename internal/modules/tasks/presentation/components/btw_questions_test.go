@@ -1,6 +1,7 @@
 package components_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,6 +34,18 @@ func TestBtwQuestionsListRefreshesItselfWithAMorphAndKeepsItsScope(t *testing.T)
 	assert.Contains(t, html, `hx-swap="morph:outerHTML"`)
 	assert.Contains(t, html, `hx-sync="this:replace"`)
 	assert.NotContains(t, html, "every 600ms", "no answer is written, so the list does not poll")
+}
+
+// The cards of the list share one column that can shrink: a question with no space in it would otherwise widen the column to
+// its whole length, and a phone would clip the list. The column is minmax(0,1fr), not the auto of an implicit grid track.
+func TestBtwQuestionsListCardsShareAColumnThatCanShrink(t *testing.T) {
+	t.Parallel()
+	long := "¿" + strings.Repeat("x", 200) + "?"
+	view := state.NewBtwQuestionsView("s1", editTaskID, []state.BtwConversationView{listQuestion("q1", long, state.BtwDone, "Hace X")}, true)
+
+	html := renderIn(t, i18n.Es, components.BtwQuestionsList(view, ""))
+
+	assert.Contains(t, html, `class="grid grid-cols-[minmax(0,1fr)] content-start gap-2"`)
 }
 
 func TestBtwQuestionsListPollsWhileAnAnswerIsWritten(t *testing.T) {

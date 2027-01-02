@@ -22,10 +22,17 @@ func TestLiveAttrsOfATerminalTaskAskForItsStateWhenProcessed(t *testing.T) {
 	assert.Equal(t, "/tasks/t-1/status?scope=sc1", attrs["hx-get"])
 }
 
-// Rule: a chat task has no live fragments, so it gets no live attributes at all.
-func TestLiveAttrsOfAChatTaskAreNil(t *testing.T) {
+// Rule: a chat task refreshes its status badge and its actions the same way a terminal task does. A chat task starts from
+// the Iniciar button of a page the stream is already watching, so its badge and its Finalizar must follow the stream too.
+func TestLiveAttrsOfAChatTaskAskForItsStateWhenProcessed(t *testing.T) {
 	t.Parallel()
 	view := state.TaskDetailView{ViewMode: "chat", Task: dto.TaskDTO{ID: "t-1"}}
 
-	assert.Nil(t, state.LiveAttrs(view, "/tasks/t-1/status?scope=sc1"))
+	attrs := state.LiveAttrs(view, "/tasks/t-1/status?scope=sc1")
+
+	assert.Equal(t, "load, "+state.ActivityTrigger("t-1"), attrs["hx-trigger"])
+	assert.Equal(t, "/tasks/t-1/status?scope=sc1", attrs["hx-get"])
+	assert.Equal(t, "morph:innerHTML", attrs["hx-swap"])
+	assert.Equal(t, "this:replace", attrs["hx-sync"])
+	assert.Contains(t, attrs, "data-live-refresh", "the morph hook keeps open panels inside a chat task too")
 }

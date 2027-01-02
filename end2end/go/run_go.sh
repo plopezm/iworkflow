@@ -4,14 +4,22 @@
 # directory (never the user's ~/.iworkflow), starts the Jira and GitLab mocks, and runs the runner
 # in Go mode (IWF_E2E_TARGET=go). See end2end/go/README.md for the full usage.
 #
+# The suite runs in shards in parallel: each shard is its own server, database, HOME, mocks and ports, and runs the modules
+# end2end/go/shards.cjs gave it (balanced by the recorded durations in shard_timings.json). The binaries are built once.
+# IWF_E2E_SHARDS sets the number of shards (default 3); IWF_E2E_SHARDS=1 runs the whole suite in one server, as before.
+# Every shard keeps its logs in its own directory of the run directory; one merged summary ends the run, and the exit
+# status is nonzero when a shard or a test fails. Ctrl-C, TERM or HUP stops every shard. No test is retried.
+#
 # Usage:
-#   end2end/go/run_go.sh                       # whole Go suite (end2end/go/*.e2e.cjs)
-#   end2end/go/run_go.sh workspaces            # only modules whose name contains "workspaces"
+#   end2end/go/run_go.sh                       # whole Go suite (end2end/go/*.e2e.cjs), in 3 shards
+#   IWF_E2E_SHARDS=3 end2end/go/run_go.sh      # the same suite in 3 shards
+#   IWF_E2E_SHARDS=1 end2end/go/run_go.sh      # the same suite in one server (sequential)
+#   end2end/go/run_go.sh workspaces            # only modules whose name contains "workspaces" (one shard per module set)
 #   IWF_E2E_SCRIPTS="end2end/dock_smoke.cjs end2end/tab_state_smoke.cjs" end2end/go/run_go.sh
-#                                              # standalone smoke scripts, one after another
+#                                              # standalone smoke scripts, one after another (always one server)
 #   IWF_E2E_UNIT=1 end2end/go/run_go.sh        # also run the Node unit steps first (no server needed)
 #   end2end/go/run_go.sh usage_limits          # usage bar e2e: fake Claude OAuth usage API + fake Codex rollout;
-#                                              # screenshots land in $RUN_DIR/screenshots (SMOKE_SCREENSHOT_DIR)
+#                                              # screenshots land in the run directory (SMOKE_SCREENSHOT_DIR)
 #
 # The standalone scripts load end2end/go/lang_shim.cjs, which sets the language cookie they do not set.
 # Every run keeps its server log, mock logs and runner output under RUN_DIR (printed at the end).
@@ -20,6 +28,7 @@
 #   PLAYWRIGHT_BROWSERS_PATH=/path/to/browsers           (defaults to ~/.cache/ms-playwright)
 #   SMOKE_CHROMIUM_PATH=/path/to/chrome                  (optional)
 #   IWF_E2E_RUN_DIR=/path/to/run-dir                     (optional; default /tmp/iwf-e2e-go-runs/<stamp>-<pid>)
+#   IWF_E2E_SHARDS=<n>                                   (optional; shards in parallel, default 3)
 #   IWF_E2E_PI_BIN=/path/to/agent                        (optional; the pi binary the server runs; default
 #                                                        end2end/go/fake_pi.py, which runs tests/fixtures/smoke_pi.sh
 #                                                        and answers the btw fork. scripts/docs/record_gifs.sh sets it
@@ -30,10 +39,19 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
+# Shards in parallel. Set by the parent run (IWF_E2E_PREBUILT_DIR) when it starts a shard: the shard then runs one server with
+# the binaries the parent built and the module list it was given (IWF_E2E_ONLY_MODULES).
+# Unset or empty: the count follows the load now (3 on a quiet machine, fewer when the load is high; end2end/go/shards.cjs).
+if [ -z "${IWF_E2E_SHARDS:-}" ]; then
+  SHARDS="$(node "$ROOT/end2end/go/shards.cjs" default-shards)" || SHARDS=3
+else
+  SHARDS="$IWF_E2E_SHARDS"
+fi
+if ! [[ "$SHARDS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "IWF_E2E_SHARDS must be a positive integer, not '$SHARDS'" >&2
+  exit 2
+fi
 RUN_DIR="${IWF_E2E_RUN_DIR:-/tmp/iwf-e2e-go-runs/$(date +%Y%m%d-%H%M%S)-$$}"
-IWF_HOME_DIR="$WORK/iwf"
-WORKTREES_DIR="$IWF_HOME_DIR/worktrees"
 mkdir -p "$RUN_DIR"
 
 # Stops the servers, keeps the logs of this run in RUN_DIR, then removes the scratch dir. Logs are
@@ -48,7 +66,6 @@ finish() {
   echo "▶ run logs kept in: $RUN_DIR" >&2
   exit "$status"
 }
-trap finish EXIT
 
 # The browsers live in the real home; the test processes run with the isolated HOME (see below).
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
@@ -65,13 +82,6 @@ make_repo() {
 }
 
 cd "$ROOT"
-
-# Optional unit step. It needs no server, so it runs first and stops the script on failure.
-# web/static/js holds the browser helpers of the Go module, including follow_bottom_test.mjs.
-if [ "${IWF_E2E_UNIT:-0}" = "1" ]; then
-  echo "▶ unit: web/static/js (browser helpers under plain Node)"
-  node --test web/static/js/
-fi
 
 # web/static/app.css is a build artifact (git-ignored). Without it no Tailwind class applies: hidden panels
 # stay visible and the browser tests fail in ways that look like app bugs. A stale one fails the same way (a class added
@@ -94,16 +104,150 @@ css_stale() {
   return 1
 }
 
-if css_stale "$ROOT/web/static/app.css" "$ROOT/web/tailwind.css"; then
-  command -v tailwindcss >/dev/null 2>&1 || { echo "web/static/app.css is missing or stale and tailwindcss is not installed: run 'make tools css'" >&2; exit 1; }
-  echo "▶ build: web/static/app.css (missing or older than its sources in web/tailwind.css)"
-  tailwindcss -i "$ROOT/web/tailwind.css" -o "$ROOT/web/static/app.css" --minify
+build_css() {
+  if css_stale "$ROOT/web/static/app.css" "$ROOT/web/tailwind.css"; then
+    command -v tailwindcss >/dev/null 2>&1 || { echo "web/static/app.css is missing or stale and tailwindcss is not installed: run 'make tools css'" >&2; exit 1; }
+    echo "▶ build: web/static/app.css (missing or older than its sources in web/tailwind.css)"
+    tailwindcss -i "$ROOT/web/tailwind.css" -o "$ROOT/web/static/app.css" --minify
+  fi
+}
+
+# The sherpa tag enables the cgo speech recognizer used by the transcription e2e. The irelay node binary: the relay nodes suite
+# starts real node processes with it (relay_nodes.e2e.cjs).
+build_binaries() {
+  go build -p 2 -tags sherpa -o "$1/iworkflow" ./cmd/iworkflow
+  go build -p 2 -o "$1/irelay" ./cmd/irelay
+}
+
+# Optional unit step. It needs no server, so it runs first and stops the script on failure.
+# web/static/js holds the browser helpers of the Go module, including follow_bottom_test.mjs.
+if [ "${IWF_E2E_UNIT:-0}" = "1" ]; then
+  echo "▶ unit: web/static/js (browser helpers under plain Node)"
+  node --test web/static/js/
 fi
 
-# The sherpa tag enables the cgo speech recognizer used by the transcription e2e.
-go build -p 2 -tags sherpa -o "$WORK/iworkflow" ./cmd/iworkflow
-# The irelay node binary: the relay nodes suite starts real node processes with it (relay_nodes.e2e.cjs).
-go build -p 2 -o "$WORK/irelay" ./cmd/irelay
+# Parallel run: this script builds once, plans the shards and starts one child run of itself per shard, each in its own
+# process group (so Ctrl-C can stop the whole group), then merges their results. The children are not parallel runs.
+run_parallel() {
+  local plan index modules dir status merge_status i
+  local -a pids=() indexes=()
+  # Whether a shard's subshell still runs: a zombie (ended, not reaped) or a gone process does not.
+  shard_running() {
+    local st
+    st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')" || true
+    [ -n "$st" ] && [ "${st#Z}" = "$st" ]
+  }
+
+  # Stops the shards: TERM to each group, a KILL after 30 s for one that does not end. The children clean up their servers.
+  # With no shard started (an interrupt during the build) there is nothing to stop and nothing to wait for: returning here
+  # matters, because a bare `wait` would block on the watchdog for its whole 30 s.
+  stop_shards() {
+    [ "${#pids[@]}" -gt 0 ] || return 0
+    for i in "${!pids[@]}"; do kill -TERM -- "-${pids[$i]}" 2>/dev/null || true; done
+    # The watchdog stops its own sleep when it is killed, so no orphan sleep keeps the caller's output open.
+    ( sleep 30 & sleeper=$!; trap 'kill "$sleeper" 2>/dev/null; exit 0' TERM; wait "$sleeper"; for i in "${!pids[@]}"; do kill -KILL -- "-${pids[$i]}" 2>/dev/null || true; done ) &
+    watchdog=$!
+    wait "${pids[@]}" 2>/dev/null || true
+    kill "$watchdog" 2>/dev/null || true
+  }
+  # One handler per signal, each with its exit status (130 INT, 143 TERM, 129 HUP), like the single-server run.
+  on_signal() {
+    trap - INT TERM HUP
+    echo "▶ interrupted: stopping the shards" >&2
+    stop_shards
+    exit "$1"
+  }
+  # The plan comes first: a filter that matches no module stops the run before anything is built (shards.cjs says why).
+  plan="$(node "$ROOT/end2end/go/shards.cjs" plan "$SHARDS" "$@")" || exit 1
+  # The binaries of the run: built here, removed when the parent exits (the shards run them while they live).
+  PARALLEL_BUILD_DIR="$(mktemp -d)"
+  trap 'rm -rf "$PARALLEL_BUILD_DIR"' EXIT
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
+  trap 'on_signal 129' HUP
+
+  build_css
+  build_binaries "$PARALLEL_BUILD_DIR"
+
+  # A reused run directory keeps the shard directories of an earlier run: clear them before this run's shards start, so the merge
+  # reads only this run's results (and a shard that does not start shows no old result).
+  find "$RUN_DIR" -mindepth 1 -maxdepth 1 -type d -name 'shard-*' -exec rm -rf -- {} +
+  # Each shard is a child run of this script in its own process group (set -m gives every background job its own group).
+  set -m
+  while IFS=$'\t' read -r index modules; do
+    dir="$RUN_DIR/shard-$index"
+    mkdir -p "$dir"
+    echo "▶ shard $index: ${modules// /, } → $dir"
+    # The subshell writes the exit status of its own shard into its own directory (exit), so each status belongs to its shard.
+    # Its TERM trap does nothing: a stop waits for the shard's own cleanup (the run ends its server) before the subshell ends.
+    (
+      trap ':' TERM
+      status=0
+      env IWF_E2E_PREBUILT_DIR="$PARALLEL_BUILD_DIR" IWF_E2E_ONLY_MODULES="$modules" IWF_E2E_UNIT=0 \
+        IWF_E2E_RUN_DIR="$dir" IWF_E2E_RESULTS_OUT="$dir/results.json" \
+        "$ROOT/end2end/go/run_go.sh" || status=$?
+      echo "$status" > "$dir/exit.tmp" && mv -f "$dir/exit.tmp" "$dir/exit"
+    ) > "$dir/stdout.log" 2>&1 &
+    pids+=("$!")
+    indexes+=("$index")
+  done <<< "$plan"
+  set +m
+
+  # Each shard is reported as soon as it ends, in the order they end (not the index order). A shard has ended when its exit file
+  # exists (its own subshell wrote it, so its status is its own); a shard with no file whose process is gone was killed, and its
+  # wait status is its status. Polling with a short sleep keeps this bash 3.2 compatible (no wait -n).
+  local left=${#pids[@]} reported=() i exit_file wst
+  while [ "$left" -gt 0 ]; do
+    for i in "${!pids[@]}"; do
+      [ -z "${reported[$i]:-}" ] || continue
+      exit_file="$RUN_DIR/shard-${indexes[$i]}/exit"
+      if [ ! -f "$exit_file" ] && shard_running "${pids[$i]}"; then continue; fi
+      wst=0
+      wait "${pids[$i]}" 2>/dev/null || wst=$?
+      if [ -f "$exit_file" ]; then
+        status="$(cat "$exit_file")"
+      else
+        status=$wst
+        echo "$status" > "$exit_file"
+      fi
+      reported[$i]=1
+      left=$((left - 1))
+      echo "▶ shard ${indexes[$i]} finished with exit $status"
+    done
+    [ "$left" -eq 0 ] || sleep 0.5
+  done
+  trap - INT TERM HUP
+  merge_status=0
+  node "$ROOT/end2end/go/shards.cjs" merge "$RUN_DIR" || merge_status=$?
+  echo "▶ run logs kept in: $RUN_DIR (one directory per shard)"
+  exit "$merge_status"
+}
+
+if [ -z "${IWF_E2E_PREBUILT_DIR:-}" ] && [ "$SHARDS" -gt 1 ]; then
+  if [ -n "${IWF_E2E_SCRIPTS:-}" ]; then
+    echo "▶ IWF_E2E_SCRIPTS runs in one server: SHARDS=$SHARDS is not used for the standalone scripts" >&2
+  else
+    run_parallel "$@"
+  fi
+fi
+
+# One server: the whole suite (IWF_E2E_SHARDS=1), one shard of the parallel run (IWF_E2E_PREBUILT_DIR set), or the scripts.
+WORK="$(mktemp -d)"
+IWF_HOME_DIR="$WORK/iwf"
+WORKTREES_DIR="$IWF_HOME_DIR/worktrees"
+trap finish EXIT
+# A stopped shard (TERM from the parent) or an interrupt ends the run through finish, so no server is left behind.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+if [ -n "${IWF_E2E_PREBUILT_DIR:-}" ]; then
+  BIN_DIR="$IWF_E2E_PREBUILT_DIR"
+else
+  build_css
+  BIN_DIR="$WORK"
+  build_binaries "$BIN_DIR"
+fi
 
 # The Qwen3-ASR model lives in the real home (`make model`); the server runs with an isolated HOME, so it is passed by path.
 ASR_MODEL_DIR="${IWF_ASR_MODEL_DIR:-${IWF_HOME:-$HOME/.iworkflow}/models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25}"
@@ -237,7 +381,7 @@ FAKE_MCP_PORT="$(free_port)"
     IWF_CURSOR_BIN="$ROOT/tests/fixtures/smoke_cursor.sh" \
     IWF_CLAUDE_BIN="$ROOT/tests/fixtures/smoke_claude.sh" \
     IWF_CODEX_BIN="$ROOT/tests/fixtures/fake_codex.sh" \
-    "$WORK/iworkflow" --addr "127.0.0.1:$PORT" --site-root "$ROOT/web/static" > "$WORK/server.log" 2>&1
+    "$BIN_DIR/iworkflow" --addr "127.0.0.1:$PORT" --site-root "$ROOT/web/static" > "$WORK/server.log" 2>&1
 ) &
 SERVER_PID=$!
 
@@ -285,7 +429,7 @@ export IWF_E2E_TARGET=go IWF_ASR_MODEL_DIR="$ASR_MODEL_DIR"
 export IWF_E2E_DB_PATH="$IWF_HOME_DIR/workspaces.db"
 # The relay suite reads the master certificate of the server from IWF_HOME/relay and starts the irelay binary.
 export IWF_E2E_IWF_HOME="$IWF_HOME_DIR"
-export IWF_E2E_IRELAY_BIN="$WORK/irelay"
+export IWF_E2E_IRELAY_BIN="$BIN_DIR/irelay"
 # The codex TUI of the terminal tests (agent_codex_terminal.e2e.cjs) records its arguments in the CODEX_HOME of the server.
 export IWF_E2E_CODEX_STATE="$WORK/home/.codex"
 # The chat of codex (agent_codex_chat.e2e.cjs) reads the requests the fake app-server received from this log.
@@ -325,7 +469,7 @@ repo_for_script() {
 
 # Runs the suite (or the standalone scripts) and returns the first failing status.
 run_tests() {
-  echo "▶ Go e2e suite base=$SMOKE_BASE_URL ${IWF_E2E_SCRIPTS:+scripts=$IWF_E2E_SCRIPTS} ${1:+filter=$1}"
+  echo "▶ Go e2e suite base=$SMOKE_BASE_URL ${IWF_E2E_SCRIPTS:+scripts=$IWF_E2E_SCRIPTS} ${1:+filter=$1}${IWF_E2E_ONLY_MODULES:+shard=$IWF_E2E_ONLY_MODULES}"
   if [ -n "${IWF_E2E_SCRIPTS:-}" ]; then
     local status=0 script
     for script in $IWF_E2E_SCRIPTS; do

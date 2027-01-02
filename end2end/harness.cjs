@@ -5,10 +5,92 @@ const { chromium } = require(
   '/home/pablolm/.cache/playwright-shared/node_modules/playwright',
 );
 
+const { WAIT_FLOOR_MS, PAGE_TIMEOUT_MS, budget } = require('./wait_budget.cjs');
+
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:7777';
 const LANG = process.env.SMOKE_LANG || 'es';
+// Default for every wait of a page (Playwright's actions, locators and navigations): the wait floor (IWF_E2E_WAIT_MS, see
+// end2end/wait_budget.cjs). One value for the suite: a wait that only runs slowly under load must not fail at a shorter limit.
+const TIMEOUT = PAGE_TIMEOUT_MS;
+
+// The positive waits of Playwright that take a `timeout` option, with the number of positional arguments before the options
+// object. The options of these calls are raised to the floor (see floorArgs). Negative probes keep their timeout: they pass
+// `probe: true` in the options, and the marker is removed before Playwright sees them. isVisible/isHidden and the other
+// instant checks take no wait and are not listed.
+const WAIT_CALLS = {
+  page: {
+    goto: 1, reload: 0, goBack: 0, goForward: 0, waitForNavigation: 0, waitForLoadState: 1, waitForURL: 1,
+    waitForSelector: 1, waitForFunction: 2, waitForRequest: 1, waitForResponse: 1, waitForEvent: 1,
+    click: 1, dblclick: 1, tap: 1, hover: 1, focus: 1, check: 1, uncheck: 1, setChecked: 2, fill: 2, type: 2, press: 2,
+    selectOption: 2, setInputFiles: 2, dragAndDrop: 2, textContent: 1, innerText: 1, innerHTML: 1, getAttribute: 2, inputValue: 1,
+  },
+  locator: {
+    waitFor: 0, waitForFunction: 2, evaluate: 2, evaluateHandle: 2, click: 0, dblclick: 0, tap: 0, hover: 0, focus: 0,
+    blur: 0, check: 0, uncheck: 0, setChecked: 1, fill: 1, clear: 0, type: 1, press: 1, pressSequentially: 1, selectOption: 1,
+    setInputFiles: 1, dragTo: 1, textContent: 0, innerText: 0, innerHTML: 0, getAttribute: 1, inputValue: 0,
+    scrollIntoViewIfNeeded: 0, selectText: 0, boundingBox: 0,
+  },
+  context: { waitForEvent: 1 },
+};
+const PROBE = 'probe';
+
+// The options object of a call that has one after `positional` arguments, or undefined.
+function optionsOf(args, positional) {
+  if (args.length <= positional) return undefined;
+  const opts = args[args.length - 1];
+  if (!opts || typeof opts !== 'object' || Array.isArray(opts) || opts instanceof RegExp) return undefined;
+  return opts;
+}
+
+// Returns the arguments with the options of a positive wait raised to the floor. A probe loses its marker and keeps its
+// timeout; a call with no timeout, no options or a timeout at or above the floor is left as it is. A copy is made: the
+// caller's object is never changed.
+function floorArgs(args, positional) {
+  const opts = optionsOf(args, positional);
+  if (!opts) return args;
+  const head = args.slice(0, -1);
+  if (opts[PROBE] === true) {
+    const { [PROBE]: _marker, ...rest } = opts;
+    return [...head, rest];
+  }
+  if (typeof opts.timeout !== 'number' || opts.timeout <= 0 || opts.timeout >= WAIT_FLOOR_MS) return args;
+  return [...head, { ...opts, timeout: WAIT_FLOOR_MS }];
+}
+
+let floorInstalled = false;
+
+// Installs the floor on the Playwright classes of the page, its locators and its context (once per process). Every page of
+// the suite is made by makePage, so every positive wait of a test goes through it, whatever file the test is in.
+function installWaitFloor(page) {
+  if (floorInstalled) return;
+  floorInstalled = true;
+  const patch = (proto, calls) => {
+    for (const [name, positional] of Object.entries(calls)) {
+      const original = proto[name];
+      if (typeof original !== 'function') throw new Error(`wait floor: Playwright has no ${name}`);
+      proto[name] = function floored(...args) {
+        return original.apply(this, floorArgs(args, positional));
+      };
+    }
+  };
+  patch(Object.getPrototypeOf(page), WAIT_CALLS.page);
+  patch(Object.getPrototypeOf(page.locator('body')), WAIT_CALLS.locator);
+  patch(Object.getPrototypeOf(page.context()), WAIT_CALLS.context);
+}
 
 let browser;
+
+// Ready when the document has loaded and htmx has no request, settle or swap in flight. The fixed 400 ms this replaces was there
+// for htmx's load-triggered requests and their swaps: those start before the load event, so the flags are up by then. A page
+// without htmx has none of them and is ready at once. A stream (SSE) is not part of it: a test that needs a stream's content
+// waits for that content itself.
+async function waitReady(page) {
+  await page.waitForFunction(
+    () => document.readyState === 'complete' && !document.querySelector('.htmx-request, .htmx-settling, .htmx-swapping'),
+    null,
+    { timeout: TIMEOUT },
+  );
+}
 
 // Launch the shared browser (call once; runner owns its lifetime).
 async function launchBrowser() {
@@ -31,6 +113,9 @@ async function makePage() {
   await ctx.addCookies([{ name: 'iw-lang', value: LANG, url: BASE }]);
 
   const page = await ctx.newPage();
+  installWaitFloor(page);
+  page.setDefaultTimeout(TIMEOUT);
+  page.setDefaultNavigationTimeout(TIMEOUT);
   const problems = [];
   // The suite auto-accepts confirm dialogs (matches the smoke). A test that needs
   // to reject/inspect one removes the default listener and sets its own (below).
@@ -84,10 +169,12 @@ async function makePage() {
     if (!cond) throw new Error(msg);
   };
 
-  const goto = async (path) => {
+  // ready: false returns once the document has loaded, without waiting for htmx. A test that holds a request of the page open
+  // (page.route) or checks a slow load while it runs needs it: the readiness wait would block on the request it holds.
+  const goto = async (path, { ready = true } = {}) => {
     const abs = BASE + (path.startsWith('/') ? path : '/' + path);
     await page.goto(abs, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(400);
+    if (ready) await waitReady(page);
     return page;
   };
 
@@ -125,4 +212,4 @@ async function makePage() {
   };
 }
 
-module.exports = { BASE, launchBrowser, makePage, LANG };
+module.exports = { BASE, TIMEOUT, WAIT_FLOOR_MS, budget, launchBrowser, makePage, waitReady, LANG };

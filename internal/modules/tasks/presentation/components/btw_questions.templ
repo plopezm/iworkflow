@@ -66,7 +66,7 @@ templ BtwQuestionsList(view state.BtwQuestionsView, notice string) {
 		if len(view.Conversations) == 0 {
 			<p class="muted">{ msgBtwQuestionsEmpty.T(ctx) }</p>
 		} else {
-			<ul class="grid content-start gap-2" aria-label={ msgBtwQuestions.T(ctx) }>
+			<ul class="grid grid-cols-[minmax(0,1fr)] content-start gap-2" aria-label={ msgBtwQuestions.T(ctx) }>
 				for _, conversation := range view.Conversations {
 					<li class="contents" id={ state.Scoped("btw-question-"+conversation.ID, view.Scope) }>
 						@BtwQuestionCard(view, conversation)
