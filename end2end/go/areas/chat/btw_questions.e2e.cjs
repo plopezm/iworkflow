@@ -216,6 +216,23 @@ async function shot(ctx, name) {
   return file;
 }
 
+// The horizontal overflow of a visible btw tab at the current width: its scroller (the tab body, which scrolls up and down)
+// is wider than its box, or the page is wider than the window. A phone shows the tab clipped and cannot read its text.
+async function horizontalOverflow(ctx, selector) {
+  return ctx.page.evaluate((sel) => {
+    const element = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length > 0);
+    if (!element) return { found: false };
+    const scroller = element.closest('.overflow-y-auto') || element;
+    const viewport = document.documentElement.clientWidth;
+    return {
+      found: true,
+      viewport,
+      scroller: scroller.scrollWidth - scroller.clientWidth,
+      page: document.documentElement.scrollWidth - viewport,
+    };
+  }, selector);
+}
+
 module.exports = {
   name: 'btw_questions',
   tests: [
@@ -460,6 +477,44 @@ module.exports = {
         ctx.assert(forkCalls(refused).length === 0, 'una pregunta rechazada no llega al fork');
         ctx.assert(task.id, 'la tarea existe');
         await shot(ctx, 'btw-followup-refused');
+      },
+    },
+    {
+      name: 'btw questions: en un móvil (440 y 375 px) la lista y la ventana de una pregunta no se salen por la derecha',
+      fn: async (ctx) => {
+        const task = await claudeTaskPage(ctx, `btw-mobile-${tag}`);
+        // Words with no space and one long sentence: the widest text a card of the list and a window have to wrap or cut.
+        const question = `¿${'Palabrasinespaciosmuylarga'.repeat(5)} ${tag} ${'frase larga de la pregunta '.repeat(6)}?`;
+        await openBtw(ctx);
+        await askFromComposer(ctx, question);
+        await waitComposerAnswerDone(ctx);
+
+        // The list is opened at the desktop width, then the window is narrowed: the phone widths are measured on the open tabs.
+        await backToTaskPage(ctx, task);
+        await openList(ctx);
+        await cardOf(ctx, question).getByText('Respondida').first().waitFor({ timeout: 10000 });
+        const fits = async (label, selector) => {
+          for (const width of [440, 375]) {
+            await ctx.page.setViewportSize({ width, height: 956 });
+            const result = await horizontalOverflow(ctx, selector);
+            ctx.assert(result.found, `${label} a ${width} px: no se ve la pestaña`);
+            ctx.assert(result.scroller <= 1, `${label} a ${width} px: se sale por la derecha (la pestaña tiene ${result.scroller} px más de ancho que su caja)`);
+            ctx.assert(result.page <= 1, `${label} a ${width} px: la página tiene ${result.page} px de desbordamiento horizontal`);
+          }
+        };
+        await fits('la lista', LIST);
+
+        // The list refreshes by morph when the btw questions change: the refreshed list keeps the fit.
+        const refreshed = ctx.page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/questions-body'), { timeout: 10000 });
+        await ctx.page.evaluate(() => document.body.dispatchEvent(new Event('btw-questions-changed', { bubbles: true })));
+        await refreshed;
+        await fits('la lista tras refrescarse', LIST);
+
+        // The window of the question is opened at the desktop width, as the card is pressed there, then measured at the phone widths.
+        await ctx.page.setViewportSize({ width: 1440, height: 956 });
+        await cardOf(ctx, question).click();
+        await ctx.page.locator('[id^="btw-question-body"]').filter({ visible: true }).first().waitFor({ timeout: 10000 });
+        await fits('la ventana de la pregunta', '[id^="btw-question-body"]');
       },
     },
   ],
