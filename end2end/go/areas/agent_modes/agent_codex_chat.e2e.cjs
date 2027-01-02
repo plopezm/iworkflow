@@ -84,7 +84,9 @@ async function registerWorkspace(ctx, name) {
   return dir;
 }
 
-// Creates a codex task in chat mode that starts at once with the prompt, and opens its page. Returns the task id.
+// Creates a codex task in chat mode with the prompt, opens its page and starts the agent from there. Returns the task id.
+// The task is created without starting: a start at creation lets the first answer come before the page's stream is open, and
+// the stream has no replay, so the answer is lost (the same race as btw_pi, see createTask there).
 async function createCodexChatTask(ctx, name, prompt) {
   await registerWorkspace(ctx, name);
   await ctx.goto('/');
@@ -96,7 +98,7 @@ async function createCodexChatTask(ctx, name, prompt) {
   await ctx.page.locator(`${CREATE} select[name=agent_runtime]`).selectOption('codex');
   await ctx.page.locator(`${CREATE} select[name=view_mode]`).selectOption('chat');
   await ctx.page.getByLabel('Prompt').fill(prompt);
-  await ctx.page.getByLabel('Iniciar ahora').check();
+  await ctx.page.getByLabel('Iniciar ahora').uncheck();
   await ctx.page.getByRole('button', { name: 'Crear tarea' }).click();
   await ctx.page.getByRole('button', { name: 'Crear tarea' }).waitFor({ state: 'detached', timeout: 15000 });
   const handle = await ctx.page.waitForFunction((text) => {
@@ -117,7 +119,13 @@ async function createCodexChatTask(ctx, name, prompt) {
   }, prompt, { timeout: 20000 });
   const id = String(await handle.jsonValue()).match(/\/tasks\/([0-9a-f-]{36})/)?.[1];
   ctx.assert(id, 'no se obtuvo el id de la tarea creada');
+  // The page's stream is open (its response is awaited, registered before the load, and kept from being unhandled) before the
+  // agent starts: the answer is then received by the page, not lost between its first render and the stream.
+  const streamOpen = ctx.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/tasks/events', { timeout: 20000 });
+  streamOpen.catch(() => {});
   await ctx.goto(`/tasks/${id}`);
+  await streamOpen;
+  await ctx.page.getByRole('button', { name: 'Iniciar', exact: true }).first().click();
   return id;
 }
 
@@ -204,11 +212,14 @@ module.exports = {
       fn: async (ctx) => {
         const name = `codex-resume-${tag}`;
         const prompt = `eco R${tag}`;
-        await createCodexChatTask(ctx, name, prompt);
+        const id = await createCodexChatTask(ctx, name, prompt);
         await ctx.page.getByText(`eco: R${tag}`).first().waitFor({ timeout: 25000 });
         const threadId = threadOfPrompt(prompt);
         ctx.assert(threadId, 'el turno no llevó el identificador del hilo');
 
+        // A chat task keeps its status and its actions as they were when its page loaded: the page started from the Iniciar
+        // button still shows "Arrancando" and no Finalizar. The finish is read from a page loaded after the answer.
+        await ctx.goto(`/tasks/${id}`);
         // Finish the task (it leaves the live state), then resume it: the thread id saved for the task is reopened.
         await ctx.page.getByRole('tab', { name: 'Acciones' }).first().click();
         await ctx.page.getByRole('button', { name: 'Finalizar' }).click();

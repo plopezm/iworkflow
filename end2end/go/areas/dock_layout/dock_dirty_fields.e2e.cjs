@@ -189,5 +189,48 @@ module.exports = {
         ctx.assert(await trigger.getAttribute('aria-expanded') === 'true', 'el disparador sigue marcado como abierto');
       },
     },
+    {
+      name: 'dock: el menú ⋯ de un grupo partido se abre dentro de la ventana y el foco por teclado no desplaza el dock',
+      fn: async (ctx) => {
+        const page = ctx.page;
+        await openComposer(ctx);
+        // Two groups: the composer moves to a split on the right, so its menu sits far from the window's left edge.
+        await groupMenu(page).click();
+        await page.locator(COMPOSER_GROUP).getByRole('button', { name: 'Mover pestaña a la derecha' }).first().click();
+        await page.waitForFunction(() => document.querySelectorAll('#dock [data-dock-group]').length >= 2, null, { timeout: 10000 });
+        await settleDock(page);
+
+        // Scroll offsets of the dock and its containers, before the menu opens: the check is that the keyboard leaves them as they are.
+        const scrolled = () => page.evaluate(() => [...document.querySelectorAll('#dock *')].filter((e) => e.scrollLeft || e.scrollTop).map((e) => `${e.tagName}.${e.className}:${e.scrollLeft},${e.scrollTop}`));
+        const before = await scrolled();
+
+        // The menu opens from its trigger by the keyboard (Enter on the focused button).
+        const trigger = groupMenu(page);
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        const panel = page.locator(COMPOSER_GROUP).locator('[data-menu-panel]').first();
+        await panel.waitFor({ state: 'visible', timeout: 5000 });
+        // A fixed menu is pinned to the window: its panel lies inside the viewport, not shifted by the tab bar it sits in.
+        const vp = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+        const box = await panel.boundingBox();
+        ctx.assert(box && box.x >= 0 && box.x + box.width <= vp.w, `el menú debía quedar dentro de la ventana (x=${box && box.x}, ancho=${box && box.width}, ventana=${vp.w})`);
+
+        // Tab through every enabled entry: each one gets the focus, is inside the window and keeps the menu open.
+        const entries = await panel.locator('button.menu-item:not([disabled])').count();
+        ctx.assert(entries >= 2, `el menú debía tener varias opciones (${entries})`);
+        for (let i = 0; i < entries; i += 1) {
+          await page.keyboard.press('Tab');
+          const focused = await page.evaluate(() => {
+            const el = document.activeElement;
+            const r = el.getBoundingClientRect();
+            return { inMenu: Boolean(el.closest('[data-menu-panel]')), text: el.textContent.trim(), x: r.left, right: r.right, y: r.top, bottom: r.bottom, w: window.innerWidth, h: window.innerHeight };
+          });
+          ctx.assert(focused.inMenu, `el foco por teclado debía estar en el menú (opción ${i + 1}, en "${focused.text}")`);
+          ctx.assert(focused.x >= 0 && focused.right <= focused.w && focused.y >= 0 && focused.bottom <= focused.h, `la opción "${focused.text}" debía verse en la ventana al recibir el foco`);
+          ctx.assert(await panel.isVisible(), `el menú debía seguir abierto al recibir el foco la opción "${focused.text}"`);
+        }
+        ctx.assert(JSON.stringify(await scrolled()) === JSON.stringify(before), `el foco no debía desplazar ningún contenedor del dock (antes ${JSON.stringify(before)}, después ${JSON.stringify(await scrolled())})`);
+      },
+    },
   ],
 };

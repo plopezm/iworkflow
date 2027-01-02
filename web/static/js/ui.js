@@ -234,6 +234,7 @@ function followOpenMenus() {
       trigger?.setAttribute('aria-expanded', 'false');
     }
   }
+  syncBackdrops();
 }
 
 function closeMenus(except = null) {
@@ -241,6 +242,31 @@ function closeMenus(except = null) {
     if (panel === except) continue;
     panel.style.display = 'none';
     panel.parentElement.querySelector('[data-menu-trigger]')?.setAttribute('aria-expanded', 'false');
+  }
+  syncBackdrops();
+}
+
+// A backdrop-filter makes its element the containing block of a fixed descendant, and the overflow of every ancestor clips
+// that descendant. The tab bar of a dock group has one (its glass look), so the ⋯ menu in it was placed from the bar's corner,
+// off the window: a keyboard focus or a click scrolled the split container to reach it and the menu closed. While a menu is
+// open, its ancestors drop the filter (the same rule as the modal's in tailwind.css); closing restores the inline style.
+const liftedBackdrops = new Map();
+
+function syncBackdrops() {
+  for (const [element, previous] of liftedBackdrops) {
+    element.style.backdropFilter = previous.backdrop;
+    element.style.webkitBackdropFilter = previous.webkit;
+  }
+  liftedBackdrops.clear();
+  for (const panel of document.querySelectorAll('[data-menu-panel]')) {
+    if (panel.style.display === 'none') continue;
+    for (let element = panel.parentElement; element && element !== document.documentElement; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      if (style.backdropFilter === 'none' && style.webkitBackdropFilter === 'none') continue;
+      liftedBackdrops.set(element, { backdrop: element.style.backdropFilter, webkit: element.style.webkitBackdropFilter });
+      element.style.backdropFilter = 'none';
+      element.style.webkitBackdropFilter = 'none';
+    }
   }
 }
 
@@ -250,6 +276,7 @@ function toggleMenu(trigger) {
   const open = panel.style.display === 'none';
   closeMenus(panel);
   panel.style.display = open ? '' : 'none';
+  syncBackdrops();
   if (open) placeMenu(panel, trigger);
   trigger.setAttribute('aria-expanded', String(open));
 }
