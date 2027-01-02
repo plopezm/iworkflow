@@ -101,7 +101,8 @@ module.exports = {
           const rescan = page.request.post(`${process.env.SMOKE_BASE_URL}/agent-settings/runtime-card/rescan`)
             .then((response) => response.status(), () => -1);
           await sleep(500);
-          await ctx.goto('/workspaces/new');
+          // Not ready-waited: the form is checked while the probes it waits for are still running.
+          await ctx.goto('/workspaces/new', { ready: false });
           await page.getByLabel('Nombre').first().waitFor({ state: 'visible', timeout: 12000 });
           ctx.assert((await page.locator('select[name=default_runtime]').count()) === 0, 'mientras se sondean los agentes no hay selector');
           ctx.assert((await page.locator('#workspace-register-runtimes').count()) === 1, 'el hueco del selector espera a los agentes');

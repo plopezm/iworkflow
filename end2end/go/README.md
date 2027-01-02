@@ -20,8 +20,10 @@ mocks, and runs the scripts in Go mode (`IWF_E2E_TARGET=go`).
 
 | What | Command |
 |---|---|
-| Whole Go suite | `end2end/go/run_go.sh` |
-| One module (name substring) | `end2end/go/run_go.sh workspaces` |
+| Whole Go suite, in parallel shards (default 3) | `end2end/go/run_go.sh` or `make e2e` |
+| Whole Go suite, 2 shards | `IWF_E2E_SHARDS=2 end2end/go/run_go.sh` or `make e2e IWF_E2E_SHARDS=2` |
+| Whole Go suite, one server (sequential) | `IWF_E2E_SHARDS=1 end2end/go/run_go.sh` |
+| One module (name substring) | `end2end/go/run_go.sh workspaces` (or `make e2e FILTER=workspaces`) |
 | Standalone smoke scripts, one server | `IWF_E2E_SCRIPTS="end2end/dock_smoke.cjs end2end/tab_state_smoke.cjs" end2end/go/run_go.sh` |
 | Node unit steps first (no server needed) | `IWF_E2E_UNIT=1 end2end/go/run_go.sh ...` |
 | Unit steps only, without a server | `node --test web/static/js/` |
@@ -33,11 +35,93 @@ In Go mode the runner uses `end2end/go/<module>.e2e.cjs` when it exists. A root 
 name is replaced. Root modules without a Go copy still run, so their failures show the gaps.
 `settings`, `terminal`, `tasks`, `jira` and `agents_files` are root modules.
 
+## Parallel shards
+
+The suite runs in shards, in parallel, from one command. Each shard is a child run of `run_go.sh` with its own
+server, database, `HOME`, worktrees, mocks (Jira, GitLab, usage, fake model, fake MCP, fake Engram), ports, run
+directory and scratch directory. The parent builds `iworkflow` and `irelay` once and the shards run those binaries.
+
+- `IWF_E2E_SHARDS=<n>` sets the number of shards. The default is 3. `IWF_E2E_SHARDS=1` runs the whole suite in one
+  server, as the suite ran before the shards. A shard with no module is not started, so a filter that matches fewer
+  modules than shards starts fewer shards.
+- `IWF_E2E_SCRIPTS` (standalone smokes) always runs in one server, whatever `IWF_E2E_SHARDS` says. The runner prints a
+  note when the shard count is not used.
+- Module filters (`run_go.sh <name>`, `make e2e FILTER=<name>`) select the modules first and the selected modules are
+  split over the shards.
+- Ctrl-C (or TERM to the parent) stops every shard: each shard closes its browser, stops its server and mocks and
+  removes its scratch directory. The parent waits 30 s for them and then kills the process groups. The run exits 130.
+
+### How the modules are split
+
+`end2end/go/shards.cjs plan <n> [filter...]` prints the split; the runner calls it with the same arguments:
+
+- Each module has a weight: its recorded duration in `end2end/go/shard_timings.json` (milliseconds, the sum of its tests).
+  A module without a recorded duration is estimated from its test count times the average cost of the recorded tests.
+  Modules merged into new files, and the files that are not recorded yet, keep a sane estimate until the next recording.
+- Modules in `SAME_SHARD` (in `shards.cjs`) are one unit and always run in the same shard. They share state that outlives one
+  suite: the Jira mock keeps its issues and links until a suite resets it (`/_reset`), and the launchers of "Abrir con"
+  are global to the server. When a new module shares such state, add it to its group there.
+- The units go to the lightest shard, longest first (ties to the lower shard). The same modules, timings and shard
+  count always give the same split.
+- Each shard runs its modules in the run order of the suite: `workspaces` first, then the others by name. A shard that
+  holds `workspaces` runs it first on its empty database.
+- Every shard has its own database. A module that reads data another module leaves behind must be in the same group
+  (see `SAME_SHARD`), or set that data up itself.
+
+To refresh the recorded durations after a full run: `node end2end/go/shards.cjs record <run-dir>`. It replaces the
+entries of the modules that ran and keeps the others.
+
+### Results and logs
+
+The run directory (`IWF_E2E_RUN_DIR`, default `/tmp/iwf-e2e-go-runs/<stamp>-<pid>`) has one directory per shard:
+
+- `shard-<n>/runner.log`: the runner output of the shard (the same text shown on the terminal for one server).
+- `shard-<n>/server.log`, `jira_mock.log`, `gitlab_mock.log` and the other mock logs of the shard.
+- `shard-<n>/results.json`: the modules and tests of the shard with their status, time and errors. The merge reads it.
+- `shard-<n>/exit`: the exit status of the shard. `shard-<n>/stdout.log`: what the shard printed.
+
+The parent prints one merged summary: each shard with its passed and failed tests, its wall time and its log, the
+failed tests with their first error lines, and the total. The exit status is nonzero when a shard exits with an error, produces
+no results, or a test fails. No test is retried.
+
+### Measured (T2)
+
+Full Go suite, 744 tests in 145 modules. Times are the slowest shard (the run ends with it); the sequential baseline before the
+per-test limit (T1) summed 5967 s of tests (`20270101-180527-1646224`).
+
+| Run | Slowest shard | Result | Notes |
+|---|---|---|---|
+| 2 shards, before the last fixes | 2389 s | 743/744 | `resúmenes` (Mon–Fri range on a Saturday) failed; fixed after the module had loaded |
+| 3 shards (default) | 1671 s | 741/744 | `buscador` and `finish_task` (load timing, fixed and re-run: pass); `resúmenes` with the agent (see Open) |
+
+Memory in the 3-shard run (sampled during the run, the machine also ran other sessions): 5.2 to 6.6 GB of 15.8 GB used. Each
+shard had about 1.7 GB of Chromium and 1.7 GB of test runner processes across its browser contexts, and a server of 70 to
+90 MB; one server reached about 2 GB in a sample, during the transcription test.
+
+### Open
+
+- `resúmenes: al generar con el agente activado se ejecuta el agente, el modelo y el esfuerzo elegidos` fails in the last three
+  runs (3-shard and alone), at the 180 s per-test limit. The summary job waits about three minutes on one agent run, which
+  ends with exit 0 only at that point; the file never gets the agent's line. It passed in the 2-shard run before the
+  weekend fix of the no-agent scenario (`summaries.e2e.cjs`, `rangeReachesToday`). The link between the two is not proven.
+
+### Known limits of the split
+
+- The shards share the screenshot folders that some suites write under `/tmp` (for example `/tmp/iwf-e2e-screenshots`):
+  they only write there, and no suite reads them back, so two shards writing the same file name at once is not a failure.
+- The ports come from `free_port`, which binds and releases a port. Two shards can pick the same one in principle; the
+  server of the second one then fails to start and its shard reports it.
+
 ## Time limits and timing report
 
 Each test has a time limit (`IWF_E2E_TEST_TIMEOUT_MS`, default 180000 ms). A test over its limit fails on its own: its context
 is closed and the run goes on. No test is retried. Every page wait defaults to 30 s (`SMOKE_TIMEOUT_MS` overrides it). The runner
 ends with a timing report: the wall time, the slowest tests and the slowest modules (the sum of their tests).
+
+`ctx.goto(path)` opens a page and waits until htmx has no request, settle or swap in flight (`waitReady` in `harness.cjs`).
+A test that holds a request of the page open (`page.route`) or checks a page while its load is still slow calls
+`ctx.goto(path, { ready: false })`: it returns once the document has loaded. Without it the readiness wait blocks on the
+request the test holds, and the page times out.
 
 ## Run directory and logs
 

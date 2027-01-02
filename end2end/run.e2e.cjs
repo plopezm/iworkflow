@@ -8,10 +8,13 @@
 //                                               # root module of the same name; root modules
 //                                               # without a Go copy still run (they show the gaps).
 // IWF_E2E_TEST_TIMEOUT_MS=<ms> changes the per-test time limit (default 180000): a test over it fails and the run goes on.
+// IWF_E2E_ONLY_MODULES="a b" runs only the modules with these exact names (a shard of end2end/go/run_go.sh).
+// IWF_E2E_RESULTS_OUT=<file> writes the results of the run as JSON (the shard merge of end2end/go/shards.cjs reads it).
 // Requires the server to be up on SMOKE_BASE_URL (started by end2end/run_tests.sh or end2end/go/run_go.sh).
 const fs = require('fs');
 const path = require('path');
 const harness = require('./harness.cjs');
+const { collectModules: listModules } = require('./modules.cjs');
 
 // Several filters (argv after the script) select the modules matching any of them: run_go.sh passes its
 // arguments through, so a chunk of modules can run as one browser session.
@@ -19,7 +22,6 @@ const FILTERS = process.argv.slice(2);
 const FILTER = FILTERS.join(' ');
 const SMOKE_TMP = process.env.SMOKE_TMP_DIR || '/tmp/iwf-e2e-fail';
 const GO_TARGET = process.env.IWF_E2E_TARGET === 'go';
-const GO_DIR = path.join(__dirname, 'go');
 // Time limit of one test, in ms. A test that does not finish in time fails on its own and the run goes on (its context is
 // closed, which ends its pending page calls). Generous on purpose: it catches hangs, not slow machines. No test is retried.
 const TEST_TIMEOUT_MS = Number(process.env.IWF_E2E_TEST_TIMEOUT_MS) || 180000;
@@ -28,18 +30,9 @@ const CLOSE_TIMEOUT_MS = 15000;
 // How many slow tests and modules the final report lists.
 const REPORT_TOP = 10;
 
-// Scripts that start their own server and browser and have their own runner (qr_login.sh). They run when required, so
-// the suite must not load them: without their environment they abort the whole process and hide every later module.
-const STANDALONE = new Set(['qr_login.e2e.cjs']);
-
-function listSpecs(dir, prefix) {
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir)
-    .filter((f) => f.endsWith('.e2e.cjs'))
-    .filter((f) => !f.startsWith('_') && f !== 'run.e2e.cjs') // throwaway probes + this runner
-    .filter((f) => !STANDALONE.has(f))
-    .map((f) => ({ file: path.join(prefix, f), name: f.replace(/.e2e.cjs$/, '') }));
-}
+// The modules of a shard (IWF_E2E_ONLY_MODULES, exact names) and the file of the results (IWF_E2E_RESULTS_OUT).
+const ONLY = (process.env.IWF_E2E_ONLY_MODULES || '').split(/\s+/).filter(Boolean);
+const RESULTS_OUT = process.env.IWF_E2E_RESULTS_OUT || '';
 
 // Rejects with message when promise has not settled after ms. The timer stops once the promise settles. A late rejection of the
 // promise is already handled by the race, so an abandoned test cannot crash the runner.
@@ -65,20 +58,36 @@ function printTimingReport(results, wallMs) {
   modules.forEach(([name, ms]) => console.log(`    ${sec(ms).padStart(9)}  ${name}`));
 }
 
+// In Go mode the go/ copy of a module replaces the root (Rust) one with the same name (see end2end/modules.cjs).
 function collectModules() {
-  const root = listSpecs(__dirname, '');
-  // In Go mode the go/ copy of a module replaces the root (Rust) one with the same name.
-  const goSpecs = GO_TARGET ? listSpecs(GO_DIR, 'go') : [];
-  const goNames = new Set(goSpecs.map((m) => m.name));
-  const modules = [...goSpecs, ...root.filter((m) => !goNames.has(m.name))]
-    .sort((a, b) => {
-      // workspaces runs first: its "empty state" test needs a fresh (empty)
-      // shared DB; the other modules may have registered workspaces.
-      const aW = a.name === 'workspaces' ? 0 : 1;
-      const bW = b.name === 'workspaces' ? 0 : 1;
-      return aW === bW ? a.name.localeCompare(b.name) : aW - bW;
-    });
-  return modules.filter((m) => FILTERS.length === 0 || FILTERS.some((f) => m.name.includes(f) || m.file.includes(f)));
+  return listModules({ filters: FILTERS, goTarget: GO_TARGET, only: ONLY });
+}
+
+// Closes the shared browser within a bound: a browser that does not close must not hold the run.
+async function closeBrowser(browser) {
+  await Promise.race([browser.close().catch(() => {}), new Promise((r) => setTimeout(r, CLOSE_TIMEOUT_MS))]);
+}
+
+// The results of the run as JSON, written before the summary so a failing run leaves them too.
+function writeResults(planned, results, wallMs) {
+  if (!RESULTS_OUT) return;
+  const byModule = new Map();
+  for (const r of results) {
+    if (!byModule.has(r.name)) byModule.set(r.name, { name: r.name, ms: 0, tests: [] });
+    const m = byModule.get(r.name);
+    m.ms += r.ms;
+    m.tests.push({ name: r.test, status: r.status, ms: r.ms, timedOut: !!r.timedOut, errors: r.errors });
+  }
+  fs.writeFileSync(RESULTS_OUT, JSON.stringify({ planned, wall_ms: wallMs, modules: [...byModule.values()] }, null, 2));
+}
+
+let sharedBrowser = null;
+// SIGINT/SIGTERM (an interrupted shard, see end2end/go/run_go.sh): close the browser, then stop. Without it Chromium outlives the run.
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.on(sig, async () => {
+    if (sharedBrowser) await closeBrowser(sharedBrowser);
+    process.exit(code);
+  });
 }
 
 async function main() {
@@ -89,8 +98,9 @@ async function main() {
     process.exit(0);
   }
 
-  console.log(`\n▶ Running ${modules.length} module(s)${FILTER ? ` (filter: ${FILTER})` : ''} against ${harness.BASE}`);
+  console.log(`\n▶ Running ${modules.length} module(s)${FILTER ? ` (filter: ${FILTER})` : ''}${ONLY.length ? ` (shard: ${ONLY.length} module(s))` : ''} against ${harness.BASE}`);
   const browser = await harness.launchBrowser();
+  sharedBrowser = browser;
   const results = [];
 
   for (const mod of modules) {
@@ -143,19 +153,22 @@ async function main() {
   const pass = results.filter((r) => r.status === 'pass').length;
   const fail = results.filter((r) => r.status === 'fail').length;
   const total = pass + fail;
+  const wallMs = Date.now() - runStarted;
+  writeResults(modules.map((m) => m.name), results, wallMs);
   console.log(
     `\n\n════ Summary ═════\n  ${pass}/${total} passed${fail ? ` · ${fail} failed` : ''}`,
   );
-  printTimingReport(results, Date.now() - runStarted);
+  printTimingReport(results, wallMs);
   if (fail) {
     console.log('  Failed:');
     results
       .filter((r) => r.status === 'fail')
       .forEach((r) => console.log(`    - ${r.name}.${r.test}`));
+    await closeBrowser(browser);
     process.exit(1);
   }
   console.log('  All good.');
-  await browser.close();
+  await closeBrowser(browser);
   process.exit(0);
 }
 

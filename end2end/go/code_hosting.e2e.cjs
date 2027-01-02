@@ -18,6 +18,7 @@ const tasks = require('./tasks_actions.e2e.cjs');
 const { finishedTask, liveTask, openActions } = tasks.helpers;
 // The MR panel tests (reload, pause, busy) are defined once in the root copy and run here too.
 const { mrPanelTests } = require('../code_hosting.e2e.cjs');
+const { waitReady } = require('../harness.cjs');
 
 const GITLAB_URL = process.env.GITLAB_MOCK_URL || 'http://127.0.0.1:9998';
 const GOOD_TOKEN = 'gl-good-token';
@@ -26,6 +27,8 @@ const tag = Date.now().toString();
 async function gotoGitlabSettings(ctx) {
   await ctx.goto('/settings');
   await ctx.page.getByRole('tab', { name: 'Integraciones', exact: true }).click();
+  // Integraciones swaps the whole settings page (htmx, outerHTML): the GitLab tab is clicked in the page that replaces it.
+  await waitReady(ctx.page);
   await ctx.page.getByRole('tab', { name: 'GitLab' }).first().click();
   await ctx.page.getByLabel(/^URL de GitLab/).first().waitFor({ timeout: 15000 });
 }
@@ -88,6 +91,9 @@ async function shot(ctx, name) {
 // Opens the request. A title with a marker ([ci:ok], [ci:failed], [ci:running], [conflict]) makes the mock
 // answer with that CI or conflict state (see end2end/gitlab_mock.cjs).
 async function createOnly(ctx, title) {
+  // The tab's request can still swap the panel in: a title typed before that is dropped, and the marker that picks the CI
+  // (and the conflicts) of the mock goes with it. The title is typed once the panel is settled.
+  await waitReady(ctx.page);
   if (title) await ctx.page.getByTestId('mr-card').first().getByLabel('Título').fill(title);
   await ctx.page.getByRole('button', { name: 'Crear merge/pull request' }).first().click();
 }

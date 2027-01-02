@@ -264,10 +264,18 @@ module.exports = {
         const opening = await motion();
         ctx.assert(opening.properties.includes('transform') && opening.scale < 1, `al abrir no crece: ${JSON.stringify(opening)}`);
         await page.waitForTimeout(600);
+        // The close is recorded by its transition events, not by a frame reading: a transition that a loaded machine finishes
+        // between two frames is already over when a reading runs. transitionrun fires when the transition starts, whatever the load.
+        await page.evaluate(() => {
+          window.__closeTransitions = [];
+          document.querySelector('[data-task-search]').addEventListener('transitionrun', (e) => {
+            window.__closeTransitions.push(e.propertyName);
+          });
+        });
         await page.keyboard.press('Escape');
-        const closing = await motion();
-        ctx.assert(closing.display !== 'none' && closing.properties.includes('transform') && closing.scale < 1, `al cerrar no se recoge: ${JSON.stringify(closing)}`);
         await searchWindow(page).waitFor({ state: 'hidden', timeout: 5000 });
+        const closing = await page.evaluate(() => window.__closeTransitions);
+        ctx.assert(closing.includes('transform') && closing.includes('opacity'), `al cerrar no se recoge: ${JSON.stringify(closing)}`);
       },
     },
     {

@@ -189,8 +189,9 @@ electron-dev-https: electron-dev
 electron-test:
 	npm --prefix electron test
 
+# The Go suite in parallel shards (end2end/go/README.md): IWF_E2E_SHARDS=<n> sets the number of shards, 1 runs one server.
 e2e:
-	./end2end/go/run_go.sh $(FILTER)
+	IWF_E2E_SHARDS="$(IWF_E2E_SHARDS)" ./end2end/go/run_go.sh $(FILTER)
 
 e2e-smoke:
 	IWF_E2E_SCRIPTS="end2end/dock_smoke.cjs end2end/tab_state_smoke.cjs end2end/diff_tab_state_smoke.cjs end2end/ui_smoke.cjs end2end/dock_loading_smoke.cjs" ./end2end/go/run_go.sh

@@ -165,6 +165,17 @@ async function caretOnWord(page, needle, lineText) {
   }, { needle, lineText });
 }
 
+// Whether the caret is on the word within `ms`. The native press moves the caret, and that can land after the popover has opened,
+// so the check polls until the caret is there or the time is up (the same assertion, read again for `ms`).
+async function caretOnWordSoon(page, needle, lineText, ms) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await caretOnWord(page, needle, lineText)) return true;
+    await sleep(100);
+  }
+  return caretOnWord(page, needle, lineText);
+}
+
 // Whether the popover appears within `ms`.
 async function popoverShows(page, ms) {
   try {
@@ -310,7 +321,7 @@ module.exports = {
           await holdAt(cdp, point, LONG_MS);
 
           ctx.assert(await popoverShows(page, 2500), 'una pulsación larga sobre «Box» debe abrir el menú');
-          ctx.assert(await caretOnWord(page, 'Box', 'render.Box('), 'el cursor debe quedar sobre la palabra pulsada, no solo en su línea');
+          ctx.assert(await caretOnWordSoon(page, 'Box', 'render.Box(', 5000), 'el cursor debe quedar sobre la palabra pulsada, no solo en su línea');
           const labels = await menuItems(page).allTextContents();
           ctx.assert(labels.some((l) => /definición|definition/i.test(l)) && labels.some((l) => /referencias|references/i.test(l)),
             `el menú ofrece definición y referencias (got ${JSON.stringify(labels)})`);

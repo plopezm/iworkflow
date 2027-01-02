@@ -183,7 +183,8 @@ module.exports = {
         // The click posts the finish and the page leaves right after the request went out, which cancels it on the
         // server. The finish must still complete: the task is never left in "Finalizando" nor needs a second try.
         // The POST, not the GET of the dialog: both addresses start with the same path.
-        const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes(`/tasks/${t.id}/finish`), { timeout: 10000 });
+        // The waits below use the suite's default budget (SMOKE_TIMEOUT_MS): the finish runs git work that a loaded machine slows down.
+        const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes(`/tasks/${t.id}/finish`));
         await page.getByRole('button', { name: 'Finalizar' }).click();
         await page.locator('[data-task-finish] button[type="submit"]').click();
         await sent;
@@ -193,7 +194,7 @@ module.exports = {
         await page.getByRole('tab', { name: 'Acciones' }).first().waitFor({ timeout: 15000 });
         const stuck = await page.locator('h1 + div .badge', { hasText: 'Finalizando' }).first().isVisible().catch(() => false);
         ctx.assert(!stuck, 'la tarea se quedó en "Finalizando" tras cancelar la petición');
-        await page.getByText('Pendiente de revisión').first().waitFor({ timeout: 10000 });
+        await page.getByText('Pendiente de revisión').first().waitFor();
       },
     },
     {

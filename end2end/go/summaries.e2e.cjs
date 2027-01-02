@@ -20,6 +20,16 @@ async function openSummaries(ctx) {
   await sleep(300);
 }
 
+// The range of the form is the work week, Monday to Friday: a task finished on a Saturday or a Sunday is outside it. When the
+// range ends before today, its end moves to today, so the task of this run is in the summary on any day of the week.
+async function rangeReachesToday(ctx) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const to = ctx.page.locator('input[name="to"]');
+  if ((await to.inputValue()) < today) await to.fill(today);
+}
+
 module.exports = {
   name: 'summaries',
   tests: [
@@ -101,6 +111,7 @@ module.exports = {
         ctx.assert((await ctx.page.locator('[data-summaries-task] a').count()) === 0, 'las filas ya no abren una pestaña de notas');
         await shot(ctx, 'settings');
 
+        await rangeReachesToday(ctx);
         await ctx.page.locator('[data-summaries-generate]').click();
         await ctx.page.locator('#summaries-job').getByText(/Resumen generado/).first().waitFor({ timeout: 30000 });
         const fileName = (await ctx.page.locator('[data-summaries-file]').first().innerText()).match(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/)[0];
@@ -194,12 +205,22 @@ module.exports = {
         let previous;
         // Generates the summary of the current week and returns the Solution line of its first task.
         const generate = async () => {
+          // The task of this run finished today: the range must reach today, or the agent is never asked to write its solution.
+          await rangeReachesToday(ctx);
           await ctx.page.locator('[data-summaries-generate]').click();
           await ctx.page.locator('#summaries-job').getByText(/Resumen generado/).first().waitFor({ timeout: 60000 });
-          const name = (await ctx.page.locator('[data-summaries-file]').first().innerText()).match(/summary-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.md/)[0];
-          // The status of the previous run stays on screen until the new one starts: read the file until it is rewritten.
+          // The file of this generation is named after the range of the form (summary-<from>_<to>.md). The list can show another
+          // file first (a range that ends today, from an earlier scenario), so the name is not read from the list.
+          const [from, to] = await ctx.page.evaluate(() => [
+            document.querySelector('input[name="from"]').value,
+            document.querySelector('input[name="to"]').value,
+          ]);
+          const name = `summary-${from}_${to}.md`;
+          // The status of the previous run stays on screen until the new one starts: read the file until it is rewritten. The job
+          // calls the agent once per task of the range (every task of the shard so far), so under load it takes minutes: the read
+          // waits up to 240 s, not the 60 s of the status above, which the previous run can satisfy before the new job has started.
           let line;
-          for (let attempt = 0; attempt < 30; attempt += 1) {
+          for (let attempt = 0; attempt < 480; attempt += 1) {
             const markdown = await (await ctx.page.request.get(`${ctx.base}/summaries/files/${name}/md`)).text();
             line = markdown.split('\n').find((text) => text.includes('SUMMARY-AGENT'));
             if (line !== undefined && line !== previous) break;

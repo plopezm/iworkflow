@@ -136,7 +136,7 @@ module.exports = {
           await gate;
           await route.continue();
         });
-        await ctx.goto('/workspaces/new');
+        await ctx.goto('/workspaces/new', { ready: false });
 
         // The form is already usable while the groups are still loading.
         await page.getByLabel('Nombre').first().waitFor({ state: 'visible', timeout: 12000 });
@@ -176,7 +176,7 @@ module.exports = {
           await gate;
           await route.continue();
         });
-        await ctx.goto(`/workspaces/${wsId}/edit`);
+        await ctx.goto(`/workspaces/${wsId}/edit`, { ready: false });
 
         // The form is already usable while the groups are still loading.
         await page.getByLabel('Nombre').first().waitFor({ state: 'visible', timeout: 12000 });

@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { waitReady } = require('../harness.cjs');
 
 const tag = Date.now().toString();
 const TMP = process.env.SMOKE_TMP_DIR || process.env.WORK_TMP_DIR || '/tmp';
@@ -453,6 +454,8 @@ module.exports = {
         const notice = ctx.page.locator('[id^="btw-notice"]').filter({ visible: true }).first();
         await notice.getByText('Todavía se está escribiendo una respuesta btw.').waitFor({ timeout: 5000 });
         const box = ctx.page.locator('form[hx-post*="/ask"] [data-btw-input]').filter({ visible: true }).first();
+        // The refusal's swap of the window can land after its notice shows: the box is read once the page is settled.
+        await waitReady(ctx.page);
         ctx.assert(await box.inputValue() === refused, 'la caja conserva el texto del seguimiento rechazado');
         ctx.assert(forkCalls(refused).length === 0, 'una pregunta rechazada no llega al fork');
         ctx.assert(task.id, 'la tarea existe');

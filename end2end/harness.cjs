@@ -101,10 +101,12 @@ async function makePage() {
     if (!cond) throw new Error(msg);
   };
 
-  const goto = async (path) => {
+  // ready: false returns once the document has loaded, without waiting for htmx. A test that holds a request of the page open
+  // (page.route) or checks a slow load while it runs needs it: the readiness wait would block on the request it holds.
+  const goto = async (path, { ready = true } = {}) => {
     const abs = BASE + (path.startsWith('/') ? path : '/' + path);
     await page.goto(abs, { waitUntil: 'domcontentloaded' });
-    await waitReady(page);
+    if (ready) await waitReady(page);
     return page;
   };
 
