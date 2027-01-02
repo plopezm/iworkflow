@@ -6,8 +6,8 @@ import (
 	"iworkflow/internal/modules/tasks/presentation/state"
 )
 
-// liveAttrs converts the live attribute set of a fragment into the attributes a templ element spreads. A chat task gets
-// none, so its markup is the static one.
+// liveAttrs converts the live attribute set of a fragment into the attributes a templ element spreads. Every task gets
+// the set; the nil check only guards a future view that has none.
 func liveAttrs(view state.TaskDetailView, path string) templ.Attributes {
 	live := state.LiveAttrs(view, path)
 	if live == nil {

@@ -28,15 +28,19 @@ func TestTerminalTaskRefreshesItsStatusWithTheStreamAndMorph(t *testing.T) {
 	assert.Contains(t, page, `data-terminal-session="sess-1"`, "the terminal is not re-rendered by the refresh")
 }
 
-// A chat task keeps its status static, as before: its transcript is the part that refreshes.
-func TestChatTaskKeepsItsStatusStatic(t *testing.T) {
+// A chat task refreshes its status badge with the page stream too: an agent started from the Iniciar button leaves the
+// Arrancando badge on the page without a reload. The badge keeps its id, so the morph replaces its content in place.
+func TestChatTaskRefreshesItsStatusWithTheStreamAndMorph(t *testing.T) {
 	t.Parallel()
 	view := testTaskView(state.StageWorking)
 	view.ViewMode = "chat"
 
 	page := renderAgentPage(t, view, nil)
 
-	assert.NotContains(t, page, `/status?scope=`)
-	// The search window's query is the only other morph: it is typed by the user, never refreshed by the page.
-	assert.Equal(t, 2, strings.Count(page, `hx-swap="morph:innerHTML"`), "only the transcript morphs on refresh; the search query morphs when typed")
+	id := view.Task.ID
+	assert.Contains(t, page, `id="task-status-sc1"`)
+	assert.Contains(t, page, `hx-get="/tasks/`+id+`/status?scope=sc1"`)
+	assert.Contains(t, page, `hx-trigger="`+html.EscapeString("load, "+state.ActivityTrigger(id))+`"`, "the badge asks for its state when processed, then on each event")
+	assert.Contains(t, page, `hx-swap="morph:innerHTML"`)
+	assert.Contains(t, page, `data-live-refresh`, "the morph hook keeps open panels inside the badge's region too")
 }

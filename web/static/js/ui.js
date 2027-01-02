@@ -781,8 +781,8 @@ function holdsOpenPanel(node) {
   return unsaved || (node.querySelector('[data-related-filter]')?.value ?? '') !== '';
 }
 
-// keepsOpenPanels is the idiomorph hook of a live region (the actions of a terminal task, which refreshes on the page
-// stream). A refresh answers the region without the panels the user opened and without their unsaved choices, so the
+// keepsOpenPanels is the idiomorph hook of a live region (the status and the actions of a task, which refresh on the page
+// stream, chat or terminal). A refresh answers the region without the panels the user opened and without their unsaved choices, so the
 // element that holds one keeps its content. The sections around it are still refreshed, so the actions stay current.
 // The same holds inside an element marked data-keep-open-panels: a block that refreshes by itself without being a live
 // region (the project fields of the create form). Outside both nothing is kept.

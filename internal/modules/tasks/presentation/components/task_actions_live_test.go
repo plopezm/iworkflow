@@ -40,15 +40,18 @@ func TestTaskActionsBodyOfATerminalTaskMarksItsLiveRegion(t *testing.T) {
 	assert.Contains(t, body, `data-live-refresh`, "the morph hook keeps open panels only inside this region")
 }
 
-// A chat task keeps its actions static: its transcript is the part that refreshes.
-func TestTaskActionsBodyOfAChatTaskStaysStatic(t *testing.T) {
+// A chat task refreshes its actions the same way: an agent started from the Iniciar button of the page offers its
+// Finalizar on the page without a reload. The region keeps the panels and the unsaved choices the user has open.
+func TestTaskActionsBodyOfAChatTaskRefreshesItselfWithMorph(t *testing.T) {
 	t.Parallel()
 	view := taskActionsView("t1", false, false)
 
 	body := renderIn(t, i18n.En, components.TaskActionsBody(view))
 
 	assert.Contains(t, body, `id="task-actions-abc123"`)
-	assert.NotContains(t, body, `/actions?scope=`)
-	assert.NotContains(t, body, `hx-swap="morph:innerHTML"`)
-	assert.NotContains(t, body, `data-live-refresh`, "chat markup carries no live region marker")
+	assert.Contains(t, body, `hx-get="/tasks/t1/actions?scope=abc123"`)
+	assert.Contains(t, body, `hx-trigger="`+html.EscapeString("load, "+state.ActivityTrigger("t1"))+`"`)
+	assert.Contains(t, body, `hx-swap="morph:innerHTML"`, "the refresh morphs the content, as AGENTS.md section 3.5 requires")
+	assert.Contains(t, body, `hx-sync="this:replace"`)
+	assert.Contains(t, body, `data-live-refresh`, "the morph hook keeps open panels inside a chat task too")
 }

@@ -212,17 +212,22 @@ module.exports = {
       fn: async (ctx) => {
         const name = `codex-resume-${tag}`;
         const prompt = `eco R${tag}`;
-        const id = await createCodexChatTask(ctx, name, prompt);
+        await createCodexChatTask(ctx, name, prompt);
         await ctx.page.getByText(`eco: R${tag}`).first().waitFor({ timeout: 25000 });
         const threadId = threadOfPrompt(prompt);
         ctx.assert(threadId, 'el turno no llevó el identificador del hilo');
 
-        // A chat task keeps its status and its actions as they were when its page loaded: the page started from the Iniciar
-        // button still shows "Arrancando" and no Finalizar. The finish is read from a page loaded after the answer.
-        await ctx.goto(`/tasks/${id}`);
-        // Finish the task (it leaves the live state), then resume it: the thread id saved for the task is reopened.
+        // The page was started from the Iniciar button and never reloaded: its status badge and its actions follow the page
+        // stream. The badge leaves "Arrancando" and the Acciones tab offers Finalizar, with no reload.
+        await ctx.page.waitForFunction(() => {
+          const badge = document.querySelector('[id^="task-status-"][hx-get*="/status?"]');
+          return Boolean(badge) && !badge.textContent.includes('Arrancando');
+        }, null, { timeout: 25000 });
         await ctx.page.getByRole('tab', { name: 'Acciones' }).first().click();
-        await ctx.page.getByRole('button', { name: 'Finalizar' }).click();
+        await ctx.page.getByRole('button', { name: 'Finalizar' }).first().waitFor({ timeout: 25000 });
+        await shot(ctx, '03a-codex-live-finish');
+        // Finish the task (it leaves the live state), then resume it: the thread id saved for the task is reopened.
+        await ctx.page.getByRole('button', { name: 'Finalizar' }).first().click();
         await ctx.page.locator('[data-task-finish] button[type="submit"]').click();
         await ctx.page.getByText('Pendiente de revisión').first().waitFor({ timeout: 25000 });
 
