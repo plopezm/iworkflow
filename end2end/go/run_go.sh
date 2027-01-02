@@ -131,11 +131,12 @@ fi
 run_parallel() {
   local plan index modules dir status merge_status i
   local -a pids=() indexes=()
-  # wait -n (reports each shard as it ends) needs bash 4.3 or newer.
-  if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
-    echo "the parallel run needs bash 4.3 or newer (this is ${BASH_VERSION})" >&2
-    exit 2
-  fi
+  # Whether a shard's subshell still runs: a zombie (ended, not reaped) or a gone process does not.
+  shard_running() {
+    local st
+    st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')" || true
+    [ -n "$st" ] && [ "${st#Z}" = "$st" ]
+  }
 
   # Stops the shards: TERM to each group, a KILL after 30 s for one that does not end. The children clean up their servers.
   # With no shard started (an interrupt during the build) there is nothing to stop and nothing to wait for: returning here
@@ -156,6 +157,8 @@ run_parallel() {
     stop_shards
     exit "$1"
   }
+  # The plan comes first: a filter that matches no module stops the run before anything is built (shards.cjs says why).
+  plan="$(node "$ROOT/end2end/go/shards.cjs" plan "$SHARDS" "$@")" || exit 1
   # The binaries of the run: built here, removed when the parent exits (the shards run them while they live).
   PARALLEL_BUILD_DIR="$(mktemp -d)"
   trap 'rm -rf "$PARALLEL_BUILD_DIR"' EXIT
@@ -166,12 +169,6 @@ run_parallel() {
   build_css
   build_binaries "$PARALLEL_BUILD_DIR"
 
-  plan="$(node "$ROOT/end2end/go/shards.cjs" plan "$SHARDS" "$@")" || exit 1
-  if [ -z "$plan" ]; then
-    echo "No test modules found (end2end/*.e2e.cjs)."
-    exit 0
-  fi
-
   # A reused run directory keeps the shard directories of an earlier run: clear them before this run's shards start, so the merge
   # reads only this run's results (and a shard that does not start shows no old result).
   find "$RUN_DIR" -mindepth 1 -maxdepth 1 -type d -name 'shard-*' -exec rm -rf -- {} +
@@ -181,32 +178,43 @@ run_parallel() {
     dir="$RUN_DIR/shard-$index"
     mkdir -p "$dir"
     echo "▶ shard $index: ${modules// /, } → $dir"
+    # The subshell writes the exit status of its own shard into its own directory (exit), so each status belongs to its shard.
+    # Its TERM trap does nothing: a stop waits for the shard's own cleanup (the run ends its server) before the subshell ends.
     (
-      exec env IWF_E2E_PREBUILT_DIR="$PARALLEL_BUILD_DIR" IWF_E2E_ONLY_MODULES="$modules" IWF_E2E_UNIT=0 \
+      trap ':' TERM
+      status=0
+      env IWF_E2E_PREBUILT_DIR="$PARALLEL_BUILD_DIR" IWF_E2E_ONLY_MODULES="$modules" IWF_E2E_UNIT=0 \
         IWF_E2E_RUN_DIR="$dir" IWF_E2E_RESULTS_OUT="$dir/results.json" \
-        "$ROOT/end2end/go/run_go.sh"
+        "$ROOT/end2end/go/run_go.sh" || status=$?
+      echo "$status" > "$dir/exit.tmp" && mv -f "$dir/exit.tmp" "$dir/exit"
     ) > "$dir/stdout.log" 2>&1 &
     pids+=("$!")
     indexes+=("$index")
   done <<< "$plan"
   set +m
 
-  # Each shard is reported as soon as it ends, in the order they end (not the index order). wait -n returns when one child ends and
-  # reaps it, so the shard that ended is the one whose pid no longer exists (a child that ended and is not reaped yet still answers
-  # kill -0, so it is not taken for a finished one before its own wait -n).
-  local left=${#pids[@]} reported=() i
+  # Each shard is reported as soon as it ends, in the order they end (not the index order). A shard has ended when its exit file
+  # exists (its own subshell wrote it, so its status is its own); a shard with no file whose process is gone was killed, and its
+  # wait status is its status. Polling with a short sleep keeps this bash 3.2 compatible (no wait -n).
+  local left=${#pids[@]} reported=() i exit_file wst
   while [ "$left" -gt 0 ]; do
-    status=0
-    wait -n || status=$?
     for i in "${!pids[@]}"; do
-      if [ -z "${reported[$i]:-}" ] && ! kill -0 "${pids[$i]}" 2>/dev/null; then
-        reported[$i]=1
-        left=$((left - 1))
-        echo "$status" > "$RUN_DIR/shard-${indexes[$i]}/exit"
-        echo "▶ shard ${indexes[$i]} finished with exit $status"
-        break
+      [ -z "${reported[$i]:-}" ] || continue
+      exit_file="$RUN_DIR/shard-${indexes[$i]}/exit"
+      if [ ! -f "$exit_file" ] && shard_running "${pids[$i]}"; then continue; fi
+      wst=0
+      wait "${pids[$i]}" 2>/dev/null || wst=$?
+      if [ -f "$exit_file" ]; then
+        status="$(cat "$exit_file")"
+      else
+        status=$wst
+        echo "$status" > "$exit_file"
       fi
+      reported[$i]=1
+      left=$((left - 1))
+      echo "▶ shard ${indexes[$i]} finished with exit $status"
     done
+    [ "$left" -eq 0 ] || sleep 0.5
   done
   trap - INT TERM HUP
   merge_status=0

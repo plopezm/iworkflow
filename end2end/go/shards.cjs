@@ -183,7 +183,15 @@ function main(argv) {
       console.error('usage: shards.cjs plan <shards >= 1> [filter...]');
       return 2;
     }
-    const shards = plan(count, args.slice(1));
+    const filters = args.slice(1);
+    const shards = plan(count, filters);
+    // A filter that matches no module is an error: nothing would run, and a run must not pass without running anything.
+    if (shards.length === 0) {
+      console.error(filters.length
+        ? `No test module matches the filter "${filters.join(' ')}" (end2end/*.e2e.cjs, end2end/go/*.e2e.cjs): nothing to run.`
+        : 'No test module found (end2end/*.e2e.cjs, end2end/go/*.e2e.cjs).');
+      return 1;
+    }
     shards.forEach((s, i) => {
       console.log(`${i + 1}\t${s.modules.map((m) => m.name).join(' ')}`);
       console.error(`  shard ${i + 1}: ${s.modules.length} module(s), estimated ${sec(s.weight)}${s.estimated ? ` (${s.estimated} without a recorded time)` : ''}`);

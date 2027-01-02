@@ -101,8 +101,15 @@ async function main() {
   const runStarted = Date.now();
   const modules = collectModules();
   if (modules.length === 0) {
-    console.log('No test modules found (end2end/*.e2e.cjs).');
-    process.exit(0);
+    // A shard the planner gave no module is fine (it runs nothing); a run whose filter matches no module is an error.
+    if (ONLY.length > 0) {
+      console.log(`This shard has no test module (${ONLY.join(' ')} matched none): nothing to run.`);
+      process.exit(0);
+    }
+    console.error(FILTERS.length
+      ? `No test module matches the filter "${FILTER}" (end2end/*.e2e.cjs${GO_TARGET ? ', end2end/go/*.e2e.cjs' : ''}): nothing to run.`
+      : `No test module found (end2end/*.e2e.cjs${GO_TARGET ? ', end2end/go/*.e2e.cjs' : ''}).`);
+    process.exit(1);
   }
 
   console.log(`\n▶ Running ${modules.length} module(s)${FILTER ? ` (filter: ${FILTER})` : ''}${ONLY.length ? ` (shard: ${ONLY.length} module(s))` : ''} against ${harness.BASE}`);

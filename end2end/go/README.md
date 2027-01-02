@@ -209,6 +209,11 @@ discovered tests were compared with the list before the move (the area of each m
 
 Filters select areas, not modules: `run_go.sh integrations` runs the seven modules of the `integrations` area. A "run it alone"
 line of the sections below that names a module runs the area that holds it (this table); a module cannot be run alone by its name.
+A filter that matches no module exits nonzero (`No test module matches the filter ...`), in one server and in the shards alike.
+
+An area file gets its tests from its parts through `areaTests` (`end2end/go/area_tests.cjs`). Every part must export a non-empty
+`tests` array. A part that is a deliberate empty stub declares `emptyStub: '<reason>'` (the `settings` part of `workspace_organize`
+is one). Any other part without tests fails the area when it runs, so a misspelled export cannot make an area look empty.
 
 | Area | Tests | Modules (tests) | Note |
 |---|---|---|---|

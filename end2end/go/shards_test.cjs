@@ -36,6 +36,15 @@ test('defaultShards: always between 1 and 3', () => {
   }
 });
 
+// A filter that matches no module is an error of the plan: the parallel run and `make e2e-plan` stop with a message and no shard.
+test('plan: a filter that matches no module exits 1 with a message and prints no shard', () => {
+  const { spawnSync } = require('child_process');
+  const run = spawnSync(process.execPath, [path.join(__dirname, 'shards.cjs'), 'plan', '3', 'no-such-module-xyz'], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout, '');
+  assert.match(run.stderr, /No test module matches the filter "no-such-module-xyz"/);
+});
+
 // The merge of a run in which no test ran (a filter that matched nothing in every shard) is a failure, not a pass.
 test('merge: a run with no test in any shard fails', () => {
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iwf-shards-merge-'));

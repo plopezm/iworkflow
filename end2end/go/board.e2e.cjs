@@ -1,6 +1,8 @@
 // Area board: 11 test module(s), run in this order. Each file in areas/board/ keeps its own tests,
 // moved as they were (see end2end/go/README.md, "Areas"). The parts load when the area runs (the getter below), so a module that
 // needs its environment does not break the shard planner, which reads `replaces` and the test count.
+const { areaTests } = require('./area_tests.cjs');
+
 const PARTS = [
   './areas/board/board_attention_card.e2e.cjs',
   './areas/board/board_live_sidebar.e2e.cjs',
@@ -18,6 +20,6 @@ const PARTS = [
 module.exports = {
   name: 'board',
   get tests() {
-    return PARTS.flatMap((part) => require(part).tests || []);
+    return areaTests('board', PARTS, require);
   },
 };

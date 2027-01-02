@@ -1,6 +1,8 @@
 // Area agent_modes: 13 test module(s), run in this order. Each file in areas/agent_modes/ keeps its own tests,
 // moved as they were (see end2end/go/README.md, "Areas"). The parts load when the area runs (the getter below), so a module that
 // needs its environment does not break the shard planner, which reads `replaces` and the test count.
+const { areaTests } = require('./area_tests.cjs');
+
 const PARTS = [
   './areas/agent_modes/agent_codex_chat.e2e.cjs',
   './areas/agent_modes/agent_codex_terminal.e2e.cjs',
@@ -20,6 +22,6 @@ const PARTS = [
 module.exports = {
   name: 'agent_modes',
   get tests() {
-    return PARTS.flatMap((part) => require(part).tests || []);
+    return areaTests('agent_modes', PARTS, require);
   },
 };
